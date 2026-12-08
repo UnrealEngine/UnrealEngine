@@ -30,6 +30,20 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Rendering, Meta=(ToolTip="Material overrides."))
 	TArray<TObjectPtr<class UMaterialInterface>> OverrideMaterials;
 
+	/**
+	 * Per-slot runtime materials, for IMaterial implementers that the UMaterialInterface-typed OverrideMaterials
+	 * cannot hold (for example a verse::material). Slot-aligned; a null entry falls through to OverrideMaterials.
+	 * Only components whose RendersRuntimeOverrideMaterials() is true (UStaticMeshComponent and its subclasses) store
+	 * entries; FStaticMeshSceneProxyDesc renders them, and UMeshComponent::GetMaterial does not return them.
+	 * Holds the implementing UObject, re-resolved through IMaterial::FromObject, so the reflected reference keeps the
+	 * material alive and editor reference replacement retargets it. On reinstancing, verse::material rebuilds the render
+	 * state of primitives that use its source asset; a proxy whose runtime override had no source asset yet keeps the
+	 * replaced object's IMaterial until its render state is next recreated.
+	 * Set through SetRuntimeOverrideMaterial, never directly.
+	 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> RuntimeOverrideMaterialObjects;
+
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
 	ENGINE_API virtual TArray<class UMaterialInterface*> GetMaterials() const;
 
@@ -137,8 +151,42 @@ public:
 	ENGINE_API virtual UMaterialInterface* GetMaterialByName(FName MaterialSlotName) const override;
 	ENGINE_API virtual void SetMaterial(int32 ElementIndex, UMaterialInterface* Material) override;
 	ENGINE_API virtual void SetMaterialByName(FName MaterialSlotName, class UMaterialInterface* Material) override;
-	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;	
+	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 	//~ End UPrimitiveComponent Interface
+
+	/**
+	 * Sets a per-slot entry of RuntimeOverrideMaterialObjects. Kept separate from SetMaterial: that setter must
+	 * stay a UMaterialInterface UFUNCTION for Blueprint, and with an IMaterial* overload of SetMaterial,
+	 * SetMaterial(Index, nullptr) would be ambiguous and fail to compile. Like SetMaterial, once the component
+	 * has begun play it calls IMaterial::OnRemovedAsOverride on the slot's previous runtime override and
+	 * OnAssignedAsOverride on the new one; SetMaterial, EmptyOverrideMaterials, BeginPlay and EndPlay keep those calls
+	 * balanced for runtime overrides too.
+	 *
+	 * The component reads the runtime override's source asset when its render state is created and when this changes the
+	 * slot's entry; setting the material the slot already holds does nothing, as with SetMaterial. An owner whose material's
+	 * source asset changed or resolved after it was set assigns the slot again: SetMaterial clears the entry, then this sets
+	 * it, and each refreshes the render state, parameter names, PSO precaching, texture streaming and physical materials.
+	 *
+	 * Only components whose RendersRuntimeOverrideMaterials() is true store a runtime override; on others setting one
+	 * ensures and does nothing.
+	 */
+	ENGINE_API void SetRuntimeOverrideMaterial(int32 ElementIndex, class IMaterial* Material);
+
+	/** The slot's runtime material override, null when unset. */
+	ENGINE_API class IMaterial* GetRuntimeOverrideMaterial(int32 ElementIndex) const;
+
+	/** Whether this component's scene proxy draws RuntimeOverrideMaterialObjects instead of OverrideMaterials. */
+	virtual bool RendersRuntimeOverrideMaterials() const { return false; }
+
+private:
+	/**
+	 * Called when a slot's runtime override changed. The effective material, and so the parameter names, PSOs, texture
+	 * streaming and physical material, changes with it: UStaticMeshComponent::GetMaterial reports the runtime override's
+	 * source asset.
+	 */
+	void UpdateForRuntimeOverrideChange();
+
+public:
 
 	/** Accesses the scene relevance information for the materials applied to the mesh. Valid from game thread only. */
 	UE_DEPRECATED(5.7, "Please use GetMaterialRelevance with EShaderPlatform argument and not ERHIFeatureLevel::Type")
@@ -285,7 +333,7 @@ protected:
 	};
 
 	ENGINE_API void SetParameterValueOnMaterials(const FName ParameterName
-		, const TFunction<void(UMaterialInstanceDynamic* DynamicMaterial)>& SetParameterFunction
+		, const TFunction<void(class IMaterial* WritableMaterial)>& SetParameterFunction
 		, const TFunction<const TArray<int32>& (const FMaterialParameterCache* ParameterCache)>& GetMaterialIndicesFromCacheFunction);
 
 public:

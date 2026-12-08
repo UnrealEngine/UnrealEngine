@@ -61,8 +61,10 @@ static FPostProcessMaterialNode* FindExistingBlendablePostProcessNode(const FFin
 
 	for (FPostProcessMaterialNode* DataPtr = Dest.BlendableManager.IterateBlendables<FPostProcessMaterialNode>(Iterator); DataPtr; DataPtr = Dest.BlendableManager.IterateBlendables<FPostProcessMaterialNode>(Iterator))
 	{
-		// Only consider materials that are set as blendable
-		if (DataPtr->GetIsBlendable() && DataPtr->GetLocation() == Location && DataPtr->GetPriority() == Priority && DataPtr->GetMaterialInterface()->GetMaterial() == Base)
+		// Only consider materials that are set as blendable, and only nodes with a MID: the caller blends into the node
+		// through GetMID(). For a matching node built without a MID this returns null, and OverrideBlendableSettings pushes
+		// a new node with a MID from View.State->GetReusableMID.
+		if (DataPtr->GetIsBlendable() && DataPtr->HasMID() && DataPtr->GetLocation() == Location && DataPtr->GetPriority() == Priority && DataPtr->GetMID()->GetMaterial() == Base)
 		{
 			return DataPtr;
 		}

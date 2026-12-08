@@ -1086,7 +1086,9 @@ bool UStaticMeshComponent::GetMaterialStreamingData(int32 MaterialIndex, FPrimit
 { 
 	if (GetStaticMesh())
 	{
-		MaterialData.Material = GetMaterial(MaterialIndex);
+		// Stream the IMaterial the slot renders: for a runtime override its texture queries include textures set as its
+		// parameters, which GetMaterial's source asset does not report.
+		MaterialData.Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex);
 		MaterialData.UVChannelData = GetStaticMesh()->GetUVChannelData(MaterialIndex);
 #if WITH_EDITORONLY_DATA
 		MaterialData.PackedRelativeBox = MaterialStreamingRelativeBoxes.IsValidIndex(MaterialIndex) ?  MaterialStreamingRelativeBoxes[MaterialIndex] : PackedRelativeBox_Identity;
@@ -1230,8 +1232,8 @@ bool UStaticMeshComponent::BuildTextureStreamingDataImpl(ETextureStreamingBuildT
 					FPrimitiveMaterialInfo MaterialData;
 					if (GetMaterialStreamingData(MaterialIndex, MaterialData) && MaterialData.Material)
 					{
-						// A component slot only holds UMaterialInterface, so the source asset is the material
-						// itself (and what GetUsedMaterials lists).
+						// Build data is keyed on assets: a UMaterialInterface is its own source asset (and what
+						// GetUsedMaterials lists); a runtime override, which only exists at runtime, reports its asset.
 						const UMaterialInterface* MaterialAsset = MaterialData.Material->GetSourceAsset();
 
 						// Sometimes there is missing data because the fallback density is 0
@@ -1369,6 +1371,43 @@ void UStaticMeshComponent::GetUsedTextures(TArray<UTexture*>& OutTextures, EMate
 	}
 
 	Super::GetUsedTextures(OutTextures, QualityLevel);
+
+	// GetUsedMaterials returns a runtime override's source asset, whose textures do not include those set as the override's
+	// parameters, so each runtime-override slot's rendered IMaterial is queried for them. Bounded by GetNumMaterials() like
+	// GetUsedMaterials: an entry past the mesh's material slots renders on no section.
+	const UWorld* World = GetWorld();
+	const EShaderPlatform ShaderPlatform = World ? World->GetShaderPlatform() : GetMaxShaderPlatformChecked();
+	auto AddMaterialTextures = [&OutTextures, QualityLevel, ShaderPlatform](const IMaterial& Material)
+		{
+			TArray<UTexture*> MaterialTextures;
+			Material.GetUsedTextures(MaterialTextures, QualityLevel, ShaderPlatform);
+			for (UTexture* Texture : MaterialTextures)
+			{
+				OutTextures.AddUnique(Texture);
+			}
+		};
+
+	// When Nanite draws a slot with its asset's Nanite override, ray tracing still draws the slot's own material, as
+	// FStaticMeshComponentHelper::GetUsedRayTracingOnlyMaterials reports for assets; for a runtime override that is the
+	// override itself.
+	const bool bRayTracingDrawsFallbackMaterials = GIsRHIInitialized && IsRayTracingAllowed() && GetStaticMesh() && GetStaticMesh()->bSupportRayTracing && UseNaniteOverrideMaterials(false);
+
+	const int32 NumRuntimeOverrideSlots = FMath::Min(RuntimeOverrideMaterialObjects.Num(), GetNumMaterials());
+	for (int32 MaterialIndex = 0; MaterialIndex < NumRuntimeOverrideSlots; ++MaterialIndex)
+	{
+		if (const IMaterial* RuntimeOverride = GetRuntimeOverrideMaterial(MaterialIndex))
+		{
+			const IMaterial* RenderedMaterial = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex);
+			if (RenderedMaterial)
+			{
+				AddMaterialTextures(*RenderedMaterial);
+			}
+			if (RenderedMaterial != RuntimeOverride && bRayTracingDrawsFallbackMaterials)
+			{
+				AddMaterialTextures(*RuntimeOverride);
+			}
+		}
+	}
 }
 
 UBodySetup* UStaticMeshComponent::GetBodySetup()

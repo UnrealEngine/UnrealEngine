@@ -692,6 +692,8 @@ public:
 	ENGINE_API virtual void GetLightAndShadowMapMemoryUsage( int32& LightMapMemoryUsage, int32& ShadowMapMemoryUsage ) const override;
 	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const final;
 	ENGINE_API virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const final;
+	/** The FStaticMeshSceneProxyDesc constructor copies RuntimeOverrideMaterialObjects into its OverrideMaterials, and static, instanced and spline mesh scene proxies are built from that desc. */
+	virtual bool RendersRuntimeOverrideMaterials() const override { return true; }
 #if WITH_EDITOR
 	ENGINE_API virtual UMaterialInterface* GetEditorMaterial(int32 MaterialIndex) const override;
 #endif

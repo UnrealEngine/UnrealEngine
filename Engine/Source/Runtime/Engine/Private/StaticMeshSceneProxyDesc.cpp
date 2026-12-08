@@ -57,6 +57,19 @@ void FStaticMeshSceneProxyDesc::InitializeFromStaticMeshComponent(const UStaticM
 
 	StaticMesh = InComponent->GetStaticMesh();
 	SetOverrideMaterials(InComponent->OverrideMaterials);
+
+	// A non-null RuntimeOverrideMaterialObjects entry replaces OverrideMaterials for that slot.
+	for (int32 SlotIndex = 0; SlotIndex < InComponent->RuntimeOverrideMaterialObjects.Num(); ++SlotIndex)
+	{
+		if (IMaterial* RuntimeMaterial = InComponent->GetRuntimeOverrideMaterial(SlotIndex))
+		{
+			if (OverrideMaterials.Num() <= SlotIndex)
+			{
+				OverrideMaterials.AddZeroed(SlotIndex + 1 - OverrideMaterials.Num());
+			}
+			OverrideMaterials[SlotIndex] = RuntimeMaterial;
+		}
+	}
 	OverlayMaterial = InComponent->GetOverlayMaterial();
 	OverlayMaterialMaxDrawDistance = InComponent->GetOverlayMaterialMaxDrawDistance();
 	InComponent->GetMaterialSlotsOverlayMaterial(MaterialSlotsOverlayMaterial);

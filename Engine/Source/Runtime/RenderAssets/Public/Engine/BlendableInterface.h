@@ -6,6 +6,7 @@
 #include "UObject/Interface.h"
 #include "BlendableInterface.generated.h"
 
+class IMaterial;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 
@@ -113,28 +114,32 @@ struct FPostProcessMaterialNode
 {
 	// Default constructor
 	FPostProcessMaterialNode()
-		: MaterialInterface(0), bIsMID(false), Location(BL_MAX), Priority(0)
+		: Material(nullptr), MID(nullptr), Location(BL_MAX), Priority(0)
 	{
 		check(!IsValid());
 	}
 
-	// Constructor
-	FPostProcessMaterialNode(UMaterialInterface* InMaterialInterface, EBlendableLocation InLocation, int32 InPriority, bool InbIsBlendable)
-		: MaterialInterface(InMaterialInterface), bIsMID(false), Location(InLocation), Priority(InPriority), bIsBlendable(InbIsBlendable)
+	/**
+	 * A node drawing any IMaterial, including a runtime material that is not a UMaterialInterface. The renderer draws its
+	 * GetRenderProxy(); asset properties such as the domain are read from its GetSourceAsset().
+	 */
+	FPostProcessMaterialNode(IMaterial* InMaterial, EBlendableLocation InLocation, int32 InPriority, bool InbIsBlendable)
+		: Material(InMaterial), MID(nullptr), Location(InLocation), Priority(InPriority), bIsBlendable(InbIsBlendable)
 	{
 		check(IsValid());
 	}
 
-	// Constructor
-	FPostProcessMaterialNode(UMaterialInstanceDynamic* InMID, EBlendableLocation InLocation, int32 InPriority, bool InbIsBlendable)
-		: MaterialInterface((UMaterialInterface*)InMID), bIsMID(true), Location(InLocation), Priority(InPriority), bIsBlendable(InbIsBlendable)
-	{
-		check(IsValid());
-	}
+	/**
+	 * A node whose material is a MID; FMaterialInterfaceEngineData::OverrideBlendableSettings blends later blendables' parameters into
+	 * it through GetMID(). Out of line: the conversion to IMaterial needs the complete type.
+	 */
+	RENDERASSETS_API FPostProcessMaterialNode(UMaterialInstanceDynamic* InMID, EBlendableLocation InLocation, int32 InPriority, bool InbIsBlendable);
 
-	UMaterialInterface* GetMaterialInterface() const { return MaterialInterface; }
-	/** Only call if you are sure it's an MID. */
-	UMaterialInstanceDynamic* GetMID() const { check(bIsMID); return (UMaterialInstanceDynamic*)MaterialInterface; }
+	IMaterial* GetMaterial() const { return Material; }
+	/** Only call if HasMID(). */
+	UMaterialInstanceDynamic* GetMID() const { check(MID); return MID; }
+	/** True when the node was built with the UMaterialInstanceDynamic* constructor; a MID passed as IMaterial* does not count. */
+	bool HasMID() const { return MID != nullptr; }
 
 	/** For type safety in FBlendableManager. */
 	static const FName& GetFName()
@@ -162,13 +167,13 @@ struct FPostProcessMaterialNode
 	int32 GetPriority() const { return Priority; }
 	bool GetIsBlendable() const { return bIsBlendable; }
 
-	bool IsValid() const { return MaterialInterface != 0; }
+	bool IsValid() const { return Material != nullptr; }
 
 private:
-	UMaterialInterface* MaterialInterface;
+	IMaterial* Material;
 
-	/** if MaterialInterface is an MID, needed for GetMID(). */
-	bool bIsMID;
+	/** Material as a MID when the node was built from one, for GetMID(); null otherwise. */
+	UMaterialInstanceDynamic* MID;
 
 	EBlendableLocation Location;
 

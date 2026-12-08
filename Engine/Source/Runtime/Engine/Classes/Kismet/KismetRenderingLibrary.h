@@ -12,6 +12,7 @@
 #include "Camera/CameraTypes.h"
 #include "KismetRenderingLibrary.generated.h"
 
+class IMaterial;
 class UCanvas;
 class UMaterialInterface;
 class UTexture2D;
@@ -80,6 +81,13 @@ class UKismetRenderingLibrary : public UBlueprintFunctionLibrary
 	 */
 	UFUNCTION(BlueprintCallable, Category="Rendering", meta=(Keywords="DrawMaterialToRenderTarget", WorldContext="WorldContextObject", UnsafeDuringActorConstruction="true"))
 	static ENGINE_API void DrawMaterialToRenderTarget(UObject* WorldContextObject, UTextureRenderTarget2D* TextureRenderTarget, UMaterialInterface* Material);
+
+	/**
+	 * DrawMaterialToRenderTarget for any IMaterial, including one that is not a UMaterialInterface; DrawMaterialToRenderTarget
+	 * calls this. Kept separate rather than overloading it: with an IMaterial* overload, existing calls passing nullptr
+	 * would be ambiguous. Draws nothing, without a warning, while the material's GetSourceAsset() is null.
+	 */
+	static ENGINE_API void DrawRuntimeMaterialToRenderTarget(UObject* WorldContextObject, UTextureRenderTarget2D* TextureRenderTarget, IMaterial* Material);
 
 	/**
 	* Creates a new Static Texture from a Render Target 2D.

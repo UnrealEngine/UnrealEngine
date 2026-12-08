@@ -28,8 +28,10 @@ using FHashedMaterialParameterInfo = FMemoryImageMaterialParameterInfo;
  * UMaterialInterface implements this; the point of separating it out is that an implementation which
  * isn't a UMaterialInterface can still be rendered.
  *
- * GetRenderProxy() is the only member the render thread may call, and it has to be re-queried per draw
- * instead of cached: cached draw data holds the IMaterial, not the proxy.
+ * The render thread may call only GetRenderProxy(), GetSourceAsset() (scene proxies read their sections' asset
+ * properties from it, for example FStaticMeshSceneProxy::GetMaterialTextureScales) and GetUObject() (for names in log
+ * messages). The render proxy has to be re-queried per draw instead of cached: cached draw data holds the IMaterial,
+ * not the proxy.
  *
  * Pointers are non-owning. Implementers are UObjects (GetUObject()), and a storing site keeps the object
  * alive the same way it would a UMaterialInterface*.
@@ -112,8 +114,9 @@ public:
 	virtual bool IsWritable() const = 0;
 
 	/**
-	 * Called by UMeshComponent when this material starts or stops overriding one of its slots through OverrideMaterials,
-	 * once the component has begun play; Owner is the component's owner. UMaterialInterface overrides both.
+	 * Called by UMeshComponent when this material starts or stops overriding one of its slots (through OverrideMaterials or
+	 * RuntimeOverrideMaterialObjects), once the component has begun play; Owner is the component's owner. Calls are balanced per
+	 * slot. UMaterialInterface overrides both.
 	 */
 	virtual void OnAssignedAsOverride(const UObject* Owner) = 0;
 	virtual void OnRemovedAsOverride(const UObject* Owner) = 0;

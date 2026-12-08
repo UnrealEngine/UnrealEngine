@@ -10,6 +10,7 @@
 #include "CanvasTypes.h"
 #include "Canvas.generated.h"
 
+class IMaterial;
 class UMaterialInterface;
 class UReporterGraph;
 class UTexture;
@@ -571,6 +572,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category=Canvas, meta=(DisplayName="Draw Material", ScriptName="DrawMaterial"))
 	ENGINE_API void K2_DrawMaterial(UMaterialInterface* RenderMaterial, FVector2D ScreenPosition, FVector2D ScreenSize, FVector2D CoordinatePosition, FVector2D CoordinateSize=FVector2D::UnitVector, float Rotation=0.f, FVector2D PivotPoint=FVector2D(0.5f,0.5f));
+
+	/**
+	 * K2_DrawMaterial for any IMaterial, including one that is not a UMaterialInterface; K2_DrawMaterial calls this. Kept
+	 * separate from K2_DrawMaterial rather than overloading it: with an IMaterial* overload, existing calls such as
+	 * K2_DrawMaterial(nullptr, ...) would be ambiguous. Draws nothing while the material's GetSourceAsset() is null.
+	 */
+	ENGINE_API void DrawRuntimeMaterial(IMaterial* RenderMaterial, FVector2D ScreenPosition, FVector2D ScreenSize, FVector2D CoordinatePosition, FVector2D CoordinateSize=FVector2D::UnitVector, float Rotation=0.f, FVector2D PivotPoint=FVector2D(0.5f,0.5f));
 
 	/**
 	 * Draws text on the Canvas.

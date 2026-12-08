@@ -2236,14 +2236,22 @@ void UCanvas::K2_DrawTexture(UTexture* RenderTexture, FVector2D ScreenPosition, 
 
 void UCanvas::K2_DrawMaterial(UMaterialInterface* RenderMaterial, FVector2D ScreenPosition, FVector2D ScreenSize, FVector2D CoordinatePosition, FVector2D CoordinateSize, float Rotation, FVector2D PivotPoint)
 {
-	if (RenderMaterial 
+	DrawRuntimeMaterial(RenderMaterial, ScreenPosition, ScreenSize, CoordinatePosition, CoordinateSize, Rotation, PivotPoint);
+}
+
+void UCanvas::DrawRuntimeMaterial(IMaterial* RenderMaterial, FVector2D ScreenPosition, FVector2D ScreenSize, FVector2D CoordinatePosition, FVector2D CoordinateSize, float Rotation, FVector2D PivotPoint)
+{
+	// Shader completeness and PSOs depend on the asset, so EnsureIsComplete and PrecachePSOs are called on GetSourceAsset()
+	// (a UMaterialInterface returns itself); the tile draws RenderMaterial's own render proxy, which carries its parameter values.
+	UMaterialInterface* MaterialAsset = RenderMaterial ? RenderMaterial->GetSourceAsset() : nullptr;
+	if (MaterialAsset
 		&& ScreenSize.X > 0.0f 
 		&& ScreenSize.Y > 0.0f 
 		// Canvas can be NULL if the user tried to draw after EndDrawCanvasToRenderTarget
 		&& Canvas)
 	{
 		// This is a user-facing function, so we'd rather make sure that shaders are ready by the time we render, in order to ensure we don't draw with a fallback material :
-		RenderMaterial->EnsureIsComplete();
+		MaterialAsset->EnsureIsComplete();
 
 		// TODO: need to pass a correct vertex declaration for non-MVF platforms
 		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
@@ -2252,7 +2260,7 @@ void UCanvas::K2_DrawMaterial(UMaterialInterface* RenderMaterial, FVector2D Scre
 			FPSOPrecacheParams PSOPrecacheParams;
 			PSOPrecacheParams.bCanvasMaterial = true;
 			PSOPrecacheParams.BasePassPixelFormat = (Canvas->GetRenderTarget() && Canvas->GetRenderTarget()->GetRenderTargetTexture()) ? Canvas->GetRenderTarget()->GetRenderTargetTexture()->GetDesc().Format : PF_Unknown;
-			RenderMaterial->PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
+			MaterialAsset->PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
 		}
 
 		FCanvasTileItem TileItem(ScreenPosition, RenderMaterial->GetRenderProxy(), ScreenSize, CoordinatePosition, CoordinatePosition + CoordinateSize);

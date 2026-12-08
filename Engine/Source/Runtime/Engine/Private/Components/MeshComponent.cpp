@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/MeshComponent.h"
+#include "Materials/IMaterial.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
 #include "Engine/MaterialOverlayHelper.h"
@@ -64,9 +65,26 @@ void UMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Materia
 {
 	if (ElementIndex >= 0)
 	{
+		// A runtime override renders instead of OverrideMaterials, so an assignment through SetMaterial replaces it;
+		// otherwise the assigned material would never render.
+		const bool bClearedRuntimeOverride = RuntimeOverrideMaterialObjects.IsValidIndex(ElementIndex) && RuntimeOverrideMaterialObjects[ElementIndex] != nullptr;
+		if (bClearedRuntimeOverride)
+		{
+			IMaterial* ClearedRuntimeOverride = IMaterial::FromObject(RuntimeOverrideMaterialObjects[ElementIndex]);
+			RuntimeOverrideMaterialObjects[ElementIndex] = nullptr;
+			if (ClearedRuntimeOverride && HasBegunPlay())
+			{
+				ClearedRuntimeOverride->OnRemovedAsOverride(GetOwner());
+			}
+		}
+
 		if (OverrideMaterials.IsValidIndex(ElementIndex) && (OverrideMaterials[ElementIndex] == Material))
 		{
-			// Do nothing, the material is already set
+			// The material is already set; only the cleared runtime override changes the effective material.
+			if (bClearedRuntimeOverride)
+			{
+				UpdateForRuntimeOverrideChange();
+			}
 		}
 		else
 		{
@@ -86,6 +104,13 @@ void UMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Materia
 					MarkCachedMaterialParameterNameIndicesDirty();
 				}
 			}	
+
+			// The MID-parent check above compares Material with OverrideMaterials, but the cached material parameter names were
+			// built from the cleared runtime override's source asset.
+			if (bClearedRuntimeOverride)
+			{
+				MarkCachedMaterialParameterNameIndicesDirty();
+			}
 
 			if (HasBegunPlay())
 			{
@@ -139,6 +164,76 @@ void UMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Materia
 #endif
 		}
 	}
+}
+
+void UMeshComponent::SetRuntimeOverrideMaterial(int32 ElementIndex, IMaterial* Material)
+{
+	if (ElementIndex < 0)
+	{
+		return;
+	}
+
+	if (Material && !ensureMsgf(RendersRuntimeOverrideMaterials(), TEXT("%s does not render runtime override materials."), *GetPathName()))
+	{
+		return;
+	}
+
+	UObject* MaterialObject = Material ? Material->GetUObject() : nullptr;
+	const bool bSlotHasEntry = RuntimeOverrideMaterialObjects.IsValidIndex(ElementIndex);
+	if ((bSlotHasEntry && RuntimeOverrideMaterialObjects[ElementIndex] == MaterialObject) || (!bSlotHasEntry && !MaterialObject))
+	{
+		return;
+	}
+
+	if (RuntimeOverrideMaterialObjects.Num() <= ElementIndex)
+	{
+		RuntimeOverrideMaterialObjects.AddZeroed(ElementIndex + 1 - RuntimeOverrideMaterialObjects.Num());
+	}
+
+	IMaterial* PreviousRuntimeOverride = IMaterial::FromObject(RuntimeOverrideMaterialObjects[ElementIndex]);
+	RuntimeOverrideMaterialObjects[ElementIndex] = MaterialObject;
+	if (MaterialObject)
+	{
+		// As in SetMaterial: GC does not trace a clustered component's references, only its cluster's mutable objects.
+		MaterialObject->AddToCluster(this, true);
+	}
+	if (HasBegunPlay())
+	{
+		if (PreviousRuntimeOverride)
+		{
+			PreviousRuntimeOverride->OnRemovedAsOverride(GetOwner());
+		}
+		if (Material)
+		{
+			Material->OnAssignedAsOverride(GetOwner());
+		}
+	}
+
+	UpdateForRuntimeOverrideChange();
+}
+
+void UMeshComponent::UpdateForRuntimeOverrideChange()
+{
+	MarkCachedMaterialParameterNameIndicesDirty();
+
+	PrecachePSOs();
+
+	MarkRenderStateDirty();
+	if (!IsIgnoreStreamingManagerUpdate() && OwnerLevelHasRegisteredStaticComponentsInStreamingManager(GetOwner()))
+	{
+		IStreamingManager::Get().NotifyPrimitiveUpdated_Concurrent(this);
+	}
+
+	FBodyInstance* BodyInst = GetBodyInstance();
+	if (BodyInst && BodyInst->IsValidBodyInstance())
+	{
+		BodyInst->UpdatePhysicalMaterials();
+	}
+}
+
+IMaterial* UMeshComponent::GetRuntimeOverrideMaterial(int32 ElementIndex) const
+{
+	return RuntimeOverrideMaterialObjects.IsValidIndex(ElementIndex) ? IMaterial::FromObject(RuntimeOverrideMaterialObjects[ElementIndex]) : nullptr;
 }
 
 void UMeshComponent::SetMaterialByName(FName MaterialSlotName, UMaterialInterface* Material)
@@ -265,6 +360,31 @@ void UMeshComponent::EmptyOverrideMaterials()
 		bRefresh = true;
 	}
 
+	if (RuntimeOverrideMaterialObjects.Num())
+	{
+		if (HasBegunPlay())
+		{
+			for (const TObjectPtr<UObject>& RuntimeOverrideObject : RuntimeOverrideMaterialObjects)
+			{
+				if (IMaterial* RuntimeOverride = IMaterial::FromObject(RuntimeOverrideObject))
+				{
+					RuntimeOverride->OnRemovedAsOverride(GetOwner());
+				}
+			}
+		}
+
+		RuntimeOverrideMaterialObjects.Reset();
+		bRefresh = true;
+
+		// As in UpdateForRuntimeOverrideChange: the body's physical materials come from the slots' materials, which
+		// included the runtime overrides.
+		FBodyInstance* BodyInst = GetBodyInstance();
+		if (BodyInst && BodyInst->IsValidBodyInstance())
+		{
+			BodyInst->UpdatePhysicalMaterials();
+		}
+	}
+
 	//Empty the material slot overlay material array
 	//Those are hook to the material list like the override materials
 	if (MaterialSlotsOverlayMaterial.Num())
@@ -310,6 +430,14 @@ void UMeshComponent::BeginPlay()
 			MatInterface->OnAssignedAsOverride(GetOwner());
 		}
 	}
+
+	for (const TObjectPtr<UObject>& RuntimeOverrideObject : RuntimeOverrideMaterialObjects)
+	{
+		if (IMaterial* RuntimeOverride = IMaterial::FromObject(RuntimeOverrideObject))
+		{
+			RuntimeOverride->OnAssignedAsOverride(GetOwner());
+		}
+	}
 }
 
 void UMeshComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -319,6 +447,14 @@ void UMeshComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
 		{
 			MatInterface->OnRemovedAsOverride(GetOwner());
+		}
+	}
+
+	for (const TObjectPtr<UObject>& RuntimeOverrideObject : RuntimeOverrideMaterialObjects)
+	{
+		if (IMaterial* RuntimeOverride = IMaterial::FromObject(RuntimeOverrideObject))
+		{
+			RuntimeOverride->OnRemovedAsOverride(GetOwner());
 		}
 	}
 
@@ -594,7 +730,7 @@ TArray<class UMaterialInterface*> UMeshComponent::GetMaterials() const
 }
 
 void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
-												, const TFunction<void(UMaterialInstanceDynamic* DynamicMaterial)>& SetParameterFunction
+												, const TFunction<void(IMaterial* WritableMaterial)>& SetParameterFunction
 												, const TFunction<const TArray<int32>& (const FMaterialParameterCache* ParameterCache)>& GetMaterialIndicesFromCacheFunction)
 {
 	bool bDynamicSlotOverlayMaterialCreated = false;
@@ -603,12 +739,20 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
 	GetMaterialSlotsOverlayMaterial(RetrievedMaterialSlotsOverlayMaterials);
 	MaterialSlotsOverlayMaterial.SetNum(RetrievedMaterialSlotsOverlayMaterials.Num());
 
-	auto CreateMaterialInstanceDynamic = [this](UMaterialInterface* MaterialInterface, int32 MaterialIndex)
+	auto CreateMaterialInstanceDynamic = [this](UMaterialInterface* MaterialInterface, int32 MaterialIndex) -> IMaterial*
 		{
+			// A writable runtime override renders instead of MaterialInterface. CreateAndSetMaterialInstanceDynamic would
+			// create a MID of the override's source asset, without the override's own parameter values, and its SetMaterial
+			// call would clear the runtime override.
+			IMaterial* RuntimeOverride = GetRuntimeOverrideMaterial(MaterialIndex);
+			if (RuntimeOverride && RuntimeOverride->IsWritable())
+			{
+				return RuntimeOverride;
+			}
 			return CreateAndSetMaterialInstanceDynamic(MaterialIndex);
 		};
 
-	auto CreateMaterialSlotsOverlayMaterialInstanceDynamic = [this, &bDynamicSlotOverlayMaterialCreated](UMaterialInterface* MaterialInterface, int32 MaterialIndex)
+	auto CreateMaterialSlotsOverlayMaterialInstanceDynamic = [this, &bDynamicSlotOverlayMaterialCreated](UMaterialInterface* MaterialInterface, int32 MaterialIndex) -> IMaterial*
 		{
 			bDynamicSlotOverlayMaterialCreated = true;
 
@@ -618,11 +762,23 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
 			return DynamicMaterial;
 		};
 
+	// A writable runtime override whose source asset has not resolved has no parameter info yet: GetMaterial reports no
+	// material for its slot, so neither path below reaches it. It takes the write anyway; what a write before resolution
+	// does is up to the implementer (verse::material keeps it for when its asset resolves).
+	for (int32 MaterialIndex = 0; MaterialIndex < RuntimeOverrideMaterialObjects.Num(); ++MaterialIndex)
+	{
+		IMaterial* RuntimeOverride = GetRuntimeOverrideMaterial(MaterialIndex);
+		if (RuntimeOverride && RuntimeOverride->IsWritable() && !RuntimeOverride->GetSourceAsset())
+		{
+			SetParameterFunction(RuntimeOverride);
+		}
+	}
+
 	if (!bEnableMaterialParameterCaching)
 	{
 		auto SetParameterValueOnMaterials_Internal = [&SetParameterFunction]
 			(const TArray<UMaterialInterface*>& MaterialInterfaces
-			, const TFunction<UMaterialInstanceDynamic*(UMaterialInterface* MaterialInterface, int32 MaterialIndex)>& CreateDynamicMaterialInstanceFunction
+			, const TFunction<IMaterial*(UMaterialInterface* MaterialInterface, int32 MaterialIndex)>& CreateDynamicMaterialInstanceFunction
 			)
 			{
 				for (int32 MaterialIndex = 0; MaterialIndex < MaterialInterfaces.Num(); ++MaterialIndex)
@@ -630,12 +786,12 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
 					UMaterialInterface* MaterialInterface = MaterialInterfaces[MaterialIndex];
 					if (MaterialInterface)
 					{
-						UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(MaterialInterface);
-						if (!DynamicMaterial)
+						IMaterial* WritableMaterial = Cast<UMaterialInstanceDynamic>(MaterialInterface);
+						if (!WritableMaterial)
 						{
-							DynamicMaterial = CreateDynamicMaterialInstanceFunction(MaterialInterface, MaterialIndex);
+							WritableMaterial = CreateDynamicMaterialInstanceFunction(MaterialInterface, MaterialIndex);
 						}
-						SetParameterFunction(DynamicMaterial);
+						SetParameterFunction(WritableMaterial);
 					}
 				}
 			};
@@ -656,7 +812,7 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
 		auto SetParameterValueOnMaterials_Internal = [&SetParameterFunction, &GetMaterialIndicesFromCacheFunction, ParameterName, this]
 			(FMaterialParameterCache* ParameterCache
 			, const TFunction<UMaterialInterface*(int32 MaterialIndex)>& GetMaterialFunction
-			, const TFunction<UMaterialInstanceDynamic* (UMaterialInterface* MaterialInterface, int32 MaterialIndex)>& CreateDynamicMaterialInstanceFunction
+			, const TFunction<IMaterial* (UMaterialInterface* MaterialInterface, int32 MaterialIndex)>& CreateDynamicMaterialInstanceFunction
 			)
 			{
 				if (ParameterCache != nullptr)
@@ -668,12 +824,12 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
 						UMaterialInterface* MaterialInterface = GetMaterialFunction(MaterialIndex);
 						if (MaterialInterface)
 						{
-							UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(MaterialInterface);
-							if (!DynamicMaterial)
+							IMaterial* WritableMaterial = Cast<UMaterialInstanceDynamic>(MaterialInterface);
+							if (!WritableMaterial)
 							{
-								DynamicMaterial = CreateDynamicMaterialInstanceFunction(MaterialInterface, MaterialIndex);
+								WritableMaterial = CreateDynamicMaterialInstanceFunction(MaterialInterface, MaterialIndex);
 							}
-							SetParameterFunction(DynamicMaterial);
+							SetParameterFunction(WritableMaterial);
 						}
 					}
 				}
@@ -697,7 +853,7 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
 void UMeshComponent::SetScalarParameterValueOnMaterials(const FName ParameterName, const float ParameterValue)
 {
 	SetParameterValueOnMaterials(ParameterName
-								, [ParameterName, ParameterValue](UMaterialInstanceDynamic* DynamicMaterial) { DynamicMaterial->SetScalarParameterValue(ParameterName, ParameterValue); }
+								, [ParameterName, ParameterValue](IMaterial* WritableMaterial) { WritableMaterial->SetScalarParameterValue(ParameterName, ParameterValue); }
 								, [](const FMaterialParameterCache* ParameterCache) -> const TArray<int32>& { return ParameterCache->ScalarParameterMaterialIndices; });
 }
 
@@ -709,7 +865,7 @@ void UMeshComponent::SetVectorParameterValueOnMaterials(const FName ParameterNam
 void UMeshComponent::SetColorParameterValueOnMaterials(const FName ParameterName, const FLinearColor ParameterValue)
 {
 	SetParameterValueOnMaterials(ParameterName
-								, [ParameterName, ParameterValue](UMaterialInstanceDynamic* DynamicMaterial) { DynamicMaterial->SetVectorParameterValue(ParameterName, ParameterValue); }
+								, [ParameterName, ParameterValue](IMaterial* WritableMaterial) { WritableMaterial->SetVectorParameterValue(ParameterName, ParameterValue); }
 								, [](const FMaterialParameterCache* ParameterCache) -> const TArray<int32>& { return ParameterCache->VectorParameterMaterialIndices; });
 }
 

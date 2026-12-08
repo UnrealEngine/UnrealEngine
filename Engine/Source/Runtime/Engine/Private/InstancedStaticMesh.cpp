@@ -4413,7 +4413,8 @@ bool UInstancedStaticMeshComponent::GetMaterialStreamingData(int32 MaterialIndex
 	// Same thing as StaticMesh but we take the full bounds to cover the instances.
 	if (GetStaticMesh())
 	{
-		MaterialData.Material = GetMaterial(MaterialIndex);
+		// The IMaterial the slot renders, as in UStaticMeshComponent::GetMaterialStreamingData.
+		MaterialData.Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex);
 		MaterialData.UVChannelData = GetStaticMesh()->GetUVChannelData(MaterialIndex);
 		MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
 	}

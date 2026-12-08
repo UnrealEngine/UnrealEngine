@@ -8,6 +8,7 @@
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "FinalPostProcessSettings.h"
+#include "Materials/IMaterial.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
@@ -51,10 +52,16 @@ namespace UE::PostProcessRenderInputs::Private
 		return MaterialInheritance.MaterialInstances.Contains(PreviewBlendable);
 	}
 
-	static FPostProcessMaterialRenderInput CaptureMaterial(const UMaterialInterface* MaterialInterface, const UObject* PreviewBlendable = nullptr)
+	/**
+	 * Material may be any IMaterial, including a runtime material that is not a UMaterialInterface. MaterialProxy is its
+	 * GetRenderProxy(), so its own parameter values are drawn; the blendable location, blend mode and other asset
+	 * properties come from its GetSourceAsset(). Captures nothing while GetSourceAsset() is null.
+	 */
+	static FPostProcessMaterialRenderInput CaptureMaterial(const IMaterial* Material, const UObject* PreviewBlendable = nullptr)
 	{
 		FPostProcessMaterialRenderInput Input;
 
+		const UMaterialInterface* MaterialInterface = Material ? Material->GetSourceAsset() : nullptr;
 		if (!MaterialInterface)
 		{
 			return Input;
@@ -63,9 +70,9 @@ namespace UE::PostProcessRenderInputs::Private
 		{
 			// Captured with no dependent to refresh it: a proxy-less material instance materializes instead of handing out its parent's proxy.
 			UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
-			Input.MaterialProxy = MaterialInterface->GetRenderProxy();
+			Input.MaterialProxy = Material->GetRenderProxy();
 		}
-		Input.Name = MaterialInterface->GetFName();
+		Input.Name = Material->GetUObject()->GetFName();
 		Input.Location = MaterialInterface->GetBlendableLocation(MaterialInterface->GetMaterial());
 		Input.BlendMode = MaterialInterface->GetBlendMode();
 		Input.bIsPostProcessMaterial = MaterialInterface->IsPostProcessMaterial();
@@ -88,7 +95,8 @@ namespace UE::PostProcessRenderInputs::Private
 		FBlendableEntry* Iterator = nullptr;
 		while (const FPostProcessMaterialNode* Node = Settings.BlendableManager.IterateBlendables<FPostProcessMaterialNode>(Iterator))
 		{
-			if (Node->IsValid())
+			// A runtime material whose asset has not resolved has no domain or location yet; it is captured once it resolves.
+			if (Node->IsValid() && Node->GetMaterial()->GetSourceAsset())
 			{
 				Nodes.Add(Node);
 			}
@@ -108,7 +116,7 @@ namespace UE::PostProcessRenderInputs::Private
 		OutInputs.Materials.Reserve(Nodes.Num());
 		for (const FPostProcessMaterialNode* Node : Nodes)
 		{
-			FPostProcessMaterialRenderInput& Material = OutInputs.Materials.Add_GetRef(CaptureMaterial(Node->GetMaterialInterface(), PreviewBlendable));
+			FPostProcessMaterialRenderInput& Material = OutInputs.Materials.Add_GetRef(CaptureMaterial(Node->GetMaterial(), PreviewBlendable));
 			Material.Location = Node->GetLocation();
 		}
 	}

@@ -170,6 +170,11 @@ void UKismetRenderingLibrary::ResizeRenderTarget2D(UTextureRenderTarget2D* Textu
 
 void UKismetRenderingLibrary::DrawMaterialToRenderTarget(UObject* WorldContextObject, UTextureRenderTarget2D* TextureRenderTarget, UMaterialInterface* Material)
 {
+	DrawRuntimeMaterialToRenderTarget(WorldContextObject, TextureRenderTarget, Material);
+}
+
+void UKismetRenderingLibrary::DrawRuntimeMaterialToRenderTarget(UObject* WorldContextObject, UTextureRenderTarget2D* TextureRenderTarget, IMaterial* Material)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(DrawMaterialToRenderTarget);
 
 	if (!FApp::CanEverRender())
@@ -196,10 +201,15 @@ void UKismetRenderingLibrary::DrawMaterialToRenderTarget(UObject* WorldContextOb
 	{
 		FMessageLog("Blueprint").Warning(FText::Format(LOCTEXT("DrawMaterialToRenderTarget_ReleasedTextureRenderTarget", "DrawMaterialToRenderTarget[{0}]: render target has been released."), FText::FromString(GetPathNameSafe(WorldContextObject))));
 	}
+	else if (!Material->GetSourceAsset())
+	{
+		// A runtime material whose source asset has not resolved draws nothing (UCanvas::DrawRuntimeMaterial), so the render
+		// target is left as it is rather than updated and its mips regenerated.
+	}
 	else
 	{
 		// This is a user-facing function, so we'd rather make sure that shaders are ready by the time we render, in order to ensure we don't draw with a fallback material :
-		Material->EnsureIsComplete();
+		Material->GetSourceAsset()->EnsureIsComplete();
 
 		World->FlushDeferredParameterCollectionInstanceUpdates();
 
@@ -224,7 +234,7 @@ void UKismetRenderingLibrary::DrawMaterialToRenderTarget(UObject* WorldContextOb
 					RenderTargetResource->FlushDeferredResourceUpdate(RHICmdList);
 				});
 
-			Canvas->K2_DrawMaterial(Material, FVector2D(0, 0), FVector2D(TextureRenderTarget->SizeX, TextureRenderTarget->SizeY), FVector2D(0, 0));
+			Canvas->DrawRuntimeMaterial(Material, FVector2D(0, 0), FVector2D(TextureRenderTarget->SizeX, TextureRenderTarget->SizeY), FVector2D(0, 0));
 
 			RenderCanvas.Flush_GameThread();
 			Canvas->Canvas = nullptr;

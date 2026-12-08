@@ -29,6 +29,12 @@ concept HasOverridesMaterialsMember = requires(T t)
 };
 
 template<typename T>
+concept HasRuntimeOverrideMaterialObjectsMember = requires(T t)
+{
+	t.RuntimeOverrideMaterialObjects;
+};
+
+template<typename T>
 concept HasNavAreaClassOverrideMembers = requires(const T& t)
 {
 	t.HasOverrideNavAreaClass();
@@ -80,10 +86,24 @@ public:
 	template<class T, bool bAssumeRenderDataIsReady = false>
 	static FPrimitiveSceneProxy* CreateSceneProxy(T& Component, FStaticMeshComponentHelper::ESceneProxyCreationError* OutError = nullptr);
 
-	// Components store overrides as TObjectPtr<UMaterialInterface>, scene proxy descs as IMaterial*. Null = no override.
+	// Components store overrides in RuntimeOverrideMaterialObjects (checked first) and OverrideMaterials; scene proxy descs
+	// store IMaterial*. Null = no override.
 	template<class T>
 	static IMaterial* GetOverrideMaterial(const T& Component, int32 MaterialIndex)
 	{
+		// A non-null RuntimeOverrideMaterialObjects entry replaces OverrideMaterials for that slot. Checked with a
+		// concept because not every type used with this helper has the member.
+		if constexpr (HasRuntimeOverrideMaterialObjectsMember<std::remove_reference_t<T>>)
+		{
+			if (Component.RuntimeOverrideMaterialObjects.IsValidIndex(MaterialIndex))
+			{
+				if (IMaterial* RuntimeMaterial = IMaterial::FromObject(Component.RuntimeOverrideMaterialObjects[MaterialIndex]))
+				{
+					return RuntimeMaterial;
+				}
+			}
+		}
+
 		if constexpr (HasOverridesMaterialsMember<std::remove_reference_t<T>>)
 		{
 			if (Component.OverrideMaterials.IsValidIndex(MaterialIndex))
