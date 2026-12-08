@@ -234,7 +234,7 @@ void UCharacterEditAssemblyInteractiveTool::RefreshPropertiesFromHost()
 	// it back to the host, so overwriting it on every refresh would discard their choice.
 	if (Properties->CharacterName.IsNone())
 	{
-		Properties->CharacterName = FName{ *HostTool->CharacterName };
+		Properties->CharacterName = FName{ *HostTool->GetDefaultCharacterName() };
 	}
 
 	// The host owns the instance; this only points at it. Pipeline has no edit specifier, so there is no
@@ -326,24 +326,15 @@ void UCharacterEditAssemblyInteractiveTool::RunAssembly()
 		return;
 	}
 
-	// bUnpackAssets and UnpackPathMode are not user choices: this shell always writes the character out,
-	// and Absolute is the only mode the transient scratch Collection can resolve (see IsValidUnpackRoot).
-	// Only the destination is left for the user to pick.
-	//
-	// bPinCharacterSelections likewise: this shell assembles the one open character, so only the items
-	// its Instance selected belong in the output. A caller wanting the whole wardrobe can leave it clear.
-	UCharacterEditAssemblyTool::FRunPipelineParams RunParams;
-	RunParams.bPinCharacterSelections = true;
-	RunParams.bUnpackAssets = true;
-	RunParams.UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
-	RunParams.UnpackFolderPath = Properties->UnpackFolderPath.Path;
+	// The host tool's RunAssembly composes the run as scripts get it; only the destination and name are the user's.
+	UCharacterEditAssemblyTool::FRunAssemblyParams RunParams;
+	RunParams.Destination = Properties->UnpackFolderPath.Path;
 
 	// Left empty when the user cleared the field; the host resolves that back to the character's own name.
-	RunParams.CharacterNameOverride = Properties->CharacterName.IsNone() ? FString() : Properties->CharacterName.ToString();
+	RunParams.Name = Properties->CharacterName.IsNone() ? FString() : Properties->CharacterName.ToString();
 
-	// Asks the host for the build input rather than assembling one here: the struct is pipeline-specific
-	// and comes from the host's asset, neither of which this shell can see. Left unset when no host
-	// published an API -- fine for a pipeline that needs none, and Build's own problem otherwise.
+	// The build input comes from the API the host published for this panel, when it published one; otherwise the host
+	// tool asks its own source, if it has one.
 	if (IsValid(BuildInputAPI))
 	{
 		const UCharacterEditAssemblyBuildInputAPI::FBuildInputRequest Request =
@@ -351,23 +342,18 @@ void UCharacterEditAssemblyInteractiveTool::RunAssembly()
 			.AppearanceKey = Properties->Appearance,
 			.bBakeMaterials = Properties->bBakeMaterials && CanBakeAppearance(),
 		};
-		RunParams.BuildInput = BuildInputAPI->MakeBuildInput(Request);
+		// The reason goes to the run, which refuses with it, so the result and the toast report it.
+		RunParams.BuildInput = BuildInputAPI->MakeBuildInput(Request, RunParams.BuildInputFailureReason);
 	}
 	else
 	{
 		UE_LOGF(LogCharacterEditTools, Display,
-			"RunAssembly: no build-input API published for ToolName '%ls'; running with an empty build input",
+			"RunAssembly: no build-input API published for ToolName '%ls'; running with the host tool's build input, if it has one",
 			*ToolName.ToString());
 	}
 
-	// Mirrors RunPipeline's own fallback: an empty override means the host's character name, not a
-	// nameless one.
-	const FString DisplayedCharacterName = RunParams.CharacterNameOverride.IsEmpty() ? HostTool->CharacterName : RunParams.CharacterNameOverride;
+	const FString DisplayedCharacterName = RunParams.Name.IsEmpty() ? HostTool->GetDefaultCharacterName() : RunParams.Name;
 	const FText CharacterNameText = FText::FromString(DisplayedCharacterName);
-
-	// Recomputed rather than read back from the run: RunPipeline appends the character name on a
-	// throwaway Collection that is gone by the time completion fires. Keep in step with its UnpackFolderPath.
-	const FString DestinationFolder = UCharacterEditAssemblyTool::ResolveUnpackFolderPath(RunParams.UnpackFolderPath) / DisplayedCharacterName;
 
 	// Shared, and torn down by an explicit Destroy, not by this handle dying: a delegate copies its functor,
 	// so several copies exist and none going away alone reaches a zero refcount. FSlowTask has no
@@ -381,15 +367,13 @@ void UCharacterEditAssemblyInteractiveTool::RunAssembly()
 	SlowTask->MakeDialogDelayed(1.f);
 	SlowTask->EnterProgressFrame(1.f);
 
-	HostTool->RunPipeline(RunParams, UCharacterEditAssemblyTool::FOnRunPipelineComplete::CreateLambda(
-		[SlowTask, CharacterNameText, DestinationFolder](EMetaHumanBuildStatus Status)
+	HostTool->RunAssembly(RunParams, UCharacterEditAssemblyTool::FOnRunAssemblyComplete::CreateLambda(
+		[SlowTask, CharacterNameText](const FCharacterAssemblyResult& Result)
 		{
 			// Closes the dialog before the notification, so the toast doesn't surface behind it.
 			SlowTask->Destroy();
 
-			const bool bSucceeded = Status == EMetaHumanBuildStatus::Succeeded;
-			
-			UE::CharacterEditPipelineTools::Private::ShowRunAssemblyNotification(bSucceeded, CharacterNameText, DestinationFolder);
+			UE::CharacterEditPipelineTools::Private::ShowRunAssemblyNotification(Result.bSucceeded, CharacterNameText, Result.Folder);
 		}));
 }
 

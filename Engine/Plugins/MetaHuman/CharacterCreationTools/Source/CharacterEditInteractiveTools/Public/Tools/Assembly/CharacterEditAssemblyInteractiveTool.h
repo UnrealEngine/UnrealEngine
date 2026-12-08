@@ -144,7 +144,7 @@ public:
 	UPROPERTY()
 	TObjectPtr<UCharacterEditAssemblyTool> HostTool;
 
-	// The host's build-input source, resolved at Setup. Optional: empty build input if none is published.
+	// The host's build-input source, resolved at Setup. Optional: without one, the host tool uses its own source, if any.
 	UPROPERTY()
 	TObjectPtr<UCharacterEditAssemblyBuildInputAPI> BuildInputAPI;
 

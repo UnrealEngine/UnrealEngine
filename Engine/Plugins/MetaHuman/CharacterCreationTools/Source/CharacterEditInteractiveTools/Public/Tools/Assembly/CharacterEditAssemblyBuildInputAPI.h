@@ -22,7 +22,7 @@
  * knowledge, not something the pipeline-agnostic assembly tools can know.
  *
  * A host publishes an implementation into the context object store, where the assembly interactive tool
- * resolves it at Setup. Publishing is optional; without one, runs use an empty build input.
+ * resolves it at Setup. Publishing is optional; without one, the host tool's own build-input source, if any, is used.
  *
  * Also publishes the appearances it can build for, so the host's picker doesn't need to know what an
  * appearance is.
@@ -71,8 +71,21 @@ public:
 	 * Called once per run, right before the pipeline starts, on the game thread -- safe to do real work here
 	 * rather than cache a stale result.
 	 *
-	 * An unset return means no build input available; the run still proceeds, so log the reason on failure.
+	 * An unset return means no build input available; the run still proceeds, so log the reason on failure. Override
+	 * the overload that gives a reason as well, to have a run refused with it instead.
 	 */
 	virtual FInstancedStruct MakeBuildInput(const FBuildInputRequest& InRequest) const
 		PURE_VIRTUAL(UCharacterEditAssemblyBuildInputAPI::MakeBuildInput, return FInstancedStruct(););
+
+	/**
+	 * MakeBuildInput, also giving a user-facing reason when no build input can be made. A run whose build input comes
+	 * with a reason is refused with it, rather than started without one.
+	 *
+	 * The default gives no reason: it returns MakeBuildInput(InRequest) and leaves OutFailureReason empty.
+	 */
+	virtual FInstancedStruct MakeBuildInput(const FBuildInputRequest& InRequest, FText& OutFailureReason) const
+	{
+		OutFailureReason = FText::GetEmpty();
+		return MakeBuildInput(InRequest);
+	}
 };
