@@ -200,6 +200,23 @@ namespace UE::UAF::Tests::AdditiveSpace
 		return GetBone(Pose, BoneIndex).GetRotation().Equals(Expected, AdditiveSpaceTolerance);
 	}
 
+	// The additive identity has a zero scale, so applying it leaves the scale of the base unchanged.
+	bool IsAdditiveIdentity(const FPoseValueBundle& Pose)
+	{
+		const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose.FindBoneTransforms();
+		REQUIRE(BoneTransforms != nullptr);
+
+		const FTransform AdditiveIdentity(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector);
+		for (FAttributeSetIndex BoneIndex(0); BoneIndex < BoneTransforms->Num(); ++BoneIndex)
+		{
+			if (!AreTransformsEqual(BoneTransforms->GetValue(BoneIndex).Value, AdditiveIdentity))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	// Local space additive on the named set of the per-value fixture.
 	// It adds Value to the X translation of every bone, to every curve and to the unbound vector.
 	// Applied onto a pose of zeroes, each value then equals the weight it received.
@@ -549,6 +566,97 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.MismatchedNonLocalBaseSkipsAdditive", "[UAF][
 
 		CHECK(Output.Get().GetValueSpace() == FValueSpace(EMixedSpaceFlags::MeshRotation));
 		CHECK(IsRotationEqual(Output.Get(), Fixture.PelvisIndex, BasePelvisRotation));
+	}
+}
+
+// A base that holds values but has no space cannot convert, so the additive is skipped instead of converting it.
+TEST_CASE("FUAFApplyAdditiveAnimOp.BaseWithoutSpaceSkipsAdditive", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("must be in local space or in the rotation space of the additive"));
+
+	for (const EUAFAdditiveSpace Space : { EUAFAdditiveSpace::Mesh, EUAFAdditiveSpace::Root })
+	{
+		INFO("Space=" << static_cast<int32>(Space));
+
+		const FPoseValueBundleCoWRef Additive = Space == EUAFAdditiveSpace::Root ? Fixture.MakeRootSpaceAdditiveWithRootDelta() : Fixture.MakePelvisPitchAdditive(Space);
+
+		FPoseValueBundleStack BaseWithoutSpace = Fixture.MakeBasePose(FTransform::Identity);
+		BaseWithoutSpace.SetValueSpace(FValueSpace());
+
+		FUAFApplyAdditiveAnimOp ApplyOp;
+		const FPoseValueBundleCoWRef Output = Fixture.Run(ApplyOp,
+			FPoseValueBundleCoWRef::MakeFrom(MoveTemp(BaseWithoutSpace)), FPoseValueBundleCoWRef(Additive));
+
+		CHECK(Output.Get().GetValueSpace() == FValueSpace());
+		CHECK(IsRotationEqual(Output.Get(), Fixture.PelvisIndex, GetTestValues().PelvisLocal.GetRotation()));
+	}
+}
+
+// Mesh and root additives convert their inputs from local space.
+// An input in any other space gives the additive identity instead, including an input that holds values but has no space.
+TEST_CASE("FUAFMakeDynamicAdditiveAnimOp.InputThatCannotConvertGivesIdentity", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	const FAdditiveTestValues& Values = GetTestValues();
+
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("input is in ["));
+
+	const FValueSpace InvalidSpaces[] = { FValueSpace(), FValueSpace(EValueSpaceType::Component), FValueSpace(EMixedSpaceFlags::MeshRotation), FValueSpace(EMixedSpaceFlags::MeshScale) };
+
+	for (const EUAFAdditiveSpace Space : { EUAFAdditiveSpace::Mesh, EUAFAdditiveSpace::Root })
+	{
+		const FValueSpace ExpectedSpace = Space == EUAFAdditiveSpace::Root ? FValueSpace(EMixedSpaceFlags::RootRotation, true) : FValueSpace(EMixedSpaceFlags::MeshRotation, true);
+
+		for (const bool bInvalidInputIsBase : { true, false })
+		{
+			for (const FValueSpace& InvalidSpace : InvalidSpaces)
+			{
+				INFO("Space=" << static_cast<int32>(Space) << " InvalidInputIsBase=" << bInvalidInputIsBase << " InvalidSpace=" << TCHAR_TO_UTF8(*InvalidSpace.ToString()));
+
+				FPoseValueBundleStack Base = Fixture.MakeBasePose(FTransform::Identity);
+				FPoseValueBundleStack Source = Fixture.MakeLocalPose(FTransform::Identity, Values.PelvisSourceLocal, Values.SpineLocal);
+				(bInvalidInputIsBase ? Base : Source).SetValueSpace(InvalidSpace);
+
+				const FPoseValueBundleCoWRef Additive = Fixture.MakeAdditive(Space, MoveTemp(Base), MoveTemp(Source));
+
+				CHECK(Additive.Get().GetValueSpace() == ExpectedSpace);
+				CHECK(IsAdditiveIdentity(Additive.Get()));
+			}
+		}
+	}
+}
+
+// A local additive keeps the space of its base, so the base must be in local, mesh rotation or root rotation space.
+// A base in any other space gives the additive identity instead, including a base that holds values but has no space.
+TEST_CASE("FUAFMakeDynamicAdditiveAnimOp.LocalSpaceBaseThatCannotMakeAdditiveGivesIdentity", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	const FAdditiveTestValues& Values = GetTestValues();
+
+	FScopedExpectedAnimationLog ExpectedLog(TEXT("Base input is in ["));
+
+	for (const FValueSpace& InvalidSpace : { FValueSpace(), FValueSpace(EValueSpaceType::Component), FValueSpace(EMixedSpaceFlags::MeshScale) })
+	{
+		INFO("InvalidSpace=" << TCHAR_TO_UTF8(*InvalidSpace.ToString()));
+
+		FPoseValueBundleStack Base = Fixture.MakeBasePose(FTransform::Identity);
+		Base.SetValueSpace(InvalidSpace);
+
+		const FPoseValueBundleCoWRef Additive = Fixture.MakeAdditive(EUAFAdditiveSpace::Local,
+			MoveTemp(Base), Fixture.MakeLocalPose(FTransform::Identity, Values.PelvisSourceLocal, Values.SpineLocal));
+
+		CHECK(Additive.Get().GetValueSpace() == FValueSpace(EValueSpaceType::Local, true));
+		CHECK(IsAdditiveIdentity(Additive.Get()));
 	}
 }
 

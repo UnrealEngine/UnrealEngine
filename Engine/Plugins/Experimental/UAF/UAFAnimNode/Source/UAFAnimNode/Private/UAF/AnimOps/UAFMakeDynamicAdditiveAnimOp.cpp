@@ -42,6 +42,24 @@ namespace UE::UAF
 			break;
 		}
 
+		// Mesh and root additives convert both inputs from local space first.
+		// A local additive keeps the space of its base, and FMakeAdditiveSpace::Apply accepts only local, mesh rotation or root rotation space for it.
+		// A bundle that holds values can still have no space, and IsEmpty does not catch that.
+		const bool bConvertsInputs = AdditiveSpace != EUAFAdditiveSpace::Local;
+		const auto IsLocalSpace = [](const FValueSpace& Space)
+		{
+			return Space.GetType() == EValueSpaceType::Local || (Space.GetType() == EValueSpaceType::Mixed && Space.GetMixedSpaceFlags() == EMixedSpaceFlags::None);
+		};
+		const auto IsRotationSpace = [](const FValueSpace& Space)
+		{
+			return Space.GetType() == EValueSpaceType::Mixed
+				&& (Space.GetMixedSpaceFlags() == EMixedSpaceFlags::MeshRotation || Space.GetMixedSpaceFlags() == EMixedSpaceFlags::RootRotation);
+		};
+		const FValueSpace BaseSpace = BaseInput.Get().GetValueSpace();
+		const FValueSpace SourceSpace = SourceInput.Get().GetValueSpace();
+		const bool bIsBaseSpaceValid = IsLocalSpace(BaseSpace) || (!bConvertsInputs && IsRotationSpace(BaseSpace));
+		const bool bIsSourceSpaceValid = !bConvertsInputs || IsLocalSpace(SourceSpace);
+
 		bool bInvalidSetup = false;
 		if (BaseInput.Get().IsEmpty())
 		{
@@ -53,6 +71,12 @@ namespace UE::UAF
 			bInvalidSetup = true;
 			UE_LOGF(LogAnimation, Error, "FUAFMakeDynamicAdditiveAnimOp - Base input is additive. Expected non-additive base.");
 		}
+		else if (!bIsBaseSpaceValid)
+		{
+			bInvalidSetup = true;
+			UE_LOGF(LogAnimation, Error, "FUAFMakeDynamicAdditiveAnimOp - Base input is in [%ls] space. Expected %ls.",
+				*BaseSpace.ToString(), bConvertsInputs ? TEXT("local space") : TEXT("local, mesh rotation or root rotation space"));
+		}
 
 		if (SourceInput.Get().IsEmpty())
 		{
@@ -63,6 +87,11 @@ namespace UE::UAF
 		{
 			bInvalidSetup = true;
 			UE_LOGF(LogAnimation, Error, "FUAFMakeDynamicAdditiveAnimOp - Source input is additive. Expected non-additive Source.");
+		}
+		else if (!bIsSourceSpaceValid)
+		{
+			bInvalidSetup = true;
+			UE_LOGF(LogAnimation, Error, "FUAFMakeDynamicAdditiveAnimOp - Source input is in [%ls] space. Expected local space.", *SourceSpace.ToString());
 		}
 
 		if (bInvalidSetup)
