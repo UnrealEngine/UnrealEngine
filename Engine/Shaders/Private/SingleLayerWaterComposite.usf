@@ -15,6 +15,7 @@
 #include "SSRT/SSRTRayCast.ush"
 #include "SSRT/SSRTUtils.ush"
 #include "/Engine/Shared/SingleLayerWaterDefinitions.h"
+#include "SingleLayerWaterTileMask.ush"
 #define SINGLE_LAYER_WATER_USE_REFRACTION_MASK 0
 #include "SingleLayerWaterCommon.ush"
 
@@ -463,8 +464,7 @@ void WaterTileCatergorisationMarkCS(uint3 ThreadId : SV_DispatchThreadID, uint3 
 	if (bWriteTile)
 	{
 		// Set bit to indicate tile is occupied.
-		uint MaskLinearIndex = TiledViewRes.x * GroupId.y + GroupId.x;
-		InterlockedOr(TileMaskBufferOut[MaskLinearIndex / 32U], 1U << (MaskLinearIndex % 32U));
+		InterlockedOr(TileMaskBufferOut[GetSingleLayerWaterTileMaskWordIndex(GroupId.xy, TiledViewRes)], 1U << GetSingleLayerWaterTileMaskBitIndex(GroupId.xy));
 	}
 #endif
 
@@ -509,27 +509,10 @@ groupshared uint SharedGlobalClearTileOffset;
 
 bool IsDownsampledWaterTile(uint2 TileCoordinate)
 {
-	uint2 FullTileCoord00 = TileCoordinate * uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
-
-	for (uint OffsetY = 0; OffsetY < DOWNSAMPLE_FACTOR_Y; ++OffsetY)
-	{
-		for (uint OffsetX = 0; OffsetX < DOWNSAMPLE_FACTOR_X; ++OffsetX)
-		{
-			uint2 FullTileCoord = FullTileCoord00 + uint2(OffsetX, OffsetY);
-
-			if (all(FullTileCoord < FullTiledViewRes))
-			{
-				// Side by side tiles can be in different mask words, so each one reads its own.
-				uint MaskLinearIndex = FullTiledViewRes.x * FullTileCoord.y + FullTileCoord.x;
-				if ((TileMaskBuffer[MaskLinearIndex / 32u] & (1u << (MaskLinearIndex % 32u))) != 0)
-				{
-					return true;
-				}
-			}
-		}
-	}
-
-	return false;
+	// Downsample factors are 1 or 2, so the full resolution tiles of a downsampled tile share one mask word.
+	// No bounds test: the ones past FullTiledViewRes fall in the zeroed padding of the last block.
+	const uint2 DownsampleFactor = uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
+	return IsAnyWaterTileMarkedInAlignedGroup(TileMaskBuffer, FullTiledViewRes, TileCoordinate * DownsampleFactor, DownsampleFactor);
 }
 
 /**

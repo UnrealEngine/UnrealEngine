@@ -955,8 +955,9 @@ static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuild
 		FRDGBufferUAVRef DispatchDownsampledIndirectParametersBufferUAV = bNeedDownsample ? GraphBuilder.CreateUAV(Result.TiledReflection.DispatchDownsampledIndirectParametersBuffer) : nullptr;
 		FRDGBufferUAVRef DispatchDownsampledClearIndirectParametersBufferUAV = bNeedDownsample && bNeedClearTiles ? GraphBuilder.CreateUAV(Result.TiledReflection.DispatchDownsampledClearIndirectParametersBuffer) : nullptr;
 
-		// Allocate buffer with 1 bit / tile
-		Result.TileMaskBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::DivideAndRoundUp(Result.TiledViewRes.X * Result.TiledViewRes.Y, 32)), TEXT("SLW.TileMaskBuffer"));
+		// Allocate buffer with 1 bit / tile, one uint per block of SLW_TILE_MASK_BLOCK_SIZE_X x SLW_TILE_MASK_BLOCK_SIZE_Y tiles
+		const FIntPoint TileMaskSizeInWords = FIntPoint::DivideAndRoundUp(Result.TiledViewRes, FIntPoint(SLW_TILE_MASK_BLOCK_SIZE_X, SLW_TILE_MASK_BLOCK_SIZE_Y));
+		Result.TileMaskBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileMaskSizeInWords.X * TileMaskSizeInWords.Y), TEXT("SLW.TileMaskBuffer"));
 		FRDGBufferUAVRef TileMaskBufferUAV = GraphBuilder.CreateUAV(Result.TileMaskBuffer);
 		AddClearUAVPass(GraphBuilder, TileMaskBufferUAV, 0);
 

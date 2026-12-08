@@ -8,6 +8,7 @@
 
 #include "VirtualShadowMapPageMarking.ush"
 #include "/Engine/Shared/SingleLayerWaterDefinitions.h"
+#include "../SingleLayerWaterTileMask.ush"
 #include "../HairStrands/HairStrandsVisibilityCommonStruct.ush"
 #include "../Common.ush"
 #include "../WaveOpUtil.ush"
@@ -400,14 +401,14 @@ void GeneratePageFlagsFromPixels(
 
 			// Bit-scalarized version, must test rect
 			uint2 WaterTileMin = GroupId * PixelStride;
-			uint2 WaterTileMax = WaterTileMin + PixelStride;
+			// Clamp to the mask: past the right edge the block layout would read the next block row.
+			uint2 WaterTileMax = min(WaterTileMin + PixelStride, uint2(SingleLayerWaterTileViewRes));
 
 			for (uint WaterTileY = WaterTileMin.y; WaterTileY < WaterTileMax.y && !bIsWaterDepthValid; ++WaterTileY)
 			{
 				for (uint WaterTileX = WaterTileMin.x; WaterTileX < WaterTileMax.x; ++WaterTileX)
 				{
-					uint MaskLinearIndex = uint(SingleLayerWaterTileViewRes.x) * WaterTileY + WaterTileX;
-					if ((SingleLayerWaterTileMask[MaskLinearIndex / 32U] & (1U << (MaskLinearIndex % 32U))) != 0U)
+					if (IsSingleLayerWaterTileMarked(SingleLayerWaterTileMask, SingleLayerWaterTileViewRes, uint2(WaterTileX, WaterTileY)))
 					{
 						bIsWaterDepthValid = true;
 						break;

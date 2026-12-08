@@ -1,0 +1,38 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Shared/SingleLayerWaterDefinitions.h"
+
+uint GetSingleLayerWaterTileMaskWordIndex(uint2 TileCoord, uint2 TiledViewRes)
+{
+	const uint WordsPerBlockRow = (TiledViewRes.x + SLW_TILE_MASK_BLOCK_SIZE_X - 1U) / SLW_TILE_MASK_BLOCK_SIZE_X;
+	return (TileCoord.y / SLW_TILE_MASK_BLOCK_SIZE_Y) * WordsPerBlockRow + TileCoord.x / SLW_TILE_MASK_BLOCK_SIZE_X;
+}
+
+uint GetSingleLayerWaterTileMaskBitIndex(uint2 TileCoord)
+{
+	return (TileCoord.y % SLW_TILE_MASK_BLOCK_SIZE_Y) * SLW_TILE_MASK_BLOCK_SIZE_X + TileCoord.x % SLW_TILE_MASK_BLOCK_SIZE_X;
+}
+
+/**
+ * Returns true if any tile of the TileCount group starting at TileCoord is marked.
+ * The group must be inside one mask word: TileCount must divide the 8x4 block size and TileCoord must be a multiple of TileCount.
+ */
+bool IsAnyWaterTileMarkedInAlignedGroup(StructuredBuffer<uint> TileMask, uint2 TiledViewRes, uint2 TileCoord, uint2 TileCount)
+{
+	const uint RowBits = (1U << TileCount.x) - 1U;
+	uint GroupBits = 0;
+	for (uint Row = 0; Row < TileCount.y; ++Row)
+	{
+		GroupBits |= RowBits << (Row * SLW_TILE_MASK_BLOCK_SIZE_X);
+	}
+
+	const uint Word = TileMask[GetSingleLayerWaterTileMaskWordIndex(TileCoord, TiledViewRes)];
+	return (Word & (GroupBits << GetSingleLayerWaterTileMaskBitIndex(TileCoord))) != 0U;
+}
+
+bool IsSingleLayerWaterTileMarked(StructuredBuffer<uint> TileMask, uint2 TiledViewRes, uint2 TileCoord)
+{
+	return IsAnyWaterTileMarkedInAlignedGroup(TileMask, TiledViewRes, TileCoord, uint2(1, 1));
+}
