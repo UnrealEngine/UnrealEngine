@@ -984,12 +984,13 @@ void UE::SceneGraphEditorUIUtil::AddReplaceEntitySubMenu(FToolMenuSection& InSec
 	}
 
 	// Only entities with a parent can be replaced, and replacing an entity already replaces its descendants.
+	// A prefab's root entity (its class default object, as the Prefab Editor shows it) can't be replaced.
 	TSet<TNotNull<verse::entity*>> SelectedSet;
 	SelectedSet.Append(SelectedEntities);
 	TArray<TWeakObjectPtr<verse::entity>> EntitiesToReplace;
 	for (TNotNull<verse::entity*> Entity : SelectedEntities)
 	{
-		if (Entity->GetParentNative() && !SceneGraphEditorUIUtilLocals::HasAncestorInSet(Entity, SelectedSet))
+		if (Entity->GetParentNative() && !Entity->HasAnyFlags(RF_ClassDefaultObject) && !SceneGraphEditorUIUtilLocals::HasAncestorInSet(Entity, SelectedSet))
 		{
 			EntitiesToReplace.Add(Entity);
 		}

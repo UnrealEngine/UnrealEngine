@@ -2020,6 +2020,11 @@ TValueOrError<TNotNull<verse::entity*>, FText> UE::SceneGraphEditorUtil::Replace
 	{
 		Error = FText::FromString(TEXT("Entity has no parent entity to be replaced under."));
 	}
+	else if (Entity->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// The Prefab Editor places the prefab's class default object in its preview world as the root entity.
+		Error = FText::FromString(TEXT("Entity is a prefab's root entity."));
+	}
 	else if (!LevelEntityActor)
 	{
 		Error = FText::FromString(TEXT("Entity is not in a level with a LevelEntity actor."));

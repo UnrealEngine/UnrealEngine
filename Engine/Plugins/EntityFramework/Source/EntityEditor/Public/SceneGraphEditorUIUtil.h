@@ -101,8 +101,9 @@ namespace UE::SceneGraphEditorUIUtil
 
 	/**
 	 * Adds a "Replace With Prefab" submenu to InSection, listing the same entity types as the Add Entity submenu. Choosing a type
-	 * replaces every selected entity that has a parent with a new instance of that type, keeping the world transform of the
-	 * replaced entity (see UE::SceneGraphEditorUtil::ReplaceEntity). Prefabs derived from the selected prefabs are listed first.
+	 * replaces every selected entity that has a parent, other than a prefab's root entity, with a new instance of that type,
+	 * keeping the world transform of the replaced entity (see UE::SceneGraphEditorUtil::ReplaceEntity).
+	 * Prefabs derived from the selected prefabs are listed first.
 	 * Nothing is added if no selected entity can be replaced.
 	 * Must be called while the surface's verse editing scope is pushed, i.e. from the context menu fill; construct access
 	 * is resolved against that scope like the Add Entity submenu.

@@ -465,7 +465,7 @@ namespace UE::SceneGraphEditorUtil
 	 * of the replaced entity. Components, children and overrides of the replaced entity are discarded, as if the entity had
 	 * been deleted and a fresh instance added in its place.
 	 * Supports transactions, but does not start a transaction scope on its own.
-	 * @param Entity The entity to replace. Must have a parent.
+	 * @param Entity The entity to replace. Must have a parent, and must not be a prefab's root entity (a class default object).
 	 * @param NewClass The entity class (plain entity or prefab) to instantiate in its place.
 	 * @returns The new entity, or the reason the entity cannot be replaced.
 	 */
