@@ -107,6 +107,7 @@
 #include "BindableValue/UAFBindableOutputTypes.h"
 #include "BindableValue/UAFFunctionCallCustomization.h"
 #include "UAF/AbstractSkeleton/LabelBindingCustomization.h"
+#include "UAF/Viewport/ViewportSceneDescriptionCustomization.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "Editor.h"
 #include "AnimNextRigVMAsset.h"
@@ -332,6 +333,9 @@ void FAnimNextEditorModule::StartupModule()
 
 	PropertyModule.RegisterCustomClassLayout("UAFRigVMAssetEditorData",
 		FOnGetDetailCustomizationInstance::CreateStatic(&FUAFRigVMAssetEditorDataCustomization::MakeInstance));
+
+	PropertyModule.RegisterCustomClassLayout("UAFViewportSceneDescription",
+		FOnGetDetailCustomizationInstance::CreateStatic(&UE::UAF::Editor::FViewportSceneDescriptionCustomization::MakeInstance));
 
 	FSharedVariablesEntryCustomization::RegisterToolMenus();
 
@@ -800,6 +804,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
 		PropertyModule.UnregisterCustomClassLayout("UAFSharedVariablesEntry");
 		PropertyModule.UnregisterCustomClassLayout("UAFRigVMAssetEditorData");
+		PropertyModule.UnregisterCustomClassLayout("UAFViewportSceneDescription");
 
 		for (FName TypeName : GBindableTypeNames)
 		{

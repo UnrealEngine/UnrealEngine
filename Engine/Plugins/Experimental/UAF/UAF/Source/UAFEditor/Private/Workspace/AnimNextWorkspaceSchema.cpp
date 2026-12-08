@@ -8,6 +8,7 @@
 #include "IWorkspaceEditor.h"
 #include "Engine/PreviewMeshCollection.h"
 #include "Engine/SkeletalMesh.h"
+#include "Settings/UAFEditorProjectSettings.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorkspaceSchema)
@@ -40,10 +41,22 @@ void UAnimNextWorkspaceSchema::OnSaveWorkspaceState(TSharedRef<UE::Workspace::IW
 		State = EditorMode->State;
 	}
 
+	// Only an explicit pick is saved, so ignore any setup against project setting default values
 	if (const UUAFViewportSceneDescription* SceneDescription = Cast<UUAFViewportSceneDescription>(InWorkspaceEditor->GetSceneDescription()))
 	{
-		State.PreviewMesh = SceneDescription->SkeletalMesh;
-		State.AdditionalPreviewMeshes = SceneDescription->AdditionalMeshes;
+		const UUAFEditorProjectSettings* ProjectSettings = GetDefault<UUAFEditorProjectSettings>();
+
+		const TSoftObjectPtr<USkeletalMesh> PreviewMesh(SceneDescription->SkeletalMesh);
+		if (!State.PreviewMesh.IsNull() || PreviewMesh != ProjectSettings->DefaultPreviewMesh)
+		{
+			State.PreviewMesh = PreviewMesh;
+		}
+
+		const TSoftObjectPtr<UPreviewMeshCollection> AdditionalPreviewMeshes(SceneDescription->AdditionalMeshes);
+		if (!State.AdditionalPreviewMeshes.IsNull() || AdditionalPreviewMeshes != ProjectSettings->DefaultAdditionalPreviewMeshes)
+		{
+			State.AdditionalPreviewMeshes = AdditionalPreviewMeshes;
+		}
 	}
 
 	OutWorkspaceState = FInstancedStruct::Make(State);
@@ -54,25 +67,28 @@ void UAnimNextWorkspaceSchema::OnLoadWorkspaceState(TSharedRef< UE::Workspace::I
 	// Activate and set up our mode
 	InWorkspaceEditor->GetEditorModeManager().ActivateMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace);
 
-	UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(InWorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
-	if(EditorMode == nullptr)
+	FAnimNextWorkspaceState State;
+	if (const FAnimNextWorkspaceState* SavedState = InWorkspaceState.GetPtr<FAnimNextWorkspaceState>())
 	{
-		return;
+		State = *SavedState;
 	}
 
-	const FAnimNextWorkspaceState* State = InWorkspaceState.GetPtr<FAnimNextWorkspaceState>();
-	if(State == nullptr)
+	// Keeps the saved picks unfilled, so a save can tell a pick from a default
+	if (UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(InWorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace)))
 	{
-		return;
+		EditorMode->State = State;
 	}
-
-	EditorMode->State = *State;
 
 	// Created along with the toolkit's widgets, so already present here
 	if (UUAFViewportSceneDescription* SceneDescription = Cast<UUAFViewportSceneDescription>(InWorkspaceEditor->GetSceneDescription()))
 	{
-		SceneDescription->SkeletalMesh = State->PreviewMesh.LoadSynchronous();
-		SceneDescription->AdditionalMeshes = State->AdditionalPreviewMeshes.LoadSynchronous();
+		// The project defaults only fill an unset mesh; a mesh picked in an earlier session wins
+		const UUAFEditorProjectSettings* ProjectSettings = GetDefault<UUAFEditorProjectSettings>();
+		const TSoftObjectPtr<USkeletalMesh> PreviewMesh = State.PreviewMesh.IsNull() ? ProjectSettings->DefaultPreviewMesh : State.PreviewMesh;
+		const TSoftObjectPtr<UPreviewMeshCollection> AdditionalPreviewMeshes = State.AdditionalPreviewMeshes.IsNull() ? ProjectSettings->DefaultAdditionalPreviewMeshes : State.AdditionalPreviewMeshes;
+
+		SceneDescription->SkeletalMesh = PreviewMesh.LoadSynchronous();
+		SceneDescription->AdditionalMeshes = AdditionalPreviewMeshes.LoadSynchronous();
 
 		// Written directly, so the change is announced by hand
 		SceneDescription->GetOnConfigChanged().Broadcast();
