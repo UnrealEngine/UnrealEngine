@@ -221,11 +221,18 @@ struct FSavePackageResultStruct
 		uint32 InSerializedPackageFlags);
 	COREUOBJECT_API FSavePackageResultStruct(FSavePackageResultStruct&& Other);
 	COREUOBJECT_API FSavePackageResultStruct& operator=(FSavePackageResultStruct&& Other);
+	/** Resets the struct to InResult with every other field at its default, without a temporary struct in the caller. */
+	COREUOBJECT_API FSavePackageResultStruct& operator=(ESavePackageResult InResult);
 	COREUOBJECT_API ~FSavePackageResultStruct();
 
 	bool operator==(const FSavePackageResultStruct& Other) const
 	{
 		return Result == Other.Result;
+	}
+
+	bool operator==(ESavePackageResult Other) const
+	{
+		return Result == Other;
 	}
 
 	bool operator!=(const FSavePackageResultStruct& Other) const

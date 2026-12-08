@@ -175,6 +175,11 @@ FSavePackageResultStruct::FSavePackageResultStruct(ESavePackageResult InResult, 
 }
 FSavePackageResultStruct::FSavePackageResultStruct(FSavePackageResultStruct&& Other) = default;
 FSavePackageResultStruct& FSavePackageResultStruct::operator=(FSavePackageResultStruct&& Other) = default;
+FSavePackageResultStruct& FSavePackageResultStruct::operator=(ESavePackageResult InResult)
+{
+	*this = FSavePackageResultStruct(InResult);
+	return *this;
+}
 FSavePackageResultStruct::~FSavePackageResultStruct() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
