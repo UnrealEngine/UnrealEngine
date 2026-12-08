@@ -22,6 +22,7 @@ public class TweeningUtils : ModuleRules
             }
         );
 
-        AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
+        // Needed because ControlRigEditor (AutoRTFMMode.Enabled) instantiates TweenRangeTemplates.h inline calls to TweeningUtils::Blend_*.
+        AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
     }
 }

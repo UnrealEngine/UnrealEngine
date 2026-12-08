@@ -1011,7 +1011,7 @@ void FNiagaraEditApiLightweightSpec::Define()
 			bool bPosted = false;
 			bool bRebuiltBeforePost = false;
 			const FDelegateHandle Changed = UE::Niagara::AssetOperations::OnStatelessEmitterChanged().AddLambda([&bRebuilt](UNiagaraStatelessEmitter&) { bRebuilt = true; });
-			const FDelegateHandle Posted = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda([this, &bRebuilt, &bPosted, &bRebuiltBeforePost](UObject* Object, FPropertyChangedEvent& Event)
+			const FDelegateHandle Posted = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda([this, &bRebuilt, &bPosted, &bRebuiltBeforePost] AUTORTFM_ENABLE (UObject* Object, FPropertyChangedEvent& Event)
 			{
 				if (Object == Stateless && Event.GetMemberPropertyName() == TEXT("SpawnInfos"))
 				{

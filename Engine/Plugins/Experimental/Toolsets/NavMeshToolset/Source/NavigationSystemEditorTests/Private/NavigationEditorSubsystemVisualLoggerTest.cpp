@@ -144,7 +144,7 @@ public:
 class FScopedNavigationRecording
 {
 public:
-	FScopedNavigationRecording()
+	AUTORTFM_DISABLE FScopedNavigationRecording()
 	{
 		FVisualLogger& Logger = FVisualLogger::Get();
 		bWasRecording = FVisualLogger::IsRecording();
@@ -164,7 +164,7 @@ public:
 		}
 	}
 
-	~FScopedNavigationRecording()
+	AUTORTFM_DISABLE ~FScopedNavigationRecording()
 	{
 		FVisualLogger& Logger = FVisualLogger::Get();
 		Logger.Flush();

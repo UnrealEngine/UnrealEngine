@@ -7,7 +7,8 @@ public class TextureGraphEditor : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		bEnableExceptions = true;
-		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
+		// This module subscribes to FCoreUObjectDelegates::OnObjectPropertyChanged, which can be broadcast inside an AutoRTFM transaction.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 
 		PublicIncludePaths.AddRange(
 			new string[] {

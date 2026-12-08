@@ -4968,7 +4968,7 @@ void FSolarisEditorModule::OnScriptBuildComplete(const TSharedRef<FSolBuildResul
 					{
 						const FString PackageName = FPackageName::ObjectPathToPackageName(AssetPath.ToString());
 						LoadPackageAsync(PackageName, FLoadPackageAsyncDelegate::CreateLambda(
-							[AssetPath, PackageName](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+							[AssetPath, PackageName] AUTORTFM_ENABLE (const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
 							{
 								UE_LOGF(LogSolarisEditor, Display, "Loaded Verse dependency asset '%ls': %ls", *PackageName, Result == EAsyncLoadingResult::Succeeded ? TEXT("SUCCESS") : TEXT("FAILURE"));
 							}));

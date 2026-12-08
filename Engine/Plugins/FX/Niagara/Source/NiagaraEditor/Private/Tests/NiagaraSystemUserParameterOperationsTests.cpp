@@ -386,7 +386,7 @@ void FNiagaraSystemUserParameterOperationsSpec::Define()
 
 		System->GetExposedParameters().SetDataInterface(WrongClass.Get(), System->GetExposedParameters().IndexOf(CurveParameter));
 		int32 ModifiedInterfaces = 0;
-		const FDelegateHandle ModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([&ModifiedInterfaces, Interface = WrongClass.Get()](UObject* Object)
+		const FDelegateHandle ModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([&ModifiedInterfaces, Interface = WrongClass.Get()] AUTORTFM_ENABLE (UObject* Object)
 		{
 			if (Object == Interface)
 			{

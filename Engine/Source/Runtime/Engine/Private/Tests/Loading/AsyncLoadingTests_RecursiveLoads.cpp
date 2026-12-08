@@ -325,14 +325,14 @@ bool FLoadingTests_RecursiveLoads_FullFlushFrom_CompletionCallback::RunTest(cons
 	// Create a request before starting the loading test so we get a request that is not tagged as partial.
 	RequestId1 = LoadPackageAsync(FLoadingTestsScope::PackagePath1,
 		FLoadPackageAsyncDelegate::CreateLambda(
-			[this, &bIsCallback1Called, &bIsCallback2Called](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+			[this, &bIsCallback1Called, &bIsCallback2Called] AUTORTFM_ENABLE (const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
 			{
 				bIsCallback1Called = true;
 
 				int32 RequestId2 = 
 					LoadPackageAsync(FLoadingTestsScope::PackagePath2,
 						FLoadPackageAsyncDelegate::CreateLambda(
-							[&bIsCallback2Called](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+							[&bIsCallback2Called] AUTORTFM_ENABLE (const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
 							{
 								bIsCallback2Called = true;
 							}

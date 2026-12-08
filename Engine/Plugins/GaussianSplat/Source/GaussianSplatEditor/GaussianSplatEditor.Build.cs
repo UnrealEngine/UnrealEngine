@@ -6,6 +6,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public GaussianSplatEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// This module subscribes to FCoreUObjectDelegates::OnObjectPropertyChanged, which can be broadcast inside an AutoRTFM transaction.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			AddEngineThirdPartyPrivateStaticDependencies(
 				Target,
 				"zlib"

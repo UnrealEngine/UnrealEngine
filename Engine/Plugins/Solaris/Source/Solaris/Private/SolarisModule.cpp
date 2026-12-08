@@ -3753,7 +3753,7 @@ void FSolarisModule::JitVniPackages(TArrayView<const FVniPackageDesc*> PackageDe
 				UE_LOGF(LogSolaris, Log, "Loading VNI package %ls", *PackageName);
 
 				int32 RequestId = LoadPackageAsync(PackagePath, NAME_None,
-					FLoadPackageAsyncDelegate::CreateLambda([this, &bSuccess](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result) {
+					FLoadPackageAsyncDelegate::CreateLambda([this, &bSuccess] AUTORTFM_OPEN (const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result) {
 						if (Result == EAsyncLoadingResult::Succeeded)
 						{
 							SolRuntime->AddCompiledUPackage(LoadedPackage);

@@ -266,7 +266,7 @@ void FNiagaraEditApiEmittersSpec::Define()
 		const int32 Seed = Settings->GetRandomSeed();
 		// The fixture and the edit run in one frame. Allow the edit's Modify broadcast after setup.
 		FCoreUObjectDelegates::ObjectsModifiedThisFrame.Remove(Target.Emitter);
-		const FDelegateHandle Listener = FCoreUObjectDelegates::OnObjectModified.AddLambda([Target](UObject* Object)
+		const FDelegateHandle Listener = FCoreUObjectDelegates::OnObjectModified.AddLambda([Target] AUTORTFM_ENABLE (UObject* Object)
 		{
 			if (Object == Target.Emitter)
 			{

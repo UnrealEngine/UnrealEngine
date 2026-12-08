@@ -1237,7 +1237,7 @@ TEST_CASE("UPackage.AsyncLoading")
 
 		FLoadPackageAsyncDelegate Delegate;
 
-		Delegate.BindLambda([&](const FName& Name, UPackage* const Package, EAsyncLoadingResult::Type Result)
+		Delegate.BindLambda([&] AUTORTFM_ENABLE (const FName& Name, UPackage* const Package, EAsyncLoadingResult::Type Result)
 		{
 			REQUIRE(!AutoRTFM::IsTransactional());
 			REQUIRE(EAsyncLoadingResult::Succeeded == Result);
@@ -1450,7 +1450,7 @@ TEST_CASE("UPackage.AsyncLoading")
 			bool bHit = false;
 
 			FLoadPackageAsyncDelegate CompletionDelegate;
-			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::FailedMissing); });
+			CompletionDelegate.BindLambda([&] AUTORTFM_ENABLE (const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::FailedMissing); });
 
 			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
 
@@ -1463,7 +1463,7 @@ TEST_CASE("UPackage.AsyncLoading")
 			bool bHit = false;
 
 			FLoadPackageAsyncDelegate CompletionDelegate;
-			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+			CompletionDelegate.BindLambda([&] AUTORTFM_ENABLE (const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
 
 			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
 
@@ -1481,7 +1481,7 @@ TEST_CASE("UPackage.AsyncLoading")
 			bool bHit = false;
 
 			FLoadPackageAsyncDelegate CompletionDelegate;
-			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::FailedMissing); });
+			CompletionDelegate.BindLambda([&] AUTORTFM_ENABLE (const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::FailedMissing); });
 
 			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
 

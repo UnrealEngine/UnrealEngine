@@ -7,6 +7,9 @@ public class ColorGradingEditor : ModuleRules
 {
 	public ColorGradingEditor(ReadOnlyTargetRules ROTargetRules) : base(ROTargetRules)
 	{
+		// This module subscribes to FCoreUObjectDelegates::OnObjectPropertyChanged, which can be broadcast inside an AutoRTFM transaction.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

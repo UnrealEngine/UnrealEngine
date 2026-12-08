@@ -6,6 +6,9 @@ public class TedsContentBrowser : ModuleRules
 {
 	public TedsContentBrowser(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// This module subscribes to FCoreUObjectDelegates::OnAssetLoaded, which can be broadcast inside an AutoRTFM transaction.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		// Enable truncation warnings in this module
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 

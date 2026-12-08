@@ -88,7 +88,7 @@ bool FConvertFromType_SoftToHard::RunTest(const FString& Parameters)
 		UAsyncLoadingTests_ConvertFromType_V2* LoadedObject = nullptr;
 		int32 RequestID = LoadPackageAsync(PackagePath1,
 			FLoadPackageAsyncDelegate::CreateLambda(
-				[&LoadedPackage, &LoadedObject, &ObjectName](const FName& InPackageName, UPackage* InLoadedPackage, EAsyncLoadingResult::Type InResult)
+				[&LoadedPackage, &LoadedObject, &ObjectName] AUTORTFM_ENABLE (const FName& InPackageName, UPackage* InLoadedPackage, EAsyncLoadingResult::Type InResult)
 				{
 					LoadedPackage = InLoadedPackage;
 					LoadedObject  = FindObject<UAsyncLoadingTests_ConvertFromType_V2>(LoadedPackage, ObjectName);

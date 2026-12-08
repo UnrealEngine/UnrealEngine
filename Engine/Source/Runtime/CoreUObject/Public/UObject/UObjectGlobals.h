@@ -774,7 +774,9 @@ typedef int32 TAsyncLoadPriority;
  * @param	LoadedPackage		Loaded package if successful, nullptr otherwise	
  * @param	Result		Result of async loading.
  */
-DECLARE_DELEGATE_ThreeParams(FLoadPackageAsyncDelegate, const FName& /*PackageName*/, UPackage* /*LoadedPackage*/, EAsyncLoadingResult::Type /*Result*/)
+using FLoadPackageAsyncDelegate = TDelegate<
+	void(const FName& PackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result),
+	FTransactionallySafeDelegateUserPolicy>;
 
 /**
  * Parameters passed to the FLoadPackageAsyncProgressDelegate callback.
@@ -795,7 +797,7 @@ struct FLoadPackageAsyncProgressParams
 class FLoadPackageAsyncProgressDelegate
 {
 public:
-	using DelegateType = TTSDelegate<void(FLoadPackageAsyncProgressParams& Params)>;
+	using DelegateType = TDelegate<void(FLoadPackageAsyncProgressParams& Params), FTransactionallySafeTSDelegateUserPolicy>;
 
 	FLoadPackageAsyncProgressDelegate(DelegateType&& InDelegate, uint32 InMask = MAX_uint32)
 		: Delegate(Forward<DelegateType>(InDelegate))
@@ -821,7 +823,7 @@ public:
 	}
 
 private:
-	TTSDelegate<void(FLoadPackageAsyncProgressParams& Params)> Delegate;
+	DelegateType Delegate;
 	const uint32 Mask { MAX_uint32 };
 };
 
@@ -3399,7 +3401,7 @@ struct FCoreUObjectDelegates
 {
 #if WITH_EDITOR
 	/** Callback for object property modifications, called by UObject::PostEditChangeProperty with a single property event */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnObjectPropertyChanged, UObject*, struct FPropertyChangedEvent&);
+	using FOnObjectPropertyChanged = TMulticastDelegate<void(UObject*, struct FPropertyChangedEvent&), FTransactionallySafeDelegateUserPolicy>;
 	static COREUOBJECT_API FOnObjectPropertyChanged OnObjectPropertyChanged;
 
 	/** Callback for object property modifications, called by UObject::PreEditChange with a full property chain */
@@ -3411,7 +3413,7 @@ struct FCoreUObjectDelegates
 	static COREUOBJECT_API FOnPostObjectPropertyChanged OnPostObjectPropertyChanged;
 
 	/** Called when an object is registered for change with UObject::Modify. This gets called in both the editor and standalone game editor builds, for every object modified */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnObjectModified, UObject*);
+	using FOnObjectModified = TMulticastDelegate<void(UObject*), FTransactionallySafeDelegateUserPolicy>;
 	static COREUOBJECT_API FOnObjectModified OnObjectModified;
 
 	/** Set of objects modified this frame, to prevent multiple triggerings of the OnObjectModified delegate */
@@ -3427,7 +3429,9 @@ struct FCoreUObjectDelegates
 		}
 	}
 
-	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnObjectRenamed, UObject*, UObject*, FName);
+	using FOnObjectRenamed = TMulticastDelegate<
+		void(UObject* Object, UObject* OldOuter, FName OldName),
+		FTransactionallySafeTSDelegateUserPolicy>;
 	/** Called when an object is renamed. This gets called in both the editor and standalone game editor builds, for every object renamed */
 	static COREUOBJECT_API FOnObjectRenamed OnObjectRenamed;
 
@@ -3480,10 +3484,10 @@ struct FCoreUObjectDelegates
 	static COREUOBJECT_API FOnObjectPreSave OnObjectPreSave;
 
 	/** Callback for when an asset is loaded. This gets called in both the editor and standalone game editor builds, but only for objects that return true for IsAsset() */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAssetLoaded, UObject*);
+	using FOnAssetLoaded = TMulticastDelegate<void(UObject*), FTransactionallySafeDelegateUserPolicy>;
 	static COREUOBJECT_API FOnAssetLoaded OnAssetLoaded;
 
-	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnObjectConstructed, UObject*);
+	using FOnObjectConstructed = TMulticastDelegate<void(UObject*), FTransactionallySafeTSDelegateUserPolicy>;
 	static COREUOBJECT_API FOnObjectConstructed OnObjectConstructed;
 
 #endif // WITH_EDITOR
@@ -3573,7 +3577,7 @@ struct FCoreUObjectDelegates
 	 * 
 	 * See ECompiledInUObjectsRegisteredStatus for more detailed information about the notifications.
 	 */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FCompiledInUObjectsRegisteredDelegate, FName /*Package*/, ECompiledInUObjectsRegisteredStatus Status);
+	using FCompiledInUObjectsRegisteredDelegate = TMulticastDelegate<void(FName Package, ECompiledInUObjectsRegisteredStatus Status), FTransactionallySafeDelegateUserPolicy>;
 	static COREUOBJECT_API FCompiledInUObjectsRegisteredDelegate CompiledInUObjectsRegisteredDelegate;
 
 	/* Multicast delegate that is executed when any UObjects in packages need destroying before modules are unloaded. */

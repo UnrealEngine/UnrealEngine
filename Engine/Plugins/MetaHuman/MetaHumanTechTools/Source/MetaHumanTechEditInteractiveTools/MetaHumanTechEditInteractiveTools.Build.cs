@@ -6,6 +6,9 @@ public class MetaHumanTechEditInteractiveTools : ModuleRules
 {
 	public MetaHumanTechEditInteractiveTools(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// This module subscribes to FCoreUObjectDelegates::OnObjectPropertyChanged, which can be broadcast inside an AutoRTFM transaction.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[]

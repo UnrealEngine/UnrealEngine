@@ -265,7 +265,7 @@ bool FNavigationSplineModifierReference_SameSplineIsNoOp::RunTest(const FString&
 
 	int32 NumModifierChanges = 0;
 	const FDelegateHandle Handle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda(
-		[Modifier = Fixture.Modifier, &NumModifierChanges](UObject* Object, FPropertyChangedEvent&)
+		[Modifier = Fixture.Modifier, &NumModifierChanges] AUTORTFM_ENABLE (UObject* Object, FPropertyChangedEvent&)
 		{
 			NumModifierChanges += Object == Modifier ? 1 : 0;
 		});

@@ -1424,7 +1424,7 @@ bool FMetaHumanCollectionPipelineChangeReportedTest::RunTest(const FString& InPa
 		bIsPipelineChanged = true;
 	});
 	const FDelegateHandle PropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda(
-		[Collection, PipelineProperty, &bIsPipelineChanged, &bIsReported, &bHasEditorPipelineWhenReported, &bIsPipelineChangedWhenReported](UObject* Object, FPropertyChangedEvent& Event)
+		[Collection, PipelineProperty, &bIsPipelineChanged, &bIsReported, &bHasEditorPipelineWhenReported, &bIsPipelineChangedWhenReported] AUTORTFM_ENABLE (UObject* Object, FPropertyChangedEvent& Event)
 		{
 			if (Object == Collection && Event.Property == PipelineProperty)
 			{

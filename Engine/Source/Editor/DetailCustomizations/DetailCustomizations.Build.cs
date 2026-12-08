@@ -7,6 +7,9 @@ public class DetailCustomizations : ModuleRules
 {
 	public DetailCustomizations(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// This module subscribes to FCoreUObjectDelegates::OnObjectPropertyChanged, which can be broadcast inside an AutoRTFM transaction.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PublicDependencyModuleNames.AddRange(new string[] { "Slate", "PropertyEditor" });
 		// Enable truncation warnings in this module
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;

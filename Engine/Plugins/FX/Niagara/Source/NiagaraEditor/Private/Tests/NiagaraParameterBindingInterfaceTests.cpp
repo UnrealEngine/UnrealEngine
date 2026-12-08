@@ -657,7 +657,7 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			const FNiagaraVariableBase StaticLOD = Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.LOD"));
 
 			bool bReallocated = false;
-			const FDelegateHandle DelegateHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([MeshRenderer, &bReallocated](UObject* Object)
+			const FDelegateHandle DelegateHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([MeshRenderer, &bReallocated] AUTORTFM_ENABLE (UObject* Object)
 			{
 				if (Object == MeshRenderer && !bReallocated)
 				{
@@ -681,7 +681,7 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 
 			int32 Broadcasts = 0;
 			const FDelegateHandle ChangedHandle = UE::Niagara::AssetOperations::OnParameterBindingChanged().AddLambda([&Broadcasts](UObject&) { ++Broadcasts; });
-			const FDelegateHandle ModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([MeshRenderer](UObject* Object)
+			const FDelegateHandle ModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([MeshRenderer] AUTORTFM_ENABLE (UObject* Object)
 			{
 				if (Object == MeshRenderer)
 				{
@@ -707,7 +707,7 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 
 			int32 Broadcasts = 0;
 			const FDelegateHandle ChangedHandle = UE::Niagara::AssetOperations::OnParameterBindingChanged().AddLambda([&Broadcasts](UObject&) { ++Broadcasts; });
-			const FDelegateHandle ModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([MeshRenderer](UObject* Object)
+			const FDelegateHandle ModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddLambda([MeshRenderer] AUTORTFM_ENABLE (UObject* Object)
 			{
 				if (Object == MeshRenderer && MeshRenderer->Meshes.Num() == 2)
 				{

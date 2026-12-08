@@ -7,6 +7,9 @@ public class MediaPlayerEditor : ModuleRules
 {
 	public MediaPlayerEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// This module subscribes to FCoreUObjectDelegates::OnObjectPropertyChanged, which can be broadcast inside an AutoRTFM transaction.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {
 				"AssetTools",

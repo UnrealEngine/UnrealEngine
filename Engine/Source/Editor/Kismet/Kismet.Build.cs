@@ -7,6 +7,9 @@ public class Kismet : ModuleRules
 {
 	public Kismet(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// This module subscribes to FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate, FCoreUObjectDelegates::OnAssetLoaded and FCoreUObjectDelegates::OnObjectPropertyChanged. These delegates can be broadcast inside an AutoRTFM transaction.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		// Public: BlueprintEditorModule.h derives IBlueprintEditor from BlueprintGraph's
 		// IK2BlueprintEditorContext, so consumers need BlueprintGraph's include paths.
 		PublicDependencyModuleNames.AddRange(

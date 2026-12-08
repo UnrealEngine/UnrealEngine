@@ -7,6 +7,9 @@ public class LiveLinkHub : ModuleRules
 {
 	public LiveLinkHub(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// This module subscribes to FCoreUObjectDelegates::OnObjectPropertyChanged, which can be broadcast inside an AutoRTFM transaction.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PrivateIncludePathModuleNames.AddRange([
 			"LevelEditor",
 			"MainFrame", // IMainFrameModule

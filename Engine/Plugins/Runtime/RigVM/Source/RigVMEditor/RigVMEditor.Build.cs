@@ -6,6 +6,9 @@ public class RigVMEditor : ModuleRules
 {
     public RigVMEditor(ReadOnlyTargetRules Target) : base(Target)
     {
+	    // This module subscribes to FCoreUObjectDelegates::OnAssetLoaded and FCoreUObjectDelegates::OnObjectPropertyChanged. These delegates can be broadcast inside an AutoRTFM transaction.
+	    AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 	    CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
         PublicDependencyModuleNames.AddRange(

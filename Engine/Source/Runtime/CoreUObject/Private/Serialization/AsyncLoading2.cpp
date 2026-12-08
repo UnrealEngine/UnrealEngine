@@ -13521,7 +13521,7 @@ int32 FAsyncLoadingThread2::LoadPackageInternal(const FPackagePath& InPackagePat
 		const FName CallbackProjection = AccumulatedScopeData ? AccumulatedScopeData->CookResultProjection : FName();
 		InCompletionDelegate = MakeUnique<FLoadPackageAsyncDelegate>(FLoadPackageAsyncDelegate::CreateLambda(
 			[InnerDelegate = MoveTemp(*InCompletionDelegate), CallbackPackageName, CallbackOpName, CallbackPlatform, CallbackProjection]
-			(const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+			AUTORTFM_OPEN (const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
 			{
 				UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
 				TOptional<PackageAccessTracking_Private::FPackageAccessRefScope> RequesterScope;

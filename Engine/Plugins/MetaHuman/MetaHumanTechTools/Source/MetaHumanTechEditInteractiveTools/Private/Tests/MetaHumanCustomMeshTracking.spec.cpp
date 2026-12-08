@@ -21,32 +21,34 @@ bool FMetaHumanCustomMeshTrackerReadinessTest::RunTest(const FString&)
 	class FModelInstance : public UE::NNE::IModelInstanceRunSync
 	{
 	public:
-		virtual TConstArrayView<UE::NNE::FTensorDesc> GetInputTensorDescs() const override
+		AUTORTFM_ENABLE virtual ~FModelInstance() override = default;
+
+		AUTORTFM_ENABLE virtual TConstArrayView<UE::NNE::FTensorDesc> GetInputTensorDescs() const override
 		{
 			return {};
 		}
 
-		virtual TConstArrayView<UE::NNE::FTensorDesc> GetOutputTensorDescs() const override
+		AUTORTFM_ENABLE virtual TConstArrayView<UE::NNE::FTensorDesc> GetOutputTensorDescs() const override
 		{
 			return {};
 		}
 
-		virtual TConstArrayView<UE::NNE::FTensorShape> GetInputTensorShapes() const override
+		AUTORTFM_ENABLE virtual TConstArrayView<UE::NNE::FTensorShape> GetInputTensorShapes() const override
 		{
 			return {};
 		}
 
-		virtual TConstArrayView<UE::NNE::FTensorShape> GetOutputTensorShapes() const override
+		AUTORTFM_ENABLE virtual TConstArrayView<UE::NNE::FTensorShape> GetOutputTensorShapes() const override
 		{
 			return {};
 		}
 
-		virtual ESetInputTensorShapesStatus SetInputTensorShapes(TConstArrayView<UE::NNE::FTensorShape>) override
+		AUTORTFM_ENABLE virtual ESetInputTensorShapesStatus SetInputTensorShapes(TConstArrayView<UE::NNE::FTensorShape>) override
 		{
 			return ESetInputTensorShapesStatus::Ok;
 		}
 
-		virtual ERunSyncStatus RunSync(TConstArrayView<UE::NNE::FTensorBindingCPU>, TConstArrayView<UE::NNE::FTensorBindingCPU>) override
+		AUTORTFM_ENABLE virtual ERunSyncStatus RunSync(TConstArrayView<UE::NNE::FTensorBindingCPU>, TConstArrayView<UE::NNE::FTensorBindingCPU>) override
 		{
 			return ERunSyncStatus::Ok;
 		}

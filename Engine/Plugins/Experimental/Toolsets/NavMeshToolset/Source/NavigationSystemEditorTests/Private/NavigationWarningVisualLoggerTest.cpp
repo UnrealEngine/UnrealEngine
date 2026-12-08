@@ -69,7 +69,7 @@ public:
 class FScopedWarningRecording
 {
 public:
-	FScopedWarningRecording(const FName InCategory, const TConstArrayView<FVisualLogDevice*> InDevices)
+	AUTORTFM_DISABLE FScopedWarningRecording(const FName InCategory, const TConstArrayView<FVisualLogDevice*> InDevices)
 		: Category(InCategory)
 		, Devices(InDevices)
 	{
@@ -96,7 +96,7 @@ public:
 		}
 	}
 
-	~FScopedWarningRecording()
+	AUTORTFM_DISABLE ~FScopedWarningRecording()
 	{
 		FVisualLogger& Logger = FVisualLogger::Get();
 		Logger.Flush();

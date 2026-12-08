@@ -6,6 +6,9 @@ public class RigMapperEditor : ModuleRules
 {
 	public RigMapperEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// This module subscribes to FCoreUObjectDelegates::OnObjectPropertyChanged, which can be broadcast inside an AutoRTFM transaction.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		// Authoring request/result descriptions are part of the editor scripting API.
 		bForcePreserveMetaDataInShippingEditor = true;
 

@@ -314,7 +314,7 @@ bool FLoadingTests_DumpState_StalledWithConcurrentCompletions::RunTest(const FSt
 
 		FreeCompletedCount.store(0);
 		FLoadPackageAsyncDelegate FreeCompletedFn = FLoadPackageAsyncDelegate::CreateLambda(
-			[&FreeCompletedCount](const FName&, UPackage*, EAsyncLoadingResult::Type)
+			[&FreeCompletedCount] AUTORTFM_OPEN (const FName&, UPackage*, EAsyncLoadingResult::Type)
 			{
 				++FreeCompletedCount;
 			});

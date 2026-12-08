@@ -12,6 +12,9 @@ public class FuelRuntime : ModuleRules
 {
 	public FuelRuntime(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Needed because FuelRuntime subscribes to FCoreUObjectDelegates::OnObjectConstructed which can be hit from transactions.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",

@@ -62,7 +62,7 @@ bool FLoadingTests_Flush_ValidFromCallback::RunTest(const FString& Parameters)
 	FLoadingTestsScope LoadingTestScope(this);
 
 	LoadPackageAsync(FLoadingTestsScope::PackagePath1,
-		FLoadPackageAsyncDelegate::CreateLambda([](const FName&, UPackage*, EAsyncLoadingResult::Type) { FlushAsyncLoading(); }));
+		FLoadPackageAsyncDelegate::CreateLambda([] AUTORTFM_ENABLE (const FName&, UPackage*, EAsyncLoadingResult::Type) { FlushAsyncLoading(); }));
 
 	return true;
 }
@@ -88,7 +88,7 @@ bool FLoadingTests_Flush_FullFlushFromSyncLoad::RunTest(const FString& Parameter
 	FLoadingTestsScope LoadingTestScope(this, [](FLoadingTestsScope& Scope) {});
 
 	LoadPackageAsync(FLoadingTestsScope::PackagePath2,
-		FLoadPackageAsyncDelegate::CreateLambda([&bPackage2Loaded](const FName&, UPackage*, EAsyncLoadingResult::Type Result) { bPackage2Loaded = Result == EAsyncLoadingResult::Succeeded; }));
+		FLoadPackageAsyncDelegate::CreateLambda([&bPackage2Loaded] AUTORTFM_ENABLE (const FName&, UPackage*, EAsyncLoadingResult::Type Result) { bPackage2Loaded = Result == EAsyncLoadingResult::Succeeded; }));
 
 	bool bFlushedFromSyncLoad = false;
 	bool bPackage2LoadedBeforeFlush = false;
@@ -134,7 +134,7 @@ bool FLoadingTests_Flush_PredicateFlushFromSyncLoad::RunTest(const FString& Para
 	FLoadingTestsScope LoadingTestScope(this, [](FLoadingTestsScope& Scope) {});
 
 	LoadPackageAsync(FLoadingTestsScope::PackagePath2,
-		FLoadPackageAsyncDelegate::CreateLambda([&bPackage2Loaded](const FName&, UPackage*, EAsyncLoadingResult::Type Result) { bPackage2Loaded = Result == EAsyncLoadingResult::Succeeded; }));
+		FLoadPackageAsyncDelegate::CreateLambda([&bPackage2Loaded] AUTORTFM_ENABLE (const FName&, UPackage*, EAsyncLoadingResult::Type Result) { bPackage2Loaded = Result == EAsyncLoadingResult::Succeeded; }));
 
 	bool bFlushedFromSyncLoad = false;
 	bool bPackage2LoadedBeforeFlush = false;
@@ -172,7 +172,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
 bool FLoadingTests_Flush_LoadOrder_LoadFromPostLoad::RunTest(const FString& Parameters)
 {
 	TArray<const TCHAR*> CompletionCallbackOrder;
-	FLoadPackageAsyncDelegate LoadCompletedFn; LoadCompletedFn.BindLambda([&CompletionCallbackOrder](const FName& PackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+	FLoadPackageAsyncDelegate LoadCompletedFn; LoadCompletedFn.BindLambda([&CompletionCallbackOrder] AUTORTFM_ENABLE (const FName& PackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
 		{
 			if (PackageName == FLoadingTestsScope::PackagePath1)
 			{
