@@ -82,6 +82,7 @@ public:
 	TSharedPtr<FUICommandInfo> ViewModeLOD;
 	TSharedPtr<FUICommandInfo> ViewModeLayerDensity;
 	TSharedPtr<FUICommandInfo> ViewModeLayerDebug;
+	TSharedPtr<FUICommandInfo> ViewModeVisibilityLayerDebug;
 	TSharedPtr<FUICommandInfo> ViewModeWireframeOnTop;
 	TSharedPtr<FUICommandInfo> ViewModeLayerUsage;
 	TSharedPtr<FUICommandInfo> ViewModeLayerContribution;

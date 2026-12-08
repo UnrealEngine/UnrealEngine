@@ -383,7 +383,7 @@ LANDSCAPE_API int32 GLandscapeViewMode = ELandscapeViewMode::Normal;
 FAutoConsoleVariableRef CVarLandscapeDebugViewMode(
 	TEXT("Landscape.DebugViewMode"),
 	GLandscapeViewMode,
-	TEXT("Change the view mode of the landscape rendering. Valid Input: 0 = Normal, 2 = DebugLayer, 3 = LayerDensity, 4 = LayerUsage, 5 = LOD Distribution, 6 = WireframeOnTop, 7 = LayerContribution"),
+	TEXT("Change the view mode of the landscape rendering. Valid Input: 0 = Normal, 2 = DebugLayer, 3 = LayerDensity, 4 = LayerUsage, 5 = LOD Distribution, 6 = WireframeOnTop, 7 = LayerContribution, 8 = DebugVisibilityLayer"),
 	ECVF_Cheat
 );
 #endif
@@ -2777,20 +2777,42 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 			switch (GLandscapeViewMode)
 			{
 			case ELandscapeViewMode::DebugLayer:
+			case ELandscapeViewMode::DebugVisibilityLayer:
 			{
 				if (TObjectPtr<UMaterialInterface> LayerDebugColorMaterial = LandscapeEditResourcesSubsystem->GetLayerDebugColorMaterial())
 				{
-					auto DebugColorMaterialInstance = new FLandscapeDebugMaterialRenderProxy(LayerDebugColorMaterial->GetRenderProxy(),
-						(EditToolRenderData.DebugChannelR >= 0 ? WeightmapTextures[EditToolRenderData.DebugChannelR / 4] : nullptr),
-						(EditToolRenderData.DebugChannelG >= 0 ? WeightmapTextures[EditToolRenderData.DebugChannelG / 4] : nullptr),
-						(EditToolRenderData.DebugChannelB >= 0 ? WeightmapTextures[EditToolRenderData.DebugChannelB / 4] : nullptr),
-						(EditToolRenderData.DebugChannelR >= 0 ? DebugColorMask::Masks[EditToolRenderData.DebugChannelR % 4] : DebugColorMask::Masks[4]),
-						(EditToolRenderData.DebugChannelG >= 0 ? DebugColorMask::Masks[EditToolRenderData.DebugChannelG % 4] : DebugColorMask::Masks[4]),
-						(EditToolRenderData.DebugChannelB >= 0 ? DebugColorMask::Masks[EditToolRenderData.DebugChannelB % 4] : DebugColorMask::Masks[4])
-					);
+					FMaterialRenderProxy* DebugMaterialInstance = nullptr;
+					if (GLandscapeViewMode == ELandscapeViewMode::DebugVisibilityLayer)
+					{
+						if (VisibilityWeightmapTexture != nullptr)
+						{
+							DebugMaterialInstance = new FLandscapeDebugMaterialRenderProxy(LayerDebugColorMaterial->GetRenderProxy(), 
+								/*TexR = */VisibilityWeightmapTexture,
+								/*TexG = */nullptr,
+								/*TexB = */nullptr,
+								/*InR = */DebugColorMask::Masks[VisibilityWeightmapChannel], 
+								/*InG = */DebugColorMask::Masks[4], 
+								/*InB = */DebugColorMask::Masks[4]);
+						}
+						else
+						{
+							DebugMaterialInstance = new FColoredMaterialRenderProxy(GEngine->LevelColorationUnlitMaterial->GetRenderProxy(), FLinearColor::White);
+						}
+					}
+					else
+					{
+						DebugMaterialInstance = new FLandscapeDebugMaterialRenderProxy(LayerDebugColorMaterial->GetRenderProxy(),
+							/*TexR = */(EditToolRenderData.DebugChannelR >= 0 ? WeightmapTextures[EditToolRenderData.DebugChannelR / 4] : nullptr),
+							/*TexG = */(EditToolRenderData.DebugChannelG >= 0 ? WeightmapTextures[EditToolRenderData.DebugChannelG / 4] : nullptr),
+							/*TexB = */(EditToolRenderData.DebugChannelB >= 0 ? WeightmapTextures[EditToolRenderData.DebugChannelB / 4] : nullptr),
+							/*InR = */(EditToolRenderData.DebugChannelR >= 0 ? DebugColorMask::Masks[EditToolRenderData.DebugChannelR % 4] : DebugColorMask::Masks[4]),
+							/*InG = */(EditToolRenderData.DebugChannelG >= 0 ? DebugColorMask::Masks[EditToolRenderData.DebugChannelG % 4] : DebugColorMask::Masks[4]),
+							/*InB = */(EditToolRenderData.DebugChannelB >= 0 ? DebugColorMask::Masks[EditToolRenderData.DebugChannelB % 4] : DebugColorMask::Masks[4]));
+					}
 
-					MeshTools.MaterialRenderProxy = DebugColorMaterialInstance;
-					Collector.RegisterOneFrameMaterialProxy(DebugColorMaterialInstance);
+					check(DebugMaterialInstance != nullptr);
+					MeshTools.MaterialRenderProxy = DebugMaterialInstance;
+					Collector.RegisterOneFrameMaterialProxy(DebugMaterialInstance);
 
 					MeshTools.bCanApplyViewModeOverrides = true;
 					MeshTools.bUseWireframeSelectionColoring = IsSelected();

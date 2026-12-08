@@ -64,7 +64,8 @@ namespace ELandscapeViewMode
 		LayerUsage,
 		LOD,
 		WireframeOnTop,
-		LayerContribution
+		LayerContribution,
+		DebugVisibilityLayer
 	};
 }
 
