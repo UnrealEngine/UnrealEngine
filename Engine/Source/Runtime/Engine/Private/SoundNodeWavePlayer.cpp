@@ -158,6 +158,13 @@ void USoundNodeWavePlayer::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	// Secondary calls will be fast and result in no-op.
 	LoadAsset();
 }
+
+bool USoundNodeWavePlayer::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
+{
+	// A wave requested asynchronously is not set until the request completes, and the save writes the hard reference
+	// and the owning cue's duration from the wave that is set.
+	return !bAsyncLoading && Super::IsCachedCookedPlatformDataLoaded(TargetPlatform);
+}
 #endif // WITH_EDITOR
 
 void USoundNodeWavePlayer::ParseNodes( FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances )
