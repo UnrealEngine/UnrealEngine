@@ -15,11 +15,15 @@ public:
 	{
 		Pool = [[NSAutoreleasePool alloc] init];
 	}
+	
+	FScopeAutoreleasePool(const FScopeAutoreleasePool&) = delete;
 
 	~FScopeAutoreleasePool()
 	{
 		[Pool release];
 	}
+	
+	FScopeAutoreleasePool& operator =(const FScopeAutoreleasePool&) = delete;
 
 private:
 
