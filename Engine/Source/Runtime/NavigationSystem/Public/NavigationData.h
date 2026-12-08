@@ -83,8 +83,7 @@ struct FNavigationRaycastAdditionalResults
 
 struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::ThreadSafe>
 {
-	//DECLARE_DELEGATE_OneParam(FPathObserverDelegate, FNavigationPath*);
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FPathObserverDelegate, FNavigationPath*, ENavPathEvent::Type);
+	using FPathObserverDelegate = TMulticastDelegate<void(FNavigationPath*, ENavPathEvent::Type), FTransactionallySafeDelegateUserPolicy>;
 
 	NAVIGATIONSYSTEM_API FNavigationPath();
 	NAVIGATIONSYSTEM_API FNavigationPath(const TArray<FVector>& Points, AActor* Base = NULL);

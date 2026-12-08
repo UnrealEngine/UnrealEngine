@@ -1211,7 +1211,7 @@ bool FNavigationPathfindingBackboneTest::RunTest(const FString& Parameters)
 		bool bListenerSolveSucceeded = false;
 		const FDelegateHandle Listener = Result.Path->AddObserver(
 			FNavigationPath::FPathObserverDelegate::FDelegate::CreateLambda(
-				[&Fixture, &bListenerSolveSucceeded, Query](FNavigationPath*, ENavPathEvent::Type Event)
+				[&Fixture, &bListenerSolveSucceeded, Query] AUTORTFM_ENABLE (FNavigationPath*, ENavPathEvent::Type Event)
 				{
 					if (Event == ENavPathEvent::UpdatedDueToNavigationChanged)
 					{

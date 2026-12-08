@@ -226,8 +226,8 @@ namespace FNavigationSystem
 
 	DECLARE_DELEGATE_OneParam(FObjectBasedSignature, UObject& /*Object*/);
 	DECLARE_DELEGATE_ThreeParams(FObjectBoundsChangedSignature, UObject& /*Object*/, const FBox& /*NewBounds*/, TConstArrayView<FBox> /*DirtyAreas*/)
-	DECLARE_DELEGATE_OneParam(FActorBasedSignature, AActor& /*Actor*/);
-	DECLARE_DELEGATE_OneParam(FActorComponentBasedSignature, UActorComponent& /*Comp*/);
+	using FActorBasedSignature = TDelegate<void(AActor& Actor), FTransactionallySafeDelegateUserPolicy>;
+	using FActorComponentBasedSignature = TDelegate<void(UActorComponent& Comp), FTransactionallySafeDelegateUserPolicy>;
 	DECLARE_DELEGATE_OneParam(FSceneComponentBasedSignature, USceneComponent& /*Comp*/);
 	DECLARE_DELEGATE_OneParam(FWorldBasedSignature, UWorld& /*World*/);
 	DECLARE_DELEGATE_OneParam(FLevelBasedSignature, ULevel& /*Level*/);
