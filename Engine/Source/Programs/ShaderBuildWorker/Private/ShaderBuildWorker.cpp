@@ -2,7 +2,7 @@
 
 #include "DerivedDataBuildWorkerMain.h"
 
-static FBuildWorkerMainArgsRegistrant BuildWorkerMainArgs(TEXT("-Unattended -ReduceThreadUsage -CpuProfilerTrace -NoCrashReports"), TEXT("*ShaderFormat*+ShaderPreprocessor"));
+static FBuildWorkerMainArgsRegistrant BuildWorkerMainArgs(TEXT("-Unattended -CpuProfilerTrace -NoCrashReports"), TEXT("*ShaderFormat*+ShaderPreprocessor"));
 
 // Monolithic targets use the main function of DerivedDataBuildWorker.
 #if !IS_MONOLITHIC

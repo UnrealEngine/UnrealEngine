@@ -13,6 +13,17 @@
  * evolves additively, so a newer library always runs a worker compiled
  * against an older ZCC_API_VERSION (see docs/specs/StreamingCompute.md §6).
  *
+ * The reverse works too: a worker compiled against this header loads a
+ * library that implements an older version. Every entry of version 1 is
+ * required; an entry introduced later is resolved when the library exports
+ * it and is NULL in the table otherwise, so the worker tests it before use:
+ *
+ *   if (Api.ActionWriteCompressedOutput != NULL) ... else ... (version 1 calls)
+ *
+ * A worker that cannot do without a later entry defines
+ * ZCC_API_REQUIRED_VERSION to the version that introduced it before including
+ * this header; ZccLoadApi then refuses an older library.
+ *
  * This header is self-contained (platform loader API + zencomputeclient.h
  * only) so worker implementations outside the zen source tree can copy it
  * verbatim. Usage:
@@ -48,6 +59,12 @@
 #	include <dlfcn.h>
 #endif
 
+/** The lowest library version ZccLoadApi accepts: every entry up to this
+	version is non-NULL in a loaded table. */
+#ifndef ZCC_API_REQUIRED_VERSION
+#	define ZCC_API_REQUIRED_VERSION 1
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -55,7 +72,9 @@ extern "C"
 
 	/** Function-pointer table over the complete Zcc C API, resolved from a
 		dynamically loaded zencompute-client library. Field names match the
-		exported symbols minus the "Zcc" prefix. */
+		exported symbols minus the "Zcc" prefix. An entry introduced after
+		version ZCC_API_REQUIRED_VERSION is NULL when the loaded library does
+		not have it. */
 	typedef struct ZccApi
 	{
 		void* LibraryHandle; /**< HMODULE / dlopen handle; ZccUnloadApi frees it */
@@ -82,6 +101,11 @@ extern "C"
 		void (*ActionRelease)(ZccAction* Action);
 		ZccResult (*ActionMapInput)(ZccAction* Action, uint32_t Index, const void** OutData, uint64_t* OutSize);
 		void (*ActionUnmapInput)(ZccAction* Action, uint32_t Index);
+		ZccResult (*WaitForTraceRequest)(ZccConnection* Connection, uint32_t KnownSerial, int32_t TimeoutMs, ZccTraceRequest* OutRequest);
+		ZccResult (*ReportTrace)(ZccConnection* Connection, int32_t State, const uint8_t* SessionGuid);
+
+		/* Since version 2 */
+		ZccResult (*ActionWriteCompressedOutput)(ZccAction* Action, const char* Name, const void* Data, uint64_t Size);
 	} ZccApi;
 
 	/** Platform-specific file name of the zencompute-client shared library.
@@ -107,8 +131,20 @@ extern "C"
 #endif
 	}
 
-	/** Unloads a library loaded by ZccLoadApi. Only call once all connections
-		are disconnected and no library calls are in flight. */
+	/** Whether ZccLoadApi fails for a library that lacks an entry introduced
+		in Version. */
+	static inline int ZccEntryIsRequired_(unsigned Version)
+	{
+		return Version <= (unsigned)ZCC_API_REQUIRED_VERSION;
+	}
+
+	/** Unloads a library loaded by ZccLoadApi. Only call once every connection
+		is disconnected, every action and stream handle has been
+		completed/released/closed, and every thread that called into the
+		library has returned from it. ZccDisconnect returning does not
+		establish the last point on its own: a thread it woke may still be
+		returning from its interrupted call (see ZccDisconnect), so join the
+		worker threads first. */
 	static inline void ZccUnloadApi(ZccApi* Api)
 	{
 		if (Api == NULL || Api->LibraryHandle == NULL)
@@ -123,9 +159,11 @@ extern "C"
 		memset(Api, 0, sizeof *Api);
 	}
 
-	/** Loads <LibraryDir>/<platform library name>, resolves every entry point
-		into *OutApi and verifies the library's ZccGetApiVersion() covers the
-		ZCC_API_VERSION this header was compiled against. LibraryDir should be
+	/** Loads <LibraryDir>/<platform library name> and resolves its entry
+		points into *OutApi. The library must report at least
+		ZCC_API_REQUIRED_VERSION from ZccGetApiVersion() and export every entry
+		up to that version; a later entry it does not export is left NULL
+		(see the top of this header). LibraryDir should be
 		the absolute path of the directory containing the planted library
 		(typically the worker executable's own directory); it must not end
 		with a path separator. On Windows the path is interpreted as UTF-8.
@@ -202,45 +240,65 @@ extern "C"
 		return 0;                                                                                  \
 	}
 
-		ZCC_RESOLVE_ENTRY_(GetApiVersion, uint32_t(*)(void))
+		ZCC_RESOLVE_ENTRY_(GetApiVersion, uint32_t (*)(void))
 		ZCC_RESOLVE_ENTRY_(LastErrorMessage, const char* (*)(void))
-		ZCC_RESOLVE_ENTRY_(Connect, ZccResult(*)(const char*, const ZccWorkerDesc*, ZccConnection**))
+		ZCC_RESOLVE_ENTRY_(Connect, ZccResult (*)(const char*, const ZccWorkerDesc*, ZccConnection**))
 		ZCC_RESOLVE_ENTRY_(Disconnect, void (*)(ZccConnection*))
-		ZCC_RESOLVE_ENTRY_(WaitForAction, ZccResult(*)(ZccConnection*, int32_t, ZccAction**))
-		ZCC_RESOLVE_ENTRY_(ActionId, uint64_t(*)(const ZccAction*))
+		ZCC_RESOLVE_ENTRY_(WaitForAction, ZccResult (*)(ZccConnection*, int32_t, ZccAction**))
+		ZCC_RESOLVE_ENTRY_(ActionId, uint64_t (*)(const ZccAction*))
 		ZCC_RESOLVE_ENTRY_(ActionFunction, const char* (*)(const ZccAction*))
-		ZCC_RESOLVE_ENTRY_(ActionParameters, ZccResult(*)(const ZccAction*, const void**, uint64_t*))
-		ZCC_RESOLVE_ENTRY_(ActionInputCount, uint32_t(*)(const ZccAction*))
+		ZCC_RESOLVE_ENTRY_(ActionParameters, ZccResult (*)(const ZccAction*, const void**, uint64_t*))
+		ZCC_RESOLVE_ENTRY_(ActionInputCount, uint32_t (*)(const ZccAction*))
 		ZCC_RESOLVE_ENTRY_(ActionInputName, const char* (*)(const ZccAction*, uint32_t))
-		ZCC_RESOLVE_ENTRY_(ActionInputSize, uint64_t(*)(const ZccAction*, uint32_t))
-		ZCC_RESOLVE_ENTRY_(ActionInputHash, ZccResult(*)(const ZccAction*, uint32_t, ZccHash*))
-		ZCC_RESOLVE_ENTRY_(ActionIsCancelled, int32_t(*)(const ZccAction*))
-		ZCC_RESOLVE_ENTRY_(ActionOpenInput, ZccResult(*)(ZccAction*, uint32_t, ZccStream**))
-		ZCC_RESOLVE_ENTRY_(ActionOpenOutput, ZccResult(*)(ZccAction*, const char*, ZccStream**))
-		ZCC_RESOLVE_ENTRY_(StreamRead, ZccResult(*)(ZccStream*, void*, uint64_t, uint64_t*))
-		ZCC_RESOLVE_ENTRY_(StreamWrite, ZccResult(*)(ZccStream*, const void*, uint64_t))
-		ZCC_RESOLVE_ENTRY_(StreamClose, ZccResult(*)(ZccStream*))
-		ZCC_RESOLVE_ENTRY_(ActionComplete, ZccResult(*)(ZccAction*, int32_t, const char*))
+		ZCC_RESOLVE_ENTRY_(ActionInputSize, uint64_t (*)(const ZccAction*, uint32_t))
+		ZCC_RESOLVE_ENTRY_(ActionInputHash, ZccResult (*)(const ZccAction*, uint32_t, ZccHash*))
+		ZCC_RESOLVE_ENTRY_(ActionIsCancelled, int32_t (*)(const ZccAction*))
+		ZCC_RESOLVE_ENTRY_(ActionOpenInput, ZccResult (*)(ZccAction*, uint32_t, ZccStream**))
+		ZCC_RESOLVE_ENTRY_(ActionOpenOutput, ZccResult (*)(ZccAction*, const char*, ZccStream**))
+		ZCC_RESOLVE_ENTRY_(StreamRead, ZccResult (*)(ZccStream*, void*, uint64_t, uint64_t*))
+		ZCC_RESOLVE_ENTRY_(StreamWrite, ZccResult (*)(ZccStream*, const void*, uint64_t))
+		ZCC_RESOLVE_ENTRY_(StreamClose, ZccResult (*)(ZccStream*))
+		ZCC_RESOLVE_ENTRY_(ActionComplete, ZccResult (*)(ZccAction*, int32_t, const char*))
 		ZCC_RESOLVE_ENTRY_(ActionRelease, void (*)(ZccAction*))
-		ZCC_RESOLVE_ENTRY_(ActionMapInput, ZccResult(*)(ZccAction*, uint32_t, const void**, uint64_t*))
+		ZCC_RESOLVE_ENTRY_(ActionMapInput, ZccResult (*)(ZccAction*, uint32_t, const void**, uint64_t*))
 		ZCC_RESOLVE_ENTRY_(ActionUnmapInput, void (*)(ZccAction*, uint32_t))
+		ZCC_RESOLVE_ENTRY_(WaitForTraceRequest, ZccResult (*)(ZccConnection*, uint32_t, int32_t, ZccTraceRequest*))
+		ZCC_RESOLVE_ENTRY_(ReportTrace, ZccResult (*)(ZccConnection*, int32_t, const uint8_t*))
 
-#undef ZCC_RESOLVE_ENTRY_
-
-		// The C API evolves additively, so a library reporting an older version
-		// than the caller was compiled against is the only incompatible case
-		// (the environment supplying the library is older than the worker).
-		if (OutApi->GetApiVersion() < ZCC_API_VERSION)
+		// The C API evolves additively, so the only incompatible library is
+		// one older than the version the worker requires (the environment
+		// supplying the library is older than the worker can do with).
+		if (OutApi->GetApiVersion() < ZCC_API_REQUIRED_VERSION)
 		{
 			snprintf(OutError,
 					 ErrorSize,
 					 "ZccLoadApi: '%s' implements API version %u but this worker requires at least %u",
 					 LibraryPath,
 					 OutApi->GetApiVersion(),
-					 (unsigned)ZCC_API_VERSION);
+					 (unsigned)ZCC_API_REQUIRED_VERSION);
 			ZccUnloadApi(OutApi);
 			return 0;
 		}
+
+		// Entries introduced after version 1: required from the version the
+		// worker asks for, otherwise taken when the library exports them
+#define ZCC_RESOLVE_ENTRY_SINCE_(Version, Field, Type)                              \
+	OutApi->Field = (Type)ZccDynamicResolve_(OutApi->LibraryHandle, "Zcc" #Field);  \
+	if (OutApi->Field == NULL && ZccEntryIsRequired_(Version))                      \
+	{                                                                               \
+		snprintf(OutError,                                                          \
+				 ErrorSize,                                                         \
+				 "ZccLoadApi: '%s' does not export Zcc" #Field " (API version %u)", \
+				 LibraryPath,                                                       \
+				 (unsigned)(Version));                                              \
+		ZccUnloadApi(OutApi);                                                       \
+		return 0;                                                                   \
+	}
+
+		ZCC_RESOLVE_ENTRY_SINCE_(2, ActionWriteCompressedOutput, ZccResult (*)(ZccAction*, const char*, const void*, uint64_t))
+
+#undef ZCC_RESOLVE_ENTRY_SINCE_
+#undef ZCC_RESOLVE_ENTRY_
 
 		return 1;
 	}

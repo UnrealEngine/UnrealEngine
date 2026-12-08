@@ -39,7 +39,7 @@
 #include <atomic>
 
 // zencomputeclient.h and zencomputeclient_dynamic.h are copied verbatim from the zen repository
-// (src/zencompute-client/include/zencompute-client at zen commit 5d838951a). Update them from zen
+// (src/zencompute-client/include/zencompute-client at zen commit fd134090f). Update them from zen
 // rather than editing them here. The dynamic loader includes the platform loader headers itself,
 // so on Windows it must come after UE's Windows header wrapper.
 #if PLATFORM_WINDOWS
@@ -64,7 +64,7 @@ static constexpr int32 StreamingActionTransferFailed = 1;
 
 // Name of the output that carries the build output object. Each value is written as an output
 // named by its value id in hex, which this name cannot be. Must match the remote build executor.
-static constexpr FUtf8StringView StreamingBuildOutputName = UTF8TEXTVIEW("BuildOutput");
+static constexpr const char* StreamingBuildOutputName = "BuildOutput";
 
 // Environment variable that overrides how many actions the worker takes at once.
 static constexpr const TCHAR* StreamingMaxConcurrentActionsVariable = TEXT("UE_DDB_STREAMING_MAX_CONCURRENT_ACTIONS");
@@ -78,17 +78,6 @@ static constexpr uint32 StreamingActionThreadStackSize = 8 * 1024 * 1024;
 uint32 GetStreamingBuildWorkerApiVersion()
 {
 	return ZCC_API_VERSION;
-}
-
-static FUtf8String ToUtf8(FStringView Text)
-{
-	const FTCHARToUTF8 Utf8(Text.GetData(), Text.Len());
-	return FUtf8String(FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(Utf8.Get()), Utf8.Length()));
-}
-
-static FUtf8StringView ToUtf8View(const char* Text)
-{
-	return FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(Text));
 }
 
 static uint32 GetMaxConcurrentActions()
@@ -120,12 +109,13 @@ private:
 	void WatchForCancellation();
 	void ExecuteAction(ZccAction* Handle);
 
-	bool ReadAction(ZccAction* Handle, const FSharedString& Name, FOptionalBuildAction& OutAction, FOptionalBuildInputs& OutInputs, FStringBuilderBase& OutError);
-	bool ReadInput(ZccAction* Handle, uint32 Index, uint64 RawSize, FSharedBuffer& OutData, FStringBuilderBase& OutError);
-	bool WriteBuildOutput(ZccAction* Handle, const FBuildOutput& Output, FStringBuilderBase& OutError);
-	bool WriteOutput(ZccAction* Handle, FUtf8StringView Name, FMemoryView Data, FStringBuilderBase& OutError);
+	bool ReadAction(ZccAction* Handle, const FSharedString& Name, FOptionalBuildAction& OutAction, FOptionalBuildInputs& OutInputs, FUtf8StringBuilderBase& OutError);
+	bool ReadInput(ZccAction* Handle, uint32 Index, uint64 RawSize, FSharedBuffer& OutData, FUtf8StringBuilderBase& OutError);
+	bool WriteBuildOutput(ZccAction* Handle, const FBuildOutput& Output, FUtf8StringBuilderBase& OutError);
+	bool WriteCompressedOutput(ZccAction* Handle, const char* Name, const FCompressedBuffer& Data, FUtf8StringBuilderBase& OutError);
+	bool WriteOutput(ZccAction* Handle, const char* Name, FMemoryView Data, FUtf8StringBuilderBase& OutError);
 
-	FUtf8StringView GetLastError() const { return ToUtf8View(Api.LastErrorMessage()); }
+	FUtf8StringView GetLastError() const { return Api.LastErrorMessage(); }
 
 	ZccApi Api{};
 	ZccConnection* Connection = nullptr;
@@ -143,7 +133,7 @@ int32 FStreamingBuildWorker::Run(const FString& Endpoint)
 	FPaths::MakePlatformFilename(LibraryDir);
 
 	char LoadError[1024];
-	if (!ZccLoadApi(TCHAR_TO_UTF8(*LibraryDir), &Api, LoadError, sizeof(LoadError)))
+	if (!ZccLoadApi(reinterpret_cast<const char*>(StringCast<UTF8CHAR, 256>(*LibraryDir).Get()), &Api, LoadError, sizeof(LoadError)))
 	{
 		UE_LOGF(LogDerivedDataBuildWorkerStreaming, Error, "Failed to load the zencompute-client library: %s", LoadError);
 		return StreamingExitLoadFailed;
@@ -153,14 +143,14 @@ int32 FStreamingBuildWorker::Run(const FString& Endpoint)
 	// Announce the same build system and function versions that the -Version= pass reports, since
 	// the runner only offers an action whose [Function, FunctionVersion, BuildSystemVersion] match.
 	IBuild& BuildSystem = GetBuild();
-	const FUtf8String WorkerName = ToUtf8(FPlatformProcess::ExecutableName());
-	const FUtf8String BuildSystemVersion = ToUtf8(BuildSystem.GetVersion().ToString(EGuidFormats::DigitsWithHyphensLower));
+	const FUtf8String WorkerName(FPlatformProcess::ExecutableName());
+	const FUtf8String BuildSystemVersion(WriteToUtf8String<40>(BuildSystem.GetVersion()));
 	TArray<FUtf8String> FunctionNames;
 	TArray<FUtf8String> FunctionVersions;
 	BuildSystem.GetFunctionRegistry().IterateFunctionVersions([&FunctionNames, &FunctionVersions](FUtf8StringView Name, const FGuid& Version)
 	{
 		FunctionNames.Emplace(Name);
-		FunctionVersions.Add(ToUtf8(Version.ToString(EGuidFormats::DigitsWithHyphensLower)));
+		FunctionVersions.Emplace(WriteToUtf8String<40>(Version));
 	});
 	TArray<ZccFunctionDesc> Functions;
 	for (int32 Index = 0; Index < FunctionNames.Num(); ++Index)
@@ -179,7 +169,7 @@ int32 FStreamingBuildWorker::Run(const FString& Endpoint)
 	};
 
 	// The endpoint carries a secret token, so it is never logged.
-	if (Api.Connect(TCHAR_TO_UTF8(*Endpoint), &Worker, &Connection) != ZCC_OK)
+	if (Api.Connect(reinterpret_cast<const char*>(StringCast<UTF8CHAR, 256>(*Endpoint).Get()), &Worker, &Connection) != ZCC_OK)
 	{
 		UE_LOGF(LogDerivedDataBuildWorkerStreaming, Error, "Failed to connect to the compute runner: %s", Api.LastErrorMessage());
 		return StreamingExitConnectFailed;
@@ -190,6 +180,13 @@ int32 FStreamingBuildWorker::Run(const FString& Endpoint)
 
 	// One thread per concurrent action. Each runs its builds inline at blocking priority, so the
 	// number of builds in progress is bounded by the concurrency announced to the runner.
+	//
+	// NOTE: A build function that also uses the worker thread pool, as a texture build does, adds its
+	// tasks on top of these threads, and the pool already covers nearly every logical processor. A
+	// worker with such functions can oversubscribe the machine even with a lower concurrency. This is
+	// not addressed, because streaming mode has only been run with shader workers. Revisit it, for
+	// example with a default concurrency per worker, if it shows up as a problem.
+	//
 	// FThread applies its affinity to every thread, and the default affinity is processor group 0.
 	// On a machine with more than one processor group, such as one with more than 64 logical
 	// processors on Windows, that would confine every action thread of every worker process to the
@@ -261,6 +258,10 @@ void FStreamingBuildWorker::WatchForCancellation()
 
 void FStreamingBuildWorker::ExecuteAction(ZccAction* Handle)
 {
+	// Read the id before the cancellation watcher can see the action, because the watcher releases
+	// the handle of a cancelled action, and from then on the handle is only valid with Action.Lock held.
+	const FSharedString Name(WriteToString<64>(TEXT("ZenCompute/"), Api.ActionId(Handle)).ToView());
+
 	FActiveAction Action;
 	Action.Handle = Handle;
 	{
@@ -270,10 +271,8 @@ void FStreamingBuildWorker::ExecuteAction(ZccAction* Handle)
 	ON_SCOPE_EXIT
 	{
 		TUniqueLock Lock(ActiveActionsLock);
-		ActiveActions.RemoveSingleSwap(&Action);
+		ActiveActions.RemoveSingleSwap(&Action, EAllowShrinking::No);
 	};
-
-	const FSharedString Name(WriteToString<64>(TEXT("ZenCompute/"), Api.ActionId(Handle)).ToView());
 
 	FOptionalBuildAction BuildAction;
 	FOptionalBuildInputs BuildInputs;
@@ -283,11 +282,11 @@ void FStreamingBuildWorker::ExecuteAction(ZccAction* Handle)
 		{
 			return;
 		}
-		TStringBuilder<256> Error;
+		TUtf8StringBuilder<256> Error;
 		if (!ReadAction(Action.Handle, Name, BuildAction, BuildInputs, Error))
 		{
-			UE_LOGF(LogDerivedDataBuildWorkerStreaming, Error, "Failed to read action '%ls': %ls", *Name, *Error);
-			Api.ActionComplete(Action.Handle, StreamingActionTransferFailed, TCHAR_TO_UTF8(*Error));
+			UE_LOGF(LogDerivedDataBuildWorkerStreaming, Error, "Failed to read action '%ls': %s", *Name, *Error);
+			Api.ActionComplete(Action.Handle, StreamingActionTransferFailed, reinterpret_cast<const char*>(*Error));
 			Action.Handle = nullptr;
 			return;
 		}
@@ -310,10 +309,10 @@ void FStreamingBuildWorker::ExecuteAction(ZccAction* Handle)
 		return;
 	}
 
-	TStringBuilder<256> Error;
+	TUtf8StringBuilder<256> Error;
 	if (Output.IsNull())
 	{
-		Error << TEXT("build completed without an output");
+		Error << ANSITEXTVIEW("build completed without an output");
 	}
 	else if (WriteBuildOutput(Action.Handle, Output.Get(), Error))
 	{
@@ -322,8 +321,8 @@ void FStreamingBuildWorker::ExecuteAction(ZccAction* Handle)
 		return;
 	}
 
-	UE_LOGF(LogDerivedDataBuildWorkerStreaming, Error, "Failed to complete action '%ls': %ls", *Name, *Error);
-	Api.ActionComplete(Action.Handle, StreamingActionTransferFailed, TCHAR_TO_UTF8(*Error));
+	UE_LOGF(LogDerivedDataBuildWorkerStreaming, Error, "Failed to complete action '%ls': %s", *Name, *Error);
+	Api.ActionComplete(Action.Handle, StreamingActionTransferFailed, reinterpret_cast<const char*>(*Error));
 	Action.Handle = nullptr;
 }
 
@@ -332,12 +331,12 @@ bool FStreamingBuildWorker::ReadAction(
 	const FSharedString& Name,
 	FOptionalBuildAction& OutAction,
 	FOptionalBuildInputs& OutInputs,
-	FStringBuilderBase& OutError)
+	FUtf8StringBuilderBase& OutError)
 {
 	// Rebuild the action from what the runner provides. The function and build system versions come
 	// from the local registry, which the runner has already matched against the action's versions.
 	IBuild& BuildSystem = GetBuild();
-	const FUtf8SharedString Function(ToUtf8View(Api.ActionFunction(Handle)));
+	const FUtf8SharedString Function(FUtf8StringView(Api.ActionFunction(Handle)));
 	FBuildActionBuilder ActionBuilder = BuildSystem.CreateAction(Name, Function);
 	FBuildInputsBuilder InputsBuilder = BuildSystem.CreateInputs(Name);
 
@@ -348,7 +347,7 @@ bool FStreamingBuildWorker::ReadAction(
 	uint64 ConstantsSize = 0;
 	if (Api.ActionParameters(Handle, &ConstantsData, &ConstantsSize) != ZCC_OK)
 	{
-		OutError << TEXT("failed to get the action constants: ") << GetLastError();
+		OutError << ANSITEXTVIEW("failed to get the action constants: ") << GetLastError();
 		return false;
 	}
 	if (ConstantsSize > 0)
@@ -366,9 +365,9 @@ bool FStreamingBuildWorker::ReadAction(
 		}
 		else
 		{
-			OutError << TEXT("the action constants are not a valid compact binary object (") << ConstantsSize << TEXT(" bytes, starting ");
+			OutError << ANSITEXTVIEW("the action constants are not a valid compact binary object (") << ConstantsSize << ANSITEXTVIEW(" bytes, starting ");
 			UE::String::BytesToHex(MakeArrayView(static_cast<const uint8*>(ConstantsData), int32(FMath::Min<uint64>(ConstantsSize, 16))), OutError);
-			OutError << TEXT(")");
+			OutError << ANSITEXTVIEW(")");
 			return false;
 		}
 		for (FCbFieldView Constant : Constants)
@@ -380,13 +379,13 @@ bool FStreamingBuildWorker::ReadAction(
 	const uint32 InputCount = Api.ActionInputCount(Handle);
 	for (uint32 Index = 0; Index < InputCount; ++Index)
 	{
-		const FUtf8StringView Key = ToUtf8View(Api.ActionInputName(Handle, Index));
+		const FUtf8StringView Key = Api.ActionInputName(Handle, Index);
 		const uint64 RawSize = Api.ActionInputSize(Handle, Index);
 
 		ZccHash Hash;
 		if (Api.ActionInputHash(Handle, Index, &Hash) != ZCC_OK)
 		{
-			OutError << TEXT("failed to get the hash of input ") << Key << TEXT(": ") << GetLastError();
+			OutError << ANSITEXTVIEW("failed to get the hash of input ") << Key << ANSITEXTVIEW(": ") << GetLastError();
 			return false;
 		}
 		FIoHash::ByteArray HashBytes;
@@ -411,9 +410,9 @@ bool FStreamingBuildWorker::ReadAction(
 	return true;
 }
 
-bool FStreamingBuildWorker::ReadInput(ZccAction* Handle, uint32 Index, uint64 RawSize, FSharedBuffer& OutData, FStringBuilderBase& OutError)
+bool FStreamingBuildWorker::ReadInput(ZccAction* Handle, uint32 Index, uint64 RawSize, FSharedBuffer& OutData, FUtf8StringBuilderBase& OutError)
 {
-	const FUtf8StringView Key = ToUtf8View(Api.ActionInputName(Handle, Index));
+	const FUtf8StringView Key = Api.ActionInputName(Handle, Index);
 
 	// Inputs are copied into memory owned by the build rather than used in place, because releasing
 	// a cancelled action, which can happen while its build is running, unmaps its mapped inputs.
@@ -424,7 +423,7 @@ bool FStreamingBuildWorker::ReadInput(ZccAction* Handle, uint32 Index, uint64 Ra
 		ON_SCOPE_EXIT { Api.ActionUnmapInput(Handle, Index); };
 		if (MappedSize != RawSize)
 		{
-			OutError << TEXT("input ") << Key << TEXT(" is mapped with size ") << MappedSize << TEXT(", expected ") << RawSize;
+			OutError << ANSITEXTVIEW("input ") << Key << ANSITEXTVIEW(" is mapped with size ") << MappedSize << ANSITEXTVIEW(", expected ") << RawSize;
 			return false;
 		}
 		OutData = FSharedBuffer::Clone(MappedData, MappedSize);
@@ -435,7 +434,7 @@ bool FStreamingBuildWorker::ReadInput(ZccAction* Handle, uint32 Index, uint64 Ra
 	ZccStream* Stream = nullptr;
 	if (Api.ActionOpenInput(Handle, Index, &Stream) != ZCC_OK)
 	{
-		OutError << TEXT("failed to open input ") << Key << TEXT(": ") << GetLastError();
+		OutError << ANSITEXTVIEW("failed to open input ") << Key << ANSITEXTVIEW(": ") << GetLastError();
 		return false;
 	}
 	ON_SCOPE_EXIT { Api.StreamClose(Stream); };
@@ -452,7 +451,7 @@ bool FStreamingBuildWorker::ReadInput(ZccAction* Handle, uint32 Index, uint64 Ra
 		}
 		if (Result != ZCC_OK)
 		{
-			OutError << TEXT("failed to read input ") << Key << TEXT(": ") << GetLastError();
+			OutError << ANSITEXTVIEW("failed to read input ") << Key << ANSITEXTVIEW(": ") << GetLastError();
 			return false;
 		}
 		Offset += BytesRead;
@@ -462,7 +461,7 @@ bool FStreamingBuildWorker::ReadInput(ZccAction* Handle, uint32 Index, uint64 Ra
 	uint64 ExtraRead = 0;
 	if (Offset != RawSize || Api.StreamRead(Stream, &Extra, 1, &ExtraRead) != ZCC_END_OF_STREAM)
 	{
-		OutError << TEXT("input ") << Key << TEXT(" does not have its declared size of ") << RawSize << TEXT(" bytes");
+		OutError << ANSITEXTVIEW("input ") << Key << ANSITEXTVIEW(" does not have its declared size of ") << RawSize << ANSITEXTVIEW(" bytes");
 		return false;
 	}
 
@@ -470,23 +469,17 @@ bool FStreamingBuildWorker::ReadInput(ZccAction* Handle, uint32 Index, uint64 Ra
 	return true;
 }
 
-bool FStreamingBuildWorker::WriteBuildOutput(ZccAction* Handle, const FBuildOutput& Output, FStringBuilderBase& OutError)
+bool FStreamingBuildWorker::WriteBuildOutput(ZccAction* Handle, const FBuildOutput& Output, FUtf8StringBuilderBase& OutError)
 {
-	// The runner compresses each output and keys it by the hash of its raw bytes, which is the raw
-	// hash that the build output object records for the value, so the submitter can match them up.
+	// The runner keys each output by the hash of its raw bytes, which is the raw hash that the build
+	// output object records for the value, so the submitter can match them up.
 	for (const FValueWithId& Value : Output.GetValues())
 	{
 		if (!Value.HasData())
 		{
 			continue;
 		}
-		const FSharedBuffer RawData = Value.GetData().Decompress();
-		if (RawData.GetSize() != Value.GetRawSize())
-		{
-			OutError << TEXT("failed to decompress value ") << Value.GetId();
-			return false;
-		}
-		if (!WriteOutput(Handle, WriteToUtf8String<32>(Value.GetId()).ToView(), RawData.GetView(), OutError))
+		if (!WriteCompressedOutput(Handle, *WriteToAnsiString<32>(Value.GetId()), Value.GetData(), OutError))
 		{
 			return false;
 		}
@@ -500,13 +493,45 @@ bool FStreamingBuildWorker::WriteBuildOutput(ZccAction* Handle, const FBuildOutp
 	return WriteOutput(Handle, StreamingBuildOutputName, OutputObject.GetView(), OutError);
 }
 
-bool FStreamingBuildWorker::WriteOutput(ZccAction* Handle, FUtf8StringView Name, FMemoryView Data, FStringBuilderBase& OutError)
+bool FStreamingBuildWorker::WriteCompressedOutput(ZccAction* Handle, const char* Name, const FCompressedBuffer& Data, FUtf8StringBuilderBase& OutError)
 {
-	const FUtf8String NullTerminatedName(Name);
-	ZccStream* Stream = nullptr;
-	if (Api.ActionOpenOutput(Handle, reinterpret_cast<const char*>(*NullTerminatedName), &Stream) != ZCC_OK)
+	// A value is compressed by the time its build completes. Hand it to the runner as it is, which
+	// the runner then stores without compressing it again. The entry is null when the library that
+	// the runner provides is older than version 2 of the API.
+	if (Api.ActionWriteCompressedOutput)
 	{
-		OutError << TEXT("failed to open output ") << Name << TEXT(": ") << GetLastError();
+		const FSharedBuffer Compressed = Data.GetCompressed().ToShared();
+		const ZccResult Result = Api.ActionWriteCompressedOutput(Handle, Name, Compressed.GetData(), Compressed.GetSize());
+		if (Result == ZCC_OK)
+		{
+			return true;
+		}
+		if (Result != ZCC_ERROR_INVALID_ARGUMENT)
+		{
+			OutError << ANSITEXTVIEW("failed to write output ") << Name << ANSITEXTVIEW(": ") << GetLastError();
+			return false;
+		}
+		// The library refused the buffer and left the connection as it was, so send the raw bytes.
+		UE_LOGF(LogDerivedDataBuildWorkerStreaming, Warning, "Output %s was refused as a compressed buffer and is sent uncompressed: %s",
+			Name, Api.LastErrorMessage());
+	}
+
+	// The runner compresses the raw bytes that it is sent.
+	const FSharedBuffer RawData = Data.Decompress();
+	if (RawData.GetSize() != Data.GetRawSize())
+	{
+		OutError << ANSITEXTVIEW("failed to decompress output ") << Name;
+		return false;
+	}
+	return WriteOutput(Handle, Name, RawData.GetView(), OutError);
+}
+
+bool FStreamingBuildWorker::WriteOutput(ZccAction* Handle, const char* Name, FMemoryView Data, FUtf8StringBuilderBase& OutError)
+{
+	ZccStream* Stream = nullptr;
+	if (Api.ActionOpenOutput(Handle, Name, &Stream) != ZCC_OK)
+	{
+		OutError << ANSITEXTVIEW("failed to open output ") << Name << ANSITEXTVIEW(": ") << GetLastError();
 		return false;
 	}
 
@@ -515,7 +540,7 @@ bool FStreamingBuildWorker::WriteOutput(ZccAction* Handle, FUtf8StringView Name,
 	const ZccResult CloseResult = Api.StreamClose(Stream);
 	if (WriteResult != ZCC_OK || CloseResult != ZCC_OK)
 	{
-		OutError << TEXT("failed to write output ") << Name << TEXT(": ") << GetLastError();
+		OutError << ANSITEXTVIEW("failed to write output ") << Name << ANSITEXTVIEW(": ") << GetLastError();
 		return false;
 	}
 	return true;

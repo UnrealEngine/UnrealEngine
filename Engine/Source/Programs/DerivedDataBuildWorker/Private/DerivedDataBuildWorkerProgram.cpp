@@ -448,32 +448,18 @@ int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[])
 
 	uint64 WorkerStartTime = FPlatformTime::Cycles64();
 
-	const TCHAR* ExtraArgs = GBuildWorkerMainExtraArgs;
-
 	// A Zen compute runner launches a streaming worker with no arguments and its endpoint in the
 	// environment. Arguments alongside an inherited endpoint mean a file mode launch.
 	const FString StreamingEndpoint = ArgC == 1 ? FPlatformMisc::GetEnvironmentVariable(UE::DerivedData::StreamingEndpointVariable) : FString();
 	const bool bStreaming = !StreamingEndpoint.IsEmpty();
 
-	FString StreamingExtraArgs;
 	if (bStreaming)
 	{
 		// Clear the endpoint, which carries a secret token, so that processes started by build functions do not inherit it.
 		FPlatformMisc::SetEnvironmentVar(UE::DerivedData::StreamingEndpointVariable, TEXT(""));
-
-		// A streaming worker serves many actions from one process, so it must not limit its thread
-		// usage the way that a worker launched for a single action can.
-		UE::String::ParseTokens(FStringView(ExtraArgs), TEXT(' '), [&StreamingExtraArgs](FStringView Arg)
-		{
-			if (!Arg.Equals(TEXTVIEW("-ReduceThreadUsage"), ESearchCase::IgnoreCase))
-			{
-				StreamingExtraArgs.Append(Arg).AppendChar(TEXT(' '));
-			}
-		}, UE::String::EParseTokensOptions::SkipEmpty);
-		ExtraArgs = *StreamingExtraArgs;
 	}
 
-	FContext Context(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, ExtraArgs));
+	FContext Context(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, GBuildWorkerMainExtraArgs));
 	FLoop Loop(Context);
 	ON_SCOPE_EXIT
 	{
