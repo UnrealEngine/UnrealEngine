@@ -214,6 +214,11 @@ namespace UE::GameFeatures
 		false,
 		TEXT("Enable batch processing when processing multiple plugins and specified in protocol options."));
 
+	static TAutoConsoleVariable<bool> CVarShareInstallBundleRequests(TEXT("GameFeaturePlugin.ShareInstallBundleRequests"),
+		true,
+		TEXT("Request each install bundle from the bundle manager once per install level, however many plugins need it. ")
+		TEXT("When false, every plugin requests all of its bundles when downloading and again when mounting."));
+
 	// TODO: FIXME: For now, allow dedicated servers to have missing dependencies
 	// Uncooked editors load dependencies from loose packages or generate them at runtime (e.g. Verse VNI packages),
 	// so they can never be resolved from an on-demand package store.
@@ -630,6 +635,84 @@ namespace UE::GameFeatures
 			return {};
 		}
 
+		// Bundle manager request completions, broadcast once this tracker has seen them. GFP states wait on this instead of
+		// IInstallBundleManager::InstallBundleCompleteDelegate, so a completion never finds its bundle still marked in flight.
+		FInstallBundleCompleteMultiDelegate BundleCompleteDelegate;
+
+		// Requests only the bundles no GFP request has installed or is still installing at this level, so a bundle gets one
+		// bundle manager request per level however many GFPs need it. Bundles still being installed for another GFP come back
+		// in BundlesEnqueued without a new request; wait for those on BundleCompleteDelegate.
+		TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> RequestBundles(
+			IInstallBundleManager& BundleManager,
+			const TConstArrayView<FName> Bundles,
+			const EInstallBundleRequestFlags Flags,
+			const ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging)
+		{
+			BindBundleManagerDelegates();
+
+			const ERequestLevel Level = GetRequestLevel(Flags);
+			// The state stays tracked while sharing is off, so turning it back on mid-session starts from the right state
+			const bool bShareRequests = CVarShareInstallBundleRequests.GetValueOnGameThread();
+			TOptional<FInstallBundleCombinedInstallState> InstallState;
+			TArray<FName> BundlesToRequest;
+			TArray<FName> BundlesInFlight;
+			for (const FName BundleName : Bundles)
+			{
+				FBundleRequestState* State = bShareRequests ? BundleRequestStates.Find(BundleName) : nullptr;
+				if (State && State->Installed >= Level)
+				{
+					if (!InstallState)
+					{
+						InstallState = GetInstallState(BundleManager, Bundles);
+					}
+					if (IsInstalledInBundleManager(*InstallState, BundleName, Level))
+					{
+						continue;
+					}
+					State->Installed = ERequestLevel::None;
+				}
+
+				// Asking the bundle manager again replaces a canceled request, so only join one that is still live
+				if (State && State->InFlight >= Level && BundleManager.GetBundleProgress(BundleName).IsSet())
+				{
+					BundlesInFlight.Add(BundleName);
+				}
+				else
+				{
+					BundlesToRequest.Add(BundleName);
+				}
+			}
+
+			FInstallBundleRequestInfo RequestInfo;
+			if (!BundlesToRequest.IsEmpty())
+			{
+				TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> MaybeRequestInfo = BundleManager.RequestUpdateContent(BundlesToRequest, Flags, LogVerbosityOverride);
+				if (MaybeRequestInfo.HasError())
+				{
+					return MaybeRequestInfo;
+				}
+				RequestInfo = MaybeRequestInfo.StealValue();
+
+				for (const FInstallBundleRequestResultInfo& BundleResult : RequestInfo.BundleResults)
+				{
+					FBundleRequestState& State = BundleRequestStates.FindOrAdd(BundleResult.BundleName);
+					State.Installed = FMath::Max(State.Installed, Level);
+				}
+				for (const FName BundleName : RequestInfo.BundlesEnqueued)
+				{
+					FBundleRequestState& State = BundleRequestStates.FindOrAdd(BundleName);
+					State.InFlight = FMath::Max(State.InFlight, Level);
+				}
+			}
+
+			if (!BundlesInFlight.IsEmpty())
+			{
+				RequestInfo.InfoFlags |= EInstallBundleRequestInfoFlags::EnqueuedBundles;
+				RequestInfo.BundlesEnqueued.Append(BundlesInFlight);
+			}
+			return MakeValue(MoveTemp(RequestInfo));
+		}
+
 		// The caller should pass all resolved bundle depenencies 
 		TArray<FName> Release(
 			const FStringView PluginName, const EGFPInstallLevel InLevel, const TConstArrayView<FName> Bundles)
@@ -678,6 +761,11 @@ namespace UE::GameFeatures
 				if (bRelease)
 				{
 					BundlesToRelease.Add(Bundle);
+					if (InLevel != EGFPInstallLevel::AssetStream)
+					{
+						// Ask the bundle manager again, so a new request can cancel this release before it runs
+						ResetInstalledLevel(Bundle);
+					}
 				}
 			}
 
@@ -705,8 +793,124 @@ namespace UE::GameFeatures
 		}
 
 	private:
+		// A mount request also downloads, so each level covers the ones below it
+		enum class ERequestLevel : uint8
+		{
+			None,
+			Download,
+			Mount
+		};
+
+		struct FBundleRequestState
+		{
+			// Highest level a request completed at, reset when the bundle is released or unmounted or a request for it fails
+			ERequestLevel Installed = ERequestLevel::None;
+			// Level of the request still in flight
+			ERequestLevel InFlight = ERequestLevel::None;
+		};
+
+		static ERequestLevel GetRequestLevel(const EInstallBundleRequestFlags Flags)
+		{
+			return EnumHasAnyFlags(Flags, EInstallBundleRequestFlags::SkipMount) ? ERequestLevel::Download : ERequestLevel::Mount;
+		}
+
+		static FInstallBundleCombinedInstallState GetInstallState(const IInstallBundleManager& BundleManager, const TConstArrayView<FName> Bundles)
+		{
+			TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> MaybeInstallState = BundleManager.GetInstallStateSynchronous(Bundles, false);
+			return MaybeInstallState.HasValue() ? MaybeInstallState.StealValue() : FInstallBundleCombinedInstallState();
+		}
+
+		// Sources can change a bundle's state without the tracker seeing it, e.g. when a newer version of a downloaded bundle
+		// becomes available, so the bundle manager has to agree before a request is skipped
+		static bool IsInstalledInBundleManager(const FInstallBundleCombinedInstallState& InstallState, const FName BundleName, const ERequestLevel Level)
+		{
+			if (Level == ERequestLevel::Mount)
+			{
+				return InstallState.MountedBundles.Contains(BundleName);
+			}
+			const EInstallBundleInstallState* BundleState = InstallState.IndividualBundleStates.Find(BundleName);
+			return BundleState && *BundleState == EInstallBundleInstallState::UpToDate;
+		}
+
+		// The bundle manager keeps one live request per bundle and drops the completion of a request it replaces, unless the
+		// replacement is queued while that completion is being broadcast, e.g. by a listener called before this tracker.
+		// A live request that has not started yet is such a replacement.
+		static bool IsReplacedDuringCompletion(const FName BundleName)
+		{
+			TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
+			if (!BundleManager)
+			{
+				return false;
+			}
+			const TOptional<FInstallBundleProgress> Progress = BundleManager->GetBundleProgress(BundleName);
+			return Progress && Progress->Status == EInstallBundleStatus::Requested;
+		}
+
+		// Releasing a bundle or failing a request for it drops its cache reservation in the bundle manager, so its downloaded
+		// files can be evicted even when they are still on disk
+		void ResetInstalledLevel(const FName BundleName)
+		{
+			if (FBundleRequestState* State = BundleRequestStates.Find(BundleName))
+			{
+				State->Installed = ERequestLevel::None;
+			}
+		}
+
+		void BindBundleManagerDelegates()
+		{
+			if (bBoundBundleManagerDelegates)
+			{
+				return;
+			}
+			bBoundBundleManagerDelegates = true;
+			IInstallBundleManager::InstallBundleCompleteDelegate.AddRaw(this, &FGFPSharedInstallTracker::OnBundleRequestComplete);
+			IInstallBundleManager::PaksUnmountingDelegate.AddRaw(this, &FGFPSharedInstallTracker::OnPaksUnmounting);
+			IInstallBundleManager::ReleasedDelegate.AddRaw(this, &FGFPSharedInstallTracker::OnBundleReleased);
+		}
+
+		void OnBundleRequestComplete(FInstallBundleRequestResultInfo BundleResult)
+		{
+			if (FBundleRequestState* State = BundleRequestStates.Find(BundleResult.BundleName))
+			{
+				// A replaced request may have been download-only, so it counts as a download at most. The GFPs waiting on it
+				// wait for the replacement's completion instead.
+				if (State->InFlight != ERequestLevel::None && IsReplacedDuringCompletion(BundleResult.BundleName))
+				{
+					State->Installed = BundleResult.Result == EInstallBundleResult::OK ? FMath::Max(State->Installed, ERequestLevel::Download) : ERequestLevel::None;
+					return;
+				}
+
+				if (BundleResult.Result == EInstallBundleResult::OK)
+				{
+					State->Installed = FMath::Max(State->Installed, State->InFlight);
+				}
+				else
+				{
+					State->Installed = ERequestLevel::None;
+				}
+				State->InFlight = ERequestLevel::None;
+			}
+
+			BundleCompleteDelegate.Broadcast(MoveTemp(BundleResult));
+		}
+
+		void OnPaksUnmounting(const FInstallBundlePaksUnmountingInfo& UnmountingInfo)
+		{
+			ResetInstalledLevel(UnmountingInfo.BundleName);
+		}
+
+		void OnBundleReleased(FInstallBundleReleaseRequestResultInfo ReleaseResult)
+		{
+			if (ReleaseResult.Result == EInstallBundleReleaseResult::OK)
+			{
+				ResetInstalledLevel(ReleaseResult.BundleName);
+			}
+		}
+
 		TMap<FName, FPluginInstallBundleReferencers> InstallBundleToGFPRefs;
 		TMap<FName, FPluginIoStoreOnDemandHandles> InstallBundleToOnDemandHandles;
+		TMap<FName, FBundleRequestState> BundleRequestStates;
+		bool bBoundBundleManagerDelegates = false;
 	};
 
 	static FGFPSharedInstallTracker GFPSharedInstallTracker;
@@ -2037,7 +2241,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			GotContentStateHandle.Reset();
 		}
 
-		IInstallBundleManager::InstallBundleCompleteDelegate.RemoveAll(this);
+		UE::GameFeatures::GFPSharedInstallTracker.BundleCompleteDelegate.RemoveAll(this);
 		IInstallBundleManager::PausedBundleDelegate.RemoveAll(this);
 
 		Result = MakeValue();
@@ -2073,7 +2277,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 
 		const TConstArrayView<FName> InstallBundles = GetInstallBundles();
 		const EInstallBundleRequestFlags InstallFlags = GetRequestFlags();
-		TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> MaybeRequestInfo = BundleManager->RequestUpdateContent(InstallBundles, InstallFlags);
+		TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> MaybeRequestInfo = UE::GameFeatures::GFPSharedInstallTracker.RequestBundles(*BundleManager, InstallBundles, InstallFlags);
 
 		if (MaybeRequestInfo.HasError())
 		{
@@ -2105,7 +2309,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		{
 			EnsureAllowAsyncLoading();
 			PendingBundleDownloads = MoveTemp(RequestInfo.BundlesEnqueued);
-			IInstallBundleManager::InstallBundleCompleteDelegate.AddRaw(this, &FGameFeaturePluginState_Downloading::OnInstallBundleCompleted);
+			UE::GameFeatures::GFPSharedInstallTracker.BundleCompleteDelegate.AddRaw(this, &FGameFeaturePluginState_Downloading::OnInstallBundleCompleted);
 			IInstallBundleManager::PausedBundleDelegate.AddRaw(this, &FGameFeaturePluginState_Downloading::OnInstallBundlePaused);
 
 			ProgressTracker = MakeUnique<FInstallBundleCombinedProgressTracker>(false);
@@ -2900,7 +3104,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 
 		if (PendingBundles.IsEmpty())
 		{
-			IInstallBundleManager::InstallBundleCompleteDelegate.RemoveAll(this);
+			UE::GameFeatures::GFPSharedInstallTracker.BundleCompleteDelegate.RemoveAll(this);
 			if (PakFileMountedDelegateHandle.IsValid())
 			{
 				FCoreDelegates::GetOnPakFileMounted2().Remove(PakFileMountedDelegateHandle);
@@ -2984,7 +3188,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		// Make bundle manager use verbose log level for most logs.
 		// We are already done with downloading, so we don't care about logging too much here unless mounting fails.
 		const ELogVerbosity::Type InstallBundleManagerVerbosityOverride = ELogVerbosity::Verbose;
-		TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> MaybeRequestInfo = BundleManager->RequestUpdateContent(InstallBundles, InstallFlags, InstallBundleManagerVerbosityOverride);
+		TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> MaybeRequestInfo = UE::GameFeatures::GFPSharedInstallTracker.RequestBundles(*BundleManager, InstallBundles, InstallFlags, InstallBundleManagerVerbosityOverride);
 
 		if (MaybeRequestInfo.HasError())
 		{
@@ -3007,7 +3211,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		if (RequestInfo.BundlesEnqueued.Num() > 0)
 		{
 			PendingBundles = MoveTemp(RequestInfo.BundlesEnqueued);
-			IInstallBundleManager::InstallBundleCompleteDelegate.AddRaw(this, &FGameFeaturePluginState_Mounting::OnInstallBundleCompleted);
+			UE::GameFeatures::GFPSharedInstallTracker.BundleCompleteDelegate.AddRaw(this, &FGameFeaturePluginState_Mounting::OnInstallBundleCompleted);
 			if (UE::GameFeatures::ShouldLogMountedFiles)
 			{
 				// Track with a delegate handle to avoid unbinding if we don't use this. Unbinding this causes an occaisonal perf spike.
@@ -3348,7 +3552,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 	virtual void EndState() override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Mounting_EndState);
-		IInstallBundleManager::InstallBundleCompleteDelegate.RemoveAll(this);
+		UE::GameFeatures::GFPSharedInstallTracker.BundleCompleteDelegate.RemoveAll(this);
 		if (PakFileMountedDelegateHandle.IsValid())
 		{
 			FCoreDelegates::GetOnPakFileMounted2().RemoveAll(this);
