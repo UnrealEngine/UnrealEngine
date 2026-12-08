@@ -36,6 +36,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Logging/StructuredLog.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
 #include "Misc/PackagePath.h"
@@ -45,6 +46,7 @@
 #include "Misc/StringBuilder.h"
 #include "Sanitizer/RaceDetector.h"
 #include "String/Find.h"
+#include "Tasks/Task.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/SavePackage.h"
 
@@ -1553,31 +1555,42 @@ TSet<FName> FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::WarmPackag
 	TConstArrayView<FName> Packages)
 {
 	TArray<EPackageDigestState> States;
-	States.SetNumUninitialized(Packages.Num());
-	constexpr int32 MinBatchSize = 64;
-	ParallelFor(TEXT("CookWarmIncrementalKeyDigests"), Packages.Num(), MinBatchSize,
-		[this, Packages, &States](int32 Index)
-		{
-			// The scheduler thread also runs this body. A lookup on it can create class digests, which is not safe
-			// while the tasks read them.
-			if (IsInGameThread())
+	States.Init(EPackageDigestState::NeedsSchedulerThread, Packages.Num());
+	// A lookup on the scheduler thread can create class digests, which is not safe while the tasks read them, and
+	// the thread that calls a ParallelFor takes a share of it. A task calls it so that every lookup runs on a task
+	// thread; the scheduler thread waits on an event because waiting on the task could run the task on this thread.
+	if (FApp::ShouldUseThreadingForPerformance())
+	{
+		FEventRef LookupsDone(EEventMode::ManualReset);
+		UE::Tasks::Launch(TEXT("CookWarmIncrementalKeyDigests"),
+			[this, Packages, &States, &LookupsDone]()
 			{
-				States[Index] = EPackageDigestState::NeedsSchedulerThread;
-				return;
-			}
-			const UE::EditorDomain::FPackageDigest PackageDigest = DigestCache->GetPackageDigest(Packages[Index]);
-			if (PackageDigest.IsSuccessful())
-			{
-				States[Index] = EPackageDigestState::Cached;
-			}
-			else
-			{
-				// Off the game thread the digest cache answers NotYetRequested for a digest that only the game
-				// thread can create.
-				States[Index] = PackageDigest.Status == UE::EditorDomain::FPackageDigest::EStatus::NotYetRequested
-					? EPackageDigestState::NeedsSchedulerThread : EPackageDigestState::Unavailable;
-			}
-		});
+				constexpr int32 MinBatchSize = 64;
+				ParallelFor(TEXT("CookWarmIncrementalKeyDigests"), Packages.Num(), MinBatchSize,
+					[this, Packages, &States](int32 Index)
+					{
+						// Not expected. The package is left to the scheduler thread.
+						if (IsInGameThread())
+						{
+							return;
+						}
+						// Off the game thread the digest cache answers NotYetRequested for a digest that only the
+						// game thread can create.
+						const UE::EditorDomain::FPackageDigest PackageDigest =
+							DigestCache->GetPackageDigest(Packages[Index]);
+						if (PackageDigest.IsSuccessful())
+						{
+							States[Index] = EPackageDigestState::Cached;
+						}
+						else if (PackageDigest.Status != UE::EditorDomain::FPackageDigest::EStatus::NotYetRequested)
+						{
+							States[Index] = EPackageDigestState::Unavailable;
+						}
+					});
+				LookupsDone->Trigger();
+			});
+		LookupsDone->Wait();
+	}
 
 	TSet<FName> PackagesWithoutDigest;
 	TArray<FName> PackagesForSchedulerThread;
