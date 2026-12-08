@@ -46,6 +46,10 @@
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "RenderingThread.h"
+#include "RHIFeatureLevel.h"
+#include "RHIGlobals.h"
+#include "RHIShaderPlatform.h"
+#include "RHIStrings.h"
 #include "Serialization/BulkDataRegistry.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "Templates/Function.h"
@@ -226,6 +230,14 @@ namespace UE::Fuel
 		{
 			FTraceAuxiliary::InitializePresets(TraceCommandLine);
 		}
+
+		// No RHI exists until rendering is first needed, and the RHI is what fills these. Content loaded before then
+		// reads them (a lightmap asks whether its feature level is mobile), so set them as the null RHI would. After the
+		// config system: on Linux the null RHI's format comes from the project's targeted RHIs. The RHI created later
+		// sets its own.
+		GMaxRHIShaderPlatform = ShaderFormatToLegacyShaderPlatform(FName(FPlatformMisc::GetNullRHIShaderFormat()));
+		GMaxRHIFeatureLevel = GetMaxSupportedFeatureLevel(GMaxRHIShaderPlatform);
+		GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel] = GMaxRHIShaderPlatform;
 		LogPhase(TEXT("config"));
 
 		// -LogCmds= and [Core.Log] are applied here and nowhere else: the only other caller reacts to that

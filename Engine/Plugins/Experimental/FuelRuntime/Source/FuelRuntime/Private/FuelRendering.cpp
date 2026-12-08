@@ -269,7 +269,7 @@ namespace UE::Fuel
 
 		bool NeedsRenderScene(const UWorld& World)
 		{
-			return World.GetFeatureLevel() != GMaxRHIFeatureLevel || !World.Scene->GetRenderScene() || World.Scene->GetFeatureLevel() != GMaxRHIFeatureLevel;
+			return World.GetShaderPlatform() != GMaxRHIShaderPlatform || !World.Scene->GetRenderScene() || World.Scene->GetShaderPlatform() != GMaxRHIShaderPlatform;
 		}
 
 		// FRendererModule::AllocateScene gives a process that is not a client (Console, like a commandlet) a no-op scene:
@@ -277,12 +277,13 @@ namespace UE::Fuel
 		// so callers recreate it while the world's components are unregistered.
 		void CreateRenderScene(UWorld& World)
 		{
-			// A world created before the RHI existed sits at the default feature level, whose global shader map does not exist.
-			if (World.GetFeatureLevel() != GMaxRHIFeatureLevel)
+			// A world created before the RHI existed has the null RHI's shader platform, whose global shader map does not exist
+			// even when its feature level matches the RHI's.
+			if (World.GetShaderPlatform() != GMaxRHIShaderPlatform)
 			{
 				World.SetShaderPlatform(GMaxRHIShaderPlatform);
 			}
-			if (!World.Scene->GetRenderScene() || World.Scene->GetFeatureLevel() != GMaxRHIFeatureLevel)
+			if (!World.Scene->GetRenderScene() || World.Scene->GetShaderPlatform() != GMaxRHIShaderPlatform)
 			{
 				TGuardValue<bool> ClientGuard(GIsClient, true);
 				World.RecreateScene(/*bBroadcastChange*/ false);
