@@ -607,6 +607,11 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 			structSize = sizeof(FILE_ID_BOTH_DIR_INFORMATION);
 			fileNameOffset = FIELD_OFFSET(FILE_ID_BOTH_DIR_INFORMATION, FileName);
 		}
+		else if (FileInformationClass == FileIdFullDirectoryInformation)
+		{
+			structSize = sizeof(FILE_ID_FULL_DIR_INFORMATION);
+			fileNameOffset = FIELD_OFFSET(FILE_ID_FULL_DIR_INFORMATION, FileName);
+		}
 		else
 		{
 			UBA_ASSERT(false);

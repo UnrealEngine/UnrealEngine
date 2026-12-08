@@ -223,6 +223,7 @@ extern "C"
 	UBA_API void Trace_TaskHint(uba::Trace* trace, uba::u32 taskId, const uba::tchar* hint);
 	UBA_API void Trace_TaskEnd(uba::Trace* trace, uba::u32 taskId, bool success);
 	UBA_API void Trace_UpdateStatus(uba::Trace* trace, uba::u32 statusRow, uba::u32 statusColumn, const uba::tchar* statusText, uba::LogEntryType statusType, const uba::tchar* statusLink);
+	UBA_API void Trace_UpdateTitle(uba::Trace* trace, const uba::tchar* title); // Title of the trace, shown by UbaVisualizer. Can be called multiple times
 	UBA_API void Trace_Destroy(uba::Trace* trace, const uba::tchar* writeFile);
 	UBA_API void Trace_SetGlobal(uba::Trace* trace);
 

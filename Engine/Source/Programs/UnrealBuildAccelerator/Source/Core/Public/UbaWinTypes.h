@@ -52,6 +52,22 @@ struct FILE_ID_BOTH_DIR_INFORMATION {
 	WCHAR         FileName[1];
 };
 
+struct FILE_ID_FULL_DIR_INFORMATION {
+	ULONG         NextEntryOffset;
+	ULONG         FileIndex;
+	LARGE_INTEGER CreationTime;
+	LARGE_INTEGER LastAccessTime;
+	LARGE_INTEGER LastWriteTime;
+	LARGE_INTEGER ChangeTime;
+	LARGE_INTEGER EndOfFile;
+	LARGE_INTEGER AllocationSize;
+	ULONG         FileAttributes;
+	ULONG         FileNameLength;
+	ULONG         EaSize;
+	LARGE_INTEGER FileId;
+	WCHAR         FileName[1];
+};
+
 struct FILE_BASIC_INFORMATION {
 	LARGE_INTEGER CreationTime;
 	LARGE_INTEGER LastAccessTime;
@@ -202,6 +218,7 @@ struct FILE_FS_VOLUME_INFORMATION {
 	FILE_INFO_CLASS(FileNetworkOpenInformation, 34) \
 	FILE_INFO_CLASS(FileNormalizedNameInformation, 35) \
 	FILE_INFO_CLASS(FileIdBothDirectoryInformation, 37) \
+	FILE_INFO_CLASS(FileIdFullDirectoryInformation, 38) \
 	FILE_INFO_CLASS(FileIsRemoteDeviceInformation, 51) \
 	FILE_INFO_CLASS(FileIdInformation, 59) \
 	FILE_INFO_CLASS(FileRenameInformationEx, 65) \

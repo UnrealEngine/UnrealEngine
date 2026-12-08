@@ -82,7 +82,7 @@ namespace uba
 		ULONG ShareAccess = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
 		u64 startTime = GetTime();
-		NTSTATUS res = NtCreateFile(&handle, FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_ATTRIBUTE_UNPINNED, &ObjectAttributes, &IoStatusBlock, 0, FILE_ATTRIBUTE_NORMAL, ShareAccess, FILE_OPEN, FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_ALERT, NULL, 0);
+		NTSTATUS res = NtCreateFile(&handle, FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE, &ObjectAttributes, &IoStatusBlock, 0, FILE_ATTRIBUTE_NORMAL, ShareAccess, FILE_OPEN, FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
 		timer.time += GetTime() - startTime;
 
 		if (res != STATUS_SUCCESS)
@@ -129,7 +129,7 @@ namespace uba
 		while (true)
 		{
 			startTime = GetTime();
-			res = NtQueryDirectoryFile(handle, 0, NULL, NULL, &IoStatusBlock, buff, sizeof(buff) - 2, FileIdBothDirectoryInformation, FALSE, NULL, FALSE);
+			res = NtQueryDirectoryFile(handle, 0, NULL, NULL, &IoStatusBlock, buff, sizeof(buff) - 2, FileIdFullDirectoryInformation, FALSE, NULL, FALSE);
 			timer.time += GetTime() - startTime;
 
 			if (res != STATUS_SUCCESS)
@@ -142,7 +142,7 @@ namespace uba
 			u8* it = buff;
 			while (true)
 			{
-				auto& FileInformation = *(FILE_ID_BOTH_DIR_INFORMATION*)it;
+				auto& FileInformation = *(FILE_ID_FULL_DIR_INFORMATION*)it;
 
 				auto fileName = FileInformation.FileName;
 				u64 fileNameCharCount = FileInformation.FileNameLength/sizeof(tchar);

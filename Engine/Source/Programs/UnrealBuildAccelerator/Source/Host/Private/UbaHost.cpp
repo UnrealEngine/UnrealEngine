@@ -1332,6 +1332,12 @@ extern "C"
 		trace->StatusUpdate(statusRow, statusColumn, ToView(statusText), statusType, statusLink ? ToView(statusLink) : StringView());
 	}
 
+	void Trace_UpdateTitle(uba::Trace* trace, const uba::tchar* title)
+	{
+		using namespace uba;
+		trace->TitleUpdate(title ? ToView(title) : StringView());
+	}
+
 	void Trace_Destroy(uba::Trace* trace, const uba::tchar* writeFile)
 	{
 		if (uba::g_globalTrace == trace)
