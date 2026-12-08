@@ -120,6 +120,11 @@ static bool UseLocalFogVolumeInstanceUniformBlock(EShaderPlatform ShaderPlatform
 	return FDataDrivenShaderPlatformInfo::GetSupportsUniformBufferObjects(ShaderPlatform);
 }
 
+static TAutoConsoleVariable<int32> CVarLocalFogVolumeViewFrustumCulling(
+	TEXT("r.LocalFogVolume.ViewFrustumCulling"), 1,
+	TEXT("Cull the local fog volumes against the view frustum on the CPU, with the same bounding sphere as the GPU tile culling. Views without any visible volume then skip the local fog volume passes and permutations."),
+	ECVF_RenderThreadSafe);
+
 static uint32 GetLocalFogVolumeTileMaxInstanceCount(EShaderPlatform ShaderPlatform)
 {
 	static_assert(LOCAL_FOG_VOLUME_MAX_UBO_INSTANCE_COUNT <= LOCAL_FOG_VOLUME_MAX_INSTANCE_COUNT && LOCAL_FOG_VOLUME_MAX_INSTANCE_COUNT <= 256);
@@ -433,18 +438,31 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 	const TSparseArray<FLocalFogVolumeSceneProxy>& LocalFogVolumes = Scene->GetExtension<FLocalFogVolumeSceneExtension>().GetLocalFogVolumes();
 	check(LocalFogVolumes.Num() > 0); // We should not get there if there is not any local fog volume.
 
-	// No culling as of today
 	Out.LocalFogVolumeInstanceCount = LocalFogVolumes.Num();
 	Out.LocalFogVolumeInstanceCountFinal = 0;
 	Out.LocalFogVolumeGPUInstanceData = (FLocalFogVolumeGPUInstanceData*)GraphBuilder.Alloc(sizeof(FLocalFogVolumeGPUInstanceData) * Out.LocalFogVolumeInstanceCount, 16);
 	Out.LocalFogVolumeCenterPos = (FVector*)GraphBuilder.Alloc(sizeof(FVector) * Out.LocalFogVolumeInstanceCount, 16);
 	Out.LocalFogVolumeStartDistanceAndUniformScale = (FVector2f*)GraphBuilder.Alloc(sizeof(FVector2f) * Out.LocalFogVolumeInstanceCount, 16);
 	Out.LocalFogVolumeSortKeys.SetNumUninitialized(Out.LocalFogVolumeInstanceCount);
+	const bool bViewFrustumCulling = CVarLocalFogVolumeViewFrustumCulling.GetValueOnRenderThread() > 0;
+	// Built from the current projection like the GPU tile culling: with the temporal AA jitter, and without the far plane a scene capture's max view distance adds to View.ViewFrustum.
+	FConvexVolume CullingFrustum;
+	if (bViewFrustumCulling)
+	{
+		GetViewFrustumBounds(CullingFrustum, View.ViewMatrices.GetWorldToClip(), false);
+	}
 	for (const FLocalFogVolumeSceneProxy& LHF : LocalFogVolumes)
 	{
 		if ((LHF.RadialFogExtinction <= 0.0f && LHF.HeightFogExtinction <= 0.0f) || !(LHF.FogUniformScale > 0.0f))
 		{
 			continue; // this volume will never be visible
+		}
+
+		// Same bounding sphere as the GPU tile culling (LocalFogVolumeTiledCulling.usf): a volume outside the view frustum touches no tile.
+		// Views without any visible volume then skip the half resolution pass and the local fog volume permutation of the height fog.
+		if (bViewFrustumCulling && !CullingFrustum.IntersectSphere(LHF.FogTransform.GetTranslation(), LHF.FogUniformScale))
+		{
+			continue;
 		}
 
 		FLocalFogVolumeGPUInstanceData* LocalFogVolumeGPUInstanceDataIt = &Out.LocalFogVolumeGPUInstanceData[Out.LocalFogVolumeInstanceCountFinal];
