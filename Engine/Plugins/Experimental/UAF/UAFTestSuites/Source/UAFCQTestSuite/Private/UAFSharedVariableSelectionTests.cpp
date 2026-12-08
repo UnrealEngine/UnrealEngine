@@ -46,6 +46,12 @@ namespace UE::UAF::Tests::SharedVariableSelection
 	{
 		return Cast<UAnimNextVariableEntry>(GetEditorData(InOwner)->FindEntry(InVariableName));
 	}
+
+	static EUAFVariableScope GetScope(UUAFRigVMAsset* InOwner, FName InVariableName)
+	{
+		const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(GetEditorData(InOwner)->FindEntry(InVariableName));
+		return Variable ? Variable->GetVariableScope() : EUAFVariableScope::Local;
+	}
 }
 
 TEST_CLASS(FSharedVariableSelectionTests, "Animation.UAF.Functional")
@@ -266,6 +272,103 @@ TEST_CLASS(FSharedVariableSelectionTests, "Animation.UAF.Functional")
 
 		UUAFRigVMAssetLibrary::RecompileVM(SVTest);
 		UUAFRigVMAssetLibrary::RecompileVM(BoilerPlate);
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
+	}
+
+	// Steps 2-3 of UE-TC-21575: a new System with three variables
+	UUAFSystem* CreateSystemWithThreeVariables(const FString& InName, const TArray<FName>& InNames)
+	{
+		using namespace UE::UAF::Tests::SharedVariableSelection;
+
+		UUAFSystem* System = CreateOpenSystem(InName);
+		if (System == nullptr)
+		{
+			return nullptr;
+		}
+		for (const FName Name : InNames)
+		{
+			if (UAFTestsUtilities::AddVariable(System, FAnimNextParamType::GetType<float>(), Name.ToString(), TEXT("0.0")) == nullptr)
+			{
+				return nullptr;
+			}
+		}
+		UUAFRigVMAssetLibrary::RecompileVM(System);
+		return System;
+	}
+
+	// QMetry Test Case:  UE-TC-21575
+	// Step 6 creates shared variables right after the step 5 undo, which crashed the editor before the UE-389713 fix.
+	// Step 6 selects all three variables. The Variables tab hides the menu entry for a selection that would leave its asset
+	// with no variables (CanCreateSharedVariablesAssets; UE-315099), so the UI cannot reach that step today. This test drives
+	// the command body directly for it, so the create / undo / redo behavior the case expects is still checked.
+	TEST_METHOD(SharedVariables_CreateFromSelection_UndoRedo)
+	{
+		using namespace UE::UAF::Tests::SharedVariableSelection;
+
+		const FName FirstName("NewVariable");
+		const FName SecondName("NewVariable_0");
+		const FName ThirdName("NewVariable_1");
+		const TArray<FName> AllNames = { FirstName, SecondName, ThirdName };
+
+		UUAFSystem* System = CreateSystemWithThreeVariables(TEXT("SYS_CreateFromSelection"), AllNames);
+		ASSERT_THAT(IsNotNull(System));
+		for (const FName Name : AllNames)
+		{
+			ASSERT_THAT(IsTrue(GetScope(System, Name) == EUAFVariableScope::Internal, TEXT("A new variable defaults to Internal scope")));
+		}
+
+		// Step 4: the first two variables
+		UUAFSharedVariables* FromTwo = CreateSharedVariablesFromSelection({ FindVariableEntry(System, FirstName), FindVariableEntry(System, SecondName) },
+			TEXT("SV_FromSelection"));
+		ASSERT_THAT(IsNotNull(FromTwo));
+		ASSERT_THAT(IsTrue(HasVariable(FromTwo, FirstName) && HasVariable(FromTwo, SecondName), TEXT("Both selected variables move into the new asset")));
+		ASSERT_THAT(IsTrue(HasSharedReference(System, FromTwo), TEXT("The System shows the new shared reference")));
+		ASSERT_THAT(IsFalse(HasVariable(System, FirstName) || HasVariable(System, SecondName), TEXT("The moved variables leave the System")));
+		ASSERT_THAT(IsTrue(HasVariable(System, ThirdName), TEXT("The unselected variable stays on the System")));
+		ASSERT_THAT(IsTrue(GetScope(FromTwo, FirstName) == EUAFVariableScope::Internal, TEXT("Moved variables are Internal")));
+
+		// Step 5
+		ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+		ASSERT_THAT(IsFalse(IsValid(FromTwo), TEXT("Undo removes the new shared variables asset")));
+		ASSERT_THAT(IsFalse(HasSharedReference(System, FromTwo), TEXT("Undo removes the shared reference")));
+		for (const FName Name : AllNames)
+		{
+			ASSERT_THAT(IsTrue(HasVariable(System, Name), *FString::Printf(TEXT("Undo puts %s back on the System"), *Name.ToString())));
+		}
+
+		// Step 6: all three variables, with a new name
+		UUAFSharedVariables* FromAll = CreateSharedVariablesFromSelection(
+			{ FindVariableEntry(System, FirstName), FindVariableEntry(System, SecondName), FindVariableEntry(System, ThirdName) },
+			TEXT("SV_FromSelection_All"));
+		ASSERT_THAT(IsNotNull(FromAll));
+		for (const FName Name : AllNames)
+		{
+			ASSERT_THAT(IsTrue(HasVariable(FromAll, Name), *FString::Printf(TEXT("%s moves into the new asset"), *Name.ToString())));
+			ASSERT_THAT(IsFalse(HasVariable(System, Name), *FString::Printf(TEXT("%s leaves the System"), *Name.ToString())));
+		}
+		ASSERT_THAT(IsTrue(HasSharedReference(System, FromAll)));
+
+		// Step 7
+		ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+		ASSERT_THAT(IsFalse(IsValid(FromAll), TEXT("Undo removes the second shared variables asset")));
+		ASSERT_THAT(IsFalse(HasSharedReference(System, FromAll)));
+		for (const FName Name : AllNames)
+		{
+			ASSERT_THAT(IsTrue(HasVariable(System, Name), *FString::Printf(TEXT("Undo puts %s back on the System"), *Name.ToString())));
+		}
+
+		// Step 8
+		ASSERT_THAT(IsTrue(GEditor->RedoTransaction()));
+		ASSERT_THAT(IsTrue(IsValid(FromAll), TEXT("Redo restores the shared variables asset")));
+		ASSERT_THAT(IsTrue(HasSharedReference(System, FromAll), TEXT("Redo restores the shared reference")));
+		for (const FName Name : AllNames)
+		{
+			ASSERT_THAT(IsTrue(HasVariable(FromAll, Name), *FString::Printf(TEXT("Redo moves %s back into the asset"), *Name.ToString())));
+			ASSERT_THAT(IsFalse(HasVariable(System, Name)));
+		}
+
+		UUAFRigVMAssetLibrary::RecompileVM(FromAll);
 		UUAFRigVMAssetLibrary::RecompileVM(System);
 		ASSERT_THAT(AreNotEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFRigVMAssetLibrary::GetCompilationState(System)));
 	}
