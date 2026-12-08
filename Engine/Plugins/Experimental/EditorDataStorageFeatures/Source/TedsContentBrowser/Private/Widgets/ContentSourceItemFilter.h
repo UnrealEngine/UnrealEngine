@@ -32,6 +32,12 @@ namespace TedsContentBrowser::Private
 		/** Returns the conditions of the badge, or null for a badge with a PassesFilter test */
 		const UE::Editor::DataStorage::Queries::FConditions* GetConditions() const;
 
+		/** Returns true if PassesFilter can run on worker threads: the conditions only read the columns of the row */
+		bool CanTestOnAnyThread() const
+		{
+			return Badge.Conditions.IsSet() || Badge.bCanTestOnAnyThread;
+		}
+
 	private:
 		UE::Editor::ContentBrowser::FSearchBadge Badge;
 

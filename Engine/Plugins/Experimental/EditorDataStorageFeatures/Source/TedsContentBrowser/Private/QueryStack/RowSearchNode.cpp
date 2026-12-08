@@ -245,9 +245,10 @@ namespace TedsContentBrowser::Private
 		}
 	}
 
-	void FRowSearchNode::ReadRowTextInParallel(TFunction<void(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)> InPrepareRows)
+	void FRowSearchNode::ReadRowTextInParallel(TFunction<void(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)> InPrepareRows, bool bInTestsRowsInParallel)
 	{
 		PrepareRows = MoveTemp(InPrepareRows);
+		bTestsRowsInParallel = bInTestsRowsInParallel && RowTest;
 	}
 
 	int32 FRowSearchNode::TestQueuedRowsInParallel(double EndSeconds)
@@ -265,7 +266,7 @@ namespace TedsContentBrowser::Private
 			TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] SearchChunk");
 			// With no retest and no pending task, the rows of the chunk are the next queued rows, which the workers check
 			const bool bTakesQueuedRows = QueuedRowSet.IsEmpty() && RowsToRetest.IsEmpty() && PendingTestIds.IsEmpty()
-				&& !RowTest;
+				&& (!RowTest || bTestsRowsInParallel);
 			if (bTakesQueuedRows)
 			{
 				const int32 NumRows = FMath::Min(ChunkSize, QueuedRows.Num() - NextQueuedRow);
@@ -292,7 +293,7 @@ namespace TedsContentBrowser::Private
 				{
 					PendingTestIds.Remove(Row);
 				}
-				if (!Storage.IsRowAvailable(Row) || (RowTest && !RowTest(Row)))
+				if (!Storage.IsRowAvailable(Row) || (RowTest && !bTestsRowsInParallel && !RowTest(Row)))
 				{
 					ChangeCount += SetResult(Row, false) ? 1 : 0;
 					continue;
@@ -313,7 +314,7 @@ namespace TedsContentBrowser::Private
 				ParallelFor(TEXT("NavigableContentViewSearchRead"), Chunk.Num(), MinRowsPerThread, [this, &Chunk, &Passes](int32 Index)
 				{
 					const UE::Editor::DataStorage::RowHandle Row = Chunk[Index];
-					if (Storage.IsRowAvailable(Row) && TextSearch->Matches(ReadRowText(Row)))
+					if (Storage.IsRowAvailable(Row) && (!bTestsRowsInParallel || RowTest(Row)) && (!TextSearch || TextSearch->Matches(ReadRowText(Row))))
 					{
 						Passes[Index].AtomicSet(true);
 					}
@@ -378,7 +379,7 @@ namespace TedsContentBrowser::Private
 	void FRowSearchNode::Update(FTimespan AllottedTime)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] FRowSearchNode::Update");
-		const bool bTestsInParallel = PrepareRows && TextSearch;
+		const bool bTestsInParallel = PrepareRows && (TextSearch || bTestsRowsInParallel);
 		const double UpdateSeconds = AllottedTime != UnlimitedTime ? AllottedTime.GetTotalSeconds()
 			: bTestsInParallel ? MaxParallelUpdateSeconds : MaxUpdateSeconds;
 		const double EndSeconds = FPlatformTime::Seconds() + UpdateSeconds;

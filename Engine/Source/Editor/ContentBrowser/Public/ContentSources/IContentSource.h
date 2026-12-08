@@ -34,6 +34,10 @@ namespace UE::Editor::ContentBrowser
 		// Returns true for a row which matches the badge. A badge in "not(...)" hides the rows which match. Set this or Conditions
 		TFunction<bool(DataStorage::RowHandle Row)> PassesFilter;
 
+		// True if PassesFilter only reads TEDS, or guards what it writes, so the view can test rows with it on worker threads, many at
+		// once, while the game thread waits. A search of millions of rows then takes a few frames
+		bool bCanTestOnAnyThread = false;
+
 		// The conditions of the rows which match the badge, such as the tag of a kind of row. Set this or PassesFilter.
 		// The view adds Conditions to the FConditions of QueryDescription when all are true:
 		// - QueryDescription has no All, Any or None conditions, only FConditions or none

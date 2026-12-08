@@ -87,6 +87,9 @@ namespace TedsContentBrowser::Private
 
 		// Returns true if PassesFilters tests a filter
 		bool HasRowFilters() const;
+
+		// Returns true if PassesFilters can run on worker threads
+		bool CanTestOnAnyThread() const;
 	};
 
 	/**

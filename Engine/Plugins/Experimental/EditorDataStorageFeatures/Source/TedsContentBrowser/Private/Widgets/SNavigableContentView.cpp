@@ -2347,6 +2347,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	// OnContentSourceItemsChanged names
 	auto AddSearchNode = [this, &TextSearch, &BadgeFilters](TSharedRef<QueryStack::IRowNode>& InOutRows)
 	{
+		const bool bTestsBadgesInParallel = BadgeFilters.HasRowFilters() && BadgeFilters.CanTestOnAnyThread();
 		TFunction<bool(RowHandle)> PassesBadges;
 		if (BadgeFilters.HasRowFilters())
 		{
@@ -2371,7 +2372,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 		// constructor which keeps caches, so a search which tests a column reads on the game thread. The searchers of the name column,
 		// which GetItemName calls on worker threads, must only read TEDS
 		const bool bReadsTextInParallel = TextSearch && !CanSearchTestColumns(*TextSearch);
-		if (bReadsTextInParallel)
+		if (bReadsTextInParallel || (!TextSearch && bTestsBadgesInParallel))
 		{
 			SearchNode->ReadRowTextInParallel([WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](TConstArrayView<RowHandle> SearchedRows)
 			{
@@ -2379,7 +2380,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 				{
 					PinnedView->CacheSearchedFolderPaths(SearchedRows, TextSearch.Get());
 				}
-			});
+			}, bTestsBadgesInParallel);
 		}
 		InOutRows = SearchNode.ToSharedRef();
 	};

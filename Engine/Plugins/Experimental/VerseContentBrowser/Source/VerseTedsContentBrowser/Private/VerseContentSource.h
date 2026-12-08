@@ -9,6 +9,7 @@
 #include "ContentSources/IContentSource.h"
 #include "DataStorage/Handles.h"
 #include "Delegates/IDelegateInstance.h"
+#include "HAL/CriticalSection.h"
 #include "UObject/TopLevelAssetPath.h"
 
 namespace UE::Editor::DataStorage { class ICoreProvider; }
@@ -159,6 +160,9 @@ private:
 	/** The Verse type row of each row which a type filter tested, until the Verse rows or the assets change */
 	TSharedRef<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>> TypeRows
 		= MakeShared<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>>();
+
+	/** Guards TypeRows and TypeInfoTypeRows, which the type filter writes on worker threads */
+	TSharedRef<FRWLock> TypeCachesLock = MakeShared<FRWLock>();
 
 	/** The type row of the fields whose values have the class of each type info row, which FindVerseTypeRowOfTypeInfo gives */
 	TSharedRef<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>> TypeInfoTypeRows

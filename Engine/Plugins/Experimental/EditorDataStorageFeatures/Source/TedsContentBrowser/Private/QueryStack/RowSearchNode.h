@@ -119,7 +119,7 @@ namespace TedsContentBrowser::Private
 		 * takes a few frames. ReadRowText must then only read TEDS, after InPrepareRows, which the game thread calls first for each
 		 * chunk of rows, such as to cache the paths of their folders
 		 */
-		void ReadRowTextInParallel(TFunction<void(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)> InPrepareRows);
+		void ReadRowTextInParallel(TFunction<void(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)> InPrepareRows, bool bInTestsRowsInParallel);
 
 		/**
 		 * Tests each row which passes the search with InPostTest too, on the game thread, such as the filters of the view which cost
@@ -208,6 +208,9 @@ namespace TedsContentBrowser::Private
 
 		// Set by ReadRowTextInParallel
 		TFunction<void(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)> PrepareRows;
+
+		// True if RowTest runs on worker threads with the text test
+		bool bTestsRowsInParallel = false;
 
 		// The result of each tested row of the parent: true for a row which passes
 		TMap<UE::Editor::DataStorage::RowHandle, bool> Results;

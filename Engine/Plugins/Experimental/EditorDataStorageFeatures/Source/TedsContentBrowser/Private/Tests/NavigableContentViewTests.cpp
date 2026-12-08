@@ -118,6 +118,8 @@ namespace TedsContentBrowser::Tests
 					{
 						return FContentBrowserItemLabelWidgetConstructor::ReadLabel(Storage, Row).Equals(Label, ESearchCase::IgnoreCase);
 					},
+					// Reads the label only, so the badges of this key test the rows on worker threads
+					.bCanTestOnAnyThread = true,
 					.Color = Value.Equals(TEXT("Apple"), ESearchCase::IgnoreCase) ? TOptional<FLinearColor>(FLinearColor::Green) : NullOpt };
 			}
 			if (Key.Equals(TEXT("kind"), ESearchCase::IgnoreCase) && Value.Equals(TEXT("folder"), ESearchCase::IgnoreCase))

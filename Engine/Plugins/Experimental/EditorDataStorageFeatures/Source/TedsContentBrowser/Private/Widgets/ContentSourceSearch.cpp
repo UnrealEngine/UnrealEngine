@@ -47,6 +47,18 @@ namespace TedsContentBrowser::Private
 		return !ShowingFiltersByKey.IsEmpty() || !HidingFilters.IsEmpty();
 	}
 
+	bool FSearchBadgeFilters::CanTestOnAnyThread() const
+	{
+		auto CanTest = [](const TSharedRef<const FContentSourceItemFilter>& Filter)
+		{
+			return Filter->CanTestOnAnyThread();
+		};
+		return Algo::AllOf(HidingFilters, CanTest) && Algo::AllOf(ShowingFiltersByKey, [&CanTest](const TArray<TSharedRef<const FContentSourceItemFilter>>& Filters)
+		{
+			return Algo::AllOf(Filters, CanTest);
+		});
+	}
+
 	FContentSourceSearch::FContentSourceSearch(
 		TSharedRef<UE::Editor::ContentBrowser::IContentSource> InContentSource,
 		TSet<FName> InColumnKeys,
