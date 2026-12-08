@@ -19,6 +19,63 @@
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
 
+class UMaterialExpressionMaterialFunctionCall;
+
+/** Function specific compiler state. */
+class FMaterialFunctionCompileState
+{
+public:
+	explicit FMaterialFunctionCompileState(UMaterialExpressionMaterialFunctionCall* InFunctionCall)
+		: FunctionCall(InFunctionCall)
+	{}
+
+	~FMaterialFunctionCompileState()
+	{
+		ClearSharedFunctionStates();
+	}
+
+	FMaterialFunctionCompileState* FindOrAddSharedFunctionState(FMaterialExpressionKey& ExpressionKey, class UMaterialExpressionMaterialFunctionCall* SharedFunctionCall)
+	{
+		if (FMaterialFunctionCompileState** ExistingState = SharedFunctionStates.Find(ExpressionKey))
+		{
+			return *ExistingState;
+		}
+		return SharedFunctionStates.Add(ExpressionKey, new FMaterialFunctionCompileState(SharedFunctionCall));
+	}
+
+	void ClearSharedFunctionStates()
+	{
+		for (auto SavedStateIt = SharedFunctionStates.CreateIterator(); SavedStateIt; ++SavedStateIt)
+		{
+			FMaterialFunctionCompileState* SavedState = SavedStateIt.Value();
+			SavedState->ClearSharedFunctionStates();
+			delete SavedState;
+		}
+		SharedFunctionStates.Empty();
+	}
+
+	void Reset()
+	{
+		ExpressionStack.Empty();
+		ExpressionCodeMap.Empty();
+		ClearSharedFunctionStates();
+	}
+
+	class UMaterialExpressionMaterialFunctionCall* FunctionCall;
+
+	// Stack used to avoid re-entry within this function
+	TArray<FMaterialExpressionKey> ExpressionStack;
+
+	/** A map from material expression to the index into CodeChunks of the code for the material expression. */
+	TMap<FMaterialExpressionKey,int32> ExpressionCodeMap;
+
+	TMap<UMaterialExpression*, int32> ExecExpressionCodeMap;
+
+private:
+	/** Cache of MaterialFunctionOutput CodeChunks.  Allows for further reuse than just the ExpressionCodeMap */
+	TMap<FMaterialExpressionKey, FMaterialFunctionCompileState*> SharedFunctionStates;
+};
+
 // This interface is needed so that the SubstrateTranslatorData can be passed around in material expression
 struct FSubstrateTranslatorDataInterface
 {
