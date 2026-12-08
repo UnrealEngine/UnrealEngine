@@ -175,7 +175,15 @@ bool FGetTestRun::Start(const FString& ConfigJson, const EGetTestHost Host, cons
 		        OutUrl = Pinned->ServiceUrl;
 		        return true;
 	        },
-	        FixedToken(Token)
+	        [WeakRun, Token]()
+	        {
+		        const TSharedPtr<FGetTestRun> Pinned = WeakRun.Pin();
+		        if (Pinned.IsValid())
+		        {
+			        ++Pinned->TokenReads;
+		        }
+		        return Token;
+	        }
 	    )
 	);
 	if (!Subsystem.IsValid())
@@ -587,6 +595,20 @@ void FGetTestRun::ExpectRequests(const FString& Name, const TCHAR* Call, const F
 	    RequestStatuses(Call),
 	    Expected
 	);
+}
+
+void FGetTestRun::ExpectToken(const FString& Name, const bool bExpected)
+{
+	int32 ServiceRequests = 0;
+	for (const FArtifactMockRequest& Request : Requests())
+	{
+		if (Request.Call != TEXT("storage"))
+		{
+			++ServiceRequests;
+			Test.TestEqual(*FString::Printf(TEXT("%s: the %s request had a bearer token"), *Name, *Request.Call), Request.bToken, bExpected);
+		}
+	}
+	Test.TestTrue(*(Name + TEXT(": the mock saw a service request")), ServiceRequests > 0);
 }
 
 FString FGetTestRun::PartPath(const FString& ItemId, const FString& Version, const FString& TargetPath)

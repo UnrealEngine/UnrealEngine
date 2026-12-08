@@ -74,14 +74,18 @@ DECLARE_DELEGATE_OneParam(FOnArtifactAgreementAccept, const FArtifactAgreementAc
 using FArtifactTokenGetter = TFunction<FString()>;
 
 /**
- * Client for the content service. Signed in only. Game thread only, each callback fires once.
+ * Client for the content service, signed in or anonymous for its whole life.
+ * Game thread only, each callback fires once.
  * An error arrives with its outcome set.
  */
 class FArtifactService
 {
 public:
-	/** TokenGetter gives the bearer token, read fresh per request. Empty means not signed in. */
-	explicit FArtifactService(const FString& BaseUrl, FArtifactTokenGetter TokenGetter);
+	/**
+	 * TokenGetter gives the bearer token, read fresh per request. Empty means not signed in.
+	 * bAnonymous sends no token and never calls TokenGetter.
+	 */
+	explicit FArtifactService(const FString& BaseUrl, FArtifactTokenGetter TokenGetter, const bool bAnonymous = false);
 
 	/** Cancels requests still in flight. Their callbacks do not fire. */
 	~FArtifactService();
@@ -92,22 +96,35 @@ public:
 	/** GET items/{id}. */
 	void FetchItemInfo(const FString& ItemId, FOnArtifactItemInfo OnDone);
 
-	/** GET items/{id}/download-info, version or range sent as given. bPartOnDisk retries a 404 too. */
-	void GetDownloadInfo(const FString& ItemId, const FString& Version, const FString& PluginName, const bool bPartOnDisk, FOnArtifactLink OnDone);
+	/**
+	 * GET items/{id}/download-info, version or range sent as given. bPartOnDisk retries a 404 too.
+	 * AcceptedAgreements, Id and Version, are sent only when anonymous.
+	 */
+	void GetDownloadInfo(
+	    const FString& ItemId,
+	    const FString& Version,
+	    const FString& PluginName,
+	    const bool bPartOnDisk,
+	    FOnArtifactLink OnDone,
+	    const TArray<FArtifactAgreement>& AcceptedAgreements = TArray<FArtifactAgreement>()
+	);
 
 	/** GET agreements/{id}. Current version and text. */
 	void FetchAgreement(const FString& AgreementId, FOnArtifactAgreement OnDone);
 
-	/** GET agreements/{id}/check. */
+	/** GET agreements/{id}/check. Not for anonymous use: the service needs a token. */
 	void CheckAgreement(const FString& AgreementId, FOnArtifactAgreementCheck OnDone);
 
-	/** POST agreements/{id}/accept with the version the user saw. */
+	/** POST agreements/{id}/accept with the version the user saw. Not for anonymous use: the service needs a token. */
 	void AcceptAgreement(const FString& AgreementId, const int32 Version, FOnArtifactAgreementAccept OnDone);
 
-	/** True when a token is at hand. Without one no call is sent. */
+	/** True when a token is at hand. Without one no signed-in call is sent. Always false when anonymous. */
 	bool HasToken() const;
 
-	/** Ends every call in flight as NotSignedIn. The subsystem calls it when the host signs out. */
+	/** True when calls carry no token. */
+	bool IsAnonymous() const;
+
+	/** Ends every call in flight as NotSignedIn. The subsystem calls it when the host signs out. No effect when anonymous. */
 	void HandleSignOut();
 
 private:

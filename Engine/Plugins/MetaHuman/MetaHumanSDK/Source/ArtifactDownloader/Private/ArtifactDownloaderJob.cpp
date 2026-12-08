@@ -133,8 +133,8 @@ void FArtifactDownloaderJob::Start()
 		return;
 	}
 
-	// Signed in only. Anonymous callers come after 44.10.
-	if (!Owner.IsSignedIn())
+	// With a host account the user must be signed in. With none the Get is anonymous.
+	if (!Owner.IsAnonymous() && !Owner.IsSignedIn())
 	{
 		Finish(UE::ArtifactDownloader::MakeArtifactError(EArtifactOutcome::NotSignedIn, TEXT("Not signed in")));
 		return;
@@ -352,11 +352,7 @@ void FArtifactDownloaderJob::HandleItemInfo(const FArtifactItemInfoResult& Resul
 		return;
 	}
 
-	AgreementIds.Reset();
-	for (const FArtifactAgreement& Agreement : Result.GetValue().Agreements)
-	{
-		AgreementIds.Add(Agreement.Id);
-	}
+	SetAgreementIds(Result.GetValue());
 
 	if (AgreementIds.IsEmpty())
 	{
@@ -372,7 +368,7 @@ void FArtifactDownloaderJob::HandleItemInfo(const FArtifactItemInfoResult& Resul
 		return;
 	}
 
-	// The one sweep that may accept: at most one accept per agreement per Get.
+	// The one sweep that uses what the caller accepted: at most one accept per agreement per Get.
 	const TWeakPtr<FArtifactDownloaderJob> WeakSelf = AsShared();
 	Sweep = FArtifactAgreementSweep::Start(
 	    *Service,
@@ -390,6 +386,15 @@ void FArtifactDownloaderJob::HandleItemInfo(const FArtifactItemInfoResult& Resul
 	);
 }
 
+void FArtifactDownloaderJob::SetAgreementIds(const FArtifactItemInfo& Info)
+{
+	AgreementIds.Reset();
+	for (const FArtifactAgreement& Agreement : Info.Agreements)
+	{
+		AgreementIds.Add(Agreement.Id);
+	}
+}
+
 void FArtifactDownloaderJob::HandleFirstSweep(FArtifactAgreementSweepResult&& Result)
 {
 	if (!IsActive())
@@ -404,18 +409,19 @@ void FArtifactDownloaderJob::HandleFirstSweep(FArtifactAgreementSweepResult&& Re
 		Finish(Result.GetError());
 		return;
 	}
-	if (!Result.GetValue().IsEmpty())
+	if (!Result.GetValue().Missing.IsEmpty())
 	{
 		// Before any link is fetched. The part is kept.
 		FArtifactError Error = UE::ArtifactDownloader::MakeArtifactError(
-		    EArtifactOutcome::LicenseRequired, FString::Printf(TEXT("%d agreement(s) not accepted"), Result.GetValue().Num())
+		    EArtifactOutcome::LicenseRequired, FString::Printf(TEXT("%d agreement(s) not accepted"), Result.GetValue().Missing.Num())
 		);
-		Error.Agreements = MoveTemp(Result.GetValue());
+		Error.Agreements = MoveTemp(Result.GetValue().Missing);
 		Finish(Error);
 		return;
 	}
 
 	// Step 4: fetch a link.
+	AcceptedForLink = MoveTemp(Result.GetValue().AcceptedByCaller);
 	RequestLink();
 }
 
@@ -436,13 +442,13 @@ void FArtifactDownloaderJob::HandleSecondSweep(FArtifactAgreementSweepResult&& R
 
 	// The list may be empty when the check and the link fetch raced. Still LicenseRequired.
 	FArtifactError Error = Refusal;
-	Error.Agreements = MoveTemp(Result.GetValue());
+	Error.Agreements = MoveTemp(Result.GetValue().Missing);
 	Finish(Error);
 }
 
 void FArtifactDownloaderJob::FetchFreshLink()
 {
-	if (!Owner.IsSignedIn())
+	if (!Owner.IsAnonymous() && !Owner.IsSignedIn())
 	{
 		Finish(UE::ArtifactDownloader::MakeArtifactError(EArtifactOutcome::NotSignedIn, TEXT("Not signed in")));
 		return;
@@ -468,7 +474,12 @@ void FArtifactDownloaderJob::RequestLink()
 	const FString& Version = bHaveLink ? Link.Version : Request.Version;
 	const bool bPartOnDisk = bHaveLink || FArtifactLocalStore::HasPart(Request.TargetPath, FString());
 	Service->GetDownloadInfo(
-	    Request.ItemId, Version, Request.PluginName, bPartOnDisk, FOnArtifactLink::CreateSP(this, &FArtifactDownloaderJob::HandleLink)
+	    Request.ItemId,
+	    Version,
+	    Request.PluginName,
+	    bPartOnDisk,
+	    FOnArtifactLink::CreateSP(this, &FArtifactDownloaderJob::HandleLink),
+	    AcceptedForLink
 	);
 }
 
@@ -491,19 +502,19 @@ void FArtifactDownloaderJob::HandleLink(const FArtifactLinkResult& Result)
 		if (AgreementIds.IsEmpty())
 		{
 			// Item info named no agreement: nothing to ask about. The list is empty.
-			FArtifactError Refusal = Error;
-			Refusal.Agreements.Reset();
-			Finish(Refusal);
+			FArtifactError NoList = Error;
+			NoList.Agreements.Reset();
+			Finish(NoList);
 			return;
 		}
 
-		// The service refused for an agreement. Ask again which ones, with nothing accepted for the caller.
+		// Anonymous accepts still count after a refusal.
 		const TWeakPtr<FArtifactDownloaderJob> WeakSelf = AsShared();
 		Sweep = FArtifactAgreementSweep::Start(
 		    *Service,
 		    RequestId,
 		    AgreementIds,
-		    TArray<FArtifactAgreement>(),
+		    Service->IsAnonymous() ? Request.AcceptedAgreements : TArray<FArtifactAgreement>(),
 		    [WeakSelf, Refusal = Error](FArtifactAgreementSweepResult&& SweepResult)
 		    {
 			    const TSharedPtr<FArtifactDownloaderJob> This = WeakSelf.Pin();

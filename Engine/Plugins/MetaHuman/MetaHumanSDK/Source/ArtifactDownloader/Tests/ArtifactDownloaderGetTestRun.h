@@ -225,7 +225,7 @@ public:
 	FGetTestRun(FAutomationTestBase& InTest, const TCHAR* FolderName, const FArtifactLimits& InLimits = QuickLimits());
 	virtual ~FGetTestRun() override;
 
-	/** Starts the mock and makes the subsystem. An empty Token is no token. */
+	/** Starts the mock and makes the subsystem. An empty Token is no token. With no host the Gets are anonymous. */
 	bool Start(const FString& ConfigJson, const EGetTestHost Host = EGetTestHost::SignedIn, const FString& Token = SecretToken);
 
 	/** Deinitialize, as the editor does at close. Safe twice. */
@@ -304,6 +304,9 @@ public:
 	/** Checks RequestStatuses against Expected. */
 	void ExpectRequests(const FString& Name, const TCHAR* Call, const FString& Expected);
 
+	/** Checks that every service request the mock saw had a bearer token, or that none had. At least one must be there. */
+	void ExpectToken(const FString& Name, const bool bExpected);
+
 	/** Path of a learned file's part. Empty with a failed run when the file was not learned. */
 	FString PartPath(const FString& ItemId, const FString& Version, const FString& TargetPath = FString());
 
@@ -338,6 +341,9 @@ public:
 	FString ServiceUrl;
 
 	TStrongObjectPtr<UArtifactDownloaderSubsystem> Subsystem;
+
+	/** Times the subsystem asked for the token. */
+	int32 TokenReads = 0;
 
 	/** Every outcome code a Get of this run ended with. */
 	TSet<EArtifactOutcome> OutcomesSeen;

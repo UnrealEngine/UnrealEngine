@@ -89,6 +89,9 @@ struct FSubsystemTestHook
 	static UArtifactDownloaderSubsystem* Make(
 	    TFunction<IEditorAccount*()> AccountFinder, TFunction<bool(FString& OutUrl)> UrlSource, TFunction<FString()> TokenGetter
 	);
+
+	/** Tells the subsystem that the host account unregistered, as the editor does. */
+	static void UnregisterHost(UArtifactDownloaderSubsystem& Subsystem, IEditorAccount& Account);
 };
 } // namespace UE::ArtifactDownloader
 

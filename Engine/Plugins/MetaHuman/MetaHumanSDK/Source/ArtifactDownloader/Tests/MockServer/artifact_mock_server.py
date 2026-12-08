@@ -13,9 +13,11 @@ Files in --dir:
                     Links already given out keep their bytes.
     applied.json    Written once a sequence is in use: {"sequence": 3, "error": null}.
                     A config that is refused is not used and "error" says why.
-    requests.jsonl  One line per request, written before the reply: {"seq": 1, "call": "storage", "id": "...", "status": 206}.
+    requests.jsonl  One line per request, written before the reply:
+                    {"seq": 1, "call": "storage", "id": "...", "status": 206, "token": false}.
                     call: item, download-info, agreement, agreement-check, agreement-accept, storage or unknown.
                     id: item or agreement id, or the link id for storage. status: 0 when dropped with no reply.
+                    token: true when the request had "Authorization: Bearer <token>".
     server.log      Diagnostics.
 
 Exits when the parent process is gone, or after --idle-timeout seconds with no request and no new config.
@@ -39,7 +41,9 @@ Config, every key optional:
 download-info answers the version "ranges" maps the asked text to, else the file with exactly that version text.
 With no version it answers the first file labelled LIVE.
 Storage answers 400 to any request with an Authorization header, before any fault.
-A service call without "Authorization: Bearer <token>" gets 401 auth_required, before any fault.
+agreement-check and agreement-accept without "Authorization: Bearer <token>" get 401 auth_required, before any fault.
+The other service calls work without a token. download-info then counts only the agreements the request
+lists as acceptEulas=<id>:<version>, not "accepted".
 
 A fault rule:
 
@@ -195,10 +199,10 @@ class MockState:
                 return rule
         return {}
 
-    def log_request(self, call, ident, status):
+    def log_request(self, call, ident, status, token):
         with self.lock:
             self.request_seq += 1
-            entry = {"seq": self.request_seq, "call": call, "id": ident, "status": status}
+            entry = {"seq": self.request_seq, "call": call, "id": ident, "status": status, "token": token}
         with self.log_lock:
             with open(os.path.join(self.folder, "requests.jsonl"), "a", encoding="utf-8") as file:
                 file.write(json.dumps(entry, separators=(",", ":")) + "\n")
@@ -246,27 +250,28 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length > 0 else b""
         call, ident = classify(self.command, urllib.parse.unquote(split.path))
 
+        token = has_bearer_token(self.headers.get("Authorization"))
         rule = {}
         if call == "storage" and self.headers.get("Authorization") is not None:
             # Storage links are signed. A token must never go there.
             reply = Reply(400)
-        elif call not in ("storage", "unknown") and not has_bearer_token(self.headers.get("Authorization")):
-            # Every service call carries the token.
+        elif call in ("agreement-check", "agreement-accept") and not token:
+            # What a user accepted is kept per account.
             reply = error_reply(401, "Authentication credentials were not provided.", "auth_required")
         else:
             rule = state.pick_fault(call, ident)
             try:
-                reply = self.build_reply(call, ident, urllib.parse.parse_qsl(split.query), body, rule)
+                reply = self.build_reply(call, ident, urllib.parse.parse_qsl(split.query), body, rule, token)
             except Exception:
                 state.log("handler error: %s" % traceback.format_exc())
                 reply = Reply(500, {"detail": "Mock server error."})
 
-        state.log_request(call, ident, 0 if reply.drop else reply.status)
+        state.log_request(call, ident, 0 if reply.drop else reply.status, token)
         if rule.get("delay"):
             time.sleep(float(rule["delay"]))
         self.send_reply(reply, rule)
 
-    def build_reply(self, call, ident, query, body, rule):
+    def build_reply(self, call, ident, query, body, rule, token):
         with self.state.lock:
             config = self.state.config
         if rule.get("drop"):
@@ -284,7 +289,7 @@ class Handler(BaseHTTPRequestHandler):
         if call == "item":
             return self.item_reply(config, ident)
         if call == "download-info":
-            return self.download_info_reply(config, ident, query, rule)
+            return self.download_info_reply(config, ident, query, rule, token)
         if call == "unknown":
             return error_reply(404, "Not found.")
         return self.agreement_reply(config, call, ident, body)
@@ -304,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
             })
         return Reply(200, {"id": item_id, "agreements": list(item.get("agreements") or []), "files": files})
 
-    def download_info_reply(self, config, item_id, query, rule):
+    def download_info_reply(self, config, item_id, query, rule, token):
         item = (config.get("items") or {}).get(item_id)
         if item is None:
             return error_reply(404, "Not found.", "item_not_found")
@@ -319,12 +324,17 @@ class Handler(BaseHTTPRequestHandler):
         if entry is None:
             return error_reply(404, "Not found.", "version_not_found")
 
+        # No token: nothing is kept for the caller, only what this request lists counts.
+        listed = [value for key, value in query if key == "acceptEulas"]
         missing = []
         for agreement_id in item.get("agreements") or []:
             current = agreement_version(config, agreement_id)
-            with self.state.lock:
-                accepted = self.state.accepted.get(agreement_id)
-            if accepted != current:
+            if token:
+                with self.state.lock:
+                    is_accepted = self.state.accepted.get(agreement_id) == current
+            else:
+                is_accepted = "%s:%d" % (agreement_id, current) in listed
+            if not is_accepted:
                 missing.append({"id": agreement_id, "version": current})
         if missing:
             # As gamedev: the first missing agreement in the sentence, no list.

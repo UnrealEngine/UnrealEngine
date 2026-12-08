@@ -13,11 +13,22 @@
 #include "ArtifactDownloaderTypes.h"
 #include "ArtifactService.h"
 
-/** The agreements still missing, each with Id, current Version and Text. Or the first service error. */
-using FArtifactAgreementSweepResult = TValueOrError<TArray<FArtifactAgreement>, FArtifactError>;
+/** What a sweep found. */
+struct FArtifactAgreementState
+{
+	/** The agreements still missing, each with Id, current Version and Text. */
+	TArray<FArtifactAgreement> Missing;
+
+	/** Anonymous only: the agreements in CallerAccepted at the current version, Id and Version. For download-info. */
+	TArray<FArtifactAgreement> AcceptedByCaller;
+};
+
+/** What the sweep found, or the first service error. */
+using FArtifactAgreementSweepResult = TValueOrError<FArtifactAgreementState, FArtifactError>;
 
 /**
- * Finds the agreements not accepted yet, accepting those in CallerAccepted at the current version.
+ * Finds the agreements not accepted yet. Signed in: accepts those in CallerAccepted at the current version.
+ * Anonymous: the service keeps no accept, so those are only reported back.
  * Game thread. OnDone fires once, never after Cancel or destruction.
  */
 class FArtifactAgreementSweep : public TSharedFromThis<FArtifactAgreementSweep>
@@ -54,6 +65,9 @@ private:
 	void HandleAccept(const FArtifactAgreementAcceptResult& Result);
 	void HandleText(const FArtifactAgreementResult& Result);
 
+	/** True when CallerAccepted has the id at this version. */
+	bool IsAcceptedByCaller(const FString& Id, const int32 Version) const;
+
 	/** Notes how the current id went, for the log line. */
 	void Note(const int32 Version, const TCHAR* How);
 
@@ -72,7 +86,7 @@ private:
 	/** Current version of the id being checked. */
 	int32 CurrentVersion = 0;
 
-	TArray<FArtifactAgreement> Missing;
+	FArtifactAgreementState State;
 
 	/** One entry per id checked so far, for the log line. */
 	FString Notes;

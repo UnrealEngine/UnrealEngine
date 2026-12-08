@@ -54,7 +54,13 @@ void FArtifactAgreementSweep::CheckNext()
 {
 	if (!AgreementIds.IsValidIndex(Index))
 	{
-		End(FArtifactAgreementSweepResult(MakeValue(MoveTemp(Missing))));
+		End(FArtifactAgreementSweepResult(MakeValue(MoveTemp(State))));
+		return;
+	}
+	if (Service.IsAnonymous())
+	{
+		// Check and accept need a token. The text call gives the current version.
+		Service.FetchAgreement(AgreementIds[Index], FOnArtifactAgreement::CreateSP(this, &FArtifactAgreementSweep::HandleText));
 		return;
 	}
 	Service.CheckAgreement(AgreementIds[Index], FOnArtifactAgreementCheck::CreateSP(this, &FArtifactAgreementSweep::HandleCheck));
@@ -85,13 +91,7 @@ void FArtifactAgreementSweep::HandleCheck(const FArtifactAgreementCheckResult& R
 	}
 
 	// The caller's accept counts only for the version the service has now.
-	const bool bCallerAccepted = CallerAccepted.ContainsByPredicate(
-	    [&Id, &Check](const FArtifactAgreement& Accepted)
-	    {
-		    return Accepted.Id == Id && Accepted.Version == Check.Version;
-	    }
-	);
-	if (bCallerAccepted)
+	if (IsAcceptedByCaller(Id, CurrentVersion))
 	{
 		Service.AcceptAgreement(Id, CurrentVersion, FOnArtifactAgreementAccept::CreateSP(this, &FArtifactAgreementSweep::HandleAccept));
 	}
@@ -130,10 +130,32 @@ void FArtifactAgreementSweep::HandleText(const FArtifactAgreementResult& Result)
 		return;
 	}
 
-	Missing.Add(Result.GetValue());
-	Note(Result.GetValue().Version, TEXT("not accepted"));
+	const FArtifactAgreement& Agreement = Result.GetValue();
+	if (Service.IsAnonymous() && IsAcceptedByCaller(Agreement.Id, Agreement.Version))
+	{
+		// The text is not needed again.
+		FArtifactAgreement& Accepted = State.AcceptedByCaller.AddDefaulted_GetRef();
+		Accepted.Id = Agreement.Id;
+		Accepted.Version = Agreement.Version;
+		Note(Agreement.Version, TEXT("accepted by the caller"));
+	}
+	else
+	{
+		State.Missing.Add(Agreement);
+		Note(Agreement.Version, TEXT("not accepted"));
+	}
 	++Index;
 	CheckNext();
+}
+
+bool FArtifactAgreementSweep::IsAcceptedByCaller(const FString& Id, const int32 Version) const
+{
+	return CallerAccepted.ContainsByPredicate(
+	    [&Id, Version](const FArtifactAgreement& Accepted)
+	    {
+		    return Accepted.Id == Id && Accepted.Version == Version;
+	    }
+	);
 }
 
 void FArtifactAgreementSweep::Note(const int32 Version, const TCHAR* How)
@@ -163,12 +185,9 @@ void FArtifactAgreementSweep::End(FArtifactAgreementSweepResult&& Result)
 		    *Result.GetError().Detail
 		);
 	}
-	else if (!Result.GetValue().IsEmpty())
-	{
-		UE_LOGF(LogArtifactDownloader, Warning, "Request %ls: agreement check: %ls.", *IdText, *Notes);
-	}
 	else
 	{
+		// An agreement still to accept is normal: the caller asks the user.
 		UE_LOGF(LogArtifactDownloader, Log, "Request %ls: agreement check: %ls.", *IdText, *Notes);
 	}
 

@@ -28,7 +28,7 @@ constexpr int32 FileRetries = 50;
 /** Engine Python for this platform. Empty if there is none. */
 FString GetPythonPath()
 {
-	const FString PythonRoot = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), TEXT("ThirdParty"), TEXT("Python3"));
+	const FString PythonRoot = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), TEXT("ThirdParty"), TEXT("Python3"), TEXT("3.13"));
 #if PLATFORM_WINDOWS
 	return FPaths::ConvertRelativePathToFull(FPaths::Combine(PythonRoot, TEXT("Win64"), TEXT("python.exe")));
 #elif PLATFORM_MAC
@@ -100,6 +100,7 @@ bool ParseRequest(const FString& Line, FArtifactMockRequest& OutRequest)
 
 	// The id is null for an unknown path.
 	Request.Id = Object->HasTypedField<EJson::String>(TEXT("id")) ? Object->GetStringField(TEXT("id")) : FString();
+	Object->TryGetBoolField(TEXT("token"), Request.bToken);
 	OutRequest = MoveTemp(Request);
 	return true;
 }

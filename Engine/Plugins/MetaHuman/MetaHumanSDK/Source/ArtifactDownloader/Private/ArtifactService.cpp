@@ -408,9 +408,10 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 	using FRetryRequestRef = TSharedRef<FHttpRetrySystem::FRequest, ESPMode::ThreadSafe>;
 
 	// No manager defaults: each request sets its own limits.
-	FImpl(const FString& InBaseUrl, FArtifactTokenGetter&& InTokenGetter)
+	FImpl(const FString& InBaseUrl, FArtifactTokenGetter&& InTokenGetter, const bool bInAnonymous)
 	    : BaseUrl(InBaseUrl)
 	    , TokenGetter(MoveTemp(InTokenGetter))
+	    , bAnonymous(bInAnonymous)
 	    , RetryManager(
 	          MakeShared<FHttpRetrySystem::FManager>(FHttpRetrySystem::FRetryLimitCountSetting(), FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting())
 	      )
@@ -423,7 +424,7 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 
 	FString GetToken() const
 	{
-		return TokenGetter ? TokenGetter() : FString();
+		return !bAnonymous && TokenGetter ? TokenGetter() : FString();
 	}
 
 	/** Sets the bearer header and returns true when a token is at hand. Else changes nothing. */
@@ -486,14 +487,14 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 		return Request;
 	}
 
-	/** Sends one signed-in request. OnReply runs once on the game thread, not after destruction. */
+	/** Sends one request, with the token unless anonymous. OnReply runs once on the game thread, not after destruction. */
 	void Send(const TCHAR* Verb, const FString& Path, const FString& Content, const FString& What, const bool bNeedsBody, const bool bRetryNotFound, FOnServiceReply OnReply)
 	{
 		using namespace UE::ArtifactDownloader;
 		using namespace UE::ArtifactDownloader::ServicePrivate;
 
 		const FRetryRequestRef Request = CreateRequest(Verb, Path, Content, bRetryNotFound);
-		if (!SetAuthHeader(*Request))
+		if (!bAnonymous && !SetAuthHeader(*Request))
 		{
 			FailLater(What, MakeNotSignedInError(), MoveTemp(OnReply));
 			return;
@@ -528,7 +529,7 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 		}
 
 		// The old token must not go out again. Cancelling here skips the retry.
-		if (Call->bSignedOut || !SetAuthHeader(*Request))
+		if (!bAnonymous && (Call->bSignedOut || !SetAuthHeader(*Request)))
 		{
 			Call->bSignedOut = true;
 			UE_LOGF(LogArtifactDownloader, Log, "%ls: signed out, not retried.", *Call->What);
@@ -583,7 +584,7 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 	/** Ends every call in flight as NotSignedIn, retries waiting to be sent too. */
 	void HandleSignOut()
 	{
-		if (bShutDown)
+		if (bShutDown || bAnonymous)
 		{
 			return;
 		}
@@ -644,13 +645,16 @@ struct FArtifactService::FImpl : public TSharedFromThis<FArtifactService::FImpl,
 
 	FString BaseUrl;
 	FArtifactTokenGetter TokenGetter;
+
+	/** No token is read or sent. */
+	const bool bAnonymous;
 	TSharedPtr<FHttpRetrySystem::FManager> RetryManager;
 	TArray<FInFlight> InFlight;
 	bool bShutDown = false;
 };
 
-FArtifactService::FArtifactService(const FString& BaseUrl, FArtifactTokenGetter TokenGetter)
-    : Impl(MakeShared<FImpl, ESPMode::ThreadSafe>(BaseUrl, MoveTemp(TokenGetter)))
+FArtifactService::FArtifactService(const FString& BaseUrl, FArtifactTokenGetter TokenGetter, const bool bAnonymous)
+    : Impl(MakeShared<FImpl, ESPMode::ThreadSafe>(BaseUrl, MoveTemp(TokenGetter), bAnonymous))
 {
 }
 
@@ -678,7 +682,14 @@ void FArtifactService::FetchItemInfo(const FString& ItemId, FOnArtifactItemInfo 
 	Impl->Send(TEXT("GET"), ItemPath(ItemId), FString(), Describe(TEXT("Item info"), ItemId), true, false, MoveTemp(OnReply));
 }
 
-void FArtifactService::GetDownloadInfo(const FString& ItemId, const FString& Version, const FString& PluginName, const bool bPartOnDisk, FOnArtifactLink OnDone)
+void FArtifactService::GetDownloadInfo(
+    const FString& ItemId,
+    const FString& Version,
+    const FString& PluginName,
+    const bool bPartOnDisk,
+    FOnArtifactLink OnDone,
+    const TArray<FArtifactAgreement>& AcceptedAgreements
+)
 {
 	using namespace UE::ArtifactDownloader::ServicePrivate;
 
@@ -710,9 +721,16 @@ void FArtifactService::GetDownloadInfo(const FString& ItemId, const FString& Ver
 	    }
 	);
 
-	// acceptEulas is for anonymous callers, after 44.10.
-	const FString Path = ItemPath(ItemId) + TEXT("/download-info?plugin=") + FGenericPlatformHttp::UrlEncode(PluginName) + TEXT("&version=")
-	                   + FGenericPlatformHttp::UrlEncode(Version) + TEXT("&mode=direct");
+	FString Path = ItemPath(ItemId) + TEXT("/download-info?plugin=") + FGenericPlatformHttp::UrlEncode(PluginName) + TEXT("&version=")
+	             + FGenericPlatformHttp::UrlEncode(Version) + TEXT("&mode=direct");
+	if (IsAnonymous())
+	{
+		// The service keeps no accept for an anonymous caller, so each one goes with the request.
+		for (const FArtifactAgreement& Agreement : AcceptedAgreements)
+		{
+			Path += TEXT("&acceptEulas=") + FGenericPlatformHttp::UrlEncode(FString::Printf(TEXT("%s:%d"), *Agreement.Id, Agreement.Version));
+		}
+	}
 	Impl->Send(TEXT("GET"), Path, FString(), What, true, bPartOnDisk, MoveTemp(OnReply));
 }
 
@@ -777,4 +795,9 @@ void FArtifactService::AcceptAgreement(const FString& AgreementId, const int32 V
 bool FArtifactService::HasToken() const
 {
 	return !Impl->GetToken().IsEmpty();
+}
+
+bool FArtifactService::IsAnonymous() const
+{
+	return Impl->bAnonymous;
 }

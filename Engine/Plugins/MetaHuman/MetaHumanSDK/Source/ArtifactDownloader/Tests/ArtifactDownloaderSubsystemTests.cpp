@@ -664,14 +664,14 @@ bool FArtifactHostSignOutDuringGetTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-    FArtifactNoHostIsNotSignedInTest, "ArtifactDownloader.NoHostIsNotSignedIn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+    FArtifactNoHostIsAnonymousTest, "ArtifactDownloader.NoHostIsAnonymous", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
 )
 
-bool FArtifactNoHostIsNotSignedInTest::RunTest(const FString& Parameters)
+bool FArtifactNoHostIsAnonymousTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::ArtifactDownloader::SubsystemTestPrivate;
 
-	// A token is at hand, but no host account is there to say the user is signed in.
+	// A token is at hand, but with no host account it is not read or sent.
 	const TSharedRef<FGetTestRun> Run = MakeShared<FGetTestRun>(*this, TEXT("NoHost"));
 	if (!Run->Start(MockConfig(), EGetTestHost::None))
 	{
@@ -681,24 +681,205 @@ bool FArtifactNoHostIsNotSignedInTest::RunTest(const FString& Parameters)
 	Run->Get(
 	    TEXT("Get with no host"),
 	    Run->MakeGet(ItemA, TEXT("1.0.0")),
-	    EArtifactOutcome::NotSignedIn,
+	    EArtifactOutcome::Ok,
 	    [Run](const FGetCall& Call)
 	    {
-		    Run->ExpectRequests(Call.Name, nullptr, TEXT(""));
-		    Run->Test.TestEqual(TEXT("Get with no host: nothing written"), Run->CountFiles(), 0);
-		    Run->Test.TestEqual(TEXT("Get with no host: straight to Done"), Call.StateOrder(), FString(TEXT("Done")));
+		    Run->ExpectToken(Call.Name, false);
+		    Run->ExpectRequests(Call.Name, TEXT("storage"), TEXT("200"));
+		    Run->CheckRecord(Call.Name, ItemA, TEXT("1.0.0"), FileSize);
+		    Run->Test.TestEqual(TEXT("Get with no host: the token is not read"), Run->TokenReads, 0);
 	    }
 	);
+	Run->CheckTargetHash(TEXT("Get with no host"), ItemA, TEXT("1.0.0"));
+	Run->ClearRequests();
 	Run->Query(
 	    TEXT("Query with no host"),
 	    ItemA,
 	    Run->Folder.Target,
-	    EArtifactOutcome::NotSignedIn,
+	    EArtifactOutcome::Ok,
 	    [Run](const FArtifactQueryResult& Result)
 	    {
-		    Run->ExpectRequests(TEXT("Query with no host"), nullptr, TEXT(""));
-		    Run->Test.TestTrue(TEXT("Query with no host: nothing from the service"), Result.Versions.IsEmpty() && !Result.LiveVersion.IsSet());
+		    Run->ExpectToken(TEXT("Query with no host"), false);
+		    Run->Test.TestEqual(TEXT("Query with no host: the versions"), Result.Versions.Num(), 3);
+		    Run->Test.TestEqual(TEXT("Query with no host: the token is not read"), Run->TokenReads, 0);
+	    }
+	);
+
+	// A 401 is still NotSignedIn. There is no host to ask.
+	Run->SetConfig(MockConfig(TEXT("{'call':'item','status':401,'detail':'Sign in.'}")));
+	Run->Get(
+	    TEXT("A 401 with no host"),
+	    Run->MakeGet(ItemB, TEXT("2.0.0"), Run->Folder.Folder / TEXT("Other.bin")),
+	    EArtifactOutcome::NotSignedIn,
+	    [Run](const FGetCall& Call)
+	    {
+		    Run->ExpectRequests(Call.Name, nullptr, TEXT("401"));
+		    Run->ExpectToken(Call.Name, false);
+		    Run->Test.TestEqual(TEXT("A 401 with no host: Message asks to sign in"), Call.Outcome->Message.ToString(), FString(SignInMessage));
 		    Run->Test.TestEqual(TEXT("No host: the unused account is never asked to sign in"), Run->Account.StartSignInCalls, 0);
+	    }
+	);
+	Run->Finish();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FArtifactHostRegistersDuringAnonymousGetTest,
+    "ArtifactDownloader.HostRegistersDuringAnonymousGet",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FArtifactHostRegistersDuringAnonymousGetTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ArtifactDownloader::SubsystemTestPrivate;
+
+	const TSharedRef<FGetTestRun> Run = MakeShared<FGetTestRun>(*this, TEXT("HostRegisters"));
+	if (!Run->Start(MockConfig(SlowStream), EGetTestHost::None))
+	{
+		return false;
+	}
+
+	// A host that registers while a Get runs waits for it: the Get goes on with no token.
+	const TSharedRef<FGetCall> First = Run->StartGet(TEXT("An anonymous Get"), Run->MakeGet(ItemA, TEXT("1.0.0")));
+	Run->When(
+	    TEXT("The host is there mid-download"),
+	    [First]()
+	    {
+		    return First->IsDone() || IsMidDownload(*First);
+	    },
+	    [Run, First]()
+	    {
+		    Run->Test.TestFalse(TEXT("An anonymous Get: still running"), First->IsDone());
+		    Run->ExpectToken(First->Name, false);
+		    Run->Mock.ClearRequests();
+
+		    // The host could open its sign-in. ADM must not ask for that here.
+		    Run->Account.bSignedIn = true;
+		    Run->Account.bCanSignIn = true;
+		    Run->HostAccount = &Run->Account;
+	    }
+	);
+
+	// A Query sent while the Get runs is anonymous too.
+	Run->Query(
+	    TEXT("A Query while the Get runs"),
+	    ItemA,
+	    Run->Folder.Target,
+	    EArtifactOutcome::Ok,
+	    [Run, First](const FArtifactQueryResult& Result)
+	    {
+		    Run->Test.TestFalse(TEXT("An anonymous Get: still running after the Query"), First->IsDone());
+		    Run->ExpectToken(TEXT("A Query while the Get runs"), false);
+		    Run->Test.TestFalse(TEXT("A Query while the Get runs: the host is not watched yet"), Run->Account.Changed.IsBound());
+	    }
+	);
+	Run->Await(
+	    First,
+	    EArtifactOutcome::Ok,
+	    [Run](const FGetCall& Done)
+	    {
+		    Run->Test.TestEqual(*(Done.Name + TEXT(": the token is not read")), Run->TokenReads, 0);
+		    Run->Test.TestEqual(*(Done.Name + TEXT(": the host is not asked to sign in")), Run->Account.StartSignInCalls, 0);
+	    },
+	    30.0
+	);
+	Run->CheckTargetHash(TEXT("An anonymous Get"), ItemA, TEXT("1.0.0"));
+
+	// Nothing runs now, so the next request finds the host and sends the token.
+	Run->ClearRequests();
+	Run->Query(
+	    TEXT("A Query once the Get is done"),
+	    ItemA,
+	    Run->Folder.Target,
+	    EArtifactOutcome::Ok,
+	    [Run](const FArtifactQueryResult& Result)
+	    {
+		    Run->ExpectToken(TEXT("A Query once the Get is done"), true);
+		    Run->Test.TestTrue(TEXT("A Query once the Get is done: the host is watched"), Run->Account.Changed.IsBound());
+	    }
+	);
+	Run->Finish();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FArtifactHostUnregistersDuringGetTest,
+    "ArtifactDownloader.HostUnregistersDuringGet",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FArtifactHostUnregistersDuringGetTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ArtifactDownloader::SubsystemTestPrivate;
+
+	const TSharedRef<FGetTestRun> Run = MakeShared<FGetTestRun>(*this, TEXT("HostUnregisters"));
+	if (!Run->Start(MockConfig(SlowStream)))
+	{
+		return false;
+	}
+
+	// Token reads at the moment the host went.
+	const TSharedRef<int32> TokenReads = MakeShared<int32>(0);
+
+	const TSharedRef<FGetCall> First = Run->StartGet(TEXT("A signed-in Get"), Run->MakeGet(ItemA, TEXT("1.0.0")));
+	Run->When(
+	    TEXT("The host unregisters mid-download"),
+	    [First]()
+	    {
+		    return First->IsDone() || IsMidDownload(*First);
+	    },
+	    [Run, First, TokenReads]()
+	    {
+		    Run->Test.TestFalse(TEXT("A signed-in Get: still running"), First->IsDone());
+		    Run->ExpectToken(First->Name, true);
+		    Run->Mock.ClearRequests();
+
+		    // The host could open its sign-in. ADM must not ask a host that has gone.
+		    Run->Account.bCanSignIn = true;
+		    Run->HostAccount = nullptr;
+		    UE::ArtifactDownloader::FSubsystemTestHook::UnregisterHost(*Run->Subsystem, Run->Account);
+		    Run->Test.TestFalse(TEXT("The host unregistered: it is no longer watched"), Run->Account.Changed.IsBound());
+		    *TokenReads = Run->TokenReads;
+	    }
+	);
+
+	// The client of the running Get is the signed-in one. A new request must not use it with no host.
+	Run->Query(
+	    TEXT("A Query while the Get runs"),
+	    ItemA,
+	    Run->Folder.Target,
+	    EArtifactOutcome::NotSignedIn,
+	    [Run, First, TokenReads](const FArtifactQueryResult& Result)
+	    {
+		    Run->Test.TestFalse(TEXT("A signed-in Get: still running after the Query"), First->IsDone());
+		    Run->ExpectRequests(TEXT("A Query while the Get runs"), TEXT("item"), TEXT(""));
+		    Run->Test.TestEqual(TEXT("A Query while the Get runs: the token is not read"), Run->TokenReads, *TokenReads);
+		    Run->Test.TestEqual(TEXT("A Query while the Get runs: the host is not asked to sign in"), Run->Account.StartSignInCalls, 0);
+	    }
+	);
+	Run->Await(
+	    First,
+	    EArtifactOutcome::Ok,
+	    [Run, TokenReads](const FGetCall& Done)
+	    {
+		    Run->Test.TestEqual(*(Done.Name + TEXT(": the token is not read after the host went")), Run->TokenReads, *TokenReads);
+	    },
+	    30.0
+	);
+	Run->CheckTargetHash(TEXT("A signed-in Get"), ItemA, TEXT("1.0.0"));
+
+	// Nothing runs now, so the next request is anonymous.
+	Run->ClearRequests();
+	Run->Query(
+	    TEXT("A Query once the Get is done"),
+	    ItemA,
+	    Run->Folder.Target,
+	    EArtifactOutcome::Ok,
+	    [Run, TokenReads](const FArtifactQueryResult& Result)
+	    {
+		    Run->ExpectToken(TEXT("A Query once the Get is done"), false);
+		    Run->Test.TestEqual(TEXT("A Query once the Get is done: the token is not read"), Run->TokenReads, *TokenReads);
+		    Run->Test.TestEqual(TEXT("A Query once the Get is done: the host is not asked to sign in"), Run->Account.StartSignInCalls, 0);
 	    }
 	);
 	Run->Finish();
@@ -720,13 +901,14 @@ bool FArtifactLateHostIsPickedUpTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	Run->Get(
+	Run->Query(
 	    TEXT("Before the host is there"),
-	    Run->MakeGet(ItemA, TEXT("1.0.0")),
-	    EArtifactOutcome::NotSignedIn,
-	    [Run](const FGetCall& Call)
+	    ItemA,
+	    Run->Folder.Target,
+	    EArtifactOutcome::Ok,
+	    [Run](const FArtifactQueryResult& Result)
 	    {
-		    Run->ExpectRequests(Call.Name, nullptr, TEXT(""));
+		    Run->ExpectToken(TEXT("Before the host is there"), false);
 		    Run->Test.TestFalse(TEXT("Before the host is there: nobody watches the account"), Run->Account.Changed.IsBound());
 	    }
 	);

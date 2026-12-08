@@ -812,10 +812,14 @@ bool FArtifactExpiredTokenIsNotSignedInTest::RunTest(const FString& Parameters)
 		    Name,
 		    Run->MakeGet(ItemA, TEXT("1.0.0")),
 		    EArtifactOutcome::NotSignedIn,
-		    [Run, Name](const FGetCall& Done)
+		    [Run, Name, Call](const FGetCall& Done)
 		    {
 			    CheckFillerKept(*Run, Name);
 			    Run->ExpectRequests(Name, TEXT("storage"), TEXT(""));
+
+			    // With a host account the call is not tried again without the token.
+			    Run->ExpectRequests(Name, Call, TEXT("401"));
+			    Run->ExpectToken(Name, true);
 			    Run->Test.TestTrue(TEXT("401: Detail holds the status"), Done.Outcome->Detail.Contains(TEXT("HTTP 401")));
 			    Run->Test.TestEqual(
 			        TEXT("401: Message says the sign-in may have expired"), Done.Outcome->Message.ToString(), FString(SignInExpiredMessage)
@@ -1059,6 +1063,202 @@ bool FArtifactAcceptedAgreementDownloadsTest::RunTest(const FString& Parameters)
 		    {
 			    Run->Test.TestEqual(TEXT("Two agreements: the accept is for the one the service did not have"), Accepts[0].Id, FString(TEXT("terms")));
 		    }
+	    }
+	);
+	Run->Finish();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FArtifactAnonymousAgreementTest, "ArtifactDownloader.AnonymousAgreement", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FArtifactAnonymousAgreementTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ArtifactDownloader::JobTestPrivate;
+
+	// No host account: the service keeps no accept, so the caller's goes with each link call.
+	const TSharedRef<FGetTestRun> Run = MakeShared<FGetTestRun>(*this, TEXT("AnonymousAgreement"));
+	if (!Run->Start(MockConfig(), EGetTestHost::None))
+	{
+		return false;
+	}
+
+	// The agreement at its current version, with its text. Check and accept need a token and are not called.
+	const auto CheckEulaListed = [Run](const FGetCall& Call)
+	{
+		FAutomationTestBase& Test = Run->Test;
+		if (Test.TestEqual(*(Call.Name + TEXT(": one agreement listed")), Call.Outcome->Agreements.Num(), 1))
+		{
+			const FArtifactAgreement& Agreement = Call.Outcome->Agreements[0];
+			Test.TestEqual(*(Call.Name + TEXT(": the agreement's id")), Agreement.Id, FString(TEXT("eula")));
+			Test.TestEqual(*(Call.Name + TEXT(": the agreement's current version")), Agreement.Version, EulaVersion);
+			Test.TestEqual(*(Call.Name + TEXT(": the agreement's text")), Agreement.Text, FString(EulaText));
+		}
+		Run->ExpectToken(Call.Name, false);
+		Run->ExpectRequests(Call.Name, TEXT("agreement-check"), TEXT(""));
+		Run->ExpectRequests(Call.Name, TEXT("agreement-accept"), TEXT(""));
+		Run->ExpectRequests(Call.Name, TEXT("storage"), TEXT(""));
+	};
+
+	Run->Get(
+	    TEXT("Not accepted"),
+	    Run->MakeGet(ItemLicensed, TEXT("1.0.0")),
+	    EArtifactOutcome::LicenseRequired,
+	    [Run, CheckEulaListed](const FGetCall& Call)
+	    {
+		    CheckEulaListed(Call);
+
+		    // Before any link is fetched.
+		    Run->ExpectRequests(Call.Name, TEXT("download-info"), TEXT(""));
+		    Run->Test.TestEqual(TEXT("Not accepted: nothing on disk"), Run->CountFiles(), 0);
+	    }
+	);
+
+	// An older version does not count.
+	FArtifactGetRequest OldAcceptance = Run->MakeGet(ItemLicensed, TEXT("1.0.0"));
+	OldAcceptance.AcceptedAgreements.Add(MakeAccepted(TEXT("eula"), EulaVersion - 1));
+	Run->ClearRequests();
+	Run->Get(
+	    TEXT("The caller accepted an older version"),
+	    OldAcceptance,
+	    EArtifactOutcome::LicenseRequired,
+	    [Run, CheckEulaListed](const FGetCall& Call)
+	    {
+		    CheckEulaListed(Call);
+		    Run->ExpectRequests(Call.Name, TEXT("download-info"), TEXT(""));
+	    }
+	);
+
+	// A Query lists it too: nothing is accepted for an anonymous caller.
+	Run->ClearRequests();
+	Run->Query(
+	    TEXT("A Query"),
+	    ItemLicensed,
+	    Run->Folder.Target,
+	    EArtifactOutcome::Ok,
+	    [Run](const FArtifactQueryResult& Result)
+	    {
+		    Run->Test.TestEqual(TEXT("A Query: one agreement to accept"), Result.Agreements.Num(), 1);
+		    Run->ExpectToken(TEXT("A Query"), false);
+		    Run->ExpectRequests(TEXT("A Query"), TEXT("agreement-check"), TEXT(""));
+	    }
+	);
+
+	// The current version: the mock gives a link only when the link call lists it.
+	FArtifactGetRequest Accepted = Run->MakeGet(ItemLicensed, TEXT("1.0.0"));
+	Accepted.AcceptedAgreements.Add(MakeAccepted(TEXT("eula"), EulaVersion));
+	Run->ClearRequests();
+	Run->Get(
+	    TEXT("Accepted by the caller"),
+	    Accepted,
+	    EArtifactOutcome::Ok,
+	    [Run](const FGetCall& Call)
+	    {
+		    CheckOkVersion(*Run, Call, TEXT("1.0.0"));
+		    Run->ExpectToken(Call.Name, false);
+		    Run->ExpectRequests(Call.Name, TEXT("download-info"), TEXT("200"));
+		    Run->ExpectRequests(Call.Name, TEXT("agreement-accept"), TEXT(""));
+		    Run->CheckRecord(Call.Name, ItemLicensed, TEXT("1.0.0"), FileSize);
+		    Run->Test.TestEqual(TEXT("Accepted by the caller: the token is never read"), Run->TokenReads, 0);
+	    }
+	);
+
+	// The link call refuses all the same. The item is not read again. The caller's accept is current, so the list is empty.
+	Accepted.TargetPath = Run->Folder.Folder / TEXT("Second.bin");
+	Run->SetConfig(MockConfig(TEXT("{'call':'download-info','status':403,'code':'agreement_not_accepted','detail':'Accept the agreement.'}")));
+	Run->Get(
+	    TEXT("Refused at the link"),
+	    Accepted,
+	    EArtifactOutcome::LicenseRequired,
+	    [Run](const FGetCall& Call)
+	    {
+		    Run->Test.TestEqual(TEXT("Refused at the link: no agreement listed"), Call.Outcome->Agreements.Num(), 0);
+		    Run->ExpectToken(Call.Name, false);
+		    Run->ExpectRequests(Call.Name, TEXT("item"), TEXT("200"));
+		    Run->ExpectRequests(Call.Name, TEXT("download-info"), TEXT("403"));
+	    }
+	);
+
+	// Two accepted, and 'terms' gets a new version while its reply is on its way. Only 'terms' is listed.
+	const FString NewTerms = MockConfig().Replace(
+	    *FString::Printf(TEXT("\"terms\":{\"version\":%d"), TermsVersion), *FString::Printf(TEXT("\"terms\":{\"version\":%d"), TermsVersion + 1)
+	);
+	TestNotEqual(TEXT("One changed: the config has the new version of 'terms'"), NewTerms, MockConfig());
+	FArtifactGetRequest Two = Run->MakeGet(ItemTwoAgreements, TEXT("1.0.0"), Run->Folder.Folder / TEXT("Two.bin"));
+	Two.AcceptedAgreements.Add(MakeAccepted(TEXT("eula"), EulaVersion));
+	Two.AcceptedAgreements.Add(MakeAccepted(TEXT("terms"), TermsVersion));
+	Run->SetConfig(MockConfig(TEXT("{'call':'agreement','id':'terms','delay':1.5,'times':1}")));
+	const TSharedRef<FGetCall> Changed = Run->StartGet(TEXT("One changed"), Two);
+	Run->When(
+	    TEXT("Wait for the call for 'terms'"),
+	    [Run, Changed]()
+	    {
+		    return Changed->IsDone()
+		        || Run->Requests(TEXT("agreement")).ContainsByPredicate(
+		            [](const FArtifactMockRequest& Request)
+		            {
+			            return Request.Id == TEXT("terms");
+		            }
+		        );
+	    },
+	    [Run, NewTerms]()
+	    {
+		    // The request log is kept: a new config does not clear it.
+		    if (!Run->Mock.SetConfigJson(NewTerms))
+		    {
+			    Run->Fail(TEXT("The mock server refused the config."));
+		    }
+	    }
+	);
+	Run->Await(
+	    Changed,
+	    EArtifactOutcome::LicenseRequired,
+	    [Run](const FGetCall& Call)
+	    {
+		    FAutomationTestBase& Test = Run->Test;
+		    if (Test.TestEqual(TEXT("One changed: one agreement listed"), Call.Outcome->Agreements.Num(), 1))
+		    {
+			    const FArtifactAgreement& Agreement = Call.Outcome->Agreements[0];
+			    Test.TestEqual(TEXT("One changed: the agreement's id"), Agreement.Id, FString(TEXT("terms")));
+			    Test.TestEqual(TEXT("One changed: the agreement's new version"), Agreement.Version, TermsVersion + 1);
+		    }
+		    Run->ExpectRequests(Call.Name, TEXT("download-info"), TEXT("403"));
+		    Run->ExpectToken(Call.Name, false);
+	    }
+	);
+	Run->Finish();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FArtifactAnonymousNotFoundDeletesPartTest,
+    "ArtifactDownloader.AnonymousNotFoundDeletesPart",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FArtifactAnonymousNotFoundDeletesPartTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ArtifactDownloader::JobTestPrivate;
+
+	const TSharedRef<FGetTestRun> Run = MakeShared<FGetTestRun>(*this, TEXT("AnonymousNotFound"));
+	if (!Run->Start(MockConfig(), EGetTestHost::None))
+	{
+		return false;
+	}
+	Run->LearnFile(ItemA, TEXT("1.0.0"));
+	Run->WritePart(ItemA, TEXT("1.0.0"), FillerBytes);
+
+	// Anonymous treats a 404 as gone, as signed in does.
+	Run->SetConfig(MockConfig(TEXT("{'call':'download-info','status':404,'detail':'Not found.'}")));
+	Run->Get(
+	    TEXT("404 on download-info"),
+	    Run->MakeGet(ItemA, TEXT("1.0.0")),
+	    EArtifactOutcome::NotFound,
+	    [Run](const FGetCall& Done)
+	    {
+		    Run->Test.TestFalse(TEXT("404 on download-info: every part is deleted"), Run->HasAnyPart());
+		    Run->ExpectToken(TEXT("404 on download-info"), false);
 	    }
 	);
 	Run->Finish();

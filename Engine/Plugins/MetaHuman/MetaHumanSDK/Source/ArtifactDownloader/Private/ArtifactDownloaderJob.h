@@ -25,6 +25,9 @@ class IArtifactJobOwner
 public:
 	virtual ~IArtifactJobOwner() = default;
 
+	/** True when the service client sends no token. A request then needs no sign-in. */
+	virtual bool IsAnonymous() const = 0;
+
 	/** True when the host says signed in and a token is at hand. False with no host. */
 	virtual bool IsSignedIn() const = 0;
 
@@ -94,7 +97,11 @@ private:
 	void HandleServiceError(const FArtifactError& Error);
 
 	void HandleItemInfo(const FArtifactItemInfoResult& Result);
+
+	/** Keeps the agreement ids item info names. */
+	void SetAgreementIds(const FArtifactItemInfo& Info);
 	void HandleFirstSweep(FArtifactAgreementSweepResult&& Result);
+
 	void HandleSecondSweep(FArtifactAgreementSweepResult&& Result, const FArtifactError& Refusal);
 
 	/** Checks sign-in, then asks for a new link for the held version. */
@@ -147,6 +154,9 @@ private:
 
 	/** Agreement ids from item info. */
 	TArray<FString> AgreementIds;
+
+	/** Anonymous only: the agreements the caller accepted, sent with each link fetch. */
+	TArray<FArtifactAgreement> AcceptedForLink;
 
 	/** The service's pick, held for the whole Get. Url is the newest link. Never logged. */
 	FArtifactLink Link;

@@ -112,7 +112,8 @@ public:
 		bStarted = true;
 		ReadLocalVersion();
 
-		if (!Owner.IsSignedIn())
+		// With a host account the user must be signed in. With none the Query is anonymous.
+		if (!Owner.IsAnonymous() && !Owner.IsSignedIn())
 		{
 			Finish(MakeArtifactError(EArtifactOutcome::NotSignedIn, TEXT("Not signed in")));
 			return;
@@ -256,7 +257,7 @@ private:
 			return;
 		}
 
-		Result.Agreements = SweepResult.GetValue();
+		Result.Agreements = SweepResult.GetValue().Missing;
 
 		FArtifactError Ok;
 		Ok.Code = EArtifactOutcome::Ok;
@@ -367,6 +368,12 @@ struct UArtifactDownloaderSubsystem::FImpl
 	}
 
 	// IArtifactJobOwner
+
+	virtual bool IsAnonymous() const override
+	{
+		// The client in use decides. It may still be the signed-in one after the host has gone.
+		return Service.IsValid() ? Service->IsAnonymous() : !HasHost();
+	}
 
 	virtual bool IsSignedIn() const override
 	{
@@ -516,6 +523,13 @@ struct UArtifactDownloaderSubsystem::FImpl
 	}
 
 private:
+	friend struct UE::ArtifactDownloader::FSubsystemTestHook;
+
+	bool HasHost() const
+	{
+		return WatchedAccount != nullptr;
+	}
+
 	static void MarkDone(const TWeakPtr<FArtifactRequestHandle>& WeakHandle)
 	{
 		const TSharedPtr<FArtifactRequestHandle> Handle = WeakHandle.Pin();
@@ -724,7 +738,7 @@ private:
 
 	// Service
 
-	/** Makes the service client for the URL. The URL is read again only when nothing is in flight. */
+	/** Makes the service client for the URL, anonymous with no host account. Both are read again only when nothing is in flight. */
 	void UpdateService()
 	{
 		if (HasActiveRequest())
@@ -740,10 +754,13 @@ private:
 			ServiceUrl.Reset();
 			return;
 		}
-		if (!Service.IsValid() || Url != ServiceUrl)
+		const bool bNoHost = !HasHost();
+		// Rebuild when the host appeared or went away.
+		const bool bHostChanged = Service.IsValid() && Service->IsAnonymous() != bNoHost;
+		if (!Service.IsValid() || Url != ServiceUrl || bHostChanged)
 		{
 			ServiceUrl = Url;
-			Service = MakeUnique<FArtifactService>(Url, TokenGetter);
+			Service = MakeUnique<FArtifactService>(Url, TokenGetter, bNoHost);
 		}
 	}
 
@@ -754,6 +771,12 @@ private:
 	{
 		IEditorAccount* const Account = AccountFinder ? AccountFinder() : nullptr;
 		if (Account == WatchedAccount)
+		{
+			return;
+		}
+		// The host appeared or went away: switch once nothing runs.
+		const bool bHostChanged = (Account == nullptr) != IsAnonymous();
+		if (bHostChanged && HasActiveRequest())
 		{
 			return;
 		}
@@ -877,9 +900,10 @@ private:
 	/** The service URL. False when there is none. */
 	FUrlSource UrlSource;
 
-	/** The one place the token is read. Empty means not signed in. */
+	/** The one place the token is read. Empty means not signed in. Not called with no host account. */
 	FArtifactTokenGetter TokenGetter;
 
+	/** Anonymous when it was made with no host account. Made again when that changes and nothing is in flight. */
 	TUniquePtr<FArtifactService> Service;
 
 	/** The URL Service was made with. */
@@ -1086,5 +1110,15 @@ UArtifactDownloaderSubsystem* UE::ArtifactDownloader::FSubsystemTestHook::Make(
 	UArtifactDownloaderSubsystem* const Subsystem = NewObject<UArtifactDownloaderSubsystem>(GetTransientPackage());
 	Subsystem->Impl = MakeShared<UArtifactDownloaderSubsystem::FImpl>(MoveTemp(AccountFinder), MoveTemp(UrlSource), MoveTemp(TokenGetter));
 	return Subsystem;
+}
+
+void UE::ArtifactDownloader::FSubsystemTestHook::UnregisterHost(UArtifactDownloaderSubsystem& Subsystem, IEditorAccount& Account)
+{
+	check(IsInGameThread());
+
+	if (Subsystem.Impl.IsValid())
+	{
+		Subsystem.Impl->OnFeatureUnregistered(IEditorAccount::GetModularFeatureName(), &Account);
+	}
 }
 #endif // WITH_DEV_AUTOMATION_TESTS

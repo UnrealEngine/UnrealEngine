@@ -24,6 +24,9 @@ struct FArtifactMockRequest
 
 	/** Status sent. 0 when the connection was dropped before a reply. */
 	int32 Status = 0;
+
+	/** True when the request had a bearer token. */
+	bool bToken = false;
 };
 
 /** Runs MockServer/artifact_mock_server.py for tests. Calls are synchronous. Config: see its docstring. */
