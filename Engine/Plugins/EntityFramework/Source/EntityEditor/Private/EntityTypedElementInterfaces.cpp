@@ -1419,7 +1419,8 @@ bool UEntityElementWorldInterface::DeleteElements(TArrayView<const FTypedElement
 bool UEntityElementWorldInterface::CanDuplicateElement(const FTypedElementHandle& InElementHandle)
 {
 	const verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(InElementHandle);
-	return Entity && !Entity->IsA<verse::level_entity>();
+	// Duplication goes through CopyElements, so it is subject to the same export rules as copying.
+	return Entity && !Entity->IsA<verse::level_entity>() && UE::SceneGraphUtil::CanExportEntity(Entity);
 }
 
 void UEntityElementWorldInterface::DuplicateElements(TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, const FVector& InLocationOffset, TArray<FTypedElementHandle>& OutNewElements)
@@ -1440,7 +1441,7 @@ void UEntityElementWorldInterface::DuplicateElements(TArrayView<const FTypedElem
 bool UEntityElementWorldInterface::CanCopyElement(const FTypedElementHandle& InElementHandle)
 {
 	const verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(InElementHandle);
-	return Entity && !Entity->IsA<verse::level_entity>();
+	return Entity && !Entity->IsA<verse::level_entity>() && UE::SceneGraphUtil::CanExportEntity(Entity);
 }
 
 void UEntityElementWorldInterface::CopyElements(TArrayView<const FTypedElementHandle> InElementHandles, FOutputDevice& Out)
