@@ -15,6 +15,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "Visualization/PrimitiveOcclusionVisualization.h"
 #include "Visualization/ShadowFrustumsVisualization.h"
+#include "VisualizeLightShape.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDebugPrimitivesPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
@@ -305,6 +306,12 @@ void AddDebugPrimitivePass(
 			bHasDrawn = true;
 #endif
 		}
+
+		if (VisualizeLightShape::ShouldRender(View))
+		{
+			VisualizeLightShape::RenderToAuthoringOverlay(GraphBuilder, View, Context.DebugView->View, OutputViewport.Rect, Context.DebugPrimitiveColor, Context.UpscaledSceneDepth);
+			bHasDrawn = true;
+		}
 	}
 
 	if (bHasDrawn)
@@ -329,8 +336,9 @@ bool IsDebugPrimitivePassEnabled(const FViewInfo& View)
 	bool bVisualizeShadowCasters = View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeShadowCasters;
 	bool bVisualizeShadowFrustums = View.Family->EngineShowFlags.As<FShadowFrustumsShowFlags>().Enabled;
 	bool bVisualizePrimitiveOcclusion = UE::Renderer::PrimitiveOcclusion::IsOverlayEnabled(View.Family->EngineShowFlags);
+	bool bVisualizeLightShape = VisualizeLightShape::ShouldRender(View);
 
-	return bHasDebugPDEPrimitives || bVisualizeInstanceOcclusionCulling || bVisualizeShadowCasters || bVisualizeShadowFrustums || bVisualizePrimitiveOcclusion;
+	return bHasDebugPDEPrimitives || bVisualizeInstanceOcclusionCulling || bVisualizeShadowCasters || bVisualizeShadowFrustums || bVisualizePrimitiveOcclusion || bVisualizeLightShape;
 #else
 	return false;
 #endif

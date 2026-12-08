@@ -721,6 +721,7 @@ public:
 		Result.bDrawRelevance = IsShown(View); 
 		Result.bDynamicRelevance = true;
 		Result.bOpaque = true;
+		Result.bEditorPrimitiveRelevance = UseEditorCompositing(View);
 		return Result;
 	}
 

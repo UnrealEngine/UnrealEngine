@@ -218,7 +218,6 @@
 #include "Visualization/SubsurfaceVisualization.h"
 #include "Visualization/MotionVectorsVisualization.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
-#include "VisualizeLightShape.h"
 #include "VolumetricCloudRendering.h"
 #include "VolumetricRenderTarget.h"
 #include "VT/VirtualTextureFeedbackResource.h"
@@ -3639,11 +3638,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, HairRendering, "HairRendering");
 
 			RenderHairComposition(GraphBuilder, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap, SingleLayerWaterPrePassResult);
-		}
-
-		if (!bHasRayTracedOverlay)
-		{
-			VisualizeLightShape::Render(GraphBuilder, Views, SceneTextures, TranslucencyResourceMap, SeparateTranslucencyDimensions);
 		}
 
 #if !UE_BUILD_SHIPPING

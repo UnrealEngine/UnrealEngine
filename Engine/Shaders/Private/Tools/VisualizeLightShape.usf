@@ -8,7 +8,6 @@
 #include "../Hash.ush"
 #include "../Visualization.ush"
 #include "../MonteCarlo.ush"
-#include "../SceneTexturesCommon.ush"
 #include "../LightGridCommon.ush"
 
 float3 SafeNormalize(float3 V)
@@ -98,6 +97,7 @@ void VisualizeLightShapeVS(
     OutPosition = mul(float4(TranslatedWorldPosition, 1.0), View.TranslatedWorldToClip);
 }
 
+Texture2D SceneDepthTexture;
 float VisualizationToggleTime;
 float InvFadeDuration;
 float InvMaxDelayDistance;
@@ -128,12 +128,13 @@ void VisualizeLightShapePS(
 	// Depth fade
 	float4 ScreenPosition = SvPositionToScreenPosition(SvPosition);
 	float PixelDepth = GetScreenPositionDepth(ScreenPosition);
-	float OpaqueDepth = CalcSceneDepth(SvPositionToBufferUV(SvPosition));
+	float OpaqueDepth = ConvertFromDeviceZ(SceneDepthTexture.Load(int3(SvPosition.xy, 0)).r);
 	float DepthFadeDistance = 100.0;
 	float DepthFadeAlpha = saturate((OpaqueDepth - PixelDepth) / DepthFadeDistance);
 	Alpha *= DepthFadeAlpha;
 
 	float3 Color = HSVtoRGB(float3(Random, 1, 1));
 
-    OutColor = float4(Color, Alpha);
+	// Premultiplied, like the rest of the authoring overlay.
+	OutColor = float4(Color * Alpha, Alpha);
 }

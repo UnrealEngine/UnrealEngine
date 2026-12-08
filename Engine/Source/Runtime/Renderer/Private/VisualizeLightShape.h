@@ -3,12 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RenderGraphFwd.h"
 
-class FRDGBuilder;
+class FSceneView;
 class FViewInfo;
-struct FSceneTextures;
-struct FSeparateTranslucencyDimensions;
-struct FTranslucencyPassResourcesMap;
 
 namespace VisualizeLightShape
 {
@@ -46,10 +44,13 @@ namespace VisualizeLightShape
 
 	bool UpdateLastToggleTime(FViewInfo& View);
 
-	void Render(
+	bool ShouldRender(const FViewInfo& View);
+
+	void RenderToAuthoringOverlay(
 		FRDGBuilder& GraphBuilder,
-		TArrayView<const FViewInfo> Views,
-		const FSceneTextures& SceneTextures,
-		const FTranslucencyPassResourcesMap& TranslucencyResourceMap,
-		const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions);
+		const FViewInfo& View,
+		const FSceneView& OverlayView,
+		const FIntRect& ViewRect,
+		FRDGTextureRef OutputColor,
+		FRDGTextureRef SceneDepth);
 }

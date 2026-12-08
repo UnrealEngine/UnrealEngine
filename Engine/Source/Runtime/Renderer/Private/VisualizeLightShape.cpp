@@ -3,7 +3,6 @@
 #include "VisualizeLightShape.h"
 #include "BasePassRendering.h"
 #include "SceneViewState.h"
-#include "TranslucentPassResource.h"
 #include "DeferredShadingRenderer.h"
 
 static TAutoConsoleVariable<bool> CVarVisualizeLightShapeEnable(
@@ -69,6 +68,10 @@ namespace VisualizeLightShape
 	// Returns whether this view should render
 	bool UpdateLastToggleTime(FViewInfo& View)
 	{
+#if !UE_ENABLE_DEBUG_DRAWING
+		// Light shapes are only drawn into the authoring overlay.
+		return false;
+#else
 		if (!View.ViewState)
 		{
 			return false;
@@ -90,6 +93,7 @@ namespace VisualizeLightShape
 
 		const double FadeDuration = GetFadeDuration();
 		return ViewState.LastToggleTime != 0.0 && (ViewState.LastToggleTime > 0.0 || CurrentGameTime + ViewState.LastToggleTime < FadeDuration);
+#endif
 	}
 }
 
@@ -443,7 +447,7 @@ class FVisualizeLightShapePS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTexture)
 		SHADER_PARAMETER(float, VisualizationToggleTime)
 		SHADER_PARAMETER(float, InvFadeDuration)
 		SHADER_PARAMETER(float, InvMaxDelayDistance)
@@ -482,37 +486,42 @@ public:
 
 static TGlobalResource<FVisualizeLightShapeVertexDeclaration> GVisualizeLightShapeVertexDeclaration;
 
-static void RenderLightShapeVisualizationView(
-	FRDGBuilder& GraphBuilder,
-	int32 ViewIndex,
-	const FViewInfo& View,
-	const FSceneTextures& SceneTextures,
-	const FTranslucencyPassResourcesMap& TranslucencyResourceMap,
-	const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions)
+bool VisualizeLightShape::ShouldRender(const FViewInfo& View)
 {
-	const FTranslucencyPassResources& TranslucencyPassResources = TranslucencyResourceMap.Get(ViewIndex, ETranslucencyPass::TPT_TranslucencyAfterDOF);
-	const FRDGTextureMSAA& OutColorTexture = TranslucencyPassResources.IsValid() ? TranslucencyPassResources.ColorTexture : SceneTextures.Color;
-	const FRDGTextureMSAA& DepthTexture = TranslucencyPassResources.IsValid() ? TranslucencyPassResources.DepthTexture : SceneTextures.Depth;
-	const FIntRect ViewRect = TranslucencyPassResources.IsValid() ? TranslucencyPassResources.ViewRect : View.ViewRect;
-	const FViewShaderParameters ViewShaderParameters = TranslucencyPassResources.IsValid() ?
-		GetSeparateTranslucencyViewParameters(View, SeparateTranslucencyDimensions, ETranslucencyPass::TPT_TranslucencyAfterDOF) : View.GetShaderParameters();
-	
-	ESceneTextureSetupMode SceneTextureSetupMode = SceneTextures.SetupMode;
-	EnumRemoveFlags(SceneTextureSetupMode, ESceneTextureSetupMode::SceneColor);
+	return View.ForwardLightingResources.VisualizeLightShapeLightInfoBuffer != nullptr;
+}
+
+void VisualizeLightShape::RenderToAuthoringOverlay(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FSceneView& OverlayView,
+	const FIntRect& ViewRect,
+	FRDGTextureRef OutputColor,
+	FRDGTextureRef SceneDepth)
+{
+	check(IsInRenderingThread());
+
+	if (!ShouldRender(View))
+	{
+		return;
+	}
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, VisualizeLightShape, "VisualizeLightShape");
+
+	InitVisualizationMeshes(GraphBuilder);
 
 	FVisualizeLightShapeParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeLightShapeParameters>();
-	PassParameters->VS.ViewUniformBuffer = ViewShaderParameters.View;
+	PassParameters->VS.ViewUniformBuffer = OverlayView.ViewUniformBuffer;
 	PassParameters->VS.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
-	PassParameters->PS.ViewUniformBuffer = ViewShaderParameters.View;
-	PassParameters->PS.SceneTextures = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, View.GetFeatureLevel(), SceneTextureSetupMode);
+	PassParameters->PS.ViewUniformBuffer = OverlayView.ViewUniformBuffer;
+	PassParameters->PS.SceneDepthTexture = SceneDepth;
 	PassParameters->PS.VisualizationToggleTime = View.ViewState->VisualizeLightShape.LastToggleTime;
 	PassParameters->PS.InvFadeDuration = 1.0f / VisualizeLightShape::GetFadeDuration();
 	PassParameters->PS.InvMaxDelayDistance = 1.0f / VisualizeLightShape::GetMaxDelayDistance();
 	PassParameters->PS.MaxDelay = VisualizeLightShape::GetMaxDelay();
 	PassParameters->PS.MaxOpacity = VisualizeLightShape::GetMaxOpacity();
 	PassParameters->LightInfoBuffer = View.ForwardLightingResources.VisualizeLightShapeLightInfoBuffer;
-	PassParameters->RenderTargets[0] = FRenderTargetBinding(OutColorTexture.Target, ERenderTargetLoadAction::ELoad);
-	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DepthTexture.Target, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilNop);
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputColor, ERenderTargetLoadAction::ELoad);
 
 	TShaderRef<FVisualizeLightShapeVS> VertexShaders[GNumLocalLightTypes];
 	TShaderRef<FVisualizeLightShapePS> PixelShaders[GNumLocalLightTypes];
@@ -566,8 +575,9 @@ static void RenderLightShapeVisualizationView(
 							RHICmdList->ApplyCachedRenderTargets(GraphicsPSOInit);
 
 							GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Wireframe, CM_None>::GetRHI();
-							GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI();
-							GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI();
+							// Premultiplied "over", like the rest of the overlay. Occlusion is the depth fade in the pixel shader.
+							GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+							GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 							GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 
 							GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GVisualizeLightShapeVertexDeclaration.VertexDeclarationRHI;
@@ -598,48 +608,4 @@ static void RenderLightShapeVisualizationView(
 				DispatchPassBuilder.AddPrerequisite(Task);
 			}
 		});
-}
-
-void VisualizeLightShape::Render(
-	FRDGBuilder& GraphBuilder,
-	TArrayView<const FViewInfo> Views,
-	const FSceneTextures& SceneTextures,
-	const FTranslucencyPassResourcesMap& TranslucencyResourceMap,
-	const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions)
-{
-	check(IsInRenderingThread());
-
-	bool bAnyViewShouldDraw = false;
-	for (const FViewInfo& View : Views)
-	{
-		bAnyViewShouldDraw = bAnyViewShouldDraw || View.ForwardLightingResources.VisualizeLightShapeLightInfoBuffer != nullptr;
-	}
-
-	if (!bAnyViewShouldDraw)
-	{
-		return;
-	}
-
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, VisualizeLightShape, "VisualizeLightShape");
-
-	VisualizeLightShape::InitVisualizationMeshes(GraphBuilder);
-
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-	{
-		const FViewInfo& View = Views[ViewIndex];
-
-		if (View.ForwardLightingResources.VisualizeLightShapeLightInfoBuffer)
-		{
-			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
-
-			RenderLightShapeVisualizationView(
-				GraphBuilder,
-				ViewIndex,
-				View,
-				SceneTextures,
-				TranslucencyResourceMap,
-				SeparateTranslucencyDimensions);
-		}
-	}
 }
