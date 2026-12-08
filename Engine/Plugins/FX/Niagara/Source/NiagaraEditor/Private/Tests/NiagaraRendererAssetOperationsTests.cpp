@@ -14,6 +14,8 @@
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "NiagaraClipboard.h"
+#include "NiagaraComponentRendererProperties.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorSettings.h"
 #include "NiagaraEditorTestUtilities.h"
@@ -102,6 +104,13 @@ BEGIN_DEFINE_SPEC(FNiagaraRendererAssetOperationsSpec, "System.Plugins.Niagara.E
 		{
 			StandardObserver = Standard->OnRenderersChanged().AddLambda([this]() { ++Notifications; });
 		}
+	}
+	UNiagaraStackEditorData* HandleStackEditorData() const
+	{
+		const FVersionedNiagaraEmitter Instance = Handle().GetInstance();
+		const FVersionedNiagaraEmitterData* EmitterData = Instance.Emitter != nullptr ? Instance.GetEmitterData() : nullptr;
+		UNiagaraEmitterEditorData* EditorData = EmitterData != nullptr ? Cast<UNiagaraEmitterEditorData>(EmitterData->GetEditorData()) : nullptr;
+		return EditorData != nullptr ? &EditorData->GetStackEditorData() : nullptr;
 	}
 	void CreateView(bool bProcessingOnly = false, bool bInherit = false);
 	UNiagaraStackRenderItemGroup* RendererGroup();
@@ -289,6 +298,105 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				TestTrue(TEXT("No outer transaction required"), Move(OriginalOrder[0], 2, false));
 				TestEqual(TEXT("Suppression creates no undo entry"), Transactions->GetQueueLength(), 0);
 				TestEqual(TEXT("Suppression still notifies"), Notifications, 1);
+			});
+
+			It("Copies are owned by the emitter at the index with a new identity, and undo", [this]()
+			{
+				UNiagaraRendererProperties* Source = OriginalOrder[1];
+				UNiagaraRendererProperties* Copy = AddRendererCopy(Handle(), *Source, 0);
+				if (!TestNotNull(TEXT("The copy is added"), Copy))
+				{
+					return;
+				}
+				TestTrue(TEXT("The copy is a distinct object"), Copy != Source);
+				TestEqual(TEXT("The emitter owns the copy"), Copy->GetOuter(), Owner());
+				TestNotEqual(TEXT("The copy has a new merge id"), Copy->GetMergeId(), Source->GetMergeId());
+				TestEqual(TEXT("The copy is placed at the index"), Renderers(), TArray<UNiagaraRendererProperties*>({Copy, OriginalOrder[0], OriginalOrder[1], OriginalOrder[2]}));
+				TestEqual(TEXT("The copy is one undo entry"), Transactions->GetQueueLength(), 1);
+				TestTrue(TEXT("The copy is titled by the operation"), Transactions->GetUndoContext().Title.ToString().Contains(TEXT("Copy renderer")));
+				TestTrue(TEXT("Undo succeeds"), GEditor->UndoTransaction());
+				TestEqual(TEXT("Undo restores the original renderers"), Renderers(), OriginalOrder);
+				TestTrue(TEXT("Redo succeeds"), GEditor->RedoTransaction());
+				TestEqual(TEXT("Redo restores the copy"), Renderers()[0], Copy);
+
+				UNiagaraRendererProperties* Detached = NewObject<UNiagaraSpriteRendererProperties>(GetTransientPackage());
+				UNiagaraRendererProperties* DetachedCopy = AddRendererCopy(Handle(), *Detached);
+				TestTrue(TEXT("A renderer outside any emitter is copied to the end"), DetachedCopy != nullptr && Renderers().Last() == DetachedCopy && DetachedCopy->GetOuter() == Owner());
+			});
+
+			It("Copies and pastes carry the stack note and display name, and undo removes them", [this]()
+			{
+				UNiagaraStackEditorData* StackEditorData = HandleStackEditorData();
+				if (!TestNotNull(TEXT("The handle has stack editor data"), StackEditorData))
+				{
+					return;
+				}
+				FNiagaraStackNoteData Note;
+				Note.MessageHeader = INVTEXT("Header");
+				Note.Message = INVTEXT("Note");
+				const FText DisplayName = INVTEXT("Named renderer");
+				UNiagaraRendererProperties* Source = OriginalOrder[1];
+				const FString SourceKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*Source);
+				StackEditorData->AddOrReplaceStackNote(SourceKey, Note);
+				StackEditorData->SetStackEntryDisplayName(SourceKey, DisplayName);
+				Transactions->Reset(NSLOCTEXT("RendererReorderTests", "NotesReady", "Renderer notes ready"));
+
+				UNiagaraRendererProperties* Copy = AddRendererCopy(Handle(), *Source);
+				if (!TestNotNull(TEXT("The copy is added"), Copy))
+				{
+					return;
+				}
+				const FString CopyKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*Copy);
+				TestTrue(TEXT("The copy takes the source's note"), StackEditorData->GetStackNote(CopyKey) == TOptional<FNiagaraStackNoteData>(Note));
+				const FText* CopyName = StackEditorData->GetStackEntryDisplayName(CopyKey);
+				TestTrue(TEXT("The copy takes the source's display name"), CopyName != nullptr && CopyName->EqualTo(DisplayName));
+				TestTrue(TEXT("Undo succeeds"), GEditor->UndoTransaction());
+				TestFalse(TEXT("Undo removes the copy's note"), StackEditorData->GetStackNote(CopyKey).IsSet());
+				TestNull(TEXT("Undo removes the copy's display name"), StackEditorData->GetStackEntryDisplayName(CopyKey));
+
+				FNiagaraStackNoteData PastedNote;
+				PastedNote.Message = INVTEXT("Pasted note");
+				const UNiagaraClipboardRenderer* Clipboard = UNiagaraClipboardRenderer::CreateRenderer(GetTransientPackage(), Source, PastedNote, INVTEXT("Pasted renderer"));
+				UNiagaraRendererProperties* Pasted = PasteRenderer(Handle(), *Clipboard);
+				if (!TestNotNull(TEXT("The paste adds a renderer"), Pasted))
+				{
+					return;
+				}
+				const FString PastedKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*Pasted);
+				TestTrue(TEXT("The paste is appended"), Renderers().Last() == Pasted && Pasted->GetOuter() == Owner());
+				TestTrue(TEXT("The paste takes the clipboard's note"), StackEditorData->GetStackNote(PastedKey) == TOptional<FNiagaraStackNoteData>(PastedNote));
+				const FText* PastedName = StackEditorData->GetStackEntryDisplayName(PastedKey);
+				TestTrue(TEXT("The paste takes the clipboard's display name"), PastedName != nullptr && PastedName->EqualTo(INVTEXT("Pasted renderer")));
+				TestTrue(TEXT("The paste is titled by the operation"), Transactions->GetUndoContext().Title.ToString().Contains(TEXT("Paste renderer")));
+			});
+
+			It("Copies refuse unsupported classes and indices outside the list with no edit effects", [this]()
+			{
+				UNiagaraRendererProperties* Source = OriginalOrder[0];
+				for (int32 Index : TArray<int32>({-2, 4}))
+				{
+					TestNull(FString::Printf(TEXT("Index %d is refused"), Index), AddRendererCopy(Handle(), *Source, Index));
+				}
+				TestEqual(TEXT("Renderers unchanged"), Renderers(), OriginalOrder);
+				TestEqual(TEXT("No notification"), Notifications, 0);
+				TestEqual(TEXT("No undo entry"), Transactions->GetQueueLength(), 0);
+
+				UNiagaraRendererProperties* Component = NewObject<UNiagaraComponentRendererProperties>(GetTransientPackage());
+				TestEqual(TEXT("Only a standard emitter takes a class stateless emitters cannot run"), AddRendererCopy(Handle(), *Component) != nullptr, !bUseStateless);
+				TestEqual(TEXT("Only an accepted copy leaves an undo entry"), Transactions->GetQueueLength(), bUseStateless ? 0 : 1);
+			});
+
+			It("Copies without their own transaction compose into the caller's", [this]()
+			{
+				{
+					FScopedTransaction Outer(NSLOCTEXT("RendererReorderTests", "CopyBatch", "Copy renderers together"));
+					TestNotNull(TEXT("First composed copy"), AddRendererCopy(Handle(), *OriginalOrder[0], INDEX_NONE, false));
+					TestNotNull(TEXT("Second composed copy"), AddRendererCopy(Handle(), *OriginalOrder[1], 1, false));
+				}
+				TestEqual(TEXT("Both copies land"), Renderers().Num(), 5);
+				TestEqual(TEXT("One composed undo"), Transactions->GetQueueLength(), 1);
+				TestTrue(TEXT("Undo composed copies"), GEditor->UndoTransaction());
+				TestEqual(TEXT("Undo removes both copies"), Renderers(), OriginalOrder);
 			});
 
 			It("Stack owners resolve reinitialized handle view models and reject reset or expired views", [this]()

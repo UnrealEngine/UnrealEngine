@@ -812,6 +812,123 @@ bool FNiagaraInputObjectValueTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputObjectCompiledDataTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Object.UpdatesCompiledScripts", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputObjectCompiledDataTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition(UMaterialInterface::StaticClass()));
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input = Fixture.GetInput();
+	TestTrue(TEXT("The input starts with an empty object override"), SetObjectInputValue(*Fixture.Function, Input, nullptr));
+	Fixture.System->RequestCompile(false);
+	Fixture.System->WaitForCompilationComplete(false, false);
+
+	const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Input.GetName()), Fixture.Function);
+	const UEdGraphPin* OverridePin = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased);
+	const UNiagaraNodeInput* ObjectNode = OverridePin != nullptr && OverridePin->LinkedTo.Num() == 1 ? Cast<UNiagaraNodeInput>(OverridePin->LinkedTo[0]->GetOwningNode()) : nullptr;
+	if (!TestNotNull(TEXT("The input has an object override"), ObjectNode))
+	{
+		return false;
+	}
+
+	const UNiagaraScript* Script = Fixture.System->GetSystemSpawnScript();
+	const FName ReadName = ObjectNode->Input.GetName();
+	const auto FindCompiledObject = [Script, ReadName]() -> const FNiagaraScriptUObjectCompileInfo*
+	{
+		return Script->GetCachedDefaultUObjects().FindByPredicate([ReadName](const FNiagaraScriptUObjectCompileInfo& Info) { return Info.Variable.GetName() == ReadName; });
+	};
+	if (!TestNotNull(TEXT("The compiled script reads the object input"), FindCompiledObject()))
+	{
+		return false;
+	}
+
+	UMaterialInterface* Material = UMaterial::GetDefaultMaterial(MD_Surface);
+	const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeBefore = Fixture.System->GetScriptRuntimeData(nullptr, *Script);
+	TestTrue(TEXT("An object is assigned without a view"), SetObjectInputValue(*Fixture.Function, Input, Material));
+	TestTrue(TEXT("The compiled script takes the object without a recompile"), FindCompiledObject()->Object == Material);
+	TestTrue(TEXT("The runtime data is rebuilt for the object"), Fixture.System->GetScriptRuntimeData(nullptr, *Script) != RuntimeBefore);
+	TestTrue(TEXT("The input resets without a view"), ResetInput(*Fixture.Function, Input));
+	TestTrue(TEXT("The compiled script takes the default back"), FindCompiledObject()->Object == nullptr);
+
+	Fixture.InitializeModel();
+	UNiagaraStackFunctionInput* StackInput = Fixture.FindStackInput();
+	if (!TestNotNull(TEXT("The view shows the input"), StackInput))
+	{
+		return false;
+	}
+	StackInput->SetObjectAssetValue(Material);
+	TestTrue(TEXT("Assigning through the stack reaches the compiled script"), FindCompiledObject()->Object == Material);
+	StackInput->Reset();
+	TestTrue(TEXT("Resetting through the stack reaches the compiled script"), FindCompiledObject()->Object == nullptr);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputResetToBaseTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.ResetToBase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputResetToBaseTest::RunTest(const FString& Parameters)
+{
+	FNiagaraEditorTestUtilities::FScopedTestTransactionBuffer Transactions;
+	TStrongObjectPtr<UNiagaraEmitter> Parent(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+	Parent->bIsInheritable = true;
+	UNiagaraGraph* ParentGraph = CastChecked<UNiagaraScriptSource>(Parent->GetLatestEmitterData()->GraphSource)->NodeGraph;
+	const FNiagaraVariable Target(FNiagaraTypeDefinition::GetFloatDef(), FName("Particles.ResetToBase"));
+	UNiagaraNodeAssignment* ParentModule = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Target }, *ParentGraph->FindOutputNode(ENiagaraScriptUsage::ParticleSpawnScript), INDEX_NONE, { TEXT("1.0") });
+	if (!TestNotNull(TEXT("The parent has the module"), ParentModule))
+	{
+		return false;
+	}
+
+	TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Parent.Get()));
+	ON_SCOPE_EXIT
+	{
+		System->KillAllActiveCompilations();
+		FNiagaraScriptMergeManager::Get()->ClearMergeAdapterCache();
+	};
+	const FVersionedNiagaraEmitter Child = System->GetEmitterHandle(0).GetInstance();
+	if (!TestTrue(TEXT("The system's emitter inherits from the parent"), Child.GetEmitterData() != nullptr && Child.GetEmitterData()->GetParent().Emitter == Parent.Get()))
+	{
+		return false;
+	}
+	UNiagaraGraph* ChildGraph = CastChecked<UNiagaraScriptSource>(Child.GetEmitterData()->GraphSource)->NodeGraph;
+	TArray<UNiagaraNodeAssignment*> ChildModules;
+	ChildGraph->GetNodesOfClass(ChildModules);
+	UNiagaraNodeAssignment* const* ChildModule = ChildModules.FindByPredicate([ParentModule](const UNiagaraNodeAssignment* Module) { return Module->NodeGuid == ParentModule->NodeGuid; });
+	if (!TestNotNull(TEXT("The child has the inherited module"), ChildModule))
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input(Target.GetType(), FNiagaraParameterHandle::CreateModuleParameterHandle(Target.GetName()).GetParameterHandleString());
+	int32 Broadcasts = 0;
+	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([&Broadcasts](const UNiagaraNodeFunctionCall&, const FNiagaraVariableBase&) { ++Broadcasts; });
+	ON_SCOPE_EXIT
+	{
+		OnInputValueChanged().Remove(Handle);
+	};
+
+	Transactions.Reset();
+	TestFalse(TEXT("An input matching the parent cannot reset to it"), CanResetInputToBase(**ChildModule, Input));
+	TestFalse(TEXT("An input matching the parent is not reset"), ResetInputToBase(**ChildModule, Input));
+	TestFalse(TEXT("The parent's own module has no parent to reset to"), CanResetInputToBase(*ParentModule, Input));
+	TestEqual(TEXT("Refusals do not broadcast"), Broadcasts, 0);
+	TestEqual(TEXT("Refusals leave no undo entry"), Transactions.GetQueueLength(), 0);
+
+	const FNiagaraFloat Changed(5.0f);
+	TestTrue(TEXT("The child's input is changed"), SetLocalInputValue(**ChildModule, Input, FConstStructView::Make(Changed)));
+	Transactions.Reset();
+	Broadcasts = 0;
+	TestTrue(TEXT("A changed input can reset to the parent"), CanResetInputToBase(**ChildModule, Input));
+	TestTrue(TEXT("The input resets to the parent"), ResetInputToBase(**ChildModule, Input));
+	TestFalse(TEXT("The reset input matches the parent"), CanResetInputToBase(**ChildModule, Input));
+	TestEqual(TEXT("The reset broadcasts once"), Broadcasts, 1);
+	TestEqual(TEXT("The reset is one undo entry"), Transactions.GetQueueLength(), 1);
+	TestTrue(TEXT("Undo succeeds"), Transactions.Undo());
+	TestTrue(TEXT("Undo restores the child's change"), CanResetInputToBase(**ChildModule, Input));
+	return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputObjectResetStateTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Object.RefreshesResetStateOnEveryEntry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FNiagaraInputObjectResetStateTest::RunTest(const FString& Parameters)
 {
@@ -918,35 +1035,42 @@ void FNiagaraScriptInputRemovalSpec::Define()
 
 	for (bool bSystemGraph : { false, true })
 	{
-		It(bSystemGraph ? TEXT("System input removal invalidates runtime data synchronously") : TEXT("Emitter input removal invalidates runtime data synchronously"), [this, bSystemGraph]()
+		for (bool bWithView : { false, true })
 		{
-			Fixture->InitializeModel();
-			UNiagaraGraph* EditedGraph = bSystemGraph ? CastChecked<UNiagaraScriptSource>(Fixture->System->GetSystemSpawnScript()->GetLatestSource())->NodeGraph.Get() : Fixture->Function->GetNiagaraGraph();
-			UNiagaraNodeFunctionCall* EditedModule = bSystemGraph ? AddAssignment(*EditedGraph->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript), "System.GraphRemoval") : Fixture->Function;
-			UNiagaraNodeInput* Curve = AddCurveInput(*EditedModule, "Curve");
-			UEdGraphPin* Override = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*EditedModule, FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle("Curve"), EditedModule));
-			if (!TestNotNull(TEXT("Input override exists"), Override))
+			const FString Name = FString::Printf(TEXT("%s input removal invalidates runtime data synchronously %s"), bSystemGraph ? TEXT("System") : TEXT("Emitter"), bWithView ? TEXT("with a view open") : TEXT("without a view"));
+			It(Name, [this, bSystemGraph, bWithView]()
 			{
-				return;
-			}
+				if (bWithView)
+				{
+					Fixture->InitializeModel();
+				}
+				UNiagaraGraph* EditedGraph = bSystemGraph ? CastChecked<UNiagaraScriptSource>(Fixture->System->GetSystemSpawnScript()->GetLatestSource())->NodeGraph.Get() : Fixture->Function->GetNiagaraGraph();
+				UNiagaraNodeFunctionCall* EditedModule = bSystemGraph ? AddAssignment(*EditedGraph->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript), "System.GraphRemoval") : Fixture->Function;
+				UNiagaraNodeInput* Curve = AddCurveInput(*EditedModule, "Curve");
+				UEdGraphPin* Override = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*EditedModule, FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle("Curve"), EditedModule));
+				if (!TestNotNull(TEXT("Input override exists"), Override))
+				{
+					return;
+				}
 
-			Fixture->System->RequestCompile(false);
-			Fixture->System->WaitForCompilationComplete(false, false);
-			const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeBefore = Fixture->System->GetScriptRuntimeData(nullptr, *Fixture->System->GetSystemSpawnScript());
-			if (!TestTrue(TEXT("Compiled runtime data is available"), RuntimeBefore.IsValid()))
-			{
-				return;
-			}
+				Fixture->System->RequestCompile(false);
+				Fixture->System->WaitForCompilationComplete(false, false);
+				const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeBefore = Fixture->System->GetScriptRuntimeData(nullptr, *Fixture->System->GetSystemSpawnScript());
+				if (!TestTrue(TEXT("Compiled runtime data is available"), RuntimeBefore.IsValid()))
+				{
+					return;
+				}
 
-			{
-				const FScopedTransaction Transaction(NSLOCTEXT("NiagaraScriptAssetOperationsTests", "RemoveCurveNode", "Remove curve input"));
-				FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
-			}
+				{
+					const FScopedTransaction Transaction(NSLOCTEXT("NiagaraScriptAssetOperationsTests", "RemoveCurveNode", "Remove curve input"));
+					FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
+				}
 
-			TestFalse(TEXT("DI node is removed"), EditedGraph->Nodes.Contains(Curve));
-			const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeAfter = Fixture->System->GetScriptRuntimeData(nullptr, *Fixture->System->GetSystemSpawnScript());
-			TestTrue(TEXT("Input removal invalidates DI runtime data synchronously"), RuntimeAfter.IsValid() && RuntimeAfter != RuntimeBefore);
-		});
+				TestFalse(TEXT("DI node is removed"), EditedGraph->Nodes.Contains(Curve));
+				const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeAfter = Fixture->System->GetScriptRuntimeData(nullptr, *Fixture->System->GetSystemSpawnScript());
+				TestTrue(TEXT("Input removal invalidates DI runtime data synchronously"), RuntimeAfter.IsValid() && RuntimeAfter != RuntimeBefore);
+			});
+		}
 	}
 
 	It("Recursive input removal completes once after all nested nodes are removed", [this]()

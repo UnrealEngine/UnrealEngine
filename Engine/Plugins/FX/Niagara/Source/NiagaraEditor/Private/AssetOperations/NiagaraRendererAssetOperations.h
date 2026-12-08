@@ -8,6 +8,7 @@
 #include "Templates/SubclassOf.h"
 
 class UClass;
+class UNiagaraClipboardRenderer;
 class UNiagaraRendererProperties;
 struct FNiagaraEmitterHandle;
 struct FNiagaraRendererCreationInfo;
@@ -35,6 +36,18 @@ namespace UE::Niagara::AssetOperations
 
 	/** AddRenderer through one specific registration, as the stack's add menu offers each; the class version uses the class's first. */
 	UNiagaraRendererProperties* AddRenderer(const FNiagaraEmitterHandle& EmitterHandle, const FNiagaraRendererCreationInfo& CreationInfo, int32 Index = INDEX_NONE, bool bShouldTransact = true, TArray<FNiagaraVariable>* OutAddedAttributes = nullptr);
+
+	/**
+	 * Adds a copy of Source, which may belong to another emitter or to no emitter, at Index in the renderer list (INDEX_NONE appends). The copy
+	 * and everything it owns are duplicated into the emitter, and it takes a new merge id, so it is never taken for a parent's renderer or the
+	 * source's. Required attributes are added as AddRenderer adds them. The source's stack note and custom display name come with it when the
+	 * source is one of this emitter's renderers or a standard emitter's; another stateless emitter's are out of reach of the renderer. Null, with
+	 * nothing changed, for a class IsRendererClassSupported refuses or an index outside [0, NumRenderers].
+	 */
+	UNiagaraRendererProperties* AddRendererCopy(const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraRendererProperties& Source, int32 Index = INDEX_NONE, bool bShouldTransact = true, TArray<FNiagaraVariable>* OutAddedAttributes = nullptr);
+
+	/** AddRendererCopy of a copied renderer, which takes the stack note and custom display name the clipboard carries. Null, with nothing changed, as AddRendererCopy refuses, or for a clipboard entry without a renderer. */
+	UNiagaraRendererProperties* PasteRenderer(const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraClipboardRenderer& ClipboardRenderer, int32 Index = INDEX_NONE, bool bShouldTransact = true, TArray<FNiagaraVariable>* OutAddedAttributes = nullptr);
 
 	/** Requires membership. Callers apply inheritance authoring restrictions, which data processing only stacks skip. */
 	bool CanRemoveRenderer(const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraRendererProperties* Renderer);

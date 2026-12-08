@@ -2,6 +2,7 @@
 
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
 
+#include "AssetOperations/NiagaraDataInterfaceAssetOperations.h"
 #include "AssetOperations/NiagaraScriptAssetOperationsInternal.h"
 #include "AssetOperations/NiagaraVersionAssetOperations.h"
 #include "EdGraph/EdGraphPin.h"
@@ -21,6 +22,7 @@
 #include "NiagaraParameterDefinitions.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraScript.h"
+#include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSystem.h"
@@ -660,6 +662,10 @@ namespace UE::Niagara::AssetOperations
 			FNiagaraStackGraphUtilities::RelayoutGraph(*FunctionCall.GetNiagaraGraph());
 		}
 
+		if (Site.System != nullptr)
+		{
+			PropagateObjectInputChange(*Site.System, FunctionCall, Input);
+		}
 		Private::BroadcastInputValueChanged(FunctionCall, Input);
 		return true;
 	}
@@ -710,6 +716,110 @@ namespace UE::Niagara::AssetOperations
 		}
 
 		FNiagaraStackGraphUtilities::RelayoutGraph(*FunctionCall.GetNiagaraGraph());
+		if (Default.Mode == Private::EInputValueMode::Object && Site.System != nullptr)
+		{
+			PropagateObjectInputChange(*Site.System, FunctionCall, Input);
+		}
+		Private::BroadcastInputValueChanged(FunctionCall, Input);
+		return true;
+	}
+
+	namespace Private
+	{
+		/** The call's site when it is a module, not a dynamic input, in an emitter stack the parent emitter's merges into. */
+		bool FindInheritedModuleSite(UNiagaraNodeFunctionCall& FunctionCall, FInputSite& OutSite)
+		{
+			if (!FindCallSite(FunctionCall, OutSite) || OutSite.Emitter.Emitter == nullptr || OutSite.Emitter.GetEmitterData() == nullptr)
+			{
+				return false;
+			}
+			if (OutSite.Emitter.GetEmitterData()->GetParent().Emitter == nullptr || !FNiagaraScriptMergeManager::Get()->IsMergeableScriptUsage(OutSite.Output->GetUsage()))
+			{
+				return false;
+			}
+			TArray<UNiagaraNodeFunctionCall*> Modules;
+			FNiagaraStackGraphUtilities::GetOrderedModuleNodes(*OutSite.Output, Modules);
+			return Modules.Contains(&FunctionCall);
+		}
+	}
+
+	bool CanResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::CanResetInputToBase, NiagaraChannel);
+
+		Private::FInputSite Site;
+		if (!Private::FindInheritedModuleSite(FunctionCall, Site))
+		{
+			return false;
+		}
+		const FNiagaraParameterHandle Handle(Input.GetName());
+		return FNiagaraScriptMergeManager::Get()->IsModuleInputDifferentFromBase(Site.Emitter, Site.Emitter.GetEmitterData()->GetParent(), Site.Output->GetUsage(), Site.Output->GetUsageId(),
+			FunctionCall.NodeGuid, FNiagaraVariableBase(Input.GetType(), Handle.GetName()));
+	}
+
+	bool ResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::ResetInputToBase, NiagaraChannel);
+
+		Private::FInputSite Site;
+		if (!CanResetInputToBase(FunctionCall, Input) || !Private::FindInheritedModuleSite(FunctionCall, Site))
+		{
+			return false;
+		}
+		UNiagaraScript* OwningScript = Site.Emitter.GetEmitterData()->GetScript(Site.Output->GetUsage(), Site.Output->GetUsageId());
+		if (OwningScript == nullptr)
+		{
+			return false;
+		}
+
+		const FScopedTransaction Transaction(Private::MakeInputTransactionText(NSLOCTEXT("Niagara", "ResetInputToBase", "Reset input to the parent emitter"), FunctionCall, Input), bShouldTransact);
+		TArray<FNiagaraVariable> OriginalParameters;
+		OwningScript->RapidIterationParameters.GetParameters(OriginalParameters);
+		const FNiagaraParameterHandle Handle(Input.GetName());
+		const FNiagaraScriptMergeManager::FApplyDiffResults Results = FNiagaraScriptMergeManager::Get()->ResetModuleInputToBase(Site.Emitter, Site.Emitter.GetEmitterData()->GetParent(),
+			Site.Output->GetUsage(), Site.Output->GetUsageId(), FunctionCall.NodeGuid, Handle.GetName().ToString());
+		if (!Results.bSucceeded)
+		{
+			return false;
+		}
+
+		// The merge rewrites the owning script's rapid iteration parameters only, so the other scripts compiled from the stack take its result.
+		TArray<FNiagaraVariable> Parameters;
+		OwningScript->RapidIterationParameters.GetParameters(Parameters);
+		TArray<FNiagaraVariable> RemovedParameters = OriginalParameters.FilterByPredicate([&Parameters](const FNiagaraVariable& Parameter) { return !Parameters.Contains(Parameter); });
+		if (!Parameters.IsEmpty() || !RemovedParameters.IsEmpty())
+		{
+			const auto IsStatic = [](const FNiagaraVariable& Parameter) { return Parameter.GetType().IsStatic(); };
+			const bool bNeedsRecompile = Parameters.ContainsByPredicate(IsStatic) || RemovedParameters.ContainsByPredicate(IsStatic);
+			TArray<TWeakObjectPtr<UNiagaraScript>> AffectedScripts;
+			FNiagaraStackGraphUtilities::FindAffectedScripts(Site.System, Site.Emitter, FunctionCall, AffectedScripts);
+			for (const TWeakObjectPtr<UNiagaraScript>& AffectedScript : AffectedScripts)
+			{
+				UNiagaraScript* Script = AffectedScript.Get();
+				if (Script == nullptr)
+				{
+					continue;
+				}
+				if (Script != OwningScript)
+				{
+					Script->Modify();
+					for (const FNiagaraVariable& Parameter : Parameters)
+					{
+						Script->RapidIterationParameters.SetParameterData(OwningScript->RapidIterationParameters.GetParameterData(Parameter), Parameter, true);
+					}
+					for (const FNiagaraVariable& Parameter : RemovedParameters)
+					{
+						Script->RapidIterationParameters.RemoveParameter(Parameter);
+					}
+				}
+				UNiagaraScriptSource* Source = bNeedsRecompile ? Cast<UNiagaraScriptSource>(Script->GetLatestSource()) : nullptr;
+				if (Source != nullptr && Source->NodeGraph != nullptr)
+				{
+					Source->NodeGraph->NotifyGraphNeedsRecompile();
+				}
+			}
+		}
+
 		Private::BroadcastInputValueChanged(FunctionCall, Input);
 		return true;
 	}

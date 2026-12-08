@@ -44,7 +44,8 @@ namespace UE::Niagara::AssetOperations
 	bool SetLocalInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, FConstStructView Value, bool bShouldTransact = true);
 
 	/**
-	 * Assigns Object, or none when null, to a system/emitter stack input of an object type. Compilation is caller controlled. False, with nothing
+	 * Assigns Object, or none when null, to a system/emitter stack input of an object type. The owning system's compiled scripts take it at once;
+	 * compilation is caller controlled. False, with nothing
 	 * changed, when the called script has no input of that name and type under the call's current static switches, when the type is a data
 	 * interface or not an object type, or when Object is not of the input's class.
 	 */
@@ -56,9 +57,23 @@ namespace UE::Niagara::AssetOperations
 	/**
 	 * Returns a system/emitter stack input to the default its called script declares: a local default is set as SetLocalInputValue sets it, an object
 	 * default is assigned to the input's override, and any other default takes over once the override is removed. This is not a reset to the parent
-	 * emitter's value. Compilation is caller controlled. False, with nothing changed, when CanResetInput is false.
+	 * emitter's value. An object default reaches the owning system's compiled scripts at once; compilation is caller controlled. False, with
+	 * nothing changed, when CanResetInput is false.
 	 */
 	bool ResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact = true);
+
+	/**
+	 * Whether ResetInputToBase would change an input of a module in an inherited emitter: the module is in a stack the parent's merges into, and
+	 * the input differs from the parent emitter's. False for a dynamic input's inputs and for system stacks. Changes nothing.
+	 */
+	bool CanResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
+
+	/**
+	 * Returns a module input of an inherited emitter to the parent emitter's value, including any dynamic input or data interface the parent
+	 * gives it, and gives every script compiled from the stack the rapid iteration parameters the reset added or removed. Compilation is caller
+	 * controlled. False, with nothing changed, when CanResetInputToBase is false.
+	 */
+	bool ResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact = true);
 
 	/** Whether EnableScriptVersioning would turn versioning on for Script: one without it. */
 	bool CanEnableScriptVersioning(const UNiagaraScript& Script, FText& OutReason);

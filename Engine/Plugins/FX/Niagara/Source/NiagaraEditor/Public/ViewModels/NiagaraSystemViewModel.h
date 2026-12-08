@@ -592,8 +592,8 @@ private:
 	/** Callback function for when editor settings change. Used to snap to the closest available speed. */
 	void SnapToNextSpeed(const FString& PropertyName, const UNiagaraEditorSettings* Settings);
 
-	/** Updates the compiled versions of data interfaces when their sources change. */
-	void UpdateCompiledDataInterfaces(UNiagaraDataInterface* ChangedDataInterface);
+	/** The view's reaction to changed data objects once their compiled copies are up to date: curve selection, stack refresh and preview reset. */
+	void RefreshForChangedDataObjects(TConstArrayView<UObject*> ChangedObjects, ENiagaraDataObjectChange ChangeType);
 
 	/** Called whenever a property on the emitter handle changes. */
 	void EmitterHandlePropertyChanged(FGuid OwningEmitterHandleId);
@@ -681,6 +681,7 @@ private:
 	void OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode, const TArray<UObject*>& RemovedDataInterfaces);
 	void OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, const FNiagaraEmitterHandle& EmitterHandle, const TArray<FNiagaraVariable>& Parameters);
 	void OnDataInterfacesRemoved(const UNiagaraGraph& Graph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces);
+	void OnInputValueChanged(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
 	void OnParameterBindingChanged(UObject& Owner);
 
 	/** Called when the system's emitter handles are added to or removed from outside this view model. */

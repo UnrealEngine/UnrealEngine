@@ -2,6 +2,7 @@
 
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 
+#include "AssetOperations/NiagaraDataInterfaceAssetOperations.h"
 #include "AssetOperations/NiagaraScriptAssetOperationsInternal.h"
 #include "EdGraphSchema_Niagara.h"
 #include "NiagaraCommon.h"
@@ -173,28 +174,6 @@ namespace ModuleAssetOperationsPrivate
 			}
 		}
 		OnParameterUsersRemoved().Broadcast(System, EmitterHandle, Unreferenced);
-	}
-
-	/** The compiled copies of removed data interfaces are refreshed, as the system view model does for an open editor. */
-	void CompleteRemovedDataInterfaces(UNiagaraSystem& System, TConstArrayView<UObject*> RemovedDataInterfaces)
-	{
-		for (UObject* Object : RemovedDataInterfaces)
-		{
-			UNiagaraDataInterface* DataInterface = CastChecked<UNiagaraDataInterface>(Object);
-			if (UNiagaraDataInterface* Compiled = FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEditorDataInterfaceInstance(System, *DataInterface))
-			{
-				Compiled->Modify(false);
-				DataInterface->CopyTo(Compiled);
-			}
-			else if (System.GetExposedParameters().FindVariableFromDataInterface(DataInterface) != nullptr)
-			{
-				System.GetExposedParameters().OnInterfaceChange();
-			}
-		}
-		if (!RemovedDataInterfaces.IsEmpty())
-		{
-			System.OnCompiledDataInterfaceChanged();
-		}
 	}
 
 	/** Whether the emitter handle given suits the usage: the system's own stacks take none and an emitter's need one. */
@@ -391,7 +370,7 @@ bool RemoveModule(UNiagaraSystem& OwningSystem, const FNiagaraEmitterHandle& Own
 	UNiagaraGraph* Graph = ModuleNode.GetNiagaraGraph();
 	Graph->NotifyGraphNeedsRecompile();
 	FNiagaraStackGraphUtilities::RelayoutGraph(*ModuleNode.GetGraph());
-	TArray<UObject*> RemovedDataInterfaces;
+	TArray<UNiagaraDataInterface*> RemovedDataInterfaces;
 	for (TWeakObjectPtr<UNiagaraNodeInput> InputNode : RemovedNodes)
 	{
 		if (InputNode != nullptr && InputNode->Usage == ENiagaraInputNodeUsage::Parameter && InputNode->GetDataInterface() != nullptr)
@@ -400,8 +379,8 @@ bool RemoveModule(UNiagaraSystem& OwningSystem, const FNiagaraEmitterHandle& Own
 		}
 	}
 	ModuleAssetOperationsPrivate::RemoveParameterUsers(OwningSystem, OwningEmitterHandle, ModuleAssetOperationsPrivate::FindUnreferencedParameters(OwningSystem, OwningEmitterHandle.GetId(), AssignmentTargets, StackContextNamespace));
-	ModuleAssetOperationsPrivate::CompleteRemovedDataInterfaces(OwningSystem, RemovedDataInterfaces);
-	OnModuleRemoved().Broadcast(OwningSystem, ModuleNode, RemovedDataInterfaces);
+	PropagateDataObjectChange(OwningSystem, RemovedDataInterfaces);
+	OnModuleRemoved().Broadcast(OwningSystem, ModuleNode, TArray<UObject*>(RemovedDataInterfaces));
 	FNiagaraSystemUpdateContext UpdateContext(&OwningSystem, true);
 	return true;
 }

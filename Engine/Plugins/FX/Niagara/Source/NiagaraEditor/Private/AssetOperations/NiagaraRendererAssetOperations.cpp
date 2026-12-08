@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "DataHierarchyViewModelBase.h"
 #include "EdGraph/EdGraph.h"
+#include "NiagaraClipboard.h"
 #include "NiagaraCommon.h"
 #include "NiagaraConstants.h"
 #include "NiagaraEditorModule.h"
@@ -59,12 +60,104 @@ namespace NiagaraRendererAssetOperationsLocal
 		return FNiagaraEditorModule::Get().GetRendererCreationInfos().FindByPredicate([&ClassPath](const FNiagaraRendererCreationInfo& CreationInfo) { return CreationInfo.RendererClassPath == ClassPath && CreationInfo.RendererFactory.IsBound(); });
 	}
 
+	/** The emitter's renderer list owner, or null when the handle has no emitter for its mode. */
+	static UObject* FindRendererOwner(const FNiagaraEmitterHandle& EmitterHandle)
+	{
+		if (EmitterHandle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+		{
+			return EmitterHandle.GetStatelessEmitter();
+		}
+		const FVersionedNiagaraEmitter Instance = EmitterHandle.GetInstance();
+		return Instance.Emitter != nullptr && Instance.GetEmitterData() != nullptr ? Instance.Emitter.Get() : nullptr;
+	}
+
+	static bool IsValidRendererInsertIndex(const FNiagaraEmitterHandle& EmitterHandle, int32 Index)
+	{
+		return Index == INDEX_NONE || (Index >= 0 && Index <= GetRenderers(EmitterHandle).Num());
+	}
+
+	/** Adds a renderer created for the emitter at Index, then gives a standard emitter the attributes it requires and resets its running instances. */
+	static void AddCreatedRenderer(const FNiagaraEmitterHandle& EmitterHandle, UNiagaraRendererProperties& Renderer, int32 Index, TArray<FNiagaraVariable>* OutAddedAttributes)
+	{
+		const int32 NumRenderers = GetRenderers(EmitterHandle).Num();
+		if (EmitterHandle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+		{
+			EmitterHandle.GetStatelessEmitter()->AddRenderer(&Renderer, FGuid());
+		}
+		else
+		{
+			const FVersionedNiagaraEmitter Instance = EmitterHandle.GetInstance();
+			Instance.Emitter->AddRenderer(&Renderer, Instance.Version);
+		}
+		if (Index != INDEX_NONE && Index != NumRenderers)
+		{
+			MoveRenderer(EmitterHandle, &Renderer, Index, false);
+		}
+
+		if (EmitterHandle.GetEmitterMode() != ENiagaraEmitterMode::Stateless)
+		{
+			const FVersionedNiagaraEmitter Instance = EmitterHandle.GetInstance();
+			FVersionedNiagaraEmitterData& EmitterData = *Instance.GetEmitterData();
+			for (const FNiagaraVariable& Attribute : GetMissingRendererAttributes(Renderer, EmitterData))
+			{
+				if (AddMissingRendererAttribute(EmitterData, Attribute, false) && OutAddedAttributes != nullptr)
+				{
+					OutAddedAttributes->Add(Attribute);
+				}
+			}
+			FNiagaraSystemUpdateContext SystemUpdate(Instance, true);
+		}
+	}
+
 	/** The stack shows a renderer's custom display name from the editor data of the handle's standard emitter, including for stateless handles. */
 	static UNiagaraEmitterEditorData* FindStackEditorDataOwner(const FNiagaraEmitterHandle& EmitterHandle)
 	{
 		const FVersionedNiagaraEmitter Instance = EmitterHandle.GetInstance();
 		const FVersionedNiagaraEmitterData* EmitterData = Instance.Emitter != nullptr ? Instance.GetEmitterData() : nullptr;
 		return EmitterData != nullptr ? Cast<UNiagaraEmitterEditorData>(EmitterData->GetEditorData()) : nullptr;
+	}
+
+	/** The editor data holding a renderer's stack note and display name: the handle's for one of its renderers, else that of the standard emitter version listing it. */
+	static UNiagaraEmitterEditorData* FindRendererStackEditorDataOwner(const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraRendererProperties& Renderer)
+	{
+		if (GetRenderers(EmitterHandle).Contains(&Renderer))
+		{
+			return FindStackEditorDataOwner(EmitterHandle);
+		}
+		UNiagaraEmitter* Emitter = Renderer.GetTypedOuter<UNiagaraEmitter>();
+		if (Emitter == nullptr)
+		{
+			return nullptr;
+		}
+		for (const FNiagaraAssetVersion& Version : Emitter->GetAllAvailableVersions())
+		{
+			const FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData(Version.VersionGuid);
+			if (EmitterData != nullptr && EmitterData->GetRenderers().Contains(&Renderer))
+			{
+				return Cast<UNiagaraEmitterEditorData>(EmitterData->GetEditorData());
+			}
+		}
+		return nullptr;
+	}
+
+	static void SetRendererStackEditorData(const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraRendererProperties& Renderer, const TOptional<FNiagaraStackNoteData>& StackNote, const TOptional<FText>& DisplayName)
+	{
+		UNiagaraEmitterEditorData* EditorData = FindStackEditorDataOwner(EmitterHandle);
+		if (EditorData == nullptr || (!StackNote.IsSet() && !DisplayName.IsSet()))
+		{
+			return;
+		}
+		UNiagaraStackEditorData& StackEditorData = EditorData->GetStackEditorData();
+		StackEditorData.Modify();
+		const FString Key = FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(Renderer);
+		if (StackNote.IsSet())
+		{
+			StackEditorData.AddOrReplaceStackNote(Key, StackNote.GetValue());
+		}
+		if (DisplayName.IsSet())
+		{
+			StackEditorData.SetStackEntryDisplayName(Key, DisplayName.GetValue());
+		}
 	}
 
 	/** Renderer rows and their property rows in the summary view carry the renderer's merge id. */
@@ -130,13 +223,9 @@ UNiagaraRendererProperties* AddRenderer(const FNiagaraEmitterHandle& EmitterHand
 
 UNiagaraRendererProperties* AddRenderer(const FNiagaraEmitterHandle& EmitterHandle, const FNiagaraRendererCreationInfo& CreationInfo, int32 Index, bool bShouldTransact, TArray<FNiagaraVariable>* OutAddedAttributes)
 {
-	const bool bStateless = EmitterHandle.GetEmitterMode() == ENiagaraEmitterMode::Stateless;
-	const FVersionedNiagaraEmitter Instance = bStateless ? FVersionedNiagaraEmitter() : EmitterHandle.GetInstance();
-	FVersionedNiagaraEmitterData* EmitterData = bStateless ? nullptr : EmitterHandle.GetEmitterData();
-	UObject* Owner = bStateless ? static_cast<UObject*>(EmitterHandle.GetStatelessEmitter()) : Instance.Emitter.Get();
+	UObject* Owner = NiagaraRendererAssetOperationsLocal::FindRendererOwner(EmitterHandle);
 	UClass* RendererClass = FSoftClassPath(CreationInfo.RendererClassPath.ToString()).ResolveClass();
-	const int32 NumRenderers = GetRenderers(EmitterHandle).Num();
-	if (Owner == nullptr || (!bStateless && EmitterData == nullptr) || !NiagaraRendererAssetOperationsLocal::IsAddableRendererClass(EmitterHandle, RendererClass) || !CreationInfo.RendererFactory.IsBound() || (Index != INDEX_NONE && (Index < 0 || Index > NumRenderers)))
+	if (Owner == nullptr || !NiagaraRendererAssetOperationsLocal::IsAddableRendererClass(EmitterHandle, RendererClass) || !CreationInfo.RendererFactory.IsBound() || !NiagaraRendererAssetOperationsLocal::IsValidRendererInsertIndex(EmitterHandle, Index))
 	{
 		return nullptr;
 	}
@@ -148,29 +237,50 @@ UNiagaraRendererProperties* AddRenderer(const FNiagaraEmitterHandle& EmitterHand
 		return nullptr;
 	}
 
-	if (bStateless)
+	NiagaraRendererAssetOperationsLocal::AddCreatedRenderer(EmitterHandle, *Renderer, Index, OutAddedAttributes);
+	return Renderer;
+}
+
+UNiagaraRendererProperties* AddRendererCopy(const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraRendererProperties& Source, int32 Index, bool bShouldTransact, TArray<FNiagaraVariable>* OutAddedAttributes)
+{
+	UObject* Owner = NiagaraRendererAssetOperationsLocal::FindRendererOwner(EmitterHandle);
+	if (Owner == nullptr || !IsRendererClassSupported(EmitterHandle, Source.GetClass()) || !NiagaraRendererAssetOperationsLocal::IsValidRendererInsertIndex(EmitterHandle, Index))
 	{
-		EmitterHandle.GetStatelessEmitter()->AddRenderer(Renderer, FGuid());
-	}
-	else
-	{
-		Instance.Emitter->AddRenderer(Renderer, Instance.Version);
-	}
-	if (Index != INDEX_NONE && Index != NumRenderers)
-	{
-		MoveRenderer(EmitterHandle, Renderer, Index, false);
+		return nullptr;
 	}
 
-	if (!bStateless)
+	TOptional<FNiagaraStackNoteData> StackNote;
+	TOptional<FText> DisplayName;
+	if (UNiagaraEmitterEditorData* SourceEditorData = NiagaraRendererAssetOperationsLocal::FindRendererStackEditorDataOwner(EmitterHandle, Source))
 	{
-		for (const FNiagaraVariable& Attribute : GetMissingRendererAttributes(*Renderer, *EmitterData))
+		const FString SourceKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(Source);
+		StackNote = SourceEditorData->GetStackEditorData().GetStackNote(SourceKey);
+		if (const FText* SourceDisplayName = SourceEditorData->GetStackEditorData().GetStackEntryDisplayName(SourceKey))
 		{
-			if (AddMissingRendererAttribute(*EmitterData, Attribute, false) && OutAddedAttributes != nullptr)
-			{
-				OutAddedAttributes->Add(Attribute);
-			}
+			DisplayName = *SourceDisplayName;
 		}
-		FNiagaraSystemUpdateContext SystemUpdate(Instance, true);
+	}
+
+	const FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("CopyRenderer", "Copy renderer"), Owner, Source.GetClass()->GetDisplayNameText()), bShouldTransact);
+	UNiagaraRendererProperties* Renderer = Source.StaticDuplicateWithNewMergeId(Owner);
+	NiagaraRendererAssetOperationsLocal::AddCreatedRenderer(EmitterHandle, *Renderer, Index, OutAddedAttributes);
+	NiagaraRendererAssetOperationsLocal::SetRendererStackEditorData(EmitterHandle, *Renderer, StackNote, DisplayName);
+	return Renderer;
+}
+
+UNiagaraRendererProperties* PasteRenderer(const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraClipboardRenderer& ClipboardRenderer, int32 Index, bool bShouldTransact, TArray<FNiagaraVariable>* OutAddedAttributes)
+{
+	const UNiagaraRendererProperties* Source = ClipboardRenderer.RendererProperties.Get();
+	if (Source == nullptr || NiagaraRendererAssetOperationsLocal::FindRendererOwner(EmitterHandle) == nullptr || !IsRendererClassSupported(EmitterHandle, Source->GetClass()) || !NiagaraRendererAssetOperationsLocal::IsValidRendererInsertIndex(EmitterHandle, Index))
+	{
+		return nullptr;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("PasteRenderer", "Paste renderer"), bShouldTransact);
+	UNiagaraRendererProperties* Renderer = AddRendererCopy(EmitterHandle, *Source, Index, false, OutAddedAttributes);
+	if (Renderer != nullptr)
+	{
+		NiagaraRendererAssetOperationsLocal::SetRendererStackEditorData(EmitterHandle, *Renderer, ClipboardRenderer.StackNoteData, ClipboardRenderer.AlternateDisplayName);
 	}
 	return Renderer;
 }

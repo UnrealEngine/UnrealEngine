@@ -2,6 +2,7 @@
 
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
+#include "AssetOperations/NiagaraDataInterfaceAssetOperations.h"
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -2008,6 +2009,10 @@ void FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(UE
 	FNiagaraStackGraphUtilitiesImpl::RemoveNodesForStackFunctionInputOverridePin(StackFunctionInputOverridePin, RemovedDataInterfaces);
 	if (!RemovedDataInterfaces.IsEmpty())
 	{
+		if (UNiagaraSystem* OwningSystem = Graph.GetTypedOuter<UNiagaraSystem>())
+		{
+			UE::Niagara::AssetOperations::PropagateDataObjectChange(*OwningSystem, RemovedDataInterfaces);
+		}
 		UE::Niagara::AssetOperations::OnDataInterfacesRemoved().Broadcast(Graph, RemovedDataInterfaces);
 	}
 }

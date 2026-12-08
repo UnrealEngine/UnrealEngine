@@ -10,6 +10,7 @@
 class FNiagaraEmitterHandleViewModel;
 class FNiagaraEmitterViewModel;
 struct FNiagaraRendererCreationInfo;
+class UNiagaraClipboardRenderer;
 class UNiagaraEmitter;
 class UNiagaraRendererProperties;
 class UNiagaraStatelessEmitter;
@@ -24,7 +25,9 @@ public:
 	virtual void GetRenderers(TArray<UNiagaraRendererProperties*>& OutRenderers) const = 0;
 	virtual bool SupportsRendererClass(const UClass* RendererClass) const = 0;
 
-	virtual void AddRenderer(UNiagaraRendererProperties* RendererToAdd) = 0;
+	/** These open no transaction; the paste or drop adding the copy owns it. */
+	virtual UNiagaraRendererProperties* AddRendererCopy(const UNiagaraRendererProperties& Source, int32 Index = INDEX_NONE) = 0;
+	virtual UNiagaraRendererProperties* PasteRenderer(const UNiagaraClipboardRenderer& ClipboardRenderer) = 0;
 	virtual UNiagaraRendererProperties* AddNewRenderer(const FNiagaraRendererCreationInfo& CreationInfo) = 0;
 	virtual void RemoveRenderer(UNiagaraRendererProperties* Renderer) = 0;
 	virtual bool CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly = false) const = 0;
@@ -50,6 +53,8 @@ public:
 	virtual bool IsValid() const override;
 	virtual UObject* GetOwnerObject() const override;
 	virtual void GetRenderers(TArray<UNiagaraRendererProperties*>& OutRenderers) const override;
+	virtual UNiagaraRendererProperties* AddRendererCopy(const UNiagaraRendererProperties& Source, int32 Index = INDEX_NONE) override;
+	virtual UNiagaraRendererProperties* PasteRenderer(const UNiagaraClipboardRenderer& ClipboardRenderer) override;
 	virtual UNiagaraRendererProperties* AddNewRenderer(const FNiagaraRendererCreationInfo& CreationInfo) override;
 	virtual void RemoveRenderer(UNiagaraRendererProperties* Renderer) override;
 	virtual bool CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly = false) const override;
@@ -81,8 +86,6 @@ public:
 
 	~FNiagaraStackRenderersOwnerStandard();
 
-	virtual void AddRenderer(UNiagaraRendererProperties* RendererToAdd) override;
-
 private:
 	void EmitterRenderersChanged() { OnRenderersChanged().ExecuteIfBound(); }
 
@@ -98,7 +101,6 @@ public:
 
 	~FNiagaraStackRenderersOwnerStateless();
 
-	virtual void AddRenderer(UNiagaraRendererProperties* RendererToAdd) override;
 	virtual bool ShouldShowRendererItemsInOverview() const override { return true; }
 	virtual UNiagaraStackEntry::EIconMode GetSupportedIconMode() const override { return UNiagaraStackEntry::EIconMode::Brush; }
 	virtual const FSlateBrush* GetIconBrush() const override;

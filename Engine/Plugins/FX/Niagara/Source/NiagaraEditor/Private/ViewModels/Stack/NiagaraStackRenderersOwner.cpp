@@ -81,6 +81,38 @@ bool FNiagaraStackRenderersOwner::SupportsRendererClass(const UClass* RendererCl
 	return HandleViewModel.IsValid() && UE::Niagara::AssetOperations::IsRendererClassSupported(*HandleViewModel->GetEmitterHandle(), RendererClass);
 }
 
+UNiagaraRendererProperties* FNiagaraStackRenderersOwner::AddRendererCopy(const UNiagaraRendererProperties& Source, int32 Index)
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel();
+	if (!HandleViewModel.IsValid())
+	{
+		return nullptr;
+	}
+	TArray<FNiagaraVariable> AddedAttributes;
+	UNiagaraRendererProperties* Renderer = UE::Niagara::AssetOperations::AddRendererCopy(*HandleViewModel->GetEmitterHandle(), Source, Index, false, &AddedAttributes);
+	if (AddedAttributes.Num() > 0)
+	{
+		NiagaraStackRenderersOwnerPrivate::NotifyAttributesAdded();
+	}
+	return Renderer;
+}
+
+UNiagaraRendererProperties* FNiagaraStackRenderersOwner::PasteRenderer(const UNiagaraClipboardRenderer& ClipboardRenderer)
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel();
+	if (!HandleViewModel.IsValid())
+	{
+		return nullptr;
+	}
+	TArray<FNiagaraVariable> AddedAttributes;
+	UNiagaraRendererProperties* Renderer = UE::Niagara::AssetOperations::PasteRenderer(*HandleViewModel->GetEmitterHandle(), ClipboardRenderer, INDEX_NONE, false, &AddedAttributes);
+	if (AddedAttributes.Num() > 0)
+	{
+		NiagaraStackRenderersOwnerPrivate::NotifyAttributesAdded();
+	}
+	return Renderer;
+}
+
 UNiagaraRendererProperties* FNiagaraStackRenderersOwner::AddNewRenderer(const FNiagaraRendererCreationInfo& CreationInfo)
 {
 	TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel();
@@ -185,34 +217,6 @@ FNiagaraStackRenderersOwnerStandard::~FNiagaraStackRenderersOwnerStandard()
 	}
 }
 
-void FNiagaraStackRenderersOwnerStandard::AddRenderer(UNiagaraRendererProperties* RendererToAdd)
-{
-	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
-	{
-		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
-		if (Handle.GetEmitterMode() != ENiagaraEmitterMode::Standard)
-		{
-			return;
-		}
-		const FVersionedNiagaraEmitter Emitter = Handle.GetInstance();
-		Emitter.Emitter->AddRenderer(RendererToAdd, Emitter.Version);
-
-		FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData();
-		bool bVarsAdded = false;
-		for (const FNiagaraVariable& Attribute : UE::Niagara::AssetOperations::GetMissingRendererAttributes(*RendererToAdd, *EmitterData))
-		{
-			bVarsAdded |= UE::Niagara::AssetOperations::AddMissingRendererAttribute(*EmitterData, Attribute);
-		}
-
-		FNiagaraSystemUpdateContext SystemUpdate(Emitter, true);
-
-		if (bVarsAdded)
-		{
-			NiagaraStackRenderersOwnerPrivate::NotifyAttributesAdded();
-		}
-	}
-}
-
 TSharedRef<INiagaraStackRenderersOwner> FNiagaraStackRenderersOwnerStateless::CreateShared(TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel)
 {
 	TSharedRef<FNiagaraStackRenderersOwnerStateless> SharedInstance = MakeShared<FNiagaraStackRenderersOwnerStateless>();
@@ -239,18 +243,6 @@ FNiagaraStackRenderersOwnerStateless::~FNiagaraStackRenderersOwnerStateless()
 	if (DelegateEmitterWeak.IsValid())
 	{
 		DelegateEmitterWeak->OnRenderersChanged().RemoveAll(this);
-	}
-}
-
-void FNiagaraStackRenderersOwnerStateless::AddRenderer(UNiagaraRendererProperties* RendererToAdd)
-{
-	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
-	{
-		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
-		if (Handle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
-		{
-			Handle.GetStatelessEmitter()->AddRenderer(RendererToAdd, FGuid());
-		}
 	}
 }
 

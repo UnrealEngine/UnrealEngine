@@ -2,6 +2,7 @@
 
 #include "ViewModels/NiagaraSystemViewModel.h"
 
+#include "AssetOperations/NiagaraDataInterfaceAssetOperations.h"
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
@@ -297,6 +298,7 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	UE::Niagara::AssetOperations::OnModuleRemoved().AddSP(this, &FNiagaraSystemViewModel::OnModuleRemoved);
 	UE::Niagara::AssetOperations::OnParameterUsersRemoved().AddSP(this, &FNiagaraSystemViewModel::OnParameterUsersRemoved);
 	UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddSP(this, &FNiagaraSystemViewModel::OnDataInterfacesRemoved);
+	UE::Niagara::AssetOperations::OnInputValueChanged().AddSP(this, &FNiagaraSystemViewModel::OnInputValueChanged);
 	UE::Niagara::AssetOperations::OnParameterBindingChanged().AddSP(this, &FNiagaraSystemViewModel::OnParameterBindingChanged);
 }
 
@@ -348,6 +350,7 @@ void FNiagaraSystemViewModel::Cleanup()
 	UE::Niagara::AssetOperations::OnModuleRemoved().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnParameterUsersRemoved().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnDataInterfacesRemoved().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnInputValueChanged().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnParameterBindingChanged().RemoveAll(this);
 
 #if UE_TRACE_ASSET_METADATA_ENABLED
@@ -2261,10 +2264,34 @@ void FNiagaraSystemViewModel::OnParameterUsersRemoved(UNiagaraSystem& OwningSyst
 
 void FNiagaraSystemViewModel::OnDataInterfacesRemoved(const UNiagaraGraph& Graph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces)
 {
-	if (GetAllGraphs().Contains(&Graph))
+	if (!GetAllGraphs().Contains(&Graph))
+	{
+		return;
+	}
+	// The removal updated the compiled data of the system owning the graph; an emitter edited as an asset has none, so this view's system is updated here.
+	if (Graph.GetTypedOuter<UNiagaraSystem>() == nullptr)
 	{
 		NotifyDataObjectChanged(TArray<UObject*>(RemovedDataInterfaces), ENiagaraDataObjectChange::Removed);
 	}
+	else
+	{
+		RefreshForChangedDataObjects(TArray<UObject*>(RemovedDataInterfaces), ENiagaraDataObjectChange::Removed);
+	}
+}
+
+void FNiagaraSystemViewModel::OnInputValueChanged(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+{
+	const FNiagaraTypeDefinition& Type = Input.GetType();
+	if (!Type.IsUObject() || Type.IsDataInterface() || !GetAllGraphs().Contains(FunctionCall.GetNiagaraGraph()))
+	{
+		return;
+	}
+	// The operation updated the compiled data of the system owning the call; an emitter edited as an asset has none, so this view's system is updated here.
+	if (FunctionCall.GetTypedOuter<UNiagaraSystem>() == nullptr)
+	{
+		UE::Niagara::AssetOperations::PropagateObjectInputChange(GetSystem(), const_cast<UNiagaraNodeFunctionCall&>(FunctionCall), Input);
+	}
+	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 }
 
 void FNiagaraSystemViewModel::OnParameterBindingChanged(UObject& Owner)
@@ -2283,20 +2310,25 @@ void FNiagaraSystemViewModel::NotifyDataObjectChanged(TArray<UObject*> ChangedOb
 		return;
 	}
 
+	TArray<UNiagaraDataInterface*> ChangedDataInterfaces;
+	for (UObject* ChangedObject : ChangedObjects)
+	{
+		if (UNiagaraDataInterface* ChangedDataInterface = Cast<UNiagaraDataInterface>(ChangedObject))
+		{
+			ChangedDataInterfaces.Add(ChangedDataInterface);
+		}
+	}
+	UE::Niagara::AssetOperations::PropagateDataObjectChange(GetSystem(), ChangedDataInterfaces);
+	RefreshForChangedDataObjects(ChangedObjects, ChangeType);
+}
+
+void FNiagaraSystemViewModel::RefreshForChangedDataObjects(TConstArrayView<UObject*> ChangedObjects, ENiagaraDataObjectChange ChangeType)
+{
 	bool bRefreshCurveSelectionViewModel = false;
-	bool bRefreshSystemDICompiledData = false;
 	if(ChangedObjects.Num() != 0)
 	{
 		for(UObject* ChangedObject : ChangedObjects)
 		{
-			UNiagaraDataInterface* ChangedDataInterface = Cast<UNiagaraDataInterface>(ChangedObject);
-			if (ChangedDataInterface)
-			{
-				UpdateCompiledDataInterfaces(ChangedDataInterface);
-				bRefreshSystemDICompiledData = true;
-			}
-
-
 			if(ChangedObject->IsA<UNiagaraDataInterfaceCurveBase>() && ChangeType != ENiagaraDataObjectChange::Changed)
 			{
 				bRefreshCurveSelectionViewModel = true;
@@ -2323,11 +2355,6 @@ void FNiagaraSystemViewModel::NotifyDataObjectChanged(TArray<UObject*> ChangedOb
 		bRefreshCurveSelectionViewModel = true;
 	}
 
-	if(bRefreshSystemDICompiledData)
-	{
-		System->OnCompiledDataInterfaceChanged();		
-	}
-
 	if (bRefreshCurveSelectionViewModel)
 	{
 		CurveSelectionViewModel->Refresh();
@@ -2338,72 +2365,7 @@ void FNiagaraSystemViewModel::NotifyDataObjectChanged(TArray<UObject*> ChangedOb
 
 void FNiagaraSystemViewModel::NotifyObjectAssetChanged(UNiagaraNode& OwningNode, FName VariableReadName, UObject* NewValue)
 {
-	UNiagaraSystem& NiagaraSystem = GetSystem();
-	const FNiagaraEmitterHandle* EmitterHandle;
-	TArray<const UNiagaraScript*> CompiledScripts;
-	FNiagaraStackGraphUtilities::GetEmitterHandleAndCompiledScriptsForStackNode(NiagaraSystem, OwningNode, EmitterHandle, CompiledScripts);
-	if (ensureMsgf(CompiledScripts.Num() > 0, TEXT("Could not find compiled scripts for UObject input node.")))
-	{
-		FGuid EmitterHandleId;
-		FNameBuilder EmitterNamespace;
-		if ( EmitterHandle != nullptr )
-		{
-			EmitterHandle->GetName().ToString(EmitterNamespace);
-			EmitterNamespace.AppendChar('.');
-			EmitterHandleId = EmitterHandle->GetId();
-		}
-
-		for (const UNiagaraScript* CompiledScript : CompiledScripts)
-		{
-			for (const FNiagaraScriptUObjectCompileInfo& CompileInfo : CompiledScript->GetCachedDefaultUObjects())
-			{
-				if (CompileInfo.Variable.GetName() != VariableReadName)
-				{
-					continue;
-				}
-
-				// If we have writes validate that the writes are for this compile info
-				// For example if we had a system which used the same two emitters from a parent we can have a node which has the same Set name
-				// so here we just validate that the compile info is for this emitter as we will have two infos with the same Set name
-				if (EmitterHandle != nullptr)
-				{
-					bool bIsThisEmitter = false;
-					for (FName WriteName : CompileInfo.RegisteredParameterMapWrites)
-					{
-						FNameBuilder TempName;
-						WriteName.ToString(TempName);
-						if (TempName.ToView().StartsWith(EmitterNamespace.ToView()))
-						{
-							bIsThisEmitter = true;
-						}
-					}
-					if (!bIsThisEmitter)
-					{
-						continue;
-					}
-				}
-
-				const_cast<FNiagaraScriptUObjectCompileInfo&>(CompileInfo).Object = NewValue;
-
-				const FNiagaraScriptRuntimeData* ScriptRuntimeData = NiagaraSystem.GetScriptRuntimeData(EmitterHandle, *CompiledScript).Get();
-				if (ScriptRuntimeData == nullptr)
-				{
-					continue;
-				}
-
-				for (const FNiagaraResolvedUObjectInfo& ResolvedInfo : ScriptRuntimeData->GetResolvedUObjects())
-				{
-					if (CompileInfo.RegisteredParameterMapWrites.Contains(ResolvedInfo.ResolvedVariable.GetName()))
-					{
-						const_cast<FNiagaraResolvedUObjectInfo&>(ResolvedInfo).Object = NewValue;
-					}
-				}
-			}
-		}
-	}
-
-	System->OnCompiledUObjectChanged();
-
+	UE::Niagara::AssetOperations::PropagateObjectAssetChange(GetSystem(), OwningNode, VariableReadName, NewValue);
 	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 }
 
@@ -3120,25 +3082,6 @@ void GetCompiledScriptsAndEmitterNameFromInputNode(UNiagaraNode& StackNode, UNia
 					break;
 				}
 			}
-		}
-	}
-}
-
-void FNiagaraSystemViewModel::UpdateCompiledDataInterfaces(UNiagaraDataInterface* ChangedDataInterface)
-{
-	UNiagaraDataInterface* ResolvedCompileDataInterface = FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEditorDataInterfaceInstance(GetSystem(), *ChangedDataInterface);
-	if (ResolvedCompileDataInterface != nullptr)
-	{
-		ResolvedCompileDataInterface->Modify(false);
-		ChangedDataInterface->CopyTo(ResolvedCompileDataInterface);
-	}
-	else
-	{
-		// If the data interface wasn't owned by a script, try to find it in the exposed parameter data interfaces.
-		const FNiagaraVariableBase* FoundExposedDataInterface = GetSystem().GetExposedParameters().FindVariableFromDataInterface(ChangedDataInterface);
-		if (FoundExposedDataInterface != nullptr)
-		{
-			GetSystem().GetExposedParameters().OnInterfaceChange();
 		}
 	}
 }

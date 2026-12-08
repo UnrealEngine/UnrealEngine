@@ -41,13 +41,11 @@
 #include "NiagaraRendererProperties.h"
 #include "NiagaraScript.h"
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
-#include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraSettings.h"
 #include "NiagaraTrace.h"
 #include "ViewModels/NiagaraSystemScriptViewModel.h"
 #include "ScopedTransaction.h"
-#include "Algo/RemoveIf.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Materials/Material.h"
@@ -2307,14 +2305,9 @@ UObject* UNiagaraStackFunctionInput::GetObjectAssetValue()
 void UNiagaraStackFunctionInput::SetObjectAssetValue(UObject* NewValue)
 {
 	const FNiagaraVariableBase Input(InputType, InputParameterHandle.GetParameterHandleString());
-	if (!OwningFunctionCallNode.IsValid() || !UE::Niagara::AssetOperations::SetObjectInputValue(*OwningFunctionCallNode, Input, NewValue))
+	if (OwningFunctionCallNode.IsValid())
 	{
-		return;
-	}
-
-	if (UNiagaraNodeInput* InputNode = InputValues.ObjectAssetInputNode.Get())
-	{
-		GetSystemViewModel()->NotifyObjectAssetChanged(*InputNode, InputNode->Input.GetName(), InputNode->GetObjectAsset());
+		UE::Niagara::AssetOperations::SetObjectInputValue(*OwningFunctionCallNode, Input, NewValue);
 	}
 }
 
@@ -2547,13 +2540,6 @@ void UNiagaraStackFunctionInput::Reset(bool bShouldTransact)
 		OnDataObjectModified().Broadcast(ChangedObjects, ENiagaraDataObjectChange::Unknown);
 	}
 
-	if (DefaultMode == EValueMode::ObjectAsset)
-	{
-		if (UNiagaraNodeInput* InputNode = InputValues.ObjectAssetInputNode.Get())
-		{
-			OwningSystemViewModel->NotifyObjectAssetChanged(*InputNode, InputNode->Input.GetName(), InputNode->GetObjectAsset());
-		}
-	}
 }
 
 bool UNiagaraStackFunctionInput::HasAnyResettableChildrenInputs() const
@@ -2579,139 +2565,39 @@ bool UNiagaraStackFunctionInput::IsStaticParameter() const
 
 bool UNiagaraStackFunctionInput::CanResetToBase() const
 {
-	if (HasBaseEmitter())
+	if (!HasBaseEmitter() || !OwningFunctionCallNode.IsValid())
 	{
-		if (bCanResetToBaseCache.IsSet() == false)
-		{
-			bool bIsModuleInput = OwningFunctionCallNode == OwningModuleNode;
-			if (bIsModuleInput)
-			{
-				TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-
-				UNiagaraNodeOutput* OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*OwningFunctionCallNode.Get());
-				if(MergeManager->IsMergeableScriptUsage(OutputNode->GetUsage()))
-				{
-					FNiagaraVariableBase Variable(GetInputType(), GetInputParameterHandle().GetName());
-					TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModelPtr = GetEmitterViewModel();
-					ensureMsgf(EmitterViewModelPtr.IsValid(), TEXT("ViewMode is nullptr and it never should be"));
-					FVersionedNiagaraEmitter BaseEmitter = EmitterViewModelPtr.IsValid() ? EmitterViewModelPtr->GetParentEmitter() : FVersionedNiagaraEmitter();
-					bCanResetToBaseCache = BaseEmitter.Emitter != nullptr && MergeManager->IsModuleInputDifferentFromBase(
-						EmitterViewModelPtr->GetEmitter(),
-						BaseEmitter,
-						OutputNode->GetUsage(),
-						OutputNode->GetUsageId(),
-						OwningModuleNode->NodeGuid,
-						Variable);
-				}
-				else
-				{
-					bCanResetToBaseCache = false;
-				}
-			}
-			else
-			{
-				bCanResetToBaseCache = false;
-			}
-		}
-		return bCanResetToBaseCache.GetValue();
+		return false;
 	}
-	return false;
+	if (bCanResetToBaseCache.IsSet() == false)
+	{
+		bCanResetToBaseCache = UE::Niagara::AssetOperations::CanResetInputToBase(*OwningFunctionCallNode, FNiagaraVariableBase(InputType, InputParameterHandle.GetParameterHandleString()));
+	}
+	return bCanResetToBaseCache.GetValue();
 }
 
 void UNiagaraStackFunctionInput::ResetToBase()
 {
-	if (CanResetToBase() && IsReadOnly() == false)
+	if (!CanResetToBase() || IsReadOnly())
 	{
-		TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
+		return;
+	}
 
-		UNiagaraScript* OwningScript = nullptr;
-		FVersionedNiagaraEmitterData* EmitterData = GetEmitterViewModel()->GetEmitter().GetEmitterData();
-		UNiagaraNodeOutput* OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*OwningFunctionCallNode.Get());
-		if (ensure(OutputNode))
-		{
-			OwningScript = EmitterData->GetScript(OutputNode->GetUsage(), OutputNode->GetUsageId());
-		}
-
-		if (!OwningScript)
+	{
+		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputToBaseTransaction", "Reset this input to match the parent emitter")));
+		if (!UE::Niagara::AssetOperations::ResetInputToBase(*OwningFunctionCallNode, FNiagaraVariableBase(InputType, InputParameterHandle.GetParameterHandleString()), false))
 		{
 			return;
 		}
-
-		FVersionedNiagaraEmitter BaseEmitter = EmitterData->GetParent();
-		TArray<FNiagaraVariable> OriginalRapidIterationParameters;
-		OwningScript->RapidIterationParameters.GetParameters(OriginalRapidIterationParameters);
-
-		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputToBaseTransaction", "Reset this input to match the parent emitter")));
-		FNiagaraScriptMergeManager::FApplyDiffResults Results = MergeManager->ResetModuleInputToBase(
-			GetEmitterViewModel()->GetEmitter(),
-			BaseEmitter,
-			OutputNode->GetUsage(),
-			OutputNode->GetUsageId(),
-			OwningModuleNode->NodeGuid,
-			InputParameterHandle.GetName().ToString());
-
-		if (Results.bSucceeded)
-		{
-			// If resetting to the base succeeded, an unknown number of rapid iteration parameters may have been added.  To fix
-			// this copy all of the owning scripts rapid iteration parameters to all other affected scripts.
-			// TODO: Either the merge should take care of this directly, or at least provide more information about what changed.
-			TArray<FNiagaraVariable> OwningScriptRapidIterationParameters;
-			OwningScript->RapidIterationParameters.GetParameters(OwningScriptRapidIterationParameters);
-
-			// we also need to check if we've removed any RI parameters, and if so pass that forward to the affected scripts as well
-			TArray<FNiagaraVariable> RemovedVariables = OriginalRapidIterationParameters;
-			RemovedVariables.SetNum(Algo::RemoveIf(RemovedVariables, [&OwningScriptRapidIterationParameters](const FNiagaraVariable& Var) -> bool
-			{
-				return OwningScriptRapidIterationParameters.Contains(Var);
-			}));
-			
-			if (!OwningScriptRapidIterationParameters.IsEmpty() || !RemovedVariables.IsEmpty())
-			{
-				auto ContainsStaticVariable = [](const FNiagaraVariable& Variable) -> bool
-				{
-					return Variable.GetType().IsStatic();
-				};
-
-				const bool bChangeRequiresRecompile = OwningScriptRapidIterationParameters.ContainsByPredicate(ContainsStaticVariable)
-					|| RemovedVariables.ContainsByPredicate(ContainsStaticVariable);
-
-				for (TWeakObjectPtr<UNiagaraScript> AffectedScript : AffectedScripts)
-				{
-					if (AffectedScript.Get() != OwningScript)
-					{
-						AffectedScript->Modify();
-						for (FNiagaraVariable& OwningScriptRapidIterationParameter : OwningScriptRapidIterationParameters)
-						{
-							bool bAddParameterIfMissing = true;
-							AffectedScript->RapidIterationParameters.SetParameterData(
-								OwningScript->RapidIterationParameters.GetParameterData(OwningScriptRapidIterationParameter), OwningScriptRapidIterationParameter, bAddParameterIfMissing);
-						}
-
-						for (FNiagaraVariable& RemovedVariable : RemovedVariables)
-						{
-							AffectedScript->RapidIterationParameters.RemoveParameter(RemovedVariable);
-						}
-					}
-
-					// we mark the graphs associated with the scripts as dirty to also ensure that they 
-					if (bChangeRequiresRecompile)
-					{
-						UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(AffectedScript->GetLatestSource());
-						if (Source && Source->NodeGraph)
-						{
-							Source->NodeGraph->NotifyGraphNeedsRecompile();
-						}
-					}
-				}
-			}
-		}
-
-		TSharedRef<FNiagaraSystemViewModel> CachedSysViewModel = GetSystemViewModel();
-		if (CachedSysViewModel->GetSystemStackViewModel())
-			CachedSysViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
-
-		RefreshChildren();
 	}
+
+	TSharedRef<FNiagaraSystemViewModel> CachedSysViewModel = GetSystemViewModel();
+	if (CachedSysViewModel->GetSystemStackViewModel())
+	{
+		CachedSysViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
+	}
+
+	RefreshChildren();
 }
 
 FNiagaraVariable UNiagaraStackFunctionInput::CreateRapidIterationVariable(const FName& InName)

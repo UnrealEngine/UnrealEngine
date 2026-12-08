@@ -16,13 +16,13 @@
 #include "NiagaraClipboard.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorSettings.h"
-#include "NiagaraStackEditorData.h"
 
 #include "ScopedTransaction.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Styling/CoreStyle.h"
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackRenderItemGroup)
@@ -42,21 +42,6 @@ namespace NiagaraStackRenderItemGroupLocal
 			return RequestedDropZone;
 		}
 		return TOptional<EItemDropZone>();
-	}
-
-	// Editor data is keyed off the renderer's merge id, so a duplicate needs the source's note and custom name copied across explicitly.
-	void CopyRendererEditorData(UNiagaraStackEditorData& StackEditorData, const UNiagaraRendererProperties& SourceRenderer, const UNiagaraRendererProperties& TargetRenderer)
-	{
-		const FString SourceKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(SourceRenderer);
-		const FString TargetKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(TargetRenderer);
-		if (TOptional<FNiagaraStackNoteData> StackNote = StackEditorData.GetStackNote(SourceKey))
-		{
-			StackEditorData.AddOrReplaceStackNote(TargetKey, StackNote.GetValue());
-		}
-		if (const FText* AlternateDisplayName = StackEditorData.GetStackEntryDisplayName(SourceKey))
-		{
-			StackEditorData.SetStackEntryDisplayName(TargetKey, *AlternateDisplayName);
-		}
 	}
 
 	int32 ResolveTargetIndex(const UNiagaraStackRenderItemGroup& Group, const TArray<UNiagaraRendererProperties*>& Renderers, const UNiagaraStackEntry& TargetEntry, EItemDropZone DropZone)
@@ -228,25 +213,9 @@ void UNiagaraStackRenderItemGroup::Paste(const UNiagaraClipboardContent* Clipboa
 	{
 		for (const UNiagaraClipboardRenderer* ClipboardRenderer : ClipboardContent->Renderers)
 		{
-			if (!ClipboardRenderer || !ClipboardRenderer->RendererProperties)
+			if (ClipboardRenderer != nullptr)
 			{
-				continue;
-			}
-
-			if (!RenderersOwner->SupportsRendererClass(ClipboardRenderer->RendererProperties->GetClass()))
-			{
-				continue;
-			}
-
-			UNiagaraRendererProperties* NewRenderer = ClipboardRenderer->RendererProperties->StaticDuplicateWithNewMergeId(RenderersOwner->GetOwnerObject());
-			RenderersOwner->AddRenderer(NewRenderer);
-			if(ClipboardRenderer->StackNoteData.IsSet())
-			{
-				GetStackEditorData().AddOrReplaceStackNote(FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*NewRenderer), ClipboardRenderer->StackNoteData.GetValue());
-			}
-			if (ClipboardRenderer->AlternateDisplayName.IsSet())
-			{
-				GetStackEditorData().SetStackEntryDisplayName(FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*NewRenderer), ClipboardRenderer->AlternateDisplayName.GetValue());
+				RenderersOwner->PasteRenderer(*ClipboardRenderer);
 			}
 		}
 	}
@@ -396,11 +365,10 @@ TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackRenderItemGroup
 	if (DropRequest.DragOptions == EDragOptions::Copy)
 	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("DragAndDropCopyRendererTransaction", "Drag and drop copy renderer"));
-		UNiagaraRendererProperties* NewRenderer = SourceRenderer->StaticDuplicateWithNewMergeId(RenderersOwner->GetOwnerObject());
-		RenderersOwner->AddRenderer(NewRenderer);
-		RenderersOwner->MoveRenderer(NewRenderer, TargetIndex, GetSystemViewModel()->GetIsForDataProcessingOnly());
-		CopyRendererEditorData(GetStackEditorData(), *SourceRenderer, *NewRenderer);
-		OnRendererAdded(NewRenderer);
+		if (UNiagaraRendererProperties* NewRenderer = RenderersOwner->AddRendererCopy(*SourceRenderer, TargetIndex))
+		{
+			OnRendererAdded(NewRenderer);
+		}
 	}
 	else
 	{
