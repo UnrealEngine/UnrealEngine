@@ -37,6 +37,8 @@ const MAX_SNAPSHOT_ENTRIES = 500
 const TRANSIENT_PATTERNS: [RegExp, string][] = [
 	[/-c\s+\d+/g, '-c <CL>'],                  // p4 submit hint with rotating CL
 	[/\bchange \d+\b/gi, 'change <CL>'],       // generic p4 "change N" references
+	[/\bshelf (?:CL )?\d+\b/gi, 'shelf <CL>'], // a scheduled shelf, rescheduled under a new number
+	[/-s\s+\d+/g, '-s <CL>'],                  // p4 unshelve hint naming that shelf
 	// error text no longer has these (see withoutProgramArgs), but snapshots saved before that do;
 	// the version rotated on redeploy anyway
 	[/\s*-zprog=\S+/g, ''],

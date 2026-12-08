@@ -2629,7 +2629,8 @@ export class PerforceContext {
 		try {
 			const results = await allSettledOrThrow(chunkByArgLength(depotPath).map(chunk =>
 				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing})))
-			return results.flat()
+			// fstat -e ends with the changelist's description as a record of its own
+			return results.flat().filter(record => !(record.desc !== undefined && record.depotFile === undefined))
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {

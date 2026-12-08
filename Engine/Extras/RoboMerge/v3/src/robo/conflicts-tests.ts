@@ -93,6 +93,12 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		assert(normalizeForFingerprint(own) === normalizeForFingerprint(requested) && normalizeForFingerprint(own) === normalizeForFingerprint(now),
 			'the same failure has the same fingerprint whoever asked for the merge, across a redeploy, and with or without -zprog/-zversion')
 
+		const refused = (shelf: number) => `Shelf ${shelf} scheduled by ART was refused: unshelve it (p4 unshelve -s ${shelf}) and resubmit.\n\nShelf CL ${shelf} has files still to resolve: //b/x.cpp`
+		assert(normalizeForFingerprint(refused(41)) === normalizeForFingerprint(refused(42)),
+			'a scheduled shelf refused again under a new number has the same fingerprint')
+		assert(normalizeForFingerprint(refused(41)) !== normalizeForFingerprint(refused(41).replace('x.cpp', 'y.cpp')),
+			'a different file to resolve is a different fingerprint')
+
 		// a snapshot saved before error text dropped -zprog/-zversion is not a change of circumstances
 		const saved = {...conflict(300, 'Dev-Physics'), kind: 'Integration error',
 			detailsSnapshot: ['P4 Error: p4 -zprog=robomerge -zversion=<VER> -p edge:1666 -u robo integrate //a/... //b/...']} as PersistentConflict
