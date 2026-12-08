@@ -13809,17 +13809,37 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 
 		if (!bIsFlushSupportedOnCurrentThread)
 		{
+#if UE_WITH_THREADSAFE_CDO_CREATION
+			// Ignoring this flush bakes whatever the load returned, usually null, into the CDO, which every object saved with
+			// the default value then inherits, and into the function-local statics constructors cache assets in. Only
+			// ensured with lazy CDOs, where whichever thread first asks constructs the CDO: with pre-created CDOs, existing
+			// code creates CDOs late on worker threads and has only ever had this logged. Not in the cook, which has always
+			// treated these as warnings, so an ensure would fail cooks of existing content.
+			const UClass* ConstructingDefaultObjectClass = FUObjectThreadContext::Get().ConstructingDefaultObjectClass;
+			ensureMsgf(ConstructingDefaultObjectClass == nullptr || GetPreCreateCompiledInClassDefaultObjects() || IsRunningCookCommandlet(),
+				TEXT("Cannot load synchronously while constructing the default object of %s on thread '%s'. Only the game thread and the loading threads can load; construct this CDO on one of them, or stop loading from its constructor."),
+				*ConstructingDefaultObjectClass->GetPathName(),
+				*FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()));
+#endif
+
 			// As there is no ensure for test builds, use custom stacktrace logging so we can see these problems in playtest and fix them.
 			// But just return in shipping build to avoid crashing as the side effect of missing flushes are not always fatal.
 			// Don't forget to adjust unittest in FLoadingTests_InvalidFlush_FromWorker if changing this.
 #if !UE_BUILD_SHIPPING
 			const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-			const FString Heading =
+			FString Heading =
 				FString::Printf(
 					TEXT("The current loader '%s' is unable to FlushAsyncLoading from the current thread '%s'. Flush will be ignored."),
 					LexToString(LoaderType),
 					*ThreadName
 				);
+#if UE_WITH_THREADSAFE_CDO_CREATION
+			if (ConstructingDefaultObjectClass)
+			{
+				// The ensure above fires once, and not at all with pre-created CDOs or in the cook
+				Heading.Appendf(TEXT(" Requested while constructing the default object of %s."), *ConstructingDefaultObjectClass->GetPathName());
+			}
+#endif
 			FDebug::DumpStackTraceToLog(*Heading, IsRunningCookCommandlet() ? ELogVerbosity::Warning : ELogVerbosity::Error);
 #endif
 			return;

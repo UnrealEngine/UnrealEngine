@@ -28,6 +28,7 @@ class FLinkerLoad;
 class FName;
 class FObjectInitializer;
 class IAsyncPackageLoader;
+class UClass;
 class UObject;
 struct FUObjectSerializeContext;
 
@@ -107,6 +108,10 @@ public:
 	IAsyncPackageLoader* AsyncPackageLoader;
 	/** Async loading visibility filter */
 	EInternalObjectFlags AsyncVisibilityFilter = EInternalObjectFlags::None;
+#if UE_WITH_THREADSAFE_CDO_CREATION
+	/** Class whose default object this thread is constructing (the innermost one when they nest), null when it is not constructing one */
+	const UClass* ConstructingDefaultObjectClass = nullptr;
+#endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	/** Stack to ensure that PostInitProperties is routed through Super:: calls. **/

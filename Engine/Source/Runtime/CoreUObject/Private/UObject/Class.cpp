@@ -2,6 +2,10 @@
 
 #include "UObject/Class.h"
 #include "AssetRegistry/AssetRegistryTagUpgrade.h"
+#include "Async/Mutex.h"
+#include "Async/ParkingLot.h"
+#include "Async/UniqueLock.h"
+#include "HAL/ThreadManager.h"
 #include "HAL/ThreadSafeBool.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -5190,6 +5194,10 @@ void UClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 	if ( !Collector.IsIgnoringArchetypeRef() )
 	{
 		Collector.AddStableReference( &This->ClassDefaultObjectPrivate );
+#if UE_WITH_THREADSAFE_CDO_CREATION
+		// Not reachable through ClassDefaultObjectPrivate until it is finished
+		Collector.AddStableReference( &This->DefaultObjectUnderConstruction );
+#endif
 	}
 	else if( This->ClassDefaultObjectPrivate)
 	{
@@ -5290,6 +5298,56 @@ FRestoreForUObjectOverwrite* UClass::GetRestoreForUObjectOverwrite()
 	return new FRestoreClassInfo(this);
 }
 
+#if UE_WITH_THREADSAFE_CDO_CREATION
+namespace UE::CoreUObject::Private
+{
+	/**
+	 * Clears EInternalObjectFlags::Async from a CDO constructed off the game thread and from the objects inside it. Objects
+	 * created off the game thread get the flag, which roots them for GC; the async loader clears it for the objects it owns,
+	 * nothing else would for a CDO and its default subobjects.
+	 */
+	static void ClearAsyncFlagFromDefaultObject(UObject* DefaultObject)
+	{
+		if (!DefaultObject->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
+		{
+			DefaultObject->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+		}
+		ForEachObjectWithOuter(DefaultObject, [](UObject* Subobject)
+		{
+			if (!Subobject->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
+			{
+				Subobject->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+			}
+		}, EGetObjectsFlags::IncludeNestedObjects);
+	}
+}
+#endif // UE_WITH_THREADSAFE_CDO_CREATION
+
+void UClass::PublishDefaultObject(UObject* NewClassDefaultObject)
+{
+#if UE_WITH_THREADSAFE_CDO_CREATION
+	if (UObject* ExistingDefaultObject = ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObjectPrivate); ExistingDefaultObject != nullptr && ExistingDefaultObject != NewClassDefaultObject)
+	{
+		// Something else set, created or loaded the CDO while this lazy one was constructed. Keep that CDO: before late
+		// publication it would have replaced this one.
+		UE_LOGF(LogClass, Error, "The CDO of %ls was set to %ls while %ls was being constructed for it",
+			*GetPathName(), *ExistingDefaultObject->GetPathName(), *NewClassDefaultObject->GetPathName());
+	}
+	else
+#endif
+	{
+		ClassDefaultObjectPrivate = NewClassDefaultObject;
+	}
+	check(ClassDefaultObjectPrivate);
+#if UE_WITH_THREADSAFE_CDO_CREATION
+	// Threads waiting for this construction take the CDO as soon as it is published (see InternalCreateDefaultObjectWrapper)
+	UE_AUTORTFM_OPEN
+	{
+		UE::ParkingLot::WakeAll(&DefaultObjectConstructionThreadId);
+	};
+#endif
+}
+
 /**
 	* Get the default object from the class, creating it if missing, if requested or under a few other circumstances
 	* @return		the CDO for this class
@@ -5350,14 +5408,27 @@ UObject* UClass::CreateDefaultObject()
 				// Any pointer would do as the fence is global, but needs to be paired with TSAN_AFTER
 				// on the same pointer before consuming any object properties.
 				TSAN_BEFORE(NewClassDefaultObject);
-				ClassDefaultObjectPrivate = NewClassDefaultObject;
-				check(ClassDefaultObjectPrivate);
+#if UE_WITH_THREADSAFE_CDO_CREATION
+				// A lazy CDO constructed by the thread that owns its construction is published once it is finished (see
+				// InternalCreateDefaultObjectWrapper). Every other CDO is published before its constructor runs, as always.
+				const bool bOwnsConstruction = !AutoRTFM::IsClosed()
+					&& DefaultObjectConstructionThreadId.load(std::memory_order_relaxed) == FPlatformTLS::GetCurrentThreadId();
+				const bool bPublishWhenConstructed = bOwnsConstruction && !GetPreCreateCompiledInClassDefaultObjects();
+				if (bPublishWhenConstructed)
+				{
+					DefaultObjectUnderConstruction = NewClassDefaultObject;
+				}
+				else
+#endif
+				{
+					PublishDefaultObject(NewClassDefaultObject);
+				}
 				// Register the offsets of any sparse delegates this class introduces with the sparse delegate storage
 				for (TFieldIterator<FMulticastSparseDelegateProperty> SparseDelegateIt(this, EFieldIteratorFlags::ExcludeSuper, EFieldIteratorFlags::ExcludeDeprecated); SparseDelegateIt; ++SparseDelegateIt)
 				{
-					const FSparseDelegate& SparseDelegate = SparseDelegateIt->GetPropertyValue_InContainer(ClassDefaultObjectPrivate);
+					const FSparseDelegate& SparseDelegate = SparseDelegateIt->GetPropertyValue_InContainer(NewClassDefaultObject);
 					USparseDelegateFunction* SparseDelegateFunction = CastChecked<USparseDelegateFunction>(SparseDelegateIt->SignatureFunction);
-					FSparseDelegateStorage::RegisterDelegateOffset(ClassDefaultObjectPrivate, SparseDelegateFunction->DelegateName, (size_t)&SparseDelegate - (size_t)ClassDefaultObjectPrivate.Get());
+					FSparseDelegateStorage::RegisterDelegateOffset(NewClassDefaultObject, SparseDelegateFunction->DelegateName, (size_t)&SparseDelegate - (size_t)NewClassDefaultObject);
 				}
 				EObjectInitializerOptions InitOptions = EObjectInitializerOptions::None;
 				if (!HasAnyClassFlags(CLASS_Native | CLASS_Intrinsic))
@@ -5365,12 +5436,39 @@ UObject* UClass::CreateDefaultObject()
 					// Blueprint CDOs have their properties always initialized.
 					InitOptions |= EObjectInitializerOptions::InitializeProperties;
 				}
-				(*ClassConstructor)(FObjectInitializer(ClassDefaultObjectPrivate, ParentDefaultObject, InitOptions));
+				(*ClassConstructor)(FObjectInitializer(NewClassDefaultObject, ParentDefaultObject, InitOptions));
+				// The constructor can set the CDO through another path (class serialization, SetDefaultObject); registration
+				// and PostCDOContruct then go to that CDO, as they always did
+				UObject* ConstructedDefaultObject = ClassDefaultObjectPrivate ? ClassDefaultObjectPrivate.Get() : NewClassDefaultObject;
 				if (GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn) && !GetOutermost()->HasAnyPackageFlags(PKG_RuntimeGenerated))
 				{
-					NotifyRegistrationEvent(ClassDefaultObjectPrivate);
+					NotifyRegistrationEvent(ConstructedDefaultObject);
 				}
-				ClassDefaultObjectPrivate->PostCDOContruct();
+				ConstructedDefaultObject->PostCDOContruct();
+#if UE_WITH_THREADSAFE_CDO_CREATION
+				if (bOwnsConstruction && !IsInGameThread())
+				{
+					// Before publishing a lazy CDO: from then on other threads can create objects in it that only their own
+					// Async flag keeps alive. A pre-created CDO was published before its constructor, so for one constructed
+					// off the game thread this can also reach objects that other threads created in it meanwhile. When the
+					// constructor installed another CDO, that one is used and this one is dropped, and neither must stay rooted.
+					UE::CoreUObject::Private::ClearAsyncFlagFromDefaultObject(NewClassDefaultObject);
+					if (ConstructedDefaultObject != NewClassDefaultObject)
+					{
+						UE::CoreUObject::Private::ClearAsyncFlagFromDefaultObject(ConstructedDefaultObject);
+					}
+				}
+				if (bPublishWhenConstructed)
+				{
+					// Everything the construction wrote must be visible before the pointer is. Readers take the CDO without
+					// synchronizing, as they always have for pre-created CDOs, so they only get that ordering for what they
+					// reach through the CDO pointer
+					std::atomic_thread_fence(std::memory_order_release);
+					TSAN_BEFORE(NewClassDefaultObject);
+					PublishDefaultObject(NewClassDefaultObject);
+					DefaultObjectUnderConstruction = nullptr;
+				}
+#endif
 			}
 		}
 	}
@@ -5959,25 +6057,293 @@ void UClass::SetUpRuntimeReplicationData()
 #endif
 }
 
-void UClass::InternalCreateDefaultObjectWrapper() const
+#if UE_WITH_THREADSAFE_CDO_CREATION
+namespace UE::CoreUObject::Private
 {
-	UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_CreateDefaultObject);
+	static bool GSynchronizeDefaultObjectCreation = true;
+	static FAutoConsoleVariableRef CVarSynchronizeDefaultObjectCreation(
+		TEXT("UObject.SynchronizeDefaultObjectCreation"),
+		GSynchronizeDefaultObjectCreation,
+		TEXT("Make threads that ask for a CDO while another thread constructs it wait for that construction instead of constructing it again. Only matters when CDOs are created lazily (SetPreCreateCompiledInClassDefaultObjects(false))."));
+
+	static bool GDetachLazyDefaultObjectsFromLoadingPackage = true;
+	static FAutoConsoleVariableRef CVarDetachLazyDefaultObjectsFromLoadingPackage(
+		TEXT("UObject.DetachLazyDefaultObjectsFromLoadingPackage"),
+		GDetachLazyDefaultObjectsFromLoadingPackage,
+		TEXT("When a native CDO is created on a loading thread outside of the loader, construct it outside of the package being loaded so that it does not inherit that package's async loading flags and lifetime."));
+
+	/** Which class's CDO each thread is blocked on, used to turn cross-thread construction cycles into a fatal error instead of a hang */
+	struct FDefaultObjectWaitGraph
+	{
+		UE::FMutex Mutex;
+		TMap<uint32, const UClass*> ThreadToAwaitedClass;
+
+		static FDefaultObjectWaitGraph& Get()
+		{
+			static FDefaultObjectWaitGraph Singleton;
+			return Singleton;
+		}
+	};
+}
+#endif // UE_WITH_THREADSAFE_CDO_CREATION
+
+/**
+ * With UE_WITH_THREADSAFE_CDO_CREATION CDOs can be created from any thread. If another thread is constructing the CDO, this
+ * waits for it to finish when bCreateIfNeeded is true and returns null otherwise, so do not ask for a CDO that may not exist
+ * yet while holding a lock that its construction needs (such as the UObject hash tables lock), and a CDO constructor must not
+ * wait for another thread that may ask for the same CDO, the game thread included.
+ *
+ * Lazily created CDOs are only published once their constructor has finished, so other threads wait for all of it (they can
+ * still find the CDO by name or by iterating objects earlier, as with any object under construction). Pre-created CDOs (the
+ * default) are published before their constructor runs and are returned to every thread from then on, as they always were,
+ * so the wait only covers the start of their construction. A CDO set some other way meanwhile (SetDefaultObject, class
+ * serialization) does not wake the waiting threads; they get it when the construction they wait for finishes.
+ *
+ * A CDO whose construction loads assets synchronously can only be created on the game thread or a loading thread; anywhere
+ * else the load is ignored, which with lazy CDOs raises an ensure outside the cook. Not synchronized inside AutoRTFM
+ * transactions, with UObject.SynchronizeDefaultObjectCreation=0, or for CDOs the loader serializes. Without
+ * UE_WITH_THREADSAFE_CDO_CREATION CDOs are always pre-created and their creation is not synchronized.
+ */
+UObject* UClass::InternalCreateDefaultObjectWrapper(bool bCreateIfNeeded) const
+{
+	using namespace UE::CoreUObject::Private;
+
+	// Only the construction itself is tracked: peeks get here as early as the first package's creation, before the class has
+	// a package to track, and a CDO handed out here is read in the caller's own scope, like any other
+	auto CreateDefaultObjectInTrackingScope = [this]() -> UObject*
+	{
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_CreateDefaultObject);
+		return const_cast<UClass*>(this)->CreateDefaultObject();
+	};
+
 #if UE_WITH_DELAY_REGISTERED_MODULES
 	// A native class whose module's types are delayed was only allocated, by code reaching it before the module
 	// loaded (in a monolithic build, static registration code of a module that never starts can). Registered as an
 	// object first, which gives it its package. Native classes that no registration constructs are left as they are,
-	// since their module isn't delayed.
-	if (UE::CoreUObject::Private::IsDelayingCompiledInTypes() && HasAnyClassFlags(CLASS_Native) && !HasAnyClassFlags(CLASS_Constructed))
+	// since their module isn't delayed. This runs before this thread claims the construction, since the registration's
+	// processing pass may create this class's CDO itself; the paths below then find it.
+	if (bCreateIfNeeded && IsDelayingCompiledInTypes() && HasAnyClassFlags(CLASS_Native) && !HasAnyClassFlags(CLASS_Constructed))
 	{
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_CreateDefaultObject);
 		UObjectForceRegistration(const_cast<UClass*>(this));
-		if (UE::CoreUObject::Private::RegisterDelayedCompiledInTypes(GetOutermost()->GetFName()) && GetDefaultObject(false))
+		RegisterDelayedCompiledInTypes(GetOutermost()->GetFName());
+	}
+#endif
+
+#if UE_WITH_THREADSAFE_CDO_CREATION
+	// Transactions never synchronize: the atomics, mutex and parking lot below are not transactionally safe, and an abort
+	// would leave a claimed construction owner behind
+	if (GSynchronizeDefaultObjectCreation && !AutoRTFM::IsClosed())
+	{
+		const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
+		for (;;)
 		{
-			return;
+			UObject* DefaultObject = ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObjectPrivate);
+			if (DefaultObject != nullptr)
+			{
+				// A published lazy CDO is finished. A pre-created one is handed out from the moment it is published, before its
+				// constructor runs, as it always was: CDO constructors may rely on that, for example by waiting for a task that
+				// asks for the same CDO.
+				OnHandleRead(DefaultObject);
+				return DefaultObject;
+			}
+
+			const uint32 OwnerThreadId = DefaultObjectConstructionThreadId.load(std::memory_order_acquire);
+			if (OwnerThreadId == CurrentThreadId)
+			{
+				// Re-entry from this thread's own construction: hand out the CDO under construction, as single threaded code always did
+				if (UObject* UnpublishedDefaultObject = DefaultObjectUnderConstruction.Get())
+				{
+					return UnpublishedDefaultObject;
+				}
+				if (!bCreateIfNeeded)
+				{
+					return nullptr;
+				}
+				return CreateDefaultObjectInTrackingScope();
+			}
+
+			if (!bCreateIfNeeded)
+			{
+				// Peeking callers, like the async loader deciding whether to defer a package, must not block: the
+				// constructing thread may itself be waiting for them, for example in a flush from the CDO constructor
+				return nullptr;
+			}
+
+			if (OwnerThreadId != 0)
+			{
+				WaitForDefaultObjectConstruction(OwnerThreadId);
+				continue;
+			}
+
+			// Take the GC guard before claiming ownership so that threads waiting for this CDO never wait behind a garbage
+			// collection. Polled so that a thread the garbage collection itself waits for (a GC worker, or the render thread in
+			// a flush under the GC lock) says why it hangs; creating the CDO there used to be a fatal error instead.
+			const bool bIsInGameThread = IsInGameThread();
+			TOptional<FGCScopeTryGuard> GCGuard;
+			const double WarningIntervalSeconds = 10.0;
+			const double StartTime = FPlatformTime::Seconds();
+			double NextWarningTime = StartTime + WarningIntervalSeconds;
+			for (;;)
+			{
+				GCGuard.Emplace();
+				if (GCGuard->LockSucceeded())
+				{
+					break;
+				}
+				GCGuard.Reset();
+				const double Now = FPlatformTime::Seconds();
+				if (Now >= NextWarningTime)
+				{
+					UE_LOGF(LogClass, Warning, "Thread %u '%ls' has waited %.0f s for a garbage collection to finish before constructing the CDO of %ls; it never does if the garbage collection waits for this thread",
+						CurrentThreadId, *FThreadManager::GetThreadName(CurrentThreadId), Now - StartTime, *GetPathName());
+					NextWarningTime = Now + WarningIntervalSeconds;
+				}
+				FPlatformProcess::SleepNoStats(0.001f);
+			}
+
+			uint32 ExpectedThreadId = 0;
+			if (!DefaultObjectConstructionThreadId.compare_exchange_strong(ExpectedThreadId, CurrentThreadId, std::memory_order_acq_rel))
+			{
+				continue;
+			}
+
+			// Another thread can have constructed the CDO and released it since the checks above, for example while this one
+			// waited for the GC guard
+			DefaultObject = ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObjectPrivate);
+			if (DefaultObject == nullptr)
+			{
+				const bool bIsInLoadingThread = !bIsInGameThread && (IsInAsyncLoadingThread() || IsInParallelLoadingThread());
+				const bool bDetachFromLoadingPackage = bIsInLoadingThread && GDetachLazyDefaultObjectsFromLoadingPackage && IsNative();
+				FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
+				TGuardValue<void*> AsyncPackageGuard(ThreadContext.AsyncPackage, bDetachFromLoadingPackage ? nullptr : ThreadContext.AsyncPackage);
+				TGuardValue<const UClass*> ConstructingClassGuard(ThreadContext.ConstructingDefaultObjectClass, this);
+
+				UE_CLOGF(!bIsInGameThread, LogClass, Verbose, "Creating CDO for %ls off the game thread (thread %u '%ls', loading thread: %d)",
+					*GetPathName(), CurrentThreadId, *FThreadManager::GetThreadName(CurrentThreadId), bIsInLoadingThread ? 1 : 0);
+
+				DefaultObject = CreateDefaultObjectInTrackingScope();
+			}
+
+			DefaultObjectConstructionThreadId.store(0, std::memory_order_release);
+			UE::ParkingLot::WakeAll(&DefaultObjectConstructionThreadId);
+			if (DefaultObject != nullptr)
+			{
+				OnHandleRead(DefaultObject);
+			}
+			return DefaultObject;
 		}
 	}
 #endif
-	const_cast<UClass*>(this)->CreateDefaultObject();
+
+#if UE_WITH_THREADSAFE_CDO_CREATION
+	// Only unsynchronized (inside transactions, or with UObject.SynchronizeDefaultObjectCreation=0): requests and peeks get
+	// the CDO under construction
+	if (UObject* UnpublishedDefaultObject = DefaultObjectUnderConstruction.Get())
+	{
+		return UnpublishedDefaultObject;
+	}
+#endif
+	if (!bCreateIfNeeded)
+	{
+		return ClassDefaultObjectPrivate.Get();
+	}
+	UObject* DefaultObject = CreateDefaultObjectInTrackingScope();
+	if (DefaultObject != nullptr)
+	{
+		OnHandleRead(DefaultObject);
+	}
+	return DefaultObject;
 }
+
+#if UE_WITH_THREADSAFE_CDO_CREATION
+void UClass::WaitForDefaultObjectConstruction(uint32 OwnerThreadId) const
+{
+	using namespace UE::CoreUObject::Private;
+
+	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
+	FDefaultObjectWaitGraph& WaitGraph = FDefaultObjectWaitGraph::Get();
+
+	// A thread waiting for a CDO is done as soon as it is published (PublishDefaultObject wakes it), and is not part of a cycle
+	// from then on: lazy CDOs are published finished, and pre-created ones are handed out unfinished as they always were
+	auto IsPublishedToWaiters = [](const UClass* Class)
+	{
+		return ObjectPtr_Private::Friend::NoAccessTrackingGet(Class->ClassDefaultObjectPrivate) != nullptr;
+	};
+
+	{
+		UE::TUniqueLock Lock(WaitGraph.Mutex);
+		// OwnerThreadId was read before taking the lock. If that construction has finished since, the chain below would
+		// start from a thread that no longer owns this class and could report a cycle that does not exist.
+		if (DefaultObjectConstructionThreadId.load(std::memory_order_acquire) != OwnerThreadId || IsPublishedToWaiters(this))
+		{
+			return;
+		}
+		WaitGraph.ThreadToAwaitedClass.Add(CurrentThreadId, this);
+
+		// Follow owner -> awaited class -> owner; getting back to this thread means every thread in the chain waits forever
+		constexpr int32 MaxChainLength = 256;
+		uint32 ChainOwnerThreadId = OwnerThreadId;
+		for (int32 Depth = 0; ChainOwnerThreadId != 0 && Depth < MaxChainLength; ++Depth)
+		{
+			if (ChainOwnerThreadId == CurrentThreadId)
+			{
+				TStringBuilder<1024> Chain;
+				const UClass* ChainClass = this;
+				for (int32 ChainDepth = 0; ChainDepth <= Depth; ++ChainDepth)
+				{
+					const uint32 ChainClassOwner = ChainClass->DefaultObjectConstructionThreadId.load(std::memory_order_acquire);
+					Chain.Appendf(TEXT("\n\t%s is being constructed by thread %u"), *ChainClass->GetPathName(), ChainClassOwner);
+					const UClass* const* NextClass = WaitGraph.ThreadToAwaitedClass.Find(ChainClassOwner);
+					if (ChainClassOwner == CurrentThreadId || NextClass == nullptr)
+					{
+						break;
+					}
+					ChainClass = *NextClass;
+				}
+				UE_LOGF(LogClass, Fatal, "Deadlock between threads constructing class default objects, thread %u waits for:%ls", CurrentThreadId, *Chain);
+			}
+			const UClass* const* NextAwaitedClass = WaitGraph.ThreadToAwaitedClass.Find(ChainOwnerThreadId);
+			if (NextAwaitedClass == nullptr || IsPublishedToWaiters(*NextAwaitedClass))
+			{
+				break;
+			}
+			ChainOwnerThreadId = (*NextAwaitedClass)->DefaultObjectConstructionThreadId.load(std::memory_order_acquire);
+		}
+	}
+
+	const UE::FMonotonicTimeSpan WarningInterval = UE::FMonotonicTimeSpan::FromSeconds(10.0);
+	double WaitedSeconds = 0.0;
+	for (;;)
+	{
+		UE::ParkingLot::FWaitState WaitState;
+		// Transactions never get here, but WaitFor is AutoRTFM-disabled and the AutoRTFM compiler only accepts it in open code
+		UE_AUTORTFM_OPEN
+		{
+			WaitState = UE::ParkingLot::WaitFor(&DefaultObjectConstructionThreadId,
+				[this, OwnerThreadId, &IsPublishedToWaiters]
+				{
+					return DefaultObjectConstructionThreadId.load(std::memory_order_acquire) == OwnerThreadId && !IsPublishedToWaiters(this);
+				},
+				[]
+				{
+				},
+				WarningInterval);
+		};
+		if (!WaitState.bDidWait || WaitState.bDidWake)
+		{
+			break;
+		}
+		WaitedSeconds += WarningInterval.ToSeconds();
+		UE_LOGF(LogClass, Warning, "Thread %u '%ls' has been waiting %.0fs for the CDO of %ls, which thread %u '%ls' is constructing",
+			CurrentThreadId, *FThreadManager::GetThreadName(CurrentThreadId), WaitedSeconds, *GetPathName(),
+			OwnerThreadId, *FThreadManager::GetThreadName(OwnerThreadId));
+	}
+
+	UE::TUniqueLock Lock(WaitGraph.Mutex);
+	WaitGraph.ThreadToAwaitedClass.Remove(CurrentThreadId);
+}
+#endif // UE_WITH_THREADSAFE_CDO_CREATION
 
 #if UE_WITH_IMMUTABLE_CDO
 void UClass::InternalCreateImmutableDefaultObject() const

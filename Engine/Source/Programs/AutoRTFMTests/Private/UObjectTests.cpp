@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -57,6 +58,91 @@ TEST_CASE("UObject.NewObject")
 
 		REQUIRE(nullptr == Object);
 	}
+}
+
+/** Moves the CDO of a class out of the way, so that the next GetDefaultObject constructs it as if it had never existed */
+static void DiscardDefaultObject(UClass* Class)
+{
+	UObject* OldDefaultObject = Class->GetDefaultObject();
+	OldDefaultObject->Rename(*MakeUniqueObjectName(GetTransientPackage(), Class).ToString(), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+	OldDefaultObject->ClearFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_Public);
+	OldDefaultObject->RemoveFromRoot();
+	OldDefaultObject->MarkAsGarbage();
+	Class->SetDefaultObject(nullptr);
+}
+
+TEST_CASE("UObject.GetDefaultObjectConstructsDefaultObject")
+{
+	UClass* Class = UMyAutoRTFMTestObject::StaticClass();
+
+	// The CDO of a compiled-in class cannot be constructed in a transaction, because its construction notifies the
+	// package loader. Runtime-generated classes such as Verse classes skip that notification, so present the class as one.
+	UPackage* Package = Class->GetOutermost();
+	const bool bWasRuntimeGenerated = Package->HasAnyPackageFlags(PKG_RuntimeGenerated);
+	Package->SetPackageFlags(PKG_RuntimeGenerated);
+	ON_SCOPE_EXIT
+	{
+		if (!bWasRuntimeGenerated)
+		{
+			Package->ClearPackageFlags(PKG_RuntimeGenerated);
+		}
+	};
+
+	SECTION("Commit")
+	{
+		DiscardDefaultObject(Class);
+
+		UObject* DefaultObject = nullptr;
+		AutoRTFM::Testing::Commit([&]
+		{
+			DefaultObject = Class->GetDefaultObject();
+		});
+
+		REQUIRE(DefaultObject != nullptr);
+		REQUIRE(Class->GetDefaultObject(/*bCreateIfNeeded*/ false) == DefaultObject);
+		REQUIRE(CastChecked<UMyAutoRTFMTestObject>(DefaultObject)->Value == 42);
+	}
+
+	SECTION("Abort")
+	{
+		DiscardDefaultObject(Class);
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			Class->GetDefaultObject();
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Class->GetDefaultObject(/*bCreateIfNeeded*/ false) == nullptr);
+		// Transactions never claim construction ownership; if they ever do, an abort must not leave the claim behind. Asked
+		// from another thread: this one would take a leftover claim for its own and construct the CDO, while any other
+		// thread would wait for it forever.
+		std::shared_ptr<std::atomic<UObject*>> CreatedDefaultObject = std::make_shared<std::atomic<UObject*>>(nullptr);
+		std::thread Worker([Class, CreatedDefaultObject]
+		{
+			*CreatedDefaultObject = Class->GetDefaultObject();
+		});
+		const std::chrono::steady_clock::time_point GiveUpTime = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+		while (CreatedDefaultObject->load() == nullptr && std::chrono::steady_clock::now() < GiveUpTime)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		const bool bWorkerCreatedDefaultObject = CreatedDefaultObject->load() != nullptr;
+		if (bWorkerCreatedDefaultObject)
+		{
+			Worker.join();
+		}
+		else
+		{
+			// Stuck waiting for a claim that is never released, which fails the test below; joining would hang the test
+			// program instead. It stays blocked on the class past the end of the test.
+			Worker.detach();
+		}
+		REQUIRE(bWorkerCreatedDefaultObject);
+		REQUIRE(Class->GetDefaultObject(/*bCreateIfNeeded*/ false) == CreatedDefaultObject->load());
+	}
+
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /* bPerformFullPurge */ true);
 }
 
 TEST_CASE("UObject.NewObjectRetryAroundClassConstructor")

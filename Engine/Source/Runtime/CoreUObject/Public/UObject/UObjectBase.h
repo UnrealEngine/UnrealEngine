@@ -786,6 +786,8 @@ COREUOBJECT_API void ProcessNewlyLoadedUObjects(FName InModuleName = NAME_None, 
  *
  * Useful for narrow-purpose editor-based programs that don't want to deploy with a lot (or any) content, and 
  * potentially for optimizing startup time
+ *
+ * Only supported with UE_WITH_THREADSAFE_CDO_CREATION (editor builds by default); without it passing false asserts.
  */
 COREUOBJECT_API void SetPreCreateCompiledInClassDefaultObjects(bool bPreCreate);
 

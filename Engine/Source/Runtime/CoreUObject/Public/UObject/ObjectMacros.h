@@ -56,6 +56,13 @@ typedef	uint64 ScriptPointerType;
 	#define UE_WITH_CONSTINIT_UOBJECT 0
 #endif
 
+// Allow class default objects to be created lazily (SetPreCreateCompiledInClassDefaultObjects(false)) and from any thread. Builds
+// without it always pre-create CDOs and compile CDO creation, sparse delegate and archetype lookups without the synchronization
+// that lazy creation needs. It changes the layout of UClass, so only ever define it for a whole target, never for single modules.
+#ifndef UE_WITH_THREADSAFE_CDO_CREATION
+	#define UE_WITH_THREADSAFE_CDO_CREATION WITH_EDITOR
+#endif
+
 // Allows relaxing uobject constinit declarations to be ordinary globals with dynamic initialization allowed
 #ifndef UE_CONSTINIT_UOBJECT_DECL
 	#define UE_CONSTINIT_UOBJECT_DECL constinit

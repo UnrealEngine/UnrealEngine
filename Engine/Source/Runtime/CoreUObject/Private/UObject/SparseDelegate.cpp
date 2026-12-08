@@ -5,11 +5,21 @@
 #include "UObject/Package.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 FSparseDelegateStorage::FObjectListener FSparseDelegateStorage::SparseDelegateObjectListener;
 FTransactionallySafeCriticalSection FSparseDelegateStorage::SparseDelegateMapCritical;
 TMap<const UObjectBase*, FSparseDelegateStorage::FSparseDelegateMap> FSparseDelegateStorage::SparseDelegates;
 TMap<TPair<FName,FName>, size_t> FSparseDelegateStorage::SparseDelegateObjectOffsets;
+
+#if UE_WITH_THREADSAFE_CDO_CREATION
+namespace UE::CoreUObject::Private
+{
+	/** Offsets are registered when a CDO is constructed, which can happen on any thread when CDOs are created lazily */
+	static FTransactionallySafeRWLock SparseDelegateObjectOffsetsLock;
+}
+#endif
 
 FSparseDelegateStorage::FObjectListener::~FObjectListener()
 {
@@ -50,11 +60,20 @@ void FSparseDelegateStorage::FObjectListener::DisableListener()
 void FSparseDelegateStorage::RegisterDelegateOffset(const UObject* OwningObject, const FName DelegateName, const size_t DelegateOffsetToOwner)
 {
 	check(OwningObject);
+#if UE_WITH_THREADSAFE_CDO_CREATION
+	// Called while constructing a CDO, which with lazy CDOs runs on whichever thread first asks for it while other threads
+	// may be looking up offsets; adding can rehash the map under their lookups
+	UE::TWriteScopeLock OffsetsLock(UE::CoreUObject::Private::SparseDelegateObjectOffsetsLock);
+#endif
 	SparseDelegateObjectOffsets.Add(TPair<FName,FName>(OwningObject->GetClass()->GetFName(), DelegateName), DelegateOffsetToOwner);
 }
 
 FSparseDelegate* FSparseDelegateStorage::ResolveSparseDelegate(const UObject* OwningObject, const FName DelegateName)
 {
+#if UE_WITH_THREADSAFE_CDO_CREATION
+	// Another thread may be registering offsets for a CDO it is constructing (see RegisterDelegateOffset)
+	UE::TReadScopeLock OffsetsLock(UE::CoreUObject::Private::SparseDelegateObjectOffsetsLock);
+#endif
 	const UClass* OwningClass = OwningObject->GetClass();
 	while (OwningClass)
 	{
@@ -74,6 +93,10 @@ FSparseDelegate* FSparseDelegateStorage::ResolveSparseDelegate(const UObject* Ow
 
 UObject* FSparseDelegateStorage::ResolveSparseOwner(const FSparseDelegate& SparseDelegate, const FName OwningClassName, const FName DelegateName)
 {
+#if UE_WITH_THREADSAFE_CDO_CREATION
+	// Another thread may be registering offsets for a CDO it is constructing (see RegisterDelegateOffset)
+	UE::TReadScopeLock OffsetsLock(UE::CoreUObject::Private::SparseDelegateObjectOffsetsLock);
+#endif
 	if (size_t* DelegateOffset = SparseDelegateObjectOffsets.Find(TPair<FName, FName>(OwningClassName, DelegateName)))
 	{
 		return reinterpret_cast<UObject*>((uint8*)&SparseDelegate - *DelegateOffset);

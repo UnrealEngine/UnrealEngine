@@ -81,6 +81,39 @@ FEditorCacheArchetypeManager& FEditorCacheArchetypeManager::Get()
 
 UObject* GetArchetypeImpl(const UObject* InObject, const FObjectArchetypeHelper::IObjectArchetypePolicy* Policy);
 
+#if UE_WITH_THREADSAFE_CDO_CREATION
+/**
+ * The archetype search can fall back to the CDOs of the outer chain while holding the hash tables lock. Constructing a CDO
+ * needs that lock to allocate, and with lazy CDOs another thread may be constructing one, so with lazy CDOs make sure they
+ * all exist before taking it. The archetype cache path searches with the class itself even when
+ * bUseUpToDateClass is set, so cover both. Out of line to keep the archetype search itself as small as it is when CDOs are
+ * pre-created.
+ */
+static FORCENOINLINE void CreateOuterChainDefaultObjects(const UObject* Outer, bool bUseUpToDateClass)
+{
+	for (const UObject* OuterIt = Outer; OuterIt && Cast<UPackage>(OuterIt) == nullptr; OuterIt = OuterIt->GetOuter())
+	{
+		if (OuterIt->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			// The search takes the archetype of a CDO from GetArchetypeForCDO, not from the CDO of its class: that is the
+			// outer itself, possibly still being constructed by another thread, which a caller iterating objects under the
+			// hash tables lock would wait for while blocking that construction
+			OuterIt->GetClass()->GetArchetypeForCDO();
+			if (bUseUpToDateClass)
+			{
+				OuterIt->GetClass()->GetAuthoritativeClass()->GetArchetypeForCDO();
+			}
+			continue;
+		}
+		OuterIt->GetClass()->GetDefaultObject();
+		if (bUseUpToDateClass)
+		{
+			OuterIt->GetClass()->GetAuthoritativeClass()->GetDefaultObject();
+		}
+	}
+}
+#endif // UE_WITH_THREADSAFE_CDO_CREATION
+
 template <bool bUseImmutableArchetype = false, bool bUseArchetypeCache = UE_CACHE_ARCHETYPE>
 FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, const UObject* Outer, FName Name, EObjectFlags ObjectFlags, bool bUseUpToDateClass, const FObjectArchetypeHelper::IObjectArchetypePolicy* Policy)
 {
@@ -94,6 +127,13 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 	{
 		if (Outer && Cast<UPackage>(Outer) == nullptr) // packages cannot have subobjects
 		{
+#if UE_WITH_THREADSAFE_CDO_CREATION
+			if (UNLIKELY(!GetPreCreateCompiledInClassDefaultObjects()))
+			{
+				CreateOuterChainDefaultObjects(Outer, bUseUpToDateClass);
+			}
+#endif
+
 			// Get a lock on the UObject hash tables for the duration of the GetArchetype operation
 			FScopedUObjectHashTablesLock HashTablesLock;
 

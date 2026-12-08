@@ -4104,6 +4104,22 @@ private:
 	UPROPERTY(SkipSerialization)
 	TObjectPtr<UObject> ClassDefaultObjectPrivate;
 
+#if UE_WITH_THREADSAFE_CDO_CREATION
+	/**
+	 * Id of the thread that owns the construction of this class's CDO in InternalCreateDefaultObjectWrapper, or 0 when no
+	 * construction is in progress. Other threads that need the CDO wait for the owner instead of constructing a second one.
+	 */
+	mutable std::atomic<uint32> DefaultObjectConstructionThreadId = 0;
+
+	/**
+	 * With lazy CDOs, the CDO that the owning thread is constructing. It is only published to ClassDefaultObjectPrivate once
+	 * its constructor has finished, so no other thread can get hold of it unfinished through the class. Until then only the
+	 * owning thread uses it (to hand it out to its own re-entrant requests), and AddReferencedObjects reports it so that a
+	 * garbage collection cannot destroy it.
+	 */
+	TObjectPtr<UObject> DefaultObjectUnderConstruction;
+#endif
+
 protected:
 #if UE_WITH_IMMUTABLE_CDO
 	TObjectPtr<UObject> ImmutableDefaultObject;
@@ -4544,22 +4560,27 @@ public:
 	/** Returns amount of memory used by default object */
 	int32 GetDefaultsCount()
 	{
-		return ClassDefaultObjectPrivate != nullptr ? GetPropertiesSize() : 0;
+		return GetDefaultObject(/*bCreateIfNeeded*/ false) != nullptr ? GetPropertiesSize() : 0;
 	}
 
 	/**
-	 * Get the default object from the class
-	 * @param	bCreateIfNeeded if true (default) then the CDO is created if it is null
-	 * @return		the CDO for this class
+	 * Get the default object from the class.
+	 * With UE_WITH_THREADSAFE_CDO_CREATION it can be called from any thread, also while another thread is creating the CDO;
+	 * the comment at the definition of InternalCreateDefaultObjectWrapper describes how and what callers must avoid.
+	 * @param	bCreateIfNeeded if true (default) then the CDO is created if it is null, waiting for another thread that is
+	 *			already creating it
+	 * @return		the CDO for this class; with bCreateIfNeeded false, null until it is published to the class, which for a lazy
+	 *				CDO is once its constructor has finished
 	 */
 	UObject* GetDefaultObject(bool bCreateIfNeeded = true) const
 	{
-		if (!ClassDefaultObjectPrivate && bCreateIfNeeded)
+		// Even a peek goes out of line without a published CDO: the thread constructing a lazy CDO gets the unpublished one
+		UObject* DefaultObject = ClassDefaultObjectPrivate;
+		if (LIKELY(DefaultObject != nullptr))
 		{
-			InternalCreateDefaultObjectWrapper();
+			return DefaultObject;
 		}
-
-		return ClassDefaultObjectPrivate;
+		return InternalCreateDefaultObjectWrapper(bCreateIfNeeded);
 	}
 
 	/**
@@ -4934,7 +4955,18 @@ private:
 	 * Tests if all properties tagged with Replicate were registered in GetLifetimeReplicatedProps
 	 */
 	COREUOBJECT_API void AssembleReferenceTokenStreamInternal(bool bForce = false);
-	COREUOBJECT_API void InternalCreateDefaultObjectWrapper() const;
+	/**
+	 * Out of line part of GetDefaultObject, for when no CDO has been published: creates the CDO if bCreateIfNeeded and
+	 * returns it. With UE_WITH_THREADSAFE_CDO_CREATION it also waits for another thread that is constructing the CDO, and
+	 * re-entrant calls from the constructing thread return the CDO under construction.
+	 */
+	COREUOBJECT_API UObject* InternalCreateDefaultObjectWrapper(bool bCreateIfNeeded) const;
+	/** Makes NewClassDefaultObject the class's CDO and releases threads waiting for it */
+	void PublishDefaultObject(UObject* NewClassDefaultObject);
+#if UE_WITH_THREADSAFE_CDO_CREATION
+	/** Blocks until the thread identified by OwnerThreadId finishes constructing this class's CDO */
+	void WaitForDefaultObjectConstruction(uint32 OwnerThreadId) const;
+#endif
 #if UE_WITH_IMMUTABLE_CDO
 	COREUOBJECT_API void InternalCreateImmutableDefaultObject() const;
 #endif

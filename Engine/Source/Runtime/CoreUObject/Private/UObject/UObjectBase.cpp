@@ -104,6 +104,9 @@ void SetPreCreateCompiledInClassDefaultObjects(bool bPreCreate)
 #if UE_WITH_CONSTINIT_UOBJECT
 	checkf(bPreCreate == true, TEXT("Currently, disabling PreCreateCompiledInClassDefaultObjects is not supported when UE_WITH_CONSTINIT_UOBJECT is set. If this is needed, update CompiledInUObjectInit.cpp / ProcessNewlyLoadedUObjects() to skip over CDO creation, pass the SkippedCDO flag to CompiledInUObjectsRegisteredDelegate, and test. You could extern bool GPreCreateCompiledInClassDefaultObjects in that file (and remove static from it above)"));
 #endif
+#if !UE_WITH_THREADSAFE_CDO_CREATION
+	checkf(bPreCreate, TEXT("Disabling PreCreateCompiledInClassDefaultObjects needs UE_WITH_THREADSAFE_CDO_CREATION: without it CDO creation, sparse delegate and archetype lookups are compiled without the synchronization lazy CDO creation needs."));
+#endif
 	GPreCreateCompiledInClassDefaultObjects = bPreCreate;
 }
 
