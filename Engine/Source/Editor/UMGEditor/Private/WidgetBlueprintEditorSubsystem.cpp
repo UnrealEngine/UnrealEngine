@@ -8,6 +8,8 @@
 #include "Animation/WidgetAnimationBinding.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/UserWidget.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
+#include "UObject/GarbageCollection.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
@@ -4180,7 +4182,17 @@ TArray<FSoftObjectPath> UWidgetBlueprintEditorSubsystem::ListWidgetBlueprints(co
 	Filter.PackagePaths.Add(FName(*NormalizedPath));
 
 	TArray<FAssetData> AssetDataList;
-	AssetRegistry.GetAssets(Filter, AssetDataList);
+	if (IsGarbageCollectingAndLockingUObjectHashTables())
+	{
+		// Removing the save restriction for this find does not help while garbage collection holds the object hash lock.
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Widget blueprints cannot be listed while garbage collection is running; retry when it finishes"));
+		return Result;
+	}
+	{
+		// The registry query finds in-memory assets by class, which is banned while a package is saving; the results are only read.
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
+		AssetRegistry.GetAssets(Filter, AssetDataList);
+	}
 
 	for (const FAssetData& AssetData : AssetDataList)
 	{
