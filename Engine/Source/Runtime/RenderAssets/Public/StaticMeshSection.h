@@ -9,6 +9,8 @@
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 
+#define UE_API RENDERASSETS_API
+
 class FArchive;
 template <typename T> struct TIsContiguousContainer;
 template <typename T> struct TIsZeroConstructType;
@@ -66,7 +68,7 @@ struct FStaticMeshSection
 	}
 
 	/** Serializer. */
-	ENGINE_API friend FArchive& operator<<(FArchive& Ar,FStaticMeshSection& Section);
+	UE_API friend FArchive& operator<<(FArchive& Ar,FStaticMeshSection& Section);
 };
 
 class FStaticMeshSectionArray : public TArray<FStaticMeshSection, TInlineAllocator<1>>
@@ -84,3 +86,5 @@ template <>
 struct TIsContiguousContainer<FStaticMeshSectionArray> : TIsContiguousContainer<TArray<FStaticMeshSection, TInlineAllocator<1>>>
 {
 };
+
+#undef UE_API

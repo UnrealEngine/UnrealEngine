@@ -126,7 +126,7 @@ void FTickerSceneProxy::BuildArrowMesh()
 		, Vertices
 		, ArrowIndexBuffer.Indices);
 
-	ArrowVertexBuffers.InitFromDynamicVertex(&ArrowVertexFactory, Vertices);
+	InitFromDynamicVertex(ArrowVertexBuffers, &ArrowVertexFactory, Vertices);
 
 	// Enqueue initialization of render resource
 	BeginInitResource(&ArrowIndexBuffer);
@@ -155,7 +155,7 @@ void FTickerSceneProxy::BuildEndPlaneMesh()
 	EndPlaneIndexBuffer.Indices.Append({0, 2, 1});
 	EndPlaneIndexBuffer.Indices.Append({0, 3, 2});
 
-	EndPlaneVertexBuffers.InitFromDynamicVertex(&EndPlaneVertexFactory, Vertices);
+	InitFromDynamicVertex(EndPlaneVertexBuffers, &EndPlaneVertexFactory, Vertices);
 
 	// Enqueue initialization of render resource
 	BeginInitResource(&EndPlaneIndexBuffer);

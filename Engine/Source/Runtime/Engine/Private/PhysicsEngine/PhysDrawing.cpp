@@ -1373,7 +1373,7 @@ void FKAggregateGeom::GetAggGeom(const FTransform& Transform, const FColor Color
 						RenderInfo->IndexBuffer->InitResource(RHICmdList);
 
 						RenderInfo->CollisionVertexFactory = new FLocalVertexFactory(Collector.GetFeatureLevel(), "FKAggregateGeom");
-						RenderInfo->VertexBuffers->InitFromDynamicVertex(RHICmdList, RenderInfo->CollisionVertexFactory, OutVerts);
+						InitFromDynamicVertex(*RenderInfo->VertexBuffers, RHICmdList, RenderInfo->CollisionVertexFactory, OutVerts);
 					}
 
 					RenderInfoPtr.store(RenderInfo, std::memory_order_release);

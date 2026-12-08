@@ -13,6 +13,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "Model.h"
+#include "ModelVertexBuffers.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -255,7 +256,7 @@ public:
 				VertexBuffer->Buffers.StaticMeshVertexBuffer.UpdateRHI(RHICmdList);
 			}
 		});
-		InComponent->GetModel()->VertexBuffer.Buffers.InitModelVF(&VertexFactory);
+		InitModelVF(InComponent->GetModel()->VertexBuffer.Buffers, &VertexFactory);
 
 		OverrideOwnerName(NAME_BSP);
 		const TIndirectArray<FModelElement>& SourceElements = Component->GetElements();

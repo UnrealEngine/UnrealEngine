@@ -676,7 +676,7 @@ FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy(
 				const FName OwnerName = NAME_None;
 #endif
 
-				VertexBuffers.InitFromDynamicVertex(&VertexFactory, Vertices);
+				InitFromDynamicVertex(VertexBuffers, &VertexFactory, Vertices);
 				BeginInitResource(OwnerName, &VertexBuffers.PositionVertexBuffer);
 				BeginInitResource(OwnerName, &VertexBuffers.StaticMeshVertexBuffer);
 				BeginInitResource(OwnerName, &VertexBuffers.ColorVertexBuffer);

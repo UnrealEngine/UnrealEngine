@@ -68,7 +68,7 @@ public:
 			IndexBuffer.Indices[TriIdx * 3 + 2] = TriIdx * 3 + 2;
 		}
 
-		VertexBuffers.InitFromDynamicVertex(&VertexFactory, Vertices);
+		InitFromDynamicVertex(VertexBuffers, &VertexFactory, Vertices);
 
 		// Enqueue initialization of render resource
 		BeginInitResource(&VertexBuffers.PositionVertexBuffer);

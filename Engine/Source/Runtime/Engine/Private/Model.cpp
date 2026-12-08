@@ -11,6 +11,7 @@
 #include "EngineUtils.h"
 #include "Engine/Polys.h"
 #include "Hash/Blake3.h"
+#include "ModelVertexBuffers.h"
 #include "StaticLighting.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/ObjectSaveContext.h"
@@ -918,7 +919,7 @@ void UModel::UpdateVertices()
 			check(NumVertices == VertexBuffer.Vertices.Num());	
 		}
 #endif
-		VertexBuffer.Buffers.InitModelBuffers(VertexBuffer.Vertices);
+		InitModelBuffers(VertexBuffer.Buffers, VertexBuffer.Vertices);
 		
 		//  Empty this if we have cooked data and thus won't need it later to generate collision
 		// data etc

@@ -72,7 +72,7 @@ public:
 		BuildConeVerts(HeadAngle, HeadAngle, -HeadLength, TotalLength, 32, OutVerts, IndexBuffer.Indices);
 		BuildCylinderVerts(ShaftCenter, FVector(0,0,1), FVector(0,1,0), FVector(1,0,0), ShaftRadius, 0.5f * ShaftLength, 16, OutVerts, IndexBuffer.Indices);
 
-		VertexBuffers.InitFromDynamicVertex(&VertexFactory, OutVerts);
+		InitFromDynamicVertex(VertexBuffers, &VertexFactory, OutVerts);
 
 		// Enqueue initialization of render resource
 		BeginInitResource(&IndexBuffer);

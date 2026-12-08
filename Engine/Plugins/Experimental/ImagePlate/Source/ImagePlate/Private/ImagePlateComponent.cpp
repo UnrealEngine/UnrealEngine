@@ -130,7 +130,7 @@ namespace
 			Vertices[2].TextureCoordinate[0] = FVector2f(1,0);
 			Vertices[3].TextureCoordinate[0] = FVector2f(1,1);
 
-			VertexBuffers.InitFromDynamicVertex(RHICmdList, &VertexFactory, Vertices);
+			InitFromDynamicVertex(VertexBuffers, RHICmdList, &VertexFactory, Vertices);
 
 			IndexBuffer.Indices.Empty(6);
 			IndexBuffer.Indices.AddUninitialized(6);

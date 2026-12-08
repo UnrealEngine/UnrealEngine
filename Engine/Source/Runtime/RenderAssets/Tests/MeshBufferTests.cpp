@@ -2,14 +2,18 @@
 
 #if WITH_LOW_LEVEL_TESTS
 
+#include "Components.h"
 #include "CoreTypes.h"
 #include "RawIndexBuffer.h"
 #include "Rendering/ColorVertexBuffer.h"
 #include "Rendering/PositionVertexBuffer.h"
 #include "Rendering/StaticMeshVertexBuffer.h"
+#include "Rendering/StaticMeshVertexBuffers.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "StaticMeshSection.h"
 #include "TestHarness.h"
+#include "UObject/RenderingObjectVersion.h"
 
 namespace UE::RenderAssets::Tests
 {
@@ -139,6 +143,84 @@ TEST_CASE("RenderAssets::MeshBuffers::A static mesh vertex buffer serializes unc
 	CHECK(Loaded.GetVertexUV(0, 0) == FVector2f(0.5f, 1.0f));
 	Buffer.CleanUp();
 	Loaded.CleanUp();
+}
+
+TEST_CASE("RenderAssets::MeshBuffers::A static mesh section serializes unchanged", "[RenderAssets][MeshBuffers]")
+{
+	FStaticMeshSection Section;
+	Section.MaterialIndex = 2;
+	Section.FirstIndex = 3;
+	Section.NumTriangles = 4;
+	Section.MinVertexIndex = 5;
+	Section.MaxVertexIndex = 6;
+	Section.bEnableCollision = true;
+	Section.bCastShadow = false;
+	Section.bForceOpaque = true;
+	Section.bVisibleInRayTracing = false;
+	Section.bAffectDistanceFieldLighting = true;
+#if WITH_EDITORONLY_DATA
+	Section.UVDensities[0] = 1.0f;
+	Section.Weights[0] = 2.0f;
+#endif
+
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	Writer << Section;
+
+	// The indices and ranges, then bEnableCollision, bCastShadow and bForceOpaque, the editor-only UV densities and
+	// weights (interleaved per texture coordinate), then bVisibleInRayTracing and bAffectDistanceFieldLighting
+	TArray<uint8> Expected = {
+		2, 0, 0, 0,
+		3, 0, 0, 0,
+		4, 0, 0, 0,
+		5, 0, 0, 0,
+		6, 0, 0, 0,
+		1, 0, 0, 0,
+		0, 0, 0, 0,
+		1, 0, 0, 0 };
+#if WITH_EDITORONLY_DATA
+	Expected.Append({ 0, 0, 128, 63, 0, 0, 0, 64 });
+	Expected.AddZeroed((MAX_STATIC_TEXCOORDS - 1) * 8);
+#endif
+	Expected.Append({
+		0, 0, 0, 0,
+		1, 0, 0, 0 });
+	REQUIRE(Bytes == Expected);
+
+	FStaticMeshSection Loaded;
+	FMemoryReader Reader(Bytes);
+	Reader.SetCustomVersion(FRenderingObjectVersion::GUID, FRenderingObjectVersion::LatestVersion, TEXT("Dev-Rendering"));
+	Reader << Loaded;
+	CHECK(Loaded.MaterialIndex == 2);
+	CHECK(Loaded.MaxVertexIndex == 6);
+	CHECK(Loaded.bEnableCollision);
+	CHECK(!Loaded.bCastShadow);
+	CHECK(Loaded.bForceOpaque);
+	CHECK(!Loaded.bVisibleInRayTracing);
+	CHECK(Loaded.bAffectDistanceFieldLighting);
+	CHECK(Reader.Tell() == Bytes.Num());
+}
+
+TEST_CASE("RenderAssets::MeshBuffers::InitComponentVF binds the three vertex buffers", "[RenderAssets][MeshBuffers]")
+{
+	// One vertex with two texture coordinates and a color, so each buffer binds itself rather than a default
+	FStaticMeshVertexBuffers Buffers;
+	Buffers.PositionVertexBuffer.Init(TArray<FVector3f>{ FVector3f(0, 0, 0) });
+	Buffers.StaticMeshVertexBuffer.Init(1, 2);
+	Buffers.ColorVertexBuffer.InitFromColorArray({ FColor(1, 2, 3, 4) });
+	FStaticMeshDataType Data;
+	Buffers.InitComponentVF(nullptr, 1, false, Data);
+	CHECK(Data.PositionComponent.VertexBuffer == &Buffers.PositionVertexBuffer);
+	CHECK(Data.ColorComponent.VertexBuffer == &Buffers.ColorVertexBuffer);
+	CHECK(Data.LightMapCoordinateIndex == 1);
+
+	// With an override, the default color buffer is bound in place of the mesh's own colors
+	FStaticMeshDataType OverrideData;
+	Buffers.InitComponentVF(nullptr, 0, true, OverrideData);
+	CHECK(OverrideData.ColorComponent.VertexBuffer != &Buffers.ColorVertexBuffer);
+	Buffers.PositionVertexBuffer.CleanUp();
+	Buffers.StaticMeshVertexBuffer.CleanUp();
+	Buffers.ColorVertexBuffer.CleanUp();
 }
 
 } // namespace UE::RenderAssets::Tests

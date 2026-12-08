@@ -172,7 +172,7 @@ public:
 				}
 			}
 
-			VertexBuffers.InitFromDynamicVertex(&VertexFactory, OutVerts);
+			InitFromDynamicVertex(VertexBuffers, &VertexFactory, OutVerts);
 		}
 #endif
 	}

@@ -131,7 +131,7 @@ public:
 				// Copy index buffer
 				NewSection->IndexBuffer.Indices = SrcSection.ProcIndexBuffer;
 
-				NewSection->VertexBuffers.InitFromDynamicVertex(&NewSection->VertexFactory, Vertices, 4);
+				InitFromDynamicVertex(NewSection->VertexBuffers, &NewSection->VertexFactory, Vertices, 4);
 
 				// Enqueue initialization of render resource
 				BeginInitResource(&NewSection->VertexBuffers.PositionVertexBuffer);

@@ -2263,7 +2263,7 @@ FNavMeshSceneProxy::FNavMeshSceneProxy(const UPrimitiveComponent* InComponent, F
 
 	if (Vertices.Num())
 	{
-		VertexBuffers.InitFromDynamicVertex(&VertexFactory, Vertices);
+		InitFromDynamicVertex(VertexBuffers, &VertexFactory, Vertices);
 	}
 	if (IndexBuffer.Indices.Num())
 	{
