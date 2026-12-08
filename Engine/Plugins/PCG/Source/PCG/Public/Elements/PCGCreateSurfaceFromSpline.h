@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGSettings.h"
+#include "Helpers/PCGSplineInteriorSurface.h"
 
 #include "PCGCreateSurfaceFromSpline.generated.h"
 
@@ -18,6 +19,8 @@ class UPCGCreateSurfaceFromSplineSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	UPCGCreateSurfaceFromSplineSettings();
+
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("CreateSurfaceFromSpline")); }
@@ -33,6 +36,11 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
+
+public:
+	/** Determines how the height of the surface is computed from the spline. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	EPCGSplineInteriorSurfaceProjectionMethod ProjectionMethod = EPCGSplineInteriorSurfaceProjectionMethod::InverseDistanceWeighting;
 
 #if WITH_EDITORONLY_DATA
 public:

@@ -5,10 +5,19 @@
 #include "PCGContext.h"
 #include "Data/PCGSplineData.h"
 #include "Data/PCGSplineInteriorSurfaceData.h"
+#include "Helpers/PCGHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreateSurfaceFromSpline)
 
 #define LOCTEXT_NAMESPACE "PCGCreateSurfaceFromSplineElement"
+
+UPCGCreateSurfaceFromSplineSettings::UPCGCreateSurfaceFromSplineSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		ProjectionMethod = EPCGSplineInteriorSurfaceProjectionMethod::MeanValueCoordinates;
+	}
+}
 
 #if WITH_EDITOR
 FText UPCGCreateSurfaceFromSplineSettings::GetNodeTooltipText() const
@@ -66,7 +75,7 @@ bool FPCGCreateSurfaceFromSplineElement::ExecuteInternal(FPCGContext* Context) c
 		}
 
 		UPCGSplineInteriorSurfaceData* SurfaceData = FPCGContext::NewObject_AnyThread<UPCGSplineInteriorSurfaceData>(Context);
-		SurfaceData->Initialize(Context, SplineData);
+		SurfaceData->Initialize(Context, SplineData, Settings->ProjectionMethod);
 
 		FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
 		Output.Data = SurfaceData;

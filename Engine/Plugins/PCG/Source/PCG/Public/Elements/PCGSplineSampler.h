@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGSettings.h"
+#include "Helpers/PCGSplineInteriorSurface.h"
 
 #include "Polygon2.h"
 #include "Curves/CurveFloat.h"
@@ -138,6 +139,10 @@ struct FPCGSplineSamplerParams
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Dimension==EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
 	bool bProjectOntoSurface = false;
 
+	/** Determines how the surface given by the spline boundary is computed. The interior orientation and the density falloff also rely on this surface, even when the sample points are not projected onto it. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Dimension==EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
+	EPCGSplineInteriorSurfaceProjectionMethod InteriorSurfaceProjectionMethod = EPCGSplineInteriorSurfaceProjectionMethod::InverseDistanceWeighting;
+
 	// TODO: DirtyCache for OnDependencyChanged when this float curve is an external asset
 	/** Defines the density for each sample based on its distance from the spline. X axis is normalized distance to boundary (0-1), Y axis is density value. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_OverridableChildProperties="ExternalCurve", EditCondition = "Dimension==EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
@@ -256,9 +261,6 @@ namespace PCGSplineSamplerHelpers
 	 * Tests if a point lies inside the given polygon. Polygon MUST be CounterClockwise otherwise the result will be incorrect.
 	 */
 	bool PointInsidePolygon2D(const UE::Geometry::FPolygon2d& PolygonPoints, const FVector2D& Point);
-
-	/** Projects a point in space onto the approximated surface defined by a closed spline. Returns the height of the point after projection. */
-	FVector::FReal ProjectOntoSplineInteriorSurface(const TArray<FVector>& SplinePoints, const FVector& PointToProject);
 }
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))

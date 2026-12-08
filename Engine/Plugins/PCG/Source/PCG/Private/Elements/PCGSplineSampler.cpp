@@ -18,6 +18,8 @@
 #include "Components/SplineComponent.h"
 #include "Voronoi/Voronoi.h"
 
+#include <atomic>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplineSampler)
 
 #define LOCTEXT_NAMESPACE "PCGSplineSamplerElement"
@@ -100,38 +102,6 @@ namespace PCGSplineSamplerHelpers
 		}
 
 		return InPolygon.Contains(Point);
-	}
-
-	/** Projects a point in space onto the approximated surface defined by a closed spline. */
-	FVector::FReal ProjectOntoSplineInteriorSurface(const TArray<FVector>& SplinePoints, const FVector& PointToProject)
-	{
-		// Compute average Z value weighted by 1 / Distance^2
-		FVector::FReal SumZ = 0.f;
-		FVector::FReal SumWeights = 0.f;
-
-		for (int32 PointIndex = 0; PointIndex < SplinePoints.Num(); ++PointIndex)
-		{
-			const FVector& Point = SplinePoints[PointIndex];
-			// TODO: It would be more accurate to use distance to the polyline instead of distance to the polyline points,
-			// however it would also be much more expensive. Perhaps worth investigating when Params.bTreatSplineAsPolyline is true.
-			const FVector::FReal DistanceSquared = FVector::DistSquaredXY(PointToProject, Point); 
-
-			// If sample point overlaps exactly with a border point, then that must be the height.
-			if (FMath::IsNearlyZero(DistanceSquared))
-			{
-				return Point.Z;
-			}
-
-			// TODO[UE-205462]: It would be ideal to find a better constraint than inverse squared distance, which produces boundary artifacts for undersampled splines.
-			const FVector::FReal Weight = 1.f / DistanceSquared;
-
-			SumWeights += Weight;
-			SumZ += Point.Z * Weight;
-		}
-
-		// If the weights sum to zero then there were no points to sample, and therefore nothing to project to.
-		// TODO: This is not robust for interior points which are enormously far away from the spline and could collapse to 0 incorrectly.
-		return FMath::IsNearlyZero(SumWeights) ? 0.0 : SumZ / SumWeights;
 	}
 
 	struct FSamplerResult
@@ -965,6 +935,18 @@ namespace PCGSplineSamplerHelpers
 			PolygonFromSpline.Reverse();
 		}
 
+		// Surface spanning the border samples, built once for all the sample points.
+		FPCGSplineInteriorSurface InteriorSurface;
+		if (bProjectOntoSurface)
+		{
+			InteriorSurface.Initialize(SplineSamplePoints, Params.InteriorSurfaceProjectionMethod);
+
+			if (InteriorSurface.GetMethod() != Params.InteriorSurfaceProjectionMethod)
+			{
+				EmitLog(LOCTEXT("MinimalSurfaceNotSolved", "The minimal surface of the spline interior could not be solved, mean value coordinates are used instead. This happens when the spline is close to vertical in places, or too thin."), /*bError=*/false);
+			}
+		}
+
 		TArray<TTuple<FVector2D, FVector2D>> MedialAxisEdges;
 		FVector2D Centroid;
 
@@ -1085,25 +1067,64 @@ namespace PCGSplineSamplerHelpers
 		const int32 NumIterationsPerDispatch = NumIterations / NumDispatch;
 		const FBox GeneratedPointBounds = FBox(-FVector::OneVector * Params.InteriorSampleSpacing / 2.0f, FVector::OneVector * Params.InteriorSampleSpacing / 2.0f);
 
+		// Rows to sample, in the order their points are output. There are none without a positive spacing.
+		const bool bHasRows = Params.InteriorSampleSpacing > 0.0f;
+
+		TArray<FVector::FReal> RowYs;
+		RowYs.Reserve(FMath::Max(NumIterations, 0) + NumDispatch);
+
+		if (bHasRows && Params.InteriorSurfaceProjectionMethod == EPCGSplineInteriorSurfaceProjectionMethod::InverseDistanceWeighting)
+		{
+			// With inverse distance weighting, rows are split evenly between the dispatches, and each dispatch steps through its rows by adding
+			// the spacing over and over. Depending on rounding, a dispatch can step once too many and sample the first row of the next dispatch
+			// a second time. Existing graphs depend on these exact rows, so they are kept for this method.
+			for (int32 DispatchIndex = 0; DispatchIndex < NumDispatch; ++DispatchIndex)
+			{
+				const bool bIsLastIteration = (DispatchIndex == (NumDispatch - 1));
+				const int32 StartIterationIndex = DispatchIndex * NumIterationsPerDispatch;
+				const int32 EndIterationIndex = bIsLastIteration ? NumIterations : (StartIterationIndex + NumIterationsPerDispatch);
+
+				const FVector::FReal LocalMinY = MinY + StartIterationIndex * Params.InteriorSampleSpacing;
+				const FVector::FReal LocalMaxY = bIsLastIteration ? (MaxY + UE_KINDA_SMALL_NUMBER) : (MinY + EndIterationIndex * Params.InteriorSampleSpacing);
+
+				for (FVector::FReal Y = LocalMinY; Y < LocalMaxY; Y += Params.InteriorSampleSpacing)
+				{
+					RowYs.Add(Y);
+				}
+			}
+		}
+		else if (bHasRows)
+		{
+			// Every row is computed from its index, in double precision, so that the rows do not depend on how many tasks sample them.
+			const FVector::FReal RowSpacing = Params.InteriorSampleSpacing;
+			for (int32 RowIndex = 0; MinY + RowIndex * RowSpacing < MaxY + UE_KINDA_SMALL_NUMBER; ++RowIndex)
+			{
+				RowYs.Add(MinY + RowIndex * RowSpacing);
+			}
+		}
+
 		TArray<TArray<TTuple<FTransform, FVector, float>>> InteriorSplinePointData;
-		InteriorSplinePointData.SetNum(NumDispatch);
+		InteriorSplinePointData.SetNum(RowYs.Num());
 
 		const FTransform LineDataTransform = LineData->GetTransform();
 		bool bAnyRowFailedToSample = false;
 
+		// Rows take very different times depending on how much of the spline interior they cross, so each task takes the next row as it goes
+		// instead of being handed an equal share of the rows.
+		std::atomic<int32> NextRowIndex(0);
+
 		ParallelFor(NumDispatch, [&](int32 DispatchIndex)
 		{
 			LLM_SCOPE_BYTAG(PCG);
-			const bool bIsLastIteration = (DispatchIndex == (NumDispatch - 1));
-			const int32 StartIterationIndex = DispatchIndex * NumIterationsPerDispatch;
-			const int32 EndIterationIndex = bIsLastIteration ? NumIterations : (StartIterationIndex + NumIterationsPerDispatch);
-
-			const FVector::FReal LocalMinY = MinY + StartIterationIndex * Params.InteriorSampleSpacing;
-			const FVector::FReal LocalMaxY = bIsLastIteration ? (MaxY + UE_KINDA_SMALL_NUMBER) : (MinY + EndIterationIndex * Params.InteriorSampleSpacing);
 
 			// Point sampling
-			for (FVector::FReal Y = LocalMinY; Y < LocalMaxY; Y += Params.InteriorSampleSpacing)
+			for (int32 RowIndex = NextRowIndex++; RowIndex < RowYs.Num(); RowIndex = NextRowIndex++)
 			{
+				const FVector::FReal Y = RowYs[RowIndex];
+
+				// Filled locally then moved in place, so that tasks working on neighboring rows do not write next to each other.
+				TArray<TTuple<FTransform, FVector, float>> RowPointData;
+
 				const FVector2D RayMin(MinPoint.X - RayPadding, Y);
 				const FVector2D RayMax(MaxPoint.X + RayPadding, Y);
 
@@ -1119,6 +1140,9 @@ namespace PCGSplineSamplerHelpers
 
 				// TODO: async processing
 				// Each pair of intersections defines a range in which point samples may lie
+				TArray<TTuple<FVector::FReal, FVector::FReal>, TInlineAllocator<8>> SampleRanges;
+				int32 MaxNumRowPoints = 0;
+
 				for (int32 RangeIndex = 0; RangeIndex < Intersections.Num(); RangeIndex += 2)
 				{
 					const FVector::FReal MinX = FMath::CeilToDouble(Intersections[RangeIndex].X / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
@@ -1129,7 +1153,17 @@ namespace PCGSplineSamplerHelpers
 						continue;
 					}
 
-					InteriorSplinePointData[DispatchIndex].Reserve(2 + FMath::Max(MaxX - MinX, 0) / Params.InteriorSampleSpacing);
+					SampleRanges.Emplace(MinX, MaxX);
+					MaxNumRowPoints += 2 + FMath::FloorToInt32((MaxX - MinX) / Params.InteriorSampleSpacing);
+				}
+
+				// Reserved once for the whole row, since reserving for each range would reallocate the row every time.
+				RowPointData.Reserve(MaxNumRowPoints);
+
+				for (const TTuple<FVector::FReal, FVector::FReal>& SampleRange : SampleRanges)
+				{
+					const FVector::FReal MinX = SampleRange.Get<0>();
+					const FVector::FReal MaxX = SampleRange.Get<1>();
 
 					for (FVector::FReal X = MinX; X < MaxX + UE_KINDA_SMALL_NUMBER; X += Params.InteriorSampleSpacing)
 					{
@@ -1138,7 +1172,7 @@ namespace PCGSplineSamplerHelpers
 
 						if (bProjectOntoSurface)
 						{
-							SurfaceLocation.Z = ProjectOntoSplineInteriorSurface(SplineSamplePoints, SurfaceLocation);
+							SurfaceLocation.Z = InteriorSurface.GetHeight(SurfaceLocation);
 						}
 
 						// if bTreatAsPolyline, then we shouldnt use this, we should use nearest point on the polygon line segments
@@ -1242,9 +1276,11 @@ namespace PCGSplineSamplerHelpers
 							continue;
 						}
 						
-						InteriorSplinePointData[DispatchIndex].Emplace(TransformWS, PointLocationLS, Density);
+						RowPointData.Emplace(TransformWS, PointLocationLS, Density);
 					}
 				}
+
+				InteriorSplinePointData[RowIndex] = MoveTemp(RowPointData);
 			}
 		});
 
@@ -1254,16 +1290,18 @@ namespace PCGSplineSamplerHelpers
 		}
 
 		// Finally, gather the data and push to the points
+		TArray<int32> RowPointOffsets;
+		RowPointOffsets.Reserve(InteriorSplinePointData.Num());
+
 		int32 PointCount = 0;
 		for (const TArray<TTuple<FTransform, FVector, float>>& InteriorData : InteriorSplinePointData)
 		{
+			RowPointOffsets.Add(PointCount);
 			PointCount += InteriorData.Num();
 		}
 
 		const int32 Seed = Context ? Context->GetSeed() : PCGValueConstants::DefaultSeed;
-		int32 SampleIndex = 0;
 
-		// TODO: should we parallel for this too?
 		OutPointData->SetNumPoints(PointCount);
 		OutPointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::Density);
 
@@ -1274,19 +1312,27 @@ namespace PCGSplineSamplerHelpers
 				
 		FPCGPointValueRanges OutRanges(OutPointData, /*bAllocate=*/false);
 
-		int32 NumWritten = 0;
+		// Each row writes to its own range of points, so the rows are also written by tasks which take the next row as they go.
+		NextRowIndex = 0;
 
-		for (const TArray<TTuple<FTransform, FVector, float>>& InteriorData : InteriorSplinePointData)
+		ParallelFor(NumDispatch, [&](int32 DispatchIndex)
 		{
-			for (const TTuple<FTransform, FVector, float>& InteriorPoint : InteriorData)
+			for (int32 RowIndex = NextRowIndex++; RowIndex < RowYs.Num(); RowIndex = NextRowIndex++)
 			{
-				OutRanges.TransformRange[NumWritten] = InteriorPoint.Get<0>();
-				SetSeed(OutRanges.SeedRange[NumWritten], OutRanges.TransformRange[NumWritten], InteriorPoint.Get<1>(), Params, Seed, ++SampleIndex);
-				OutRanges.DensityRange[NumWritten] = InteriorPoint.Get<2>();
-				++NumWritten;
+				const TArray<TTuple<FTransform, FVector, float>>& InteriorData = InteriorSplinePointData[RowIndex];
+				for (int32 RowPointIndex = 0; RowPointIndex < InteriorData.Num(); ++RowPointIndex)
+				{
+					const TTuple<FTransform, FVector, float>& InteriorPoint = InteriorData[RowPointIndex];
+					const int32 PointIndex = RowPointOffsets[RowIndex] + RowPointIndex;
+
+					OutRanges.TransformRange[PointIndex] = InteriorPoint.Get<0>();
+
+					// Sample indices start at one.
+					SetSeed(OutRanges.SeedRange[PointIndex], OutRanges.TransformRange[PointIndex], InteriorPoint.Get<1>(), Params, Seed, PointIndex + 1);
+					OutRanges.DensityRange[PointIndex] = InteriorPoint.Get<2>();
+				}
 			}
-		}
-		check(NumWritten == PointCount);
+		});
 	}
 
 	const UPCGPolyLineData* GetPolyLineData(const UPCGSpatialData* InSpatialData)
@@ -1325,6 +1371,7 @@ UPCGSplineSamplerSettings::UPCGSplineSamplerSettings()
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
 		SamplerParams.PointSteepness = 1.0f;
+		SamplerParams.InteriorSurfaceProjectionMethod = EPCGSplineInteriorSurfaceProjectionMethod::MeanValueCoordinates;
 	}
 }
 
@@ -1469,7 +1516,7 @@ void UPCGSplineSamplerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 		UE_LOGF(LogPCG, Log, "Spline Sampler node migrated from an older version. Defaulting to 'Unbounded' to match previous behavior.");
 		SamplerParams.bUnbounded = true;
 	}
-	
+
 	Super::ApplyDeprecation(InOutNode);
 }
 
