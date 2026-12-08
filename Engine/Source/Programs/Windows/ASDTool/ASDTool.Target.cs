@@ -21,7 +21,7 @@ public class ASDToolTarget : TargetRules
 		// TCP port and log "Control listening on port". -trace / -tracefile / -tracehost are unaffected.
 		GlobalDefinitions.Add("UE_TRACE_ALLOW_TCP_CONTROL=0");
 
-		bool bDebugOrDevelopment = Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.Development;
+		bool bDebugOrDevelopment = Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.DebugGame || Target.Configuration == UnrealTargetConfiguration.Development;
 		bBuildWithEditorOnlyData = Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop) && bDebugOrDevelopment;
 
 		bCompileAgainstEngine = false;

@@ -19,6 +19,6 @@ public class NessCoreTestsTarget : TestTargetRules
 		// GlobalDefinitions.Add("WITH_CASE_PRESERVING_NAME=0");
 
 		bBuildWithEditorOnlyData = Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop)
-			&& (Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.Development);
+			&& (Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.DebugGame || Target.Configuration == UnrealTargetConfiguration.Development);
 	}
 }
