@@ -171,16 +171,13 @@ bool FTaskGraphProfilerManager::Tick(float DeltaTime)
 			TSharedPtr<FTabManager> TabManagerShared = TimingTabManager.Pin();
 			if (TasksProvider && TasksProvider->GetNumTasks() > 0 && TabManagerShared.IsValid())
 			{
-				TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-				if (!TimingView.IsValid())
-				{
-					return true;
-				}
-
 				bIsAvailable = true;
 
 				if (!TaskTimingSharedState.IsValid())
 				{
+					// The Timing view can be closed at this time (so this can be a null pointer). In this case,
+					// the shared state will attach to the Timing view later (when the Timing view is created).
+					TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
 					TaskTimingSharedState = MakeShared<FTaskTimingSharedState>(TimingView.Get());
 					IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, TaskTimingSharedState.Get());
 				}
