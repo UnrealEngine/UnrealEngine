@@ -27,6 +27,30 @@ namespace UE::AIAssistant
 
 class FAgentCreatedObjectTracker;
 
+/** What rolling back a failed tool call did, and what it could not account for. */
+struct FAgentToolCallRollback
+{
+	/**
+	 * One report per record: those an editor reset or a discarded capture
+	 * dropped first, in capture order, then the rest in restore order.
+	 */
+	TArray<FAgentRecordRestoreReport> Reports;
+
+	/**
+	 * The editor reset undo while one of the call's spans was running. That
+	 * cancels the span's transaction, so edits the span made afterwards were
+	 * never recorded and can still be in effect without a report.
+	 */
+	bool bEditorResetDuringCall = false;
+
+	/**
+	 * Why the editor discarded the call's capture before the call failed, such
+	 * as "the map is changing"; empty if it did not. Nothing was rolled back
+	 * then.
+	 */
+	FString CaptureDiscardedReason;
+};
+
 /**
  * Per-conversation undo for agent tool calls.
  *
@@ -94,11 +118,15 @@ public:
 	 * restore. Nothing is queued. Records for objects that a queued entry,
 	 * another capturing call, or work kept for good captured after this call
 	 * did are skipped, since restoring them would wipe that later edit.
+	 * Records an editor reset dropped while the call was capturing are kept
+	 * for good, and reported as such; so is everything a call recorded before
+	 * an editor lifecycle event discarded its capture.
 	 *
-	 * @param ToolCallId Call to roll back. No-op if it is not capturing.
-	 * @return One report per record, in restore order.
+	 * @param ToolCallId Call to roll back. No-op if it is not capturing and
+	 *        its capture was not discarded.
+	 * @return What the rollback did, and what it could not account for.
 	 */
-	TArray<FAgentRecordRestoreReport> AbortToolCall(const FString& ToolCallId);
+	FAgentToolCallRollback AbortToolCall(const FString& ToolCallId);
 
 	/**
 	 * Finish a call without restoring anything and without queueing an entry (a
@@ -251,6 +279,29 @@ private:
 		TSharedPtr<FAgentUndoRecordStore> Store;
 
 		TUniquePtr<FAgentCreatedObjectTracker> Tracker;
+
+		/**
+		 * Records an editor reset dropped from Store while the call was
+		 * capturing, kept so an abort can account for the changes it no longer
+		 * rolls back.
+		 */
+		TArray<FAgentUnrestoredRecord> KeptByEditorReset;
+
+		/** The editor reset undo while one of the call's spans was running. */
+		bool bEditorResetDuringCall = false;
+	};
+
+	/**
+	 * A call whose capture an editor lifecycle event discarded while it was
+	 * still running, kept until the call settles so an abort can say what was
+	 * not rolled back.
+	 */
+	struct FDiscardedToolCall
+	{
+		FString Reason;
+		TArray<FAgentUnrestoredRecord> KeptByEditorReset;
+		TArray<FAgentUnrestoredRecord> Discarded;
+		bool bEditorResetDuringCall = false;
 	};
 
 	/**
@@ -258,6 +309,18 @@ private:
 	 * back its record store, or null if it was not capturing.
 	 */
 	TSharedPtr<FAgentUndoRecordStore> CloseToolCall(const FString& ToolCallId);
+
+	/**
+	 * Close a running call's capture without restoring anything, keeping what
+	 * it recorded so the call's abort can still report it.
+	 *
+	 * @param ToolCallId Call to discard. No-op if it is not capturing.
+	 * @param Reason Why the capture is discarded, logged and reported to the abort.
+	 * @return The call's record store, or null if it was not capturing.
+	 */
+	TSharedPtr<FAgentUndoRecordStore> DiscardRunningCapture(
+		const FString& ToolCallId,
+		const FString& Reason);
 
 	/**
 	 * Whether a transaction is open on a buffer that is not one of ours. A
@@ -328,7 +391,11 @@ private:
 	 */
 	UTransactor* FindEditorsOwnBuffer() const;
 
-	/** Drop what a capturing call recorded and created so far, keeping those changes for good. Its later spans record into the emptied store. */
+	/**
+	 * Drop what a capturing call recorded and created so far, keeping those
+	 * changes for good and reporting them for the call's abort. Its later spans
+	 * record into the emptied store.
+	 */
 	void DropToolCallRecordsSoFar(const FString& ToolCallId);
 
 	void HandleObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstances);
@@ -340,6 +407,13 @@ private:
 
 	/** Calls still capturing, keyed by tool call id. */
 	TMap<FString, TUniquePtr<FToolCallCapture>> ToolCallCaptures;
+
+	/**
+	 * Calls whose capture was discarded before they settled, keyed by tool
+	 * call id; each entry goes when its call is finalized, aborted, discarded
+	 * or begun again.
+	 */
+	TMap<FString, FDiscardedToolCall> DiscardedToolCalls;
 
 	/** Committed entries, oldest first, across all conversations. */
 	TArray<TUniquePtr<FAgentUndoEntry>> Entries;

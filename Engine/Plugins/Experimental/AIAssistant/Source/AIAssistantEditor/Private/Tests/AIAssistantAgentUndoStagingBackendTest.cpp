@@ -1,11 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Components/SceneComponent.h"
 #include "Containers/Array.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/TransBuffer.h"
+#include "Editor/Transactor.h"
+#include "Internationalization/Text.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ObjectSaveContext.h"
@@ -42,9 +47,10 @@ namespace UE::AIAssistant
 				++Backend.CompleteCount;
 			}
 
-			virtual void Abort() override
+			virtual FString Abort() override
 			{
 				++Backend.AbortCount;
+				return Backend.AbortNote;
 			}
 
 		private:
@@ -108,6 +114,8 @@ namespace UE::AIAssistant
 		int32 BeginCount = 0;
 		int32 CompleteCount = 0;
 		int32 AbortCount = 0;
+		// What this backend's scopes tell the agent when aborted.
+		FString AbortNote;
 		int32 PendingFileDecisionCount = 0;
 		int32 ResetCount = 0;
 		TArray<FPendingFileMetadata> PendingFiles;
@@ -214,12 +222,25 @@ namespace UE::AIAssistant
 	// The editor's own transaction buffer, so a spec can tell whether a capture
 	// window's redirect is installed and whether it was put back.
 	UTransactor* OriginalTransBuffer = nullptr;
+	// What GEditor->Trans held before the spec put ScratchTransBuffer in its place.
+	UTransactor* EditorsOwnTransBuffer = nullptr;
+	// Stands in for the editor's own buffer during each spec. An editor reset inside a
+	// call's span is passed on to the editor's buffer, and on the real one it would clear
+	// the user's undo history.
+	TStrongObjectPtr<UTransBuffer> ScratchTransBuffer;
 	END_DEFINE_SPEC(FAIAssistantAgentUndoStagingBackendSpec)
 
 	void FAIAssistantAgentUndoStagingBackendSpec::Define()
 	{
 		BeforeEach([this]
 		{
+			EditorsOwnTransBuffer = GEditor ? GEditor->Trans.Get() : nullptr;
+			if (GEditor)
+			{
+				ScratchTransBuffer.Reset(NewObject<UTransBuffer>());
+				ScratchTransBuffer->Initialize(16 * 1024 * 1024);
+				GEditor->Trans = ScratchTransBuffer.Get();
+			}
 			OriginalTransBuffer = GEditor ? GEditor->Trans.Get() : nullptr;
 			Inner = MakeShared<FRecordingInnerBackend>();
 			Backend = MakeShared<FAgentUndoStagingBackend>(Inner);
@@ -240,8 +261,12 @@ namespace UE::AIAssistant
 			Object.Reset();
 			PackagedObject.Reset();
 			Package.Reset();
-			(void)TestTrue(
-				TEXT("NoOverrideLeaked"), GEditor && GEditor->Trans == OriginalTransBuffer);
+			TestTrue(TEXT("NoOverrideLeaked"), GEditor && GEditor->Trans == OriginalTransBuffer);
+			if (GEditor && ScratchTransBuffer)
+			{
+				GEditor->Trans = EditorsOwnTransBuffer;
+			}
+			ScratchTransBuffer.Reset();
 		});
 
 		It(TEXT("commits the window and completes the inner scope on Complete"), [this]
@@ -374,6 +399,405 @@ namespace UE::AIAssistant
 			Scope->Abort();
 
 			(void)TestEqual(TEXT("ChangeRolledBack"), Object->IntValue, 1);
+		});
+
+		Describe(TEXT("rollback note"), [this]
+		{
+			It(TEXT("tells the agent how many changes it undid and which objects it destroyed"),
+				[this]
+			{
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				UAIAssistantAgentUndoTestObject* Created = nullptr;
+				EditInSpan(*Scope, [this, &Created]
+				{
+					Object->Modify();
+					Object->IntValue = 42;
+					Created = NewObject<UAIAssistantAgentUndoTestObject>(
+						Package.Get(), NAME_None, RF_Transactional);
+				});
+				if (!TestNotNull(TEXT("Created"), Created) || !Created)
+				{
+					return;
+				}
+				const FString CreatedPath = Created->GetPathName();
+
+				const FString Note = Scope->Abort();
+
+				TestTrue(TEXT("CountsWhatWasUndone"), Note.Contains(TEXT("2 of 2")));
+				TestTrue(TEXT("NamesTheDestroyedObject"), Note.Contains(CreatedPath));
+			});
+
+			It(TEXT("names a created object by the path it had when it was destroyed"), [this]
+			{
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				UAIAssistantAgentUndoTestObject* Created = nullptr;
+				EditInSpan(*Scope, [this, &Created]
+				{
+					Created = NewObject<UAIAssistantAgentUndoTestObject>(
+						Package.Get(), TEXT("NamedAtCreation"), RF_Transactional);
+				});
+				if (!TestNotNull(TEXT("Created"), Created) || !Created)
+				{
+					return;
+				}
+				const FString PathAtCreation = Created->GetPathName();
+				EditInSpan(*Scope, [Created]
+				{
+					Created->Rename(TEXT("RenamedByTheCall"));
+				});
+				const FString PathWhenDestroyed = Created->GetPathName();
+
+				const FString Note = Scope->Abort();
+
+				TestTrue(TEXT("NamesTheCurrentPath"), Note.Contains(PathWhenDestroyed));
+				TestFalse(TEXT("OmitsThePathAtCreation"), Note.Contains(PathAtCreation));
+			});
+
+			It(TEXT("frees the names only of created objects moved out of their outer"), [this]
+			{
+				// A destroyed component, like a destroyed actor, keeps its name in its
+				// outer until garbage collection takes it.
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				UAIAssistantAgentUndoTestObject* CreatedObject = nullptr;
+				USceneComponent* CreatedComponent = nullptr;
+				EditInSpan(*Scope, [this, &CreatedObject, &CreatedComponent]
+				{
+					CreatedObject = NewObject<UAIAssistantAgentUndoTestObject>(
+						Package.Get(), NAME_None, RF_Transactional);
+					CreatedComponent = NewObject<USceneComponent>(
+						Package.Get(), NAME_None, RF_Transactional);
+				});
+				if (!TestNotNull(TEXT("CreatedObject"), CreatedObject)
+					|| !TestNotNull(TEXT("CreatedComponent"), CreatedComponent)
+					|| !CreatedObject
+					|| !CreatedComponent)
+				{
+					return;
+				}
+				const FString ObjectPath = CreatedObject->GetPathName();
+				const FString ComponentPath = CreatedComponent->GetPathName();
+
+				const FString Note = Scope->Abort();
+
+				TestTrue(
+					TEXT("ObjectNameFree"),
+					Note.Contains(TEXT("free to use again: ") + ObjectPath));
+				TestTrue(
+					TEXT("ComponentNameTaken"),
+					Note.Contains(TEXT("until garbage collection: ") + ComponentPath));
+				TestFalse(
+					TEXT("ComponentNameNotClaimedFree"),
+					Note.Contains(TEXT("free to use again: ") + ComponentPath));
+			});
+
+			It(TEXT("names only the created objects the agent can refer to on their own"), [this]
+			{
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				const FString CreatedPackageName = FString::Printf(
+					TEXT("/Temp/AgentUndoBackendSpecCreatedPackage_%s"),
+					*FGuid::NewGuid().ToString());
+				UAIAssistantAgentUndoTestObject* Standalone = nullptr;
+				UAIAssistantAgentUndoTestObject* Nested = nullptr;
+				UAIAssistantAgentUndoTestObject* InTransientPackage = nullptr;
+				UPackage* CreatedPackage = nullptr;
+				EditInSpan(*Scope,
+					[this, &CreatedPackageName, &Standalone, &Nested, &InTransientPackage,
+						&CreatedPackage]
+				{
+					Standalone = NewObject<UAIAssistantAgentUndoTestObject>(
+						Package.Get(), TEXT("StandaloneCreation"), RF_Transactional);
+					Nested = NewObject<UAIAssistantAgentUndoTestObject>(
+						Standalone, TEXT("NestedCreation"), RF_Transactional);
+					InTransientPackage = NewObject<UAIAssistantAgentUndoTestObject>(
+						GetTransientPackage(), NAME_None, RF_Transactional);
+					CreatedPackage = CreatePackage(*CreatedPackageName);
+					// As dirtying it inside a transaction does, which is what makes a
+					// call record a package it created.
+					CreatedPackage->SetFlags(RF_Transactional);
+				});
+				if (!TestNotNull(TEXT("Standalone"), Standalone)
+					|| !TestNotNull(TEXT("Nested"), Nested)
+					|| !TestNotNull(TEXT("InTransientPackage"), InTransientPackage)
+					|| !TestNotNull(TEXT("CreatedPackage"), CreatedPackage)
+					|| !Standalone
+					|| !Nested
+					|| !InTransientPackage
+					|| !CreatedPackage)
+				{
+					return;
+				}
+				const FString StandalonePath = Standalone->GetPathName();
+				const FString NestedPath = Nested->GetPathName();
+				const FString TransientPath = InTransientPackage->GetPathName();
+
+				const FString Note = Scope->Abort();
+
+				TestTrue(TEXT("NamesTheStandaloneCreation"), Note.Contains(StandalonePath));
+				TestFalse(TEXT("OmitsWhatGoesWithItsOuter"), Note.Contains(NestedPath));
+				TestFalse(TEXT("OmitsTheTransientPackage"), Note.Contains(TransientPath));
+				TestFalse(TEXT("OmitsTheCreatedPackage"), Note.Contains(CreatedPackageName));
+			});
+
+			It(TEXT("counts the changes an editor reset during the call kept"), [this]
+			{
+				AddExpectedError(
+					TEXT("cancelled the transaction this span opened"),
+					EAutomationExpectedErrorFlags::Contains,
+					1);
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				EditInSpan(*Scope, [this, &Scope]
+				{
+					Object->Modify();
+					Object->IntValue = 42;
+					if (UTransactor* CaptureBuffer = Scope->GetCaptureBuffer().Get())
+					{
+						CaptureBuffer->Reset(
+							FText::FromString(TEXT("AgentUndoStagingBackendSpec")));
+					}
+				});
+				EditInSpan(*Scope, [this]
+				{
+					PackagedObject->Modify();
+					PackagedObject->IntValue = 42;
+				});
+
+				const FString Note = Scope->Abort();
+
+				TestTrue(TEXT("CountsTheKeptChange"), Note.Contains(TEXT("1 of 2")));
+				TestTrue(
+					TEXT("NamesTheKeptObject"),
+					Note.Contains(TEXT("not rolled back: ") + Object->GetPathName()));
+				TestEqual(TEXT("KeptValue"), Object->IntValue, 42);
+				TestEqual(TEXT("RolledBackValue"), PackagedObject->IntValue, 1);
+			});
+
+			It(TEXT("warns that changes after an editor reset may not have been tracked"), [this]
+			{
+				AddExpectedError(
+					TEXT("cancelled the transaction this span opened"),
+					EAutomationExpectedErrorFlags::Contains,
+					1);
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				EditInSpan(*Scope, [this, &Scope]
+				{
+					if (UTransactor* CaptureBuffer = Scope->GetCaptureBuffer().Get())
+					{
+						CaptureBuffer->Reset(
+							FText::FromString(TEXT("AgentUndoStagingBackendSpec")));
+					}
+					Object->Modify();
+					Object->IntValue = 42;
+				});
+
+				const FString Note = Scope->Abort();
+
+				TestTrue(TEXT("Warned"), Note.Contains(TEXT("may not have been tracked")));
+				TestFalse(TEXT("ClaimsARollback"), Note.Contains(TEXT("rolled back its changes")));
+				TestEqual(TEXT("UntrackedValueKept"), Object->IntValue, 42);
+			});
+
+			It(TEXT("says nothing was rolled back once the editor discarded the call's capture"),
+				[this]
+			{
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				EditInSpan(*Scope, [this]
+				{
+					Object->Modify();
+					Object->IntValue = 42;
+				});
+				Backend->GetUndoManager().DropAll(TEXT("the map is changing"));
+
+				const FString Note = Scope->Abort();
+
+				TestTrue(
+					TEXT("SaysWhy"),
+					Note.Contains(TEXT("discarded the call's undo records first "
+						"(the map is changing)")));
+				TestFalse(TEXT("ClaimsARollback"), Note.Contains(TEXT("rolled back its changes")));
+				TestTrue(
+					TEXT("NamesTheObject"),
+					Note.Contains(TEXT("not rolled back: ") + Object->GetPathName()));
+				TestEqual(TEXT("ValueKept"), Object->IntValue, 42);
+			});
+
+			It(TEXT("explains a discarded capture even when the call had recorded nothing"), [this]
+			{
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				Backend->GetUndoManager().DropAll(TEXT("the map is changing"));
+
+				const FString Note = Scope->Abort();
+
+				TestTrue(
+					TEXT("SaysWhy"),
+					Note.Contains(TEXT("discarded the call's undo records first "
+						"(the map is changing)")));
+			});
+
+			It(TEXT("names a change it did not roll back and why"), [this]
+			{
+				TUniquePtr<IToolCallScope> FirstScope = BeginToolCall(TEXT("call-1"));
+				TUniquePtr<IToolCallScope> SecondScope = BeginToolCall(TEXT("call-2"));
+				if (!FirstScope || !SecondScope)
+				{
+					return;
+				}
+				// Already dirty, so neither call records the package itself.
+				Package->SetDirtyFlag(true);
+				EditInSpan(*FirstScope, [this]
+				{
+					PackagedObject->Modify();
+					PackagedObject->IntValue = 10;
+					Object->Modify();
+					Object->IntValue = 10;
+				});
+				EditInSpan(*SecondScope, [this]
+				{
+					PackagedObject->Modify();
+					PackagedObject->IntValue = 20;
+					Object->Modify();
+					Object->IntValue = 20;
+				});
+
+				// The second call still holds the objects, so the first one's
+				// rollback has to leave them as they are.
+				const FString Note = FirstScope->Abort();
+				SecondScope->Complete();
+				Package->SetDirtyFlag(false);
+
+				TestTrue(TEXT("CountsWhatWasUndone"), Note.Contains(TEXT("0 of 2")));
+				TestTrue(
+					TEXT("NamesTheObjectNotRolledBack"),
+					Note.Contains(TEXT("not rolled back: ") + PackagedObject->GetPathName()));
+				TestTrue(
+					TEXT("SaysWhy"), Note.Contains(TEXT("(a later tool call changed it too)")));
+				TestFalse(
+					TEXT("OmitsTheTransientPackage"), Note.Contains(Object->GetPathName()));
+			});
+
+			It(TEXT("leaves out a change it did not roll back inside an object the call created"),
+				[this]
+			{
+				TUniquePtr<IToolCallScope> FirstScope = BeginToolCall(TEXT("call-1"));
+				TUniquePtr<IToolCallScope> SecondScope = BeginToolCall(TEXT("call-2"));
+				if (!FirstScope || !SecondScope)
+				{
+					return;
+				}
+				const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+				const FString CreatedName = TEXT("OuterTheCallCreated_") + Suffix;
+				const FString NestedName = TEXT("NestedObject_") + Suffix;
+				UAIAssistantAgentUndoTestObject* Created = nullptr;
+				UAIAssistantAgentUndoTestObject* Nested = nullptr;
+				EditInSpan(*FirstScope, [this, &CreatedName, &NestedName, &Created, &Nested]
+				{
+					Created = NewObject<UAIAssistantAgentUndoTestObject>(
+						Package.Get(), *CreatedName, RF_Transactional);
+					Nested = NewObject<UAIAssistantAgentUndoTestObject>(
+						Created, *NestedName, RF_Transactional);
+				});
+				if (!TestNotNull(TEXT("Created"), Created)
+					|| !TestNotNull(TEXT("Nested"), Nested)
+					|| !Created
+					|| !Nested)
+				{
+					return;
+				}
+				EditInSpan(*SecondScope, [&Nested]
+				{
+					Nested->Modify();
+					Nested->IntValue = 20;
+				});
+
+				const FString Note = FirstScope->Abort();
+				SecondScope->Complete();
+				Package->SetDirtyFlag(false);
+
+				TestTrue(TEXT("NamesTheCreatedOuter"), Note.Contains(CreatedName));
+				TestFalse(TEXT("OmitsWhatIsInsideIt"), Note.Contains(NestedName));
+			});
+
+			It(TEXT("is empty when the call changed nothing"), [this]
+			{
+				Backend = MakeShared<FAgentUndoStagingBackend>(nullptr);
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+
+				TestTrue(TEXT("NoNote"), Scope->Abort().IsEmpty());
+			});
+
+			It(TEXT("tells the agent nothing was rolled back when the call ran without capture"),
+				[this]
+			{
+				AddExpectedMessage(TEXT("capture unavailable"),
+					EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+				// An open editor transaction is one reason a call cannot capture; the tool
+				// still runs, and what it changes stays changed.
+				GEditor->BeginTransaction(FText::FromString(TEXT("AgentUndoStagingBackendSpec")));
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				Object->Modify();
+				Object->IntValue = 42;
+				GEditor->EndTransaction();
+				if (!Scope)
+				{
+					return;
+				}
+
+				const FString Note = Scope->Abort();
+
+				TestTrue(TEXT("SaysWhy"), Note.Contains(TEXT("could not track its changes")));
+				TestTrue(TEXT("SaysNothingWasRolledBack"),
+					Note.Contains(TEXT("none of them were rolled back")));
+				TestEqual(TEXT("ValueKept"), Object->IntValue, 42);
+			});
+
+			It(TEXT("passes on the wrapped backend's note"), [this]
+			{
+				Inner->AbortNote = TEXT("The sandbox reverted 1 file.");
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+
+				TestTrue(
+					TEXT("InnerNoteIncluded"),
+					Scope->Abort().Contains(TEXT("The sandbox reverted 1 file.")));
+			});
 		});
 
 		It(TEXT("drops queues and forwards Reset"), [this]
