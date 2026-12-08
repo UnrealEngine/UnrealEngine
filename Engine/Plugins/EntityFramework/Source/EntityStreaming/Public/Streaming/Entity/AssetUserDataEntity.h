@@ -13,4 +13,15 @@ class UEntityStreamingAssetUserDataEntity : public UEntityStreamingAssetUserData
 public:
 	virtual TUniquePtr<IEntityInitializer> MakeEntityInitializer(const IEntityInitializer::FParams& InParams) const override;
 	virtual void PopulateLoadedEntities(FStreamingCellInstance& Cell, const UPackage* LoadedPackage) override;
+
+#if WITH_EDITOR
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+
+	/** External entity packages the cell list is compiled from, set when linking for a cook. */
+	TArray<FName> CookEntityPackages;
+#endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif // WITH_EDITORONLY_DATA
 };

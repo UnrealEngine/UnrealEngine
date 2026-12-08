@@ -67,6 +67,9 @@ public:
 			 * the entities above it, in canonical form (see ParseEntity). Empty when nothing filters it.
 			 */
 			TArray<FEntityStreamingFilterGroup> Filters;
+
+			/** Class path of this entity (used by incremental cook generation hashing to detect class changes on exports and imported outers). */
+			FTopLevelAssetPath Class;
 		};
 
 		/**
@@ -187,6 +190,8 @@ private:
 
 		/** The streaming filter groups of this entity and of every entity above it, in canonical form. */
 		TArray<FEntityStreamingFilterGroup> Filters;
+
+		FTopLevelAssetPath EntityClass;
 	};
 
 	struct FNodeState

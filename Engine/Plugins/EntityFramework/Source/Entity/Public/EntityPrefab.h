@@ -116,6 +116,7 @@ public:
 	// Add extra required flags for prefabs
 	ENTITY_API virtual EBlueprintCompileOptions GetDefaultCompileOptions() const override;
 	ENTITY_API virtual void PostLoad() override;
+	ENTITY_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 	ENTITY_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
 	ENTITY_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
 
@@ -139,6 +140,9 @@ private:
 
 	/** The value bIsConcreteAtLastSave had before the save in progress, put back if that save fails. */
 	TOptional<bool> IsConcreteBeforeSave;
+
+	/** External child entity packages captured in GeneratedClassPreSaveRoot() before DetachExternalPackage() runs during a cook save. */
+	TArray<FName> CookExternalEntityPackages;
 #endif // WITH_EDITOR
 
 };

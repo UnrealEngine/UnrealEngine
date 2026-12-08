@@ -335,6 +335,7 @@ int32 FGraphCompiler::FFrontEnd::ParseEntity(verse::entity* InEntity, int32 InPa
 
 	EntityDesc.EntityPackage = InEntity->GetPackage()->GetLoadedPath().GetPackageFName();
 	EntityDesc.EntityPath = FSoftObjectPath(InEntity);
+	EntityDesc.EntityClass = InEntity->GetClass()->GetClassPathName();
 	EntityDesc.ParentDescIndex = InParentDescIndex;
 
 	// The filter groups of the enclosing entities; the entity's own group is added below.
@@ -445,7 +446,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodes()
 				.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(EntityContainerDesc.EntityPath),
 				.bIsSpatial = false,
 				.StreamingDistance = StreamingDistance,
-				.Entities = { { EntityContainerDesc.EntityPackage, EntityContainerDesc.EntityPath, EntityContainerDesc.Assets, StreamingDistance, TArray<FEntityStreamingFilterGroup>() } },
+				.Entities = { { EntityContainerDesc.EntityPackage, EntityContainerDesc.EntityPath, EntityContainerDesc.Assets, StreamingDistance, TArray<FEntityStreamingFilterGroup>(), EntityContainerDesc.EntityClass } },
 			});
 
 		FCellNode& EntityContainerNode = CellNodes[EntityContainerNodeIndex];
@@ -494,7 +495,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 				.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(ChildEntityDesc.EntityPath),
 				.bIsSpatial = false,
 				.StreamingDistance = ChildEntityStreamingDistance,
-				.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters } },
+				.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters, ChildEntityDesc.EntityClass } },
 				.Prerequisites = { InParentState.EntityNodeIndex }
 			});
 
@@ -524,7 +525,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 					.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(ChildEntityDesc.EntityPath),
 					.bIsSpatial = false,
 					.StreamingDistance = ChildEntityStreamingDistance,
-					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters } },
+					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters, ChildEntityDesc.EntityClass } },
 					.Prerequisites = { InParentState.EntityNodeIndex }
 				});
 
@@ -548,7 +549,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 			else
 			{
 				// The child streams as part of this node, unless it has filters of its own: FProcSplitFilters then gives it its own cell.
-				EntityNode.InnerEntities.Add({ ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters });
+				EntityNode.InnerEntities.Add({ ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters, ChildEntityDesc.EntityClass });
 
 				const FNodeState SubNodeState = 
 				{
@@ -573,7 +574,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 					.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(ChildEntityDesc.EntityPath),
 					.bIsSpatial = true,
 					.StreamingDistance = ChildEntityStreamingDistance,
-					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters } },
+					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters, ChildEntityDesc.EntityClass } },
 					.Prerequisites = { InParentState.EntityNodeIndex }
 				});
 

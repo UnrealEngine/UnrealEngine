@@ -5,8 +5,11 @@
 #include "Entity.h"
 #include "Misc/StringOutputDevice.h"
 #if WITH_EDITOR
+#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Deque.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Handles.h"
 #include "Editor.h"
@@ -304,6 +307,37 @@ namespace EntityPrefabInternal
 				*Prefab.GetPathName(), *StrayObject->GetName(), *StrayObject->GetClass()->GetName(), GetStrayPackageObjectRepairHint());
 		}
 	}
+
+	static FName GetPackageOnDiskName(const UPackage* Package)
+	{
+		if (!Package)
+		{
+			return NAME_None;
+		}
+		return !Package->GetLoadedPath().IsEmpty()
+			? Package->GetLoadedPath().GetPackageFName()
+			: Package->GetFName();
+	}
+
+	static void CollectExternalChildEntityPackages(const verse::entity* CDOEntity, FName PrefabPackageName, TSet<FName>& OutExternalChildPackages)
+	{
+		ForEachObjectWithOuter(CDOEntity,
+			[&OutExternalChildPackages, PrefabPackageName](UObject* Object)
+			{
+				if (const verse::entity* OwnedEntity = Cast<verse::entity>(Object))
+				{
+					if (const UPackage* ExternalPackage = OwnedEntity->GetExternalPackage())
+					{
+						const FName ExternalPackageName = GetPackageOnDiskName(ExternalPackage);
+						if (!ExternalPackageName.IsNone() && ExternalPackageName != PrefabPackageName)
+						{
+							OutExternalChildPackages.Add(ExternalPackageName);
+						}
+					}
+				}
+				return true;
+			}, EGetObjectsFlags::IncludeNestedObjects, RF_MirroredGarbage);
+	}
 }
 
 void UEntityPrefab::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -469,6 +503,47 @@ void UEntityPrefab::PostLoad()
 	}
 }
 
+void UEntityPrefab::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		if (UPackage* PrefabPackage = GetPackage())
+		{
+			const FName PrefabPackageName = EntityPrefabInternal::GetPackageOnDiskName(PrefabPackage);
+
+			// External child entities of an OFPE prefab are saved under a folder named after the prefab package.
+			// Record a recursive AssetRegistryQuery on Load so adding/removing an external child entity invalidates
+			// this prefab and downstream packages that transitively depend on its class (e.g. maps and streaming cells).
+			FARFilter Filter;
+			Filter.bRecursivePaths = true;
+			Filter.bIncludeOnlyOnDiskAssets = true;
+			Filter.PackagePaths.Add(PrefabPackageName);
+			CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::AssetRegistryQuery(MoveTemp(Filter)));
+
+			// Record each external child entity package on Load so editing one invalidates this prefab and its dependents.
+			// During a cook save, GeneratedClassPreSaveRoot() detaches external packages before OnCookEvent() runs,
+			// so collect any still-attached packages as well as those captured in CookExternalEntityPackages.
+			TSet<FName> ExternalChildPackages(CookExternalEntityPackages);
+			if (GeneratedClass)
+			{
+				if (const verse::entity* CDOEntity = Cast<verse::entity>(GeneratedClass->GetDefaultObject(/*bCreateIfNeeded*/ false)))
+				{
+					EntityPrefabInternal::CollectExternalChildEntityPackages(CDOEntity, PrefabPackageName, ExternalChildPackages);
+				}
+			}
+
+			TArray<FName> SortedExternalChildPackages = ExternalChildPackages.Array();
+			SortedExternalChildPackages.Sort(FNameLexicalLess());
+			for (FName ExternalChildPackage : SortedExternalChildPackages)
+			{
+				CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(ExternalChildPackage));
+			}
+		}
+	}
+}
+
 void UEntityPrefab::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 {
 	// GIsEditor gates execution because the TEDS state is only populated in interactive
@@ -530,14 +605,28 @@ void UEntityPrefab::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 
 void UEntityPrefab::GeneratedClassPreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 {
+	CookExternalEntityPackages.Reset();
 	if (verse::entity* CDOEntity = Cast<verse::entity>(GeneratedClass->GetDefaultObject()))
 	{
+		if (ObjectSaveContext.IsCooking())
+		{
+			const FName PrefabPackageName = EntityPrefabInternal::GetPackageOnDiskName(GetPackage());
+
+			// Capture external child entity packages before PreSaveFromRoot() detaches them for cooking so OnCookEvent() can report them.
+			TSet<FName> ExternalChildPackages;
+			EntityPrefabInternal::CollectExternalChildEntityPackages(CDOEntity, PrefabPackageName, ExternalChildPackages);
+
+			CookExternalEntityPackages = ExternalChildPackages.Array();
+			CookExternalEntityPackages.Sort(FNameLexicalLess());
+		}
+
 		CDOEntity->PreSaveFromRoot(ObjectSaveContext);
-	}	
+	}
 }
 
 void UEntityPrefab::GeneratedClassPostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 {
+	CookExternalEntityPackages.Reset();
 	if (verse::entity* CDOEntity = Cast<verse::entity>(GeneratedClass->GetDefaultObject()))
 	{
 		CDOEntity->PostSaveFromRoot(ObjectSaveContext);

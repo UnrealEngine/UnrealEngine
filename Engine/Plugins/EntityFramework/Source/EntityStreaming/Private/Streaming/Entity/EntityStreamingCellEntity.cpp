@@ -7,6 +7,10 @@
 #include "EntityStreamingFwd.h"
 #include "EntityStreamingLog.h"
 #include "Entity.h"
+#if WITH_EDITOR
+#include "Algo/ForEach.h"
+#include "Cooker/CookDependency.h"
+#endif // WITH_EDITOR
 #include "Engine/Level.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/UObjectGlobals.h"
@@ -16,6 +20,162 @@ FEntityStreamingCellEntity::FEntityStreamingCellEntity(ULevel* InLevel)
 {}
 
 #if WITH_EDITOR
+FBlake3Hash FEntityStreamingCellEntity::ComputeCellPackageGenerationHash(const FGraphCompiler::FIntermediateGraphTree& InIGT, int32 InCellIndex)
+{
+	FBlake3 Hasher;
+	const uint32 Version = CellPackageGenerationVersion;
+	Hasher.Update(&Version, sizeof(Version));
+
+	auto HashEntities = [&Hasher](const TArray<FGraphCompiler::FCellNode::FEntity>& Entities)
+	{
+		TArray<FString> Keys;
+		Keys.Reserve(Entities.Num());
+		for (const FGraphCompiler::FCellNode::FEntity& Entity : Entities)
+		{
+			// Names are case insensitive and print with the spelling they were first created with in the process, which can differ between
+			// cooks (a map name typed on the command line). Hash them lower case so that such a difference does not recook the cell.
+			Keys.Add((Entity.Path.ToString() + TEXT("|") + Entity.Package.ToString() + TEXT("|") + Entity.Class.ToString()).ToLower());
+		}
+		Keys.Sort();
+
+		const int32 NumKeys = Keys.Num();
+		Hasher.Update(&NumKeys, sizeof(NumKeys));
+		for (const FString& Key : Keys)
+		{
+			Hasher.Update(*Key, (Key.Len() + 1) * sizeof(TCHAR));
+		}
+	};
+	HashEntities(InIGT[InCellIndex].Entities);
+	HashEntities(InIGT[InCellIndex].InnerEntities);
+
+	struct FPrerequisiteEntityInfo
+	{
+		FGuid CellGuid;
+		FTopLevelAssetPath Class;
+	};
+
+	TArray<FGuid> PrerequisiteGuids;
+	TMap<FString, FPrerequisiteEntityInfo> PrerequisiteEntities;
+	TSet<int32> Visited;
+	TArray<int32> Stack = InIGT[InCellIndex].Prerequisites;
+	while (!Stack.IsEmpty())
+	{
+		const int32 PrerequisiteIndex = Stack.Pop(EAllowShrinking::No);
+		bool bAlreadyVisited = false;
+		Visited.Add(PrerequisiteIndex, &bAlreadyVisited);
+		if (!bAlreadyVisited)
+		{
+			const FGraphCompiler::FCellNode& PrerequisiteCell = InIGT[PrerequisiteIndex];
+			PrerequisiteGuids.Add(PrerequisiteCell.Guid);
+
+			for (const FGraphCompiler::FCellNode::FEntity& Entity : PrerequisiteCell.Entities)
+			{
+				PrerequisiteEntities.Add(Entity.Path.ToString().ToLower(), { PrerequisiteCell.Guid, Entity.Class });
+			}
+			for (const FGraphCompiler::FCellNode::FEntity& InnerEntity : PrerequisiteCell.InnerEntities)
+			{
+				PrerequisiteEntities.Add(InnerEntity.Path.ToString().ToLower(), { PrerequisiteCell.Guid, InnerEntity.Class });
+			}
+
+			Stack.Append(PrerequisiteCell.Prerequisites);
+		}
+	}
+	PrerequisiteGuids.Sort();
+	const int32 NumPrerequisiteGuids = PrerequisiteGuids.Num();
+	Hasher.Update(&NumPrerequisiteGuids, sizeof(NumPrerequisiteGuids));
+	for (const FGuid& PrerequisiteGuid : PrerequisiteGuids)
+	{
+		Hasher.Update(&PrerequisiteGuid, sizeof(PrerequisiteGuid));
+	}
+
+	// Each root entity's outer chain is imported from the prerequisite cell that owns each ancestor entity.
+	// An import stores the outer's owning cell package and class, neither of which is covered by PrerequisiteCell.Guid
+	// for inner entities (or class changes on existing entities). Hash the owning cell Guid and class of each imported
+	// ancestor; unrelated entities in a prerequisite cell do not affect the hash.
+	TArray<FString> ImportedOuterKeys;
+	TSet<FString> VisitedAncestorPaths;
+	for (const FGraphCompiler::FCellNode::FEntity& Entity : InIGT[InCellIndex].Entities)
+	{
+		FString AncestorPath = Entity.Path.ToString().ToLower();
+		int32 LastDotIndex = INDEX_NONE;
+		while (AncestorPath.FindLastChar(TEXT('.'), LastDotIndex))
+		{
+			AncestorPath.LeftInline(LastDotIndex, EAllowShrinking::No);
+			bool bAlreadyVisitedAncestor = false;
+			VisitedAncestorPaths.Add(AncestorPath, &bAlreadyVisitedAncestor);
+			if (bAlreadyVisitedAncestor)
+			{
+				break;
+			}
+			if (const FPrerequisiteEntityInfo* OwnerInfo = PrerequisiteEntities.Find(AncestorPath))
+			{
+				ImportedOuterKeys.Add(
+					AncestorPath + TEXT("|")
+					+ OwnerInfo->CellGuid.ToString(EGuidFormats::Digits).ToLower() + TEXT("|")
+					+ OwnerInfo->Class.ToString().ToLower());
+			}
+		}
+	}
+	ImportedOuterKeys.Sort();
+	const int32 NumImportedOuterKeys = ImportedOuterKeys.Num();
+	Hasher.Update(&NumImportedOuterKeys, sizeof(NumImportedOuterKeys));
+	for (const FString& Key : ImportedOuterKeys)
+	{
+		Hasher.Update(*Key, (Key.Len() + 1) * sizeof(TCHAR));
+	}
+
+	return Hasher.Finalize();
+}
+
+TArray<FName> FEntityStreamingCellEntity::GetCellEntityPackages(const FGraphCompiler::FCellNode& InCellNode, FName InMapPackageName)
+{
+	TSet<FName> EntityPackages;
+	auto AddEntity = [&EntityPackages, InMapPackageName](const FGraphCompiler::FCellNode::FEntity& Entity)
+	{
+		// An entity package created while loading (an inherited entity not saved yet) has no loaded path, hence no name and nothing on disk to depend on.
+		if (Entity.Package != InMapPackageName && !Entity.Package.IsNone())
+		{
+			EntityPackages.Add(Entity.Package);
+		}
+	};
+	Algo::ForEach(InCellNode.Entities, AddEntity);
+	Algo::ForEach(InCellNode.InnerEntities, AddEntity);
+
+	TArray<FName> SortedEntityPackages = EntityPackages.Array();
+	SortedEntityPackages.Sort(FNameLexicalLess());
+	return SortedEntityPackages;
+}
+
+TArray<FAssetDependency> FEntityStreamingCellEntity::GetCellPackageDependencies(const FGraphCompiler::FCellNode& InCellNode, FName InMapPackageName)
+{
+	return GetCellPackageDependencies(GetCellEntityPackages(InCellNode, InMapPackageName));
+}
+
+TArray<FAssetDependency> FEntityStreamingCellEntity::GetCellPackageDependencies(TConstArrayView<FName> InEntityPackages)
+{
+	// Same properties as World Partition cells: not a runtime dependency, but its own runtime dependencies are.
+	// The map is not listed for that reason: its runtime dependencies are not those of the cell. See PopulateGeneratedPackage().
+	TArray<FAssetDependency> PackageDependencies;
+	PackageDependencies.Reserve(InEntityPackages.Num());
+	for (FName EntityPackage : InEntityPackages)
+	{
+		PackageDependencies.Add(FAssetDependency::PackageDependency(EntityPackage,
+			UE::AssetRegistry::EDependencyProperty::Hard | UE::AssetRegistry::EDependencyProperty::Build));
+	}
+	return PackageDependencies;
+}
+
+FName FEntityStreamingCellEntity::GetPackageOnDiskName(const UPackage* InPackage)
+{
+	if (!InPackage)
+	{
+		return NAME_None;
+	}
+	return !InPackage->GetLoadedPath().IsEmpty()
+		? InPackage->GetLoadedPath().GetPackageFName()
+		: InPackage->GetFName();
+}
+
 UEntityStreamingAssetUserData* FEntityStreamingCellEntity::Link(const FGraphCompiler::FIntermediateGraphTree& InIGT, EStreamingGenerationType InType)
 {
 	UEntityStreamingAssetUserDataEntity* EntityStreamingAssetUserData = nullptr;
@@ -103,6 +263,26 @@ UEntityStreamingAssetUserData* FEntityStreamingCellEntity::Link(const FGraphComp
 				}
 			}
 		}
+		else
+		{
+			// Reported on the map package by the asset user data, see UEntityStreamingAssetUserDataEntity::OnCookEvent().
+			const FName LevelPackageName = GetPackageOnDiskName(Level->GetPackage());
+			TSet<FName> EntityPackages;
+			auto AddEntity = [&EntityPackages, LevelPackageName](const FGraphCompiler::FCellNode::FEntity& Entity)
+			{
+				if (Entity.Package != LevelPackageName && !Entity.Package.IsNone())
+				{
+					EntityPackages.Add(Entity.Package);
+				}
+			};
+			for (const FGraphCompiler::FCellNode& CellNode : IGT)
+			{
+				Algo::ForEach(CellNode.Entities, AddEntity);
+				Algo::ForEach(CellNode.InnerEntities, AddEntity);
+			}
+			EntityStreamingAssetUserData->CookEntityPackages = EntityPackages.Array();
+			EntityStreamingAssetUserData->CookEntityPackages.Sort(FNameLexicalLess());
+		}
 
 		Level->AddAssetUserData(EntityStreamingAssetUserData);
 	}
@@ -127,27 +307,39 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FEntityStreamingCellEntity::GetG
 	// Reserve space for entity cells
 	GeneratedPackages.Reserve(IGT.Num());
 
-	auto CreatedGeneratedCellPackage = [&GeneratedPackages, &OwnerPackage](const FGuid& CellGuid) -> UPackage*
+	auto CreatedGeneratedCellPackage = [this, &GeneratedPackages, &OwnerPackage](int32 CellIndex) -> UPackage*
 	{
+		const FGraphCompiler::FCellNode& CellNode = IGT[CellIndex];
+
 		ICookPackageSplitter::FGeneratedPackage GeneratedPackage;
 		GeneratedPackage.GeneratedRootPath = OwnerPackage->GetName();
-		GeneratedPackage.RelativePath = CellGuid.ToString(EGuidFormats::Base36Encoded);
+		GeneratedPackage.RelativePath = CellNode.Guid.ToString(EGuidFormats::Base36Encoded);
 		GeneratedPackage.SetCreateAsMap(false);
+
+		// The cooker hashes GenerationHash and the saved hash of each PackageDependencies entry, in this order, into the cell package hash.
+		// Incremental cooks recook the cell when that hash changes. Legacy iterative cooks are deprecated and do not skip OFPE cells
+		// (external entity packages are not in NeverCookPackageList).
+		TArray<FName> EntityPackages = GetCellEntityPackages(CellNode, GetPackageOnDiskName(OwnerPackage));
+		GeneratedPackage.PackageDependencies = GetCellPackageDependencies(EntityPackages);
+		GeneratedPackage.GenerationHash = ComputeCellPackageGenerationHash(IGT, CellIndex);
+
 		GeneratedPackages.Add(GeneratedPackage);
 
 		const FString GeneratedPackageName = ICookPackageSplitter::ConstructGeneratedPackageName(*GeneratedPackage.GeneratedRootPath, *GeneratedPackage.RelativePath);
 		UPackage* CookGeneratedPackage = CreatePackage(*GeneratedPackageName);
 		CookGeneratedPackage->SetLoadedPath(FPackagePath::FromPackageNameChecked(GeneratedPackageName));
+		CookCellEntityPackages.Add(CookGeneratedPackage->GetFName(), MoveTemp(EntityPackages));
 
 		return CookGeneratedPackage;
 	};
 
 	// Process entity cells from IGT - declare packages for cells with prerequisites
-	for (const FGraphCompiler::FCellNode& CellNode : IGT)
+	for (int32 CellIndex = 0; CellIndex < IGT.Num(); CellIndex++)
 	{
+		const FGraphCompiler::FCellNode& CellNode = IGT[CellIndex];
 		if (CellNode.Prerequisites.Num())
 		{
-			UPackage* CookGeneratedPackage = CreatedGeneratedCellPackage(CellNode.Guid);
+			UPackage* CookGeneratedPackage = CreatedGeneratedCellPackage(CellIndex);
 
 			// Track this as an entity cell package
 			CookEntitiesCellsPackages.Add(CookGeneratedPackage);
@@ -193,6 +385,17 @@ bool FEntityStreamingCellEntity::PopulateGeneratedPackage(ICookPackageSplitter::
 	// Entities cells were populated in GetGenerateList()
 	if (CookEntitiesCellsPackages.Contains(GeneratedPackage))
 	{
+		// These dependencies are added on the cell package: an edit to one of its external entity packages recooks it in an incremental cook.
+		if (const TArray<FName>* EntityPackages = CookCellEntityPackages.Find(GeneratedPackage->GetFName()))
+		{
+			for (FName EntityPackage : *EntityPackages)
+			{
+				PopulateContext.ReportSaveDependency(UE::Cook::FCookDependency::Package(EntityPackage));
+			}
+		}
+
+		// Entities that are not external are saved in the map, and the cell imports their outers from it. Same as World Partition cells.
+		PopulateContext.ReportSaveDependency(UE::Cook::FCookDependency::Package(GetPackageOnDiskName(PopulateContext.GetOwnerPackage())));
 		return true;
 	}
 
@@ -204,6 +407,15 @@ bool FEntityStreamingCellEntity::PopulateGeneratedPackage(ICookPackageSplitter::
 bool FEntityStreamingCellEntity::PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext)
 {
 	UEntityStreamingAssetUserDataEntity* EntityStreamingAssetUserData = Level->GetAssetUserDataChecked<UEntityStreamingAssetUserDataEntity>();
+
+	// Dependencies of the map are reported by the asset user data: ReportSaveDependency() is ignored for the generator package.
+
+	// Cell packages are populated in GetGenerateList() and kept alive by AddReferencedObjects() until Teardown().
+	// Tell the cooker we are keeping them referenced so PostGarbageCollect() does not warn about them staying in memory.
+	for (UPackage* CellPackage : CookEntitiesCellsPackages)
+	{
+		PopulateContext.ReportKeepReferencedPackage(CellPackage);
+	}
 
 	// Reserve space for entity cells
 	EntityStreamingAssetUserData->StreamingCells.Reserve(IGT.Num());
@@ -231,6 +443,7 @@ void FEntityStreamingCellEntity::Teardown(ICookPackageSplitter::ETeardown Status
 {
 	CookEntitiesCellsPackages.Empty();
 	CookCellAssets.Empty();
+	CookCellEntityPackages.Empty();
 }
 #endif // WITH_EDITOR
 

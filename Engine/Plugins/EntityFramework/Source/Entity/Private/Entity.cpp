@@ -81,9 +81,12 @@
 #endif
 
 #if WITH_EDITOR
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "Editor.h" // GEditor
 #include "EditChangeInfoUtil.h"
 #include "Algo/RemoveIf.h"
+#include "Misc/PackageName.h"
 #include "Serialization/ArchiveUObject.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "EntityTedsRowDestroyStrategy.h"
@@ -4474,6 +4477,44 @@ bool entity::ComponentArrayHasComponentOfType(TArrayView<const TNotNull<componen
 }
 
 #if WITH_EDITOR
+
+void entity::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		// An entity instantiated from a prefab (including an inherited child entity whose own class is native
+		// verse::entity and therefore not covered by GetSavedExportClassChainPackages) depends transitively on its
+		// archetype's prefab package so edits to OFPE child entities or nested prefabs invalidate this package too.
+		if (const UObject* Archetype = GetArchetype())
+		{
+			const UObject* ArchetypeRoot = Archetype->GetOutermostObject();
+			const UPackage* ArchetypeRootPackage = ArchetypeRoot ? ArchetypeRoot->GetPackage() : Archetype->GetPackage();
+			const UObject* SelfRoot = GetOutermostObject();
+			const UPackage* SelfRootPackage = SelfRoot ? SelfRoot->GetPackage() : GetPackage();
+
+			if (ArchetypeRootPackage
+				&& ArchetypeRootPackage != SelfRootPackage
+				&& ArchetypeRootPackage != GetPackage()
+				&& ArchetypeRootPackage != GetTransientPackage()
+				&& !ArchetypeRootPackage->HasAnyPackageFlags(PKG_InMemoryOnly))
+			{
+				const FName ArchetypeRootPackageName = !ArchetypeRootPackage->GetLoadedPath().IsEmpty()
+					? ArchetypeRootPackage->GetLoadedPath().GetPackageFName()
+					: ArchetypeRootPackage->GetFName();
+
+				const FNameBuilder PackageNameBuilder(ArchetypeRootPackageName);
+				if (!ArchetypeRootPackageName.IsNone()
+					&& !FPackageName::IsScriptPackage(PackageNameBuilder)
+					&& !FPackageName::IsVersePackage(PackageNameBuilder))
+				{
+					CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::TransitiveBuild(ArchetypeRootPackageName));
+				}
+			}
+		}
+	}
+}
 
 void entity::PreSave(FObjectPreSaveContext SaveContext)
 {

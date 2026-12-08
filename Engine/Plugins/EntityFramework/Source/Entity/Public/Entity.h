@@ -639,6 +639,7 @@ public:
 
 #if WITH_EDITOR
 public:
+	ENTITY_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 	ENTITY_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	ENTITY_API virtual void PreEditChange(FEditPropertyChain& PropertyChainAboutToChange) override;
 	ENTITY_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
