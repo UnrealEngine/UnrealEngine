@@ -7115,21 +7115,26 @@ bool RunRevisionCommit(
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
 		// Commit the staged files.
+		FString RepositoryId = LoreSourceControlCached::GetLocalRepositoryId(InRepositoryRoot);
 		FString BranchId;
 		uint64 CreatedRevisionNumber = 0;
 
 		FBranchProgress Progress;
 
-		const auto Handler = [&BranchId, &OutCreatedRevisionId, &CreatedRevisionNumber, &Progress](FLoreEventView Event, uint64 UserContext)
+		const auto Handler = [&RepositoryId, &BranchId, &OutCreatedRevisionId, &CreatedRevisionNumber, &Progress](FLoreEventView Event, uint64 UserContext)
 		{
 			Progress.Handle(Event);
 
 			if (FLoreRevisionCommitRevisionEventDataView CommitEvent = Event.AsRevisionCommitRevision())
 			{
-				BranchId = CommitEvent.GetBranch().ToString();
+				// Links and layers commit too, and a layer's revision comes after the repository's, under the same branch id
+				if (RepositoryId.IsEmpty() || CommitEvent.GetRepository().ToString() == RepositoryId)
+				{
+					BranchId = CommitEvent.GetBranch().ToString();
 
-				OutCreatedRevisionId = CommitEvent.GetRevision().ToString();
-				CreatedRevisionNumber = CommitEvent.GetRevisionNumber();
+					OutCreatedRevisionId = CommitEvent.GetRevision().ToString();
+					CreatedRevisionNumber = CommitEvent.GetRevisionNumber();
+				}
 			}
 		};
 
@@ -7154,16 +7159,20 @@ bool RunRevisionCommit(
 			return false;
 		}
 
-		LoreSourceControlCached::Lock.Lock();
+		// A commit of only layers creates no revision of the repository itself
+		if (!OutCreatedRevisionId.IsEmpty())
 		{
-			LoreSourceControlCached::CurrentRevisionId.Emplace(InRepositoryRoot, OutCreatedRevisionId);
-			LoreSourceControlCached::StagedRevisionId.Emplace(InRepositoryRoot, FString());
-			LoreSourceControlCached::MergedRevisionId.Emplace(InRepositoryRoot, FString());
-		}
-		LoreSourceControlCached::Lock.Unlock();
+			LoreSourceControlCached::Lock.Lock();
+			{
+				LoreSourceControlCached::CurrentRevisionId.Emplace(InRepositoryRoot, OutCreatedRevisionId);
+				LoreSourceControlCached::StagedRevisionId.Emplace(InRepositoryRoot, FString());
+				LoreSourceControlCached::MergedRevisionId.Emplace(InRepositoryRoot, FString());
+			}
+			LoreSourceControlCached::Lock.Unlock();
 
-		UpdateGuidCache({ OutCreatedRevisionId }, { CreatedRevisionNumber });
-		UpdateBranchCache(InRepositoryRoot, BranchId, OutCreatedRevisionId, FString());
+			UpdateGuidCache({ OutCreatedRevisionId }, { CreatedRevisionNumber });
+			UpdateBranchCache(InRepositoryRoot, BranchId, OutCreatedRevisionId, FString());
+		}
 	}
 
 	RunRepositoryMinimalState(InRepositoryRoot, TArray<FString>(), OutMessages, OutWarnings, OutErrors); // Updating local ahead / remote ahead.
