@@ -5,6 +5,7 @@
 #include "InterchangePipelineConfigurationBase.h"
 #include "InterchangePipelineUtilities.h"
 
+#include "Templates/Function.h"
 #include "UObject/SoftObjectPath.h"
 
 #define UE_API INTERCHANGEENGINE_API
@@ -20,8 +21,21 @@ namespace UE::Interchange
 	class FPresetAssetUtilities
 	{
 	public:
+		/** Root directory of the preset cache when no resolver is set, see SetPresetCacheRootDirResolver. */
 		UE_API static void SetPresetCacheRootDir(const FString& PresetsRootDirectory);
+
+		/**
+		 * Resolves the root directory every time the cache directory is requested, for a root that can change
+		 * during the session, e.g. the open project in UEFN.
+		 * Takes precedence over SetPresetCacheRootDir.
+		 * @param Resolver Returns a package path such as "/Game"; pass nullptr to go back to SetPresetCacheRootDir.
+		 */
+		UE_API static void SetPresetCacheRootDirResolver(TFunction<FString()> Resolver);
+
 		UE_API static FString GetPresetCacheDir();
+
+		/** Name of the folder holding the preset cache under its root directory. */
+		UE_API static const TCHAR* GetPresetCacheFolderName();
 
 		UE_API static bool TranslatorSettingsToString(const UInterchangeTranslatorSettings& TranslatorSettings, FString& String);
 
@@ -77,7 +91,8 @@ namespace UE::Interchange
 
 	private:
 		/** Used when Preset assets can be saved but not displayed to users */
-		static FString PresetCacheRootDir;
+		inline static FString PresetCacheRootDir{ TEXT("/Game") };
+		inline static TFunction<FString()> PresetCacheRootDirResolver;
 	};
 }
 

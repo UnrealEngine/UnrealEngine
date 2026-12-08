@@ -19,9 +19,12 @@
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ContentBrowserItem.h"
+#include "EditorAssetLibrary.h"
 #include "Engine/Engine.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "PropertyEditorModule.h"
 
@@ -33,6 +36,12 @@ namespace UE::Interchange::Private
 	{
 		static const FName DenyListItemOwner("InterchangeUE");
 		return DenyListItemOwner;
+	}
+
+	static void HidePresetCacheFolder(const FString& RootContentPath)
+	{
+		IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+		AssetTools.GetFolderPermissionList()->AddDenyListItem(GetDenyListItemOwnerName(), RootContentPath / FPresetAssetUtilities::GetPresetCacheFolderName());
 	}
 
 	// Filter on the InterchangeImportPresetAsset to search it also on the TranslatorClass on a FilePickerAsset dropdown
@@ -101,6 +110,8 @@ private:
 	// Can be called multiple times
 	void ReleaseResources();
 
+	void OnPluginContentMounted(IPlugin& Plugin);
+
 	TSharedRef<FPropertySection> RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName);
 	void RegisterPropertySectionMappings();
 	void UnregisterPropertySectionMappings();
@@ -118,6 +129,7 @@ private:
 	FDelegateHandle PreExitHandle;
 	FDelegateHandle OnPostEngineInitHandle;
 	FDelegateHandle OnScanEndedHandle;
+	FDelegateHandle OnPluginContentMountedHandle;
 
 	TUniquePtr<UE::Interchange::Private::FInterchangePresetTextFilterHandler> PresetTextFilterHandler;
 };
@@ -203,18 +215,37 @@ void FInterchangeEditorPipelinesModule::RegisterItems()
 
 	using namespace UE::Interchange;
 
+	// In UEFN, only the open project is writable, and the project changes during the session
+	FPresetAssetUtilities::SetPresetCacheRootDirResolver([]()
 	{
-		IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
-		AssetTools.GetFolderPermissionList()->AddDenyListItem(
-			Private::GetDenyListItemOwnerName(),
-			*FPresetAssetUtilities::GetPresetCacheDir()
-		);
+		return TEXT("/") + UEditorAssetLibrary::GetProjectRootAssetDirectory();
+	});
+
+	// The cache folder may live under any project's root, so it is hidden under every content root
+	TArray<FString> RootContentPaths;
+	FPackageName::QueryRootContentPaths(RootContentPaths);
+	for (const FString& RootContentPath : RootContentPaths)
+	{
+		Private::HidePresetCacheFolder(RootContentPath);
+	}
+
+	if (!OnPluginContentMountedHandle.IsValid())
+	{
+		OnPluginContentMountedHandle = IPluginManager::Get().OnNewPluginContentMounted().AddRaw(this, &FInterchangeEditorPipelinesModule::OnPluginContentMounted);
 	}
 
 	if (!OnScanEndedHandle.IsValid())
 	{
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		OnScanEndedHandle = AssetRegistryModule.Get().OnScanEnded().AddLambda([]() { PresetAsset::ConvertProjectStacksToPresets(); });
+	}
+}
+
+void FInterchangeEditorPipelinesModule::OnPluginContentMounted(IPlugin& Plugin)
+{
+	if (Plugin.CanContainContent())
+	{
+		UE::Interchange::Private::HidePresetCacheFolder(Plugin.GetMountedAssetPath());
 	}
 }
 
@@ -242,15 +273,17 @@ void FInterchangeEditorPipelinesModule::ReleaseResources()
 		}
 	}
 
+	if (OnPluginContentMountedHandle.IsValid())
+	{
+		IPluginManager::Get().OnNewPluginContentMounted().Remove(OnPluginContentMountedHandle);
+		OnPluginContentMountedHandle.Reset();
+	}
+
+	UE::Interchange::FPresetAssetUtilities::SetPresetCacheRootDirResolver(nullptr);
 
 	if(FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
 	{
-		using namespace UE::Interchange;
-		IAssetTools& AssetTools = AssetToolsModule->Get();
-		AssetTools.GetFolderPermissionList()->RemoveDenyListItem(
-			Private::GetDenyListItemOwnerName(),
-			*FPresetAssetUtilities::GetPresetCacheDir()
-		);
+		AssetToolsModule->Get().GetFolderPermissionList()->UnregisterOwner(UE::Interchange::Private::GetDenyListItemOwnerName());
 	}
 
 	FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");

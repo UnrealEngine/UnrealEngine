@@ -100,17 +100,25 @@ namespace UE::Interchange
 		}
 	}
 
-	FString FPresetAssetUtilities::PresetCacheRootDir("/Game");
-
 	void FPresetAssetUtilities::SetPresetCacheRootDir(const FString& InPresetCacheRootDir)
 	{
 		PresetCacheRootDir = InPresetCacheRootDir;
 	}
 
+	void FPresetAssetUtilities::SetPresetCacheRootDirResolver(TFunction<FString()> InResolver)
+	{
+		PresetCacheRootDirResolver = MoveTemp(InResolver);
+	}
+
 	FString FPresetAssetUtilities::GetPresetCacheDir()
 	{
-		static FString PresetDir("__InterchangePresets__");
-		return PresetCacheRootDir / PresetDir;
+		const FString RootDir = PresetCacheRootDirResolver ? PresetCacheRootDirResolver() : PresetCacheRootDir;
+		return RootDir / GetPresetCacheFolderName();
+	}
+
+	const TCHAR* FPresetAssetUtilities::GetPresetCacheFolderName()
+	{
+		return TEXT("__InterchangePresets__");
 	}
 
 	bool FPresetAssetUtilities::TranslatorSettingsToString(const UInterchangeTranslatorSettings& TranslatorSettings, FString& JsonString)

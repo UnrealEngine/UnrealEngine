@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"ContentBrowserData",
 					"EngineAssetDefinitions",
 					"EditorFramework",
+					"EditorScriptingUtilities",
 					"InputCore",
 					"InterchangeEditor",
 					"InterchangePipelines",
