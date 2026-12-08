@@ -25,13 +25,13 @@ public class TargetCompileEnvironmentsTests
 	public void CreateModuleEnvironmentsSkipsBetaListedInAlphaBinaryAndReportsProgressForAllThreeModules()
 	{
 		using SafeTestDirectory testRootDirectory = TestDirs.Create();
-		UEBuildTarget target = CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha", "Beta"]), (UEBuildBinaryType.DynamicLinkLibrary, ["Gamma"])], out _);
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha", "Beta"]), (UEBuildBinaryType.DynamicLinkLibrary, ["Gamma"])], out _);
 		UEBuildModuleCPP beta = target.Binaries[0].Modules.OfType<UEBuildModuleCPP>().Single(x => x.Name == "Beta");
 		beta.Binary = target.Binaries[1];
 
 		int progressCount = 0;
 		TargetModuleEnvironmentOptions options = new(TargetModuleEnvironmentOptions.TargetDetails.Filter, () => Interlocked.Increment(ref progressCount));
-		List<TargetModuleEnvironment> environments = TargetCompileEnvironments.CreateModuleEnvironments(target, CreateGlobalCompileEnvironment(), new NullActionGraphBuilder(new TestLogger()), options, new TestLogger());
+		List<TargetModuleEnvironment> environments = TargetCompileEnvironments.CreateModuleEnvironments(target, TestStubTargets.CreateGlobalCompileEnvironment(), new NullActionGraphBuilder(new TestLogger()), options, new TestLogger());
 
 		Assert.AreEqual(target.Binaries.Sum(x => x.Modules.OfType<UEBuildModuleCPP>().Count()), progressCount);
 		List<UEBuildModuleCPP> expected = [.. target.Binaries.SelectMany(x => x.Modules.OfType<UEBuildModuleCPP>()).Where(x => x != beta)];
@@ -46,9 +46,9 @@ public class TargetCompileEnvironmentsTests
 	public void CreateModuleEnvironmentsReturnsFourModulesOfTwoBinariesInBinaryThenModuleOrder()
 	{
 		using SafeTestDirectory testRootDirectory = TestDirs.Create();
-		UEBuildTarget target = CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Delta", "Alpha"]), (UEBuildBinaryType.DynamicLinkLibrary, ["Charlie", "Bravo"])], out _);
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Delta", "Alpha"]), (UEBuildBinaryType.DynamicLinkLibrary, ["Charlie", "Bravo"])], out _);
 
-		List<TargetModuleEnvironment> environments = TargetCompileEnvironments.CreateModuleEnvironments(target, CreateGlobalCompileEnvironment(), null, TargetModuleEnvironmentOptions.TargetDetails, new TestLogger());
+		List<TargetModuleEnvironment> environments = TargetCompileEnvironments.CreateModuleEnvironments(target, TestStubTargets.CreateGlobalCompileEnvironment(), null, TargetModuleEnvironmentOptions.TargetDetails, new TestLogger());
 
 		List<(UEBuildBinary, UEBuildModuleCPP)> expected = [.. target.Binaries.SelectMany(binary => binary.Modules.OfType<UEBuildModuleCPP>().Select(module => (binary, module)))];
 		List<(UEBuildBinary, UEBuildModuleCPP)> actual = [.. environments.Select(x => (x.Binary, x.Module))];
@@ -62,8 +62,8 @@ public class TargetCompileEnvironmentsTests
 	public void CreateModuleEnvironmentsGivesAlphaTheDllEnvironmentAndBravoTheStaticLibraryEnvironment()
 	{
 		using SafeTestDirectory testRootDirectory = TestDirs.Create();
-		UEBuildTarget target = CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"]), (UEBuildBinaryType.StaticLibrary, ["Bravo"])], out _);
-		CppCompileEnvironment globalCompileEnvironment = CreateGlobalCompileEnvironment();
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"]), (UEBuildBinaryType.StaticLibrary, ["Bravo"])], out _);
+		CppCompileEnvironment globalCompileEnvironment = TestStubTargets.CreateGlobalCompileEnvironment();
 
 		List<TargetModuleEnvironment> environments = TargetCompileEnvironments.CreateModuleEnvironments(target, globalCompileEnvironment, null, TargetModuleEnvironmentOptions.TargetDetails, new TestLogger());
 
@@ -83,7 +83,7 @@ public class TargetCompileEnvironmentsTests
 	public void ShouldCreateSharedPCHsIsFalseForTargetDetailsWhenUseSharedPCHsIsFalse()
 	{
 		using SafeTestDirectory testRootDirectory = TestDirs.Create();
-		UEBuildTarget target = CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"])], out TargetRules rules);
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"])], out TargetRules rules);
 		rules.bUseSharedPCHs = false;
 
 		Assert.IsFalse(TargetCompileEnvironments.ShouldCreateSharedPCHs(target.Rules, TargetGlobalEnvironmentOptions.TargetDetails));
@@ -96,7 +96,7 @@ public class TargetCompileEnvironmentsTests
 	public void ShouldCreateSharedPCHsIsTrueForTargetDetailsWhenUseSharedPCHsIsTrue()
 	{
 		using SafeTestDirectory testRootDirectory = TestDirs.Create();
-		UEBuildTarget target = CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"])], out TargetRules rules);
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"])], out TargetRules rules);
 		rules.bUseSharedPCHs = true;
 
 		Assert.IsTrue(TargetCompileEnvironments.ShouldCreateSharedPCHs(target.Rules, TargetGlobalEnvironmentOptions.TargetDetails));
@@ -109,7 +109,7 @@ public class TargetCompileEnvironmentsTests
 	public void ShouldCreateSharedPCHsIsTrueForProjectFilesWhenUseSharedPCHsIsFalse()
 	{
 		using SafeTestDirectory testRootDirectory = TestDirs.Create();
-		UEBuildTarget target = CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"])], out TargetRules rules);
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"])], out TargetRules rules);
 		rules.bUseSharedPCHs = false;
 
 		Assert.IsTrue(TargetCompileEnvironments.ShouldCreateSharedPCHs(target.Rules, TargetGlobalEnvironmentOptions.ForProjectFiles(target)));
@@ -123,7 +123,7 @@ public class TargetCompileEnvironmentsTests
 	{
 		using SafeTestDirectory testRootDirectory = TestDirs.Create();
 		DirectoryReference rootDirectory = new(testRootDirectory.TemporaryDirectory);
-		CppCompileEnvironment environment = CreateGlobalCompileEnvironment();
+		CppCompileEnvironment environment = TestStubTargets.CreateGlobalCompileEnvironment();
 		environment.PrecompiledHeaderAction = PrecompiledHeaderAction.Include;
 		FileReference precompiledHeaderIncludeFilename = FileReference.Combine(rootDirectory, "SharedPCH.Test.h");
 		environment.PrecompiledHeaderIncludeFilename = precompiledHeaderIncludeFilename;
@@ -155,78 +155,98 @@ public class TargetCompileEnvironmentsTests
 	[TestMethod]
 	public void CreateCompileSettingsThrowsBuildExceptionForPchIncludeWithoutFileName()
 	{
-		CppCompileEnvironment environment = CreateGlobalCompileEnvironment();
+		CppCompileEnvironment environment = TestStubTargets.CreateGlobalCompileEnvironment();
 		environment.PrecompiledHeaderAction = PrecompiledHeaderAction.Include;
 
 		Assert.ThrowsExactly<BuildException>(() => TargetCompileEnvironments.CreateCompileSettings(environment, new EchoToolChain(new TestLogger()), null));
 	}
 
 	/// <summary>
-	/// Creates a global compile environment for Win64 Development
+	/// Checks that the settings list the PCH include first while the module environment keeps its one forced include
 	/// </summary>
-	/// <returns>The environment</returns>
-	private static CppCompileEnvironment CreateGlobalCompileEnvironment()
+	[TestMethod]
+	public void CreateCompileSettingsListsPchIncludeFirstAndLeavesOneForceIncludeInModuleEnvironment()
 	{
-		return new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), SourceFileMetadataCache.CreateHierarchy(null, new TestLogger()));
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		DirectoryReference rootDirectory = new(testRootDirectory.TemporaryDirectory);
+		CppCompileEnvironment environment = TestStubTargets.CreateGlobalCompileEnvironment();
+		environment.PrecompiledHeaderAction = PrecompiledHeaderAction.Include;
+		FileReference precompiledHeaderIncludeFilename = FileReference.Combine(rootDirectory, "SharedPCH.Test.h");
+		environment.PrecompiledHeaderIncludeFilename = precompiledHeaderIncludeFilename;
+		FileItem forceInclude = FileItem.GetItemByFileReference(FileReference.Combine(rootDirectory, "Definitions.Test.h"));
+		environment.ForceIncludeFiles.Add(forceInclude);
+
+		TargetIntellisenseInfo.CompileSettings settings = TargetCompileEnvironments.CreateCompileSettings(environment, new EchoToolChain(new TestLogger()), null);
+
+		List<FileItem> expectedForceIncludeFiles = [forceInclude];
+		CollectionAssert.AreEqual(expectedForceIncludeFiles, environment.ForceIncludeFiles);
+		List<string> expectedForcedIncludes = [precompiledHeaderIncludeFilename.ToString(), forceInclude.ToString()];
+		CollectionAssert.AreEqual(expectedForcedIncludes, settings.ForcedIncludes);
 	}
 
 	/// <summary>
-	/// Creates a TestStubEditor target with one binary per entry, without the engine modules
+	/// Checks that the toolchain defines hold the definitions and undefinitions of the global and C++ arguments in argument order, without the duplicate, the empty text, the C definition and the environment definition
 	/// </summary>
-	/// <param name="rootDirectory">Directory for the project and its intermediates</param>
-	/// <param name="binaries">Type and module names of each binary; the first module is the primary module</param>
-	/// <param name="targetRules">Receives the rules of the target</param>
-	/// <returns>The target</returns>
-	private static UEBuildTarget CreateStubTarget(DirectoryReference rootDirectory, (UEBuildBinaryType Type, string[] ModuleNames)[] binaries, out TargetRules targetRules)
+	[TestMethod]
+	public void CreateToolchainDefinesReturnsFiveDefinitionsAndTwoUndefinitionsInArgumentOrder()
 	{
-		ILogger logger = new TestLogger();
-		DirectoryReference sourceDirectory = DirectoryReference.Combine(rootDirectory, "Source");
-		DirectoryReference.CreateDirectory(sourceDirectory);
-		FileReference.Copy(FileReference.Combine(TestDirs.Stubs, "TargetStubs", "TestStubEditor.Target.ubttest"), FileReference.Combine(sourceDirectory, "TestStubEditor.Target.cs"));
-		foreach (string moduleName in binaries.SelectMany(x => x.ModuleNames))
-		{
-			DirectoryReference moduleDirectory = DirectoryReference.Combine(sourceDirectory, moduleName);
-			DirectoryReference.CreateDirectory(moduleDirectory);
-			FileReference.WriteAllText(FileReference.Combine(moduleDirectory, $"{moduleName}.Build.cs"), GetModuleRulesSource(moduleName));
-		}
-		FileReference projectFile = FileReference.Combine(rootDirectory, $"TestStub_{Guid.NewGuid():N}.uproject");
-		FileReference.Copy(FileReference.Combine(TestDirs.Stubs, "UprojectStubs", "TestStub.uproject.ubttest"), projectFile);
+		List<string> globalArgs = [];
+		VCToolChain.AddDefinition(globalArgs, "ALPHA=1");
+		VCToolChain.AddDefinition(globalArgs, "BETA=A B");
+		string alphaDefinition = globalArgs[0].Substring("/D".Length);
+		string betaDefinition = globalArgs[1].Substring("/D".Length);
+		globalArgs.AddRange(["-D\"GAMMA=1\"", "-D\"\"", "/FIForced.h", "/UEPSILON"]);
+		List<string> cppArgs = ["-D\"QUOTED=\\\"A B\\\"\"", "/D", "DELTA", "-UZETA"];
+		VCToolChain.AddDefinition(cppArgs, "ALPHA=1");
+		List<string> argsForC = [];
+		VCToolChain.AddDefinition(argsForC, "C_ONLY=1");
+		CppCompileEnvironment environment = TestStubTargets.CreateGlobalCompileEnvironment();
+		environment.Definitions.Add("ENVIRONMENT=1");
 
-		RulesAssembly rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(projectFile, "TestStubEditor", false, false, false, null, false, logger);
-		targetRules = rulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, projectFile, null, logger);
-		ReadOnlyTargetRules readOnlyTargetRules = new(targetRules);
-		UEBuildTarget target = new(new TargetDescriptor(projectFile, "TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null), readOnlyTargetRules, rulesAssembly);
+		ToolchainDefines defines = TargetCompileEnvironments.CreateToolchainDefines(environment, new DefinitionToolChain(globalArgs, cppArgs, argsForC, new TestLogger()));
 
-		foreach ((UEBuildBinaryType binaryType, string[] moduleNames) in binaries)
-		{
-			List<UEBuildModuleCPP> modules = [];
-			foreach (string moduleName in moduleNames)
-			{
-				DirectoryReference intermediateDirectory = DirectoryReference.Combine(rootDirectory, "Intermediate", moduleName);
-				UEBuildModuleCPP module = new(rulesAssembly.CreateModuleRules(moduleName, readOnlyTargetRules, [], logger), intermediateDirectory, intermediateDirectory, null, logger);
-				module.RecursivelyCreateModules((name, referenceChain) => throw new BuildException("Unexpected module {0}", name), [], logger);
-				modules.Add(module);
-			}
-
-			UEBuildBinary binary = new(binaryType, [FileReference.Combine(rootDirectory, "Binaries", moduleNames[0])], DirectoryReference.Combine(rootDirectory, "Intermediate", moduleNames[0]), false, false, false, modules[0], false);
-			foreach (UEBuildModuleCPP module in modules)
-			{
-				binary.AddModule(module);
-				module.Binary = binary;
-			}
-			target.Binaries.Add(binary);
-		}
-		return target;
+		Assert.AreEqual("BETA=\"A B\"", betaDefinition);
+		List<string> expectedDefinitions = [alphaDefinition, betaDefinition, "GAMMA=1", "QUOTED=\\\"A B\\\"", "DELTA"];
+		List<string> actualDefinitions = [.. defines.Definitions];
+		CollectionAssert.AreEqual(expectedDefinitions, actualDefinitions);
+		List<string> expectedUndefinitions = ["EPSILON", "ZETA"];
+		List<string> actualUndefinitions = [.. defines.Undefinitions];
+		CollectionAssert.AreEqual(expectedUndefinitions, actualUndefinitions);
+		List<string> expectedEnvironmentDefinitions = ["ENVIRONMENT=1"];
+		CollectionAssert.AreEqual(expectedEnvironmentDefinitions, environment.Definitions);
 	}
 
 	/// <summary>
-	/// Creates the source of module rules without dependencies or PCHs
+	/// Toolchain with fixed global, C++ and C arguments, which also echoes the definitions of an environment in its global arguments
 	/// </summary>
-	/// <param name="moduleName">Name of the module</param>
-	/// <returns>The source of the .Build.cs file</returns>
-	private static string GetModuleRulesSource(string moduleName)
+	private sealed class DefinitionToolChain : TestToolChain
 	{
-		return $"using UnrealBuildTool;\n\npublic class {moduleName} : ModuleRules\n{{\n\tpublic {moduleName}(ReadOnlyTargetRules target) : base(target)\n\t{{\n\t\tPCHUsage = PCHUsageMode.NoPCHs;\n\t}}\n}}\n";
+		private readonly IReadOnlyList<string> _globalArgs;
+		private readonly IReadOnlyList<string> _cppArgs;
+		private readonly IReadOnlyList<string> _argsForC;
+
+		/// <summary>
+		/// Creates the toolchain
+		/// </summary>
+		/// <param name="globalArgs">The global arguments</param>
+		/// <param name="cppArgs">The C++ arguments</param>
+		/// <param name="argsForC">The C arguments</param>
+		/// <param name="logger">Logger for output</param>
+		public DefinitionToolChain(IReadOnlyList<string> globalArgs, IReadOnlyList<string> cppArgs, IReadOnlyList<string> argsForC, ILogger logger) : base(logger)
+		{
+			_globalArgs = globalArgs;
+			_cppArgs = cppArgs;
+			_argsForC = argsForC;
+		}
+
+		/// <inheritdoc/>
+		public override IEnumerable<string> GetGlobalCommandLineArgs(CppCompileEnvironment compileEnvironment) => _globalArgs.Concat(compileEnvironment.Definitions.Select(x => $"/D{x}"));
+
+		/// <inheritdoc/>
+		public override IEnumerable<string> GetCPPCommandLineArgs(CppCompileEnvironment compileEnvironment) => _cppArgs;
+
+		/// <inheritdoc/>
+		public override IEnumerable<string> GetCCommandLineArgs(CppCompileEnvironment compileEnvironment) => _argsForC;
 	}
 
 	/// <summary>

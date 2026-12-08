@@ -1,0 +1,95 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+
+namespace UnrealBuildTool.Tests.TestUtilities;
+
+/// <summary>
+/// Creates stub targets, keys and compile environments for the tests of project file targets
+/// </summary>
+internal static class TestStubTargets
+{
+	/// <summary>
+	/// Creates a global compile environment for Win64 Development
+	/// </summary>
+	/// <returns>The environment</returns>
+	internal static CppCompileEnvironment CreateGlobalCompileEnvironment()
+	{
+		return new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), SourceFileMetadataCache.CreateHierarchy(null, new TestLogger()));
+	}
+
+	/// <summary>
+	/// Creates a TestStubEditor target with one binary per entry, without the engine modules
+	/// </summary>
+	/// <param name="rootDirectory">Directory for the project and its intermediates</param>
+	/// <param name="binaries">Type and module names of each binary; the first module is the primary module</param>
+	/// <param name="targetRules">Receives the rules of the target</param>
+	/// <returns>The target</returns>
+	internal static UEBuildTarget CreateStubTarget(DirectoryReference rootDirectory, (UEBuildBinaryType Type, string[] ModuleNames)[] binaries, out TargetRules targetRules)
+	{
+		ILogger logger = new TestLogger();
+		DirectoryReference sourceDirectory = DirectoryReference.Combine(rootDirectory, "Source");
+		DirectoryReference.CreateDirectory(sourceDirectory);
+		FileReference.Copy(FileReference.Combine(TestDirs.Stubs, "TargetStubs", "TestStubEditor.Target.ubttest"), FileReference.Combine(sourceDirectory, "TestStubEditor.Target.cs"));
+		foreach (string moduleName in binaries.SelectMany(x => x.ModuleNames))
+		{
+			DirectoryReference moduleDirectory = DirectoryReference.Combine(sourceDirectory, moduleName);
+			DirectoryReference.CreateDirectory(moduleDirectory);
+			FileReference.WriteAllText(FileReference.Combine(moduleDirectory, $"{moduleName}.Build.cs"), GetModuleRulesSource(moduleName));
+		}
+		FileReference projectFile = FileReference.Combine(rootDirectory, $"TestStub_{Guid.NewGuid():N}.uproject");
+		FileReference.Copy(FileReference.Combine(TestDirs.Stubs, "UprojectStubs", "TestStub.uproject.ubttest"), projectFile);
+
+		RulesAssembly rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(projectFile, "TestStubEditor", false, false, false, null, false, logger);
+		targetRules = rulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, projectFile, null, logger);
+		ReadOnlyTargetRules readOnlyTargetRules = new(targetRules);
+		UEBuildTarget target = new(new TargetDescriptor(projectFile, "TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null), readOnlyTargetRules, rulesAssembly);
+
+		foreach ((UEBuildBinaryType binaryType, string[] moduleNames) in binaries)
+		{
+			List<UEBuildModuleCPP> modules = [];
+			foreach (string moduleName in moduleNames)
+			{
+				DirectoryReference intermediateDirectory = DirectoryReference.Combine(rootDirectory, "Intermediate", moduleName);
+				UEBuildModuleCPP module = new(rulesAssembly.CreateModuleRules(moduleName, readOnlyTargetRules, [], logger), intermediateDirectory, intermediateDirectory, null, logger);
+				module.RecursivelyCreateModules((name, referenceChain) => throw new BuildException("Unexpected module {0}", name), [], logger);
+				modules.Add(module);
+			}
+
+			UEBuildBinary binary = new(binaryType, [FileReference.Combine(rootDirectory, "Binaries", moduleNames[0])], DirectoryReference.Combine(rootDirectory, "Intermediate", moduleNames[0]), false, false, false, modules[0], false);
+			foreach (UEBuildModuleCPP module in modules)
+			{
+				binary.AddModule(module);
+				module.Binary = binary;
+			}
+			target.Binaries.Add(binary);
+		}
+		return target;
+	}
+
+	/// <summary>
+	/// Creates the key of a Win64 Development target with the values of the base IntelliSense pass
+	/// </summary>
+	/// <param name="targetName">Name of the target</param>
+	/// <param name="arguments">Arguments of the key</param>
+	/// <param name="usedArgumentIndices">Indices of the arguments that are marked as used</param>
+	/// <returns>A key with new lists and a new architectures instance</returns>
+	internal static TargetKey CreateKey(string targetName, string[] arguments, int[] usedArgumentIndices)
+	{
+		return new(null, targetName, UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), [.. arguments], [.. usedArgumentIndices], UnrealIntermediateEnvironment.GenerateProjectFiles, UnrealIntermediateEnvironment.GenerateProjectFiles, true, false, null);
+	}
+
+	/// <summary>
+	/// Creates the source of module rules without dependencies or PCHs
+	/// </summary>
+	/// <param name="moduleName">Name of the module</param>
+	/// <returns>The source of the .Build.cs file</returns>
+	private static string GetModuleRulesSource(string moduleName)
+	{
+		return $"using UnrealBuildTool;\n\npublic class {moduleName} : ModuleRules\n{{\n\tpublic {moduleName}(ReadOnlyTargetRules target) : base(target)\n\t{{\n\t\tPCHUsage = PCHUsageMode.NoPCHs;\n\t}}\n}}\n";
+	}
+}

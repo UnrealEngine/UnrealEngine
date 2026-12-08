@@ -143,23 +143,13 @@ internal static class TargetCompileEnvironments
 	/// <summary>
 	/// Creates the TargetDetails compile settings of a module
 	/// </summary>
-	/// <param name="moduleCompileEnvironment">The module environment; its PCH include is added first to its forced includes</param>
+	/// <param name="moduleCompileEnvironment">The module environment, which is not changed</param>
 	/// <param name="toolChain">The toolchain of the target</param>
 	/// <param name="windowsSdkVersion">The Windows SDK version of the target rules</param>
-	/// <returns>The compile settings</returns>
+	/// <returns>The compile settings, whose forced includes start with the PCH include of the module</returns>
 	public static TargetIntellisenseInfo.CompileSettings CreateCompileSettings(CppCompileEnvironment moduleCompileEnvironment, UEToolChain toolChain, string? windowsSdkVersion)
 	{
-		if (moduleCompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
-		{
-			FileReference precompiledHeaderIncludeFilename = moduleCompileEnvironment.PrecompiledHeaderIncludeFilename ?? throw new BuildException("Compile environment includes a precompiled header but has no precompiled header file name");
-			moduleCompileEnvironment.ForceIncludeFiles.Insert(0, FileItem.GetItemByFileReference(precompiledHeaderIncludeFilename));
-		}
-
-		// Remove include paths and definitions from an environment used to get the command line args
-		CppCompileEnvironment moduleCompileEnvironmentForArgs = new(moduleCompileEnvironment);
-		moduleCompileEnvironmentForArgs.SystemIncludePaths.Clear();
-		moduleCompileEnvironmentForArgs.UserIncludePaths.Clear();
-		moduleCompileEnvironmentForArgs.Definitions.Clear();
+		(CppCompileEnvironment moduleCompileEnvironmentWithPch, CppCompileEnvironment moduleCompileEnvironmentForArgs) = CreateArgumentEnvironment(moduleCompileEnvironment);
 
 		TargetIntellisenseInfo.CompileSettings settings = new();
 		settings.IncludePaths.AddRange(moduleCompileEnvironment.UserIncludePaths.Select(x => x.ToString()));
@@ -170,7 +160,7 @@ internal static class TargetCompileEnvironments
 		}
 		settings.Defines = moduleCompileEnvironment.Definitions;
 		settings.Standard = moduleCompileEnvironment.CppStandard.ToString();
-		settings.ForcedIncludes = [.. moduleCompileEnvironment.ForceIncludeFiles.Select(x => x.ToString())];
+		settings.ForcedIncludes = [.. moduleCompileEnvironmentWithPch.ForceIncludeFiles.Select(x => x.ToString())];
 		settings.CompilerPath = toolChain.GetCppCompilerPath()?.ToString();
 		settings.CompilerArgs = [.. toolChain.GetGlobalCommandLineArgs(moduleCompileEnvironmentForArgs)];
 		settings.CompilerAdditionalArgs.Add("c", [.. toolChain.GetCCommandLineArgs(moduleCompileEnvironmentForArgs)]);
@@ -178,4 +168,84 @@ internal static class TargetCompileEnvironments
 		settings.WindowsSdkVersion = windowsSdkVersion;
 		return settings;
 	}
+
+	/// <summary>
+	/// Creates the preprocessor definitions and undefinitions that the toolchain adds to the global and C++ compiler arguments of a module
+	/// </summary>
+	/// <param name="moduleCompileEnvironment">The module environment, which is not changed</param>
+	/// <param name="toolChain">The toolchain of the target</param>
+	/// <returns>The definitions and undefinitions in argument order, without duplicates and without the definitions of the environment</returns>
+	public static ToolchainDefines CreateToolchainDefines(CppCompileEnvironment moduleCompileEnvironment, UEToolChain toolChain)
+	{
+		CppCompileEnvironment moduleCompileEnvironmentForArgs = CreateArgumentEnvironment(moduleCompileEnvironment).ForArgs;
+
+		List<string> definitions = [];
+		List<string> undefinitions = [];
+		List<string>? pendingList = null;
+		foreach (string argument in toolChain.GetGlobalCommandLineArgs(moduleCompileEnvironmentForArgs).Concat(toolChain.GetCPPCommandLineArgs(moduleCompileEnvironmentForArgs)))
+		{
+			string text;
+			List<string> list;
+			if (pendingList != null)
+			{
+				text = argument;
+				list = pendingList;
+				pendingList = null;
+			}
+			else if (argument.StartsWith("/D", StringComparison.Ordinal) || argument.StartsWith("-D", StringComparison.Ordinal) || argument.StartsWith("/U", StringComparison.Ordinal) || argument.StartsWith("-U", StringComparison.Ordinal))
+			{
+				list = argument[1] == 'D' ? definitions : undefinitions;
+				if (argument.Length == 2)
+				{
+					pendingList = list;
+					continue;
+				}
+				text = argument.Substring(2);
+			}
+			else
+			{
+				continue;
+			}
+
+			// Clang writes -D"<definition>"; the quotes around a value of the MSVC form and the escapes inside stay as written
+			if (text.Length >= 2 && text.StartsWith('"') && text.EndsWith('"'))
+			{
+				text = text.Substring(1, text.Length - 2);
+			}
+			if (text.Length > 0 && !list.Contains(text, StringComparer.Ordinal))
+			{
+				list.Add(text);
+			}
+		}
+		return new(definitions, undefinitions);
+	}
+
+	/// <summary>
+	/// Creates the environments of the compiler arguments of a module
+	/// </summary>
+	/// <param name="moduleCompileEnvironment">The module environment, which is not changed</param>
+	/// <returns>A copy with the PCH include first in its forced includes, and a copy of that without include paths and definitions, which gives the compiler arguments</returns>
+	private static (CppCompileEnvironment WithPch, CppCompileEnvironment ForArgs) CreateArgumentEnvironment(CppCompileEnvironment moduleCompileEnvironment)
+	{
+		CppCompileEnvironment moduleCompileEnvironmentWithPch = new(moduleCompileEnvironment);
+		if (moduleCompileEnvironmentWithPch.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
+		{
+			FileReference precompiledHeaderIncludeFilename = moduleCompileEnvironmentWithPch.PrecompiledHeaderIncludeFilename ?? throw new BuildException("Compile environment includes a precompiled header but has no precompiled header file name");
+			moduleCompileEnvironmentWithPch.ForceIncludeFiles.Insert(0, FileItem.GetItemByFileReference(precompiledHeaderIncludeFilename));
+		}
+
+		// Remove include paths and definitions from an environment used to get the command line args
+		CppCompileEnvironment moduleCompileEnvironmentForArgs = new(moduleCompileEnvironmentWithPch);
+		moduleCompileEnvironmentForArgs.SystemIncludePaths.Clear();
+		moduleCompileEnvironmentForArgs.UserIncludePaths.Clear();
+		moduleCompileEnvironmentForArgs.Definitions.Clear();
+		return (moduleCompileEnvironmentWithPch, moduleCompileEnvironmentForArgs);
+	}
 }
+
+/// <summary>
+/// Preprocessor definitions and undefinitions that a toolchain adds to the compiler arguments of a module
+/// </summary>
+/// <param name="Definitions">The definitions, as NAME or NAME=VALUE</param>
+/// <param name="Undefinitions">The names of the undefinitions</param>
+internal sealed record ToolchainDefines(IReadOnlyList<string> Definitions, IReadOnlyList<string> Undefinitions);
