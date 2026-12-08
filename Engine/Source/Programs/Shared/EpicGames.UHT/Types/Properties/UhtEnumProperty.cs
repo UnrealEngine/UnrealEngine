@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -96,15 +97,16 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Append enum text
+		/// Format the text of an enumeration property's type (shared by enumeration and byte properties)
 		/// </summary>
-		/// <param name="builder">Destination builder</param>
+		/// <param name="destination">Destination of the text</param>
+		/// <param name="charsWritten">Number of characters written</param>
 		/// <param name="property">Property in question</param>
 		/// <param name="enumObj">Referenced enum</param>
-		/// <param name="textType">Type of text to append</param>
-		/// <param name="isTemplateArgument">If true, this property is a template argument</param>
-		/// <returns></returns>
-		public static StringBuilder AppendEnumText(StringBuilder builder, UhtProperty property, UhtEnum enumObj, UhtPropertyTextType textType, bool isTemplateArgument)
+		/// <param name="textType">Text type of where the property is being referenced</param>
+		/// <param name="isTemplateArgument">If true, the property is a template argument</param>
+		/// <returns>True if there was room in the destination</returns>
+		public static bool TryFormatEnumText(Span<char> destination, out int charsWritten, UhtProperty property, UhtEnum enumObj, UhtPropertyTextType textType, bool isTemplateArgument)
 		{
 			switch (textType)
 			{
@@ -113,54 +115,33 @@ namespace EpicGames.UHT.Types
 				case UhtPropertyTextType.ClassFunctionArgOrRetVal:
 				case UhtPropertyTextType.InterfaceFunctionArgOrRetVal:
 				case UhtPropertyTextType.EventFunctionArgOrRetVal:
-					if (enumObj.CppForm == UhtEnumCppForm.EnumClass ||
+					return enumObj.CppForm == UhtEnumCppForm.EnumClass ||
 						(!isTemplateArgument && (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm) ||
-						!property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm))))
-					{
-						builder.Append($"{enumObj.FullyQualifiedCppType}");
-					}
-					else
-					{
-						builder.Append($"TEnumAsByte<{enumObj.FullyQualifiedCppType}>");
-					}
-					break;
+						!property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm)))
+						? destination.TryWrite($"{enumObj.FullyQualifiedCppType}", out charsWritten)
+						: destination.TryWrite($"TEnumAsByte<{enumObj.FullyQualifiedCppType}>", out charsWritten);
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
 				case UhtPropertyTextType.VerseFunctionThunkParameterArgType:
-					builder.Append($"{enumObj.FullyQualifiedSourceName}");
-					break;
+					return destination.TryWrite($"{enumObj.FullyQualifiedSourceName}", out charsWritten);
 
 				case UhtPropertyTextType.RigVMType:
-					if (enumObj.CppForm == UhtEnumCppForm.EnumClass || !isTemplateArgument)
-					{
-						builder.Append($"{enumObj.FullyQualifiedCppType}");
-					}
-					else
-					{
-						builder.Append($"TEnumAsByte<{enumObj.FullyQualifiedCppType}>");
-					}
-					break;
+					return enumObj.CppForm == UhtEnumCppForm.EnumClass || !isTemplateArgument
+						? destination.TryWrite($"{enumObj.FullyQualifiedCppType}", out charsWritten)
+						: destination.TryWrite($"TEnumAsByte<{enumObj.FullyQualifiedCppType}>", out charsWritten);
 
 				case UhtPropertyTextType.GetterSetterArg:
-					builder.Append($"{enumObj.Namespace.FullSourceName}{enumObj.CppType}");
-					break;
+					return destination.TryWrite($"{enumObj.FullyQualifiedCppType}", out charsWritten);
 
 				case UhtPropertyTextType.VerseMangledType:
-					builder.AppendVerseScopeAndName(enumObj, UhtVerseNameMode.UnqualifiedWithUnderscores);
-					break;
+					return UhtSpanWriter.TryWrite(destination, out charsWritten,
+						builder => builder.AppendVerseScopeAndName(enumObj, UhtVerseNameMode.UnqualifiedWithUnderscores));
 
 				default:
-					if (enumObj.CppForm == UhtEnumCppForm.EnumClass)
-					{
-						builder.Append($"{enumObj.FullyQualifiedCppType}");
-					}
-					else
-					{
-						builder.Append($"TEnumAsByte<{enumObj.FullyQualifiedCppType}>");
-					}
-					break;
+					return enumObj.CppForm == UhtEnumCppForm.EnumClass
+						? destination.TryWrite($"{enumObj.FullyQualifiedCppType}", out charsWritten)
+						: destination.TryWrite($"TEnumAsByte<{enumObj.FullyQualifiedCppType}>", out charsWritten);
 			}
-			return builder;
 		}
 
 		/// <summary>
@@ -214,9 +195,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 		{
-			return AppendEnumText(builder, this, Enum, textType, isTemplateArgument);
+			return TryFormatEnumText(destination, out charsWritten, this, Enum, textType, isTemplateArgument);
 		}
 
 		/// <inheritdoc/>

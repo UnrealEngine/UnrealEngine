@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Text;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
@@ -31,19 +32,12 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
-		{
-			switch (textType)
-			{
-				case UhtPropertyTextType.FunctionThunkParameterArgType:
-					builder.Append("FMulticastInlineDelegateProperty");
-					break;
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 
-				default:
-					base.AppendText(builder, textType, isTemplateArgument);
-					break;
-			}
-			return builder;
+		{
+			return textType == UhtPropertyTextType.FunctionThunkParameterArgType
+				? destination.TryWrite($"FMulticastInlineDelegateProperty", out charsWritten)
+				: base.TryFormat(destination, out charsWritten, textType, isTemplateArgument);
 		}
 
 		/// <inheritdoc/>

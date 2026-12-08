@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -79,21 +80,19 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+
 		{
 			switch (textType)
 			{
 				case UhtPropertyTextType.ExportMember:
 				case UhtPropertyTextType.RigVMType:
 				case UhtPropertyTextType.EventParameterFunctionMember:
-					builder.Append(CppTypeText);
-					break;
+					return destination.TryWrite($"{CppTypeText}", out charsWritten);
 
 				default:
-					builder.Append(Function.SourceName);
-					break;
+					return destination.TryWrite($"{Function.SourceName}", out charsWritten);
 			}
-			return builder;
 		}
 
 		/// <inheritdoc/>

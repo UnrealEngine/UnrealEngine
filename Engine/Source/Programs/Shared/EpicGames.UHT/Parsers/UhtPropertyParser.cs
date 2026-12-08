@@ -230,7 +230,8 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+
 		{
 			throw new NotImplementedException();
 		}

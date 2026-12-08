@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -107,19 +108,12 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
-		{
-			switch (textType)
-			{
-				case UhtPropertyTextType.FunctionThunkParameterArgType:
-					builder.Append(InterfaceClass.SourceName);
-					break;
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 
-				default:
-					builder.Append($"TScriptInterface<{InterfaceClass.SourceName}>");
-					break;
-			}
-			return builder;
+		{
+			return textType == UhtPropertyTextType.FunctionThunkParameterArgType
+				? destination.TryWrite($"{InterfaceClass.SourceName}", out charsWritten)
+				: destination.TryWrite($"TScriptInterface<{InterfaceClass.SourceName}>", out charsWritten);
 		}
 
 		/// <inheritdoc/>

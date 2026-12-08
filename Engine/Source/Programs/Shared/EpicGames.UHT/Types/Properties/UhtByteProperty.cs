@@ -141,30 +141,18 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+
 		{
 			if (Enum != null)
 			{
-				return UhtEnumProperty.AppendEnumText(builder, this, Enum, textType, isTemplateArgument);
+				return UhtEnumProperty.TryFormatEnumText(destination, out charsWritten, this, Enum, textType, isTemplateArgument);
 			}
-			else
+			if (textType == UhtPropertyTextType.VerseMangledType && CppForm == UhtByteCppForm.Utf8Char)
 			{
-				switch (textType)
-				{
-					case UhtPropertyTextType.VerseMangledType:
-						if (CppForm == UhtByteCppForm.Utf8Char)
-						{
-							return builder.Append("char");
-						}
-						else
-						{
-							return base.AppendText(builder, textType, isTemplateArgument);
-						}
-
-					default:
-						return base.AppendText(builder, textType, isTemplateArgument);
-				}
+				return destination.TryWrite($"char", out charsWritten);
 			}
+			return base.TryFormat(destination, out charsWritten, textType, isTemplateArgument);
 		}
 
 		/// <inheritdoc/>

@@ -1459,16 +1459,29 @@ namespace EpicGames.UHT.Types
 
 		#region Text and code generation support
 		/// <summary>
-		/// Internal version of AppendText.  Don't append any text to the builder to get the default behavior
+		/// Format the text of the property's type for the given text type
+		/// </summary>
+		/// <param name="destination">Destination of the text</param>
+		/// <param name="charsWritten">Number of characters written</param>
+		/// <param name="textType">Text type of where the property is being referenced</param>
+		/// <param name="isTemplateArgument">If true, this property is a template arguments</param>
+		/// <returns>True if there was room in the destination</returns>
+		public virtual bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		{
+			// By default, we assume it will be just the simple text
+			return destination.TryWrite($"{CppTypeText}", out charsWritten);
+		}
+
+		/// <summary>
+		/// Append the text of the property's type for the given text type
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="textType">Text type of where the property is being referenced</param>
 		/// <param name="isTemplateArgument">If true, this property is a template arguments</param>
 		/// <returns>Destination builder</returns>
-		public virtual StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		public StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument = false)
 		{
-			// By default, we assume it will be just the simple text
-			return builder.Append(CppTypeText);
+			return builder.Append($"{this.GetTypeText(textType, isTemplateArgument)}");
 		}
 
 		/// <summary>

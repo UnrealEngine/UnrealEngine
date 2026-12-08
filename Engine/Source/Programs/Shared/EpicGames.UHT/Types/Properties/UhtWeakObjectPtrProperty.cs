@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.Core;
@@ -49,22 +50,12 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+
 		{
-			switch (textType)
-			{
-				default:
-					if (PropertyFlags.HasAnyFlags(EPropertyFlags.AutoWeak))
-					{
-						builder.Append($"TAutoWeakObjectPtr<{Class.SourceName}>");
-					}
-					else
-					{
-						builder.Append($"TWeakObjectPtr<{Class.SourceName}>");
-					}
-					break;
-			}
-			return builder;
+			return PropertyFlags.HasAnyFlags(EPropertyFlags.AutoWeak)
+				? destination.TryWrite($"TAutoWeakObjectPtr<{Class.SourceName}>", out charsWritten)
+				: destination.TryWrite($"TWeakObjectPtr<{Class.SourceName}>", out charsWritten);
 		}
 
 		/// <inheritdoc/>

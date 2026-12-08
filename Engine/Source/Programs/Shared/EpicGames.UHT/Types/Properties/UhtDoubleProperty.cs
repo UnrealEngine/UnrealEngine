@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -39,17 +40,12 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument = false)
-		{
-			switch (textType)
-			{
-				case UhtPropertyTextType.VerseMangledType:
-					builder.Append("float");
-					return builder;
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 
-				default:
-					return base.AppendText(builder, textType, isTemplateArgument);
-			}
+		{
+			return textType == UhtPropertyTextType.VerseMangledType
+				? destination.TryWrite($"float", out charsWritten)
+				: base.TryFormat(destination, out charsWritten, textType, isTemplateArgument);
 		}
 
 		/// <inheritdoc/>

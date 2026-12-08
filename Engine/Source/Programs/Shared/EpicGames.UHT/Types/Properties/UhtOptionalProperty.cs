@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -97,28 +98,22 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+
 		{
 			switch (textType)
 			{
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
-					builder.AppendFunctionThunkParameterArrayType(ValueProperty, true);
-					break;
+					return ValueProperty.TryFormat(destination, out charsWritten, UhtPropertyTextType.FunctionThunkParameterArrayType, true);
 
 				case UhtPropertyTextType.VerseMangledType:
-					builder.Append('?');
-					if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseNamed))
-					{
-						builder.Append($"{VerseName}:");
-					}
-					builder.AppendPropertyVerseMangledType(ValueProperty);
-					break;
+					return PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseNamed)
+						? destination.TryWrite($"?{VerseName}:{ValueProperty.GetTypeText(UhtPropertyTextType.VerseMangledType)}", out charsWritten)
+						: destination.TryWrite($"?{ValueProperty.GetTypeText(UhtPropertyTextType.VerseMangledType)}", out charsWritten);
 
 				default:
-					builder.Append("TOptional<").AppendPropertyText(ValueProperty, textType, true).Append('>');
-					break;
+					return destination.TryWrite($"TOptional<{ValueProperty.GetPropertyText(textType, true)}>", out charsWritten);
 			}
-			return builder;
 		}
 
 		/// <inheritdoc/>

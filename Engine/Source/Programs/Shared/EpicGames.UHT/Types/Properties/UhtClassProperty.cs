@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -70,62 +71,40 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+
 		{
 			switch (textType)
 			{
 				case UhtPropertyTextType.EventParameterMember:
 				case UhtPropertyTextType.EventParameterFunctionMember:
-					if (CppForm != UhtObjectCppForm.NativeClass)
-					{
-						AppendTemplateType(builder);
-					}
-					else
-					{
-						builder.Append("UClass*");
-					}
-					break;
+					return CppForm != UhtObjectCppForm.NativeClass
+						? TryFormatTemplateType(destination, out charsWritten)
+						: destination.TryWrite($"UClass*", out charsWritten);
 
 				case UhtPropertyTextType.FunctionThunkRetVal:
-					if (PropertyFlags.HasAnyFlags(EPropertyFlags.ConstParm))
 					{
-						builder.Append("const ");
+						string constPrefix = PropertyFlags.HasAnyFlags(EPropertyFlags.ConstParm) ? "const " : "";
+						return CppForm != UhtObjectCppForm.NativeClass
+							? destination.TryWrite($"{constPrefix}{TemplateTypeText}", out charsWritten)
+							: destination.TryWrite($"{constPrefix}UClass*", out charsWritten);
 					}
-					if (CppForm != UhtObjectCppForm.NativeClass)
-					{
-						AppendTemplateType(builder);
-					}
-					else
-					{
-						builder.Append("UClass*");
-					}
-					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
 				case UhtPropertyTextType.VerseFunctionThunkParameterArgType:
-					if ((PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm) && CppForm != UhtObjectCppForm.NativeClass) || isTemplateArgument)
-					{
-						AppendTemplateType(builder);
-					}
-					else
-					{
-						builder.Append($"{Class.Namespace.FullSourceName}{Class.SourceName}");
-					}
-					break;
+					return (PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm) && CppForm != UhtObjectCppForm.NativeClass) || isTemplateArgument
+						? TryFormatTemplateType(destination, out charsWritten)
+						: destination.TryWrite($"{Class.Namespace.FullSourceName}{Class.SourceName}", out charsWritten);
 
 				case UhtPropertyTextType.FunctionThunkParameterArrayType:
-					AppendTemplateType(builder);
-					break;
+					return TryFormatTemplateType(destination, out charsWritten);
 
 				case UhtPropertyTextType.VerseMangledType:
-					AppendVerseMangledType(builder, ReferencedClass, isTemplateArgument);
-					break;
+					return TryFormatVerseMangledType(destination, out charsWritten, ReferencedClass, isTemplateArgument);
 
 				default:
-					AppendTemplateType(builder);
-					break;
+					return TryFormatTemplateType(destination, out charsWritten);
 			}
-			return builder;
 		}
 
 		/// <inheritdoc/>

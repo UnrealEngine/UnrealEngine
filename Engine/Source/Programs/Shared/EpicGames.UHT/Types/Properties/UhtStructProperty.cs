@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -153,26 +154,22 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 		{
 			switch (textType)
 			{
 				case UhtPropertyTextType.VerseMangledType:
-					builder.AppendVerseScopeAndName(ScriptStruct, UhtVerseNameMode.UnqualifiedWithUnderscores);
-					break;
+					{
+						UhtScriptStruct scriptStruct = ScriptStruct;
+						return UhtSpanWriter.TryWrite(destination, out charsWritten,
+							builder => builder.AppendVerseScopeAndName(scriptStruct, UhtVerseNameMode.UnqualifiedWithUnderscores));
+					}
 
 				default:
-					if (IsStruct)
-					{
-						builder.Append($"{ScriptStruct!.FullyQualifiedSourceName}");
-					}
-					else
-					{
-						builder.Append(TypeTokens);
-					}
-					break;
+					return IsStruct
+						? destination.TryWrite($"{ScriptStruct!.FullyQualifiedSourceName}", out charsWritten)
+						: destination.TryWrite($"{TypeTokens.AllTokens.CppText}", out charsWritten);
 			}
-			return builder;
 		}
 
 		/// <inheritdoc/>
@@ -586,18 +583,11 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 		{
-			switch (textType)
-			{
-				case UhtPropertyTextType.GetterSetterArg:
-					builder.Append($"{TemplateWrapperName}<{TemplateArgumentStruct.SourceName}>");
-					break;
-				default:
-					builder.Append($"{TemplateWrapperName}<{TemplateArgumentStruct.FullyQualifiedSourceName}>");
-					break;
-			}
-			return builder;
+			return textType == UhtPropertyTextType.GetterSetterArg
+				? destination.TryWrite($"{TemplateWrapperName}<{TemplateArgumentStruct.SourceName}>", out charsWritten)
+				: destination.TryWrite($"{TemplateWrapperName}<{TemplateArgumentStruct.FullyQualifiedSourceName}>", out charsWritten);
 		}
 
 		/// <inheritdoc/>

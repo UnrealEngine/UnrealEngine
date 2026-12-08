@@ -157,7 +157,8 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+
 		{
 			switch (textType)
 			{
@@ -168,8 +169,7 @@ namespace EpicGames.UHT.Types
 				case UhtPropertyTextType.RigVMType:
 				case UhtPropertyTextType.ExportMember:
 				case UhtPropertyTextType.GenericFunctionArgOrRetVal:
-					builder.Append(CppTypeText);
-					break;
+					return destination.TryWrite($"{CppTypeText}", out charsWritten);
 
 				default:
 				case UhtPropertyTextType.Sparse:
@@ -180,14 +180,11 @@ namespace EpicGames.UHT.Types
 				case UhtPropertyTextType.EventParameterMember:
 				case UhtPropertyTextType.EventParameterFunctionMember:
 				case UhtPropertyTextType.GetterSetterArg:
-					builder.Append("bool");
-					break;
+					return destination.TryWrite($"bool", out charsWritten);
 
 				case UhtPropertyTextType.VerseMangledType:
-					builder.Append("logic");
-					break;
+					return destination.TryWrite($"logic", out charsWritten);
 			}
-			return builder;
 		}
 
 		/// <inheritdoc/>

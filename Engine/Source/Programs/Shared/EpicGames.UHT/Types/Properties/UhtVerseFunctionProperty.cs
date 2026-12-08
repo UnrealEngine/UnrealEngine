@@ -197,97 +197,91 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+
 		{
+			charsWritten = 0;
+			Span<char> remaining = destination;
+			ReadOnlySpan<UhtType> parameterSpan = ParameterProperties.Span;
+			UhtProperty? returnProperty = ReturnProperty;
 			switch (textType)
 			{
 				case UhtPropertyTextType.VerseMangledType when IsDecides:
+					// Like the compiler (CFunctionType::AsCodeRecursive and BuildParameterBlockCode), function types with
+					// effects other than the default are printed as type{_(:P1,:P2)<effects>:R}
+					if (!UhtSpanWriter.TryAppend(ref remaining, "type{_("))
 					{
-						// Like the compiler (CFunctionType::AsCodeRecursive and BuildParameterBlockCode), function types with
-						// effects other than the default are printed as type{_(:P1,:P2)<effects>:R}
-						builder.Append("type{_(");
-						ReadOnlySpan<UhtType> parameterSpan = ParameterProperties.Span;
-						for (int index = 0; index < parameterSpan.Length; index++)
+						return false;
+					}
+					for (int index = 0; index < parameterSpan.Length; index++)
+					{
+						if ((index != 0 && !UhtSpanWriter.TryAppend(ref remaining, ',')) ||
+							!UhtSpanWriter.TryAppend(ref remaining, ':') ||
+							!UhtSpanWriter.TryAppend(ref remaining, ((UhtProperty)parameterSpan[index]).GetPropertyText(textType, false)))
 						{
-							if (index != 0)
-							{
-								builder.Append(',');
-							}
-							builder.Append(':').AppendPropertyText((UhtProperty)parameterSpan[index], textType, false);
+							return false;
 						}
-						builder.Append(')').AppendFunctionEffectSpecifiers(UhtVerseEffects.Decides).Append(':');
-						UhtProperty? returnProperty = ReturnProperty;
-						if (returnProperty != null)
-						{
-							builder.AppendPropertyText(returnProperty, textType, false);
-						}
-						else
-						{
-							builder.Append("void");
-						}
-						builder.Append('}');
+					}
+					if (!UhtSpanWriter.TryAppend(ref remaining, ')') ||
+						!UhtSpanWriter.TryAppend(ref remaining, builder => builder.AppendFunctionEffectSpecifiers(UhtVerseEffects.Decides)) ||
+						!UhtSpanWriter.TryAppend(ref remaining, ':') ||
+						!(returnProperty != null
+							? UhtSpanWriter.TryAppend(ref remaining, returnProperty.GetPropertyText(textType, false))
+							: UhtSpanWriter.TryAppend(ref remaining, "void")) ||
+						!UhtSpanWriter.TryAppend(ref remaining, '}'))
+					{
+						return false;
 					}
 					break;
 
 				case UhtPropertyTextType.VerseMangledType:
+					if (!UhtSpanWriter.TryAppend(ref remaining, "tuple("))
 					{
-						builder.Append("tuple(");
-						ReadOnlySpan<UhtType> parameterSpan = ParameterProperties.Span;
-						for (int index = 0; index < parameterSpan.Length; index++)
+						return false;
+					}
+					for (int index = 0; index < parameterSpan.Length; index++)
+					{
+						if ((index != 0 && !UhtSpanWriter.TryAppend(ref remaining, ',')) ||
+							!UhtSpanWriter.TryAppend(ref remaining, ((UhtProperty)parameterSpan[index]).GetPropertyText(textType, false)))
 						{
-							if (index != 0)
-							{
-								builder.Append(',');
-							}
-							UhtProperty argument = (UhtProperty)parameterSpan[index];
-							builder.AppendPropertyText(argument, textType, false);
+							return false;
 						}
-						builder.Append(")->");
-						UhtProperty? returnProperty = ReturnProperty;
-						if (returnProperty != null)
-						{
-							builder.AppendPropertyText(returnProperty, textType, false);
-						}
-						else
-						{
-							builder.Append("void");
-						}
+					}
+					if (!UhtSpanWriter.TryAppend(ref remaining, ")->") ||
+						!(returnProperty != null
+							? UhtSpanWriter.TryAppend(ref remaining, returnProperty.GetPropertyText(textType, false))
+							: UhtSpanWriter.TryAppend(ref remaining, "void")))
+					{
+						return false;
 					}
 					break;
 
 				default:
+					if (!UhtSpanWriter.TryAppend(ref remaining, "TVerseFunction<") ||
+						!(returnProperty != null
+							? UhtSpanWriter.TryAppend(ref remaining, returnProperty.GetPropertyText(textType, false))
+							: UhtSpanWriter.TryAppend(ref remaining, "void")) ||
+						!UhtSpanWriter.TryAppend(ref remaining, '(') ||
+						(IsDecides && !UhtSpanWriter.TryAppend(ref remaining, "FDecidesContext")))
 					{
-						builder.Append("TVerseFunction<");
-						UhtProperty? returnProperty = ReturnProperty;
-						if (returnProperty != null)
+						return false;
+					}
+					for (int index = 0; index < parameterSpan.Length; index++)
+					{
+						if (((index != 0 || IsDecides) && !UhtSpanWriter.TryAppend(ref remaining, ',')) ||
+							!UhtSpanWriter.TryAppend(ref remaining, ((UhtProperty)parameterSpan[index]).GetPropertyText(textType, false)))
 						{
-							builder.AppendPropertyText(returnProperty, textType, false);
+							return false;
 						}
-						else
-						{
-							builder.Append("void");
-						}
-						builder.Append('(');
-						if (IsDecides)
-						{
-							builder.Append("FDecidesContext");
-						}
-
-						ReadOnlySpan<UhtType> parameterSpan = ParameterProperties.Span;
-						for (int index = 0; index < parameterSpan.Length; index++)
-						{
-							if (index != 0 || IsDecides)
-							{
-								builder.Append(',');
-							}
-							UhtProperty argument = (UhtProperty)parameterSpan[index];
-							builder.AppendPropertyText(argument, textType, false);
-						}
-						builder.Append(")>");
+					}
+					if (!UhtSpanWriter.TryAppend(ref remaining, ")>"))
+					{
+						return false;
 					}
 					break;
 			}
-			return builder;
+			charsWritten = destination.Length - remaining.Length;
+			return true;
 		}
 
 		/// <inheritdoc/>

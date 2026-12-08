@@ -72,65 +72,40 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+
 		{
 			switch (textType)
 			{
 				case UhtPropertyTextType.GetterSetterArg:
-					if (isTemplateArgument)
-					{
-						AppendTemplateType(builder);
-					}
-					else
-					{
-						builder.Append($"{Class.Namespace.FullSourceName}{Class.SourceName}*");
-					}
-					break;
+					return isTemplateArgument
+						? TryFormatTemplateType(destination, out charsWritten)
+						: destination.TryWrite($"{Class.Namespace.FullSourceName}{Class.SourceName}*", out charsWritten);
 
 				case UhtPropertyTextType.FunctionThunkRetVal:
-					if (isTemplateArgument)
-					{
-						AppendTemplateType(builder);
-					}
-					else
-					{
-						if (PropertyFlags.HasAnyFlags(EPropertyFlags.ConstParm))
-						{
-							builder.Append("const ");
-						}
-						AppendTemplateType(builder);
-					}
-					break;
+					return isTemplateArgument || !PropertyFlags.HasAnyFlags(EPropertyFlags.ConstParm)
+						? TryFormatTemplateType(destination, out charsWritten)
+						: destination.TryWrite($"const {TemplateTypeText}", out charsWritten);
 
 				case UhtPropertyTextType.FunctionThunkParameterArrayType:
-					AppendTemplateType(builder);
-					break;
+					return TryFormatTemplateType(destination, out charsWritten);
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
 				case UhtPropertyTextType.VerseFunctionThunkParameterArgType:
 					if (isTemplateArgument)
 					{
-						AppendTemplateType(builder);
+						return TryFormatTemplateType(destination, out charsWritten);
 					}
-					else if (CppForm == UhtObjectCppForm.TInterfaceInstance)
-					{
-						builder.Append($"{Class.Namespace.FullSourceName}{ReferencedClass.VerseProxyName}");
-					}
-					else
-					{
-						builder.Append($"{Class.Namespace.FullSourceName}{Class.SourceName}");
-					}
-					break;
+					return CppForm == UhtObjectCppForm.TInterfaceInstance
+						? destination.TryWrite($"{Class.Namespace.FullSourceName}{ReferencedClass.VerseProxyName}", out charsWritten)
+						: destination.TryWrite($"{Class.Namespace.FullSourceName}{Class.SourceName}", out charsWritten);
 
 				case UhtPropertyTextType.VerseMangledType:
-					AppendVerseMangledType(builder, ReferencedClass, isTemplateArgument);
-					break;
+					return TryFormatVerseMangledType(destination, out charsWritten, ReferencedClass, isTemplateArgument);
 
 				default:
-					AppendTemplateType(builder);
-					break;
+					return TryFormatTemplateType(destination, out charsWritten);
 			}
-			return builder;
 		}
 
 		/// <inheritdoc/>

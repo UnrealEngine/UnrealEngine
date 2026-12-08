@@ -831,7 +831,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="type">Underlying type</param>
 		/// <param name="isTemplateArgument">If true, this is contained within something such as a TMap</param>
 		/// <returns>Builder</returns>
-		protected StringBuilder AppendVerseMangledType(StringBuilder builder, UhtClass type, bool isTemplateArgument)
+		private StringBuilder AppendVerseMangledType(StringBuilder builder, UhtClass type, bool isTemplateArgument)
 		{
 			switch (CppForm)
 			{
@@ -873,29 +873,28 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Append the template declaration for the given type
+		/// The template declaration for the given type
 		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <returns></returns>
+		protected UhtObjectTemplateTypeText TemplateTypeText => new(this);
+
+		/// <summary>
+		/// Format the template declaration for the given type
+		/// </summary>
+		/// <param name="destination">Destination of the text</param>
+		/// <param name="charsWritten">Number of characters written</param>
+		/// <returns>True if there was room in the destination</returns>
 		/// <exception cref="NotImplementedException"></exception>
-		protected StringBuilder AppendTemplateType(StringBuilder builder)
+		internal bool TryFormatTemplateType(Span<char> destination, out int charsWritten)
 		{
 			bool isNonNullPtr = PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TNonNullPtr);
-			bool isIsWrappedType = isNonNullPtr;
-			if (isNonNullPtr)
-			{
-				builder.Append("TNonNullPtr<");
-			}
+			string prefix = isNonNullPtr ? "TNonNullPtr<" : "";
+			string suffix = isNonNullPtr ? ">" : "";
 			switch (CppForm)
 			{
 				case UhtObjectCppForm.NativeObject:
 				case UhtObjectCppForm.NativeClass:
-					builder.Append($"{ReferencedClass.Namespace.FullSourceName}{ReferencedClass.SourceName}");
-					if (!isIsWrappedType)
-					{
-						builder.Append('*');
-					}
-					break;
+					// A wrapped type is a TNonNullPtr<T> instead of a T*
+					return destination.TryWrite($"{prefix}{ReferencedClass.Namespace.FullSourceName}{ReferencedClass.SourceName}{(isNonNullPtr ? "" : "*")}{suffix}", out charsWritten);
 
 				case UhtObjectCppForm.TObjectPtrObject:
 				case UhtObjectCppForm.TObjectPtrClass:
@@ -906,28 +905,33 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.VerseCastableSubtype:
 				case UhtObjectCppForm.VerseConcreteSubtype:
 				case UhtObjectCppForm.VerseCastableConcreteSubtype:
-					builder.Append($"{CppForm.GetCppTypeText()}<{ReferencedClass.Namespace.FullSourceName}{ReferencedClass.SourceName}>");
-					break;
+					return destination.TryWrite($"{prefix}{CppForm.GetCppTypeText()}<{ReferencedClass.Namespace.FullSourceName}{ReferencedClass.SourceName}>{suffix}", out charsWritten);
 
 				case UhtObjectCppForm.VerseType:
 				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseConcreteType:
 				case UhtObjectCppForm.VerseCastableConcreteType:
-					builder.Append(CppForm.GetCppTypeText());
-					break;
+					return destination.TryWrite($"{prefix}{CppForm.GetCppTypeText()}{suffix}", out charsWritten);
 
 				case UhtObjectCppForm.TInterfaceInstance:
-					builder.Append(CppForm.GetCppTypeText()).Append($"<{ReferencedClass.Namespace.FullSourceName}{ReferencedClass.VerseProxyName}>");
-					break;
+					return destination.TryWrite($"{prefix}{CppForm.GetCppTypeText()}<{ReferencedClass.Namespace.FullSourceName}{ReferencedClass.VerseProxyName}>{suffix}", out charsWritten);
 
 				default:
 					throw new NotImplementedException();
 			}
-			if (isNonNullPtr)
-			{
-				builder.Append('>');
-			}
-			return builder;
+		}
+
+		/// <summary>
+		/// Format the mangled name for all object types.  This is used when generating a verse function's signature
+		/// </summary>
+		/// <param name="destination">Destination of the text</param>
+		/// <param name="charsWritten">Number of characters written</param>
+		/// <param name="type">Underlying type</param>
+		/// <param name="isTemplateArgument">If true, this is contained within something such as a TMap</param>
+		/// <returns>True if there was room in the destination</returns>
+		protected bool TryFormatVerseMangledType(Span<char> destination, out int charsWritten, UhtClass type, bool isTemplateArgument)
+		{
+			return UhtSpanWriter.TryWrite(destination, out charsWritten, builder => AppendVerseMangledType(builder, type, isTemplateArgument));
 		}
 
 		/// <inheritdoc/>

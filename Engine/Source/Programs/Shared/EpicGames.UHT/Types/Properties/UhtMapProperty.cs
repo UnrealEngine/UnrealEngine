@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -148,23 +149,20 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+
 		{
 			switch (textType)
 			{
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
-					builder.AppendFunctionThunkParameterArrayType(KeyProperty, true).Append(',').AppendFunctionThunkParameterArrayType(ValueProperty, true);
-					break;
+					return destination.TryWrite($"{KeyProperty.GetTypeText(UhtPropertyTextType.FunctionThunkParameterArrayType, true)},{ValueProperty.GetTypeText(UhtPropertyTextType.FunctionThunkParameterArrayType, true)}", out charsWritten);
 
 				case UhtPropertyTextType.VerseMangledType:
-					builder.Append('[').AppendPropertyText(KeyProperty, textType, true).Append(']').AppendPropertyText(ValueProperty, textType, true);
-					break;
+					return destination.TryWrite($"[{KeyProperty.GetPropertyText(textType, true)}]{ValueProperty.GetPropertyText(textType, true)}", out charsWritten);
 
 				default:
-					builder.Append("TMap<").AppendPropertyText(KeyProperty, textType, true).Append(',').AppendPropertyText(ValueProperty, textType, true).Append('>');
-					break;
+					return destination.TryWrite($"TMap<{KeyProperty.GetPropertyText(textType, true)},{ValueProperty.GetPropertyText(textType, true)}>", out charsWritten);
 			}
-			return builder;
 		}
 
 		/// <inheritdoc/>
