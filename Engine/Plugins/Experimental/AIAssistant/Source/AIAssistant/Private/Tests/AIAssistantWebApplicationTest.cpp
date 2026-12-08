@@ -3353,6 +3353,15 @@ namespace UE::AIAssistant
 		// SpreadJelly and SpreadHoney as sibling calls.
 		void ProcessSiblingToolCalls(int32 CallCount = 2);
 
+		// Background the SpreadPeanutButter call, settle it with ToolResult, and return the
+		// arguments of the one tool_outcome event that follows. Return null after a failed
+		// assertion, or when the message is not a tool_outcome event with JSON arguments.
+		TSharedPtr<FJsonObject> SettleBackgroundedCall(TValueOrError<FString, FString> ToolResult);
+
+		// Run the SpreadPeanutButter call past the blocking window and return the raw JSON of
+		// the one response that follows. Return an empty string after a failed assertion.
+		FString ReadRunningResponse();
+
 		// Assert that two sibling read-only calls run together when
 		// FToolCallScheduler::DefaultMaxConcurrentCalls allows it, with any remainder waiting.
 		void TestSiblingReadsRunUpToTheDefaultLimit();
@@ -3514,13 +3523,58 @@ namespace UE::AIAssistant
 		WebApplication->SetRegistry(Registry);
 		if (!TestTrue(TEXT("Initialized"), Tracker->EnsureInitialized())) return;
 		WebApplication->bCallBaseAddUserMessageToConversation = false;
-		// As Create does in the editor. Without it a backgrounded call's result has no tool
-		// to read it back, and the outcome message carries the result inline instead - a
-		// different shape from the one this spec is about.
+		// As Create does in the editor. Without the toolset no tool reads a backgrounded call's
+		// result back by id, and no outcome message marks a result `retained`.
 		WebApplication->RegisterToolCallToolset();
 
 		Backend = MakeShared<FFakeStagingBackend>();
 		FAIAssistantWebApplicationAccessor::SetStagingBackend(*WebApplication, Backend);
+	}
+
+	TSharedPtr<FJsonObject> FAIAssistantWebApplicationStagingScopeSpec::SettleBackgroundedCall(
+		TValueOrError<FString, FString> ToolResult)
+	{
+		WebApplication->ProcessToolCallContent(
+			MakeToolCallContent(
+				TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+			TEXT("conv-1"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+		WebApplication->AddUserMessageToConversationCalls.Reset();
+
+		ToolCallPromise->SetValue(MoveTemp(ToolResult));
+
+		if (!TestEqual(TEXT("OneOutcomeMessage"),
+			WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+		{
+			return nullptr;
+		}
+		return ParseToolOutcomeArguments(
+			WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0]);
+	}
+
+	FString FAIAssistantWebApplicationStagingScopeSpec::ReadRunningResponse()
+	{
+		WebApplication->ProcessToolCallContent(
+			MakeToolCallContent(
+				TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+			TEXT("conv-1"));
+		WebApplication->AddUserMessageToConversationCalls.Reset();
+
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+
+		if (!TestEqual(TEXT("AnsweredOnce"),
+			WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+		{
+			return FString();
+		}
+		const FMessageContent& Content =
+			WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
+		const FToolResponseContent* Response = Content.Content.TryGet<FToolResponseContent>();
+		if (!TestNotNull(TEXT("Response"), Response) || !Response)
+		{
+			return FString();
+		}
+		return Response->ResponseRawJson;
 	}
 
 	void FAIAssistantWebApplicationStagingScopeSpec::Define()
@@ -3668,6 +3722,34 @@ namespace UE::AIAssistant
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 		});
 
+		It(TEXT("tells the agent to wait and to read a large result by id"), [this]
+		{
+			const FString Running = ReadRunningResponse();
+			if (!TestFalse(TEXT("HasARunningResponse"), Running.IsEmpty()))
+			{
+				return;
+			}
+			TestTrue(TEXT("SaysToReadALargeResultById"), Running.Contains(TEXT("by id")));
+			TestTrue(TEXT("SaysNotToPoll"), Running.Contains(TEXT("do not poll")));
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("does not tell the agent to ask by id when no tool can fetch a result"), [this]
+		{
+			FAIAssistantWebApplicationAccessor::DetachToolCallToolset(*WebApplication);
+
+			const FString Running = ReadRunningResponse();
+			if (!TestFalse(TEXT("HasARunningResponse"), Running.IsEmpty()))
+			{
+				return;
+			}
+			TestFalse(TEXT("DoesNotSayToAskById"), Running.Contains(TEXT("by id")));
+			TestTrue(TEXT("SaysNotToPoll"), Running.Contains(TEXT("do not poll")));
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
 		It(TEXT("answers with parseable JSON when the tool name contains a quote"), [this]
 		{
 			// The name is the agent's text and reaches the response body, so it has to be
@@ -3755,7 +3837,7 @@ namespace UE::AIAssistant
 			TestEqual(TEXT("IncludesTheResult"),
 				Arguments->GetStringField(TEXT("result")),
 				FString(FFakeToolset::SUCCESSFUL_RESULT));
-			TestTrue(TEXT("MarksTheResultRetained"), Arguments->GetBoolField(TEXT("retained")));
+			TestFalse(TEXT("NotRetained"), Arguments->HasField(TEXT("retained")));
 		});
 
 		It(TEXT("answers every unfinished call when the page resets"), [this]
@@ -4274,7 +4356,10 @@ namespace UE::AIAssistant
 			FTSTicker::GetCoreTicker().Tick(10.0f);
 			WebApplication->AddUserMessageToConversationCalls.Reset();
 
-			ToolCallPromise->SetValue(MakeError(TEXT("Sandwich caught fire, somehow")));
+			// The error is longer than the limit, so only the missing tool keeps the editor
+			// from marking the error retained.
+			const FString Error = FString::ChrN(MaxForwardedToolOutputLength + 1, TEXT('!'));
+			ToolCallPromise->SetValue(MakeError(Error));
 
 			if (!TestEqual(TEXT("OneOutcomeMessage"),
 				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
@@ -4289,8 +4374,7 @@ namespace UE::AIAssistant
 			}
 			TestFalse(TEXT("Failed"), Arguments->GetBoolField(TEXT("succeeded")));
 			TestEqual(TEXT("IncludesTheError"),
-				Arguments->GetStringField(TEXT("error")),
-				FString(TEXT("Sandwich caught fire, somehow")));
+				Arguments->GetStringField(TEXT("error")), Error);
 			TestFalse(TEXT("NotRetained"), Arguments->HasField(TEXT("retained")));
 		});
 
@@ -4306,7 +4390,10 @@ namespace UE::AIAssistant
 			FTSTicker::GetCoreTicker().Tick(10.0f);
 			WebApplication->AddUserMessageToConversationCalls.Reset();
 
-			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+			// The result is longer than the limit, so only the missing tool keeps the editor
+			// from marking the result retained.
+			const FString Result = FString::ChrN(MaxForwardedToolOutputLength + 1, TEXT('x'));
+			ToolCallPromise->SetValue(MakeValue(Result));
 
 			if (!TestEqual(TEXT("OneOutcomeMessage"),
 				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
@@ -4321,8 +4408,7 @@ namespace UE::AIAssistant
 			}
 			TestTrue(TEXT("Succeeded"), Arguments->GetBoolField(TEXT("succeeded")));
 			TestEqual(TEXT("IncludesTheResult"),
-				Arguments->GetStringField(TEXT("result")),
-				FString(FFakeToolset::SUCCESSFUL_RESULT));
+				Arguments->GetStringField(TEXT("result")), Result);
 			TestFalse(TEXT("NotRetained"), Arguments->HasField(TEXT("retained")));
 		});
 
@@ -4374,6 +4460,45 @@ namespace UE::AIAssistant
 			TestEqual(TEXT("IncludesTheError"),
 				Arguments->GetStringField(TEXT("error")),
 				FString(TEXT("Sandwich caught fire, somehow")));
+			TestFalse(TEXT("NotRetained"), Arguments->HasField(TEXT("retained")));
+		});
+
+		It(TEXT("does not mark a result at the limit retained"), [this]
+		{
+			const FString Result = FString::ChrN(MaxForwardedToolOutputLength, TEXT('x'));
+			const TSharedPtr<FJsonObject> Arguments = SettleBackgroundedCall(MakeValue(Result));
+			if (!TestTrue(TEXT("IsAToolOutcomeEvent"), Arguments.IsValid()))
+			{
+				return;
+			}
+			TestEqual(TEXT("IncludesTheResult"),
+				Arguments->GetStringField(TEXT("result")), Result);
+			TestFalse(TEXT("NotRetained"), Arguments->HasField(TEXT("retained")));
+		});
+
+		It(TEXT("marks a result longer than the limit retained"), [this]
+		{
+			const FString Result = FString::ChrN(MaxForwardedToolOutputLength + 1, TEXT('x'));
+			const TSharedPtr<FJsonObject> Arguments = SettleBackgroundedCall(MakeValue(Result));
+			if (!TestTrue(TEXT("IsAToolOutcomeEvent"), Arguments.IsValid()))
+			{
+				return;
+			}
+			TestEqual(TEXT("IncludesTheResult"),
+				Arguments->GetStringField(TEXT("result")), Result);
+			TestTrue(TEXT("MarksTheResultRetained"), Arguments->GetBoolField(TEXT("retained")));
+		});
+
+		It(TEXT("marks an error longer than the limit retained"), [this]
+		{
+			const FString Error = FString::ChrN(MaxForwardedToolOutputLength + 1, TEXT('!'));
+			const TSharedPtr<FJsonObject> Arguments = SettleBackgroundedCall(MakeError(Error));
+			if (!TestTrue(TEXT("IsAToolOutcomeEvent"), Arguments.IsValid()))
+			{
+				return;
+			}
+			TestEqual(TEXT("IncludesTheError"),
+				Arguments->GetStringField(TEXT("error")), Error);
 			TestTrue(TEXT("MarksTheErrorRetained"), Arguments->GetBoolField(TEXT("retained")));
 		});
 
