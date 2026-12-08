@@ -20,7 +20,6 @@ TSharedPtr<HandlerComponent> FAESGCMHandlerComponentModule::CreateComponentInsta
 
 FAESGCMHandlerComponent::FAESGCMHandlerComponent()
 	: FEncryptionComponent(FName(TEXT("AESGCMHandlerComponent")))
-	, bEncryptionEnabled(false)
 {
 	EncryptionContext = IPlatformCrypto::Get().CreateContext();
 }
@@ -63,6 +62,7 @@ void FAESGCMHandlerComponent::EnableEncryption()
 void FAESGCMHandlerComponent::DisableEncryption()
 {
 	bEncryptionEnabled = false;
+	bHasReceivedEncryptedPacket = false;
 }
 
 bool FAESGCMHandlerComponent::IsEncryptionEnabled() const
@@ -190,10 +190,26 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 				return;
 			}
 
+			if (bEncryptionEnabled)
+			{
+				bHasReceivedEncryptedPacket = true;
+			}
+
 			Packet.SetData(PlainText, CipherText.Num() * 8);
 		}
 		else
 		{
+			// Once encryption is enabled and an authenticated encrypted packet has been received, reject unencrypted packets.
+			if (bEncryptionEnabled && bHasReceivedEncryptedPacket)
+			{
+				UE_LOGF(PacketHandlerLog, Verbose, "FAESGCMHandlerComponent::Incoming: received unencrypted packet after encryption was enabled.");
+
+				Packet.SetError();
+				AddToChainResultPtr(Traits.ExtendedError, EAESGCMNetResult::AESDecryptionFailed);
+
+				return;
+			}
+
 			// Skip first zero byte, rest of bytes contains unencrypted data
 			Packet.Skip(8);
 		}

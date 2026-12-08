@@ -67,7 +67,8 @@ private:
 	// IV used for encryption
 	TStaticArray<uint8, IVSizeInBytes> OutIV;
 
-	bool bEncryptionEnabled;
+	bool bEncryptionEnabled = false;
+	bool bHasReceivedEncryptedPacket = false;
 
 	/** Fault handler for AESGCM-specific errors, that may trigger NetConnection Close */
 	FAESGCMFaultHandler AESGCMFaultHandler;

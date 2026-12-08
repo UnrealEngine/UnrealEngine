@@ -11,6 +11,7 @@
 #include "HAL/ConsoleManager.h"
 
 #include "Net/Core/Misc/DDoSDetection.h"
+#include "Net/Core/Connection/NetCloseResult.h"
 #include "HandlerComponentFactory.h"
 #include "PacketHandlerProfileConfig.h"
 
@@ -586,7 +587,7 @@ EIncomingResult PacketHandler::Incoming_Internal(FReceivedPacketView& PacketView
 	if (HandlerComponents.Num() > 0)
 	{
 		const uint8* DataPtr = DataView.GetData();
-		uint8 LastByte = (UNLIKELY(DataPtr == nullptr)) ? 0 : DataPtr[DataView.NumBytes() - 1];
+		uint8 LastByte = (UNLIKELY(DataPtr == nullptr || DataView.NumBytes() <= 0)) ? 0 : DataPtr[DataView.NumBytes() - 1];
 
 		if (LastByte != 0)
 		{
@@ -601,6 +602,10 @@ EIncomingResult PacketHandler::Incoming_Internal(FReceivedPacketView& PacketView
 		else
 		{
 			PacketView.DataView = {nullptr, 0, ECountUnits::Bits};
+			if (!PacketView.Traits.bConnectionlessPacket)
+			{
+				UE::Net::AddToChainResultPtr(PacketView.Traits.ExtendedError, ENetCloseResult::ZeroLastByte);
+			}
 			ReturnVal = EIncomingResult::Error;
 
 #if !UE_BUILD_SHIPPING

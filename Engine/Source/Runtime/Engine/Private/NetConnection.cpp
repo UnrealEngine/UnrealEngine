@@ -587,10 +587,8 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 
 	bLoggedFlushNetQueuedBitsOverflow = false;
 
-	// Reset Handler
+	// Reset Handler before recreating FaultRecovery because HandlerComponents register raw pointers with FaultManager.
 	Handler.Reset();
-
-	InitHandler();
 
 	FaultRecovery = MakeUnique<FNetConnectionFaultRecovery>();
 
@@ -621,6 +619,8 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 				return EHandleNetResult::NotHandled;
 			});
 	}
+
+	InitHandler();
 
 #if DO_ENABLE_NET_TEST
 	// Copy the command line settings from the net driver
@@ -1554,6 +1554,8 @@ void UNetConnection::CleanUp()
 
 	CleanupDormantActorState();
 
+	// Reset FaultRecovery before Handler so FaultManager does not keep raw pointers to destroyed HandlerComponent fault handlers.
+	FaultRecovery.Reset();
 	Handler.Reset();
 
 	SetClientLoginState(EClientLoginState::CleanedUp);

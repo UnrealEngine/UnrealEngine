@@ -271,6 +271,7 @@ public:
 		REQUIRE(FMemory::Memcmp(OutAuthTag, TestAuthTag, sizeof(TestAuthTag)) == 0);
 		REQUIRE(FMemory::Memcmp(OutCipherText, TestCipherText, sizeof(TestCipherText)) == 0);
 	}
+
 };
 
 TEST_CASE_NAMED(AESGCMHandlerComponentTest, "Plugins::PacketHandlers::AESGCMHandlerComponent", "[Core][EngineFilter]")
@@ -282,6 +283,94 @@ TEST_CASE_NAMED(AESGCMHandlerComponentTest, "Plugins::PacketHandlers::AESGCMHand
 
 	Tests.IncomingTest();
 	Tests.OutgoingTest();
+}
+
+TEST_CASE_NAMED(AESGCMUnencryptedRejectionTest, "Plugins::PacketHandlers::AESGCMHandlerComponent::UnencryptedRejection", "[Core][EngineFilter]")
+{
+	FAESGCMHandlerComponent FreshComponent;
+	TArray<uint8> Key{ TestKey, sizeof(TestKey) };
+	FEncryptionData EncryptionData = { Key };
+	FreshComponent.SetEncryptionData(EncryptionData);
+
+	auto MakeUnencryptedPacket = [](uint8 (&OutBytes)[4])
+	{
+		OutBytes[0] = 0;
+		OutBytes[1] = 0xAA;
+		OutBytes[2] = 0xBB;
+		OutBytes[3] = 0xCC;
+	};
+
+	auto FeedEncryptedPacket = [&FreshComponent]()
+	{
+		TStaticArray<uint8, MAX_PACKET_SIZE> Bytes;
+		uint8* DataPtr = Bytes.GetData();
+		FMemory::Memcpy(DataPtr, TestIV, sizeof(TestIV));
+		DataPtr += sizeof(TestIV);
+		FMemory::Memcpy(DataPtr, TestAuthTag, sizeof(TestAuthTag));
+		DataPtr += sizeof(TestAuthTag);
+		FMemory::Memcpy(DataPtr, TestCipherText, sizeof(TestCipherText));
+
+		FBitReader Packet{ Bytes.GetData(), 8 * Bytes.Num() };
+		TSharedPtr<const FInternetAddr> Address;
+		FInPacketTraits Traits;
+		FIncomingPacketRef PacketRef = { Packet, Address, Traits };
+
+		FreshComponent.Incoming(PacketRef);
+
+		REQUIRE(!Packet.IsError());
+	};
+
+	// Out-of-order encrypted packet arriving before EnableEncryption() must not latch rejection of a delayed EncryptionAck
+	FeedEncryptedPacket();
+	FreshComponent.EnableEncryption();
+
+	// Before an encrypted packet arrives after EnableEncryption() (handshake transition), plaintext is still accepted
+	{
+		uint8 Bytes[4];
+		MakeUnencryptedPacket(Bytes);
+		FBitReader Packet{ Bytes, 8 * sizeof(Bytes) };
+		TSharedPtr<const FInternetAddr> Address;
+		FInPacketTraits Traits;
+		FIncomingPacketRef PacketRef = { Packet, Address, Traits };
+
+		FreshComponent.Incoming(PacketRef);
+
+		REQUIRE(!Packet.IsError());
+		REQUIRE(Packet.GetPosBits() == 8);
+	}
+
+	// Once an encrypted packet is received while encryption is enabled, reject subsequent unencrypted packets
+	FeedEncryptedPacket();
+	{
+		uint8 Bytes[4];
+		MakeUnencryptedPacket(Bytes);
+		FBitReader Packet{ Bytes, 8 * sizeof(Bytes) };
+		TSharedPtr<const FInternetAddr> Address;
+		FInPacketTraits Traits;
+		FIncomingPacketRef PacketRef = { Packet, Address, Traits };
+
+		FreshComponent.Incoming(PacketRef);
+
+		REQUIRE(Packet.IsError());
+		REQUIRE(Traits.ExtendedError.IsValid());
+		REQUIRE(Traits.ExtendedError->HasChainResult(EAESGCMNetResult::AESDecryptionFailed));
+	}
+
+	// Disabling encryption restores acceptance of unencrypted packets
+	FreshComponent.DisableEncryption();
+	{
+		uint8 Bytes[4];
+		MakeUnencryptedPacket(Bytes);
+		FBitReader Packet{ Bytes, 8 * sizeof(Bytes) };
+		TSharedPtr<const FInternetAddr> Address;
+		FInPacketTraits Traits;
+		FIncomingPacketRef PacketRef = { Packet, Address, Traits };
+
+		FreshComponent.Incoming(PacketRef);
+
+		REQUIRE(!Packet.IsError());
+		REQUIRE(Packet.GetPosBits() == 8);
+	}
 }
 
 #endif // WITH_TESTS
