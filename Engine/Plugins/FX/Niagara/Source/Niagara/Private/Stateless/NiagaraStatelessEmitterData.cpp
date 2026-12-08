@@ -6,6 +6,7 @@
 #include "Stateless/NiagaraStatelessSimulationShader.h"
 
 #include "Engine/Engine.h"
+#include "Misc/App.h"
 
 FNiagaraStatelessEmitterData::~FNiagaraStatelessEmitterData()
 {
@@ -21,6 +22,13 @@ FNiagaraStatelessEmitterData::~FNiagaraStatelessEmitterData()
 
 void FNiagaraStatelessEmitterData::InitRenderResources()
 {
+	// Only the GPU path reads the buffer, and HasComputeShader keeps data built here off it. A process that has not
+	// brought up an RHI has nothing to create the buffer with.
+	if (!FApp::CanEverRender())
+	{
+		return;
+	}
+
 	ENQUEUE_RENDER_COMMAND(InitNiagaraStatelessEmitterData)
 	(
 		[this](FRHICommandListImmediate& RHICmdList)
