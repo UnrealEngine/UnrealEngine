@@ -381,7 +381,9 @@ namespace UE::Zen {
 			bRedirected = (ResponseCode >= 300 && ResponseCode < 400);
 		}
 
-		LogResult(CurlResult, *FString(Uri), Verb);
+		LastUri = FString(Uri);
+		LastVerb = Verb;
+		LogResult(CurlResult, *LastUri, Verb, false /* bFailureOnly */);
 
 		// Clean up
 		curl_slist_free_all(CurlHeaders);
@@ -487,7 +489,12 @@ namespace UE::Zen {
 	}
 
 
-	void FZenHttpRequest::LogResult(long InResult, const TCHAR* Uri, RequestVerb Verb) const
+	void FZenHttpRequest::LogLastFailure() const
+	{
+		LogResult(CurlResult, *LastUri, LastVerb, true /* bFailureOnly */);
+	}
+
+	void FZenHttpRequest::LogResult(long InResult, const TCHAR* Uri, RequestVerb Verb, bool bFailureOnly) const
 	{
 		CURLcode Result = (CURLcode)InResult;
 		if (Result == CURLE_OK)
@@ -527,7 +534,8 @@ namespace UE::Zen {
 
 			if (bSuccess)
 			{
-				UE_LOGF(
+				UE_CLOGF(
+					!bFailureOnly,
 					LogZenHttp,
 					Verbose,
 					"Finished %ls zen data (response %ld) from %ls. %ls",

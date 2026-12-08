@@ -15,6 +15,8 @@
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Http/HttpClient.h"
 #include "IO/IoHash.h"
 #include "Memory/MemoryView.h"
@@ -709,11 +711,25 @@ FIoStatus FZenStoreHttpClient::TryInitializeReadOnly(FStringView InProjectId, FS
 
 bool FZenStoreHttpClient::Download(Zen::FZenHttpRequest& Request, FStringView Uri, TArray64<uint8>* Buffer, Zen::EContentType AcceptType)
 {
+	// Only the attempt that decides the outcome logs its failure as an error; a failure that is retried must not fail the build
+	const bool bLogErrors = Request.GetLogErrors();
+	Request.Initialize(false /* bLogErrors */);
 	Zen::FZenHttpRequest::Result Res = Request.PerformBlockingDownload(Uri, Buffer, AcceptType);
+	Request.Initialize(bLogErrors);
 	if (ShouldRetry(Request))
 	{
+		UE_CLOGF(bLogErrors && Request.GetErrorCode() != 0, LogZenStore, Display, "Transport error, retrying: %ls", *Request.GetDetailedResultString(Uri));
 		Request.Reset();
+		if (Buffer)
+		{
+			// The write callback appends to the caller's buffer, so the failed attempt's body must not survive into the retry
+			Buffer->Reset();
+		}
 		Res = Request.PerformBlockingDownload(Uri, Buffer, AcceptType);
+	}
+	else
+	{
+		Request.LogLastFailure();
 	}
 	return Res == Zen::FZenHttpRequest::Result::Success;
 }
@@ -869,6 +885,11 @@ bool FZenStoreHttpClient::IsConnectFailure(const Zen::FZenHttpRequest& Request)
 	return Request.GetErrorCode() == ConnectError || Request.GetErrorCode() == SSLConnectError;
 }
 
+static bool IsGatewayError(int ResponseCode)
+{
+	return ResponseCode == 502 || ResponseCode == 503 || ResponseCode == 504;
+}
+
 bool FZenStoreHttpClient::ShouldRetry(Zen::FZenHttpRequest& Request)
 {
 	const int TimeoutError = 28;
@@ -886,6 +907,15 @@ bool FZenStoreHttpClient::ShouldRetry(Zen::FZenHttpRequest& Request)
 	{
 		// This is a special case if we happen to hit the port while zenserver is starting up - it is worth a retry
 		return TryRecover();
+	}
+	else if (const int ResponseCode = Request.GetResponseCode(); IsGatewayError(ResponseCode))
+	{
+		// A transient gateway or service failure is retried without recovering the local zenserver.
+		// It says nothing about whether the request was applied.
+		constexpr float RetryDelaySeconds = 2.0f;
+		UE_LOGF(LogZenStore, Display, "Gateway error HTTP %d, retrying in %.0fs", ResponseCode, RetryDelaySeconds);
+		FPlatformProcess::Sleep(RetryDelaySeconds);
+		return true;
 	}
 
 	return false;
@@ -1138,13 +1168,16 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOpInternal(FCbPackage OpEntry, bo
 
 		Request->Reset();
 
+		const double PostStartTime = FPlatformTime::Seconds();
 		if (Post(*Request, NewOpPostUri, SerializedPackage.GetView()) && (Request->GetResponseCode() == 200 || Request->GetResponseCode() == 201))
 		{
 			return TIoStatusOr<uint64>(SerializedPackage.TotalSize());
 		}
 		else
 		{
-			return TIoStatusOr<uint64>((FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Append OpLog failed, NewOpLogPath='") << OplogNewEntryPath << TEXT("' ") << Request->GetDetailedResultString(OplogPrepNewEntryPath)));
+			const FString PostStats = FString::Printf(TEXT(" [%.1fs incl. retries, last attempt read %lld of %lld bytes, %d attachments]"), FPlatformTime::Seconds() - PostStartTime,
+				(int64)Request->GetBytesSent(), (int64)SerializedPackage.TotalSize(), AttachmentCount);
+			return TIoStatusOr<uint64>((FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Append OpLog failed, NewOpLogPath='") << OplogNewEntryPath << TEXT("' ") << Request->GetDetailedResultString(OplogNewEntryPath) << PostStats));
 		}
 	}
 }
@@ -1518,6 +1551,7 @@ TFuture<TArray<TIoStatusOr<FCbObject>>> FZenStoreHttpClient::GetOplogEntries(FSt
 			TArray<TIoStatusOr<FCbObject>> Results;
 			Results.Reserve(EntryKeys.Num());
 
+			bool bGatewayUnavailable = false;
 			for (const FString& EntryKey : EntryKeys)
 			{
 				if (EntryKey.IsEmpty())
@@ -1532,7 +1566,13 @@ TFuture<TArray<TIoStatusOr<FCbObject>>> FZenStoreHttpClient::GetOplogEntries(FSt
 				Uri << TEXT("?") << TEXT("opkey=") << *EntryKey;
 
 				TArray64<uint8> GetBuffer;
-				if (Download(*Request, Uri, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
+				// After a gateway error outlasts its retry, each entry gets a single attempt until one is answered,
+				// so a persistent outage does not cost every entry the retry delay
+				const bool bDownloaded = bGatewayUnavailable
+					? Request->PerformBlockingDownload(Uri, &GetBuffer, Zen::EContentType::CbObject) == Zen::FZenHttpRequest::Result::Success
+					: Download(*Request, Uri, &GetBuffer, Zen::EContentType::CbObject);
+				bGatewayUnavailable = IsGatewayError(Request->GetResponseCode());
+				if (bDownloaded && Request->GetResponseCode() == 200)
 				{
 					Results.Add(TIoStatusOr<FCbObject>(FCbObject(MakeSharedBufferFromArray(MoveTemp(GetBuffer)))));
 				}
@@ -1620,6 +1660,7 @@ FZenStoreHttpClient::EndBuildPass(FCbPackage OpEntry)
 	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 
 	FMemoryView Payload { SerializedPackage.GetData(), (uint64)SerializedPackage.TotalSize()};
+	const double PostStartTime = FPlatformTime::Seconds();
 	if (Post(*Request, OplogNewEntryPath, Payload) && (Request->GetResponseCode() == 200 || Request->GetResponseCode() == 201))
 	{
 		return static_cast<uint64>(Payload.GetSize());
@@ -1627,7 +1668,9 @@ FZenStoreHttpClient::EndBuildPass(FCbPackage OpEntry)
 	else
 	{
 		UE_LOGF(LogZenStore, Warning, "Oplog end FAILED: %ls", *Request->GetDetailedResultString(OplogNewEntryPath));
-		return (FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("End build pass failed, NewOpLogPath='") << OplogNewEntryPath << TEXT("'"));
+		const FString PostStats = FString::Printf(TEXT(" [%.1fs incl. retries, last attempt read %lld of %lld bytes, %d attachments]"), FPlatformTime::Seconds() - PostStartTime,
+			(int64)Request->GetBytesSent(), (int64)SerializedPackage.TotalSize(), OpEntry.GetAttachments().Num());
+		return (FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("End build pass failed, NewOpLogPath='") << OplogNewEntryPath << TEXT("' ") << Request->GetDetailedResultString(OplogNewEntryPath) << PostStats);
 	}
 }
 

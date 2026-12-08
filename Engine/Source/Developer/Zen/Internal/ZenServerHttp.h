@@ -99,6 +99,18 @@ public:
 	 */
 	ZEN_API void Initialize(bool bInLogErrors);
 
+	/** Returns whether a failed request logs an error. */
+	inline bool GetLogErrors() const
+	{
+		return bLogErrors;
+	}
+
+	/**
+	 * Logs the failure of the last request as the request itself does when error logging is on.
+	 * Logs nothing if the request succeeded or error logging is off.
+	 */
+	ZEN_API void LogLastFailure() const;
+
 	/** Returns the HTTP response code.*/
 	inline const int GetResponseCode() const
 	{
@@ -246,7 +258,10 @@ private:
 		Head
 	};
 
-	void LogResult(long /*CURLcode*/ Result, const TCHAR* Uri, RequestVerb Verb) const;
+	FString					LastUri;
+	RequestVerb				LastVerb = RequestVerb::Get;
+
+	void LogResult(long /*CURLcode*/ Result, const TCHAR* Uri, RequestVerb Verb, bool bFailureOnly) const;
 
 	/**
 		* Performs the request, blocking until finished.
