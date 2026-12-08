@@ -385,8 +385,21 @@ float4 GetLFVContribution(
 	in bool bPlatformSupportsVolumetricFogOntranslucent,
 	inout uint OutLFVCount)
 {
-	const float3 CamRayTranslatedWorldOrigin= ResolvedView.TranslatedWorldCameraOrigin;
-	const float3 CamRayWorldDir				= normalize(DepthBufferTranslatedWorldPos - CamRayTranslatedWorldOrigin);
+	float3 CamRayTranslatedWorldOrigin;
+	float3 CamRayWorldDir;
+	if (IsOrthoProjection(ResolvedView))
+	{
+		float3 CamToDepthBuffer = DepthBufferTranslatedWorldPos - ResolvedView.TranslatedWorldCameraOrigin;
+		CamRayWorldDir = ResolvedView.ViewForward;
+		// Ray starts at depth 0 so start distances are relative to 0, consistent with height and volumetric fog. This excludes local fog
+		// between the near plane and 0 if the near depth is negative but other fog types are usually excluded in that range too
+		CamRayTranslatedWorldOrigin = DepthBufferTranslatedWorldPos - CamRayWorldDir * dot(CamToDepthBuffer, CamRayWorldDir);
+	}
+	else
+	{
+		CamRayTranslatedWorldOrigin = ResolvedView.TranslatedWorldCameraOrigin;
+		CamRayWorldDir = normalize(DepthBufferTranslatedWorldPos - CamRayTranslatedWorldOrigin);
+	}
 
 	OutLFVCount = LFVTileDataTex[uint3(TilePos, 0)];
 	

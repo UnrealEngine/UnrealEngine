@@ -639,8 +639,8 @@ float4 SphereToScreenRectNearClip( float3 Center, float Radius, float4x4 ViewToC
 
 float4 SphereToScreenRectOrtho( float3 Center, float Radius, float4x4 ViewToClip )
 {
-	float2 ExtentX = float2( Center.x - Radius, Center.x + Radius ) * ViewToClip[0][0] + ViewToClip[2][0];
-	float2 ExtentY = float2( Center.y - Radius, Center.y + Radius ) * ViewToClip[1][1] + ViewToClip[2][1];
+	float2 ExtentX = float2( Center.x - Radius, Center.x + Radius ) * ViewToClip[0][0] + ViewToClip[3][0];
+	float2 ExtentY = float2( Center.y - Radius, Center.y + Radius ) * ViewToClip[1][1] + ViewToClip[3][1];
 
 	return float4( ExtentX.x, ExtentY.x, ExtentX.y, ExtentY.y );
 }

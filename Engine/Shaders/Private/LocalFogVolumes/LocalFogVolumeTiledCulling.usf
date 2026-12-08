@@ -19,25 +19,8 @@ RWBuffer<uint> TileDrawIndirectBufferUAV;
 #error THREADGROUP_SIZE must be defined
 #endif
 
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void LocalFogVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+void LocalFogVolumeTiledCullingInternal(uint2 TileCoord, bool bIsOrtho)
 {
-	ResolvedView = ResolveView();
-
-	uint2 TileCoord = uint2(DispatchThreadId.xy);
-
-	if (any(TileCoord >= LFVTileDataResolution))
-	{
-		return; // Skip out of bound texture tile data 
-	}
-
-	// Init primitive index
-	if (DispatchThreadId.x == 0 && DispatchThreadId.y == 0)
-	{
-		const uint IndexCountPerInstance = 6; // LFV_TODO handle rect primitives with 4
-		TileDrawIndirectBufferUAV[0] = IndexCountPerInstance;
-	}
-
 	float2 MinTileLerp =  float2(TileCoord)       / float2(LFVTileDataResolution);
 	float2 MaxTileLerp = (float2(TileCoord)+1.0f) / float2(LFVTileDataResolution);
 
@@ -63,16 +46,26 @@ void LocalFogVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 		NearPlaneDepth = MinViewPos.z;
 
-		float3 ViewCorners[4];
-		ViewCorners[0] = float3(MinViewPos.x, MinViewPos.y, NearPlaneDepth);
-		ViewCorners[1] = float3(MaxViewPos.x, MinViewPos.y, NearPlaneDepth);
-		ViewCorners[2] = float3(MaxViewPos.x, MaxViewPos.y, NearPlaneDepth);
-		ViewCorners[3] = float3(MinViewPos.x, MaxViewPos.y, NearPlaneDepth);
+		if (bIsOrtho)
+		{
+			TilePlanes[0] = float4(-1, 0, 0, -MinViewPos.x);
+			TilePlanes[1] = float4(1, 0, 0, MaxViewPos.x);
+			TilePlanes[2] = float4(0, -1, 0, -MinViewPos.y);
+			TilePlanes[3] = float4(0, 1, 0, MaxViewPos.y);
+		}
+		else
+		{
+			float3 ViewCorners[4];
+			ViewCorners[0] = float3(MinViewPos.x, MinViewPos.y, NearPlaneDepth);
+			ViewCorners[1] = float3(MaxViewPos.x, MinViewPos.y, NearPlaneDepth);
+			ViewCorners[2] = float3(MaxViewPos.x, MaxViewPos.y, NearPlaneDepth);
+			ViewCorners[3] = float3(MinViewPos.x, MaxViewPos.y, NearPlaneDepth);
 
-		TilePlanes[0] = float4(normalize(cross(ViewCorners[0], ViewCorners[3])), 0);
-		TilePlanes[1] = float4(normalize(cross(ViewCorners[2], ViewCorners[1])), 0);
-		TilePlanes[2] = float4(normalize(cross(ViewCorners[1], ViewCorners[0])), 0);
-		TilePlanes[3] = float4(normalize(cross(ViewCorners[3], ViewCorners[2])), 0);
+			TilePlanes[0] = float4(normalize(cross(ViewCorners[0], ViewCorners[3])), 0);
+			TilePlanes[1] = float4(normalize(cross(ViewCorners[2], ViewCorners[1])), 0);
+			TilePlanes[2] = float4(normalize(cross(ViewCorners[1], ViewCorners[0])), 0);
+			TilePlanes[3] = float4(normalize(cross(ViewCorners[3], ViewCorners[2])), 0);
+		}
 		TilePlanes[4] = float4(0, 0, -1, -NearPlaneDepth);
 	}
 
@@ -99,14 +92,14 @@ void LocalFogVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 		#if 1
 			// Sphere
-			FFrustumCullData Cull = SphereCullFrustum(SphereCenterView, Sphere.w, ResolvedView.ViewToClip, NearPlaneDepth, false /*bIsOrtho*/, false /*bNearClip*/, true /*bSkipFrustumCull*/);
+			FFrustumCullData Cull = SphereCullFrustum(SphereCenterView, Sphere.w, ResolvedView.ViewToClip, NearPlaneDepth, bIsOrtho, false /*bNearClip*/, true /*bSkipFrustumCull*/);
 		#else
 			FFrustumCullData Cull = BoxCullFrustum(
 				SphereCenterView,
 				Sphere.www,
 				ResolvedView.ViewToClip,
 				ResolvedView.ViewToClip,
-				false /*bIsOrtho*/, true /* near clip */, true /* skip culling */
+				bIsOrtho, true /* near clip */, true /* skip culling */
 			);
 		#endif
 
@@ -146,6 +139,35 @@ void LocalFogVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 		TileDataBufferUAV[WriteToIndex * LFV_TILE_DATA_BUFFER_STRIDE + 0] = LFVPackTile(TileCoord);
 		TileDataBufferUAV[WriteToIndex * LFV_TILE_DATA_BUFFER_STRIDE + 1] = asuint(TileNearestDeviceZ == FarDepthValue ? NearDepthValue : TileNearestDeviceZ);
+	}
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void LocalFogVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	ResolvedView = ResolveView();
+
+	uint2 TileCoord = uint2(DispatchThreadId.xy);
+
+	if (any(TileCoord >= LFVTileDataResolution))
+	{
+		return; // Skip out of bound texture tile data 
+	}
+
+	// Init primitive index
+	if (DispatchThreadId.x == 0 && DispatchThreadId.y == 0)
+	{
+		const uint IndexCountPerInstance = 6; // LFV_TODO handle rect primitives with 4
+		TileDrawIndirectBufferUAV[0] = IndexCountPerInstance;
+	}
+
+	if (IsOrthoProjection(ResolvedView))
+	{
+		LocalFogVolumeTiledCullingInternal(TileCoord, true);
+	}
+	else
+	{
+		LocalFogVolumeTiledCullingInternal(TileCoord, false);
 	}
 }
 
