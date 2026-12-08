@@ -10,6 +10,7 @@
 #include "InterchangeImportPresetUtilities.h"
 #include "InterchangePipelineBase.h"
 #include "InterchangePipelineUtilities.h"
+#include "InterchangePresetProjectSettings.h"
 #include "InterchangePythonPipelineBase.h"
 #include "InterchangeProjectSettings.h"
 #include "InterchangeTranslatorBase.h"
@@ -20,11 +21,17 @@
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailPropertyRow.h"
 #include "IStructureDetailsView.h"
+#include "Interfaces/IPluginManager.h"
 #include "Kismet2/SClassPickerDialog.h"
 #include "Logging/LogCategory.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorModule.h"
@@ -32,6 +39,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
+#include "UObject/SavePackage.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/StructOnScope.h"
 #include "Widgets/Images/SImage.h"
@@ -52,11 +60,12 @@ static FAutoConsoleVariableRef CCvarImportPresetInternalOnly(
 	TEXT("Whether Interchange Presets are editable."),
 	ECVF_Default);
 
-static bool GImportPresetConvert = false;
-static FAutoConsoleVariableRef CCvarImportPresetConvert(
-	TEXT("Interchange.FeatureFlags.PresetAsset.Convert"),
-	GImportPresetConvert,
-	TEXT("Whether or not to convert old pipeline stacks into presets."),
+static bool GImportPresetConvertOverrideEnginePresets = false;
+static FAutoConsoleVariableRef CCvarImportPresetConvertOverrideEnginePresets(
+	TEXT("Interchange.PresetAsset.ConvertOverrideEnginePresets"),
+	GImportPresetConvertOverrideEnginePresets,
+	TEXT("Whether the PipelineStackToPreset commandlet may create or overwrite the preset assets that live in the Engine's plugins. ")
+	TEXT("When false, presets that would go in the Engine's plugins are created in /Game/PresetsFromPipelineStacks instead."),
 	ECVF_Default);
 
 namespace UE::Interchange::PresetAsset
@@ -1037,114 +1046,428 @@ namespace UE::Interchange::PresetAsset
 		FSlateApplication::Get().AddModalWindow(StaticCastSharedRef<SWindow>(this->AsShared()), FGlobalTabmanager::Get()->GetRootWindow());
 	}
 
-	void ConvertProjectStacksToPresets()
+	namespace
 	{
-		if (!GImportPresetConvert)
+		constexpr const TCHAR* PluginPresetSubfolder = TEXT("Presets");
+		constexpr const TCHAR* FallbackPresetFolder = TEXT("/Game/PresetsFromPipelineStacks");
+		constexpr const TCHAR* ExternalSettingsFilename = TEXT("InterchangeProjectSettings.ini");
+		constexpr const TCHAR* LevelPresetSuffix = TEXT("_Level");
+
+		struct FPresetLocation
 		{
-			return;
+			FString PackageName;
+			FString Filename;
+			bool bInEnginePlugin = false;
+		};
+
+		enum class EPresetOutcome : uint8
+		{
+			Created,
+			Updated,
+			UpToDate,
+			Skipped,
+			Failed
+		};
+
+		/** What happened to each preset during the conversion, logged at the end of it. */
+		struct FConversionReport
+		{
+			int32 CreatedCount = 0;
+			int32 UpdatedCount = 0;
+			int32 UpToDateCount = 0;
+			int32 SkippedCount = 0;
+			int32 FailedCount = 0;
+			TArray<FString> Details;
+
+			/** Object path of every preset that exists once the conversion is done, created, updated or already up to date. */
+			TSet<FString> PresetObjectPaths;
+
+			void RecordOutcome(EPresetOutcome Outcome, const FSoftObjectPath& PresetPath)
+			{
+				switch (Outcome)
+				{
+				case EPresetOutcome::Created:
+					++CreatedCount;
+					Details.Add(FString::Printf(TEXT("Created %s"), *PresetPath.ToString()));
+					break;
+				case EPresetOutcome::Updated:
+					++UpdatedCount;
+					Details.Add(FString::Printf(TEXT("Updated the pipelines of %s"), *PresetPath.ToString()));
+					break;
+				case EPresetOutcome::UpToDate:
+					++UpToDateCount;
+					break;
+				case EPresetOutcome::Skipped:
+					++SkippedCount;
+					Details.Add(FString::Printf(TEXT("Left %s untouched because it is an Engine preset and overriding the Engine presets is disabled"), *PresetPath.ToString()));
+					break;
+				case EPresetOutcome::Failed:
+					++FailedCount;
+					Details.Add(FString::Printf(TEXT("Failed %s"), *PresetPath.ToString()));
+					break;
+				}
+			}
+		};
+
+		struct FConversionContext
+		{
+			const UInterchangeProjectSettings& ProjectSettings;
+			bool bOverrideEnginePresets;
+			FConversionReport Report;
+		};
+
+		/** Returns the plugin that owns the module the translator class is declared in, or null for engine, game and non native classes. */
+		TSharedPtr<IPlugin> FindTranslatorOwningPlugin(const UClass* TranslatorClass)
+		{
+			const UPackage* ClassPackage = TranslatorClass->GetPackage();
+			if (!ClassPackage || !FPackageName::IsScriptPackage(ClassPackage->GetName()))
+			{
+				return nullptr;
+			}
+
+			// Native classes live in the package "/Script/<ModuleName>"
+			return IPluginManager::Get().GetModuleOwnerPlugin(FPackageName::GetShortFName(ClassPackage->GetFName()));
 		}
 
-		const FString PresetFolder("/Interchange/Presets");
+		/**
+		 * Returns the plugin whose content folder holds the first pipeline of the pipeline stack, or null if that pipeline is not in a plugin's content,
+		 * i.e. it is in the project or in the Engine's content.
+		 */
+		TSharedPtr<IPlugin> FindPluginOwningFirstPipeline(const TArray<FSoftObjectPath>& PipelinePaths)
+		{
+			const FSoftObjectPath* FirstPipelinePath = PipelinePaths.FindByPredicate([](const FSoftObjectPath& PipelinePath)
+				{
+					return !PipelinePath.IsNull();
+				});
+			if (!FirstPipelinePath)
+			{
+				return nullptr;
+			}
 
-		UInterchangeProjectSettings* ProjectSettings = GetMutableDefault<UInterchangeProjectSettings>();
+			const FString MountedAssetPath = FPackageName::GetPackageMountPoint(FirstPipelinePath->GetLongPackageName(), false).ToString();
+			for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
+			{
+				if (Plugin->GetMountedAssetPath() == MountedAssetPath)
+				{
+					return Plugin;
+				}
+			}
+			return nullptr;
+		}
+
+		/**
+		 * A pipeline stack without translator, which gives a preset of the UInterchangeTranslatorBase translator class, does not belong to any translator:
+		 * the location of its first pipeline decides. Any other preset belongs to the plugin its translator class resides in.
+		 */
+		TSharedPtr<IPlugin> FindPresetOwningPlugin(const UClass* TranslatorClass, const TArray<FSoftObjectPath>& PipelinePaths)
+		{
+			return TranslatorClass == UInterchangeTranslatorBase::StaticClass()
+				? FindPluginOwningFirstPipeline(PipelinePaths)
+				: FindTranslatorOwningPlugin(TranslatorClass);
+		}
+
+		/**
+		 * Presets go in the Presets content folder of the plugin that owns them, see FindPresetOwningPlugin.
+		 * The location is built from the plugin base directory rather than from its mount point,
+		 * because a plugin that does not declare content is not mounted but must still receive the preset.
+		 * Presets of the UInterchangeTranslatorBase translator class are never redirected, they stay with their pipelines.
+		 * Unless the Engine's presets may be overridden, any other preset that would go in an Engine plugin goes in the project instead.
+		 */
+		FPresetLocation ResolvePresetLocation(const UClass* TranslatorClass, const TArray<FSoftObjectPath>& PipelinePaths, const FString& PresetAssetName, bool bOverrideEnginePresets)
+		{
+			FPresetLocation Location;
+			const TSharedPtr<IPlugin> OwningPlugin = FindPresetOwningPlugin(TranslatorClass, PipelinePaths);
+			const bool bIsEnginePlugin = OwningPlugin.IsValid() && OwningPlugin->GetLoadedFrom() == EPluginLoadedFrom::Engine;
+			const bool bIsBaseTranslator = TranslatorClass == UInterchangeTranslatorBase::StaticClass();
+			const bool bRedirectToProject = bIsEnginePlugin && !bOverrideEnginePresets && !bIsBaseTranslator;
+			Location.bInEnginePlugin = bIsEnginePlugin && !bRedirectToProject;
+			if (OwningPlugin.IsValid() && !bRedirectToProject)
+			{
+				Location.PackageName = FString::Printf(TEXT("/%s/%s/%s"), *OwningPlugin->GetName(), PluginPresetSubfolder, *PresetAssetName);
+				Location.Filename = FPaths::Combine(OwningPlugin->GetBaseDir(), TEXT("Content"), PluginPresetSubfolder, PresetAssetName + FPackageName::GetAssetPackageExtension());
+			}
+			else
+			{
+				Location.PackageName = FPaths::Combine(FallbackPresetFolder, PresetAssetName);
+				Location.Filename = FPackageName::LongPackageNameToFilename(Location.PackageName, FPackageName::GetAssetPackageExtension());
+			}
+			return Location;
+		}
+
+		void MakeFileWritable(const FString& Filename)
+		{
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			if (PlatformFile.FileExists(*Filename) && PlatformFile.IsReadOnly(*Filename))
+			{
+				PlatformFile.SetReadOnly(*Filename, false);
+			}
+		}
+
+		/** Saves at the exact given location, creating the directory and forcing the file writable first. */
+		bool SavePresetPackage(UPackage* PresetPackage, UObject* PresetAsset, const FString& Filename)
+		{
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
+			MakeFileWritable(Filename);
+
+			FSavePackageArgs SaveArguments;
+			SaveArguments.TopLevelFlags = RF_Public | RF_Standalone;
+			SaveArguments.SaveFlags = SAVE_NoError;
+			return UPackage::SavePackage(PresetPackage, PresetAsset, *Filename, SaveArguments);
+		}
+
+		TArray<UObject*> LoadPipelineObjects(const TArray<FSoftObjectPath>& PipelinePaths)
+		{
+			TArray<UObject*> Pipelines;
+			Pipelines.Reserve(PipelinePaths.Num());
+			for (const FSoftObjectPath& PipelinePath : PipelinePaths)
+			{
+				if (UObject* PipelineObject = PipelinePath.TryLoad())
+				{
+					Pipelines.Add(PipelineObject);
+				}
+			}
+			return Pipelines;
+		}
+
+		/** True if the preset does not hold the same pipelines, in the same order and with the same settings, as the pipeline stack. */
+		bool DoPipelinesDiffer(const UInterchangeImportPresetAsset& PresetAsset, const TArray<UObject*>& StackPipelines)
+		{
+			TArray<UObject*> PresetPipelines;
+			if (!PresetAsset.GetPipelineObjects(PresetPipelines) || PresetPipelines.Num() != StackPipelines.Num())
+			{
+				return true;
+			}
+
+			for (int32 PipelineIndex = 0; PipelineIndex < StackPipelines.Num(); ++PipelineIndex)
+			{
+				const UObject* PresetPipeline = PresetPipelines[PipelineIndex];
+				const UObject* StackPipeline = StackPipelines[PipelineIndex];
+				if (!PresetPipeline || PresetPipeline->GetClass() != StackPipeline->GetClass()
+					|| FPresetAssetUtilities::ComparePipelineObjects(PresetPipeline, StackPipeline))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/** Keeps an already existing preset in sync with the pipelines that were added to or updated in the pipeline stack. */
+		EPresetOutcome SynchronizePresetPipelines(const FSoftObjectPath& PresetPath, const FString& Filename, const TArray<UObject*>& StackPipelines)
+		{
+			// A stack whose pipelines cannot be loaded must not wipe the pipelines of the preset
+			if (StackPipelines.IsEmpty())
+			{
+				UE_LOGF(LogInterchangePresetAsset, Warning, "Preset %ls was not synchronized because the pipeline stack has no pipeline that can be loaded.", *PresetPath.ToString());
+				return EPresetOutcome::Failed;
+			}
+
+			UInterchangeImportPresetAsset* PresetAsset = Cast<UInterchangeImportPresetAsset>(PresetPath.TryLoad());
+			if (!PresetAsset)
+			{
+				UE_LOGF(LogInterchangePresetAsset, Warning, "Preset %ls was not synchronized because it could not be loaded.", *PresetPath.ToString());
+				return EPresetOutcome::Failed;
+			}
+
+			if (!DoPipelinesDiffer(*PresetAsset, StackPipelines))
+			{
+				return EPresetOutcome::UpToDate;
+			}
+
+			if (!PresetAsset->SetPipelineObjects(StackPipelines))
+			{
+				UE_LOGF(LogInterchangePresetAsset, Warning, "Preset %ls could not be updated with all the pipelines of its pipeline stack.", *PresetPath.ToString());
+			}
+
+			PresetAsset->MarkPackageDirty();
+			if (!SavePresetPackage(PresetAsset->GetPackage(), PresetAsset, Filename))
+			{
+				UE_LOGF(LogInterchangePresetAsset, Error, "Preset %ls could not be saved to %ls.", *PresetPath.ToString(), *Filename);
+				return EPresetOutcome::Failed;
+			}
+			return EPresetOutcome::Updated;
+		}
+
+		/** Returns the path of the preset, whether it was just created or already existed. Returns a null path if it could not be created. */
+		FSoftObjectPath CreatePresetAsset(FConversionContext& Context, const FString& StackName, EImportPresetType ImportType, UClass* TranslatorClass, EInterchangeTranslatorAssetType TranslatorAssetType, const TArray<FSoftObjectPath>& PipelinePaths)
+		{
+			FString PresetAssetName = StackName + "_" + TranslatorClass->GetName();
+			FPresetLocation Location = ResolvePresetLocation(TranslatorClass, PipelinePaths, PresetAssetName, Context.bOverrideEnginePresets);
+			FSoftObjectPath PresetPath(Location.PackageName + "." + PresetAssetName);
+
+			// The asset import stacks are converted before the level import ones. When both use the same stack name, the name of the
+			// preset is already taken: the level import preset gets a suffix instead of overwriting the pipelines of the asset import preset.
+			if (Context.Report.PresetObjectPaths.Contains(PresetPath.ToString()))
+			{
+				PresetAssetName += LevelPresetSuffix;
+				Location = ResolvePresetLocation(TranslatorClass, PipelinePaths, PresetAssetName, Context.bOverrideEnginePresets);
+				PresetPath = FSoftObjectPath(Location.PackageName + "." + PresetAssetName);
+			}
+
+			const TArray<UObject*> Pipelines = LoadPipelineObjects(PipelinePaths);
+
+			// The file is also checked on disk because the package lookup does not know the content of a plugin that is not mounted
+			const bool bPresetExists = FPackageName::DoesPackageExist(Location.PackageName) || IFileManager::Get().FileExists(*Location.Filename);
+
+			// A preset must not be created or overwritten with only the pipelines that could be loaded: it would silently lose the others
+			if (Pipelines.Num() != PipelinePaths.Num())
+			{
+				UE_LOGF(LogInterchangePresetAsset, Warning, "Preset %ls was not created or updated because %d of the %d pipelines of its pipeline stack could not be loaded.",
+					*PresetAssetName, PipelinePaths.Num() - Pipelines.Num(), PipelinePaths.Num());
+				Context.Report.RecordOutcome(EPresetOutcome::Failed, PresetPath);
+				return bPresetExists ? PresetPath : FSoftObjectPath();
+			}
+
+			if (bPresetExists)
+			{
+				// An existing Engine preset is only synchronized when overriding the Engine presets is enabled
+				const EPresetOutcome Outcome = (Location.bInEnginePlugin && !Context.bOverrideEnginePresets)
+					? EPresetOutcome::Skipped
+					: SynchronizePresetPipelines(PresetPath, Location.Filename, Pipelines);
+				Context.Report.RecordOutcome(Outcome, PresetPath);
+				return PresetPath;
+			}
+
+			if (Pipelines.IsEmpty())
+			{
+				UE_LOGF(LogInterchangePresetAsset, Warning, "Preset %ls was not created because the pipeline stack has no pipeline that can be loaded.", *PresetAssetName);
+				Context.Report.RecordOutcome(EPresetOutcome::Failed, PresetPath);
+				return FSoftObjectPath();
+			}
+
+			UPackage* PresetPackage = CreatePackage(*Location.PackageName);
+			if (!PresetPackage)
+			{
+				Context.Report.RecordOutcome(EPresetOutcome::Failed, PresetPath);
+				return FSoftObjectPath();
+			}
+
+			PresetPackage->FullyLoad();
+			UInterchangeImportPresetAsset* PresetAsset = NewObject<UInterchangeImportPresetAsset>(PresetPackage, *PresetAssetName, RF_Public | RF_Standalone | RF_Transactional);
+
+			PresetAsset->SetTranslatorClass(TranslatorClass);
+			PresetAsset->DisplayName = *StackName;
+			PresetAsset->ImportType = ImportType;
+			PresetAsset->TranslatorAssetType = TranslatorAssetType;
+			PresetAsset->SetPipelineObjects(Pipelines);
+
+			FAssetRegistryModule::AssetCreated(PresetAsset);
+
+			if (!SavePresetPackage(PresetPackage, PresetAsset, Location.Filename))
+			{
+				UE_LOGF(LogInterchangePresetAsset, Error, "Preset %ls could not be saved to %ls.", *PresetAssetName, *Location.Filename);
+				Context.Report.RecordOutcome(EPresetOutcome::Failed, PresetPath);
+				return FSoftObjectPath();
+			}
+
+			Context.Report.RecordOutcome(EPresetOutcome::Created, PresetPath);
+			return PresetPath;
+		}
+
+		void ConvertPipelineStack(FConversionContext& Context, bool bIsSceneImport, const FString& StackName, UClass* TranslatorClass, EInterchangeTranslatorAssetType TranslatorAssetType, const TArray<FSoftObjectPath>& PipelinePaths)
+		{
+			const EImportPresetType ImportType = bIsSceneImport ? EImportPresetType::LevelImport : EImportPresetType::AssetImport;
+			const FSoftObjectPath PresetPath = CreatePresetAsset(Context, StackName, ImportType, TranslatorClass, TranslatorAssetType, PipelinePaths);
+			if (!PresetPath.IsNull())
+			{
+				Context.Report.PresetObjectPaths.Add(PresetPath.ToString());
+			}
+		}
+
+		void ConvertImportSettings(FConversionContext& Context, bool bIsSceneImport)
+		{
+			const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetImportSettings(Context.ProjectSettings, bIsSceneImport);
+
+			TMap<FName, EInterchangeTranslatorAssetType> MappingStackNameToAssetType;
+			if (!bIsSceneImport)
+			{
+				const TMap<EInterchangeTranslatorAssetType, FName>& PipelineStackOverride = Context.ProjectSettings.ContentImportSettings.DefaultPipelineStackOverride;
+				MappingStackNameToAssetType.Reserve(PipelineStackOverride.Num());
+
+				for (const TPair<EInterchangeTranslatorAssetType, FName>& Override : PipelineStackOverride)
+				{
+					MappingStackNameToAssetType.Add(Override.Value, Override.Key);
+				}
+			}
+
+			UClass* TranslatorBaseClass = UInterchangeTranslatorBase::StaticClass();
+			for (const TPair<FName, FInterchangePipelineStack>& PipelineStackInfo : InterchangeImportSettings.PipelineStacks)
+			{
+				const FString StackName = PipelineStackInfo.Key.ToString();
+				const FInterchangePipelineStack& PipelineStack = PipelineStackInfo.Value;
+
+				const EInterchangeTranslatorAssetType* FoundTranslatorAssetTypePtr = MappingStackNameToAssetType.Find(PipelineStackInfo.Key);
+				const EInterchangeTranslatorAssetType StackAssetType = FoundTranslatorAssetTypePtr ? *FoundTranslatorAssetTypePtr : EInterchangeTranslatorAssetType::All;
+				ConvertPipelineStack(Context, bIsSceneImport, StackName, TranslatorBaseClass, StackAssetType, PipelineStack.Pipelines);
+
+				// If applicable, check to see if a specific pipeline stack is associated with this translator
+				for (const FInterchangeTranslatorPipelines& TranslatorPipelines : PipelineStack.PerTranslatorPipelines)
+				{
+					if (UClass* TranslatorClass = TranslatorPipelines.Translator.LoadSynchronous())
+					{
+						const EInterchangeTranslatorAssetType TranslatorAssetType = TranslatorClass->GetDefaultObject<UInterchangeTranslatorBase>()->GetSupportedAssetTypes();
+						ConvertPipelineStack(Context, bIsSceneImport, StackName, TranslatorClass, TranslatorAssetType, TranslatorPipelines.Pipelines);
+					}
+				}
+			}
+		}
+
+		/**
+		 * Writes the object path of every converted preset to [ProjectDir]/Config/InterchangeProjectSettings.ini, one "+PresetAssets=(PresetAsset=\"...\")" line each, lexically sorted.
+		 * The lines are the entries of the preset project settings extension, which end up in the Default profile when the config loads.
+		 * The file is meant to be merged by hand in the appropriate config file.
+		 */
+		bool SavePresetsToExternalFile(const TSet<FString>& PresetObjectPaths)
+		{
+			TArray<FString> SortedPresetObjectPaths = PresetObjectPaths.Array();
+			SortedPresetObjectPaths.Sort();
+
+			FString FileContent = FString::Printf(TEXT("[%s]%s"), *UInterchangePresetProjectSettingsExtension::StaticClass()->GetPathName(), LINE_TERMINATOR);
+			for (const FString& PresetObjectPath : SortedPresetObjectPaths)
+			{
+				FileContent += FString::Printf(TEXT("+PresetAssets=(PresetAsset=\"%s\")%s"), *PresetObjectPath, LINE_TERMINATOR);
+			}
+
+			const FString ConfigFilename = FPaths::Combine(FPaths::ProjectConfigDir(), ExternalSettingsFilename);
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(ConfigFilename), true);
+			MakeFileWritable(ConfigFilename);
+			if (!FFileHelper::SaveStringToFile(FileContent, *ConfigFilename))
+			{
+				UE_LOGF(LogInterchangePresetAsset, Error, "The presets could not be written to %ls.", *ConfigFilename);
+				return false;
+			}
+
+			UE_LOGF(LogInterchangePresetAsset, Display, "  The paths of %d preset(s) were written to %ls, merge them in the appropriate config file.", SortedPresetObjectPaths.Num(), *ConfigFilename);
+			return true;
+		}
+
+		void LogConversionReport(const FConversionReport& Report)
+		{
+			UE_LOGF(LogInterchangePresetAsset, Display, "Pipeline stacks to presets conversion: %d preset(s) created, %d updated, %d already up to date, %d left untouched, %d failed.",
+				Report.CreatedCount, Report.UpdatedCount, Report.UpToDateCount, Report.SkippedCount, Report.FailedCount);
+
+			for (const FString& Detail : Report.Details)
+			{
+				UE_LOGF(LogInterchangePresetAsset, Display, "  %ls", *Detail);
+			}
+		}
+	}
+
+	bool ConvertProjectStacksToPresets(bool bForceOverrideEnginePresets)
+	{
+		const UInterchangeProjectSettings* ProjectSettings = GetDefault<UInterchangeProjectSettings>();
 		if (!ProjectSettings)
 		{
-			return;
+			return false;
 		}
 
-		UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+		FConversionContext Context{ *ProjectSettings, bForceOverrideEnginePresets || GImportPresetConvertOverrideEnginePresets };
+		ConvertImportSettings(Context, false);
+		ConvertImportSettings(Context, true);
 
-		auto CreatePresetAsset = [&EditorAssetSubsystem, &PresetFolder](const FString& StackName, EImportPresetType ImportType, UClass* TranslatorClass, EInterchangeTranslatorAssetType TranslatorAssetType, const TArray<FSoftObjectPath>& PipelinePaths)
-			{
-				const FString PresetAssetName = StackName + "_" + TranslatorClass->GetName();
-				const FString PresetPackageName = FPaths::Combine(PresetFolder, PresetAssetName);
-				const FSoftObjectPath PresetPath(PresetPackageName + "." + PresetAssetName);
+		LogConversionReport(Context.Report);
 
-				if (!EditorAssetSubsystem->DoesAssetExist(PresetPackageName))
-				{
-					TArray<UObject*> Pipelines;
-					Pipelines.Reserve(PipelinePaths.Num());
-					for (const FSoftObjectPath& PipelinePath : PipelinePaths)
-					{
-						if (UObject* PipelineObject = PipelinePath.TryLoad())
-						{
-							Pipelines.Add(PipelineObject);
-						}
-					}
-
-					if (!Pipelines.IsEmpty())
-					{
-						if (UPackage* PresetPackage = CreatePackage(*PresetPackageName))
-						{
-							PresetPackage->FullyLoad();
-							UInterchangeImportPresetAsset* PresetAsset = NewObject<UInterchangeImportPresetAsset>(PresetPackage, *PresetAssetName, RF_Public | RF_Standalone | RF_Transactional);
-
-							PresetAsset->SetTranslatorClass(TranslatorClass);
-							PresetAsset->DisplayName = *StackName;
-							PresetAsset->ImportType = ImportType;
-							PresetAsset->TranslatorAssetType = TranslatorAssetType;
-							PresetAsset->SetPipelineObjects(Pipelines);
-
-							FAssetRegistryModule::AssetCreated(PresetAsset);
-
-							UEditorLoadingAndSavingUtils::SavePackages({ PresetPackage }, false);
-						}
-					}
-					else
-					{
-						// LOG Preset could not be created because no pipeline
-					}
-				}
-			};
-
-		UClass* TranslatorBaseClass = UInterchangeTranslatorBase::StaticClass();
-		auto CreatePresetAssetsFromImportSettings = [&TranslatorBaseClass, &CreatePresetAsset](bool bIsSceneImport)
-			{
-				const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bIsSceneImport);
-
-				const EImportPresetType ImportType = bIsSceneImport ? EImportPresetType::LevelImport : EImportPresetType::AssetImport;
-
-				TMap<FName, EInterchangeTranslatorAssetType> MappingStackNameToAssetType;
-				if (!bIsSceneImport)
-				{
-					if (const UInterchangeProjectSettings* ProjectSettings = GetMutableDefault<UInterchangeProjectSettings>())
-					{
-						const TMap<EInterchangeTranslatorAssetType, FName>& PipelineStackOverride = ProjectSettings->ContentImportSettings.DefaultPipelineStackOverride;
-						MappingStackNameToAssetType.Reserve(PipelineStackOverride.Num());
-
-						for (const TPair<EInterchangeTranslatorAssetType, FName>& Override : PipelineStackOverride)
-						{
-							MappingStackNameToAssetType.Add(Override.Value, Override.Key);
-						}
-					}
-				}
-
-				for (const TPair<FName, FInterchangePipelineStack>& PipelineStackInfo : InterchangeImportSettings.PipelineStacks)
-				{
-					const FString StackName = PipelineStackInfo.Key.ToString();
-					const FInterchangePipelineStack& PipelineStack = PipelineStackInfo.Value;
-
-					{
-						const EInterchangeTranslatorAssetType* FoundTranslatorAssetTypePtr = MappingStackNameToAssetType.Find(*StackName);
-						const EInterchangeTranslatorAssetType TranslatorAssetType = FoundTranslatorAssetTypePtr ? *FoundTranslatorAssetTypePtr : EInterchangeTranslatorAssetType::All;
-
-						CreatePresetAsset(StackName, ImportType, TranslatorBaseClass, TranslatorAssetType, PipelineStack.Pipelines);
-					}
-
-					// If applicable, check to see if a specific pipeline stack is associated with this translator
-					for (const FInterchangeTranslatorPipelines& TranslatorPipelines : PipelineStack.PerTranslatorPipelines)
-					{
-						if (UClass* TranslatorClass = TranslatorPipelines.Translator.LoadSynchronous())
-						{
-							const EInterchangeTranslatorAssetType TranslatorAssetType = TranslatorClass->GetDefaultObject<UInterchangeTranslatorBase>()->GetSupportedAssetTypes();
-							CreatePresetAsset(StackName, ImportType, TranslatorClass, TranslatorAssetType, TranslatorPipelines.Pipelines);
-						}
-					}
-				}
-			};
-
-		CreatePresetAssetsFromImportSettings(false);
-		CreatePresetAssetsFromImportSettings(true);
+		const bool bPresetsSaved = Context.Report.PresetObjectPaths.IsEmpty() || SavePresetsToExternalFile(Context.Report.PresetObjectPaths);
+		return Context.Report.FailedCount == 0 && bPresetsSaved;
 	}
 }
 

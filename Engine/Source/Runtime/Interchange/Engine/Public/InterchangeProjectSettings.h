@@ -231,6 +231,12 @@ public:
 
 	static INTERCHANGEENGINE_API bool ShouldShowPipelineStacksConfigurationDialog(const bool bIsSceneImport, const bool bReImport, const UInterchangeSourceData& SourceData);
 
+	/**
+	 * Applies the same rules as ShouldShowPipelineStacksConfigurationDialog, but for a translator class and the asset types it supports instead of a source file.
+	 * Only the given project settings are read: the used import group is ignored.
+	 */
+	static INTERCHANGEENGINE_API bool ShouldShowDialogForTranslator(const UInterchangeProjectSettings& InterchangeProjectSettings, const bool bIsSceneImport, const bool bReImport, const UClass* TranslatorClass, const EInterchangeTranslatorAssetType SupportedAssetTypes);
+
 	static INTERCHANGEENGINE_API const FInterchangeGroup& GetUsedGroup(FInterchangeGroup::EUsedGroupStatus& UsedGroupStatus);
 
 	static INTERCHANGEENGINE_API TArray<FName> GetGroupNames();

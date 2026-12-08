@@ -128,7 +128,6 @@ private:
 
 	FDelegateHandle PreExitHandle;
 	FDelegateHandle OnPostEngineInitHandle;
-	FDelegateHandle OnScanEndedHandle;
 	FDelegateHandle OnPluginContentMountedHandle;
 
 	TUniquePtr<UE::Interchange::Private::FInterchangePresetTextFilterHandler> PresetTextFilterHandler;
@@ -233,12 +232,6 @@ void FInterchangeEditorPipelinesModule::RegisterItems()
 	{
 		OnPluginContentMountedHandle = IPluginManager::Get().OnNewPluginContentMounted().AddRaw(this, &FInterchangeEditorPipelinesModule::OnPluginContentMounted);
 	}
-
-	if (!OnScanEndedHandle.IsValid())
-	{
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-		OnScanEndedHandle = AssetRegistryModule.Get().OnScanEnded().AddLambda([]() { PresetAsset::ConvertProjectStacksToPresets(); });
-	}
 }
 
 void FInterchangeEditorPipelinesModule::OnPluginContentMounted(IPlugin& Plugin)
@@ -260,17 +253,6 @@ void FInterchangeEditorPipelinesModule::ReleaseResources()
 	{
 		PresetTextFilterHandler->UnregisterHandler();
 		PresetTextFilterHandler.Reset();
-	}
-
-	if (OnScanEndedHandle.IsValid())
-	{
-		if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
-		{
-			if (IAssetRegistry* AssetRegistry = AssetRegistryModule->TryGet())
-			{
-				AssetRegistry->OnScanEnded().Remove(OnScanEndedHandle);
-			}
-		}
 	}
 
 	if (OnPluginContentMountedHandle.IsValid())

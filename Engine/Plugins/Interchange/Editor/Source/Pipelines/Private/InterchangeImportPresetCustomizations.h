@@ -143,7 +143,12 @@ namespace UE::Interchange::PresetAsset
 		bool bModified = false;
 	};
 
-	void ConvertProjectStacksToPresets();
+	/**
+	 * Converts the pipeline stacks of the legacy Interchange project settings into preset assets and writes their object paths, sorted, in [ProjectDir]/Config/InterchangeProjectSettings.ini.
+	 * @param bForceOverrideEnginePresets : Same as the Interchange.PresetAsset.ConvertOverrideEnginePresets CVar. Allows the presets of the Engine's plugins to be created or overwritten.
+	 * @return false if the settings are unavailable or if at least one preset could not be created or updated
+	 */
+	bool ConvertProjectStacksToPresets(bool bForceOverrideEnginePresets);
 }
 
 UCLASS()
