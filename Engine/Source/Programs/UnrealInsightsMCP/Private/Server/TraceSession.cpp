@@ -4057,6 +4057,36 @@ namespace
 		return IsVerseTimer(Timer) && !IsVerseBytecodeMarker(*Timer) && !IsVerseNativeMarker(*Timer);
 	}
 
+	// Ids of the Verse function timers named FunctionName exactly or, when there are none, of those whose name contains it
+	// (case-insensitive).
+	TArray<uint32> FindVerseFunctionsByName(const TraceServices::ITimingProfilerTimerReader& TimerReader, const FString& FunctionName)
+	{
+		TArray<uint32> ExactMatches;
+		TArray<uint32> SubstringMatches;
+		const uint32 TimerCount = TimerReader.GetTimerCount();
+		for (uint32 Id = 0; Id < TimerCount; ++Id)
+		{
+			const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Id);
+			if (!IsVerseFunctionTimer(Timer))
+			{
+				continue;
+			}
+			if (FunctionName.Equals(Timer->Name, ESearchCase::CaseSensitive))
+			{
+				ExactMatches.Add(Id);
+			}
+			else if (FCString::Stristr(Timer->Name, *FunctionName) != nullptr)
+			{
+				SubstringMatches.Add(Id);
+			}
+		}
+		if (!ExactMatches.IsEmpty())
+		{
+			return ExactMatches;
+		}
+		return SubstringMatches;
+	}
+
 	// Time a function spends in its own code, read from its direct marker children. The aggregation's
 	// exclusive time is near zero for every Verse function because a marker is always the innermost event.
 	struct FVerseSelfTime
@@ -4138,6 +4168,8 @@ namespace
 			}
 			FVerseCallTreeEntry& Entry = OutEntries.AddDefaulted_GetRef();
 			Entry.Name = Child->Timer->Name;
+			Entry.File = Child->Timer->File != nullptr ? Child->Timer->File : TEXT("");
+			Entry.DefinitionLine = Child->Timer->Line;
 			Entry.Count = Child->Count;
 			Entry.InclusiveMs = Child->InclusiveTime * 1000.0;
 		}
@@ -4282,6 +4314,8 @@ FVerseSummaryResult FInsightsTraceSession::GetVerseSummary(double StartTime, dou
 		const FVerseSelfTime* SelfTime = SelfTimes.Find(Row->Timer->Id);
 		FVerseFunctionStat& Stat = Out.Functions.AddDefaulted_GetRef();
 		Stat.Name = Name;
+		Stat.File = Row->Timer->File != nullptr ? Row->Timer->File : TEXT("");
+		Stat.DefinitionLine = Row->Timer->Line;
 		Stat.InstanceCount = Row->InstanceCount;
 		Stat.TotalInclusiveMs = Row->TotalInclusiveTime * 1000.0;
 		// The aggregation's exclusive time only covers gaps between samples; the function's own time
@@ -4322,7 +4356,7 @@ FVerseSummaryResult FInsightsTraceSession::GetVerseSummary(double StartTime, dou
 	return Out;
 }
 
-FVerseCallTreeResult FInsightsTraceSession::GetVerseCallTree(const FString& FunctionName, double StartTime, double EndTime, int32 TopN) const
+FVerseCallTreeResult FInsightsTraceSession::GetVerseCallTree(const FString& FunctionName, const FString& File, int32 DefinitionLine, double StartTime, double EndTime, int32 TopN) const
 {
 	FVerseCallTreeResult Out;
 	if (TopN <= 0)
@@ -4347,32 +4381,64 @@ FVerseCallTreeResult FInsightsTraceSession::GetVerseCallTree(const FString& Func
 		return Out;
 	}
 
-	// Exact name first, then the first case-insensitive substring match, among Verse functions only.
+	// Verse functions have a timer per name, file and definition line, so several can share a name; File and DefinitionLine
+	// narrow them down.
 	const TraceServices::ITimingProfilerTimerReader& TimerReader = Provider->GetTimerReader();
-	const uint32 TimerCount = TimerReader.GetTimerCount();
-	int64 FoundId = -1;
-	for (uint32 Id = 0; Id < TimerCount && FoundId < 0; ++Id)
+	TArray<uint32> Candidates = FindVerseFunctionsByName(TimerReader, FunctionName);
+	const int32 MatchCount = Candidates.Num();
+	// An exact file wins over files that only contain it, so foo.verse can be picked apart from Sub/foo.verse. Like the exact
+	// name, that's decided before DefinitionLine filters.
+	if (!File.IsEmpty())
 	{
-		const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Id);
-		if (IsVerseFunctionTimer(Timer) && FunctionName.Equals(Timer->Name, ESearchCase::CaseSensitive))
+		auto IsExactFile = [&TimerReader, &File](uint32 Id)
 		{
-			FoundId = Id;
+			const TCHAR* TimerFile = TimerReader.GetTimer(Id)->File;
+			return TimerFile != nullptr && File.Equals(TimerFile, ESearchCase::IgnoreCase);
+		};
+		if (Candidates.ContainsByPredicate(IsExactFile))
+		{
+			Candidates.RemoveAll([&IsExactFile](uint32 Id) { return !IsExactFile(Id); });
+		}
+		else
+		{
+			Candidates.RemoveAll([&TimerReader, &File](uint32 Id)
+			{
+				const TCHAR* TimerFile = TimerReader.GetTimer(Id)->File;
+				return TimerFile == nullptr || FCString::Stristr(TimerFile, *File) == nullptr;
+			});
 		}
 	}
-	for (uint32 Id = 0; Id < TimerCount && FoundId < 0; ++Id)
+	if (DefinitionLine > 0)
 	{
-		const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Id);
-		if (IsVerseFunctionTimer(Timer) && FString(Timer->Name).Contains(FunctionName, ESearchCase::IgnoreCase))
-		{
-			FoundId = Id;
-		}
+		Candidates.RemoveAll([&TimerReader, DefinitionLine](uint32 Id) { return TimerReader.GetTimer(Id)->Line != static_cast<uint32>(DefinitionLine); });
 	}
-	if (FoundId < 0)
+	if (Candidates.IsEmpty())
 	{
-		Out.ErrorMessage = FString::Printf(TEXT("No Verse function matches '%s'. Use trace_verse_summary to list them."), *FunctionName);
+		if (MatchCount == 0)
+		{
+			Out.ErrorMessage = FString::Printf(TEXT("No Verse function matches '%s'. Use trace_verse_summary to list them."), *FunctionName);
+		}
+		else
+		{
+			TArray<FString> Filters;
+			if (!File.IsEmpty())
+			{
+				Filters.Add(FString::Printf(TEXT("file '%s'"), *File));
+			}
+			if (DefinitionLine > 0)
+			{
+				Filters.Add(FString::Printf(TEXT("definition line %d"), DefinitionLine));
+			}
+			Out.ErrorMessage = FString::Printf(TEXT("%d Verse functions match '%s', none with %s. Use trace_verse_summary to list them."), MatchCount, *FunctionName, *FString::Join(Filters, TEXT(" and ")));
+		}
 		return Out;
 	}
-	Out.Function = TimerReader.GetTimer(static_cast<uint32>(FoundId))->Name;
+	if (Candidates.Num() > UE::InsightsMCP::VerseDefaults::MaxCallTreeCandidates)
+	{
+		Out.ErrorMessage = FString::Printf(TEXT("%d Verse functions match '%s', more than the %d a call tree compares. Pass the exact name, a file or a definition_line; use trace_verse_summary to list them."),
+			Candidates.Num(), *FunctionName, UE::InsightsMCP::VerseDefaults::MaxCallTreeCandidates);
+		return Out;
+	}
 
 	ResolveVerseWindow(*AnalysisSession, StartTime, EndTime);
 	Out.StartTime = StartTime;
@@ -4389,14 +4455,54 @@ FVerseCallTreeResult FInsightsTraceSession::GetVerseCallTree(const FString& Func
 		return Out;
 	}
 
-	const TraceServices::FTimingProfilerButterflyNode& CallersRoot = Butterfly->GenerateCallersTree(static_cast<uint32>(FoundId));
+	// The candidate with the most sampled time in the window is reported. A tie goes to the lowest definition line, so with
+	// nothing sampled a function comes before its closures. The butterfly caches each callers tree.
+	struct FRankedCandidate
+	{
+		uint32 TimerId = 0;
+		FVerseCallTreeEntry Entry;
+	};
+	TArray<FRankedCandidate> Ranked;
+	Ranked.Reserve(Candidates.Num());
+	for (uint32 Id : Candidates)
+	{
+		const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Id);
+		const TraceServices::FTimingProfilerButterflyNode& Root = Butterfly->GenerateCallersTree(Id);
+		FRankedCandidate& Candidate = Ranked.AddDefaulted_GetRef();
+		Candidate.TimerId = Id;
+		Candidate.Entry.Name = Timer->Name;
+		Candidate.Entry.File = Timer->File != nullptr ? Timer->File : TEXT("");
+		Candidate.Entry.DefinitionLine = Timer->Line;
+		Candidate.Entry.Count = Root.Count;
+		Candidate.Entry.InclusiveMs = Root.InclusiveTime * 1000.0;
+	}
+	Ranked.StableSort([](const FRankedCandidate& A, const FRankedCandidate& B)
+	{
+		if (A.Entry.InclusiveMs != B.Entry.InclusiveMs)
+		{
+			return A.Entry.InclusiveMs > B.Entry.InclusiveMs;
+		}
+		return A.Entry.DefinitionLine < B.Entry.DefinitionLine;
+	});
+
+	const uint32 FoundId = Ranked[0].TimerId;
+	Out.Function = Ranked[0].Entry.Name;
+	Out.File = Ranked[0].Entry.File;
+	Out.DefinitionLine = Ranked[0].Entry.DefinitionLine;
+	Out.CandidateCount = Ranked.Num();
+	for (int32 Index = 0; Index < FMath::Min(Ranked.Num(), TopN); ++Index)
+	{
+		Out.Candidates.Add(MoveTemp(Ranked[Index].Entry));
+	}
+
+	const TraceServices::FTimingProfilerButterflyNode& CallersRoot = Butterfly->GenerateCallersTree(FoundId);
 	Out.Count = CallersRoot.Count;
 	Out.InclusiveMs = CallersRoot.InclusiveTime * 1000.0;
 	FillVerseCallTreeEntries(CallersRoot, TopN, Out.Callers, nullptr);
 
 	// The function's own time is in its marker callees; the root's exclusive time only covers gaps.
 	FVerseSelfTime SelfTime;
-	const TraceServices::FTimingProfilerButterflyNode& CalleesRoot = Butterfly->GenerateCalleesTree(static_cast<uint32>(FoundId));
+	const TraceServices::FTimingProfilerButterflyNode& CalleesRoot = Butterfly->GenerateCalleesTree(FoundId);
 	FillVerseCallTreeEntries(CalleesRoot, TopN, Out.Callees, &SelfTime);
 	Out.ExclusiveMs = (CallersRoot.ExclusiveTime + SelfTime.Seconds) * 1000.0;
 	Out.BytecodeSampleCount = SelfTime.BytecodeSampleCount;
@@ -4580,6 +4686,8 @@ FVerseLinesResult FInsightsTraceSession::GetVerseLines(double StartTime, double 
 		const TraceServices::FTimingProfilerTimer* FunctionTimer = TimerReader.GetTimer(Pair.Key.Key);
 		FVerseLineStat& Stat = Out.Lines.AddDefaulted_GetRef();
 		Stat.Function = (FunctionTimer != nullptr && FunctionTimer->Name != nullptr) ? FunctionTimer->Name : TEXT("");
+		Stat.File = (FunctionTimer != nullptr && FunctionTimer->File != nullptr) ? FunctionTimer->File : TEXT("");
+		Stat.DefinitionLine = FunctionTimer != nullptr ? FunctionTimer->Line : 0;
 		Stat.Line = Pair.Key.Value;
 		Stat.SampleCount = Pair.Value.SampleCount;
 		Stat.TimeMs = Pair.Value.Seconds * 1000.0;

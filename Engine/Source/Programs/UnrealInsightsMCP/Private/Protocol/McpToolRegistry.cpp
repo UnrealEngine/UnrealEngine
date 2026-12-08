@@ -1878,7 +1878,7 @@ void FMcpToolRegistry::PopulateTools()
 
 		Register(
 			"trace_verse_summary",
-			TEXT("Top Verse functions by sampled inclusive/exclusive time on the VerseVM sampling timeline, with per-function sample counts (bytecode vs native). exclusive_ms is the time in a function's own bytecode and native samples. Times are sampling estimates. Requires trace_open with include_verse=true on a server trace captured with the verse channel."),
+			TEXT("Top Verse functions by sampled inclusive/exclusive time on the VerseVM sampling timeline, with per-function sample counts (bytecode vs native). exclusive_ms is the time in a function's own bytecode and native samples. file is the function's source file relative to its Verse package (only the file name when the path is absolute or outside the package) and definition_line is the first line of its definition; both are empty and 0 for native functions, VM-internal procedures and older traces. There's a row per name, file and definition_line, so a name can appear more than once: closures (spawn, branch and upon bodies, when loops, live set functions) have their function's name and file and their own line, methods of different classes can share a name (overrides, <suspends> methods), and a function moved by a Verse push gets a row for its new line. Times are sampling estimates. Requires trace_open with include_verse=true on a server trace captured with the verse channel."),
 			MakeSchema(Props),
 			EMcpToolAccessMode::Read,
 			ToolsetVerse,
@@ -1913,13 +1913,17 @@ void FMcpToolRegistry::PopulateTools()
 		TSharedRef<FJsonObject> Props = MakeShared<FJsonObject>();
 		Props->SetObjectField(TEXT("function_name"),
 			MakeStringProp(TEXT("Verse function to inspect (exact match, then case-insensitive substring fallback)")));
+		Props->SetObjectField(TEXT("file"),
+			MakeStringProp(TEXT("The function's file, as trace_verse_summary reports it, to pick among functions that share the name. Case-insensitive: the exact file when a match has it, otherwise a substring")));
+		Props->SetObjectField(TEXT("definition_line"),
+			MakeIntegerProp(TEXT("The function's definition_line, as trace_verse_summary reports it, to pick among functions that share the name")));
 		Props->SetObjectField(TEXT("start_time"), MakeNumberProp(TEXT("Window start in seconds. Omitted = trace start.")));
 		Props->SetObjectField(TEXT("end_time"), MakeNumberProp(TEXT("Window end in seconds. Omitted = trace end.")));
-		Props->SetObjectField(TEXT("top_n"), MakeIntegerProp(TEXT("Max entries per section (default 10)")));
+		Props->SetObjectField(TEXT("top_n"), MakeIntegerProp(TEXT("Max entries per section: callers, callees and candidates (default 10)")));
 
 		Register(
 			"trace_verse_calltree",
-			TEXT("Butterfly view of one Verse function on the VerseVM sampling timeline: its callers and callees with sampled inclusive time, plus the function's own exclusive time and bytecode/native sample counts. Requires trace_open with include_verse=true."),
+			TEXT("Butterfly view of one Verse function on the VerseVM sampling timeline: its callers and callees with sampled inclusive time, plus the function's own exclusive time and bytecode/native sample counts. Several Verse functions can share a name (closures, same-named methods and overrides, functions moved by a Verse push); file and definition_line narrow them down. Of the functions left, the one with the most sampled time in the window is shown. candidates lists up to top_n of them, most time first, out of candidate_count: pass a candidate's file and definition_line to see another. Callers, callees and candidates carry file and definition_line. Requires trace_open with include_verse=true."),
 			MakeSchema(Props, RequiredList({ TEXT("function_name") })),
 			EMcpToolAccessMode::Read,
 			ToolsetVerse,
@@ -1941,11 +1945,17 @@ void FMcpToolRegistry::PopulateTools()
 				double EndTime = -1.0;
 				Args->TryGetNumberField(TEXT("end_time"), EndTime);
 
+				FString File;
+				Args->TryGetStringField(TEXT("file"), File);
+
+				int32 DefinitionLine = 0;
+				Args->TryGetNumberField(TEXT("definition_line"), DefinitionLine);
+
 				int32 TopN = UE::InsightsMCP::VerseDefaults::TopCallTreeEntries;
 				Args->TryGetNumberField(TEXT("top_n"), TopN);
 
 				bool bIsError = false;
-				const FString ResultText = McpTools::TraceVerseCallTree(*Context.Session, FunctionName, StartTime, EndTime, TopN, bIsError);
+				const FString ResultText = McpTools::TraceVerseCallTree(*Context.Session, FunctionName, File, DefinitionLine, StartTime, EndTime, TopN, bIsError);
 				return FMcpToolResult::MakeResult(ResultText, bIsError);
 			});
 	}
@@ -1992,7 +2002,7 @@ void FMcpToolRegistry::PopulateTools()
 
 		Register(
 			"trace_verse_lines",
-			TEXT("Hot Verse source lines: sampled time per (function, line) from VerseVM bytecode samples and native samples carrying the line of their call, each attributed to the Verse function executing it or making the native call. Use after trace_verse_summary to find the lines inside a costly function. Requires trace_open with include_verse=true."),
+			TEXT("Hot Verse source lines: sampled time per (function, file, definition_line, line) from VerseVM bytecode samples and native samples carrying the line of their call, each attributed to the Verse function executing it or making the native call. Use after trace_verse_summary to find the lines inside a costly function. Requires trace_open with include_verse=true."),
 			MakeSchema(Props),
 			EMcpToolAccessMode::Read,
 			ToolsetVerse,

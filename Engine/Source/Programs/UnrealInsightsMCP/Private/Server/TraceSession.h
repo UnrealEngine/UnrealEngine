@@ -80,6 +80,7 @@ namespace UE::InsightsMCP::VerseDefaults
 {
 	inline constexpr int32 TopResults = 20;              // top Verse functions by cost
 	inline constexpr int32 TopCallTreeEntries = 10;      // entries per call-tree section
+	inline constexpr int32 MaxCallTreeCandidates = 256;  // functions a call tree ranks by time (each costs a callers tree)
 	inline constexpr double TimelineBinSeconds = 1.0;    // sample-density window size
 	inline constexpr int32 MaxTimelineBins = 2000;       // ceiling on emitted windows (guards output size)
 }
@@ -711,6 +712,10 @@ struct FNetEventTimelineResult
 struct FVerseFunctionStat
 {
 	FString Name;
+	// The function's source location as traced, empty and 0 without one. trace_verse_summary's description says what they hold
+	// and why several functions can share a name.
+	FString File;
+	uint32 DefinitionLine = 0;
 	uint64 InstanceCount = 0;
 	double TotalInclusiveMs = 0.0;
 	double TotalExclusiveMs = 0.0;
@@ -739,6 +744,8 @@ struct FVerseSummaryResult
 struct FVerseCallTreeEntry
 {
 	FString Name;
+	FString File;                      // as in FVerseFunctionStat
+	uint32 DefinitionLine = 0;
 	uint64 Count = 0;
 	double InclusiveMs = 0.0;
 };
@@ -750,6 +757,9 @@ struct FVerseCallTreeResult
 	bool bSuccess = false;
 	FString ErrorMessage;
 	FString Function;
+	FString File;                      // the function's file and definition line, as in FVerseFunctionStat
+	uint32 DefinitionLine = 0;
+	int32 CandidateCount = 0;          // Verse functions matching the name, File and DefinitionLine, before the TopN cut of Candidates
 	double StartTime = 0.0;
 	double EndTime = 0.0;
 	uint64 Count = 0;
@@ -759,6 +769,7 @@ struct FVerseCallTreeResult
 	uint64 NativeSampleCount = 0;
 	TArray<FVerseCallTreeEntry> Callers;
 	TArray<FVerseCallTreeEntry> Callees;
+	TArray<FVerseCallTreeEntry> Candidates; // the matching functions, most sampled time first: the first is Function
 };
 
 // One fixed time window of Verse sample density.
@@ -774,6 +785,8 @@ struct FVerseTimelineBin
 struct FVerseLineStat
 {
 	FString Function;
+	FString File;                      // the function's file and definition line, as in FVerseFunctionStat
+	uint32 DefinitionLine = 0;
 	int32 Line = 0;
 	uint64 SampleCount = 0;
 	double TimeMs = 0.0;
@@ -1121,13 +1134,18 @@ public:
 	/**
 	 * Callers and callees of one Verse function (butterfly over the Verse timeline).
 	 *
-	 * @param FunctionName  Exact Verse function name, falling back to the first case-insensitive
-	 *                      substring match. Must not be empty.
+	 * @param FunctionName   Exact Verse function name, falling back to case-insensitive substring matches. Must not
+	 *                       be empty. Of several matches left after File and DefinitionLine, the one with the most
+	 *                       sampled inclusive time in the window is used (the lowest definition line on a tie), and
+	 *                       up to TopN are listed in Candidates. More than MaxCallTreeCandidates matches is an error.
+	 * @param File           The function's file, case-insensitive: the exact file when a match has it, otherwise a
+	 *                       substring (empty matches all). Narrows down functions that share a name.
+	 * @param DefinitionLine The function's definition line, for the same purpose (<= 0 matches all).
 	 * @param StartTime     Window start in seconds (negative means trace start).
 	 * @param EndTime       Window end in seconds (negative means trace end).
-	 * @param TopN          Max entries per section (<= 0 means 10).
+	 * @param TopN          Max entries per section, Candidates included (<= 0 means 10).
 	 */
-	FVerseCallTreeResult GetVerseCallTree(const FString& FunctionName, double StartTime, double EndTime, int32 TopN) const;
+	FVerseCallTreeResult GetVerseCallTree(const FString& FunctionName, const FString& File, int32 DefinitionLine, double StartTime, double EndTime, int32 TopN) const;
 
 	/**
 	 * Verse sample density over time in fixed windows, to line samples up with frame spikes.

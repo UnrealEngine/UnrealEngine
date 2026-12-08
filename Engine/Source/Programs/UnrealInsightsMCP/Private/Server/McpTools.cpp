@@ -3333,6 +3333,8 @@ namespace
 		{
 			Arr.Add(FJsonDomBuilder::FObject()
 				.Set(TEXT("name"), Entry.Name)
+				.Set(TEXT("file"), Entry.File)
+				.Set(TEXT("definition_line"), static_cast<double>(Entry.DefinitionLine))
 				.Set(TEXT("count"), static_cast<double>(Entry.Count))
 				.Set(TEXT("inclusive_ms"), RoundVerseValue(Entry.InclusiveMs)));
 		}
@@ -3362,6 +3364,8 @@ FString TraceVerseSummary(const FInsightsTraceSession& Session, double StartTime
 	{
 		FunctionsArr.Add(FJsonDomBuilder::FObject()
 			.Set(TEXT("name"), Stat.Name)
+			.Set(TEXT("file"), Stat.File)
+			.Set(TEXT("definition_line"), static_cast<double>(Stat.DefinitionLine))
 			.Set(TEXT("count"), static_cast<double>(Stat.InstanceCount))
 			.Set(TEXT("total_inclusive_ms"), RoundVerseValue(Stat.TotalInclusiveMs))
 			.Set(TEXT("total_exclusive_ms"), RoundVerseValue(Stat.TotalExclusiveMs))
@@ -3384,7 +3388,7 @@ FString TraceVerseSummary(const FInsightsTraceSession& Session, double StartTime
 		.ToString<TCondensedJsonPrintPolicy>();
 }
 
-FString TraceVerseCallTree(const FInsightsTraceSession& Session, const FString& FunctionName, double StartTime, double EndTime, int32 TopN, bool& bOutIsError)
+FString TraceVerseCallTree(const FInsightsTraceSession& Session, const FString& FunctionName, const FString& File, int32 DefinitionLine, double StartTime, double EndTime, int32 TopN, bool& bOutIsError)
 {
 	bOutIsError = false;
 	FString ErrorJson;
@@ -3394,7 +3398,7 @@ FString TraceVerseCallTree(const FInsightsTraceSession& Session, const FString& 
 		return ErrorJson;
 	}
 
-	const FVerseCallTreeResult Tree = Session.GetVerseCallTree(FunctionName, StartTime, EndTime, TopN);
+	const FVerseCallTreeResult Tree = Session.GetVerseCallTree(FunctionName, File, DefinitionLine, StartTime, EndTime, TopN);
 	if (!Tree.bSuccess)
 	{
 		bOutIsError = true;
@@ -3403,6 +3407,9 @@ FString TraceVerseCallTree(const FInsightsTraceSession& Session, const FString& 
 
 	return FJsonDomBuilder::FObject()
 		.Set(TEXT("function"), Tree.Function)
+		.Set(TEXT("file"), Tree.File)
+		.Set(TEXT("definition_line"), static_cast<double>(Tree.DefinitionLine))
+		.Set(TEXT("candidate_count"), Tree.CandidateCount)
 		.Set(TEXT("start_time"), RoundVerseValue(Tree.StartTime))
 		.Set(TEXT("end_time"), RoundVerseValue(Tree.EndTime))
 		.Set(TEXT("count"), static_cast<double>(Tree.Count))
@@ -3412,6 +3419,7 @@ FString TraceVerseCallTree(const FInsightsTraceSession& Session, const FString& 
 		.Set(TEXT("native_samples"), static_cast<double>(Tree.NativeSampleCount))
 		.Set(TEXT("callers"), VerseCallTreeArray(Tree.Callers))
 		.Set(TEXT("callees"), VerseCallTreeArray(Tree.Callees))
+		.Set(TEXT("candidates"), VerseCallTreeArray(Tree.Candidates))
 		.ToString<TCondensedJsonPrintPolicy>();
 }
 
@@ -3473,6 +3481,8 @@ FString TraceVerseLines(const FInsightsTraceSession& Session, double StartTime, 
 	{
 		LinesArr.Add(FJsonDomBuilder::FObject()
 			.Set(TEXT("function"), Stat.Function)
+			.Set(TEXT("file"), Stat.File)
+			.Set(TEXT("definition_line"), static_cast<double>(Stat.DefinitionLine))
 			.Set(TEXT("line"), Stat.Line)
 			.Set(TEXT("samples"), static_cast<double>(Stat.SampleCount))
 			.Set(TEXT("time_ms"), RoundVerseValue(Stat.TimeMs)));

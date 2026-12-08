@@ -89,20 +89,23 @@ namespace McpTools
 	 * @param SortBy     total_inclusive (default), total_exclusive, max_inclusive, or count.
 	 * @param Filter     Case-insensitive substring on function name.
 	 * @return JSON: {start_time, end_time, sample_count, bytecode_samples, native_samples,
-	 *               function_count, returned, note, functions:[{name, count, total_inclusive_ms,
-	 *               total_exclusive_ms, max_inclusive_ms, avg_inclusive_ms, bytecode_samples,
-	 *               native_samples}]}.
+	 *               function_count, returned, note, functions:[{name, file, definition_line, count,
+	 *               total_inclusive_ms, total_exclusive_ms, max_inclusive_ms, avg_inclusive_ms,
+	 *               bytecode_samples, native_samples}]}.
 	 */
 	FString TraceVerseSummary(const FInsightsTraceSession& Session, double StartTime, double EndTime, int32 TopN, const FString& SortBy, const FString& Filter, bool& bOutIsError);
 
 	/**
 	 * Callers and callees of one Verse function. Requires trace_open include_verse=true.
+	 * File (exact, else substring) and DefinitionLine (exact) narrow down Verse functions that share the name. Of several
+	 * left, the one with the most sampled inclusive time in the window is reported.
 	 *
-	 * @return JSON: {function, start_time, end_time, count, inclusive_ms, exclusive_ms,
-	 *               bytecode_samples, native_samples, callers:[{name, count, inclusive_ms}],
-	 *               callees:[...]}.
+	 * @return JSON: {function, file, definition_line, candidate_count, start_time, end_time, count, inclusive_ms,
+	 *               exclusive_ms, bytecode_samples, native_samples, callers:[{name, file, definition_line,
+	 *               count, inclusive_ms}], callees:[...], candidates:[...]}. candidates are the matching functions,
+	 *               most sampled time first (the first is the one reported), up to TopN of candidate_count.
 	 */
-	FString TraceVerseCallTree(const FInsightsTraceSession& Session, const FString& FunctionName, double StartTime, double EndTime, int32 TopN, bool& bOutIsError);
+	FString TraceVerseCallTree(const FInsightsTraceSession& Session, const FString& FunctionName, const FString& File, int32 DefinitionLine, double StartTime, double EndTime, int32 TopN, bool& bOutIsError);
 
 	/**
 	 * Verse sample density per fixed time window. Requires trace_open include_verse=true.
@@ -119,7 +122,8 @@ namespace McpTools
 	 * Requires trace_open include_verse=true.
 	 *
 	 * @return JSON: {start_time, end_time, bytecode_samples, native_samples, line_count, returned, note,
-	 *               lines:[{function, line, samples, time_ms}]}.
+	 *               lines:[{function, file, definition_line, line, samples, time_ms}]}. line is the sampled
+	 *               line; function, file and definition_line identify the function as trace_verse_summary does.
 	 */
 	FString TraceVerseLines(const FInsightsTraceSession& Session, double StartTime, double EndTime, int32 TopN, const FString& FunctionName, bool& bOutIsError);
 
