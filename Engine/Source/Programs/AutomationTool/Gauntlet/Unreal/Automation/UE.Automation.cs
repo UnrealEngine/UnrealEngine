@@ -394,14 +394,29 @@ namespace UE
 				}
 			}
 
-			if (!string.IsNullOrEmpty(VerboseLogCategories))
+			// AddOrAppendParamValue, not CommandLine +=: the setter keeps only the first value of a repeated option.
+			string VerboseLogCmds = GetVerboseLogCmdsValue(VerboseLogCategories);
+			if (!string.IsNullOrEmpty(VerboseLogCmds))
 			{
-				string LogCmdsString = string.Join(',',
-					VerboseLogCategories
-					.Split(',')
-					.Select(LogName => LogName + " Verbose"));
-				AppConfig.CommandLine += string.Format(" -LogCmds=\"{0}\"", LogCmdsString);
+				AppConfig.CommandLineParams.AddOrAppendParamValue("LogCmds", VerboseLogCmds);
 			}
+		}
+
+		/// <summary>
+		/// The -LogCmds value setting the option's categories to Verbose.
+		/// </summary>
+		/// <param name="RequestedCategories">Comma-separated option value; null or empty for none</param>
+		/// <returns>The categories in the option's order, each once; empty when none</returns>
+		internal static string GetVerboseLogCmdsValue(string RequestedCategories)
+		{
+			if (string.IsNullOrEmpty(RequestedCategories))
+			{
+				return string.Empty;
+			}
+			return string.Join(',', RequestedCategories
+				.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+				.Distinct()
+				.Select(LogName => LogName + " Verbose"));
 		}
 
 		/// <summary>
