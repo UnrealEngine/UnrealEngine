@@ -1666,6 +1666,9 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 		// But we want a single transaction for all of those to ensure that an undo reverts all of them at once
 		const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "Paste", "Paste"));
 		
+		// Keep track of whether the actor paste begin delegate was fired along the various code paths so we can also fire the paste end delegate
+		bool bActorPasteBeginDelegateFired = false;
+		
 		if (UTypedElementCommonActions* CommonActions = GetLevelEditorCommonActions())
 		{
 			FString ClipboardPaste;
@@ -1701,6 +1704,14 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 				Options.SelectionSetToModify = SelectionSet;
 				Options.bPasteAtLocation = bPasteAtLocation;
 				Options.PasteLocation = PasteLocation;
+				
+				// When typed elements copy paste is enabled for actors, actors are pasted through the common actions rather than the legacy path
+				if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled() && !bComponentsSelected)
+				{
+					FEditorDelegates::OnEditPasteActorsBegin.Broadcast();
+					bActorPasteBeginDelegateFired = true;
+				}
+				
 				TArray<FScriptTypedElementHandle> PastedElements = CommonActions->PasteElementsFromString(SelectionSet, InWorld, Options, ClipboardPaste);
 				bPastedViaCommonActions = !PastedElements.IsEmpty();
 			}
@@ -1747,10 +1758,18 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 					}
 				}
 
-				FEditorDelegates::OnEditPasteActorsBegin.Broadcast();
+				if (!bActorPasteBeginDelegateFired)
+				{
+					FEditorDelegates::OnEditPasteActorsBegin.Broadcast();
+					bActorPasteBeginDelegateFired = true;
+				}
 				PasteSelectedActorsFromClipboard(InWorld, TransDescription, PasteTo);
-				FEditorDelegates::OnEditPasteActorsEnd.Broadcast();
 			}
+		}
+		
+		if (bActorPasteBeginDelegateFired)
+		{
+			FEditorDelegates::OnEditPasteActorsEnd.Broadcast();
 		}
 	}
 
