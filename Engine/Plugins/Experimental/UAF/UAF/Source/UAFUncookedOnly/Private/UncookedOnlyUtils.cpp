@@ -3103,6 +3103,19 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 			}
 		});
 
+	// Cross-asset (or struct) targets need a shared variables dependency to resolve
+	if (!MatchingSites.IsEmpty() && !bReplacingWithNone && ReferenceToReplaceWith.GetObject() != ThisAsset)
+	{
+		if (const UUAFSharedVariables* ReplaceSharedVariables = Cast<UUAFSharedVariables>(ReferenceToReplaceWith.GetObject()))
+		{
+			EnsureSharedVariableDependency(InEditorData, ReplaceSharedVariables, bSetupUndoRedo, bPrintPythonCommands);
+		}
+		else if (const UScriptStruct* ReplaceStruct = Cast<UScriptStruct>(ReferenceToReplaceWith.GetObject()))
+		{
+			EnsureSharedVariableStructDependency(InEditorData, ReplaceStruct, bSetupUndoRedo, bPrintPythonCommands);
+		}
+	}
+
 	for (const UE::UAF::UncookedOnly::FUAFVariableReferenceSite& Site : MatchingSites)
 	{
 		SetVariableReference(InEditorData, Site, ReferenceToReplaceWith, bSetupUndoRedo, bPrintPythonCommands);

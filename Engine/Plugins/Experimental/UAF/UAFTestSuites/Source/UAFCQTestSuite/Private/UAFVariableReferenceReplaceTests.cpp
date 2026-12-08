@@ -545,6 +545,54 @@ TEST_CLASS(FVariableReferenceReplaceTests, "Animation.UAF.Functional")
 			});
 	}
 
+	// UE-402787: replacing a bindable's variable with another asset's variable must also add the shared variables
+	// dependency on that asset, otherwise the binding is rewritten but cannot resolve the variable.
+	TEST_METHOD(ReplaceBindableBinding_RigVM_WithSharedVariable_AddsSharedVariablesDependency)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create AnimNext Animation Graph with a bool variable and a shared variables asset"), [&]()
+			{
+				CreateGraph();
+				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariable(AnimGraph, FAnimNextParamType::GetType<bool>(), TEXT("VarA"), TEXT("false"))));
+				CreateSharedVariables(TEXT("VarRefBindableSharedVars"), TEXT("SharedVar"), SharedVariablesAsset);
+				ASSERT_THAT(IsFalse(UE::UAF::UncookedOnly::FUtils::HasSharedVariablesReference(EditorData, SharedVariablesAsset)));
+			})
+			.Then(TEXT("Add a Run Anim Node whose BlendByBool base binds BoolValue to VarA"), [&]()
+			{
+				URigVMUnitNode* RunNode = Controller->AddUnitNodeFromStructPath(TEXT("/Script/UAFAnimNode.RigUnit_RunAnimNode_v2"), TEXT("Execute"), FVector2D::ZeroVector);
+				ASSERT_THAT(IsNotNull(RunNode));
+				RunAnimNodeName = RunNode->GetFName().ToString();
+
+				URigVMPin* AnimNodePin = RunNode->FindPin(TEXT("AnimNode"));
+				ASSERT_THAT(IsNotNull(AnimNodePin));
+
+				UE::UAF::FUAFAnimNodeDescEx Desc;
+				TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Base = TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>::Make<UE::UAF::FUAFBlendByBoolNodeDesc>();
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::Variable;
+				Binding.SourceVariable = FAnimNextVariableReference::FromName(TEXT("VarA"), AnimGraph);
+				Base.GetMutable<UE::UAF::FUAFBlendByBoolNodeDesc>().BoolValue.SetBinding(Binding);
+				Desc.SetBase(Base);
+
+				FString DescText;
+				UE::UAF::FUAFAnimNodeDescEx::StaticStruct()->ExportText(DescText, &Desc, nullptr, nullptr, PPF_SerializedAsImportText, nullptr);
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(AnimNodePin->GetPinPath(), DescText, true)));
+
+				ASSERT_THAT(IsTrue(AnimNodeBaseBoolVariable() == FName(TEXT("VarA"))));
+			})
+			.Then(TEXT("Replace VarA with the shared variables asset's SharedVar"), [&]()
+			{
+				const FAnimNextSoftVariableReference Find = FAnimNextSoftVariableReference::FromName(TEXT("VarA"), FSoftObjectPath(AnimGraph));
+				const FAnimNextSoftVariableReference Replace = FAnimNextSoftVariableReference::FromName(TEXT("SharedVar"), FSoftObjectPath(SharedVariablesAsset));
+				UE::UAF::UncookedOnly::FUtils::ReplaceVariableReferences(EditorData, Find, Replace);
+			})
+			.Then(TEXT("The binding sources SharedVar and the graph references the shared variables asset"), [&]()
+			{
+				ASSERT_THAT(IsTrue(AnimNodeBaseBoolVariable() == FName(TEXT("SharedVar"))));
+				ASSERT_THAT(IsTrue(UE::UAF::UncookedOnly::FUtils::HasSharedVariablesReference(EditorData, SharedVariablesAsset)));
+			});
+	}
+
 	// A layer-stack layer binds one of its bindables to a variable; replacing that variable must rewrite the layer's
 	// binding. Layering scopes the write-back by the owning object (the layer UObject), so this covers that override
 	// and confirms the owning-bindable plumbing added for StateTree leaves the owning-object-scoped path intact.
