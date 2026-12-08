@@ -96,6 +96,18 @@ static bool TcpSocketSetNonBlockingInternal(int Socket, bool bNonBlocking)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static bool TcpSocketSetCloseOnExec(int Socket)
+{
+	int Flags = fcntl(Socket, F_GETFD, 0);
+	if (Flags == -1)
+	{
+		return false;
+	}
+
+	return fcntl(Socket, F_SETFD, Flags|FD_CLOEXEC) >= 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 bool TcpSocketSetNonBlocking(UPTRINT Socket, bool bNonBlocking)
 {
 	int Inner = TcpSocketNative(Socket);
@@ -148,6 +160,12 @@ UPTRINT TcpSocketConnect(const ANSICHAR* Host, uint16 Port)
 		return 0;
 	}
 
+	if (!TcpSocketSetCloseOnExec(Socket))
+	{
+		close(Socket);
+		return 0;
+	}
+
 	int Result = connect(Socket, (sockaddr*)SockAddr, SockAddrSize);
 	if (Result < 0)
 	{
@@ -170,6 +188,12 @@ UPTRINT TcpSocketListen(uint16 Port)
 	int Socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 	if (Socket < 0)
 	{
+		return 0;
+	}
+
+	if (!TcpSocketSetCloseOnExec(Socket))
+	{
+		close(Socket);
 		return 0;
 	}
 
@@ -221,7 +245,7 @@ int32 TcpSocketAccept(UPTRINT Socket, UPTRINT& Out, bool bAsNonBlocking /*= fals
 		return (errno == EAGAIN || errno == EWOULDBLOCK) - 1; // 0 if would block else -1
 	}
 
-	if (!TcpSocketSetNonBlockingInternal(Inner, bAsNonBlocking))
+	if (!TcpSocketSetCloseOnExec(Inner) || !TcpSocketSetNonBlockingInternal(Inner, bAsNonBlocking))
 	{
 		close(Inner);
 		return 0;

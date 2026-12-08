@@ -137,7 +137,7 @@ UPTRINT TcpSocketConnect(const ANSICHAR* Host, uint16 Port)
 	auto* SockAddr = (sockaddr_in*)Info->ai_addr;
 	SockAddr->sin_port = htons(Port);
 
-	int Socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	int Socket = socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_TCP);
 	if (Socket < 0)
 	{
 		return 0;
@@ -162,7 +162,7 @@ UPTRINT TcpSocketConnect(const ANSICHAR* Host, uint16 Port)
 ////////////////////////////////////////////////////////////////////////////////
 UPTRINT TcpSocketListen(uint16 Port)
 {
-	int Socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	int Socket = socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_TCP);
 	if (Socket < 0)
 	{
 		return 0;
@@ -210,7 +210,7 @@ int32 TcpSocketAccept(UPTRINT Socket, UPTRINT& Out, bool bAsNonBlocking /* = fal
 {
 	int Inner = TcpSocketNative(Socket);
 
-	Inner = accept(Inner, nullptr, nullptr);
+	Inner = accept4(Inner, nullptr, nullptr, SOCK_CLOEXEC);
 	if (Inner < 0)
 	{
 		return (errno == EAGAIN || errno == EWOULDBLOCK) - 1; // 0 if would block else -1
