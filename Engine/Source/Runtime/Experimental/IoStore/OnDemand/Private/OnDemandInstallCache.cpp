@@ -17,6 +17,7 @@
 #include "Async/UniqueLock.h"
 #include "Async/SharedLock.h"
 #include "Async/AsyncFileHandle.h"
+#include "Async/Fundamental/Scheduler.h"
 #include "Containers/UnrealString.h"
 #include "HAL/FileManager.h"
 #include "HAL/IPlatformFileManagedStorageWrapper.h"
@@ -43,6 +44,8 @@
 #include "String/Split.h"
 #include "Tasks/Task.h"
 #include "Templates/Projection.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "OnDemandHttpIoDispatcher.h"
 
@@ -108,8 +111,35 @@ namespace UE::IoStore
  */
 
 ///////////////////////////////////////////////////////////////////////////////
+TRACE_DECLARE_ATOMIC_INT_COUNTER(InstallCacheCompletionQueueCount, TEXT("IAX/InstallCache/CompletionQueued"));
+TRACE_DECLARE_ATOMIC_INT_COUNTER(InstallCacheCompletionsByWorker, TEXT("IAX/InstallCache/CompletionsByWorker"));
+TRACE_DECLARE_ATOMIC_INT_COUNTER(InstallCacheCompletionsInlineOversubscribed, TEXT("IAX/InstallCache/CompletionsInlineOversubscribed"));
+
+CSV_DECLARE_CATEGORY_EXTERN(Iax);
+CSV_DEFINE_STAT(Iax, InstallCacheCompletionsByWorker);
+CSV_DEFINE_STAT(Iax, InstallCacheCompletionsInlineOversubscribed);
+
+/** The priority the I/O dispatcher schedules chunk block decoding at, so install cache decoding runs and drains alongside it. */
+static constexpr UE::Tasks::ETaskPriority InstallCacheCompletionTaskPriority = UE::Tasks::ETaskPriority::BackgroundNormal;
+
+///////////////////////////////////////////////////////////////////////////////
 namespace CVars
 {
+	static bool GIaxInstallCacheInlineCompletionWhenOversubscribed = true;
+	static FAutoConsoleVariableRef CVar_IaxInstallCacheInlineCompletionWhenOversubscribed(
+		TEXT("iax.InstallCacheInlineCompletionWhenOversubscribed"),
+		GIaxInstallCacheInlineCompletionWhenOversubscribed,
+		TEXT("Whether the I/O dispatcher thread completes queued install cache reads while the task scheduler is oversubscribed, ")
+		TEXT("so readers that block task workers can't stall the completions they wait for")
+	);
+
+	static int32 GIaxInstallCacheCompletionWorkerCount = 4;
+	static FAutoConsoleVariableRef CVar_IaxInstallCacheCompletionWorkerCount(
+		TEXT("iax.InstallCacheCompletionWorkerCount"),
+		GIaxInstallCacheCompletionWorkerCount,
+		TEXT("Maximum number of tasks that decode and complete install cache reads at the same time (1-16)")
+	);
+
 	static bool GIoStoreOnDemandEnableDefrag = true;
 	static FAutoConsoleVariableRef CVar_IoStoreOnDemandEnableDefrag(
 		TEXT("iostore.EnableDefrag"),
@@ -3049,15 +3079,6 @@ class FOnDemandInstallCache final
 			check(Request->BackendData == nullptr);
 		}
 
-		~FChunkRequest()
-		{
-			if (bMadeCompleteEvent)
-			{
-				using namespace UE::Tasks;
-				CompleteReadRequestTrigger.~FTaskEvent();
-			}
-		}
-
 		FMutableMemoryView AllocBuffer(uint64 Size)
 		{
 			if (Buffer.GetSize() != Size)
@@ -3094,22 +3115,15 @@ class FOnDemandInstallCache final
 			return TUniquePtr<FChunkRequest>(static_cast<FChunkRequest*>(ChunkRequest));
 		}
 
-		UE::Tasks::FTaskEvent& GetCompleteReadRequestTrigger()
+		/**
+		 * Called by the async read's callback and by ReadAsync once FileReadRequest is stored, in either order and possibly on
+		 * the same thread. Returns true for the second of the two, which queues the completion.
+		 */
+		bool ArriveAtReadCompletion()
 		{
-			if (!bMadeCompleteEvent)
-			{
-				bMadeCompleteEvent = true;
-				new(&CompleteReadRequestTrigger) UE::Tasks::FTaskEvent{ UE_SOURCE_LOCATION };
-			}
-
-			return CompleteReadRequestTrigger;
+			return PendingReadParties.fetch_sub(1, std::memory_order_acq_rel) == 1;
 		}
 
-private:
-		// Don't make this until we need it - the task system will assert if an uncompleted task is destroyed
-		union { UE::Tasks::FTaskEvent CompleteReadRequestTrigger; };
-
-public:
 		FSharedAsyncFileHandle			SharedFileHandle;
 		TUniquePtr<IAsyncReadRequest>	FileReadRequest;
 		FIoFileReadRequest				IoFileReadRequest;
@@ -3120,8 +3134,9 @@ public:
 		FIoOffsetAndLength				ChunkRange;
 		FCasBlockId						BlockId;
 		EOnDemandInstallCasType			CasType = EOnDemandInstallCasType::None;
-private:
-		bool							bMadeCompleteEvent = false;
+		std::atomic<int32>				PendingReadParties{ 2 };
+		/** The status to complete with, set before the request is queued for completion. */
+		EIoErrorCode					CompletionStatus = EIoErrorCode::Ok;
 	};
 
 	struct FPendingChunks
@@ -3427,6 +3442,15 @@ private:
 	void										ResolveFromBlockBeingWritten(FCacheState& CacheState, FIoRequestImpl* Request, const FCasLocation& CasLoc);
 #endif
 	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
+	void										EnqueueCompletion(FIoRequestImpl* Request, EIoErrorCode Status);
+	FIoRequestImpl*								DequeueCompletion();
+	void										ExecuteCompletion(FIoRequestImpl* Request);
+	void										ExecuteCompletionsWhileOversubscribed();
+	void										LaunchCompletionWorker();
+	void										RunCompletionWorker();
+	void										ReleaseCompletionWorker();
+	void										WaitForCompletionsIdle();
+	static bool									IsOversubscribed();
 	FResult										FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks);
 	FResult										ForceFlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks);
 	FResult										FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int32& OutFlushedChunkCount);
@@ -3455,6 +3479,16 @@ private:
 	FSharedBackendContext		BackendContext;
 	FIoRequestList				CompletedRequests;
 	FMutex						Mutex;
+
+	/**
+	 * Reads waiting to be decoded and completed, by up to iax.InstallCacheCompletionWorkerCount tasks, or by the I/O
+	 * dispatcher thread while the task scheduler is oversubscribed. Each request's status is in its FChunkRequest.
+	 */
+	FIoRequestList				CompletionQueue;
+	FMutex						CompletionQueueMutex;
+	int32						ActiveCompletionWorkerCount = 0;
+	std::atomic<int32>			RunningCompletionTaskCount{ 0 };
+	bool						bCompletionShuttingDown = false;
 	uint64						MaxJournalSize;
 
 	TArray<FCacheState>			CacheStates;
@@ -3824,6 +3858,7 @@ void FOnDemandInstallCache::Initialize(FSharedBackendContextRef Context)
 void FOnDemandInstallCache::Shutdown()
 {
 	ShutdownEvent->Trigger();
+	WaitForCompletionsIdle();
 
 	for (FCacheState& CacheState : CacheStates)
 	{
@@ -3867,6 +3902,12 @@ void FOnDemandInstallCache::ResolveIoRequests(FIoRequestList Requests, FIoReques
 
 FIoRequestImpl* FOnDemandInstallCache::GetCompletedIoRequests()
 {
+	// The dispatcher calls this when it wakes, which includes every time the task scheduler reaches its oversubscription limit
+	if (CVars::GIaxInstallCacheInlineCompletionWhenOversubscribed)
+	{
+		ExecuteCompletionsWhileOversubscribed();
+	}
+
 	FIoRequestList LocalCompleted;
 	{
 		UE::TUniqueLock Lock(Mutex);
@@ -3877,6 +3918,13 @@ FIoRequestImpl* FOnDemandInstallCache::GetCompletedIoRequests()
 	for (FIoRequestImpl& DispatcherRequest : LocalCompleted)
 	{
 		TUniquePtr<FChunkRequest> ChunkRequest = FChunkRequest::Detach(DispatcherRequest);
+
+		if (ChunkRequest.IsValid() && ChunkRequest->FileReadRequest.IsValid())
+		{
+			// The read callback can complete the request before the async read request is marked complete, and deleting the
+			// async read request before that is fatal
+			ChunkRequest->FileReadRequest->WaitCompletion();
+		}
 
 		if (ChunkRequest.IsValid() && ChunkRequest->IoFileReadRequest.IsValid())
 		{
@@ -4359,10 +4407,7 @@ void FOnDemandInstallCache::ResolveFromAttachedChunk(FIoRequestImpl* Request, FO
 	const FMemoryView EncodedRange = Container.AttachedChunks.Mid(AttachedChunk.Offset, AttachedChunk.Size).Mid(ChunkRange.GetOffset(), ChunkRange.GetLength());
 	ChunkRequest.Buffer = FIoBuffer(FIoBuffer::Wrap, EncodedRange.GetData(), EncodedRange.GetSize());
 
-	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request]
-	{
-		CompleteRequest(Request, EIoErrorCode::Ok);
-	});
+	EnqueueCompletion(Request, EIoErrorCode::Ok);
 }
 
 void FOnDemandInstallCache::ReadAttachedChunkFile(FIoRequestImpl* Request, FOnDemandAttachedChunkFile& File, uint64 ChunkFileOffset)
@@ -4463,10 +4508,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 
 			SharedLock.Unlock();
 
-			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request]
-			{
-				CompleteRequest(Request, EIoErrorCode::Ok);
-			});
+			EnqueueCompletion(Request, EIoErrorCode::Ok);
 
 			return true;
 		}
@@ -4694,16 +4736,16 @@ void FOnDemandInstallCache::ReadAsync(FIoRequestImpl* Request, FSharedAsyncFileH
 	FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
 	ChunkRequest.SharedFileHandle = MoveTemp(FileHandle);
 
-	// CompleteReadTrigger keeps CompleteRequest from being called while ChunkRequest is on the stack
-	UE::Tasks::FTaskEvent& CompleteReadTrigger = ChunkRequest.GetCompleteReadRequestTrigger();
-	FAsyncFileCallBack Callback = [this, Request, &CompleteReadTrigger](bool bWasCancelled, IAsyncReadRequest* ReadRequest)
+	// The callback can run before ReadRequest returns. ArriveAtReadCompletion keeps the completion, which frees ChunkRequest,
+	// from being queued before FileReadRequest is stored. The callback runs on an I/O thread, so it only queues the decode.
+	FAsyncFileCallBack Callback = [this, Request](bool bWasCancelled, IAsyncReadRequest* ReadRequest)
 	{
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request, bWasCancelled]
+		FChunkRequest& CallbackChunkRequest = FChunkRequest::GetRef(*Request);
+		CallbackChunkRequest.CompletionStatus = bWasCancelled ? EIoErrorCode::ReadError : EIoErrorCode::Ok;
+		if (CallbackChunkRequest.ArriveAtReadCompletion())
 		{
-			const EIoErrorCode Status = bWasCancelled ? EIoErrorCode::ReadError : EIoErrorCode::Ok;
-			CompleteRequest(Request, Status);
-		}, 
-		CompleteReadTrigger);
+			EnqueueCompletion(Request, CallbackChunkRequest.CompletionStatus);
+		}
 	};
 
 	FMutableMemoryView Dst = ChunkRequest.AllocBuffer(ChunkRequest.ChunkRange.GetLength());
@@ -4717,12 +4759,13 @@ void FOnDemandInstallCache::ReadAsync(FIoRequestImpl* Request, FSharedAsyncFileH
 	if (ReadRequest.IsValid())
 	{
 		ChunkRequest.FileReadRequest = MoveTemp(ReadRequest);
-		CompleteReadTrigger.Trigger();
+		if (ChunkRequest.ArriveAtReadCompletion())
+		{
+			EnqueueCompletion(Request, ChunkRequest.CompletionStatus);
+		}
 	}
 	else
 	{
-		CompleteReadTrigger.Trigger();
-
 		TRACE_IOSTORE_BACKEND_REQUEST_FAILED(Request);
 		CompleteRequest(Request, EIoErrorCode::ReadError);
 	}
@@ -8239,6 +8282,173 @@ FResult FOnDemandInstallCache::FlushCas(FCacheState& CacheState)
 	}
 
 	return Result;
+}
+
+void FOnDemandInstallCache::EnqueueCompletion(FIoRequestImpl* Request, EIoErrorCode Status)
+{
+	FChunkRequest::GetRef(*Request).CompletionStatus = Status;
+
+	bool bLaunchWorker = false;
+	bool bExecuteInline = false;
+	{
+		UE::TUniqueLock Lock(CompletionQueueMutex);
+		if (bCompletionShuttingDown)
+		{
+			bExecuteInline = true;
+		}
+		else
+		{
+			CompletionQueue.AddTail(Request);
+			TRACE_COUNTER_INCREMENT(InstallCacheCompletionQueueCount);
+
+			const int32 MaxWorkerCount = FMath::Clamp(CVars::GIaxInstallCacheCompletionWorkerCount, 1, 16);
+			if (bLaunchWorker = ActiveCompletionWorkerCount < MaxWorkerCount; bLaunchWorker)
+			{
+				++ActiveCompletionWorkerCount;
+			}
+		}
+	}
+
+	if (bExecuteInline)
+	{
+		CompleteRequest(Request, Status);
+		return;
+	}
+
+	if (bLaunchWorker)
+	{
+		LaunchCompletionWorker();
+	}
+
+	// A worker task can't run while every task thread is blocked, possibly on this very request. The caller may be an I/O
+	// thread, which must not decode, so the dispatcher thread drains the queue instead.
+	if (CVars::GIaxInstallCacheInlineCompletionWhenOversubscribed && IsOversubscribed())
+	{
+		BackendContext->WakeUpDispatcherThreadDelegate.Execute();
+	}
+}
+
+FIoRequestImpl* FOnDemandInstallCache::DequeueCompletion()
+{
+	FIoRequestImpl* Request = CompletionQueue.PopHead();
+	if (Request)
+	{
+		TRACE_COUNTER_DECREMENT(InstallCacheCompletionQueueCount);
+	}
+	return Request;
+}
+
+void FOnDemandInstallCache::ExecuteCompletion(FIoRequestImpl* Request)
+{
+	CompleteRequest(Request, FChunkRequest::GetRef(*Request).CompletionStatus);
+}
+
+void FOnDemandInstallCache::ExecuteCompletionsWhileOversubscribed()
+{
+	while (IsOversubscribed())
+	{
+		FIoRequestImpl* Request = nullptr;
+		{
+			UE::TUniqueLock Lock(CompletionQueueMutex);
+			Request = DequeueCompletion();
+		}
+
+		if (Request == nullptr)
+		{
+			break;
+		}
+
+		ExecuteCompletion(Request);
+		TRACE_COUNTER_INCREMENT(InstallCacheCompletionsInlineOversubscribed);
+		CSV_CUSTOM_STAT_DEFINED(InstallCacheCompletionsInlineOversubscribed, 1, ECsvCustomStatOp::Accumulate);
+	}
+}
+
+void FOnDemandInstallCache::LaunchCompletionWorker()
+{
+	RunningCompletionTaskCount.fetch_add(1, std::memory_order_relaxed);
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
+	{
+		RunCompletionWorker();
+		RunningCompletionTaskCount.fetch_sub(1, std::memory_order_release);
+	}, InstallCacheCompletionTaskPriority);
+}
+
+void FOnDemandInstallCache::RunCompletionWorker()
+{
+	constexpr int32 MaxConsecutiveCompletions = 8;
+	for (int32 CompletionCount = 0; CompletionCount < MaxConsecutiveCompletions; ++CompletionCount)
+	{
+		FIoRequestImpl* Request = nullptr;
+		{
+			UE::TUniqueLock Lock(CompletionQueueMutex);
+			Request = DequeueCompletion();
+			if (Request == nullptr)
+			{
+				ReleaseCompletionWorker();
+				return;
+			}
+		}
+
+		ExecuteCompletion(Request);
+		TRACE_COUNTER_INCREMENT(InstallCacheCompletionsByWorker);
+		CSV_CUSTOM_STAT_DEFINED(InstallCacheCompletionsByWorker, 1, ECsvCustomStatOp::Accumulate);
+	}
+
+	// Relaunch to yield the task thread while keeping the worker slot, unless the queue is empty or shutting down
+	{
+		UE::TUniqueLock Lock(CompletionQueueMutex);
+		if (CompletionQueue.IsEmpty() || bCompletionShuttingDown)
+		{
+			ReleaseCompletionWorker();
+			return;
+		}
+	}
+
+	LaunchCompletionWorker();
+}
+
+void FOnDemandInstallCache::ReleaseCompletionWorker()
+{
+	check(ActiveCompletionWorkerCount > 0);
+	--ActiveCompletionWorkerCount;
+}
+
+void FOnDemandInstallCache::WaitForCompletionsIdle()
+{
+	{
+		UE::TUniqueLock Lock(CompletionQueueMutex);
+		bCompletionShuttingDown = true;
+	}
+
+	for (;;)
+	{
+		FIoRequestImpl* Request = nullptr;
+		bool bHasActiveWorkers = false;
+		{
+			UE::TUniqueLock Lock(CompletionQueueMutex);
+			Request = DequeueCompletion();
+			bHasActiveWorkers = ActiveCompletionWorkerCount > 0;
+		}
+
+		if (Request)
+		{
+			ExecuteCompletion(Request);
+		}
+		else if (!bHasActiveWorkers && RunningCompletionTaskCount.load(std::memory_order_acquire) == 0)
+		{
+			return;
+		}
+		else
+		{
+			FPlatformProcess::YieldThread();
+		}
+	}
+}
+
+bool FOnDemandInstallCache::IsOversubscribed()
+{
+	return LowLevelTasks::FScheduler::Get().IsOversubscriptionLimitReached(InstallCacheCompletionTaskPriority);
 }
 
 void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status)
