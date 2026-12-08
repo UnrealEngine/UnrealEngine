@@ -57,7 +57,7 @@ incremental_compilation
         snippet:
             outsider<public> := class {}
 
-    test_package(Checks, ?Dependencies:=("Base", "Derived", "Outsider", "Engine/VerseTestScriptCmd")):
+    test_package(Checks, ?Dependencies:=("Base", "Derived", "Outsider", "VerseTestScript/VerseTestScriptCore")):
         using {/Verse.org/Tests/VerseTestScriptCmd}
         # The attribute waives the declared epic_internal constructor on the class itself...
         assert:

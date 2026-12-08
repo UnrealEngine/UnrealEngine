@@ -29,10 +29,6 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/SourceProject/PackageRole.h"
 
-#ifndef WITH_VERSE_TEST
-#define WITH_VERSE_TEST 0
-#endif
-
 DEFINE_LOG_CATEGORY_STATIC(LogVerseAssetUsage, Log, All);
 LLM_DEFINE_TAG(SolarisIde_AssetUsage);
 
@@ -753,9 +749,7 @@ bool FAssetUsageVisitor::IdentifySoftObjectPaths(const CAstNode& AstNode)
 		{
 			const CUTF8String QualifiedName = GetQualifiedNameString(CalleeFunc->_Function);
 			if (QualifiedName == "(/Verse.org/Assets/asset:)SetPath"
-#if WITH_VERSE_TEST
 				|| QualifiedName == "(/Verse.org/Tests/VerseTestScriptCmd/asset:)SetPath"
-#endif
 				)
 			{
 				AddSoftObjectPath(AssetPathLiteral->_String);
@@ -775,10 +769,8 @@ bool FAssetUsageVisitor::IdentifySoftObjectPaths(const CAstNode& AstNode)
 		{
 			const CUTF8String QualifiedName = GetQualifiedNameString(CalleeFunc->_Function);
 			if (QualifiedName == "(/Verse.org/Assets:)MakeAsset"
-#if WITH_VERSE_TEST
 				|| QualifiedName == "(/Verse.org/Tests/VerseTestScriptCmd:)MakeAsset"
 				|| QualifiedName == "(/Verse.org/Tests/VerseCompileBench:)MakeAsset"
-#endif
 				)
 			{
 				const CExprString& StringExpr = *MakeTupleExpr.GetSubExprs()[1].As<CExprString>();
@@ -804,9 +796,7 @@ bool FAssetUsageVisitor::IdentifySoftObjectPaths(const CAstNode& AstNode)
 		{
 			const CUTF8String QualifiedName = GetQualifiedNameString(CalleeFunc->_Function);
 			if (QualifiedName == "(/Verse.org/Assets:)MakeTextureAsset"
-#if WITH_VERSE_TEST
 				|| QualifiedName == "(/Verse.org/Tests/VerseTestScriptCmd:)MakeTextureAsset"
-#endif
 				)
 			{
 				AddSoftObjectPath(MakeTupleExpr.GetSubExprs()[0].As<CExprString>()->_String);
@@ -819,9 +809,7 @@ bool FAssetUsageVisitor::IdentifySoftObjectPaths(const CAstNode& AstNode)
 			// among them. The faces argument is baked face data, not an asset reference.
 			const CUTF8String QualifiedName = GetQualifiedNameString(CalleeFunc->_Function);
 			if (QualifiedName == "(/Verse.org/Assets:)MakeFontFamilyAsset"
-#if WITH_VERSE_TEST
 				|| QualifiedName == "(/Verse.org/Tests/VerseTestScriptCmd:)MakeFontFamilyAsset"
-#endif
 				)
 			{
 				AddSoftObjectPath(MakeTupleExpr.GetSubExprs()[1].As<CExprString>()->_String);

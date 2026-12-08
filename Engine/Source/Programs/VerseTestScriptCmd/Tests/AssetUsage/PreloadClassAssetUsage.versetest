@@ -8,12 +8,12 @@
 
 incremental_compilation
 {
-    vpackage(Items, /UnrealEngine.com/Itemization, ?Scope:=PublicAPI, ?Dependencies:=("Engine/VerseTestScriptCmd")):
+    vpackage(Items, /UnrealEngine.com/Itemization, ?Scope:=PublicAPI, ?Dependencies:=("VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             item_definition<public> := class<computes>(asset) {}
 
-    vpackage(P0, /Verse.org/VerseTests/Preload, ?Scope:=InternalAPI, ?Dependencies:=("Items", "Engine/VerseTestScriptCmd")):
+    vpackage(P0, /Verse.org/VerseTests/Preload, ?Scope:=InternalAPI, ?Dependencies:=("Items", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Native }
             using { /Verse.org/Tests/VerseTestScriptCmd }

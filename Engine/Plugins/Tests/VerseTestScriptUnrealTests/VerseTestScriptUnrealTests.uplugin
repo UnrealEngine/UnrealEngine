@@ -1,0 +1,26 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "VerseTestScriptUnrealTests",
+	"Description": ".versetest suite for /UnrealEngine.com APIs, run inside the editor by VerseTestScript.",
+	"Category": "Testing",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"EnabledByDefault": false,
+	"ExplicitlyLoaded": true,
+	"TestPlugin": true,
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "VerseTestScriptUnrealTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "ModularTestFramework", "Enabled": true },
+		{ "Name": "VerseTestScript", "Enabled": true },
+		{ "Name": "EpicGamesTemporary", "Enabled": true }
+	]
+}

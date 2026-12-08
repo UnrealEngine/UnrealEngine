@@ -20,7 +20,7 @@ incremental_compilation
         snippet:
             OtherClass<public> := class{}
 
-    test_package(Checks, ?Dependencies:=("P0", "P1", "Engine/VerseTestScriptCmd")):
+    test_package(Checks, ?Dependencies:=("P0", "P1", "VerseTestScript/VerseTestScriptCore")):
         using {/Verse.org/Tests/VerseTestScriptCmd}
         # read: granted
         assert:

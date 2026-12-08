@@ -72,7 +72,7 @@ struct FVerseValue
 		Type.InitializeValueFromCopy(Value.GetDataPointer(), &InValue);
 	}
 
-	static FVerseValue MakeFromProperty(FProperty* Property, const void* Data);
+	VERSENATIVE_API static FVerseValue MakeFromProperty(FProperty* Property, const void* Data);
 
 	static FVerseValue MakeFromRuntimeType(UE::Verse::FRuntimeType& Type)
 	{

@@ -6,7 +6,7 @@ using { /Verse.org/Tests/VerseTestScriptCmd }
 
 assert_persistence_snapshot
 {
-    vpackage(P0, /A, ?Dependencies := ("Engine/VerseTestScriptCmd")):
+    vpackage(P0, /A, ?Dependencies := ("VerseTestScript/VerseTestScriptCore")):
         vmodule(SnapshotFlat):
             snippet:
                 using { /Verse.org/Tests/VerseTestScriptCmd }
@@ -36,7 +36,7 @@ assert_persistence_snapshot
 
 assert_persistence_snapshot
 {
-    vpackage(P1, /B, ?Dependencies := ("Engine/VerseTestScriptCmd")):
+    vpackage(P1, /B, ?Dependencies := ("VerseTestScript/VerseTestScriptCore")):
         vmodule(SnapshotMultiVersion):
             snippet:
                 using { /Verse.org/Tests/VerseTestScriptCmd }
@@ -71,7 +71,7 @@ assert_persistence_snapshot
 # the re-encoded JSON compare is the whole check here. The blocks above add an Equal on top of it.
 assert_persistence_snapshot
 {
-    vpackage(P4, /E, ?Dependencies := ("Engine/VerseTestScriptCmd")):
+    vpackage(P4, /E, ?Dependencies := ("VerseTestScript/VerseTestScriptCore")):
         vmodule(SnapshotNoEqual):
             snippet:
                 using { /Verse.org/Tests/VerseTestScriptCmd }
@@ -108,7 +108,7 @@ verse_vm_only
 {
 assert_persistence_snapshot
 {
-    vpackage(P2, /C, ?Dependencies := ("Engine/VerseTestScriptCmd")):
+    vpackage(P2, /C, ?Dependencies := ("VerseTestScript/VerseTestScriptCore")):
         vmodule(SnapshotUnion):
             snippet:
                 using { /Verse.org/Tests/VerseTestScriptCmd }
@@ -132,7 +132,7 @@ assert_persistence_snapshot
 
 assert_persistence_snapshot
 {
-    vpackage(P3, /D, ?Dependencies := ("Engine/VerseTestScriptCmd")):
+    vpackage(P3, /D, ?Dependencies := ("VerseTestScript/VerseTestScriptCore")):
         vmodule(SnapshotOpenUnion):
             snippet:
                 using { /Verse.org/Tests/VerseTestScriptCmd }

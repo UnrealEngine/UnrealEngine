@@ -5,7 +5,7 @@
 
 incremental_compilation
 {
-    vpackage(P0, /Verse.org/VerseTests/FontUsage, ?Scope:=InternalUser, ?Dependencies:=("Engine/VerseTestScriptCmd")):
+    vpackage(P0, /Verse.org/VerseTests/FontUsage, ?Scope:=InternalUser, ?Dependencies:=("VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             UseFont():void =

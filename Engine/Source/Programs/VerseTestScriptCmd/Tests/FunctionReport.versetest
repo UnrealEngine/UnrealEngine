@@ -311,7 +311,7 @@ assert:
 }
 
 auto_qualify_todo{
-vpackage(FunctionReportCreator, /mytest.com/FunctionReport, ?Dependencies:=("Engine/VerseTestScriptCmd", "Verse/Verse")):
+vpackage(FunctionReportCreator, /mytest.com/FunctionReport, ?Dependencies:=("VerseTestScript/VerseTestScriptCore", "Verse/Verse")):
     vmodule(FunctionReportCreatorMod):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }

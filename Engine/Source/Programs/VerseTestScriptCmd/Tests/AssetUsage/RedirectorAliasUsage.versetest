@@ -9,7 +9,7 @@ using { /Verse.org/Tests/VerseTestScriptCmd }
 # The user definitions below are @deprecated themselves so that using the deprecated aliases doesn't raise
 # use-of-deprecated-definition warnings.
 assert_used_assets<depends_on_library>:
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?PackageType:=Assets, ?Scope:=InternalUser, ?EnableAssetRedirectorReflection:=true, ?Dependencies:=("Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?PackageType:=Assets, ?Scope:=InternalUser, ?EnableAssetRedirectorReflection:=true, ?Dependencies:=("VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Native }
             using { /Verse.org/Tests/VerseTestScriptCmd }
@@ -32,7 +32,7 @@ assert_used_assets<depends_on_library>:
 
 
     # Instantiation and return type through the class alias
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -44,7 +44,7 @@ assert_used_assets<depends_on_library>:
 
 
     # Class alias used in type positions only
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -57,7 +57,7 @@ assert_used_assets<depends_on_library>:
 
 
     # Subclassing through the class alias
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -68,7 +68,7 @@ assert_used_assets<depends_on_library>:
 
 
     # User-defined alias of the redirector alias
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -82,7 +82,7 @@ assert_used_assets<depends_on_library>:
 
 
     # The _asset alias resolves to the renamed MakeAsset variable
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -94,7 +94,7 @@ assert_used_assets<depends_on_library>:
 
 
     # Both alias kinds from one definition
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }

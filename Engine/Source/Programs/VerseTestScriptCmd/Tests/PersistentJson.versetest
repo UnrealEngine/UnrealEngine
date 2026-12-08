@@ -668,7 +668,7 @@ class4 := class:
     Data1:native_persistable_class1
 
 assert:
-    Expected := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"class4\",\"x_Data1\":\{\"$package_name\":\"/Engine/_Verse/VNI/VerseTestScriptCmd\",\"$class_name\":\"native_persistable_class1\",\"x_A\":1\}\}"
+    Expected := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"class4\",\"x_Data1\":\{\"$package_name\":\"/VerseTestScript/_Verse/VNI/VerseTestScriptCore\",\"$class_name\":\"native_persistable_class1\",\"x_A\":1\}\}"
     X := Persistence.FromJson[Expected, class4]
     Expected = Persistence.ToJson[X]
 
@@ -692,13 +692,13 @@ assert:
 
 # Native class containing a class
 assert:
-    Expected := "\{\"$package_name\":\"/Engine/_Verse/VNI/VerseTestScriptCmd\",\"$class_name\":\"native_persistable_class2\",\"x_A\":\{\"$package_name\":\"/Engine/_Verse/VNI/VerseTestScriptCmd\",\"$class_name\":\"external_persistable_class1\",\"x_A\":1\}\}"
+    Expected := "\{\"$package_name\":\"/VerseTestScript/_Verse/VNI/VerseTestScriptCore\",\"$class_name\":\"native_persistable_class2\",\"x_A\":\{\"$package_name\":\"/VerseTestScript/_Verse/VNI/VerseTestScriptCore\",\"$class_name\":\"external_persistable_class1\",\"x_A\":1\}\}"
     X := Persistence.FromJson[Expected, native_persistable_class2]
     Expected = Persistence.ToJson[X]
 
 assert:
     Old := "\{\"x_A\":\{\"x_A\":1\}\}"
-    New := "\{\"$package_name\":\"/Engine/_Verse/VNI/VerseTestScriptCmd\",\"$class_name\":\"native_persistable_class2\",\"x_A\":\{\"$package_name\":\"/Engine/_Verse/VNI/VerseTestScriptCmd\",\"$class_name\":\"external_persistable_class1\",\"x_A\":1\}\}"
+    New := "\{\"$package_name\":\"/VerseTestScript/_Verse/VNI/VerseTestScriptCore\",\"$class_name\":\"native_persistable_class2\",\"x_A\":\{\"$package_name\":\"/VerseTestScript/_Verse/VNI/VerseTestScriptCore\",\"$class_name\":\"external_persistable_class1\",\"x_A\":1\}\}"
     X := Persistence.FromJson[Old, native_persistable_class2]
     New = Persistence.ToJson[X]
 
@@ -707,7 +707,7 @@ class7 := class:
 
 # Native struct containing a class
 assert:
-    Expected := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"class7\",\"x_Data1\":\{\"x_A\":\{\"$package_name\":\"/Engine/_Verse/VNI/VerseTestScriptCmd\",\"$class_name\":\"external_persistable_class1\",\"x_A\":1\}\}\}"
+    Expected := "\{\"$package_name\":\"/SolIdeDataSources/_Verse\",\"$class_name\":\"class7\",\"x_Data1\":\{\"x_A\":\{\"$package_name\":\"/VerseTestScript/_Verse/VNI/VerseTestScriptCore\",\"$class_name\":\"external_persistable_class1\",\"x_A\":1\}\}\}"
     X := Persistence.FromJson[Expected, class7]
     Expected = Persistence.ToJson[X]
 

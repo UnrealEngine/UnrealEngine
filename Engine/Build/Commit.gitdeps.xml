@@ -102093,6 +102093,7 @@
     <File Name="Engine/Plugins/Tests/USDImporterTests/Content/Python/Tests/test_usd_geometry_cache_regression.py" Hash="48c155a51ca89f76077c08a9cc636617282b8022" />
     <File Name="Engine/Plugins/Tests/VerseModuleIndependenceA/Content/a_class.verse" Hash="fd261a0109308d201a1c4ebd422bd7e6848dd4ab" />
     <File Name="Engine/Plugins/Tests/VerseModuleIndependenceB/Content/b_class.verse" Hash="6b30d9f2952cda83bb1a09a66088fbd4bf1c53a7" />
+    <File Name="Engine/Plugins/Tests/VerseTestScript/Source/VerseTestScriptCore/Verse/Persistence/Persistence.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Tests/WidgetAutomationTests/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/TextureGraph/Content/Materials/Expressions/DirectionalBlur.uasset" Hash="01e60ac6cfe1a1ab5f1697204e74c1fc65295034" />
     <File Name="Engine/Plugins/TextureGraph/Content/Materials/Expressions/GaussianBlur.uasset" Hash="2b50ea97a62ba648d0d96e33f31615bc2f1265f8" />
@@ -106774,7 +106775,6 @@
     <File Name="Engine/Source/Programs/VerseTestIncremental/TestProjects/SemaCorpus/SemaCorpus.vproject" Hash="71f331594ed26133955b090972ecb777e5e1491d" />
     <File Name="Engine/Source/Programs/VerseTestIncremental/TestProjects/VerseTestScript/VerseTestScript.vproject" Hash="8b79aa6ceffbf2d237fadc586ebbd3bb0111ad91" />
     <File Name="Engine/Source/Programs/VerseTestScriptCmd/.clang-format" Hash="e0c7c774ae8b322515e61335393d990847e4dfcd" />
-    <File Name="Engine/Source/Programs/VerseTestScriptCmd/Verse/Persistence/Persistence.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/WebTestsServerPy/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/WebTestsServerPy/db.sqlite3" Hash="9b90b752b73cbed4c40aa555d2d1971e1e8c4a8d" />
     <File Name="Engine/Source/Programs/Windows/CompileTimeAnalyzer/CompileTimeAnalyzer/Default.ico" Hash="a07cea4765027bf6a883688903623d7363ef972e" />

@@ -21,7 +21,7 @@ incremental_compilation
                     set Long = Long + "x"
                 Long
 
-    test_package(Checks, ?Dependencies:=("P0", "Engine/VerseTestScriptCmd")):
+    test_package(Checks, ?Dependencies:=("P0", "VerseTestScript/VerseTestScriptCore")):
         using {/Verse.org/Tests/VerseTestScriptCmd}
         using {/A}
         # The registered pair the rest of the file perturbs is accessible.

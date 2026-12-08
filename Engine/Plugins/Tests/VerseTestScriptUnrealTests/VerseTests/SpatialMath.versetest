@@ -1,0 +1,16 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /UnrealEngine.com/Temporary/SpatialMath }
+
+assert:
+    V:vector3 = vector3{X := 3.0, Y := 4.0, Z := 0.0}
+    V.Length() = 5.0
+
+assert:
+    Distance(vector3{X := 1.0}, vector3{X := 4.0}) = 3.0
+
+assert:
+    Original:vector3 = vector3{X := 100.0, Y := -250.0, Z := 42.0}
+    Converted := FromVector3(Original)
+    RoundTripped:vector3 = FromVector3(Converted)
+    Distance(Original, RoundTripped) < 0.001

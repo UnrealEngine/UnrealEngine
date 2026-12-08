@@ -20,8 +20,6 @@ public class VerseTestScriptCmd : ModuleRules
 			PublicFrameworks.AddRange(new string[] { "Metal", "QuartzCore" });
 		}
 
-		SetupVerse("/Verse.org/Tests/VerseTestScriptCmd", VerseScope.InternalAPI);
-
 		// The harness uses CoreUObject's Internal APIs (VerseVM/VVMExecutionBlock.h).
 		// Program modules are outside the engine scope, so UBT does not pass them CoreUObject's Internal include path.
 		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("CoreUObject"), "Internal"));
@@ -31,20 +29,8 @@ public class VerseTestScriptCmd : ModuleRules
 			"ApplicationCore",
 			"Core",
 			"CoreUObject",
-			"IrisCore",
-			"NetCore",
 			"Projects",
-			"Solaris",
-			"SolarisBridge",
-			"SolarisTestUtils",
-			"uLangCore",
-			"uLangUE",
-			"Verse",
-			"VerseAssist",
-			"VerseCompiler",
-			"VerseNative",
-			"VerseRestricted",
-			"VerseVMSocketDebugger",
+			"VerseTestScriptCore",
 		});
 
 		// The framework (vk) modules are always linked, but their Verse packages are only part of the
@@ -66,18 +52,6 @@ public class VerseTestScriptCmd : ModuleRules
 		};
 		PrivateDependencyModuleNames.AddRange(FrameworkModules);
 		PrivateDefinitions.Add("VERSE_TEST_FRAMEWORK_MODULES=\"" + string.Join("\",\"", FrameworkModules) + "\"");
-
-		if (Target.bUseVerseBPVM)
-		{
-			PrivateDependencyModuleNames.AddRange(new string[]{
-				"ScriptDisassembler"
-			});
-		}
-
-		if (!Target.bUseVerseBPVM)
-		{
-			PrivateDependencyModuleNames.Add("TraceAnalysis");
-		}
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}

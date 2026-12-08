@@ -7,7 +7,7 @@
 
 incremental_compilation
 {
-    vpackage(AssetsPkg, /DupAssetsPkg, ?PackageType:=Assets, ?Scope:=InternalUser, ?Dependencies:=("Engine/VerseTestScriptCmd")):
+    vpackage(AssetsPkg, /DupAssetsPkg, ?PackageType:=Assets, ?Scope:=InternalUser, ?Dependencies:=("VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Native }
             using { /Verse.org/Tests/VerseTestScriptCmd }
@@ -15,7 +15,7 @@ incremental_compilation
             Second_asset<epic_internal>:asset = MakeAsset((/Verse.org/Tests/VerseTestScriptCmd:)asset, "/TestAssetPath/Shared")
             Other_asset<epic_internal>:asset = MakeAsset((/Verse.org/Tests/VerseTestScriptCmd:)asset, "/TestAssetPath/Other")
 
-    vpackage(P0, /DupP0, ?Scope:=InternalUser, ?Dependencies:=("AssetsPkg/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(P0, /DupP0, ?Scope:=InternalUser, ?Dependencies:=("AssetsPkg/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Native }
             using { /Verse.org/Tests/VerseTestScriptCmd }
