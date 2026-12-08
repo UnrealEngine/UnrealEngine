@@ -36,6 +36,7 @@
 #include "Windows/WindowsPlatformStackWalk.h"
 #include "Windows/WindowsPlatformDbgHelpPrivate.h"
 #include "Async/UniqueLock.h"
+#include <atomic>
 #include <signal.h>
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -400,6 +401,52 @@ namespace UE::Core::Private
 		TEXT("Take a screenshot of the game window to include in crash reports for GPU crashes (Windows only, cooked client only)\n"),
 		ECVF_Default
 	);
+}
+
+namespace WindowsCrashReportSettings
+{
+	// [CrashReportClient] bSendUsageData, cached since a config read at report time can wait on a hung thread
+	static std::atomic<bool> bConfigAllowsUsageData = true;
+
+	static void Refresh()
+	{
+		bool bValue = true;
+		GConfig->GetBool(TEXT("CrashReportClient"), TEXT("bSendUsageData"), bValue, GEngineIni);
+		bConfigAllowsUsageData = bValue;
+	}
+
+	static void OnConfigReadyForUse()
+	{
+		Refresh();
+
+		// The config system can report ready more than once
+		static bool bListening = false;
+		if (bListening)
+		{
+			return;
+		}
+		bListening = true;
+
+		// Plugin configs merge into the Engine branch after this point without broadcasting a section change
+		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddStatic(&Refresh);
+
+		FCoreDelegates::TSOnConfigSectionsChanged().AddLambda([](const FString& IniFilename, const TSet<FString>& SectionNames)
+		{
+			if (IniFilename == GEngineIni)
+			{
+				Refresh();
+			}
+		});
+	}
+
+	// TSConfigReadyForUse is a function-local static, so it is safe to register with during static initialization
+	static struct FRegisterConfigReadyForUse
+	{
+		FRegisterConfigReadyForUse()
+		{
+			FCoreDelegates::TSConfigReadyForUse().AddStatic(&OnConfigReadyForUse);
+		}
+	} GRegisterConfigReadyForUse;
 }
 
 /** Optional attachments */
@@ -988,6 +1035,9 @@ int32 ReportCrashForMonitor(
 		}
 	}
 
+	// Game builds never load the editor setting, so this is how they turn usage data off
+	bSendUsageData &= WindowsCrashReportSettings::bConfigAllowsUsageData;
+
 #if !UE_EDITOR
 	// NOTE: A blueprint-only game packaged from a vanilla engine downloaded from Epic Game Store isn't considered a 'Licensee' version because the engine was built by Epic.
 	//       There is no way at the moment do distinguish this case properly.
@@ -1189,6 +1239,9 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 	}
 
 	const bool bEnableMemTest = UE::Core::Private::CVarEnableMemTest.GetValueOnAnyThread();
+
+	// Game builds never load the editor setting, so this is how they turn usage data off
+	bSendUsageData &= WindowsCrashReportSettings::bConfigAllowsUsageData;
 
 #if !UE_EDITOR
 	// NOTE: A blueprint-only game packaged from a vanilla engine downloaded from Epic Game Store isn't considered a 'Licensee' version because the engine was built by Epic.

@@ -379,6 +379,8 @@ namespace NCached
 	
 	static FSessionContext Session;
 	static FUserSettingsContext UserSettings;
+	// [CrashReportClient] bSendUsageData, which can turn usage data off but never on
+	static bool bConfigAllowsUsageData = true;
 	static TArray<FString> EnabledPluginsList;
 	static TMap<FString, FString> EngineData;
 	static TMap<FString, FString> GameData;
@@ -564,7 +566,7 @@ void FGenericCrashContext::Initialize()
 		}
 		if (InParams.SendUsageData.IsSet())
 		{
-			NCached::UserSettings.bSendUsageData = InParams.SendUsageData.GetValue();
+			NCached::UserSettings.bSendUsageData = InParams.SendUsageData.GetValue() && NCached::bConfigAllowsUsageData;
 		}
 		if (InParams.EnableMemTest.IsSet())
 		{
@@ -853,6 +855,11 @@ void FGenericCrashContext::InitializeFromConfig()
 	NCached::UserSettings.bSendUnattendedBugReports = true; // Give CRC permission to generate and send an 'AbnormalShutdown' report if the application died suddently, mainly to collect the logs post-mortem and count those occurrences.
 	NCached::UserSettings.bSendUsageData = true; // Give CRC permission to send its analytics and the application session summary (if one exist)
 #endif
+
+	// Game builds never load the editor setting, so this is how they turn usage data off
+	NCached::bConfigAllowsUsageData = true;
+	GConfig->GetBool(TEXT("CrashReportClient"), TEXT("bSendUsageData"), NCached::bConfigAllowsUsageData, GEngineIni);
+	NCached::UserSettings.bSendUsageData &= NCached::bConfigAllowsUsageData;
 	
 	// Write a marker file to disk indicating the user has allowed unattended crash reports being
 	// sent. This allows us to submit reports for crashes during static initialization when user
