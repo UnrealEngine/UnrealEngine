@@ -9,6 +9,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Entity.h"
+#include "Helpers/PCGEntityHelpers.h"
 #include "Helpers/PCGEntityOverride.h"
 #include "Helpers/PCGHelpers.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
@@ -36,13 +37,6 @@
 #include "UObject/SoftObjectPtr.h"
 #include "Utils/PCGLogErrors.h"
 #include "VersePackedMesh.h"
-
-#if WITH_EDITOR
-#include "AssetRegistry/AssetData.h"
-#include "Components/AssetComponentHelpers.h"
-#include "Templates/SubclassOf.h"
-#include "UObject/TopLevelAssetPath.h"
-#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAddVersePackedMesh)
 
@@ -108,31 +102,6 @@ namespace PCGAddVersePackedMesh
 		return ALevelEntity::GetOrCreateLevelEntityActor(Level)->GetLevelEntity();
 	}
 
-	/** Same lookup as the Add Static Mesh Entities node: the Verse mesh_component class of the mesh, or null when the mesh has none. */
-	static TSubclassOf<verse::mesh_component> FindMeshComponentClassForMesh(const UStaticMesh* InMesh)
-	{
-		if (!InMesh)
-		{
-			return nullptr;
-		}
-
-		const FAssetData MeshAssetData{ InMesh };
-		TSubclassOf<verse::component> MeshComponentClass = FAssetComponentHelpers::FindAssetComponentChildClassForAssetData(MeshAssetData);
-
-		if (IsValid(MeshComponentClass.Get()) == false)
-		{
-			const FTopLevelAssetPath MeshTopLevelAssetPath{ InMesh };
-			MeshComponentClass = FAssetComponentHelpers::FindAssetComponentChildClassForAssetPath(MeshTopLevelAssetPath);
-		}
-
-		if (IsValid(MeshComponentClass.Get()))
-		{
-			return MeshComponentClass.Get();
-		}
-
-		return nullptr;
-	}
-
 	/**
 	 * Fills OutInput with the selected instances whose mesh resolves, keeping their transforms in world space for now.
 	 * Returns the bounds of their pivots.
@@ -182,7 +151,7 @@ namespace PCGAddVersePackedMesh
 				}
 
 				// Like Add Static Mesh Entities, the node only takes a mesh that has a Verse class.
-				if (!FindMeshComponentClassForMesh(Mesh))
+				if (!PCGEntityHelpers::FindMeshComponentClassForMesh(Mesh))
 				{
 					bool bAlreadyReported = false;
 					ReportedMeshes.Add(Descriptor.StaticMesh.ToSoftObjectPath(), &bAlreadyReported);

@@ -4,6 +4,7 @@
 
 #include "PCGEntityManagedResource.h"
 #include "Helpers/PCGEntityChangeOrigin.h"
+#include "Helpers/PCGEntityHelpers.h"
 #include "Helpers/PCGEntityOverride.h"
 
 #include "PCGContext.h"
@@ -29,16 +30,10 @@
 #include "UObject/Class.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/SoftObjectPath.h"
-#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UnrealType.h"
 #include "VersePropertyStateTracking.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
-
-#if WITH_EDITOR
-#include "AssetRegistry/AssetData.h"
-#include "Components/AssetComponentHelpers.h"
-#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSpawnStaticMeshEntities)
 
@@ -53,30 +48,6 @@ namespace PCGSpawnStaticMeshEntities
 	}
 
 #if WITH_EDITOR
-	static TSubclassOf<verse::mesh_component> FindMeshComponentClassForMesh(const UStaticMesh* InMesh)
-	{
-		if (!InMesh)
-		{
-			return nullptr;
-		}
-
-		const FAssetData MeshAssetData{ InMesh };
-		TSubclassOf<verse::component> MeshComponentClass = FAssetComponentHelpers::FindAssetComponentChildClassForAssetData(MeshAssetData);
-
-		if (!IsValid(MeshComponentClass.Get()))
-		{
-			const FTopLevelAssetPath MeshTopLevelAssetPath{ InMesh };
-			MeshComponentClass = FAssetComponentHelpers::FindAssetComponentChildClassForAssetPath(MeshTopLevelAssetPath);
-		}
-
-		if (IsValid(MeshComponentClass.Get()))
-		{
-			return MeshComponentClass.Get();
-		}
-
-		return nullptr;
-	}
-
 	/**
 	 * The root entity override, else the execution target entity. Null when the override is set but does not resolve,
 	 * rather than the execution target entity, which the mesh entities would then silently go under. Never the level
@@ -129,7 +100,7 @@ namespace PCGSpawnStaticMeshEntities
 			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("InvalidStaticMesh", "Invalid loaded static mesh from path '{0}'."), FText::FromString(MeshPath.ToString())), &Context);
 		}
 
-		const TSubclassOf<verse::mesh_component> MeshComponentClass = FindMeshComponentClassForMesh(StaticMesh);
+		const TSubclassOf<verse::mesh_component> MeshComponentClass = PCGEntityHelpers::FindMeshComponentClassForMesh(StaticMesh);
 		if (!MeshComponentClass && StaticMesh)
 		{
 			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("InvalidAssetComponentClass", "Invalid asset component class from path '{0}'. Mesh might not have a corresponding verse class."), FText::FromString(MeshPath.ToString())), &Context);

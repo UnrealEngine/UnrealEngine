@@ -3,11 +3,22 @@
 
 #include "PCGGraphExecutionStateInterface.h"
 
+#include "Assets/AssetTypes.h"
+#include "Engine/StaticMesh.h"
 #include "Entity.h"
+#include "MeshEntityComponent.h"
 #include "SimulationEntity.h"
 #include "EntityTagFunctions.h"
 #include "Tag.h"
 #include "VerseTagTypeInfoContainer.h"
+
+#if WITH_EDITOR
+#include "AssetRegistry/AssetData.h"
+#include "Components/AssetComponentHelpers.h"
+#include "UObject/TopLevelAssetPath.h"
+#else
+#include "UObject/UObjectHash.h"
+#endif // WITH_EDITOR
 
 namespace PCGEntityHelpers
 {
@@ -77,5 +88,44 @@ namespace PCGEntityHelpers
 		while (It && !CandidateSet.IsEmpty());
 		
 		return CandidateSet.Array();
+	}
+
+	TSubclassOf<verse::mesh_component> FindMeshComponentClassForMesh(const UStaticMesh* InMesh)
+	{
+		if (!InMesh)
+		{
+			return nullptr;
+		}
+
+#if WITH_EDITOR
+		const FAssetData MeshAssetData{ InMesh };
+		TSubclassOf<verse::component> MeshComponentClass = FAssetComponentHelpers::FindAssetComponentChildClassForAssetData(MeshAssetData);
+
+		if (IsValid(MeshComponentClass.Get()) == false)
+		{
+			const FTopLevelAssetPath MeshTopLevelAssetPath{ InMesh };
+			MeshComponentClass = FAssetComponentHelpers::FindAssetComponentChildClassForAssetPath(MeshTopLevelAssetPath);
+		}
+
+		if (IsValid(MeshComponentClass.Get()))
+		{
+			return MeshComponentClass.Get();
+		}
+#else
+		// The asset component helpers are editor-only: match the mesh of the loaded generated classes' defaults, as they do.
+		TArray<UClass*> MeshComponentClasses;
+		GetDerivedClasses(verse::mesh_component::StaticClass(), MeshComponentClasses);
+		const FSoftObjectPath MeshPath(InMesh);
+		for (UClass* MeshComponentClass : MeshComponentClasses)
+		{
+			verse::mesh_component* MeshComponent = CastChecked<verse::mesh_component>(MeshComponentClass->GetDefaultObject());
+			if (MeshComponent->Mesh.Get().IsInitialized() && MeshComponent->Mesh->GetSoftObjectPtr().ToSoftObjectPath() == MeshPath)
+			{
+				return MeshComponentClass;
+			}
+		}
+#endif // WITH_EDITOR
+
+		return nullptr;
 	}
 }

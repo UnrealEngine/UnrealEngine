@@ -4,6 +4,7 @@
 
 #include "PCGEntityManagedResource.h"
 #include "Helpers/PCGEntityChangeOrigin.h"
+#include "Helpers/PCGEntityHelpers.h"
 
 #include "PCGCommon.h"
 #include "PCGComponent.h"
@@ -20,59 +21,10 @@
 #include "Engine/StaticMesh.h"
 #include "MeshEntityComponent.h"
 #include "UObject/Class.h"
-#include "UObject/TopLevelAssetPath.h"
-
-#if WITH_EDITOR
-#include "AssetRegistry/AssetData.h"
-#include "Components/AssetComponentHelpers.h"
-#endif // WITH_EDITOR
 
 #include "UObject/OverrideEventHelper.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAddVerseStaticMeshComponents)
-
-namespace PCGAddVerseStaticMeshComponent
-{
-	// Lifted off somewhere else
-	TSubclassOf<verse::mesh_component> FindMeshComponentClassForMesh(const UStaticMesh* InMesh)
-	{
-		if (!InMesh)
-		{
-			return nullptr;
-		}
-
-#if WITH_EDITOR
-		const FAssetData MeshAssetData{ InMesh };
-		TSubclassOf<verse::component> MeshComponentClass = FAssetComponentHelpers::FindAssetComponentChildClassForAssetData(MeshAssetData);
-
-		if (IsValid(MeshComponentClass.Get()) == false)
-		{
-			const FTopLevelAssetPath MeshTopLevelAssetPath{ InMesh };
-			MeshComponentClass = FAssetComponentHelpers::FindAssetComponentChildClassForAssetPath(MeshTopLevelAssetPath);
-		}
-
-		if (IsValid(MeshComponentClass.Get()))
-		{
-			return MeshComponentClass.Get();
-		}
-#else
-		// The asset component helpers are editor-only: match the mesh of the loaded generated classes' defaults, as they do.
-		TArray<UClass*> MeshComponentClasses;
-		GetDerivedClasses(verse::mesh_component::StaticClass(), MeshComponentClasses);
-		const FSoftObjectPath MeshPath(InMesh);
-		for (UClass* MeshComponentClass : MeshComponentClasses)
-		{
-			verse::mesh_component* MeshComponent = CastChecked<verse::mesh_component>(MeshComponentClass->GetDefaultObject());
-			if (MeshComponent->Mesh.Get().IsInitialized() && MeshComponent->Mesh->GetSoftObjectPtr().ToSoftObjectPath() == MeshPath)
-			{
-				return MeshComponentClass;
-			}
-		}
-#endif // WITH_EDITOR
-
-		return nullptr;
-	}
-}
 
 FPCGElementPtr UPCGAddVerseStaticMeshComponent::CreateElement() const
 {
@@ -157,7 +109,7 @@ bool FPCGAddVerseStaticMeshComponentElement::ExecuteInternal(FPCGContext* Contex
 					PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGAddVerseStaticMeshComponent", "InvalidLoadedActorClass", "Invalid loaded static mesh from path '{0}'."), FText::FromString(StaticMeshPath.ToString())), Context);
 				}
 
-				const TSubclassOf<verse::mesh_component> MeshComponentClass = PCGAddVerseStaticMeshComponent::FindMeshComponentClassForMesh(StaticMesh);
+				const TSubclassOf<verse::mesh_component> MeshComponentClass = PCGEntityHelpers::FindMeshComponentClassForMesh(StaticMesh);
 				if (!MeshComponentClass && StaticMesh)
 				{
 					PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGAddVerseStaticMeshComponent", "InvalidAssetComponentClass", "Invalid asset compnent class from path '{0}'. Mesh might not have a corresponding verse class."), FText::FromString(StaticMeshPath.ToString())), Context);
