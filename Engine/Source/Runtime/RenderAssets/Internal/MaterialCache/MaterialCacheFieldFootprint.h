@@ -13,7 +13,7 @@ struct FMaterialCacheFieldBlobView;
 struct FMaterialCacheFieldDesc;
 struct FMaterialCacheFieldData;
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 struct FMaterialCacheFieldFootprintNode
 {
@@ -45,12 +45,12 @@ struct FMaterialCacheFieldFootprintRegion
 	bool bCut = false;
 };
 
-UE_API bool QueryMaterialCacheFieldFootprint(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, FBox2f& OutUVRect, bool& bOutCut);
+bool QueryMaterialCacheFieldFootprint(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, FBox2f& OutUVRect, bool& bOutCut);
 
 UE_API bool QueryMaterialCacheFieldFootprintRegions(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, bool bSplitRegions, TArray<FMaterialCacheFieldFootprintRegion>& OutRegions);
 
 UE_API bool QueryMaterialCacheFieldFootprintLeaves(const FMaterialCacheFieldData& Field, const FVector2f& UV, TArray<FBox>& OutWorldBoxes);
 
-UE_API bool SerializeMaterialCacheFieldFootprint(FArchive& Ar, TSharedPtr<const FMaterialCacheFieldFootprint>& InOutFootprint);
+bool SerializeMaterialCacheFieldFootprint(FArchive& Ar, TSharedPtr<const FMaterialCacheFieldFootprint>& InOutFootprint);
 
 #undef UE_API

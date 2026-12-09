@@ -142,6 +142,7 @@ void UMaterialCacheField::Serialize(FArchive& Ar)
 	}
 }
 
+#if WITH_EDITOR
 void UMaterialCacheField::SetBakedBlob(const FGuid& InGuid, const FMaterialCacheFieldDesc& InDesc, TArray<uint8>&& Bytes, TSharedPtr<const FMaterialCacheFieldFootprint> InFootprint)
 {
 	Guid = InGuid;
@@ -158,6 +159,7 @@ void UMaterialCacheField::SetBakedBlob(const FGuid& InGuid, const FMaterialCache
 	// Whatever the bulk pointed at on disk no longer describes this field
 	BulkData = FByteBulkData();
 }
+#endif // WITH_EDITOR
 
 TSharedPtr<const FMaterialCacheFieldBulkSource> UMaterialCacheField::MakeBulkSource() const
 {

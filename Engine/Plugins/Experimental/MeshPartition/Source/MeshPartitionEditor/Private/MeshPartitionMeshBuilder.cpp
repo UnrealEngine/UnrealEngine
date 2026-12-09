@@ -16,7 +16,7 @@
 #include "MeshPartitionEditorLLM.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionCluster.h"
-#include "MaterialCache/MaterialCacheFieldBake.h"
+#include "RenderCooker/MaterialCacheFieldBake.h"
 #include "VEUV/VEUVTypes.h"
 #include "Algo/AnyOf.h"
 #include "Async/ParallelFor.h"

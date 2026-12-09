@@ -20,6 +20,7 @@ class UCurveLinearColor;
 class UCurveLinearColorAtlas;
 class UFont;
 class UMaterial;
+class UMaterialCacheField;
 class UMaterialExpression;
 class UMaterialExpressionExternalCodeBase;
 class UMaterialParameterCollection;
@@ -361,7 +362,7 @@ public:
 	TArray<TSoftObjectPtr<UObject>> ToonProfileValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> MaterialCacheFieldValues;
+	TArray<TSoftObjectPtr<UMaterialCacheField>> MaterialCacheFieldValues;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;

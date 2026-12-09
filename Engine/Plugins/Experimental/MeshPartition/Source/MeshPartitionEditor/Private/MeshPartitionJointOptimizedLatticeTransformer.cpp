@@ -3,13 +3,13 @@
 #include "MeshPartitionJointOptimizedLatticeTransformer.h"
 
 #include "MaterialCache/MaterialCache.h"
-#include "MaterialCache/MaterialCacheFieldBake.h"
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionDerivedDataUtils.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionHashUtils.h"
 #include "MeshPartitionPreviewSection.h"
+#include "RenderCooker/MaterialCacheFieldBake.h"
 
 #include "Engine/CollisionProfile.h"
 #include "HAL/IConsoleManager.h"

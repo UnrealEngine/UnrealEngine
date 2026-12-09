@@ -256,7 +256,7 @@ struct FMaterialCachedExpressionDataBuilder
 			return Data.ToonProfileValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.ToonProfile);
 
 		case EMaterialParameterType::MaterialCacheField:
-			return Data.MaterialCacheFieldValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.MaterialCacheField);
+			return Data.MaterialCacheFieldValues[InExistingParamIdx] == TSoftObjectPtr<UMaterialCacheField>(DuplicateParameterMeta.Value.MaterialCacheField);
 
 		case EMaterialParameterType::StaticSwitch:
 			return (Data.StaticSwitchValues[InExistingParamIdx] == DuplicateParameterMeta.Value.AsStaticSwitch()) && (Data.DynamicSwitchValues[InExistingParamIdx] == DuplicateParameterMeta.bDynamicSwitchParameter);

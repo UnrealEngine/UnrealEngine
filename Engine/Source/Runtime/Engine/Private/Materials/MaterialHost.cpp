@@ -26,7 +26,6 @@
 #include "LocalVertexFactory.h"
 #include "MaterialCache/IMaterialCacheFieldProvider.h"
 #include "MaterialCache/IMaterialCacheTagProvider.h"
-#include "MaterialCache/MaterialCacheField.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialCookDeterminism.h"
@@ -301,11 +300,6 @@ static struct FEngineMaterialHost final : IMaterialHost
 	virtual UToonProfile* CastToToonProfile(UObject* Object) override
 	{
 		return Cast<UToonProfile>(Object);
-	}
-
-	virtual UMaterialCacheField* CastToMaterialCacheField(UObject* Object) override
-	{
-		return Cast<UMaterialCacheField>(Object);
 	}
 
 	virtual UFont* CastToFont(UObject* Object) override

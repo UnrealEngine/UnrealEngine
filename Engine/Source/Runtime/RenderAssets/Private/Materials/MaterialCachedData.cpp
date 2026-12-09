@@ -4,6 +4,7 @@
 
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
+#include "MaterialCache/MaterialCacheField.h"
 #include "MaterialQualityLevel.h"
 #include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialGrassDataProvider.h"
@@ -240,7 +241,7 @@ void FMaterialCachedExpressionData::FillParameterValueByIndex(EMaterialParameter
 		OutResult.Value = UE::Materials::GetMaterialHost().CastToToonProfile(ToonProfileValues[ParameterIndex].LoadSynchronous());
 		break;
 	case EMaterialParameterType::MaterialCacheField:
-		OutResult.Value = UE::Materials::GetMaterialHost().CastToMaterialCacheField(MaterialCacheFieldValues[ParameterIndex].LoadSynchronous());
+		OutResult.Value = MaterialCacheFieldValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::Font:
 		OutResult.Value = FMaterialParameterValue(UE::Materials::GetMaterialHost().CastToFont(FontValues[ParameterIndex].LoadSynchronous()), FontPageValues[ParameterIndex]);

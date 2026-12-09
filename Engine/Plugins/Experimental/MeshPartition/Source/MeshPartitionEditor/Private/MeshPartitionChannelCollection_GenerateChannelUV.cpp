@@ -2,7 +2,7 @@
 
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionChannelSeamErasure.h"
-#include "MaterialCache/MaterialCacheFieldBake.h"
+#include "RenderCooker/MaterialCacheFieldBake.h"
 
 #include <atomic>
 

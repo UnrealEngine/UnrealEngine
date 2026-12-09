@@ -93,7 +93,6 @@ public:
 
 	virtual URuntimeVirtualTexture* CastToRuntimeVirtualTexture(UObject* Object) = 0;
 	virtual UToonProfile* CastToToonProfile(UObject* Object) = 0;
-	virtual UMaterialCacheField* CastToMaterialCacheField(UObject* Object) = 0;
 	virtual UFont* CastToFont(UObject* Object) = 0;
 #if WITH_EDITORONLY_DATA
 	virtual TSoftObjectPtr<UCurveLinearColor> ToCurveLinearColorSoftPtr(const TSoftObjectPtr<UObject>& SoftPtr) = 0;

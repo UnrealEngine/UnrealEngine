@@ -2,13 +2,13 @@
 
 #include "MeshPartitionCompiledSectionBuildPipeline.h"
 
-#include "MaterialCache/MaterialCacheFieldBake.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionTransformer.h"
+#include "RenderCooker/MaterialCacheFieldBake.h"
 
 namespace UE::MeshPartition
 {

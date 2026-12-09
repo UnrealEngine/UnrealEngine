@@ -53,6 +53,7 @@ public class MeshPartitionEditor : ModuleRules
 				"ModelingToolsEditorMode",
 				"NaniteUtilities",
 				"PhysicsCore",
+				"RenderCooker",
 				"RenderCore",
 				"Renderer",
 				"RHI",

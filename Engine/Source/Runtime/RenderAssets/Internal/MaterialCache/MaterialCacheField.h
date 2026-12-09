@@ -22,7 +22,7 @@ class FArchive;
 class FMaterialCacheFieldBulkSource;
 struct FMaterialCacheFieldBlobView;
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 UENUM()
 enum class EMaterialCacheFieldPayload : uint8
@@ -157,8 +157,10 @@ public:
 
 	UE_API bool IsValid() const;
 
+#if WITH_EDITOR
 	/** Takes the blob and footprint of a bake, whatever the bulk pointed at no longer describes the field */
 	UE_API void SetBakedBlob(const FGuid& InGuid, const FMaterialCacheFieldDesc& InDesc, TArray<uint8>&& Bytes, TSharedPtr<const FMaterialCacheFieldFootprint> InFootprint);
+#endif
 
 	UE_API TSharedPtr<const FMaterialCacheFieldData> CreateRenderData();
 

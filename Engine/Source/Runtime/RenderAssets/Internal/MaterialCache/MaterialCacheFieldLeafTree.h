@@ -6,7 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Math/IntVector.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 struct FMaterialCacheFieldLeafTreeLeaf
 {

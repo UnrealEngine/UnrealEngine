@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialCache/MaterialCacheFieldBake.h"
+#include "RenderCooker/MaterialCacheFieldBake.h"
 #include "MaterialCache/MaterialCacheFieldBulk.h"
 #include "MaterialCache/MaterialCacheFieldEncoding.h"
 #include "MaterialCache/MaterialCacheFieldFootprint.h"

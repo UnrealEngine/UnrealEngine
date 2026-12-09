@@ -13,7 +13,7 @@
 
 class FArchive;
 
-#define UE_API ENGINE_API
+#define UE_API RENDERCOOKER_API
 
 struct FMaterialCacheFieldSource
 {

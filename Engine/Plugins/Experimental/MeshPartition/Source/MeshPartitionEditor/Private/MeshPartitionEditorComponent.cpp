@@ -64,7 +64,7 @@
 #include "MeshPartitionEditorWorldSubsystem.h"
 #include "MeshPartitionMeshBuilder.h"
 #include "MaterialCache/MaterialCache.h"
-#include "MaterialCache/MaterialCacheFieldBake.h"
+#include "RenderCooker/MaterialCacheFieldBake.h"
 
 #include "StructUtils/InstancedStruct.h"
 

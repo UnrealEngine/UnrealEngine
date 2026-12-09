@@ -8,7 +8,7 @@
 #include "MaterialCache/MaterialCacheField.h"
 #include "Templates/SharedPointer.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 enum class EMaterialCacheFieldBulkStatus : uint8
 {

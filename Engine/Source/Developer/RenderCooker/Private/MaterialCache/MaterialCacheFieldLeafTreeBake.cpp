@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialCache/MaterialCacheFieldBake.h"
+#include "RenderCooker/MaterialCacheFieldBake.h"
 #include "Containers/Map.h"
 #include "MaterialCache/MaterialCacheFieldEncoding.h"
 #include "Math/UnrealMathUtility.h"
