@@ -32,7 +32,7 @@ public:
 
 		if (Args.FindEnabledModule(UParticleModuleMeshRotationRate::StaticClass()) == nullptr)
 		{
-			CascadeConvMeshRotation::EnsureMeshOrientationModules(Emitter, nullptr);
+			CascadeConvMeshRotation::EnsureMeshOrientationModules(Args, nullptr);
 		}
 
 		UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));

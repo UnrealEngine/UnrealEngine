@@ -118,6 +118,55 @@ UNiagaraMeshRendererProperties* CascadeConvRenderers::BuildMeshRendererPropertie
 	return Props;
 }
 
+bool CascadeConvRenderers::GetMeshPreRotationScaleAxes(UParticleModuleTypeDataBase* TypeDataModule, FIntVector& OutAxes)
+{
+	OutAxes = FIntVector(0, 1, 2);
+	const UParticleModuleTypeDataMesh* Mesh = Cast<UParticleModuleTypeDataMesh>(TypeDataModule);
+	if (Mesh == nullptr || Mesh->RollPitchYawRange.Distribution == nullptr)
+	{
+		return false;
+	}
+	FVector Min;
+	FVector Max;
+	Mesh->RollPitchYawRange.Distribution->GetRange(Min, Max);
+	if (!Min.Equals(Max) || Min.IsNearlyZero())
+	{
+		return false;
+	}
+	// GetRange reads the raw bounds; locked axes or a parameter can still draw a different rotation.
+	using EComp = CascadeConv::FDistributionConversionOptions::EVectorComponent;
+	UDistribution* RollPitchYaw = Mesh->RollPitchYawRange.Distribution;
+	if (!CascadeConv::DistributionComponentAlwaysEquals(RollPitchYaw, Min.X, EComp::X) || !CascadeConv::DistributionComponentAlwaysEquals(RollPitchYaw, Min.Y, EComp::Y) || !CascadeConv::DistributionComponentAlwaysEquals(RollPitchYaw, Min.Z, EComp::Z))
+	{
+		return false;
+	}
+	// A swizzle only matches a rotation made of whole quarter turns; anything else leaves an off-axis residue.
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		const double QuarterTurns = Min[Axis] / 90.0;
+		if (!FMath::IsNearlyEqual(QuarterTurns, FMath::RoundToDouble(QuarterTurns), 1.0e-4))
+		{
+			return false;
+		}
+	}
+
+	// Cascade draws vertex * PreRotation * Scale (row vectors), so mesh axis I ends up along, and scaled by, the particle scale axis row I points down.
+	const FMatrix PreRotation = FRotationMatrix(FRotator::MakeFromEuler(Min));
+	FIntVector Axes;
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		const FVector Row = PreRotation.GetUnitAxis(static_cast<EAxis::Type>(EAxis::X + Axis));
+		const int32 Dominant = FMath::Abs(Row.X) >= FMath::Abs(Row.Y) ? (FMath::Abs(Row.X) >= FMath::Abs(Row.Z) ? 0 : 2) : (FMath::Abs(Row.Y) >= FMath::Abs(Row.Z) ? 1 : 2);
+		if (!FMath::IsNearlyEqual(FMath::Abs(Row[Dominant]), 1.0, UE_KINDA_SMALL_NUMBER))
+		{
+			return false;
+		}
+		Axes[Axis] = Dominant;
+	}
+	OutAxes = Axes;
+	return true;
+}
+
 class FCascadeMeshRendererConverter : public IFXRendererConverter
 {
 public:
@@ -157,6 +206,16 @@ public:
 		if (Mesh->RollPitchYawRange.Distribution != nullptr && !CascadeConv::DistributionAlwaysEqualsFloat(Mesh->RollPitchYawRange.Distribution, 0.0f))
 		{
 			CascadeConvMeshRotation::ApplyInitialMeshOrientation(EmitterContext, Mesh->RollPitchYawRange.Distribution, /*bNormalizedAngle*/ false, /*bInheritParent*/ false);
+
+			FIntVector ScaleAxes;
+			if (CascadeConvRenderers::GetMeshPreRotationScaleAxes(Mesh, ScaleAxes))
+			{
+				EmitterContext->SetMeshScaleAxes(ScaleAxes);
+			}
+			else
+			{
+				EmitterContext->Log(TEXT("Cascade scales a mesh after its RollPitchYaw pre-rotation and Niagara before it; only a constant pre-rotation in 90 degree steps keeps a non-uniform scale on the same mesh axes."), ENiagaraMessageSeverity::Info);
+			}
 		}
 
 		if (bVelocityAligned)

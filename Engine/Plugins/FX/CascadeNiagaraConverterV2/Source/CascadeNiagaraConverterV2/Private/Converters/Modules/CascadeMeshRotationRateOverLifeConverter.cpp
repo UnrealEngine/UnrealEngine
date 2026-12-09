@@ -30,7 +30,7 @@ public:
 
 		if (Args.FindEnabledModule(UParticleModuleMeshRotationRate::StaticClass()) == nullptr)
 		{
-			CascadeConvMeshRotation::EnsureMeshOrientationModules(Emitter, nullptr);
+			CascadeConvMeshRotation::EnsureMeshOrientationModules(Args, nullptr);
 		}
 
 		UCascadeConvScriptInput* ResultInput = nullptr;
@@ -48,7 +48,7 @@ public:
 		else
 		{
 			// Additive path adds the raw rate to Particles.MeshRotationRate (no *360 — matches the shipping converter and
-			// what UpdateMeshOrientation consumes; only the scaling branch above applies *360).
+			// what the euler orientation integrates; only the scaling branch above applies *360).
 			UCascadeConvScriptContext* AddScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
 			AddScript->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(TEXT("Particles.MeshRotationRate"), ECascadeConvScriptInputType::Vec3));
 			AddScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->RotRate.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));

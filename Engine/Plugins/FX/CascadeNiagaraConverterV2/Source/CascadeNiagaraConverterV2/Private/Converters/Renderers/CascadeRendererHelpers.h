@@ -35,4 +35,11 @@ namespace CascadeConvRenderers
 	 * stack renderer converter and the stateless emitter builder. Does not apply the RollPitchYaw initial orientation.
 	 */
 	UNiagaraMeshRendererProperties* BuildMeshRendererProperties(UParticleModuleTypeDataBase* TypeDataModule, UParticleModuleRequired* Required, UObject* InOuter, FName& OutCustomSortBinding, TFunctionRef<void(const FString&, ENiagaraMessageSeverity)> LogFunc);
+
+	/**
+	 * Cascade scales a mesh after its RollPitchYaw pre-rotation, Niagara before every rotation. A constant pre-rotation in
+	 * 90 degree steps maps each mesh axis onto one particle scale axis, returned in OutAxes, so scaling those axes first
+	 * draws the same mesh. False, with OutAxes (0, 1, 2), for no pre-rotation or one that a scale swap cannot match.
+	 */
+	bool GetMeshPreRotationScaleAxes(UParticleModuleTypeDataBase* TypeDataModule, FIntVector& OutAxes);
 }

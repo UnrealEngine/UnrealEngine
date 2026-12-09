@@ -12,6 +12,7 @@
 
 class FNiagaraSystemViewModel;
 class FNiagaraEmitterHandleViewModel;
+class UNiagaraClipboardFunction;
 class UNiagaraClipboardFunctionInput;
 class UNiagaraNodeFunctionCall;
 class UNiagaraRendererProperties;
@@ -191,6 +192,10 @@ public:
 	void SetLocalSpace(bool bLocalSpace) { if (FVersionedNiagaraEmitterData* Data = Emitter.GetEmitterData()) { Data->bLocalSpace = bLocalSpace; } }
 	bool GetLocalSpace() const { const FVersionedNiagaraEmitterData* Data = Emitter.GetEmitterData(); return Data ? Data->bLocalSpace : false; }
 
+	/** The particle scale axis each drawn mesh axis takes, for a mesh pre-rotation Cascade applies before the scale; (0, 1, 2) draws the scale as is. */
+	void SetMeshScaleAxes(const FIntVector& InAxes) { MeshScaleAxes = InAxes; }
+	const FIntVector& GetMeshScaleAxes() const { return MeshScaleAxes; }
+
 	void InternalFinalizeEvents(class UCascadeConvSystemContext* OwningSystemConversionContext);
 	void InternalFinalizeStackEntryAddActions();
 
@@ -252,6 +257,8 @@ private:
 
 	int32 SortOrderHint = 0;
 
+	FIntVector MeshScaleAxes = FIntVector(0, 1, 2);
+
 	// Handles for the modules pasted in the current batch, used to apply per-module finalization after the single paste.
 	UPROPERTY()
 	TArray<TObjectPtr<UCascadeConvPastedModuleHandle>> BatchPastedModuleHandles;
@@ -299,6 +306,9 @@ public:
 	 *  during Finalize. bMixed==true means emitters disagreed (some kill, some complete); Niagara has one system-wide
 	 *  reaction, so we pick Kill and add a warning to the system stack. */
 	void SetKillOnDeactivate(bool bKill, bool bMixed);
+
+	/** Write ParameterName (a System.* parameter) in System Spawn, so every emitter reads one value per activation. Applied during Finalize. */
+	void SetSystemSpawnParameter(FName ParameterName, UCascadeConvScriptInput* ParameterInput);
 
 	void Cleanup();
 
@@ -395,6 +405,11 @@ private:
 
 	/** Set the System State module's "Inactive Response" to Kill (and warn on mixed mode) per the deferred flags. */
 	void ApplyKillOnDeactivate();
+
+	UPROPERTY()
+	TArray<TObjectPtr<UNiagaraClipboardFunction>> SystemSpawnAssignments;
+
+	void ApplySystemSpawnParameters();
 };
 
 namespace CascadeConv

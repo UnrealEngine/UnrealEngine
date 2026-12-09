@@ -38,6 +38,7 @@
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModule.h"
 #include "Particles/ParticleModuleRequired.h"
+#include "Particles/ParticleSystem.h"
 #include "Particles/Acceleration/ParticleModuleAcceleration.h"
 #include "Particles/Acceleration/ParticleModuleAccelerationConstant.h"
 #include "Particles/Acceleration/ParticleModuleAccelerationDrag.h"
@@ -126,7 +127,7 @@ namespace
 	}
 
 	// Map the Cascade emitter duration/loop settings onto the stateless emitter's life-cycle state.
-	void ConfigureEmitterState(UNiagaraStatelessEmitter* StatelessEmitter, UParticleModuleRequired* Required)
+	void ConfigureEmitterState(UNiagaraStatelessEmitter* StatelessEmitter, UParticleModuleRequired* Required, FLogFn Log)
 	{
 		if (Required == nullptr)
 		{
@@ -164,17 +165,29 @@ namespace
 		// Recalculate the (ranged) duration each loop, matching Cascade's per-loop duration reroll.
 		State.bRecalculateDurationEachLoop = Required->bDurationRecalcEachLoop;
 
-		// Loop delay: Cascade EmitterDelay -> stateless LoopDelay, enabled only when there's an actual delay.
-		if (Required->bEmitterDelayUseRange)
+		// Loop delay: Cascade EmitterDelay plus the system's delay -> stateless LoopDelay, enabled only when there's an actual delay.
+		const UParticleSystem* CascadeSystem = Required->GetTypedOuter<UParticleSystem>();
+		const bool bRandomSystemDelay = CascadeConv::Utils::HasRandomSystemDelay(CascadeSystem);
+		const float SystemDelayA = CascadeSystem == nullptr ? 0.0f : bRandomSystemDelay ? CascadeSystem->DelayLow : CascadeSystem->Delay;
+		const float SystemDelayB = CascadeSystem != nullptr ? CascadeSystem->Delay : 0.0f;
+		if (bRandomSystemDelay)
+		{
+			Log(TEXT("The system's ranged delay is drawn per lightweight emitter, so it no longer matches the other emitters' delay."), ENiagaraMessageSeverity::Warning);
+		}
+		// Cascade interpolates each range from its low to its high value, which may be the smaller one.
+		const float EmitterDelayA = Required->bEmitterDelayUseRange ? Required->EmitterDelayLow : Required->EmitterDelay;
+		const float DelayLow = FMath::Min(EmitterDelayA, Required->EmitterDelay) + FMath::Min(SystemDelayA, SystemDelayB);
+		const float DelayHigh = FMath::Max(EmitterDelayA, Required->EmitterDelay) + FMath::Max(SystemDelayA, SystemDelayB);
+		if (Required->bEmitterDelayUseRange || bRandomSystemDelay)
 		{
 			State.bLoopDelayEnabled = true;
-			State.LoopDelay.InitRange(Required->EmitterDelayLow, Required->EmitterDelay);
+			State.LoopDelay.InitRange(DelayLow, DelayHigh);
 			State.bDelayFirstLoopOnly = Required->bDelayFirstLoopOnly;
 		}
-		else if (Required->EmitterDelay > 0.0f)
+		else if (DelayHigh > 0.0f)
 		{
 			State.bLoopDelayEnabled = true;
-			State.LoopDelay.InitConstant(Required->EmitterDelay);
+			State.LoopDelay.InitConstant(DelayHigh);
 			State.bDelayFirstLoopOnly = Required->bDelayFirstLoopOnly;
 		}
 
@@ -327,6 +340,11 @@ namespace
 				else
 				{
 					Log(TEXT("Mesh type-data RollPitchYawRange is a curve or parameter; not flattenable to a stateless initial mesh orientation (using default)."), ENiagaraMessageSeverity::Warning);
+				}
+				FIntVector ScaleAxes;
+				if (CascadeConvRenderers::GetMeshPreRotationScaleAxes(MeshTypeData, ScaleAxes) && ScaleAxes != FIntVector(0, 1, 2))
+				{
+					Log(TEXT("Cascade scales the mesh after its RollPitchYaw pre-rotation; lightweight emitters scale it before, so a non-uniform mesh scale lands on different axes."), ENiagaraMessageSeverity::Warning);
 				}
 			}
 		}
@@ -1011,7 +1029,7 @@ void CascadeConvStateless::BuildStatelessEmitter(UNiagaraStatelessEmitter* State
 		Log(FString::Printf(TEXT("QualityLevelSpawnRateScale (%g) converted to spawn count scale overrides, assuming Niagara quality levels match EffectsQuality and reference level %d; scaled burst counts round down, and never below one."), CascadeEmitter->QualityLevelSpawnRateScale, CascadeConv::Utils::GetQualityLevelSpawnRateScaleReferenceLevel()), CascadeEmitter->QualityLevelSpawnRateScale <= 0.0f ? ENiagaraMessageSeverity::Warning : ENiagaraMessageSeverity::Info);
 	}
 
-	ConfigureEmitterState(StatelessEmitter, Required);
+	ConfigureEmitterState(StatelessEmitter, Required, Log);
 	ConfigureSpawn(StatelessEmitter, Lod->SpawnModule, Log);
 	ConfigureRenderer(StatelessEmitter, TypeData, Required, Log);
 	ConfigureInitializeParticle(StatelessEmitter, Lod, Log);

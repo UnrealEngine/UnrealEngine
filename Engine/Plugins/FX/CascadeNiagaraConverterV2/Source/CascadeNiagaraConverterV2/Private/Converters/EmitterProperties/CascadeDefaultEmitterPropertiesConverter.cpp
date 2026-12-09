@@ -100,7 +100,10 @@ namespace CascadeDefaultEmitterPropertiesConverterPrivate
 			return UnboundedTime;
 		}
 		const float Loops = float(Required->EmitterLoops);
-		return Required->bDelayFirstLoopOnly ? Required->EmitterDelay + Required->EmitterDuration * Loops : (Required->EmitterDelay + Required->EmitterDuration) * Loops;
+		const UParticleSystem* CascadeSystem = Required->GetTypedOuter<UParticleSystem>();
+		const float SystemDelay = CascadeSystem == nullptr ? 0.0f : CascadeSystem->bUseDelayRange ? FMath::Max(CascadeSystem->Delay, CascadeSystem->DelayLow) : CascadeSystem->Delay;
+		const float Delay = Required->EmitterDelay + SystemDelay;
+		return Required->bDelayFirstLoopOnly ? Delay + Required->EmitterDuration * Loops : (Delay + Required->EmitterDuration) * Loops;
 	}
 
 	// Cascade adds the lifetimes of stacked Lifetime modules; with none, or a total of zero, particles never age. A
@@ -329,14 +332,19 @@ public:
 
 		EmitterStateScript->SetParameter(TEXT("Recalculate Duration Each Loop"), CreateScriptInputBool(Required->bDurationRecalcEachLoop));
 
-		if (Required->bEmitterDelayUseRange)
+		// Cascade adds the system's delay to every emitter's delay on every loop.
+		const UParticleSystem* CascadeSystem = CascadeEmitter->GetTypedOuter<UParticleSystem>();
+		const bool bRandomSystemDelay = Utils::HasRandomSystemDelay(CascadeSystem);
+		const float SystemDelay = CascadeSystem != nullptr && !bRandomSystemDelay ? CascadeSystem->Delay : 0.0f;
+		UCascadeConvScriptInput* LoopDelay = Required->bEmitterDelayUseRange ? CreateScriptInputRandomRangeFloat(Required->EmitterDelayLow + SystemDelay, Required->EmitterDelay + SystemDelay) : CreateScriptInputFloat(Required->EmitterDelay + SystemDelay);
+		if (bRandomSystemDelay)
 		{
-			EmitterStateScript->SetParameter(TEXT("Loop Delay"), CreateScriptInputRandomRangeFloat(Required->EmitterDelayLow, Required->EmitterDelay), true, true);
+			UCascadeConvScriptContext* AddScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddFloats)));
+			AddScript->SetParameter(TEXT("A"), LoopDelay);
+			AddScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(CascadeConvPaths::Attr_CascadeSystemDelay.ToString(), ECascadeConvScriptInputType::Float));
+			LoopDelay = CreateScriptInputDynamic(AddScript, ECascadeConvScriptInputType::Float);
 		}
-		else
-		{
-			EmitterStateScript->SetParameter(TEXT("Loop Delay"), CreateScriptInputFloat(Required->EmitterDelay), true, true);
-		}
+		EmitterStateScript->SetParameter(TEXT("Loop Delay"), LoopDelay, true, true);
 
 		if (Required->bDelayFirstLoopOnly)
 		{

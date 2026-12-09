@@ -12,6 +12,7 @@
 #include "Misc/AutomationTest.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitterHandle.h"
+#include "NiagaraMeshRendererProperties.h"
 #include "NiagaraScript.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSimCacheFunctionLibrary.h"
@@ -26,6 +27,7 @@
 #include "Particles/RotationRate/ParticleModuleMeshRotationRateOverLife.h"
 #include "Particles/RotationRate/ParticleModuleRotationRate.h"
 #include "Particles/RotationRate/ParticleModuleRotationRateMultiplyLife.h"
+#include "Particles/Size/ParticleModuleSize.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
 #include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
 #include "PreviewScene.h"
@@ -351,6 +353,184 @@ bool FCascadeConvMeshRotationInheritParentTest::RunTest(const FString& Parameter
 	TestTrue(FString::Printf(TEXT("The start roll is applied (%d of %d rolled)"), NumRolled, Orientations.Num()), NumRolled * 2 > Orientations.Num());
 
 	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvMeshRotationRateEulerTest, "CascadeConvV2.Rotation.MeshRotationRateAddsToStartEuler",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvMeshRotationRateEulerTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvMeshRotationTestsPrivate;
+
+	// Cascade adds the rate to the start rotation's euler angles: a yawed start with a roll rate rolls about the mesh's own X axis.
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+	UParticleSpriteEmitter* Shield = NewObject<UParticleSpriteEmitter>(Source);
+	Shield->SetEmitterName(TEXT("Shield"));
+	Shield->CreateLODLevel(0);
+	UParticleLODLevel* Lod = Shield->GetLODLevel(0);
+	Lod->SpawnModule->Rate.Distribution = MakeConstant(Lod->SpawnModule, 30.0f);
+	Lod->TypeDataModule = NewObject<UParticleModuleTypeDataMesh>(Source);
+	UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+	Lifetime->Lifetime.Distribution = MakeConstant(Lifetime, 2.0f);
+	UParticleModuleMeshRotation* MeshRotation = NewObject<UParticleModuleMeshRotation>(Source);
+	MeshRotation->StartRotation.Distribution = MakeVectorConstant(MeshRotation, FVector(0.0, 0.0, -0.25));
+	UParticleModuleMeshRotationRate* MeshRotationRate = NewObject<UParticleModuleMeshRotationRate>(Source);
+	MeshRotationRate->StartRotationRate.Distribution = MakeVectorConstant(MeshRotationRate, FVector(0.25, 0.0, 0.0));
+	Lod->Modules.Append({ Lifetime, MeshRotation, MeshRotationRate });
+	Source->Emitters.Add(Shield);
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_MeshRotationRate"), &Report, FCascadeConvOptions());
+	if (!TestNotNull(TEXT("System created"), Converted))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+	Converted->RequestCompile(false);
+	Converted->WaitForCompilationComplete(true);
+
+	FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+	UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+	Component->SetAllowScalability(false);
+	Component->SetAsset(Converted);
+	Component->SetForceSolo(true);
+	PreviewScene.AddComponent(Component, FTransform::Identity);
+	Component->Activate(true);
+	Component->SetComponentTickEnabled(false);
+
+	TArray<FQuat> Orientations;
+	TArray<float> Ages;
+	for (int32 Frame = 0; Frame < 45; ++Frame)
+	{
+		UNiagaraSimCache* CapturedCache = nullptr;
+		UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+		const bool bCaptured = UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f);
+		if (!bCaptured || CapturedCache == nullptr)
+		{
+			AddError(FString::Printf(TEXT("Shield frame %d was not captured"), Frame));
+			Orientations.Reset();
+			break;
+		}
+		CapturedCache->ReadQuatAttribute(Orientations, TEXT("MeshOrientation"), TEXT("Shield"), false);
+		CapturedCache->ReadFloatAttribute(Ages, TEXT("Age"), TEXT("Shield"));
+	}
+	PreviewScene.RemoveComponent(Component);
+	Component->DestroyComponent();
+
+	if (TestTrue(FString::Printf(TEXT("Shield particles carry an orientation and an age (%d, %d)"), Orientations.Num(), Ages.Num()), Orientations.Num() > 5 && Orientations.Num() == Ages.Num()))
+	{
+		int32 NumRolled = 0;
+		for (int32 Index = 0; Index < Orientations.Num(); ++Index)
+		{
+			const FVector Forward = Orientations[Index].GetAxisX();
+			TestTrue(FString::Printf(TEXT("Shield X axis %s stays along the start yaw (0,-1,0) at age %g"), *Forward.ToString(), Ages[Index]), Forward.Equals(FVector(0.0, -1.0, 0.0), 0.01));
+			const FQuat Expected = FRotator::MakeFromEuler(FVector(0.25 * 360.0 * Ages[Index], 0.0, -90.0)).Quaternion();
+			const double Error = Orientations[Index].GetNormalized().AngularDistance(Expected);
+			// A frame of roll at 90 degrees a second, for the age's spawn-frame offset.
+			TestTrue(FString::Printf(TEXT("Shield orientation is the start euler plus the rate at age %g (%g degrees off)"), Ages[Index], FMath::RadiansToDegrees(Error)), FMath::RadiansToDegrees(Error) < 3.5);
+			NumRolled += Ages[Index] > 0.5f ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("Some particles have rolled a long way (%d)"), NumRolled), NumRolled > 0);
+	}
+
+	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvMeshPreRotationScaleTest, "CascadeConvV2.Rotation.MeshPreRotationBeforeScale",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvMeshPreRotationScaleTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvMeshRotationTestsPrivate;
+
+	// Cascade draws a mesh vertex at vertex * PreRotation * Scale; Niagara at vertex * Scale * Orientation.
+	const FVector Size(2.0, 3.0, 5.0);
+	const FVector PreRotations[] = { FVector(90.0, 0.0, 0.0), FVector(0.0, 90.0, -90.0), FVector(180.0, 90.0, 0.0) };
+	for (const FVector& PreRotation : PreRotations)
+	{
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+		UParticleSpriteEmitter* Debris = NewObject<UParticleSpriteEmitter>(Source);
+		Debris->SetEmitterName(TEXT("Debris"));
+		Debris->CreateLODLevel(0);
+		UParticleLODLevel* Lod = Debris->GetLODLevel(0);
+		Lod->SpawnModule->Rate.Distribution = MakeConstant(Lod->SpawnModule, 30.0f);
+		UParticleModuleTypeDataMesh* MeshTypeData = NewObject<UParticleModuleTypeDataMesh>(Source);
+		MeshTypeData->RollPitchYawRange.Distribution = MakeVectorConstant(MeshTypeData, PreRotation);
+		Lod->TypeDataModule = MeshTypeData;
+		UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+		Lifetime->Lifetime.Distribution = MakeConstant(Lifetime, 2.0f);
+		UParticleModuleSize* SizeModule = NewObject<UParticleModuleSize>(Source);
+		SizeModule->StartSize.Distribution = MakeVectorConstant(SizeModule, Size);
+		Lod->Modules.Append({ Lifetime, SizeModule });
+		Source->Emitters.Add(Debris);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_PreRotation"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(TEXT("System created"), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+		UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+		Component->SetAllowScalability(false);
+		Component->SetAsset(Converted);
+		Component->SetForceSolo(true);
+		PreviewScene.AddComponent(Component, FTransform::Identity);
+		Component->Activate(true);
+		Component->SetComponentTickEnabled(false);
+
+		TArray<FQuat> Orientations;
+		TArray<FVector> Scales;
+		for (int32 Frame = 0; Frame < 10; ++Frame)
+		{
+			UNiagaraSimCache* CapturedCache = nullptr;
+			UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+			const bool bCaptured = UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f);
+			if (!bCaptured || CapturedCache == nullptr)
+			{
+				AddError(FString::Printf(TEXT("%s: frame %d was not captured"), *PreRotation.ToString(), Frame));
+				Orientations.Reset();
+				break;
+			}
+			CapturedCache->ReadQuatAttribute(Orientations, TEXT("MeshOrientation"), TEXT("Debris"), false);
+			CapturedCache->ReadVectorAttribute(Scales, TEXT("CascadeDrawnScale"), TEXT("Debris"));
+		}
+
+		int32 NumMeshRenderers = 0;
+		for (const UNiagaraRendererProperties* Renderer : Converted->GetEmitterHandle(0).GetEmitterData()->GetRenderers())
+		{
+			if (const UNiagaraMeshRendererProperties* MeshRenderer = Cast<UNiagaraMeshRendererProperties>(Renderer))
+			{
+				TestEqual(FString::Printf(TEXT("%s: the mesh renderer draws the swizzled scale"), *PreRotation.ToString()), MeshRenderer->ScaleBinding.GetParamMapBindableVariable().GetName().ToString(), FString(TEXT("Particles.CascadeDrawnScale")));
+				++NumMeshRenderers;
+			}
+		}
+		TestEqual(FString::Printf(TEXT("%s: one mesh renderer"), *PreRotation.ToString()), NumMeshRenderers, 1);
+		PreviewScene.RemoveComponent(Component);
+		Component->DestroyComponent();
+
+		const FMatrix CascadePreRotation = FRotationMatrix(FRotator::MakeFromEuler(PreRotation));
+		const bool bHasParticles = TestTrue(FString::Printf(TEXT("%s: particles carry an orientation and a drawn scale (%d, %d)"), *PreRotation.ToString(), Orientations.Num(), Scales.Num()), Orientations.Num() > 0 && Orientations.Num() == Scales.Num());
+		for (int32 Index = 0; bHasParticles && Index < Orientations.Num(); ++Index)
+		{
+			for (const FVector& Vertex : { FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector })
+			{
+				const FVector CascadeDrawn = CascadePreRotation.TransformVector(Vertex) * Size;
+				const FVector NiagaraDrawn = Orientations[Index].RotateVector(Vertex * Scales[Index]);
+				TestTrue(FString::Printf(TEXT("%s: mesh axis %s draws at %s as in Cascade (%s)"), *PreRotation.ToString(), *Vertex.ToString(), *NiagaraDrawn.ToString(), *CascadeDrawn.ToString()), NiagaraDrawn.Equals(CascadeDrawn, 0.01));
+			}
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
 	return true;
 }
 

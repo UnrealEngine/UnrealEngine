@@ -80,6 +80,14 @@ namespace CascadeConvPaths
 	// Normalized age at the last random sub-image pick (Cascade's SubUV payload RandomImageTime).
 	extern const FName Attr_CascadeSubUVRandomImageTime;
 
+	// The particle system's ranged delay, drawn once in System Spawn and added to every emitter's Loop Delay.
+	extern const FName Attr_CascadeSystemDelay;
+
+	// A rotating mesh's Cascade euler rotation (normalized), the owner rotation it inherited and the type data's pre-rotation.
+	extern const FName Attr_CascadeMeshOwnerRotation;
+	extern const FName Attr_CascadeMeshPreRotation;
+	extern const FName Attr_CascadeMeshRotationEuler;
+
 	// Module scripts
 	extern const TCHAR* const Script_AccelerationForce;
 	extern const TCHAR* const Script_AddVelocity;

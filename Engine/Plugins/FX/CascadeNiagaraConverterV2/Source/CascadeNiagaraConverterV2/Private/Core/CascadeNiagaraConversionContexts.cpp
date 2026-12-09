@@ -262,6 +262,56 @@ void UCascadeConvSystemContext::ApplyKillOnDeactivate()
 	}
 }
 
+void UCascadeConvSystemContext::SetSystemSpawnParameter(FName ParameterName, UCascadeConvScriptInput* ParameterInput)
+{
+	if (ParameterInput == nullptr || ParameterInput->ClipboardFunctionInput == nullptr)
+	{
+		return;
+	}
+
+	const TArray<FNiagaraVariable> Targets = { FNiagaraVariable(ParameterInput->TypeDefinition, ParameterName) };
+	const TArray<FString> TargetDefaults = { FString() };
+	UNiagaraClipboardFunction* Assignment = UNiagaraClipboardFunction::CreateAssignmentFunction(this, "SetParameter", Targets, TargetDefaults);
+	ParameterInput->ClipboardFunctionInput->InputName = ParameterName;
+	Assignment->Inputs.Add(ParameterInput->ClipboardFunctionInput);
+	SystemSpawnAssignments.Add(Assignment);
+}
+
+void UCascadeConvSystemContext::ApplySystemSpawnParameters()
+{
+	// Lightweight emitters cannot read System parameters, so a system of only those has no use for them.
+	if (SystemSpawnAssignments.Num() == 0 || EmitterNameToConversionContextMap.Num() == 0 || !SystemViewModel.IsValid())
+	{
+		return;
+	}
+
+	UNiagaraStackViewModel* SystemStack = SystemViewModel->GetSystemStackViewModel();
+	UNiagaraStackEntry* Root = SystemStack ? SystemStack->GetRootEntry() : nullptr;
+	TArray<UNiagaraStackItemGroup*> Groups;
+	if (Root != nullptr)
+	{
+		Root->GetUnfilteredChildrenOfType<UNiagaraStackItemGroup>(Groups);
+	}
+	UNiagaraStackItemGroup* const* SpawnGroup = Groups.FindByPredicate([](const UNiagaraStackItemGroup* Group)
+	{
+		return Group->GetExecutionCategoryName() == UNiagaraStackEntry::FExecutionCategoryNames::System && Group->GetExecutionSubcategoryName() == UNiagaraStackEntry::FExecutionSubcategoryNames::Spawn;
+	});
+	if (SpawnGroup == nullptr)
+	{
+		UE_LOGF(LogFXConverterV2, Warning, "Could not find the System Spawn stack group to write the system's shared parameters to.");
+		return;
+	}
+
+	UNiagaraClipboardContent* Content = UNiagaraClipboardContent::Create();
+	Content->Functions.Append(SystemSpawnAssignments);
+	FText PasteWarning;
+	(*SpawnGroup)->Paste(Content, PasteWarning);
+	if (!PasteWarning.IsEmpty())
+	{
+		UE_LOGF(LogFXConverterV2, Error, "%ls", *PasteWarning.ToString());
+	}
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // CascadeConv::CreateScriptContext
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1399,6 +1449,7 @@ void UCascadeConvSystemContext::Finalize()
 
 	// System-state completion reaction (Cascade bKillOnDeactivate); edits the System State module + warns on mixed mode.
 	ApplyKillOnDeactivate();
+	ApplySystemSpawnParameters();
 
 	// Emitter data only resolves scalability overrides (e.g. quality level spawn scale) on load or property edit.
 	System->UpdateScalability();

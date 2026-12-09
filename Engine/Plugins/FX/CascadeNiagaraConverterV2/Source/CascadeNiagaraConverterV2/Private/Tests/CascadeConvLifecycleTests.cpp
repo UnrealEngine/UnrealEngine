@@ -44,6 +44,22 @@ namespace CascadeConvLifecycleTestsPrivate
 		}
 		return CapturedCache->GetEmitterNumInstances(0, 0);
 	}
+
+	// Live particles of each emitter after advancing the component a frame; empty once it no longer simulates.
+	TArray<int32> TickAndCountEmitters(UNiagaraComponent* Component, int32 NumEmitters)
+	{
+		TArray<int32> Counts;
+		UNiagaraSimCache* CapturedCache = nullptr;
+		UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+		if (UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f) && CapturedCache != nullptr)
+		{
+			for (int32 EmitterIndex = 0; EmitterIndex < NumEmitters; ++EmitterIndex)
+			{
+				Counts.Add(CapturedCache->GetEmitterNumInstances(EmitterIndex, 0));
+			}
+		}
+		return Counts;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvImmortalParticlesOutliveLoopsTest, "CascadeConvV2.Lifecycle.ImmortalParticlesOutliveLoops",
@@ -241,6 +257,119 @@ bool FCascadeConvZeroDurationNeverLoopsTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(FString::Printf(TEXT("%s: the emitter keeps spawning (%d after one second, %d after two)"), Case.Label, CountAtOneSecond, Count), CountAtOneSecond >= 25 && Count - CountAtOneSecond >= 25);
 		}
+
+		PreviewScene.RemoveComponent(Component);
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvSystemDelayTest, "CascadeConvV2.Lifecycle.SystemDelay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvSystemDelayTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvLifecycleTestsPrivate;
+
+	// Cascade adds the system delay, drawn once per activation when ranged, to every emitter's delay on every loop.
+	struct FSystemDelayCase
+	{
+		const TCHAR* Label;
+		float Delay;
+		float DelayLow;
+		bool bUseDelayRange;
+	};
+	const FSystemDelayCase Cases[] = {
+		{ TEXT("constant delay"), 0.3f, 0.0f, false },
+		{ TEXT("ranged delay"), 1.0f, 0.1f, true },
+	};
+	const float Duration = 0.5f;
+	const float EmitterDelay = 0.1f;
+	const float FrameTime = 1.0f / 30.0f;
+	for (const FSystemDelayCase& Case : Cases)
+	{
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+		Source->Delay = Case.Delay;
+		Source->DelayLow = Case.DelayLow;
+		Source->bUseDelayRange = Case.bUseDelayRange;
+		for (const TCHAR* Name : { TEXT("Red"), TEXT("Blue") })
+		{
+			UParticleSpriteEmitter* Blink = NewObject<UParticleSpriteEmitter>(Source);
+			Blink->SetEmitterName(Name);
+			Blink->CreateLODLevel(0);
+			UParticleLODLevel* Lod = Blink->GetLODLevel(0);
+			UDistributionFloatConstant* Rate = NewObject<UDistributionFloatConstant>(Lod->SpawnModule);
+			Rate->Constant = 0.0f;
+			Lod->SpawnModule->Rate.Distribution = Rate;
+			FParticleBurst& Burst = Lod->SpawnModule->BurstList.AddDefaulted_GetRef();
+			Burst.Count = 1;
+			Burst.CountLow = -1;
+			Burst.Time = 0.0f;
+			Lod->RequiredModule->EmitterLoops = 0;
+			Lod->RequiredModule->EmitterDuration = Duration;
+			Lod->RequiredModule->EmitterDelay = EmitterDelay;
+			UParticleModuleLifetime* LifetimeModule = NewObject<UParticleModuleLifetime>(Source);
+			UDistributionFloatConstant* Lifetime = NewObject<UDistributionFloatConstant>(LifetimeModule);
+			Lifetime->Constant = 0.1f;
+			LifetimeModule->Lifetime.Distribution = Lifetime;
+			Lod->Modules.Add(LifetimeModule);
+			Source->Emitters.Add(Blink);
+		}
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_SystemDelay"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), Case.Label), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+		TestTrue(FString::Printf(TEXT("%s: system spawn compiles"), Case.Label), Converted->GetSystemSpawnScript()->GetLastCompileStatus() != ENiagaraScriptCompileStatus::NCS_Error);
+
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+		UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+		Component->SetAllowScalability(false);
+		Component->SetAsset(Converted);
+		Component->SetForceSolo(true);
+		PreviewScene.AddComponent(Component, FTransform::Identity);
+		Component->Activate(true);
+		Component->SetComponentTickEnabled(false);
+
+		// The frames each emitter's burst appears on, over four seconds.
+		TArray<int32> SpawnFrames[2];
+		TArray<int32> PreviousCounts = { 0, 0 };
+		for (int32 Frame = 0; Frame < 120; ++Frame)
+		{
+			const TArray<int32> Counts = TickAndCountEmitters(Component, 2);
+			if (!TestEqual(FString::Printf(TEXT("%s: frame %d simulates both emitters"), Case.Label, Frame), Counts.Num(), 2))
+			{
+				break;
+			}
+			for (int32 EmitterIndex = 0; EmitterIndex < 2; ++EmitterIndex)
+			{
+				if (Counts[EmitterIndex] > 0 && PreviousCounts[EmitterIndex] == 0)
+				{
+					SpawnFrames[EmitterIndex].Add(Frame);
+				}
+			}
+			PreviousCounts = Counts;
+		}
+
+		if (!TestTrue(FString::Printf(TEXT("%s: both emitters burst at least twice (%d, %d)"), Case.Label, SpawnFrames[0].Num(), SpawnFrames[1].Num()), SpawnFrames[0].Num() >= 2 && SpawnFrames[1].Num() >= 2))
+		{
+			PreviewScene.RemoveComponent(Component);
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		TestTrue(FString::Printf(TEXT("%s: both emitters share the delay on every loop (%d and %d bursts)"), Case.Label, SpawnFrames[0].Num(), SpawnFrames[1].Num()), SpawnFrames[0] == SpawnFrames[1]);
+		const float FirstBurst = float(SpawnFrames[0][0]) * FrameTime;
+		const float MinDelay = EmitterDelay + (Case.bUseDelayRange ? Case.DelayLow : Case.Delay);
+		const float MaxDelay = EmitterDelay + Case.Delay;
+		TestTrue(FString::Printf(TEXT("%s: the first burst (%gs) waits for the emitter and system delays (%g to %gs)"), Case.Label, FirstBurst, MinDelay, MaxDelay), FirstBurst >= MinDelay - 2.0f * FrameTime && FirstBurst <= MaxDelay + 2.0f * FrameTime);
+		const float Period = float(SpawnFrames[0][1] - SpawnFrames[0][0]) * FrameTime;
+		TestTrue(FString::Printf(TEXT("%s: each loop repeats the delay (period %gs, first burst %gs)"), Case.Label, Period, FirstBurst), FMath::Abs(Period - (Duration + FirstBurst)) <= 2.0f * FrameTime);
 
 		PreviewScene.RemoveComponent(Component);
 		CascadeConvMaterialTests::CleanupAssets(Folder);

@@ -52,6 +52,29 @@ void CascadeConvMeshRotation::ApplyInitialMeshOrientation(UCascadeConvEmitterCon
 	Emitter->SetParameterDirectly(TEXT("Particles.MeshOrientation"), CreateScriptInputDynamic(ComposeScript, ECascadeConvScriptInputType::Quaternion), ECascadeConvScriptExecutionCategory::ParticleSpawn);
 }
 
+void CascadeConvMeshRotation::AddStartRotationEuler(UCascadeConvEmitterContext* Emitter, UDistribution* StartRotation, bool bInheritParent)
+{
+	using namespace CascadeConv;
+
+	const FString EulerName = CascadeConvPaths::Attr_CascadeMeshRotationEuler.ToString();
+	UCascadeConvScriptInput* StartInput = CreateScriptInputForDistribution(StartRotation, CascadeConvPaths::Attr_EmitterLoopedAge);
+	if (Emitter->NextModuleInstanceIndex(TEXT("MeshRotationStartEuler")) > 0)
+	{
+		UCascadeConvScriptContext* AddScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
+		AddScript->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(EulerName, ECascadeConvScriptInputType::Vec3));
+		AddScript->SetParameter(TEXT("B"), StartInput);
+		StartInput = CreateScriptInputDynamic(AddScript, ECascadeConvScriptInputType::Vec3);
+	}
+	Emitter->SetParameterDirectly(EulerName, StartInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
+
+	// Cascade adds the owner's euler angles into the sum; Niagara has no quaternion-to-euler input, so the owner applies over it.
+	if (bInheritParent)
+	{
+		Emitter->Log(TEXT("Mesh Rotation inherits the owner's rotation on a spinning mesh: the owner's rotation is applied over the spin rather than added to its euler angles, which differs from Cascade when the owner and the spin turn about different axes."), ENiagaraMessageSeverity::Info, true);
+		Emitter->SetParameterDirectly(CascadeConvPaths::Attr_CascadeMeshOwnerRotation.ToString(), CreateScriptInputLinkedParameter(TEXT("Engine.Owner.Rotation"), ECascadeConvScriptInputType::Quaternion), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+	}
+}
+
 class FCascadeMeshRotationConverter : public IFXModuleConverter
 {
 public:
@@ -65,6 +88,11 @@ public:
 			return;
 		}
 		UParticleModuleMeshRotation* Module = CastChecked<UParticleModuleMeshRotation>(Args.CascadeModule);
+		if (CascadeConvMeshRotation::HasMeshRotationRate(Args))
+		{
+			CascadeConvMeshRotation::AddStartRotationEuler(Args.EmitterContext, Module->StartRotation.Distribution, Module->bInheritParent != 0);
+			return;
+		}
 		// StartRotation is in normalized rotations (0-1); MakeQuaternion's Angle Type handles the conversion.
 		CascadeConvMeshRotation::ApplyInitialMeshOrientation(Args.EmitterContext, Module->StartRotation.Distribution, /*bNormalizedAngle*/ true, Module->bInheritParent != 0);
 	}

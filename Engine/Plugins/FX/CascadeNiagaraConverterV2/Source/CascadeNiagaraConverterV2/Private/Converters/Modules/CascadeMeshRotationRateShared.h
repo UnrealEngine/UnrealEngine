@@ -16,10 +16,23 @@ namespace CascadeConvMeshRotation
 	bool SkipForMeshFacing(const FFXModuleConverterArgs& Args);
 
 	/**
-	 * Ensure the UpdateMeshOrientationEuler module + the MeshRotationRate(Base) particle attributes exist.
-	 * StartRotationRateDistribution may be null (used by the rate-over-life/multiply-life modules that run standalone).
+	 * True when Args' emitter has an enabled Mesh Rotation Rate module. Cascade then adds the rate to the start rotation's euler
+	 * angles, so Mesh Rotation modules feed Particles.CascadeMeshRotationEuler instead of composing a quaternion.
 	 */
-	void EnsureMeshOrientationModules(UCascadeConvEmitterContext* Emitter, UDistribution* StartRotationRateDistribution);
+	bool HasMeshRotationRate(const FFXModuleConverterArgs& Args);
+
+	/**
+	 * Ensure the MeshRotationRate(Base) particle attributes exist, and rebuild Particles.MeshOrientation from the integrated
+	 * euler at the end of spawn and update. StartRotationRateDistribution may be null (used by the rate-over-life/multiply-life
+	 * modules that run standalone).
+	 */
+	void EnsureMeshOrientationModules(const FFXModuleConverterArgs& Args, UDistribution* StartRotationRateDistribution);
+
+	/**
+	 * Add a Mesh Rotation module's normalized StartRotation to Particles.CascadeMeshRotationEuler on spawn, for an emitter where
+	 * HasMeshRotationRate. bInheritParent records the owner's rotation to apply over it.
+	 */
+	void AddStartRotationEuler(UCascadeConvEmitterContext* Emitter, UDistribution* StartRotation, bool bInheritParent);
 
 	/**
 	 * Build an initial mesh orientation from a Cascade Roll(X)/Pitch(Y)/Yaw(Z) distribution and compose it into

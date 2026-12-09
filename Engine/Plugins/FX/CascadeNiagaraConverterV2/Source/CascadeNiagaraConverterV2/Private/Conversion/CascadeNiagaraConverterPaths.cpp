@@ -68,6 +68,10 @@ namespace CascadeConvPaths
 	const FName Attr_CascadeEventKeepsPosition = FName("Particles.CascadeEventKeepsPosition");
 	const FName Attr_CascadeEventPreSetterPosition = FName("Particles.CascadeEventPreSetterPosition");
 	const FName Attr_CascadeSubUVRandomImageTime = FName("Particles.CascadeSubUVRandomImageTime");
+	const FName Attr_CascadeSystemDelay = FName("System.CascadeSystemDelay");
+	const FName Attr_CascadeMeshOwnerRotation = FName("Particles.CascadeMeshOwnerRotation");
+	const FName Attr_CascadeMeshPreRotation = FName("Particles.CascadeMeshPreRotation");
+	const FName Attr_CascadeMeshRotationEuler = FName("Particles.CascadeMeshRotationEuler");
 
 	// Module scripts
 	const TCHAR* const Script_AccelerationForce = TEXT("/Niagara/Modules/Update/Forces/AccelerationForce.AccelerationForce");

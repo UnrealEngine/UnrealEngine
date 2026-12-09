@@ -4,6 +4,8 @@
 
 #include "CascadeNiagaraConverterV2Module.h"
 #include "Converters/FFXConverterRegistry.h"
+#include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraUtils.h"
 #include "Converters/IFXConverters.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
@@ -287,6 +289,12 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 		}
 		SystemCtx->SetWarmupTickDelta(TickDelta);
 		SystemCtx->SetWarmupTime(TickDelta * (float(NumTicks) + 0.001f));
+	}
+
+	// The component draws one ranged delay per activation for all its emitters, so the draw cannot live in each emitter.
+	if (CascadeConv::Utils::HasRandomSystemDelay(CascadeSystem))
+	{
+		SystemCtx->SetSystemSpawnParameter(CascadeConvPaths::Attr_CascadeSystemDelay, CascadeConv::CreateScriptInputRandomRangeFloat(CascadeSystem->DelayLow, CascadeSystem->Delay));
 	}
 
 	// Both are relative to the component, so the box carries over as is.

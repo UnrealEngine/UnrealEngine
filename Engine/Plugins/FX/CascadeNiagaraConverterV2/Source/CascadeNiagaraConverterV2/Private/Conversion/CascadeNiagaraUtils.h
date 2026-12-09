@@ -10,6 +10,7 @@ class UCascadeConvScriptContext;
 class UCascadeConvScriptInput;
 class UParticleModuleRequired;
 class UParticleModuleTypeDataBase;
+class UParticleSystem;
 struct FNiagaraEmitterScalabilityOverrides;
 
 namespace CascadeConv::Utils
@@ -24,9 +25,9 @@ namespace CascadeConv::Utils
 	bool EmulatesCascadeOwnerScale();
 
 	/**
-	 * Cascade multiplies drawn sprite sizes, world-space mesh scales and ribbon widths by the owner scale. Binds each
-	 * renderer to an attribute holding that product, written at the end of particle spawn, update and every event handler.
-	 * Call once the emitter's renderers and event handlers are all added.
+	 * Cascade multiplies drawn sprite sizes, world-space mesh scales and ribbon widths by the owner scale, and scales a
+	 * pre-rotated mesh after its pre-rotation. Binds each renderer to an attribute holding the drawn value, written at the
+	 * end of particle spawn, update and every event handler. Call once the emitter's renderers and event handlers are all added.
 	 */
 	void ApplyCascadeOwnerScaleToRenderers(UCascadeConvEmitterContext* Emitter, const UParticleModuleRequired* Required);
 
@@ -52,6 +53,12 @@ namespace CascadeConv::Utils
 	/** Vector transforms between local and simulation space; without the owner scale when emulating Cascade. */
 	UCascadeConvScriptInput* TransformLocalToSimulation(UCascadeConvScriptInput* Input);
 	UCascadeConvScriptInput* TransformSimulationToLocal(UCascadeConvScriptInput* Input);
+
+	/**
+	 * True when the system's delay is drawn per activation (DelayLow..Delay), so converted emitters read the shared draw in
+	 * Attr_CascadeSystemDelay; otherwise every emitter adds the constant System->Delay.
+	 */
+	bool HasRandomSystemDelay(const UParticleSystem* System);
 
 	/** True when the Required module's EmitterRotation is not identity. */
 	bool HasEmitterRotation(const UParticleModuleRequired* Required);
