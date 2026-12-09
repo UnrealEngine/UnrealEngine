@@ -265,6 +265,7 @@ namespace EyeAdaptation
 			&& Scene->LightSceneData.Num() > 0
 			&& View.ViewState
 			&& IsPreExposureRelevant(View)
+			&& View.Family != nullptr && !View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing
 			&& !View.bIsPlanarReflection
 			&& !View.bIsSceneCapture
 			&& !View.bIsSceneCaptureCube
