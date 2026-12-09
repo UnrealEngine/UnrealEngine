@@ -11,7 +11,6 @@
 #include "SpatialMath/Vector3_Deprecated.h"
 #include "SpatialMath/Transform_Deprecated.h"
 #include "Misc/DelayedAutoRegister.h"
-#include "AutoRTFM.h"
 #include "Logging/LogMacros.h"
 
 #include "Tracks/MovieSceneVectorTrack.h"
@@ -108,10 +107,7 @@ void SetTransformComponentTransform(UObject* InObject, const FIntermediate3DTran
 	FVTransform NewTransform;
 	ConvertOperationalProperty(InTransform, NewTransform);
 
-	UE_AUTORTFM_OPEN
-	{
-		CastChecked<verse::transform_component>(InObject)->SetLocalTransform(NewTransform);
-	};
+	CastChecked<verse::transform_component>(InObject)->SetLocalTransform(NewTransform);
 }
 FIntermediate3DTransform GetTransformComponentTransform(const UObject* InObject)
 {
@@ -183,11 +179,7 @@ struct TDynamicVerseVariantTraits : TDynamicVariantTraitsBase<StorageType>
 	static void CastToFinalImpl(StorageTypeParam InValue, void* Out)
 	{
 		UObjectPropertyType* PropertyAddress = static_cast<UObjectPropertyType*>(Out);
-
-		UE_AUTORTFM_OPEN
-		{
-			ConvertOperationalProperty(InValue, *PropertyAddress);
-		};
+		ConvertOperationalProperty(InValue, *PropertyAddress);
 	}
 
 	static void RetrieveSlowPropertyImpl(const UObject* InObject, FTrackInstancePropertyBindings* PropertyBindings, StorageType& OutValue)
@@ -200,10 +192,7 @@ struct TDynamicVerseVariantTraits : TDynamicVariantTraitsBase<StorageType>
 		UObjectPropertyType NewValue{};
 		ConvertOperationalProperty(InValue, NewValue);
 
-		UE_AUTORTFM_OPEN
-		{
-			PropertyBindings->CallFunction<UObjectPropertyType>(*InObject, NewValue);
-		};
+		PropertyBindings->CallFunction<UObjectPropertyType>(*InObject, NewValue);
 	}
 };
 
