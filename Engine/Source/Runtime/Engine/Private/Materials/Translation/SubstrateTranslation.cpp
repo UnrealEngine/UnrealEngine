@@ -81,12 +81,32 @@ static FSubstrateTranslation& GetSubstrateTranslation(MIR::FUserData& BuildUserD
 	return BuildUserData.GetOrSetNew<FSubstrateTranslation>();
 }
 
-MIR::FType MaterialTranslation::GetSubstrateDataType()
+// The Substrate steps of the material translator, see ISubstrateTranslator.
+class FEngineSubstrateTranslator final : public MaterialTranslation::ISubstrateTranslator
+{
+public:
+	virtual MIR::FType GetDataType() const override;
+	virtual bool IsData(const MIR::FType& Type) const override;
+	virtual MIR::FValueRef EmitDefaultSlab(MIR::FEmitter& Em) const override;
+	virtual void Initialize(FMaterialEmitter& Em, const FMaterialModuleParams& Params) const override;
+	virtual void GetFrontMaterialInputs(FMaterialEmitter& Em, TArray<const FExpressionInput*>& OutInputs) const override;
+	virtual MIR::FValueRef EmitFrontMaterial(FMaterialEmitter& Em, MIR::FValueRef MaterialAttributes) const override;
+	virtual MIR::FValueRef EmitPreviewColor(FMaterialEmitter& Em) const override;
+	virtual void GenerateOutputAndDefines(MIR::FModule& Module, MIR::FUserData& BuildUserData, const FMaterialModuleParams& Params) const override;
+	virtual void UpdateAnisotropy(MIR::FUserData& BuildUserData, bool bUsesAnisotropy) const override;
+	virtual void SetShadingModelOverriddenToDefaultLit(FMaterialEmitter& Em) const override;
+};
+
+static const FEngineSubstrateTranslator GEngineSubstrateTranslator;
+// Constant-initialized, so it is set before any static initializer can translate.
+const MaterialTranslation::ISubstrateTranslator* MaterialTranslation::GSubstrateTranslator = &GEngineSubstrateTranslator;
+
+MIR::FType FEngineSubstrateTranslator::GetDataType() const
 {
 	return MIR::FType::MakeUserType(&GSubstrateDataType);
 }
 
-bool MaterialTranslation::IsSubstrateData(const MIR::FType& Type)
+bool FEngineSubstrateTranslator::IsData(const MIR::FType& Type) const
 {
 	return Type.AsUserType() == &GSubstrateDataType;
 }
@@ -96,7 +116,7 @@ static Substrate::FSubstrateTranslatorData& GetSubstrateTranslatorData(MIR::FUse
 	return GetSubstrateTranslation(BuildUserData).TranslatorData;
 }
 
-void MaterialTranslation::InitializeSubstrateTranslation(FMaterialEmitter& Em, const FMaterialModuleParams& Params)
+void FEngineSubstrateTranslator::Initialize(FMaterialEmitter& Em, const FMaterialModuleParams& Params) const
 {
 	FSubstrateTranslation& Translation = GetSubstrateTranslation(Em.BuildUserData());
 
@@ -119,12 +139,12 @@ void MaterialTranslation::InitializeSubstrateTranslation(FMaterialEmitter& Em, c
 	}
 }
 
-void MaterialTranslation::SetSubstrateShadingModelOverriddenToDefaultLit(FMaterialEmitter& Em)
+void FEngineSubstrateTranslator::SetShadingModelOverriddenToDefaultLit(FMaterialEmitter& Em) const
 {
 	GetSubstrateTranslatorData(Em.BuildUserData()).MaterialShadingModelOverridenToDefaultLit = true;
 }
 
-void MaterialTranslation::UpdateSubstrateAnisotropy(MIR::FUserData& BuildUserData, bool bUsesAnisotropy)
+void FEngineSubstrateTranslator::UpdateAnisotropy(MIR::FUserData& BuildUserData, bool bUsesAnisotropy) const
 {
 	GetSubstrateTranslatorData(BuildUserData).EnableAnisotropy(bUsesAnisotropy);
 }
@@ -532,14 +552,9 @@ struct FSubstratePromoteExtern
 	}
 };
 
-MIR::FValueRef MaterialTranslation::EmitSubstrateDefaultSlab(MIR::FEmitter& Em)
+MIR::FValueRef FEngineSubstrateTranslator::EmitDefaultSlab(MIR::FEmitter& Em) const
 {
 	return Em.Extern<FSubstrateDefaultSlabExtern>({});
-}
-
-MIR::FValueRef MaterialTranslation::ConstructSubstrateAggregateAttribute(MIR::FEmitter& Em, const MIR::FAggregate& Aggregate, int32 AttributeIndex)
-{
-	return MaterialTranslation::IsSubstrateData(Aggregate.Attributes[AttributeIndex].Type) ? MaterialTranslation::EmitSubstrateDefaultSlab(Em) : MIR::FValueRef();
 }
 
 template <typename TExtern, int32... Indices>
@@ -2352,7 +2367,7 @@ static const FExpressionInput* GetSubstrateFrontMaterialInput(FMaterialEmitter& 
 		: nullptr;
 }
 
-void MaterialTranslation::GetSubstrateFrontMaterialInputs(FMaterialEmitter& Em, TArray<const FExpressionInput*>& OutInputs)
+void FEngineSubstrateTranslator::GetFrontMaterialInputs(FMaterialEmitter& Em, TArray<const FExpressionInput*>& OutInputs) const
 {
 	FSubstrateTranslation& Translation = GetSubstrateTranslation(Em.BuildUserData());
 	if (!Translation.TranslatorData.bSubstrateEnabled)
@@ -2374,7 +2389,7 @@ void MaterialTranslation::GetSubstrateFrontMaterialInputs(FMaterialEmitter& Em, 
 	}
 }
 
-MIR::FValueRef MaterialTranslation::EmitSubstrateFrontMaterial(FMaterialEmitter& Em, MIR::FValueRef MaterialAttributes)
+MIR::FValueRef FEngineSubstrateTranslator::EmitFrontMaterial(FMaterialEmitter& Em, MIR::FValueRef MaterialAttributes) const
 {
 	FSubstrateTranslation& Translation = GetSubstrateTranslation(Em.BuildUserData());
 	if (!Translation.TranslatorData.bSubstrateEnabled)
@@ -2423,7 +2438,7 @@ MIR::FValueRef MaterialTranslation::EmitSubstrateFrontMaterial(FMaterialEmitter&
 	return Translation.FrontMaterial;
 }
 
-MIR::FValueRef MaterialTranslation::EmitSubstratePreviewColor(FMaterialEmitter& Em)
+MIR::FValueRef FEngineSubstrateTranslator::EmitPreviewColor(FMaterialEmitter& Em) const
 {
 	// The tree gives a Substrate material its preview color. EmitSubstrateFrontMaterial rooted it at the node previewed,
 	// unless the material translates without Substrate.
@@ -2486,7 +2501,7 @@ static void GetSubstrateMaterialExport(EMaterialShaderMapUsage::Type Usage, cons
 	OutLegacyBlendMode = static_cast<uint8>(MaterialInterface.GetBlendMode());
 }
 
-void MaterialTranslation::GenerateSubstrateMaterialCompilationOutputAndDefines(MIR::FModule& Module, MIR::FUserData& BuildUserData, const FMaterialModuleParams& Params)
+void FEngineSubstrateTranslator::GenerateOutputAndDefines(MIR::FModule& Module, MIR::FUserData& BuildUserData, const FMaterialModuleParams& Params) const
 {
 	const FSubstrateTranslation& Translation = GetSubstrateTranslation(BuildUserData);
 	Substrate::FSubstrateTranslatorData& TranslatorData = GetSubstrateTranslatorData(BuildUserData);
