@@ -3,6 +3,7 @@
 #include "LightEntityComponent.h"
 
 #include "Assets/AssetTypes.h"
+#include "AutoRTFM.h"
 #include "Colors/VerseColor.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/LightComponent.h"
@@ -238,7 +239,16 @@ namespace verse
 		}
 		else if (IsValid(LightProxy))
 		{
-			GetWorldChecked()->DestroyActor(LightProxy);
+			// Removal can run closed inside a Verse transaction, and destroying an actor notifies editor listeners that cannot run there.
+			// The destroy then waits for the commit, and runs right away from open code.
+			TWeakObjectPtr<ALightProxyActor> WeakProxy = LightProxy.Get();
+			UE_AUTORTFM_ONCOMMIT(WeakProxy)
+			{
+				if (ALightProxyActor* Proxy = WeakProxy.Get())
+				{
+					Proxy->Destroy();
+				}
+			};
 		}
 		LightProxy = nullptr;
 

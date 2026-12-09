@@ -277,7 +277,8 @@ namespace verse
 		TObjectPtr<UAudioComponent> AudioComponent;
 
 		/**
-		 * Transient actor owning the audio component on the proxy actor path, destroyed on scene removal.
+		 * Transient actor owning the audio component on the proxy actor path.
+		 * Scene removal clears this pointer at once and destroys the actor, at the commit when the removal runs in a transaction.
 		 * Null on every other path, which is what GetAudioComponent reads to tell the two component owners apart.
 		 */
 		TObjectPtr<ASoundProxyActor> SoundProxy;

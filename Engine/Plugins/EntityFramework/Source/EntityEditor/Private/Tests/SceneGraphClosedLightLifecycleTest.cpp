@@ -73,9 +73,13 @@ bool FSceneGraphClosedLightRemovalTest::RunTest(const FString& Parameters)
 	{
 		Entity->RemoveComponentsNative({Light});
 		Observe(TEXT("Removal clears handle immediately"), Light->GetProxyLightComponent() == nullptr);
-		Observe(TEXT("Removal destroys actor immediately"), !IsValid(Proxy) || Proxy->IsActorBeingDestroyed());
-		Observe(TEXT("Removal clears level membership immediately"), !World->PersistentLevel->Actors.Contains(Proxy));
 		Observe(TEXT("Removal clears component membership immediately"), Entity->GetComponentByType<verse::sphere_light_component>() == nullptr);
+	};
+	// The proxy actor is destroyed at the commit of the removal, not inside the transaction.
+	auto CheckDestroyed = [&](AActor* RemovedProxy)
+	{
+		TestTrue(TEXT("Committed removal destroys actor"), !IsValid(RemovedProxy) || RemovedProxy->IsActorBeingDestroyed());
+		TestTrue(TEXT("Committed removal clears level membership"), !World->PersistentLevel->Actors.Contains(RemovedProxy));
 	};
 	auto CheckRestored = [&]()
 	{
@@ -124,6 +128,7 @@ bool FSceneGraphClosedLightRemovalTest::RunTest(const FString& Parameters)
 	CheckRestored();
 	TestEqual(TEXT("Re-add abort restores actor slots"), World->PersistentLevel->Actors.Num(), ActorSlotsAfterCreation);
 	TestTrue(TEXT("Remove/re-add commits"), AutoRTFM::Transact(Readd) == AutoRTFM::ETransactionResult::Committed);
+	CheckDestroyed(Proxy);
 	ProxyComponent = Light->GetProxyLightComponent();
 	if (!TestNotNull(TEXT("Replacement proxy"), ProxyComponent)) { return false; }
 	Proxy = ProxyComponent->GetOwner();
@@ -135,6 +140,7 @@ bool FSceneGraphClosedLightRemovalTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Exactly one live replacement proxy"), LiveProxies, 1);
 	TestTrue(TEXT("Removal commits"), AutoRTFM::Transact(Remove) == AutoRTFM::ETransactionResult::Committed);
 	TestNull(TEXT("Committed removal clears handle"), Light->GetProxyLightComponent());
+	CheckDestroyed(Proxy);
 	auto AddRemove = [&] AUTORTFM_ENABLE ()
 	{
 		Entity->AddComponentsNative({Light});
@@ -159,6 +165,7 @@ bool FSceneGraphClosedLightRemovalTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Outer abort restores actor slots"), World->PersistentLevel->Actors.Num(), SlotsAfterRemoval);
 	TestTrue(TEXT("Add/remove pair commits"), AutoRTFM::Transact(AddRemove) == AutoRTFM::ETransactionResult::Committed);
 	TestNull(TEXT("Short-lived proxy handle cleared"), Light->GetProxyLightComponent());
+	CheckDestroyed(Proxy);
 	return true;
 }
 

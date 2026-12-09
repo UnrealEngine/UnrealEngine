@@ -7,6 +7,7 @@
 #include "ParticleSystem/ParticleSystemEntityComponentImpl.h"
 #include "ParticleSystem/ParticleSystemEntitySceneComponentUtils.h"
 
+#include "AutoRTFM.h"
 #include "Engine/World.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceArrayFloat.h"
@@ -83,10 +84,16 @@ void FParticleSystemEntityComponentImpl_ProxyActor::Shutdown()
 
 	if (ProxyActor)
 	{
-		if (UWorld* World = ProxyActor->GetWorld())
+		// Removal can run closed inside a Verse transaction, and destroying an actor notifies editor listeners that cannot run there.
+		// The destroy then waits for the commit, and runs right away from open code.
+		TWeakObjectPtr<AParticleSystemProxyActor> WeakProxy = ProxyActor.Get();
+		UE_AUTORTFM_ONCOMMIT(WeakProxy)
 		{
-			World->DestroyActor(ProxyActor);
-		}
+			if (AParticleSystemProxyActor* Proxy = WeakProxy.Get())
+			{
+				Proxy->Destroy();
+			}
+		};
 		ProxyActor = nullptr;
 	}
 }

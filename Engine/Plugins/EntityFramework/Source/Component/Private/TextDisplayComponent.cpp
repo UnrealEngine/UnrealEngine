@@ -2,6 +2,7 @@
 
 #include "TextDisplayComponent.h"
 
+#include "AutoRTFM.h"
 #include "Components/TextRenderComponent.h"
 #include "Entity.h"
 #include "EntityTypedElementSupport.h"
@@ -55,7 +56,16 @@ namespace verse
 	{
 		if (TextDisplayProxy)
 		{
-			GetWorldChecked()->DestroyActor(TextDisplayProxy.Get());
+			// Removal can run closed inside a Verse transaction, and destroying an actor notifies editor listeners that cannot run there.
+			// The destroy then waits for the commit, and runs right away from open code.
+			TWeakObjectPtr<ATextDisplayProxyActor> WeakProxy = TextDisplayProxy.Get();
+			UE_AUTORTFM_ONCOMMIT(WeakProxy)
+			{
+				if (ATextDisplayProxyActor* Proxy = WeakProxy.Get())
+				{
+					Proxy->Destroy();
+				}
+			};
 			TextDisplayProxy = nullptr;
 		}
 

@@ -6,6 +6,7 @@
 #include "Algo/Unique.h"
 #include "Audio/MassEngineActiveSoundFragments.h"
 #include "AudioDevice.h"
+#include "AutoRTFM.h"
 #include "Component.gen.h"
 #include "Components/AudioComponent.h"
 #include "Engine/Engine.h"
@@ -314,7 +315,16 @@ namespace verse
 		// The proxy owns its audio component, so destroying the actor is what takes that component with it.
 		if (SoundProxy)
 		{
-			GetWorldChecked()->DestroyActor(SoundProxy.Get());
+			// Removal can run closed inside a Verse transaction, and destroying an actor notifies editor listeners that cannot run there.
+			// The destroy then waits for the commit, and runs right away from open code.
+			TWeakObjectPtr<ASoundProxyActor> WeakProxy = SoundProxy.Get();
+			UE_AUTORTFM_ONCOMMIT(WeakProxy)
+			{
+				if (ASoundProxyActor* Proxy = WeakProxy.Get())
+				{
+					Proxy->Destroy();
+				}
+			};
 			SoundProxy = nullptr;
 		}
 

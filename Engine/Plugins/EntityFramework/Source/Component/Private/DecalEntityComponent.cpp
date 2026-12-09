@@ -4,6 +4,7 @@
 
 #include "Assets/AssetTypes.h"
 #include "Assets/VerseMaterialReflection.h"
+#include "AutoRTFM.h"
 #include "Colors/VerseColor.h"
 #include "Components/DecalComponent.h"
 #include "Engine/DecalActor.h"
@@ -135,7 +136,16 @@ namespace verse
 
 		if (DecalProxyActor)
 		{
-			GetWorldChecked()->DestroyActor(DecalProxyActor.Get());
+			// Removal can run closed inside a Verse transaction, and destroying an actor notifies editor listeners that cannot run there.
+			// The destroy then waits for the commit, and runs right away from open code.
+			TWeakObjectPtr<ADecalProxyActor> WeakProxy = DecalProxyActor.Get();
+			UE_AUTORTFM_ONCOMMIT(WeakProxy)
+			{
+				if (ADecalProxyActor* Proxy = WeakProxy.Get())
+				{
+					Proxy->Destroy();
+				}
+			};
 			DecalProxyActor = nullptr;
 		}
 
