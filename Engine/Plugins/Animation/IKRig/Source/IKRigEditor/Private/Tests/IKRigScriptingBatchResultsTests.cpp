@@ -649,7 +649,7 @@ bool FIKRigBatchRetargetUnmountedTargetTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigBatchRetargetAdditiveSettingsTest, "Animation.IKRig.Scripting.BatchRetarget.CopyKeepsAdditiveSettingsAndCompresses", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigBatchRetargetAdditiveSettingsTest, "Animation.IKRig.Scripting.BatchRetarget.CopyKeepsAdditiveSettingsAndCompresses", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FIKRigBatchRetargetAdditiveSettingsTest::RunTest(const FString& Parameters)
 {
