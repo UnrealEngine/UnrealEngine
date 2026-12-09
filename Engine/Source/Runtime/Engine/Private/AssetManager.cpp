@@ -79,25 +79,56 @@ DEFINE_LOG_CATEGORY(LogAssetManager);
 struct FPrimaryAssetLoadState
 {
 private:
-	// Note: this implementation reduces memory by moving as much of the state as possible into a single buffer.
-	// If the state is empty, this buffer is not allocated so we don't pay the memory for it.
-	// Layout is [ (TSharedPtr<FStreamableHandle>) | (NumBundleNames * sizeof(FName)) | (optional FAssetManagerDownloadParams)]
+	// Note: this implementation reduces memory by moving all of the state into a single buffer, so an empty state
+	// costs one pointer. Every primary asset has two states and only loaded ones allocate the buffer.
+	// Layout is [ (TSharedPtr<FStreamableHandle>) | FStorageHeader | (NumBundleNames * sizeof(FName)) | (optional FAssetManagerDownloadParams)]
+	// The header follows the handle so it only pads up to FName alignment.
+
+	struct FStorageHeader
+	{
+		/** Number of bundles in the storage buffer */
+		uint16 NumBundleNames = 0;
+		/** If true, the buffer contains download params */
+		bool bWithDownloadParams = false;
+	};
 
 	/** The storage buffer */
 	uint8* Storage = nullptr;
-	/** Number of bundles in the storage buffer */
-	uint16 NumBundleNames = 0;
-	/** If true, the buffer contains download params */
-	bool bWithDownloadParams = 0;
+
+	constexpr static SIZE_T GetHandleOffset()
+	{
+		return 0;
+	}
+
+	constexpr static SIZE_T GetHeaderOffset()
+	{
+		return Align(GetHandleOffset() + sizeof(TSharedPtr<FStreamableHandle>), alignof(FStorageHeader));
+	}
 
 	constexpr static SIZE_T GetBundleNamesOffset()
-	{ 
-		return Align(sizeof(TSharedPtr<FStreamableHandle>), alignof(FName));
+	{
+		return Align(GetHeaderOffset() + sizeof(FStorageHeader), alignof(FName));
 	}
 
 	static SIZE_T GetDownloadParamsOffset(uint16 InNumBundles)
 	{
 		return Align(GetBundleNamesOffset() + sizeof(FName) * InNumBundles, alignof(FAssetManagerDownloadParams));
+	}
+
+	const FStorageHeader* GetHeader() const
+	{
+		check(Storage);
+		return UE_LAUNDER(reinterpret_cast<const FStorageHeader*>(Storage + GetHeaderOffset()));
+	}
+
+	uint16 GetNumBundleNames() const
+	{
+		return Storage ? GetHeader()->NumBundleNames : 0;
+	}
+
+	bool HasDownloadParams() const
+	{
+		return Storage && GetHeader()->bWithDownloadParams;
 	}
 
 	void ReallocStorage(uint16 InNumBundles, bool bInWithDownloadParams)
@@ -109,18 +140,19 @@ private:
 			: (GetBundleNamesOffset() + sizeof(FName) * InNumBundles);
 
 		Storage = reinterpret_cast<uint8*>(FMemory::Malloc(StorageSize));
+		new(Storage + GetHeaderOffset()) FStorageHeader{ InNumBundles, bInWithDownloadParams };
 	}
 
 	bool NeedsRealloc(uint16 InNumBundles, bool bInWithDownloadParams) const
 	{
-		return !Storage || InNumBundles != NumBundleNames || bInWithDownloadParams != bWithDownloadParams;
+		return !Storage || InNumBundles != GetNumBundleNames() || bInWithDownloadParams != HasDownloadParams();
 	}
 
 	void DestroyStoredItems()
 	{
 		check(Storage);
 		DestructItem(GetHandleInternal());
-		DestructItems(GetBundleNamesInternal(), NumBundleNames);
+		DestructItems(GetBundleNamesInternal(), GetNumBundleNames());
 		if (FAssetManagerDownloadParams* DownloadParams = GetDownloadParamsInternal())
 		{
 			DestructItem(DownloadParams);
@@ -131,7 +163,7 @@ private:
 	TSharedPtr<FStreamableHandle>* GetHandleInternal()
 	{
 		check(Storage);
-		return UE_LAUNDER(reinterpret_cast<TSharedPtr<FStreamableHandle>*>(Storage));
+		return UE_LAUNDER(reinterpret_cast<TSharedPtr<FStreamableHandle>*>(Storage + GetHandleOffset()));
 	}
 
 	const TSharedPtr<FStreamableHandle>* GetHandleInternal() const
@@ -154,10 +186,9 @@ private:
 	/** Params for installing assets before loading */
 	FAssetManagerDownloadParams* GetDownloadParamsInternal()
 	{
-		if (bWithDownloadParams)
+		if (HasDownloadParams())
 		{
-			check(Storage);
-			return UE_LAUNDER(reinterpret_cast<FAssetManagerDownloadParams*>(Storage + GetDownloadParamsOffset(NumBundleNames)));
+			return UE_LAUNDER(reinterpret_cast<FAssetManagerDownloadParams*>(Storage + GetDownloadParamsOffset(GetNumBundleNames())));
 		}
 
 		return nullptr;
@@ -176,12 +207,8 @@ public:
 
 	FPrimaryAssetLoadState(FPrimaryAssetLoadState&& Other) 
 		: Storage(Other.Storage)
-		, NumBundleNames(Other.NumBundleNames)
-		, bWithDownloadParams(Other.bWithDownloadParams)
 	{
 		Other.Storage = nullptr;
-		Other.NumBundleNames = 0;
-		Other.bWithDownloadParams = false;
 	}
 
 	FPrimaryAssetLoadState& operator=(const FPrimaryAssetLoadState&) = delete;
@@ -195,12 +222,7 @@ public:
 		}
 
 		Storage = Other.Storage;
-		NumBundleNames = Other.NumBundleNames;
-		bWithDownloadParams = Other.bWithDownloadParams;
-
 		Other.Storage = nullptr;
-		Other.NumBundleNames = 0;
-		Other.bWithDownloadParams = false;
 
 		return *this;
 	}
@@ -217,9 +239,9 @@ public:
 
 	bool IsSame(TConstArrayView<FName> InBundleNames, const TOptional<FAssetManagerDownloadParams>& InDownloadParams) const
 	{
-		if (NumBundleNames == InBundleNames.Num() && bWithDownloadParams == InDownloadParams.IsSet())
+		const bool bWithDownloadParams = HasDownloadParams();
+		if (GetNumBundleNames() == InBundleNames.Num() && bWithDownloadParams == InDownloadParams.IsSet())
 		{
-			// bWithDownloadParams can only be true if storage is allocated
 			if (bWithDownloadParams && *GetDownloadParamsInternal() != InDownloadParams)
 			{
 				return false;
@@ -242,10 +264,8 @@ public:
 				DestroyStoredItems();
 			}
 			ReallocStorage(InNumBundleNames, InDownloadParams.IsSet());
-			NumBundleNames = InNumBundleNames;
-			bWithDownloadParams = InDownloadParams.IsSet();
 
-			new(Storage) TSharedPtr<FStreamableHandle>(MoveTemp(InHandle));
+			new(Storage + GetHandleOffset()) TSharedPtr<FStreamableHandle>(MoveTemp(InHandle));
 
 			ConstructItems<FName>(GetBundleNamesInternal(), InBundleNames.GetData(), InNumBundleNames);
 
@@ -289,7 +309,7 @@ public:
 	{ 
 		if (Storage)
 		{
-			return MakeArrayView(GetBundleNamesInternal(), NumBundleNames);
+			return MakeArrayView(GetBundleNamesInternal(), GetNumBundleNames());
 		}
 		return {};
 	}
@@ -320,11 +340,10 @@ public:
 			FMemory::Free(Storage);
 			Storage = nullptr;
 		}
-
-		NumBundleNames = 0;
-		bWithDownloadParams = false;
 	}
 };
+
+static_assert(sizeof(FPrimaryAssetLoadState) == sizeof(void*), "FPrimaryAssetLoadState must stay one pointer, every primary asset holds two");
 
 #else
 
@@ -399,15 +418,12 @@ public:
 
 	/** Path to this asset on disk */
 	const FSoftObjectPtr& GetAssetPtr() const { return AssetPtr; }
-	/** Path used to look up cached asset data in the asset registry. This will be missing the _C for blueprint classes */
-	const FSoftObjectPath& GetARLookupPath() const { return ARLookupPath; }
 	/** Asset is considered loaded at all if there is an active handle for it */
 	bool IsLoaded() const { return CurrentState.IsValid(); }
 
 private:
-	// These are used as the keys in a reverse map and cannot be modified except when modifying the reversemap as well
+	// This is used as the key in a reverse map and cannot be modified except when modifying the reversemap as well
 	FSoftObjectPtr AssetPtr;
-	FSoftObjectPath ARLookupPath;
 
 public:
 	/** Current state of this asset */
@@ -438,6 +454,9 @@ struct FPrimaryAssetTypeData
 	void ResetAssets(TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap);
 	void ShrinkAssets();
 
+	/** Path used to look up cached asset data in the asset registry. This will be missing the _C for blueprint classes */
+	const FSoftObjectPath& GetARLookupPath(FName AssetName, const FPrimaryAssetData& AssetData) const;
+
 	/** In the editor, paths that we need to scan once asset registry is done loading */
 	TSet<FString> DeferredAssetScanPaths;
 
@@ -457,6 +476,12 @@ struct FPrimaryAssetTypeData
 private:
 	/** Map of scanned assets */
 	TMap<FName, FPrimaryAssetData> AssetMap;
+
+	/**
+	 * Asset registry lookup paths of the assets whose lookup path differs from their AssetPtr path, which is only blueprint
+	 * classes. Keeping them out of FPrimaryAssetData saves a path per primary asset.
+	 */
+	TMap<FName, FSoftObjectPath> ARLookupPathOverrides;
 };
 
 FPrimaryAssetTypeData::~FPrimaryAssetTypeData()
@@ -483,9 +508,17 @@ FPrimaryAssetData& FPrimaryAssetTypeData::FindOrAddAsset(FName AssetName, const 
 	}
 
 	ExistingAssetData.AssetPtr = AssetPtr;
-	ExistingAssetData.ARLookupPath = ARLookupPath;
 
 	const FSoftObjectPath& NewAssetRef = ExistingAssetData.AssetPtr.ToSoftObjectPath();
+	if (ARLookupPath != NewAssetRef)
+	{
+		ARLookupPathOverrides.Add(AssetName, ARLookupPath);
+	}
+	else
+	{
+		ARLookupPathOverrides.Remove(AssetName);
+	}
+
 	// Dynamic types can have null asset refs NewAssetRef might be null
 	if (!NewAssetRef.IsNull())
 	{
@@ -506,6 +539,7 @@ void FPrimaryAssetTypeData::RemoveAsset(FName AssetName, TMap<FSoftObjectPath, F
 		{
 			InOutReverseMap.Remove(OldAssetRef);
 		}
+		ARLookupPathOverrides.Remove(AssetName);
 	}
 	Info.NumberOfAssets = AssetMap.Num();
 }
@@ -522,6 +556,7 @@ void FPrimaryAssetTypeData::RemoveAssets(TConstArrayView<FName> AssetNames, TMap
 			{
 				InOutReverseMap.Remove(OldAssetRef);
 			}
+			ARLookupPathOverrides.Remove(AssetName);
 		}
 	}
 	Info.NumberOfAssets = AssetMap.Num();
@@ -540,12 +575,26 @@ void FPrimaryAssetTypeData::ResetAssets(TMap<FSoftObjectPath, FPrimaryAssetId>& 
 		}
 	}
 	AssetMap.Reset();
+	ARLookupPathOverrides.Reset();
 	Info.NumberOfAssets = 0;
 }
 
 void FPrimaryAssetTypeData::ShrinkAssets()
 {
 	AssetMap.Shrink();
+	ARLookupPathOverrides.Shrink();
+}
+
+const FSoftObjectPath& FPrimaryAssetTypeData::GetARLookupPath(FName AssetName, const FPrimaryAssetData& AssetData) const
+{
+	if (!ARLookupPathOverrides.IsEmpty())
+	{
+		if (const FSoftObjectPath* Override = ARLookupPathOverrides.Find(AssetName))
+		{
+			return *Override;
+		}
+	}
+	return AssetData.AssetPtr.ToSoftObjectPath();
 }
 
 /** Version of rules with cached data */
@@ -2028,11 +2077,32 @@ FPrimaryAssetRules UAssetManager::GetPrimaryAssetRules(FPrimaryAssetId PrimaryAs
 
 bool UAssetManager::GetPrimaryAssetData(const FPrimaryAssetId& PrimaryAssetId, FAssetData& AssetData) const
 {
-	const FPrimaryAssetData* NameData = GetNameData(PrimaryAssetId);
+	// Same lookup as GetNameData, but the lookup path also needs the type data and the redirected name
+	auto FindAsset = [this](const FPrimaryAssetId& AssetId, const FPrimaryAssetTypeData*& OutTypeData) -> const FPrimaryAssetData*
+	{
+		if (const TSharedRef<FPrimaryAssetTypeData>* FoundType = AssetTypeMap.Find(AssetId.PrimaryAssetType))
+		{
+			OutTypeData = &FoundType->Get();
+			return OutTypeData->GetAssets().Find(AssetId.PrimaryAssetName);
+		}
+		return nullptr;
+	};
+
+	FPrimaryAssetId FoundId = PrimaryAssetId;
+	const FPrimaryAssetTypeData* TypeData = nullptr;
+	const FPrimaryAssetData* NameData = FindAsset(FoundId, TypeData);
+	if (!NameData)
+	{
+		FoundId = GetRedirectedPrimaryAssetId(PrimaryAssetId);
+		if (FoundId.IsValid())
+		{
+			NameData = FindAsset(FoundId, TypeData);
+		}
+	}
 
 	if (NameData)
 	{
-		FAssetData CachedAssetData = GetAssetRegistry().GetAssetByObjectPath(NameData->GetARLookupPath(), bIncludeOnlyOnDiskAssets);
+		FAssetData CachedAssetData = GetAssetRegistry().GetAssetByObjectPath(TypeData->GetARLookupPath(FoundId.PrimaryAssetName, *NameData), bIncludeOnlyOnDiskAssets);
 
 		if (CachedAssetData.IsValid())
 		{
@@ -2055,7 +2125,7 @@ bool UAssetManager::GetPrimaryAssetDataList(FPrimaryAssetType PrimaryAssetType, 
 
 		for (const TPair<FName, FPrimaryAssetData>& Pair : TypeData.GetAssets())
 		{
-			FAssetData CachedAssetData = Registry.GetAssetByObjectPath(Pair.Value.GetARLookupPath(), bIncludeOnlyOnDiskAssets);
+			FAssetData CachedAssetData = Registry.GetAssetByObjectPath(TypeData.GetARLookupPath(Pair.Key, Pair.Value), bIncludeOnlyOnDiskAssets);
 
 			if (CachedAssetData.IsValid())
 			{
