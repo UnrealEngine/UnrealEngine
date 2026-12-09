@@ -575,9 +575,9 @@ namespace EpicGames.UHT.Utils
 			{
 				fileNames = knownFiles;
 			}
-			else if (Directory.Exists(outputDirectory))
+			else if (DirectoryEnumerator.Enumerate(outputDirectory) is { } entries)
 			{
-				fileNames = Directory.EnumerateFiles(outputDirectory).Select(Path.GetFileName)!;
+				fileNames = entries.Where(k => (k.Attributes & FileAttributes.Directory) == 0).Select(k => k.Name);
 			}
 			else
 			{
