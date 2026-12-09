@@ -5,6 +5,7 @@
 #if WITH_GRDK
 #include "GDKHandleTracker.h"
 #include "HAL/Platform.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h" 
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
@@ -18,7 +19,6 @@ THIRD_PARTY_INCLUDES_START
 #include <XGameRuntimeInit.h>
 #include <XError.h>
 #include <XGameErr.h>
-#include <appmodel.h>
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 
@@ -215,46 +215,12 @@ static FAnsiString MakeInlineMSGameConfig(const TCHAR* ConfigSectionName )
 
 
 #if WITH_GRDK_DEV_RUNTIME_INIT
-static bool IsPackagedProcess()
-{
-	// editor will never be packaged 
-#if WITH_EDITOR
-	return false;
-#else
-
-	// get the kernel
-	HMODULE hModule = ::GetModuleHandleW(TEXT("kernel32.dll"));
-	if (hModule == nullptr)
-	{
-		return false;
-	}
-
-	// look up the GetCurrentPackageId function
-PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS	// unsafe conversion from 'type of expression' to 'type required'
-	typedef LONG(WINAPI *GetCurrentPackageIdProc)(UINT32*, BYTE*);
-	GetCurrentPackageIdProc fnGetCurrentPackageId = (GetCurrentPackageIdProc)::GetProcAddress(hModule, "GetCurrentPackageId");
-PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
-
-	if (fnGetCurrentPackageId == nullptr)
-	{
-		return false;
-	}
-
-	UINT32 BufferLength = 0;
-	return fnGetCurrentPackageId(&BufferLength, nullptr) != APPMODEL_ERROR_NO_PACKAGE;
-#endif  //WITH_EDITOR
-}
-#endif // WITH_GRDK_DEV_RUNTIME_INIT
-
-
-
-#if WITH_GRDK_DEV_RUNTIME_INIT
 static HRESULT InitXGameRuntimeForDevelopment(const TCHAR* ConfigIniSection)
 {
 	HRESULT hResult = E_FAIL;
 
 	// early out if this is a packaged build because debugging assistance is not required
-	if (IsPackagedProcess())
+	if (FPlatformMisc::IsPackagedProcess())
 	{
 		UE_LOGF(LogGDK, Display, "Debugging packaged build");
 		return E_FAIL;

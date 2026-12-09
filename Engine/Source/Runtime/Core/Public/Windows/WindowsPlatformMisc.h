@@ -267,6 +267,14 @@ struct FWindowsPlatformMisc
 	 */
 	static CORE_API const FWineHostInfo* GetWineHostInfo();
 
+	/**
+	 * Determines if this is a packaged process, for example an installed MSIXVC package or a registered loose layout.
+	 * This will also be true if this is a child process of a packaged process.
+	 *
+	 * @return	Returns true if the process has package identity. The result is cached.
+	 */
+	static CORE_API bool IsPackagedProcess();
+
 #if !UE_BUILD_SHIPPING
 	static CORE_API void PromptForRemoteDebugging(bool bIsEnsure);
 #endif	//#if !UE_BUILD_SHIPPING

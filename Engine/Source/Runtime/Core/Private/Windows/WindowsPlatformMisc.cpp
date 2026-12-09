@@ -73,6 +73,7 @@ THIRD_PARTY_INCLUDES_START
 	#include <IPHlpApi.h>
 	#include <VersionHelpers.h>
 	#include <netlistmgr.h>
+	#include <appmodel.h>
 #include "Windows/AllowWindowsPlatformAtomics.h"
 	#include <comdef.h>
 	#include <Wbemidl.h>
@@ -2794,6 +2795,36 @@ const FWineHostInfo* FWindowsPlatformMisc::GetWineHostInfo()
 	}();
 
 	return WineHostInfo;
+}
+
+bool FWindowsPlatformMisc::IsPackagedProcess()
+{
+#if WITH_EDITOR
+	// the editor is never packaged, even when it inherits identity from a packaged parent process
+	return false;
+#else
+	static const bool bIsPackagedProcess = []()
+	{
+		// a null buffer only reports the size needed, which fails with APPMODEL_ERROR_NO_PACKAGE when there is no identity
+		UINT32 BufferLength = 0;
+		if (::GetCurrentPackageFullName(&BufferLength, nullptr) != ERROR_INSUFFICIENT_BUFFER)
+		{
+			return false;
+		}
+
+		TArray<WCHAR> PackageFullName;
+		PackageFullName.SetNumZeroed(BufferLength);
+		if (::GetCurrentPackageFullName(&BufferLength, PackageFullName.GetData()) != ERROR_SUCCESS)
+		{
+			return false;
+		}
+
+		UE_LOGF(LogWindows, Log, "Package identity: %ls", PackageFullName.GetData());
+		return true;
+	}();
+
+	return bIsPackagedProcess;
+#endif //WITH_EDITOR
 }
 
 bool FWindowsPlatformMisc::IsValidAbsolutePathFormat(const FString& Path)

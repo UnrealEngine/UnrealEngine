@@ -4,16 +4,11 @@
 #include "Interfaces/IPluginManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/Platform.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CommandLine.h"
 #include "Logging/LogCategory.h"
-
-THIRD_PARTY_INCLUDES_START
-#include "Microsoft/AllowMicrosoftPlatformTypes.h"
-#include <appmodel.h>
-#include "Microsoft/HideMicrosoftPlatformTypes.h"
-THIRD_PARTY_INCLUDES_END
 
 
 /*
@@ -69,7 +64,7 @@ public:
 		if (!bForceNoOSSGDK)
 		{
 			const bool bForceOSSGDK = FParse::Param(FCommandLine::Get(), TEXT("ForceOSSGDK"));
-			if (bForceOSSGDK || IsPackagedProcess())
+			if (bForceOSSGDK || FPlatformMisc::IsPackagedProcess())
 			{
 				bHasModifiedConfiguration = TryModifyConfiguration();
 
@@ -162,55 +157,6 @@ private:
 
 		UE_CLOGF(NumConfigs < ConfigFiles.Num(), MSGameOSSSelector, Warning, "Only loaded %d/%d ini files from %ls", NumConfigs, ConfigFiles.Num(), *ConfigDir);
 		return NumConfigs;
-	}
-
-
-	// Determines if we are an installed msixvc package without using the GDK runtime
-	// (copy/paste of the function in the MSGameStore module, but don't want to pull that 
-	// module in automically because it modifies the staging process)
-	bool IsPackagedProcess() const
-	{
-		// editor will never be packaged 
-#if WITH_EDITOR
-		return false;
-#else
-
-		// get the kernel
-		HMODULE hModule = ::GetModuleHandleW(TEXT("kernel32.dll"));
-		if (hModule == nullptr)
-		{
-			return false;
-		}
-
-		// look up the GetCurrentPackageFullName function
-PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS	// unsafe conversion from 'type of expression' to 'type required'
-		typedef LONG(WINAPI *GetCurrentPackageFullNameProc)(UINT32*, PWSTR);
-		GetCurrentPackageFullNameProc fnGetCurrentPackageFullName = (GetCurrentPackageFullNameProc)::GetProcAddress(hModule, "GetCurrentPackageFullName");
-PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
-
-		if (fnGetCurrentPackageFullName == nullptr)
-		{
-			return false;
-		}
-
-		// request buffer size
-		UINT32 BufferLength = 0;
-		LONG Result = fnGetCurrentPackageFullName(&BufferLength, nullptr);
-		if (Result != ERROR_INSUFFICIENT_BUFFER)
-		{
-			return false;
-		}
-
-		// prepare a buffer and get the package full name
-		TUniquePtr<WCHAR[]> Buffer = MakeUnique<WCHAR[]>(BufferLength);
-		Result = fnGetCurrentPackageFullName(&BufferLength, Buffer.Get());
-		if (Result != ERROR_SUCCESS)
-		{
-			return false;
-		}
-
-		return true;
-#endif //WITH_EDITOR
 	}
 
 
