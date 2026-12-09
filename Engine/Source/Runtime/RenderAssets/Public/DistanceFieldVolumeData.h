@@ -16,7 +16,7 @@
 
 class UObject;
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 // Change DDC key when modifying these (or any DF encoding logic)
 namespace DistanceField

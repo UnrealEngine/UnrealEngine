@@ -18,7 +18,7 @@
 
 #include <atomic>
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 class FMeshCardsBuildData;
 
