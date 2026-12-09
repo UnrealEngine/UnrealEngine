@@ -1693,6 +1693,46 @@ consteval bool HasRisingOffsets(const std::array<FMemberPlacement, N>& Members)
 	return true;
 }
 
+namespace Private
+{
+
+template<class Serializer>
+inline constexpr auto MemberMetadata = []<uint16... Is>(TIntegerSequence<uint16, Is...>)
+{
+	return std::array{ Serializer::template TMemberAt<Is + TMemberwiseBase<Serializer>::bHasSuper>::Metadata_... };
+}(MakeMemberIndexSequence<TMemberwiseBase<Serializer>::NumNamed>{});
+
+template<class Serializer>
+consteval bool HasNonDefaultMetadata()
+{
+	if constexpr (TMemberwiseBase<Serializer>::NumNamed > 0)
+	{
+		for (const auto& Value : MemberMetadata<Serializer>)
+		{
+			if (Value != std::decay_t<decltype(Value)>{})
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+template<class Serializer>
+FMemberMetadataSpec GetMemberMetadata()
+{
+	if constexpr (HasNonDefaultMetadata<Serializer>())
+	{
+		return MakeMemberMetadata(MakeConstArrayView(MemberMetadata<Serializer>.data(), static_cast<int32>(MemberMetadata<Serializer>.size())));
+	}
+	else
+	{
+		return {};
+	}
+}
+
+} // namespace Private
+
 // Own members of an interlaced binding in member order
 struct FInterlacedMembers
 {
@@ -1700,6 +1740,7 @@ struct FInterlacedMembers
 	TConstArrayView<FMemberSpec>			Specs;
 	TConstArrayView<FInnerStruct>			LoweredInners;
 	TConstArrayView<FInterlacedSection>		Sections;
+	FMemberMetadataSpec						Metadata;
 };
 
 // Declare a sparse struct that interlaces sections of own members with the named members of a schema binding
@@ -1776,7 +1817,8 @@ struct TInterlacedMemberwiseBinding final : TMemberwiseBinding<Serializer>
 		const FInterlacedMembers Own = {	MakeArrayView(this->MemberIds.data(), Super::NumNamed),
 											MakeArrayView(Spec.Members.data(), Super::NumNamed),
 											Spec.LoweredInners,
-											MakeArrayView(Layout.Sections.data(), NumSections) };
+											MakeArrayView(Layout.Sections.data(), NumSections),
+											Private::GetMemberMetadata<Serializer>() };
 		return DeclareInterlaced(InSchema, SchemaDecl, Own, MakeArrayView(SchemaEnds.data(), NumSections), /* out */ OutLoweredInners, Debug);
 	}
 
@@ -1987,7 +2029,13 @@ FBindId BindMemberwise(TOptional<Binding>& Out)
 	Binding& Instance = Out.Emplace(Spec);
 
 	const FSplitStructId Id = IndexBindingId<Ids, typename Binding::Type, Serializer>();
-	const FStructSpec Decl = { Id.DeclId, Spec.Super, Spec.Version, Binding::Occupancy, MakeArrayView(Instance.MemberIds.data(), Binding::NumNamed), MakeArrayView(Spec.Members.data(), Binding::NumNamed) };
+	const FStructSpec Decl = {	Id.DeclId,
+								Spec.Super,
+								Spec.Version,
+								Binding::Occupancy,
+								MakeArrayView(Instance.MemberIds.data(), Binding::NumNamed),
+								MakeArrayView(Spec.Members.data(), Binding::NumNamed),
+								Private::GetMemberMetadata<Serializer>() };
 	Runtime::GetCustoms().BindStruct(Id.BindId, Instance, Decl, Spec.LoweredInners);
 
 	if constexpr (bBindDefault)

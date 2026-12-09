@@ -1759,6 +1759,7 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 	{ \
 		static constexpr char Name_[] = #M; \
 		static constexpr auto Pointer_ = &this_t::M; \
+		static constexpr uint8 Metadata_ = 0; \
 	}; \
 	NESS_TEST_INDEX_MEMBER(M)
 
@@ -1767,6 +1768,7 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 	{ \
 		static constexpr char Name_[] = #M; \
 		static constexpr auto Pointer_ = &this_t::M; \
+		static constexpr uint8 Metadata_ = 0; \
 	}; \
 	NESS_TEST_INDEX_MEMBER(M)
 
@@ -1775,6 +1777,7 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 	{ \
 		static constexpr char Name_[] = #M; \
 		static constexpr auto Pointer_ = &this_t::M; \
+		static constexpr uint8 Metadata_ = 0; \
 	}; \
 	NESS_TEST_INDEX_MEMBER(M)
 
@@ -1782,6 +1785,7 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 	struct M : TSpecialMember<__VA_ARGS__> \
 	{ \
 		static constexpr char Name_[] = #M; \
+		static constexpr uint8 Metadata_ = 0; \
 	}; \
 	NESS_TEST_INDEX_MEMBER(M)
 
@@ -1811,7 +1815,14 @@ struct TScopedMemberwiseBinding
 	: Id(IndexStruct<FIds, typename Binding::Type>())
 	, Instance(Spec)
 	{
-		FStructSpec Decl = { Id.DeclId, Spec.Super, Spec.Version, Binding::Occupancy, MakeArrayView(Instance.MemberIds.data(), Binding::NumNamed), MakeArrayView(Spec.Members.data(), Binding::NumNamed) };
+		FStructSpec Decl = {	Id.DeclId,
+								Spec.Super,
+								Spec.Version,
+								Binding::Occupancy,
+								MakeArrayView(Instance.MemberIds.data(),
+								Binding::NumNamed),
+								MakeArrayView(Spec.Members.data(), Binding::NumNamed),
+								Private::GetMemberMetadata<typename Binding::SerializerType>() };
 		GCustoms.BindStruct(Id.BindId, Instance, Decl, Spec.LoweredInners);
 
 		// Sparse bindings always register a default instance, like BindMemberwise() and reflected types do
@@ -2087,6 +2098,77 @@ NESS_TEST_BEGIN_MEMBERS(FSparseTop, FNoState, FNoState)
 	NESS_TEST_MEMBER(G)
 NESS_TEST_END_MEMBERS()
 };
+
+#define NESS_TEST_FLAGGED_MEMBER(M, METADATA) \
+	struct M : TRegularMember<decltype(this_t::M), FRuntime> \
+	{ \
+		static constexpr char Name_[] = #M; \
+		static constexpr auto Pointer_ = &this_t::M; \
+		static constexpr uint8 Metadata_ = METADATA; \
+	}; \
+	NESS_TEST_INDEX_MEMBER(M)
+
+struct FFlaggedSparse
+{
+	int32 A = 0;
+	int32 B = 0;
+	int32 C = 0;
+};
+NESS_NAME_STRUCT(Ness::Test, FFlaggedSparse);
+
+struct FFlaggedDense
+{
+	int32 A = 0;
+	int32 B = 0;
+};
+NESS_NAME_STRUCT(Ness::Test, FFlaggedDense);
+
+struct FUnflaggedSparse
+{
+	int32 A = 0;
+	int32 B = 0;
+};
+NESS_NAME_STRUCT(Ness::Test, FUnflaggedSparse);
+
+struct FFlaggedSparseSerializer
+{
+NESS_TEST_BEGIN_MEMBERS(FFlaggedSparse, FNoState, FNoState)
+	NESS_TEST_FLAGGED_MEMBER(A, 0)
+	NESS_TEST_FLAGGED_MEMBER(B, 1)
+	NESS_TEST_FLAGGED_MEMBER(C, 2)
+NESS_TEST_END_MEMBERS()
+};
+
+struct FFlaggedDenseSerializer
+{
+NESS_TEST_BEGIN_MEMBERS(FFlaggedDense, FNoState, FNoState)
+	NESS_TEST_FLAGGED_MEMBER(A, 0)
+	NESS_TEST_FLAGGED_MEMBER(B, 1)
+NESS_TEST_END_MEMBERS()
+};
+
+struct FUnflaggedSparseSerializer
+{
+NESS_TEST_BEGIN_MEMBERS(FUnflaggedSparse, FNoState, FNoState)
+	NESS_TEST_FLAGGED_MEMBER(A, 0)
+	NESS_TEST_FLAGGED_MEMBER(B, 0)
+NESS_TEST_END_MEMBERS()
+};
+
+#undef NESS_TEST_FLAGGED_MEMBER
+
+template<class Binding>
+static TArray<uint8> GetDeclaredMetadata()
+{
+	TOptional<Binding> Instance;
+	const FBindId Id = BindMemberwise<Binding, FDefaultRuntime, false>(Instance);
+	const FStructDeclaration* Declaration = GCustoms.FindDeclaration(Id);
+	check(Declaration);
+	const TConstArrayView<uint8> Metadata = Declaration->GetMetadata<uint8>();
+	TArray<uint8> Out(Metadata.GetData(), Metadata.Num());
+	GCustoms.DropStruct(Id);
+	return Out;
+}
 
 static FSparseTop MakeSparseTop(int32 A, int32 C, int32 G)
 {
@@ -2376,6 +2458,15 @@ TEST_CASE_NAMED(FNessMemberwiseTest, "System::Core::Serialization::Ness::Memberw
 		GCustoms.DropStruct(DerivedId);
 	}
 
+	SECTION("MemberwiseMetadata")
+	{
+		const uint8 ExpectedSparse[] = { 0, 1, 2 };
+		const uint8 ExpectedDense[] = { 0, 1 };
+		CHECK(Algo::Compare(GetDeclaredMetadata<TSparseMemberwiseBinding<FFlaggedSparseSerializer>>(), ExpectedSparse));
+		CHECK(Algo::Compare(GetDeclaredMetadata<TDenseMemberwiseBinding<FFlaggedDenseSerializer>>(), ExpectedDense));
+		CHECK(GetDeclaredMetadata<TSparseMemberwiseBinding<FUnflaggedSparseSerializer>>().IsEmpty());
+	}
+
 	SECTION("MemberwiseRangeItemDefaults")
 	{
 		TScopedDefaultStructBinding<FSparseBase> Base;
@@ -2478,7 +2569,7 @@ struct FInterlacedResult
 };
 
 template<typename T>
-static FInterlacedResult DeclareInterlacedHost(TConstArrayView<T> SchemaMetadata)
+static FInterlacedResult DeclareInterlacedHost(TConstArrayView<T> SchemaMetadata, TConstArrayView<T> OwnMetadata = {})
 {
 	const FDualStructId Id = IndexStruct<FIds, FInterlacedHost>();
 	FMemberId Names[] = { FIds::IndexMember("A"), FIds::IndexMember("B"), FIds::IndexMember("C") };
@@ -2505,7 +2596,7 @@ static FInterlacedResult DeclareInterlacedHost(TConstArrayView<T> SchemaMetadata
 
 	FInterlacedResult Out;
 	InnerStructArray LoweredInners;
-	Out.Declaration = DeclareInterlaced(*Schema, *SchemaDecl, {OwnNames, OwnSpecs, {}, Sections}, Out.SchemaEnds, LoweredInners, GDebug);
+	Out.Declaration = DeclareInterlaced(*Schema, *SchemaDecl, {OwnNames, OwnSpecs, {}, Sections, MakeMemberMetadata(OwnMetadata)}, Out.SchemaEnds, LoweredInners, GDebug);
 	Out.NumLoweredInners = LoweredInners.Num();
 
 	GSchemas.DropStruct(Id);
@@ -2566,6 +2657,26 @@ TEST_CASE_NAMED(FNessInterlacedTest, "System::Core::Serialization::Ness::Interla
 		CHECK(IsAligned(Result.Declaration->GetMetadata<FWideMetadata>().GetData(), alignof(FWideMetadata)));
 		CHECK(Algo::Compare(Result.Declaration->GetMetadata<FWideMetadata>(), Expected));
 		CHECK(reinterpret_cast<const uint8*>(Result.Declaration->GetMetadata<FWideMetadata>().end()) == GetEnd(Result.Declaration));
+	}
+
+	SECTION("OwnMetadata")
+	{
+		const uint8 OwnMetadata[] = { 7, 8, 9 };
+		const uint8 Expected[] = { 0, 7, 0, 8, 0, 9 };
+		const FInterlacedResult Result = DeclareInterlacedHost<uint8>({}, OwnMetadata);
+		CheckLayout(Result);
+		CHECK(Result.Declaration->MemberMetadataSize == 1);
+		CHECK(Algo::Compare(Result.Declaration->GetMetadata<uint8>(), Expected));
+	}
+
+	SECTION("SchemaAndOwnMetadata")
+	{
+		const uint16 SchemaMetadata[] = { 0x1111, 0x2222, 0x3333 };
+		const uint16 OwnMetadata[] = { 7, 8, 9 };
+		const uint16 Expected[] = { 0x1111, 7, 0x2222, 8, 0x3333, 9 };
+		const FInterlacedResult Result = DeclareInterlacedHost<uint16>(SchemaMetadata, OwnMetadata);
+		CheckLayout(Result);
+		CHECK(Algo::Compare(Result.Declaration->GetMetadata<uint16>(), Expected));
 	}
 }
 

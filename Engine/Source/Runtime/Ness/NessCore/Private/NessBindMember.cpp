@@ -107,14 +107,32 @@ FStructDeclarationPtr DeclareInterlaced(
 		OutSchemaEnds[Idx] = SchemaEnd;
 	}
 
+	// Either side may lack metadata, members of that side get zeroed metadata when the other side has some
+	const uint8* SchemaMetadata = SchemaDecl.HasMetadata() ? GetMetadataPtr(SchemaDecl) : nullptr;
+	const uint8* OwnMetadata = Own.Metadata.Data.IsEmpty() ? nullptr : static_cast<const uint8*>(Own.Metadata.Data.GetData());
+	check(!OwnMetadata || Own.Metadata.Data.GetSize() == Own.Names.Num() * Own.Metadata.MemberSize);
+	check(!OwnMetadata || !SchemaMetadata || (Own.Metadata.MemberSize == SchemaDecl.MemberMetadataSize && Own.Metadata.MemberAlignment == SchemaDecl.MemberMetadataAlignment));
+	const uint8 MetadataSize = SchemaMetadata ? SchemaDecl.MemberMetadataSize : OwnMetadata ? Own.Metadata.MemberSize : 0;
+	const ELeafWidth MetadataAlignment = SchemaMetadata ? SchemaDecl.MemberMetadataAlignment : Own.Metadata.MemberAlignment;
+
 	TArray<FMemberId, TInlineAllocator<64>> Names;
 	TArray<FMemberSpec, TInlineAllocator<64>> Specs;
 	TArray<uint8, TInlineAllocator<64>> Metadata;
-	const uint8 MetadataSize = SchemaDecl.MemberMetadataSize;
-	const uint8* SchemaMetadata = GetMetadataPtr(SchemaDecl);
 	Names.Reserve(NumSchemaNames + Own.Names.Num());
 	Specs.Reserve(NumSchemaNames + Own.Names.Num());
 	Metadata.Reserve((NumSchemaNames + Own.Names.Num()) * MetadataSize);
+
+	auto AddMetadata = [&Metadata, MetadataSize](const uint8* Src, int32 Idx)
+	{
+		if (Src)
+		{
+			Metadata.Append(Src + Idx * MetadataSize, MetadataSize);
+		}
+		else
+		{
+			Metadata.AddZeroed(MetadataSize); // no-op when MetadataSize is 0
+		}
+	};
 
 	FNamedMemberVisitor BindIt(Schema, SchemaNames);
 	FDeclarationVisitor DeclIt(SchemaDecl);
@@ -126,7 +144,7 @@ FStructDeclarationPtr DeclareInterlaced(
 			const FDeepMemberType Declared = DeclIt.GrabMember();
 			Names.Add(Name);
 			Specs.Emplace(Declared.Type, Declared.GetInnerRangeTypes(), Declared.InnermostId);
-			Metadata.Append(SchemaMetadata + BindIt.GetNamedIndex() * MetadataSize, MetadataSize);
+			AddMetadata(SchemaMetadata, BindIt.GetNamedIndex());
 
 			// Custom bindings must list their lowered inner structs, schema bindings hold bind ids instead
 			FOptionalBindId InnerBindId;
@@ -167,7 +185,7 @@ FStructDeclarationPtr DeclareInterlaced(
 			const FMemberId Name = Own.Names[OwnIdx];
 			Names.Add(Name);
 			Specs.Add(Own.Specs[OwnIdx]);
-			Metadata.AddZeroed(MetadataSize);
+			AddMetadata(OwnMetadata, OwnIdx);
 			for (; OwnInnerIdx < Own.LoweredInners.Num() && Own.LoweredInners[OwnInnerIdx].Name == Name; ++OwnInnerIdx)
 			{
 				OutLoweredInners.Add(Own.LoweredInners[OwnInnerIdx]);
@@ -178,7 +196,7 @@ FStructDeclarationPtr DeclareInterlaced(
 	check(OwnIdx == Own.Names.Num());
 	check(OwnInnerIdx == Own.LoweredInners.Num());
 
-	return Declare({SchemaDecl.Id, SchemaDecl.Super, SchemaDecl.Version, EMemberPresence::AllowSparse, Names, Specs, {MakeMemoryView(Metadata), MetadataSize, SchemaDecl.MemberMetadataAlignment}});
+	return Declare({SchemaDecl.Id, SchemaDecl.Super, SchemaDecl.Version, EMemberPresence::AllowSparse, Names, Specs, {MakeMemoryView(Metadata), MetadataSize, MetadataAlignment}});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

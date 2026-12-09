@@ -10,7 +10,6 @@
 #include "NessRegisterUE.h"
 #include "NessUObjectRuntime.h"
 #include "HAL/PreprocessorHelpers.h"
-#include "UObject/ObjectMacros.h" // EPropertyFlags
 
 #define UE_API NESSUOBJECT_API
 namespace Ness::UE
@@ -73,8 +72,8 @@ using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
 // Range members take TOutRange<T> / TInRange<T> instead. Members of the same type can share an overload that takes FAnyMember as tag.
 // Custom and synthetic members bypass range bindings but can use them via TOutRange::SaveVia() / TInRange::LoadVia(), e.g. SaveString() / LoadString().
 //
-// Every member macro except UE_NESS_SUPER_MEMBER has a _WITH variant that takes a final EPropertyFlags parameter, e.g. UE_NESS_MEMBER_WITH(M, CPF_Transient)
-// or UE_NESS_BITFIELD_BOOL_AT_WITH(M, Offset, CPF_Transient | CPF_DuplicateTransient). Other members get CPF_None.
+// Every member macro except UE_NESS_SUPER_MEMBER has a _WITH variant that takes a final EMemberFlags parameter, e.g. UE_NESS_MEMBER_WITH(M, EMemberFlags::Transient)
+// or UE_NESS_BITFIELD_BOOL_AT_WITH(M, Offset, EMemberFlags::Transient | EMemberFlags::DuplicateTransient). Other members get EMemberFlags::None.
 //
 // UE_NESS_BEGIN_MEMBERS(S)									Begin listing members of S
 // UE_NESS_BEGIN_MEMBERS_WITH(S, SaveState, LoadState)		Same, with state passed between save / load hooks via FSaveScope / FLoadScope
@@ -88,7 +87,7 @@ using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
 //   UE_NESS_SYNTHETIC_MEMBER_AT(Name, Offset, T)			Synthetic member placed at a byte offset, only for UE_NESS_BIND_EXTRA
 //   UE_NESS_BITFIELD_MEMBER_AT(M, Offset)					Bitfield member placed at a byte offset, only for UE_NESS_BIND_EXTRA
 //   UE_NESS_BITFIELD_BOOL_AT(M, Offset)					Bitfield bool placed at a byte offset, only for UE_NESS_BIND_EXTRA
-//   UE_NESS_EDITOR_...										Same as above for WITH_EDITORONLY_DATA members, omitted in other builds and flagged CPF_EditorOnly
+//   UE_NESS_EDITOR_...										Same as above for WITH_EDITORONLY_DATA members, omitted in other builds and flagged EMemberFlags::EditorOnly
 // UE_NESS_END_MEMBERS()									End listing members
 // UE_NESS_LIST_MEMBERS(S, Members...)						Shorthand for UE_NESS_BEGIN_MEMBERS(S) UE_NESS_MEMBER(M)... UE_NESS_END_MEMBERS()
 //
@@ -155,9 +154,8 @@ using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Member macro implementation
 
-// Only CPF_EditorOnly in Flags_ is used for now
 #define _UE_NESS_INDEX_MEMBER(M)			static M MemberAt(::Ness::TMemberIndex<__COUNTER__ - kBaseCount>);
-#define _UE_NESS_NAME_MEMBER(M, FLAGS)		static constexpr char Name_[] = #M; static constexpr ::EPropertyFlags Flags_ = FLAGS;
+#define _UE_NESS_NAME_MEMBER(M, FLAGS)		static constexpr char Name_[] = #M; static constexpr ::Ness::UE::EMemberFlags Metadata_ = FLAGS;
 #define _UE_NESS_POINT_MEMBER(M)			static constexpr auto Pointer_ = &this_t::M; static constexpr ::int64 Offset_ = offsetof(this_t, M); static constexpr ::int64 Size_ = std::is_empty_v<decltype(this_t::M)> ? 0 : sizeof(this_t::M); // -V568
 #define _UE_NESS_PLACE_MEMBER(OFFSET)		static constexpr ::int64 Offset_ = OFFSET;
 #define _UE_NESS_LIST_MEMBER(N, NS, S, M)	UE_NESS_MEMBER(M)
@@ -199,15 +197,15 @@ using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
 #define UE_NESS_BITFIELD_MEMBER_AT_WITH(M, OFFSET, FLAGS)				_UE_NESS_BITFIELD_MEMBER(M, decltype(this_t::M), _UE_NESS_PLACE_MEMBER(OFFSET), FLAGS)
 #define UE_NESS_BITFIELD_BOOL_AT_WITH(M, OFFSET, FLAGS)					_UE_NESS_BITFIELD_MEMBER(M, bool, _UE_NESS_PLACE_MEMBER(OFFSET), FLAGS)
 
-#define UE_NESS_MEMBER(M)												UE_NESS_MEMBER_WITH(M, ::CPF_None)
-#define UE_NESS_RETYPED_MEMBER(M, T)									UE_NESS_RETYPED_MEMBER_WITH(M, T, ::CPF_None)
-#define UE_NESS_CUSTOM_MEMBER(M, T)										UE_NESS_CUSTOM_MEMBER_WITH(M, T, ::CPF_None)
-#define UE_NESS_SYNTHETIC_MEMBER(M, T)									UE_NESS_SYNTHETIC_MEMBER_WITH(M, T, ::CPF_None)
-#define UE_NESS_BITFIELD_MEMBER(M)										UE_NESS_BITFIELD_MEMBER_WITH(M, ::CPF_None)
-#define UE_NESS_BITFIELD_BOOL(M)										UE_NESS_BITFIELD_BOOL_WITH(M, ::CPF_None)
-#define UE_NESS_SYNTHETIC_MEMBER_AT(M, OFFSET, T)						UE_NESS_SYNTHETIC_MEMBER_AT_WITH(M, OFFSET, T, ::CPF_None)
-#define UE_NESS_BITFIELD_MEMBER_AT(M, OFFSET)							UE_NESS_BITFIELD_MEMBER_AT_WITH(M, OFFSET, ::CPF_None)
-#define UE_NESS_BITFIELD_BOOL_AT(M, OFFSET)								UE_NESS_BITFIELD_BOOL_AT_WITH(M, OFFSET, ::CPF_None)
+#define UE_NESS_MEMBER(M)												UE_NESS_MEMBER_WITH(M, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_RETYPED_MEMBER(M, T)									UE_NESS_RETYPED_MEMBER_WITH(M, T, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_CUSTOM_MEMBER(M, T)										UE_NESS_CUSTOM_MEMBER_WITH(M, T, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_SYNTHETIC_MEMBER(M, T)									UE_NESS_SYNTHETIC_MEMBER_WITH(M, T, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_BITFIELD_MEMBER(M)										UE_NESS_BITFIELD_MEMBER_WITH(M, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_BITFIELD_BOOL(M)										UE_NESS_BITFIELD_BOOL_WITH(M, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_SYNTHETIC_MEMBER_AT(M, OFFSET, T)						UE_NESS_SYNTHETIC_MEMBER_AT_WITH(M, OFFSET, T, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_BITFIELD_MEMBER_AT(M, OFFSET)							UE_NESS_BITFIELD_MEMBER_AT_WITH(M, OFFSET, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_BITFIELD_BOOL_AT(M, OFFSET)								UE_NESS_BITFIELD_BOOL_AT_WITH(M, OFFSET, ::Ness::UE::EMemberFlags::None)
 #define UE_NESS_END_MEMBERS()											static constexpr uint16 kMemberCount = __COUNTER__ - kBaseCount; template <uint16 I> using TMemberAt = decltype(MemberAt(::Ness::TMemberIndex<I>{}));
 
 #define UE_NESS_LIST_MEMBERS(S, ...)									_UE_NESS_LIST_MEMBERS(_NESS_NUM_ARGS(__VA_ARGS__), S, __VA_ARGS__)
@@ -218,15 +216,15 @@ using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
 #define UE_NESS_CONSTRUCT_DEFAULT_WITH(...)								static void ConstructDefault(void* Dst) { ::new (Dst) this_t(__VA_ARGS__); }
 
 #if WITH_EDITORONLY_DATA
-#define UE_NESS_EDITOR_MEMBER_WITH(M, FLAGS)							UE_NESS_MEMBER_WITH(M, (FLAGS) | ::CPF_EditorOnly)
-#define UE_NESS_EDITOR_RETYPED_MEMBER_WITH(M, T, FLAGS)					UE_NESS_RETYPED_MEMBER_WITH(M, T, (FLAGS) | ::CPF_EditorOnly)
-#define UE_NESS_EDITOR_CUSTOM_MEMBER_WITH(M, T, FLAGS)					UE_NESS_CUSTOM_MEMBER_WITH(M, T, (FLAGS) | ::CPF_EditorOnly)
-#define UE_NESS_EDITOR_SYNTHETIC_MEMBER_WITH(M, T, FLAGS)				UE_NESS_SYNTHETIC_MEMBER_WITH(M, T, (FLAGS) | ::CPF_EditorOnly)
-#define UE_NESS_EDITOR_BITFIELD_MEMBER_WITH(M, FLAGS)					UE_NESS_BITFIELD_MEMBER_WITH(M, (FLAGS) | ::CPF_EditorOnly)
-#define UE_NESS_EDITOR_BITFIELD_BOOL_WITH(M, FLAGS)						UE_NESS_BITFIELD_BOOL_WITH(M, (FLAGS) | ::CPF_EditorOnly)
-#define UE_NESS_EDITOR_SYNTHETIC_MEMBER_AT_WITH(M, OFFSET, T, FLAGS)	UE_NESS_SYNTHETIC_MEMBER_AT_WITH(M, OFFSET, T, (FLAGS) | ::CPF_EditorOnly)
-#define UE_NESS_EDITOR_BITFIELD_MEMBER_AT_WITH(M, OFFSET, FLAGS)		UE_NESS_BITFIELD_MEMBER_AT_WITH(M, OFFSET, (FLAGS) | ::CPF_EditorOnly)
-#define UE_NESS_EDITOR_BITFIELD_BOOL_AT_WITH(M, OFFSET, FLAGS)			UE_NESS_BITFIELD_BOOL_AT_WITH(M, OFFSET, (FLAGS) | ::CPF_EditorOnly)
+#define UE_NESS_EDITOR_MEMBER_WITH(M, FLAGS)							UE_NESS_MEMBER_WITH(M, (FLAGS) | ::Ness::UE::EMemberFlags::EditorOnly)
+#define UE_NESS_EDITOR_RETYPED_MEMBER_WITH(M, T, FLAGS)					UE_NESS_RETYPED_MEMBER_WITH(M, T, (FLAGS) | ::Ness::UE::EMemberFlags::EditorOnly)
+#define UE_NESS_EDITOR_CUSTOM_MEMBER_WITH(M, T, FLAGS)					UE_NESS_CUSTOM_MEMBER_WITH(M, T, (FLAGS) | ::Ness::UE::EMemberFlags::EditorOnly)
+#define UE_NESS_EDITOR_SYNTHETIC_MEMBER_WITH(M, T, FLAGS)				UE_NESS_SYNTHETIC_MEMBER_WITH(M, T, (FLAGS) | ::Ness::UE::EMemberFlags::EditorOnly)
+#define UE_NESS_EDITOR_BITFIELD_MEMBER_WITH(M, FLAGS)					UE_NESS_BITFIELD_MEMBER_WITH(M, (FLAGS) | ::Ness::UE::EMemberFlags::EditorOnly)
+#define UE_NESS_EDITOR_BITFIELD_BOOL_WITH(M, FLAGS)						UE_NESS_BITFIELD_BOOL_WITH(M, (FLAGS) | ::Ness::UE::EMemberFlags::EditorOnly)
+#define UE_NESS_EDITOR_SYNTHETIC_MEMBER_AT_WITH(M, OFFSET, T, FLAGS)	UE_NESS_SYNTHETIC_MEMBER_AT_WITH(M, OFFSET, T, (FLAGS) | ::Ness::UE::EMemberFlags::EditorOnly)
+#define UE_NESS_EDITOR_BITFIELD_MEMBER_AT_WITH(M, OFFSET, FLAGS)		UE_NESS_BITFIELD_MEMBER_AT_WITH(M, OFFSET, (FLAGS) | ::Ness::UE::EMemberFlags::EditorOnly)
+#define UE_NESS_EDITOR_BITFIELD_BOOL_AT_WITH(M, OFFSET, FLAGS)			UE_NESS_BITFIELD_BOOL_AT_WITH(M, OFFSET, (FLAGS) | ::Ness::UE::EMemberFlags::EditorOnly)
 #else
 #define UE_NESS_EDITOR_MEMBER_WITH(M, FLAGS)
 #define UE_NESS_EDITOR_RETYPED_MEMBER_WITH(M, T, FLAGS)
@@ -239,15 +237,15 @@ using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
 #define UE_NESS_EDITOR_BITFIELD_BOOL_AT_WITH(M, OFFSET, FLAGS)
 #endif
 
-#define UE_NESS_EDITOR_MEMBER(M)										UE_NESS_EDITOR_MEMBER_WITH(M, ::CPF_None)
-#define UE_NESS_EDITOR_RETYPED_MEMBER(M, T)								UE_NESS_EDITOR_RETYPED_MEMBER_WITH(M, T, ::CPF_None)
-#define UE_NESS_EDITOR_CUSTOM_MEMBER(M, T)								UE_NESS_EDITOR_CUSTOM_MEMBER_WITH(M, T, ::CPF_None)
-#define UE_NESS_EDITOR_SYNTHETIC_MEMBER(M, T)							UE_NESS_EDITOR_SYNTHETIC_MEMBER_WITH(M, T, ::CPF_None)
-#define UE_NESS_EDITOR_BITFIELD_MEMBER(M)								UE_NESS_EDITOR_BITFIELD_MEMBER_WITH(M, ::CPF_None)
-#define UE_NESS_EDITOR_BITFIELD_BOOL(M)									UE_NESS_EDITOR_BITFIELD_BOOL_WITH(M, ::CPF_None)
-#define UE_NESS_EDITOR_SYNTHETIC_MEMBER_AT(M, OFFSET, T)				UE_NESS_EDITOR_SYNTHETIC_MEMBER_AT_WITH(M, OFFSET, T, ::CPF_None)
-#define UE_NESS_EDITOR_BITFIELD_MEMBER_AT(M, OFFSET)					UE_NESS_EDITOR_BITFIELD_MEMBER_AT_WITH(M, OFFSET, ::CPF_None)
-#define UE_NESS_EDITOR_BITFIELD_BOOL_AT(M, OFFSET)						UE_NESS_EDITOR_BITFIELD_BOOL_AT_WITH(M, OFFSET, ::CPF_None)
+#define UE_NESS_EDITOR_MEMBER(M)										UE_NESS_EDITOR_MEMBER_WITH(M, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_EDITOR_RETYPED_MEMBER(M, T)								UE_NESS_EDITOR_RETYPED_MEMBER_WITH(M, T, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_EDITOR_CUSTOM_MEMBER(M, T)								UE_NESS_EDITOR_CUSTOM_MEMBER_WITH(M, T, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_EDITOR_SYNTHETIC_MEMBER(M, T)							UE_NESS_EDITOR_SYNTHETIC_MEMBER_WITH(M, T, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_EDITOR_BITFIELD_MEMBER(M)								UE_NESS_EDITOR_BITFIELD_MEMBER_WITH(M, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_EDITOR_BITFIELD_BOOL(M)									UE_NESS_EDITOR_BITFIELD_BOOL_WITH(M, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_EDITOR_SYNTHETIC_MEMBER_AT(M, OFFSET, T)				UE_NESS_EDITOR_SYNTHETIC_MEMBER_AT_WITH(M, OFFSET, T, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_EDITOR_BITFIELD_MEMBER_AT(M, OFFSET)					UE_NESS_EDITOR_BITFIELD_MEMBER_AT_WITH(M, OFFSET, ::Ness::UE::EMemberFlags::None)
+#define UE_NESS_EDITOR_BITFIELD_BOOL_AT(M, OFFSET)						UE_NESS_EDITOR_BITFIELD_BOOL_AT_WITH(M, OFFSET, ::Ness::UE::EMemberFlags::None)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Bind macro implementation
@@ -304,10 +302,24 @@ using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
 
 namespace Ness::UE::Macro // Private UE_NESS_BIND_ macro APIs
 {
+	template<class Serializer>
+	constexpr void ValidateDenseMetadata()
+	{
+		constexpr EMemberFlags AnyFlags = []<uint16... Is>(TIntegerSequence<uint16, Is...>)
+		{
+			return (EMemberFlags::None | ... | Serializer::template TMemberAt<Is>::Metadata_);
+		}(MakeMemberIndexSequence<Serializer::kMemberCount>{});
+		static_assert(!EnumHasAnyFlags(AnyFlags, ~EMemberFlags::EditorOnly), "Dense structs can only flag members EditorOnly, use a sparse struct");
+	}
+
 	// Bind a dense or sparse memberwise binding, which replaces the schema binding if the type is reflected
 	template<class Binding, bool bBindDefault>
 	FBindId BindMemberwiseStruct(TOptional<Binding>& Out)
 	{
+		if constexpr (Binding::Occupancy == EMemberPresence::RequireAll)
+		{
+			ValidateDenseMetadata<typename Binding::SerializerType>();
+		}
 		if constexpr (Reflected<typename Binding::Type>)
 		{
 			CheckSchemaBound(FSplitStructId(IndexStruct<FIds, typename Binding::Type>()).BindId);
@@ -354,7 +366,7 @@ namespace Ness::UE::Macro // Private UE_NESS_BIND_ macro APIs
 		const auto& Placements = MemberPlacements<Serializer>;
 		const std::array<bool, N> EditorOnly = []<uint16... Is>(TIntegerSequence<uint16, Is...>)
 		{
-			return std::array<bool, N>{ EnumHasAnyFlags(Serializer::template TMemberAt<Is>::Flags_, CPF_EditorOnly)... };
+			return std::array<bool, N>{ EnumHasAnyFlags(Serializer::template TMemberAt<Is>::Metadata_, EMemberFlags::EditorOnly)... };
 		}(MakeMemberIndexSequence<N>{});
 
 		if constexpr (N > 0) // Serializers can lack members and only have hooks
