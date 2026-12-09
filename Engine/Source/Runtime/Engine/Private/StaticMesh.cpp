@@ -457,7 +457,9 @@ void FStaticMeshSectionAreaWeightedTriangleSamplerBuffer::ReleaseRHI()
 	FStaticMeshLODResources
 -----------------------------------------------------------------------------*/
 
-int32 FStaticMeshLODResources::GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh)
+namespace UE::StaticMesh::Private
+{
+static int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh)
 {
 #if WITH_EDITOR
 	check(TargetPlatform && StaticMesh);
@@ -476,14 +478,10 @@ int32 FStaticMeshLODResources::GetPlatformMinLODIdx(const ITargetPlatform* Targe
 #endif
 }
 
-uint8 FStaticMeshLODResources::GenerateClassStripFlags(FArchive& Ar, UStaticMesh* OwnerStaticMesh, int32 Index)
+/** Class data strip flags for one LOD of the mesh, decided by the cook settings. */
+static uint8 GenerateLODClassStripFlags(FArchive& Ar, UStaticMesh* OwnerStaticMesh, int32 Index)
 {
 #if WITH_EDITOR
-	// Defined class flags for possible stripping
-	const uint8 MinLodDataStripFlag = CDSF_MinLodData;
-	const uint8 ReversedIndexBufferStripFlag = CDSF_ReversedIndexBuffer;
-	const uint8 RayTracingResourcesFlag = CDSF_RayTracingResources;
-
 	const bool bWantToStripLOD = Ar.IsCooking()
 		&& (CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() != 0)
 		&& OwnerStaticMesh
@@ -491,15 +489,13 @@ uint8 FStaticMeshLODResources::GenerateClassStripFlags(FArchive& Ar, UStaticMesh
 	const bool bSupportRayTracing = OwnerStaticMesh ? OwnerStaticMesh->bSupportRayTracing : false;
 	const bool bWantToStripRayTracingResources = Ar.IsCooking() && (!UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget()) || !bSupportRayTracing);
 
-	return
-		(bWantToStripLOD ? MinLodDataStripFlag : 0) |
-		(bWantToStripRayTracingResources ? RayTracingResourcesFlag : 0);
+	return FStaticMeshLODResources::GenerateClassStripFlags(bWantToStripLOD, bWantToStripRayTracingResources);
 #else
 	return 0;
 #endif
 }
 
-bool FStaticMeshLODResources::IsLODCookedOut(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh, bool bIsBelowMinLOD)
+static bool IsLODCookedOut(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh, bool bIsBelowMinLOD)
 {
 	check(StaticMesh);
 #if WITH_EDITOR
@@ -525,7 +521,7 @@ bool FStaticMeshLODResources::IsLODCookedOut(const ITargetPlatform* TargetPlatfo
 #endif
 }
 
-bool FStaticMeshLODResources::IsLODInlined(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh, int32 LODIdx, bool bIsBelowMinLOD)
+static bool IsLODInlined(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh, int32 LODIdx, bool bIsBelowMinLOD)
 {
 	check(StaticMesh);
 #if WITH_EDITOR
@@ -567,7 +563,7 @@ bool FStaticMeshLODResources::IsLODInlined(const ITargetPlatform* TargetPlatform
 #endif
 }
 
-int32 FStaticMeshLODResources::GetNumOptionalLODsAllowed(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh)
+static int32 GetNumOptionalLODsAllowed(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh)
 {
 #if WITH_EDITOR
 	check(TargetPlatform && StaticMesh);
@@ -576,6 +572,41 @@ int32 FStaticMeshLODResources::GetNumOptionalLODsAllowed(const ITargetPlatform* 
 #else
 	return 0;
 #endif
+}
+
+/** Decides how one LOD of the mesh is serialized. */
+static FStaticMeshLODSerializeParams MakeLODSerializeParams(FArchive& Ar, UStaticMesh* OwnerStaticMesh, int32 Index)
+{
+	FStaticMeshLODSerializeParams Params;
+	Params.OwnerName = OwnerStaticMesh ? OwnerStaticMesh->GetFName() : NAME_None;
+	Params.ClassDataStripFlags = GenerateLODClassStripFlags(Ar, OwnerStaticMesh, Index);
+	Params.bAllowCPUAccess = OwnerStaticMesh ? OwnerStaticMesh->bAllowCPUAccess : false;
+
+	// When saving, a stripped min LOD always means cooking below the min LOD, so this matches the strip flag.
+	// When loading, the archive's cooked-out and inlined values replace the ones computed here.
+	bool bIsBelowMinLOD = false;
+#if WITH_EDITOR
+	Params.bCookBelowMinLOD = Ar.IsCooking() && OwnerStaticMesh && Index < GetPlatformMinLODIdx(Ar.CookingTarget(), OwnerStaticMesh);
+	bIsBelowMinLOD = Params.bCookBelowMinLOD;
+	Params.bStripRayTracingGeometry = Ar.IsCooking() && !UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget());
+#endif
+	Params.bIsLODCookedOut = IsLODCookedOut(Ar.CookingTarget(), OwnerStaticMesh, bIsBelowMinLOD);
+	Params.bInlined = Params.bIsLODCookedOut || IsLODInlined(Ar.CookingTarget(), OwnerStaticMesh, Index, bIsBelowMinLOD);
+#if WITH_EDITOR
+	// Only the cooked bulk data path of a streamed LOD uses these.
+	if (Ar.IsCooking() && !Params.bInlined)
+	{
+		Params.MaxNumOptionalLODs = GetNumOptionalLODsAllowed(Ar.CookingTarget(), OwnerStaticMesh);
+		Params.OptionalLODIdx = GetPlatformMinLODIdx(Ar.CookingTarget(), OwnerStaticMesh) - Index;
+	}
+#endif
+	return Params;
+}
+} // namespace UE::StaticMesh::Private
+
+uint8 FStaticMeshLODResources::GenerateClassStripFlags(bool bStripMinLodData, bool bStripRayTracingResources)
+{
+	return (bStripMinLodData ? CDSF_MinLodData : 0) | (bStripRayTracingResources ? CDSF_RayTracingResources : 0);
 }
 
 void FStaticMeshLODResources::AccumVertexBuffersSize(const FStaticMeshVertexBuffers& VertexBuffers, uint32& OutSize)
@@ -614,7 +645,7 @@ uint32 FStaticMeshLODResources::FStaticMeshBuffersSize::CalcBuffersSize() const
 		- (bEnableReversedIndexBuffer ? 0 : ReversedIBsSize);
 }
 
-void FStaticMeshLODResources::SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerStaticMesh, uint8 InStripFlags, FStaticMeshBuffersSize& OutBuffersSize)
+void FStaticMeshLODResources::SerializeBuffers(FArchive& Ar, bool bAllowCPUAccess, FName OwnerName, uint8 InStripFlags, FStaticMeshBuffersSize& OutBuffersSize)
 {
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 
@@ -623,7 +654,7 @@ void FStaticMeshLODResources::SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerS
 	const bool bEnableReversedIndexBuffer = bHasReversedIndices || bHasReversedDepthOnlyIndices || !!CVarSupportReversedIndexBuffers.GetValueOnAnyThread();
 
 	// See if the mesh wants to keep resources CPU accessible
-	bool bMeshCPUAcces = OwnerStaticMesh ? OwnerStaticMesh->bAllowCPUAccess : false;
+	const bool bMeshCPUAcces = bAllowCPUAccess;
 
 	// Note: this is all derived data, native versioning is not needed, but be sure to bump STATICMESH_DERIVEDDATA_VER when modifying!
 
@@ -633,9 +664,9 @@ void FStaticMeshLODResources::SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerS
 
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		if (bNeedsCPUAccess && OwnerStaticMesh)
+		if (bNeedsCPUAccess && !OwnerName.IsNone())
 		{
-			UE_LOGF(LogStaticMesh, Log, "[%ls] Mesh is marked for CPU read.", *OwnerStaticMesh->GetName());
+			UE_LOGF(LogStaticMesh, Log, "[%ls] Mesh is marked for CPU read.", *OwnerName.ToString());
 		}
 	}
 
@@ -863,7 +894,7 @@ void FStaticMeshLODResources::ClearAvailabilityInfo()
 	AdditionalIndexBuffers = nullptr;
 }
 
-void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Index)
+void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Index, const FStaticMeshLODSerializeParams& Params)
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FStaticMeshLODResources::Serialize"), STAT_StaticMeshLODResources_Serialize, STATGROUP_LoadTime);
 
@@ -872,9 +903,8 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 	bUsingCookedEditorData = Owner->GetOutermost()->bIsCookedForEditor;
 #endif
 
-	UStaticMesh* OwnerStaticMesh = Cast<UStaticMesh>(Owner);
 	// Actual flags used during serialization
-	const uint8 ClassDataStripFlags = GenerateClassStripFlags(Ar, OwnerStaticMesh, Index);
+	const uint8 ClassDataStripFlags = Params.ClassDataStripFlags;
 	FStripDataFlags StripFlags(Ar, ClassDataStripFlags);
 
 	Ar << Sections;
@@ -889,15 +919,14 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 #endif // #if WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	const bool bIsBelowMinLOD = StripFlags.IsClassDataStripped(CDSF_MinLodData)
-		|| (Ar.IsCooking() && OwnerStaticMesh && Index < GetPlatformMinLODIdx(Ar.CookingTarget(), OwnerStaticMesh));
+	const bool bIsBelowMinLOD = StripFlags.IsClassDataStripped(CDSF_MinLodData) || Params.bCookBelowMinLOD;
 #else
 	const bool bIsBelowMinLOD = false;
 #endif
-	bool bIsLODCookedOut = IsLODCookedOut(Ar.CookingTarget(), OwnerStaticMesh, bIsBelowMinLOD);
+	bool bIsLODCookedOut = Params.bIsLODCookedOut;
 	Ar << bIsLODCookedOut;
 
-	bool bInlined = bIsLODCookedOut || IsLODInlined(Ar.CookingTarget(), OwnerStaticMesh, Index, bIsBelowMinLOD);
+	bool bInlined = bIsLODCookedOut || Params.bInlined;
 	Ar << bInlined;
 	bBuffersInlined = bInlined;
 
@@ -907,7 +936,7 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 			bool bHasRayTracingGeometry = (RayTracingGeometry != nullptr);
 
 #if WITH_EDITOR
-			if (Ar.IsCooking() && !UStaticMesh::DoesTargetPlatformUseRayTracing(Ar.CookingTarget()))
+			if (Params.bStripRayTracingGeometry)
 			{
 				bHasRayTracingGeometry = false; // strip ray tracing geometry
 			}
@@ -927,7 +956,7 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 
 		if (bInlined)
 		{
-			SerializeBuffers(Ar, OwnerStaticMesh, ClassDataStripFlags, TmpBuffersSize);
+			SerializeBuffers(Ar, Params.bAllowCPUAccess, Params.OwnerName, ClassDataStripFlags, TmpBuffersSize);
 			Ar << TmpBuffersSize;
 			BuffersSize = TmpBuffersSize.CalcBuffersSize();
 		}
@@ -951,16 +980,14 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 			}
 #endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
 
-				const int32 MaxNumOptionalLODs = GetNumOptionalLODsAllowed(Ar.CookingTarget(), OwnerStaticMesh);
-				const int32 OptionalLODIdx = GetPlatformMinLODIdx(Ar.CookingTarget(), OwnerStaticMesh) - Index;
-				const bool bDiscardBulkData = OptionalLODIdx > MaxNumOptionalLODs;
+				const bool bDiscardBulkData = Params.OptionalLODIdx > Params.MaxNumOptionalLODs;
 
 				if (!bDiscardBulkData)
 				{
 					FMemoryWriter MemWriter(TmpBuff, true);
 					MemWriter.SetSavePackageData(Ar.GetSavePackageData());
 					MemWriter.SetByteSwapping(Ar.IsByteSwapping());
-					SerializeBuffers(MemWriter, OwnerStaticMesh, ClassDataStripFlags, TmpBuffersSize);
+					SerializeBuffers(MemWriter, Params.bAllowCPUAccess, Params.OwnerName, ClassDataStripFlags, TmpBuffersSize);
 				}
 
 				bIsOptionalLOD = bIsBelowMinLOD;
@@ -1016,7 +1043,7 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 				ClearAvailabilityInfo();
 				FMemoryReader MemReader(TmpBuff, true);
 				MemReader.SetByteSwapping(Ar.IsByteSwapping());
-				SerializeBuffers(MemReader, OwnerStaticMesh, ClassDataStripFlags, TmpBuffersSize);
+				SerializeBuffers(MemReader, Params.bAllowCPUAccess, Params.OwnerName, ClassDataStripFlags, TmpBuffersSize);
 			}
 #endif
 		}
@@ -1338,9 +1365,10 @@ void FStaticMeshLODResources::UpdateVertexMemoryStats() const
 #endif
 }
 
-void FStaticMeshLODResources::InitResources(UStaticMesh* Parent, int32 LODIndex, FStaticMeshRenderData* RenderData)
+void FStaticMeshLODResources::InitResources(const FStaticMeshLODInitParams& Params)
 {
-	const FName OwnerName = UStaticMesh::GetLODPathName(Parent, LODIndex);
+	const FName OwnerName = Params.OwnerName;
+	const int32 LODIndex = Params.LODIndex;
 
 	if (bBuffersInlined)
 	{
@@ -1377,25 +1405,25 @@ void FStaticMeshLODResources::InitResources(UStaticMesh* Parent, int32 LODIndex,
 		BeginInitResource(OwnerName, &AdditionalIndexBuffers->ReversedDepthOnlyIndexBuffer);
 	}
 
-	if (Parent && Parent->bSupportGpuUniformlyDistributedSampling && Parent->bSupportUniformlyDistributedSampling && (AreaWeightedSampler.GetNumEntries() > 0))
+	if (Params.bSupportGpuUniformlyDistributedSampling && (AreaWeightedSampler.GetNumEntries() > 0))
 	{
 		AreaWeightedSectionSamplersBuffer.Init(&AreaWeightedSectionSamplers);
 		BeginInitResource(OwnerName, &AreaWeightedSectionSamplersBuffer);
 	}
 
-	if (Parent && !Parent->bSupportRayTracing)
+	if (!Params.bSupportRayTracing)
 	{
-		checkf(RayTracingGeometry == nullptr, TEXT("Unexpected RayTracingGeometry on '%s' LOD:%d (ray tracing support is disabled on this UStaticMesh)."), *GetPathNameSafe(Parent), LODIndex);
+		checkf(RayTracingGeometry == nullptr, TEXT("Unexpected RayTracingGeometry on '%s' LOD:%d (ray tracing support is disabled on this UStaticMesh)."), *OwnerName.ToString(), LODIndex);
 	}
 
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed() && RayTracingGeometry != nullptr)
 	{
 		ENQUEUE_RENDER_COMMAND(InitStaticMeshRayTracingGeometry)(
-			[this, LODIndex, RenderData, DebugName = (Parent ? Parent->GetFName() : NAME_None), OwnerName](FRHICommandListImmediate& RHICmdList)
+			[this, LODIndex, bIsStreamableLOD = Params.bIsStreamableLOD, CurrentFirstLODIdx = Params.CurrentFirstLODIdx, GroupHandle = Params.RayTracingGeometryGroupHandle, DebugName = Params.DebugName, OwnerName](FRHICommandListImmediate& RHICmdList)
 			{
-				const bool bIsStreamableLOD = LODIndex < RenderData->LODResources.Num() - RenderData->NumInlinedLODs;
-				const bool bIsResidentLOD = LODIndex >= RenderData->CurrentFirstLODIdx;
+				check(CurrentFirstLODIdx && GroupHandle);
+				const bool bIsResidentLOD = LODIndex >= *CurrentFirstLODIdx;
 
 				{
 					FRayTracingGeometryInitializer Initializer;
@@ -1408,7 +1436,7 @@ void FStaticMeshLODResources::InitResources(UStaticMesh* Parent, int32 LODIndex,
 					RayTracingGeometry->SetInitializer(Initializer, StreamingState);
 				}
 
-				RayTracingGeometry->GroupHandle = RenderData->RayTracingGeometryGroupHandle;
+				RayTracingGeometry->GroupHandle = *GroupHandle;
 				RayTracingGeometry->LODIndex = LODIndex;
 
 				RayTracingGeometry->InitResource(RHICmdList);
@@ -1430,7 +1458,7 @@ void FStaticMeshLODResources::InitResources(UStaticMesh* Parent, int32 LODIndex,
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	ENQUEUE_RENDER_COMMAND(NameRHIResources)(
-		[this, DebugName = (Parent ? Parent->GetFName() : NAME_None)](FRHICommandListImmediate& RHICmdList)
+		[this, DebugName = Params.DebugName](FRHICommandListImmediate& RHICmdList)
 	{
 		TStringBuilder<512> StringBuilder;
 		auto SetDebugName = [&RHICmdList, &StringBuilder, DebugName](FRHIBuffer* RHIBuffer, const TCHAR* Extension)
@@ -2581,7 +2609,7 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 				// Serialize 0 value when per quality level properties are used
 				if (!Owner->IsMinLodQualityLevelEnable())
 				{
-					MinMobileLODIdx = Owner->GetMinLOD().GetValueForPlatform(TEXT("Mobile")) - FStaticMeshLODResources::GetPlatformMinLODIdx(Ar.CookingTarget(), Owner);
+					MinMobileLODIdx = Owner->GetMinLOD().GetValueForPlatform(TEXT("Mobile")) - UE::StaticMesh::Private::GetPlatformMinLODIdx(Ar.CookingTarget(), Owner);
 					// Will be cast to uint8 when applying LOD bias. Also, make sure it's not < 0,
 					// which can happen if the desktop min LOD is higher than the mobile setting
 					MinMobileLODIdx = FMath::Clamp(MinMobileLODIdx, 0, 255);
@@ -2614,7 +2642,25 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 	{
 		FreeLODResources();
 	}
-	LODResources.Serialize(Ar, Owner);
+	// The LOD count, then each LOD: the format TIndirectArray::Serialize writes, which saved packages use.
+	{
+		LODResources.CountBytes(Ar);
+		int32 NumLODs = LODResources.Num();
+		Ar << NumLODs;
+		if (Ar.IsLoading())
+		{
+			LODResources.Empty(NumLODs);
+			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+			{
+				LODResources.Add(new FStaticMeshLODResources);
+			}
+		}
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			const FStaticMeshLODSerializeParams LODParams = UE::StaticMesh::Private::MakeLODSerializeParams(Ar, Owner, LODIndex);
+			LODResources[LODIndex].Serialize(Ar, Owner, LODIndex, LODParams);
+		}
+	}
 
 #if WITH_EDITOR
 	if (Ar.IsSaving())
@@ -2903,7 +2949,18 @@ void FStaticMeshRenderData::InitResources(ERHIFeatureLevel::Type InFeatureLevel,
 		// Skip LODs that have their render data stripped
 		if (LODResources[LODIndex].VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() > 0)
 		{
-			LODResources[LODIndex].InitResources(Owner, LODIndex, this);
+			FStaticMeshLODInitParams LODParams;
+			LODParams.OwnerName = UStaticMesh::GetLODPathName(Owner, LODIndex);
+			LODParams.DebugName = Owner ? Owner->GetFName() : NAME_None;
+			LODParams.LODIndex = LODIndex;
+			LODParams.bSupportGpuUniformlyDistributedSampling = Owner && Owner->bSupportGpuUniformlyDistributedSampling && Owner->bSupportUniformlyDistributedSampling;
+			LODParams.bSupportRayTracing = !Owner || Owner->bSupportRayTracing;
+#if RHI_RAYTRACING
+			LODParams.bIsStreamableLOD = LODIndex < LODResources.Num() - NumInlinedLODs;
+			LODParams.CurrentFirstLODIdx = &CurrentFirstLODIdx;
+			LODParams.RayTracingGeometryGroupHandle = &RayTracingGeometryGroupHandle;
+#endif
+			LODResources[LODIndex].InitResources(LODParams);
 			LODVertexFactories[LODIndex].InitResources(LODResources[LODIndex].VertexBuffers, LODIndex, Owner);
 		}
 	}
@@ -4688,7 +4745,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 						FStaticMeshLODResources& LODResource = LODResources[NonInlinedLODs[RecordIndex]];
 						FMemoryReaderView LODAr(LODBufferPayloads[RecordIndex].GetView(), /*bIsPersistent=*/ true);
 						typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
-						LODResource.SerializeBuffers(LODAr, Owner, 0, LODBuffersSize);
+						LODResource.SerializeBuffers(LODAr, Owner->bAllowCPUAccess, Owner->GetFName(), 0, LODBuffersSize);
 						LODResource.BuffersSize = LODBuffersSize.CalcBuffersSize();
 					}
 				}
@@ -4704,7 +4761,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 					}
 					LODResource.DerivedDataKey = BuildStaticMeshLODDerivedDataKey(KeySuffix, LODIdx);
 					typename FStaticMeshLODResources::FStaticMeshBuffersSize DummyBuffersSize;
-					LODResource.SerializeBuffers(Ar, Owner, 0, DummyBuffersSize);
+					LODResource.SerializeBuffers(Ar, Owner->bAllowCPUAccess, Owner->GetFName(), 0, DummyBuffersSize);
 					typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
 					Ar << LODBuffersSize;
 					LODResource.BuffersSize = LODBuffersSize.CalcBuffersSize();
@@ -4885,9 +4942,9 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				if (bPerLODRecords)
 				{
 					FLargeMemoryWriter LODAr(0, /*bIsPersistent=*/ true);
-					const uint8 LODStripFlags = FStaticMeshLODResources::GenerateClassStripFlags(LODAr, Owner, LODIdx);
+					const uint8 LODStripFlags = UE::StaticMesh::Private::GenerateLODClassStripFlags(LODAr, Owner, LODIdx);
 					typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
-					LODResource.SerializeBuffers(LODAr, Owner, LODStripFlags, LODBuffersSize);
+					LODResource.SerializeBuffers(LODAr, Owner->bAllowCPUAccess, Owner->GetFName(), LODStripFlags, LODBuffersSize);
 					LODResource.BuffersSize = LODBuffersSize.CalcBuffersSize();
 
 					if (!bSuppressLODRecordPut)
@@ -4901,8 +4958,8 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				else
 				{
 					typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
-					const uint8 LODStripFlags = FStaticMeshLODResources::GenerateClassStripFlags(Ar, Owner, LODIdx);
-					LODResource.SerializeBuffers(Ar, Owner, LODStripFlags, LODBuffersSize);
+					const uint8 LODStripFlags = UE::StaticMesh::Private::GenerateLODClassStripFlags(Ar, Owner, LODIdx);
+					LODResource.SerializeBuffers(Ar, Owner->bAllowCPUAccess, Owner->GetFName(), LODStripFlags, LODBuffersSize);
 					Ar << LODBuffersSize;
 				}
 			}

@@ -575,7 +575,7 @@ void FStaticMeshStreamIn_IO::SerializeLODData(const FContext& Context)
 			FStaticMeshLODResources& LODResource = *Context.LODResourcesView[LODIdx];
 			constexpr uint8 DummyStripFlags = 0;
 			typename FStaticMeshLODResources::FStaticMeshBuffersSize DummyBuffersSize;
-			LODResource.SerializeBuffers(Ar, const_cast<UStaticMesh*>(Mesh), DummyStripFlags, DummyBuffersSize);
+			LODResource.SerializeBuffers(Ar, Mesh->bAllowCPUAccess, Mesh->GetFName(), DummyStripFlags, DummyBuffersSize);
 
 			// Attempt to recover from possibly corrupted data if allowed
 			if (Ar.IsError())

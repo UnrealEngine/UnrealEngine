@@ -135,6 +135,63 @@ struct FAdditionalStaticMeshIndexBuffers
 
 //using FStaticMeshSectionArray = TArray<FStaticMeshSection, TInlineAllocator<1>>;
 
+/** What the owning mesh decided for serializing one LOD. The owner fills it; the LOD resources only read it. */
+struct FStaticMeshLODSerializeParams
+{
+	/** Owner name, for logging. */
+	FName OwnerName;
+
+	/** Class data strip flags, see FStaticMeshLODResources::GenerateClassStripFlags. */
+	uint8 ClassDataStripFlags = 0;
+
+	/** Keep the vertex and index data CPU accessible after init. */
+	bool bAllowCPUAccess = false;
+
+	/** Written when saving; when loading, the archive's values replace these. */
+	bool bIsLODCookedOut = false;
+	bool bInlined = false;
+
+#if WITH_EDITOR
+	/** Cooking, and the LOD is below the target platform's min LOD. */
+	bool bCookBelowMinLOD = false;
+
+	/** Cooking for a platform that doesn't use ray tracing. */
+	bool bStripRayTracingGeometry = false;
+
+	/** Cooking: the number of optional LODs the platform allows, and this LOD's index among them. */
+	int32 MaxNumOptionalLODs = 0;
+	int32 OptionalLODIdx = 0;
+#endif
+};
+
+/** What the owning mesh decided for initializing one LOD's render resources. */
+struct FStaticMeshLODInitParams
+{
+	/** Name of the LOD, used for the render resources. */
+	FName OwnerName;
+
+	/** Name of the mesh, used for the RHI debug names. */
+	FName DebugName;
+
+	int32 LODIndex = 0;
+
+	/** Build the GPU buffer for uniformly distributed triangle sampling. */
+	bool bSupportGpuUniformlyDistributedSampling = false;
+
+	/** False if the mesh disabled ray tracing, so this LOD must have no ray tracing geometry. */
+	bool bSupportRayTracing = true;
+
+#if RHI_RAYTRACING
+	bool bIsStreamableLOD = false;
+
+	/** The mesh's first resident LOD. Read on the render thread, since streaming may change it. */
+	const uint8* CurrentFirstLODIdx = nullptr;
+
+	/** The mesh's ray tracing geometry group. Read on the render thread, after the owner registered it. */
+	const RayTracing::FGeometryGroupHandle* RayTracingGeometryGroupHandle = nullptr;
+#endif
+};
+
 /** 
  * Rendering resources needed to render an individual static mesh LOD.
  * This structure is ref counted to allow the LOD streamer to evaluate the number of readers to it (readers that could access the CPU data).
@@ -242,13 +299,15 @@ public:
 	}
 
 	/** Initializes all rendering resources. */
-	void InitResources(UStaticMesh* Parent, int32 LODIndex, FStaticMeshRenderData* RenderData);
+	void InitResources(const FStaticMeshLODInitParams& Params);
 
 	/** Releases all rendering resources. */
 	void ReleaseResources();
 
-	/** Serialize. */
-	void Serialize(FArchive& Ar, UObject* Owner, int32 Idx);
+	/** Owner is the package object for the bulk data. */
+	void Serialize(FArchive& Ar, UObject* Owner, int32 Idx, const FStaticMeshLODSerializeParams& Params);
+
+	static uint8 GenerateClassStripFlags(bool bStripMinLodData, bool bStripRayTracingResources);
 
 	ENGINE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
 
@@ -305,16 +364,6 @@ private:
 		}
 	};
 
-	static int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh);
-
-	static uint8 GenerateClassStripFlags(FArchive& Ar, UStaticMesh* OwnerStaticMesh, int32 Index);
-
-	static bool IsLODCookedOut(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh, bool bIsBelowMinLOD);
-
-	static bool IsLODInlined(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh, int32 LODIdx, bool bIsBelowMinLOD);
-
-	static int32 GetNumOptionalLODsAllowed(const ITargetPlatform* TargetPlatform, UStaticMesh* StaticMesh);
-
 	/** Compute the size of VertexBuffers and add the result to OutSize */
 	static void AccumVertexBuffersSize(const FStaticMeshVertexBuffers& VertexBuffers, uint32& OutSize);
 
@@ -328,7 +377,7 @@ private:
 	 * Serialize vertex and index buffer data for this LOD
 	 * OutBuffersSize - Size of all serialized data in bytes
 	 */
-	void SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerStaticMesh, uint8 InStripFlags, FStaticMeshBuffersSize& OutBuffersSize);
+	void SerializeBuffers(FArchive& Ar, bool bAllowCPUAccess, FName OwnerName, uint8 InStripFlags, FStaticMeshBuffersSize& OutBuffersSize);
 
 	/**
 	 * Serialize availability information such as bHasDepthOnlyIndices and size of buffers so it
