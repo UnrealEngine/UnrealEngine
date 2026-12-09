@@ -57,6 +57,7 @@ class SAssetSearchBox;
 class SAssetView;
 class SBorder;
 class SComboButton;
+struct FTedsRowHandle;
 class SExpandableArea;
 class SFavoritePathView;
 class SFilterList;
@@ -193,6 +194,9 @@ public:
 	 *								  false to force the view to select the explicit Parent folders of each asset 
 	 */
 	void SyncTo( const FContentBrowserSelection& ItemSelection, const bool bAllowImplicitSync = false, const bool bDisableFiltersThatHideAssets = true );
+
+	/** Activates the named content source and shows the given rows of it. Returns false if this browser has no such content source */
+	bool SyncToContentSourceRows(FName ContentSourceName, TConstArrayView<FTedsRowHandle> Rows);
 
 	/** Sets this content browser as the primary browser. The primary browser is the target for asset syncs and contributes to the global selection set. */
 	void SetIsPrimaryContentBrowser(bool NewIsPrimary);

@@ -3,6 +3,7 @@
 #include "TedsContentBrowserAssetViewWidget.h"
 
 #include "SNavigableContentView.h"
+#include "ContentSourceSync.h"
 #include "ContentSources/IContentSource.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "Widgets/SNullWidget.h"
@@ -80,7 +81,7 @@ TSharedPtr<SWidget> FContentBrowserAssetViewWidgetConstructor::CreateWidget(UE::
 				? ContentSourcePtr->GetName()
 				: FName(ContentBrowserName.ToString() + TEXT(".") + ContentSourcePtr->GetName().ToString());
 
-			return SNew(SNavigableContentView)
+			const TSharedRef<SNavigableContentView> View = SNew(SNavigableContentView)
 				.InitialViewType(InitParams.InitialViewMode)
 				.Columns(InitParams.ColumnParams)
 				.NameColumn(InitParams.NameColumn)
@@ -93,6 +94,9 @@ TSharedPtr<SWidget> FContentBrowserAssetViewWidgetConstructor::CreateWidget(UE::
 				.ExcludedItems(InitParams.ExcludedItems)
 				.Hierarchy(InitParams.Hierarchy)
 				.ContentSource(ContentSourcePtr);
+			// IContentBrowserSingleton::SyncBrowserToContentSourceRows asks the view to show rows through its widget row
+			TedsContentBrowser::Private::WatchSyncRequests(WidgetRow, View);
+			return View;
 		}
 
 	}

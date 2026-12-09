@@ -22,6 +22,18 @@ struct FContentSourceColumn : public FEditorDataStorageColumn
 };
 
 /**
+ * Added to the widget row of a content source's view to show rows from outside the Content Browser. The view opens a folder row,
+ * or goes to the folder of the other rows and selects them, then removes the column
+ */
+USTRUCT(meta = (DisplayName = "Content Source Sync Request"))
+struct UE_INTERNAL FContentSourceSyncRequestColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TArray<UE::Editor::DataStorage::RowHandle> Rows;
+};
+
+/**
  * Column added to the widget row of each view of a content source, with the init params of the content source for the
  * widgets of the view
  */

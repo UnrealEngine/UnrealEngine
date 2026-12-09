@@ -1493,6 +1493,11 @@ void SContentBrowser::SyncToLegacy(TArrayView<const FAssetData> AssetDataList, T
 	LegacyContentSourceWidgets->AssetViewPtr->SyncToItems(ItemsToSync);
 }
 
+bool SContentBrowser::SyncToContentSourceRows(FName ContentSourceName, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
+{
+	return ContentSourcesContainer.IsValid() && ContentSourcesContainer->SyncToRows(ContentSourceName, Rows);
+}
+
 void SContentBrowser::SyncTo( const FContentBrowserSelection& ItemSelection, const bool bAllowImplicitSync, const bool bDisableFiltersThatHideAssets )
 {
 	// For now we just forcefully enable the legacy content source when a sync is requested so it succeeds

@@ -6,6 +6,10 @@
 #include "ContentBrowserStyle.h"
 #include "ContentBrowserUtils.h"
 #include "ContentSources/ContentSourcesBarMenuContext.h"
+#include "ContentSources/Columns/ContentSourcesColumns.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementSlateWidgetColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
@@ -484,6 +488,46 @@ namespace UE::Editor::ContentBrowser
 	bool SContentSourcesView::IsContentSourceActive(const TSharedRef<IContentSource>& InContentSource) const
 	{
 		return ActiveContentSource == InContentSource;
+	}
+
+	bool SContentSourcesView::SyncToRows(FName ContentSourceName, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		const TSharedRef<IContentSource>* Found = ContentSources.FindByPredicate(
+			[ContentSourceName](const TSharedRef<IContentSource>& Source) { return Source->GetName() == ContentSourceName; });
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!Found || !Storage)
+		{
+			return false;
+		}
+		// A copy, as activating can change ContentSources
+		const TSharedRef<IContentSource> ContentSource = *Found;
+		ActivateContentSource(ContentSource);
+
+		// The view of a content source is a TEDS widget, which handles the request on its widget row
+		TArray<RowHandle> ViewRows;
+		const QueryHandle Query = Storage->RegisterQuery(Select().ReadOnly<FContentSourceColumn, FTypedElementSlateWidgetReferenceColumn>().Compile());
+		Storage->RunQuery(Query, CreateDirectQueryCallbackBinding(
+			[&ViewRows, Source = &ContentSource.Get()](const IDirectQueryContext& Context,
+				const FContentSourceColumn* SourceColumns, const FTypedElementSlateWidgetReferenceColumn* WidgetColumns)
+			{
+				const TConstArrayView<RowHandle> Handles = Context.GetRowHandles();
+				for (int32 Index = 0; Index < Handles.Num(); ++Index)
+				{
+					if (SourceColumns[Index].ContentSource.Pin().Get() == Source && WidgetColumns[Index].Widget.IsValid())
+					{
+						ViewRows.Add(Handles[Index]);
+					}
+				}
+			}));
+		Storage->UnregisterQuery(Query);
+		for (const RowHandle ViewRow : ViewRows)
+		{
+			Storage->AddColumn(ViewRow, FContentSourceSyncRequestColumn{ .Rows = TArray<RowHandle>(Rows) });
+		}
+		return !ViewRows.IsEmpty();
 	}
 
 	bool SContentSourcesView::HasLegacyContentSource() const

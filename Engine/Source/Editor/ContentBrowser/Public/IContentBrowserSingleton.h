@@ -25,6 +25,7 @@
 #include "UObject/TopLevelAssetPath.h"
 
 class FViewport;
+struct FTedsRowHandle;
 class FFrontendFilter;
 class IPlugin;
 class SWidget;
@@ -775,6 +776,22 @@ public:
 	 */ 
 	virtual void SyncBrowserTo(const FContentBrowserSelection& ItemSelection, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) = 0;
 
+	/**
+	 * Shows TEDS rows of a content source, such as the Verse content source: activates the content source in a Content Browser,
+	 * then its view opens a folder row, or goes to the folder of the other rows and selects them.
+	 *
+	 * @param ContentSourceName		The name of the content source, as IContentSource::GetName gives it.
+	 * @param Rows					The rows to show, in one folder.
+	 * @param bAllowLockedBrowsers	When true, even locked browsers may handle the sync.
+	 * @param bFocusContentBrowser	When true, brings the Content Browser into the foreground.
+	 * @param InstanceName			When supplied, only syncs the Content Browser with the matching InstanceName.
+	 * @return False if no Content Browser has a content source with that name.
+	 */
+	UE_INTERNAL virtual bool SyncBrowserToContentSourceRows(FName ContentSourceName, TConstArrayView<FTedsRowHandle> Rows, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName())
+	{
+		return false;
+	}
+
 	/** Generates a list of assets that are selected in the primary content browser */
 	virtual void GetSelectedAssets(TArray<FAssetData>& SelectedAssets) = 0;
 
@@ -927,6 +944,12 @@ public:
 
 	/** Register a content source by name, causing it to appear in the content sources bar as selectable (if the bar is enabled)  */
 	virtual void RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory) = 0;
+
+	/** As above, at a place in the bar: lower orders first, then registration order. The overload without an order uses 0 */
+	virtual void RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory, int32 InSortOrder)
+	{
+		RegisterContentSourceFactory(InContentSourceName, InContentSourceFactory);
+	}
 
 	/** Unregister a content source by name */
 	virtual void UnregisterContentSourceFactory(const FName& InContentSourceName) = 0;

@@ -38,6 +38,12 @@ void FContentSourcesViewSpec::Define()
 		}
 	});
 
+	It("does not sync to a content source it does not have", [this]()
+	{
+		const TSharedRef<SContentSourcesView> View = SNew(SContentSourcesView);
+		TestFalse(TEXT("No such content source"), View->SyncToRows(TEXT("ContentSourcesViewTestMissingSource"), {}));
+	});
+
 	It("saves whether the source bar shows its labels for its Content Browser", [this]()
 	{
 		// The first Content Browser makes and loads the config, which a test can run before. The test saves the config, so it loads it

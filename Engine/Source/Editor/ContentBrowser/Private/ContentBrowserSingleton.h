@@ -95,6 +95,7 @@ public:
 	virtual void SyncBrowserToCollections(const TArray<FCollectionRef>& CollectionsToSync, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) override;
 	virtual void SyncBrowserToItems(const TArray<FContentBrowserItem>& ItemsToSync, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) override;
 	virtual void SyncBrowserTo(const FContentBrowserSelection& ItemSelection, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) override;
+	UE_INTERNAL_OVERRIDE virtual bool SyncBrowserToContentSourceRows(FName ContentSourceName, TConstArrayView<FTedsRowHandle> Rows, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName()) override;
 	virtual void GetSelectedAssets(TArray<FAssetData>& SelectedAssets) override;
 	virtual void GetAllSelectedAssets(TArray<FAssetData>& SelectedAssets) override;
 	virtual void GetSelectedFolders(TArray<FString>& SelectedFolders) override;
@@ -137,6 +138,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual EFilterBarLayout GetFilterLayout() override;
 	virtual void DockContentBrowserDrawer() override;
 	virtual void RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory) override;
+	virtual void RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory, int32 InSortOrder) override;
 	virtual void UnregisterContentSourceFactory(const FName& InContentSourceName) override;
 	virtual void ForEachContentSourceFactory(const TFunctionRef<void(const FName&, const FContentSourceFactory&)>& InFunction) override;
 	virtual FOnContentSourceFactoriesChanged& OnContentSourceFactoriesChanged() override;
@@ -242,5 +244,8 @@ private:
 	TWeakPtr<SWindow> EditFavoriteItemWindowWeak;
 
 	TMap<FName, FContentSourceFactory> ContentSourceFactories;
+	// The sort order of each factory, and a count of registrations which keeps the registration order among equal orders
+	TMap<FName, TPair<int32, uint64>> ContentSourceFactoryOrders;
+	uint64 ContentSourceFactoryRegistrationCount = 0;
 	FOnContentSourceFactoriesChanged ContentSourceFactoriesChangedEvent;
 };

@@ -599,6 +599,21 @@ void FContentBrowserSingleton::SyncBrowserTo(const FContentBrowserSelection& Ite
 	}
 }
 
+bool FContentBrowserSingleton::SyncBrowserToContentSourceRows(FName ContentSourceName, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,
+	bool bAllowLockedBrowsers, bool bFocusContentBrowser, const FName& InstanceName)
+{
+	const TSharedPtr<SContentBrowser> ContentBrowserToSync = FindContentBrowserToSync(bAllowLockedBrowsers, InstanceName, /*bNewSpawnBrowser*/ false);
+	if (!ContentBrowserToSync || !ContentBrowserToSync->SyncToContentSourceRows(ContentSourceName, Rows))
+	{
+		return false;
+	}
+	if (bFocusContentBrowser)
+	{
+		FocusContentBrowser(ContentBrowserToSync);
+	}
+	return true;
+}
+
 void FContentBrowserSingleton::GetSelectedAssets(TArray<FAssetData>& SelectedAssets)
 {
 	if ( PrimaryContentBrowser.IsValid() )
@@ -1688,21 +1703,42 @@ TSharedPtr<SWidget> FContentBrowserSingleton::GetActiveFilterContainer()
 
 void FContentBrowserSingleton::RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory)
 {
+	RegisterContentSourceFactory(InContentSourceName, InContentSourceFactory, 0);
+}
+
+void FContentBrowserSingleton::RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory, int32 InSortOrder)
+{
 	ContentSourceFactories.Emplace(InContentSourceName, InContentSourceFactory);
+	ContentSourceFactoryOrders.Emplace(InContentSourceName, { InSortOrder, ContentSourceFactoryRegistrationCount++ });
 	ContentSourceFactoriesChangedEvent.Broadcast();
 }
 
 void FContentBrowserSingleton::UnregisterContentSourceFactory(const FName& InContentSourceName)
 {
 	ContentSourceFactories.Remove(InContentSourceName);
+	ContentSourceFactoryOrders.Remove(InContentSourceName);
 	ContentSourceFactoriesChangedEvent.Broadcast();
 }
 
 void FContentBrowserSingleton::ForEachContentSourceFactory(const TFunctionRef<void(const FName&, const FContentSourceFactory&)>& InFunction)
 {
-	for(const TPair<FName, FContentSourceFactory>& Pair : ContentSourceFactories)
+	// A TMap keeps no order once an entry is removed
+	TArray<FName> Names;
+	ContentSourceFactories.GetKeys(Names);
+	Names.Sort([this](const FName& A, const FName& B)
 	{
-		InFunction(Pair.Key, Pair.Value);
+		const TPair<int32, uint64> OrderA = ContentSourceFactoryOrders.FindRef(A);
+		const TPair<int32, uint64> OrderB = ContentSourceFactoryOrders.FindRef(B);
+		return OrderA.Key != OrderB.Key ? OrderA.Key < OrderB.Key : OrderA.Value < OrderB.Value;
+	});
+	for (const FName& Name : Names)
+	{
+		// A copy, as a factory can register or unregister content sources while it runs
+		if (const FContentSourceFactory* Found = ContentSourceFactories.Find(Name))
+		{
+			const FContentSourceFactory Factory = *Found;
+			InFunction(Name, Factory);
+		}
 	}
 }
 
