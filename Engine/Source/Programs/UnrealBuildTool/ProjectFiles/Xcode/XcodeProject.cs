@@ -576,11 +576,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			if (TargetRules?.bUseVFS == true)
 			{
-				CppRootPaths rootPaths = new() { UseVfs = TargetRules.bUseVFS };
-				rootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
+				RootPaths = new() { UseVfs = TargetRules.bUseVFS };
+				RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
 				if (UProjectFileLocation != null)
 				{
-					rootPaths[CppRootPathFolder.Project] = UProjectFileLocation.Directory;
+					RootPaths[CppRootPathFolder.Project] = UProjectFileLocation.Directory;
 				}
 			}
 

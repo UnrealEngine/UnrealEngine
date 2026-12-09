@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Security;
 using System.Text;
 using EpicGames.Core;
 
@@ -171,7 +172,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				content.WriteLine("      buildConfiguration = \"" + defaultConfiguration + "\"");
 				if (sourceMappings.Count > 0)
 				{
-					content.WriteLine("      customLLDBInitFile = \"" + lldbInitFile + "\"");
+					content.WriteLine($"      customLLDBInitFile = \"{SecurityElement.Escape(lldbInitFile.FullName)}\"");
 				}
 				content.WriteLine("      selectedDebuggerIdentifier = \"Xcode.DebuggerFoundation.Debugger.LLDB\"");
 				content.WriteLine("      selectedLauncherIdentifier = \"Xcode.DebuggerFoundation.Launcher.LLDB\"");
