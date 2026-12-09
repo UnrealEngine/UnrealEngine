@@ -167,6 +167,9 @@ namespace UnrealBuildTool
 					targetDescriptors.ForEach(x => x.AdditionalArguments.ApplyTo(buildConfiguration));
 				}
 
+				string targetList = String.Join(", ", targetDescriptors.Select(x => $"{x.Name} {x.Platform} {x.Configuration}"));
+				EpicGames.UBA.ITrace.GlobalTrace?.UpdateTitle($"Building {targetList} in {Unreal.RootDirectory}");
+
 				// Clean any target that wanted to be cleaned before being rebuilt
 				if (targetDescriptors.Any(d => d.Rebuild))
 				{

@@ -25,6 +25,9 @@ namespace EpicGames.UBA
 		static extern void Trace_UpdateStatus(nint trace, uint statusRow, uint statusColumn, string statusText, byte statusType, string? statusLink);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void Trace_UpdateTitle(nint trace, string title);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern nint Trace_Create(string? name, string? channel);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
@@ -101,6 +104,17 @@ namespace EpicGames.UBA
 		public void TaskEnd(uint taskId) => Trace_TaskEnd(_handle, taskId, true);
 
 		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink) => Trace_UpdateStatus(_handle, statusRow, statusColumn, statusText, (byte)statusType, statusLink);
+
+		public void UpdateTitle(string title)
+		{
+			try
+			{
+				Trace_UpdateTitle(_handle, title);
+			}
+			catch (EntryPointNotFoundException)
+			{
+			}
+		}
 	}
 
 	internal class TraceNull : ITrace
@@ -112,5 +126,6 @@ namespace EpicGames.UBA
 		public void TaskHint(uint taskId, string hint) { }
 		public void TaskEnd(uint taskId) { }
 		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink = null) { }
+		public void UpdateTitle(string title) { }
 	}
 }

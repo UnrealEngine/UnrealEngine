@@ -46,6 +46,13 @@ namespace EpicGames.UBA
 		public abstract void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink = null);
 
 		/// <summary>
+		/// Sets the title of the whole trace, shown at the top of the status area in uba visualizer. The last call wins.
+		/// Mirrors Trace_UpdateTitle in UbaHost.h. Does nothing if the loaded UbaHost does not have that export.
+		/// </summary>
+		/// <param name="title">The title text</param>
+		public abstract void UpdateTitle(string title);
+
+		/// <summary>
 		/// Creates a new trace
 		/// </summary>
 		/// <param name="name">Name of trace</param>
