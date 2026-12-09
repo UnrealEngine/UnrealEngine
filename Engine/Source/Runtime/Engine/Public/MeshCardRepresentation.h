@@ -197,6 +197,8 @@ public:
 	}
 };
 
+#if WITH_EDITORONLY_DATA
+/** Filled by the editor card build when r.MeshCardRepresentation.Debug is set, for the Lumen card generation visualization. */
 class FLumenCardBuildDebugData
 {
 public:
@@ -246,6 +248,7 @@ public:
 		NumSurfels = 0;
 	}
 };
+#endif // WITH_EDITORONLY_DATA
 
 class FMeshCardsBuildData
 {
@@ -254,8 +257,10 @@ public:
 	bool bMostlyTwoSided = false;
 	TArray<FLumenCardBuildData> CardBuildData;
 
+#if WITH_EDITORONLY_DATA
 	// Temporary debug visualization data, don't serialize
 	FLumenCardBuildDebugData DebugData;
+#endif
 
 	bool ContainsNaN() const
 	{

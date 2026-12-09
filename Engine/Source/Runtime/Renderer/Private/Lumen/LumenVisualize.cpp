@@ -166,6 +166,7 @@ FAutoConsoleVariableRef CVarVisualizeLumenSceneMaxTraceDistance(
 	ECVF_RenderThreadSafe
 );
 
+#if WITH_EDITORONLY_DATA
 int32 GVisualizeLumenCardGenerationSurfels = 0;
 FAutoConsoleVariableRef CVarVisualizeLumenSceneCardGenerationSurfels(
 	TEXT("r.Lumen.Visualize.CardGenerationSurfels"),
@@ -205,6 +206,7 @@ FAutoConsoleVariableRef CVarVisualizeLumenSceneCardGenerationMaxSurfel(
 	TEXT(""),
 	ECVF_RenderThreadSafe
 );
+#endif // WITH_EDITORONLY_DATA
 
 int32 GVisualizeLumenCardPlacement = 0;
 FAutoConsoleVariableRef CVarVisualizeLumenSceneCardPlacement(
@@ -1302,6 +1304,8 @@ void DrawPrimitiveBounds(const FLumenPrimitiveGroup& PrimitiveGroup, FLinearColo
 	}
 }
 
+// Only the editor card build fills the debug data
+#if WITH_EDITORONLY_DATA
 void DrawSurfels(FSceneRenderingBulkObjectAllocator& Allocator, const TArray<FLumenCardBuildDebugData::FSurfel>& Surfels, const FMatrix& PrimitiveToWorld, FLumenCardBuildDebugData::ESurfelType SurfelType, FLinearColor SurfelColor, FViewElementPDI& ViewPDI, float SurfelRadius = 2.0f)
 {
 	FColoredMaterialRenderProxy* MaterialRenderProxy = Allocator.Create<FColoredMaterialRenderProxy>(GEngine->LevelColorationUnlitMaterial->GetRenderProxy(), SurfelColor);
@@ -1376,6 +1380,7 @@ void DrawSurfels(FSceneRenderingBulkObjectAllocator& Allocator, const TArray<FLu
 		ViewPDI.DrawLine(Start, End, FLinearColor::Red, 0, 0.2f, 0.0f, false);
 	}
 }
+#endif // WITH_EDITORONLY_DATA
 
 void VisualizeRayTracingGroups(const FViewInfo& View, const FLumenSceneData& LumenSceneData, FViewElementPDI& ViewPDI)
 {
@@ -1522,6 +1527,7 @@ void VisualizeCardPlacement(FSceneRenderingBulkObjectAllocator& Allocator, const
 	}
 }
 
+#if WITH_EDITORONLY_DATA
 void VisualizeCardGeneration(FSceneRenderingBulkObjectAllocator& Allocator, const FViewInfo& View, const FLumenSceneData& LumenSceneData, FViewElementPDI& ViewPDI)
 {
 	if (GVisualizeLumenCardGenerationSurfels == 0 
@@ -1617,6 +1623,7 @@ void VisualizeCardGeneration(FSceneRenderingBulkObjectAllocator& Allocator, cons
 		}
 	}
 }
+#endif // WITH_EDITORONLY_DATA
 
 void FLumenSceneRenderer::DrawSurfaceCachePDIVisualization(const FLumenSceneFrameTemporaries* FrameTemporaries)
 {
@@ -1631,8 +1638,11 @@ void FLumenSceneRenderer::DrawSurfaceCachePDIVisualization(const FLumenSceneFram
 	{
 		if (GVisualizeLumenCardPlacement != 0
 			|| GVisualizeLumenRayTracingGroups != 0
+#if WITH_EDITORONLY_DATA
 			|| GVisualizeLumenCardGenerationCluster != 0
-			|| GVisualizeLumenCardGenerationSurfels != 0)
+			|| GVisualizeLumenCardGenerationSurfels != 0
+#endif
+			)
 		{
 			if (FrameTemporaries)
 			{
@@ -1642,7 +1652,9 @@ void FLumenSceneRenderer::DrawSurfaceCachePDIVisualization(const FLumenSceneFram
 			FViewElementPDI ViewPDI(&Views[0], nullptr, &Views[0].DynamicPrimitiveCollector);
 			VisualizeRayTracingGroups(Views[0], LumenSceneData, ViewPDI);
 			VisualizeCardPlacement(Allocator, Views[0], LumenSceneData, ViewPDI);
+#if WITH_EDITORONLY_DATA
 			VisualizeCardGeneration(Allocator, Views[0], LumenSceneData, ViewPDI);
+#endif
 		}
 	}
 
