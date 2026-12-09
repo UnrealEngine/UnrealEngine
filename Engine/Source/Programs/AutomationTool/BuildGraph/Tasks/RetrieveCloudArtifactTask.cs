@@ -36,9 +36,7 @@ namespace AutomationTool.Tasks
 		[TaskParameter(Optional = true)]
 		public bool? RequireMatchingCommit { get; set; }
 
-		/// <summary>
-		/// Name of the artifact
-		/// </summary>
+		/// <summary>Name of the artifact. Optional when RequiredBuildParts picks the artifact.</summary>
 		[TaskParameter(Optional = true)]
 		public string Name { get; set; } = null!;
 
@@ -179,6 +177,14 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string? OptionalBuildParts { get; set; } = null;
+
+		/// <summary>Optional semicolon separated list of build parts the artifact's metadata must list, such as a configuration part ("Test"). Picks the artifact when Name is not set; downloaded along with BuildParts.</summary>
+		[TaskParameter(Optional = true)]
+		public string? RequiredBuildParts { get; set; } = null;
+
+		/// <summary>Name of the artifact to download, with BuildParts only, when none has RequiredBuildParts.</summary>
+		[TaskParameter(Optional = true)]
+		public string? LegacyName { get; set; } = null;
 	}
 
 	/// <summary>
@@ -246,6 +252,8 @@ namespace AutomationTool.Tasks
 				Clean = _parameters.Clean,
 				BuildParts = _parameters.BuildParts != null ? SplitDelimitedList(_parameters.BuildParts) : null,
 				OptionalBuildParts = SplitDelimitedList(_parameters.OptionalBuildParts ?? String.Empty),
+				RequiredBuildParts = SplitDelimitedList(_parameters.RequiredBuildParts ?? String.Empty),
+				LegacyName = String.IsNullOrEmpty(_parameters.LegacyName) ? null : _parameters.LegacyName,
 			});
 		}
 

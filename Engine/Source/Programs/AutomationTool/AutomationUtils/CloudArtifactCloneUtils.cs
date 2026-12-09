@@ -81,8 +81,17 @@ public sealed record CloudArtifactCloneOptions
 	/// <summary>Type of the new build. Null keeps the source value; update the bucket to match.</summary>
 	public string? NewType { get; init; }
 
-	/// <summary>Build parts to clone. Null clones all parts.</summary>
+	/// <summary>Build parts to clone. Null clones all parts, except for a build found by RequiredBuildParts.</summary>
 	public IReadOnlyCollection<string>? BuildParts { get; init; }
+
+	/// <summary>Build parts the build's metadata must list, such as a configuration part ("Test"). Picks the build when Name is not set; cloned in addition to BuildParts (the default part when not set).</summary>
+	public IReadOnlyCollection<string> RequiredBuildParts { get; init; } = [];
+
+	/// <summary>Name of the artifact to clone with BuildParts only when no build has RequiredBuildParts. Null fails the clone.</summary>
+	public string? LegacyName { get; init; }
+
+	/// <summary>Build parts to clone along with RequiredBuildParts when the build has them, such as "metadata". Missing parts are skipped.</summary>
+	public IReadOnlyCollection<string> OptionalBuildParts { get; init; } = [];
 }
 
 /// <summary>
@@ -213,32 +222,62 @@ public static class CloudArtifactCloneUtils
 
 		ArtifactType type = new ArtifactType(options.Type);
 
-		CloudStorageQueryBuilder queryBuilder = new();
-
 		string branch = ICloudStorage.SanitizeBucketValue(streamId.ToString());
-		queryBuilder.Equals("platform", ICloudStorage.SanitizeBucketValue(platform));
-		
-		if (name != null)
+
+		// Queries the platform's builds, matching nameToMatch when it is not null
+		CbObject BuildQuery(string? nameToMatch)
 		{
-			queryBuilder.Equals("name", name);
+			CloudStorageQueryBuilder queryBuilder = new();
+			queryBuilder.Equals("platform", ICloudStorage.SanitizeBucketValue(platform));
+
+			if (nameToMatch != null)
+			{
+				queryBuilder.Equals("name", nameToMatch);
+			}
+
+			if (!String.IsNullOrEmpty(options.BuildGroup))
+			{
+				queryBuilder.Equals("buildgroup", options.BuildGroup);
+			}
+
+			queryBuilder.Equals("type", type.ToString());
+			return queryBuilder.Done();
 		}
 
-		if (!String.IsNullOrEmpty(options.BuildGroup))
-		{
-			queryBuilder.Equals("buildgroup", options.BuildGroup);
-		}
-
-		queryBuilder.Equals("type", type.ToString());
-		
 		FindBuildResponse foundBuild;
-		
+		bool useRequiredBuildParts = options.RequiredBuildParts.Count > 0;
+
 		{
-			CbObject queryObject = queryBuilder.Done();
-			List<FindBuildResponse> matchingBuilds = await cloudStorage.FindBuildsAsync(project.ToLowerInvariant(), type: type.ToString(), branch: branch, queryObject, searchOptions: new CloudBuildSearchOptions {Limit  = 2}, optionsOverride: optionsOverride, cancellationToken: CancellationToken.None).ToListAsync();
+			async Task<List<FindBuildResponse>> FindBuildsAsync(string? nameToMatch, int limit)
+			{
+				CbObject queryObject = BuildQuery(nameToMatch);
+				return await cloudStorage.FindBuildsAsync(project.ToLowerInvariant(), type: type.ToString(), branch: branch, queryObject, searchOptions: new CloudBuildSearchOptions {Limit = limit}, optionsOverride: optionsOverride, cancellationToken: CancellationToken.None).ToListAsync();
+			}
+
+			List<FindBuildResponse> matchingBuilds;
+			if (useRequiredBuildParts)
+			{
+				// Keeps the candidates whose metadata lists every required part
+				List<FindBuildResponse> candidates = await FindBuildsAsync(name, 100);
+				matchingBuilds = candidates.Where(build => CloudArtifactBuildParts.HasAll(build.Metadata, options.RequiredBuildParts)).ToList();
+				Logger.LogInformation("{Count} of {CandidateCount} artifacts have the build parts {Parts}: {Builds}", matchingBuilds.Count, candidates.Count, String.Join(", ", options.RequiredBuildParts),
+					String.Join(", ", candidates.Select(build => $"{build.Name} [{String.Join(";", CloudArtifactBuildParts.Get(build.Metadata))}]")));
+				if (matchingBuilds.Count == 0 && options.LegacyName != null)
+				{
+					Logger.LogInformation("No artifact has the build parts {Parts}; looking for an older artifact named {LegacyName}", String.Join(", ", options.RequiredBuildParts), options.LegacyName);
+					matchingBuilds = await FindBuildsAsync(options.LegacyName, 2);
+					useRequiredBuildParts = false;
+				}
+			}
+			else
+			{
+				matchingBuilds = await FindBuildsAsync(name, 2);
+			}
 
 			if (matchingBuilds.Count == 0)
 			{
-				throw new AutomationException($"Unable to find any artifact matching given criteria in namespace {cloudStorage.GetCurrentNamespace(optionsOverride)} for project \"{project}\" and type \"{type}\" using criteria: {queryObject.ToJson()}");
+				string partsText = options.RequiredBuildParts.Count > 0 ? $" with the build parts {String.Join(", ", options.RequiredBuildParts)}" : "";
+				throw new AutomationException($"Unable to find any artifact{partsText} matching given criteria in namespace {cloudStorage.GetCurrentNamespace(optionsOverride)} for project \"{project}\" and type \"{type}\" using criteria: {BuildQuery(name).ToJson()}");
 			}
 
 			if (matchingBuilds.Count != 1)
@@ -248,6 +287,19 @@ public static class CloudArtifactCloneUtils
 
 			foundBuild = matchingBuilds.First();
 		}
+
+		IReadOnlyCollection<string>? buildParts = options.BuildParts;
+		if (useRequiredBuildParts && !(buildParts?.Contains("*") ?? false))
+		{
+			// Clones the requested, required and available optional parts of a build found by RequiredBuildParts
+			IReadOnlyList<string> foundParts = CloudArtifactBuildParts.Get(foundBuild.Metadata);
+			IReadOnlyCollection<string> requestedParts = (buildParts == null || buildParts.Count == 0) ? ["default"] : buildParts;
+			List<string> partsToClone = [.. requestedParts, .. options.RequiredBuildParts.Where(part => !requestedParts.Contains(part, StringComparer.OrdinalIgnoreCase))];
+			partsToClone.AddRange(options.OptionalBuildParts.Where(part => foundParts.Contains(part, StringComparer.OrdinalIgnoreCase) && !partsToClone.Contains(part, StringComparer.OrdinalIgnoreCase)));
+			buildParts = partsToClone;
+			Logger.LogInformation("Cloning the build parts {Parts} of {BuildName}", String.Join(", ", partsToClone), foundBuild.Name);
+		}
+
 		Logger.LogInformation("Copy artifact {BuildId} from bucket {BucketId}", foundBuild.BuildId, foundBuild.BucketId);
 		await cloudStorage.CloneBuildAsync(foundBuild.BucketId, foundBuild.BuildId, new CloudBuildCloneBuildOptions
 		{
@@ -257,7 +309,7 @@ public static class CloudArtifactCloneUtils
 			NewPlatform = options.NewPlatform,
 			NewBranch = options.NewBranch,
 			NewType	= options.NewType,
-			IncludedBuildParts = options.BuildParts,
+			IncludedBuildParts = buildParts,
 			AssumeHttp2 = String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase)
 		}, optionsOverride: optionsOverride);
 	}

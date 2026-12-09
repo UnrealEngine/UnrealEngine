@@ -119,11 +119,21 @@ namespace AutomationTool.Tasks
 		[TaskParameter(Optional = true)]
 		public string? NewType { get; set; }
 
-		/// <summary>
-		/// Optional semicolon separated list of build parts which will be cloned, if omitted all parts are cloned.
-		/// </summary>
+		/// <summary>Optional semicolon separated list of build parts to clone. If omitted, all parts are cloned (only the default part for an artifact found by RequiredBuildParts).</summary>
 		[TaskParameter(Optional = true)]
 		public string? BuildParts { get; set; }
+
+		/// <summary>Optional semicolon separated list of build parts the artifact's metadata must list, such as a configuration part ("Test"). Picks the artifact when Name is not set; cloned along with BuildParts.</summary>
+		[TaskParameter(Optional = true)]
+		public string? RequiredBuildParts { get; set; }
+
+		/// <summary>Name of the artifact to clone, with BuildParts only, when none has RequiredBuildParts.</summary>
+		[TaskParameter(Optional = true)]
+		public string? LegacyName { get; set; }
+
+		/// <summary>Optional semicolon separated list of build parts to clone along with RequiredBuildParts when the artifact has them, such as "metadata".</summary>
+		[TaskParameter(Optional = true)]
+		public string? OptionalBuildParts { get; set; }
 	}
 
 	/// <summary>
@@ -180,6 +190,9 @@ namespace AutomationTool.Tasks
 				NewBranch = _parameters.NewBranch,
 				NewType = _parameters.NewType,
 				BuildParts = _parameters.BuildParts != null ? SplitDelimitedList(_parameters.BuildParts) : null,
+				RequiredBuildParts = SplitDelimitedList(_parameters.RequiredBuildParts ?? string.Empty),
+				LegacyName = string.IsNullOrEmpty(_parameters.LegacyName) ? null : _parameters.LegacyName,
+				OptionalBuildParts = SplitDelimitedList(_parameters.OptionalBuildParts ?? string.Empty),
 			});
 		}
 

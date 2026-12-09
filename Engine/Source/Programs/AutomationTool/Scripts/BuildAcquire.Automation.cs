@@ -170,6 +170,7 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 		DownloadServer = ParseParam("DownloadServer");
 		DownloadGame = ParseParam("DownloadGame");
 		BuildPlatform = ParseParamValue("BuildPlatform");
+		BuildParts = ParseParamValue("BuildParts")?.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
 		SkipContentInStaged = ParseParam("SkipContentInStaged");
 		DownloadBuild = DownloadClient || DownloadServer || DownloadGame || (!String.IsNullOrEmpty(BuildPlatform) && !DownloadSnapshot && BuildType != BuildTypeEnum.Unspecified);
 
@@ -232,7 +233,116 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 				.Where(build => !build.Name.Contains("-zen-", StringComparison.OrdinalIgnoreCase))
 				.Where(build => CookPlatform.Equals(build.Metadata.Find("cookPlatform").AsString(), StringComparison.OrdinalIgnoreCase)).ToList();
 
+		// -BuildParts keeps only the builds whose metadata lists those parts
+		if (BuildParts.Length > 0)
+		{
+			Builds = Builds.Where(build => CloudArtifactBuildParts.HasAll(build.Metadata, BuildParts)).ToList();
+		}
+
 		return Builds;
+	}
+
+	// Finds the build an entry names: an artifact name, a cook platform, or a one-configuration name ("Win64-Staged-Client-Test") matching a multi-configuration artifact; EntryParts gets the configuration parts to download.
+	private FindBuildResponse FindNamedBuild(List<FindBuildResponse> FoundBuilds, string Entry, out List<string> EntryParts)
+	{
+		EntryParts = new List<string>();
+
+		FindBuildResponse NamedBuild = FoundBuilds.FirstOrDefault(Build => Build.Name.Equals(Entry, StringComparison.OrdinalIgnoreCase));
+		if (NamedBuild != null)
+		{
+			// Downloads the build parts of the configurations in the name ("...-Development+Test+Shipping")
+			int NameConfigurationIndex = Entry.LastIndexOf('-');
+			if (NameConfigurationIndex > 0)
+			{
+				IReadOnlyList<string> NamedBuildParts = CloudArtifactBuildParts.Get(NamedBuild.Metadata);
+				string[] NamedConfigurations = NamedBuild.Metadata.FindIgnoreCase("configuration").AsString().Split('+');
+				EntryParts.AddRange(Entry.Substring(NameConfigurationIndex + 1).Split('+')
+					.Where(Part => NamedConfigurations.Contains(Part, StringComparer.OrdinalIgnoreCase))
+					.Select(Part => NamedBuildParts.FirstOrDefault(Name => Name.Equals(Part, StringComparison.OrdinalIgnoreCase)))
+					.Where(Part => Part != null));
+			}
+			return NamedBuild;
+		}
+
+		FindBuildResponse PlatformBuild = FilterBuilds(FoundBuilds, CookPlatform: Entry).FirstOrDefault();
+		if (PlatformBuild != null)
+		{
+			return PlatformBuild;
+		}
+
+		int ConfigurationIndex = Entry.LastIndexOf('-');
+		if (ConfigurationIndex > 0)
+		{
+			string NamePrefix = Entry.Substring(0, ConfigurationIndex + 1);
+			string Configuration = Entry.Substring(ConfigurationIndex + 1);
+			FindBuildResponse CombinedBuild = FoundBuilds.FirstOrDefault(Build => Build.Name.StartsWith(NamePrefix, StringComparison.OrdinalIgnoreCase)
+				&& Build.Name.Substring(NamePrefix.Length).Split('+').Contains(Configuration, StringComparer.OrdinalIgnoreCase)
+				&& CloudArtifactBuildParts.HasAll(Build.Metadata, [Configuration, .. BuildParts]));
+			if (CombinedBuild != null)
+			{
+				Logger.LogInformation("No build is named {Entry}; using {Name}, which has a {Configuration} build part", Entry, CombinedBuild.Name, Configuration);
+				EntryParts.Add(Configuration);
+				return CombinedBuild;
+			}
+		}
+
+		throw new AutomationException("No build at CL {0} is named {1}, or has the cook platform {1}{2}", Changelist, Entry, BuildParts.Length > 0 ? $" and the build parts {String.Join(", ", BuildParts)}" : "");
+	}
+
+	// Build parts to download: default plus -BuildParts and the entry's parts, or null (default part only) when the build lists no parts
+	private List<string> GetBuildPartsToDownload(FindBuildResponse Build, List<string> EntryParts)
+	{
+		IReadOnlyList<string> BuildPartNames = CloudArtifactBuildParts.Get(Build.Metadata);
+		List<string> RequestedParts = BuildParts.Concat(EntryParts ?? new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+		if (BuildPartNames.Count == 0)
+		{
+			return null;
+		}
+		if (RequestedParts.Count == 0)
+		{
+			string[] Configurations = Build.Metadata.FindIgnoreCase("configuration").AsString().Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+			// With no -BuildParts, every configuration part is downloaded
+			List<string> ConfigurationParts = BuildPartNames.Where(Part => Configurations.Contains(Part, StringComparer.OrdinalIgnoreCase)).ToList();
+			return ConfigurationParts.Count > 0 ? new List<string> { "default" }.Concat(ConfigurationParts).ToList() : null;
+		}
+
+		List<string> MissingParts = RequestedParts.Where(Part => !BuildPartNames.Contains(Part, StringComparer.OrdinalIgnoreCase)).ToList();
+		if (MissingParts.Count > 0)
+		{
+			Logger.LogWarning("{Name} has no build parts {MissingParts}; downloading the others", Build.Name, String.Join(", ", MissingParts));
+		}
+		return new List<string> { "default" }.Concat(BuildPartNames.Where(Part => RequestedParts.Contains(Part, StringComparer.OrdinalIgnoreCase))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+	}
+
+	// Splits a '+' separated list of entries, keeping build names that contain '+' whole
+	private static string[] SplitEntries(string Value, List<FindBuildResponse> FoundBuilds)
+	{
+		if (Value == null)
+		{
+			return null;
+		}
+		string[] Tokens = Value.Split('+');
+		List<string> Entries = new List<string>();
+		for (int Index = 0; Index < Tokens.Length;)
+		{
+			int Count = Enumerable.Range(1, Tokens.Length - Index).Reverse()
+				.FirstOrDefault(Length => FoundBuilds.Any(Build => Build.Name.Equals(String.Join("+", Tokens, Index, Length), StringComparison.OrdinalIgnoreCase)), 1);
+			Entries.Add(String.Join("+", Tokens, Index, Count));
+			Index += Count;
+		}
+		return Entries.ToArray();
+	}
+
+	// Adds an entry's configuration parts to its build's list; several entries can name one build
+	private static void AddEntryBuildParts(Dictionary<string, List<string>> EntryBuildParts, FindBuildResponse Build, List<string> EntryParts)
+	{
+		string BuildId = Build.BuildId.ToString();
+		if (!EntryBuildParts.TryGetValue(BuildId, out List<string> Parts))
+		{
+			Parts = new List<string>();
+			EntryBuildParts[BuildId] = Parts;
+		}
+		Parts.AddRange(EntryParts.Where(Part => !Parts.Contains(Part, StringComparer.OrdinalIgnoreCase)));
 	}
 
 	private void DownloadBuilds(ProjectParams Params)
@@ -252,24 +362,29 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 			query.Equals("buildgroup", Buildgroup);
 		}
 
-		string[] BuildPlatforms = BuildPlatform?.Split('+');
-		string[] Overlay = ParseOptionalStringParam("Overlay")?.Split('+');
+		string OverlayParam = ParseOptionalStringParam("Overlay");
 
 		CbObject obj = query.Done();
 
 		string SanitizedStream = StringId.Sanitize(Stream).ToString().Replace(".", "-", StringComparison.Ordinal);
 
 		List<FindBuildResponse> foundBuilds = CloudStorageService.FindBuilds(ProjectPath.GetFileNameWithoutExtension(), BuildTypeDesc, SanitizedStream, obj).ToList();
+		string[] BuildPlatforms = SplitEntries(BuildPlatform, foundBuilds);
+		string[] Overlay = SplitEntries(OverlayParam, foundBuilds);
         List<FindBuildResponse> BuildsToDownload = new();
 		List<FindBuildResponse> OverlayBuilds = new();
-		
+		// Configuration parts found for -BuildPlatform and -Overlay entries, by build id
+		Dictionary<string, List<string>> EntryBuildParts = new();
+
 		if (foundBuilds.Count > 0)
 		{
 			if (BuildPlatforms?.Length > 0)
 			{
 				foreach (string BuildPlatformEntry in BuildPlatforms)
 				{
-					BuildsToDownload.Add(foundBuilds.Where(Build => Build.Name.Equals(BuildPlatformEntry, StringComparison.OrdinalIgnoreCase)).First());
+					FindBuildResponse NamedBuild = FindNamedBuild(foundBuilds, BuildPlatformEntry, out List<string> EntryParts);
+					BuildsToDownload.Add(NamedBuild);
+					AddEntryBuildParts(EntryBuildParts, NamedBuild, EntryParts);
 				}
 			}
 			else
@@ -300,7 +415,9 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 			{
 				foreach (string OverlayBuild in Overlay)
 				{
-					OverlayBuilds.Add(foundBuilds.Where(Build => Build.Name.Equals(OverlayBuild, StringComparison.OrdinalIgnoreCase)).First());
+					FindBuildResponse NamedBuild = FindNamedBuild(foundBuilds, OverlayBuild, out List<string> EntryParts);
+					OverlayBuilds.Add(NamedBuild);
+					AddEntryBuildParts(EntryBuildParts, NamedBuild, EntryParts);
 				}
 			}
 		}
@@ -355,8 +472,9 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 				CloudStorageService.DownloadBuildEx(Build.BucketId, Build.BuildId, FinalDownloadDir, downloadOptions: new CloudBuildDownloadOptions
 				{
 					AssumeHttp2 = true,
-					BoostWorkers = true
-				}, 
+					BoostWorkers = true,
+					IncludedBuildParts = GetBuildPartsToDownload(Build, EntryBuildParts.GetValueOrDefault(Build.BuildId.ToString()))
+				},
 				includeFiles: null, excludeFiles: ExcludeFiles);
 
 				foreach (FindBuildResponse OverlayBuild in OverlayBuilds)
@@ -365,7 +483,8 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 					{
 						AssumeHttp2 = true,
 						BoostWorkers = true,
-						Append = true
+						Append = true,
+						IncludedBuildParts = GetBuildPartsToDownload(OverlayBuild, EntryBuildParts.GetValueOrDefault(OverlayBuild.BuildId.ToString()))
 					});
 				}
 			}
@@ -546,6 +665,8 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 	bool IsPreflight = false;
 	FileReference ProjectPath;
 	string BuildPlatform;
+	// Build parts to download in addition to the default part ('+' separated), e.g. a configuration ("Test")
+	string[] BuildParts = [];
 	bool DownloadServer;
 	bool DownloadClient;
 	bool DownloadGame;

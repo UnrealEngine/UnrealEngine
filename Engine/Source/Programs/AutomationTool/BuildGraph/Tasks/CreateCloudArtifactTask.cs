@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
+using AutomationUtils;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Artifacts;
@@ -498,6 +499,9 @@ namespace AutomationTool.Tasks
 
 			long totalSize = 0;
 
+			// Part names written to the manifest, stored in the build's metadata
+			List<string> partNames = new List<string>();
+
 			FileReference manifestFile = FileReference.Combine(baseDir, "zen-manifest.json");
 			{
 				using JsonWriter writer = new JsonWriter(manifestFile);
@@ -549,6 +553,7 @@ namespace AutomationTool.Tasks
 					writer.WriteObjectStart("parts");
 					{
 						writer.WriteObjectStart("default");
+						partNames.Add("default");
 						{
 							writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
 							WriteFilesArray(_parameters.Files);
@@ -559,6 +564,7 @@ namespace AutomationTool.Tasks
 						{
 							Logger.LogInformation("Writing Symbols part");
 							writer.WriteObjectStart("symbols");
+							partNames.Add("symbols");
 							{
 								writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
 								WriteFilesArray(_parameters.SymbolFiles!,
@@ -573,6 +579,7 @@ namespace AutomationTool.Tasks
 							if(files.Count!=0)
 							{
 								writer.WriteObjectStart("metadata");
+								partNames.Add("metadata");
 								{
 									writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
 									WriteFilesArray(_parameters.MetadataFiles!);
@@ -591,6 +598,7 @@ namespace AutomationTool.Tasks
 							if(files.Count!=0)
 							{
 								writer.WriteObjectStart("sensitiveMetadata");
+								partNames.Add("sensitiveMetadata");
 								{
 									writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
 									WriteFilesArray(_parameters.SensitiveMetadataFiles!);
@@ -626,6 +634,7 @@ namespace AutomationTool.Tasks
 									{
 										Logger.LogInformation("Writing {BuildPartName} part", separatedBuildPart[0]);
 										writer.WriteObjectStart(separatedBuildPart[0]);
+										partNames.Add(separatedBuildPart[0]);
 										{
 											writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
 											WriteFilesArray(separatedBuildPart[1]);
@@ -653,6 +662,7 @@ namespace AutomationTool.Tasks
 			string bucketId = $"{project}.{type}.{streamId}.{platform}";
 
 			metadata.Add("totalSize", totalSize);
+			metadata.Add(CloudArtifactBuildParts.MetadataKey, CloudArtifactBuildParts.Format(partNames));
 			string createdAtString = DateTime.UtcNow.ToString("O");
 			metadata.Add("createdAt", createdAtString);
 

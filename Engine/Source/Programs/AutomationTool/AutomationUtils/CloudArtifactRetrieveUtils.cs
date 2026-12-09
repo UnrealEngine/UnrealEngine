@@ -115,6 +115,36 @@ public sealed record CloudArtifactRetrieveOptions
 
 	/// <summary>Build parts to download when the build has them, in addition to the build parts defined in the BuildParts variable. Unlike BuildParts, a part listed here that the build does not contain is skipped rather than failing the download.</summary>
 	public IReadOnlyCollection<string> OptionalBuildParts { get; init; } = [];
+
+	/// <summary>Build parts the build's metadata must list, such as a configuration part ("Test"). Picks the build when Name is not set; downloaded in addition to BuildParts (the default part when not set).</summary>
+	public IReadOnlyCollection<string> RequiredBuildParts { get; init; } = [];
+
+	/// <summary>Name of the artifact to download with BuildParts only when no build has RequiredBuildParts. Null fails the download.</summary>
+	public string? LegacyName { get; init; }
+}
+
+/// <summary>The build part names CreateCloudArtifact writes into each build's metadata, used to find a build by its parts.</summary>
+public static class CloudArtifactBuildParts
+{
+	/// <summary>Metadata key holding the build's part names.</summary>
+	public const string MetadataKey = "buildparts";
+
+	/// <summary>Formats part names for the metadata.</summary>
+	public static string Format(IEnumerable<string> partNames) => String.Join(";", partNames);
+
+	/// <summary>The part names in a build's metadata, or empty when it has none.</summary>
+	public static IReadOnlyList<string> Get(CbObject metadata)
+	{
+		string value = metadata.FindIgnoreCase(MetadataKey).AsString();
+		return value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+	}
+
+	/// <summary>Whether a build's metadata lists every one of the parts.</summary>
+	public static bool HasAll(CbObject metadata, IEnumerable<string> partNames)
+	{
+		IReadOnlyList<string> buildParts = Get(metadata);
+		return partNames.All(part => buildParts.Contains(part, StringComparer.OrdinalIgnoreCase));
+	}
 }
 
 /// <summary>
@@ -289,31 +319,36 @@ public static class CloudArtifactRetrieveUtils
 		ArtifactType type = new ArtifactType(options.Type);
 		IReadOnlyList<string> keys = options.Keys;
 
-		CloudStorageQueryBuilder queryBuilder = new();
-
 		string branch = ICloudStorage.SanitizeBucketValue(streamId.ToString());
-		queryBuilder.Equals("platform", ICloudStorage.SanitizeBucketValue(platform));
-		
-		if (requiredCommitId != null)
-		{
-			queryBuilder.Equals("commit", requiredCommitId.ToString());
-		}
 
-		if (name != null)
+		// Queries the platform's builds, matching nameToMatch when it is not null
+		CbObject BuildQuery(string? nameToMatch)
 		{
-			queryBuilder.Equals("name", name);
-		}
+			CloudStorageQueryBuilder queryBuilder = new();
+			queryBuilder.Equals("platform", ICloudStorage.SanitizeBucketValue(platform));
 
-		if (!String.IsNullOrEmpty(options.BuildGroup))
-		{
-			queryBuilder.Equals("buildgroup", options.BuildGroup);
-		}
+			if (requiredCommitId != null)
+			{
+				queryBuilder.Equals("commit", requiredCommitId.ToString());
+			}
 
-		queryBuilder.Equals("type", type.ToString());
+			if (nameToMatch != null)
+			{
+				queryBuilder.Equals("name", nameToMatch);
+			}
 
-		if (keys.Count > 0)
-		{
-			queryBuilder.In("keys", keys);
+			if (!String.IsNullOrEmpty(options.BuildGroup))
+			{
+				queryBuilder.Equals("buildgroup", options.BuildGroup);
+			}
+
+			queryBuilder.Equals("type", type.ToString());
+
+			if (keys.Count > 0)
+			{
+				queryBuilder.In("keys", keys);
+			}
+			return queryBuilder.Done();
 		}
 
 		DirectoryReference outputDir = options.OutputDir;
@@ -341,14 +376,48 @@ public static class CloudArtifactRetrieveUtils
 
 		CbObjectId artifact;
 		FindBuildResponse foundBuild;
+		bool useRequiredBuildParts = options.RequiredBuildParts.Count > 0;
 		
 		{
-			CbObject queryObject = queryBuilder.Done();
-			List<FindBuildResponse> matchingBuilds = await cloudStorage.FindBuildsAsync(project.ToLowerInvariant(), type: type.ToString(), branch: branch, queryObject, searchOptions: new CloudBuildSearchOptions {Limit  = 2}, optionsOverride: optionsOverride, cancellationToken: CancellationToken.None).ToListAsync();
+			async Task<List<FindBuildResponse>> FindBuildsAsync(string? nameToMatch, int limit)
+			{
+				CbObject queryObject = BuildQuery(nameToMatch);
+				return await cloudStorage.FindBuildsAsync(project.ToLowerInvariant(), type: type.ToString(), branch: branch, queryObject, searchOptions: new CloudBuildSearchOptions {Limit = limit}, optionsOverride: optionsOverride, cancellationToken: CancellationToken.None).ToListAsync();
+			}
+
+			List<FindBuildResponse> matchingBuilds;
+			if (useRequiredBuildParts)
+			{
+				// Keeps the candidates whose metadata lists every required part
+				List<FindBuildResponse> candidates = await FindBuildsAsync(name, 100);
+				matchingBuilds = [];
+				foreach (FindBuildResponse candidate in candidates.Where(build => CloudArtifactBuildParts.HasAll(build.Metadata, options.RequiredBuildParts)))
+				{
+					// Keep the builds whose contents have the parts
+					BuildContents contents = await cloudStorage.ListBuildContentsAsync(candidate.BucketId, candidate.BuildId, ICloudStorage.AllBuildPartsFilter, optionsOverride: optionsOverride);
+					if (options.RequiredBuildParts.All(part => contents.Parts.Keys.Contains(part, StringComparer.OrdinalIgnoreCase)))
+					{
+						matchingBuilds.Add(candidate);
+					}
+				}
+				Logger.LogInformation("{Count} of {CandidateCount} artifacts have the build parts {Parts}: {Builds}", matchingBuilds.Count, candidates.Count, String.Join(", ", options.RequiredBuildParts),
+					String.Join(", ", candidates.Select(build => $"{build.Name} [{String.Join(";", CloudArtifactBuildParts.Get(build.Metadata))}]")));
+				if (matchingBuilds.Count == 0 && options.LegacyName != null)
+				{
+					Logger.LogInformation("No artifact has the build parts {Parts}; looking for an older artifact named {LegacyName}", String.Join(", ", options.RequiredBuildParts), options.LegacyName);
+					matchingBuilds = await FindBuildsAsync(options.LegacyName, 2);
+					useRequiredBuildParts = false;
+				}
+			}
+			else
+			{
+				matchingBuilds = await FindBuildsAsync(name, 2);
+			}
 
 			if (matchingBuilds.Count == 0)
 			{
-				throw new AutomationException($"Unable to find any artifact matching given criteria in namespace {cloudStorage.GetCurrentNamespace(optionsOverride)} for project \"{project}\" and type \"{type}\" using criteria: {queryObject.ToJson()}");
+				string partsText = options.RequiredBuildParts.Count > 0 ? $" with the build parts {String.Join(", ", options.RequiredBuildParts)}" : "";
+				throw new AutomationException($"Unable to find any artifact{partsText} matching given criteria in namespace {cloudStorage.GetCurrentNamespace(optionsOverride)} for project \"{project}\" and type \"{type}\" using criteria: {BuildQuery(name).ToJson()}");
 			}
 
 			if (!options.AllowMultipleMatches && matchingBuilds.Count != 1)
@@ -368,6 +437,12 @@ public static class CloudArtifactRetrieveUtils
 		}
 
 		IReadOnlyCollection<string>? buildParts = options.BuildParts;
+		if (useRequiredBuildParts && !(buildParts?.Contains("*") ?? false))
+		{
+			IReadOnlyCollection<string> requestedParts = (buildParts == null || buildParts.Count == 0) ? ["default"] : buildParts;
+			IReadOnlyList<string> foundParts = CloudArtifactBuildParts.Get(foundBuild.Metadata);
+			buildParts = [.. requestedParts, .. foundParts.Where(part => options.RequiredBuildParts.Contains(part, StringComparer.OrdinalIgnoreCase) && !requestedParts.Contains(part, StringComparer.OrdinalIgnoreCase))];
+		}
 		if (options.OptionalBuildParts.Count > 0 && !(buildParts?.Contains("*") ?? false))
 		{
 			BuildContents contents = await cloudStorage.ListBuildContentsAsync(foundBuild.BucketId, foundBuild.BuildId, ICloudStorage.AllBuildPartsFilter, optionsOverride: optionsOverride);
@@ -376,7 +451,7 @@ public static class CloudArtifactRetrieveUtils
 			Logger.LogInformation("Optional build parts: {Present} present, {Absent} not in this build (or not readable by this caller)", presentParts.Count > 0 ? String.Join(", ", presentParts) : "none", absentParts.Count > 0 ? String.Join(", ", absentParts) : "none");
 			if (presentParts.Count > 0)
 			{
-				buildParts = [.. (buildParts == null || buildParts.Count == 0) ? ["default"] : buildParts, .. presentParts];
+				buildParts = [.. ((buildParts == null || buildParts.Count == 0) ? ["default"] : buildParts).Concat(presentParts).Distinct(StringComparer.OrdinalIgnoreCase)];
 			}
 		}
 
