@@ -105,6 +105,9 @@ protected:
 		return Processor;
 	}
 
+	/** GetProcessor for a class known only at run time. */
+	UMassProcessor* GetProcessor(UClass* ProcessorClass);
+
 	template <typename TProcessor>
 	bool RunProcessor(const float DeltaSeconds = 0.f)
 	{

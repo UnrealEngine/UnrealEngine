@@ -1344,10 +1344,7 @@ UMassCharacterInstancedAnimationCalculatorProcessor::UMassCharacterInstancedAnim
 	// This takes a considerable time and only affects rendering, so it can run later in the frame and free up time for high priority tasks
 	ProcessingPhase = EMassProcessingPhase::PostPhysics;
 
-	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CharacterVisualization;
-
-	// Depends on interpolated position data
-	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::CharacterInterpolation);
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CharacterAnimationExtraction;
 
 	// Accessing Actors subsystem requires the game thread
 	bRequiresGameThreadExecution = true;

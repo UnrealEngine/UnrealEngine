@@ -292,6 +292,16 @@ bool FCharacterTestBase::HasPendingCommands() const
 	return EntityManager->Defer().HasPendingCommands();
 }
 
+UMassProcessor* FCharacterTestBase::GetProcessor(UClass* const ProcessorClass)
+{
+	UMassProcessor* const Processor = GetOrCreateProcessor(ProcessorClass);
+	if (Processor == nullptr)
+	{
+		GetTestRunner().AddError(FString::Printf(TEXT("Could not create processor %s"), *GetNameSafe(ProcessorClass)));
+	}
+	return Processor;
+}
+
 UMassProcessor* FCharacterTestBase::GetOrCreateProcessor(UClass* ProcessorClass)
 {
 	if (World == nullptr || !EntityManager.IsValid() || ProcessorClass == nullptr || !ProcessorClass->IsChildOf<UMassProcessor>())

@@ -20,7 +20,12 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogMassCharacters, Log, All);
 namespace UE::Mass::ProcessorGroupNames
 {
 	inline const FName CharacterInterpolation = FName(TEXT("CharacterInterpolation"));
+
+	/** Client side stage that turns the frame's transforms and animation inputs into instance and track data. PrePhysics. */
 	inline const FName CharacterVisualization = FName(TEXT("CharacterVisualization"));
+
+	/** Server side processors that read actor state after physics into the fragments client animation is built from. PostPhysics. */
+	inline const FName CharacterAnimationExtraction = FName(TEXT("CharacterAnimationExtraction"));
 
 	/**
 	 * Everything that offers a pose for the full body slot. Drivers order against this group and the sink
