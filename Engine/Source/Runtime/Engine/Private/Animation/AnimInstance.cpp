@@ -4508,6 +4508,43 @@ void UAnimInstance::AnimDrawDebugCapsule(const FVector& Center, float HalfHeight
 
 #endif // ENABLE_ANIM_DRAW_DEBUG
 
+namespace UE::Anim::Private
+{
+	// In cooked builds interface classes carry no layer group, so check the implementing classes before the interface and outer class.
+	static bool IsLinkedAnimLayerInGroup(const UAnimInstance* InOuterInstance, const FAnimNode_LinkedAnimLayer* InLayer, FName InGroup)
+	{
+		TArray<UClass*, TInlineAllocator<4>> ClassesForGroups;
+		if (const UAnimInstance* LayerInstance = InLayer->GetTargetInstance<UAnimInstance>())
+		{
+			ClassesForGroups.Add(LayerInstance->GetClass());
+		}
+		if (UClass* InstanceClass = InLayer->InstanceClass.Get())
+		{
+			ClassesForGroups.Add(InstanceClass);
+		}
+		if (UClass* InterfaceClass = InLayer->Interface.Get())
+		{
+			ClassesForGroups.Add(InterfaceClass);
+		}
+
+		ClassesForGroups.Add(InOuterInstance->GetClass());
+
+		for (UClass* ClassForGroups : ClassesForGroups)
+		{
+			IAnimClassInterface* AnimClassInterfaceForGroups = IAnimClassInterface::GetFromClass(ClassForGroups);
+			if (const FAnimBlueprintFunction* FoundFunction = AnimClassInterfaceForGroups ? IAnimClassInterface::FindAnimBlueprintFunction(AnimClassInterfaceForGroups, InLayer->Layer) : nullptr)
+			{
+				if (InGroup == FoundFunction->Group)
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+}
+
 UAnimInstance* UAnimInstance::GetLinkedAnimLayerInstanceByGroup(FName InGroup) const
 {
 	if (IAnimClassInterface* AnimBlueprintClass = IAnimClassInterface::GetFromClass(GetClass()))
@@ -4515,33 +4552,9 @@ UAnimInstance* UAnimInstance::GetLinkedAnimLayerInstanceByGroup(FName InGroup) c
 		for(const FStructProperty* LayerNodeProperty : AnimBlueprintClass->GetLinkedAnimLayerNodeProperties())
 		{
 			const FAnimNode_LinkedAnimLayer* Layer = LayerNodeProperty->ContainerPtrToValuePtr<FAnimNode_LinkedAnimLayer>(this);
-
-			TArray<UClass*, TInlineAllocator<4>> ClassesForGroups;
-			if (UAnimInstance* LayerInstance = Layer->GetTargetInstance<UAnimInstance>())
+			if (UE::Anim::Private::IsLinkedAnimLayerInGroup(this, Layer, InGroup))
 			{
-				ClassesForGroups.Add(LayerInstance->GetClass());
-			}
-			if (UClass* InstanceClass = Layer->InstanceClass.Get())
-			{
-				ClassesForGroups.Add(InstanceClass);
-			}
-			if(UClass* InterfaceClass = Layer->Interface.Get())
-			{
-				ClassesForGroups.Add(InterfaceClass);
-			}
-
-			ClassesForGroups.Add(GetClass());
-
-			for(UClass* ClassForGroups : ClassesForGroups)
-			{
-				IAnimClassInterface* AnimClassInterfaceForGroups = IAnimClassInterface::GetFromClass(ClassForGroups);
-				if(const FAnimBlueprintFunction* FoundFunction = IAnimClassInterface::FindAnimBlueprintFunction(AnimClassInterfaceForGroups, Layer->Layer))
-				{
-					if(InGroup == FoundFunction->Group)
-					{
-						return Layer->GetTargetInstance<UAnimInstance>();
-					}
-				}
+				return Layer->GetTargetInstance<UAnimInstance>();
 			}
 		}
 	}
@@ -4556,34 +4569,9 @@ void UAnimInstance::GetLinkedAnimLayerInstancesByGroup(FName InGroup, TArray<UAn
 		for (const FStructProperty* LayerNodeProperty : AnimBlueprintClass->GetLinkedAnimLayerNodeProperties())
 		{
 			const FAnimNode_LinkedAnimLayer* Layer = LayerNodeProperty->ContainerPtrToValuePtr<FAnimNode_LinkedAnimLayer>(this);
-
-			TArray<UClass*, TInlineAllocator<4>> ClassesForGroups;
-			if (UAnimInstance* LayerInstance = Layer->GetTargetInstance<UAnimInstance>())
+			if (UE::Anim::Private::IsLinkedAnimLayerInGroup(this, Layer, InGroup))
 			{
-				ClassesForGroups.Add(LayerInstance->GetClass());
-			}
-			if (UClass* InstanceClass = Layer->InstanceClass.Get())
-			{
-				ClassesForGroups.Add(InstanceClass);
-			}
-			if (UClass* InterfaceClass = Layer->Interface.Get())
-			{
-				ClassesForGroups.Add(InterfaceClass);
-			}
-
-			ClassesForGroups.Add(GetClass());
-
-			for (UClass* ClassForGroups : ClassesForGroups)
-			{
-				IAnimClassInterface* AnimClassInterfaceForGroups = IAnimClassInterface::GetFromClass(ClassForGroups);
-				if (const FAnimBlueprintFunction* FoundFunction = IAnimClassInterface::FindAnimBlueprintFunction(AnimClassInterfaceForGroups, Layer->Layer))
-				{
-					UAnimInstance* TargetInstance = Layer->GetTargetInstance<UAnimInstance>();
-					if (InGroup == FoundFunction->Group && !OutLinkedInstances.Contains(TargetInstance))
-					{
-						OutLinkedInstances.Add(TargetInstance);
-					}
-				}
+				OutLinkedInstances.AddUnique(Layer->GetTargetInstance<UAnimInstance>());
 			}
 		}
 	}
@@ -4597,26 +4585,9 @@ UAnimInstance* UAnimInstance::GetLinkedAnimLayerInstanceByGroupAndClass(FName In
 		{
 			const FAnimNode_LinkedAnimLayer* Layer = LayerNodeProperty->ContainerPtrToValuePtr<FAnimNode_LinkedAnimLayer>(this);
 			UAnimInstance* TargetInstance = Layer->GetTargetInstance<UAnimInstance>();
-			if (TargetInstance && TargetInstance->GetClass() == InClass.Get())
+			if (TargetInstance && TargetInstance->GetClass() == InClass.Get() && UE::Anim::Private::IsLinkedAnimLayerInGroup(this, Layer, InGroup))
 			{
-				UClass* ClassForGroups;
-				if (UClass* InterfaceClass = Layer->Interface.Get())
-				{
-					ClassForGroups = InterfaceClass;
-				}
-				else
-				{
-					ClassForGroups = GetClass();
-				}
-
-				IAnimClassInterface* AnimClassInterfaceForGroups = IAnimClassInterface::GetFromClass(ClassForGroups);
-				if (const FAnimBlueprintFunction* FoundFunction = IAnimClassInterface::FindAnimBlueprintFunction(AnimClassInterfaceForGroups, Layer->Layer))
-				{
-					if (InGroup == FoundFunction->Group)
-					{
-						return TargetInstance;
-					}
-				}
+				return TargetInstance;
 			}
 		}
 	}
