@@ -672,6 +672,7 @@ namespace Electra
 					}
 					AudioVars->Timestretcher->Initialize(InSampleBlock);
 					AudioVars->CurrentConfig.Update(InSampleBlock);
+					AudioVars->CurrentState = FAudioVars::EState::Engaged;
 				}
 				AudioVars->Timestretcher->ProcessSample(ProcessedBlocks, InSampleBlock, OutputAudioSamplePool, InRate);
 			}
@@ -921,7 +922,7 @@ namespace Electra
 		uint32 InputBufferSize = 0;
 
 		float* OutputBuffer = nullptr;
-		uint32 MaxSamplesInOutputBuffer = 0;
+		uint32 OutputBufferCapacity = 0;
 		uint32 NumSamplesInOutput = 0;
 		TArray<double> SInOutput;
 	};
@@ -1035,11 +1036,11 @@ namespace Electra
 		{
 			return;
 		}
-		uint32 nf = NumSamplesInOutput + NumAvail;
-		if (nf > MaxSamplesInOutputBuffer)
+		const uint32 NumFloatsNeeded = (NumSamplesInOutput + NumAvail) * (ChannelCount + 1);
+		if (NumFloatsNeeded > OutputBufferCapacity)
 		{
-			OutputBuffer = (float*)FMemory::Realloc(OutputBuffer, sizeof(float) * (ChannelCount + 1) * nf);
-			MaxSamplesInOutputBuffer = nf;
+			OutputBuffer = (float*)FMemory::Realloc(OutputBuffer, sizeof(float) * NumFloatsNeeded);
+			OutputBufferCapacity = NumFloatsNeeded;
 		}
 		// Append the newly processed output to our output work buffer.
 		uint32 NumGot = Impl.Pull(OutputBuffer + (NumSamplesInOutput * (ChannelCount + 1)), SInOutput, NumAvail);
