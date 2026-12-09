@@ -19,6 +19,7 @@ public class AudioModulationInsightsTests : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"Slate",
 				"TraceAnalysis",
 				"UnrealEd",
 			}

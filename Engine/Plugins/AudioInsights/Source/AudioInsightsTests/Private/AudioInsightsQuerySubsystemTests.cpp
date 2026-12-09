@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "AudioDeviceManager.h"
 #include "AudioInsightsQuerySubsystem.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Editor.h"
+#include "Framework/Docking/TabManager.h"
+#include "IAudioInsightsEditorModule.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/NamePermissionList.h"
 #include "UObject/Script.h"
 #include "UObject/UnrealType.h"
 
@@ -63,12 +67,76 @@ namespace UE::Audio::Insights::QuerySubsystemTestsPrivate
 
 		DeviceIdProperty->SetPropertyValue_InContainer(FilterProperty->ContainerPtrToValuePtr<void>(InParams), InDeviceId);
 	}
+
+	// A reversed time range and an unknown device, on whichever of these the function takes
+	void SetInvalidArgumentParams(UFunction& InFunction, uint8* InParams)
+	{
+		if (InFunction.FindPropertyByName(TEXT("StartTime")))
+		{
+			SetTimeRangeParams(InFunction, InParams, 2.0, 1.0);
+		}
+
+		if (InFunction.FindPropertyByName(TEXT("Filter")))
+		{
+			SetFilterDeviceIdParam(InFunction, InParams, -2);
+		}
+	}
+
+	bool IsErrorFrom(const FString& InError, const FName InFunctionName, const TCHAR* InReason)
+	{
+		return InError.StartsWith(InFunctionName.ToString() + TEXT(": ")) && InError.Contains(InReason);
+	}
+
+	constexpr const TCHAR* TestFunctionName = TEXT("TestFunction");
+
+	// Owns the tab permission list entry that hides the Audio Insights tab, so the tests remove only their own entry
+	const FName TestPermissionOwner = "AudioInsightsQuerySubsystemTests";
+
+	// Every hub method that needs trace analysis running
+	TArray<FName> GetAnalysisQueryNames()
+	{
+		return
+		{
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetTimeInfo),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, AddBookmark),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindBookmarks),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSounds),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindVirtualLoops),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetVirtualLoopHistory),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSubmixes),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSubmixHistory),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioBuses),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetAudioBusHistory),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindOutputLoudness),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetOutputLoudnessHistory),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioEvents),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSignalFlow),
+			GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, StopAnalysis),
+		};
+	}
 } // namespace UE::Audio::Insights::QuerySubsystemTestsPrivate
 
 
 BEGIN_DEFINE_SPEC(FAudioInsightsQuerySubsystemSpec, "Audio.Insights.Queries.Subsystem", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	UAudioInsightsQuerySubsystem* Subsystem = nullptr;
+	bool bAudioInsightsTabOpen = false;
+
+	bool SkipWhereEditorHidesTab();
 END_DEFINE_SPEC(FAudioInsightsQuerySubsystemSpec)
+
+// Every hub method refuses before its other checks where the editor hides the tab (UEFN)
+bool FAudioInsightsQuerySubsystemSpec::SkipWhereEditorHidesTab()
+{
+	if (FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(IAudioInsightsEditorModule::AudioInsightsTabId))
+	{
+		return false;
+	}
+
+	AddInfo(TEXT("Skipped: this editor hides the Audio Insights tab."));
+
+	return true;
+}
 
 void FAudioInsightsQuerySubsystemSpec::Define()
 {
@@ -83,6 +151,8 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 		AddExpectedMessagePlain(TEXT("Audio Insights trace analysis is not running"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		AddExpectedMessagePlain(TEXT("must not be later than EndTime"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		AddExpectedMessagePlain(TEXT("No audio device has id"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedMessagePlain(TEXT("Audio is disabled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedMessagePlain(TEXT("Audio Insights isn't available in this editor"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 	});
 
 	Describe("while analysis is not running", [this]()
@@ -96,32 +166,110 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 				return;
 			}
 
-			const FName Queries[] =
+			if (SkipWhereEditorHidesTab())
 			{
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetTimeInfo),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, AddBookmark),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindBookmarks),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSounds),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindVirtualLoops),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetVirtualLoopHistory),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSubmixes),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSubmixHistory),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioBuses),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetAudioBusHistory),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindOutputLoudness),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetOutputLoudnessHistory),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioEvents),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSignalFlow),
-				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, StopAnalysis),
-			};
+				return;
+			}
 
-			for (const FName Query : Queries)
+			for (const FName Query : GetAnalysisQueryNames())
 			{
 				const FString Error = CallCapturingScriptError(Subsystem, Query);
 				
-				TestTrue(FString::Printf(TEXT("%s raises"), *Query.ToString()), Error.Contains(TEXT("is not running")));
+				TestTrue(FString::Printf(TEXT("%s raises"), *Query.ToString()), IsErrorFrom(Error, Query, TEXT("is not running")));
 			}
+		});
+	});
+
+	Describe("where the editor hides the Audio Insights tab", [this]()
+	{
+		BeforeEach([this]()
+		{
+			// Hiding the tab closes it when it's open, which stops its trace
+			bAudioInsightsTabOpen = FGlobalTabmanager::Get()->FindExistingLiveTab(IAudioInsightsEditorModule::AudioInsightsTabId).IsValid();
+			if (bAudioInsightsTabOpen)
+			{
+				AddInfo(TEXT("Skipped: hiding the open Audio Insights tab would close it."));
+
+				return;
+			}
+
+			FGlobalTabmanager::Get()->GetTabPermissionList()->AddDenyListItem(TestPermissionOwner, IAudioInsightsEditorModule::AudioInsightsTabId);
+		});
+
+		AfterEach([]()
+		{
+			FGlobalTabmanager::Get()->GetTabPermissionList()->UnregisterOwner(TestPermissionOwner);
+		});
+
+		It("raises from every hub method before any other check", [this]()
+		{
+			if (Subsystem == nullptr || bAudioInsightsTabOpen)
+			{
+				return;
+			}
+
+			// StopAnalysis is ungated, so calling it here could stop a running trace
+			TArray<FName> Methods = GetAnalysisQueryNames();
+			Methods.Remove(GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, StopAnalysis));
+			Methods.Add(GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetAudioDevices));
+
+			for (const FName Method : Methods)
+			{
+				const FString Error = CallCapturingScriptError(Subsystem, Method, SetInvalidArgumentParams);
+
+				TestTrue(FString::Printf(TEXT("%s raises"), *Method.ToString()), IsErrorFrom(Error, Method, TEXT("isn't available")));
+			}
+		});
+
+		It("fails StartAnalysis without starting a trace", [this]()
+		{
+			if (Subsystem == nullptr || bAudioInsightsTabOpen)
+			{
+				return;
+			}
+
+			const bool bWasAnalysisActive = Subsystem->IsAnalysisActive();
+			const UAsyncFunctionResultVoid* const Result = Subsystem->StartAnalysis();
+
+			if (!TestNotNull(TEXT("result"), Result))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("completed"), Result->bIsComplete);
+			TestTrue(TEXT("error"), IsErrorFrom(Result->Error, GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, StartAnalysis), TEXT("isn't available")));
+			TestEqual(TEXT("analysis state unchanged"), Subsystem->IsAnalysisActive(), bWasAnalysisActive);
+		});
+
+		It("still answers IsAnalysisActive", [this]()
+		{
+			if (Subsystem == nullptr || bAudioInsightsTabOpen)
+			{
+				return;
+			}
+
+			TestTrue(TEXT("no error"), CallCapturingScriptError(Subsystem, GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, IsAnalysisActive)).IsEmpty());
+		});
+
+		It("still runs StopAnalysis", [this]()
+		{
+			if (Subsystem == nullptr || bAudioInsightsTabOpen)
+			{
+				return;
+			}
+
+			// Runs only while analysis is stopped, so the test can't stop a running trace
+			if (Subsystem->IsAnalysisActive())
+			{
+				AddInfo(TEXT("Skipped: trace analysis is running."));
+
+				return;
+			}
+
+			const FName Function = GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, StopAnalysis);
+			const FString Error = CallCapturingScriptError(Subsystem, Function);
+
+			TestTrue(TEXT("StopAnalysis reaches its analysis check"), IsErrorFrom(Error, Function, TEXT("is not running")));
 		});
 	});
 
@@ -129,7 +277,7 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 	{
 		It("raises for a reversed time range before checking analysis", [this]()
 		{
-			if (Subsystem == nullptr)
+			if (Subsystem == nullptr || SkipWhereEditorHidesTab())
 			{
 				return;
 			}
@@ -152,13 +300,13 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 					SetTimeRangeParams(InFunction, InParams, 2.0, 1.0);
 				});
 
-				TestTrue(FString::Printf(TEXT("%s reversed range raises"), *Query.ToString()), Error.Contains(TEXT("must not be later")));
+				TestTrue(FString::Printf(TEXT("%s reversed range raises"), *Query.ToString()), IsErrorFrom(Error, Query, TEXT("must not be later")));
 			}
 		});
 
 		It("raises for an unknown filter device before checking analysis", [this]()
 		{
-			if (Subsystem == nullptr)
+			if (Subsystem == nullptr || SkipWhereEditorHidesTab())
 			{
 				return;
 			}
@@ -186,7 +334,7 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 					SetFilterDeviceIdParam(InFunction, InParams, -2);
 				});
 
-				TestTrue(FString::Printf(TEXT("%s unknown device raises"), *Query.ToString()), Error.Contains(TEXT("No audio device")));
+				TestTrue(FString::Printf(TEXT("%s unknown device raises"), *Query.ToString()), IsErrorFrom(Error, Query, TEXT("No audio device")));
 			}
 		});
 
@@ -198,15 +346,15 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 				return;
 			}
 
-			TestTrue(TEXT("INDEX_NONE"), Subsystem->RequireKnownDevice(INDEX_NONE));
-			
-			TestFalse(TEXT("negative"), Subsystem->RequireKnownDevice(-2));
-			TestFalse(TEXT("above uint32"), Subsystem->RequireKnownDevice(static_cast<int64>(MAX_uint32) + 1));
-			TestFalse(TEXT("max uint32"), Subsystem->RequireKnownDevice(static_cast<int64>(MAX_uint32)));
+			TestTrue(TEXT("INDEX_NONE"), Subsystem->RequireKnownDevice(TestFunctionName, INDEX_NONE));
+
+			TestFalse(TEXT("negative"), Subsystem->RequireKnownDevice(TestFunctionName, -2));
+			TestFalse(TEXT("above uint32"), Subsystem->RequireKnownDevice(TestFunctionName, static_cast<int64>(MAX_uint32) + 1));
+			TestFalse(TEXT("max uint32"), Subsystem->RequireKnownDevice(TestFunctionName, static_cast<int64>(MAX_uint32)));
 
 			if (const FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
 			{
-				TestTrue(TEXT("main device"), Subsystem->RequireKnownDevice(static_cast<int64>(DeviceManager->GetMainAudioDeviceID())));
+				TestTrue(TEXT("main device"), Subsystem->RequireKnownDevice(TestFunctionName, static_cast<int64>(DeviceManager->GetMainAudioDeviceID())));
 			}
 		});
 
@@ -217,11 +365,11 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 				return;
 			}
 
-			TestTrue(TEXT("INDEX_NONE"), Subsystem->RequireDeviceIdInRange(INDEX_NONE));
-			TestTrue(TEXT("max uint32"), Subsystem->RequireDeviceIdInRange(static_cast<int64>(MAX_uint32)));
-			
-			TestFalse(TEXT("negative"), Subsystem->RequireDeviceIdInRange(-2));
-			TestFalse(TEXT("above uint32"), Subsystem->RequireDeviceIdInRange(static_cast<int64>(MAX_uint32) + 1));
+			TestTrue(TEXT("INDEX_NONE"), Subsystem->RequireDeviceIdInRange(TestFunctionName, INDEX_NONE));
+			TestTrue(TEXT("max uint32"), Subsystem->RequireDeviceIdInRange(TestFunctionName, static_cast<int64>(MAX_uint32)));
+
+			TestFalse(TEXT("negative"), Subsystem->RequireDeviceIdInRange(TestFunctionName, -2));
+			TestFalse(TEXT("above uint32"), Subsystem->RequireDeviceIdInRange(TestFunctionName, static_cast<int64>(MAX_uint32) + 1));
 		});
 
 		It("accepts an ordered time range", [this]()
@@ -231,20 +379,45 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 				return;
 			}
 
-			TestTrue(TEXT("ordered"), Subsystem->RequireTimeRange(1.0, 2.0));
-			TestTrue(TEXT("equal"), Subsystem->RequireTimeRange(2.0, 2.0));
-			
-			TestFalse(TEXT("reversed"), Subsystem->RequireTimeRange(2.0, 1.0));
+			TestTrue(TEXT("ordered"), Subsystem->RequireTimeRange(TestFunctionName, 1.0, 2.0));
+			TestTrue(TEXT("equal"), Subsystem->RequireTimeRange(TestFunctionName, 2.0, 2.0));
+
+			TestFalse(TEXT("reversed"), Subsystem->RequireTimeRange(TestFunctionName, 2.0, 1.0));
 		});
 	});
 
 	Describe("audio devices", [this]()
 	{
+		It("raises when audio is disabled", [this]()
+		{
+			if (Subsystem == nullptr || SkipWhereEditorHidesTab())
+			{
+				return;
+			}
+
+			if (FAudioDeviceManager::Get())
+			{
+				AddInfo(TEXT("Skipped: audio is enabled."));
+
+				return;
+			}
+
+			const FName Function = GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetAudioDevices);
+			const FString Error = CallCapturingScriptError(Subsystem, Function);
+
+			TestTrue(TEXT("GetAudioDevices raises"), IsErrorFrom(Error, Function, TEXT("Audio is disabled")));
+		});
+
 		It("lists the main device without needing analysis", [this]()
 		{
+			if (Subsystem == nullptr || SkipWhereEditorHidesTab())
+			{
+				return;
+			}
+
 			const FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get();
-			
-			if (Subsystem == nullptr || DeviceManager == nullptr)
+
+			if (DeviceManager == nullptr)
 			{
 				AddInfo(TEXT("Skipped: no audio device manager."));
 

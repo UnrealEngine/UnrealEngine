@@ -3,7 +3,10 @@
 #include "AudioInsightsQuerySubsystem.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Editor.h"
+#include "Framework/Docking/TabManager.h"
+#include "IAudioInsightsEditorModule.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/NamePermissionList.h"
 #include "UObject/Class.h"
 #include "UObject/Script.h"
 #include "UObject/UObjectGlobals.h"
@@ -20,6 +23,9 @@ namespace AudioModulationInsights::QueryLibraryTestsPrivate
 	const FName GetModulatorHistoryName = "GetModulatorHistory";
 	const FName FindModulationDestinationsName = "FindModulationDestinations";
 	const FName GetModulationDestinationHistoryName = "GetModulationDestinationHistory";
+
+	// Owns the tab permission list entry that hides the Audio Insights tab, so the tests remove only their own entry
+	const FName TestPermissionOwner = "AudioModulationInsightsQueryLibraryTests";
 
 	// Library functions are static, so they are called on the class default object.
 	UObject* FindLibraryObject()
@@ -77,13 +83,34 @@ namespace AudioModulationInsights::QueryLibraryTestsPrivate
 
 		DeviceIdProperty->SetPropertyValue_InContainer(FilterProperty->ContainerPtrToValuePtr<void>(InParams), InDeviceId);
 	}
+
+	bool IsErrorFrom(const FString& InError, const FName InFunctionName, const TCHAR* InReason)
+	{
+		return InError.StartsWith(InFunctionName.ToString() + TEXT(": ")) && InError.Contains(InReason);
+	}
 } // namespace AudioModulationInsights::QueryLibraryTestsPrivate
 
 
 BEGIN_DEFINE_SPEC(FAudioModulationInsightsQueryLibrarySpec, "Audio.ModulationInsights.Queries.Library", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	UAudioInsightsQuerySubsystem* Subsystem = nullptr;
 	UObject* Library = nullptr;
+	bool bAudioInsightsTabOpen = false;
+
+	bool SkipWhereEditorHidesTab();
 END_DEFINE_SPEC(FAudioModulationInsightsQueryLibrarySpec)
+
+// Every query refuses before its other checks where the editor hides the tab (UEFN)
+bool FAudioModulationInsightsQueryLibrarySpec::SkipWhereEditorHidesTab()
+{
+	if (FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(IAudioInsightsEditorModule::AudioInsightsTabId))
+	{
+		return false;
+	}
+
+	AddInfo(TEXT("Skipped: this editor hides the Audio Insights tab."));
+
+	return true;
+}
 
 void FAudioModulationInsightsQueryLibrarySpec::Define()
 {
@@ -102,6 +129,55 @@ void FAudioModulationInsightsQueryLibrarySpec::Define()
 		AddExpectedMessagePlain(TEXT("must not be later than EndTime"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		AddExpectedMessagePlain(TEXT("No audio device has id"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		AddExpectedMessagePlain(TEXT("Subsystem must be the Audio Insights query subsystem"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedMessagePlain(TEXT("Audio Insights isn't available in this editor"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	});
+
+	Describe("where the editor hides the Audio Insights tab", [this]()
+	{
+		BeforeEach([this]()
+		{
+			// Hiding the tab closes it when it's open, which stops its trace
+			bAudioInsightsTabOpen = FGlobalTabmanager::Get()->FindExistingLiveTab(IAudioInsightsEditorModule::AudioInsightsTabId).IsValid();
+			if (bAudioInsightsTabOpen)
+			{
+				AddInfo(TEXT("Skipped: hiding the open Audio Insights tab would close it."));
+
+				return;
+			}
+
+			FGlobalTabmanager::Get()->GetTabPermissionList()->AddDenyListItem(TestPermissionOwner, IAudioInsightsEditorModule::AudioInsightsTabId);
+		});
+
+		AfterEach([]()
+		{
+			FGlobalTabmanager::Get()->GetTabPermissionList()->UnregisterOwner(TestPermissionOwner);
+		});
+
+		It("raises from every query before any other check", [this]()
+		{
+			if (Subsystem == nullptr || Library == nullptr || bAudioInsightsTabOpen)
+			{
+				return;
+			}
+
+			const FName Queries[] = { FindModulatorsName, GetModulatorHistoryName, FindModulationDestinationsName, GetModulationDestinationHistoryName };
+
+			for (const FName Query : Queries)
+			{
+				const FString Error = CallCapturingScriptError(Library, Query, [this](UFunction& InFunction, uint8* InParams)
+				{
+					SetSubsystemParam(InFunction, InParams, Subsystem);
+					SetFilterDeviceIdParam(InFunction, InParams, -2);
+
+					if (InFunction.FindPropertyByName(TEXT("StartTime")))
+					{
+						SetTimeRangeParams(InFunction, InParams, 2.0, 1.0);
+					}
+				});
+
+				TestTrue(FString::Printf(TEXT("%s raises"), *Query.ToString()), IsErrorFrom(Error, Query, TEXT("isn't available")));
+			}
+		});
 	});
 
 	It("raises from every query while analysis is not running", [this]()
@@ -118,6 +194,11 @@ void FAudioModulationInsightsQueryLibrarySpec::Define()
 			return;
 		}
 
+		if (SkipWhereEditorHidesTab())
+		{
+			return;
+		}
+
 		const FName Queries[] = { FindModulatorsName, GetModulatorHistoryName, FindModulationDestinationsName, GetModulationDestinationHistoryName };
 
 		for (const FName Query : Queries)
@@ -127,13 +208,13 @@ void FAudioModulationInsightsQueryLibrarySpec::Define()
 				SetSubsystemParam(InFunction, InParams, Subsystem);
 			});
 
-			TestTrue(FString::Printf(TEXT("%s raises"), *Query.ToString()), Error.Contains(TEXT("is not running")));
+			TestTrue(FString::Printf(TEXT("%s raises"), *Query.ToString()), IsErrorFrom(Error, Query, TEXT("is not running")));
 		}
 	});
 
 	It("raises for a reversed time range before checking the device and analysis", [this]()
 	{
-		if (Subsystem == nullptr || Library == nullptr)
+		if (Subsystem == nullptr || Library == nullptr || SkipWhereEditorHidesTab())
 		{
 			return;
 		}
@@ -149,13 +230,13 @@ void FAudioModulationInsightsQueryLibrarySpec::Define()
 				SetFilterDeviceIdParam(InFunction, InParams, -2);
 			});
 
-			TestTrue(FString::Printf(TEXT("%s reversed range raises"), *Query.ToString()), Error.Contains(TEXT("must not be later")));
+			TestTrue(FString::Printf(TEXT("%s reversed range raises"), *Query.ToString()), IsErrorFrom(Error, Query, TEXT("must not be later")));
 		}
 	});
 
 	It("raises for an unknown filter device before checking analysis", [this]()
 	{
-		if (Subsystem == nullptr || Library == nullptr)
+		if (Subsystem == nullptr || Library == nullptr || SkipWhereEditorHidesTab())
 		{
 			return;
 		}
@@ -170,7 +251,7 @@ void FAudioModulationInsightsQueryLibrarySpec::Define()
 				SetFilterDeviceIdParam(InFunction, InParams, -2);
 			});
 
-			TestTrue(FString::Printf(TEXT("%s unknown device raises"), *Query.ToString()), Error.Contains(TEXT("No audio device")));
+			TestTrue(FString::Printf(TEXT("%s unknown device raises"), *Query.ToString()), IsErrorFrom(Error, Query, TEXT("No audio device")));
 		}
 	});
 
@@ -187,7 +268,7 @@ void FAudioModulationInsightsQueryLibrarySpec::Define()
 		{
 			const FString Error = CallCapturingScriptError(Library, Query, [](UFunction&, uint8*) {});
 
-			TestTrue(FString::Printf(TEXT("%s null subsystem raises"), *Query.ToString()), Error.Contains(TEXT("not null")));
+			TestTrue(FString::Printf(TEXT("%s null subsystem raises"), *Query.ToString()), IsErrorFrom(Error, Query, TEXT("not null")));
 		}
 	});
 }

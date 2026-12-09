@@ -8,11 +8,14 @@
 #include "AudioInsightsEditorSettings.h"
 #include "AudioInsightsTraceModule.h"
 #include "CoreGlobals.h"
+#include "Framework/Docking/TabManager.h"
 #include "HAL/PlatformTime.h"
+#include "IAudioInsightsEditorModule.h"
 #include "IAudioInsightsModule.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Messages/BookmarkTraceMessages.h"
+#include "Misc/NamePermissionList.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Queries/AudioInsightsQueries.h"
@@ -23,6 +26,8 @@
 namespace UE::Audio::Insights::QuerySubsystemPrivate
 {
 	constexpr double StartTimeoutSeconds = 15.0;
+	constexpr const TCHAR* UnavailableReason = TEXT("Audio Insights isn't available in this editor.");
+	constexpr const TCHAR* NotRunningReason  = TEXT("Audio Insights trace analysis is not running. Call StartAnalysis first.");
 
 	FTraceModule& GetTraceModule()
 	{
@@ -37,9 +42,26 @@ namespace UE::Audio::Insights::QuerySubsystemPrivate
 		return UnrealInsightsModule.GetAnalysisSession().IsValid();
 	}
 
-	void RaiseUnknownDeviceError(const int64 InDeviceId)
+	FString MakeQueryError(const TCHAR* InFunctionName, const FString& InReason)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No audio device has id %lld."), InDeviceId));
+		return FString::Printf(TEXT("%s: %s"), InFunctionName, *InReason);
+	}
+
+	// Names the errors StartAnalysis reports through its async result
+	const TCHAR* GetStartAnalysisName()
+	{
+		return GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, StartAnalysis);
+	}
+
+	void RaiseUnknownDeviceError(const TCHAR* InFunctionName, const int64 InDeviceId)
+	{
+		UAudioInsightsQuerySubsystem::RaiseQueryError(InFunctionName, FString::Printf(TEXT("No audio device has id %lld."), InDeviceId));
+	}
+
+	// A script can't use Audio Insights where the editor hides its tab (UEFN)
+	bool IsAudioInsightsAvailable()
+	{
+		return FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(IAudioInsightsEditorModule::AudioInsightsTabId);
 	}
 } // namespace UE::Audio::Insights::QuerySubsystemPrivate
 
@@ -68,7 +90,7 @@ void UAudioInsightsQuerySubsystem::Deinitialize()
 		FTSTicker::RemoveTicker(PendingStartTickerHandle);
 		PendingStartTickerHandle.Reset();
 
-		PendingStart->SetError(TEXT("The editor shut down before trace analysis began."));
+		PendingStart->SetError(MakeQueryError(GetStartAnalysisName(), TEXT("The editor shut down before trace analysis began.")));
 		PendingStart = nullptr;
 	}
 
@@ -86,6 +108,14 @@ UAsyncFunctionResultVoid* UAudioInsightsQuerySubsystem::StartAnalysis()
 	using namespace UE::Audio::Insights::QuerySubsystemPrivate;
 
 	check(IsInGameThread());
+
+	if (!IsAudioInsightsAvailable())
+	{
+		UAsyncFunctionResultVoid* const UnavailableResult = NewObject<UAsyncFunctionResultVoid>();
+		UnavailableResult->SetError(MakeQueryError(GetStartAnalysisName(), UnavailableReason));
+
+		return UnavailableResult;
+	}
 
 	if (PendingStart)
 	{
@@ -122,7 +152,7 @@ UAsyncFunctionResultVoid* UAudioInsightsQuerySubsystem::StartAnalysis()
 
 		if (!TraceModule.IsTraceAnalysisActive())
 		{
-			Result->SetError(TEXT("Trace failed to start. The Unreal Trace Server may not be running."));
+			Result->SetError(MakeQueryError(GetStartAnalysisName(), TEXT("Trace failed to start. The Unreal Trace Server may not be running.")));
 
 			return Result;
 		}
@@ -145,16 +175,23 @@ UAsyncFunctionResultVoid* UAudioInsightsQuerySubsystem::StartAnalysis()
 
 void UAudioInsightsQuerySubsystem::StopAnalysis()
 {
-	if (!RequireAnalysisActive())
+	using namespace UE::Audio::Insights::QuerySubsystemPrivate;
+
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, StopAnalysis);
+
+	// Ungated, so a running trace can always be stopped
+	if (!IsAnalysisActive())
 	{
+		RaiseQueryError(FunctionName, NotRunningReason);
+
 		return;
 	}
 
 	IAudioInsightsTraceModule& TraceModule = IAudioInsightsModule::GetChecked().GetTraceModule();
-	
+
 	if (!TraceModule.IsAudioInsightsTrace())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("The trace was started outside Audio Insights; stop it from where it was started."));
+		RaiseQueryError(FunctionName, TEXT("The trace was started outside Audio Insights; stop it from where it was started."));
 
 		return;
 	}
@@ -166,12 +203,21 @@ TArray<FAudioInsightsAudioDevice> UAudioInsightsQuerySubsystem::GetAudioDevices(
 {
 	using namespace UE::Audio::Insights;
 
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, GetAudioDevices);
+
 	TArray<FAudioInsightsAudioDevice> Devices;
 
+	if (!RequireAudioInsightsAvailable(FunctionName))
+	{
+		return Devices;
+	}
+
 	const FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get();
-	
+
 	if (DeviceManager == nullptr)
 	{
+		RaiseQueryError(FunctionName, TEXT("Audio is disabled."));
+
 		return Devices;
 	}
 
@@ -190,7 +236,7 @@ TArray<FAudioInsightsAudioDevice> UAudioInsightsQuerySubsystem::GetAudioDevices(
 
 FAudioInsightsTimeInfo UAudioInsightsQuerySubsystem::GetTimeInfo() const
 {
-	if (!RequireAnalysisActive())
+	if (!RequireAnalysisActive(GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, GetTimeInfo)))
 	{
 		return {};
 	}
@@ -200,7 +246,7 @@ FAudioInsightsTimeInfo UAudioInsightsQuerySubsystem::GetTimeInfo() const
 
 double UAudioInsightsQuerySubsystem::AddBookmark(const FString& Label)
 {
-	if (!RequireAnalysisActive())
+	if (!RequireAnalysisActive(GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, AddBookmark)))
 	{
 		return 0.0;
 	}
@@ -213,7 +259,9 @@ double UAudioInsightsQuerySubsystem::AddBookmark(const FString& Label)
 
 TArray<FAudioInsightsBookmark> UAudioInsightsQuerySubsystem::FindBookmarks(double StartTime, double EndTime) const
 {
-	if (!RequireTimeRange(StartTime, EndTime) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, FindBookmarks);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireTimeRange(FunctionName, StartTime, EndTime) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -223,7 +271,9 @@ TArray<FAudioInsightsBookmark> UAudioInsightsQuerySubsystem::FindBookmarks(doubl
 
 TArray<FAudioInsightsSound> UAudioInsightsQuerySubsystem::FindSounds(const FAudioInsightsSoundFilter& Filter) const
 {
-	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, FindSounds);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireKnownDevice(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -233,7 +283,9 @@ TArray<FAudioInsightsSound> UAudioInsightsQuerySubsystem::FindSounds(const FAudi
 
 TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetSoundHistory(const FAudioInsightsSoundFilter& Filter, const TArray<EAudioInsightsSoundParameter>& Parameters, double StartTime, double EndTime) const
 {
-	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireTimeRange(FunctionName, StartTime, EndTime) || !RequireDeviceIdInRange(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -243,7 +295,9 @@ TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetSoundHistor
 
 TArray<FAudioInsightsVirtualLoop> UAudioInsightsQuerySubsystem::FindVirtualLoops(const FAudioInsightsVirtualLoopFilter& Filter) const
 {
-	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, FindVirtualLoops);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireKnownDevice(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -253,7 +307,9 @@ TArray<FAudioInsightsVirtualLoop> UAudioInsightsQuerySubsystem::FindVirtualLoops
 
 TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetVirtualLoopHistory(const FAudioInsightsVirtualLoopFilter& Filter, const TArray<EAudioInsightsVirtualLoopParameter>& Parameters, double StartTime, double EndTime) const
 {
-	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, GetVirtualLoopHistory);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireTimeRange(FunctionName, StartTime, EndTime) || !RequireDeviceIdInRange(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -263,7 +319,9 @@ TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetVirtualLoop
 
 TArray<FAudioInsightsSubmix> UAudioInsightsQuerySubsystem::FindSubmixes(const FAudioInsightsSubmixFilter& Filter) const
 {
-	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, FindSubmixes);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireKnownDevice(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -273,7 +331,9 @@ TArray<FAudioInsightsSubmix> UAudioInsightsQuerySubsystem::FindSubmixes(const FA
 
 TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetSubmixHistory(const FAudioInsightsSubmixFilter& Filter, const TArray<EAudioInsightsSubmixParameter>& Parameters, double StartTime, double EndTime) const
 {
-	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, GetSubmixHistory);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireTimeRange(FunctionName, StartTime, EndTime) || !RequireDeviceIdInRange(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -283,7 +343,9 @@ TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetSubmixHisto
 
 TArray<FAudioInsightsAudioBus> UAudioInsightsQuerySubsystem::FindAudioBuses(const FAudioInsightsAudioBusFilter& Filter) const
 {
-	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, FindAudioBuses);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireKnownDevice(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -293,7 +355,9 @@ TArray<FAudioInsightsAudioBus> UAudioInsightsQuerySubsystem::FindAudioBuses(cons
 
 TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetAudioBusHistory(const FAudioInsightsAudioBusFilter& Filter, const TArray<EAudioInsightsAudioBusParameter>& Parameters, double StartTime, double EndTime) const
 {
-	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, GetAudioBusHistory);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireTimeRange(FunctionName, StartTime, EndTime) || !RequireDeviceIdInRange(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -303,7 +367,9 @@ TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetAudioBusHis
 
 TArray<FAudioInsightsOutputLoudness> UAudioInsightsQuerySubsystem::FindOutputLoudness(const FAudioInsightsOutputLoudnessFilter& Filter) const
 {
-	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, FindOutputLoudness);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireKnownDevice(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -313,7 +379,9 @@ TArray<FAudioInsightsOutputLoudness> UAudioInsightsQuerySubsystem::FindOutputLou
 
 TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetOutputLoudnessHistory(const FAudioInsightsOutputLoudnessFilter& Filter, const TArray<EAudioInsightsOutputLoudnessParameter>& Parameters, double StartTime, double EndTime) const
 {
-	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, GetOutputLoudnessHistory);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireTimeRange(FunctionName, StartTime, EndTime) || !RequireDeviceIdInRange(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -323,7 +391,9 @@ TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetOutputLoudn
 
 TArray<FAudioInsightsAudioEvent> UAudioInsightsQuerySubsystem::FindAudioEvents(const FAudioInsightsAudioEventFilter& Filter, double StartTime, double EndTime) const
 {
-	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, FindAudioEvents);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireTimeRange(FunctionName, StartTime, EndTime) || !RequireDeviceIdInRange(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -333,7 +403,9 @@ TArray<FAudioInsightsAudioEvent> UAudioInsightsQuerySubsystem::FindAudioEvents(c
 
 FAudioInsightsSignalFlowGraph UAudioInsightsQuerySubsystem::FindSignalFlow(const FAudioInsightsSignalFlowFilter& Filter) const
 {
-	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioInsightsQuerySubsystem, FindSignalFlow);
+
+	if (!RequireAudioInsightsAvailable(FunctionName) || !RequireKnownDevice(FunctionName, Filter.DeviceId) || !RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -341,11 +413,20 @@ FAudioInsightsSignalFlowGraph UAudioInsightsQuerySubsystem::FindSignalFlow(const
 	return UE::Audio::Insights::Queries::FindSignalFlow(Filter);
 }
 
-bool UAudioInsightsQuerySubsystem::RequireAnalysisActive() const
+void UAudioInsightsQuerySubsystem::RaiseQueryError(const TCHAR* InFunctionName, const FString& InReason)
 {
-	if (!IsAnalysisActive())
+	using namespace UE::Audio::Insights::QuerySubsystemPrivate;
+
+	UKismetSystemLibrary::RaiseScriptError(MakeQueryError(InFunctionName, InReason));
+}
+
+bool UAudioInsightsQuerySubsystem::RequireAudioInsightsAvailable(const TCHAR* InFunctionName) const
+{
+	using namespace UE::Audio::Insights::QuerySubsystemPrivate;
+
+	if (!IsAudioInsightsAvailable())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Audio Insights trace analysis is not running. Call StartAnalysis first."));
+		RaiseQueryError(InFunctionName, UnavailableReason);
 
 		return false;
 	}
@@ -353,13 +434,32 @@ bool UAudioInsightsQuerySubsystem::RequireAnalysisActive() const
 	return true;
 }
 
-bool UAudioInsightsQuerySubsystem::RequireKnownDevice(const int64 InDeviceId) const
+bool UAudioInsightsQuerySubsystem::RequireAnalysisActive(const TCHAR* InFunctionName) const
+{
+	using namespace UE::Audio::Insights::QuerySubsystemPrivate;
+
+	if (!RequireAudioInsightsAvailable(InFunctionName))
+	{
+		return false;
+	}
+
+	if (!IsAnalysisActive())
+	{
+		RaiseQueryError(InFunctionName, NotRunningReason);
+
+		return false;
+	}
+
+	return true;
+}
+
+bool UAudioInsightsQuerySubsystem::RequireKnownDevice(const TCHAR* InFunctionName, const int64 InDeviceId) const
 {
 	using namespace UE::Audio::Insights::QuerySubsystemPrivate;
 
 	if (!UE::Audio::Insights::Queries::IsKnownAudioDevice(InDeviceId))
 	{
-		RaiseUnknownDeviceError(InDeviceId);
+		RaiseUnknownDeviceError(InFunctionName, InDeviceId);
 
 		return false;
 	}
@@ -367,13 +467,13 @@ bool UAudioInsightsQuerySubsystem::RequireKnownDevice(const int64 InDeviceId) co
 	return true;
 }
 
-bool UAudioInsightsQuerySubsystem::RequireDeviceIdInRange(const int64 InDeviceId) const
+bool UAudioInsightsQuerySubsystem::RequireDeviceIdInRange(const TCHAR* InFunctionName, const int64 InDeviceId) const
 {
 	using namespace UE::Audio::Insights::QuerySubsystemPrivate;
 
 	if (!UE::Audio::Insights::Queries::IsAudioDeviceIdInRange(InDeviceId))
 	{
-		RaiseUnknownDeviceError(InDeviceId);
+		RaiseUnknownDeviceError(InFunctionName, InDeviceId);
 
 		return false;
 	}
@@ -381,11 +481,11 @@ bool UAudioInsightsQuerySubsystem::RequireDeviceIdInRange(const int64 InDeviceId
 	return true;
 }
 
-bool UAudioInsightsQuerySubsystem::RequireTimeRange(const double InStartTime, const double InEndTime) const
+bool UAudioInsightsQuerySubsystem::RequireTimeRange(const TCHAR* InFunctionName, const double InStartTime, const double InEndTime) const
 {
 	if (InStartTime > InEndTime)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("StartTime (%g) must not be later than EndTime (%g)."), InStartTime, InEndTime));
+		RaiseQueryError(InFunctionName, FString::Printf(TEXT("StartTime (%g) must not be later than EndTime (%g)."), InStartTime, InEndTime));
 
 		return false;
 	}
@@ -437,7 +537,7 @@ bool UAudioInsightsQuerySubsystem::TickPendingStart(float InDeltaTime)
 	}
 	else
 	{
-		Result->SetError(Error);
+		Result->SetError(MakeQueryError(GetStartAnalysisName(), Error));
 	}
 
 	return false;

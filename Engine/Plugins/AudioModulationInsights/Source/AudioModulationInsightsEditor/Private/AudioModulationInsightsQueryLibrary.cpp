@@ -3,18 +3,17 @@
 
 #include "AudioInsightsQuerySubsystem.h"
 #include "AudioModulationInsightsQueries.h"
-#include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioModulationInsightsQueryLibrary)
 
 namespace AudioModulationInsightsQueryLibraryPrivate
 {
-	// Blueprint can pass a null subsystem; Python always calls these on a valid one.
-	bool RequireSubsystem(const UAudioInsightsQuerySubsystem* InSubsystem)
+	// Raises for a null subsystem when called from script; a direct C++ call only returns false.
+	bool RequireSubsystem(const TCHAR* InFunctionName, const UAudioInsightsQuerySubsystem* InSubsystem)
 	{
 		if (InSubsystem == nullptr)
 		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("Subsystem must be the Audio Insights query subsystem, not null."));
+			UAudioInsightsQuerySubsystem::RaiseQueryError(InFunctionName, TEXT("Subsystem must be the Audio Insights query subsystem, not null."));
 
 			return false;
 		}
@@ -27,7 +26,9 @@ TArray<FAudioModulationInsightsModulator> UAudioModulationInsightsQueryLibrary::
 {
 	using namespace AudioModulationInsightsQueryLibraryPrivate;
 
-	if (!RequireSubsystem(Subsystem) || !Subsystem->RequireKnownDevice(Filter.DeviceId) || !Subsystem->RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioModulationInsightsQueryLibrary, FindModulators);
+
+	if (!RequireSubsystem(FunctionName, Subsystem) || !Subsystem->RequireAudioInsightsAvailable(FunctionName) || !Subsystem->RequireKnownDevice(FunctionName, Filter.DeviceId) || !Subsystem->RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -39,7 +40,9 @@ TArray<FAudioInsightsHistorySeries> UAudioModulationInsightsQueryLibrary::GetMod
 {
 	using namespace AudioModulationInsightsQueryLibraryPrivate;
 
-	if (!RequireSubsystem(Subsystem) || !Subsystem->RequireTimeRange(StartTime, EndTime) || !Subsystem->RequireDeviceIdInRange(Filter.DeviceId) || !Subsystem->RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioModulationInsightsQueryLibrary, GetModulatorHistory);
+
+	if (!RequireSubsystem(FunctionName, Subsystem) || !Subsystem->RequireAudioInsightsAvailable(FunctionName) || !Subsystem->RequireTimeRange(FunctionName, StartTime, EndTime) || !Subsystem->RequireDeviceIdInRange(FunctionName, Filter.DeviceId) || !Subsystem->RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -51,7 +54,9 @@ TArray<FAudioModulationInsightsDestination> UAudioModulationInsightsQueryLibrary
 {
 	using namespace AudioModulationInsightsQueryLibraryPrivate;
 
-	if (!RequireSubsystem(Subsystem) || !Subsystem->RequireKnownDevice(Filter.DeviceId) || !Subsystem->RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioModulationInsightsQueryLibrary, FindModulationDestinations);
+
+	if (!RequireSubsystem(FunctionName, Subsystem) || !Subsystem->RequireAudioInsightsAvailable(FunctionName) || !Subsystem->RequireKnownDevice(FunctionName, Filter.DeviceId) || !Subsystem->RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}
@@ -63,7 +68,9 @@ TArray<FAudioInsightsHistorySeries> UAudioModulationInsightsQueryLibrary::GetMod
 {
 	using namespace AudioModulationInsightsQueryLibraryPrivate;
 
-	if (!RequireSubsystem(Subsystem) || !Subsystem->RequireTimeRange(StartTime, EndTime) || !Subsystem->RequireDeviceIdInRange(Filter.DeviceId) || !Subsystem->RequireAnalysisActive())
+	const TCHAR* const FunctionName = GET_FUNCTION_NAME_STRING_CHECKED(UAudioModulationInsightsQueryLibrary, GetModulationDestinationHistory);
+
+	if (!RequireSubsystem(FunctionName, Subsystem) || !Subsystem->RequireAudioInsightsAvailable(FunctionName) || !Subsystem->RequireTimeRange(FunctionName, StartTime, EndTime) || !Subsystem->RequireDeviceIdInRange(FunctionName, Filter.DeviceId) || !Subsystem->RequireAnalysisActive(FunctionName))
 	{
 		return {};
 	}

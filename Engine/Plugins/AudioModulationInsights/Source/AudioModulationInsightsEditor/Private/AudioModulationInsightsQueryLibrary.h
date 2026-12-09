@@ -19,18 +19,18 @@ class UAudioModulationInsightsQueryLibrary : public UBlueprintFunctionLibrary
 
 public:
 	// Latest values of the active modulators the filter matches. An empty filter returns every active modulator.
-	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries|Modulation", meta = (ScriptMethod))
+	UFUNCTION(meta = (PythonCallable, ScriptMethod), Category = "Audio Insights|Queries|Modulation")
 	static TArray<FAudioModulationInsightsModulator> FindModulators(UAudioInsightsQuerySubsystem* Subsystem, const FAudioModulationInsightsModulatorFilter& Filter);
 
 	// One series per matched modulator and parameter between StartTime and EndTime, read from the cache. Covers modulators deactivated within the window.
-	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries|Modulation", meta = (ScriptMethod))
+	UFUNCTION(meta = (PythonCallable, ScriptMethod), Category = "Audio Insights|Queries|Modulation")
 	static TArray<FAudioInsightsHistorySeries> GetModulatorHistory(UAudioInsightsQuerySubsystem* Subsystem, const FAudioModulationInsightsModulatorFilter& Filter, const TArray<EAudioModulationInsightsModulatorParameter>& Parameters, double StartTime, double EndTime);
 
 	// Latest values of the active modulation destinations the filter matches. An empty filter returns every active destination.
-	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries|Modulation", meta = (ScriptMethod))
+	UFUNCTION(meta = (PythonCallable, ScriptMethod), Category = "Audio Insights|Queries|Modulation")
 	static TArray<FAudioModulationInsightsDestination> FindModulationDestinations(UAudioInsightsQuerySubsystem* Subsystem, const FAudioModulationInsightsDestinationFilter& Filter);
 
 	// One series per matched destination and parameter between StartTime and EndTime, read from the cache. Covers destinations deactivated within the window.
-	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries|Modulation", meta = (ScriptMethod))
+	UFUNCTION(meta = (PythonCallable, ScriptMethod), Category = "Audio Insights|Queries|Modulation")
 	static TArray<FAudioInsightsHistorySeries> GetModulationDestinationHistory(UAudioInsightsQuerySubsystem* Subsystem, const FAudioModulationInsightsDestinationFilter& Filter, const TArray<EAudioModulationInsightsDestinationParameter>& Parameters, double StartTime, double EndTime);
 };

@@ -12,12 +12,14 @@ public class AudioInsightsTests : ModuleRules
 		(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"AudioInsights",
 				"AudioInsightsEditor",
 				"AudioMixerCore",
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"Slate",
 				"TraceAnalysis",
 				"TraceServices",
 				"UnrealEd",

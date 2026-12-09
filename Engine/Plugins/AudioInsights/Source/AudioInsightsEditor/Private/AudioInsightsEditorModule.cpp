@@ -191,7 +191,7 @@ namespace UE::Audio::Insights
 	void FAudioInsightsEditorModule::RegisterMenus()
 	{
 		const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
-		FGlobalTabmanager::Get()->RegisterNomadTabSpawner("AudioInsights", FOnSpawnTab::CreateRaw(this, &FAudioInsightsEditorModule::CreateDashboardTabWidget))
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AudioInsightsTabId, FOnSpawnTab::CreateRaw(this, &FAudioInsightsEditorModule::CreateDashboardTabWidget))
 			.SetDisplayName(LOCTEXT("OpenDashboard_TabDisplayName", "Audio Insights"))
 			.SetTooltipText(LOCTEXT("OpenDashboard_TabTooltip", "Opens Audio Insights, an extensible suite of tools and visualizers which enable monitoring and debugging audio in the Unreal Engine."))
 			.SetGroup(MenuStructure.GetToolsCategory())

@@ -33,4 +33,7 @@ public:
 	AUDIOINSIGHTSEDITOR_API static bool IsModuleLoaded();
 
 	AUDIOINSIGHTSEDITOR_API static IAudioInsightsEditorModule& GetChecked();
+
+	// Id of the editor's Audio Insights tab, as tab permission lists name it
+	inline static const FName AudioInsightsTabId = "AudioInsights";
 };
