@@ -161,7 +161,7 @@ namespace UE::Engine
 				AddStreamingViewInfo(*World, *View);
 			}
 			World->LastRenderTime = World->GetTimeSeconds();
-			TryRenderViewFamily(*ViewFamily, *Canvas);
+			TryRenderViewFamily(*ViewFamily, DrawContext);
 		}
 
 		// Propagate camera cut to the viewport for temporal effects (TAA, motion vectors).

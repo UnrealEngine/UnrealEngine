@@ -21,6 +21,7 @@
 #include "ImageUtils.h"
 #include "SEditorViewportToolBarMenu.h"
 #include "TextureResource.h"
+#include "RenderFrame.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraBakerViewport"
 
@@ -681,7 +682,11 @@ void SNiagaraBakerViewport::Tick(const FGeometry& AllottedGeometry, const double
 	if (FSlateThrottleManager::Get().IsAllowingExpensiveTasks())
 	{
 		ViewportClient->Tick(InDeltaTime);
-		GEditor->UpdateSingleViewportClient(ViewportClient.Get(), /*bInAllowNonRealtimeViewportToDraw=*/ true, /*bLinkedOrthoMovement=*/ false);
+		UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+		const bool bInAllowNonRealtimeViewportToDraw = true;
+		const bool bLinkedOrthoMovement = false;
+		GEditor->UpdateSingleViewportClient(Frame, ViewportClient.Get(), bInAllowNonRealtimeViewportToDraw, bLinkedOrthoMovement);
+		UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
 	}
 }
 

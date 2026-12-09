@@ -126,7 +126,7 @@ void UE::RenderGrid::Private::SRenderGridEditorViewport::Render()
 					}
 				}
 
-				ViewportClient->Viewport->Draw();
+				ViewportClient->Viewport->DrawAndSubmit();
 				Grid->EndViewportRender(RenderGridJob);
 
 				BlueprintEditor->SetIsDebugging(false);

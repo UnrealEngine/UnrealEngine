@@ -308,7 +308,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromEditorViewport()
 	FLevelEditorViewportClient* OldViewportClient = GCurrentLevelEditingViewportClient;
 	// Remove selection box around client during render
 	GCurrentLevelEditingViewportClient = nullptr;
-	Viewport->Draw();
+	Viewport->DrawAndSubmit();
 
 	uint32 SrcWidth = Viewport->GetSizeXY().X;
 	uint32 SrcHeight = Viewport->GetSizeXY().Y;
@@ -324,7 +324,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromEditorViewport()
 
 	// Redraw viewport to have the yellow highlight again
 	GCurrentLevelEditingViewportClient = OldViewportClient;
-	Viewport->Draw();
+	Viewport->DrawAndSubmit();
 
 	const bool bSetSourceData = true;
 	UTexture2D* Thumbnail = ThumbnailGeneratorImpl::CreateTextureFromBulkData(

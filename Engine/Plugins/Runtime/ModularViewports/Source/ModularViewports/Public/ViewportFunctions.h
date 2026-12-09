@@ -11,6 +11,7 @@ class FSceneViewFamilyContext;
 class FSceneViewport;
 class FViewport;
 class FViewportClient;
+struct FViewportDrawContext;
 class SViewport;
 class UWorld;
 
@@ -25,7 +26,11 @@ namespace UE::Engine
 	UE_API TUniquePtr<FSceneViewFamilyContext> MakeGameplayViewFamily(const FViewport& Viewport, const UWorld& World);
 
 	/** Renders the given view family to the given canvas using the renderer module (if allowed). */
+	UE_DEPRECATED(6.0, "Use TryRenderViewFamily with the viewport draw context")
 	UE_API bool TryRenderViewFamily(FSceneViewFamilyContext& ViewFamily, FCanvas& Canvas);
+
+	/** Renders the given view family in a viewport draw (if allowed), which may defer the scene render to the draw's render frame. */
+	UE_API bool TryRenderViewFamily(FSceneViewFamilyContext& ViewFamily, const FViewportDrawContext& DrawContext);
 
 	/** Produces SWindow parameters that ensure a specific placement.
 	 * 

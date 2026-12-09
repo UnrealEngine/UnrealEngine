@@ -192,7 +192,7 @@ namespace UE
 			return;
 		}
 		AddStreamingViewInfo(*World, *ViewFamily->Views[0]);
-		TryRenderViewFamily(*ViewFamily, *Canvas);
+		TryRenderViewFamily(*ViewFamily, DrawContext);
 	}
 
 	bool FCameraViewportClient::InputTouch(FViewport* const Viewport, const FTouchId TouchId, const ETouchType::Type Type,

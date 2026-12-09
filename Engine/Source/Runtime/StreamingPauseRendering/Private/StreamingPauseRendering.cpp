@@ -4,6 +4,7 @@
 #include "Layout/Margin.h"
 #include "ViewportClient.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "RenderFrame.h"
 #include "RenderingThread.h"
 #include "Modules/ModuleManager.h"
 #include "EngineGlobals.h"
@@ -155,7 +156,9 @@ void FStreamingPauseRenderingModule::BeginStreamingPause( FViewport* GameViewpor
 
 			FCanvas Canvas(SceneViewport.Get(), nullptr, ViewportClient->GetWorld(), ViewportClient->GetWorld()->GetShaderPlatform());
 			{
-				ViewportClient->Draw(FViewportDrawContext{ .Viewport = SceneViewport.Get(), .Canvas = &Canvas });
+				UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+				ViewportClient->Draw(FViewportDrawContext{Frame, SceneViewport.Get(), &Canvas});
+				UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
 			}
 			Canvas.Flush_GameThread();
 

@@ -88,7 +88,8 @@ int32 UModularTestCommandlet::Main(const FString& Params)
 		FApp::SetDeltaTime(CurrentTime - LastTime);
 		LastTime = CurrentTime;
 
-		GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
+		const bool bIdleMode = false;
+		TickEngineAndSubmitRenderFrame(*GEngine, FApp::GetDeltaTime(), bIdleMode);
 
 		// This loop never ends a render thread frame, which is where the resource pools age.
 		ENQUEUE_RENDER_COMMAND(TickResourcePools)([](FRHICommandListImmediate& RHICmdList)

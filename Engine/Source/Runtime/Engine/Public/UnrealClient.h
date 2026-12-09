@@ -30,6 +30,11 @@ class FViewportClient;
 class UModel;
 class UWorld;
 
+namespace UE::RenderFrame
+{
+	class FRenderFrameBuilder;
+}
+
 using FViewportFrame UE_DEPRECATED(5.8, "FViewportFrame is deprecated. Use FSceneViewport instead.") = class FSceneViewport;
 
 /**
@@ -470,15 +475,22 @@ public:
 	 */
 	virtual void InvalidateDisplay() = 0;
 
-	/**
-	 * Updates the viewport's displayed pixels with the results of calling ViewportClient->Draw.
-	 */
-	ENGINE_API void Draw();
+	/** Draws the viewport and its client, appending the rendering to Frame. */
+	ENGINE_API void Draw(UE::RenderFrame::FRenderFrameBuilder& Frame);
 
-	UE_DEPRECATED(6.0, "Draw no longer takes an argument")
+	/** Draws the viewport and its client into a render frame of its own, submitted before returning. */
+	ENGINE_API void DrawAndSubmit();
+
+	UE_DEPRECATED(6.0, "Use Draw with the render frame being built, or DrawAndSubmit outside of one")
+	void Draw()
+	{
+		DrawAndSubmit();
+	}
+
+	UE_DEPRECATED(6.0, "Use Draw with the render frame being built, or DrawAndSubmit outside of one")
 	void Draw(bool bShouldPresent)
 	{
-		Draw();
+		DrawAndSubmit();
 	}
 
 	/**

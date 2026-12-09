@@ -13,6 +13,9 @@
 #include "Input/PopupMethodReply.h"
 #include "RenderCaptureInterface.h"
 #include "RenderingThread.h"
+#include "EngineModule.h"
+#include "RendererInterface.h"
+#include "RenderFrame.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "DynamicRHI.h"
@@ -1746,7 +1749,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UWorld* const World = ViewportClientPtr->GetWorld();
 		FCanvas Canvas(DummyViewport.Get(), nullptr, World, World->GetShaderPlatform());
 		{
-			ViewportClientPtr->Draw(FViewportDrawContext{ .Viewport = DummyViewport.Get(), .Canvas = &Canvas });
+			UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+			ViewportClientPtr->Draw(FViewportDrawContext{Frame, DummyViewport.Get(), &Canvas});
+			UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
 		}
 		Canvas.Flush_GameThread();
 
@@ -1830,7 +1835,14 @@ void AddStreamingViewInfo(UWorld& World, const FSceneView& View)
 	Info.ViewToWorld = View.ViewMatrices.GetViewToWorld();
 }
 
-void FViewport::Draw()
+void FViewport::DrawAndSubmit()
+{
+	UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+	Draw(Frame);
+	UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
+}
+
+void FViewport::Draw(UE::RenderFrame::FRenderFrameBuilder& Frame)
 {
 	SCOPED_NAMED_EVENT(FViewport_Draw, FColor::Red);
 	FViewportClient& ViewportClientRef = GetClientChecked();
@@ -1907,7 +1919,7 @@ void FViewport::Draw()
 			FCanvas Canvas(this, nullptr, World, World ? World->GetShaderPlatform() : GMaxRHIShaderPlatform, FCanvas::CDM_DeferDrawing, ViewportClientRef.ShouldDPIScaleSceneCanvas() ? ViewportClientRef.GetDPIScale() : 1.0f);
 			Canvas.SetRenderTargetRect(FIntRect(0, 0, SizeX, SizeY));
 			{
-				ViewportClientRef.Draw(FViewportDrawContext{ .Viewport = this, .Canvas = &Canvas });
+				ViewportClientRef.Draw(FViewportDrawContext{Frame, this, &Canvas});
 			}
 			Canvas.Flush_GameThread();
 				
@@ -2010,7 +2022,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FCanvas Canvas(&HitProxyMap, &HitProxyMap, HitProxyWorld, HitProxyWorld ? HitProxyWorld->GetShaderPlatform() : GMaxRHIShaderPlatform, FCanvas::CDM_DeferDrawing,
 			ViewportClientPtr->ShouldDPIScaleSceneCanvas() ? ViewportClientPtr->GetDPIScale() : 1.0f);
 		{
-			ViewportClientPtr->Draw(FViewportDrawContext{ .Viewport = this, .Canvas = &Canvas });
+			UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+			ViewportClientPtr->Draw(FViewportDrawContext{Frame, this, &Canvas});
+			UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
 		}
 		Canvas.Flush_GameThread();
 
@@ -2801,9 +2815,28 @@ void FCommonViewportClient::DrawHighResScreenshotCaptureRegion(FCanvas& Canvas)
 	LineItem.Draw( &Canvas, FVector2D(Config.UnscaledCaptureRegion.Min.X, Config.UnscaledCaptureRegion.Max.Y), FVector2D(Config.UnscaledCaptureRegion.Min.X, Config.UnscaledCaptureRegion.Min.Y));
 }
 
+void FViewportDrawContext::RenderViewFamilies(TConstArrayView<FSceneViewFamily*> ViewFamilies) const
+{
+	check(IsInGameThread() && Canvas);
+	GetRendererModule().BeginRenderingViewFamilies(Canvas, ViewFamilies);
+}
+
+void FViewportDrawContext::RenderViewFamily(FSceneViewFamily& ViewFamily) const
+{
+	FSceneViewFamily* const ViewFamilyPtr = &ViewFamily;
+	RenderViewFamilies(MakeArrayView(&ViewFamilyPtr, 1));
+}
+
+void FViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
+{
+	UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+	Draw(FViewportDrawContext{Frame, Viewport, Canvas});
+	UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
+}
+
 void FViewportClient::RedrawRequested(FViewport* Viewport)
 {
-	Viewport->Draw();
+	Viewport->DrawAndSubmit();
 }
 
 void FViewportClient::RequestInvalidateHitProxy(FViewport* Viewport)

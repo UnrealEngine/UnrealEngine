@@ -28,6 +28,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "RenderFrame.h"
 #include "RenderingThread.h"
 #include "RHIGlobals.h"
 #include "RHIShaderPlatform.h"
@@ -610,7 +611,12 @@ namespace UE::UnrealCanvas::PunchStill::Private
 		{
 			UWorld* World = Scene->GetWorld();
 			FCanvas Canvas(Viewport.Get(), nullptr, World, World->GetShaderPlatform());
-			Client->Draw(FViewportDrawContext{ .Viewport = Viewport.Get(), .Canvas = &Canvas });
+			{
+				UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+				Client->Draw(FViewportDrawContext{Frame, Viewport.Get(), &Canvas});
+				UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
+			}
+
 			Canvas.Flush_GameThread();
 		}
 

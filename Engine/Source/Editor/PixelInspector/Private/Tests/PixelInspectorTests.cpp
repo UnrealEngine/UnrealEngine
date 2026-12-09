@@ -285,7 +285,7 @@ namespace PixelInspector::Tests
 				// Keep the frame coming even if the editor is throttled; the sampler only draws paused viewports itself.
 				if (FEditorViewportClient* Client = PixelInspector::FindViewport(ViewportId); Client && Client->Viewport && Client->IsRealtime())
 				{
-					Client->Viewport->Draw();
+					Client->Viewport->DrawAndSubmit();
 				}
 				return false;
 			}
@@ -368,7 +368,7 @@ namespace PixelInspector::Tests
 					if (Modes[Stage] == VMI_PathTracing)
 					{
 						// Compile first-use pipelines before starting the sample timeout.
-						ViewportFixture->Viewport->Draw();
+						ViewportFixture->Viewport->DrawAndSubmit();
 						FlushRenderingCommands();
 					}
 					Test->AddInfo(FString::Printf(TEXT("Sampling view mode %d with letterboxing"), int32(Modes[Stage])));
@@ -473,7 +473,7 @@ namespace PixelInspector::Tests
 				// Vary the lifetime so destruction lands at different points of the render pipeline.
 				if (FramesAlive++ < Iteration % 4)
 				{
-					Client->Viewport->Draw();
+					Client->Viewport->DrawAndSubmit();
 					return false;
 				}
 				Sampler.Reset();
@@ -496,7 +496,7 @@ namespace PixelInspector::Tests
 				return true;
 			}
 			FramesAlive = 0;
-			Client->Viewport->Draw();
+			Client->Viewport->DrawAndSubmit();
 			return false;
 		}
 

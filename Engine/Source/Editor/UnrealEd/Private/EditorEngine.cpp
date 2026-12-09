@@ -293,6 +293,7 @@
 #include "IAudioEditorProvider.h"
 #include "Settings/HomeScreenCommon.h"
 #include "EnabledPreviewPlatformInfo.h"
+#include "RenderFrame.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorEngine)
 
@@ -2498,7 +2499,7 @@ void UEditorEngine::Tick(const FEngineTickContext& TickContext)
 				bool bAllowNonRealtimeViewports = true;
 				GCurrentLevelEditingViewportClient->SetIsCurrentLevelEditingFocus(true);
 				bool bViewportDrawn;
-				bool bWasNonRealtimeViewportDrawn = UpdateSingleViewportClient(GCurrentLevelEditingViewportClient, bAllowNonRealtimeViewports, bUpdateLinkedOrthoViewports, &bViewportDrawn);
+				bool bWasNonRealtimeViewportDrawn = UpdateSingleViewportClient(TickContext.Frame, GCurrentLevelEditingViewportClient, bAllowNonRealtimeViewports, bUpdateLinkedOrthoViewports, &bViewportDrawn);
 				if (GCurrentLevelEditingViewportClient->IsLevelEditorClient())
 				{
 					bEditorFrameNonRealtimeViewportDrawn |= bWasNonRealtimeViewportDrawn;
@@ -2527,7 +2528,7 @@ void UEditorEngine::Tick(const FEngineTickContext& TickContext)
 						bool bAllowNonRealtimeViewports = (!bEditorFrameNonRealtimeViewportDrawn) || !(ViewportClient->IsLevelEditorClient());
 						ViewportClient->SetIsCurrentLevelEditingFocus(true);
 						bool bViewportDrawn;
-						bool bWasNonRealtimeViewportDrawn = UpdateSingleViewportClient(ViewportClient, bAllowNonRealtimeViewports, bUpdateLinkedOrthoViewports, &bViewportDrawn);
+						bool bWasNonRealtimeViewportDrawn = UpdateSingleViewportClient(TickContext.Frame, ViewportClient, bAllowNonRealtimeViewports, bUpdateLinkedOrthoViewports, &bViewportDrawn);
 						if (ViewportClient->IsLevelEditorClient())
 						{
 							bEditorFrameNonRealtimeViewportDrawn |= bWasNonRealtimeViewportDrawn;
@@ -2593,13 +2594,14 @@ void UEditorEngine::Tick(const FEngineTickContext& TickContext)
 					// Render everything.
 					GameViewport->LayoutPlayers();
 					check(GameViewport->Viewport);
-					GameViewport->Viewport->Draw();
+					GameViewport->Viewport->Draw(TickContext.Frame);
 
 					// Pop the world
 					RestoreEditorWorld( OldGWorld );
 				}
 			}
-			RedrawViewports();
+
+			RedrawViewports(TickContext.Frame);
 		}
 		{
 			SCOPE_CYCLE_COUNTER(STAT_UpdateLevelStreaming);
@@ -2745,7 +2747,15 @@ void UEditorEngine::SetRealTimeAudioVolume(float VolumeLevel)
 	LevelEditorMiscSettings->PostEditChange();
 }
 
-bool UEditorEngine::UpdateSingleViewportClient(FEditorViewportClient* InViewportClient, const bool bInAllowNonRealtimeViewportToDraw, bool bLinkedOrthoMovement, bool* bOutViewportDrawn /*= nullptr*/)
+bool UEditorEngine::UpdateSingleViewportClient(FEditorViewportClient* InViewportClient, const bool bInAllowNonRealtimeViewportToDraw, bool bLinkedOrthoMovement, bool* bOutViewportDrawn)
+{
+	UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+	const bool bUpdatedNonRealtimeViewport = UpdateSingleViewportClient(Frame, InViewportClient, bInAllowNonRealtimeViewportToDraw, bLinkedOrthoMovement, bOutViewportDrawn);
+	UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
+	return bUpdatedNonRealtimeViewport;
+}
+
+bool UEditorEngine::UpdateSingleViewportClient(UE::RenderFrame::FRenderFrameBuilder& Frame, FEditorViewportClient* InViewportClient, const bool bInAllowNonRealtimeViewportToDraw, bool bLinkedOrthoMovement, bool* bOutViewportDrawn /*= nullptr*/)
 {
 	bool bUpdatedNonRealtimeViewport = false;
 	bool bViewportDrawn = false;
@@ -2808,7 +2818,7 @@ bool UEditorEngine::UpdateSingleViewportClient(FEditorViewportClient* InViewport
 		// Redraw the viewport if it's realtime.
 		if( InViewportClient->IsRealtime() )
 		{
-			InViewportClient->Viewport->Draw();
+			InViewportClient->Viewport->Draw(Frame);
 			InViewportClient->bNeedsRedraw = false;
 			InViewportClient->bNeedsLinkedRedraw = false;
 			bViewportDrawn = true;
@@ -2819,7 +2829,7 @@ bool UEditorEngine::UpdateSingleViewportClient(FEditorViewportClient* InViewport
 			if( InViewportClient->bNeedsLinkedRedraw || InViewportClient->bNeedsRedraw )
 			{
 				// Redraw this viewport
-				InViewportClient->Viewport->Draw();
+				InViewportClient->Viewport->Draw(Frame);
 				InViewportClient->bNeedsLinkedRedraw = false;
 				InViewportClient->bNeedsRedraw = false;
 				bViewportDrawn = true;
@@ -2833,7 +2843,7 @@ bool UEditorEngine::UpdateSingleViewportClient(FEditorViewportClient* InViewport
 		// Redraw the viewport if there are pending redraw, and we haven't already drawn one viewport this frame.
 		else if (InViewportClient->bNeedsRedraw && bInAllowNonRealtimeViewportToDraw)
 		{
-			InViewportClient->Viewport->Draw();
+			InViewportClient->Viewport->Draw(Frame);
 			InViewportClient->bNeedsRedraw = false;
 			bViewportDrawn = true;
 			bUpdatedNonRealtimeViewport = true;

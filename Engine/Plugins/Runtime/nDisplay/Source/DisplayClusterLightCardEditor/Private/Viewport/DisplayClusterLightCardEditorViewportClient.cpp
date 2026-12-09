@@ -357,7 +357,7 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FViewportDrawConte
 		
 		UDebugDrawService::Setup(DebugDrawContext, ViewFamily);
 
-		GetRendererModule().BeginRenderingViewFamily(Canvas, &ViewFamily);
+		DrawContext.RenderViewFamily(ViewFamily);
 	}
 
 	if (BillboardComponentProxies.Num() > 0 || WidgetComponentProxies.Num() > 0)

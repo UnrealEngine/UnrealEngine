@@ -9,6 +9,7 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 #include "PaperStyle.h"
+#include "RenderFrame.h"
 
 const int32 DefaultZoomLevel = 7;
 const int32 NumZoomLevels = 17;
@@ -166,7 +167,11 @@ void SPaperEditorViewport::Tick( const FGeometry& AllottedGeometry, const double
 
 		// Tick and render the viewport
 		PaperViewportClient->Tick(InDeltaTime);
-		GEditor->UpdateSingleViewportClient(PaperViewportClient.Get(), /*bInAllowNonRealtimeViewportToDraw=*/ true, /*bLinkedOrthoMovement=*/ false);
+		UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+		const bool bInAllowNonRealtimeViewportToDraw = true;
+		const bool bLinkedOrthoMovement = false;
+		GEditor->UpdateSingleViewportClient(Frame, PaperViewportClient.Get(), bInAllowNonRealtimeViewportToDraw, bLinkedOrthoMovement);
+		UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
 	}
 }
 

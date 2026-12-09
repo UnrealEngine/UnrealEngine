@@ -1079,7 +1079,7 @@ EPixelSampleOutcome FPixelSampler::Poll(TArray<FPixelInspectorSample>& OutSample
 	{
 		// Draw a paused viewport once the batch can receive the frame.
 		bDrawIssued = true;
-		Target->Viewport->Draw();
+		Target->Viewport->DrawAndSubmit();
 	}
 
 	// Release the request after completion, failure or timeout.

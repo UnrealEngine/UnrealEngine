@@ -310,7 +310,7 @@ void UAvaGameInstance::TickInternal(float InDeltaSeconds)
 	}
 
 	ViewportClient->Tick(InDeltaSeconds);
-	Viewport->Draw();
+	Viewport->DrawAndSubmit();
 
 	if (!bIsRenderTargetReady)
 	{

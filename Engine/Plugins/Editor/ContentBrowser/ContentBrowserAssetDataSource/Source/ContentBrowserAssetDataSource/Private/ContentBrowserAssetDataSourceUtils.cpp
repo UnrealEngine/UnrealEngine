@@ -33,7 +33,7 @@ int32 UE::Editor::ContentBrowserAssetDataSource::CaptureThumbnail(const TArray<F
 
 		// Remove selection box around client during render
 		GCurrentLevelEditingViewportClient = nullptr;
-		Viewport->Draw();
+		Viewport->DrawAndSubmit();
 
 		AssetViewUtils::CaptureThumbnailFromViewport(Viewport, InAssets);
 
@@ -43,7 +43,7 @@ int32 UE::Editor::ContentBrowserAssetDataSource::CaptureThumbnail(const TArray<F
 			GCurrentLevelEditingViewportClient = CachedViewportClient;
 		}
 
-		Viewport->Draw();
+		Viewport->DrawAndSubmit();
 	}
 
 	return InAssets.Num();

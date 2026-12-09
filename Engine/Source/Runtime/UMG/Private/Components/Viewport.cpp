@@ -200,7 +200,7 @@ void FUMGViewportClient::Draw(const FViewportDrawContext& DrawContext)
 
 	// workaround for hacky renderer code that uses GFrameNumber to decide whether to resize render targets
 	--GFrameNumber;
-	GetRendererModule().BeginRenderingViewFamily(Canvas, &ViewFamily);
+	DrawContext.RenderViewFamily(ViewFamily);
 
 	// Remove temporary debug lines.
 	// Possibly a hack. Lines may get added without the scene being rendered etc.

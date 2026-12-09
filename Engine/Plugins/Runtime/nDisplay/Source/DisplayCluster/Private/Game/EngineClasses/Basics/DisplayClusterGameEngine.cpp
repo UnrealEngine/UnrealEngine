@@ -461,7 +461,7 @@ void UDisplayClusterGameEngine::Tick(const FEngineTickContext& TickContext)
 
 		// Perform UGameEngine::Tick() calls for scene actors
 		UE_LOGF(LogDisplayClusterEngine, Verbose, "Perform UGameEngine::Tick()");
-		Super::Tick(FEngineTickContext{ .DeltaSeconds = DeltaSeconds, .bIdleMode = bIdleMode || bForcedTickIdleMode });
+		Super::Tick(FEngineTickContext{TickContext.Frame, DeltaSeconds, bIdleMode || bForcedTickIdleMode});
 
 		// Perform PostTick for DisplayCluster module
 		UE_LOGF(LogDisplayClusterEngine, Verbose, "Perform PostTick()");

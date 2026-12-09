@@ -39,7 +39,7 @@ void FControlRigView::CaptureThumbnail(UObject* Asset)
 		FLevelEditorViewportClient* OldViewportClient = GCurrentLevelEditingViewportClient;
 		//remove selection box around client during render
 		GCurrentLevelEditingViewportClient = NULL;
-		Viewport->Draw();
+		Viewport->DrawAndSubmit();
 
 		TArray<FAssetData> SelectedAssets;
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -49,7 +49,7 @@ void FControlRigView::CaptureThumbnail(UObject* Asset)
 
 		//redraw viewport to have the yellow highlight again
 		GCurrentLevelEditingViewportClient = OldViewportClient;
-		Viewport->Draw();
+		Viewport->DrawAndSubmit();
 	}
 	
 }

@@ -47,6 +47,18 @@ namespace UE::Engine
 		return false;
 	}
 
+	bool TryRenderViewFamily(FSceneViewFamilyContext& ViewFamily, const FViewportDrawContext& DrawContext)
+	{
+		if (FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender())
+		{
+			DrawContext.RenderViewFamily(ViewFamily);
+			DrawContext.Canvas->Flush_GameThread();
+			return true;
+		}
+
+		return false;
+	}
+
 	SWindow::FArguments ExactPositionWindow(const FVector2f& Position, SWindow::FArguments&& Arguments)
 	{
 		return MoveTemp(Arguments)

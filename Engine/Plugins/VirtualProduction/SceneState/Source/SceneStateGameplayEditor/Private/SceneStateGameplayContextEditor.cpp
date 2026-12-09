@@ -44,7 +44,7 @@ class SGameViewport : public SCompoundWidget
 	//~ Begin SWidget
 	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InMyCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override
 	{
-		SceneViewport->Draw();
+		SceneViewport->DrawAndSubmit();
 		return SCompoundWidget::OnPaint(InArgs, InAllottedGeometry, InMyCullingRect, OutDrawElements, InLayerId, InWidgetStyle, bInParentEnabled);
 	}
 	//~ End SWidget

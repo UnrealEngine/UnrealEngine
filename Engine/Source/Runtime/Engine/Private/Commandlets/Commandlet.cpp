@@ -135,7 +135,8 @@ void CommandletHelpers::TickEngine(UWorld* InWorld, double InDeltaTime)
 	FApp::SetDeltaTime(InDeltaTime);
 
 	// Tick the engine.
-	GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
+	const bool bIdleMode = false;
+	TickEngineAndSubmitRenderFrame(*GEngine, FApp::GetDeltaTime(), bIdleMode);
 
 	// This loop never ends a render thread frame, which is where the resource pools age.
 	ENQUEUE_RENDER_COMMAND(TickResourcePools)([](FRHICommandListImmediate& RHICmdList)

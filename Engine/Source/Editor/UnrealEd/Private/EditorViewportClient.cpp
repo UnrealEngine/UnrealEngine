@@ -4833,7 +4833,7 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	UDebugDrawService::Setup(DebugDrawContext, ViewFamily);
 
 	// Draw the 3D scene
-	GetRendererModule().BeginRenderingViewFamily(Canvas,&ViewFamily);
+	DrawContext.RenderViewFamily(ViewFamily);
 
 	if (View)
 	{
@@ -6627,7 +6627,7 @@ void FEditorViewportClient::TakeScreenshot(FViewport* InViewport, bool bInValida
 	}
 
 	// Redraw the viewport so we don't end up with clobbered data from other viewports using the same frame buffer.
-	InViewport->Draw();
+	InViewport->DrawAndSubmit();
 
 	// Inform the user of the result of the operation
 	FNotificationInfo Info(FText::GetEmpty());

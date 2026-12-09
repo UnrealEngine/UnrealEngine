@@ -1857,13 +1857,13 @@ void FAssetFileContextMenu::ExecuteCaptureThumbnail()
 		FLevelEditorViewportClient* OldViewportClient = GCurrentLevelEditingViewportClient;
 		//remove selection box around client during render
 		GCurrentLevelEditingViewportClient = NULL;
-		Viewport->Draw();
+		Viewport->DrawAndSubmit();
 
 		AssetViewUtils::CaptureThumbnailFromViewport(Viewport, SelectedAssets);
 
 		//redraw viewport to have the yellow highlight again
 		GCurrentLevelEditingViewportClient = OldViewportClient;
-		Viewport->Draw();
+		Viewport->DrawAndSubmit();
 	}
 }
 

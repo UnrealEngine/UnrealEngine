@@ -66,11 +66,11 @@ namespace UE::Sequencer
 				GCurrentLevelEditingViewportClient->ShowWidget(true);
 			}
 				
-			Viewport->Draw();
+			Viewport->DrawAndSubmit();
 		};
 			
 		// Have to re-render the requested viewport before capturing a thumbnail
-		Viewport->Draw();
+		Viewport->DrawAndSubmit();
 		
 		IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
 		TArray AssetDataList { FAssetData(&Asset) };

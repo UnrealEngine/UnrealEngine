@@ -1668,7 +1668,7 @@ void FSlateRHIRenderer::SubmitDraw(FSlateDrawResult&& Result)
 	{
 		UE::RenderFrame::FRenderFrame Frame;
 		Frame.Composite = MoveTemp(Result.Composite);
-		UE::RenderFrame::EnqueueRenderFrame(MoveTemp(Frame));
+		UE::RenderFrame::SubmitRenderFrame(MoveTemp(Frame));
 	}
 
 	FinishDrawWindows(Result);

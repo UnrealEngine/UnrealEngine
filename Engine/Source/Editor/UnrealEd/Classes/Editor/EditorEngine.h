@@ -1103,7 +1103,10 @@ public:
 	 * @param bOutViewportDrawn If non-null, will be set to true if the viewport was drawn in this call.
 	 * @return - Whether a NON-realtime viewport has updated in this call.  Used to help time-slice canvas redraws
 	 */
-	UNREALED_API bool UpdateSingleViewportClient(FEditorViewportClient* InViewportClient, const bool bInAllowNonRealtimeViewportToDraw, bool bLinkedOrthoMovement, bool* bOutViewportDrawn = nullptr );
+	UNREALED_API bool UpdateSingleViewportClient(UE::RenderFrame::FRenderFrameBuilder& Frame, FEditorViewportClient* InViewportClient, const bool bInAllowNonRealtimeViewportToDraw, bool bLinkedOrthoMovement, bool* bOutViewportDrawn = nullptr );
+
+	UE_DEPRECATED(6.0, "Use UpdateSingleViewportClient with the render frame being built")
+	UNREALED_API bool UpdateSingleViewportClient(FEditorViewportClient* InViewportClient, const bool bInAllowNonRealtimeViewportToDraw, bool bLinkedOrthoMovement, bool* bOutViewportDrawn = nullptr);
 
 	/** Used for generating status bar text */
 	enum EMousePositionType

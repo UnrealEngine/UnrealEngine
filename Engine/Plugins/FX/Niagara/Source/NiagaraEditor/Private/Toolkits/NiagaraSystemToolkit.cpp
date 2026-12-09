@@ -760,11 +760,11 @@ void FNiagaraSystemToolkit::CaptureAssetThumbnailFromLevelViewport()
 		// redraw below, which is what brings the highlight back.
 		TGuardValue<FLevelEditorViewportClient*> LevelEditingViewportClientGuard(GCurrentLevelEditingViewportClient, nullptr);
 
-		LevelViewport->Draw();
+		LevelViewport->DrawAndSubmit();
 		AssetViewUtils::CaptureThumbnailFromViewport(LevelViewport, { FAssetData(Asset) });
 	}
 
-	LevelViewport->Draw();
+	LevelViewport->DrawAndSubmit();
 }
 
 bool FNiagaraSystemToolkit::CanCaptureAssetThumbnailFromLevelViewport() const

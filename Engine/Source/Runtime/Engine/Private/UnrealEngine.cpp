@@ -281,6 +281,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "ScreenRendering.h"
 
 #include "RHIFramePacing.h"
+#include "RenderFrame.h"
 
 #if WITH_DUMPGPU
 #include "RenderGraphBuilder.h"
@@ -3182,6 +3183,13 @@ static Verse::FRunningContext AcquireVerseHeapAccess(Verse::FIOContext& Context)
 	return Context.AcquireAccessForManualStackScanning();
 }
 #endif
+
+void TickEngineAndSubmitRenderFrame(UEngine& Engine, float DeltaSeconds, bool bIdleMode)
+{
+	UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+	Engine.Tick(FEngineTickContext{Frame, DeltaSeconds, bIdleMode});
+	UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
+}
 
 void UEngine::UpdateTimeAndHandleMaxTickRate()
 {
@@ -12106,7 +12114,26 @@ void UEngine::UnregisterViewport(TSharedRef<FViewport> Viewport)
 	}
 }
 
-void UEngine::RedrawViewports()
+void UEngine::LoadMapRedrawViewports()
+{
+	RedrawAndSubmitViewports();
+}
+
+void UEngine::RedrawAndSubmitViewports()
+{
+	FSlateRenderer* SlateRenderer = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer() : nullptr;
+	TOptional<FScopeLock> ScopeLock;
+	if (SlateRenderer)
+	{
+		ScopeLock.Emplace(SlateRenderer->GetResourceCriticalSection());
+	}
+
+	UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+	RedrawViewports(Frame);
+	UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
+}
+
+void UEngine::RedrawViewports(UE::RenderFrame::FRenderFrameBuilder& Frame)
 {
 	using namespace UE;
 
@@ -12128,7 +12155,7 @@ void UEngine::RedrawViewports()
 
 	for (const TSharedRef<FViewport>& Viewport : ViewportsCopy)
 	{
-		Viewport->Draw();
+		Viewport->Draw(Frame);
 	}
 }
 
@@ -16584,7 +16611,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 
 	// We want to update streaming immediately so that there's no tick prior to processing any levels that should be initially visible
 	// that requires calculating the scene, so redraw everything now to take care of it all.
-	RedrawViewports();
+	RedrawAndSubmitViewports();
 
 	// RedrawViewports() may have added a dummy playerstart location. Remove all views to start from fresh the next Tick().
 	IStreamingManager::Get().RemoveStreamingViews( RemoveStreamingViews_All );

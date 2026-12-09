@@ -117,7 +117,8 @@ public:
 	/**
 	 * Redraws all viewports.
 	 */
-	ENGINE_API virtual void RedrawViewports() override;
+	ENGINE_API virtual void RedrawViewports(UE::RenderFrame::FRenderFrameBuilder& Frame) override;
+	using UEngine::RedrawViewports;
 
 	ENGINE_API void OnViewportResized(FViewport* Viewport, uint32 Unused);
 

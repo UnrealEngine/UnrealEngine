@@ -532,7 +532,7 @@ void FRenderDocPluginModule::DoFrameCaptureCurrentViewport(FViewport* InViewport
 #endif // WITH_EDITOR
 
 	check(Viewport);
-	Viewport->Draw();
+	Viewport->DrawAndSubmit();
 
 	EndFrameCapture(Viewport->GetWindow(), InFlags, InDestFileName);
 }

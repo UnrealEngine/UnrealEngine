@@ -1509,7 +1509,8 @@ bool FKimodoKellanGenerationSmokeTest::RunTest(const FString& Parameters)
 					{
 						return false;
 					}
-					Viewport->Draw();
+
+					Viewport->DrawAndSubmit();
 					Pixels.Reset();
 					if (!Viewport->ReadPixels(Pixels))
 					{

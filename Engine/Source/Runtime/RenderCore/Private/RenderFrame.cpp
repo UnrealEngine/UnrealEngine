@@ -16,8 +16,13 @@ namespace UE::RenderFrame
 	}
 }
 
-void UE::RenderFrame::EnqueueRenderFrame(FRenderFrame&& Frame)
+void UE::RenderFrame::SubmitRenderFrame(FRenderFrame&& Frame)
 {
+	if (Frame.IsEmpty())
+	{
+		return;
+	}
+
 	ENQUEUE_RENDER_COMMAND(ExecuteRenderFrame)([Frame = MoveTemp(Frame)](FRHICommandListImmediate& RHICmdList) mutable
 	{
 		ExecuteRenderFrame_RenderThread(RHICmdList, Frame);

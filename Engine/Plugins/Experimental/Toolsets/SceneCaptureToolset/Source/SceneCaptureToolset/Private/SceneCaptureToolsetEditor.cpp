@@ -390,7 +390,7 @@ FSceneCaptureResult USceneCaptureToolset::CaptureEditorViewport(
 	// GetViewportScreenShot reads the *current* framebuffer. Redraw unconditionally
 	// to pick up all recent edits.
 	const auto ViewObserver = FSceneViewExtensions::NewExtension<FViewportViewObserver>(Viewport);
-	Viewport->Draw();
+	Viewport->DrawAndSubmit();
 	ViewObserver->bArmed = false;
 	if (!ViewObserver->CapturedView.IsSet())
 	{

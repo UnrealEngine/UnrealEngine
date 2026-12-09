@@ -1333,7 +1333,7 @@ bool SUnrealCanvasScenePreview::CaptureThumbnailInternal(FText& OutError)
 	 * that gives a thumbnail one gesture out of date, which is the kind of wrong that looks like a
 	 * flaky feature rather than a stale read.
 	 */
-	SceneViewport->Draw();
+	SceneViewport->DrawAndSubmit();
 
 	TArray<FColor> Pixels;
 	if (!SceneViewport->ReadPixels(Pixels) || Pixels.IsEmpty())

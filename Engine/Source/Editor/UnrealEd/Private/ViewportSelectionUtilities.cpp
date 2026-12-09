@@ -84,7 +84,7 @@ void PickColorAndAddLight(FViewport* Viewport, const FViewportClick& Click)
 	TArray<FColor> OutputBuffer;
 
 	// We need to redraw the viewport before reading pixels otherwise we may be reading back from an old buffer.
-	Viewport->Draw();
+	Viewport->DrawAndSubmit();
 	Viewport->ReadPixels(OutputBuffer);
 
 	// Sample the color we want.
@@ -200,7 +200,7 @@ bool ClickElement(FEditorViewportClient* InViewportClient, const FTypedElementHa
 			if (bNeedViewportRefresh)
 			{
 				// Redraw the viewport so the user can see which object was clicked on
-				InViewportClient->Viewport->Draw();
+				InViewportClient->Viewport->DrawAndSubmit();
 				FlushRenderingCommands();
 			}
 
@@ -254,7 +254,7 @@ bool ClickActor(FEditorViewportClient* InViewportClient, AActor* InActor, const 
 		if (bNeedViewportRefresh)
 		{
 			// Redraw the viewport so the user can see which object was right clicked on
-			InViewportClient->Viewport->Draw();
+			InViewportClient->Viewport->DrawAndSubmit();
 			FlushRenderingCommands();
 		}
 
@@ -468,7 +468,7 @@ bool ClickComponent(FEditorViewportClient* ViewportClient, HActor* ActorHitProxy
 		if (bNeedViewportRefresh)
 		{
 			// Redraw the viewport so the user can see which object was right clicked on
-			ViewportClient->Viewport->Draw();
+			ViewportClient->Viewport->DrawAndSubmit();
 			FlushRenderingCommands();
 		}
 
@@ -779,7 +779,7 @@ void ClickSurface(FEditorViewportClient* ViewportClient, UModel* Model, int32 In
 		if (bNeedViewportRefresh)
 		{
 			// Redraw the viewport so the user can see which object was right clicked on
-			ViewportClient->Viewport->Draw();
+			ViewportClient->Viewport->DrawAndSubmit();
 			FlushRenderingCommands();
 		}
 
@@ -920,7 +920,7 @@ void ClickBackdrop(FEditorViewportClient* ViewportClient, const FViewportClick& 
 		//		these actors when right clicking *anywhere* will not deselect things.
 
 		// Redraw the viewport so the user can see which object was right clicked on
-		ViewportClient->Viewport->Draw();
+		ViewportClient->Viewport->DrawAndSubmit();
 		FlushRenderingCommands();
 
 		ViewportClient->SummonContextMenu();

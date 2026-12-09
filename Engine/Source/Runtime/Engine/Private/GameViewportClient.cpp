@@ -2055,7 +2055,7 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	{
 		// Scene view extension SetupView calls already done in LocalPlayer->CalcSceneView above.
 
-		GetRendererModule().BeginRenderingViewFamily(SceneCanvas, &ViewFamily);
+		DrawContext.RenderViewFamily(ViewFamily);
 	}
 	else
 	{

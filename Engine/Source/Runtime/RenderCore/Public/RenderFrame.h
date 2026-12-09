@@ -65,9 +65,41 @@ namespace UE::RenderFrame
 		}
 	};
 
-	/** Enqueues Frame for execution on the render thread. */
-	RENDERCORE_API void EnqueueRenderFrame(FRenderFrame&& Frame);
+	/** Enqueues Frame for execution on the render thread. An empty frame is not enqueued. */
+	RENDERCORE_API void SubmitRenderFrame(FRenderFrame&& Frame);
 
 	/** Renders the scenes, then composites and presents, for each frame the scenes render. Render thread only. */
 	RENDERCORE_API void ExecuteRenderFrame_RenderThread(FRHICommandListImmediate& RHICmdList, FRenderFrame& Frame);
+
+	/** When a builder starts capturing render commands. */
+	// @todo RenderFrame: builders do not capture render commands yet.
+	enum class ERenderFrameCapture : uint8
+	{
+		/** From its construction. */
+		Immediately,
+
+		/** From its first step, so a builder scoped around work that may render nothing holds nothing back. */
+		FromFirstStep,
+	};
+
+	/** Builds a render frame on the game thread. Code that renders appends its work to the frame being built around it; the builder's owner submits it. */
+	// @todo RenderFrame: nothing appends to the frame yet; viewport draws' scene renders join it once they can be deferred.
+	class FRenderFrameBuilder
+	{
+	public:
+		explicit FRenderFrameBuilder(ERenderFrameCapture Capture = ERenderFrameCapture::Immediately)
+		{
+		}
+
+		UE_NONCOPYABLE(FRenderFrameBuilder);
+
+		/** Returns the frame. The builder must not be used afterwards. */
+		[[nodiscard]] FRenderFrame Finish()
+		{
+			return MoveTemp(Frame);
+		}
+
+	private:
+		FRenderFrame Frame;
+	};
 }

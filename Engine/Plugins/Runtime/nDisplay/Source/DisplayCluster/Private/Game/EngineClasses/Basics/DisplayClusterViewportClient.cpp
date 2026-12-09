@@ -662,8 +662,7 @@ void UDisplayClusterViewportClient::Draw(const FViewportDrawContext& DrawContext
 
 		if (GDisplayClusterSingleRender)
 		{
-			GetRendererModule().BeginRenderingViewFamilies(
-				SceneCanvas, MakeArrayView(reinterpret_cast<FSceneViewFamily* const*>(ViewFamilies.GetData()), ViewFamilies.Num()));
+			DrawContext.RenderViewFamilies(MakeArrayView(reinterpret_cast<FSceneViewFamily* const*>(ViewFamilies.GetData()), ViewFamilies.Num()));
 		}
 		else
 		{
@@ -671,7 +670,7 @@ void UDisplayClusterViewportClient::Draw(const FViewportDrawContext& DrawContext
 			{
 				FSceneViewFamily& ViewFamily = *ViewFamilyContext;
 
-				GetRendererModule().BeginRenderingViewFamily(SceneCanvas, &ViewFamily);
+				DrawContext.RenderViewFamily(ViewFamily);
 
 				if (GNumExplicitGPUsForRendering > 1)
 				{

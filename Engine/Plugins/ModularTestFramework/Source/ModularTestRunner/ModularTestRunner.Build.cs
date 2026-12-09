@@ -19,6 +19,7 @@ public class ModularTestRunner : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.Add("ModularTestCore");
+		PrivateDependencyModuleNames.Add("RenderCore");
 
 		if (bEnableModularTestRunner)
 		{

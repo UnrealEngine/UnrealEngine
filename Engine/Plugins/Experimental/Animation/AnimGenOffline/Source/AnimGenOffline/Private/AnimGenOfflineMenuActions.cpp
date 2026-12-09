@@ -974,10 +974,11 @@ namespace UE::AnimGenOffline
 			{
 				ViewportClient->ShowWidget(true);
 			}
-			Viewport->Draw();
+
+			Viewport->DrawAndSubmit();
 		};
 
-		Viewport->Draw();
+		Viewport->DrawAndSubmit();
 		TArray<FColor> ViewportBitmap;
 		if (!GetViewportScreenShot(Viewport, ViewportBitmap))
 		{

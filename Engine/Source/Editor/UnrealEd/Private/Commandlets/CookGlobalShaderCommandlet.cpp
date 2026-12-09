@@ -194,7 +194,8 @@ void UCookGlobalShadersCommandlet::CookGlobalShadersOnDirectoriesChanges()
 	while (GIsRunning && !IsEngineExitRequested())
 	{
 		GEngine->UpdateTimeAndHandleMaxTickRate();
-		GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
+		const bool bIdleMode = false;
+		TickEngineAndSubmitRenderFrame(*GEngine, static_cast<float>(FApp::GetDeltaTime()), bIdleMode);
 
 		// This loop never ends a render thread frame, which is where the resource pools age.
 		ENQUEUE_RENDER_COMMAND(TickResourcePools)([](FRHICommandListImmediate& RHICmdList)

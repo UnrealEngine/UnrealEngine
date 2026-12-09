@@ -8,6 +8,7 @@
 
 class FCanvas;
 class FCursorReply;
+class FSceneViewFamily;
 class FViewport;
 class FPopupMethodReply;
 class FWindowActivateEvent;
@@ -21,11 +22,19 @@ struct FStatHitchesData;
 struct FStatUnitData;
 struct FStatThermalsData;
 
-/** What a viewport client's draw is given. */
+namespace UE::RenderFrame { class FRenderFrameBuilder; }
+
+/** What a viewport client's draw is given. Rendering the draw does is appended to Frame, which its caller submits. */
 struct FViewportDrawContext
 {
+	UE::RenderFrame::FRenderFrameBuilder& Frame;
 	FViewport* Viewport = nullptr;
 	FCanvas* Canvas = nullptr;
+
+	/** Renders ViewFamilies for this draw on Canvas. Game thread only. */
+	// @todo RenderFrame: renders now; the main view family becomes a scene step of Frame once viewport draws can defer it.
+	ENGINE_API void RenderViewFamilies(TConstArrayView<FSceneViewFamily*> ViewFamilies) const;
+	ENGINE_API void RenderViewFamily(FSceneViewFamily& ViewFamily) const;
 };
 
 /**
@@ -39,13 +48,11 @@ public:
 	virtual void Precache() {}
 	ENGINE_API virtual void RedrawRequested(FViewport* Viewport);
 	ENGINE_API virtual void RequestInvalidateHitProxy(FViewport* Viewport);
+	/** Draws the viewport, appending its rendering to DrawContext.Frame. */
 	virtual void Draw(const FViewportDrawContext& DrawContext) {}
 
 	UE_DEPRECATED(6.0, "Use Draw with FViewportDrawContext instead.")
-	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) final
-	{
-		Draw(FViewportDrawContext{ .Viewport = Viewport, .Canvas = Canvas });
-	}
+	ENGINE_API virtual void Draw(FViewport* Viewport, FCanvas* Canvas) final;
 	virtual bool ProcessScreenShots(FViewport* Viewport) { return false; }
 	virtual UWorld* GetWorld() const { return NULL; }
 	virtual struct FEngineShowFlags* GetEngineShowFlags() { return NULL; }

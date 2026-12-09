@@ -41,6 +41,7 @@ class FPerformanceTrackingChart;
 class FScreenSaverInhibitor;
 class FTypeContainer;
 class FViewport;
+namespace UE::RenderFrame { class FRenderFrameBuilder; }
 class IEngineLoop;
 class IHeadMountedDisplay;
 class IMessageRpcClient;
@@ -51,6 +52,7 @@ class FSceneViewExtensions;
 class IStereoRendering;
 class SViewport;
 class UEditorEngine;
+class UEngine;
 class UEngineCustomTimeStep;
 class UGameUserSettings;
 class UGameViewportClient;
@@ -713,12 +715,19 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FPostRenderDelegateEx, class FRDGBuilder&);
 DECLARE_DELEGATE_RetVal_ThreeParams(EBrowseReturnVal::Type, FBrowseURL, FWorldContext& WorldContext, FURL URL, FString& Error);
 DECLARE_DELEGATE_TwoParams(FPendingLevelUpdate, FWorldContext& Context, float DeltaSeconds);
 
-/** What one engine tick is given. */
+/** What one engine tick is given. Rendering the tick does is appended to Frame, which its caller submits. */
 struct FEngineTickContext
 {
+	UE::RenderFrame::FRenderFrameBuilder& Frame;
 	float DeltaSeconds = 0.0f;
 	bool bIdleMode = false;
 };
+
+/**
+ * Ticks Engine once and submits the render frame the tick built. For loops that render one frame per tick and do nothing between the
+ * tick and the submit; a caller that needs the frame (to hold, extend or render it more than once) builds it and calls Tick itself.
+ */
+ENGINE_API void TickEngineAndSubmitRenderFrame(UEngine& Engine, float DeltaSeconds, bool bIdleMode);
 
 /**
  * Type of UObject purge type to be performed by the engine
@@ -2366,13 +2375,13 @@ public:
 	ENGINE_API bool HandleRedirectOutputCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
 #endif // !UE_BUILD_SHIPPING
 
-	/** Update everything. */
+	/** Update everything, appending the tick's rendering to TickContext.Frame. */
 	virtual void Tick(const FEngineTickContext& TickContext) PURE_VIRTUAL(UEngine::Tick,);
 
 	UE_DEPRECATED(6.0, "Use Tick with FEngineTickContext instead.")
 	virtual void Tick(float DeltaSeconds, bool bIdleMode) final
 	{
-		Tick(FEngineTickContext{ .DeltaSeconds = DeltaSeconds, .bIdleMode = bIdleMode });
+		TickEngineAndSubmitRenderFrame(*this, DeltaSeconds, bIdleMode);
 	}
 
 	/**
@@ -3370,16 +3379,26 @@ public:
 	/** Unregister a viewport to stop drawing to it. */
 	ENGINE_API void UnregisterViewport(TSharedRef<FViewport> Viewport);
 
-	/**
-	 * Redraws all viewports.
-	 */
-	ENGINE_API virtual void RedrawViewports();
+	/** Redraws all viewports, appending the rendering to Frame. */
+	ENGINE_API virtual void RedrawViewports(UE::RenderFrame::FRenderFrameBuilder& Frame);
 
-	UE_DEPRECATED(6.0, "RedrawViewports no longer takes an argument")
+	UE_DEPRECATED(6.0, "Use RedrawViewports with the render frame being built, or RedrawAndSubmitViewports outside of one")
+	virtual void RedrawViewports() final
+	{
+		RedrawAndSubmitViewports();
+	}
+
+	UE_DEPRECATED(6.0, "Use RedrawViewports with the render frame being built, or RedrawAndSubmitViewports outside of one")
 	virtual void RedrawViewports(bool bShouldPresent) final
 	{
-		RedrawViewports();
+		RedrawAndSubmitViewports();
 	}
+
+	/**
+	 * Redraws all viewports in a render frame of their own and submits it, outside the engine loop's frame (while loading). Holds the
+	 * Slate resource lock until the frame is submitted, so a loading screen thread does not render in between.
+	 */
+	ENGINE_API void RedrawAndSubmitViewports();
 
 	virtual void TriggerStreamingDataRebuild() { }
 
@@ -3408,10 +3427,7 @@ public:
 	/**
 	 * Called to allow overloading by child engines
 	 */
-	virtual void LoadMapRedrawViewports(void)
-	{
-		RedrawViewports();
-	}
+	ENGINE_API virtual void LoadMapRedrawViewports();
 
 	ENGINE_API void ClearDebugDisplayProperties();
 

@@ -88,6 +88,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "UnrealClient.h"
+#include "RenderFrame.h"
 
 
 #include <atomic>
@@ -1587,7 +1588,9 @@ static void RedrawVisibleEditorViewports()
 
 		constexpr bool bAllowNonRealtimeViewportToDraw = true;
 		constexpr bool bLinkedOrthoMovement = false;
-		GEditor->UpdateSingleViewportClient(ViewportClient, bAllowNonRealtimeViewportToDraw, bLinkedOrthoMovement);
+		UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+		GEditor->UpdateSingleViewportClient(Frame, ViewportClient, bAllowNonRealtimeViewportToDraw, bLinkedOrthoMovement);
+		UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
 	}
 
 	// UpdateSingleViewportClient enqueues render commands; the screenshot reads back the render

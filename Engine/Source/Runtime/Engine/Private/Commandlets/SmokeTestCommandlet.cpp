@@ -43,7 +43,8 @@ bool FRunServer::RunTest(const FString& Parameters)
 		GEngine->UpdateTimeAndHandleMaxTickRate();
 
 		// Tick the engine.
-		GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
+		const bool bIdleMode = false;
+		TickEngineAndSubmitRenderFrame(*GEngine, FApp::GetDeltaTime(), bIdleMode);
 	}
 
 	return true;

@@ -1590,7 +1590,9 @@ void FEngineLoop::Tick()
 		{
 			SCOPED_NAMED_EVENT(Tick_Engine, SystemColor);
 			// main game engine tick (world, game objects, etc.)
-			GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = bIdleMode });
+			UE::RenderFrame::FRenderFrameBuilder TickFrame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+			GEngine->Tick(FEngineTickContext{TickFrame, static_cast<float>(FApp::GetDeltaTime()), bIdleMode});
+			UE::RenderFrame::SubmitRenderFrame(TickFrame.Finish());
 		}
 
 		// Latch ownership before teardown so Slate cannot present a stale viewport when this tick skipped the scene render.
@@ -1734,10 +1736,7 @@ void FEngineLoop::Tick()
 
 			UE::RenderFrame::FRenderFrame RenderFrame;
 			RenderFrame.Composite = MoveTemp(SlateDraw.Draw.Composite);
-			if (!RenderFrame.IsEmpty())
-			{
-				UE::RenderFrame::EnqueueRenderFrame(MoveTemp(RenderFrame));
-			}
+			UE::RenderFrame::SubmitRenderFrame(MoveTemp(RenderFrame));
 
 			FSlateApplication::Get().FinishTickAndDraw(SlateDraw);
 

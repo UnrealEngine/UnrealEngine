@@ -302,7 +302,8 @@ void UAvaGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 				ViewExt->SetupView(ViewFamilyContext, *View);
 			}
 		}
-		GetRendererModule().BeginRenderingViewFamily(InCanvas, &ViewFamilyContext);
+
+		DrawContext.RenderViewFamily(ViewFamilyContext);
 	}
 	else
 	{

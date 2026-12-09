@@ -8,6 +8,7 @@
 #include "Editor.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "Misc/App.h"
+#include "RenderFrame.h"
 #include "UnrealEngine.h"
 #include "Engine/World.h"
 #include "LevelEditorViewport.h"
@@ -732,7 +733,11 @@ void FUnrealCanvasViewportStreamer::UpdateHiddenViewport(FLevelEditorViewportCli
 		// Due times step from the last one, not from this tick, or a tick that lands a little early at the editor's
 		// own frame rate would skip a frame.
 		NextHiddenDrawSeconds = FMath::Max(NextHiddenDrawSeconds + FrameInterval, NowSeconds);
-		GEditor->UpdateSingleViewportClient(&ViewportClient, /*bInAllowNonRealtimeViewportToDraw*/ true, /*bLinkedOrthoMovement*/ false);
+		UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+		const bool bInAllowNonRealtimeViewportToDraw = true;
+		const bool bLinkedOrthoMovement = false;
+		GEditor->UpdateSingleViewportClient(Frame, &ViewportClient, bInAllowNonRealtimeViewportToDraw, bLinkedOrthoMovement);
+		UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
 	}
 }
 

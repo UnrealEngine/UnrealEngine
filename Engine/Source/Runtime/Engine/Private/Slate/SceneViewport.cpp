@@ -2059,7 +2059,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			const bool bAllowedToRedraw = !GSkipResizeRedrawWhileLoadingThreadActive || DoesThreadOwnSlateRendering();
 			if (ClientPtr->GetWorld() && bAllowedToRedraw)
 			{
-				Draw();
+				DrawAndSubmit();
 			}
 		}
 

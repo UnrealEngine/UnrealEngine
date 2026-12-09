@@ -6,6 +6,7 @@
 
 #include "Engine/GameEngine.h"
 #include "Brushes/SlateNoResource.h"
+#include "RenderFrame.h"
 #include "Engine/GameInstance.h"
 #include "Engine/NetConnection.h"
 #include "Framework/Docking/TabManager.h"
@@ -848,13 +849,14 @@ void UGameEngine::OnGameWindowMoved(const TSharedRef<SWindow>& WindowBeingMoved)
 	OnGameWindowMoved_SavePosition(WindowBeingMoved, 0);
 }
 
-void UGameEngine::RedrawViewports()
+void UGameEngine::RedrawViewports(UE::RenderFrame::FRenderFrameBuilder& Frame)
 {
 	if ( GameViewport != NULL )
 	{
 		GameViewport->LayoutPlayers();
 	}
-	Super::RedrawViewports();
+
+	Super::RedrawViewports(Frame);
 }
 
 void UGameEngine::OnViewportResized(FViewport* Viewport, uint32 Unused)
@@ -1830,6 +1832,7 @@ void UGameEngine::Tick(const FEngineTickContext& TickContext)
 {
 	const float DeltaSeconds = TickContext.DeltaSeconds;
 	const bool bIdleMode = TickContext.bIdleMode;
+
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(EngineTickMisc);
 	SCOPE_TIME_GUARD(TEXT("UGameEngine::Tick"));
 	SCOPE_CYCLE_COUNTER(STAT_GameEngineTick);
@@ -2104,7 +2107,7 @@ void UGameEngine::Tick(const FEngineTickContext& TickContext)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_RedrawViewports);
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ViewportMisc);
-		RedrawViewports();
+		RedrawViewports(TickContext.Frame);
 	}
 
 	for (FWorldContext& Context : WorldList)

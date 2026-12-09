@@ -11,6 +11,7 @@
 #include "EditorBuildUtils.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "RenderFrame.h"
 
 void FNavigationBuildingNotificationImpl::BuildStarted()
 {
@@ -82,7 +83,11 @@ void FNavigationBuildingNotificationImpl::BuildFinished()
 				if (Viewport && Viewport->IsRealtime() == false && Viewport->EngineShowFlags.As<FDebugShowFlags>().Navigation)
 				{
 					Viewport->bNeedsRedraw = true;
-					EEngine->UpdateSingleViewportClient(Viewport, true, false);
+					UE::RenderFrame::FRenderFrameBuilder Frame(UE::RenderFrame::ERenderFrameCapture::FromFirstStep);
+					const bool bInAllowNonRealtimeViewportToDraw = true;
+					const bool bLinkedOrthoMovement = false;
+					EEngine->UpdateSingleViewportClient(Frame, Viewport, bInAllowNonRealtimeViewportToDraw, bLinkedOrthoMovement);
+					UE::RenderFrame::SubmitRenderFrame(Frame.Finish());
 				}
 			}
 		}
