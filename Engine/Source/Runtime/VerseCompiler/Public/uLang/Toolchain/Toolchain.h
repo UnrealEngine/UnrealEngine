@@ -93,7 +93,7 @@ namespace uLang
 
     // HACK_VMSWITCH - remove this once VerseVM is fully brought up
     // Rewrites the snippet in place. Reads _TargetVM, _bUObjectLeniency and _bQualifyIdentifiers.
-    VERSECOMPILER_API void HackVerseVMFilter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& Vst, const SBuildContext& BuildContext);
+    VERSECOMPILER_API void HackVerseVMFilter(Verse::Vst::TNodeRef<Verse::Vst::Snippet>& InOutSnippet, const SBuildContext& BuildContext);
 
     enum class ECompilerResult : uint32_t
     {
@@ -165,6 +165,13 @@ namespace uLang
          * 4. Post parse injections (from both toolchain and build context)
          */
         UE_API ECompilerResult ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst,
+                                     const CUTF8StringView& TextViewSnippet,
+                                     const SBuildContext& BuildContext,
+                                     const uint32_t VerseVersion = Verse::Version::Default,
+                                     const uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest);
+
+        UE_API ECompilerResult ParseSnippet(Verse::Vst::TNodePtr<Verse::Vst::Snippet>& OutVst,
+                                     const CUTF8StringView& SnippetPath,
                                      const CUTF8StringView& TextViewSnippet,
                                      const SBuildContext& BuildContext,
                                      const uint32_t VerseVersion = Verse::Version::Default,

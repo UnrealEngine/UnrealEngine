@@ -198,14 +198,14 @@ struct AUTORTFM_DISABLE FVerseSymbolIndexReferenceVisitor : public uLang::SAstVi
 		{
 			return;
 		}
-		const uLang::CUTF8String& ConsumerFile = VstNode->GetSnippetPath();
+		const uLang::CUTF8StringView ConsumerFile = VstNode->GetSnippetPath();
 		const char* SymbolName = ReferencedDefinition.AsNameCString();
 		if (ConsumerFile.IsEmpty() || !SymbolName || SymbolName[0] == '\0')
 		{
 			return;
 		}
 		OutRows.Add(FString::Printf(TEXT("%s\t%s\t%s\t%s"),
-			UTF8_TO_TCHAR(ConsumerFile.AsCString()),
+			*FULangConversionUtils::ULangStrToFString(ConsumerFile),
 			UTF8_TO_TCHAR(SymbolName),
 			*GetPackageRelativeQualifiedName(ReferencedDefinition),
 			UTF8_TO_TCHAR(ReferencedPackage->_Name.AsCString())));
@@ -358,11 +358,11 @@ void FVerseSymbolIndexSourceInjection::ProcessDefinition(
 	if (!AstNode) return;
 	const Verse::Vst::Node* VstNode = AstNode->GetMappedVstNode();
 	if (!VstNode || !VstNode->Whence().IsValid()) return;
-	const uLang::CUTF8String& RawFilePath = VstNode->GetSnippetPath();
+	const uLang::CUTF8StringView RawFilePath = VstNode->GetSnippetPath();
 	if (RawFilePath.IsEmpty()) return;
 	FString DefName = UTF8_TO_TCHAR(Def.AsNameCString());
 	FString QualifiedName = GetPackageRelativeQualifiedName(Def);
-	FString FilePathStr = UTF8_TO_TCHAR(RawFilePath.AsCString());
+	FString FilePathStr = FULangConversionUtils::ULangStrToFString(RawFilePath);
 	int32 Line = VstNode->Whence().BeginRow() + 1;
 	// For asset-reflected definitions (generated .assets.verse), resolve to the
 	// real .uasset path. Child definitions inherit the parent's resolved path.
@@ -1127,7 +1127,7 @@ void FSolarisIde::UpdateCachedBuildDiagnostics(const uLang::CDiagnostics& Diagno
 			continue;
 		}
 
-		if (TArray<FSolDiagnostic>* CachedDiagnostics = PackageDiagnostics.Find(FULangConversionUtils::ULangStrToFName(VstPackage->_Name)))
+		if (TArray<FSolDiagnostic>* CachedDiagnostics = PackageDiagnostics.Find(FULangConversionUtils::ULangStrToFName(VstPackage->GetName())))
 		{
 			CachedDiagnostics->Add(SolBuildDiagnosticUtils::MakeSolDiagnosticFromGlitch(*Glitch));
 		}

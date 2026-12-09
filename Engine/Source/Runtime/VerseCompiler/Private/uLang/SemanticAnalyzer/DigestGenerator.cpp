@@ -19,6 +19,8 @@
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "uLang/SourceProject/VerseVersion.h"
 #include "uLang/Syntax/VstNode.h"
+#include "uLang/Syntax/VstPrint.h"
+#include "uLang/Syntax/VstPrint.h"
 #include "uLang/Syntax/vsyntax_types.h"
 
 #include <inttypes.h>

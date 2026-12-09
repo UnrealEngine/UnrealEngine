@@ -12478,7 +12478,7 @@ private:
             // If the number is prefixed with a negative sign, then bIsNegative is passed into
             // this function and the only thing we parse here is the magnitude.
             const bool bUseLegacyOctal = _Context._Package->_EffectiveVerseVersion < Verse::Version::NoOctalLiterals;
-            const SParsedIntegerLiteral Parsed = ParseIntegerLiteralSourceText(String.AsCString(), bUseLegacyOctal);
+            const SParsedIntegerLiteral Parsed = ParseIntegerLiteralSourceText(String, bUseLegacyOctal);
 
             if (Parsed.bLegacyOctalUsed)
             {

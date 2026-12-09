@@ -8801,11 +8801,12 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitBeginProfileBlock(const uLang::C
 	if (const Verse::Vst::Node* VstProfileNode = Expr->GetMappedVstNode())
 	{
 		// Add 1 everywhere for human consumption
-		const uLang::STextPosition& Begin = VstProfileNode->Whence().GetBegin();
+		const uLang::STextRange VstProfileWhence = VstProfileNode->Whence();
+		const uLang::STextPosition& Begin = VstProfileWhence.GetBegin();
 		BeginRow = Begin._Row+1;
 		BeginColumn = Begin._Column+1;
 
-		const uLang::STextPosition& End = VstProfileNode->Whence().GetEnd();
+		const uLang::STextPosition& End = VstProfileWhence.GetEnd();
 		EndRow = End._Row+1;
 		EndColumn = End._Column+1;
 
@@ -8813,7 +8814,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitBeginProfileBlock(const uLang::C
 
 		if (const Verse::Vst::Package* VstPackage = VstProfileNode->GetParentOfType<Verse::Vst::Package>())
 		{
-			uLang::CUTF8String RelativeSnippetPath = uLang::FilePathUtils::ConvertFullPathToRelative(SnippetPath, VstPackage->_DirPath);
+			uLang::CUTF8String RelativeSnippetPath = uLang::FilePathUtils::ConvertFullPathToRelative(SnippetPath, VstPackage->GetDirPath());
 			if (RelativeSnippetPath.IsFilled())
 			{
 				SnippetPath = RelativeSnippetPath;

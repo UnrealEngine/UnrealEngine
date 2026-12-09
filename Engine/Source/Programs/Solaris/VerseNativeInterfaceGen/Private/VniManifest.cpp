@@ -25,14 +25,14 @@ const uLang::CSnippet* FindSnippetForDefinitionChecked(const uLang::CDefinition&
 /* FVniManifest
  *****************************************************************************/
 
-FVniManifest::FVniManifest(const Verse::Vst::Package& InVstPackage)
-	: VstPackage(&InVstPackage)
+FVniManifest::FVniManifest(const Verse::Vst::TNodeRef<Verse::Vst::Package>& InVstPackage)
+	: VstPackage(InVstPackage)
 {
 	using namespace uLang;
 
 	// Compute the package's API macro. Verse VNI packages in UE are guaranteed to be named "<mount_point>/<cpp_module_name>"
-	CUTF8String CppModuleName = FilePathUtils::GetFileName(VstPackage->_Name);
-	ULANG_ASSERTF(CppModuleName.IsFilled(), "The package '%s' contains a malformed package name", VstPackage->_Name.AsCString())
+	CUTF8String CppModuleName = FilePathUtils::GetFileName(VstPackage->GetName());
+	ULANG_ASSERTF(CppModuleName.IsFilled(), "The package '%.*s' contains a malformed package name", VstPackage->GetName().ByteLen(), VstPackage->GetName().Data())
 	APIMacro = CUTF8String("%s_API", *ToUpper(CppModuleName));
 }
 
@@ -198,7 +198,7 @@ void FVniManifest::DeleteOutdatedGenratedFiles(uLang::IFileSystem& FileSystem)
 	}
 
 	uLang::TSet<CUTF8String> FilesToDelete;
-	FileSystem.IterateDirectory(GetDirectoryPath().AsCString(), false, [&WrittenFiles, &FilesToDelete](const char* FileName, const char* DirPath, bool bIsDirectory) {
+	FileSystem.IterateDirectory(CUTF8String(GetDirectoryPath()).AsCString(), false, [&WrittenFiles, &FilesToDelete](const char* FileName, const char* DirPath, bool bIsDirectory) {
 		if (!bIsDirectory)
 		{
 			CUTF8String FileNameString(FileName);

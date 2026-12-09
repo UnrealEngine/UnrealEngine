@@ -72,7 +72,7 @@ class AUTORTFM_DISABLE CScriptVstFilter : public uLang::IPostVstFilter
 public:
     CScriptVstFilter(const uLang::CUTF8String& ScriptPath) : _ScriptPath(ScriptPath) {}
 
-    virtual void Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+    virtual void Filter(Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
                         const uLang::SBuildContext& /*BuildContext*/) override
     {
         if (VstSnippet->_bScript || VstSnippet->_Path != _ScriptPath)

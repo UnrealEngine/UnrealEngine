@@ -98,7 +98,7 @@ void EmitDefinition(
 		};
 	}
 
-	if (PackageManifest.VstPackage->_bEnableVNI)
+	if (PackageManifest.VstPackage->IsEnableVNI())
 	{
 		VniFileWriter.SaveOutput(FileSystem, Diagnostics, PackageManifest);
 	}
@@ -121,27 +121,28 @@ FNativeFileGenerator::FNativeFileGenerator(const uLang::TSRef<uLang::CSemanticPr
 
 
 //-------------------------------------------------------------------------------------------------
-FVniManifest& FNativeFileGenerator::GetPackageManifest(const Verse::Vst::Package& InVstPackage)
+FVniManifest& FNativeFileGenerator::GetPackageManifest(const Verse::Vst::TNodeRef<Verse::Vst::Package>& InVstPackage)
 {
 	using namespace uLang;
 
-	ULANG_ASSERTF(InVstPackage._VniDestDir, "The package '%s' doesn't have a directory defined", InVstPackage._Name.AsCString());
+	const uLang::TOptional<CUTF8StringView> VniDestDir = InVstPackage->GetVniDestDir();
+	ULANG_ASSERTF(VniDestDir, "The package '%.*s' doesn't have a directory defined", InVstPackage->GetName().ByteLen(), InVstPackage->GetName().Data());
 
 	// Try to find the package from the manifest first
-	uLang::TUPtr<FVniManifest>* FoundManifest = PackageToManifest.Find(&InVstPackage);
+	uLang::TUPtr<FVniManifest>* FoundManifest = PackageToManifest.Find(InVstPackage);
 	if (FoundManifest != nullptr)
 	{
 		return **FoundManifest;
 	}
 
 	// If we find an existing manifest with the same directory, then we have a problem
-	ULANG_ASSERTF(!DirectoryToManifest.Contains(*InVstPackage._VniDestDir), "The package '%s' has an output directory matching another package");
+	ULANG_ASSERTF(!DirectoryToManifest.Contains(CUTF8String(VniDestDir.GetValue())), "The package '%.*s' has an output directory matching another package", InVstPackage->GetName().ByteLen(), InVstPackage->GetName().Data());
 
 	// Create a new package manifest
 	uLang::TUPtr<FVniManifest> Manifest = uLang::TUPtr<FVniManifest>::New(InVstPackage);
 	FVniManifest* OutManifest = Manifest.Get();
-	PackageToManifest.Insert(&InVstPackage, uLang::Move(Manifest));
-	DirectoryToManifest.Insert(*InVstPackage._VniDestDir, OutManifest);
+	PackageToManifest.Insert(InVstPackage, uLang::Move(Manifest));
+	DirectoryToManifest.Insert(CUTF8String(VniDestDir.GetValue()), OutManifest);
 	return *OutManifest;
 }
 
@@ -150,19 +151,19 @@ void FNativeFileGenerator::EmitVniPackageDescs()
 {
 	using namespace uLang;
 
-	for (const uLang::TKeyValuePair<const Verse::Vst::Package*, uLang::TUPtr<FVniManifest>>& Kvp : PackageToManifest)
+	for (const uLang::TKeyValuePair<Verse::Vst::TNodeRef<Verse::Vst::Package>, uLang::TUPtr<FVniManifest>>& Kvp : PackageToManifest)
 	{
 		const Verse::Vst::Package& VstPackage = *Kvp._Key;
 		FVniManifest& PackageManifest = *Kvp._Value;
 
-		if (!VstPackage._bEnableVNI)
+		if (!VstPackage.IsEnableVNI())
 		{
 			continue;
 		}
 
-		if (VstPackage._VerseVersion.IsSet())
+		if (VstPackage.GetVerseVersion().IsSet())
 		{
-			Diagnostics.AppendGlitch("Package %s overrides VerseVersion, which isn't supported for VNI packages.", *VstPackage._Name);
+			Diagnostics.AppendGlitch("Package %.*s overrides VerseVersion, which isn't supported for VNI packages.", VstPackage.GetName().ByteLen(), VstPackage.GetName().Data());
 		}
 
 		// Collect the list of inline files
@@ -177,8 +178,8 @@ void FNativeFileGenerator::EmitVniPackageDescs()
 
 		// Split package name into mount point and C++ module name
 		CUTF8StringView MountPointNameView, CppModuleNameView;
-		FilePathUtils::SplitPath(VstPackage._Name, MountPointNameView, CppModuleNameView);
-		ULANG_ENSUREF(MountPointNameView.IsFilled() && CppModuleNameView.IsFilled(), "Name of Verse VNI package `%s` is not of form `<mount_point_name>/<cpp_module_name>`", *VstPackage._Name);
+		FilePathUtils::SplitPath(VstPackage.GetName(), MountPointNameView, CppModuleNameView);
+		ULANG_ENSUREF(MountPointNameView.IsFilled() && CppModuleNameView.IsFilled(), "Name of Verse VNI package `%.*s` is not of form `<mount_point_name>/<cpp_module_name>`", VstPackage.GetName().ByteLen(), VstPackage.GetName().Data());
 		CUTF8String MountPointName(MountPointNameView), CppModuleName(CppModuleNameView);
 
 		// Make Verse directory relative to the base directory for compiled-in paths
@@ -190,22 +191,22 @@ void FNativeFileGenerator::EmitVniPackageDescs()
 			const Verse::Vst::Project* VstProject = VstPackage.GetParentOfType<Verse::Vst::Project>();
 			if (VstProject)
 			{
-				BaseDirectory = FilePathUtils::GetDirectory(VstProject->_FilePath);
+				BaseDirectory = FilePathUtils::GetDirectory(VstProject->GetFilePath());
 			}
 		}
 		if (BaseDirectory.IsFilled())
 		{
-			RelativeVerseDirectory = FilePathUtils::ConvertFullPathToRelative(VstPackage._DirPath, BaseDirectory);
+			RelativeVerseDirectory = FilePathUtils::ConvertFullPathToRelative(VstPackage.GetDirPath(), BaseDirectory);
 			if (RelativeVerseDirectory.IsEmpty())
 			{
 				// No common root (e.g. different drives): use the absolute path, the same string UHT writes for this package.
-				RelativeVerseDirectory = FilePathUtils::NormalizePath(VstPackage._DirPath);
+				RelativeVerseDirectory = FilePathUtils::NormalizePath(VstPackage.GetDirPath());
 			}
 		}
 		else
 		{
-			Diagnostics.AppendGlitch("Couldn't find base directory for package %s.", *VstPackage._Name);
-			RelativeVerseDirectory = VstPackage._DirPath;
+			Diagnostics.AppendGlitch("Couldn't find base directory for package %.*s.", VstPackage.GetName().ByteLen(), VstPackage.GetName().Data());
+			RelativeVerseDirectory = VstPackage.GetDirPath();
 		}
 
 		FVniFileWriter FileWriter = FVniFileWriter::MakeForPackage(CppModuleName);
@@ -236,11 +237,11 @@ void FNativeFileGenerator::EmitVniPackageDescs()
 			CppWriter.WriteLine("};");
 			CppWriter.WriteLine("#endif // UE_BUILD_SHIPPING");
 		}
-		if (VstPackage._DependencyPackages.IsFilled())
+		if (!VstPackage.GetDependencyPackages().IsEmpty())
 		{
 			CppWriter.WriteFormat("const FVniPackageName %s_Dependencies[] = {", *CppModuleName);
 			const char* Separator = "";
-			for (const CUTF8String& Dependency : VstPackage._DependencyPackages)
+			for (const CUTF8StringView Dependency : VstPackage.GetDependencyPackages())
 			{
 				FilePathUtils::SplitPath(Dependency, MountPointNameView, CppModuleNameView);
 				CppWriter.WriteFormat(R"(%s{TEXT("%s"), TEXT("%s")})", Separator, *CUTF8String(MountPointNameView), *CUTF8String(CppModuleNameView));
@@ -253,15 +254,15 @@ void FNativeFileGenerator::EmitVniPackageDescs()
 			CppWriter.WriteFormattedLine("const FVniPackageName* const %s_Dependencies = nullptr;", *CppModuleName);
 		}
 		CppWriter.WriteFormattedLine(R"(const FVniPackageName %s_Name = {TEXT("%s"), TEXT("%s")};)", *CppModuleName, *MountPointName, *CppModuleName);
-		CppWriter.WriteFormattedLine(R"(V_DEFINE_CPP_MODULE_REGISTRAR(VNI, %s, %s_Name, TEXT("%s"), TEXT("%s"), EVerseScope::%s, TEXT("%s"), %s_Dependencies, %d, %s_DebugReferences, %s);)",
+		CppWriter.WriteFormattedLine(R"(V_DEFINE_CPP_MODULE_REGISTRAR(VNI, %s, %s_Name, TEXT("%.*s"), TEXT("%.*s"), EVerseScope::%s, TEXT("%s"), %s_Dependencies, %d, %s_DebugReferences, %s);)",
 			*CppModuleName,
 			*CppModuleName,
-			*VstPackage._PublicName,
-			*VstPackage._VersePath,
-			uLang::ToString(VstPackage._VerseScope),
+			VstPackage.GetPublicName().ByteLen(), VstPackage.GetPublicName().Data(),
+			VstPackage.GetVersePath().ByteLen(), VstPackage.GetVersePath().Data(),
+			uLang::ToString(VstPackage.GetVerseScope()),
 			*FilePathUtils::NormalizePath(RelativeVerseDirectory),
 			*CppModuleName,
-			VstPackage._DependencyPackages.Num(),
+			VstPackage.GetDependencyPackages().Num(),
 			*CppModuleName,
 			"true");
 		CppWriter.WriteLine("");
@@ -298,16 +299,17 @@ void FNativeFileGenerator::EmitModule(const uLang::CModule& Module)
 		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 		// Find the package this module is in.
 		const uLang::CAstPackage* AstPackage = Part->GetPackage();
-		const Verse::Vst::Package* VstPackage = &AstPackage->GetMappedVstNode()->As<Verse::Vst::Package>();
-		if (!VstPackage)
+		const Verse::Vst::Package* VstPackagePtr = AstPackage->GetMappedVstNode() ? AstPackage->GetMappedVstNode()->AsNullable<Verse::Vst::Package>() : nullptr;
+		if (!VstPackagePtr)
 		{
 			Diagnostics.AppendGlitch("Couldn't find package for module %s.", Module.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString());
 			return;
 		}
+		const Verse::Vst::TNodeRef<Verse::Vst::Package> VstPackage = VstPackagePtr->ToRef().As<Verse::Vst::Package>();
 
 		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 		// Get package info
-		FVniManifest& PackageManifest = GetPackageManifest(*VstPackage);
+		FVniManifest& PackageManifest = GetPackageManifest(VstPackage);
 
 		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 		// Emit native class headers.
@@ -328,7 +330,7 @@ void FNativeFileGenerator::EmitModule(const uLang::CModule& Module)
 					{
 						// The `task` class is implemented as intrinsics in VerseVM.
 						// We always emit on BPVM or if the package doesn't have VNI enabled (because we still want to the UHT samples generated)
-						const bool bUsesVNI = bUseVerseBPVM || !VstPackage->_bEnableVNI || &BodyClassDefinition->_Class != TaskClass;
+						const bool bUsesVNI = bUseVerseBPVM || !VstPackage->IsEnableVNI() || &BodyClassDefinition->_Class != TaskClass;
 
                         if (BodyClassDefinition->_Class.IsNative() && bUsesVNI)
                         {
@@ -371,7 +373,7 @@ void FNativeFileGenerator::EmitModule(const uLang::CModule& Module)
 				FFileWriterRollback VniRollback(VniFileWriter);
 				CodeWriter.WriteModuleClass(Part, NativeModuleFunctions, NativeModuleDataDefinitions, VniFileWriter, UhtFileWriter);
 			}
-			if (VstPackage->_bEnableVNI)
+			if (VstPackage->IsEnableVNI())
 			{
 				VniFileWriter.SaveOutput(*FileSystem, Diagnostics, PackageManifest);
 			}
@@ -407,7 +409,7 @@ void FNativeFileGenerator::Emit()
 	EmitVniPackageDescs();
 
 	// Finalize the packages
-	for (const uLang::TKeyValuePair<const Verse::Vst::Package*, uLang::TUPtr<FVniManifest>>& Kvp : PackageToManifest)
+	for (const uLang::TKeyValuePair<Verse::Vst::TNodeRef<Verse::Vst::Package>, uLang::TUPtr<FVniManifest>>& Kvp : PackageToManifest)
 	{
 		Kvp._Value->FinalizeOutput(*FileSystem, Diagnostics);
 	}

@@ -22,9 +22,9 @@ TArrayNodes FindChildrenImpl(const TArrayNodes& Nodes)
     {
         for (int Index = 0; Index < Node->GetChildCount(); ++Index)
         {
-            if (Node->GetChildren()[Index]->IsA<ChildType>())
+            if (Node->GetChild(Index)->IsA<ChildType>())
             {
-                Childs.Add(Node->GetChildren()[Index]);
+                Childs.Add(Node->GetChild(Index));
             }
         }
     }
@@ -102,9 +102,9 @@ AUTORTFM_DISABLE const VNode* GetArgumentTypeNode(const VNode* TypeSpecParent)
     if (TypeSpecParent != nullptr)
     {
         if (TypeSpecParent->GetChildCount() > 1 && 
-            TypeSpecParent->GetChildren()[1]->IsA<Identifier>())
+            TypeSpecParent->GetChild(1)->IsA<Identifier>())
         {
-            return TypeSpecParent->GetChildren()[1];
+            return TypeSpecParent->GetChild(1);
         }
     }    
     return nullptr;

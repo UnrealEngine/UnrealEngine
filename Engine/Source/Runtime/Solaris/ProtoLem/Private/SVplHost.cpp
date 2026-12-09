@@ -17,6 +17,7 @@
 #include "VplViewPolicies.h"
 #include "VplHostPolicies.h"
 #include "VerseAssist.h"
+#include "uLang/Syntax/VstPrint.h"
 #include "ErrorListWidget.h"
 
 //Widgets

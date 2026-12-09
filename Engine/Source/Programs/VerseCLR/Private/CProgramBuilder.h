@@ -46,8 +46,13 @@ public:
         {
             return true;
         }
+        Verse::Vst::TNodePtr<Verse::Vst::Snippet> ParsedVst;
         uLang::ECompilerResult bParseSuccess =
-            ProgramBuilder->ParseSnippet(ArgumentsVst, FunctionArguments, BuildContext);
+            ProgramBuilder->ParseSnippet(ParsedVst, uLang::CUTF8StringView(), FunctionArguments, BuildContext);
+        if (ParsedVst)
+        {
+            ArgumentsVst = ParsedVst.AsRef();
+        }
         return bParseSuccess == uLang::ECompilerResult::Compile_RanSyntaxPass;
     }
 

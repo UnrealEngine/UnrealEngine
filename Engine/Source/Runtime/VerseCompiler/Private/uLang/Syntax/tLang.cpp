@@ -8,6 +8,7 @@
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Common/Text/VerseStringEscaping.h"
 #include "uLang/Syntax/VstNode.h"
+#include "uLang/Syntax/VstPrint.h"
 #include "uLang/Syntax/vsyntax_types.h"  // Alter for new parser?
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Diagnostics/Glitch.h"

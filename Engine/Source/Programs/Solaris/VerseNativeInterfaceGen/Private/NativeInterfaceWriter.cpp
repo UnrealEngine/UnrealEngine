@@ -121,8 +121,8 @@ static void StartScope(const uLang::CScope* ModuleScope, const uLang::CScope* Sc
 		const Verse::Vst::Package* VstPackage = &AstPackage->GetMappedVstNode()->As<Verse::Vst::Package>();
 		ULANG_ENSURE(VstPackage);
 		uLang::CUTF8StringView MountPointNameView, CppModuleNameView;
-		uLang::FilePathUtils::SplitPath(VstPackage->_Name, MountPointNameView, CppModuleNameView);
-		ULANG_ENSUREF(MountPointNameView.IsFilled() && CppModuleNameView.IsFilled(), "Name of Verse VNI package `%s` is not of form `<mount_point_name>/<cpp_module_name>`", *VstPackage->_Name);
+		uLang::FilePathUtils::SplitPath(VstPackage->GetName(), MountPointNameView, CppModuleNameView);
+		ULANG_ENSUREF(MountPointNameView.IsFilled() && CppModuleNameView.IsFilled(), "Name of Verse VNI package `%.*s` is not of form `<mount_point_name>/<cpp_module_name>`", VstPackage->GetName().ByteLen(), VstPackage->GetName().Data());
 		CppWriter << CppModuleNameView;
 	}
 	CppWriter << FVniBlockWriter::EndLine;

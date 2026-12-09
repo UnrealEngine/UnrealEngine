@@ -41,7 +41,7 @@ namespace AssetLocusUtils
 				{
 					if (!ChildClause->IsEmpty())
 					{
-						if (const Verse::Vst::Macro* MacroAttribute = ChildClause->GetChildren()[0]->AsNullable<Verse::Vst::Macro>())
+						if (const Verse::Vst::Macro* MacroAttribute = ChildClause->GetChild(0)->AsNullable<Verse::Vst::Macro>())
 						{
 							// Check that Identifier == "asset_locus"
 							const Verse::Vst::Identifier* MacroName = MacroAttribute->GetName()->AsNullable<Verse::Vst::Identifier>();
@@ -53,12 +53,12 @@ namespace AssetLocusUtils
 
 								ULANG_ASSERTF(MacroClause->GetChildCount() == 1, "asset_locus's macro clause should have a single child");
 
-								const Verse::Vst::Definition* MacroDefinition = MacroClause->GetChildren()[0]->AsNullable<Verse::Vst::Definition>();
+								const Verse::Vst::Definition* MacroDefinition = MacroClause->GetChild(0)->AsNullable<Verse::Vst::Definition>();
 								const Verse::Vst::Clause* MacroDefinitionClause = MacroDefinition ? MacroDefinition->GetOperandRight()->AsNullable<Verse::Vst::Clause>() : nullptr;
 
 								ULANG_ASSERTF(MacroDefinition && MacroDefinitionClause && MacroDefinitionClause->GetChildCount() == 1, "asset_locus's definition clause should have a single child");
 
-								const Verse::Vst::StringLiteral* StringLiteral = MacroDefinitionClause->GetChildren()[0]->AsNullable<Verse::Vst::StringLiteral>();
+								const Verse::Vst::StringLiteral* StringLiteral = MacroDefinitionClause->GetChild(0)->AsNullable<Verse::Vst::StringLiteral>();
 
 								ULANG_ASSERTF(StringLiteral, "asset_locus's macro clause should contain a definition with a clause and a string literal");
 

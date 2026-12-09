@@ -8,6 +8,7 @@
 #include "Fonts/FontMeasure.h" // for FSlateFontMeasure
 #include "VplSharedTypes.h" // for FTileLoc, etc.
 #include "uLang/Common/Text/UTF8StringBuilder.h"
+#include "uLang/Syntax/VstPrint.h"
 #include "uLang/LSP/LSP.h"
 #include "ULangUEUtils.h"
 
@@ -926,9 +927,9 @@ static int32 VplSnippetView_Impl::IndexOfLastIdent(const Verse::Vst::Node* FromN
 	if (FromNode)
 	{
 		using Op = Verse::Vst::PrePostCall::Op;
-		for (int32 i = FromNode->GetChildren().Num() - 1; i >= 0; i--)
+		for (int32 i = FromNode->GetChildCount() - 1; i >= 0; i--)
 		{
-			if (FromNode->GetChildren()[i]->GetTag<Op>() == Op::DotIdentifier || FromNode->GetChildren()[i]->GetElementType() == Verse::EVstNodeType::Identifier)
+			if (FromNode->GetChild(i)->GetTag<Op>() == Op::DotIdentifier || FromNode->GetChild(i)->GetElementType() == Verse::EVstNodeType::Identifier)
 			{
 				return i;
 			}
@@ -1087,7 +1088,7 @@ void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, con
 			// before processing the group.
 			const bool bSkipGroup = FmtGroup.RequiresChild() && (
 				VstChildIndex >= NumVstChildren ||
-				(FmtGroup.NeedToMatchTag() && FmtGroup.GetTagToMatch() != FromNode->GetChildren()[VstChildIndex]->GetTag<uint8_t>())
+				(FmtGroup.NeedToMatchTag() && FmtGroup.GetTagToMatch() != FromNode->GetChild(VstChildIndex)->GetTag<uint8_t>())
 			);
 			// Render every element of this format group.
 			for (int32 FormatterIndex = 0; !bSkipGroup && FormatterIndex < FmtGroup.GetElts().Num(); FormatterIndex++)
@@ -1136,7 +1137,7 @@ void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, con
 				case EFmtType::Fmt_TextChooser:
 				{
 					const FFmt_TextChooser& Fmt_TextChooser = Instruction.GetSubtype<FFmt_TextChooser>();
-					const Verse::Vst::TNodePtr<Verse::Vst::Node> TextChooserNode = !Fmt_TextChooser.ShouldReferenceChildren() ? FromNode : FromNode->GetChildren()[VstChildIndex];
+					const Verse::Vst::TNodePtr<Verse::Vst::Node> TextChooserNode = !Fmt_TextChooser.ShouldReferenceChildren() ? FromNode : FromNode->GetChild(VstChildIndex);
 					FText TextChoice = Fmt_TextChooser.Choose(TextChooserNode->GetTag<uint8>());
 
 					// Checking if this is a definition with no type spec i.e. 'A := b' rather than 'A:int = b'
@@ -1165,7 +1166,7 @@ void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, con
 
 				case EFmtType::Fmt_Child: ProcessAsChild:
 				{
-					const Verse::Vst::TNodeRef<Verse::Vst::Node> CurrentChild = FromNode->GetChildren()[VstChildIndex];
+					const Verse::Vst::TNodeRef<Verse::Vst::Node> CurrentChild = FromNode->GetChild(VstChildIndex);
 					GenerateTile(CurrentChild, TargetStack, IndentLevel + 1, DetermineTileSkin(CurrentChild, TargetStack.SemanticInfo, bIsFirstFmt));
 				} break;
 
@@ -1207,12 +1208,12 @@ void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, con
 								
 								if (ChildTag == ClauseTag::if_identifier)
 								{
-									if (FromNode->GetChildren().Num() - 1 < i + 1) 
+									if (FromNode->GetChildCount() - 1 < i + 1) 
 									{
 										ensure("How do we have an if_identifier without a condition?");
 									}
 
-									bConditionHasOneChild = FromNode->GetChildren()[i + 1]->GetChildCount() == 1;
+									bConditionHasOneChild = FromNode->GetChild(i + 1)->GetChildCount() == 1;
 									bIsFirstIf = i == 0;
 									if (!bIsFirstIf)
 									{
@@ -1380,7 +1381,7 @@ void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, con
 											}
 										}
 
-										if (FromNode->AccessParent() && FromNode->AccessParent()->IsElementType(Verse::Vst::NodeType::TypeSpec) && FromNode->AccessParent()->GetChildren().Num() > 0 && FromNode->AccessParent()->GetChildren()[0] == FromNode)
+										if (FromNode->AccessParent() && FromNode->AccessParent()->IsElementType(Verse::Vst::NodeType::TypeSpec) && FromNode->AccessParent()->GetChildCount() > 0 && FromNode->AccessParent()->GetChild(0) == FromNode)
 										{
 											TargetStack.AppendTile(MakeShared<Verse::FImageTile>(FromNode, Verse::ETileSkin::InsertElementSymbol, &FVplThemeManager::Get()->GetDefaultColor()));
 										}
@@ -1436,7 +1437,7 @@ void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, con
 
 							if (AsIdentifier.GetChildCount())
 							{
-								const auto& QualifierNode = AsIdentifier.GetChildren()[0];
+								const auto& QualifierNode = AsIdentifier.GetChild(0);
 
 								FTileLoc BeginLoc { TargetStack.OutLines.Last(), MakeShared<Verse::FTextTile>(FromNode, Keywords.QualBegin, true, Verse::ETileSkin::DefaultText) };
 								TargetStack.AppendTile(BeginLoc.Tile.ToSharedRef());
@@ -1587,7 +1588,7 @@ void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, con
 
 					case EFmtType::FFmt_Override:
 					{
-						const Verse::Vst::TNodeRef<Verse::Vst::Node> CurrentChild = FromNode->GetChildren()[VstChildIndex];
+						const Verse::Vst::TNodeRef<Verse::Vst::Node> CurrentChild = FromNode->GetChild(VstChildIndex);
 						if (Instruction.GetSubtype<FFmt_Override>().ShouldOverride(CurrentChild->GetElementType()))
 						{
 							switch (CurrentChild->GetElementType())
@@ -1678,12 +1679,12 @@ void VplSnippetView_Impl::ApplyFormatter(const Formatter::FFormatter& Fmter, con
 
 								const FTileLoc FirstTileLoc{ TargetStack.OutLines.Last(), TargetStack.GetTopOfStack()[0]/*FirstClauseTile*/ };
 
-								if (const bool bFirstClauseChildNewline = CurrentChild->GetChildren().Num() > 0 && CurrentChild->GetChildren()[0]->HasNewLinesAfter())
+								if (const bool bFirstClauseChildNewline = CurrentChild->GetChildCount() > 0 && CurrentChild->GetChild(0)->HasNewLinesAfter())
 								{
 									TargetStack.bNewLinePending = true;
 								}
 
-								if (const bool MacroIdentifierHasNewline = CurrentChild->AccessParent()->GetChildren()[0]->HasNewLinesAfter())
+								if (const bool MacroIdentifierHasNewline = CurrentChild->AccessParent()->GetChild(0)->HasNewLinesAfter())
 								{
 									TargetStack.bNewLinePending = true;
 								}
@@ -2090,9 +2091,9 @@ void CSnippetView::RebuildView(const float DpiScale, const uLang::TSRef<uLang::C
 		VplSnippetView_Impl::FTileGenTarget Target(Lines, VstToTile, SemanticInfo);
 
 		// Add interline tile at the top of the snippet
-		if (SnippetVst->GetChildren().Num() > 0)
+		if (SnippetVst->GetChildCount() > 0)
 		{
-			Target.NewLine(VplSnippetView_Impl::MakeInterlineTile(SnippetVst->GetChildren()[0]), 0);
+			Target.NewLine(VplSnippetView_Impl::MakeInterlineTile(SnippetVst->GetChild(0)), 0);
 		}
 
 		for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& VstNode : SnippetVst->GetChildren())
@@ -2132,9 +2133,9 @@ void CSnippetView::RebuildView(const float DpiScale)
 		VplSnippetView_Impl::FTileGenTarget Target(Lines, VstToTile, SemanticInfo);
 
 		// Add interline tile at the top of the snippet
-		if (SnippetVst->GetChildren().Num() > 0)
+		if (SnippetVst->GetChildCount() > 0)
 		{
-			Target.NewLine(VplSnippetView_Impl::MakeInterlineTile(SnippetVst->GetChildren()[0]), 0);
+			Target.NewLine(VplSnippetView_Impl::MakeInterlineTile(SnippetVst->GetChild(0)), 0);
 		}
 
 		for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& VstNode : SnippetVst->GetChildren())
@@ -2167,9 +2168,9 @@ void CSnippetView::RebuildNTMView(const float DpiScale, const uLang::TArray<uLan
 		VplSnippetView_Impl::FTileGenTarget Target(Lines, VstToTile, SemanticInfo);
 
 		// Add interline tile at the top of the snippet
-		if (SnippetVst->GetChildren().Num() > 0)
+		if (SnippetVst->GetChildCount() > 0)
 		{
-			Target.NewLine(VplSnippetView_Impl::MakeInterlineTile(SnippetVst->GetChildren()[0]), 0);
+			Target.NewLine(VplSnippetView_Impl::MakeInterlineTile(SnippetVst->GetChild(0)), 0);
 		}
 
 		const Verse::Vst::NodeArray& SnippetChildren = SnippetVst->GetChildren();
@@ -2216,9 +2217,9 @@ void CSnippetView::RebuildNTMView(const float DpiScale, const uLang::TArray<uLan
 		VplSnippetView_Impl::FTileGenTarget Target(Lines, VstToTile, SemanticInfo);
 
 		// Add interline tile at the top of the snippet
-		if (SnippetVst->GetChildren().Num() > 0)
+		if (SnippetVst->GetChildCount() > 0)
 		{
-			Target.NewLine(VplSnippetView_Impl::MakeInterlineTile(SnippetVst->GetChildren()[0]), 0);
+			Target.NewLine(VplSnippetView_Impl::MakeInterlineTile(SnippetVst->GetChild(0)), 0);
 		}
 
 		const Verse::Vst::NodeArray& SnippetChildren = SnippetVst->GetChildren();

@@ -26,6 +26,7 @@
 #endif
 
 #include "uLang/Syntax/VstNode.h"
+#include "uLang/Syntax/VstPrint.h"
 #include "uLang/Syntax/vsyntax_types.h"
 
 namespace uLang

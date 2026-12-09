@@ -2516,7 +2516,7 @@ private:
 	bool IsValidAssetName(const FString& Name, FText* OutErrorMessage);
 	void SanitizeName(FString& NameToSanitize);
 
-	bool FindVerseClassLocationInCurrentProject(const UClass* Class, Verse::Vst::TNodeRef<Verse::Vst::Node>& OutNode, FString& OutPath) const;
+	bool FindVerseClassLocationInCurrentProject(const UClass* Class, Verse::Vst::TNodePtr<Verse::Vst::Node>& OutNode, FString& OutPath) const;
 
 	TSharedRef<SDockTab> OpenVisualVerseTabCallback(const FSpawnTabArgs& SpawnTabArgs);
 	TSharedRef<SDockTab> OpenVerseExplorerTabCallback(const FSpawnTabArgs& SpawnTabArgs);
@@ -3563,7 +3563,7 @@ FString FSolarisEditorModule::GetVPLExecutablePath() const
 	return VPLPath;
 }
 
-bool FSolarisEditorModule::FindVerseClassLocationInCurrentProject(const UClass* Class, Verse::Vst::TNodeRef<Verse::Vst::Node>& OutNode, FString& OutPath) const
+bool FSolarisEditorModule::FindVerseClassLocationInCurrentProject(const UClass* Class, Verse::Vst::TNodePtr<Verse::Vst::Node>& OutNode, FString& OutPath) const
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8416");
 
@@ -3586,7 +3586,7 @@ bool FSolarisEditorModule::FindVerseClassLocationInCurrentProject(const UClass* 
 	}
 
 	const Verse::Vst::TNodePtr<Verse::Vst::Project>& VstProject = BuildManager->GetProjectVst();
-	if (!VstProject.IsValid() || FULangConversionUtils::ULangStrToFString(VstProject->_Name) != GetProjectName())
+	if (!VstProject.IsValid() || FULangConversionUtils::ULangStrToFString(VstProject->GetName()) != GetProjectName())
 	{
 		return false;
 	}
@@ -3606,7 +3606,7 @@ bool FSolarisEditorModule::CanOpenVerseClassInCurrentProject(const UClass* Verse
 	AutoRTFM::UnreachableIfClosed();
 	if (VerseClass)
 	{
-		Verse::Vst::TNodeRef<Verse::Vst::Node> OutNode = Verse::Vst::TNodeRef<Verse::Vst::Node>::New();
+		Verse::Vst::TNodePtr<Verse::Vst::Node> OutNode;
 		FString OutPath;
 		return FindVerseClassLocationInCurrentProject(VerseClass, OutNode, OutPath);
 	}
@@ -3780,7 +3780,7 @@ void FSolarisEditorModule::OpenVerseClassInCurrentProject(const UClass* VerseCla
 	AutoRTFM::UnreachableIfClosed();
 	if (VerseClass)
 	{
-		Verse::Vst::TNodeRef<Verse::Vst::Node> OutNode = Verse::Vst::TNodeRef<Verse::Vst::Node>::New();
+		Verse::Vst::TNodePtr<Verse::Vst::Node> OutNode;
 		FString OutPath;
 		if (FindVerseClassLocationInCurrentProject(VerseClass, OutNode, OutPath))
 		{

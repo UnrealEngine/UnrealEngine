@@ -171,7 +171,12 @@ const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& FVplTileMenuSource::GenVst()
 	{
 		uLang::TSRef<uLang::CProgramBuildManager> BuildManager = OwningEnv->GetBuildManagerRef();
 		uLang::SBuildContext ParseContext;
-		BuildManager->ParseSnippet(Vst, MenuSource, ParseContext);
+		Verse::Vst::TNodePtr<Verse::Vst::Snippet> ParsedVst;
+		BuildManager->ParseSnippet(ParsedVst, Vst->GetPath(), MenuSource, ParseContext);
+		if (ParsedVst)
+		{
+			Vst = ParsedVst.AsRef();
+		}
 		bVstIsStale = false;
 
 		for (const uLang::TSRef<uLang::SGlitch>& Glitch : ParseContext._Diagnostics->GetGlitches())

@@ -24,7 +24,7 @@ class IFileSystem;
  */
 struct FVniManifest
 {
-	explicit FVniManifest(const Verse::Vst::Package& InVstPackage);
+	explicit FVniManifest(const Verse::Vst::TNodeRef<Verse::Vst::Package>& InVstPackage);
 
 	/**
 	 * Save the output to the destination directory
@@ -39,7 +39,7 @@ struct FVniManifest
 	/**
 	 * Return the directory path of the package
 	 */
-	const uLang::CUTF8String& GetDirectoryPath() const { return *VstPackage->_VniDestDir; }
+	uLang::CUTF8StringView GetDirectoryPath() const { return VstPackage->GetVniDestDir().GetValue(); }
 
 	/**
 	 * Given a definition, return the file writer for the UHT sample code
@@ -56,7 +56,7 @@ struct FVniManifest
 	}
 
 
-	const Verse::Vst::Package* VstPackage;
+	Verse::Vst::TNodeRef<Verse::Vst::Package> VstPackage;
 	uLang::CUTF8String APIMacro;
 
 private:

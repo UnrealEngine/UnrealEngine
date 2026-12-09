@@ -6,7 +6,7 @@
 #include "SolarisIde.h"
 
 #include "ULangUEUtils.h"
-#include "uLang/Syntax/VstNode.h" // for PrettyPrintVst()
+#include "uLang/Syntax/VstPrint.h" // for PrettyPrintVst()
 #include "uLang/Common/Text/UTF8String.h"
 
 /* FSolarisTextSnippet
@@ -167,7 +167,9 @@ const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& FSolIdeDataSource::GenVst()
 		const uLang::CUTF8String& uLangText = Snippet->SrcText;
 
 		uLang::SBuildContext BuildContext;
-		Toolchain->ParseSnippet(Vst, uLangText, BuildContext);
+		Verse::Vst::TNodePtr<Verse::Vst::Snippet> ParsedVst;
+		Toolchain->ParseSnippet(ParsedVst, Vst->GetPath(), uLangText, BuildContext);
+		Vst = ParsedVst.AsRef();
 
 		Snippet->Vst = Vst;
 	}

@@ -462,22 +462,22 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 		const Verse::Vst::Node* FunctionVstNode = Function->GetIrNode()->GetMappedVstNode();
 		if (ULANG_ENSURE(FunctionVstNode))
 		{
-			const uLang::CUTF8String& SnippetPath = FunctionVstNode->GetSnippetPath();
+			const uLang::CUTF8StringView SnippetPath = FunctionVstNode->GetSnippetPath();
 			if (ULANG_ENSURE(SnippetPath.IsFilled()))
 			{
 				const Verse::Vst::Package& VstPackage = Package.GetMappedVstNode()->As<Verse::Vst::Package>();
 				// Make the snippet path relative to the containing package and normalize, so it can be generated on one machine and used on another
 				uLang::CUTF8String NormalizedSnippetPath = uLang::FilePathUtils::NormalizePath(SnippetPath);
-				uLang::CUTF8String RelativeSnippetPath = uLang::FilePathUtils::ConvertFullPathToRelative(NormalizedSnippetPath, VstPackage._DirPath);
+				uLang::CUTF8String RelativeSnippetPath = uLang::FilePathUtils::ConvertFullPathToRelative(NormalizedSnippetPath, VstPackage.GetDirPath());
 				// Store the package-relative path so debug data is portable across machines. Synthetic
 				// in-memory snippets (e.g. `snippet{}`-macro `SnippetNNNN`) have no file under the dir and
 				// stay as their already-relative path. A dir-rooted package should never store an absolute path.
 				const uLang::CUTF8String& StoredSnippetPath = RelativeSnippetPath.IsFilled() ? RelativeSnippetPath : NormalizedSnippetPath;
 				// A snippet on a different drive from its package (e.g. a writable copy on D: of a package on G:) has no relative form.
-				auto HasDriveLetter = [](const uLang::CUTF8String& Path) { return Path.ByteLen() >= 2 && Path[1] == ':'; };
-				const bool bOnDifferentDrive = HasDriveLetter(NormalizedSnippetPath) && HasDriveLetter(VstPackage._DirPath)
-					&& uLang::CUnicode::ToUpper_ASCII(NormalizedSnippetPath[0]) != uLang::CUnicode::ToUpper_ASCII(VstPackage._DirPath[0]);
-				ULANG_ENSUREF(VstPackage._DirPath.IsEmpty() || bOnDifferentDrive || uLang::FilePathUtils::IsPathRelative(StoredSnippetPath), "Snippet path `%s` is not a subpath of package directory `%s`.", *SnippetPath, *VstPackage._DirPath);
+				auto HasDriveLetter = [](const uLang::CUTF8StringView Path) { return Path.ByteLen() >= 2 && Path[1] == ':'; };
+				const bool bOnDifferentDrive = HasDriveLetter(NormalizedSnippetPath) && HasDriveLetter(VstPackage.GetDirPath())
+					&& uLang::CUnicode::ToUpper_ASCII(NormalizedSnippetPath[0]) != uLang::CUnicode::ToUpper_ASCII(VstPackage.GetDirPath()[0]);
+				ULANG_ENSUREF(VstPackage.GetDirPath().IsEmpty() || bOnDifferentDrive || uLang::FilePathUtils::IsPathRelative(StoredSnippetPath), "Snippet path `%.*s` is not a subpath of package directory `%.*s`.", SnippetPath.ByteLen(), SnippetPath.Data(), VstPackage.GetDirPath().ByteLen(), VstPackage.GetDirPath().Data());
 				FName VersePackageName(*Package._Name);
 				TSharedPtr<FSolarisDebugDatabase> DebugDatabase = TargetRuntime->GetOrCreateDebugDatabase();
 				FSolarisDebugDatabase::EPackageId PackageId = DebugDatabase->FindOrAddPackage(VersePackageName);
@@ -527,8 +527,8 @@ void FSolarisBlueprintAssembler::GenerateDigestForPackage(uLang::CSemanticProgra
 
 	const Verse::Vst::Package& VstPackage = Package.GetMappedVstNode()->As<Verse::Vst::Package>();
 	const Verse::Vst::Project& VstProject = *VstPackage.GetParentOfType<Verse::Vst::Project>();
-	const FString SourcePath = FULangConversionUtils::ULangStrToFString(VstPackage._DirPath);
-	const FString ProjectName = FULangConversionUtils::ULangStrToFString(VstProject._Name);
+	const FString SourcePath = FULangConversionUtils::ULangStrToFString(VstPackage.GetDirPath());
+	const FString ProjectName = FULangConversionUtils::ULangStrToFString(VstProject.GetName());
 	const bool IsEngineOrProjectPackage =
 		   FPaths::IsUnderDirectory(SourcePath, EngineOrProjectPaths.EngineContentDir)
 		|| FPaths::IsUnderDirectory(SourcePath, EngineOrProjectPaths.EnginePluginsDir)

@@ -20,6 +20,7 @@
 #include "uLang/SourceProject/SourceProjectUtils.h"
 #include "uLang/SourceProject/VerseVersion.h"
 #include "uLang/Syntax/VstNode.h"
+#include "uLang/Syntax/VstPrint.h"
 #include "uLang/Toolchain/ProgramBuildManager.h"
 
 namespace uLang

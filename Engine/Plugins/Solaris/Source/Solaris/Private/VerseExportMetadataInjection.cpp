@@ -216,7 +216,7 @@ void FVerseExportMetadataVisitor::CheckDefinitionForExportMetadata(
 		if (!ValidatePayloadField("Key",      Key))      { continue; }
 		if (!ValidatePayloadField("Value",    Value))    { continue; }
 
-		const CUTF8String SnippetPath = MappedVstNode ? MappedVstNode->GetSnippetPath() : CUTF8String();
+		const CUTF8String SnippetPath = MappedVstNode ? CUTF8StringView(MappedVstNode->GetSnippetPath()) : CUTF8StringView();
 		_OutEntries.Add(SExportedMetadata{MoveTemp(Category), MoveTemp(Key), MoveTemp(Value), SnippetPath});
 	}
 }

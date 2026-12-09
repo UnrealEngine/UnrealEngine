@@ -1190,14 +1190,14 @@ const CAstNode* FindEnclosingFunctionDefinition(const Verse::Vst::Node& Node)
                 CurVstNode = CurVstNode->GetParent();
                 continue;
             }
-            const Verse::Vst::Node* PossibleTypeSpecVstNode = PossibleAssignmentVstNode->GetChildren()[0];
+            const Verse::Vst::Node* PossibleTypeSpecVstNode = PossibleAssignmentVstNode->GetChild(0);
             ULANG_ASSERTF(PossibleTypeSpecVstNode != nullptr, "Unexpected NULL pointer for child VST node!");
             if (!PossibleTypeSpecVstNode->IsA<Verse::Vst::TypeSpec>() || PossibleTypeSpecVstNode->GetChildCount() == 0)
             {
                 CurVstNode = CurVstNode->GetParent();
                 continue;
             }
-            const Verse::Vst::Node* PossiblePrePostCallVstNode = PossibleTypeSpecVstNode->GetChildren()[0];
+            const Verse::Vst::Node* PossiblePrePostCallVstNode = PossibleTypeSpecVstNode->GetChild(0);
             ULANG_ASSERTF(PossiblePrePostCallVstNode != nullptr, "Unexpected NULL pointer for child VST node!");
             if (!PossiblePrePostCallVstNode->IsA<Verse::Vst::PrePostCall>())
             {
@@ -1309,7 +1309,7 @@ const CModule* FindCModuleFromVstNode(const Verse::Vst::Node& VstNode, const CSe
         const CLogicalScope* CurLogicalScope = &CurScope->GetLogicalScope();
         for (int i = 0; i <= CurChildIndex; ++i)
         {
-            const Verse::Vst::Node* CurChildVstNode = ParentVstNode->GetChildren()[i];
+            const Verse::Vst::Node* CurChildVstNode = ParentVstNode->GetChild(i);
             const CAstNode* CurChildAstNode = CurChildVstNode->GetMappedAstNode();
             ULANG_ASSERTF(CurChildAstNode != nullptr && CurChildAstNode->GetNodeType() == EAstNodeType::Identifier_Unresolved, "Expected an unresolved identifier but AST node was not present!");
             const CExprIdentifierUnresolved* CurUnresolvedIdentifier = static_cast<const CExprIdentifierUnresolved*>(CurChildAstNode);
@@ -1730,14 +1730,14 @@ int AccumulateSCompletionItemsForRHSDefinitionVst(const Verse::Vst::Node& Node, 
         NumOfCompletionsAdded += AccumulateSCompletionItemsFromCScope(*Scope, BroadFilters, TypeFilter, OutItems, VisitedStamp);
         return NumOfCompletionsAdded;
     }
-    const Verse::Vst::Node* PossibleTypeSpecVstNode = DefinitionVstNode->GetChildren()[0];
+    const Verse::Vst::Node* PossibleTypeSpecVstNode = DefinitionVstNode->GetChild(0);
     if (PossibleTypeSpecVstNode->GetChildCount() != 2)
     {
         // If there is no type assignment, we cannot filter any completions by type, so give everything possible.
         NumOfCompletionsAdded += AccumulateSCompletionItemsFromCScope(*Scope, BroadFilters, TypeFilter, OutItems, VisitedStamp);
         return NumOfCompletionsAdded;
     }
-    const Verse::Vst::Node* PossibleTypeIdentifierVstNode = PossibleTypeSpecVstNode->GetChildren()[1];
+    const Verse::Vst::Node* PossibleTypeIdentifierVstNode = PossibleTypeSpecVstNode->GetChild(1);
     if (PossibleTypeIdentifierVstNode->IsA<Verse::Vst::Identifier>())
     {
         const CAstNode* TypeIdentifierAstNode = PossibleTypeIdentifierVstNode->GetMappedAstNode();
@@ -1867,7 +1867,7 @@ int AccumulateSCompletionItemsForReplacingVstNode(const Verse::Vst::Node& VstNod
                 }
                 else
                 {
-                    const Verse::Vst::Node* ParentModuleVstNode = ParentVstNode->GetChildren()[CurrentVstNodeChildIndex - 1];
+                    const Verse::Vst::Node* ParentModuleVstNode = ParentVstNode->GetChild(CurrentVstNodeChildIndex - 1);
                     ULANG_ASSERTF(ParentModuleVstNode != nullptr, "Expected traversal of submodule children but encountered unexpected hierarchy!");
                     TheScope = FindCModuleFromVstNode(*ParentModuleVstNode, SemanticProgram);
                 }
@@ -1997,11 +1997,11 @@ int AccumulateSCompletionItemsForReplacingVstNode(const Verse::Vst::Node& VstNod
                                 const Verse::Vst::Node* DefinitionVstNode = PossibleParentVstNode;
                                 if (DefinitionVstNode != nullptr && DefinitionVstNode->GetChildCount() == 2)
                                 {
-                                    const Verse::Vst::Node* PossibleClauseVstNode = DefinitionVstNode->GetChildren()[1];
+                                    const Verse::Vst::Node* PossibleClauseVstNode = DefinitionVstNode->GetChild(1);
                                     ULANG_ASSERTF(PossibleClauseVstNode != nullptr, "Invalid traversal to clause VST node encountered!");
                                     if (PossibleClauseVstNode->IsA<Verse::Vst::Clause>() && PossibleClauseVstNode->GetChildCount() == 1)
                                     {
-                                        const Verse::Vst::Node* PossibleExprVstNode = PossibleClauseVstNode->GetChildren()[0];
+                                        const Verse::Vst::Node* PossibleExprVstNode = PossibleClauseVstNode->GetChild(0);
                                         ULANG_ASSERTF(PossibleExprVstNode != nullptr, "Unexpected nullptr was encountered instead of a expression VST node!");
                                         const CScope* TheScope = FindClosestCScopeWithDefinitionsFromVstNode(VstNode, SemanticProgram);
                                         NumOfCompletionsAdded += AccumulateSCompletionItemsForVstNodeType(*PossibleExprVstNode, TheScope, VisitedStamp, OutItems);
@@ -2094,7 +2094,7 @@ int AccumulateSCompletionItemsForReplacingVstNode(const Verse::Vst::Node& VstNod
                         // If the parent is a PrePostCall, we are in a function call parameter position.
                         {
                             ULANG_ASSERTF(CurParentVstNode->GetChildCount() > 0, "Invalid VST structure encountered!");
-                            const Verse::Vst::Node* PossibleProcIdentifierVstNode = CurParentVstNode->GetChildren()[0];
+                            const Verse::Vst::Node* PossibleProcIdentifierVstNode = CurParentVstNode->GetChild(0);
                             const CAstNode* ProcIdentifierAstNode = PossibleProcIdentifierVstNode->GetMappedAstNode();
                             if (ProcIdentifierAstNode == nullptr || ProcIdentifierAstNode->GetNodeType() != EAstNodeType::Identifier_Function)
                             {
@@ -2244,12 +2244,12 @@ bool IsInterlinePlaceholderVstNode(const Verse::Vst::Node& VstNode)
             // a good heuristic.
             if (AncestorVstNode->IsA<Verse::Vst::Assignment>())
             {
-                const Verse::Vst::Node* PossibleTypeSpecVstNode = AncestorVstNode->GetChildren()[0];
+                const Verse::Vst::Node* PossibleTypeSpecVstNode = AncestorVstNode->GetChild(0);
                 if (PossibleTypeSpecVstNode == nullptr || !PossibleTypeSpecVstNode->IsA<Verse::Vst::TypeSpec>() || PossibleTypeSpecVstNode->GetChildCount() == 0)
                 {
                     break;
                 }
-                const Verse::Vst::Node* PossibleIdentifierVstNode = PossibleTypeSpecVstNode->GetChildren()[0];
+                const Verse::Vst::Node* PossibleIdentifierVstNode = PossibleTypeSpecVstNode->GetChild(0);
                 if (PossibleIdentifierVstNode != nullptr && PossibleIdentifierVstNode->IsA<Verse::Vst::Identifier>())
                 {
                     break;
@@ -2359,7 +2359,7 @@ int AccumulateCompletionSnippets(const Verse::Vst::Node& VstNode, const CSemanti
         // request completion on the first child below if it is an assignment node.
         if (VstNode.IsA<Verse::Vst::Assignment>() && VstNode.GetChildCount() == 2)
         {
-            const Verse::Vst::TNodeRef<Verse::Vst::Node> PossibleClauseVstNode = VstNode.GetChildren()[1];
+            const Verse::Vst::TNodeRef<Verse::Vst::Node> PossibleClauseVstNode = VstNode.GetChild(1);
             if (PossibleClauseVstNode->IsA<Verse::Vst::Clause>())
             {
                 VstNodeToSearch = PossibleClauseVstNode;
@@ -2803,7 +2803,7 @@ CUTF8String GetSignatureText(const SSignature& Signature)
     return SignatureText.MoveToString();
 }
 
-bool FindDefinition(const Verse::Vst::TNodeRef<Verse::Vst::Node>& InNode, const CUTF8String& InName, Verse::Vst::TNodeRef<Verse::Vst::Node>& OutNode)
+bool FindDefinition(const Verse::Vst::TNodeRef<Verse::Vst::Node>& InNode, const CUTF8String& InName, Verse::Vst::TNodePtr<Verse::Vst::Node>& OutNode)
 {
     Verse::Vst::Node::NodeArray Stack;
     Stack.Reserve(64);

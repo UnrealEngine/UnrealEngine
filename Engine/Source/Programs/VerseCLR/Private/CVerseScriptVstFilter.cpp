@@ -2,6 +2,7 @@
 #include "CVerseScriptVstFilter.h"
 
 #include "ULangUEUtils.h" // for FULangConversionUtils
+#include "uLang/Syntax/VstPrint.h"
 
 #include "VerseFunctionNodeUtils.h"
 
@@ -54,21 +55,21 @@ AUTORTFM_DISABLE uLang::TOptional<FunctionToCall> CreateFunctionToCall(const TSR
     using namespace Verse::Vst;
 
     uLang::TOptional<FunctionToCall> InvalidFunction{uLang::EResult::Unspecified};
-    const uLang::CUTF8String& FunctionName = IdentifierChild->As<Identifier>().GetSourceText();
+    const uLang::CUTF8StringView FunctionName = IdentifierChild->As<Identifier>().GetSourceText();
 
     FunctionToCall OutFunction;
     if (const Package* PackagePtr = FindSpecificParent<Package>(TopLevelNode))
     {
         if (const Module* ModulePtr = FindSpecificParent<Module>(TopLevelNode))
         {
-            OutFunction.ModuleName = ModulePtr->_Name;
+            OutFunction.ModuleName = ModulePtr->GetName();
         }
 
         const Snippet& SnippetNode = TopLevelNode->GetParent()->As<Snippet>();
         OutFunction.Name = FunctionName;
-        OutFunction.PackageName = PackagePtr->_Name;
-        OutFunction.VersePath = PackagePtr->_VersePath;
-        OutFunction.VerseFilePath = SnippetNode._Path;
+        OutFunction.PackageName = PackagePtr->GetName();
+        OutFunction.VersePath = PackagePtr->GetVersePath();
+        OutFunction.VerseFilePath = SnippetNode.GetPath();
 
         if (const Node* ReturnNode = FindReturnNode(IdentifierChild))
         {
@@ -107,7 +108,7 @@ AUTORTFM_DISABLE uLang::TOptional<FunctionToCall> CreateFunctionToCall(const TSR
 }
 }
 
-void CVerseScriptVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+void CVerseScriptVstFilter::Filter(Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
                                   const uLang::SBuildContext& BuildContext)
 {
     using Verse::SLocus;

@@ -33,6 +33,7 @@
 #include "IVplIde.h"	// for IVplIde
 #include "SVplHost.h"
 #include "TileMenuSource.h"
+#include "uLang/Syntax/VstPrint.h"
 #include "VplModel.h"
 #include "VplSnippetView.h"
 #include "VplStyle.h"
@@ -310,7 +311,7 @@ static void VstPreOrderPredicate(IVplWidget& VplWidget, const Verse::Vst::TNodeR
 
 	for (int i = (Root->GetChildCount() - 1); i >= 0; i--)
 	{
-		GeneratePathToNode(Root->GetChildren()[i], Root, PathToNode);
+		GeneratePathToNode(Root->GetChild(i), Root, PathToNode);
 		Stack.Push(PathToNode);
 	}
 
@@ -345,7 +346,7 @@ static void VstPreOrderPredicate(IVplWidget& VplWidget, const Verse::Vst::TNodeR
 
 		for (int i = (Node->GetChildCount() - 1); i >= 0; i--)
 		{
-			GeneratePathToNode(Node->GetChildren()[i], Root, PathToNode);
+			GeneratePathToNode(Node->GetChild(i), Root, PathToNode);
 			Stack.Push(PathToNode);
 		}
 	}
@@ -565,7 +566,7 @@ static bool CopyPasteTest(IVplWidget& VplWidget, const Verse::Vst::TNodeRef<Vers
 	VplWidget.Copy();
 
 	// Go to top of file and paste
-	const Verse::Vst::TNodeRef<Verse::Vst::Node> TopNode = Snippet->GetChildren()[0];
+	const Verse::Vst::TNodeRef<Verse::Vst::Node> TopNode = Snippet->GetChild(0);
 	VplWidget.MoveCursor(TopNode, false);
 	VplWidget.MoveCursor(ECursorMoveDirection::Up);
 	VplWidget.Paste();
@@ -2113,7 +2114,7 @@ private:
 			}
 			for (int i = CurVstNode->GetChildCount() - 1; i >= 0; --i)
 			{
-				const Verse::Vst::TNodeRef<Verse::Vst::Node> CurChildVstNode = CurVstNode->GetChildren()[i];
+				const Verse::Vst::TNodeRef<Verse::Vst::Node> CurChildVstNode = CurVstNode->GetChild(i);
 				Stack.Add(CurChildVstNode);
 			}
 		}
@@ -2359,22 +2360,21 @@ private:
 			const uLang::TSPtr<VplTextBufferDataOpaque> TextBuffer = this->GetModel()->GetTextBuffer();
 			CUTF8String SourceText = GenerateTextBufferFullText(TextBuffer);
 			uLang::TSRef<uLang::CProgramBuildManager> BuildManager = this->GetModel()->GetDataSource()->GetOwningEnvironment()->GetBuildManagerRef();
-			Verse::Vst::TNodeRef<Verse::Vst::Snippet> NewVstSnippet = Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New();
+			Verse::Vst::TNodePtr<Verse::Vst::Snippet> NewVstSnippet;
 			uLang::SBuildContext BuildContext = {};
 			// NOTE: (YiLiangSiew) We neither need a digest nor linking.
 			BuildContext._Params._bGenerateDigests = false;
 			BuildContext._Params._bGenerateCode = true;
 			BuildContext._Params._LinkType = uLang::SBuildParams::ELinkParam::Default;
-			const uLang::ECompilerResult ParseResult = BuildManager->ParseSnippet(NewVstSnippet, SourceText, BuildContext);
-			if (!uLang::IsCompileFailure(ParseResult) && NewVstSnippet->IsEmpty())
+			const uLang::ECompilerResult ParseResult = BuildManager->ParseSnippet(NewVstSnippet, CUTF8StringView(), SourceText, BuildContext);
+			if (!uLang::IsCompileFailure(ParseResult) && NewVstSnippet && NewVstSnippet->IsEmpty())
 			{
 				const EVplTextBufferStatus WasAppended = DoTextBufferAppend(TextBuffer, "stub{}");
 				verify(WasAppended == EVplTextBufferStatus::Success);
 				SourceText = GenerateTextBufferFullText(TextBuffer);
-				Verse::Vst::TNodeRef<Verse::Vst::Snippet> StubOnlyVstSnippet = Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New();
-				const uLang::ECompilerResult StubParseResult = BuildManager->ParseSnippet(NewVstSnippet, SourceText, BuildContext);
-				verify(!NewVstSnippet->IsEmpty());
-				this->GetModel()->SetProgramSnippet(NewVstSnippet);
+				const uLang::ECompilerResult StubParseResult = BuildManager->ParseSnippet(NewVstSnippet, CUTF8StringView(), SourceText, BuildContext);
+				verify(NewVstSnippet && !NewVstSnippet->IsEmpty());
+				this->GetModel()->SetProgramSnippet(NewVstSnippet.AsRef());
 			}
 		}
 
@@ -3589,7 +3589,7 @@ private:
 			const bool bIsFunctionCallParam = DetermineIfFunctionCall(VstNodeToDelete);
 
 			if (const bool bIsInsertionIntoClauseAtIdx0 =
-					ParentOfUserSelectedNode->GetElementType() == Vst::NodeType::Clause && GrandparentOfUserSelectedNode && GrandparentOfUserSelectedNode->IsA<Vst::Assignment>() && ParentOfUserSelectedNode->GetChildren().Num() == 1)
+					ParentOfUserSelectedNode->GetElementType() == Vst::NodeType::Clause && GrandparentOfUserSelectedNode && GrandparentOfUserSelectedNode->IsA<Vst::Assignment>() && ParentOfUserSelectedNode->GetChildCount() == 1)
 			{
 				ParentOfUserSelectedNode = GrandparentOfUserSelectedNode;
 			}
@@ -3598,7 +3598,7 @@ private:
 
 			const int32 NodeIndexInParent = ParentOfUserSelectedNode->GetChildren().Find(CursorLoc.Tile->GetVstNode());
 			const bool bParentIsTrailingOnly = ParentNodeInfo.SupportsManyChildren == Vst::ESupportsManyChildren::TrailingOnly;
-			const bool bParentHasEnoughChildren = ParentOfUserSelectedNode->GetChildren().Num() > ParentNodeInfo.RequiredChildren;
+			const bool bParentHasEnoughChildren = ParentOfUserSelectedNode->GetChildCount() > ParentNodeInfo.RequiredChildren;
 			const bool bIsTrailingChild = NodeIndexInParent >= ParentOfUserSelectedNode->GetElementInfo().RequiredChildren;
 			const bool bIsComment = VstNodeToDelete->IsA<Vst::Comment>();
 
@@ -4011,23 +4011,23 @@ private:
 			using Op = Verse::Vst::PrePostCall::Op;
 			int32 idxOfLast = -1;
 			// search for last ident (ignore hats and such) check if its the ident that the cursor is pointed at
-			for (int32 idx = CursorLoc.Tile->GetVstNode()->GetParent()->GetChildren().Num() - 1; idx >= 0; idx--)
+			for (int32 idx = CursorLoc.Tile->GetVstNode()->GetParent()->GetChildCount() - 1; idx >= 0; idx--)
 			{
-				if (CursorLoc.Tile->GetVstNode()->GetParent()->GetChildren()[idx] == CursorLoc.Tile->GetVstNode())
+				if (CursorLoc.Tile->GetVstNode()->GetParent()->GetChild(idx) == CursorLoc.Tile->GetVstNode())
 				{
 					idxOfLast = idx;
 					break;
 				}
 
 				// Early out, as we have encountered a dot ident that is not the one we have selected
-				if (CursorLoc.Tile->GetVstNode()->GetParent()->GetChildren()[idx]->GetTag<Op>() == Op::DotIdentifier)
+				if (CursorLoc.Tile->GetVstNode()->GetParent()->GetChild(idx)->GetTag<Op>() == Op::DotIdentifier)
 				{
 					break;
 				}
 			}
 
 			// only allow insertion at the end of dot syntax, else return invalid optional
-			if (idxOfLast >= 0 && CursorLoc.Tile->GetVstNode()->GetParent()->GetChildren()[idxOfLast] == CursorLoc.Tile->GetVstNode())
+			if (idxOfLast >= 0 && CursorLoc.Tile->GetVstNode()->GetParent()->GetChild(idxOfLast) == CursorLoc.Tile->GetVstNode())
 			{
 				if (OutPathToNode)
 				{
@@ -4252,7 +4252,7 @@ private:
 				return nullptr;
 			}
 
-			const FTileRange* PastedTilesChild_0 = CursorSnippet->VstToTile.Find(Tile->GetVstNode()->GetChildren()[0]->GetSharedSelf());
+			const FTileRange* PastedTilesChild_0 = CursorSnippet->VstToTile.Find(Tile->GetVstNode()->GetChild(0)->GetSharedSelf());
 			if (PastedTilesChild_0)
 			{
 				return FindLeftMostLeaf(PastedTilesChild_0->GetFirst().Tile);
@@ -4304,7 +4304,12 @@ private:
 		BuildContext._Params._bGenerateDigests = false;
 		BuildContext._Params._bGenerateCode = true;
 		BuildContext._Params._LinkType = uLang::SBuildParams::ELinkParam::Default;
-		const uLang::ECompilerResult ParseResult = BuildManager->ParseSnippet(NewVstSnippet, NewSourceText, BuildContext);
+		Verse::Vst::TNodePtr<Verse::Vst::Snippet> ParsedSnippet;
+		const uLang::ECompilerResult ParseResult = BuildManager->ParseSnippet(ParsedSnippet, NewVstSnippet->GetPath(), NewSourceText, BuildContext);
+		if (ParsedSnippet)
+		{
+			NewVstSnippet = ParsedSnippet.AsRef();
+		}
 		// NOTE: (YiLiangSiew) What do we do for an edit that doesn't parse? We un-do the edit made for them.
 		if (uLang::IsCompileFailure(ParseResult))
 		{
@@ -4317,7 +4322,12 @@ private:
 				CUTF8StringBuilder SearchTextRemoved(NewSourceText);
 				SearchTextRemoved.ReplaceRange({0, static_cast<uint32_t>(this->PreviewText.ByteLen())}, "");
 				const CUTF8String SearchTextRemovedStr = SearchTextRemoved.MoveToString();
-				BuildManager->ParseSnippet(NewVstSnippet, SearchTextRemovedStr, BuildContext);
+				Verse::Vst::TNodePtr<Verse::Vst::Snippet> FallbackSnippet;
+				BuildManager->ParseSnippet(FallbackSnippet, NewVstSnippet->GetPath(), SearchTextRemovedStr, BuildContext);
+				if (FallbackSnippet)
+				{
+					NewVstSnippet = FallbackSnippet.AsRef();
+				}
 				Verse::Vst::TNodeRef<Verse::Vst::Identifier> NewIdentifier = Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New(this->PreviewText, IndexRangeToTextRange({0, static_cast<uint32_t>(this->PreviewText.ByteLen())}, NewSourceText));
 				NewIdentifier->SetNewLineAfter(true);
 				NewVstSnippet->AppendChildAt(NewIdentifier, 0);
@@ -8157,8 +8167,8 @@ private:
 	{
 		const Vst::Node* SelectedNodesParent = CurrentSelectedNode->AccessParent();
 		return CurrentSelectedNode->IsElementType(EVstNodeType::PrePostCall) && SelectedNodesParent != nullptr && SelectedNodesParent->IsElementType(EVstNodeType::TypeSpec) && SelectedNodesParent->GetParent() != nullptr &&
-			   SelectedNodesParent->GetParent()->IsElementType(EVstNodeType::Assignment) && SelectedNodesParent->GetParent()->GetChildren().Num() > 1 && SelectedNodesParent->GetParent()->GetChildren()[1]->IsElementType(EVstNodeType::Clause) &&
-			   CurrentSelectedNode->GetChildren().Num() > 0;
+			   SelectedNodesParent->GetParent()->IsElementType(EVstNodeType::Assignment) && SelectedNodesParent->GetParent()->GetChildCount() > 1 && SelectedNodesParent->GetParent()->GetChild(1)->IsElementType(EVstNodeType::Clause) &&
+			   CurrentSelectedNode->GetChildCount() > 0;
 	}
 
 	FString DebugString;

@@ -35,6 +35,7 @@
 #include "VersePredictsContext.h"
 #include "VerseProfilingLibrary.h" // for event delegates
 #include "VerseRuntimeType.h"
+#include "uLang/Syntax/VstPrint.h"
 #include "VerseStm.h"
 #include "VerseTask.h"
 #include "VerseVM/VVMDiagnostic.h"
@@ -481,7 +482,7 @@ public:
     CTestScriptVstFilter(bool bPrintVst) : _bPrintVst(bPrintVst) {}
 
     //~ Begin IPostVstFilter interface
-    virtual void Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+    virtual void Filter(Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
                         const SBuildContext& BuildContext) override;
     //~ End IPostVstFilter interface
 
@@ -502,7 +503,7 @@ class AUTORTFM_DISABLE CValidateLociVstFilter : public IPostVstFilter
 {
 public:
     //~ Begin IPostVstFilter interface
-    virtual void Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+    virtual void Filter(Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
                         const SBuildContext& BuildContext) override;
     //~ End IPostVstFilter interface
 
@@ -7872,7 +7873,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
     }
 }
 
-void CTestScriptVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+void CTestScriptVstFilter::Filter(Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
                                   const SBuildContext& BuildContext)
 {
     using Verse::SLocus;
@@ -8042,7 +8043,7 @@ AUTORTFM_DISABLE void RecursiveValidateLocus(Verse::Vst::Node& Node, const SBuil
     }
 }
 
-void CValidateLociVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+void CValidateLociVstFilter::Filter(Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
                                     const SBuildContext& BuildContext)
 {
     for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Node : VstSnippet->GetChildren())
@@ -8233,8 +8234,8 @@ AUTORTFM_DISABLE bool ExecuteAssertMethod(const SAssert& Assert, const CUTF8Stri
             verse::FExecutionContext BytecodeExecContext = verse::FExecutionContext::GetActiveContext();
             FVerseFunction BytecodeDefinition(BytecodeExecContext,
                                               *GState.CurrentAssert->PackageName,
-                                              FULangConversionUtils::ULangStrToFUtf8StringView(*ModuleVersePath),
-                                              FULangConversionUtils::ULangStrToFUtf8StringView(*DecoratedString));
+                                              FULangConversionUtils::ULangStrToFUtf8StringView(ModuleVersePath),
+                                              FULangConversionUtils::ULangStrToFUtf8StringView(DecoratedString));
             TVerseFunction<EVerseTrue(FDecidesContext)> BytecodeFunction(BytecodeDefinition);
 
             const FString DisassemblyText =
@@ -8375,8 +8376,8 @@ AUTORTFM_DISABLE bool ExecuteAssertMethod(const SAssert& Assert, const CUTF8Stri
 
         FVerseFunction AssertDefinition(ExecContext,
                                         *GState.CurrentAssert->PackageName,
-                                        FULangConversionUtils::ULangStrToFUtf8StringView(*ModuleVersePath),
-                                        FULangConversionUtils::ULangStrToFUtf8StringView(*DecoratedString));
+                                        FULangConversionUtils::ULangStrToFUtf8StringView(ModuleVersePath),
+                                        FULangConversionUtils::ULangStrToFUtf8StringView(DecoratedString));
 
         TVerseFunction<EVerseTrue(FDecidesContext)> AssertFunction(AssertDefinition);
 

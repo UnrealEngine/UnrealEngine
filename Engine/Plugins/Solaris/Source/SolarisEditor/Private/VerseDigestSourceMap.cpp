@@ -13,6 +13,7 @@
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Digests/DigestUtils.h"
 #include "uLang/Syntax/VstNode.h"
+#include "uLang/Syntax/VstPrint.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseDigestSourceMap, Log, All);
 

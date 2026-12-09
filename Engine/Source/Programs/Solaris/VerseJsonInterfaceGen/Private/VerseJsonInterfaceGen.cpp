@@ -813,9 +813,10 @@ private:
 		{
 			const Verse::Vst::Comment& Comment = PrefixComment->As<Verse::Vst::Comment>();
 
-			if (Comment._Type != Verse::Vst::Comment::EType::block || !IsEpicCopyrightHeaderComment(Comment.GetSourceCStr()))
+			const uLang::CUTF8String CommentText(Comment.GetSourceText());
+			if (Comment._Type != Verse::Vst::Comment::EType::block || !IsEpicCopyrightHeaderComment(CommentText.AsCString()))
 			{
-				Writer.String(Comment.GetSourceCStr());
+				Writer.String(CommentText.AsCString());
 			}
 		}
 		Writer.EndArray();

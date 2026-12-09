@@ -3,6 +3,7 @@
 #pragma once
 
 #include "uLang/Common/Common.h"
+#include "uLang/Common/Text/UTF8StringView.h"
 #include <cstdint>
 
 namespace uLang
@@ -33,10 +34,10 @@ namespace uLang
 	/// during Deferred_ValidateAttributes, before the literal has been formally analyzed)
 	/// agree with the analyzer on what the source text means.
 	///
-	/// @param SourceText      null-terminated source string from Vst::IntLiteral::GetSourceText()
+	/// @param SourceText      source text from Vst::IntLiteral::GetSourceText() (a view; it need not be null-terminated)
 	/// @param bUseLegacyOctal pass true when the enclosing package's _EffectiveVerseVersion
 	///                        is below Verse::Version::NoOctalLiterals; false otherwise.
 	VERSECOMPILER_API SParsedIntegerLiteral ParseIntegerLiteralSourceText(
-		const char* SourceText,
+		const CUTF8StringView& SourceText,
 		bool bUseLegacyOctal);
 }

@@ -207,6 +207,11 @@ ECompilerResult CProgramBuildManager::ParseSnippet(const Verse::Vst::TNodeRef<Ve
     return _Toolchain->ParseSnippet(OutVst, TextViewSnippet, BuildContext);
 }
 
+ECompilerResult CProgramBuildManager::ParseSnippet(Verse::Vst::TNodePtr<Verse::Vst::Snippet>& OutVst, const CUTF8StringView& SnippetPath, const CUTF8StringView& TextViewSnippet, const SBuildContext& BuildContext)
+{
+    return _Toolchain->ParseSnippet(OutVst, SnippetPath, TextViewSnippet, BuildContext);
+}
+
 ECompilerResult CProgramBuildManager::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext)
 {
     return _Toolchain->SemanticAnalyzeVst(OutProgram, Vst, BuildContext, _ProgramContext);

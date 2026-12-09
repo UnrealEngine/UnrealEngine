@@ -54,9 +54,10 @@ public:
 
 	//=== String conversions from uLang to UE ===
 
-	static inline FString ULangStrToFString(const uLang::CUTF8String& ULangString)
+	static inline FString ULangStrToFString(const uLang::CUTF8StringView& ULangStringView)
 	{
-		return UTF8_TO_TCHAR(ULangString.AsUTF8());
+		const auto Converted = StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(ULangStringView.Data()), ULangStringView.ByteLen());
+		return FString::ConstructFromPtrSize(Converted.Get(), Converted.Length());
 	}
 
 	static inline FUtf8String ULangStrToFUtf8String(const uLang::CUTF8String& ULangString)
@@ -64,10 +65,14 @@ public:
 		return FUtf8String::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(ULangString.AsUTF8()), ULangString.ByteLen());
 	}
 
-	static inline FName ULangStrToFName(const uLang::CUTF8String& ULangString)
+	static inline FName ULangStrToFName(const uLang::CUTF8StringView& ULangStringView)
 	{
 		FName Result;
-		UE_AUTORTFM_OPEN{ Result = FName(UTF8_TO_TCHAR(ULangString.AsUTF8())); };
+		UE_AUTORTFM_OPEN
+		{
+			const auto Converted = StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(ULangStringView.Data()), ULangStringView.ByteLen());
+			Result = FName(Converted.Length(), Converted.Get());
+		};
 		return Result;
 	}
 
@@ -76,10 +81,12 @@ public:
 		return FUtf8StringView((const UTF8CHAR*)ULangStringView.Data(), ULangStringView.ByteLen());
 	}
 
-	static inline FUtf8StringView ULangStrToFUtf8StringView(const uLang::CUTF8String& ULangString)
+	static inline FUtf8StringView ULangStrToFUtf8StringView(const uLang::CUTF8StringView& ULangStringView)
 	{
-		return ULangStringViewToFUtf8StringView(ULangString.ToStringView());
+		return ULangStringViewToFUtf8StringView(ULangStringView);
 	}
+
+	static FUtf8StringView ULangStrToFUtf8StringView(uLang::CUTF8String&& ULangString) = delete;
 };
 
 namespace uLang

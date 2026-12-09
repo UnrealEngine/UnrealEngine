@@ -188,18 +188,7 @@ VERSEASSIST_API bool FindDefinitionOfNode(const Verse::Vst::Node& VstNode, const
  */
 VERSEASSIST_API CUTF8String GetSignatureText(const SSignature& Signature);
 
-/**
- * Find the VST node that maps to the given position in a Verse snippet.
- *
- * @param SnippetFilePath	The fully-qualified file path to the Verse snippet.
- * @param Position 		The position within the snippet to find the VST node that maps to it.
- *
- * @return 				The VST node if it can be found. If the position is out of range or a VST
- * 						node could not be found, returns `nullptr`.
- */
-VERSEASSIST_API Verse::Vst::TNodePtr<Verse::Vst::Node> FindNodeByDocumentPosition(const CUTF8StringView& SnippetFilePath, const STextPosition& Position);
-
-VERSEASSIST_API bool FindDefinition(const Verse::Vst::TNodeRef<Verse::Vst::Node>& InNode, const CUTF8String& InName, Verse::Vst::TNodeRef<Verse::Vst::Node>& OutNode);
+VERSEASSIST_API bool FindDefinition(const Verse::Vst::TNodeRef<Verse::Vst::Node>& InNode, const CUTF8String& InName, Verse::Vst::TNodePtr<Verse::Vst::Node>& OutNode);
 
 };    // namespace VerseAssist
 }    // namespace uLang

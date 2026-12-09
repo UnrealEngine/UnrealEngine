@@ -427,7 +427,7 @@ namespace Private
 		using namespace Verse::Vst;
 		if (InNode.GetElementType() == NodeType::PathLiteral)
 		{
-			const FString Path(UTF8_TO_TCHAR(InNode.As<PathLiteral>().GetSourceCStr()));
+			const FString Path(FULangConversionUtils::ULangStrToFString(InNode.As<PathLiteral>().GetSourceText()));
 			if (const FName Module = ParseScriptModule(Path); !Module.IsNone())
 			{
 				OutModules.Add(Module);

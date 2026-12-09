@@ -34,13 +34,13 @@ AUTORTFM_DISABLE inline FLocation GetLocation(const uLang::CDefinition& Definiti
 
 inline uLang::CUTF8String GetPath(const Vst::Node& Node)
 {
-	const uLang::CUTF8String& SnippetPath = Node.GetSnippetPath();
+	const uLang::CUTF8StringView SnippetPath = Node.GetSnippetPath();
 	const Verse::Vst::Package* Package = Node.GetParentOfType<Verse::Vst::Package>();
 	if (!Package)
 	{
 		return SnippetPath;
 	}
-	uLang::CUTF8String RelativeSnippetPath = uLang::FilePathUtils::ConvertFullPathToRelative(SnippetPath, Package->_DirPath);
+	uLang::CUTF8String RelativeSnippetPath = uLang::FilePathUtils::ConvertFullPathToRelative(SnippetPath, Package->GetDirPath());
 	if (RelativeSnippetPath.IsEmpty())
 	{
 		return SnippetPath;

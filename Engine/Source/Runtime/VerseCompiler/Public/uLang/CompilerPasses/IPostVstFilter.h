@@ -12,7 +12,7 @@ class IPostVstFilter : public TModularFeature<IPostVstFilter>
     ULANG_FEATURE_ID_DECL(IPostVstFilter);
 
 public:
-    AUTORTFM_DISABLE virtual void Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet, const SBuildContext& BuildContext) = 0;
+    AUTORTFM_DISABLE virtual void Filter(Verse::Vst::TNodeRef<Verse::Vst::Snippet>& InOutSnippet, const SBuildContext& BuildContext) = 0;
 };
 
 }

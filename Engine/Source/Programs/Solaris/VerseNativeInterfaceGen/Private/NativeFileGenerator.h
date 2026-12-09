@@ -34,7 +34,7 @@ public:
 
 private:
 
-	FVniManifest& GetPackageManifest(const Verse::Vst::Package& InVstPackage);
+	FVniManifest& GetPackageManifest(const Verse::Vst::TNodeRef<Verse::Vst::Package>& InVstPackage);
 	void EmitVniPackageDescs();
 	void EmitModule(const uLang::CModule & Module);
 
@@ -42,7 +42,7 @@ private:
 	const uLang::TSRef<uLang::IFileSystem> FileSystem;
 	FDiagnosticsProxy Diagnostics;
 
-	uLang::TMap<const Verse::Vst::Package*, uLang::TUPtr<FVniManifest>> PackageToManifest;
+	uLang::TMap<Verse::Vst::TNodeRef<Verse::Vst::Package>, uLang::TUPtr<FVniManifest>> PackageToManifest;
 	uLang::TMap<uLang::CUTF8String, FVniManifest*> DirectoryToManifest;
 	uLang::CUTF8String CompiledInBaseDirectory; // Compiled-in paths are made relative to this
 

@@ -110,22 +110,22 @@ AUTORTFM_DISABLE FString ValidateNativeModule(const FName& DefinitionName, const
 	if (const Verse::Vst::Node* VstNode = LocusExpr->GetMappedVstNode())
 	{
 		PackageNode = VstNode->GetParentOfType<Verse::Vst::Package>();
-		if (PackageNode && PackageNode->_VniDestDir)
+		if (PackageNode && PackageNode->GetVniDestDir())
 		{
 			// Verse VNI packages in UE are guaranteed to be named "<mount_point>/<cpp_module_name>"
-			NativeModuleName = FPaths::GetBaseFilename(FULangConversionUtils::ULangStrToFString(PackageNode->_Name));
+			NativeModuleName = FPaths::GetBaseFilename(FULangConversionUtils::ULangStrToFString(PackageNode->GetName()));
 		}
 	}
 
 	FSolDiagnosticLocus Locus = Verse::MakeDiagnosticLocus(LocusExpr);
 	if (NativeModuleName.IsEmpty())
 	{
-		uLang::CUTF8StringView PackageName = (PackageNode != nullptr) ? PackageNode->_Name.ToStringView() : "";
+		uLang::CUTF8StringView PackageName = (PackageNode != nullptr) ? PackageNode->GetName() : "";
 		OutDiagnostics->AppendGlitch(
 			{
 				uLang::EDiagnostic::ErrAssembler_Internal,
-				uLang::CUTF8String("`%s` is declared `native` but its package `%s` does not specify VNI settings.",
-					TCHAR_TO_ANSI(*DefinitionName.ToString()), (const char*)PackageName._Begin)
+				uLang::CUTF8String("`%s` is declared `native` but its package `%.*s` does not specify VNI settings.",
+					TCHAR_TO_ANSI(*DefinitionName.ToString()), PackageName.ByteLen(), PackageName.Data())
 			},
 			{ LocusExpr }
 		);

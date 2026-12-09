@@ -24,7 +24,7 @@ public:
     }
 
     //~ Begin IPostVstFilter interface
-    virtual void Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
+    virtual void Filter(Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
                         const uLang::SBuildContext& BuildContext) override;
     //~ End IPostVstFilter interface
 
