@@ -687,15 +687,16 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 				{
 					RDG_EVENT_SCOPE(GraphBuilder, "Capture Volumetric Cloud Face=%d", CubeFace);
 
-					// Create a texture to render the clouds at a given resolution
 					FRDGTextureRef& LowResCloudTexture = LowResCloudTextureArray[CubeFace];
-					FRDGTextureDesc LowResCloudTexDesc = FRDGTextureDesc::Create2D(FIntPoint(CubeWidthLow, CubeWidthLow), PF_FloatRGBA,
-						FClearValueBinding::Black,
-						TexCreate_RenderTargetable | TexCreate_UAV | TexCreate_ShaderResource);
-					LowResCloudTexture = GraphBuilder.CreateTexture(LowResCloudTexDesc, TEXT("SkyLight.LowResCloudTexture"));
 
 					if (CloudRC.CloudInfo->GetVolumetricCloudSceneProxy().bVisibleInRealTimeSkyCaptures)
 					{
+						// Create a texture to render the clouds at a given resolution
+						FRDGTextureDesc LowResCloudTexDesc = FRDGTextureDesc::Create2D(FIntPoint(CubeWidthLow, CubeWidthLow), PF_FloatRGBA,
+							FClearValueBinding::Black,
+							TexCreate_RenderTargetable | TexCreate_UAV | TexCreate_ShaderResource);
+						LowResCloudTexture = GraphBuilder.CreateTexture(LowResCloudTexDesc, TEXT("SkyLight.LowResCloudTexture"));
+
 						if (!LowResCubeView)
 						{
 							LowResCubeView = GraphBuilder.AllocObject<FRealTimeCaptureView>(MainView, CubeWidthLow);
@@ -725,11 +726,16 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 						CloudRC.VolumetricCloudShadowTexture[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
 						CloudRC.VolumetricCloudShadowTexture[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
 
-						CloudRenderer.RenderVolumetricCloudsInternal(GraphBuilder, CloudRC, SceneRenderer.VirtualShadowMapArray, InstanceCullingManager, FIntRect(FIntPoint::ZeroValue, FIntPoint(CubeWidthLow, CubeWidthLow)));
+						if (!CloudRenderer.RenderVolumetricCloudsInternal(GraphBuilder, CloudRC, SceneRenderer.VirtualShadowMapArray, InstanceCullingManager, FIntRect(FIntPoint::ZeroValue, FIntPoint(CubeWidthLow, CubeWidthLow))))
+						{
+							// Clouds have not been rendered (e.g. unusable cloud material): set LowResCloudTexture to null to gracefully skip compositing it.
+							LowResCloudTexture = nullptr;
+						}
 					}
 					else
 					{
-						AddClearRenderTargetPass(GraphBuilder, LowResCloudTexture);
+						// Clouds are hidden from reflection capture: set LowResCloudTexture to null to gracefully skip compositing it.
+						LowResCloudTexture = nullptr;
 					}
 				}
 			}

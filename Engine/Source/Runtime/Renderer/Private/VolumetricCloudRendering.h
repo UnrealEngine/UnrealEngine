@@ -287,7 +287,10 @@ public:
 		bool bAsyncCompute,
 		FInstanceCullingManager& InstanceCullingManager);
 
-	/** Common function to render a cloud layer using shared LUT resources. */
-	void RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, FCloudRenderContext& CloudRC, const FVirtualShadowMapArray& VirtualShadowMapArray, FInstanceCullingManager& InstanceCullingManager, const FIntRect& CloudViewportRect);
+	/**
+	 * Common function to render a cloud layer using shared LUT resources.
+	 * Returns false when nothing has been rendered (e.g. the cloud material is not usable), in which case the render targets have not been written.
+	 */
+	bool RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, FCloudRenderContext& CloudRC, const FVirtualShadowMapArray& VirtualShadowMapArray, FInstanceCullingManager& InstanceCullingManager, const FIntRect& CloudViewportRect);
 };
 

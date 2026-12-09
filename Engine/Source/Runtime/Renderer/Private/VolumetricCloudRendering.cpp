@@ -2451,7 +2451,7 @@ static void GetOutputTexturesWithFallback(
 	}
 }
 
-void FVolumetricCloudSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, FCloudRenderContext& CloudRC, const FVirtualShadowMapArray& VirtualShadowMapArray, FInstanceCullingManager& InstanceCullingManager, const FIntRect& CloudViewportRect)
+bool FVolumetricCloudSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, FCloudRenderContext& CloudRC, const FVirtualShadowMapArray& VirtualShadowMapArray, FInstanceCullingManager& InstanceCullingManager, const FIntRect& CloudViewportRect)
 {
 	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
 
@@ -2479,7 +2479,7 @@ void FVolumetricCloudSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& 
 					static const FText Message = NSLOCTEXT("Renderer", "MaterialNotVolumetricCloud", "A material assigned on a volumetric cloud component does not have the UsedWithVolumetricCloud flag set.");
 					ScreenMessageWriter.DrawLine(Message);
 				});
-			return;
+			return false;
 		}
 		if (MaterialResource->GetMaterialDomain() != MD_Volume)
 		{
@@ -2489,7 +2489,7 @@ void FVolumetricCloudSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& 
 					static const FText Message = NSLOCTEXT("Renderer", "MaterialNotVolumetricDomain", "A material assigned on a volumetric cloud component does not have the Volumetric domain set.");
 					ScreenMessageWriter.DrawLine(Message);
 				});
-			return;
+			return false;
 		}
 	}
 #endif
@@ -2627,6 +2627,8 @@ void FVolumetricCloudSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& 
 					}, bForceStereoInstancingOff);
 			});
 	}
+
+	return true;
 }
 
 bool FVolumetricCloudSceneRenderer::RenderVolumetricCloud(
