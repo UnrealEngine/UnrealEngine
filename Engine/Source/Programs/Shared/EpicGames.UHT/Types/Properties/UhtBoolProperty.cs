@@ -236,32 +236,17 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendFullDecl(StringBuilder builder, UhtPropertyTextType textType, bool skipParameterName = false)
+		public override bool TryFormatFullDecl(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool skipParameterName = false)
 		{
-			builder.Append($"{this.GetTypeText(textType)}");
-
 			//@todo we currently can't have out bools.. so this isn't really necessary, but eventually out bools may be supported, so leave here for now
-			if (textType.IsParameter() && PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm))
-			{
-				builder.Append('&');
-			}
+			bool isRef = textType.IsParameter() && PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm);
 
-			builder.Append(' ');
-
-			if (!skipParameterName)
-			{
-				builder.Append(SourceName);
-			}
-
-			if (ArrayDimensions != null)
-			{
-				builder.Append($"[{ArrayDimensions}]");
-			}
-			else if (textType == UhtPropertyTextType.ExportMember && !IsNativeBool)
-			{
-				builder.Append(":1");
-			}
-			return builder;
+			// Static arrays get their dimensions, and bitfield members their width
+			bool isArray = ArrayDimensions != null;
+			bool isBitfield = !isArray && textType == UhtPropertyTextType.ExportMember && !IsNativeBool;
+			return destination.TryWrite(
+				$"{this.GetTypeText(textType)}{(isRef ? "&" : "")} {(skipParameterName ? "" : SourceName)}{(isArray ? "[" : "")}{ArrayDimensions}{(isArray ? "]" : "")}{(isBitfield ? ":1" : "")}",
+				out charsWritten);
 		}
 
 		/// <inheritdoc/>

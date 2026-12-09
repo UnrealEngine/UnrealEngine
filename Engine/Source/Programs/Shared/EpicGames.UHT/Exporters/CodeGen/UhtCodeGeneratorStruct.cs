@@ -78,7 +78,7 @@ static class UhtCodeGeneratorStruct
 				foreach (UhtProperty property in scriptStruct.Properties)
 				{
 					emitter.Set(property.DefineScope);
-					builder.Append($"{tabs.Tabs}").AppendFullDecl(property, UhtPropertyTextType.ExportMember, false).Append(";\r\n");
+					builder.Append($"{tabs.Tabs}{property.GetFullDecl(UhtPropertyTextType.ExportMember, false)};\r\n");
 				}
 			}
 			return builder;

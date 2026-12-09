@@ -157,7 +157,7 @@ namespace EpicGames.UHT.Types
 							builder.Append(", ");
 						}
 						first = false;
-						builder.AppendFullDecl(arg, UhtPropertyTextType.EventFunctionArgOrRetVal, true);
+						builder.Append($"{arg.GetFullDecl(UhtPropertyTextType.EventFunctionArgOrRetVal, true)}");
 					}
 				}
 				builder.Append(')');

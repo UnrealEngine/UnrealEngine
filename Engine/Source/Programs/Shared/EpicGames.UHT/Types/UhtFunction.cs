@@ -1285,7 +1285,7 @@ namespace EpicGames.UHT.Types
 			foreach (UhtProperty property in ParameterProperties.Span)
 			{
 				firstAppend.AppendNotFirst(", ");
-				builder.AppendFullDecl(property, UhtPropertyTextType.EventFunctionArgOrRetVal, true);
+				builder.Append($"{property.GetFullDecl(UhtPropertyTextType.EventFunctionArgOrRetVal, true)}");
 			}
 
 			builder.Append(')');

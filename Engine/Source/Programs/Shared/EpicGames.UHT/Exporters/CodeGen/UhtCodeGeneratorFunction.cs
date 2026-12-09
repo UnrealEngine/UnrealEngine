@@ -870,7 +870,7 @@ static class UhtCodeGeneratorFunction
 			foreach (UhtProperty property in functionObj.ParameterProperties.Span)
 			{
 				firstAppend.AppendNotFirst(", ");
-				builder.AppendFullDecl(property, textType, skipParameterName);
+				builder.Append($"{property.GetFullDecl(textType, skipParameterName)}");
 			}
 
 			builder.Append(')');
@@ -1002,8 +1002,7 @@ static class UhtCodeGeneratorFunction
 					builder.Append("const ");
 				}
 
-				builder.AppendFullDecl(property, textType, false);
-				builder.Append($";{endl}");
+				builder.Append($"{property.GetFullDecl(textType)};{endl}");
 			}
 
 			if (outputConstructor)

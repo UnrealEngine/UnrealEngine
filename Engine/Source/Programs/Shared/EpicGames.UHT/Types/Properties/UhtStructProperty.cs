@@ -802,7 +802,7 @@ namespace EpicGames.UHT.Types
 			foreach (UhtProperty property in scriptStruct.Properties)
 			{
 				firstAppend.AppendNotFirst(",");
-				builder.AppendFullDecl(property, UhtPropertyTextType.Generic, true);
+				builder.Append($"{property.GetFullDecl(UhtPropertyTextType.Generic, true)}");
 			}
 			builder.Append(')');
 

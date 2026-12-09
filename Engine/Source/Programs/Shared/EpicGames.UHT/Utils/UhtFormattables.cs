@@ -128,11 +128,30 @@ namespace EpicGames.UHT.Utils
 		{
 			if (!IsTemplateArgument && UseFullDecl)
 			{
-				UhtProperty property = Property;
-				UhtPropertyTextType textType = TextType;
-				return UhtSpanWriter.TryWrite(destination, out charsWritten, builder => builder.AppendFullDecl(property, textType, true));
+				return Property.TryFormatFullDecl(destination, out charsWritten, TextType, true);
 			}
 			return Property.TryFormat(destination, out charsWritten, TextType, IsTemplateArgument);
+		}
+	}
+
+	/// <summary>
+	/// Full declaration of a property including such things as the property name and const<amp/> requirements (UhtProperty.TryFormatFullDecl)
+	/// </summary>
+	/// <param name="Property">Property in question</param>
+	/// <param name="TextType">Text type of where the property is being referenced</param>
+	/// <param name="SkipParameterName">If true, do not include the property name</param>
+	public readonly record struct UhtPropertyFullDecl(UhtProperty Property, UhtPropertyTextType TextType, bool SkipParameterName) : ISpanFormattable
+	{
+		/// <inheritdoc/>
+		public override string ToString() => $"{this}";
+
+		/// <inheritdoc/>
+		public string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <inheritdoc/>
+		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			return Property.TryFormatFullDecl(destination, out charsWritten, TextType, SkipParameterName);
 		}
 	}
 
@@ -878,6 +897,14 @@ namespace EpicGames.UHT.Utils
 			/// <param name="isTemplateArgument">If true, the property is a template argument</param>
 			/// <returns>Formattable of the text</returns>
 			public UhtPropertyTypeText GetTypeText(UhtPropertyTextType textType, bool isTemplateArgument = false) => new(property, textType, isTemplateArgument, false);
+
+			/// <summary>
+			/// Full declaration of the property including such things as the property name and const<amp/> requirements
+			/// </summary>
+			/// <param name="textType">Text type of where the property is being referenced</param>
+			/// <param name="skipParameterName">If true, do not include the property name</param>
+			/// <returns>Formattable of the declaration</returns>
+			public UhtPropertyFullDecl GetFullDecl(UhtPropertyTextType textType, bool skipParameterName = false) => new(property, textType, skipParameterName);
 
 			/// <summary>
 			/// The property type text collection of properties

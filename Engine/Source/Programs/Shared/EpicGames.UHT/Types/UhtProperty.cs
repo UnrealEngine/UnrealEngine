@@ -1473,13 +1473,14 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Append the full declaration including such things as property name and const<amp/> requirements
+		/// Format the full declaration including such things as property name and const<amp/> requirements
 		/// </summary>
-		/// <param name="builder">Destination builder</param>
+		/// <param name="destination">Destination of the text</param>
+		/// <param name="charsWritten">Number of characters written</param>
 		/// <param name="textType">Text type of where the property is being referenced</param>
 		/// <param name="skipParameterName">If true, do not include the property name</param>
-		/// <returns>Destination builder</returns>
-		public virtual StringBuilder AppendFullDecl(StringBuilder builder, UhtPropertyTextType textType, bool skipParameterName = false)
+		/// <returns>True if there was room in the destination</returns>
+		public virtual bool TryFormatFullDecl(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool skipParameterName = false)
 		{
 			UhtPropertyCaps caps = PropertyCaps;
 
@@ -1504,12 +1505,6 @@ namespace EpicGames.UHT.Types
 			bool shouldHaveRef = PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm | EPropertyFlags.ReferenceParm);
 
 			bool constAtTheBeginning = isGetOrSet | isOnConstClass || isConstArgsByRef || (isConstParam && !shouldHaveRef);
-			if (constAtTheBeginning)
-			{
-				builder.Append("const ");
-			}
-
-			builder.Append($"{this.GetTypeText(textType)}");
 
 			bool fromConstClass = false;
 			if (textType == UhtPropertyTextType.ExportMember && Outer != null)
@@ -1520,31 +1515,37 @@ namespace EpicGames.UHT.Types
 				}
 			}
 			bool constAtTheEnd = fromConstClass || (isConstParam && shouldHaveRef);
-			if (constAtTheEnd)
-			{
-				builder.Append(" const");
-			}
 
-			shouldHaveRef = textType == UhtPropertyTextType.SetterParameterArgType || (textType == UhtPropertyTextType.GetterRetVal && passCppArgsByRef);
-			if (shouldHaveRef || isParameter && ArrayDimensions == null && (passCppArgsByRef || PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm | EPropertyFlags.ReferenceParm)))
-			{
-				builder.Append('&');
-			}
+			bool isGetterSetterRef = textType == UhtPropertyTextType.SetterParameterArgType || (textType == UhtPropertyTextType.GetterRetVal && passCppArgsByRef);
+			bool isRef = isGetterSetterRef || isParameter && ArrayDimensions == null && (passCppArgsByRef || PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm | EPropertyFlags.ReferenceParm));
 
-			builder.Append(' ');
-			if (!skipParameterName)
-			{
-				builder.Append(SourceName);
-			}
-
-			if (ArrayDimensions != null)
-			{
-				builder.Append($"[{ArrayDimensions}]");
-			}
-			return builder;
+			bool isArray = ArrayDimensions != null;
+			return destination.TryWrite(
+				$"{(constAtTheBeginning ? "const " : "")}{this.GetTypeText(textType)}{(constAtTheEnd ? " const" : "")}{(isRef ? "&" : "")} {(skipParameterName ? "" : SourceName)}{(isArray ? "[" : "")}{ArrayDimensions}{(isArray ? "]" : "")}",
+				out charsWritten);
 		}
+		#endregion
 
+		#region Metadata support
 		/// <summary>
+		/// Append the required code to declare the properties meta data
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Current context</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <returns>Output builder</returns>
+		public virtual StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		{
+			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
+			{
+				builder.AppendMetaData(child.Property, child.Identifier, tabs);
+			}
+			return builder.AppendMetaData(this, identifier, tabs);
+		}
+		#endregion     
+		
+		/// <summary>                   
 		/// Specifies the order that the child properties are to be returned
 		/// </summary>
 		public enum UhtChildPropertyOrder
@@ -1558,6 +1559,17 @@ namespace EpicGames.UHT.Types
 			/// Ordered from largest to smallest offset
 			/// </summary>
 			Reverse,
+		}
+
+		/// <summary>
+		/// Return a collection of child properties
+		/// </summary>
+		/// <param name="identifier">Identifier for this property</param>
+		/// <param name="order">The order that the properties are to be returned</param>
+		/// <returns></returns>
+		public virtual IEnumerable<UhtChildProperty> EnumerateChildProperties(UhtCppIdentifier identifier, UhtChildPropertyOrder order)
+		{
+			return [];
 		}
 
 		//
@@ -1598,36 +1610,6 @@ namespace EpicGames.UHT.Types
 		//		When creating the property list at runtime, the list is iterated in reverse and for each, it knows how many child properties are expected
 		//		and can decrement the pointer as required.
 		//
-
-		/// <summary>
-		/// Return a collection of child properties
-		/// </summary>
-		/// <param name="identifier">Identifier for this property</param>
-		/// <param name="order">The order that the properties are to be returned</param>
-		/// <returns></returns>
-		public virtual IEnumerable<UhtChildProperty> EnumerateChildProperties(UhtCppIdentifier identifier, UhtChildPropertyOrder order)
-		{
-			return [];
-		}
-
-		#region Metadata support
-		/// <summary>
-		/// Append the required code to declare the properties meta data
-		/// </summary>
-		/// <param name="builder">Output builder</param>
-		/// <param name="context">Current context</param>
-		/// <param name="identifier">Identifier of the property.</param>
-		/// <param name="tabs">Number of tabs prefix the line with</param>
-		/// <returns>Output builder</returns>
-		public virtual StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
-			{
-				builder.AppendMetaData(child.Property, child.Identifier, tabs);
-			}
-			return builder.AppendMetaData(this, identifier, tabs);
-		}
-		#endregion
 
 		#region Params code gen support
 
@@ -2110,6 +2092,7 @@ namespace EpicGames.UHT.Types
 		}
 		#endregion
 
+		#region Assorted code gen support
 		/// <summary>
 		/// Append a P_GET macro
 		/// </summary>
@@ -2946,7 +2929,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (!isTemplateArgument && (textType == UhtPropertyTextType.GetterRetVal || textType == UhtPropertyTextType.SetterParameterArgType))
 			{
-				return builder.AppendFullDecl(property, textType, true);
+				return builder.Append($"{property.GetFullDecl(textType, true)}");
 			}
 
 			return builder.Append($"{property.GetTypeText(textType, isTemplateArgument)}");
@@ -3041,19 +3024,6 @@ namespace EpicGames.UHT.Types
 				return builder.Append($"nullptr{post}");
 			}
 			return property.AppendConstInitPtr(builder, identifier, tabs, post);
-		}
-
-		/// <summary>
-		/// Append the full declaration including such things as const, *, and &amp;
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <param name="textType">Type of text to append</param>
-		/// <param name="skipParameterName">If true, don't append the parameter name</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendFullDecl(this StringBuilder builder, UhtProperty property, UhtPropertyTextType textType, bool skipParameterName)
-		{
-			return property.AppendFullDecl(builder, textType, skipParameterName);
 		}
 
 		/// <summary>
