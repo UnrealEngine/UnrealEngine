@@ -135,6 +135,8 @@ PACKAGE_SCOPE:
 	UE_API void QueueRemoval(SteamSocketHandles SocketHandle);
 	UE_API void LinkNetDriver(FSocket* Socket, USteamSocketsNetDriver* NewNetDriver);
 	UE_API void CleanSocketInformation(bool bForceClean);
+	// Unmarks and returns the listen socket pending deletion with NewListenSocket's protocol, LAN flag and bind address (incl. port); nullptr if none.
+	UE_API FSteamSocket* ReclaimListenSocket(const FSteamSocket& NewListenSocket);
 
 	// Delayed listen socket helpers.
 	UE_API void AddDelayedListener(FSteamSocket* ListenSocket, USteamSocketsNetDriver* NewNetDriver);

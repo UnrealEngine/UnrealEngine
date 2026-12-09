@@ -711,6 +711,25 @@ void FSteamSocketsSubsystem::LinkNetDriver(FSocket* Socket, USteamSocketsNetDriv
 	}
 }
 
+FSteamSocket* FSteamSocketsSubsystem::ReclaimListenSocket(const FSteamSocket& NewListenSocket)
+{
+	for (const TPair<SteamSocketHandles, FSteamSocketInformation>& Entry : SocketInformationMap)
+	{
+		FSteamSocket* OldSocket = Entry.Value.Socket;
+		if (Entry.Value.IsMarkedForDeletion() && OldSocket && OldSocket->bIsListenSocket && OldSocket->bIsLANSocket == NewListenSocket.bIsLANSocket &&
+			OldSocket->GetProtocol() == NewListenSocket.GetProtocol() && static_cast<const FInternetAddr&>(OldSocket->BindAddress) == static_cast<const FInternetAddr&>(NewListenSocket.BindAddress) &&
+			OldSocket->BindAddress.GetPort() == NewListenSocket.BindAddress.GetPort())
+		{
+			// Replace the entry so the socket is tracked again without the deletion mark.
+			SocketInformationMap.Remove(OldSocket->InternalHandle);
+			AddSocket(OldSocket->BindAddress, OldSocket);
+			return OldSocket;
+		}
+	}
+
+	return nullptr;
+}
+
 void FSteamSocketsSubsystem::AddDelayedListener(FSteamSocket* ListenSocket, USteamSocketsNetDriver* NewNetDriver)
 {
 	// Ignore any invalid data.

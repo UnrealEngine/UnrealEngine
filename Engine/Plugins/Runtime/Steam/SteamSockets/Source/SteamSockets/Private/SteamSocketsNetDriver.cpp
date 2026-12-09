@@ -236,12 +236,23 @@ bool USteamSocketsNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 	FSteamSocketsSubsystem* SteamSubsystem = static_cast<FSteamSocketsSubsystem*>(GetSocketSubsystem());
 	check(SteamSubsystem);
 
-	// A previous listener (e.g. during non-seamless travel) may still hold the port until the next tick.
-	SteamSubsystem->CleanSocketInformation(false);
+	// The previous netdriver's listener is still open during a non-seamless travel and may already hold connections
+	// from clients that loaded the map before us. Take it over so those connections can still be accepted.
+	FSteamSocket* ReclaimedSocket = bIsDelayedNetworkAccess ? nullptr : SteamSubsystem->ReclaimListenSocket(*Socket);
+	if (ReclaimedSocket)
+	{
+		delete Socket;
+		Socket = ReclaimedSocket;
+	}
+	else
+	{
+		// A previous listener (e.g. during non-seamless travel) may still hold the port until the next tick.
+		SteamSubsystem->CleanSocketInformation(false);
+	}
 
 	// Tell the SteamAPI to actually start listening.
 	// This will actually create the socket with the SDK
-	if (!bIsDelayedNetworkAccess && Socket->Listen(0) == false)
+	if (!ReclaimedSocket && !bIsDelayedNetworkAccess && Socket->Listen(0) == false)
 	{
 		UE_LOGF(LogNet, Warning, "SteamSockets: InitListen failed to start listening on the Steam Network.");
 		Socket->SetClosureReason(k_ESteamNetConnectionEnd_Misc_SteamConnectivity);  // k_ESteamNetConnectionEnd_Misc_RelayConnectivity has been deprecated
