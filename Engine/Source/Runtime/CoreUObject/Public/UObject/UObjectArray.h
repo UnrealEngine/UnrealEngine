@@ -145,7 +145,8 @@ public:
 
 	UE_FORCEINLINE_HINT void SetOwnerIndex(int32 OwnerIndex)
 	{
-		ClusterRootIndex = OwnerIndex;
+		// Atomic because the GC barrier can read it on another thread while the object is being added to or removed from a cluster
+		FPlatformAtomics::AtomicStore_Relaxed(&ClusterRootIndex, OwnerIndex);
 	}
 
 	UE_FORCEINLINE_HINT int32 GetOwnerIndex() const
@@ -153,10 +154,17 @@ public:
 		return ClusterRootIndex;
 	}
 
+	/** Same as GetOwnerIndex but can be called while another thread may be adding the object to a cluster or removing it from one */
+	UE_FORCEINLINE_HINT int32 GetOwnerIndexAtomic() const
+	{
+		return FPlatformAtomics::AtomicRead_Relaxed(&ClusterRootIndex);
+	}
+
 	/** Encodes the cluster index in the ClusterRootIndex variable */
 	UE_FORCEINLINE_HINT void SetClusterIndex(int32 ClusterIndex)
 	{
-		ClusterRootIndex = -ClusterIndex - 1;
+		// Atomic for the same reason as SetOwnerIndex
+		FPlatformAtomics::AtomicStore_Relaxed(&ClusterRootIndex, -ClusterIndex - 1);
 	}
 
 	/** Decodes the cluster index from the ClusterRootIndex variable */
@@ -1619,6 +1627,7 @@ public:
 		, bObjectsAdded(false)
 		, bReferencedClustersAdded(false)
 		, bMutableObjectsAdded(false)
+		, NumObjectsWhenOpened(0)
 	{}
 
 	/**
@@ -1638,7 +1647,8 @@ public:
 	};
 
 	/**
-	 * Finalizes the cluster after objects have been added to it.
+	 * Finalizes the cluster after objects have been added to it. Removes the reachability flags of the objects added since Open() because
+	 * GC determines the reachability of objects that are part of a cluster (other than the cluster root) through the cluster root.
 	 * With ECloseFlags::Sort only the arrays that grew since they were last sorted are sorted, so re-opening a cluster to add nothing new is cheap.
 	 */
 	COREUOBJECT_API void Close(ECloseFlags InFlags = ECloseFlags::Sort);
@@ -1741,13 +1751,24 @@ public:
 		return MutableObjects;
 	}
 
-	/** Dissolves this cluster and all clusters that reference it, marking all of their objects as unreachable */
-	COREUOBJECT_API void DissolveAndMarkObjectsAsUnreachable();
+	/**
+	 * Dissolves this cluster and all clusters that reference it, marking all of their objects as unreachable
+	 * @param bObjectsAlreadyMarkedAsUnreachable True if the caller already detached the objects of this cluster from its root
+	 *        (set their owner index to 0) and marked them as MaybeUnreachable. Doesn't apply to the clusters that reference it.
+	 */
+	COREUOBJECT_API void DissolveAndMarkObjectsAsUnreachable(bool bObjectsAlreadyMarkedAsUnreachable = false);
 
 private:
 
 	/** Dissolves this cluster and all clusters that reference it */
 	void Dissolve();
+
+	/**
+	 * Removes the reachability flags of objects that were added to the cluster and, if incremental reachability analysis is in progress,
+	 * makes it process the cluster's references again if they may have been processed before the objects were added.
+	 * @param FirstAddedObject Index into the Objects array of the first object that was added
+	 */
+	void ClearReachabilityFlagsOfAddedObjects(int32 FirstAddedObject) const;
 
 	/** Root object index */
 	int32 RootIndex;
@@ -1765,6 +1786,8 @@ private:
 	uint8 bReferencedClustersAdded : 1;
 	/** MutableObjects grew since it was last sorted */
 	uint8 bMutableObjectsAdded : 1;
+	/** Number of objects in the cluster when it was last opened. Objects past it were added since then. */
+	int32 NumObjectsWhenOpened;
 	/** Objects that belong to this cluster */
 	TArray<int32> Objects;
 	/** Other clusters referenced by this cluster */

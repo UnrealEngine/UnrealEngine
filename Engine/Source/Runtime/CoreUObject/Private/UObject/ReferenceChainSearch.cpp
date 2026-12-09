@@ -1364,7 +1364,8 @@ FString FReferenceChainSearch::GetObjectFlags(const FGCObjectInfo& InObject)
 
 	if (!InObject.IsDisregardForGC())
 	{
-		if (!InObject.HasAnyInternalFlags(EInternalObjectFlags_ReachabilityFlags))
+		// Clustered objects have no reachability flags, their cluster root determines if they're reachable
+		if (!InObject.HasAnyInternalFlags(EInternalObjectFlags_ReachabilityFlags) && InObject.GetOwnerIndex() <= 0)
 		{
 			Flags += TEXT("(Error: No reachability flag) ");
 		}

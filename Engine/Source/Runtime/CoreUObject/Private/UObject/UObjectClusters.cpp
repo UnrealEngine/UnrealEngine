@@ -15,6 +15,7 @@
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectBaseUtility.h"
 #include "UObject/GarbageCollection.h"
+#include "UObject/GarbageCollectionInternal.h"
 #include "UObject/GarbageCollectionInternalFlags.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/ReferenceChainSearch.h"
@@ -108,6 +109,7 @@ void FUObjectClusterContainer::FreeCluster(int32 InClusterIndex)
 	Cluster.bObjectsAdded = false;
 	Cluster.bReferencedClustersAdded = false;
 	Cluster.bMutableObjectsAdded = false;
+	Cluster.NumObjectsWhenOpened = 0;
 	FreeClusterIndices.Add(InClusterIndex);
 	NumAllocatedClusters--;
 	check(NumAllocatedClusters >= 0);
@@ -153,6 +155,16 @@ void FUObjectCluster::Dissolve()
 	// Unreachable or not, we won't need this array later
 	TArray<int32> ReferencedByClusterRootIndices = MoveTemp(ReferencedByClusters);
 
+	const bool bIncrementalReachabilityPending = UE::GC::GIsIncrementalReachabilityPending;
+	if (bIncrementalReachabilityPending)
+	{
+		// A MaybeUnreachable cluster root during incremental reachability analysis only means the cluster hasn't been reached yet, not that it's
+		// unreachable, so the cluster needs to be dissolved: clusters referencing it (dissolved below) can't keep its objects alive once they're
+		// no longer clustered. Its objects can't become MaybeUnreachable either because a GC barrier running at the same time could miss them
+		// while they're neither clustered nor flagged, so keep the cluster alive for this pass instead. If it's unreachable, the next pass collects it.
+		RootObjectItem->GetObject()->MarkAsReachable();
+	}
+
 	// Unreachable clusters will be removed by GC during BeginDestroy phase (unhashing)
 	if (!UE::GC::Private::FGCFlags::IsMaybeUnreachable_ForGC(RootObjectItem))
 	{
@@ -166,7 +178,14 @@ void FUObjectCluster::Dissolve()
 		{
 			FUObjectItem* ClusterObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
 			ClusterObjectItem->SetOwnerIndex(0);
-		}		
+			// Clustered objects have no reachability flags but they're reachable as long as the cluster root is
+			UE::GC::Private::FGCFlags::SetReachableFromNoReachabilityFlags_ForGC(ClusterObjectItem);
+		}
+
+		if (bIncrementalReachabilityPending)
+		{
+			UE::GC::Private::MarkDissolvedClusterReferencesAsReachableDuringIncrementalReachability(*this);
+		}
 
 		GUObjectClusters.FreeCluster(OldClusterIndex);
 	}
@@ -175,14 +194,14 @@ void FUObjectCluster::Dissolve()
 	for (int32 ReferencedByClusterRootIndex : ReferencedByClusterRootIndices)
 	{
 		FUObjectItem* ReferencedByClusterRootObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ReferencedByClusterRootIndex);
-		if (ReferencedByClusterRootObjectItem->GetOwnerIndex())
+		if (ReferencedByClusterRootObjectItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot))
 		{
 			GUObjectClusters[ReferencedByClusterRootObjectItem->GetClusterIndex()].Dissolve();
 		}
 	}
 }
 
-void FUObjectCluster::DissolveAndMarkObjectsAsUnreachable()
+void FUObjectCluster::DissolveAndMarkObjectsAsUnreachable(bool bObjectsAlreadyMarkedAsUnreachable /* = false */)
 {
 	check(RootIndex != INDEX_NONE);
 	FUObjectItem* RootObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(RootIndex);
@@ -196,11 +215,16 @@ void FUObjectCluster::DissolveAndMarkObjectsAsUnreachable()
 	UE_LOGF(LogObj, Log, "Dissolving cluster (%d) %ls", OldClusterIndex, *ClusterRootObject->GetFullName());
 #endif
 
-	for (int32 ClusterObjectIndex : Objects)
+	if (!bObjectsAlreadyMarkedAsUnreachable)
 	{
-		FUObjectItem* ClusterObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
-		ClusterObjectItem->SetOwnerIndex(0);
-		UE::GC::Private::FGCFlags::SetMaybeUnreachable_ForGC(ClusterObjectItem);
+		for (int32 ClusterObjectIndex : Objects)
+		{
+			FUObjectItem* ClusterObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
+			ClusterObjectItem->SetOwnerIndex(0);
+			// Not using SetMaybeUnreachableFromNoReachabilityFlags_ForGC: when dissolving clusters recursively, a cluster's objects
+			// may have already been marked if its root is garbage too
+			UE::GC::Private::FGCFlags::SetMaybeUnreachable_ForGC(ClusterObjectItem);
+		}
 	}
 
 #if !UE_GCCLUSTER_VERBOSE_LOGGING
@@ -244,6 +268,7 @@ void FUObjectCluster::Open(int32 NumObjectsToReserve /* = 0 */)
 	check(RootIndex != INDEX_NONE);
 	check(!bIsOpen);
 	bIsOpen = true;
+	NumObjectsWhenOpened = Objects.Num();
 	if (NumObjectsToReserve > 0)
 	{
 		Objects.Reserve(NumObjectsToReserve);
@@ -254,6 +279,9 @@ void FUObjectCluster::Close(ECloseFlags InFlags /* = ECloseFlags::Sort */)
 {
 	check(bIsOpen);
 	bIsOpen = false;
+
+	// Before sorting, which would mix the added objects with the ones that were already in the cluster
+	ClearReachabilityFlagsOfAddedObjects(NumObjectsWhenOpened);
 
 	// The added bits are only cleared once the arrays are sorted, so a Close() that skips sorting defers it to the next one that doesn't
 	if (EnumHasAnyFlags(InFlags, ECloseFlags::Sort))
@@ -272,6 +300,34 @@ void FUObjectCluster::Close(ECloseFlags InFlags /* = ECloseFlags::Sort */)
 		{
 			MutableObjects.Sort();
 			bMutableObjectsAdded = false;
+		}
+	}
+}
+
+void FUObjectCluster::ClearReachabilityFlagsOfAddedObjects(int32 FirstAddedObject) const
+{
+	using namespace UE::GC::Private;
+
+	const bool bIncrementalReachabilityPending = UE::GC::GIsIncrementalReachabilityPending;
+	bool bAnyObjectWasReachable = false;
+	for (int32 ClusterObjectIndex : TConstArrayView<int32>(Objects).RightChop(FirstAddedObject))
+	{
+		FUObjectItem* ObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
+		// The GC barrier can mark the object on another thread at any time, so whether it was reachable has to come from the same atomic
+		// operation that clears its flags (see MarkAsReachable in GarbageCollection.cpp for the other half)
+		const bool bWasReachable = FGCFlags::ClearReachabilityFlags_ForGC(ObjectItem);
+		bAnyObjectWasReachable |= bIncrementalReachabilityPending && bWasReachable;
+	}
+
+	if (bIncrementalReachabilityPending)
+	{
+		// Reachability analysis in progress may not have processed the added objects yet and from now on it only processes them through the cluster,
+		// so if the cluster is already reachable (or needs to be because some of the added objects were reached) its references need to be processed again.
+		// A cluster that is still MaybeUnreachable will have its references processed if it's reached.
+		FUObjectItem* RootItem = GUObjectArray.IndexToObjectUnsafeForGC(RootIndex);
+		if (bAnyObjectWasReachable || !FGCFlags::IsMaybeUnreachable_ForGC(RootItem))
+		{
+			MarkClusterAsReachableDuringIncrementalReachability(RootItem);
 		}
 	}
 }

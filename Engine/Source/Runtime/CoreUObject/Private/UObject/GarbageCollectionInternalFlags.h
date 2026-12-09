@@ -93,10 +93,41 @@ public:
 		FPlatformAtomics::InterlockedOr(&ObjectItem->FlagsAndRefCount, int64(ReachableObjectFlag) << 32);
 	}
 
-	FORCEINLINE static void FastMarkAsReachableAndClearReachableInClusterInterlocked_ForGC(FUObjectItem* ObjectItem)
+	/**
+	 * Removes both reachability flags. GC treats objects without them as reachable and never collects them, which is how objects
+	 * that are part of a cluster (other than the cluster root) are kept: their reachability is determined by the cluster root.
+	 * @return true if the object had the Reachable flag. Checking and clearing is a single atomic operation, so a concurrent
+	 * MarkAsReachableAtomic_ForGC either made the object reachable before (and this returns true) or fails because MaybeUnreachable is gone.
+	 */
+	FORCEINLINE static bool ClearReachabilityFlags_ForGC(FUObjectItem* ObjectItem)
 	{
-		FPlatformAtomics::InterlockedAnd(&ObjectItem->FlagsAndRefCount, ~(int64(MaybeUnreachableObjectFlag | EInternalObjectFlags::ReachableInCluster) << 32));
+		const int64 Old = FPlatformAtomics::InterlockedAnd(&ObjectItem->FlagsAndRefCount, ~(int64(EInternalObjectFlags::ReachabilityFlag0 | EInternalObjectFlags::ReachabilityFlag1) << 32));
+		return !!(FUObjectItem::GetFlagsInternal(Old) & int32(ReachableObjectFlag));
+	}
+
+	FORCEINLINE static bool HasReachabilityFlags_ForGC(const FUObjectItem* ObjectItem)
+	{
+		return !!(ObjectItem->GetFlagsInternal() & int32(EInternalObjectFlags::ReachabilityFlag0 | EInternalObjectFlags::ReachabilityFlag1));
+	}
+
+	/**
+	 * Gives an object that has no reachability flags (an object that is part of a cluster) the Reachable flag.
+	 * Faster than SetReachable_ForGC because it's a single atomic operation that never needs to retry.
+	 */
+	FORCEINLINE static void SetReachableFromNoReachabilityFlags_ForGC(FUObjectItem* ObjectItem)
+	{
+		checkSlow(!HasReachabilityFlags_ForGC(ObjectItem));
 		FPlatformAtomics::InterlockedOr(&ObjectItem->FlagsAndRefCount, int64(ReachableObjectFlag) << 32);
+	}
+
+	/**
+	 * Gives an object that has no reachability flags (an object that is part of a cluster) the MaybeUnreachable flag.
+	 * Faster than SetMaybeUnreachable_ForGC because it's a single atomic operation that never needs to retry.
+	 */
+	FORCEINLINE static void SetMaybeUnreachableFromNoReachabilityFlags_ForGC(FUObjectItem* ObjectItem)
+	{
+		checkSlow(!HasReachabilityFlags_ForGC(ObjectItem));
+		FPlatformAtomics::InterlockedOr(&ObjectItem->FlagsAndRefCount, int64(MaybeUnreachableObjectFlag) << 32);
 	}
 
 	FORCEINLINE static bool MarkAsReachableInterlocked_ForGC(FUObjectItem* ObjectItem)
@@ -109,6 +140,37 @@ public:
 			return FUObjectItem::GetFlagsInternal(Old) & FlagToClear;
 		}
 		return false;
+	}
+
+	/**
+	 * Replaces MaybeUnreachable with Reachable in a single atomic operation. Unlike MarkAsReachableInterlocked_ForGC, it never sets Reachable
+	 * on an object that has lost MaybeUnreachable in the meantime, so it can't leave a flag on an object that another thread is adding to
+	 * a cluster (see ClearReachabilityFlags_ForGC). Used by the GC barrier, which can run on any thread.
+	 * @param bOutIsClusterRoot Set to whether the object was a cluster root in the value this thread replaced. A cluster being created on another
+	 * thread sets ClusterRoot with an atomic operation on the same value before it checks the root's reachability flags, so either it sees the
+	 * root made reachable here or this sees ClusterRoot, which reading the cluster index separately wouldn't guarantee.
+	 * @return true if this thread made the object reachable
+	 */
+	FORCEINLINE static bool MarkAsReachableAtomic_ForGC(FUObjectItem* ObjectItem, bool& bOutIsClusterRoot)
+	{
+		int64 StartValue = FPlatformAtomics::AtomicRead_Relaxed(&ObjectItem->FlagsAndRefCount);
+		while (true)
+		{
+			const int32 StartFlagsValue = FUObjectItem::GetFlagsInternal(StartValue);
+			if (!(StartFlagsValue & int32(MaybeUnreachableObjectFlag)))
+			{
+				return false;
+			}
+			const int32 NewFlagsValue = (StartFlagsValue & ~int32(MaybeUnreachableObjectFlag)) | int32(ReachableObjectFlag);
+			const int64 NewValue = ((int64)NewFlagsValue << 32) | (StartValue & 0xFFFFFFFFll);
+			const int64 OldValue = FPlatformAtomics::InterlockedCompareExchange(&ObjectItem->FlagsAndRefCount, NewValue, StartValue);
+			if (OldValue == StartValue)
+			{
+				bOutIsClusterRoot = !!(StartFlagsValue & int32(EInternalObjectFlags::ClusterRoot));
+				return true;
+			}
+			StartValue = OldValue;
+		}
 	}
 
 	FORCEINLINE static constexpr ::size_t OffsetOfFlags_ForGC()

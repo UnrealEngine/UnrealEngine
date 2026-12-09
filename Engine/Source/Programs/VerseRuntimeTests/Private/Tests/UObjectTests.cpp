@@ -6,8 +6,10 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/ReachabilityAnalysis.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/VerseValueProperty.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "VerseRuntimeTests.h"
 #include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
@@ -319,6 +321,87 @@ void FVerseVMUObjectTestFixture::Define()
 
 			SetIncrementalReachabilityAnalysisEnabled(bOldIncremental);
 		});
+
+		// Clustered objects aren't traversed so a Verse cell referenced only by a clustered object is kept alive by the cluster's list of mutable
+		// cells, which can only be processed once the Verse GC has started. Each case keeps the cluster alive at the start of reachability analysis
+		// in a different way.
+		enum class EKeepAlive
+		{
+			RootedClusterRoot,
+			RootedClusterMember,
+			ClusterMemberWithKeepFlags
+		};
+		const TPair<EKeepAlive, const TCHAR*> KeepAliveCases[] = {
+			{EKeepAlive::RootedClusterRoot, TEXT("rooted cluster root")},
+			{EKeepAlive::RootedClusterMember, TEXT("rooted cluster member")},
+			{EKeepAlive::ClusterMemberWithKeepFlags, TEXT("cluster member with keep flags")}};
+		for (const TPair<EKeepAlive, const TCHAR*>& KeepAliveCase : KeepAliveCases)
+		{
+			const EKeepAlive KeepAlive = KeepAliveCase.Key;
+			It(FString::Printf(TEXT("Verse cells referenced by a cluster kept by a %s"), KeepAliveCase.Value), [this, KeepAlive]() {
+				Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+
+				UObjectTestsClass::ResetCounts();
+				VVerseUObjectTestsCell::ResetCounts();
+
+				UObjectTestsClass* ClusterRoot = NewObject<UObjectTestsClass>();
+				UObjectTestsClass* CellOwner = NewObject<UObjectTestsClass>();
+				UObjectTestsClass* OtherMember = NewObject<UObjectTestsClass>();
+				ClusterRoot->ObjectPtr = CellOwner;
+				CellOwner->ObjectPtr = OtherMember;
+				TWeakObjectPtr<UObjectTestsClass> ObjectReferencedByCell = NewObject<UObjectTestsClass>();
+				CellOwner->Value.Set(Context, Verse::VValue(VVerseUObjectTestsCell::New(Context, ObjectReferencedByCell.Get())));
+
+				// Relies on the default gc.CreateGCClusters and gc.MinGCClusterSize (the cluster has two objects besides its root)
+				ClusterRoot->CreateCluster();
+				const FUObjectCluster* Cluster = GUObjectClusters.GetObjectCluster(ClusterRoot);
+				if (!TestNotNull(TEXT("The cluster was created"), Cluster))
+				{
+					return;
+				}
+				TestEqual(TEXT("Both members are in the cluster"), Cluster->GetObjects().Num(), 2);
+				TestEqual(TEXT("The cell is one of the cluster's mutable cells"), Cluster->GetMutableCells().Num(), 1);
+
+				// The object kept alive is never the one referencing the cell
+				UObject* KeptObject = (KeepAlive == EKeepAlive::RootedClusterRoot) ? ClusterRoot : OtherMember;
+				EObjectFlags KeepFlags = GARBAGE_COLLECTION_KEEPFLAGS;
+				if (KeepAlive == EKeepAlive::ClusterMemberWithKeepFlags)
+				{
+					// Explicit because the default keep flags are RF_NoFlags outside of the editor
+					KeptObject->SetFlags(RF_Standalone);
+					KeepFlags |= RF_Standalone;
+				}
+				else
+				{
+					KeptObject->AddToRoot();
+				}
+
+				for (uint32 Idx = 0; Idx < GCCount; ++Idx)
+				{
+					CollectGarbage(KeepFlags);
+				}
+				TestEqual(TEXT("The cell was kept by the cluster"), VVerseUObjectTestsCell::DestroyedCount.load(), 0);
+				TestTrue(TEXT("The object referenced by the cell was kept by the cluster"), ObjectReferencedByCell.IsValid());
+				TestEqual(TEXT("No objects were destroyed"), UObjectTestsClass::DestroyedCount.load(), 0);
+
+				if (KeepAlive == EKeepAlive::ClusterMemberWithKeepFlags)
+				{
+					KeptObject->ClearFlags(RF_Standalone);
+				}
+				else
+				{
+					KeptObject->RemoveFromRoot();
+				}
+
+				for (uint32 Idx = 0; Idx < GCCount; ++Idx)
+				{
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				}
+				TestFalse(TEXT("The object referenced by the cell is collected with the cluster"), ObjectReferencedByCell.IsValid());
+				TestEqual(TEXT("All objects were destroyed"), UObjectTestsClass::DestroyedCount.load(), UObjectTestsClass::CreatedCount.load());
+				TestEqual(TEXT("The cell was destroyed"), VVerseUObjectTestsCell::DestroyedCount.load(), VVerseUObjectTestsCell::CreatedCount.load());
+			});
+		}
 
 		It("Disable Franken GC", []() {
 			VerseRuntimeTestsCpp::ResetGlobalProgramAndExitFrankenGCContext();

@@ -6,6 +6,8 @@
 
 #include "UObject/GarbageCollection.h"
 #include "Algo/Find.h"
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "Async/UniqueLock.h"
 #include "AutoRTFM.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
@@ -44,6 +46,7 @@
 #include "UObject/FieldPathProperty.h"
 #include "UObject/GarbageCollectionGlobals.h"
 #include "UObject/GarbageCollectionHistory.h"
+#include "UObject/GarbageCollectionInternal.h"
 #include "UObject/GarbageCollectionInternalFlags.h"
 #include "UObject/GarbageCollectionTesting.h"
 #include "UObject/InstanceDataObjectUtils.h"
@@ -681,7 +684,11 @@ namespace UE::GC::Private
 {
 	/** List of objects marked as reachable by GC barrier (see UObject::MarkAsReachable()) */
 	static TExpandingChunkedList<UObject*> GReachableObjects;
-	/** List of FUObjectItems representing cluster root objects marker as reachable by GC barrier (see UObject::MarkAsReachable()) */
+	/**
+	 * List of reachable cluster roots whose referenced clusters, mutable objects and Verse cells need to be processed: roots of clusters kept at
+	 * the start of reachability analysis, roots marked as reachable by the GC barrier (see UObject::MarkAsReachable()) and roots of clusters
+	 * that objects were added to during incremental reachability analysis (see FUObjectCluster::Close())
+	 */
 	static TExpandingChunkedList<FUObjectItem*> GReachableClusters;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	/** List of Verse::VNativeStructs that can reference further objects and VCells */
@@ -1192,7 +1199,7 @@ AUTORTFM_DISABLE static bool MarkClusterMutableObjectsAsReachable(FUObjectCluste
 				{
 					if (FGCFlags::MarkAsReachableInterlocked_ForGC(ReferencedMutableObjectItem))
 					{
-						// Needs doing because this is either a normal unclustered object (clustered objects are never unreachable) or a cluster root
+						// Needs doing because this is either a normal unclustered object (clustered objects have no reachability flags) or a cluster root
 						ObjectsToSerialize.Add(static_cast<UObject*>(ReferencedMutableObjectItem->GetObject()));
 
 						// So is this a cluster root maybe?
@@ -1202,21 +1209,13 @@ AUTORTFM_DISABLE static bool MarkClusterMutableObjectsAsReachable(FUObjectCluste
 						}
 					}
 				}
-				else if (ReferencedMutableObjectItem->GetOwnerIndex() > 0 && !ReferencedMutableObjectItem->HasAnyFlags(EInternalObjectFlags::ReachableInCluster))
+				else if (ReferencedMutableObjectItem->GetOwnerIndex() > 0)
 				{
-					// This is a clustered object that maybe hasn't been processed yet
-					if (FGCFlags::ThisThreadAtomicallySetFlag_ForGC(ReferencedMutableObjectItem, EInternalObjectFlags::ReachableInCluster))
+					// This is an object from another cluster which is only reachable through its cluster root
+					FUObjectItem* ReferencedMutableObjectsClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(ReferencedMutableObjectItem->GetOwnerIndex());
+					if (FGCFlags::MarkAsReachableInterlocked_ForGC(ReferencedMutableObjectsClusterRootItem))
 					{
-						// Needs doing, we need to get its cluster root and process it too
-						FUObjectItem* ReferencedMutableObjectsClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(ReferencedMutableObjectItem->GetOwnerIndex());
-						if (FGCFlags::IsMaybeUnreachable_ForGC(ReferencedMutableObjectsClusterRootItem))
-						{
-							// The root is also maybe unreachable so process it and all the referenced clusters
-							if (FGCFlags::MarkAsReachableInterlocked_ForGC(ReferencedMutableObjectsClusterRootItem))
-							{
-								MarkReferencedClustersAsReachable<Options>(ReferencedMutableObjectsClusterRootItem->GetClusterIndex(), ObjectsToSerialize);
-							}
-						}
+						MarkReferencedClustersAsReachable<Options>(ReferencedMutableObjectsClusterRootItem->GetClusterIndex(), ObjectsToSerialize);
 					}
 				}
 			}
@@ -1232,7 +1231,7 @@ AUTORTFM_DISABLE static bool MarkClusterMutableObjectsAsReachable(FUObjectCluste
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-AUTORTFM_DISABLE static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
+AUTORTFM_DISABLE static void MarkClusterMutableCellsAsReachable(const FUObjectCluster& Cluster)
 {
 	if (GIsFrankenGCCollecting && Cluster.GetMutableCells().Num() > 0)
 	{
@@ -1245,7 +1244,7 @@ AUTORTFM_DISABLE static void MarkClusterMutableCellsAsReachable(FUObjectCluster&
 	}
 }
 #else
-AUTORTFM_DISABLE FORCEINLINE static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
+AUTORTFM_DISABLE FORCEINLINE static void MarkClusterMutableCellsAsReachable(const FUObjectCluster& Cluster)
 {
 }
 #endif
@@ -3190,7 +3189,7 @@ public:
 
 		if (FGCFlags::MarkAsReachableInterlocked_ForGC(Metadata.ObjectItem))
 		{
-			// Objects that are part of a GC cluster should never have the unreachable flag set!
+			// Objects that are part of a GC cluster have no reachability flags
 			checkSlow(Metadata.ObjectItem->GetOwnerIndex() <= 0);
 
 			if (!Metadata.Has(EInternalObjectFlags::ClusterRoot))
@@ -3208,19 +3207,16 @@ public:
 		}
 		else
 		{
-			if ((Metadata.ObjectItem->GetOwnerIndex() > 0) & !Metadata.Has(EInternalObjectFlags::ReachableInCluster))
+			if (Metadata.ObjectItem->GetOwnerIndex() > 0)
 			{
-				// Make sure cluster root object is reachable too
+				// Clustered objects are only reachable through their cluster root
 				FUObjectItem* RootObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(Metadata.ObjectItem->GetOwnerIndex());
 				checkSlow(RootObjectItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot));
 
-				if (FGCFlags::ThisThreadAtomicallySetFlag_ForGC(Metadata.ObjectItem, EInternalObjectFlags::ReachableInCluster))
+				if (FGCFlags::MarkAsReachableInterlocked_ForGC(RootObjectItem))
 				{
-					if (FGCFlags::MarkAsReachableInterlocked_ForGC(RootObjectItem))
-					{
-						// Make sure all referenced clusters are marked as reachable too
-						MarkReferencedClustersAsReachableThunk<Options>(RootObjectItem->GetClusterIndex(), Context.ObjectsToSerialize);
-					}
+					// Make sure all referenced clusters are marked as reachable too
+					MarkReferencedClustersAsReachableThunk<Options>(RootObjectItem->GetClusterIndex(), Context.ObjectsToSerialize);
 				}
 			}
 		}
@@ -4383,8 +4379,32 @@ public:
 			OutDest.ClustersToDissolve += InSource.ClustersToDissolve;
 		}
 	};
-	
-	FORCENOINLINE void MarkClusteredObjectsAsReachable(const EGatherOptions Options, TArray<UObject*>& OutRootObjects)
+
+	/**
+	 * Queues the (already reachable) roots of clusters kept at the start of reachability analysis so that the first reachability pass processes their
+	 * referenced clusters, mutable objects and Verse cells. Processing them now would be too early for the Verse cells because the Verse GC only starts
+	 * after StartReachabilityAnalysis, and clustered objects have no reachability flags so traversing them later doesn't process their cluster again.
+	 */
+	static void QueueKeptClusters(TConstArrayView<FUObjectItem*> KeepClusters)
+	{
+		for (FUObjectItem* RootItem : KeepClusters)
+		{
+			// The cluster could have been dissolved because it references a cluster with a Garbage root. Its root is rooted (or ref-counted)
+			// so MarkRootObjectsAsReachable marks it again and traverses it like any other object
+			if (RootItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot))
+			{
+				UE::GC::Private::GReachableClusters.Push(RootItem);
+			}
+		}
+	}
+
+	/**
+	 * Processes cluster roots: dissolves clusters with Garbage roots and keeps clusters whose root is rooted or ref-counted.
+	 * Objects that are part of a cluster don't need to be marked because they have no reachability flags (GC treats them as reachable
+	 * as long as their cluster exists) so this only touches cluster roots. Clustered objects that are rooted or ref-counted are handled
+	 * by MarkRootObjectsAsReachable.
+	 */
+	FORCENOINLINE void MarkClusterRootsAsReachable(const EGatherOptions Options)
 	{
 		using namespace UE::GC;
 		using namespace UE::GC::Private;
@@ -4394,58 +4414,48 @@ public:
 		FMarkClustersState GatherClustersState;
 		TArray<FUObjectCluster>& ClusterArray = GUObjectClusters.GetClustersUnsafe();
 
-		// StartGathering calculates the number of threads based on the number of objects but here the objects are actually clusters
-		// that contain many more objects than the number of clusters so we want to be able to process at least two clusters per thread	
-		const int32 NumThreads = !!(Options & EGatherOptions::Parallel) ? FMath::Min(GetNumCollectReferenceWorkers(), (ClusterArray.Num() + 1) / 2) : 1;
-		GatherClustersState.Start(Options, ClusterArray.Num(), /* FirstIndex = */ 0, NumThreads);
+		// The number of threads comes from Options (one thread unless EGatherOptions::Parallel is set). It's based on the number of clusters
+		// rather than objects because most clusters only need their root checked here (clusters with Garbage roots also walk their objects but those are rare)
+		GatherClustersState.Start(Options, ClusterArray.Num());
 		FMarkClustersState::FThreadIterators& ThreadIterators = GatherClustersState.GetThreadIterators();
 
-		ParallelFor(TEXT("GC.MarkClusteredObjectsAsReachable"), GatherClustersState.NumWorkerThreads(), 1, [&ThreadIterators, &ClusterArray, &TotalClusteredObjects](int32 ThreadIndex)
+		ParallelFor(TEXT("GC.MarkClusterRootsAsReachable"), GatherClustersState.NumWorkerThreads(), 1, [&ThreadIterators, &ClusterArray, &TotalClusteredObjects](int32 ThreadIndex)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(MarkClusteredObjectsAsReachableTask);
+			TRACE_CPUPROFILER_EVENT_SCOPE(MarkClusterRootsAsReachableTask);
 			FMarkClustersState::FIterator& ThreadState = ThreadIterators[ThreadIndex];
 			int32 ThisThreadClusteredObjects = 0;
 
 			while (ThreadState.Index <= ThreadState.LastIndex)
 			{
-				int32 ClusterIndex = ThreadState.Index++;
-				FUObjectCluster& Cluster = ClusterArray[ClusterIndex];
+				const FUObjectCluster& Cluster = ClusterArray[ThreadState.Index++];
 				if (Cluster.GetRootIndex() >= 0)
 				{
 					ThisThreadClusteredObjects += Cluster.GetObjects().Num();
 
 					FUObjectItem* RootItem = &GUObjectArray.GetObjectItemArrayUnsafe()[Cluster.GetRootIndex()];
-					if (!RootItem->IsGarbage())
+					if (RootItem->IsGarbage())
 					{
-						bool bKeepCluster = RootItem->HasAnyFlags(EInternalObjectFlags_RootFlags) || RootItem->GetRefCount() > 0;
-						if (bKeepCluster)
-						{
-							FGCFlags::FastMarkAsReachableInterlocked_ForGC(RootItem);
-							ThreadState.Payload.KeepClusters.Add(RootItem);
-						}
-
+						// Detach the clustered objects here rather than in FUObjectCluster::DissolveAndMarkObjectsAsUnreachable which runs on one thread:
+						// setting the flags takes an atomic operation per object which waits for its cache line, and after parallel GC passes
+						// the cache lines are often shared with other cores
 						for (int32 ObjectIndex : Cluster.GetObjects())
 						{
-							FUObjectItem* ClusteredItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ObjectIndex];
-
-							FGCFlags::FastMarkAsReachableAndClearReachableInClusterInterlocked_ForGC(ClusteredItem);
-
-							if (!bKeepCluster && (ClusteredItem->HasAnyFlags(EInternalObjectFlags_RootFlags) || ClusteredItem->GetRefCount() > 0))
-							{
-								ThreadState.Payload.KeepClusters.Add(RootItem);
-								bKeepCluster = true;
-							}
+							FUObjectItem* ObjectItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ObjectIndex];
+							ObjectItem->SetOwnerIndex(0);
+							FGCFlags::SetMaybeUnreachableFromNoReachabilityFlags_ForGC(ObjectItem);
 						}
-					}
-					else
-					{
 						ThreadState.Payload.ClustersToDissolve.Add(RootItem);
+					}
+					else if (RootItem->HasAnyFlags(EInternalObjectFlags_RootFlags) || RootItem->GetRefCount() > 0)
+					{
+						FGCFlags::FastMarkAsReachableInterlocked_ForGC(RootItem);
+						ThreadState.Payload.KeepClusters.Add(RootItem);
 					}
 				}
 			}
 			TotalClusteredObjects += ThisThreadClusteredObjects;
 		}, (GatherClustersState.NumWorkerThreads() == 1) ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
-	
+
 		FMarkClustersArrays MarkClustersResults;
 		GatherClustersState.Finish(MarkClustersResults);
 
@@ -4455,34 +4465,83 @@ public:
 			// DissolveAndMarkObjectsAsUnreachable calls already dissolved its cluster
 			if (ObjectItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot))
 			{
-				GUObjectClusters[ObjectItem->GetClusterIndex()].DissolveAndMarkObjectsAsUnreachable();
+				GUObjectClusters[ObjectItem->GetClusterIndex()].DissolveAndMarkObjectsAsUnreachable(/* bObjectsAlreadyMarkedAsUnreachable = */ true);
 				GUObjectClusters.SetClustersNeedDissolving();
 			}
 		}
 
-		for (FUObjectItem* ObjectItem : MarkClustersResults.KeepClusters)
-		{
-			checkSlow(ObjectItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot));
-			// this thing is definitely not marked unreachable, so don't test it here
-			// Make sure all referenced clusters are marked as reachable too
-			MarkReferencedClustersAsReachable<EGCOptions::None>(ObjectItem->GetClusterIndex(), OutRootObjects);
-		}
+		QueueKeptClusters(MarkClustersResults.KeepClusters);
 
 		GGCStats.NumClusteredObjects = TotalClusteredObjects.load(std::memory_order_acquire);
+	}
+
+	/** Objects gathered by MarkRootObjectsAsReachable */
+	struct FMarkRootsPayload
+	{
+		TArray<UObject*> Objects;
+		/** Roots of clusters that are kept because a clustered object (or the root) is rooted or has KeepFlags */
+		TArray<FUObjectItem*> KeepClusters;
+
+		inline static bool Reserve(const TArray<TGatherIterator<FMarkRootsPayload>, TInlineAllocator<32>>& InGatherResults, FMarkRootsPayload& OutCombinedResults)
+		{
+			int32 NumObjects = 0;
+			int32 NumKeepClusters = 0;
+			for (const TGatherIterator<FMarkRootsPayload>& It : InGatherResults)
+			{
+				NumObjects += It.Payload.Objects.Num();
+				NumKeepClusters += It.Payload.KeepClusters.Num();
+			}
+			OutCombinedResults.Objects.Reserve(OutCombinedResults.Objects.Num() + NumObjects);
+			OutCombinedResults.KeepClusters.Reserve(OutCombinedResults.KeepClusters.Num() + NumKeepClusters);
+			return (NumObjects + NumKeepClusters) > 0;
+		}
+
+		inline static int32 Num(const FMarkRootsPayload& InPayload)
+		{
+			return InPayload.Objects.Num() + InPayload.KeepClusters.Num();
+		}
+
+		inline static void Append(const FMarkRootsPayload& InSource, FMarkRootsPayload& OutDest)
+		{
+			OutDest.Objects += InSource.Objects;
+			OutDest.KeepClusters += InSource.KeepClusters;
+		}
+	};
+
+	FORCEINLINE static void MarkRootObjectAsReachable(FUObjectItem* ObjectItem, UObject* Object, FMarkRootsPayload& OutPayload)
+	{
+		using namespace UE::GC::Private;
+
+		const int32 OwnerIndex = ObjectItem->GetOwnerIndex();
+		if (OwnerIndex == 0)
+		{
+			FGCFlags::FastMarkAsReachableInterlocked_ForGC(ObjectItem);
+		}
+		else
+		{
+			// Clustered objects have no reachability flags so mark their cluster root instead. In both cases the cluster needs to be
+			// processed because traversing the objects alone doesn't mark the clusters and objects outside the cluster that it references.
+			FUObjectItem* RootItem = OwnerIndex > 0 ? GUObjectArray.IndexToObjectUnsafeForGC(OwnerIndex) : ObjectItem;
+			if (FGCFlags::MarkAsReachableInterlocked_ForGC(RootItem))
+			{
+				OutPayload.KeepClusters.Add(RootItem);
+			}
+		}
+		OutPayload.Objects.Add(Object);
 	}
 
 	FORCENOINLINE void MarkRootObjectsAsReachable(const EGatherOptions Options, const EObjectFlags KeepFlags, TArray<UObject*>& OutRootObjects)
 	{
 		using namespace UE::GC;
-		using namespace UE::GC::Private;		
-		using FMarkRootsState = TThreadedGather<TArray<UObject*>>;
+		using namespace UE::GC::Private;
+		using FMarkRootsState = TThreadedGather<FMarkRootsPayload, FMarkRootsPayload>;
 
-		FMarkRootsState MarkRootsState;		
+		FMarkRootsState MarkRootsState;
 
 		{
 			GRootsMutex.Lock();
 			ProcessDirtyRootsNoLock();
-			TArray<int32> RootsArray(GRoots.Array());				
+			TArray<int32> RootsArray(GRoots.Array());
 			GRootsMutex.Unlock();
 			MarkRootsState.Start(Options, RootsArray.Num());
 			FMarkRootsState::FThreadIterators& ThreadIterators = MarkRootsState.GetThreadIterators();
@@ -4498,19 +4557,18 @@ public:
 					UObject* Object = static_cast<UObject*>(RootItem->GetObject());
 
 					// IsValidLowLevel is extremely slow in this loop so only do it in debug
-					checkSlow(Object->IsValidLowLevel());					
+					checkSlow(Object->IsValidLowLevel());
 #if DO_GUARD_SLOW
 					// We cannot mark Root objects as Garbage.
 					checkCode(if (RootItem->HasAllFlags(EInternalObjectFlags::Garbage | EInternalObjectFlags::RootSet)) { UE_LOGF(LogGarbage, Fatal, "Object %ls is part of root set though has been marked as Garbage!", *Object->GetFullName()); });
 #endif
 
-					FGCFlags::FastMarkAsReachableInterlocked_ForGC(RootItem);
-					ThreadState.Payload.Add(Object);
+					MarkRootObjectAsReachable(RootItem, Object, ThreadState.Payload);
 				}
-			}, (MarkRootsState.NumWorkerThreads() == 1) ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);			
+			}, (MarkRootsState.NumWorkerThreads() == 1) ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
 		}
 
-		using FMarkObjectsState = TThreadedGather<TArray<UObject*>>;
+		using FMarkObjectsState = TThreadedGather<FMarkRootsPayload, FMarkRootsPayload>;
 		FMarkObjectsState MarkObjectsState;
 
 		// This is super slow as we need to look through all existing UObjects and access their memory to check EObjectFlags
@@ -4536,17 +4594,20 @@ public:
 						// IsValidLowLevel is extremely slow in this loop so only do it in debug
 						checkSlow(Object->IsValidLowLevel());
 
-						FGCFlags::FastMarkAsReachableInterlocked_ForGC(ObjectItem);
-						ThreadState.Payload.Add(Object);
+						MarkRootObjectAsReachable(ObjectItem, Object, ThreadState.Payload);
 					}
 				}
 			}, (MarkObjectsState.NumWorkerThreads() == 1) ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
 		}
 
-		// Preallocate the resulting array taking both MarkRootsState and MarkObjectsState results into account to avoild reallocating OutRootObjects in each of the Finish() calls.
-		OutRootObjects.Reserve(OutRootObjects.Num() + MarkRootsState.NumGathered() + MarkObjectsState.NumGathered() + ObjectLookahead);
-		MarkRootsState.Finish(OutRootObjects);
-		MarkObjectsState.Finish(OutRootObjects);
+		FMarkRootsPayload MarkRootsResults;
+		MarkRootsState.Finish(MarkRootsResults);
+		MarkObjectsState.Finish(MarkRootsResults);
+
+		// Preallocate the resulting array taking both MarkRootsState and MarkObjectsState results into account to avoild reallocating OutRootObjects
+		OutRootObjects.Reserve(OutRootObjects.Num() + MarkRootsResults.Objects.Num() + ObjectLookahead);
+		OutRootObjects.Append(MarkRootsResults.Objects);
+		QueueKeptClusters(MarkRootsResults.KeepClusters);
 
 		GGCStats.NumRoots = OutRootObjects.Num();
 	}
@@ -4570,7 +4631,8 @@ public:
 				for (; ThreadState.Index <= ThreadState.LastIndex; ++ThreadState.Index)
 				{
 					FUObjectItem* ObjectItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ThreadState.Index];
-					if (ObjectItem->GetObject())
+					// Clustered objects have no reachability flags, their cluster root determines if they're reachable
+					if (ObjectItem->GetObject() && ObjectItem->GetOwnerIndex() <= 0)
 					{
 						FGCFlags::SetMaybeUnreachable_ForGC(ObjectItem);
 					}
@@ -4611,9 +4673,9 @@ public:
 		// Not counting the disregard for GC set to preserve legacy behavior
 		GObjectCountDuringLastMarkPhase.Set(GUObjectArray.GetObjectArrayNumMinusAvailable() - GUObjectArray.GetFirstGCIndex());
 
-		// Now make sure all clustered objects and root objects are marked as Reachable. 
-		// This could be considered as initial part of reachability analysis and could be made incremental.
-		MarkClusteredObjectsAsReachable(GatherOptions, InitialObjects);
+		// Now make sure all cluster roots and root objects that need to be kept are marked as Reachable.
+		// Clustered objects don't need to be marked because they have no reachability flags. Kept clusters are processed by the first reachability pass.
+		MarkClusterRootsAsReachable(GatherOptions);
 		MarkRootObjectsAsReachable(GatherOptions, KeepFlags, InitialObjects);
 	}
 
@@ -4695,13 +4757,27 @@ private:
 		}
 		if (!Private::GReachableClusters.IsEmpty())
 		{
-			// Process cluster roots that were marked as reachable by the GC barrier
+			// Process cluster roots kept at the start of reachability analysis, marked as reachable by the GC barrier or queued again because
+			// objects were added to their cluster
 			TArray<FUObjectItem*> KeepClusterRefs;
 			Private::GReachableClusters.PopAllAndEmpty(KeepClusterRefs);
+			// A cluster can be queued more than once (once per FUObjectCluster::Close while reachability analysis was suspended) but processing it
+			// once covers all the objects added before now
+			Algo::SortBy(KeepClusterRefs, [](const FUObjectItem* Item) { return reinterpret_cast<UPTRINT>(Item); });
+			KeepClusterRefs.SetNum(Algo::Unique(KeepClusterRefs), EAllowShrinking::No);
 			for (FUObjectItem* ObjectItem : KeepClusterRefs)
 			{
-				// Mark referenced clusters and mutable objects as reachable
-				MarkReferencedClustersAsReachable<EGCOptions::None>(ObjectItem->GetClusterIndex(), InitialObjects);
+				// The cluster could have been dissolved since its root was queued (for example a cluster that turned out to be too small,
+				// or one dissolved while reachability analysis was suspended), in which case the former root is processed like any object
+				if (ObjectItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot))
+				{
+					// Mark referenced clusters and mutable objects as reachable
+					MarkReferencedClustersAsReachable<EGCOptions::None>(ObjectItem->GetClusterIndex(), InitialObjects);
+				}
+				else
+				{
+					InitialObjects.Add(static_cast<UObject*>(ObjectItem->GetObject()));
+				}
 			}
 		}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -5418,15 +5494,13 @@ AUTORTFM_DISABLE static void DissolveUnreachableClusters(UE::GC::EGatherOptions 
 				FUObjectItem* RootItem = &GUObjectArray.GetObjectItemArrayUnsafe()[Cluster.GetRootIndex()];
 				if (FGCFlags::IsMaybeUnreachable_ForGC(RootItem))
 				{
+					// Clustered objects have no reachability flags and any reference to them would have marked the root as reachable
 					for (int32 ObjectIndex : Cluster.GetObjects())
 					{
 						FUObjectItem* ObjectItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ObjectIndex];
-						if (!ObjectItem->HasAnyFlags(EInternalObjectFlags::ReachableInCluster))
-						{
-							FGCFlags::SetMaybeUnreachable_ForGC(ObjectItem);
-							ThisThreadClusteredObjects++;
-						}
+						FGCFlags::SetMaybeUnreachableFromNoReachabilityFlags_ForGC(ObjectItem);
 					}
+					ThisThreadClusteredObjects += Cluster.GetObjects().Num();
 					ThreadState.Payload.Add(ClusterIndex);
 				}
 			}
@@ -5495,8 +5569,20 @@ bool GatherUnreachableObjects(UE::GC::EGatherOptions Options, double TimeLimit /
 			if (FGCFlags::IsMaybeUnreachable_ForGC(ObjectItem))
 			{
 				checkf(!ObjectItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot), TEXT("Unreachable cluster root found. Unreachable clusters should have been dissolved in DissolveUnreachableClusters!"));
-				FGCFlags::SetUnreachable(ObjectItem);
-				Iterator.Payload.Add({ ObjectItem });
+				const int32 OwnerIndex = ObjectItem->GetOwnerIndex();
+				if (OwnerIndex > 0 && GUObjectArray.GetObjectItemArrayUnsafe()[OwnerIndex].HasAnyFlags(EInternalObjectFlags::ClusterRoot))
+				{
+					// This object is part of a cluster that is still alive (unreachable clusters have been dissolved by now) so it's reachable through
+					// its cluster root and shouldn't have any reachability flags. Nothing should set them once it's in the cluster (the GC barrier uses
+					// MarkAsReachableAtomic_ForGC so that it can't race with FUObjectCluster::Close), but collecting it would free a live object.
+					ensureMsgf(false, TEXT("%s is in the cluster of object %d but has reachability flags"), *static_cast<UObject*>(ObjectItem->GetObject())->GetFullName(), OwnerIndex);
+					FGCFlags::ClearReachabilityFlags_ForGC(ObjectItem);
+				}
+				else
+				{
+					FGCFlags::SetUnreachable(ObjectItem);
+					Iterator.Payload.Add({ ObjectItem });
+				}
 			}
 
 			if (Timer.IsTimeLimitExceeded())
@@ -6741,9 +6827,10 @@ FORCEINLINE static void MarkObjectItemAsReachable(FUObjectItem* ObjectItem)
 	{
 		checkf(GIsIncrementalReachabilityPending, TEXT("%s is marked as MaybeUnreachable but Incremental Reachability Analysis is not in progress"), *static_cast<UObject*>(ObjectItem->GetObject())->GetFullName());
 	}
-	if (FGCFlags::MarkAsReachableInterlocked_ForGC(ObjectItem))
+	bool bIsClusterRoot = false;
+	if (FGCFlags::MarkAsReachableAtomic_ForGC(ObjectItem, bIsClusterRoot))
 	{
-		if (ObjectItem->GetOwnerIndex() >= 0)
+		if (!bIsClusterRoot)
 		{
 			// This object became reachable so add it to a list of new objects to process in the next iteration of incremental GC because
 			// we need to mark objects it's referencing as reachable too
@@ -6766,14 +6853,53 @@ FORCEINLINE static void MarkAsReachable(const UObjectBase* Obj)
 	{
 		MarkObjectItemAsReachable<bIsVerse>(ObjectItem);
 	}
-	else if (ObjectItem->GetOwnerIndex() > 0) // Clustered objects are never marked as MaybeUnreachable so we need to check if the cluster root is MaybeUnreachable
+	// Clustered objects have no reachability flags so we need to check if the cluster root is MaybeUnreachable. This is checked after marking
+	// the object because another thread may be adding it to a cluster: its owner index is set before FUObjectCluster::Close atomically clears
+	// its flags, so either the mark above made the object reachable first (and Close keeps the cluster), or the owner index read below sees
+	// the cluster. When the flags read above saw them cleared, the fence pairs with the InterlockedAnd in ClearReachabilityFlags_ForGC
+	// so the (atomic) owner index read sees the value set before it.
+	std::atomic_thread_fence(std::memory_order_acquire);
+	const int32 OwnerIndex = ObjectItem->GetOwnerIndexAtomic();
+	if (OwnerIndex > 0)
 	{
-		FUObjectItem* ClusterRootObjectItem = GUObjectArray.IndexToObject(ObjectItem->GetOwnerIndex());
+		FUObjectItem* ClusterRootObjectItem = GUObjectArray.IndexToObject(OwnerIndex);
 		if (FGCFlags::IsMaybeUnreachable_ForGC(ClusterRootObjectItem))
 		{
 			MarkObjectItemAsReachable<bIsVerse>(ClusterRootObjectItem);
 		}
 	}
+}
+
+void UE::GC::Private::MarkClusterAsReachableDuringIncrementalReachability(FUObjectItem* ClusterRootItem)
+{
+	checkf(GIsIncrementalReachabilityPending, TEXT("%s is marked as reachable but Incremental Reachability Analysis is not in progress"), *static_cast<UObject*>(ClusterRootItem->GetObject())->GetFullName());
+	checkSlow(ClusterRootItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot));
+	FGCFlags::MarkAsReachableInterlocked_ForGC(ClusterRootItem);
+	// Queue the cluster even if its root was already reachable so that its referenced clusters and mutable objects get processed again
+	// (duplicates are removed when the queue is processed)
+	GReachableClusters.Push(ClusterRootItem);
+}
+
+void UE::GC::Private::MarkDissolvedClusterReferencesAsReachableDuringIncrementalReachability(const FUObjectCluster& Cluster)
+{
+	check(GIsIncrementalReachabilityPending);
+	// Same references MarkReferencedClustersAsReachable would process, except Garbage ones are kept too: that would need traversing all the cluster's
+	// objects to null out references to them. Kept Garbage objects are collected in the next pass, which traverses the former cluster objects normally.
+	for (int32 ReferencedClusterRootIndex : Cluster.GetReferencedClusters())
+	{
+		if (ReferencedClusterRootIndex >= 0)
+		{
+			::MarkAsReachable</*bIsVerse*/ false>(static_cast<UObjectBase*>(GUObjectArray.IndexToObjectUnsafeForGC(ReferencedClusterRootIndex)->GetObject()));
+		}
+	}
+	for (int32 MutableObjectIndex : Cluster.GetMutableObjects())
+	{
+		if (MutableObjectIndex >= 0)
+		{
+			::MarkAsReachable</*bIsVerse*/ false>(static_cast<UObjectBase*>(GUObjectArray.IndexToObjectUnsafeForGC(MutableObjectIndex)->GetObject()));
+		}
+	}
+	MarkClusterMutableCellsAsReachable(Cluster);
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)

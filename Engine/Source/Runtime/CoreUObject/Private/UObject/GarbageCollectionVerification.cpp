@@ -423,7 +423,19 @@ AUTORTFM_DISABLE void VerifyObjectFlags()
 					++NumErrors;
 				}
 
-				if (!FGCFlags::IsReachable_ForGC(&ObjectItem) && !GUObjectArray.IsDisregardForGC(Object))
+				if (ObjectItem.GetOwnerIndex() > 0)
+				{
+					// GC determines reachability of clustered objects through their cluster root so they can't have reachability flags
+					if (FGCFlags::HasReachabilityFlags_ForGC(&ObjectItem))
+					{
+						UE_LOGF(LogGarbage, Warning, "Object %ls%ls is part of a cluster but has reachability flags at the beginning of GC",
+							*FReferenceChainSearch::GetObjectFlags(FGCObjectInfo(Object)),
+							*Object->GetFullName());
+
+						++NumErrors;
+					}
+				}
+				else if (!FGCFlags::IsReachable_ForGC(&ObjectItem) && !GUObjectArray.IsDisregardForGC(Object))
 				{
 					UE_LOGF(LogGarbage, Warning, "Object %ls%ls is NOT marked as Reachable at the beginning of GC",
 						*FReferenceChainSearch::GetObjectFlags(FGCObjectInfo(Object)),
@@ -567,7 +579,8 @@ AUTORTFM_DISABLE void VerifyNoUnreachableObjects(int32 NumUnreachable)
 							*Object->GetFullName());
 						NumErrors++;
 					}
-					if (!FGCFlags::IsReachable_ForGC(&ObjectItem) && !GUObjectArray.IsDisregardForGC(Object))
+					// Clustered objects have no reachability flags, their cluster root determines if they're reachable
+					if (!FGCFlags::IsReachable_ForGC(&ObjectItem) && !GUObjectArray.IsDisregardForGC(Object) && ObjectItem.GetOwnerIndex() <= 0)
 					{
 						UE_LOGF(LogGarbage, Warning, "Object [%d] %ls%ls is NOT marked as Unreachable and NOT marked as Reachable.",
 							ObjectIndexInGlobalArray,
