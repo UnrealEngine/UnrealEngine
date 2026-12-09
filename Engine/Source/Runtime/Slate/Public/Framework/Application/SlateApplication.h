@@ -1027,6 +1027,33 @@ public:
 	static bool IsUsingHighPrecisionMouseMovmentThreadSafe() { return bIsUsingHighPrecisionMouseModeThreadSafe.load(std::memory_order_relaxed); }
 
 	/**
+	 * Tells you if the game thread accepts game device (gamepad) input. You can call this function from any thread.
+	 * Code that evaluates gamepad input on a different thread must drop the input while the value is false.
+	 * If it does not, it reacts to a stick that the player moves while a dialog is open.
+	 *
+	 * The value is false while the game thread discards gamepad input. That occurs in these conditions:
+	 * - A modal window is open.
+	 * - The Blueprint debugger holds the game thread (GIntraFrameDebuggingGameThread). A native breakpoint does not
+	 *   change the value.
+	 * - Slate.RequireFocusForGamepadInput is on and the application is not active.
+	 * The value is also false in these conditions, until the next call to PollGameDeviceState:
+	 * - The application did not poll yet.
+	 * - An external modal dialog started (ExternalModalStart), for example a file dialog of the operating system.
+	 *
+	 * PollGameDeviceState and the modal loop in TickPlatform set the value. The value is the latest decision, not a
+	 * record for each event. It agrees with the game thread only if the caller drains its queue at almost the same
+	 * time as the game thread. These are the differences:
+	 * - The value can change one game-thread frame after a modal window opens or closes.
+	 * - A frame that does not call PollGameDeviceState (idle mode, t.IdleWhenNotForeground) does not change the value.
+	 *   Such a frame does not dispatch input and does not discard input. The next poll decides for the queued input.
+	 * - A caller that drains later than the game thread can accept input that the game thread discarded. An example
+	 *   is a caller that does not run while a modal loop stops the world tick.
+	 * - A modal loop that a gamepad event handler opens sets the value to false until the next poll. After the modal
+	 *   window closes, the interrupted drain dispatches its remaining events.
+	 */
+	static bool IsGameDeviceInputAllowed_AnyThread() { return bGameDeviceInputAllowedThreadSafe.load(std::memory_order_relaxed); }
+
+	/**
 	 * @return True if the last mouse event was from a trackpad.
 	 */
 	bool IsUsingTrackpad() const { return PlatformApplication.IsValid() ? PlatformApplication->IsUsingTrackpad() : false; }
@@ -2199,6 +2226,9 @@ private:
 	 * SetHighPrecisionMouseMode() is called. Backs IsUsingHighPrecisionMouseMovmentThreadSafe().
 	 */
 	static SLATE_API std::atomic<bool> bIsUsingHighPrecisionMouseModeThreadSafe;
+
+	/** The value that IsGameDeviceInputAllowed_AnyThread returns. */
+	static SLATE_API std::atomic<bool> bGameDeviceInputAllowedThreadSafe;
 
 	TSet<FKey> PressedMouseButtons;
 

@@ -953,12 +953,16 @@ void FSlateApplication::Shutdown(bool bShutdownPlatform)
 		PlatformApplication.Reset();
 		CurrentApplication.Reset();
 		CurrentBaseApplication.Reset();
+
+		// A new application starts with a closed gamepad gate until its first poll.
+		bGameDeviceInputAllowedThreadSafe.store(false, std::memory_order_relaxed);
 	}
 }
 
 TSharedPtr<FSlateApplication> FSlateApplication::CurrentApplication = nullptr;
 double FSlateApplication::FixedDeltaTime = 1 / 60.0;
 std::atomic<bool> FSlateApplication::bIsUsingHighPrecisionMouseModeThreadSafe = false;
+std::atomic<bool> FSlateApplication::bGameDeviceInputAllowedThreadSafe = false;
 
 FSlateApplication::FSlateApplication()
 	: bAppIsActive(true)
@@ -1652,6 +1656,7 @@ void FSlateApplication::PollGameDeviceState()
 	// Draining after the poll is what gets that input to PlayerInput this frame; draining first would
 	// strand it until TickPlatform, after the world tick — one frame late.
 	const bool bShouldPollDeviceState = ActiveModalWindows.Num() == 0 && !GIntraFrameDebuggingGameThread && (!bRequireFocusForGamepadInput || IsActive());
+	bGameDeviceInputAllowedThreadSafe.store(bShouldPollDeviceState, std::memory_order_relaxed);
 
 	if (bShouldPollDeviceState)
 	{
@@ -1915,6 +1920,7 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 			// keeps polling regardless; discard the Game-channel backlog so it can't burst-dispatch into
 			// Slate when the modal closes / debugging ends. On a normal frame PollGameDeviceState owns the
 			// Game queue, so we leave it alone here.
+			bGameDeviceInputAllowedThreadSafe.store(false, std::memory_order_relaxed);
 			PlatformApplication->DiscardGameInputEvents();
 		}
 	}
@@ -2779,6 +2785,9 @@ void FSlateApplication::ExternalModalStart()
 				CurrentWindow->EnableWindow( false );
 			}
 		}
+
+		// The dialog of the operating system holds the game thread, thus no poll closes the gamepad gate.
+		bGameDeviceInputAllowedThreadSafe.store(false, std::memory_order_relaxed);
 	}
 }
 
