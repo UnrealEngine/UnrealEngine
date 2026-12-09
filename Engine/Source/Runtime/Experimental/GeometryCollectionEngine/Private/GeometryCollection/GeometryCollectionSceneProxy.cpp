@@ -160,47 +160,129 @@ static void UpdateLooseParameter(
 	RHICmdList.UpdateUniformBuffer(VertexFactory.LooseParameterUniformBuffer, &LooseParameters);
 }
 
-FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCollectionComponent* Component, bool bInIsNanite)
+FGeometryCollectionSceneProxyDesc::FGeometryCollectionSceneProxyDesc() = default;
+
+FGeometryCollectionSceneProxyDesc::FGeometryCollectionSceneProxyDesc(const UGeometryCollectionComponent* InComponent)
+	: FGeometryCollectionSceneProxyDesc()
+{
+	InitializeFromGeometryCollectionComponent(InComponent);
+}
+
+FGeometryCollectionSceneProxyDesc::~FGeometryCollectionSceneProxyDesc() = default;
+
+void FGeometryCollectionSceneProxyDesc::InitializeFromGeometryCollectionComponent(const UGeometryCollectionComponent* InComponent)
+{
+	check(InComponent);
+
+	InitializeFromPrimitiveComponent(InComponent);
+
+	RestCollection = InComponent->GetRestCollection();
+
+	// UGeometryCollectionComponent::GetMaterial returns an override material for any index OverrideMaterials holds,
+	// even past the rest collection slots, so keep those too: the Nanite proxy looks materials up by section material ID.
+	NumMaterials = InComponent->GetNumMaterials();
+	const int32 NumMaterialEntries = FMath::Max(NumMaterials, InComponent->OverrideMaterials.Num());
+	Materials.Reset(NumMaterialEntries);
+	for (int32 MaterialIndex = 0; MaterialIndex < NumMaterialEntries; ++MaterialIndex)
+	{
+		Materials.Add(InComponent->GetMaterial(MaterialIndex));
+	}
+
+	MaterialRelevance = InComponent->GetMaterialRelevance(GetScene()->GetShaderPlatform());
+	CollisionResponse = InComponent->GetCollisionResponseToChannels();
+	WireframeColor = InComponent->GetWireframeColorForSceneProxy();
+	RenderMatrix = InComponent->GetRenderMatrix();
+
+	bEnableBoneSelection = InComponent->GetEnableBoneSelection();
+
+#if GEOMETRYCOLLECTION_EDITOR_SELECTION
+	bIsTransformSelectionMode = InComponent->GetIsTransformSelectionMode();
+#endif
+
+#if WITH_EDITOR
+	bShowBoneColors = InComponent->GetShowBoneColors();
+	bSuppressSelectionMaterial = InComponent->GetSuppressSelectionMaterial();
+
+	BoneColors.Reset();
+	if ((bShowBoneColors || bEnableBoneSelection) && RestCollection)
+	{
+		InComponent->GetBoneColors(BoneColors);
+	}
+#endif
+}
+
+UMaterialInterface* FGeometryCollectionSceneProxyDesc::GetMaterial(int32 MaterialIndex) const
+{
+	return Materials.IsValidIndex(MaterialIndex) ? Materials[MaterialIndex] : nullptr;
+}
+
+void FGeometryCollectionSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
+{
+	if (Cast<UPrimitiveComponent>(Component))
+	{
+		FPrimitiveSceneProxyDesc::GetUsedMaterials(OutMaterials, bGetDebugMaterials);
+		return;
+	}
+
+	for (UMaterialInterface* Material : Materials)
+	{
+		if (Material)
+		{
+			OutMaterials.Add(Material);
+		}
+	}
+
+	if (RestCollection)
+	{
+		if (UMaterialInterface* BoneSelectedMaterial = UGeometryCollection::GetBoneSelectedMaterial())
+		{
+			OutMaterials.Add(BoneSelectedMaterial);
+		}
+	}
+}
+
+FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(const FGeometryCollectionSceneProxyDesc& InDesc, bool bInIsNanite)
 	: bIsNanite(bInIsNanite)
-	, FeatureLevel(Component->GetScene()->GetFeatureLevel())
-	, MeshResource(Component->GetRestCollection()->RenderData->MeshResource)
-	, MaterialRelevance(Component->GetMaterialRelevance(Component->GetScene()->GetShaderPlatform()))
+	, FeatureLevel(InDesc.GetScene()->GetFeatureLevel())
+	, MeshResource(InDesc.RestCollection->RenderData->MeshResource)
+	, MaterialRelevance(InDesc.MaterialRelevance)
 	, VertexFactory(FeatureLevel)
-	, bUseShaderBoneTransform(VertexFactory.UseShaderBoneTransform(Component->GetScene()->GetShaderPlatform()))
+	, bUseShaderBoneTransform(VertexFactory.UseShaderBoneTransform(InDesc.GetScene()->GetShaderPlatform()))
 	, bSupportsTripleBufferVertexUpload(GRHISupportsMapWriteNoOverwrite)
 #if RHI_RAYTRACING
-	, bHasRayTracingRepresentation(GRayTracingGeometryCollection && IsRayTracingEnabled() && Component->GetRestCollection()->bSupportRayTracing && Component->GetRestCollection()->RenderData->MeshDescription.NumVertices > 0)
-	, RayTracingResources(Component->GetRestCollection()->RenderData->RayTracingResource)
+	, bHasRayTracingRepresentation(GRayTracingGeometryCollection && IsRayTracingEnabled() && InDesc.RestCollection->bSupportRayTracing && InDesc.RestCollection->RenderData->MeshDescription.NumVertices > 0)
+	, RayTracingResources(InDesc.RestCollection->RenderData->RayTracingResource)
 #endif
 {
 	if (!bIsNanite || bHasRayTracingRepresentation)
 	{
-		MeshDescription = Component->GetRestCollection()->RenderData->MeshDescription; // TODO: use const-reference instead?
+		MeshDescription = InDesc.RestCollection->RenderData->MeshDescription; // TODO: use const-reference instead?
 
-		const TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe> Collection = Component->GetRestCollection()->GetGeometryCollection();
+		const TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe> Collection = InDesc.RestCollection->GetGeometryCollection();
 
 		NumTransforms = Collection ? Collection->NumElements(FTransformCollection::TransformGroup) : 0;
 
 		Materials.Empty();
-		const int32 NumMaterials = Component->GetNumMaterials();
+		const int32 NumMaterials = InDesc.NumMaterials;
 		for (int MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
 		{
-			Materials.Push(Component->GetMaterial(MaterialIndex));
+			Materials.Push(InDesc.GetMaterial(MaterialIndex));
 
 			if (Materials[MaterialIndex] == nullptr || !Materials[MaterialIndex]->CheckMaterialUsage_Concurrent(MATUSAGE_GeometryCollections))
 			{
 				Materials[MaterialIndex] = UMaterial::GetDefaultMaterial(MD_Surface);
 			}
-			else if (Component->GetPSOPrecacheComponentData().UsePSOPrecacheFallbackMaterial())
+			else if (InDesc.UsePSOPrecacheFallbackMaterial())
 			{
 				Materials[MaterialIndex] = UPSOPrecacheSettingsManager::GetFallbackMaterial() ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 			}
 		}
 	}
 
-	PreSkinnedBounds = Component->GetRestCollection()->RenderData->PreSkinnedBounds;
+	PreSkinnedBounds = InDesc.RestCollection->RenderData->PreSkinnedBounds;
 
-	DynamicData = Component->InitDynamicData(true);
+	// Ownership of the initial dynamic data moves from the desc to the proxy; it is released in the destructor.
+	DynamicData = InDesc.DynamicData;
 }
 
 FGeometryCollectionSceneProxyBase::~FGeometryCollectionSceneProxyBase()
@@ -809,38 +891,38 @@ uint32 FGeometryCollectionSceneProxyBase::GetAllocatedSize() const
 		;
 }
 
-FGeometryCollectionSceneProxy::FGeometryCollectionSceneProxy(UGeometryCollectionComponent* Component)
-	: FPrimitiveSceneProxy(Component)
-	, FGeometryCollectionSceneProxyBase(Component, false)
+FGeometryCollectionSceneProxy::FGeometryCollectionSceneProxy(const FGeometryCollectionSceneProxyDesc& InDesc)
+	: FPrimitiveSceneProxy(InDesc)
+	, FGeometryCollectionSceneProxyBase(InDesc, false)
 #if WITH_EDITOR
-	, bShowBoneColors(Component->GetShowBoneColors())
-	, bSuppressSelectionMaterial(Component->GetSuppressSelectionMaterial())
+	, bShowBoneColors(InDesc.bShowBoneColors)
+	, bSuppressSelectionMaterial(InDesc.bSuppressSelectionMaterial)
 	, VertexFactoryDebugColor(GetScene().GetFeatureLevel())
 #endif
 {
-	if (Component->GetRestCollection())
+	if (InDesc.RestCollection)
 	{
-		GeometryCollection = Component->GetRestCollection()->GetGeometryCollection();
+		GeometryCollection = InDesc.RestCollection->GetGeometryCollection();
 	}
 
 	EnableGPUSceneSupportFlags();
 
 #if GEOMETRYCOLLECTION_EDITOR_SELECTION
 	// Render by SubSection if we are in the rigid body picker.
-	bUsesSubSections = Component->GetIsTransformSelectionMode() && MeshDescription.SubSections.Num();
+	bUsesSubSections = InDesc.bIsTransformSelectionMode && MeshDescription.SubSections.Num();
 	// Enable bone hit selection proxies if we are in the rigid body picker or in the fracture modes.
-	bEnableBoneSelection = Component->GetEnableBoneSelection();
+	bEnableBoneSelection = InDesc.bEnableBoneSelection;
 #endif
 
 #if WITH_EDITOR
 	if (bShowBoneColors || bEnableBoneSelection)
 	{
-		Component->GetBoneColors(BoneColors);
+		BoneColors = InDesc.BoneColors;
 		ColorVertexBuffer.InitFromColorArray(BoneColors);
 
-		if (Component->GetRestCollection())
+		if (InDesc.RestCollection)
 		{
-			BoneSelectedMaterial = Component->GetRestCollection()->GetBoneSelectedMaterial();
+			BoneSelectedMaterial = InDesc.RestCollection->GetBoneSelectedMaterial();
 		}
 		if (BoneSelectedMaterial && !BoneSelectedMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_GeometryCollections))
 		{
@@ -863,8 +945,8 @@ FGeometryCollectionSceneProxy::FGeometryCollectionSceneProxy(UGeometryCollection
 	// rendering become a problem. One solution could be to use internal solver sleeping state to drive motion blur.
 	bAlwaysHasVelocity = true;
 
-	SetWireframeColor(Component->GetWireframeColorForSceneProxy());
-	CollisionResponse = Component->GetCollisionResponseToChannels();
+	SetWireframeColor(InDesc.WireframeColor);
+	CollisionResponse = InDesc.CollisionResponse;
 }
 
 FGeometryCollectionSceneProxy::~FGeometryCollectionSceneProxy()
@@ -1289,10 +1371,10 @@ uint32 FGeometryCollectionSceneProxy::GetAllocatedSize() const
 }
 
 
-FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeometryCollectionComponent* Component)
-: Nanite::FSceneProxyBase(Component)
-, FGeometryCollectionSceneProxyBase(Component, true)
-, GeometryCollection(Component->GetRestCollection())
+FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(const FGeometryCollectionSceneProxyDesc& InDesc)
+: Nanite::FSceneProxyBase(InDesc)
+, FGeometryCollectionSceneProxyBase(InDesc, true)
+, GeometryCollection(InDesc.RestCollection)
 , bRequiresGPUSceneUpdate(false)
 , bEnableBoneSelection(false)
 {
@@ -1302,7 +1384,7 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 	checkSlow(GeometryCollection->HasNaniteData());
 
 #if GEOMETRYCOLLECTION_EDITOR_SELECTION
-	bEnableBoneSelection = Component->GetEnableBoneSelection();
+	bEnableBoneSelection = InDesc.bEnableBoneSelection;
 #endif
 
 	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
@@ -1345,7 +1427,7 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 		// Keep track of highest observed material index.
 		MaterialMaxIndex = FMath::Max(MeshSection.MaterialID, MaterialMaxIndex);
 
-		UMaterialInterface* MaterialInterface = bValidMeshSection ? Component->GetMaterial(MeshSection.MaterialID) : nullptr;
+		UMaterialInterface* MaterialInterface = bValidMeshSection ? InDesc.GetMaterial(MeshSection.MaterialID) : nullptr;
 
 		// TODO: PROG_RASTER (Implement programmable raster support)
 		const bool bInvalidMaterial = !MaterialInterface || !IsOpaqueOrMaskedBlendMode(*MaterialInterface) || MaterialInterface->GetShadingModels().HasShadingModel(MSM_SingleLayerWater);
@@ -1369,7 +1451,7 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 			// force default material 
 			MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
 		}		
-		else if (Component->GetPSOPrecacheComponentData().UsePSOPrecacheFallbackMaterial())
+		else if (InDesc.UsePSOPrecacheFallbackMaterial())
 		{
 			MaterialInterface = UPSOPrecacheSettingsManager::GetFallbackMaterial() ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 		}
@@ -1431,26 +1513,22 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 		}
 	}
 
-	SetWireframeColor(Component->GetWireframeColorForSceneProxy());
+	SetWireframeColor(InDesc.WireframeColor);
 
 #if GEOMETRYCOLLECTION_EDITOR_SELECTION
 	if (bEnableBoneSelection)
 	{
 		HitProxyMode = EHitProxyMode::PerInstance;
 	}
-	else if (Component->GetOwner())
+	else if (InDesc.GetOwner())
 	{
 		HitProxyMode = Nanite::FSceneProxyBase::EHitProxyMode::MaterialSection;
 	}
 #endif
 
-	// Initialize to rest transforms.
-	TArray<FMatrix44f> RestTransforms;
-	Component->GetRestTransforms(RestTransforms);
+	CollisionResponse = InDesc.CollisionResponse;
 
-	CollisionResponse = Component->GetCollisionResponseToChannels();
-
-	UpdateInstanceSceneDataBuffers(Component->GetRenderMatrix());
+	UpdateInstanceSceneDataBuffers(InDesc.RenderMatrix);
 
 #if RHI_RAYTRACING
 	if (HasRayTracingRepresentation())

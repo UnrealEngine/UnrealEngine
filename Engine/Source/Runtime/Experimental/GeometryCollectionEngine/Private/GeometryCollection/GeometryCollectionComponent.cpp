@@ -36,6 +36,7 @@
 #include "GeometryCollection/GeometryCollectionProximityUtility.h"
 #include "GeometryCollection/GeometryCollectionSQAccelerator.h"
 #include "GeometryCollection/GeometryCollectionSceneProxy.h"
+#include "GeometryCollection/GeometryCollectionSceneProxyDesc.h"
 #include "GeometryCollection/GeometryCollectionUtility.h"
 #include "ISMPool/ISMPoolActor.h"
 #include "ISMPool/ISMPoolComponent.h"
@@ -1171,16 +1172,25 @@ FPrimitiveSceneProxy* UGeometryCollectionComponent::CreateSceneProxy()
 			return nullptr;
 		}
 
-		if (UseNanite(GetScene()->GetShaderPlatform()) &&
+		const bool bCreateNaniteProxy = UseNanite(GetScene()->GetShaderPlatform()) &&
 			RestCollection->EnableNanite &&
 			RestCollection->HasNaniteData() &&
-			GGeometryCollectionNanite != 0)
+			GGeometryCollectionNanite != 0;
+
+		if (bCreateNaniteProxy || RestCollection->HasMeshData())
 		{
-			LocalSceneProxy = new FNaniteGeometryCollectionSceneProxy(this);
-		}
-		else if (RestCollection->HasMeshData())
-		{
-			LocalSceneProxy = new FGeometryCollectionSceneProxy(this);
+			FGeometryCollectionSceneProxyDesc ProxyDesc(this);
+			// Allocated only when a proxy is built: the proxy takes ownership.
+			ProxyDesc.DynamicData = InitDynamicData(true);
+
+			if (bCreateNaniteProxy)
+			{
+				LocalSceneProxy = new FNaniteGeometryCollectionSceneProxy(ProxyDesc);
+			}
+			else
+			{
+				LocalSceneProxy = new FGeometryCollectionSceneProxy(ProxyDesc);
+			}
 		}
 	}
 

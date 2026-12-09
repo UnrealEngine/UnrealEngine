@@ -16,6 +16,7 @@
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/GeometryCollectionRenderData.h"
 #include "GeometryCollection/GeometryCollectionHitProxy.h"
+#include "GeometryCollection/GeometryCollectionSceneProxyDesc.h"
 #include "InstanceDataSceneProxy.h"
 
 class UGeometryCollection;
@@ -136,7 +137,7 @@ private:
 class FGeometryCollectionSceneProxyBase
 {
 protected:
-	FGeometryCollectionSceneProxyBase(UGeometryCollectionComponent* Component, bool bInIsNanite);
+	FGeometryCollectionSceneProxyBase(const FGeometryCollectionSceneProxyDesc& InDesc, bool bInIsNanite);
 	virtual ~FGeometryCollectionSceneProxyBase();
 
 	void CreateRenderThreadResources(FRHICommandListBase& RHICmdList);
@@ -294,7 +295,7 @@ class FGeometryCollectionSceneProxy final : public FPrimitiveSceneProxy, private
 #endif
 
 public:
-	FGeometryCollectionSceneProxy(UGeometryCollectionComponent* Component);
+	FGeometryCollectionSceneProxy(const FGeometryCollectionSceneProxyDesc& InDesc);
 	virtual ~FGeometryCollectionSceneProxy();
 
 	/** Called on render thread to setup dynamic geometry for rendering */
@@ -344,7 +345,7 @@ class FNaniteGeometryCollectionSceneProxy : public Nanite::FSceneProxyBase, priv
 public:
 	using Super = Nanite::FSceneProxyBase;
 	
-	FNaniteGeometryCollectionSceneProxy(UGeometryCollectionComponent* Component);
+	FNaniteGeometryCollectionSceneProxy(const FGeometryCollectionSceneProxyDesc& InDesc);
 	virtual ~FNaniteGeometryCollectionSceneProxy();
 
 public:
