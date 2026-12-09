@@ -81,9 +81,8 @@ TRACE_DECLARE_INT_COUNTER(ZenShaderRetireSucceeded, TEXT("Cook/ZenShaders/Retire
 TRACE_DECLARE_INT_COUNTER(ZenShaderRetireFailed, TEXT("Cook/ZenShaders/RetireFailed"));
 TRACE_DECLARE_INT_COUNTER(ZenShaderLastFullSnapshotBytes, TEXT("Cook/ZenShaders/LastFullSnapshotBytes"));
 TRACE_DECLARE_INT_COUNTER(ZenShaderLastCommittedSnapshotBytes, TEXT("Cook/ZenShaders/LastCommittedSnapshotBytes"));
-TRACE_DECLARE_INT_COUNTER(ZenShaderEmptyDescriptionsResolvedLocally, TEXT("Cook/ZenShaders/EmptyDescriptionsResolvedLocally"));
-TRACE_DECLARE_INT_COUNTER(ZenShaderEmptyDescriptionsReused, TEXT("Cook/ZenShaders/EmptyDescriptionsReused"));
-TRACE_DECLARE_INT_COUNTER(ZenShaderNonEmptyDescriptionsReused, TEXT("Cook/ZenShaders/NonEmptyDescriptionsReused"));
+TRACE_DECLARE_INT_COUNTER(ZenShaderPackagesWithoutDescription, TEXT("Cook/ZenShaders/PackagesWithoutDescription"));
+TRACE_DECLARE_INT_COUNTER(ZenShaderDescriptionsReused, TEXT("Cook/ZenShaders/DescriptionsReused"));
 TRACE_DECLARE_INT_COUNTER(ZenShaderAvailableDescriptionHashMismatches, TEXT("Cook/ZenShaders/AvailableDescriptionHashMismatches"));
 TRACE_DECLARE_INT_COUNTER(ZenShaderSelectionEntries, TEXT("Cook/ZenShaders/SelectionEntries"));
 TRACE_DECLARE_INT_COUNTER(ZenShaderDescriptionsQueuedForFetch, TEXT("Cook/ZenShaders/DescriptionsQueuedForFetch"));
@@ -204,7 +203,6 @@ struct FZenShaderCookState
 		FCbObject PublishedSnapshot;
 		TMap<FString, TMap<FName, FIoHash>> PublishedConsumed;
 		TSet<FName> PackagesWithShaderMaps;
-		int32 NumPublishedEmptyDescriptionCandidates = 0;
 		TMap<FString, TArray<FShaderLibraryPublishedInput>> PrimedInputs;
 		struct FAvailableDescription
 		{
@@ -212,8 +210,6 @@ struct FZenShaderCookState
 			FShaderLibraryCaptureOutput Capture;
 		};
 		TMap<FName, FAvailableDescription> AvailableDescriptions;
-		// Empty bodies have already been parsed and identity-checked during early validation.
-		TMap<FName, FIoHash> AvailableEmptyDescriptions;
 		TMap<FName, FShaderLibraryCaptureOutput> CommittedDescriptions;
 		TMap<FName, FIoHash> CommittedDescriptionHashes;
 		bool bCommittedDescriptionsLoaded = false;
@@ -356,6 +352,31 @@ static FCbObject SerializeShaderLibraryDescription(FShaderLibraryCaptureOutput&&
 	return Writer.Save().AsObject();
 }
 
+/**
+ * The identity committed by a package that saved no shader maps. Such a package has no description: its op
+ * has no description field and nothing is stored for it. The same for every package. It tells an accepted
+ * save without shader maps from a save that was not accepted, and is never published.
+ */
+static const FIoHash& GetNoShaderLibraryDescriptionHash()
+{
+	static const ANSICHAR Tag[] = "meta.shaderlibrary.description: no shader maps";
+	static const FIoHash NoDescriptionHash = FIoHash::HashBuffer(Tag, sizeof(Tag) - 1);
+	return NoDescriptionHash;
+}
+
+/**
+ * The identity a package op commits under the description key: the hash of its description, or the
+ * no-description identity when it has no such field. Zero for a field that is not a description attachment.
+ */
+static FIoHash GetCommittedShaderLibraryDescriptionHash(FCbFieldView Field)
+{
+	if (!Field.HasValue())
+	{
+		return GetNoShaderLibraryDescriptionHash();
+	}
+	return Field.AsAttachment();
+}
+
 static bool ParseShaderLibraryDescription(FCbObjectView Description, FShaderLibraryCaptureOutput& OutCapture)
 {
 	OutCapture = FShaderLibraryCaptureOutput();
@@ -475,10 +496,9 @@ static bool TryGetPublishedShaderLibraryOps(TConstArrayView<TIoStatusOr<FCbObjec
 }
 
 static void CollectPublishedShaderPackagePresence(FZenShaderCookState::FTarget& State,
-	TConstArrayView<FPackageStoreEntryResource> Entries, TConstArrayView<IPackageStoreWriter::FOplogCookInfo> CookInfos)
+	TConstArrayView<FPackageStoreEntryResource> Entries)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ZenShaders::CollectPublishedPackageMapPresence);
-	check(Entries.Num() == CookInfos.Num());
 	int32 NumPackagesWithShaderMaps = 0;
 	for (const FPackageStoreEntryResource& Entry : Entries)
 	{
@@ -486,19 +506,11 @@ static void CollectPublishedShaderPackagePresence(FZenShaderCookState::FTarget& 
 	}
 	State.PackagesWithShaderMaps.Reset();
 	State.PackagesWithShaderMaps.Reserve(NumPackagesWithShaderMaps);
-	State.NumPublishedEmptyDescriptionCandidates = 0;
-	for (int32 Index = 0; Index < Entries.Num(); ++Index)
+	for (const FPackageStoreEntryResource& Entry : Entries)
 	{
-		const FPackageStoreEntryResource& Entry = Entries[Index];
 		if (!Entry.ShaderMapHashes.IsEmpty())
 		{
 			State.PackagesWithShaderMaps.Add(Entry.PackageName);
-		}
-		else if (CookInfos[Index].Attachments.ContainsByPredicate([](const IPackageStoreWriter::FOplogCookInfo::FAttachment& Attachment)
-			{ return FUtf8StringView(Attachment.Key).Equals(ShaderLibraryDescriptionAttachmentKey, ESearchCase::IgnoreCase); }))
-		{
-			// A capacity hint only; early validation still reads and proves the description.
-			++State.NumPublishedEmptyDescriptionCandidates;
 		}
 	}
 }
@@ -691,12 +703,9 @@ static bool LoadCommittedShaderDescriptions(FZenShaderCookState::FTarget& State,
 	State.CommittedDescriptionHashes.Reset();
 	State.CommittedDescriptionHashes.Reserve(State.PackageReferences.Num());
 	TMap<FIoHash, FName> PackagesByHash;
-	// Empty candidates share serialization with saved descriptions, but need no owning object.
-	FCbWriter EmptyDescriptionWriter;
-	TArray<uint8> EmptyDescriptionBytes;
-	[[maybe_unused]] int64 EmptyDescriptionsResolvedLocally = 0;
-	[[maybe_unused]] int64 EmptyDescriptionsReused = 0;
-	[[maybe_unused]] int64 NonEmptyDescriptionsReused = 0;
+	const FIoHash& NoDescriptionHash = GetNoShaderLibraryDescriptionHash();
+	[[maybe_unused]] int64 PackagesWithoutDescription = 0;
+	[[maybe_unused]] int64 DescriptionsReused = 0;
 	[[maybe_unused]] int64 AvailableDescriptionHashMismatches = 0;
 	[[maybe_unused]] int64 SelectionEntries = 0;
 	{
@@ -719,7 +728,7 @@ static bool LoadCommittedShaderDescriptions(FZenShaderCookState::FTarget& State,
 			{
 				continue;
 			}
-			const FIoHash Hash = Entry[ShaderLibraryDescriptionAttachmentKey].AsAttachment();
+			const FIoHash Hash = GetCommittedShaderLibraryDescriptionHash(Entry[ShaderLibraryDescriptionAttachmentKey]);
 			if (Reference->Type == EPackageReferenceType::Unreferenced)
 			{
 				// Retained inputs need only their committed identity, not another description read.
@@ -742,31 +751,18 @@ static bool LoadCommittedShaderDescriptions(FZenShaderCookState::FTarget& State,
 			{
 				if (Reference->bCurrent)
 				{
-					OutError = FString::Printf(TEXT("Current package %ls has no committed shader description"),
+					OutError = FString::Printf(TEXT("Current package %ls has an invalid committed shader description"),
 						*PackageName.ToString());
 					return false;
 				}
 				continue;
 			}
-			if (const FIoHash* AvailableEmpty = State.AvailableEmptyDescriptions.Find(PackageName);
-				AvailableEmpty && *AvailableEmpty == Hash)
+			if (Hash == NoDescriptionHash)
 			{
+				// The package committed no shader maps, so there is no description to read.
+				// Retain only its identity; previous contributors are handled without a capture below.
 				State.CommittedDescriptionHashes.Add(PackageName, Hash);
-				++EmptyDescriptionsReused;
-				continue;
-			}
-			// The committed hash can prove the complete empty description without a CAS read.
-			// Retain only its identity; previous contributors are handled without a capture below.
-			FShaderLibraryCaptureOutput EmptyDescription;
-			// Only the candidate needs original spelling; bookkeeping retains the normalized op key.
-			EmptyDescription.PackageName = ReferencePair.Key;
-			EmptyDescriptionWriter.Reset();
-			WriteShaderLibraryDescription(EmptyDescriptionWriter, EmptyDescription);
-			EmptyDescriptionBytes.SetNumUninitialized(static_cast<int32>(EmptyDescriptionWriter.GetSaveSize()), EAllowShrinking::No);
-			if (EmptyDescriptionWriter.Save(MakeMemoryView(EmptyDescriptionBytes)).AsObjectView().GetHash() == Hash)
-			{
-				State.CommittedDescriptionHashes.Add(PackageName, Hash);
-				++EmptyDescriptionsResolvedLocally;
+				++PackagesWithoutDescription;
 				continue;
 			}
 			if (FZenShaderCookState::FTarget::FAvailableDescription* Available = State.AvailableDescriptions.Find(PackageName))
@@ -777,7 +773,7 @@ static bool LoadCommittedShaderDescriptions(FZenShaderCookState::FTarget& State,
 					State.CommittedDescriptionHashes.Add(PackageName, Hash);
 					State.CommittedDescriptions.Add(PackageName, MoveTemp(Available->Capture));
 					State.AvailableDescriptions.Remove(PackageName);
-					++NonEmptyDescriptionsReused;
+					++DescriptionsReused;
 					continue;
 				}
 				AvailableDescriptionHashMismatches += Available->Hash != Hash;
@@ -816,11 +812,10 @@ static bool LoadCommittedShaderDescriptions(FZenShaderCookState::FTarget& State,
 	State.CommittedDescriptions.Reserve(State.CommittedDescriptions.Num() + PackagesByHash.Num());
 	TArray<FIoHash> Hashes;
 	PackagesByHash.GetKeys(Hashes);
-	TRACE_COUNTER_ADD(ZenShaderNonEmptyDescriptionsReused, NonEmptyDescriptionsReused);
+	TRACE_COUNTER_ADD(ZenShaderDescriptionsReused, DescriptionsReused);
 	TRACE_COUNTER_ADD(ZenShaderAvailableDescriptionHashMismatches, AvailableDescriptionHashMismatches);
 	TRACE_COUNTER_ADD(ZenShaderSelectionEntries, SelectionEntries);
-	TRACE_COUNTER_ADD(ZenShaderEmptyDescriptionsResolvedLocally, EmptyDescriptionsResolvedLocally);
-	TRACE_COUNTER_ADD(ZenShaderEmptyDescriptionsReused, EmptyDescriptionsReused);
+	TRACE_COUNTER_ADD(ZenShaderPackagesWithoutDescription, PackagesWithoutDescription);
 	TRACE_COUNTER_ADD(ZenShaderDescriptionsQueuedForFetch, Hashes.Num());
 	constexpr int32 BatchSize = 128;
 	for (int32 StartIndex = 0; StartIndex < Hashes.Num(); StartIndex += BatchSize)
@@ -859,7 +854,6 @@ static bool LoadCommittedShaderDescriptions(FZenShaderCookState::FTarget& State,
 			return false;
 		}
 	}
-	State.AvailableEmptyDescriptions.Empty();
 	State.bCommittedDescriptionsLoaded = true;
 	return true;
 }
@@ -958,9 +952,13 @@ static bool ResolveShaderLibraryMembership(FZenShaderCookState::FTarget& State,
 						*Pair.Key.ToString());
 					return false;
 				}
-				// Include changed-to-empty and other-library replacements using the committed op's spelling.
+				// Include other-library replacements using the committed op's spelling. A package that no longer
+				// has shader maps has no description to consume, and leaves the records.
 				const auto& Committed = State.CommittedDescriptionHashes.Get(CommittedId);
-				ConsumedPackageRecords.Add(Committed.Key, Committed.Value);
+				if (Committed.Value != GetNoShaderLibraryDescriptionHash())
+				{
+					ConsumedPackageRecords.Add(Committed.Key, Committed.Value);
+				}
 			}
 		}
 	}
@@ -1174,7 +1172,9 @@ FConfigFile FShaderLibraryCookArtifact::CalculateCurrentSettings(ICookInfo& Cook
 	const bool bZen = bEnabled && FShaderCooker::Get(Cooker).IsUsingZenShaderOutput();
 	Settings.SetString(TEXT("ShaderLibraryOutput"), TEXT("Mode"),
 		bEnabled ? (bZen ? TEXT("ZenChunks") : TEXT("Ordinary")) : TEXT("Disabled"));
-	Settings.SetString(TEXT("ShaderLibraryOutput"), TEXT("Schema"), bZen ? TEXT("ZLH5") : TEXT(""));
+	// The runtime header format, then the revision of what package ops commit for it. A cook of another schema
+	// is recooked in full, so one store never mixes the two. Revision 1: no description without shader maps.
+	Settings.SetString(TEXT("ShaderLibraryOutput"), TEXT("Schema"), bZen ? TEXT("ZLH5.1") : TEXT(""));
 	TArray<FName> Formats;
 	if (bEnabled)
 	{
@@ -1660,13 +1660,12 @@ void UE::Cook::FShaderCooker::PrimeZenShaderIncrementalState(FBeginCookContext& 
 		else
 		{
 			Writer->GetEntries([&](TArrayView<const FPackageStoreEntryResource> Entries,
-				TArrayView<const IPackageStoreWriter::FOplogCookInfo> CookInfos)
+				TArrayView<const IPackageStoreWriter::FOplogCookInfo> /*CookInfos*/)
 			{
-				CollectPublishedShaderPackagePresence(State, Entries, CookInfos);
+				CollectPublishedShaderPackagePresence(State, Entries);
 			});
 			State.PrimedInputs.Add(LibraryName, MoveTemp(Inputs));
-			// Capacity hints only; early validation still proves package identity and emptiness.
-			State.AvailableEmptyDescriptions.Reserve(State.NumPublishedEmptyDescriptionCandidates);
+			// A capacity hint only; early validation still proves package identity.
 			State.AvailableDescriptions.Reserve(State.PackagesWithShaderMaps.Num());
 		}
 		// Primed inputs and selected ops own their data. Final selection reads a fresh post-commit snapshot.
@@ -1696,11 +1695,12 @@ bool UE::Cook::FShaderCooker::IsZenShaderDescriptionReusable(const ITargetPlatfo
 		{
 			if (Pair.Value.Contains(PackageName)) { return false; }
 		}
-		return true; // Unchanged shader-free packages from ordinary output need no Zen description.
+		return true; // A package that saved no shader maps commits no description.
 	}
 	FShaderLibraryCaptureOutput Captured;
+	// A description always has shader maps: a save without any commits none.
 	if (!ParseShaderLibraryDescription(Description->AsView(), Captured)
-		|| Captured.PackageName != PackageName)
+		|| Captured.PackageName != PackageName || Captured.Maps.IsEmpty())
 	{
 		return false;
 	}
@@ -1720,18 +1720,11 @@ bool UE::Cook::FShaderCooker::IsZenShaderDescriptionReusable(const ITargetPlatfo
 		{
 			if (*PriorHash != RecordHash)
 			{
-				return false; // Includes a changed-to-empty replacement.
+				return false; // Another library consumed a different description of this package.
 			}
 		}
 	}
-	if (!Captured.Maps.IsEmpty())
-	{
-		State->AvailableDescriptions.Add(PackageName, {RecordHash, MoveTemp(Captured)});
-	}
-	else
-	{
-		State->AvailableEmptyDescriptions.Add(PackageName, RecordHash);
-	}
+	State->AvailableDescriptions.Add(PackageName, {RecordHash, MoveTemp(Captured)});
 	return true;
 }
 
@@ -2587,15 +2580,25 @@ void FShaderCooker::EndPackageSave(FCookPackageSave& Save)
 		if (IsUsingZenShaderOutput())
 		{
 			RemoveShaderLibraryDescription(Save.Attachments);
-			Save.Attachments.Add({ FName(ShaderLibraryDescriptionAttachmentKey),
-				SerializeShaderLibraryDescription(MoveTemp(Capture)), Artifact::Attachment });
+			// A package without shader maps commits no description.
+			if (!Capture.Maps.IsEmpty())
+			{
+				Save.Attachments.Add({ FName(ShaderLibraryDescriptionAttachmentKey),
+					SerializeShaderLibraryDescription(MoveTemp(Capture)), Artifact::Attachment });
+			}
 		}
+	}
+	else if (IsUsingZenShaderOutput())
+	{
+		// The save has no capture to commit. Set hashes are what tells ValidatePackageSave and
+		// CommitPackageSave that a capture was taken: one without shader maps leaves no description.
+		Save.ShaderMapHashes.Reset();
 	}
 }
 
 bool FShaderCooker::ValidatePackageSave(const FCookPackageSave& Save)
 {
-	if (!IsUsingZenShaderOutput() || FindShaderLibraryDescription(Save.Attachments))
+	if (!IsUsingZenShaderOutput() || Save.ShaderMapHashes.IsSet())
 	{
 		return true;
 	}
@@ -2621,10 +2624,8 @@ void FShaderCooker::CommitPackageSave(FCookPackageSave& Save, bool bSuccessful)
 	}
 	else if (bRecorded)
 	{
-		if (const FCbObject* Description = FindShaderLibraryDescription(Save.Attachments))
-		{
-			Expected = Description->GetHash();
-		}
+		const FCbObject* Description = FindShaderLibraryDescription(Save.Attachments);
+		Expected = Description ? Description->GetHash() : GetNoShaderLibraryDescriptionHash();
 	}
 	RecordShaderLibrarySaveResult(ShaderState, Save.PackageName, Expected,
 		bSuccessful && Save.ShaderMapHashes.IsSet() && !bRecorded);
@@ -2725,18 +2726,22 @@ static bool TestShaderCookDescription(FAutomationTestBase& Test)
 		Test.TestTrue(TEXT("Byte-only edit retains its exact selected RawHash"),
 			ParsedChangedRaw.Maps[1].Shaders[0].RawHash == ChangedRaw.Maps[1].Shaders[0].RawHash);
 	}
-	FShaderLibraryCaptureOutput ChangedToEmpty;
-	ChangedToEmpty.PackageName = Captured.PackageName;
-	const FCbObject EmptyDescription = UE::Cook::SerializeShaderLibraryDescription(MoveTemp(ChangedToEmpty));
-	Test.TestTrue(TEXT("Accepted empty description is distinct from prior populated input"),
-		EmptyDescription.GetHash() != Encoded.GetHash());
-	FShaderLibraryCaptureOutput ParsedEmpty;
-	if (Test.TestTrue(TEXT("Explicitly empty description parses"),
-		UE::Cook::ParseShaderLibraryDescription(EmptyDescription, ParsedEmpty)))
+	const FIoHash NoDescriptionHash = UE::Cook::GetNoShaderLibraryDescriptionHash();
+	Test.TestTrue(TEXT("No-description identity is distinct from a description's"),
+		!NoDescriptionHash.IsZero() && NoDescriptionHash != Encoded.GetHash());
 	{
-		Test.TestTrue(TEXT("Empty description retains package identity"),
-			ParsedEmpty.PackageName == Captured.PackageName);
-		Test.TestTrue(TEXT("Empty description has no carried-over maps"), ParsedEmpty.Maps.IsEmpty());
+		FCbWriter Op;
+		Op.BeginObject();
+		Op.AddBinaryAttachment("description", Encoded.GetHash());
+		Op.AddObject("inlinedescription", Encoded);
+		Op.EndObject();
+		const FCbObject OpObject = Op.Save().AsObject();
+		Test.TestTrue(TEXT("Op without the field commits the no-description identity"),
+			UE::Cook::GetCommittedShaderLibraryDescriptionHash(OpObject["absent"]) == NoDescriptionHash);
+		Test.TestTrue(TEXT("Attachment in an op commits the description it names"),
+			UE::Cook::GetCommittedShaderLibraryDescriptionHash(OpObject["description"]) == Encoded.GetHash());
+		Test.TestTrue(TEXT("Field that is not an attachment commits nothing"),
+			UE::Cook::GetCommittedShaderLibraryDescriptionHash(OpObject["inlinedescription"]).IsZero());
 	}
 	FCbWriter InvalidVersion;
 	InvalidVersion.BeginObject();
@@ -2804,14 +2809,16 @@ static bool TestRetainedShaderConsumption(FAutomationTestBase& Test)
 	State.PackageReferences.Add(PackageName, {});
 	Output.Reusable.Metadata.GetShaderMapAssetAssociations().FindOrAddAsset(PackageName, MapHash);
 
-	const auto Resolve = [&](const FIoHash& CommittedHash, bool bExpectEmptyDescription = false)
+	const FIoHash NoDescriptionHash = GetNoShaderLibraryDescriptionHash();
+	const auto Resolve = [&](const FIoHash& CommittedHash, bool bExpectNoDescription = false)
 	{
 		FCbWriter Writer;
 		Writer.BeginObject();
 		Writer.BeginArray("entries");
 		Writer.BeginObject();
 		Writer << "key" << PackageName.ToString().ToLower();
-		if (!CommittedHash.IsZero())
+		// A package that committed no shader maps has no description field.
+		if (!CommittedHash.IsZero() && CommittedHash != NoDescriptionHash)
 		{
 			Writer.AddBinaryAttachment(ShaderLibraryDescriptionAttachmentKey, CommittedHash);
 		}
@@ -2829,16 +2836,12 @@ static bool TestRetainedShaderConsumption(FAutomationTestBase& Test)
 		Test.TestTrue(TEXT("Retained publication resolves"), ResolveShaderLibraryMembership(State, Output.LibraryName, Output.FormatName, Output.Reusable,
 			Output.RequiredRuntimeMaps, Output.ConsumedPackageRecords, Error));
 		if (!Error.IsEmpty()) { Test.AddError(Error); }
-		if (bExpectEmptyDescription)
+		if (bExpectNoDescription)
 		{
-			Test.TestTrue(TEXT("Committed empty description needs no stored capture"), State.CommittedDescriptions.IsEmpty());
-			Test.TestTrue(TEXT("Empty identity is verified with original serialized package spelling"),
+			Test.TestTrue(TEXT("Package without shader maps has no stored capture"), State.CommittedDescriptions.IsEmpty());
+			Test.TestTrue(TEXT("Op without a description commits the no-description identity"),
 				State.CommittedDescriptionHashes.FindRef(PackageName) == CommittedHash);
-			for (const auto& Consumed : Output.ConsumedPackageRecords)
-			{
-				Test.TestEqual(TEXT("Consumed record retains normalized package spelling"),
-					Consumed.Key.ToString(), PackageName.ToString().ToLower());
-			}
+			Test.TestTrue(TEXT("Package without shader maps is not a consumed input"), Output.ConsumedPackageRecords.IsEmpty());
 		}
 		else
 		{
@@ -2892,67 +2895,45 @@ static bool TestRetainedShaderConsumption(FAutomationTestBase& Test)
 	Resolve(PublishedHash);
 	Test.TestTrue(TEXT("Pruned contribution does not retain consumption"), Output.ConsumedPackageRecords.IsEmpty());
 
-	FShaderLibraryCaptureOutput EmptyDescription;
-	EmptyDescription.PackageName = PackageName;
-	const FIoHash EmptyHash = SerializeShaderLibraryDescription(MoveTemp(EmptyDescription)).GetHash();
 	State.PackageReferences.FindChecked(PackageName) = {EPackageReferenceType::Stage, false};
-	Resolve(EmptyHash, true);
-	Test.TestTrue(TEXT("Retained changed-to-empty record replaces prior consumption"),
-		Output.ConsumedPackageRecords.FindRef(PackageName) == EmptyHash);
-	Test.TestTrue(TEXT("Empty description adds no runtime maps"), Output.RequiredRuntimeMaps.IsEmpty());
-	State.AvailableEmptyDescriptions.Add(PackageName, EmptyHash);
-	Resolve(EmptyHash, true);
-	Test.TestTrue(TEXT("Previously validated empty description preserves consumption"),
-		Output.ConsumedPackageRecords.FindRef(PackageName) == EmptyHash);
-	Test.TestTrue(TEXT("Empty candidates are released after final selection"), State.AvailableEmptyDescriptions.IsEmpty());
-	State.AvailableEmptyDescriptions.Add(PackageName, ChangedHash);
-	Resolve(EmptyHash, true);
-	Test.TestTrue(TEXT("Mismatching empty candidate falls back to committed empty proof"),
-		Output.ConsumedPackageRecords.FindRef(PackageName) == EmptyHash);
+	Resolve(NoDescriptionHash, true);
+	Test.TestTrue(TEXT("Retained package that lost its shader maps adds no runtime maps"), Output.RequiredRuntimeMaps.IsEmpty());
 	State.PackageReferences.FindChecked(PackageName).Type = EPackageReferenceType::Cook;
-	Resolve(EmptyHash, true);
-	Test.TestTrue(TEXT("Stage-to-Cook empty contribution preserves commitment"),
-		Output.ConsumedPackageRecords.FindRef(PackageName) == EmptyHash);
+	Resolve(NoDescriptionHash, true);
 	State.PublishedConsumed.FindChecked(Key).Reset();
-	Resolve(EmptyHash, true);
-	Test.TestTrue(TEXT("New empty package does not become a library contributor"), Output.ConsumedPackageRecords.IsEmpty());
+	Resolve(NoDescriptionHash, true);
+	Test.TestTrue(TEXT("New package without shader maps does not become a library contributor"), Output.ConsumedPackageRecords.IsEmpty());
 	State.PublishedConsumed.FindChecked(Key).Add(PackageName, PublishedHash);
 	State.PackageReferences.FindChecked(PackageName).Type = EPackageReferenceType::Stage;
 	State.PackageReferences.FindChecked(PackageName).bCurrent = true;
-	State.AcceptedPackageDescriptions.Add(PackageName, EmptyHash);
-	Resolve(EmptyHash, true);
-	Test.TestTrue(TEXT("Accepted current empty record preserves commitment"),
-		Output.ConsumedPackageRecords.FindRef(PackageName) == EmptyHash);
+	State.AcceptedPackageDescriptions.Add(PackageName, NoDescriptionHash);
+	Resolve(NoDescriptionHash, true);
 	State.PackageReferences.FindChecked(PackageName) = {EPackageReferenceType::Cook, true};
 	ApplyShaderLibraryCommitResult(State, PackageName, ECookResult::Succeeded);
 	Test.TestTrue(TEXT("Succeeded cook-only demotion remains a required shader reference"),
 		State.PackageReferences.FindChecked(PackageName).Type == EPackageReferenceType::Cook
 		&& State.PackageReferences.FindChecked(PackageName).bCurrent);
-	Resolve(EmptyHash, true);
-	Test.TestTrue(TEXT("Succeeded cook-only demotion retains its accepted committed shader record"),
-		Output.ConsumedPackageRecords.FindRef(PackageName) == EmptyHash);
+	Resolve(NoDescriptionHash, true);
 	Test.TestTrue(TEXT("Succeeded cook-only demotion adds no runtime shader maps"), Output.RequiredRuntimeMaps.IsEmpty());
 	State.AcceptedPackageDescriptions.Remove(PackageName);
 	State.bCommittedDescriptionsLoaded = false;
 	FString MissingCookRecordError;
 	Test.TestFalse(TEXT("Succeeded cook-only demotion still requires an accepted shader record"),
 		LoadCommittedShaderDescriptions(State, MissingCookRecordError));
-	State.AcceptedPackageDescriptions.Add(PackageName, EmptyHash);
-	State.AvailableEmptyDescriptions.Add(PackageName, EmptyHash);
+	State.AcceptedPackageDescriptions.Add(PackageName, NoDescriptionHash);
 	State.FailedCurrentPackages.Add(PackageName);
 	State.bCommittedDescriptionsLoaded = false;
 	Output.ConsumedPackageRecords.Reset();
-	FString FailedEmptyError;
-	Test.TestFalse(TEXT("Failed required empty replacement is rejected"),
+	FString FailedSaveError;
+	Test.TestFalse(TEXT("Failed save that lost its shader maps is rejected"),
 		ResolveShaderLibraryMembership(State, Output.LibraryName, Output.FormatName, Output.Reusable,
-			Output.RequiredRuntimeMaps, Output.ConsumedPackageRecords, FailedEmptyError));
-	Test.TestTrue(TEXT("Failed empty replacement is not locally reconstructed"), State.CommittedDescriptions.IsEmpty());
-	Test.TestTrue(TEXT("Failed empty replacement does not retain consumption"), Output.ConsumedPackageRecords.IsEmpty());
+			Output.RequiredRuntimeMaps, Output.ConsumedPackageRecords, FailedSaveError));
+	Test.TestTrue(TEXT("Failed save has no stored capture"), State.CommittedDescriptions.IsEmpty());
+	Test.TestTrue(TEXT("Failed save does not retain consumption"), Output.ConsumedPackageRecords.IsEmpty());
 	State.FailedCurrentPackages.Reset();
 
 	// Projected records must still prove that the current accepted save reached the oplog.
 	State.PackageReferences.FindChecked(PackageName) = {EPackageReferenceType::Stage, true};
-	State.AvailableEmptyDescriptions.Add(PackageName, EmptyHash);
 	State.AcceptedPackageDescriptions.Add(PackageName, ChangedHash);
 	State.bCommittedDescriptionsLoaded = false;
 	FString Error;
@@ -2991,9 +2972,7 @@ static bool TestAvailableShaderDescriptions(FAutomationTestBase& Test)
 	{
 		return false;
 	}
-	FShaderLibraryCaptureOutput Empty;
-	Empty.PackageName = Package;
-	const FIoHash EmptyHash = SerializeShaderLibraryDescription(MoveTemp(Empty)).GetHash();
+	const FIoHash NoDescriptionHash = GetNoShaderLibraryDescriptionHash();
 	Test.AddExpectedMessagePlain(TEXT("Zen project 'UnavailableShaderDescriptionFixture' creation FAILED:"),
 		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
 	const auto MakeUnavailableClient = [&Test]()
@@ -3043,7 +3022,7 @@ static bool TestAvailableShaderDescriptions(FAutomationTestBase& Test)
 		Writer.BeginArray("entries");
 		Writer.BeginObject();
 		Writer << "key" << Package.ToString().ToLower();
-		if (!CommittedHash.IsZero()) { Writer.AddBinaryAttachment(ShaderLibraryDescriptionAttachmentKey, CommittedHash); }
+		if (!CommittedHash.IsZero() && CommittedHash != NoDescriptionHash) { Writer.AddBinaryAttachment(ShaderLibraryDescriptionAttachmentKey, CommittedHash); }
 		Writer.EndObject(); Writer.EndArray(); Writer.EndObject();
 		State.PublishedSnapshot = Writer.Save().AsObject();
 	};
@@ -3119,15 +3098,15 @@ static bool TestAvailableShaderDescriptions(FAutomationTestBase& Test)
 		Test.TestTrue(TEXT("Available: no resurrected description or runtime maps"), State.CommittedDescriptions.IsEmpty() && Output.RequiredRuntimeMaps.IsEmpty());
 		Test.TestEqual(TEXT("Available: unneeded candidate remains provisional"), State.AvailableDescriptions.Num(), 1);
 	}
-	Prepare(EPackageReferenceType::Stage, true, EmptyHash);
+	Prepare(EPackageReferenceType::Stage, true, NoDescriptionHash);
 	Error.Reset();
-	Test.TestTrue(TEXT("Available: changed-to-empty uses empty proof"), ResolveShaderLibraryMembership(State, Output.LibraryName, Output.FormatName, Output.Reusable,
+	Test.TestTrue(TEXT("Available: package that lost its shader maps resolves without a description"), ResolveShaderLibraryMembership(State, Output.LibraryName, Output.FormatName, Output.Reusable,
 			Output.RequiredRuntimeMaps, Output.ConsumedPackageRecords, Error));
-	Test.TestTrue(TEXT("Available: empty replacement is consumed"), Output.ConsumedPackageRecords.FindRef(Package) == EmptyHash && Output.RequiredRuntimeMaps.IsEmpty());
+	Test.TestTrue(TEXT("Available: package that lost its shader maps leaves the consumed records"), Output.ConsumedPackageRecords.IsEmpty() && Output.RequiredRuntimeMaps.IsEmpty());
 	for (int32 Failure = 0; Failure < 5; ++Failure)
 	{
 		Prepare(EPackageReferenceType::Stage, true, Failure == 1 ? FIoHash() : Hash);
-		if (Failure == 0) { State.AcceptedPackageDescriptions[Package] = EmptyHash; }
+		if (Failure == 0) { State.AcceptedPackageDescriptions[Package] = NoDescriptionHash; }
 		if (Failure == 2) { State.FailedCurrentPackages.Add(Package); }
 		if (Failure == 3) { State.AcceptedPackageDescriptions.Reset(); }
 		if (Failure == 4) { State.PublishedSnapshot = FCbObject(); }
@@ -3141,7 +3120,7 @@ static bool TestAvailableShaderDescriptions(FAutomationTestBase& Test)
 	for (int32 Fallback = 0; Fallback < 3; ++Fallback)
 	{
 		FShaderLibraryCaptureOutput Changed = Parsed;
-		Changed.Maps[0].Shaders[0].RawHash = EmptyHash;
+		Changed.Maps[0].Shaders[0].RawHash = NoDescriptionHash;
 		const FIoHash ChangedHash = SerializeShaderLibraryDescription(MoveTemp(Changed)).GetHash();
 		Prepare(EPackageReferenceType::Stage, false, Fallback == 0 ? ChangedHash : Hash);
 		if (Fallback == 1) { State.AvailableDescriptions[Package].Capture.PackageName = FName(TEXT("/Game/OtherProducer")); }
@@ -3187,8 +3166,8 @@ static bool TestShaderPublicationInputs(FAutomationTestBase& Test)
 	Test.TestTrue(TEXT("Destination changes publication inputs"),
 		UE::Cook::HashShaderPublicationInputs(Source, Maps, Consumed, Destinations) != Baseline);
 	Destinations[0].LeftChopInline(6);
-	Consumed[FName(TEXT("/Game/Producer"))] = FIoHash::HashBuffer("empty-description", 17);
-	Test.TestTrue(TEXT("Empty-description replacement changes publication inputs"),
+	Consumed.Remove(FName(TEXT("/Game/Producer")));
+	Test.TestTrue(TEXT("Package leaving the consumed records changes publication inputs"),
 		UE::Cook::HashShaderPublicationInputs(Source, Maps, Consumed, Destinations) != Baseline);
 	return true;
 }
@@ -3274,30 +3253,20 @@ static bool TestStartupShaderLibraryInputs(FAutomationTestBase& Test)
 
 	UE::Cook::FZenShaderCookState::FTarget State;
 	TArray<FPackageStoreEntryResource> Entries;
-	TArray<IPackageStoreWriter::FOplogCookInfo> CookInfos;
-	Entries.SetNum(3);
-	CookInfos.SetNum(3);
+	Entries.SetNum(2);
 	Entries[0].PackageName = FName(TEXT("/Game/Producer"));
 	Entries[0].ShaderMapHashes.AddDefaulted();
-	Entries[1].PackageName = FName(TEXT("/Game/EmptyDescription"));
-	Entries[2].PackageName = FName(TEXT("/Game/WithoutDescription"));
-	const FIoHash Hash = FIoHash::HashBuffer("description", 11);
-	for (int32 Index = 0; Index < 3; ++Index)
-	{
-		CookInfos[Index].PackageName = Entries[Index].PackageName;
-		CookInfos[Index].Attachments.Add({Index < 2 ? UTF8TEXT("meta.shaderlibrary.description") : UTF8TEXT("other"), Hash});
-	}
-	UE::Cook::CollectPublishedShaderPackagePresence(State, Entries, CookInfos);
+	Entries[1].PackageName = FName(TEXT("/Game/ShaderFree"));
+	UE::Cook::CollectPublishedShaderPackagePresence(State, Entries);
 	Test.TestEqual(TEXT("Only shader producers enter the presence set"), State.PackagesWithShaderMaps.Num(), 1);
 	Test.TestTrue(TEXT("Producer identity comes from the writer entry"), State.PackagesWithShaderMaps.Contains(Entries[0].PackageName));
-	Test.TestEqual(TEXT("Only shader-free description owners contribute to the capacity hint"), State.NumPublishedEmptyDescriptionCandidates, 1);
 	Entries[0].ShaderMapHashes.Reset();
-	UE::Cook::CollectPublishedShaderPackagePresence(State, Entries, CookInfos);
+	UE::Cook::CollectPublishedShaderPackagePresence(State, Entries);
 	Test.TestTrue(TEXT("Recollection clears old shader presence"), State.PackagesWithShaderMaps.IsEmpty());
-	Test.TestEqual(TEXT("Recollection updates the capacity hint"), State.NumPublishedEmptyDescriptionCandidates, 2);
-	UE::Cook::CollectPublishedShaderPackagePresence(State, {}, {});
+	Entries[0].ShaderMapHashes.AddDefaulted();
+	UE::Cook::CollectPublishedShaderPackagePresence(State, Entries);
+	UE::Cook::CollectPublishedShaderPackagePresence(State, {});
 	Test.TestTrue(TEXT("Empty writer leaves no shader presence"), State.PackagesWithShaderMaps.IsEmpty());
-	Test.TestEqual(TEXT("Empty writer leaves no description hint"), State.NumPublishedEmptyDescriptionCandidates, 0);
 	return true;
 }
 
