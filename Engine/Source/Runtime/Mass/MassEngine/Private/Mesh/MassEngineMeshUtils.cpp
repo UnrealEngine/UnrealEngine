@@ -290,6 +290,7 @@ namespace UE::MassEngine::Mesh
 		StaticMeshSceneProxyDesc.bRenderInMainPass = MeshFragment.RenderInMainPass;
 		StaticMeshSceneProxyDesc.bRenderInDepthPass = MeshFragment.RenderInDepthPass;
 		StaticMeshSceneProxyDesc.bEvaluateWorldPositionOffset = MeshFragment.EvaluateWorldPositionOffset;
+		StaticMeshSceneProxyDesc.bCollisionEnabled = MeshFragment.CollisionEnabled;
 		// bIsHidden rather than bIsVisible: FPrimitiveSceneProxy applies it to DrawInGame alone,
 		// so editor views keep drawing a hidden-in-game mesh as they do for a component.
 		StaticMeshSceneProxyDesc.bIsHidden = MeshFragment.HiddenInGame;

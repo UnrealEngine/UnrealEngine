@@ -116,6 +116,27 @@ static void TestWorldPositionOffsetDisableDistanceMapping(FAutomationTestBase& T
 	Test.TestEqual(DescName + TEXT(": clearing WorldPositionOffsetDisableDistance clears proxy desc on a reused desc"), Desc.WorldPositionOffsetDisableDistance, 0);
 }
 
+// The collision view modes hide a proxy whose desc has collision off.
+template <typename DescType>
+static void TestCollisionEnabledMapping(FAutomationTestBase& Test,
+	const FString& DescName,
+	void (*Initialize)(const FMassStaticMeshFragment&, const FMassVisualizationMeshFragment&, const FTransformFragment&, DescType&))
+{
+	const FMassStaticMeshFragment StaticMeshFragment(UE::MeshComponentTestFixtures::CreateStaticMeshWithSlotNames({"SlotA"}));
+	const FTransformFragment TransformFragment;
+
+	FMassVisualizationMeshFragment MeshFragment;
+	DescType Desc;
+
+	MeshFragment.CollisionEnabled = true;
+	Initialize(StaticMeshFragment, MeshFragment, TransformFragment, Desc);
+	Test.TestTrue(DescName + TEXT(": setting CollisionEnabled sets bCollisionEnabled"), Desc.IsCollisionEnabled());
+
+	MeshFragment.CollisionEnabled = false;
+	Initialize(StaticMeshFragment, MeshFragment, TransformFragment, Desc);
+	Test.TestFalse(DescName + TEXT(": clearing CollisionEnabled clears bCollisionEnabled on a reused desc"), Desc.IsCollisionEnabled());
+}
+
 static void TestStaticMeshMaxDrawDistanceMapping(FAutomationTestBase& Test)
 {
 	const FMassStaticMeshFragment StaticMeshFragment(UE::MeshComponentTestFixtures::CreateStaticMeshWithSlotNames({"SlotA"}));
@@ -227,6 +248,18 @@ bool FMeshVisibilityWPODisableDistanceDescTest::RunTest(const FString& Parameter
 
 	TestWorldPositionOffsetDisableDistanceMapping(*this, TEXT("Static mesh desc"), &UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment);
 	TestWorldPositionOffsetDisableDistanceMapping(*this, TEXT("Instanced static mesh desc"), &UE::MassEngine::Mesh::InitializeInstanceStaticMeshSceneProxyDescFromFragment);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshVisibilityCollisionEnabledDescTest, MESH_VISIBILITY_TEST_ROOT ".CollisionEnabledReachesProxyDesc", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMeshVisibilityCollisionEnabledDescTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshVisibilityFlagsTests;
+
+	TestCollisionEnabledMapping(*this, TEXT("Static mesh desc"), &UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment);
+	TestCollisionEnabledMapping(*this, TEXT("Instanced static mesh desc"), &UE::MassEngine::Mesh::InitializeInstanceStaticMeshSceneProxyDescFromFragment);
 
 	return true;
 }

@@ -157,6 +157,12 @@ struct FMassVisualizationMeshFragment : public FMassConstSharedFragment
 	uint8 RenderInDepthPass : 1 = true;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	uint8 EvaluateWorldPositionOffset : 1 = true;
+	/**
+	 * Whether the mesh has collision, for the collision view modes, which hide a proxy without it, and the Collision show flag.
+	 * The producer sets it from its own collision state: InitializeFromDescriptor leaves it off.
+	 */
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 CollisionEnabled : 1 = false;
 };
 
 /**

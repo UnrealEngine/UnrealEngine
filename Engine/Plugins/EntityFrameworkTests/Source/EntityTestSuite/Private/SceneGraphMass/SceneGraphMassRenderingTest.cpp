@@ -41,6 +41,7 @@
 // The ISMBatching scenarios cover the material usage-flag opt-out the auto-ISM batching processor applies, its rollback CVar,
 // and the re-key of a batched instance whose visual properties or determinant sign no longer match the group it was batched into.
 // The Visibility scenario covers a visibility flip after entity creation: an invisible mesh leaves ISM batching and a visible one re-enters it.
+// The Collision scenario covers the mesh's Collidable flag reaching the visualization fragment, which the collision view modes read through the proxy.
 // The MaterialSnapshot scenarios cover the material override snapshot's contract with verse::material wrappers.
 // The MaterialOverride scenario covers a SetMaterial override on a slot without a Verse field across a scene re-add.
 namespace SceneGraphMassTests::Rendering
@@ -541,6 +542,43 @@ bool FSceneGraphMassVisibilityFlipTest::RunTest(const FString& Parameters)
 	const FMassRenderISMInstanceFragment* RebatchedInstance = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>();
 	UTEST_NOT_NULL(TEXT("The mesh turning visible batches again"), RebatchedInstance);
 	UTEST_NOT_EQUAL(TEXT("The re-batched mesh owns a live ISM instance"), RebatchedInstance->InstanceIndex, static_cast<int32>(INDEX_NONE));
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// The collision view modes hide a proxy without collision, so a collidable mesh must publish collision with its visualization
+// and a mesh that is not collidable must not.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassCollidableTest, TEST_NAME_ROOT ".Collision.CollidableReachesVisualizationFragment", WorldTestFlags)
+bool FSceneGraphMassCollidableTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* CollidableChild = nullptr;
+	verse::mesh_component* CollidableMesh = Fixture.CreateDetachedMeshChild(*this, CollidableChild);
+	verse::entity* NonCollidableChild = nullptr;
+	verse::mesh_component* NonCollidableMesh = Fixture.CreateDetachedMeshChild(*this, NonCollidableChild);
+	if (!CollidableMesh || !NonCollidableMesh)
+	{
+		return false;
+	}
+	NonCollidableMesh->SetCollidable(Eaccessor{}, false);
+
+	UTEST_TRUE(TEXT("Adding the mesh children outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ CollidableChild, NonCollidableChild }));
+
+	const FMassVisualizationMeshFragment* CollidableFragment = UE::SceneGraphAPI::Mass::GetEntityView(CollidableChild).GetConstSharedFragmentDataPtr<FMassVisualizationMeshFragment>();
+	UTEST_NOT_NULL(TEXT("The collidable mesh publishes its visualization"), CollidableFragment);
+	UTEST_TRUE(TEXT("A collidable mesh publishes collision"), static_cast<bool>(CollidableFragment->CollisionEnabled));
+
+	const FMassVisualizationMeshFragment* NonCollidableFragment = UE::SceneGraphAPI::Mass::GetEntityView(NonCollidableChild).GetConstSharedFragmentDataPtr<FMassVisualizationMeshFragment>();
+	UTEST_NOT_NULL(TEXT("The mesh that is not collidable publishes its visualization"), NonCollidableFragment);
+	UTEST_FALSE(TEXT("A mesh that is not collidable publishes no collision"), static_cast<bool>(NonCollidableFragment->CollisionEnabled));
 	return true;
 }
 

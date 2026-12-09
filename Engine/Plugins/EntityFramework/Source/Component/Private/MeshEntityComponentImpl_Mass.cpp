@@ -500,6 +500,8 @@ void FMeshEntityComponentImpl_Mass::BuildVisualizationMeshFragment(TNotNull<cons
 	FMassVisualizationMeshFragment& OutFragment)
 {
 	UE::SceneGraph::MeshVisualization::BuildMassVisualization(*Component, OutFragment);
+	// Collidable alone, as FMeshEntityComponentImpl_Static and the packed mesh render state use it.
+	OutFragment.CollisionEnabled = Component->IsCollidable();
 }
 
 bool FMeshEntityComponentImpl_Mass::BuildOverrideMaterialsFragment(TNotNull<const verse::mesh_component*> Component,

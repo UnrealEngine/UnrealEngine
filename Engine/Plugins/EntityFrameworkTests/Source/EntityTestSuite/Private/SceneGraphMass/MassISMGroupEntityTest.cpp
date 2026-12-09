@@ -447,7 +447,8 @@ static const FName IgnoredAssetDescriptorFields[] =
 
 /**
  * Fragment fields InitializeStaticMeshSceneProxyDescFromFragment forwards to the proxy desc.
- * DescriptorReachesTheProxyDesc asserts each by value, except HiddenInGame, NeverDistanceCull and MaxDrawDistance.
+ * DescriptorReachesTheProxyDesc asserts each by value, except HiddenInGame, NeverDistanceCull and MaxDrawDistance,
+ * and CollisionEnabled, which the descriptor does not set: MeshVisibilityFlagsTest.cpp asserts its mapping.
  */
 static const FName ForwardedFragmentFields[] =
 	{
@@ -458,6 +459,7 @@ static const FName ForwardedFragmentFields[] =
 		"ReceivesDecals", "NeverDistanceCull", "CastFarShadow", "CastInsetShadow", "CastContactShadow", "RenderCustomDepth", "VisibleInReflections",
 		"VisibleInRayTracing", "EmissiveLightSource", "AffectDistanceFieldLighting", "CastDynamicShadow", "CastStaticShadow", "CastVolumetricTranslucentShadow",
 		"SelfShadowOnly", "CastCinematicShadow", "UseAsOccluder", "RenderInMainPass", "RenderInDepthPass", "EvaluateWorldPositionOffset",
+		"CollisionEnabled",
 	};
 
 /**
