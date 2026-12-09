@@ -5,6 +5,7 @@
 #include "Curves/RichCurve.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
+#include "Containers/StaticArray.h"
 #include "Math/UnrealMathUtility.h"
 #include "UObject/Class.h"
 #include "EaseCurveTangents.generated.h"
