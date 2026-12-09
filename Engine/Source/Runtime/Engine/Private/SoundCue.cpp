@@ -890,10 +890,12 @@ bool USoundCue::GetSoundWavesWithCookedAnalysisData(TArray<USoundWave*>& OutSoun
 	for (USoundNodeWavePlayer* Player : WavePlayers)
 	{
 		USoundWave* SoundWave = Player->GetSoundWave();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (SoundWave && SoundWave->GetSoundWavesWithCookedAnalysisData(OutSoundWaves))
 		{
 			bHasAnalysisData = true;
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	return bHasAnalysisData;
 }
@@ -907,7 +909,10 @@ bool USoundCue::HasCookedFFTData() const
 	for (const USoundNodeWavePlayer* Player : WavePlayers)
 	{
 		const USoundWave* SoundWave = Player->GetSoundWave();
-		if (SoundWave && SoundWave->HasCookedFFTData())
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const bool bHasCookedFFTData = SoundWave && SoundWave->HasCookedFFTData();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (bHasCookedFFTData)
 		{
 			return true;
 		}
@@ -924,7 +929,10 @@ bool USoundCue::HasCookedAmplitudeEnvelopeData() const
 	for (const USoundNodeWavePlayer* Player : WavePlayers)
 	{
 		const USoundWave* SoundWave = Player->GetSoundWave();
-		if (SoundWave && SoundWave->HasCookedAmplitudeEnvelopeData())
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const bool bHasCookedEnvelopeData = SoundWave && SoundWave->HasCookedAmplitudeEnvelopeData();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (bHasCookedEnvelopeData)
 		{
 			return true;
 		}

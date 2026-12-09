@@ -754,50 +754,70 @@ public:
 	/** Replaces OutSends with the bus sends of BusSendType waiting for the next Play, leaving out any whose bus has since been destroyed. */
 	ENGINE_API void GetPendingBusSends(EBusSendType BusSendType, TArray<FSoundSourceBusSendInfo>& OutSends) const;
 
-	/** Queries if the sound wave playing in this audio component has baked FFT data (USoundWave::bEnableBakedFFTAnalysis), returns FALSE if none found. */
-	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
+	/**
+	 * Deprecated, like all baked sound wave analysis: use a UConstantQNRT asset.
+	 * Queries if the sound wave playing in this audio component has baked FFT data (USoundWave::bEnableBakedFFTAnalysis), returns FALSE if none found.
+	 */
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
+	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", meta = (DeprecatedFunction, DeprecationMessage = "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia."))
 	ENGINE_API bool HasCookedFFTData() const;
 
-	/** Queries whether or not the targeted Audio Component instance's sound has baked amplitude envelope data (USoundWave::bEnableAmplitudeEnvelopeAnalysis), returns FALSE if none found. */
-	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
+	/**
+	 * Deprecated, like all baked sound wave analysis: use a ULoudnessNRT asset.
+	 * Queries whether or not the targeted Audio Component instance's sound has baked amplitude envelope data (USoundWave::bEnableAmplitudeEnvelopeAnalysis), returns FALSE if none found.
+	 */
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia.")
+	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", meta = (DeprecatedFunction, DeprecationMessage = "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia."))
 	ENGINE_API bool HasCookedAmplitudeEnvelopeData() const;
 
 	/**
+	* Deprecated, like all baked sound wave analysis: use UConstantQNRT::GetChannelConstantQAtTime, whose bands come from its
+	* settings rather than chosen frequencies, with the playback time from OnAudioPlaybackPercent.
 	* Retrieves the current-time cooked spectral data of the sounds playing on the audio component.
 	* Spectral data is averaged and interpolated for all playing sounds on this audio component.
 	* Returns true if there is data and the audio component is playing.
-	* This is the data baked into the wave (USoundWave::bEnableBakedFFTAnalysis). To measure a sound's spectrum, use UConstantQNRT instead.
+	* This is the data baked into the wave (USoundWave::bEnableBakedFFTAnalysis).
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use UConstantQNRT::GetChannelConstantQAtTime from AudioSynesthesia.")
+	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", meta = (DeprecatedFunction, DeprecationMessage = "Baked FFT analysis is deprecated and its data is unreliable. Use UConstantQNRT::GetChannelConstantQAtTime from AudioSynesthesia."))
 	ENGINE_API bool GetCookedFFTData(const TArray<float>& FrequenciesToGet, TArray<FSoundWaveSpectralData>& OutSoundWaveSpectralData);
 
 	/**
+	* Deprecated, like all baked sound wave analysis: use UConstantQNRT::GetChannelConstantQAtTime, whose bands come from its
+	* settings rather than chosen frequencies, with the playback time from OnAudioPlaybackPercent.
 	* Retrieves the current-time cooked spectral data of the sounds playing on the audio component.
 	* Spectral data is not averaged or interpolated. Instead an array of data with all playing sound waves with cooked data is returned.
 	* Returns true if there is data and the audio component is playing.
-	* This is the data baked into the wave (USoundWave::bEnableBakedFFTAnalysis). To measure a sound's spectrum, use UConstantQNRT instead.
+	* This is the data baked into the wave (USoundWave::bEnableBakedFFTAnalysis).
 	*/
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use UConstantQNRT::GetChannelConstantQAtTime from AudioSynesthesia.")
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API bool GetCookedFFTDataForAllPlayingSounds(TArray<FSoundWaveSpectralDataPerSound>& OutSoundWaveSpectralData);
 
 	/**
+	 * Deprecated, like all baked sound wave analysis: use ULoudnessNRT::GetNormalizedLoudnessAtTime (0 to 1 like this value, but
+	 * perceptual loudness rather than amplitude), with the playback time from OnAudioPlaybackPercent.
 	 * Retrieves Cooked Amplitude Envelope Data at the current playback time. If there are multiple
 	 * SoundWaves playing, data is interpolated and averaged across all playing sound waves.
 	 * Returns FALSE if no data was found.
 	 * This is the data baked into the wave (USoundWave::bEnableAmplitudeEnvelopeAnalysis). To measure a sound's level over
-	 * time, use UAudioAnalysisSubsystem::AnalyzeSoundWaves with bAnalyzeLoudnessCurve instead.
+	 * time offline in the editor, use UAudioAnalysisSubsystem::AnalyzeSoundWaves with bAnalyzeLoudnessCurve.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", DisplayName = "Get Cooked Amplitude Envelope Data")
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use ULoudnessNRT::GetNormalizedLoudnessAtTime from AudioSynesthesia.")
+	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", DisplayName = "Get Cooked Amplitude Envelope Data", meta = (DeprecatedFunction, DeprecationMessage = "Baked envelope analysis is deprecated. Use ULoudnessNRT::GetNormalizedLoudnessAtTime from AudioSynesthesia."))
 	ENGINE_API bool GetCookedEnvelopeData(float& OutEnvelopeData);
 
 	/**
+	* Deprecated, like all baked sound wave analysis: use ULoudnessNRT::GetNormalizedLoudnessAtTime (0 to 1 like this value, but
+	* perceptual loudness rather than amplitude), with the playback time from OnAudioPlaybackPercent.
 	* Retrieves the current-time amplitude envelope data of the sounds playing on the audio component.
 	* Envelope data is not averaged or interpolated. Instead an array of data with all playing sound waves with cooked data is returned.
 	* Returns true if there is data and the audio component is playing.
 	* This is the data baked into the wave (USoundWave::bEnableAmplitudeEnvelopeAnalysis). To measure a sound's level over
-	* time, use UAudioAnalysisSubsystem::AnalyzeSoundWaves with bAnalyzeLoudnessCurve instead.
+	* time offline in the editor, use UAudioAnalysisSubsystem::AnalyzeSoundWaves with bAnalyzeLoudnessCurve.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", DisplayName="Get Cooked Amplitude Envelope Data For All Playing Sounds")
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use ULoudnessNRT::GetNormalizedLoudnessAtTime from AudioSynesthesia.")
+	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", DisplayName="Get Cooked Amplitude Envelope Data For All Playing Sounds", meta = (DeprecatedFunction, DeprecationMessage = "Baked envelope analysis is deprecated. Use ULoudnessNRT::GetNormalizedLoudnessAtTime from AudioSynesthesia."))
 	ENGINE_API bool GetCookedEnvelopeDataForAllPlayingSounds(TArray<FSoundWaveEnvelopeDataPerSound>& OutEnvelopeData);
 
 	/**
