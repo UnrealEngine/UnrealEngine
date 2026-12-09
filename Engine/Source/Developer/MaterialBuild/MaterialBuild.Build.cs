@@ -20,15 +20,33 @@ public class MaterialBuild : ModuleRules
 			"RHI",
 			"RenderCore",
 			"RenderAssets",
+			"ShaderCompiling",
 		]);
 
 		PrivateDependencyModuleNames.AddRange([
 			"DerivedDataCache",
-			"ShaderCompiling",
 			"TargetPlatform",
 		]);
 
 		// Loaded by name; only its virtual interface is called.
 		PrivateIncludePathModuleNames.Add("DirectoryWatcher");
+	}
+
+	// The tests compile shaders, in the process Tests/MaterialBuildTestSetup.cpp starts
+	public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
+	{
+		TestModule.PrivateDependencyModuleNames.AddRange([
+			"ApplicationCore",
+			"MainLoop",
+			"RenderScene",
+			"ShaderFormatD3D",
+			"ShaderPreprocessor",
+		]);
+
+		// The global shader map is compiled for the running target platform
+		if (Target.bCompileAgainstEditor && Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		{
+			TestModule.PrivateDependencyModuleNames.Add("WindowsTargetPlatform");
+		}
 	}
 }

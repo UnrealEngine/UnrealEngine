@@ -2409,7 +2409,7 @@ private:
 	static void ShaderMapResourceExplicitRelease(const FShaderMapResource* ShaderMapResource);
 
 	friend UE_API void DumpMaterialStats( EShaderPlatform Platform );
-	friend class FShaderCompilingManager;
+	friend class FMaterialShaderCompileJobManager;
 	friend class UE::Cook::FODSCClientData;
 	friend struct UE::Materials::Private::FMaterialShaderMapBuildAccess;
 };
@@ -3679,7 +3679,7 @@ private:
 #endif // WITH_EDITOR
 
 	friend class FMaterialShaderMap;
-	friend class FShaderCompilingManager;
+	friend class FMaterialShaderCompileJobManager;
 	friend class FMaterialCacheAttemptValidation;
 	friend class FHLSLMaterialTranslator;
 	friend class FMaterialHLSLErrorHandler;

@@ -39,7 +39,13 @@
 #include "GlobalShaderMapCompiling.h"
 #include "ShaderGenerationUtil.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialShaderCompileJobManager.h"
+#endif
+
 #include <atomic>
+
+#define UE_API ENGINE_API
 
 class FAsyncCompilationNotification;
 class FCbObjectView;
@@ -57,33 +63,37 @@ struct FAnalyticsEventAttribute;
 
 namespace UE { class FShaderCompileDerivedDataBuildThreadRunnable; }
 
-// Returns true if failed shader compile jobs for a material or material instance should be logged as an Error rather than a Warning (r.MaterialShaderCompileLogErrorOnFailure).
-bool ShouldMaterialShaderCompileLogErrorOnFailure();
-
 /**
  * Returns true if we should compile shaders that are only compiled in on demand shader compilation
  * modes and not stored in cooked shader maps. This can be useful for debug shaders.
  */
-extern ENGINE_API bool ShouldCompileODSCOnlyShaders();
+extern UE_API bool ShouldCompileODSCOnlyShaders();
 
 /**
- * The shader compile job manager as an asset compiling manager: assigns compiled shader maps to materials.
+ * The shader compile job manager as an asset compiling manager. In the editor it updates the primitives and viewports that
+ * use materials whose shader maps changed.
  */
-class FShaderCompilingManager : public FShaderCompileJobManager, IAssetCompilingManager
+class FShaderCompilingManager
+#if WITH_EDITOR
+	: public FMaterialShaderCompileJobManager
+#else
+	: public FShaderCompileJobManager
+#endif
+	, IAssetCompilingManager
 {
 public:
-	ENGINE_API FShaderCompilingManager();
-	ENGINE_API ~FShaderCompilingManager();
+	UE_API FShaderCompilingManager();
+	UE_API ~FShaderCompilingManager();
 
 	/** Get the name of the asset type this compiler handles */
-	ENGINE_API static FName GetStaticAssetTypeName();
+	UE_API static FName GetStaticAssetTypeName();
 
-	ENGINE_API void FinishAllCompilation() override;
+	UE_API void FinishAllCompilation() override;
 
 	/**
 	 * Shutdown the shader compiler manager, this will shutdown immediately and not process any more shader compile requests.
 	 */
-	ENGINE_API void Shutdown() override;
+	UE_API void Shutdown() override;
 
 	/** Returns whether async compiling is happening, pending material caches included. Hides the FShaderCompileJobManager version. */
 	bool IsCompiling() const
@@ -92,14 +102,14 @@ public:
 	}
 
 	/** Returns the number of material resources whose shader caching is waiting on asynchronous work before it can finish. */
-	ENGINE_API int32 GetNumPendingMaterialCaches() const;
+	UE_API int32 GetNumPendingMaterialCaches() const;
 
 	/** Marks the render state of the primitives using any of UpdatedMaterials dirty. MaterialUpdateID is the render tracing ID of the update, or 0. */
-	ENGINE_API void PropagateMaterialInterfaceChangesToPrimitives(TArrayView<UMaterialInterface*> UpdatedMaterials, uint64 MaterialUpdateID);
+	UE_API void PropagateMaterialInterfaceChangesToPrimitives(TArrayView<UMaterialInterface*> UpdatedMaterials, uint64 MaterialUpdateID);
 
 	/** Finish the material caches whose asynchronous work completed, then process the compiled shader maps. Hide the FShaderCompileJobManager versions. */
-	ENGINE_API void ProcessAsyncResults(float TimeSlice, bool bBlockOnGlobalShaderCompletion);
-	ENGINE_API void ProcessAsyncResults(bool bLimitExecutionTime, bool bBlockOnGlobalShaderCompletion);
+	UE_API void ProcessAsyncResults(float TimeSlice, bool bBlockOnGlobalShaderCompletion);
+	UE_API void ProcessAsyncResults(bool bLimitExecutionTime, bool bBlockOnGlobalShaderCompletion);
 
 private:
 	FName GetAssetTypeName() const override;
@@ -109,9 +119,14 @@ private:
 	void ProcessAsyncTasks(bool bLimitExecutionTime = false) override;
 	void ProcessAsyncTasks(const AssetCompilation::FProcessAsyncTaskParams& Params) override;
 
-	void ProcessCompiledShaderMaps(TMap<int32, FShaderMapFinalizeResults>& CompiledShaderMaps, float TimeBudget) override;
+#if WITH_EDITOR
+	void OnMaterialShaderMapsUpdated(TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>& MaterialsToUpdate) override;
+	void OnGlobalShadersCompiled() override;
+#else
+	/** Material shader maps are only finalized in the editor. */
+	void ProcessCompiledShaderMaps(TMap<int32, FShaderMapFinalizeResults>& CompiledShaderMaps, float TimeBudget) override {}
+#endif
 	void UpdateNumRemainingAssets() override;
-	const TCHAR* GetCompilingShaderMapName(int32 ShaderMapId, bool& bOutSpecialEngineMaterial) const override;
 	int64 GetQueuedAssetMemory() const override;
 
 	/** Propagate the completed compile to primitives that might be using the materials compiled. MaterialUpdateID is the render tracing ID of the update, or 0. */
@@ -129,7 +144,7 @@ private:
 };
 
 /** The global shader compiling thread manager. */
-extern ENGINE_API FShaderCompilingManager* GShaderCompilingManager;
+extern UE_API FShaderCompilingManager* GShaderCompilingManager;
 
 extern void GetOutdatedShaderTypes(TArray<const FShaderType*>& OutdatedShaderTypes, TArray<const FShaderPipelineType*>& OutdatedShaderPipelineTypes, TArray<const FVertexFactoryType*>& OutdatedFactoryTypes);
 
@@ -137,12 +152,12 @@ extern void GetOutdatedShaderTypes(TArray<const FShaderType*>& OutdatedShaderTyp
 extern bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar);
 
 /** Precreates compute PSOs for global shaders. Separate from Compile/VerifyGlobalShaders to avoid blocking loads. */
-extern ENGINE_API void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type FeatureLevel, const ITargetPlatform* TargetPlatform);
+extern UE_API void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type FeatureLevel, const ITargetPlatform* TargetPlatform);
 
 /**
 * Forces a recompile of the global shaders.
 */
-extern ENGINE_API void RecompileGlobalShaders();
+extern UE_API void RecompileGlobalShaders();
 
 /**
 * Recompiles global shaders and material shaders
@@ -150,10 +165,10 @@ extern ENGINE_API void RecompileGlobalShaders();
 * clears the cooked platform data for all materials if there is a global shader change detected
 * can be slow
 */
-extern ENGINE_API bool RecompileChangedShadersForPlatform(const FString& PlatformName);
+extern UE_API bool RecompileChangedShadersForPlatform(const FString& PlatformName);
 
 /** Serializes a global shader map to an archive (used with recompiling shaders for a remote console) */
-extern ENGINE_API void LoadGlobalShadersForRemoteRecompile(FArchive& Ar, EShaderPlatform ShaderPlatform);
+extern UE_API void LoadGlobalShadersForRemoteRecompile(FArchive& Ar, EShaderPlatform ShaderPlatform);
 
 struct FODSCRequestPayload
 {
@@ -185,7 +200,7 @@ struct FODSCRequestPayload
 	FString RequestHash;
 
 	FODSCRequestPayload() {};
-	ENGINE_API FODSCRequestPayload(
+	UE_API FODSCRequestPayload(
 		EShaderPlatform InShaderPlatform,
 		ERHIFeatureLevel::Type InFeatureLevel,
 		EMaterialQualityLevel::Type InQualityLevel,
@@ -204,7 +219,7 @@ struct FODSCRequestPayload
 	* @param Value The value to serialize.
 	* @return The archive.
 	*/
-	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FODSCRequestPayload& Elem);
+	UE_API friend FArchive& operator<<(FArchive& Ar, FODSCRequestPayload& Elem);
 };
 
 enum class ODSCRecompileCommand
@@ -217,7 +232,7 @@ enum class ODSCRecompileCommand
 	ResetMaterialCache
 };
 
-extern ENGINE_API const TCHAR* ODSCCmdEnumToString(ODSCRecompileCommand Cmd);
+extern UE_API const TCHAR* ODSCCmdEnumToString(ODSCRecompileCommand Cmd);
 
 struct FShaderRecompileData
 {
@@ -272,12 +287,12 @@ struct FShaderRecompileData
 	FShaderRecompileData() {};
 
 	/** Recompile all the changed shaders for the current platform. */
-	ENGINE_API FShaderRecompileData(const FString& InPlatformName, TArray<FString>* OutModifiedFiles, TArray<uint8>* OutMeshMaterialMaps, TArray<uint8>* OutGlobalShaderMap);
+	UE_API FShaderRecompileData(const FString& InPlatformName, TArray<FString>* OutModifiedFiles, TArray<uint8>* OutMeshMaterialMaps, TArray<uint8>* OutGlobalShaderMap);
 
 	/** For recompiling just global shaders. */
-	ENGINE_API FShaderRecompileData(const FString& InPlatformName, EShaderPlatform InShaderPlatform, ODSCRecompileCommand InCommandType, TArray<FString>* OutModifiedFiles, TArray<uint8>* OutMeshMaterialMaps, TArray<uint8>* OutGlobalShaderMap);
+	UE_API FShaderRecompileData(const FString& InPlatformName, EShaderPlatform InShaderPlatform, ODSCRecompileCommand InCommandType, TArray<FString>* OutModifiedFiles, TArray<uint8>* OutMeshMaterialMaps, TArray<uint8>* OutGlobalShaderMap);
 
-	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FShaderRecompileData& Elem);
+	UE_API friend FArchive& operator<<(FArchive& Ar, FShaderRecompileData& Elem);
 };
 
 #if WITH_EDITOR
@@ -288,12 +303,12 @@ struct FShaderRecompileData
 * @param Args					Arguments and configuration for issuing recompiles.
 * @param OutputDirectory		The directory the compiled data will be stored to
 **/
-extern ENGINE_API void RecompileShadersForRemote(FShaderRecompileData& Args, const FString& OutputDirectory);
+extern UE_API void RecompileShadersForRemote(FShaderRecompileData& Args, const FString& OutputDirectory);
 
 /** Frees resources and finalizes artifacts created during the cook of the given platforms.
  *  PlatformMetadataDirs, when supplied, is parallel to TargetPlatforms and gives each platform's cooked
  *  metadata directory so shader symbol info manifests can be mirrored there for publishing. */
-extern ENGINE_API void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms,
+extern UE_API void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms,
 	TConstArrayView<FString> PlatformMetadataDirs = TConstArrayView<FString>());
 
 /**
@@ -311,7 +326,7 @@ extern ENGINE_API void ShutdownShaderCompilers(TConstArrayView<const ITargetPlat
  * only once their shader source can be read. Load late modules on the game thread while no other thread reads them: no
  * rendering or asynchronous shader map loading in flight. The end-of-frame commit flushes both first.
  */
-extern ENGINE_API void EnableLateShaderRegistration();
+extern UE_API void EnableLateShaderRegistration();
 #endif // WITH_EDITOR
 
 
@@ -323,4 +338,6 @@ extern ENGINE_API void EnableLateShaderRegistration();
 * @param GlobalShaderMap				Byte array that contains the serialized global shadermap from across the network.
 * @param ShaderPlatform				The shader platform the shadermaps were requested for.
 **/
-extern ENGINE_API void ProcessCookOnTheFlyShaders(bool bReloadGlobalShaders, const TArray<uint8>& MeshMaterialMaps, const TArray<FString>& MaterialsToLoad, const TArray<uint8>& GlobalShaderMap, EShaderPlatform ShaderPlatform);
+extern UE_API void ProcessCookOnTheFlyShaders(bool bReloadGlobalShaders, const TArray<uint8>& MeshMaterialMaps, const TArray<FString>& MaterialsToLoad, const TArray<uint8>& GlobalShaderMap, EShaderPlatform ShaderPlatform);
+
+#undef UE_API
