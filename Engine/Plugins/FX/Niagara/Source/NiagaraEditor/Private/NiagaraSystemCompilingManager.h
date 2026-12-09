@@ -38,6 +38,22 @@ public:
 	// Aborts every task and blocks until their in-flight worker tasks have finished
 	void AbortAllSystemCompiles();
 
+	// Blocks until the worker tasks of every aborted task have finished, so none still reads the data it digested. An aborted
+	// task's system no longer counts it as active, and may already be destroyed. Gives up with a warning after
+	// fx.Niagara.Compilation.TypeChangeWaitLimit.
+	void WaitForAbortedCompileWorkers();
+
+	// Advances the tasks until none is left that was aborted or whose results were retrieved, so none still holds the objects
+	// it digested. Each of those finishes without anyone waiting on it: an aborted task that was already translating completes
+	// its compile, and a retrieved one its DDC write. Gives up with a warning after fx.Niagara.Compilation.TypeChangeWaitLimit.
+	void RemoveFinishedCompiles();
+
+	// Whether the manager still holds a task that was aborted or whose results were retrieved
+	bool HasFinishedCompiles() const;
+
+	// Whether the manager holds any task, queued, running or finished. Without one no worker can be reading Niagara types.
+	bool HasAnyCompiles() const;
+
 	void AdvanceAsyncTasks();
 
 	using FGameThreadFunction = TFunction<void()>;

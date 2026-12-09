@@ -729,6 +729,111 @@ void FNiagaraCompilationGraphDigested::Digest(const UNiagaraGraph* InGraph, cons
 			}
 		}
 	}
+
+	CollectTypeObjects();
+}
+
+void FNiagaraCompilationGraphDigested::CollectTypeObjects()
+{
+	FNiagaraCompilationTypeObjectCollector Collector;
+	for (const FNiagaraScriptVariableData& Data : ScriptVariableData)
+	{
+		Collector.AddType(Data.Variable.GetType());
+	}
+	Collector.AddVariables(StaticSwitchInputs);
+
+	for (const TUniquePtr<FNiagaraCompilationNode>& Node : Nodes)
+	{
+		Node->CollectTypeObjects(Collector);
+	}
+
+	CachedTypeObjects = Collector.TypeObjects.Array();
+}
+
+void FNiagaraCompilationTypeObjectCollector::AddType(const FNiagaraTypeDefinition& Type)
+{
+	if (UObject* Object = Type.ClassStructOrEnum)
+	{
+		TypeObjects.Add(Object);
+	}
+}
+
+void FNiagaraCompilationNode::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	for (const FNiagaraCompilationInputPin& Pin : InputPins)
+	{
+		Collector.AddType(Pin.Variable.GetType());
+	}
+	for (const FNiagaraCompilationOutputPin& Pin : OutputPins)
+	{
+		Collector.AddType(Pin.Variable.GetType());
+	}
+}
+
+void FNiagaraCompilationNodeFunctionCall::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	FNiagaraCompilationNode::CollectTypeObjects(Collector);
+	Collector.AddVariables(Signature.Inputs);
+	Collector.AddVariables(Signature.Outputs);
+	for (const FTaggedVariable& Tagged : PropagatedStaticSwitchParameters)
+	{
+		Collector.AddType(Tagged.Get<0>().GetType());
+	}
+}
+
+void FNiagaraCompilationNodeCustomCode::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	FNiagaraCompilationNodeFunctionCall::CollectTypeObjects(Collector);
+	Collector.AddVariables(Signature.Inputs);
+	Collector.AddVariables(Signature.Outputs);
+}
+
+void FNiagaraCompilationNodeIf::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	FNiagaraCompilationNode::CollectTypeObjects(Collector);
+	Collector.AddVariables(OutputVariables);
+}
+
+void FNiagaraCompilationNodeInput::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	FNiagaraCompilationNode::CollectTypeObjects(Collector);
+	Collector.AddType(InputVariable.GetType());
+}
+
+void FNiagaraCompilationNodeOutput::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	FNiagaraCompilationNode::CollectTypeObjects(Collector);
+	Collector.AddVariables(Outputs);
+}
+
+void FNiagaraCompilationNodeReadDataSet::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	FNiagaraCompilationNode::CollectTypeObjects(Collector);
+	Collector.AddVariables(DataSetVariables);
+}
+
+void FNiagaraCompilationNodeWriteDataSet::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	FNiagaraCompilationNode::CollectTypeObjects(Collector);
+	Collector.AddVariables(DataSetVariables);
+}
+
+void FNiagaraCompilationNodeUsageSelector::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	FNiagaraCompilationNode::CollectTypeObjects(Collector);
+	Collector.AddVariables(OutputVars);
+}
+
+void FNiagaraCompilationNodeSelect::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	FNiagaraCompilationNodeUsageSelector::CollectTypeObjects(Collector);
+	Collector.AddType(SelectorPinType);
+}
+
+void FNiagaraCompilationNodeStaticSwitch::CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const
+{
+	FNiagaraCompilationNodeUsageSelector::CollectTypeObjects(Collector);
+	Collector.AddType(InputType);
 }
 
 UNiagaraDataInterface* FNiagaraCompilationGraphDigested::DigestDataInterface(UNiagaraDataInterface* SourceDataInterface)
@@ -1549,6 +1654,7 @@ void FNiagaraCompilationGraphDigested::AddReferencedObjects(FReferenceCollector&
 	Collector.AddReferencedObjects(CachedDataInterfaceDuplicates);
 	Collector.AddReferencedObjects(CachedDataInterfaceCDODuplicates);
 	Collector.AddReferencedObjects(CachedNamedObjectAssets);
+	Collector.AddReferencedObjects(CachedTypeObjects);
 }
 
 FString FNiagaraCompilationGraphDigested::GetReferencerName() const

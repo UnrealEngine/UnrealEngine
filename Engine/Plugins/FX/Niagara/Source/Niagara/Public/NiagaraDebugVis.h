@@ -10,5 +10,6 @@ class FNiagaraTypeRegistry;
 namespace NiagaraDebugVisHelper
 {
 	extern NIAGARA_API const FNiagaraTypeRegistry* GCoreTypeRegistrySingletonPtr;
+	extern NIAGARA_API const void* const* GCoreTypeRegistryChunks;
 }
 #endif

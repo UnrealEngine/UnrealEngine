@@ -36,6 +36,15 @@ static FAutoConsoleVariableRef CVarNiagaraCompilationStalledTaskWarningTime(
 	ECVF_Default
 );
 
+static float GNiagaraCompilationTypeChangeWaitLimit = 5.0f * 60.0f;
+static FAutoConsoleVariableRef CVarNiagaraCompilationTypeChangeWaitLimit(
+	TEXT("fx.Niagara.Compilation.TypeChangeWaitLimit"),
+	GNiagaraCompilationTypeChangeWaitLimit,
+	TEXT("Seconds a Niagara type change (undo, reload, plugin unmount) waits for compiles still using the old type before it\n")
+	TEXT("goes ahead with a warning. 0 or less waits without limit."),
+	ECVF_Default
+);
+
 static int GNiagaraCompilationRIParamMode = -1;
 static FAutoConsoleVariableRef CVarNiagaraCompilationRIParamMode(
 	TEXT("fx.Niagara.Compilation.RIParamMode"),
@@ -746,6 +755,79 @@ void FNiagaraSystemCompilingManager::AbortAllSystemCompiles()
 			{
 				ProcessGameThreadFunctions();
 			}
+		}
+	}
+}
+
+void FNiagaraSystemCompilingManager::WaitForAbortedCompileWorkers()
+{
+	TArray<FTaskPtr> AbortedTasks;
+
+	{
+		FReadScopeLock ReadLock(QueueLock);
+
+		for (const TPair<FNiagaraCompilationTaskHandle, FTaskPtr>& Request : SystemRequestMap)
+		{
+			if (Request.Value.IsValid() && Request.Value->IsAborting())
+			{
+				AbortedTasks.Add(Request.Value);
+			}
+		}
+	}
+
+	const FTimespan WaitTimeout = FTimespan::FromMilliseconds(10.0);
+	const double StartTime = FPlatformTime::Seconds();
+	for (const FTaskPtr& TaskPtr : AbortedTasks)
+	{
+		while (!TaskPtr->WaitForWorkerTasks(WaitTimeout))
+		{
+			ProcessGameThreadFunctions();
+			if (GNiagaraCompilationTypeChangeWaitLimit > 0.0f && FPlatformTime::Seconds() - StartTime >= GNiagaraCompilationTypeChangeWaitLimit)
+			{
+				UE_LOGF(LogNiagaraEditor, Warning, "Stopped waiting for aborted Niagara compiles after %.0f seconds (fx.Niagara.Compilation.TypeChangeWaitLimit); %ls may still be reading a type that is about to change.",
+					GNiagaraCompilationTypeChangeWaitLimit, *TaskPtr->GetDescription());
+				return;
+			}
+		}
+	}
+}
+
+bool FNiagaraSystemCompilingManager::HasFinishedCompiles() const
+{
+	FReadScopeLock ReadLock(QueueLock);
+
+	for (const TPair<FNiagaraCompilationTaskHandle, FTaskPtr>& Request : SystemRequestMap)
+	{
+		if (Request.Value.IsValid() && (Request.Value->IsAborting() || Request.Value->ResultsRetrieved))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FNiagaraSystemCompilingManager::HasAnyCompiles() const
+{
+	FReadScopeLock ReadLock(QueueLock);
+	return !SystemRequestMap.IsEmpty();
+}
+
+void FNiagaraSystemCompilingManager::RemoveFinishedCompiles()
+{
+	const double StartTime = FPlatformTime::Seconds();
+	while (HasFinishedCompiles())
+	{
+		// The manager only removes a task once nothing else holds it, so this holds none between passes
+		AdvanceAsyncTasks();
+		if (HasFinishedCompiles())
+		{
+			if (GNiagaraCompilationTypeChangeWaitLimit > 0.0f && FPlatformTime::Seconds() - StartTime >= GNiagaraCompilationTypeChangeWaitLimit)
+			{
+				UE_LOGF(LogNiagaraEditor, Warning, "Stopped waiting for finished Niagara compiles to release their types after %.0f seconds (fx.Niagara.Compilation.TypeChangeWaitLimit); an unloading plugin may be reported as leaked.",
+					GNiagaraCompilationTypeChangeWaitLimit);
+				return;
+			}
+			FPlatformProcess::Sleep(0.001f);
 		}
 	}
 }

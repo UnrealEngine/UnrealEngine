@@ -2002,8 +2002,6 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 	check(CompileData);
 	check(CompileDuplicateData);
 
-	FNiagaraTypeRegistryTLSProxy TypeRegistryProxy;
-
 	CompileOptions = InCompileOptions;
 	TranslationOptions = InTranslateOptions;
 	CompilationTarget = TranslationOptions.SimTarget;

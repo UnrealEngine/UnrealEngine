@@ -780,6 +780,39 @@ public:
 #endif
 	{}
 
+	// Other threads can fill Size, Alignment and the cached index of a shared definition through relaxed atomics while it's
+	// being copied, so the copy reads them the same way
+	inline FNiagaraTypeDefinition(const FNiagaraTypeDefinition& Other)
+		: ClassStructOrEnum(Other.ClassStructOrEnum)
+		, UnderlyingType(Other.UnderlyingType)
+		, Flags(Other.Flags)
+		, Size(AtomicLoadRelaxed(Other.Size))
+		, Alignment(AtomicLoadRelaxed(Other.Alignment))
+		, RegisteredTypeDefIndex(FPlatformAtomics::AtomicRead_Relaxed(&Other.RegisteredTypeDefIndex))
+		, UnderlyingTypePathNameHash(Other.UnderlyingTypePathNameHash)
+#if WITH_EDITORONLY_DATA
+		, Struct_DEPRECATED(Other.Struct_DEPRECATED)
+		, Enum_DEPRECATED(Other.Enum_DEPRECATED)
+#endif
+	{
+	}
+
+	inline FNiagaraTypeDefinition& operator=(const FNiagaraTypeDefinition& Other)
+	{
+		ClassStructOrEnum = Other.ClassStructOrEnum;
+		UnderlyingType = Other.UnderlyingType;
+		Flags = Other.Flags;
+		Size = AtomicLoadRelaxed(Other.Size);
+		Alignment = AtomicLoadRelaxed(Other.Alignment);
+		RegisteredTypeDefIndex = FPlatformAtomics::AtomicRead_Relaxed(&Other.RegisteredTypeDefIndex);
+		UnderlyingTypePathNameHash = Other.UnderlyingTypePathNameHash;
+#if WITH_EDITORONLY_DATA
+		Struct_DEPRECATED = Other.Struct_DEPRECATED;
+		Enum_DEPRECATED = Other.Enum_DEPRECATED;
+#endif
+		return *this;
+	}
+
 	inline bool operator !=(const FNiagaraTypeDefinition &Other) const
 	{
 		return !(*this == Other);
@@ -797,7 +830,9 @@ public:
 
 	FText GetNameText() const
 	{
-		if (IsValid() == false)
+		// Read once: the registry can clear the object of a type GC is destroying while another thread reads it
+		const TObjectPtr<UObject> Object = ClassStructOrEnum;
+		if (Object == nullptr)
 		{
 			return NSLOCTEXT("NiagaraTypeDefinition", "InvalidNameText", "Invalid (null type)");
 		}
@@ -829,13 +864,13 @@ public:
 			}
 			else
 			{
-				NameText = GetStruct()->GetDisplayNameText();
+				NameText = CastChecked<UStruct>(Object)->GetDisplayNameText();
 			}
 		}
 		else
 #endif
 		{
-			NameText = FText::FromString(ClassStructOrEnum->GetName());
+			NameText = FText::FromString(Object.GetName());
 		}
 
 		if (Flags != 0)
@@ -854,22 +889,25 @@ public:
 		
 	}
 
+	// Each reads the object once (see GetNameText), keeping it a TObjectPtr so the name lookup doesn't resolve it
 	FName GetFName() const
 	{
-		if ( IsValid() == false )
+		const TObjectPtr<UObject> Object = ClassStructOrEnum;
+		if (Object == nullptr)
 		{
 			return FName();
 		}
-		return ClassStructOrEnum.GetFName();
+		return Object.GetFName();
 	}
 
 	FString GetName() const
 	{
-		if (IsValid() == false)
+		const TObjectPtr<UObject> Object = ClassStructOrEnum;
+		if (Object == nullptr)
 		{
 			return TEXT("Invalid");
 		}
-		return ClassStructOrEnum.GetName();
+		return Object.GetName();
 	}
 
 	UStruct* GetStruct() const
@@ -885,12 +923,12 @@ public:
 	/** Gets the class ptr for this type if it is a class. */
 	UClass* GetClass() const
 	{
-		return UnderlyingType == UT_Class ? CastChecked<UClass>(ClassStructOrEnum) : nullptr;
+		return UnderlyingType == UT_Class ? CastChecked<UClass>(ClassStructOrEnum, ECastCheckedType::NullAllowed) : nullptr;
 	}
 
 	UEnum* GetEnum() const
 	{
-		return UnderlyingType == UT_Enum ? CastChecked<UEnum>(ClassStructOrEnum) : nullptr;
+		return UnderlyingType == UT_Enum ? CastChecked<UEnum>(ClassStructOrEnum, ECastCheckedType::NullAllowed) : nullptr;
 	}
 
 	NIAGARA_API bool IsDataInterface() const;
@@ -924,13 +962,15 @@ public:
 		if (CachedSize == INDEX_NONE)
 		{
 			checkfSlow(IsValid(), TEXT("Type definition is not valid."));
-			if (ClassStructOrEnum == nullptr || GetClass())
+			// Read once: the type registry can clear the object while this runs (see GetClass)
+			const UObject* Object = ClassStructOrEnum.Get();
+			if (Object == nullptr || UnderlyingType == UT_Class)
 			{
 				CachedSize = 0;//TODO: sizeof(void*);//If we're a class then we allocate space for the user to instantiate it. This and stopping it being GCd is up to the user.
 			}
 			else
 			{
-				const int32 StructSize = CastChecked<UScriptStruct>(GetStruct())->GetStructureSize();
+				const int32 StructSize = CastChecked<UScriptStruct>(UnderlyingType == UT_Enum ? IntStruct : Object)->GetStructureSize();
 				ensure(StructSize <= TNumericLimits<int16>::Max());
 				CachedSize = int16(StructSize);
 			}
@@ -945,13 +985,15 @@ public:
 		if (CachedAlignment == INDEX_NONE)
 		{
 			checkfSlow(IsValid(), TEXT("Type definition is not valid."));
-			if (ClassStructOrEnum == nullptr || GetClass())
+			// Read once: the type registry can clear the object while this runs (see GetClass)
+			const UObject* Object = ClassStructOrEnum.Get();
+			if (Object == nullptr || UnderlyingType == UT_Class)
 			{
 				CachedAlignment = 0;//TODO: sizeof(void*);//If we're a class then we allocate space for the user to instantiate it. This and stopping it being GCd is up to the user.
 			}
 			else
 			{
-				const int32 StructAlignment = CastChecked<UScriptStruct>(GetStruct())->GetMinAlignment();
+				const int32 StructAlignment = CastChecked<UScriptStruct>(UnderlyingType == UT_Enum ? IntStruct : Object)->GetMinAlignment();
 				ensure(StructAlignment <= TNumericLimits<int16>::Max());
 				CachedAlignment = int16(StructAlignment);
 			}
@@ -979,7 +1021,8 @@ public:
 	void Invalidate()
 	{
 		ClassStructOrEnum = nullptr;
-		UnderlyingTypePathNameHash = 0;
+		UnderlyingType = UT_None;
+		UnderlyingTypePathNameHash = INDEX_NONE;
 	}	
 	
 	NIAGARA_API bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const;
@@ -1277,6 +1320,20 @@ const FNiagaraTypeDefinition& FNiagaraTypeDefinition::Get()
 
 //////////////////////////////////////////////////////////////////////////
 
+/**
+ * The types FNiagaraTypeDefinition::Init and FNiagaraTypeHelper::InitLWCTypes build. They occupy the first slots of the
+ * registry, in this order, from the first time anything registers a type or calls GetCoreType, whatever order modules
+ * load in. The values are slot indices, which are never saved, so the list can change between versions.
+ */
+enum class ENiagaraCoreType : uint8
+{
+	ParameterMap, ID, RandInfo, Numeric, Float, Bool, Int, Vec2, Vec3, Vec4, Color, Position, Quat, Matrix4, Wildcard,
+	Half, HalfVec2, HalfVec3, HalfVec4,
+	UObject, UMaterial, UTexture, UTextureRenderTarget, UStaticMesh, USimCache, CollisionEvent,
+	Double, Vector2D, Vector, Vector4, QuatD,
+	Count
+};
+
 USTRUCT()
 struct FNiagaraTypeDefinitionHandle
 {
@@ -1284,6 +1341,17 @@ struct FNiagaraTypeDefinitionHandle
 
 	FNiagaraTypeDefinitionHandle() : RegisteredTypeIndex(INDEX_NONE) {}
 	explicit FNiagaraTypeDefinitionHandle(const FNiagaraTypeDefinition& Type) : RegisteredTypeIndex(Register(Type)) {}
+
+	/** A handle to a core type, without a registry lookup. Resolving it seeds the registry's core slots if nothing has yet. */
+	static constexpr FNiagaraTypeDefinitionHandle Core(ENiagaraCoreType CoreType)
+	{
+		return FNiagaraTypeDefinitionHandle(int32(CoreType));
+	}
+
+	bool Is(ENiagaraCoreType CoreType) const
+	{
+		return RegisteredTypeIndex == int32(CoreType);
+	}
 
 	const FNiagaraTypeDefinition& operator*() const { return Resolve(); }
 	const FNiagaraTypeDefinition* operator->() const { return &Resolve(); }
@@ -1310,6 +1378,8 @@ struct FNiagaraTypeDefinitionHandle
 private:
 	friend FArchive& operator<<(FArchive& Ar, FNiagaraTypeDefinitionHandle& Handle);
 
+	explicit constexpr FNiagaraTypeDefinitionHandle(int32 InRegisteredTypeIndex) : RegisteredTypeIndex(InRegisteredTypeIndex) {}
+
 	NIAGARA_API const FNiagaraTypeDefinition& Resolve() const;
 	NIAGARA_API int32 Register(const FNiagaraTypeDefinition& TypeDef) const;
 
@@ -1318,6 +1388,7 @@ private:
 };
 
 //////////////////////////////////////////////////////////////////////////
+
 USTRUCT()
 struct FNiagaraVariableBase
 {
@@ -1325,7 +1396,7 @@ struct FNiagaraVariableBase
 
 	inline FNiagaraVariableBase()
 		: Name(NAME_None)
-		, TypeDefHandle(FNiagaraTypeDefinition::GetVec4Def())
+		, TypeDefHandle(FNiagaraTypeDefinitionHandle::Core(ENiagaraCoreType::Vec4))
 #if WITH_EDITORONLY_DATA
 		, TypeDef_DEPRECATED(FNiagaraTypeDefinition::GetVec4Def())
 #endif

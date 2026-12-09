@@ -128,6 +128,24 @@ public:
 	virtual void Warning(FText WarningText, const FNiagaraCompilationNode* Node, const FNiagaraCompilationPin* Pin, FString ShortDescription = FString(), bool bDismissable = false) {};
 };
 
+// Accumulates the struct, enum or class behind every type a digested graph names.
+struct FNiagaraCompilationTypeObjectCollector
+{
+	void AddType(const FNiagaraTypeDefinition& Type);
+
+	// VariableType is FNiagaraVariable or FNiagaraVariableBase; function signatures keep their outputs as the latter.
+	template<typename VariableType>
+	void AddVariables(const TArray<VariableType>& Variables)
+	{
+		for (const FNiagaraVariableBase& Variable : Variables)
+		{
+			AddType(Variable.GetType());
+		}
+	}
+
+	TSet<UObject*> TypeObjects;
+};
+
 class FNiagaraCompilationNode
 {
 public:
@@ -207,6 +225,9 @@ public:
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const;
 	virtual void ResolveNumerics();
 	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const {};
+
+	// Adds the types of the node's pins. Nodes that keep variables or types beside their pins add those too.
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const;
 
 	bool ConditionalRouteParameterMapAroundMe(FParameterMapHistoryBuilder& Builder) const;
 	void RouteParameterMapAroundMe(FParameterMapHistoryBuilder& Builder) const;
@@ -334,6 +355,10 @@ public:
 	FDataInterfaceCDOMap CachedDataInterfaceCDODuplicates;
 	TMap<FName, TObjectPtr<UObject>> CachedNamedObjectAssets;
 
+	// The struct, enum or class of every type the digest names. Unmounting a plugin releases the type registry's reference
+	// to its types, so without this a compile running on worker threads could see one collected under it.
+	TArray<TObjectPtr<UObject>> CachedTypeObjects;
+
 	TWeakObjectPtr<const UNiagaraGraph> SourceGraph;
 
 protected:
@@ -344,6 +369,9 @@ protected:
 		TArray<FNiagaraCompilationNodeFunctionCall*>& PendingInstantiations) const;
 
 	TArray<const FNiagaraCompilationGraphDigested*> ChildGraphs;
+
+private:
+	void CollectTypeObjects();
 };
 
 // Instanced version of the compilation graph.  Created from a FNiagaraCompilationGraphDigested
@@ -407,6 +435,7 @@ public:
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const override;
 
 	const FNiagaraCompilationInputPin* FindStaticSwitchInputPin(FName VariableName) const;
 	TSet<FName> GetUnusedFunctionInputPins() const;
@@ -449,6 +478,7 @@ public:
 	FNiagaraCompilationNodeCustomCode(const FNiagaraCompilationNodeCustomCode& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const override;
 
 	bool TokensContainsName(FName InName) const;
 
@@ -485,6 +515,7 @@ public:
 	FNiagaraCompilationNodeIf(const FNiagaraCompilationNodeIf& InNode, FNiagaraCompilationGraphDuplicateContext& Context);
 
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const override;
 
 	virtual void ResolveNumerics() override;
 
@@ -505,6 +536,7 @@ public:
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const override;
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const override;
 
 	FNiagaraVariable InputVariable;
 	ENiagaraInputNodeUsage Usage;
@@ -547,6 +579,7 @@ public:
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 	virtual void Compile(FTranslator* Translator, TArray<int32>&) const override;
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const override;
 
 	ENiagaraScriptUsage Usage;
 	FGuid UsageId;
@@ -672,6 +705,7 @@ public:
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const override;
 
 	FNiagaraDataSetID DataSet;
 	TArray<FNiagaraVariable> DataSetVariables;
@@ -688,6 +722,7 @@ public:
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
 	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const override;
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const override;
 
 	const FNiagaraCompilationOutputPin* FindOutputPin(const FNiagaraVariable& Variable) const;
 
@@ -705,6 +740,7 @@ public:
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const override;
 
 	FNiagaraTypeDefinition SelectorPinType;
 	int32 SelectorPinIndex;
@@ -725,6 +761,7 @@ public:
 	virtual void ResolveNumerics() override;
 	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const override;
 	virtual TArray<const FNiagaraCompilationInputPin*> EvaluateBranches(FNiagaraCompilationGraphInstanceContext& Context, FNiagaraCompilationBranchMap& Branches) const override;
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const override;
 
 	static bool ResolveConstantValue(const FNiagaraCompilationInputPin& Pin, int32& Value);
 
@@ -763,6 +800,7 @@ public:
 
 	virtual void BuildParameterMapHistory(FParameterMapHistoryBuilder& Builder, bool bRecursive, bool bFilterForCompilation) const override;
 	virtual void Compile(FTranslator* Translator, TArray<int32>& Outputs) const override;
+	virtual void CollectTypeObjects(FNiagaraCompilationTypeObjectCollector& Collector) const override;
 
 	FName EventName;
 	FNiagaraDataSetID DataSet;

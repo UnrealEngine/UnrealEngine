@@ -655,7 +655,38 @@ void FNiagaraSystemCompilationTask::Abort()
 
 bool FNiagaraSystemCompilationTask::WaitForWorkerTasks(FTimespan Timeout) const
 {
-	return WorkerTask.Wait(Timeout);
+	const double EndTime = FPlatformTime::Seconds() + Timeout.GetTotalSeconds();
+	if (!WorkerTask.Wait(Timeout))
+	{
+		return false;
+	}
+
+	while (NumRunningWorkerStages.load() > 0)
+	{
+		if (FPlatformTime::Seconds() >= EndTime)
+		{
+			return false;
+		}
+		FPlatformProcess::Yield();
+	}
+	return true;
+}
+
+bool FNiagaraSystemCompilationTask::TryBeginWorkerStage()
+{
+	// Counted before the abort check, so a stage that counts after a waiter has read zero sees the abort and backs out
+	++NumRunningWorkerStages;
+	if (bAborting)
+	{
+		--NumRunningWorkerStages;
+		return false;
+	}
+	return true;
+}
+
+void FNiagaraSystemCompilationTask::EndWorkerStage()
+{
+	--NumRunningWorkerStages;
 }
 
 FString FNiagaraSystemCompilationTask::GetDescription() const
@@ -1282,6 +1313,16 @@ void FNiagaraSystemCompilationTask::FCompileTaskInfo::ProcessCompilation(FNiagar
 	ON_SCOPE_EXIT
 	{
 		CompileResultsProcessedEvent->Trigger();
+	};
+
+	// An aborted task's results are never used
+	if (!SystemCompileTask->TryBeginWorkerStage())
+	{
+		return;
+	}
+	ON_SCOPE_EXIT
+	{
+		SystemCompileTask->EndWorkerStage();
 	};
 
 	// standalone scripts are never executed, and the legacy compiler never optimized them
@@ -2128,7 +2169,8 @@ bool FNiagaraSystemCompilationTask::Poll(FNiagaraSystemAsyncCompileResults& Resu
 
 bool FNiagaraSystemCompilationTask::CanRemove() const
 {
-	return (CompilationState == EState::Completed && ResultsRetrieved)
+	// A task aborted after it left the active list isn't ticked into Aborted, and nobody retrieves its results
+	return (CompilationState == EState::Completed && (ResultsRetrieved || bAborting))
 		|| (CompilationState == EState::Aborted);
 }
 
@@ -2841,16 +2883,30 @@ void FNiagaraSystemCompilationTask::BuildAndApplyRapidIterationParameters()
 
 void FNiagaraSystemCompilationTask::IssuePostResultsProcessedTasks()
 {
+	// Building the DDC put requests serializes the results, so it's done before the event that
+	// tells a waiter the task no longer reads them. An aborted task's results aren't cached.
+	if (TryBeginWorkerStage())
+	{
+		PutRequestHelper = MakeUnique<FDispatchDataCachePutRequests>();
+		PutRequestHelper->Launch(this);
+		EndWorkerStage();
+	}
+
 	// the state goes first so that a caller woken by the event polls the results instead of finding them still pending
 	CompilationState = EState::ResultsProcessed;
 	CompileCompletionEvent.Trigger();
-	PutRequestHelper = MakeUnique<FDispatchDataCachePutRequests>();
-	PutRequestHelper->Launch(this);
 
-	Launch(UE_SOURCE_LOCATION, [Self = AsShared()]
+	if (PutRequestHelper.IsValid())
 	{
-		Self->CompilationState = EState::Completed;
-	}, PutRequestHelper->CompletionEvent);
+		Launch(UE_SOURCE_LOCATION, [Self = AsShared()]
+		{
+			Self->CompilationState = EState::Completed;
+		}, PutRequestHelper->CompletionEvent);
+	}
+	else
+	{
+		CompilationState = EState::Completed;
+	}
 }
 
 UE::Tasks::FTask FNiagaraSystemCompilationTask::IssueCompilationTasks()

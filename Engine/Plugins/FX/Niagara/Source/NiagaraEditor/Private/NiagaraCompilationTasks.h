@@ -51,9 +51,16 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 	FNiagaraSystemCompilationTask(FNiagaraCompilationTaskHandle InTaskHandle, UNiagaraScript* InScript, const FGuid& InScriptVersion);
 
 	void Abort();
+	bool IsAborting() const { return bAborting; }
 
-	// Waits for worker tasks that read the digested data (precompile, graph instantiation, translation); returns false on timeout.
+	// Waits for the worker tasks that read the digested data: precompile, graph instantiation and translation, and then any
+	// processing or DDC put stage already running. Returns false on timeout. Only waits for every stage once the task is
+	// aborting, since from then on no stage that reads the data starts (TryBeginWorkerStage).
 	bool WaitForWorkerTasks(FTimespan Timeout) const;
+
+	// Brackets a worker stage that isn't nested in WorkerTask. Returns false, having started nothing, once the task is aborting.
+	bool TryBeginWorkerStage();
+	void EndWorkerStage();
 
 	void DigestSystemInfo();
 	// Used instead of DigestSystemInfo for a standalone script compile.
@@ -319,6 +326,10 @@ private:
 	UE::Tasks::FTask WorkerTask;
 
 	std::atomic<bool> bAborting = false;
+
+	// Worker stages running outside WorkerTask, counted before they check bAborting so that WaitForWorkerTasks sees every
+	// stage that didn't see the abort
+	std::atomic<int32> NumRunningWorkerStages = 0;
 
 	bool bGenerateCompileMetaData = false;
 

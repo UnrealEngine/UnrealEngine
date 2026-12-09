@@ -54,6 +54,7 @@
 
 #include "NiagaraActorPlacement.h"
 #include "NiagaraSystemCompilingManager.h"
+#include "NiagaraTypeChangeListener.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorCommands.h"
 #include "PropertyEditorModule.h"
@@ -326,6 +327,7 @@ static FNiagaraShaderQueueTickable NiagaraShaderQueueProcessor;
 namespace NiagaraDebugVisHelper
 {
 	UE_SELECT_ANY const FNiagaraTypeRegistry*& GTypeRegistrySingletonPtr = GCoreTypeRegistrySingletonPtr;
+	UE_SELECT_ANY const void* const*& GTypeRegistryChunks = GCoreTypeRegistryChunks;
 }
 #endif
 
@@ -1201,6 +1203,7 @@ void FNiagaraEditorModule::OnPreExit()
 	FPackageName::OnContentPathDismounted().RemoveAll(this);
 	UE::Cook::FDelegates::CookStarted.RemoveAll(this);
 	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
+	UE::Niagara::TypeChangeListener::Shutdown();
 	UPackage::PackageSavedWithContextEvent.RemoveAll(this);
 	if (LoadAllParameterDefinitionsTickerHandle.IsValid())
 	{
@@ -1317,6 +1320,7 @@ void FNiagaraEditorModule::StartupModule()
 	UE::Cook::FDelegates::CookStarted.AddRaw(this, &FNiagaraEditorModule::OnCookStarted);
 	FPackageName::OnContentPathDismounted().AddRaw(this, &FNiagaraEditorModule::OnContentPathDismounted);
 	FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FNiagaraEditorModule::OnPackageReloaded);
+	UE::Niagara::TypeChangeListener::Startup();
 	UPackage::PackageSavedWithContextEvent.AddRaw(this, &FNiagaraEditorModule::OnPackageSaved);
 
 	UNiagaraSettings::OnSettingsChanged().AddRaw(this, &FNiagaraEditorModule::OnNiagaraSettingsChangedEvent);
@@ -1828,6 +1832,7 @@ void FNiagaraEditorModule::ShutdownModule()
 	UE::Cook::FDelegates::CookStarted.RemoveAll(this);
 	FPackageName::OnContentPathDismounted().RemoveAll(this);
 	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
+	UE::Niagara::TypeChangeListener::Shutdown();
 	UPackage::PackageSavedWithContextEvent.RemoveAll(this);
 	if (LoadAllParameterDefinitionsTickerHandle.IsValid())
 	{

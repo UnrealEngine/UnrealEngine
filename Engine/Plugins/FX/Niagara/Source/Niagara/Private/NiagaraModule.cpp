@@ -1104,100 +1104,105 @@ void FNiagaraTypeDefinition::Init()
 {
 	static auto* CoreUObjectPkg = FindObjectChecked<UPackage>(nullptr, TEXT("/Script/CoreUObject"));
 	static auto* NiagaraPkg = FindObjectChecked<UPackage>(nullptr, TEXT("/Script/Niagara"));
-	FNiagaraTypeDefinition::ParameterMapStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraParameterMap"));
-	FNiagaraTypeDefinition::IDStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraID"));
-	FNiagaraTypeDefinition::RandInfoStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraRandInfo"));
-	FNiagaraTypeDefinition::NumericStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraNumeric"));
-	FNiagaraTypeDefinition::FloatStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraFloat"));
-	FNiagaraTypeDefinition::BoolStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraBool"));
-	FNiagaraTypeDefinition::IntStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraInt32"));
-	FNiagaraTypeDefinition::Matrix4Struct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraMatrix"));
-	FNiagaraTypeDefinition::WildcardStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraWildcard"));
-	FNiagaraTypeDefinition::PositionStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraPosition"));
 
-	FNiagaraTypeDefinition::HalfStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraHalf"));
-	FNiagaraTypeDefinition::HalfVec2Struct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraHalfVector2"));
-	FNiagaraTypeDefinition::HalfVec3Struct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraHalfVector3"));
-	FNiagaraTypeDefinition::HalfVec4Struct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraHalfVector4"));
+	ParameterMapStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraParameterMap"));
+	IDStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraID"));
+	RandInfoStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraRandInfo"));
+	NumericStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraNumeric"));
+	FloatStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraFloat"));
+	BoolStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraBool"));
+	IntStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraInt32"));
+	Matrix4Struct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraMatrix"));
+	WildcardStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraWildcard"));
+	PositionStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraPosition"));
 
-	FNiagaraTypeDefinition::Vec2Struct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("Vector2f"));
-	FNiagaraTypeDefinition::Vec3Struct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("Vector3f"));
-	FNiagaraTypeDefinition::Vec4Struct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("Vector4f"));
-	FNiagaraTypeDefinition::ColorStruct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("LinearColor"));
-	FNiagaraTypeDefinition::QuatStruct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("Quat4f"));
+	HalfStruct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraHalf"));
+	HalfVec2Struct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraHalfVector2"));
+	HalfVec3Struct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraHalfVector3"));
+	HalfVec4Struct = FindObjectChecked<UScriptStruct>(NiagaraPkg, TEXT("NiagaraHalfVector4"));
 
-	FNiagaraTypeDefinition::UObjectClass = UObject::StaticClass();
-	FNiagaraTypeDefinition::UMaterialClass = UMaterialInterface::StaticClass();
-	FNiagaraTypeDefinition::UTextureClass = UTexture::StaticClass();
-	FNiagaraTypeDefinition::UTextureRenderTargetClass = UTextureRenderTarget::StaticClass();
+	Vec2Struct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("Vector2f"));
+	Vec3Struct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("Vector3f"));
+	Vec4Struct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("Vector4f"));
+	ColorStruct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("LinearColor"));
+	QuatStruct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("Quat4f"));
+
+	UObjectClass = UObject::StaticClass();
+	UMaterialClass = UMaterialInterface::StaticClass();
+	UTextureClass = UTexture::StaticClass();
+	UTextureRenderTargetClass = UTextureRenderTarget::StaticClass();
 	
-	ParameterMapDef = FNiagaraTypeDefinition(ParameterMapStruct);
-	IDDef = FNiagaraTypeDefinition(IDStruct);
-	RandInfoDef = FNiagaraTypeDefinition(RandInfoStruct);
-	NumericDef = FNiagaraTypeDefinition(NumericStruct);
-	FloatDef = FNiagaraTypeDefinition(FloatStruct);
-	BoolDef = FNiagaraTypeDefinition(BoolStruct);
-	IntDef = FNiagaraTypeDefinition(IntStruct);
-	Vec2Def = FNiagaraTypeDefinition(Vec2Struct);
-	Vec3Def = FNiagaraTypeDefinition(Vec3Struct);
-	Vec4Def = FNiagaraTypeDefinition(Vec4Struct);
-	ColorDef = FNiagaraTypeDefinition(ColorStruct);
-	PositionDef = FNiagaraTypeDefinition(PositionStruct);
-	QuatDef = FNiagaraTypeDefinition(QuatStruct);
-	Matrix4Def = FNiagaraTypeDefinition(Matrix4Struct);
-	WildcardDef = FNiagaraTypeDefinition(WildcardStruct);
+	ParameterMapDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::ParameterMap);
+	IDDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::ID);
+	RandInfoDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::RandInfo);
+	NumericDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Numeric);
+	FloatDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Float);
+	BoolDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Bool);
+	IntDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Int);
+	Vec2Def = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Vec2);
+	Vec3Def = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Vec3);
+	Vec4Def = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Vec4);
+	ColorDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Color);
+	PositionDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Position);
+	QuatDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Quat);
+	Matrix4Def = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Matrix4);
+	WildcardDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Wildcard);
 	
-	HalfDef = FNiagaraTypeDefinition(HalfStruct);
-	HalfVec2Def = FNiagaraTypeDefinition(HalfVec2Struct);
-	HalfVec3Def = FNiagaraTypeDefinition(HalfVec3Struct);
-	HalfVec4Def = FNiagaraTypeDefinition(HalfVec4Struct);
+	HalfDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::Half);
+	HalfVec2Def = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::HalfVec2);
+	HalfVec3Def = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::HalfVec3);
+	HalfVec4Def = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::HalfVec4);
 
-	UObjectDef = FNiagaraTypeDefinition(UObjectClass);
-	UMaterialDef = FNiagaraTypeDefinition(UMaterialClass);
-	UTextureDef = FNiagaraTypeDefinition(UTextureClass);
-	UTextureRenderTargetDef = FNiagaraTypeDefinition(UTextureRenderTargetClass);
-	UStaticMeshDef = FNiagaraTypeDefinition(UStaticMesh::StaticClass());
-	USimCacheClassDef = FNiagaraTypeDefinition(UNiagaraSimCache::StaticClass());
+	UObjectDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::UObject);
+	UMaterialDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::UMaterial);
+	UTextureDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::UTexture);
+	UTextureRenderTargetDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::UTextureRenderTarget);
+	UStaticMeshDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::UStaticMesh);
+	USimCacheClassDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::USimCache);
 
-	CollisionEventDef = FNiagaraTypeDefinition(FNiagaraCollisionEventPayload::StaticStruct());
-	NumericStructs.Add(NumericStruct);
-	NumericStructs.Add(FloatStruct);
-	NumericStructs.Add(IntStruct);
-	NumericStructs.Add(Vec2Struct);
-	NumericStructs.Add(Vec3Struct);
-	NumericStructs.Add(Vec4Struct);
-	NumericStructs.Add(ColorStruct);
-	NumericStructs.Add(PositionStruct);
-	NumericStructs.Add(QuatStruct);
+	CollisionEventDef = FNiagaraTypeRegistry::GetCoreType(ENiagaraCoreType::CollisionEvent);
+
 	//Make matrix a numeric type?
+	NumericStructs.Append({
+		NumericStruct,
+		FloatStruct,
+		IntStruct,
+		Vec2Struct,
+		Vec3Struct,
+		Vec4Struct,
+		ColorStruct,
+		PositionStruct,
+		QuatStruct});
 
-	FloatStructs.Add(FloatStruct);
-	FloatStructs.Add(Vec2Struct);
-	FloatStructs.Add(Vec3Struct);
-	FloatStructs.Add(Vec4Struct);
-	//FloatStructs.Add(Matrix4Struct)??
-	FloatStructs.Add(ColorStruct);
-	FloatStructs.Add(PositionStruct);
-	FloatStructs.Add(QuatStruct);
+	//Make matrix a float type?
+	FloatStructs.Append({
+		FloatStruct,
+		Vec2Struct,
+		Vec3Struct,
+		Vec4Struct,
+		ColorStruct,
+		PositionStruct,
+		QuatStruct});
 
-	IntStructs.Add(IntStruct);
+	IntStructs.Append({IntStruct});
 
-	BoolStructs.Add(BoolStruct);
+	BoolStructs.Append({BoolStruct});
 
-	OrderedNumericTypes.Empty(8);
-	OrderedNumericTypes.Add(IntStruct);
-	OrderedNumericTypes.Add(FloatStruct);
-	OrderedNumericTypes.Add(Vec2Struct);
-	OrderedNumericTypes.Add(Vec3Struct);
-	OrderedNumericTypes.Add(Vec4Struct);
-	OrderedNumericTypes.Add(ColorStruct);
-	OrderedNumericTypes.Add(PositionStruct);
-	OrderedNumericTypes.Add(QuatStruct);
+	OrderedNumericTypes = {
+		IntStruct,
+		FloatStruct,
+		Vec2Struct,
+		Vec3Struct,
+		Vec4Struct,
+		ColorStruct,
+		PositionStruct,
+		QuatStruct};
 
-	ScalarStructs.Add(BoolStruct);
-	ScalarStructs.Add(IntStruct);
-	ScalarStructs.Add(FloatStruct);
-	ScalarStructs.Add(HalfStruct);
+	ScalarStructs.Append({
+		BoolStruct,
+		IntStruct,
+		FloatStruct,
+		HalfStruct});
 
 	CoordinateSpaceEnum = StaticEnum<ENiagaraCoordinateSpace>();
 	OrientationAxisEnum = StaticEnum<ENiagaraOrientationAxis>();
@@ -1788,8 +1793,7 @@ void INiagaraModule::ProcessShaderCompilationQueue()
 
 const FNiagaraTypeDefinition& FNiagaraTypeDefinitionHandle::Resolve() const
 {
-	return FNiagaraTypeRegistry::Get().GetRegisteredType(RegisteredTypeIndex);
-
+	return FNiagaraTypeRegistry::GetRegisteredType(RegisteredTypeIndex);
 }
 
 int32 FNiagaraTypeDefinitionHandle::Register(const FNiagaraTypeDefinition& TypeDef) const
@@ -1799,7 +1803,7 @@ int32 FNiagaraTypeDefinitionHandle::Register(const FNiagaraTypeDefinition& TypeD
 		return INDEX_NONE;
 	}
 
-	return FNiagaraTypeRegistry::Get().RegisterTypeInternal(TypeDef);
+	return FNiagaraTypeRegistry::RegisterTypeInternal(TypeDef);
 }
 
 FArchive& operator<<(FArchive& Ar, FNiagaraTypeDefinitionHandle& Handle)
