@@ -1258,7 +1258,8 @@ bool ULandscapeHeightfieldCollisionComponent::GenerateCollisionData(const FWrite
 
 		MaterialIndices.Reserve(Info.NumSamples + Info.NumSimpleSamples);
 
-		auto ResolveMaterials = [&MaterialIndices, &bIsMirrored, &Params, &DefMaterial, &InOutMaterials](int32 InCollisionVertExtent, TArrayView<const uint8> InDominantLayers, TArrayView<const uint8> InRenderMaterialIds)
+		int32 NumInvalidRenderMaterialIds = 0;
+		auto ResolveMaterials = [&MaterialIndices, &bIsMirrored, &Params, &DefMaterial, &InOutMaterials, &NumInvalidRenderMaterialIds](int32 InCollisionVertExtent, TArrayView<const uint8> InDominantLayers, TArrayView<const uint8> InRenderMaterialIds)
 			{
 				check(!Params.bUseDefaultMaterialOnly);
 				for (int32 RowIndex = 0; RowIndex < InCollisionVertExtent; RowIndex++)
@@ -1283,7 +1284,18 @@ bool ULandscapeHeightfieldCollisionComponent::GenerateCollisionData(const FWrite
 							else if (Params.bProcessRenderIndices && (!Params.PhysicalMaterialRenderObjects.IsEmpty()) && (!InRenderMaterialIds.IsEmpty()))
 							{
 								uint8 RenderIdx = InRenderMaterialIds[SrcSampleIndex];
-								UPhysicalMaterial* DominantMaterial = RenderIdx > 0 ? ToRawPtr(Params.PhysicalMaterialRenderObjects[RenderIdx - 1]) : DefMaterial;
+								UPhysicalMaterial* DominantMaterial = DefMaterial;
+								if (RenderIdx > 0)
+								{
+									if (Params.PhysicalMaterialRenderObjects.IsValidIndex(RenderIdx - 1))
+									{
+										DominantMaterial = ToRawPtr(Params.PhysicalMaterialRenderObjects[RenderIdx - 1]);
+									}
+									else
+									{
+										++NumInvalidRenderMaterialIds;
+									}
+								}
 								MaterialIndex = InOutMaterials.AddUnique(DominantMaterial);
 							}
 							else
@@ -1301,6 +1313,12 @@ bool ULandscapeHeightfieldCollisionComponent::GenerateCollisionData(const FWrite
 			TRACE_CPUPROFILER_EVENT_SCOPE(ResolveMaterials);
 			ResolveMaterials(Info.CollisionSizeVerts, Params.DominantLayers, Params.RenderPhysicalMaterialIds);
 			ResolveMaterials(Info.SimpleCollisionSizeVerts, Params.SimpleDominantLayers, Params.SimpleRenderPhysicalMaterialIds);
+		}
+
+		if (NumInvalidRenderMaterialIds > 0)
+		{
+			UE_LOGF(LogLandscape, Warning, "Landscape collision component '%ls' has %d physical material render ids out of range of its %d physical material render objects; using the default physical material for them. Rebuild the landscape physical materials to fix the data.", 
+				*GetPathName(), NumInvalidRenderMaterialIds, Params.PhysicalMaterialRenderObjects.Num());
 		}
 	}
 	else
