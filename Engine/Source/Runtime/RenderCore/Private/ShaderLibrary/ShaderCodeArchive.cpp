@@ -31,6 +31,7 @@
 #include "ShaderRuntimeCommon.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderLibrary/ShaderCodeArchiveInternal.h"
+#include "ShaderLibrary/ShaderLibraryInstance.h"
 #include "ShaderLibrary/ZenShaderCodeArchive.h"
 #include "ShaderLibrary/ZenShaderLibraryFormat.h"
 #include "Stats/Stats.h"
@@ -1740,7 +1741,7 @@ void FShaderCodeArchive::Teardown()
 	DebugVisualizer.SaveShaderUsageBitmap(GetName(), GetPlatform());
 }
 
-void FShaderCodeArchive::OnShaderPreloadFinished(int32 ShaderIndex, const IMemoryReadStreamRef& PreloadData)
+void FShaderCodeArchive::OnShaderPreloadFinished(int32 ShaderIndex, IMemoryReadStreamRef PreloadData)
 {
 	const FShaderCodeEntry& ShaderEntry = SerializedShaders.GetShaderEntries()[ShaderIndex];
 	PreloadData->EnsureReadNonBlocking();		// Ensure data is ready before taking the lock
@@ -1756,7 +1757,11 @@ void FShaderCodeArchive::OnShaderPreloadFinished(int32 ShaderIndex, const IMemor
 			ensureMsgf(false, TEXT("Failed to read preloaded shader code, see LogShaderLibrary for the archive and shader index."));
 		}
 		ShaderPreloadEntry.PreloadEvent.SafeRelease();
+		// Before ReleaseShaderWorkPreloadTask: the stream holds file-cache slots, and ~FFileCacheHandle checks that none is locked.
+		PreloadData.SafeRelease();
 	}
+	// Don't touch a member after this: WaitShaderWorkDrained may return and the archive be destroyed.
+	UE::ShaderLibrary::Private::ReleaseShaderWorkPreloadTask();
 }
 
 struct FPreloadShaderTask
@@ -1771,8 +1776,8 @@ struct FPreloadShaderTask
 
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 	{
-		Archive->OnShaderPreloadFinished(ShaderIndex, Data);
-		Data.SafeRelease();
+		// Touch no Archive member after this call: it calls ReleaseShaderWorkPreloadTask, and the archive may be destroyed after it.
+		Archive->OnShaderPreloadFinished(ShaderIndex, MoveTemp(Data));
 	}
 
 	FORCEINLINE static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
@@ -1801,6 +1806,7 @@ bool FShaderCodeArchive::PreloadShaderInternal(int32 ShaderIndex, FGraphEventArr
 		if (ShaderNumRefs == 0u)
 		{
 			check(!ShaderPreloadEntry.PreloadEvent);
+			UE::ShaderLibrary::Private::AddShaderWorkPreloadTask();
 
 			const FShaderCodeEntry& ShaderEntry = SerializedShaders.GetShaderEntries()[ShaderIndex];
 			ShaderPreloadEntry.Code = FMemory::Malloc(ShaderEntry.Size);
@@ -1878,6 +1884,7 @@ bool FShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray
 			if (ShaderNumRefs == 0u)
 			{
 				check(!ShaderPreloadEntry.PreloadEvent);
+				UE::ShaderLibrary::Private::AddShaderWorkPreloadTask();
 				ShaderPreloadEntry.Code = FMemory::Malloc(ShaderEntry.Size);
 				ShaderPreloadEntry.FramePreloadStarted = FrameNumber;
 				DebugVisualizer.MarkExplicitlyPreloadedForVisualization(ShaderIndex);
@@ -1965,7 +1972,10 @@ void FShaderCodeArchive::ReleasePreloadedShader(int32 ShaderIndex)
 	FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
 	if (!ShaderPreloadEntry.bNeverToBePreloaded)
 	{
-		WaitForPreload(ShaderIndex);
+		const bool bNeedToWait = WaitForPreload(ShaderIndex);
+		// While IsShaderWorkMoving, the game thread must not wait here: its wait would run game-thread tasks. Other threads may wait, for example
+		// the render thread releasing a resource that ReleaseOrMoveShaderMapResources did not move because its last reference was gone.
+		check(!bNeedToWait || !IsInGameThread() || !UE::ShaderLibrary::Private::IsShaderWorkMoving());
 
 		FWriteScopeLock Lock(ShaderPreloadLock);
 

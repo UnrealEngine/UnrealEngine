@@ -12,6 +12,7 @@
 #include "Interfaces/SlateRHIRenderingPolicyInterface.h"
 #include "SceneView.h"
 #include "SceneUtils.h"
+#include "ShaderCodeLibrary.h"
 #include "Engine/Engine.h"
 #include "Engine/RendererSettings.h"
 #include "SlateShaders.h"
@@ -1619,6 +1620,13 @@ static bool IsShaderReadyOrPreload(const TShaderRef<FShader>& Shader)
 	if (Resource.HasShader(ShaderIndex) || Resource.IsOrphaned())
 	{
 		return true;
+	}
+
+	// Refused while GShaderWorkGate has RefuseOptional set (until EndShaderWorkMove): skip the draw, as PreloadShader would be refused too and GetShader would block on the read.
+	const UE::ShaderLibrary::FShaderWorkAdmissionScope AdmissionScope(UE::ShaderLibrary::EShaderWorkAdmission::Optional);
+	if (!AdmissionScope.IsAdmitted())
+	{
+		return false;
 	}
 
 	FGraphEventArray PreloadEvents;
