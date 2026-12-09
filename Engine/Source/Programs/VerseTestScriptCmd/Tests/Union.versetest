@@ -505,6 +505,59 @@ assert_semantic_error(3662):
     persist_class := class<persistable><final>:
         ValidUnion : u = u.V()
 
+# A persistable union is checked where it is defined, even if nothing uses it
+assert_semantic_error(3662):
+    non_persistable_class := class:
+        Number : int = 4
+
+    u:=union<persistable><final>{V:void, C : non_persistable_class}
+
+# Recursive persistable unions
+assert_valid:
+    union2 := union<persistable>{
+        Wrapped:union2
+    }
+    union_nested_ref := class<persistable><final>{
+        Contents:union2
+    }
+
+assert_valid:
+    union_a := union<persistable>{
+        B:union_b
+    }
+    union_b := union<persistable>{
+        A:union_a
+    }
+    holder := class<persistable><final>{
+        Contents:union_a
+    }
+
+assert_valid:
+    union_opt := union<persistable>{
+        Wrapped:?union_opt
+    }
+    holder := class<persistable><final>{
+        Contents:union_opt
+    }
+
+assert_valid:
+    union_class := union<persistable>{
+        C:class_union
+    }
+    class_union := class<persistable><final>{
+        Contents:union_class
+    }
+
+# Can't have non-persistable members in a recursive union
+assert_semantic_error(3662):
+    non_persistable_class := class:
+        Number : int = 4
+
+    ua := union<persistable><final>{V:void, B:ub}
+    ub := union<persistable><final>{A:ua, C:non_persistable_class}
+    persist_class := class<persistable><final>:
+        ValidUnion : ua = ua.V()
+
 # You can't use an enum in a union case
 assert_semantic_error(3620, 3618):
     e:=enum{A,B,C}

@@ -121,22 +121,7 @@ EComparability CUnion::GetComparability() const
 
 bool CUnion::IsPersistable() const
 {
-    if(_EffectAttributable.HasAttributeClassHack(GetProgram()._persistableClass, GetProgram()))
-    { 
-        for (const TSRef<CUnionVariant>& Variant : _Variants)
-        {
-            const CDataDefinition* PayloadField = Variant->GetPayloadField().Get();
-            if (PayloadField && !PayloadField->GetType()->GetNormalType().IsPersistable())
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-    else
-    {
-        return false;
-    }
+    return _EffectAttributable.HasAttributeClassHack(GetProgram()._persistableClass, GetProgram());
 }
 
 }

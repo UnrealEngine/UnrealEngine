@@ -5841,6 +5841,28 @@ private:
         }
     }
 
+    void ValidatePersistableUnionVariantTypes(const CUnion& Union)
+    {
+        for (const TSRef<CUnionVariant>& Variant : Union.GetVariants())
+        {
+            const CTypeBase* PayloadType = Variant->GetPayloadField()->GetType();
+            if (PayloadType->GetNormalType().GetKind() != ETypeKind::Void
+                && !Constrain(PayloadType, &_Program->_persistableType))
+            {
+                AppendGlitch(
+                    *Variant->GetAstNode(),
+                    EDiagnostic::ErrSemantic_PersistableClassDataMemberNotPersistable,
+                    CUTF8String(
+                        "Payload of variant `%s` of `persistable` union `%s` must be `persistable`.  "
+                        "`persistable` types include primitive types; array, map, and option types "
+                        "made up of `persistable` types; `class`es defined as `class<persistable>`; "
+                        "`struct`s defined as `struct<persistable>`; and `union`s defined as `union<persistable>`.",
+                        Variant->AsNameCString(),
+                        Union.AsNameCString()));
+            }
+        }
+    }
+
     const CClass* AddSuperType(CClass& Class, const CTypeBase* NegativeSuperType, const CTypeBase* PositiveSuperType, const CAstNode& AstNode)
     {
         // Don't allow inheriting from an attribute class.
@@ -7194,6 +7216,15 @@ private:
                     {
                         AppendGlitch(*Union.GetAstNode(), EDiagnostic::ErrSemantic_AttributeNotAllowed,
                             CUTF8String("Using both <open> and <closed> on union `%s` is not allowed.", Union.AsNameCString()));
+                    }
+
+                    if (Union.IsPersistable())
+                    {
+                        if (const CModule* ParentModule = Union.GetModule())
+                        {
+                            ParentModule->MarkPersistenceCompatConstraint();
+                        }
+                        ValidatePersistableUnionVariantTypes(Union);
                     }
                 });
 
