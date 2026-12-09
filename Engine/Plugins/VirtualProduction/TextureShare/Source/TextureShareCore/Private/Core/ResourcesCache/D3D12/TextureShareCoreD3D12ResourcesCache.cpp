@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Core/ResourcesCache/D3D12/TextureShareCoreD3D12ResourcesCache.h"
 #include "Core/ResourcesCache/D3D12/TextureShareCoreD3D12ResourcesCacheItem.h"

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Stub TU that compiles UbaFileMapping.inl's memfd path into the static-stub blob.
 // All inl Logger/FileHandle-using functions are gated out via #if !UBA_STUB_BUILD,

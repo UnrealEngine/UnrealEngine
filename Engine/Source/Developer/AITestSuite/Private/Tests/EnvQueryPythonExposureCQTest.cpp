@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Guards the Python export of EQS authoring types. PythonType meta exports a class and all of its subclasses (or an enum) to
 // Python without adding Blueprint exposure, so every generator, test and data provider gets an unreal.* type, and the enums

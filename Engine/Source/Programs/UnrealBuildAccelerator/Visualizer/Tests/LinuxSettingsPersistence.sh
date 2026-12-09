@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 # Fresh-process integration test. Uses a new profile directory; never touches
 # the user's normal settings or source-tree fixture configs.
 set -euo pipefail
