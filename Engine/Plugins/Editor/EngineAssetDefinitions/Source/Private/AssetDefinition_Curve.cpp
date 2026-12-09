@@ -5,6 +5,8 @@
 #include "ContentBrowserMenuContexts.h"
 #include "EditorFramework/AssetImportData.h"
 #include "CurveAssetEditorModule.h"
+#include "Curves/CurveBaseImportData.h"
+#include "Curves/CurveJson.h"
 #include "DesktopPlatformModule.h"
 #include "IAssetTools.h"
 #include "Framework/Application/SlateApplication.h"
@@ -66,9 +68,9 @@ EAssetCommandResult UAssetDefinition_Curve::PerformAssetDiff(const FAssetDiffArg
 	const FString AbsoluteNewTempFileName = FPaths::ConvertRelativePathToFull(RelNewTempFileName);
 
 	// save temp files
-	const FString OldJson = OldCurve ? OldCurve->ExportAsJSONString() : TEXT("");
+	const FString OldJson = OldCurve ? ExportCurveAsJSONString(*OldCurve) : TEXT("");
 	const bool OldResult = FFileHelper::SaveStringToFile(OldJson, *AbsoluteOldTempFileName);
-	const FString NewJson = NewCurve ? NewCurve->ExportAsJSONString() : TEXT("");
+	const FString NewJson = NewCurve ? ExportCurveAsJSONString(*NewCurve) : TEXT("");
 	const bool NewResult = FFileHelper::SaveStringToFile(NewJson, *AbsoluteNewTempFileName);
 
 	if (OldResult && NewResult)
@@ -98,7 +100,7 @@ namespace MenuExtension_CurveBase
 			for (UCurveBase* Curve : CBContext->LoadSelectedObjects<UCurveBase>())
 			{
 				const FText Title = FText::Format(LOCTEXT("Curve_ImportJSONDialogTitle", "Import '{0}' from JSON..."), FText::FromString(*Curve->GetName()));
-				const FString CurrentFilename = Curve->AssetImportData->GetFirstFilename();
+				const FString CurrentFilename = Curve->GetPartial<FCurveBaseImportData>().AssetImportData->GetFirstFilename();
 				const FString FileTypes = TEXT("Curve JSON (*.json)|*.json");
 
 				TArray<FString> OutFilenames;
@@ -125,7 +127,7 @@ namespace MenuExtension_CurveBase
 					}
 
 					TArray<FString> Problems;
-					Curve->ImportFromJSONString(JSONString, Problems);
+					ImportCurveFromJSONString(*Curve, JSONString, Problems);
 					if (Problems.Num() > 0)
 					{
 						FString BigProblem;
@@ -152,7 +154,7 @@ namespace MenuExtension_CurveBase
 			for (UCurveBase* Curve : CBContext->LoadSelectedObjects<UCurveBase>())
 			{
 				const FText Title = FText::Format(LOCTEXT("Curve_ExportJSONDialogTitle", "Export '{0}' as JSON..."), FText::FromString(*Curve->GetName()));
-				const FString CurrentFilename = Curve->AssetImportData->GetFirstFilename();
+				const FString CurrentFilename = Curve->GetPartial<FCurveBaseImportData>().AssetImportData->GetFirstFilename();
 				const FString FileTypes = TEXT("Curve JSON (*.json)|*.json");
 
 				TArray<FString> OutFilenames;
@@ -168,7 +170,7 @@ namespace MenuExtension_CurveBase
 
 				if (OutFilenames.Num() > 0)
 				{
-					FFileHelper::SaveStringToFile(Curve->ExportAsJSONString(), *OutFilenames[0]);
+					FFileHelper::SaveStringToFile(ExportCurveAsJSONString(*Curve), *OutFilenames[0]);
 				}
 			}
 		}

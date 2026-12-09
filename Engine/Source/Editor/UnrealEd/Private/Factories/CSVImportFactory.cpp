@@ -10,6 +10,7 @@
 #include "Widgets/SWindow.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Curves/CurveBase.h"
+#include "Curves/CurveBaseImportData.h"
 #include "Curves/CurveFloat.h"
 #include "Factories/ReimportCurveFactory.h"
 #include "Factories/ReimportCurveTableFactory.h"
@@ -384,7 +385,7 @@ UObject* UCSVImportFactory::FactoryCreateText(UClass* InClass, UObject* InParent
 			Problems = DoImportCurve(ImportSettings, NewCurve);
 
 			UE_LOGF(LogCSVImportFactory, Log, "Imported Curve '%ls' - %d Problems", *InName.ToString(), Problems.Num());
-			NewCurve->AssetImportData->Update(CurrentFilename);
+			NewCurve->GetPartial<FCurveBaseImportData>().AssetImportData->Update(CurrentFilename);
 			NewAsset = NewCurve;
 		}
 		
@@ -419,7 +420,7 @@ EReimportResult::Type UCSVImportFactory::ReimportCSV(UObject* Obj)
 
 	if (UCurveBase* Curve = Cast<UCurveBase>(Obj))
 	{
-		Result = Reimport(Curve, Curve->AssetImportData->GetFirstFilename());
+		Result = Reimport(Curve, Curve->GetPartial<FCurveBaseImportData>().AssetImportData->GetFirstFilename());
 	}
 	else if (UCurveTable* CurveTable = Cast<UCurveTable>(Obj))
 	{
@@ -611,7 +612,7 @@ bool UReimportCurveFactory::CanReimport( UObject* Obj, TArray<FString>& OutFilen
 	UCurveBase* CurveBase = Cast<UCurveBase>(Obj);
 	if (CurveBase)
 	{
-		CurveBase->AssetImportData->ExtractFilenames(OutFilenames);
+		CurveBase->GetPartial<FCurveBaseImportData>().AssetImportData->ExtractFilenames(OutFilenames);
 		return true;
 	}
 	return false;
@@ -622,7 +623,7 @@ void UReimportCurveFactory::SetReimportPaths( UObject* Obj, const TArray<FString
 	UCurveBase* CurveBase = Cast<UCurveBase>(Obj);
 	if (CurveBase && ensure(NewReimportPaths.Num() == 1))
 	{
-		CurveBase->AssetImportData->UpdateFilenameOnly(NewReimportPaths[0]);
+		CurveBase->GetPartial<FCurveBaseImportData>().AssetImportData->UpdateFilenameOnly(NewReimportPaths[0]);
 	}
 }
 

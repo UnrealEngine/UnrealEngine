@@ -27,6 +27,7 @@
 #include "Engine/DataTable.h"
 #include "Engine/StreamableManager.h"
 #include "Curves/CurveFloat.h"
+#include "Curves/CurveJson.h"
 #include "Curves/CurveVector.h"
 #include "Curves/CurveLinearColor.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -2845,17 +2846,17 @@ void UOnlineHotfixManager::HotfixTableUpdate(UObject* Asset, const FString& Asse
 	}
 	else if (CurveFloat != nullptr)
 	{
-		CurveFloat->ImportFromJSONString(JsonData, ProblemStrings);
+		ImportCurveFromJSONString(*CurveFloat, JsonData, ProblemStrings);
 		UE_LOGF(LogHotfixManager, Log, "Curve float %ls updated.", *AssetPath);
 	}
 	else if (CurveVector != nullptr)
 	{
-		CurveVector->ImportFromJSONString(JsonData, ProblemStrings);
+		ImportCurveFromJSONString(*CurveVector, JsonData, ProblemStrings);
 		UE_LOGF(LogHotfixManager, Log, "Curve vector %ls updated.", *AssetPath);
 	}
 	else if (CurveLinearColor != nullptr)
 	{
-		CurveLinearColor->ImportFromJSONString(JsonData, ProblemStrings);
+		ImportCurveFromJSONString(*CurveLinearColor, JsonData, ProblemStrings);
 		UE_LOGF(LogHotfixManager, Log, "Curve linear color %ls updated.", *AssetPath);
 	}
 	else
