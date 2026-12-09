@@ -2546,6 +2546,14 @@ void FTextHistory_StringTableEntry::Serialize(FStructuredArchive::FRecord Record
 {
 	FArchive& BaseArchive = Record.GetUnderlyingArchive();
 
+	// Collecting on a saving reference collector can redirect the table id, so collect before the id is read and serialized.
+	// A reference collector's output is not read back, so its field order need not match loading.
+	const bool bCollectBeforeTableId = StringTableReferenceData && BaseArchive.IsSaving() && BaseArchive.IsObjectReferenceCollector();
+	if (bCollectBeforeTableId)
+	{
+		StringTableReferenceData->CollectStringTableAssetReferences(Record);
+	}
+
 	if (BaseArchive.IsLoading())
 	{
 		FName TableId;
@@ -2571,7 +2579,7 @@ void FTextHistory_StringTableEntry::Serialize(FStructuredArchive::FRecord Record
 	}
 
 	// Collect string table asset references
-	if (StringTableReferenceData)
+	if (StringTableReferenceData && !bCollectBeforeTableId)
 	{
 		StringTableReferenceData->CollectStringTableAssetReferences(Record);
 	}
