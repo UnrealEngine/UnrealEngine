@@ -13,6 +13,7 @@
 #include "Rendering/DrawElements.h"
 #include "Styling/WidgetStyle.h"
 #include "Types/PaintArgs.h"
+#include "Widgets/SInvalidationPanel.h"
 #include "Widgets/SWindow.h"
 
 /** Helpers shared by the Slate widget automation tests (SlateInputWidgetsTest.cpp, SlateLayoutWidgetsTest.cpp, ...). */
@@ -35,6 +36,26 @@ namespace UE::Slate::Test::WidgetHelpers
 		FSlateWindowElementList ElementList(Window);
 		FPaintArgs PaintArgs(nullptr, HittestGrid, FVector2f::ZeroVector, 0.0, 1.0f / 60.0f);
 		Widget->Paint(PaintArgs, RootGeometry, RootGeometry.GetLayoutBoundingRect(), ElementList, 0, FWidgetStyle(), true);
+	}
+
+	/**
+	 * Paint an invalidation root with the window as its paint parent, like FSlateApplication would.
+	 * @param Panel The root to paint. Null to paint the window, which is the root under global invalidation.
+	 * @param HittestGrid The grid the panel is painted with. The window paints with its own grid.
+	 */
+	inline void PaintInvalidationRoot(const TSharedRef<SWindow>& Window, const TSharedPtr<SInvalidationPanel>& Panel, FHittestGrid& HittestGrid, const FGeometry& RootGeometry)
+	{
+		FSlateWindowElementList ElementList(Window);
+		if (Panel)
+		{
+			// A hit test only returns a path that ends at a window.
+			FPaintArgs PaintArgs(&Window.Get(), HittestGrid, FVector2f::ZeroVector, 0.0, 1.0f / 60.0f);
+			Panel->Paint(PaintArgs, RootGeometry, RootGeometry.GetLayoutBoundingRect(), ElementList, 0, FWidgetStyle(), true);
+		}
+		else
+		{
+			Window->PaintWindow(0.0, 1.0f / 60.0f, ElementList, FWidgetStyle(), true);
+		}
 	}
 
 	/** Prepass and arrange the children of a widget at the given size. */

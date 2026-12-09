@@ -16,6 +16,8 @@
 #define UE_SLATE_WITH_INVALIDATIONWIDGETLIST_CHILDORDERCHECK UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
 
 
+class FHittestGrid;
+
 class FSlateInvalidationWidgetList
 {
 	friend struct FSlateInvalidationWidgetSortOrder;
@@ -563,7 +565,11 @@ private:
 	FCutResult CutArray(const FSlateInvalidationWidgetIndex WhereToCut);
 
 private:
-	FSlateInvalidationWidgetIndex Internal_BuildWidgetList_Recursive(SWidget& Widget, FSlateInvalidationWidgetIndex ParentIndex, IndexType& LastestIndex, FSlateInvalidationWidgetVisibility ParentVisibility, bool bParentVolatile);
+	/**
+	 * @param bParentHittestable Whether the ancestors of the widget let it be hit-tested. Only read when HittestGridToRemoveFrom is set.
+	 * @param HittestGridToRemoveFrom The grid to take the widgets that are not hit-testable out of. Null to leave the grid as it is.
+	 */
+	FSlateInvalidationWidgetIndex Internal_BuildWidgetList_Recursive(SWidget& Widget, FSlateInvalidationWidgetIndex ParentIndex, IndexType& LastestIndex, FSlateInvalidationWidgetVisibility ParentVisibility, bool bParentVolatile, bool bParentHittestable, FHittestGrid* HittestGridToRemoveFrom);
 	void Internal_RebuildWidgetListTree(SWidget& Widget, int32 ChildAtIndex);
 	using FFindChildrenElement = TPair<SWidget*, FSlateInvalidationWidgetIndex>;
 	void Internal_FindChildren(FSlateInvalidationWidgetIndex WidgetIndex, TArray<FFindChildrenElement, FConcurrentLinearArrayAllocator>& Widgets) const;

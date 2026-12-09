@@ -17,6 +17,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Rendering/DrawElements.h"
 #include "SlateGlobals.h"
+#include "SlateWidgetTestHelpers.h"
 #include "Styling/WidgetStyle.h"
 #include "Templates/UnrealTemplate.h"
 #include "Types/PaintArgs.h"
@@ -264,9 +265,7 @@ namespace UE::Slate::Test::VisibilityDuringPaint
 			// An ensure only reports once per process, so an earlier hit would let this paint pass silently.
 			ResetEnsureState();
 
-			FSlateWindowElementList ElementList(Window);
-			FPaintArgs PaintArgs(nullptr, HittestGrid, FVector2f::ZeroVector, 0.0, 1.0f / 60.0f);
-			Panel->Paint(PaintArgs, RootGeometry, RootGeometry.GetLayoutBoundingRect(), ElementList, 0, FWidgetStyle(), true);
+			WidgetHelpers::PaintInvalidationRoot(Window, Panel, HittestGrid, RootGeometry);
 
 			FSlateDebugging::WidgetInvalidateEvent.Remove(InvalidateHandle);
 		};

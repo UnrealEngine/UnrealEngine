@@ -7,6 +7,8 @@
 #include "FastUpdate/WidgetProxy.h"
 
 #include "Algo/Unique.h"
+#include "HAL/IConsoleManager.h"
+#include "Input/HittestGrid.h"
 #include "Layout/Children.h"
 #include "Misc/StringBuilder.h"
 #include "Rendering/SlateLayoutTransform.h"
@@ -20,6 +22,13 @@
 DECLARE_CYCLE_STAT(TEXT("WidgetList ChildOrder Invalidation"), STAT_WidgetList_ProcessChildOrderInvalidation, STATGROUP_Slate);
 
 #define UE_SLATE_WITH_WIDGETLIST_UPDATEONLYWHATISNEEDED 0
+
+bool GSlateInvalidationWidgetListRemoveFromHittestGridOnChildOrder = true;
+static FAutoConsoleVariableRef CVarSlateInvalidationWidgetListRemoveFromHittestGridOnChildOrder(
+	TEXT("Slate.InvalidationList.RemoveFromHittestGridOnChildOrder"),
+	GSlateInvalidationWidgetListRemoveFromHittestGridOnChildOrder,
+	TEXT("When a ChildOrder invalidation rebuilds the proxies under a widget, remove the widgets that are not hit-testable anymore from the hittest grid of the invalidation root.")
+);
 
 // See FSlateInvalidationWidgetSortOrder::FSlateInvalidationWidgetSortOrder
 int32 FSlateInvalidationWidgetList::FArguments::MaxPreferedElementsNum = (1 << 10) - 1;
@@ -429,7 +438,7 @@ FSlateInvalidationWidgetList::FSlateInvalidationWidgetList(FSlateInvalidationRoo
 }
 
 
-FSlateInvalidationWidgetIndex FSlateInvalidationWidgetList::Internal_BuildWidgetList_Recursive(SWidget& Widget, FSlateInvalidationWidgetIndex ParentIndex, IndexType& LastestIndex, FSlateInvalidationWidgetVisibility ParentVisibility, bool bParentVolatile)
+FSlateInvalidationWidgetIndex FSlateInvalidationWidgetList::Internal_BuildWidgetList_Recursive(SWidget& Widget, FSlateInvalidationWidgetIndex ParentIndex, IndexType& LastestIndex, FSlateInvalidationWidgetVisibility ParentVisibility, bool bParentVolatile, bool bParentHittestable, FHittestGrid* HittestGridToRemoveFrom)
 {
 	const bool bIsEmpty = IsEmpty();
 	const FSlateInvalidationWidgetIndex NewIndex = EmplaceInsertAfter(LastestIndex, Widget);
@@ -481,6 +490,23 @@ FSlateInvalidationWidgetIndex FSlateInvalidationWidgetList::Internal_BuildWidget
 
 	const bool bParentOrSelfVolatile = bParentVolatile || Widget.IsVolatile();
 
+	// Read after the visibility attributes are updated. Same rules as SWidget::Paint.
+	const EVisibility WidgetVisibility = Widget.GetVisibility();
+	const bool bHittestable = bParentHittestable && WidgetVisibility.IsHitTestVisible();
+	const bool bChildrenHittestable = bParentHittestable && WidgetVisibility.AreChildrenHitTestVisible();
+	if (HittestGridToRemoveFrom && !bHittestable)
+	{
+		// The Visibility invalidation that takes a widget out of the grid is dropped with the proxy it was pending on, or was never made
+		// when the visibility is a bound attribute, and a repaint only adds widgets to the grid.
+		// Removing a nested invalidation root also removes the grid it appended, so it stays while its children can be hit-tested.
+		// Most of the other widgets were never in the grid.
+		const bool bRemoveFromHittestGrid = bIsInvalidationRoot ? !bChildrenHittestable : HittestGridToRemoveFrom->ContainsWidget(&Widget);
+		if (bRemoveFromHittestGrid)
+		{
+			HittestGridToRemoveFrom->RemoveWidget(&Widget);
+		}
+	}
+
 	// N.B. The SInvalidationBox needs a valid Proxy to decide if it's a root or not.
 	//const bool bDoRecursion = ShouldDoRecursion(Widget);
 	const bool bDoRecursion = !bIsInvalidationRoot || bIsEmpty;
@@ -503,7 +529,7 @@ FSlateInvalidationWidgetIndex FSlateInvalidationWidgetList::Internal_BuildWidget
 						UE_LOGF(LogSlate, Fatal, "%ls", Builder.ToString());
 #endif
 					}
-					LeafMostChildIndex = Internal_BuildWidgetList_Recursive(NewWidget, NewIndex, LastestIndex, NewVisibility, bParentOrSelfVolatile);
+					LeafMostChildIndex = Internal_BuildWidgetList_Recursive(NewWidget, NewIndex, LastestIndex, NewVisibility, bParentOrSelfVolatile, bChildrenHittestable, HittestGridToRemoveFrom);
 				}
 			});
 
@@ -531,8 +557,12 @@ void FSlateInvalidationWidgetList::BuildWidgetList(const TSharedRef<SWidget>& In
 			ParentVisibility = Parent->GetVisibility();
 		}
 		const bool bParentVolatile = false;
+		// Only the rebuild that follows a ChildOrder invalidation can leave widgets in the grid that should not be there.
+		// No grid to remove from on a full build, so the hittestability passed down is not used.
+		FHittestGrid* HittestGridToRemoveFrom = nullptr;
+		const bool bParentHittestable = true;
 		IndexType LatestArrayIndex = FSlateInvalidationWidgetIndex::Invalid.ArrayIndex;
-		Internal_BuildWidgetList_Recursive(InRoot.Get(), FSlateInvalidationWidgetIndex::Invalid, LatestArrayIndex, ParentVisibility, bParentVolatile);
+		Internal_BuildWidgetList_Recursive(InRoot.Get(), FSlateInvalidationWidgetIndex::Invalid, LatestArrayIndex, ParentVisibility, bParentVolatile, bParentHittestable, HittestGridToRemoveFrom);
 	}
 }
 
@@ -555,13 +585,23 @@ void FSlateInvalidationWidgetList::Internal_RebuildWidgetListTree(SWidget& Widge
 		{
 			const FSlateInvalidationWidgetVisibility CurrentVisibility = CurrentInvalidationWidget.Visibility;
 			const bool bParentVolatile = Widget.IsVolatileIndirectly() || Widget.IsVolatile();
+			// What the widget was painted with. An ancestor that changed since then has its own invalidation to process.
+			const bool bParentHittestable = Widget.GetPersistentState().bInheritedHittestability && Widget.GetVisibility().AreChildrenHitTestVisible();
+			FHittestGrid* HittestGridToRemoveFrom = nullptr;
+			if (GSlateInvalidationWidgetListRemoveFromHittestGridOnChildOrder)
+			{
+				if (const FSlateInvalidationRoot* InvalidationRoot = Owner.GetInvalidationRoot())
+				{
+					HittestGridToRemoveFrom = InvalidationRoot->GetHittestGrid();
+				}
+			}
 			ParentChildren->ForEachWidget([&, this](SWidget& ChildWidget)
 				{
 					const bool bShouldAddChild = ShouldBeAdded(ChildWidget);
 					if (bShouldAddChild)
 					{
 						check(ChildWidget.GetParentWidget().Get() == &Widget);
-						NewLeafIndex = Internal_BuildWidgetList_Recursive(ChildWidget, WidgetIndex, LastestArrayIndex, CurrentVisibility, bParentVolatile);
+						NewLeafIndex = Internal_BuildWidgetList_Recursive(ChildWidget, WidgetIndex, LastestArrayIndex, CurrentVisibility, bParentVolatile, bParentHittestable, HittestGridToRemoveFrom);
 					}
 				});
 		}
