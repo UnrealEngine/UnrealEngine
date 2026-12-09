@@ -1,0 +1,118 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Material functions in a process without Engine: the default build host answers for the expression graph, which only
+// Engine can read, so a function is an empty graph that still loads, saves its own properties and duplicates.
+
+#if WITH_LOW_LEVEL_TESTS
+
+#include "AssetRegistry/AssetData.h"
+#include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionMaterialLayer.h"
+#include "Materials/MaterialFunctionMaterialLayerBlend.h"
+#include "TestHarness.h"
+#include "UObject/CoreRedirects.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
+
+namespace UE::RenderAssets::Tests
+{
+
+TEST_CASE("RenderAssets::MaterialFunction::Classes moved from Engine are redirected", "[RenderAssets][MaterialFunction]")
+{
+	for (const TCHAR* Name : { TEXT("MaterialFunction"), TEXT("MaterialFunctionMaterialLayer"), TEXT("MaterialFunctionMaterialLayerBlend") })
+	{
+		const FCoreRedirectObjectName NewName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, FCoreRedirectObjectName(FName(Name), NAME_None, TEXT("/Script/Engine")));
+		CHECK(NewName.PackageName == FName(TEXT("/Script/RenderAssets")));
+		CHECK(NewName.ObjectName == FName(Name));
+	}
+}
+
+TEST_CASE("RenderAssets::MaterialFunction::A function without Engine", "[RenderAssets][MaterialFunction]")
+{
+	TStrongObjectPtr<UMaterialFunctionMaterialLayerBlend> Blend(NewObject<UMaterialFunctionMaterialLayerBlend>(GetTransientPackage(), NAME_None, RF_Transient));
+	TStrongObjectPtr<UMaterialFunctionMaterialLayer> Layer(NewObject<UMaterialFunctionMaterialLayer>(GetTransientPackage(), NAME_None, RF_Transient));
+	REQUIRE(Blend);
+	REQUIRE(Layer);
+
+	UMaterialFunction* Function = Blend.Get();
+	CHECK(Function->GetBaseFunction() == Function);
+	CHECK(Function->GetBaseFunctionInterface() == Function);
+
+	Function->SetMaterialFunctionUsage(EMaterialFunctionUsage::MaterialLayerBlend);
+	CHECK(Function->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayerBlend);
+
+	// The legacy fixup of layer blends reads the graph, so it does nothing here.
+	Function->PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	SECTION("Editor-only data and graph queries")
+	{
+		// The base class still creates editor-only data, of the class the default host names; only Engine's subclass holds expressions.
+		const UMaterialFunctionInterface* AsInterface = Function;
+		REQUIRE(AsInterface->GetEditorOnlyData());
+		CHECK(AsInterface->GetEditorOnlyData()->GetClass() == UMaterialFunctionInterfaceEditorOnlyData::StaticClass());
+		CHECK(Function->GetEditorOnlyData() == nullptr);
+
+		CHECK(Function->GetExpressions().IsEmpty());
+		CHECK_FALSE(Function->IsDependent(nullptr));
+		CHECK(Function->IsDependent(Function));
+		CHECK_FALSE(Function->IsDependent(Layer.Get()));
+
+		TArray<UMaterialFunctionInterface*> Dependents;
+		Function->GetDependentFunctions(Dependents);
+		CHECK(Dependents.IsEmpty());
+
+		CHECK(Function->LibraryCategoriesText.Num() == 1);
+	}
+
+	SECTION("The legacy description moves to the localized description on load")
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Layer->Description = TEXT("Legacy description");
+		Layer->PostLoad();
+		CHECK(Layer->Description.IsEmpty());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		const FAssetData AssetData(Layer.Get());
+		FString Description;
+		CHECK(AssetData.GetTagValue(TEXT("Description"), Description));
+		CHECK(Description.Contains(TEXT("Legacy description")));
+	}
+#endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+	SECTION("Editor queries answer as an empty graph")
+	{
+		CHECK(Function->GetDescriptionText().IsEmpty());
+		CHECK(Function->IterateDependentFunctions([](UMaterialFunctionInterface*) { return false; }));
+		CHECK_FALSE(Function->HasFlippedCoordinates());
+		CHECK(Function->GetPreviewMaterial() == nullptr);
+
+		Function->CombinedInputTypes = 1;
+		Function->UpdateInputOutputTypes();
+		CHECK(Function->CombinedInputTypes == 1);
+	}
+#endif // WITH_EDITOR
+
+	SECTION("Duplicating to a saved package takes the function out of the library")
+	{
+		Layer->bExposeToLibrary = true;
+
+		UMaterialFunctionMaterialLayer* EditingCopy = DuplicateObject(Layer.Get(), GetTransientPackage());
+		REQUIRE(EditingCopy);
+		CHECK(EditingCopy->bExposeToLibrary);
+
+		UPackage* Package = CreatePackage(TEXT("/Temp/RenderAssetsTests/MaterialFunctionDuplicate"));
+		UMaterialFunctionMaterialLayer* Copy = DuplicateObject(Layer.Get(), Package);
+		REQUIRE(Copy);
+		CHECK_FALSE(Copy->bExposeToLibrary);
+		CHECK(Copy->StateId != Layer->StateId);
+
+		Package->MarkAsGarbage();
+	}
+}
+
+} // namespace UE::RenderAssets::Tests
+
+#endif // WITH_LOW_LEVEL_TESTS

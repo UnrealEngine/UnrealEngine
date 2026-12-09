@@ -7,6 +7,7 @@
 #include "MaterialCacheDefinitions.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
 #include "MaterialShared.h"
@@ -250,11 +251,34 @@ static struct FDefaultMaterialBuildHost final : IMaterialBuildHost
 	virtual void MaterialInterface_AnalyzeMaterialCompilationInCallback(UMaterialInterface&, TFunctionRef<void(FMaterialCompiler*)>, FMaterialAnalysisResult&) override {}
 	virtual void MaterialInterface_AnalyzeMaterialCustomOutput(UMaterialInterface&, UMaterialExpressionCustomOutput*, int32, FMaterialAnalysisResult&) override {}
 	virtual void MaterialInterface_AnalyzeMaterialPropertyEx(UMaterialInterface&, EMaterialProperty, FMaterialAnalysisResult&) override {}
+
+	virtual const UClass* GetMaterialFunctionEditorOnlyDataClass() override { return UMaterialFunctionInterfaceEditorOnlyData::StaticClass(); }
+	virtual UMaterialFunctionEditorOnlyData* CastToMaterialFunctionEditorOnlyData(UMaterialFunctionInterfaceEditorOnlyData*) override { return nullptr; }
+	virtual void MaterialFunction_PreSaveEditorOnly(UMaterialFunction&) override {}
+	virtual void MaterialFunction_PostLoadEditorOnly(UMaterialFunction&) override {}
+	virtual TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialFunction_GetExpressions(const UMaterialFunction&) override { return {}; }
+	virtual bool MaterialFunction_IsDependent(UMaterialFunction& Function, UMaterialFunctionInterface* OtherFunction) override { return OtherFunction == &Function; }
+	virtual bool MaterialFunction_IterateDependentFunctions(const UMaterialFunction&, TFunctionRef<bool(UMaterialFunctionInterface*)>) override { return true; }
+	virtual void MaterialFunctionLayerBlend_PostLoadEditorOnly(UMaterialFunctionMaterialLayerBlend&) override {}
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	virtual void AnalyzeMaterialCachedExpressionData(FMaterialCachedExpressionData&, UMaterial&, const FMaterialLayersFunctions*) override {}
 	virtual void ValidateMaterialCachedExpressionData(FMaterialCachedExpressionData&, const UMaterialInterface&) override {}
+
+	virtual void MaterialFunction_SerializeEditor(UMaterialFunction&, FArchive&) override {}
+	virtual void MaterialFunction_PostEditChangeProperty(UMaterialFunction&, FPropertyChangedEvent&) override {}
+	virtual void MaterialFunction_UpdateDependentFunctionCandidates(UMaterialFunction&) override {}
+	virtual void MaterialFunction_RefreshCallNodesForCook(UMaterialFunction&) override {}
+	virtual UMaterialInterface* MaterialFunction_GetPreviewMaterial(UMaterialFunction&) override { return nullptr; }
+	virtual void MaterialFunction_UpdateInputOutputTypes(UMaterialFunction&) override {}
+	virtual void MaterialFunction_UpdateFromFunctionResource(UMaterialFunction&) override {}
+	virtual void MaterialFunction_GetInputsAndOutputs(const UMaterialFunction&, TArray<FFunctionExpressionInput>&, TArray<FFunctionExpressionOutput>&) override {}
+	virtual bool MaterialFunction_ValidateFunctionUsage(UMaterialFunction&, FMaterialCompiler*, const FFunctionExpressionOutput&) override { return true; }
+	virtual int32 MaterialFunction_Compile(UMaterialFunction&, FMaterialCompiler*, const FFunctionExpressionOutput&) override { return INDEX_NONE; }
+	virtual void MaterialFunction_LinkIntoCaller(UMaterialFunction&, const TArray<FFunctionExpressionInput>&) override {}
+	virtual void MaterialFunction_UnlinkFromCaller(UMaterialFunction&) override {}
+	virtual bool MaterialFunction_HasFlippedCoordinates(const UMaterialFunction&) override { return false; }
 
 	virtual void BeginCompileMeshMaterialShader(
 		const FMeshMaterialShaderType&,

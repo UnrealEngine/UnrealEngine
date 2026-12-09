@@ -13,7 +13,7 @@
 #include "MaterialDomain.h"
 #include "MaterialFunction.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API RENDERASSETS_API
 
 class UMaterial;
 class UMaterialExpression;

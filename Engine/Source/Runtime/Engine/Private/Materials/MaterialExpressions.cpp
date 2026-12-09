@@ -47,6 +47,7 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionEditorOnlyData.h"
+#include "Materials/MaterialFunctionHostImpl.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "Materials/MaterialFunctionInstance.h"
@@ -12057,52 +12058,16 @@ void UMaterialFunctionEditorOnlyData::PreSave(FObjectPreSaveContext ObjectSaveCo
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// UMaterialFunction
+// UMaterialFunction bodies that need Engine types, called through the material build host.
 ///////////////////////////////////////////////////////////////////////////////
-UMaterialFunction::UMaterialFunction(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-#if WITH_EDITORONLY_DATA
-	LibraryCategoriesText.Add(LOCTEXT("Misc", "Misc"));
-#endif
-}
-
-#if WITH_EDITORONLY_DATA
-const UClass* UMaterialFunction::GetEditorOnlyDataClass() const
-{
-	return UMaterialFunctionEditorOnlyData::StaticClass();
-}
-
-UMaterialFunctionEditorOnlyData* UMaterialFunction::GetEditorOnlyData()
-{
-	return CastChecked<UMaterialFunctionEditorOnlyData>(Super::GetEditorOnlyData());
-}
-
-const UMaterialFunctionEditorOnlyData* UMaterialFunction::GetEditorOnlyData() const
-{
-	return CastChecked<UMaterialFunctionEditorOnlyData>(Super::GetEditorOnlyData());
-}
-#endif // WITH_EDITORONLY_DATA
-
-void UMaterialFunction::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
-{
-	Super::GetAssetRegistryTags(Context);
-
-#if WITH_EDITORONLY_DATA
-	FString DescriptionValue;
-	FTextStringHelper::WriteToBuffer(DescriptionValue, DescriptionText, false, true);
-	Context.AddTag(FAssetRegistryTag("Description", MoveTemp(DescriptionValue), FAssetRegistryTag::TT_Alphabetical));
-#endif
-}
-
 #if WITH_EDITOR
-UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
+UMaterialInterface* UE::Materials::Private::MaterialFunction_GetPreviewMaterialImpl(UMaterialFunction& Function)
 {
-	FMaterialFunctionBuildData& BuildData = GetPartial<FMaterialFunctionBuildData>();
+	FMaterialFunctionBuildData& BuildData = Function.GetPartial<FMaterialFunctionBuildData>();
 	TObjectPtr<UMaterial>& PreviewMaterial = BuildData.PreviewMaterial;
 	if( nullptr == PreviewMaterial )
 	{
-		PreviewMaterial = NewObject<UMaterial>(this, NAME_None, RF_Transient | RF_Public);
+		PreviewMaterial = NewObject<UMaterial>(&Function, NAME_None, RF_Transient | RF_Public);
 		PreviewMaterial->bIsPreviewMaterial = true;
 
 		PreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(BuildData.GetExpressionCollection());
@@ -12111,7 +12076,7 @@ UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 
 		// Find the output with bLastPreviewed set to true preferably expression.
 		UMaterialExpressionFunctionOutput* PreviewOutput = nullptr;
-		for (UMaterialExpression* Expression : GetExpressions())
+		for (UMaterialExpression* Expression : Function.GetExpressions())
 		{
 			UMaterialExpressionFunctionOutput* Output = Cast<UMaterialExpressionFunctionOutput>(Expression);
 			if (Output && (!PreviewOutput || Output->bLastPreviewed))
@@ -12141,23 +12106,23 @@ UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 	return PreviewMaterial;
 }
 
-void UMaterialFunction::UpdateInputOutputTypes()
+void UE::Materials::Private::MaterialFunction_UpdateInputOutputTypesImpl(UMaterialFunction& Function)
 {
-	CombinedInputTypes = {};
-	CombinedOutputTypes = {};
+	Function.CombinedInputTypes = {};
+	Function.CombinedOutputTypes = {};
 
-	for (UMaterialExpression* CurrentExpression : GetExpressions())
+	for (UMaterialExpression* CurrentExpression : Function.GetExpressions())
 	{
 		UMaterialExpressionFunctionOutput* OutputExpression = Cast<UMaterialExpressionFunctionOutput>(CurrentExpression);
 		UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(CurrentExpression);
 
 		if (InputExpression)
 		{
-			CombinedInputTypes |= InputExpression->GetInputValueType(0);
+			Function.CombinedInputTypes |= InputExpression->GetInputValueType(0);
 		}
 		else if (OutputExpression)
 		{
-			CombinedInputTypes |= OutputExpression->GetOutputValueType(0);
+			Function.CombinedInputTypes |= OutputExpression->GetOutputValueType(0);
 		}
 	}
 }
@@ -12176,117 +12141,58 @@ void FMaterialFunctionBuildData::UpdateDependentFunctionCandidates()
 }
 #endif
 
-void UMaterialFunction::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UE::Materials::Private::MaterialFunction_PostEditChangePropertyImpl(UMaterialFunction& Function, FPropertyChangedEvent& PropertyChangedEvent)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
 	// many property changes can require rebuild of graph so always mark as changed
 	// not interested in PostEditChange calls though as the graph may have instigated it
-	if (PropertyChangedEvent.Property && GetPartial<FMaterialFunctionBuildData>().MaterialGraph)
+	if (PropertyChangedEvent.Property && Function.GetPartial<FMaterialFunctionBuildData>().MaterialGraph)
 	{
-		GEditorMaterialGraphProvider->NotifyMaterialFunctionGraphChanged(this);
+		GEditorMaterialGraphProvider->NotifyMaterialFunctionGraphChanged(&Function);
 	}
 }
 
-void UMaterialFunction::ForceRecompileForRendering(FMaterialUpdateContext& UpdateContext, UMaterial* InPreviewMaterial)
+void UE::Materials::Private::MaterialFunction_SerializeEditorImpl(UMaterialFunction& Function, FArchive& Ar)
 {
-#if WITH_EDITORONLY_DATA
-	UpdateInputOutputTypes();
-	GetPartial<FMaterialFunctionBuildData>().UpdateDependentFunctionCandidates();
-#endif
-
-	Super::ForceRecompileForRendering(UpdateContext, InPreviewMaterial);
-}
-
-#endif // WITH_EDITOR
-
-void UMaterialFunction::PreSave(FObjectPreSaveContext ObjectSaveContext)
-{
-	#if WITH_EDITORONLY_DATA
-	if (GetPartial<FMaterialFunctionBuildData>().DependentFunctionExpressionCandidates.Remove(nullptr))
-	{
-		UE_LOGF(LogMaterial, Warning, "Material Function %ls contained some null dependent function expression calls. "
-			"Please close and reopen this Material Function and verify it is still valid.",
-			   *GetFullName());
-	}
-	#endif
-
-	UMaterialFunctionInterface::PreSave(ObjectSaveContext);
-}
-
-void UMaterialFunction::Serialize(FArchive& Ar)
-{
-	Super::Serialize(Ar);
-
-	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
-
-#if WITH_EDITOR
 	if (Ar.UEVer() < VER_UE4_FLIP_MATERIAL_COORDS)
 	{
-		GMaterialFunctionsThatNeedExpressionsFlipped.Set(this);
+		GMaterialFunctionsThatNeedExpressionsFlipped.Set(&Function);
 	}
 	else if (Ar.UEVer() < VER_UE4_FIX_MATERIAL_COORDS)
 	{
-		GMaterialFunctionsThatNeedCoordinateCheck.Set(this);
+		GMaterialFunctionsThatNeedCoordinateCheck.Set(&Function);
 	}
 	else if (Ar.UEVer() < VER_UE4_FIX_MATERIAL_COMMENTS)
 	{
-		GMaterialFunctionsThatNeedCommentFix.Set(this);
+		GMaterialFunctionsThatNeedCommentFix.Set(&Function);
 	}
 
 	if (Ar.UEVer() < VER_UE4_ADD_LINEAR_COLOR_SAMPLER)
 	{
-		GMaterialFunctionsThatNeedSamplerFixup.Set(this);
-	}
-
-	if (Ar.UEVer() < VER_UE4_LIBRARY_CATEGORIES_AS_FTEXT)
-	{
-		for (FString& Category : LibraryCategories_DEPRECATED)
-		{
-			LibraryCategoriesText.Add(FText::FromString(Category));
-		}
+		GMaterialFunctionsThatNeedSamplerFixup.Set(&Function);
 	}
 
 	if (Ar.IsLoading() && Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::MaterialFeatureLevelNodeFixForSM6)
 	{
-		GMaterialFunctionsThatNeedFeatureLevelSM6Fix.Set(this);
-	}
-#endif // #if WITH_EDITOR
-}
-
-void UMaterialFunction::PostDuplicate(bool bDuplicateForPIE)
-{
-	Super::PostDuplicate(bDuplicateForPIE);
-
-	// Only clear when duplicating to a real package,
-	// not when the material editor creates its transient editing copy
-	if (!GetOutermost()->HasAnyFlags(RF_Transient))
-	{
-		bExposeToLibrary = false;
+		GMaterialFunctionsThatNeedFeatureLevelSM6Fix.Set(&Function);
 	}
 }
-
-void UMaterialFunction::PostLoad()
-{
-	LLM_SCOPE(ELLMTag::Materials);
-
-	Super::PostLoad();
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!Description.IsEmpty())
+void UE::Materials::Private::MaterialFunction_PreSaveEditorOnlyImpl(UMaterialFunction& Function)
+{
+	if (Function.GetPartial<FMaterialFunctionBuildData>().DependentFunctionExpressionCandidates.Remove(nullptr))
 	{
-		if (DescriptionText.IsEmpty())
-		{
-			DescriptionText = FText::FromString(Description);
-		}
-		// Do not restore an old description after the localized text is deliberately cleared.
-		Description.Empty();
+		UE_LOGF(LogMaterial, Warning, "Material Function %ls contained some null dependent function expression calls. "
+			"Please close and reopen this Material Function and verify it is still valid.",
+			   *Function.GetFullName());
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 
-	UMaterialFunctionEditorOnlyData* EditorOnly = GetEditorOnlyData();
-	FMaterialFunctionBuildData& BuildData = GetPartial<FMaterialFunctionBuildData>();
+void UE::Materials::Private::MaterialFunction_PostLoadEditorOnlyImpl(UMaterialFunction& Function)
+{
+	UMaterialFunctionEditorOnlyData* EditorOnly = Function.GetEditorOnlyData();
+	FMaterialFunctionBuildData& BuildData = Function.GetPartial<FMaterialFunctionBuildData>();
 
 	if (EditorOnly && BuildData.FunctionExpressions_DEPRECATED.Num() > 0)
 	{
@@ -12312,16 +12218,15 @@ void UMaterialFunction::PostLoad()
 		}
 	}
 
-	if (!EditorOnly || (GetPackage()->HasAnyFlags(EObjectFlags::RF_WasLoaded) && !EditorOnly->HasAnyFlags(EObjectFlags::RF_WasLoaded)))
+	if (!EditorOnly || (Function.GetPackage()->HasAnyFlags(EObjectFlags::RF_WasLoaded) && !EditorOnly->HasAnyFlags(EObjectFlags::RF_WasLoaded)))
 	{
-		UE_LOGF(LogMaterial, Error, "Material function '%ls' was loaded, but it is missing editor-only data. Materials calling this function will not translate correctly.", *GetFullName());
+		UE_LOGF(LogMaterial, Error, "Material function '%ls' was loaded, but it is missing editor-only data. Materials calling this function will not translate correctly.", *Function.GetFullName());
 	}
-#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	if (CombinedOutputTypes == 0)
+	if (Function.CombinedOutputTypes == 0)
 	{
-		UpdateInputOutputTypes();
+		Function.UpdateInputOutputTypes();
 	}
 	BuildData.UpdateDependentFunctionCandidates();
 
@@ -12350,63 +12255,63 @@ void UMaterialFunction::PostLoad()
 
 		if (!BuildData.bAllExpressionsLoadedCorrectly)
 		{
-			UE::MaterialInterface::Private::LogDroppedMaterialExpressions(this, NumDropped);
+			UE::MaterialInterface::Private::LogDroppedMaterialExpressions(&Function, NumDropped);
 
 			// Dirty this function by deterministically changing its StateId.
 			static constexpr FGuid NotAllExpressionsLoadedCorrectlyToken(TEXT("6B9D300E-ED9D-4E4A-A141-05DE059B5704"));
-			StateId.A ^= NotAllExpressionsLoadedCorrectlyToken.A;
-			StateId.B ^= NotAllExpressionsLoadedCorrectlyToken.B;
-			StateId.C ^= NotAllExpressionsLoadedCorrectlyToken.C;
-			StateId.D ^= NotAllExpressionsLoadedCorrectlyToken.D;
+			Function.StateId.A ^= NotAllExpressionsLoadedCorrectlyToken.A;
+			Function.StateId.B ^= NotAllExpressionsLoadedCorrectlyToken.B;
+			Function.StateId.C ^= NotAllExpressionsLoadedCorrectlyToken.C;
+			Function.StateId.D ^= NotAllExpressionsLoadedCorrectlyToken.D;
 
 			UE_LOGF(LogMaterial, Log, "Some expression in Material Function %ls failed to load correctly. "
 				"This will cause any material using this MF to fail translation. "
 				"Please check open affected Material Function, make sure its expression graph is valid and resave it. "
-				"Material Function's GUID was changed to %ls.", *GetFullName(), *StateId.ToString());
+				"Material Function's GUID was changed to %ls.", *Function.GetFullName(), *Function.StateId.ToString());
 		}
 	}
 
-	if (GMaterialFunctionsThatNeedExpressionsFlipped.Get(this))
+	if (GMaterialFunctionsThatNeedExpressionsFlipped.Get(&Function))
 	{
-		GMaterialFunctionsThatNeedExpressionsFlipped.Clear(this);
+		GMaterialFunctionsThatNeedExpressionsFlipped.Clear(&Function);
 		if (EditorOnly)
 		{
 			UE::MaterialBuild::FlipExpressionPositions(EditorOnly->ExpressionCollection.Expressions, EditorOnly->ExpressionCollection.EditorComments, true);
 		}
 	}
-	else if (GMaterialFunctionsThatNeedCoordinateCheck.Get(this))
+	else if (GMaterialFunctionsThatNeedCoordinateCheck.Get(&Function))
 	{
-		GMaterialFunctionsThatNeedCoordinateCheck.Clear(this);
+		GMaterialFunctionsThatNeedCoordinateCheck.Clear(&Function);
 		if (EditorOnly)
 		{
-			if (HasFlippedCoordinates())
+			if (Function.HasFlippedCoordinates())
 			{
 				UE::MaterialBuild::FlipExpressionPositions(EditorOnly->ExpressionCollection.Expressions, EditorOnly->ExpressionCollection.EditorComments, false);
 			}
 			UE::MaterialBuild::FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
 		}
 	}
-	else if (GMaterialFunctionsThatNeedCommentFix.Get(this))
+	else if (GMaterialFunctionsThatNeedCommentFix.Get(&Function))
 	{
-		GMaterialFunctionsThatNeedCommentFix.Clear(this);
+		GMaterialFunctionsThatNeedCommentFix.Clear(&Function);
 		if (EditorOnly)
 		{
 			UE::MaterialBuild::FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
 		}
 	}
 
-	if (GMaterialFunctionsThatNeedFeatureLevelSM6Fix.Get(this))
+	if (GMaterialFunctionsThatNeedFeatureLevelSM6Fix.Get(&Function))
 	{
-		GMaterialFunctionsThatNeedFeatureLevelSM6Fix.Clear(this);
+		GMaterialFunctionsThatNeedFeatureLevelSM6Fix.Clear(&Function);
 		if (EditorOnly)
 		{
 			UE::MaterialBuild::FixFeatureLevelNodesForSM6(EditorOnly->ExpressionCollection.Expressions);
 		}
 	}
 
-	if (GMaterialFunctionsThatNeedSamplerFixup.Get(this))
+	if (GMaterialFunctionsThatNeedSamplerFixup.Get(&Function))
 	{
-		GMaterialFunctionsThatNeedSamplerFixup.Clear(this);
+		GMaterialFunctionsThatNeedSamplerFixup.Clear(&Function);
 		if (EditorOnly)
 		{
 			for (UMaterialExpression* Expression : EditorOnly->ExpressionCollection.Expressions)
@@ -12441,19 +12346,9 @@ void UMaterialFunction::PostLoad()
 #endif // #if WITH_EDITOR
 }
 
-#if WITH_EDITORONLY_DATA
-void UMaterialFunction::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
+TConstArrayView<TObjectPtr<UMaterialExpression>> UE::Materials::Private::MaterialFunction_GetExpressionsImpl(const UMaterialFunction& Function)
 {
-	Super::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
-	OutConstructClasses.Add(FTopLevelAssetPath(UMaterialFunctionEditorOnlyData::StaticClass()));
-}
-#endif
-
-
-#if WITH_EDITORONLY_DATA
-TConstArrayView<TObjectPtr<UMaterialExpression>> UMaterialFunction::GetExpressions() const
-{
-	return GetEditorOnlyData()->ExpressionCollection.Expressions;
+	return Function.GetEditorOnlyData()->ExpressionCollection.Expressions;
 }
 
 TConstArrayView<TObjectPtr<UMaterialExpressionComment>> FMaterialFunctionBuildData::GetEditorComments() const
@@ -12479,9 +12374,9 @@ void FMaterialFunctionBuildData::AssignExpressionCollection(const FMaterialExpre
 
 #if WITH_EDITOR
 
-void UMaterialFunction::UpdateFromFunctionResource()
+void UE::Materials::Private::MaterialFunction_UpdateFromFunctionResourceImpl(UMaterialFunction& Function)
 {
-	for (UMaterialExpression* CurrentExpression : GetExpressions())
+	for (UMaterialExpression* CurrentExpression : Function.GetExpressions())
 	{
 		UMaterialExpressionMaterialFunctionCall* MaterialFunctionExpression = Cast<UMaterialExpressionMaterialFunctionCall>(CurrentExpression);
 		if (MaterialFunctionExpression)
@@ -12491,9 +12386,9 @@ void UMaterialFunction::UpdateFromFunctionResource()
 	}
 }
 
-void UMaterialFunction::GetInputsAndOutputs(TArray<FFunctionExpressionInput>& OutInputs, TArray<FFunctionExpressionOutput>& OutOutputs) const
+void UE::Materials::Private::MaterialFunction_GetInputsAndOutputsImpl(const UMaterialFunction& Function, TArray<FFunctionExpressionInput>& OutInputs, TArray<FFunctionExpressionOutput>& OutOutputs)
 {
-	for (UMaterialExpression* CurrentExpression : GetExpressions())
+	for (UMaterialExpression* CurrentExpression : Function.GetExpressions())
 	{
 		UMaterialExpressionFunctionOutput* OutputExpression = Cast<UMaterialExpressionFunctionOutput>(CurrentExpression);
 		UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(CurrentExpression);
@@ -12697,18 +12592,9 @@ static bool IsFunctionCallUpToDate(UMaterialExpressionMaterialFunctionCall& Func
 	return true;
 }
 
-void UMaterialFunction::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+void UE::Materials::Private::MaterialFunction_RefreshCallNodesForCookImpl(UMaterialFunction& Function)
 {
-	Super::BeginCacheForCookedPlatformData(TargetPlatform);
-
-	if (!IsRunningCookCommandlet())
-	{
-		return;
-	}
-
-	// Call nodes are otherwise only refreshed when a material using this function loads or builds its cached data, so the saved call
-	// inputs/outputs would depend on what the cook loaded first. Only this package's stale nodes are written, before it saves.
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : Function.GetExpressions())
 	{
 		if (UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
 		{
@@ -12716,22 +12602,20 @@ void UMaterialFunction::BeginCacheForCookedPlatformData(const ITargetPlatform* T
 		}
 	}
 }
-#endif
 
-bool UMaterialFunction::ValidateFunctionUsage(FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output)
+bool UE::Materials::Private::MaterialFunction_ValidateFunctionUsageImpl(UMaterialFunction& Function, FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output)
 {
 	bool bHasValidOutput = true;
 	int32 NumInputs = 0;
 	int32 NumOutputs = 0;
 
-#if WITH_EDITOR
-	const EMaterialFunctionUsage Usage = GetMaterialFunctionUsage();
+	const EMaterialFunctionUsage Usage = Function.GetMaterialFunctionUsage();
 	if (Usage != EMaterialFunctionUsage::MaterialLayer && Usage != EMaterialFunctionUsage::MaterialLayerBlend)
 	{
 		return bHasValidOutput;
 	}
 
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : Function.GetExpressions())
 	{
 		if (UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(Expression))
 		{
@@ -12751,31 +12635,29 @@ bool UMaterialFunction::ValidateFunctionUsage(FMaterialCompiler* Compiler, const
 
 	if (NumOutputs != AcceptableNumLayerBlendMAOutputs)
 	{
-		UMaterialExpressionMaterialAttributeLayers::LogError(Compiler, TEXT("Function %s: must have exactly %d Material Attributes type output node. It has %d"), *GetName(), AcceptableNumLayerBlendMAOutputs, NumOutputs);
+		UMaterialExpressionMaterialAttributeLayers::LogError(Compiler, TEXT("Function %s: must have exactly %d Material Attributes type output node. It has %d"), *Function.GetName(), AcceptableNumLayerBlendMAOutputs, NumOutputs);
 		bHasValidOutput = false;
 	}
 
 	if (Usage == EMaterialFunctionUsage::MaterialLayer && NumInputs > AcceptableNumLayerMAInputs)
 	{
-		UMaterialExpressionMaterialAttributeLayers::LogError(Compiler, TEXT("Layer %s: can only have up to %d Material Attributes type input node. It has %d"), *GetName(), AcceptableNumLayerMAInputs, NumInputs);
+		UMaterialExpressionMaterialAttributeLayers::LogError(Compiler, TEXT("Layer %s: can only have up to %d Material Attributes type input node. It has %d"), *Function.GetName(), AcceptableNumLayerMAInputs, NumInputs);
 		bHasValidOutput = false;
 	}
 	else if (Usage == EMaterialFunctionUsage::MaterialLayerBlend && NumInputs != AcceptableNumBlendMAInputs)
 	{
-		UMaterialExpressionMaterialAttributeLayers::LogError(Compiler, TEXT("Blend %s: must have exactly %d Material Attributes type input node. It has %d"), *GetName(), AcceptableNumBlendMAInputs, NumInputs);
+		UMaterialExpressionMaterialAttributeLayers::LogError(Compiler, TEXT("Blend %s: must have exactly %d Material Attributes type input node. It has %d"), *Function.GetName(), AcceptableNumBlendMAInputs, NumInputs);
 		bHasValidOutput = false;
 	}
-#endif
 
 	return bHasValidOutput;
 }
 
-#if WITH_EDITOR
-int32 UMaterialFunction::Compile(FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output)
+int32 UE::Materials::Private::MaterialFunction_CompileImpl(UMaterialFunction& Function, FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output)
 {
 	int32 ReturnValue = INDEX_NONE;
 
-	if (ValidateFunctionUsage(Compiler, Output))
+	if (Function.ValidateFunctionUsage(Compiler, Output))
 	{
 		if (Output.ExpressionOutput->OutputAggregate)
 		{
@@ -12796,10 +12678,10 @@ int32 UMaterialFunction::Compile(FMaterialCompiler* Compiler, const FFunctionExp
 	return ReturnValue;
 }
 
-void UMaterialFunction::LinkIntoCaller(const TArray<FFunctionExpressionInput>& CallerInputs)
+void UE::Materials::Private::MaterialFunction_LinkIntoCallerImpl(UMaterialFunction& Function, const TArray<FFunctionExpressionInput>& CallerInputs)
 {
 	// Go through all the function's input expressions and hook their inputs up to the corresponding expression in the material being compiled.
-	for (UMaterialExpression* CurrentExpression : GetExpressions())
+	for (UMaterialExpression* CurrentExpression : Function.GetExpressions())
 	{
 		if(UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(CurrentExpression))
 		{
@@ -12827,9 +12709,9 @@ void UMaterialFunction::LinkIntoCaller(const TArray<FFunctionExpressionInput>& C
 	}
 }
 
-void UMaterialFunction::UnlinkFromCaller()
+void UE::Materials::Private::MaterialFunction_UnlinkFromCallerImpl(UMaterialFunction& Function)
 {
-	for (UMaterialExpression* CurrentExpression : GetExpressions())
+	for (UMaterialExpression* CurrentExpression : Function.GetExpressions())
 	{
 		if(UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(CurrentExpression))
 		{
@@ -12841,30 +12723,27 @@ void UMaterialFunction::UnlinkFromCaller()
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-bool UMaterialFunction::IsDependent(UMaterialFunctionInterface* OtherFunction)
+bool UE::Materials::Private::MaterialFunction_IsDependentImpl(UMaterialFunction& Function, UMaterialFunctionInterface* OtherFunction)
 {
 	if (!OtherFunction)
 	{
 		return false;
 	}
 
-	bool bIsChild = false;
-#if WITH_EDITORONLY_DATA
 	UMaterialFunction* AsFunction = Cast<UMaterialFunction>(OtherFunction);
-	bIsChild = AsFunction && AsFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction == this;
-#endif
+	const bool bIsChild = AsFunction && AsFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction == &Function;
 
-	if (OtherFunction == this || bIsChild)
+	if (OtherFunction == &Function || bIsChild)
 	{
 		return true;
 	}
 
 #if WITH_EDITOR
-	SetReentrantFlag(true);
+	Function.SetReentrantFlag(true);
 #endif
 
 	bool bIsDependent = false;
-	for (UMaterialExpression* CurrentExpression : GetExpressions())
+	for (UMaterialExpression* CurrentExpression : Function.GetExpressions())
 	{
 		UMaterialExpressionMaterialFunctionCall* MaterialFunctionExpression = Cast<UMaterialExpressionMaterialFunctionCall>(CurrentExpression);
 		if (MaterialFunctionExpression && MaterialFunctionExpression->MaterialFunction)
@@ -12877,20 +12756,16 @@ bool UMaterialFunction::IsDependent(UMaterialFunctionInterface* OtherFunction)
 	}
 
 #if WITH_EDITOR
-	SetReentrantFlag(false);
+	Function.SetReentrantFlag(false);
 #endif
 
 	return bIsDependent;
 }
 
-bool UMaterialFunction::IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const
+bool UE::Materials::Private::MaterialFunction_IterateDependentFunctionsImpl(const UMaterialFunction& Function, TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate)
 {
 #if WITH_EDITOR
-	if (!ensure(!HasAnyFlags(RF_NeedPostLoad)))
-	{
-		return false;
-	}
-	for (UMaterialExpressionMaterialFunctionCall* MaterialFunctionExpression : GetPartial<FMaterialFunctionBuildData>().DependentFunctionExpressionCandidates)
+	for (UMaterialExpressionMaterialFunctionCall* MaterialFunctionExpression : Function.GetPartial<FMaterialFunctionBuildData>().DependentFunctionExpressionCandidates)
 	{
 		if(!MaterialFunctionExpression->IterateDependentFunctions(Predicate))
 		{
@@ -12901,23 +12776,15 @@ bool UMaterialFunction::IterateDependentFunctions(TFunctionRef<bool(UMaterialFun
 	return true;
 }
 
-void UMaterialFunction::GetDependentFunctions(TArray<UMaterialFunctionInterface*>& DependentFunctions) const
-{
-	IterateDependentFunctions([&DependentFunctions](UMaterialFunctionInterface* MaterialFunction) -> bool
-	{
-		DependentFunctions.AddUnique(MaterialFunction);
-		return true;
-	});
-}
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-bool UMaterialFunction::HasFlippedCoordinates() const
+bool UE::Materials::Private::MaterialFunction_HasFlippedCoordinatesImpl(const UMaterialFunction& Function)
 {
 	uint32 ReversedInputCount = 0;
 	uint32 StandardInputCount = 0;
 
-	for (UMaterialExpression* CurrentExpression : GetExpressions())
+	for (UMaterialExpression* CurrentExpression : Function.GetExpressions())
 	{
 		UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(CurrentExpression);
 		if (FunctionOutput && FunctionOutput->A.Expression)
@@ -12970,21 +12837,15 @@ bool FMaterialFunctionBuildData::SetParameterValueEditorOnly(const FName& Parame
 	return bResult;
 }
 
-bool UMaterialFunction::IsUsingNewHLSLGenerator() const
-{
-	return GetDefaultMaterialTranslatorProfile() != EMaterialTranslatorProfile::Legacy;
-}
-
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
-// UMaterialFunctionMaterialLayerBlend
+// UMaterialFunctionMaterialLayerBlend legacy fixup, called through the material build host.
 ///////////////////////////////////////////////////////////////////////////////
-void UMaterialFunctionMaterialLayerBlend::PostLoad()
-{
-	Super::PostLoad();
 #if WITH_EDITORONLY_DATA
-	const int32 FortMainVer = GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+void UE::Materials::Private::MaterialFunctionLayerBlend_PostLoadEditorOnlyImpl(UMaterialFunctionMaterialLayerBlend& Blend)
+{
+	const int32 FortMainVer = Blend.GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	if (FortMainVer < FFortniteMainBranchObjectVersion::MaterialFunctionBlendTopBottomInputEnum)
 	{
 		/**
@@ -12996,7 +12857,7 @@ void UMaterialFunctionMaterialLayerBlend::PostLoad()
 		bool TopAssigned = false;
 		bool BottomAssigned = false;
 
-		TArray<TObjectPtr<UMaterialExpression>>& BlendExpressions = GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().Expressions;
+		TArray<TObjectPtr<UMaterialExpression>>& BlendExpressions = Blend.GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().Expressions;
 		for (UMaterialExpression* Expression : BlendExpressions)
 		{
 			UMaterialExpressionFunctionInput* InputNode = Cast<UMaterialExpressionFunctionInput>(Expression);
@@ -13028,11 +12889,11 @@ void UMaterialFunctionMaterialLayerBlend::PostLoad()
 
 		if (!TopAssigned || !BottomAssigned)
 		{
-			UE_LOGF(LogMaterial, Warning, "Legacy Material Layer Blend Function \"%ls\" has renamed Top and Bottom input nodes. Please manually set Layer Input Role (BlendInputRelevance) on these nodes to Blend Top and Blend Bottom.", *GetFullName());
+			UE_LOGF(LogMaterial, Warning, "Legacy Material Layer Blend Function \"%ls\" has renamed Top and Bottom input nodes. Please manually set Layer Input Role (BlendInputRelevance) on these nodes to Blend Top and Blend Bottom.", *Blend.GetFullName());
 		}
 	}
-#endif
 }
+#endif
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialFunctionInstance
