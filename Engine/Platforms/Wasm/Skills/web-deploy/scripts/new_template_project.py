@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Make a new project from a stock Blueprint or C++ template without the editor, the way the New Project dialog does
 (GameProjectUtils::CreateProject for a template, Desktop / Maximum quality), so a template can be built, cooked and staged for
 the web by scripts and agents:

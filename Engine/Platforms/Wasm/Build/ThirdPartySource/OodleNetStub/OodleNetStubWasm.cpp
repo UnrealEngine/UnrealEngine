@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The Oodle Network SDK has no WebAssembly build, but the OodleNetwork plugin is enabled by default, so every
 // stock game (UnrealGame, the templates) builds its OodleNetworkHandlerComponent for Wasm. These stubs satisfy the link and
 // fail safely: each call prints "LogWasm: Error: Oodle Network stub called: <function>" once and returns failure (no

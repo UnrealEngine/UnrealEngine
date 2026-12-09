@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Unit tests for the branch-View mapper used by cross-server transfer:
 // inclusion/exclusion (last-match-wins), wildcard remaps (.../*/%%n), the

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Links the web runtime modules that need no Engine module and checks each one a little. One
 // line per check, then RUNTIMETEST PASS or RUNTIMETEST FAIL <name>. Runs in Node (the application check needs a page).
 // A check that cannot run here prints check-skip and is named on the PASS line, so a skip never reads as a pass.

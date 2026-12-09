@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // PROJ 9.1.1 for the web: the version the plugin's other platforms use, built as a static library with the pinned emsdk
 // (static, no TIFF, no network, no tools; SQLite comes from the engine's SQLiteCore module, as on the other platforms).
 

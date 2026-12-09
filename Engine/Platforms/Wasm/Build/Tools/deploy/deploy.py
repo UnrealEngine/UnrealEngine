@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Plan a deploy of a Wasm stage to a static host. PLAN ONLY: this tool never uploads, never reads credentials
 and never calls a host's API. It writes what a deploy would do, so a person (or a later, reviewed upload step run with the
 owner's explicit OK) can carry it out:

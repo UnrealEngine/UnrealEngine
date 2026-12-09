@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // What a project needs to be built for the web, shared by the Wasm target platform (CheckRequirements) and its editor module
 // (the Platforms menu greys out Wasm with this reason). UAT stops a content-only BuildCookRun with the same text
 // (WasmPlatform.Automation.cs ContentOnlyProjectMessage).

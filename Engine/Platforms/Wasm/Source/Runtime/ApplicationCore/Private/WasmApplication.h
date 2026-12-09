@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The Wasm application. One window, the page's canvas, which Slate draws into
 // through an RHI viewport (the null application's windows render off screen, so nothing reached the canvas). Keyboard,
 // mouse and wheel events arrive through Emscripten's Wasm callbacks, registered on the game thread so the browser main

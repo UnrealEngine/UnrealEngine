@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Coverage tests for Pose Search database / schema / index behaviour as used by UAF Motion Matching.
 // Content independent: sequences, schemas and databases are built in code on /Engine/EngineMeshes/SkeletalCube.

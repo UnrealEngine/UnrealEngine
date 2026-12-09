@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Does a host serve a Wasm stage the way the page and the engine need? Checks a served stage by the URL players open:
   - the page: that URL as given (its query included: page arguments such as ?sw=0 change what the page does), after
     redirects as browsers follow them (301, 302, 303, 307, 308). Every later URL is taken in one folder, the anchor: the

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // wasm.TestOutOfMemory <mode>: a test of the out-of-memory stop (UE-412389), not in Shipping. It calls
 // FPlatformMemory::OnOutOfMemory as an allocation that failed would, from one thread or from two close together, so the page's
 // out-of-memory card can be checked: it must show the FIRST error (3333333333 bytes, alignment 16), never freeze. Run it from

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // UE 5.9 Wasm: record and prewarm the web RHI's render and compute pipelines.
 // The web RHI compiles a render pipeline asynchronously at its first draw and skips that draw until the browser has compiled
 // it (r.WebGPU.AsyncPipelines), so whatever appears for the first time (a menu, a HUD element, an effect) is missing for a few

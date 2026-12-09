@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Compile with the emsdk's clang (target wasm64-unknown-emscripten, the
 // flags `em++ --cflags -pthread -m64` prints, computed once per UBT run), archive with llvm-ar, link with em++. The structure of

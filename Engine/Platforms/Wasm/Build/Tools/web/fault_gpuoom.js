@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Test only, never staged with a page: an init script for run_page.py (webrun.py run --init-script fault_gpuoom.js).
 // It makes a WebGPU device report out of memory the way a browser does for an allocation it cannot make: after the k-th
 // matching creation, in a later task, the device that made it gets an uncapturederror event carrying a GPUOutOfMemoryError.

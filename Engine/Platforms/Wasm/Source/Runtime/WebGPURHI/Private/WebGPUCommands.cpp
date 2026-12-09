@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The command context. Each RHI command becomes a closure for the
 // executor, which keeps one command encoder per submission, opens and closes passes, and builds pipelines and bind groups
 // from the state at each draw or dispatch.

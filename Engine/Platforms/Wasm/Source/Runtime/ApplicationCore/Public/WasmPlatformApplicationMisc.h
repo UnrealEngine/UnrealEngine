@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Application misc on Wasm. CreateApplication returns the canvas application
 // (FWasmApplication); PumpMessages, which the engine loop calls once a frame, hands it the browser's input events.
 // The clipboard is the engine's own text, which the page writes to and reads from the browser's clipboard in its copy, cut and

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Pipeline prewarm and record. The game's Wasm driver reads a
 // recorded list (-WebGPUPipelineRecord makes the RHI keep one) and, as soon as the shader library is open, asks for each
 // render pipeline here, so the browser compiles them during the map load instead of at their first draws.

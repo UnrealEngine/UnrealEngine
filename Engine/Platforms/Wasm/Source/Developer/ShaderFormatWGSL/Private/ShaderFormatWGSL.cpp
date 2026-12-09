@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The SF_WEBGPU_ES3_1 shader format.
 //
 // Compile path: UE's preprocessing and parameter parser -> DXC (ShaderConductor) to SPIR-V for Vulkan 1.1 -> SPIRV-Reflect:

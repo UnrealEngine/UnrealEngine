@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Render bundles (r.WebGPU.RenderBundles): the draw commands of an open render pass are recorded as a segment of plain words
 // instead of being encoded at once. A segment ends at any pass-level command (viewport, scissor, stencil reference, blend
 // constant, occlusion query, indirect draw, the pass's end). A segment seen again within two frames is recorded once into a

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The web clipboard (UE-411653). The browser lets a page write the clipboard only in its copy and cut events (or inside a user
 // activation) and read it only in its paste event, on the browser main thread; Slate copies and pastes synchronously on the game
 // thread. So:
