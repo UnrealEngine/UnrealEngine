@@ -95,6 +95,46 @@ FVMExecResult ExecCompareVectorVM(const FVectorVMCompilationOutput& Reference, c
 /** Returns an error naming any ParameterOverrides key that is not a cbuffer member, or an empty string. */
 FString ValidateVMExecParameterOverrides(const FVMExecDataTypes& Types, const FVMExecOptions& Options);
 
+/**
+ * Checks a compilation's frozen context data the way it reaches the runtime. With bIsOptimized set (VVM_DXC) the shader
+ * format's own program is compared field by field against VectorVM::Optimizer run on the same bytecode; either way the
+ * optimizer's output is run through VectorVM::Bridge::VerifyContextData.
+ */
+struct FOptimizedProgramCheck
+{
+	/**
+	 * IDENTICAL; for a program that differs from the optimizer's, BETTER, WORSE, MIXED or SAME_COST by op count and temp
+	 * registers (UNCOMPARED if either cannot be counted); NOT_OPTIMIZED (the shader format left optimization to the
+	 * caller); or FREEZE_FAILED.
+	 */
+	FString Status;
+	/** Instructions (a batch of outputs counts once) and temp registers of the optimizer's program and of the shader format's. */
+	int32 LegacyOps = -1;
+	int32 Ops = -1;
+	int32 LegacyTemps = -1;
+	int32 Temps = -1;
+	/** The optimizer's listing (GenerateHumanReadableScript), when it ran. */
+	FString LegacyAssembly;
+	/** First difference, or why freezing failed. */
+	FString Detail;
+	/** VerifyContextData result for the optimizer's output; empty when accepted. */
+	FString OptimizerVerifyError;
+	/** Why the shader format's program cannot be frozen, which includes failing VerifyContextData; empty when it froze. */
+	FString ProgramVerifyError;
+	/** Why VectorVM::Optimizer failed on the compiler bytecode (its error flags); empty when it succeeded. */
+	FString OptimizerError;
+};
+FOptimizedProgramCheck CheckOptimizedProgram(const FVectorVMCompilationOutput& Output);
+
+/**
+ * Freezes the context data Niagara cooks (ExperimentalContextData): the shader format's program, or, when there is none
+ * or it cannot be frozen, VectorVM::Optimizer's output for the compiler bytecode, as Niagara falls back to.
+ */
+bool FreezeCompiledProgram(const FVectorVMCompilationOutput& Output, uint64 HashId, TArray<uint8>& OutContextData, FString& OutError);
+
+/** One line per opcode, "<index> <name> <category> <inputs> <outputs>", for tools that walk frozen bytecode. */
+FString DescribeOpCodes();
+
 /** Executes one compilation and returns a table of the first instances' inputs and outputs, for checking a snippet by eye. */
 FVMExecResult ExecPrintVectorVM(const FVectorVMCompilationOutput& Output, const TCHAR* Name, uint32 CbufferBytes, const FVMExecDataTypes& Types,
 	const FVMExecOptions& Options);

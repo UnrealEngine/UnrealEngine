@@ -9,6 +9,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraFunctionLibrary.h"
+#include "VectorVMBridge.h"
 #include "VectorVMRuntime.h"
 
 DECLARE_CYCLE_STAT(TEXT("Register Setup"), STAT_NiagaraSimRegisterSetup, STATGROUP_Niagara);
@@ -65,7 +66,23 @@ bool FNiagaraScriptExecutionContextBase::Init(FNiagaraSystemInstance* ParentSyst
 
 	HasInterpolationParameters = Script && Script->GetComputedVMCompilationId().HasInterpolatedParameters();
 
-	VectorVMState = VectorVM::Runtime::AllocVectorVMState(Script->GetVMExecutableData().ExperimentalContextData);
+	FNiagaraVMExecutableData& ExeData = InScript->GetVMExecutableData();
+	if (ExeData.ContextDataVerification == ENiagaraVMContextDataVerification::Rejected)
+	{
+		// Without a state the script does not run. Every execution context of the script gets here, so report it once.
+		if (!ExeData.bContextDataRejectionReported)
+		{
+			ExeData.bContextDataRejectionReported = true;
+			FString Error;
+			VectorVM::Bridge::VerifyContextData(ExeData.ExperimentalContextData, &Error);
+			UE_LOGF(LogNiagara, Error, "Rejecting the VectorVM context data of %ls, it will not run: %ls", *InScript->GetPathName(), *Error);
+		}
+	}
+	else
+	{
+		VectorVMState = VectorVM::Runtime::AllocVectorVMState(ExeData.ExperimentalContextData,
+			ExeData.ContextDataVerification == ENiagaraVMContextDataVerification::Verified ? VectorVM::Runtime::EContextDataVerification::AlreadyVerified : VectorVM::Runtime::EContextDataVerification::Verify);
+	}
 
 	//If the instance is null, aka a system script, we need to pre calculate whether we'll have pre/post ticks or not.
 	if(ParentSystemInstance == nullptr)

@@ -14,6 +14,7 @@
 #include "Templates/UniquePtr.h"
 #include "VectorVM.h"
 #include "VectorVMBridge.h"
+#include "VectorVMOptimizedProgram.h"
 #include "VectorVMOptimizer.h"
 #include "VectorVMRuntime.h"
 
@@ -215,13 +216,61 @@ static bool PrepareScript(const FVectorVMCompilationOutput& Output, const TCHAR*
 		}
 	}
 
-	Out.Usage.SetNum(FMath::Max<int32>(OptContext->NumInputDataSets, (int32)OptContext->MaxOutputDataSet));
-	if (OptContext->InputDataSetOffsets != nullptr && OptContext->InputRemapTable != nullptr)
+	// Buffers, written channels and the constant check follow the program that runs: the shader format's own one when
+	// it optimized, else the optimizer's.
+	struct FProgramTables
 	{
-		for (int32 DataSet = 0; DataSet < (int32)OptContext->NumInputDataSets; ++DataSet)
+		const uint16* InputRemapTable = nullptr;
+		const uint16* InputDataSetOffsets = nullptr;
+		int32 NumInputDataSets = 0;
+		const uint8* OutputRemapDataSetIdx = nullptr;
+		const uint16* OutputRemapDataType = nullptr;
+		const uint16* OutputRemapDst = nullptr;
+		int32 NumOutputsRemapped = 0;
+		int32 MaxOutputDataSet = 0;
+		const uint16* ConstRemap = nullptr;
+		int32 NumConstsRemapped = 0;
+	};
+	FProgramTables Tables;
+	if (Output.bIsOptimized)
+	{
+		const FVectorVMOptimizedProgram& Program = Output.OptimizedProgram;
+		Tables.InputRemapTable = Program.InputRemapTable.GetData();
+		Tables.InputDataSetOffsets = Program.InputDataSetOffsets.GetData();
+		Tables.NumInputDataSets = Program.InputDataSetOffsets.Num() / 8;
+		Tables.OutputRemapDataSetIdx = Program.OutputRemapDataSetIdx.GetData();
+		Tables.OutputRemapDataType = Program.OutputRemapDataType.GetData();
+		Tables.OutputRemapDst = Program.OutputRemapDst.GetData();
+		Tables.NumOutputsRemapped = Program.OutputRemapDst.Num();
+		Tables.MaxOutputDataSet = static_cast<int32>(Program.MaxOutputDataSet);
+		Tables.ConstRemap = Program.ConstRemap.GetData();
+		Tables.NumConstsRemapped = Program.ConstRemap.Num();
+		if (bDumpOptimizedScript)
+		{
+			Out.OptimizedScript = Output.OptimizedAssembly;
+		}
+	}
+	else
+	{
+		Tables.InputRemapTable = OptContext->InputRemapTable;
+		Tables.InputDataSetOffsets = OptContext->InputDataSetOffsets;
+		Tables.NumInputDataSets = static_cast<int32>(OptContext->NumInputDataSets);
+		Tables.OutputRemapDataSetIdx = OptContext->OutputRemapDataSetIdx;
+		Tables.OutputRemapDataType = OptContext->OutputRemapDataType;
+		Tables.OutputRemapDst = OptContext->OutputRemapDst;
+		Tables.NumOutputsRemapped = static_cast<int32>(OptContext->NumOutputsRemapped);
+		Tables.MaxOutputDataSet = static_cast<int32>(OptContext->MaxOutputDataSet);
+		Tables.ConstRemap = OptContext->ConstRemap[1];
+		Tables.NumConstsRemapped = static_cast<int32>(OptContext->NumConstsRemapped);
+	}
+
+	Out.Usage.SetNum(FMath::Max<int32>(Tables.NumInputDataSets, Tables.MaxOutputDataSet));
+	if (Tables.InputDataSetOffsets != nullptr && Tables.InputRemapTable != nullptr)
+	{
+		for (int32 DataSet = 0; DataSet < Tables.NumInputDataSets; ++DataSet)
 		{
 			// Per data set: [0..3] bound the regular float/int/half inputs, [3..6] the no-advance ones.
-			const uint16* Offsets = OptContext->InputDataSetOffsets + static_cast<SIZE_T>(DataSet) * 8;
+			const uint16* Offsets = Tables.InputDataSetOffsets + static_cast<SIZE_T>(DataSet) * 8;
 			for (int32 Type = 0; Type < NumRegisterTypes; ++Type)
 			{
 				for (int32 Range = 0; Range < 2; ++Range)
@@ -231,17 +280,17 @@ static bool PrepareScript(const FVectorVMCompilationOutput& Output, const TCHAR*
 					for (int32 Remap = First; Remap < Last; ++Remap)
 					{
 						int32& MaxInput = Out.Usage[DataSet].MaxInput[Type];
-						MaxInput = FMath::Max(MaxInput, (int32)OptContext->InputRemapTable[Remap]);
+						MaxInput = FMath::Max(MaxInput, static_cast<int32>(Tables.InputRemapTable[Remap]));
 					}
 				}
 			}
 		}
 	}
-	for (int32 OutputIndex = 0; OutputIndex < (int32)OptContext->NumOutputsRemapped; ++OutputIndex)
+	for (int32 OutputIndex = 0; OutputIndex < Tables.NumOutputsRemapped; ++OutputIndex)
 	{
-		const int32 DataSet = OptContext->OutputRemapDataSetIdx[OutputIndex];
-		const int32 Type = OptContext->OutputRemapDataType[OutputIndex];
-		const int32 Register = OptContext->OutputRemapDst[OutputIndex];
+		const int32 DataSet = Tables.OutputRemapDataSetIdx[OutputIndex];
+		const int32 Type = Tables.OutputRemapDataType[OutputIndex];
+		const int32 Register = Tables.OutputRemapDst[OutputIndex];
 		if (Register == 0xFFFF || Type >= NumRegisterTypes)
 		{
 			continue;
@@ -260,9 +309,9 @@ static bool PrepareScript(const FVectorVMCompilationOutput& Output, const TCHAR*
 	Out.ConstantTable.Append(Output.InternalConstantData);
 
 	const int32 NumTableDwords = Out.ConstantTable.Num() / 4;
-	for (int32 ConstIndex = 0; ConstIndex < (int32)OptContext->NumConstsRemapped; ++ConstIndex)
+	for (int32 ConstIndex = 0; ConstIndex < Tables.NumConstsRemapped; ++ConstIndex)
 	{
-		const int32 SourceDword = OptContext->ConstRemap[1][ConstIndex];
+		const int32 SourceDword = Tables.ConstRemap[ConstIndex];
 		if (SourceDword >= NumTableDwords)
 		{
 			OutError = FString::Printf(TEXT("%s: reads constant dword %d but the table has %d (cbuffer %u bytes + %d literal bytes); the cbuffer size is probably wrong"),
@@ -271,7 +320,20 @@ static bool PrepareScript(const FVectorVMCompilationOutput& Output, const TCHAR*
 		}
 	}
 
-	VectorVM::Bridge::FreezeOptimizerContext(*OptContext, Out.ContextData);
+	if (Output.bIsOptimized)
+	{
+		// Run what the runtime will run: the shader format's own program. The optimizer pass above only supplied metadata.
+		FString FreezeError;
+		if (!VectorVM::Bridge::FreezeOptimizedProgram(Output.OptimizedProgram, FunctionData, GetTypeHash(Out.Name), Out.ContextData, &FreezeError))
+		{
+			OutError = FString::Printf(TEXT("%s: FreezeOptimizedProgram failed: %s"), Name, *FreezeError);
+			return false;
+		}
+	}
+	else
+	{
+		VectorVM::Bridge::FreezeOptimizerContext(*OptContext, Out.ContextData);
+	}
 	Out.State = VectorVM::Runtime::AllocVectorVMState(Out.ContextData);
 	if (Out.State == nullptr)
 	{
@@ -279,6 +341,248 @@ static bool PrepareScript(const FVectorVMCompilationOutput& Output, const TCHAR*
 		return false;
 	}
 	return true;
+}
+
+/** Number of instructions in optimized bytecode (a batch of outputs is one), or -1 if it cannot be walked. */
+static int32 CountOptimizedOps(const uint8* Bytecode, int32 NumBytes, TConstArrayView<FVectorVMExtFunctionData> FunctionData)
+{
+	enum class ECat : uint8
+	{
+		Input,
+		Output,
+		Op,
+		ExtFnCall,
+		IndexGen,
+		RWBuffer,
+		Stat,
+		Other
+	};
+	struct FOpInfo
+	{
+		ECat Cat;
+		int32 NumOperands;
+	};
+	static const FOpInfo OpInfo[] =
+	{
+#define VVM_OP_XM(OpCode, Cat, NumIn, NumOut, ...) { ECat::Cat, NumIn + NumOut },
+		VVM_OP_XM_LIST
+#undef VVM_OP_XM
+	};
+
+	int32 NumOps = 0;
+	int32 Offset = 0;
+	while (Offset < NumBytes)
+	{
+		const uint8 OpCode = Bytecode[Offset];
+		if (OpCode >= UE_ARRAY_COUNT(OpInfo))
+		{
+			return -1;
+		}
+		if (static_cast<EVectorVMOp>(OpCode) == EVectorVMOp::done)
+		{
+			return NumOps;
+		}
+		++NumOps;
+		switch (OpInfo[OpCode].Cat)
+		{
+		case ECat::Output:
+			if (Offset + 3 > NumBytes)
+			{
+				return -1;
+			}
+			Offset += 3 + 4 * Bytecode[Offset + 1];
+			break;
+		case ECat::Op:
+			// The op table gives exec_index and exec_indexf an input, but they are encoded with their result only.
+			if (static_cast<EVectorVMOp>(OpCode) == EVectorVMOp::exec_index || static_cast<EVectorVMOp>(OpCode) == EVectorVMOp::exec_indexf)
+			{
+				Offset += 3;
+			}
+			else
+			{
+				Offset += 1 + 2 * OpInfo[OpCode].NumOperands;
+			}
+			break;
+		case ECat::IndexGen:
+			Offset += 4;
+			break;
+		case ECat::RWBuffer:
+			Offset += 6;
+			break;
+		case ECat::ExtFnCall:
+		{
+			if (Offset + 3 > NumBytes)
+			{
+				return -1;
+			}
+			const int32 FnIdx = Bytecode[Offset + 1] | (Bytecode[Offset + 2] << 8);
+			if (!FunctionData.IsValidIndex(FnIdx))
+			{
+				return -1;
+			}
+			Offset += 3 + 2 * (FunctionData[FnIdx].NumInputs + FunctionData[FnIdx].NumOutputs);
+			break;
+		}
+		default:
+			return -1;
+		}
+	}
+	return -1;
+}
+
+FOptimizedProgramCheck CheckOptimizedProgramImpl(const FVectorVMCompilationOutput& Output)
+{
+	using namespace VectorVM::Optimizer;
+
+	FOptimizedProgramCheck Check;
+
+	TArray<FVectorVMExtFunctionData> FunctionData;
+	FunctionData.SetNumZeroed(Output.CalledVMFunctionTable.Num());
+	for (int32 FunctionIndex = 0; FunctionIndex < FunctionData.Num(); ++FunctionIndex)
+	{
+		FunctionData[FunctionIndex].NumInputs = Output.CalledVMFunctionTable[FunctionIndex].InputParamLocations.Num();
+		FunctionData[FunctionIndex].NumOutputs = Output.CalledVMFunctionTable[FunctionIndex].NumOutputs;
+	}
+
+	FVectorVMOptimizerContext* OptContext = AllocOptimizerContext();
+	ON_SCOPE_EXIT
+	{
+		FreeOptimizerContext(OptContext);
+	};
+	OptimizeVectorVMScript(Output.ByteCode.GetData(), Output.ByteCode.Num(), FunctionData.GetData(), FunctionData.Num(), OptContext, 0,
+		VectorVM::VVMFlag_OptOmitStats | VectorVM::VVMFlag_OptSaveIntermediateState);
+	if (OptContext->Error.Flags != 0)
+	{
+		Check.OptimizerError = FString::Printf(TEXT("VectorVM::Optimizer failed (error flags 0x%x)"), OptContext->Error.Flags);
+	}
+
+	// The optimizer leaves a done-only program without bytecode; there is nothing to verify.
+	if (OptContext->NumBytecodeBytes > 0)
+	{
+		TArray<uint8> OptimizerContextData;
+		VectorVM::Bridge::FreezeOptimizerContext(*OptContext, OptimizerContextData);
+		VectorVM::Bridge::VerifyContextData(OptimizerContextData, &Check.OptimizerVerifyError);
+	}
+
+	if (!Output.bIsOptimized)
+	{
+		Check.Status = TEXT("NOT_OPTIMIZED");
+		Check.Detail = Output.FinalizeError;
+		return Check;
+	}
+
+	TArray<uint8> ProgramContextData;
+	if (!VectorVM::Bridge::FreezeOptimizedProgram(Output.OptimizedProgram, FunctionData, 0, ProgramContextData, &Check.Detail))
+	{
+		Check.Status = TEXT("FREEZE_FAILED");
+		Check.ProgramVerifyError = Check.Detail;
+		return Check;
+	}
+
+	const FVectorVMOptimizedProgram& Program = Output.OptimizedProgram;
+	if (OptContext->Error.Flags == 0)
+	{
+		Check.LegacyOps = CountOptimizedOps(OptContext->OutputBytecode, static_cast<int32>(OptContext->NumBytecodeBytes), FunctionData);
+		Check.LegacyTemps = static_cast<int32>(OptContext->NumTempRegisters);
+	}
+	Check.Ops = CountOptimizedOps(Program.Bytecode.GetData(), Program.Bytecode.Num(), FunctionData);
+	Check.Temps = static_cast<int32>(Program.NumTempRegisters);
+	FString OptimizerAssembly;
+	if (OptContext->Error.Flags == 0)
+	{
+		GenerateHumanReadableScript(*OptContext, OptimizerAssembly);
+	}
+	{
+		// Without WITH_EDITOR (this program) the optimizer prints op numbers instead of names; the editor prints names.
+		static const TCHAR* const OpNames[] =
+		{
+#define VVM_OP_XM(OpCode, ...) TEXT(#OpCode),
+			VVM_OP_XM_LIST
+#undef VVM_OP_XM
+		};
+		for (int32 OpIdx = UE_ARRAY_COUNT(OpNames) - 1; OpIdx >= 0; --OpIdx)
+		{
+			OptimizerAssembly.ReplaceInline(*FString::Printf(TEXT("__OP__%d("), OpIdx), *FString::Printf(TEXT("%s("), OpNames[OpIdx]), ESearchCase::CaseSensitive);
+		}
+	}
+	Check.LegacyAssembly = OptimizerAssembly;
+	// A program that differs from the optimizer's is ranked by op count and temp registers.
+	auto Differ = [&Check](const TCHAR* What)
+	{
+		Check.Detail = What;
+		if (Check.LegacyOps < 0 || Check.Ops < 0)
+		{
+			Check.Status = TEXT("UNCOMPARED");
+		}
+		else
+		{
+			const bool bBetter = Check.Ops < Check.LegacyOps || Check.Temps < Check.LegacyTemps;
+			const bool bWorse = Check.Ops > Check.LegacyOps || Check.Temps > Check.LegacyTemps;
+			Check.Status = bBetter ? (bWorse ? TEXT("MIXED") : TEXT("BETTER")) : (bWorse ? TEXT("WORSE") : TEXT("SAME_COST"));
+		}
+		return Check;
+	};
+	auto SameArray = [](const auto* Legacy, int32 LegacyNum, const auto& Ours)
+	{
+		if (LegacyNum != Ours.Num())
+		{
+			return false;
+		}
+		for (int32 Idx = 0; Idx < LegacyNum; ++Idx)
+		{
+			if (Legacy[Idx] != Ours[Idx])
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
+	if (OptContext->Error.Flags != 0)
+	{
+		return Differ(TEXT("optimizer failed"));
+	}
+	if (!SameArray(OptContext->OutputBytecode, static_cast<int32>(OptContext->NumBytecodeBytes), Program.Bytecode))
+	{
+		return Differ(TEXT("bytecode"));
+	}
+	if (!SameArray(OptContext->ConstRemap[1], OptContext->NumConstsRemapped, Program.ConstRemap))
+	{
+		return Differ(TEXT("constant remap"));
+	}
+	if (!SameArray(OptContext->InputRemapTable, OptContext->NumInputsRemapped, Program.InputRemapTable))
+	{
+		return Differ(TEXT("input remap"));
+	}
+	if (!SameArray(OptContext->InputDataSetOffsets, OptContext->NumInputDataSets * 8, Program.InputDataSetOffsets))
+	{
+		return Differ(TEXT("input data set offsets"));
+	}
+	if (!SameArray(OptContext->OutputRemapDst, OptContext->NumOutputsRemapped, Program.OutputRemapDst))
+	{
+		return Differ(TEXT("output remap destinations"));
+	}
+	for (int32 OutputIdx = 0; OutputIdx < Program.OutputRemapDst.Num(); ++OutputIdx)
+	{
+		// The optimizer leaves entries without an output uninitialized.
+		if (Program.OutputRemapDst[OutputIdx] != 0xFFFF
+			&& (OptContext->OutputRemapDataSetIdx[OutputIdx] != Program.OutputRemapDataSetIdx[OutputIdx] || OptContext->OutputRemapDataType[OutputIdx] != Program.OutputRemapDataType[OutputIdx]))
+		{
+			return Differ(TEXT("output remap data set or type"));
+		}
+	}
+	if (OptContext->MaxOutputDataSet != Program.MaxOutputDataSet || OptContext->NumConstsAlloced != Program.NumConstsAlloced
+		|| OptContext->NumTempRegisters != Program.NumTempRegisters || OptContext->NumNoAdvanceInputs != Program.NumNoAdvanceInputs
+		|| OptContext->NumOutputInstructions != Program.NumOutputInstructions || OptContext->MaxExtFnRegisters != Program.MaxExtFnRegisters
+		|| OptContext->NumDummyRegsReq != Program.NumDummyRegsReq || OptContext->MaxExtFnUsed != Program.MaxExtFnUsed
+		|| OptContext->Flags != Program.Flags || OptContext->NumExtFns != static_cast<uint32>(FunctionData.Num()))
+	{
+		return Differ(TEXT("counts"));
+	}
+
+	// Same bytecode, tables and counts. The two listings are formatted differently, so they are not compared.
+	Check.Status = TEXT("IDENTICAL");
+	return Check;
 }
 
 /** Input registers shared by every run, laid out per data set as [float regs][int regs][half regs]. */
@@ -823,6 +1127,68 @@ static bool GetBuiltinKinds(const FString& TypeName, TArray<FVMExecDataTypes::EK
 }
 
 } // namespace VectorVMExecHarnessPrivate
+
+FOptimizedProgramCheck CheckOptimizedProgram(const FVectorVMCompilationOutput& Output)
+{
+	return VectorVMExecHarnessPrivate::CheckOptimizedProgramImpl(Output);
+}
+
+bool FreezeCompiledProgram(const FVectorVMCompilationOutput& Output, uint64 HashId, TArray<uint8>& OutContextData, FString& OutError)
+{
+	using namespace VectorVM::Optimizer;
+
+	TArray<FVectorVMExtFunctionData> FunctionData;
+	FunctionData.SetNumZeroed(Output.CalledVMFunctionTable.Num());
+	for (int32 FunctionIndex = 0; FunctionIndex < FunctionData.Num(); ++FunctionIndex)
+	{
+		FunctionData[FunctionIndex].NumInputs = Output.CalledVMFunctionTable[FunctionIndex].InputParamLocations.Num();
+		FunctionData[FunctionIndex].NumOutputs = Output.CalledVMFunctionTable[FunctionIndex].NumOutputs;
+	}
+	if (Output.bIsOptimized && VectorVM::Bridge::FreezeOptimizedProgram(Output.OptimizedProgram, FunctionData, HashId, OutContextData, &OutError))
+	{
+		return true;
+	}
+
+	// The same flags NiagaraAsyncCompile optimizes with.
+	FVectorVMOptimizerContext* OptContext = AllocOptimizerContext();
+	ON_SCOPE_EXIT
+	{
+		FreeOptimizerContext(OptContext);
+	};
+	OptimizeVectorVMScript(Output.ByteCode.GetData(), Output.ByteCode.Num(), FunctionData.GetData(), FunctionData.Num(), OptContext, HashId,
+		VectorVM::VVMFlag_OptOmitStats | VectorVM::VVMFlag_OptSaveIntermediateState);
+	if (OptContext->Error.Flags != 0)
+	{
+		OutError = FString::Printf(TEXT("VectorVM::Optimizer failed (error flags 0x%x)"), OptContext->Error.Flags);
+		return false;
+	}
+	VectorVM::Bridge::FreezeOptimizerContext(*OptContext, OutContextData);
+	if (OutContextData.IsEmpty())
+	{
+		OutError = TEXT("VectorVM::Optimizer left no context data");
+		return false;
+	}
+	// FreezeOptimizerContext only warns about data that fails verification; the runtime would reject it.
+	FString VerifyError;
+	if (!VectorVM::Bridge::VerifyContextData(OutContextData, &VerifyError))
+	{
+		OutError = FString::Printf(TEXT("VectorVM::Optimizer output fails verification: %s"), *VerifyError);
+		OutContextData.Reset();
+		return false;
+	}
+	OutError.Reset();
+	return true;
+}
+
+FString DescribeOpCodes()
+{
+	TStringBuilder<16384> Builder;
+	int32 OpIdx = 0;
+#define VVM_OP_XM(OpCode, Cat, NumIn, NumOut, ...) Builder.Appendf(TEXT("%d %s %s %d %d\n"), OpIdx++, TEXT(#OpCode), TEXT(#Cat), NumIn, NumOut);
+	VVM_OP_XM_LIST
+#undef VVM_OP_XM
+	return FString(Builder.ToView());
+}
 
 FVMExecDataTypes ParseVMExecDataTypes(const FString& PreprocessedSource, uint32 CbufferBytes)
 {

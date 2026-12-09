@@ -27,7 +27,16 @@ namespace VectorVM::Runtime
 		int32                                   ConstantTableCount;     //how many constant tables.  These tables must match the ones used with OptimizeVectorVMScript()
 	};
 
-	VECTORVM_API FVectorVMState* AllocVectorVMState(TConstArrayView<uint8> ContextData);
+	/** Whether AllocVectorVMState runs VectorVM::Bridge::VerifyContextData on the context data. */
+	enum class EContextDataVerification : uint8
+	{
+		Verify,
+		/** The caller already ran VerifyContextData on these exact bytes and it passed. */
+		AlreadyVerified,
+	};
+
+	/** Builds a state that runs the frozen context data. Returns nullptr when the data fails verification. */
+	VECTORVM_API FVectorVMState* AllocVectorVMState(TConstArrayView<uint8> ContextData, EContextDataVerification Verification = EContextDataVerification::Verify);
 	VECTORVM_API void FreeVectorVMState(FVectorVMState* State);
 
 	VECTORVM_API void ExecVectorVMState(FVectorVMExecContext* ExecCtx);

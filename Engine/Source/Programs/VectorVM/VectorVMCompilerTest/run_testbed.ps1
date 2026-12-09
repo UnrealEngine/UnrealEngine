@@ -8,6 +8,8 @@
         // VVMTEST-EXPECT: PASS | MISMATCH | DXC_FAIL | HLSLCC_FAIL <reason>
         // VVMTEST-STRESS: yes            (optional; large programs used for compile-time measurements)
         // VVMTEST-EXPECT-NONFINITE: <N>  (optional; DXC output must report exactly N non-finite constants)
+        // VVMTEST-SEEDS: <N>             (optional; run N times with -execseed=1..N, so cbuffer-driven branches see
+                                           several generated values; each run is its own result row)
     Programs run as separate VectorVMCompilerTest processes (HLSLcc is not thread safe), NumJobs at a time.
     A program passes when both compilers compile it and the exec comparison result matches VVMTEST-EXPECT.
     repro_*.usf files are skipped unless -IncludeRepros is given.
@@ -78,6 +80,7 @@ $Tests = @(foreach ($File in $Files) {
     $Reason  = ""
     $Stress  = $false
     $NonFinite = $null
+    $Seeds = 1
     foreach ($Line in $Header) {
         if ($Line -match '^\s*//\s*VVMTEST:\s*(.*)$') {
             $RunArgs = $Matches[1].Trim()
@@ -92,16 +95,23 @@ $Tests = @(foreach ($File in $Files) {
         elseif ($Line -match '^\s*//\s*VVMTEST-EXPECT-NONFINITE:\s*(\d+)') {
             $NonFinite = [int]$Matches[1]
         }
+        elseif ($Line -match '^\s*//\s*VVMTEST-SEEDS:\s*(\d+)') {
+            $Seeds = [Math]::Max(1, [int]$Matches[1])
+        }
     }
-    [pscustomobject]@{
-        Name    = $File.Name
-        Path    = $File.FullName
-        RunArgs = $RunArgs
-        Expect  = $Expect
-        Reason  = $Reason
-        Stress  = $Stress
-        NonFinite = $NonFinite
-        Log     = Join-Path $LogDir ($File.BaseName + ".log")
+    for ($Seed = 1; $Seed -le $Seeds; ++$Seed) {
+        $Suffix = if ($Seeds -gt 1) { "#s$Seed" } else { "" }
+        $SeedArgs = if ($Seeds -gt 1) { "$RunArgs -execseed=$Seed" } else { $RunArgs }
+        [pscustomobject]@{
+            Name    = $File.Name + $Suffix
+            Path    = $File.FullName
+            RunArgs = $SeedArgs
+            Expect  = $Expect
+            Reason  = $Reason
+            Stress  = $Stress -and $Seed -eq 1
+            NonFinite = $NonFinite
+            Log     = Join-Path $LogDir ($File.BaseName + $(if ($Seeds -gt 1) { "_s$Seed" } else { "" }) + ".log")
+        }
     }
 })
 

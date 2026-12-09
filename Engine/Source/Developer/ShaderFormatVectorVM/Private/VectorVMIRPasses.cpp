@@ -887,56 +887,55 @@ FIrNode* TryPushAddIntoFmaChain(FIrModule& Module, FIrNode* Node, FIrBlock* Bloc
 }
 
 // ---------------------------------------------------------------------------
-// Empty stat scope elimination
-// Removes adjacent EnterStatScope/ExitStatScope pairs that have no instructions between them. Repeats until no more
-// pairs can be eliminated.
+// Stat scope removal
+// The VM runtime treats enter_stat_scope / exit_stat_scope as no-ops, and the Niagara compile asks the optimizer to
+// omit them, so the markers never reach the program that runs. Removing them before the passes means no pass has to
+// treat them as barriers. Each node keeps the scope it was written in (FIrNode::StatScopeIdx); the non-finite constant
+// warning reads it to name the module.
 // ---------------------------------------------------------------------------
 
-void EliminateEmptyStatScopes(FIrBlock* Block)
+static void RemoveStatScopes(FIrModule& Module)
 {
-	bool bChanged = true;
-	while (bChanged)
+	TArray<int32> ScopeStack;
+	for (FIrBlock* Block : Module.EntryFunction->Blocks)
 	{
-		bChanged = false;
-
-		// Compact pass: find an EnterStatScope immediately followed by ExitStatScope
-		for (int32 i = 0; i + 1 < Block->Nodes.Num(); )
+		if (!Block)
 		{
-			FIrNode* A = Block->Nodes[i];
-			FIrNode* B = Block->Nodes[i + 1];
-			if (A && B
-				&& A->Op == EVvmIrOp::EnterStatScope
-				&& B->Op == EVvmIrOp::ExitStatScope)
+			continue;
+		}
+		TArray<FIrNode*> Markers;
+		for (FIrNode* Node : Block->Nodes)
+		{
+			if (Node->Op == EVvmIrOp::EnterStatScope)
 			{
-				// Remove both nodes from the block
-				A->Block    = nullptr;
-				A->BlockPos = -1;
-				B->Block    = nullptr;
-				B->BlockPos = -1;
-				Block->Nodes.RemoveAt(i, 2, EAllowShrinking::No);
-
-				// Fix BlockPos for all subsequent nodes
-				for (int32 j = i; j < Block->Nodes.Num(); ++j)
+				int32 ScopeIdx = INDEX_NONE;
+				if (Node->Inputs.IsValidIndex(0) && Node->Inputs[0] != nullptr && Node->Inputs[0]->Producer->Op == EVvmIrOp::Literal)
 				{
-					if (Block->Nodes[j])
-					{
-						Block->Nodes[j]->BlockPos = j;
-					}
+					ScopeIdx = static_cast<int32>(Node->Inputs[0]->Producer->Payload.Literal.Bits);
 				}
-				bChanged = true;
-				// Don't advance i - the new node at i might form another pair
+				ScopeStack.Push(ScopeIdx);
+				Markers.Add(Node);
+			}
+			else if (Node->Op == EVvmIrOp::ExitStatScope)
+			{
+				if (!ScopeStack.IsEmpty())
+				{
+					ScopeStack.Pop();
+				}
+				Markers.Add(Node);
 			}
 			else
 			{
-				++i;
+				Node->StatScopeIdx = ScopeStack.IsEmpty() ? INDEX_NONE : ScopeStack.Top();
 			}
 		}
+		for (FIrNode* Marker : Markers)
+		{
+			Marker->bAlwaysLive = false;
+		}
+		Module.DisconnectRecursive(Markers);
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Per-block pass driver
-// ---------------------------------------------------------------------------
 
 void RunPassesOnBlock(FIrModule& Module, FIrBlock* Block)
 {
@@ -963,6 +962,7 @@ void RunPassesOnBlock(FIrModule& Module, FIrBlock* Block)
 			{
 				continue;
 			}
+			Module.CurrentStatScopeIdx = Node->StatScopeIdx;
 
 			// Literal and CbufferLoad nodes have no computable inputs - skip them.
 			if (FIrModule::IsConstantOp(Node->Op))
@@ -1058,14 +1058,15 @@ void VectorVMIRRunPasses(FIrModule& Module)
 		return;
 	}
 
+	RemoveStatScopes(Module);
 	for (FIrBlock* Block : Module.EntryFunction->Blocks)
 	{
 		if (Block)
 		{
 			RunPassesOnBlock(Module, Block);
-			EliminateEmptyStatScopes(Block);
 		}
 	}
+	Module.CurrentStatScopeIdx = INDEX_NONE;
 
 	// Explicit dead-node sweep: remove pure nodes whose CachedUseCount is zero after all passes have run. Cascade DCE
 	// (triggered by ReplaceAllUsesWith) handles nodes that become dead during folding, but ExternalFuncCall nodes whose
@@ -1086,9 +1087,5 @@ void VectorVMIRRunPasses(FIrModule& Module)
 				Module.DisconnectRecursive(Node);
 			}
 		}
-
-		// DCE may have removed the only instruction(s) inside a stat scope, leaving an adjacent
-		// EnterStatScope/ExitStatScope pair. Re-run the empty-scope elimination so those orphan pairs are culled.
-		EliminateEmptyStatScopes(Block);
 	}
 }

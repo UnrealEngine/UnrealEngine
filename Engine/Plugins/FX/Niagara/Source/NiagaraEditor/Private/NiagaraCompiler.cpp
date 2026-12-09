@@ -2292,6 +2292,11 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 		Results.Data->LastAssemblyTranslation = CompilationOutput.AssemblyAsString;
 		FixupVMAssembly(Results.Data->LastAssemblyTranslation);
 		Results.Data->LastOpCount = CompilationOutput.NumOps;
+		if (CompilationOutput.bIsOptimized)
+		{
+			Results.Data->VMOptimizedProgram = MoveTemp(CompilationOutput.OptimizedProgram);
+			Results.Data->LastExperimentalAssemblyScript = MoveTemp(CompilationOutput.OptimizedAssembly);
+		}
 
 		if (NiagaraCompilerPrivate::GbForceNiagaraVMBinaryDump != 0 && Results.Data.IsValid())
 		{
@@ -2426,6 +2431,7 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 	if (!Results.bVMSucceeded)
 	{
 		Results.Data->ByteCode.Reset();
+		Results.Data->VMOptimizedProgram = FVectorVMOptimizedProgram();
 		Results.Data->Attributes.Empty();
 		Results.Data->Parameters.Empty();
 		Results.Data->InternalParameters.Empty();

@@ -4,6 +4,7 @@
 
 #include "ShaderFormatVectorVM.h"
 #include "VectorVMIR.h"
+#include "VectorVMIRFinalize.h"
 
 bool TranslateSpirvToVectorVM(
 	TArrayView<const uint32> Spirv,
@@ -29,5 +30,13 @@ bool TranslateSpirvToVectorVM(
 
 	// Assembly text reads FIrNode::AllocatedReg, so it must follow codegen.
 	VectorVMIRAssembly(Module, OutOutput);
+
+	// Produce the optimized program so the caller can skip VectorVM::Optimizer. If this fails the compiler bytecode is
+	// still valid and the caller optimizes it as before, so it is not a compile error.
+	FString FinalizeError;
+	if (!VectorVMIRFinalize(Module, OutOutput, FinalizeError))
+	{
+		OutOutput.FinalizeError = MoveTemp(FinalizeError);
+	}
 	return true;
 }

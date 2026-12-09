@@ -49,6 +49,7 @@ FIrNode* FIrModule::MakeNode(EVvmIrOp Op, EIrScalarKind Kind, uint32 SpvId, bool
 	Node->Kind         = Kind;
 	Node->SpvId        = SpvId;
 	Node->bAlwaysLive  = bInAlwaysLive || IsAlwaysLiveOp(Op);
+	Node->StatScopeIdx = CurrentStatScopeIdx;
 	return Node;
 }
 
@@ -194,6 +195,52 @@ void FIrModule::DisconnectRecursive(FIrNode* Node)
 			}
 		}
 		Dead->Inputs.Empty();
+	}
+}
+
+void FIrModule::DisconnectRecursive(TConstArrayView<FIrNode*> Nodes)
+{
+	TArray<FIrNode*> Worklist(Nodes);
+	TArray<FIrBlock*, TInlineAllocator<4>> Blocks;
+	while (!Worklist.IsEmpty())
+	{
+		FIrNode* Dead = Worklist.Pop(EAllowShrinking::No);
+		check(Dead->IsDead());
+
+		// Leave it in the block's array until the compaction below, but mark it removed before disconnecting, as
+		// DisconnectRecursive does.
+		if (Dead->Block != nullptr && Dead->BlockPos != INDEX_NONE)
+		{
+			Blocks.AddUnique(Dead->Block);
+			Dead->Block    = nullptr;
+			Dead->BlockPos = INDEX_NONE;
+		}
+
+		for (FIrEdge* Edge : Dead->Inputs)
+		{
+			if (Edge != nullptr)
+			{
+				FIrNode* Producer = Edge->Producer;
+				RemoveEdgeFromUseList(Edge);
+				if (Producer->IsDead())
+				{
+					Worklist.Add(Producer);
+				}
+			}
+		}
+		Dead->Inputs.Empty();
+	}
+
+	for (FIrBlock* Block : Blocks)
+	{
+		Block->Nodes.RemoveAll([](const FIrNode* Node)
+		{
+			return Node->BlockPos == INDEX_NONE;
+		});
+		for (int32 i = 0; i < Block->Nodes.Num(); ++i)
+		{
+			Block->Nodes[i]->BlockPos = i;
+		}
 	}
 }
 

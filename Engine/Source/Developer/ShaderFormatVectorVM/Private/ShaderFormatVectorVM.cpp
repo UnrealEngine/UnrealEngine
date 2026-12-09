@@ -26,10 +26,10 @@ static FName NAME_VVM_1_0(TEXT("VVM_1_0"));
 static FName NAME_VVM_DXC(TEXT("VVM_DXC"));
 
 // Bumped when the HLSLcc-based (VVM_1_0) compilation pipeline changes.
-static constexpr FGuid UE_SHADER_VECTORVM_VER("BEEA037C-AF23-4792-8692-2E5086A578D1");
+static constexpr FGuid UE_SHADER_VECTORVM_VER("E89CAF42-84E6-4F21-9813-EF9505438748");
 
 // Bumped when the DXC/SPIR-V-based (VVM_DXC) compilation pipeline changes.
-static constexpr FGuid UE_SHADER_VECTORVM_DXC_VER("5B9BF829-294E-4E42-A250-D8FFBCA3D6BC");
+static constexpr FGuid UE_SHADER_VECTORVM_DXC_VER("EB5ABECF-823D-4D21-9541-CDDBDD001F60");
 
 /** Version for any code in this module that affects build function input/output in a way that is not covered by GetVersion. */
 static constexpr FGuid UE_SHADER_VECTORVM_BUILD_VER("87D28E8B-C348-45EA-A97B-533BF8F5A504");

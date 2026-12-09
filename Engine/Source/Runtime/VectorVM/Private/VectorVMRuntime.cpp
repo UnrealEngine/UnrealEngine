@@ -27,6 +27,8 @@
 #define VVM_PTR_ALIGN    VVM_ALIGN_16
 #define VVM_REG_SIZE     sizeof(FVecReg)
 
+DEFINE_LOG_CATEGORY_STATIC(LogVectorVMRuntime, Log, All);
+
 namespace VectorVM::Runtime
 {
 
@@ -482,7 +484,8 @@ static VM_FORCEINLINE VectorRegister4i VVMXorwowStep(FVectorVMBatchState *BatchS
 	return Result;
 }
 
-static void VVMBuildMapTableCaches(FVectorVMExecContext *ExecCtx)
+/** Returns false if a constant the program reads lies outside the constant tables the caller supplied. */
+static bool VVMBuildMapTableCaches(FVectorVMExecContext *ExecCtx)
 {
 	//constant buffers
 	check(ExecCtx->ConstantTableCount <= 0xFF);
@@ -491,6 +494,7 @@ static void VVMBuildMapTableCaches(FVectorVMExecContext *ExecCtx)
 	{
 		uint32 RemappedIdx = ExecCtx->VVMState->ConstRemapTable[i];
 		uint32 ConstCountAcc = 0;
+		bool bFound = false;
 		for (int j = 0; j < ExecCtx->ConstantTableCount; ++j)
 		{
 			const uint32 NumDWords = (uint32)ExecCtx->ConstantTableNumBytes[j] >> 2;
@@ -501,9 +505,16 @@ static void VVMBuildMapTableCaches(FVectorVMExecContext *ExecCtx)
 				check(Idx < 0xFFFF);
 				ExecCtx->VVMState->ConstMapCacheIdx[i] = j;
 				ExecCtx->VVMState->ConstMapCacheSrc[i] = (uint16)(Idx);
+				bFound = true;
 				break;
 			}
 			ConstCountAcc += NumDWords;
+		}
+		if (!bFound)
+		{
+			// The cache entry would stay uninitialized and the exec would read through it.
+			ensureMsgf(false, TEXT("VectorVM program reads constant %u, but the %d constant tables supplied hold %u"), RemappedIdx, ExecCtx->ConstantTableCount, ConstCountAcc);
+			return false;
 		}
 	}
 
@@ -550,6 +561,7 @@ static void VVMBuildMapTableCaches(FVectorVMExecContext *ExecCtx)
 		}
 		check(InputCounter == ExecCtx->VVMState->NumInputBuffers);
 	}
+	return true;
 }
 
 #define VVM_OUTPUT_FUNCTION_HEADER(CT_InputInsOutputTypeOpCode)                                              \
@@ -2298,7 +2310,11 @@ void ExecVectorVMState(FVectorVMExecContext *ExecCtx)
 	//cache the mappings from niagara data buffers to internal minimized set
 	if (!(ExecCtx->VVMState->Flags & VVMFlag_DataMapCacheSetup))
 	{
-		VVMBuildMapTableCaches(ExecCtx);
+		if ((ExecCtx->VVMState->Flags & VVMFlag_DataMapCacheFailed) || !VVMBuildMapTableCaches(ExecCtx))
+		{
+			ExecCtx->VVMState->Flags |= VVMFlag_DataMapCacheFailed;
+			return;
+		}
 		ExecCtx->VVMState->Flags |= VVMFlag_DataMapCacheSetup;
 	}
 
@@ -2409,10 +2425,18 @@ void ExecVectorVMState(FVectorVMExecContext *ExecCtx)
 	}
 }
 
-FVectorVMState* AllocVectorVMState(TConstArrayView<uint8> ContextData)
+FVectorVMState* AllocVectorVMState(TConstArrayView<uint8> ContextData, EContextDataVerification Verification)
 {
 	if (ContextData.IsEmpty())
 	{
+		return nullptr;
+	}
+
+	// The context data indexes tables and registers without bounds checks at exec time, so reject anything inconsistent here.
+	FString VerifyError;
+	if (Verification == EContextDataVerification::Verify && !VectorVM::Bridge::VerifyContextData(ContextData, &VerifyError))
+	{
+		UE_LOGF(LogVectorVMRuntime, Error, "Rejecting VectorVM context data (%d bytes): %ls", ContextData.Num(), *VerifyError);
 		return nullptr;
 	}
 
@@ -2424,7 +2448,7 @@ FVectorVMState* AllocVectorVMState(TConstArrayView<uint8> ContextData)
 	uint32 ConstBufferOffset = VVM_ALIGN_32(sizeof(FVectorVMState));
 
 	size_t ConstantBufferNumBytes = VVM_PTR_ALIGN(VVM_REG_SIZE * (RuntimeContext.NumConstsRemapped + RuntimeContext.NumNoAdvanceInputs));
-	size_t ExtFnTableNumBytes = VVM_PTR_ALIGN(sizeof(FVectorVMExtFunctionData) * (RuntimeContext.MaxExtFnUsed + 1));
+	size_t ExtFnTableNumBytes = VVM_PTR_ALIGN(sizeof(FVectorVMExtFunctionData) * RuntimeContext.NumExtFns);
 	size_t OutputPerDataSetNumBytes = VVM_PTR_ALIGN(sizeof(int32) * RuntimeContext.MaxOutputDataSet);
 	size_t ConstMapCacheNumBytes = VVM_PTR_ALIGN((sizeof(uint8) + sizeof(uint16)) * RuntimeContext.NumConstsRemapped);
 	size_t InputMapCacheNumBytes = VVM_PTR_ALIGN((sizeof(uint8) + sizeof(uint16)) * RuntimeContext.NumInputsRemapped);
@@ -2482,7 +2506,7 @@ FVectorVMState* AllocVectorVMState(TConstArrayView<uint8> ContextData)
 		VVMState->NumInputDataSets = RuntimeContext.NumInputDataSets;
 		VVMState->MaxOutputDataSet = RuntimeContext.MaxOutputDataSet;
 		VVMState->NumDummyRegsRequired = RuntimeContext.NumDummyRegsReq;
-		VVMState->Flags = RuntimeContext.Flags & ~VVMFlag_DataMapCacheSetup;
+		VVMState->Flags = RuntimeContext.Flags & ~(VVMFlag_DataMapCacheSetup | VVMFlag_DataMapCacheFailed);
 		VVMState->OptimizerHashId = RuntimeContext.HashId;
 
 		VVMState->NumExtFunctions = RuntimeContext.NumExtFns;

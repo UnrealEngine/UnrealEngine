@@ -557,6 +557,35 @@ bool FVVMOpsExternalFunctionUnusedOutputTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+VVM_AUTOMATION_TEST(FVVMOpsExternalFunctionWritesBeforeReadsTest, "VectorVM.Ops.ExternalFuncCallOutputsDoNotShareInputRegisters", GTestFlags)
+bool FVVMOpsExternalFunctionWritesBeforeReadsTest::RunTest(const FString& Parameters)
+{
+	// The call's inputs are temps whose last use is the call, so an allocator that frees the call's output registers
+	// before assigning its inputs puts an input in an output's register. The function writes its outputs first.
+	FProgramBuilder Builder(TEXT("external_func_call_outputs_before_inputs"));
+	FTestExternalFunction& Function = Builder.Case.Program.ExternalFunctions.AddDefaulted_GetRef();
+	Function.NumInputs = 2;
+	Function.NumOutputs = 2;
+	Function.bWritesOutputsBeforeReadingInputs = true;
+	Function.Function = [](TConstArrayView<uint32> Inputs, TArrayView<uint32> Outputs)
+	{
+		Outputs[0] = Inputs[0] + Inputs[1];
+		Outputs[1] = Inputs[0] ^ (Inputs[1] * 3u);
+	};
+
+	Builder.AddInput(EV::Int, 0, 0);
+	Builder.AddInput(EV::Int, 1, 1);
+	const FOperand Constant = Builder.AddConstant(1000);
+	Builder.Asm.Op(EOp::addi, { Reg(0), Constant }, 2);
+	Builder.Asm.Op(EOp::muli, { Reg(1), Constant }, 3);
+	Builder.Asm.ExternalFunctionCall(0, { Reg(2), Reg(3) }, { 4, 5 });
+	Builder.Asm.AcquireIndex(0, Const(GKeepAllConst), 6);
+	Builder.OutputAll(6, Reg(4), true);
+	Builder.OutputAll(6, Reg(5), true);
+	OptimizeAndCompare(Builder.Finish(), GExactTolerance);
+	return true;
+}
+
 /** Which lanes acquireindex keeps. */
 enum class EKillPattern : uint8
 {

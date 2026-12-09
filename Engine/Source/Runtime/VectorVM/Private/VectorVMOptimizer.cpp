@@ -23,7 +23,7 @@ void VVMDefaultFree(void* Ptr, const char* Filename, int LineNumber)
 
 #if WITH_EDITORONLY_DATA
 
-const FGuid OptimizerVersion("3689335D-67E2-4C0B-BC91-BECCFA5D1976");
+const FGuid OptimizerVersion("427AED23-D65F-4186-B0C2-E768A93DAADD");
 
 void *VVMDefaultRealloc(void *Ptr, size_t NumBytes, const char *Filename, int LineNumber);
 void VVMDefaultFree(void *Ptr, const char *Filename, int LineNumber);
@@ -907,6 +907,9 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				uint16 OutputReg    = VecIndices[2];
 				uint16 InputRegIdx  = VecIndices[1];
 				uint8  InputRegType = VVM_RT_TEMPREG;
+				check(DataSetIdx < 0xFF);
+				// the runtime keeps per data set output state for acquireindex, so it counts even when the data set has no outputs
+				OptContext->MaxOutputDataSet = FMath::Max(OptContext->MaxOutputDataSet, static_cast<uint32>(DataSetIdx + 1));
 				if (DataSetIdx > MaxDataSetIdx)
 				{
 					MaxDataSetIdx = DataSetIdx;
@@ -1169,8 +1172,10 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 							}
 						}
 					}
-					if (LastUsedAsInputInsIdx != -1)
+					if (LastUsedAsInputInsIdx != -1 || OutputIns->OpCode == EVectorVMOp::acquire_id)
 					{
+						// acquire_id is never removed and the runtime uses its output registers as scratch, so they
+						// need a register even when nothing reads them
 						++SSARegCount;
 					}
 					else
@@ -2872,15 +2877,18 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 	}
 	
 	{ //Step 16: use the SSA registers to compute the minimized registers required and write them back into the register usage buffer
-		uint16 *SSAUseMap2    = (uint16 *)OptContext->Init.ReallocFn(nullptr, sizeof(uint16) * NumSSARegistersUsed * 2, __FILE__, __LINE__);
+		// a script can have no live temp registers at all (e.g. only an acquireindex nothing reads); keep at least one
+		// entry so the allocation is never zero bytes, which the realloc function may return as nullptr
+		const int32 NumSSAUseMapEntries = FMath::Max<int32>(NumSSARegistersUsed, 1);
+		uint16 *SSAUseMap2    = (uint16 *)OptContext->Init.ReallocFn(nullptr, sizeof(uint16) * NumSSAUseMapEntries * 2, __FILE__, __LINE__);
 		if (SSAUseMap2 == nullptr)
 		{
 			OptContext->Init.FreeFn(InputRegs, __FILE__, __LINE__);
 			OptContext->Init.FreeFn(OutputRegs, __FILE__, __LINE__);
 			return VectorVMOptimizerSetError(OptContext, VVMOptErr_OutOfMemory | VVMOptErr_SSARemap | VVMOptErr_Fatal);
 		}
-		FMemory::Memset(SSAUseMap2, 0xFF, sizeof(uint16) * NumSSARegistersUsed * 2);
-		uint16 *SSAUseMap2Inv = SSAUseMap2 + NumSSARegistersUsed;
+		FMemory::Memset(SSAUseMap2, 0xFF, sizeof(uint16) * NumSSAUseMapEntries * 2);
+		uint16 *SSAUseMap2Inv = SSAUseMap2 + NumSSAUseMapEntries;
 
 		int NumSSARegistersUsed2 = 0;
 		int MaxLiveRegisters2 = 0;
@@ -2891,7 +2899,52 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			{
 				continue;
 			}
+			// acquire_id outputs that are written but never read (Step 5 keeps their SSA register) only need a register
+			// while this instruction runs. They take one before the instruction's live outputs release theirs, so
+			// the two outputs never share a register.
+			constexpr int MaxUnreadOutputs = 2; // acquire_id has two outputs
+			uint16 UnreadOutputSSARegs[MaxUnreadOutputs];
+			int NumUnreadOutputs = 0;
+			uint32 UnreadOutputMask = 0;
+			for (int j = 0; Ins->OpCode == EVectorVMOp::acquire_id && j < Ins->NumOutputRegisters; ++j)
+			{
+				uint16 RegIdx = Ins->RegPtrOffset + Ins->NumInputRegisters + j;
+				uint16 SSAReg = OptContext->Intermediate.SSARegisterUsageBuffer[RegIdx];
+				uint8 RegType = OptContext->Intermediate.RegisterUsageType[RegIdx];
+				if (RegType == VVM_RT_TEMPREG && SSAReg != 0xFFFF && SSAUseMap2Inv[SSAReg] == 0xFFFF)
+				{
+					check(NumUnreadOutputs < MaxUnreadOutputs);
+					UnreadOutputMask |= 1u << j;
+					OptContext->Intermediate.RegisterUsageBuffer[RegIdx] = 0xFFFF;
+					for (uint16 k = 0; k < NumSSARegistersUsed; ++k)
+					{
+						if (SSAUseMap2[k] == 0xFFFF)
+						{
+							OptContext->Intermediate.RegisterUsageBuffer[RegIdx] = k;
+							SSAUseMap2[k] = SSAReg;
+							SSAUseMap2Inv[SSAReg] = k;
+							++NumSSARegistersUsed2;
+							if (static_cast<int>(k + 1) > MaxLiveRegisters2)
+							{
+								MaxLiveRegisters2 = k + 1;
+							}
+							UnreadOutputSSARegs[NumUnreadOutputs++] = SSAReg;
+							break;
+						}
+					}
+					check(OptContext->Intermediate.RegisterUsageBuffer[RegIdx] != 0xFFFF);
+				}
+			}
+
+			// An external function gets pointers to its registers and may write an output for an instance before it reads
+			// that instance's inputs, so its outputs keep their registers until its inputs have been assigned.
+			const bool bInputsMayFollowOutputs = Ins->OpCode == EVectorVMOp::external_func_call;
+			TArray<uint16, TInlineAllocator<16>> HeldOutputSSARegs;
 			for (int j = 0; j < Ins->NumOutputRegisters; ++j) {
+				if (UnreadOutputMask & (1u << j))
+				{
+					continue;
+				}
 				uint16 RegIdx = Ins->RegPtrOffset + Ins->NumInputRegisters + j;
 				uint16 SSAReg = OptContext->Intermediate.SSARegisterUsageBuffer[RegIdx];
 				uint8 RegType = OptContext->Intermediate.RegisterUsageType[RegIdx];
@@ -2900,13 +2953,19 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					if (SSAReg != 0xFFFF && SSAUseMap2Inv[SSAReg] != 0xFFFF)
 					{
 						OptContext->Intermediate.RegisterUsageBuffer[RegIdx] = SSAUseMap2Inv[SSAReg];
+						if (bInputsMayFollowOutputs)
+						{
+							HeldOutputSSARegs.Add(SSAReg);
+							continue;
+						}
 						--NumSSARegistersUsed2;
 						SSAUseMap2[SSAUseMap2Inv[SSAReg]] = 0xFFFF;
 						SSAUseMap2Inv[SSAReg] = 0xFFFF;
 					}
 					else
 					{
-						check(Ins->OpCode == EVectorVMOp::external_func_call);
+						// external functions write unused outputs to dummy registers; nothing reads the index acquireindex writes
+						check(Ins->OpCode == EVectorVMOp::external_func_call || Ins->OpCode == EVectorVMOp::acquireindex);
 						OptContext->Intermediate.RegisterUsageBuffer[RegIdx] = 0xFFFF;
 					}
 				}
@@ -2947,6 +3006,20 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			if (NumSSARegistersUsed2 > MaxLiveRegisters2)
 			{
 				MaxLiveRegisters2 = NumSSARegistersUsed2;
+			}
+
+			for (const uint16 SSAReg : HeldOutputSSARegs)
+			{
+				SSAUseMap2[SSAUseMap2Inv[SSAReg]] = 0xFFFF;
+				SSAUseMap2Inv[SSAReg] = 0xFFFF;
+				--NumSSARegistersUsed2;
+			}
+			for (int j = 0; j < NumUnreadOutputs; ++j)
+			{
+				const uint16 SSAReg = UnreadOutputSSARegs[j];
+				SSAUseMap2[SSAUseMap2Inv[SSAReg]] = 0xFFFF;
+				SSAUseMap2Inv[SSAReg] = 0xFFFF;
+				--NumSSARegistersUsed2;
 			}
 		}
 

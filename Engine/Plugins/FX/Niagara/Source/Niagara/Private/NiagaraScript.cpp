@@ -49,6 +49,7 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
 #include "VectorVM.h"
+#include "VectorVMBridge.h"
 #include "VectorVMOptimizer.h"
 
 #if WITH_EDITOR
@@ -410,6 +411,8 @@ FNiagaraVMExecutableData::FNiagaraVMExecutableData()
 #endif
 	, bReadsSignificanceIndex(false)
 	, bNeedsGPUContextInit(false)
+	, ContextDataVerification(ENiagaraVMContextDataVerification::Unverified)
+	, bContextDataRejectionReported(false)
 {
 }
 
@@ -421,6 +424,19 @@ bool FNiagaraVMExecutableData::IsValid() const
 void FNiagaraVMExecutableData::Reset()
 {
 	*this = FNiagaraVMExecutableData();
+}
+
+void FNiagaraVMExecutableData::VerifyContextData()
+{
+	bContextDataRejectionReported = false;
+	if (ExperimentalContextData.IsEmpty())
+	{
+		ContextDataVerification = ENiagaraVMContextDataVerification::Unverified;
+	}
+	else
+	{
+		ContextDataVerification = VectorVM::Bridge::VerifyContextData(ExperimentalContextData) ? ENiagaraVMContextDataVerification::Verified : ENiagaraVMContextDataVerification::Rejected;
+	}
 }
 
 void FNiagaraVMExecutableData::SerializeData(FArchive& Ar, bool bDDCData)
@@ -1854,6 +1870,11 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 	}
 #endif
 
+	if (Ar.IsLoading())
+	{
+		CachedScriptVM.VerifyContextData();
+	}
+
 	SerializeNiagaraShaderMaps(Ar, NiagaraVer, IsValidShaderScript);
 }
 
@@ -2850,6 +2871,10 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 {
 	CachedScriptVMId = InCompileId;
 	CachedScriptVM = InScriptVM;
+#if WITH_EDITORONLY_DATA
+	CachedScriptVM.VMOptimizedProgram = FVectorVMOptimizedProgram();
+#endif
+	CachedScriptVM.VerifyContextData();
 	CachedParameterCollectionReferences.Empty();
 	// Proactively clear out the script resource, because it might be stale now.
 	InvalidateScriptResource();

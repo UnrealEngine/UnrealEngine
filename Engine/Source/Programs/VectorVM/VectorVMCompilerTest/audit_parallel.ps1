@@ -41,6 +41,12 @@
     If set (requires -HLSLcc), also executes both compilations on the VM and compares their outputs (-exec); adds
     Exec_* columns to the CSV.
 
+.PARAMETER ModuleCsv
+    If set, also writes optimized DXC ops per Niagara module (stat scope) to this CSV: Script,ScopeIdx,Module,Ops.
+
+.PARAMETER ExtraArgs
+    Extra VectorVMCompilerTest arguments passed to every job, e.g. "-execseed=2".
+
 .PARAMETER ExePath
     Path to VectorVMCompilerTest.exe.  Defaults to Win64 development build relative
     to this script's location.
@@ -66,6 +72,8 @@ param(
     [string]$DumpDir     = "",
     [switch]$HLSLcc,
     [switch]$Exec,
+    [string]$ModuleCsv   = "",
+    [string]$ExtraArgs   = "",
     [string]$ExePath     = ""
 )
 
@@ -137,6 +145,7 @@ for ($i = 0; $i -lt $NumSlices; $i++) {
         Start   = $Start
         Count   = $Count
         TempCsv = Join-Path $TempDir "slice_$i.csv"
+        TempModuleCsv = Join-Path $TempDir "modules_$i.csv"
         TempLog = Join-Path $TempDir "slice_$i.log"
     })
 }
@@ -155,6 +164,8 @@ function Start-Slice($Slice) {
     if ($Exec)     { $ArgList += "-exec" }
     if ($DumpDir)  { $ArgList += "-dump=`"$DumpDir`"" }
     if ($DumpFails){ $ArgList += "-dumpfails=`"$DumpFails`"" }
+    if ($ModuleCsv){ $ArgList += "-modulecsv=`"$($Slice.TempModuleCsv)`"" }
+    if ($ExtraArgs){ $ArgList += $ExtraArgs }
 
     $Slice.Process = Start-Process `
         -FilePath               $ExePath `
@@ -198,10 +209,12 @@ while ($Finished -lt $Slices.Count) {
 
 $MergedRows = [System.Collections.Generic.List[string]]::new()
 $HeaderWritten = $false
+$MissingSlices = 0
 
 foreach ($Slice in $Slices) {
     if (-not (Test-Path $Slice.TempCsv)) {
         Write-Warning "Slice $($Slice.Index) produced no CSV: $($Slice.TempCsv)  log: $($Slice.TempLog)"
+        $MissingSlices++
         continue
     }
     $Lines = @(Get-Content $Slice.TempCsv)
@@ -214,6 +227,24 @@ foreach ($Slice in $Slices) {
     if ($Lines.Count -gt 1) {
         $MergedRows.AddRange([string[]]$Lines[1..($Lines.Count - 1)])
     }
+}
+
+# Merge the per-module slices
+if ($ModuleCsv) {
+    $ModuleRows = [System.Collections.Generic.List[string]]::new()
+    foreach ($Slice in $Slices) {
+        if (-not (Test-Path $Slice.TempModuleCsv)) {
+            Write-Warning "Slice $($Slice.Index) produced no module CSV: $($Slice.TempModuleCsv)"
+            continue
+        }
+        $Lines = @(Get-Content $Slice.TempModuleCsv)
+        if ($Lines.Count -eq 0) { continue }
+        if ($ModuleRows.Count -eq 0) { $ModuleRows.Add($Lines[0]) }
+        if ($Lines.Count -gt 1) { $ModuleRows.AddRange([string[]]$Lines[1..($Lines.Count - 1)]) }
+    }
+    $ModuleCsv = [System.IO.Path]::GetFullPath($ModuleCsv)
+    $ModuleRows | Set-Content $ModuleCsv -Encoding UTF8
+    Write-Host "Module CSV: $ModuleCsv"
 }
 
 # Write merged CSV if requested
@@ -281,8 +312,51 @@ if ($DXCFail -eq 0) {
         }
     }
 }
+# A slice that crashed or wrote no CSV drops its scripts from the merge, so a short count fails the audit.
+$Unprocessed = $Total - $TotalProcessed
+if ($MissingSlices -gt 0 -or $Unprocessed -ne 0) {
+    Write-Host ""
+    Write-Host "Result: $TotalProcessed of $Total scripts processed ($MissingSlices slice(s) wrote no CSV)"
+}
+
+# Execution mismatches and errors fail the audit too (SKIP does not).
+$ExecProblems = 0
+if ($MergedRows.Count -gt 1 -and $MergedRows[0] -match 'Exec_Status') {
+    foreach ($Rec in ($MergedRows | ConvertFrom-Csv)) {
+        if ($Rec.Exec_Status -eq 'MISMATCH' -or $Rec.Exec_Status -eq 'ERROR') {
+            if ($ExecProblems -eq 0) {
+                Write-Host ""
+                Write-Host "  Execution problems:"
+            }
+            $ExecProblems++
+            Write-Host "    EXEC  $($Rec.Script)  $($Rec.Exec_Status)  $($Rec.Exec_Detail)"
+        }
+    }
+    Write-Host "  Execution problems: $ExecProblems"
+}
+
+# Optimizer and verifier problems also fail the audit (VectorVMCompilerTest exits 1 for them, but the slice exit codes
+# are not reliable in PS 5.1, so read them from the merged CSV). ConvertFrom-Csv handles quoted errors with commas.
+$OptProblems = 0
+if ($MergedRows.Count -gt 1 -and $MergedRows[0] -match 'Opt_Status') {
+    $BadStatus = @('WORSE', 'MIXED', 'UNCOMPARED', 'NOT_OPTIMIZED', 'FREEZE_FAILED')
+    foreach ($Rec in ($MergedRows | ConvertFrom-Csv)) {
+        $HLSLccVerify = if ($HLSLcc) { $Rec.HLSLcc_OptimizerVerify } else { '' }
+        $VerifyErrors = @(@($Rec.Opt_OptimizerVerify, $Rec.Opt_ProgramVerify, $HLSLccVerify) | Where-Object { $_ })
+        if ($BadStatus -contains $Rec.Opt_Status -or $VerifyErrors.Count -gt 0) {
+            if ($OptProblems -eq 0) {
+                Write-Host ""
+                Write-Host "  Optimizer / verifier problems:"
+            }
+            $OptProblems++
+            Write-Host "    OPT  $($Rec.Script)  $($Rec.Opt_Status)  $(@(@($Rec.Opt_Detail) + $VerifyErrors | Where-Object { $_ }) -join ' | ')"
+        }
+    }
+    Write-Host "  Optimizer / verifier problems: $OptProblems"
+}
+
 # Cleanup temp dir
 Remove-Item -Recurse -Force $TempDir
 
-$ExitCode = if ($DXCFail -gt 0) { 1 } else { 0 }
+$ExitCode = if ($DXCFail -gt 0 -or $OptProblems -gt 0 -or $ExecProblems -gt 0 -or $MissingSlices -gt 0 -or $Unprocessed -ne 0) { 1 } else { 0 }
 exit $ExitCode

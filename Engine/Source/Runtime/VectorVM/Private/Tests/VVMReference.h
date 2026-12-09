@@ -9,6 +9,8 @@
 #include "CoreMinimal.h"
 #include "VectorVM.h"
 
+#include <atomic>
+
 namespace VVMTest
 {
 
@@ -18,6 +20,14 @@ struct FTestExternalFunction
 	int32 NumInputs = 0;
 	int32 NumOutputs = 0;
 	TFunction<void(TConstArrayView<uint32> Inputs, TArrayView<uint32> Outputs)> Function;
+	/**
+	 * When the VM runs the function, write a marker value to each of an instance's outputs before reading that instance's
+	 * inputs, as some Niagara data interfaces do. A program whose inputs share registers with the outputs then reads the
+	 * marker instead of its input.
+	 */
+	bool bWritesOutputsBeforeReadingInputs = false;
+	/** When set, the VM adds the number of instances it runs the function for. The reference does not count. */
+	std::atomic<int32>* VMInstanceCount = nullptr;
 };
 
 /** A program in compiler format plus the constant table and external functions it was assembled against. */

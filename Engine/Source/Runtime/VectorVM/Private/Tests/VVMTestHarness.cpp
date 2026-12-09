@@ -249,10 +249,25 @@ namespace HarnessPrivate
 
 			TArray<uint32, TInlineAllocator<16>> InValues;
 			TArray<uint32, TInlineAllocator<16>> OutValues;
+			TArray<uint32*, TInlineAllocator<16>> OutDests;
 			InValues.SetNumZeroed(Function.NumInputs);
 			OutValues.SetNumZeroed(Function.NumOutputs);
+			OutDests.SetNumZeroed(Function.NumOutputs);
+			if (Function.VMInstanceCount)
+			{
+				*Function.VMInstanceCount += Context.GetNumInstances();
+			}
+			constexpr uint32 EarlyOutputMarker = 0xDEADBEEFu;
 			for (int32 Instance = 0; Instance < Context.GetNumInstances(); ++Instance)
 			{
+				if (Function.bWritesOutputsBeforeReadingInputs)
+				{
+					for (int32 OutputIdx = 0; OutputIdx < Function.NumOutputs; ++OutputIdx)
+					{
+						OutDests[OutputIdx] = Outputs[OutputIdx].GetDestAndAdvance();
+						*OutDests[OutputIdx] = EarlyOutputMarker;
+					}
+				}
 				for (int32 InputIdx = 0; InputIdx < Function.NumInputs; ++InputIdx)
 				{
 					InValues[InputIdx] = Inputs[InputIdx].GetAndAdvance();
@@ -260,7 +275,8 @@ namespace HarnessPrivate
 				Function.Function(InValues, OutValues);
 				for (int32 OutputIdx = 0; OutputIdx < Function.NumOutputs; ++OutputIdx)
 				{
-					*Outputs[OutputIdx].GetDestAndAdvance() = OutValues[OutputIdx];
+					uint32* Dest = Function.bWritesOutputsBeforeReadingInputs ? OutDests[OutputIdx] : Outputs[OutputIdx].GetDestAndAdvance();
+					*Dest = OutValues[OutputIdx];
 				}
 			}
 		});

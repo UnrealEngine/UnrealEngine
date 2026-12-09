@@ -17,6 +17,7 @@
 #include "UObject/Package.h"
 #include "VectorVM.h"
 #include "VectorVMBridge.h"
+#include "VectorVMOptimizedProgram.h"
 #include "VectorVMOptimizer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraAsyncCompile)
@@ -448,16 +449,32 @@ void FNiagaraAsyncCompileTask::OptimizeByteCode()
 			const SIZE_T HashLength = AssetPath.NumBytesWithNull() / sizeof(AssetPath[0]);
 			const uint64 AssetPathHash = CityHash64(*AssetPath, HashLength);
 
-			VectorVM::Optimizer::FVectorVMOptimizerContext* OptimizerContext = VectorVM::Optimizer::AllocOptimizerContext();
-			VectorVM::Optimizer::OptimizeVectorVMScript(ByteCode, ExeData->ByteCode.GetLength(), ExtFnTable.GetData(), ExtFnTable.Num(), OptimizerContext, AssetPathHash, VectorVM::VVMFlag_OptOmitStats | VectorVM::VVMFlag_OptSaveIntermediateState);
+			// A shader format that optimizes on its own (VVM_DXC) already produced the final program; freeze it directly.
+			bool bFrozen = false;
+			if (!ExeData->VMOptimizedProgram.IsEmpty())
+			{
+				FString FreezeError;
+				bFrozen = VectorVM::Bridge::FreezeOptimizedProgram(MoveTemp(ExeData->VMOptimizedProgram), ExtFnTable, AssetPathHash, ExeData->ExperimentalContextData, &FreezeError);
+				if (!bFrozen)
+				{
+					UE_LOGF(LogNiagara, Warning, "Optimized VM program for %ls could not be frozen, optimizing its bytecode instead: %ls", *AssetPath, *FreezeError);
+				}
+			}
 
-			// extract a human readable version of the script
-			VectorVM::Optimizer::GenerateHumanReadableScript(*OptimizerContext, ExeData->LastExperimentalAssemblyScript);
+			if (!bFrozen)
+			{
+				VectorVM::Optimizer::FVectorVMOptimizerContext* OptimizerContext = VectorVM::Optimizer::AllocOptimizerContext();
+				VectorVM::Optimizer::OptimizeVectorVMScript(ByteCode, ExeData->ByteCode.GetLength(), ExtFnTable.GetData(), ExtFnTable.Num(), OptimizerContext, AssetPathHash, VectorVM::VVMFlag_OptOmitStats | VectorVM::VVMFlag_OptSaveIntermediateState);
 
-			// freeze the OptimizeContext
-			VectorVM::Bridge::FreezeOptimizerContext(*OptimizerContext, ExeData->ExperimentalContextData);
+				// extract a human readable version of the script
+				ExeData->LastExperimentalAssemblyScript.Reset();
+				VectorVM::Optimizer::GenerateHumanReadableScript(*OptimizerContext, ExeData->LastExperimentalAssemblyScript);
 
-			VectorVM::Optimizer::FreeOptimizerContext(OptimizerContext);
+				// freeze the OptimizeContext
+				VectorVM::Bridge::FreezeOptimizerContext(*OptimizerContext, ExeData->ExperimentalContextData);
+
+				VectorVM::Optimizer::FreeOptimizerContext(OptimizerContext);
+			}
 		}
 
 		CompileMetrics.ByteCodeOptimizeTime = (float) (FPlatformTime::Seconds() - OptimizeStartTime);

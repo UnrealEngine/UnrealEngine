@@ -533,6 +533,8 @@ namespace VectorVM
 		VVMFlag_LargeScript = 1 << 2,   //if true register indices are 16 bit, otherwise they're 8 bit
 		VVMFlag_HasRandInstruction = 1 << 3,
 		VVMFlag_DataMapCacheSetup = 1 << 4,
+		// Runtime only, set on a state whose map table caches could not be built: later executions skip the state.
+		VVMFlag_DataMapCacheFailed = 1 << 5,
 	};
 } // namespace VectorVM
 

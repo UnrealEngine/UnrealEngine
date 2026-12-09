@@ -56,6 +56,7 @@
 #include "RequiredProgramMainCPPInclude.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
@@ -64,12 +65,15 @@
 #include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
 
+#include "Algo/Sort.h"
+#include "Misc/Crc.h"
 #include "Async/ParallelFor.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
 #include "ShaderFormatVectorVM.h"
 #include "VectorVMExecHarness.h"
 #include "VectorVMTestCompile.h"
+#include <atomic>
 
 IMPLEMENT_APPLICATION(VectorVMCompilerTest, "VectorVMCompilerTest");
 
@@ -140,6 +144,176 @@ static void PrintSeparator(const TCHAR* Title)
 	UE_LOGF(LogVMTest, Display, "========================================");
 	UE_LOGF(LogVMTest, Display, "  %ls", Title);
 	UE_LOGF(LogVMTest, Display, "========================================");
+}
+
+// ---------------------------------------------------------------------------
+// Ops per module (-modules, -modulecsv=)
+// ---------------------------------------------------------------------------
+// Niagara wraps each module in an EnterStatScope call whose comment names the module, and the compiler keeps each
+// node's scope after removing the markers (FVectorVMCompilationOutput::OptimizedOpStatScopes), so the optimized ops can
+// be counted per module.
+
+struct FModuleOps
+{
+	int32 ScopeIdx = INDEX_NONE;
+	FString Name;
+	int32 Ops = 0;
+	// Hashes of the module's optimized instructions with values, cbuffer parameters, inputs, output registers and external
+	// functions renumbered in first-use order. Shape also drops literal values; Exact keeps them.
+	uint32 ShapeHash = 0;
+	uint32 ExactHash = 0;
+};
+
+/** Builds the normalized text of one module's instructions (see FModuleOps::ShapeHash). */
+struct FModuleTextNormalizer
+{
+	const FVectorVMCompilationOutput* Out = nullptr;
+	TMap<uint32, int32> Renumbered;
+	FString Shape;
+	FString Exact;
+
+	explicit FModuleTextNormalizer(const FVectorVMCompilationOutput& InOut)
+		: Out(&InOut)
+	{
+	}
+
+	int32 Renumber(uint32 PackedOperand)
+	{
+		if (const int32* Found = Renumbered.Find(PackedOperand))
+		{
+			return *Found;
+		}
+		return Renumbered.Add(PackedOperand, Renumbered.Num());
+	}
+
+	void AddInstr(const FVectorVMOptimizedInstrInfo& Instr)
+	{
+		using EOperand = FVectorVMOptimizedInstrInfo::EOperand;
+		const FString Head = FString::Printf(TEXT("%u/%u:"), Instr.Op, Instr.DataSetIdx);
+		Shape += Head;
+		Exact += Head;
+		for (const uint32 Packed : Instr.Operands)
+		{
+			const EOperand Kind = static_cast<EOperand>(Packed >> FVectorVMOptimizedInstrInfo::KindShift);
+			const int32 Id = static_cast<int32>(Packed & FVectorVMOptimizedInstrInfo::IdMask);
+			if (Kind == EOperand::Const && Id >= Out->LiteralConstantTableStart
+				&& (Id - Out->LiteralConstantTableStart + 1) * 4 <= Out->InternalConstantData.Num())
+			{
+				uint32 Bits = 0;
+				FMemory::Memcpy(&Bits, Out->InternalConstantData.GetData() + (Id - Out->LiteralConstantTableStart) * 4, sizeof(Bits));
+				Shape += TEXT(" #");
+				Exact += FString::Printf(TEXT(" #%08x"), Bits);
+				continue;
+			}
+			// A value is the same operand whether read or written; renumbering keeps the dataflow, not the ids.
+			const uint32 Key = Kind == EOperand::Result ? ((static_cast<uint32>(EOperand::Value) << FVectorVMOptimizedInstrInfo::KindShift) | static_cast<uint32>(Id)) : Packed;
+			const FString Token = Kind == EOperand::None ? FString(TEXT(" -")) : FString::Printf(TEXT(" %u.%d"), static_cast<uint32>(Kind), Renumber(Key));
+			Shape += Token;
+			Exact += Token;
+		}
+		Shape.AppendChar(TEXT('\n'));
+		Exact.AppendChar(TEXT('\n'));
+	}
+};
+
+/** Scope index -> module name, from the EnterStatScope(Idx, then a doc comment with the name) calls in Niagara HLSL. */
+static TMap<int32, FString> ParseStatScopeNames(const FString& Source)
+{
+	TMap<int32, FString> Names;
+	const TCHAR* Token = TEXT("EnterStatScope(");
+	const int32 TokenLen = FCString::Strlen(Token);
+	for (int32 Pos = Source.Find(Token, ESearchCase::CaseSensitive); Pos != INDEX_NONE;
+		Pos = Source.Find(Token, ESearchCase::CaseSensitive, ESearchDir::FromStart, Pos + TokenLen))
+	{
+		int32 Cursor = Pos + TokenLen;
+		int32 Idx = 0;
+		bool bHasDigit = false;
+		while (Cursor < Source.Len() && FChar::IsDigit(Source[Cursor]))
+		{
+			Idx = Idx * 10 + (Source[Cursor] - TEXT('0'));
+			bHasDigit = true;
+			++Cursor;
+		}
+		if (!bHasDigit || Names.Contains(Idx))
+		{
+			continue;
+		}
+		FString Name = FString::Printf(TEXT("Scope%d"), Idx);
+		const int32 CommentStart = Source.Find(TEXT("/**"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Cursor);
+		const int32 CallEnd = Source.Find(TEXT(")"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Cursor);
+		if (CommentStart != INDEX_NONE && (CallEnd == INDEX_NONE || CommentStart < CallEnd))
+		{
+			const int32 CommentEnd = Source.Find(TEXT("*/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, CommentStart + 3);
+			if (CommentEnd != INDEX_NONE)
+			{
+				Name = Source.Mid(CommentStart + 3, CommentEnd - CommentStart - 3).TrimStartAndEnd();
+			}
+		}
+		Names.Add(Idx, MoveTemp(Name));
+	}
+	return Names;
+}
+
+/** Optimized ops per stat scope, most ops first. Ops outside any scope (and jump / loop markers) count as "(none)". */
+static TArray<FModuleOps> CountOpsPerModule(const FVectorVMCompilationOutput& Out, const TMap<int32, FString>& Names)
+{
+	TMap<int32, int32> Counts;
+	for (const int32 ScopeIdx : Out.OptimizedOpStatScopes)
+	{
+		++Counts.FindOrAdd(ScopeIdx);
+	}
+	TMap<int32, FModuleTextNormalizer> Texts;
+	for (const FVectorVMOptimizedInstrInfo& Instr : Out.OptimizedInstrs)
+	{
+		FModuleTextNormalizer* Text = Texts.Find(Instr.StatScopeIdx);
+		if (Text == nullptr)
+		{
+			Text = &Texts.Add(Instr.StatScopeIdx, FModuleTextNormalizer(Out));
+		}
+		Text->AddInstr(Instr);
+		// An output batched under another scope's encoded op has no op of its own; its module still gets a row.
+		Counts.FindOrAdd(Instr.StatScopeIdx);
+	}
+	TArray<FModuleOps> Modules;
+	for (const TPair<int32, int32>& Count : Counts)
+	{
+		FModuleOps& Module = Modules.AddDefaulted_GetRef();
+		Module.ScopeIdx = Count.Key;
+		if (const FModuleTextNormalizer* Text = Texts.Find(Count.Key))
+		{
+			Module.ShapeHash = FCrc::StrCrc32(*Text->Shape);
+			Module.ExactHash = FCrc::StrCrc32(*Text->Exact);
+		}
+		if (const FString* Name = Names.Find(Count.Key))
+		{
+			Module.Name = *Name;
+		}
+		else
+		{
+			Module.Name = Count.Key == INDEX_NONE ? FString(TEXT("(none)")) : FString::Printf(TEXT("Scope%d"), Count.Key);
+		}
+		Module.Ops = Count.Value;
+	}
+	Algo::SortBy(Modules, [](const FModuleOps& Module)
+	{
+		return -Module.Ops;
+	});
+	return Modules;
+}
+
+static void PrintOpsPerModule(const FVectorVMCompilationOutput& Out, const FString& SourcePath)
+{
+	FString Source;
+	FFileHelper::LoadFileToString(Source, *SourcePath);
+	const TArray<FModuleOps> Modules = CountOpsPerModule(Out, ParseStatScopeNames(Source));
+	const int32 Total = Out.OptimizedOpStatScopes.Num();
+	UE_LOGF(LogVMTest, Display, "");
+	UE_LOGF(LogVMTest, Display, "Optimized ops per module (%d ops):", Total);
+	for (const FModuleOps& Module : Modules)
+	{
+		UE_LOGF(LogVMTest, Display, "  %6d  %5.1f%%  %08x %08x  %ls", Module.Ops, Total > 0 ? 100.0 * Module.Ops / Total : 0.0, Module.ShapeHash,
+			Module.ExactHash, *Module.Name);
+	}
 }
 
 static void PrintCompilationOutput(const TCHAR* Label, const FVectorVMCompilationOutput& Out, const FCompileTimingStats& Timing)
@@ -454,6 +628,20 @@ struct FAuditScriptResult
 	int32 ExecNondeterministic = 0;
 	int32 ExecExternalFunctions = 0;
 	FString ExecDetail; // first mismatch or the error
+	// DXC's own optimized program against VectorVM::Optimizer on the same bytecode, and the context data verifier.
+	FString OptStatus;
+	FString OptDetail;
+	int32 OptLegacyOps = -1;
+	int32 OptOps = -1;
+	int32 OptLegacyTemps = -1;
+	int32 OptTemps = -1;
+	FString OptOptimizerVerifyError;
+	FString OptProgramVerifyError;
+	FString HLSLccOptimizerVerifyError;
+	// -modulecsv: optimized DXC ops per Niagara module.
+	TArray<FModuleOps> ModuleOps;
+	/** -dumpfrozen wrote this script's context data. */
+	bool bFrozenDumped = false;
 };
 
 /** Extract the first non-empty error line from a compiler error string. */
@@ -471,6 +659,16 @@ static FString FirstErrorLine(const FString& Errors)
 	return Errors.Left(200);
 }
 
+/** The field, quoted if it contains commas or quotes. */
+static FString CsvField(const FString& S)
+{
+	if (!S.Contains(TEXT(",")) && !S.Contains(TEXT("\"")))
+	{
+		return S;
+	}
+	return TEXT("\"") + S.Replace(TEXT("\""), TEXT("\"\"")) + TEXT("\"");
+}
+
 static int32 RunAuditMode(
     const FString& AuditDir,
     bool bRunHLSLcc,
@@ -482,7 +680,9 @@ static int32 RunAuditMode(
     int32 RangeStart = 0,
     int32 RangeCount = 0,
     bool bRunParallel = false,
-    const FVMExecOptions* ExecOptions = nullptr
+    const FVMExecOptions* ExecOptions = nullptr,
+    const FString& ModuleCsvPath = FString(),
+    const FString& FrozenDumpDir = FString()
 )
 {
 	// Collect all .usf files recursively under AuditDir.
@@ -532,6 +732,18 @@ static int32 RunAuditMode(
 	TArray<FAuditScriptResult> Results;
 	Results.SetNum(UsfsFound.Num());
 
+	// -dumpfrozen: <global index>.bin per script plus a manifest per slice; the global index keeps slices from colliding.
+	const int32 FirstGlobalIdx = RangeCount > 0 ? FMath::Clamp(RangeStart, 0, TotalScripts) : 0;
+	if (!FrozenDumpDir.IsEmpty())
+	{
+		IFileManager::Get().MakeDirectory(*FrozenDumpDir, /*bTree=*/true);
+		if (FirstGlobalIdx == 0)
+		{
+			FFileHelper::SaveStringToFile(DescribeOpCodes(), *FPaths::Combine(FrozenDumpDir, TEXT("opcodes.txt")));
+		}
+	}
+
+	std::atomic<bool> bFrozenWriteFailed = false;
 	auto ProcessScript = [&](int32 Idx)
 	{
 		const FString& AbsPath = UsfsFound[Idx];
@@ -601,11 +813,53 @@ static int32 RunAuditMode(
 			else
 			{
 				UE_LOGF(LogVMTest, Display, "  DXC  : ok  ops=%u", R.DXCNumOps);
+				const FOptimizedProgramCheck Check = CheckOptimizedProgram(Out);
+				R.OptStatus = Check.Status;
+				R.OptDetail = Check.Detail;
+				R.OptLegacyOps = Check.LegacyOps;
+				R.OptOps = Check.Ops;
+				R.OptLegacyTemps = Check.LegacyTemps;
+				R.OptTemps = Check.Temps;
+				R.OptOptimizerVerifyError = Check.OptimizerError.IsEmpty() ? Check.OptimizerVerifyError : Check.OptimizerError;
+				R.OptProgramVerifyError = Check.ProgramVerifyError;
+				if (!FrozenDumpDir.IsEmpty())
+				{
+					TArray<uint8> ContextData;
+					FString FreezeError;
+					const FString FrozenPath = FPaths::Combine(FrozenDumpDir, FString::Printf(TEXT("%05d.bin"), FirstGlobalIdx + Idx));
+					if (!FreezeCompiledProgram(Out, GetTypeHash(RelPath), ContextData, FreezeError))
+					{
+						UE_LOGF(LogVMTest, Warning, "  Frozen: not dumped - %ls", *FreezeError);
+					}
+					else if (FFileHelper::SaveArrayToFile(ContextData, *FrozenPath))
+					{
+						R.bFrozenDumped = true;
+					}
+					else
+					{
+						UE_LOGF(LogVMTest, Error, "  Frozen: failed to write %ls", *FrozenPath);
+						bFrozenWriteFailed = true;
+					}
+				}
+				if (!ModuleCsvPath.IsEmpty() && Out.bIsOptimized)
+				{
+					FString Source;
+					FFileHelper::LoadFileToString(Source, *AbsPath);
+					R.ModuleOps = CountOpsPerModule(Out, ParseStatScopeNames(Source));
+				}
+				if (Check.Status == TEXT("WORSE") || Check.Status == TEXT("MIXED") || Check.Status == TEXT("NOT_OPTIMIZED") || Check.Status == TEXT("FREEZE_FAILED")
+					|| Check.Status == TEXT("UNCOMPARED") || !R.OptOptimizerVerifyError.IsEmpty())
+				{
+					UE_LOGF(LogVMTest, Warning, "  Opt  : %ls ops %d->%d temps %d->%d %ls%ls%ls", *Check.Status, Check.LegacyOps, Check.Ops, Check.LegacyTemps, Check.Temps, *Check.Detail,
+						R.OptOptimizerVerifyError.IsEmpty() ? TEXT("") : TEXT("  optimizer output rejected: "), *R.OptOptimizerVerifyError);
+				}
 				if (!DumpDir.IsEmpty() && Out.AssemblyAsString.Len() > 0)
 				{
 					FString BaseName = FPaths::GetBaseFilename(RelPath);
 					FString AsmPath = FPaths::Combine(DumpDir, FPaths::GetPath(RelPath), BaseName + TEXT("_dxc.txt"));
 					FFileHelper::SaveStringToFile(Out.AssemblyAsString, *AsmPath);
+					FFileHelper::SaveStringToFile(Out.OptimizedAssembly, *FPaths::Combine(DumpDir, FPaths::GetPath(RelPath), BaseName + TEXT("_dxc_optimized.txt")));
+					FFileHelper::SaveStringToFile(Check.LegacyAssembly, *FPaths::Combine(DumpDir, FPaths::GetPath(RelPath), BaseName + TEXT("_dxc_legacy_optimized.txt")));
 				}
 			}
 		}
@@ -631,6 +885,12 @@ static int32 RunAuditMode(
 			}
 			else
 			{
+				const FOptimizedProgramCheck HLSLccCheck = CheckOptimizedProgram(Out);
+				R.HLSLccOptimizerVerifyError = HLSLccCheck.OptimizerError.IsEmpty() ? HLSLccCheck.OptimizerVerifyError : HLSLccCheck.OptimizerError;
+				if (!R.HLSLccOptimizerVerifyError.IsEmpty())
+				{
+					UE_LOGF(LogVMTest, Warning, "  HLSLcc: optimizer output rejected: %ls", *R.HLSLccOptimizerVerifyError);
+				}
 				UE_LOGF(LogVMTest, Display, "  HLSLcc: ok  ops=%u%ls",
 					R.HLSLccNumOps,
 					(R.bDXCPassed && R.HLSLccNumOps != R.DXCNumOps)
@@ -770,6 +1030,43 @@ static int32 RunAuditMode(
 		ExecSkip += R.ExecStatus == TEXT("SKIP") ? 1 : 0;
 	}
 
+	int32 OptIdentical = 0;
+	int32 OptBetter = 0;
+	int32 OptWorse = 0;
+	int32 OptMixed = 0;
+	int32 OptSameCost = 0;
+	int32 OptUncompared = 0;
+	int64 OptLegacyOpsTotal = 0;
+	int64 OptOpsTotal = 0;
+	int64 OptLegacyTempsTotal = 0;
+	int64 OptTempsTotal = 0;
+	int32 OptNotOptimized = 0;
+	int32 OptFreezeFailed = 0;
+	int32 VerifyRejectsDXC = 0;
+	int32 VerifyRejectsProgram = 0;
+	int32 VerifyRejectsHLSLcc = 0;
+	for (const FAuditScriptResult& R : Results)
+	{
+		OptIdentical += R.OptStatus == TEXT("IDENTICAL") ? 1 : 0;
+		OptBetter += R.OptStatus == TEXT("BETTER") ? 1 : 0;
+		OptWorse += R.OptStatus == TEXT("WORSE") ? 1 : 0;
+		OptMixed += R.OptStatus == TEXT("MIXED") ? 1 : 0;
+		OptSameCost += R.OptStatus == TEXT("SAME_COST") ? 1 : 0;
+		OptUncompared += R.OptStatus == TEXT("UNCOMPARED") ? 1 : 0;
+		if (R.OptLegacyOps >= 0 && R.OptOps >= 0)
+		{
+			OptLegacyOpsTotal += R.OptLegacyOps;
+			OptOpsTotal += R.OptOps;
+			OptLegacyTempsTotal += R.OptLegacyTemps;
+			OptTempsTotal += R.OptTemps;
+		}
+		OptNotOptimized += R.OptStatus == TEXT("NOT_OPTIMIZED") ? 1 : 0;
+		OptFreezeFailed += R.OptStatus == TEXT("FREEZE_FAILED") ? 1 : 0;
+		VerifyRejectsDXC += R.OptOptimizerVerifyError.IsEmpty() ? 0 : 1;
+		VerifyRejectsProgram += R.OptProgramVerifyError.IsEmpty() ? 0 : 1;
+		VerifyRejectsHLSLcc += R.HLSLccOptimizerVerifyError.IsEmpty() ? 0 : 1;
+	}
+
 	PrintSeparator(TEXT("Audit Summary"));
 
 	UE_LOGF(LogVMTest, Display, "  Total scripts : %d", Total);
@@ -781,6 +1078,20 @@ static int32 RunAuditMode(
 		UE_LOGF(LogVMTest, Display, "  HLSLcc failed : %d / %d", HLSLccFail, Total);
 		UE_LOGF(LogVMTest, Display, "  Both   passed : %d / %d", BothPass, Total);
 		UE_LOGF(LogVMTest, Display, "  DXC-only fail : %d / %d  (HLSLcc ok, DXC broken)", DXCOnlyFail, Total);
+	}
+	UE_LOGF(LogVMTest, Display, "  DXC optimized program vs VectorVM::Optimizer: %d identical, %d better, %d same cost, %d worse, %d mixed, %d uncompared, %d not optimized, %d freeze failed",
+		OptIdentical, OptBetter, OptSameCost, OptWorse, OptMixed, OptUncompared, OptNotOptimized, OptFreezeFailed);
+	UE_LOGF(LogVMTest, Display, "  DXC optimized program totals: ops %lld -> %lld, temp registers %lld -> %lld", OptLegacyOpsTotal, OptOpsTotal, OptLegacyTempsTotal, OptTempsTotal);
+	UE_LOGF(LogVMTest, Display, "  Verifier rejects: DXC+optimizer %d, DXC program %d%ls", VerifyRejectsDXC, VerifyRejectsProgram,
+		bRunHLSLcc ? *FString::Printf(TEXT(", HLSLcc+optimizer %d"), VerifyRejectsHLSLcc) : TEXT(""));
+	for (const FAuditScriptResult& R : Results)
+	{
+		const bool bOptProblem = R.OptStatus == TEXT("WORSE") || R.OptStatus == TEXT("MIXED") || R.OptStatus == TEXT("UNCOMPARED") || R.OptStatus == TEXT("NOT_OPTIMIZED") || R.OptStatus == TEXT("FREEZE_FAILED");
+		if (bOptProblem || !R.OptOptimizerVerifyError.IsEmpty() || !R.OptProgramVerifyError.IsEmpty() || !R.HLSLccOptimizerVerifyError.IsEmpty())
+		{
+			UE_LOGF(LogVMTest, Display, "    OPT  %ls  %ls ops %d->%d temps %d->%d %ls | %ls | %ls | %ls", *R.RelativePath, *R.OptStatus, R.OptLegacyOps, R.OptOps, R.OptLegacyTemps, R.OptTemps,
+				*R.OptDetail, *R.OptOptimizerVerifyError, *R.OptProgramVerifyError, *R.HLSLccOptimizerVerifyError);
+		}
 	}
 	if (ExecOptions != nullptr)
 	{
@@ -847,20 +1158,15 @@ static int32 RunAuditMode(
 		{
 			Csv += TEXT(",Exec_Status,Exec_Channels,Exec_Mismatched,Exec_Nondeterministic,Exec_ExtFunctions,Exec_Detail");
 		}
+		Csv += TEXT(",Opt_Status,Opt_Detail,Opt_OptimizerVerify,Opt_ProgramVerify,Opt_LegacyOps,Opt_Ops,Opt_LegacyTemps,Opt_Temps");
+		if (bRunHLSLcc)
+		{
+			Csv += TEXT(",HLSLcc_OptimizerVerify");
+		}
 		Csv += TEXT("\n");
 
 		for (const FAuditScriptResult& R : Results)
 		{
-			// Wrap field in quotes if it contains commas or quotes.
-			auto CsvField = [](const FString& S) -> FString
-			{
-				if (!S.Contains(TEXT(",")) && !S.Contains(TEXT("\"")))
-				{
-					return S;
-				}
-				return TEXT("\"") + S.Replace(TEXT("\""), TEXT("\"\"")) + TEXT("\"");
-			};
-
 			Csv += FString::Printf(
 			    TEXT("%s,%d,%u,%d,%d,%d,%.2f,%s"),
 			    *CsvField(R.RelativePath),
@@ -891,6 +1197,12 @@ static int32 RunAuditMode(
 				Csv += FString::Printf(TEXT(",%s,%d,%d,%d,%d,%s"), *R.ExecStatus, R.ExecChannels, R.ExecMismatched, R.ExecNondeterministic,
 					R.ExecExternalFunctions, *CsvField(R.ExecDetail));
 			}
+			Csv += FString::Printf(TEXT(",%s,%s,%s,%s,%d,%d,%d,%d"), *R.OptStatus, *CsvField(R.OptDetail), *CsvField(R.OptOptimizerVerifyError), *CsvField(R.OptProgramVerifyError),
+				R.OptLegacyOps, R.OptOps, R.OptLegacyTemps, R.OptTemps);
+			if (bRunHLSLcc)
+			{
+				Csv += TEXT(",") + CsvField(R.HLSLccOptimizerVerifyError);
+			}
 			Csv += TEXT("\n");
 		}
 
@@ -904,7 +1216,58 @@ static int32 RunAuditMode(
 		}
 	}
 
-	return (DXCFail > 0 || ExecMismatch > 0 || ExecError > 0) ? 1 : 0;
+	// -----------------------------------------------------------------------
+	// Ops per module  (-modulecsv=<path>)
+	// -----------------------------------------------------------------------
+	bool bReportWriteFailed = false;
+	if (!ModuleCsvPath.IsEmpty())
+	{
+		FString Csv = TEXT("Script,ScopeIdx,Module,Ops,ShapeHash,ExactHash\n");
+		for (const FAuditScriptResult& R : Results)
+		{
+			for (const FModuleOps& Module : R.ModuleOps)
+			{
+				Csv += FString::Printf(TEXT("%s,%d,%s,%d,%08x,%08x\n"), *CsvField(R.RelativePath), Module.ScopeIdx, *CsvField(Module.Name), Module.Ops, Module.ShapeHash,
+					Module.ExactHash);
+			}
+		}
+		if (FFileHelper::SaveStringToFile(Csv, *ModuleCsvPath))
+		{
+			UE_LOGF(LogVMTest, Display, "Module CSV written: %ls", *ModuleCsvPath);
+		}
+		else
+		{
+			UE_LOGF(LogVMTest, Error, "Failed to write module CSV: %ls", *ModuleCsvPath);
+			bReportWriteFailed = true;
+		}
+	}
+
+	if (!FrozenDumpDir.IsEmpty())
+	{
+		bReportWriteFailed |= bFrozenWriteFailed.load();
+		TStringBuilder<65536> Manifest;
+		for (int32 Idx = 0; Idx < Results.Num(); ++Idx)
+		{
+			const FString FrozenPath = FPaths::Combine(FrozenDumpDir, FString::Printf(TEXT("%05d.bin"), FirstGlobalIdx + Idx));
+			if (Results[Idx].bFrozenDumped)
+			{
+				Manifest.Appendf(TEXT("%05d\t%s\n"), FirstGlobalIdx + Idx, *Results[Idx].RelativePath);
+			}
+			else
+			{
+				// A dump from an earlier run must not stand in for a script that has none in this one.
+				IFileManager::Get().Delete(*FrozenPath, /*RequireExists=*/false, /*EvenReadOnly=*/true, /*Quiet=*/true);
+			}
+		}
+		if (!FFileHelper::SaveStringToFile(Manifest.ToView(), *FPaths::Combine(FrozenDumpDir, FString::Printf(TEXT("manifest_%05d.txt"), FirstGlobalIdx))))
+		{
+			UE_LOGF(LogVMTest, Error, "Failed to write the frozen data manifest in %ls", *FrozenDumpDir);
+			bReportWriteFailed = true;
+		}
+	}
+
+	return (bReportWriteFailed || DXCFail > 0 || ExecMismatch > 0 || ExecError > 0 || OptWorse > 0 || OptMixed > 0 || OptUncompared > 0 || OptNotOptimized > 0 || OptFreezeFailed > 0
+		|| VerifyRejectsDXC > 0 || VerifyRejectsProgram > 0 || VerifyRejectsHLSLcc > 0) ? 1 : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1099,8 +1462,19 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 				UE_LOGF(LogVMTest, Error, "-exec in audit mode compares against HLSLcc, so it needs -hlslcc as well");
 				return 1;
 			}
+			FString FrozenDumpDir;
+			if (FParse::Value(FCommandLine::Get(), TEXT("-dumpfrozen="), FrozenDumpDir))
+			{
+				FrozenDumpDir = FPaths::ConvertRelativePathToFull(FrozenDumpDir);
+			}
+			FString ModuleCsvPath;
+			FParse::Value(FCommandLine::Get(), TEXT("-modulecsv="), ModuleCsvPath);
+			if (!ModuleCsvPath.IsEmpty())
+			{
+				ModuleCsvPath = FPaths::ConvertRelativePathToFull(ModuleCsvPath);
+			}
 			return RunAuditMode(AuditDir, bAuditHLSLcc, NiagaraShaderUsf, EntryPoint, DumpDir, FailsDumpDir, CsvPath, RangeStart, RangeCount, bAuditParallel,
-				bExec ? &ExecOptions : nullptr);
+				bExec ? &ExecOptions : nullptr, ModuleCsvPath, FrozenDumpDir);
 		}
 	}
 
@@ -1209,11 +1583,23 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		if (bOk)
 		{
 			PrintCompilationOutput(TEXT("DXC / VVM_DXC output"), DXCOutput, DXCTiming);
+			if (DXCOutput.bIsOptimized && FParse::Param(FCommandLine::Get(), TEXT("modules")))
+			{
+				PrintOpsPerModule(DXCOutput, GeneratedHlslPath.IsEmpty() ? HlslPath : GeneratedHlslPath);
+			}
 			if (!DumpDir.IsEmpty() && DXCOutput.AssemblyAsString.Len() > 0)
 			{
 				const FString DumpPath = FPaths::Combine(DumpDir, TEXT("dxc_asm.txt"));
 				FFileHelper::SaveStringToFile(DXCOutput.AssemblyAsString, *DumpPath);
 				UE_LOGF(LogVMTest, Display, "Assembly dumped  : %ls", *DumpPath);
+				if (DXCOutput.bIsOptimized)
+				{
+					FFileHelper::SaveStringToFile(DXCOutput.OptimizedAssembly, *FPaths::Combine(DumpDir, TEXT("dxc_optimized.txt")));
+				}
+			}
+			if (!DXCOutput.bIsOptimized)
+			{
+				UE_LOGF(LogVMTest, Warning, "DXC output is not optimized by the shader format; exec runs VectorVM::Optimizer on the compiler bytecode");
 			}
 		}
 		else

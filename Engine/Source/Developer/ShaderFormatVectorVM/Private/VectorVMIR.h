@@ -317,6 +317,11 @@ struct FIrNode
 	// Per-op extra data (literal value, cbuffer offset, dataset indices, etc.)
 	FIrNodePayload Payload;
 
+	// Niagara stat scope (index into the script's StatScopes) the node was written in, INDEX_NONE outside any scope.
+	// VectorVMIRRunPasses removes the stat scope markers first and keeps the scope here, for Niagara's non-finite
+	// constant warning and per-module measurements.
+	int32 StatScopeIdx = INDEX_NONE;
+
 	// External function name (only valid when Op == ExternalFuncCall). Stored out-of-band because it cannot live in the
 	// union.
 	FString        ExtFuncName;
@@ -435,6 +440,9 @@ struct FIrModule
 	TArray<TUniquePtr<FIrBlock>>    BlockPool;
 	TArray<TUniquePtr<FIrFunction>> FuncPool;
 
+	// Stat scope MakeNode gives new nodes. A pass sets it to the scope of the node it rewrites.
+	int32 CurrentStatScopeIdx = INDEX_NONE;
+
 	// ---- Graph construction API ----
 
 	// Allocate a new node. The node is NOT inserted into any block - the caller must append it to the desired
@@ -504,6 +512,10 @@ struct FIrModule
 	// IsDead() returns true (CachedUseCount==0 and !bAlwaysLive).
 	void DisconnectRecursive(FIrNode* Node);
 
+	// DisconnectRecursive for many dead nodes at once. Each block they leave is compacted once, where removing them one at
+	// a time renumbers the rest of the block for every node.
+	void DisconnectRecursive(TConstArrayView<FIrNode*> Nodes);
+
 private:
 };
 
@@ -538,6 +550,10 @@ struct FVectorVMCompilationOutput;
 // remove dead producers.
 
 void VectorVMIRRunPasses(FIrModule& Module);
+
+// The VM op a standard (non-special) IR op is emitted as; false for ops with their own encoding (data I/O, ID ops,
+// external calls, stat scopes, Random2X, structural ops). Bitcast maps to fasi; codegen picks iasf for a float result.
+bool VectorVMIRMapToVmOp(EVvmIrOp IrOp, EVectorVMOp& OutVmOp);
 
 // ---------------------------------------------------------------------------
 // VectorVMIRCodegen - Phases 4+5 entry point (VectorVMIRCodegen.cpp)

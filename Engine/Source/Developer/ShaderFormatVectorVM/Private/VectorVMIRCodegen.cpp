@@ -107,6 +107,7 @@ struct FConstantTableBuilder
 	void FillOutput(FVectorVMCompilationOutput& Out) const
 	{
 		const int32 N = LiteralOrder.Num();
+		Out.LiteralConstantTableStart = CbufferByteSize / 4;
 		Out.InternalConstantOffsets.SetNum(N);
 		Out.InternalConstantData.Reserve(N * 4);
 		Out.InternalConstantTypes.SetNum(N);
@@ -575,30 +576,10 @@ void EmitStandardOp(
 struct FNonFiniteConstantTracker
 {
 	TArray<FVectorVMNonFiniteConstant> Constants;
-	TArray<int32>                      StatScopeStack;
 
 	/** Called once per emitted op, after its bytecode is written. */
 	void OnOpEmitted(const FIrNode* Node, uint32 OpIndex, uint8 OpCode)
 	{
-		if (Node->Op == EVvmIrOp::EnterStatScope)
-		{
-			int32 ScopeIndex = INDEX_NONE;
-			if (Node->Inputs.IsValidIndex(0) && Node->Inputs[0] != nullptr && Node->Inputs[0]->Producer->Op == EVvmIrOp::Literal)
-			{
-				ScopeIndex = static_cast<int32>(Node->Inputs[0]->Producer->Payload.Literal.Bits);
-			}
-			StatScopeStack.Push(ScopeIndex);
-			return;
-		}
-		if (Node->Op == EVvmIrOp::ExitStatScope)
-		{
-			if (!StatScopeStack.IsEmpty())
-			{
-				StatScopeStack.Pop();
-			}
-			return;
-		}
-
 		for (const FIrEdge* Edge : Node->Inputs)
 		{
 			if (Edge == nullptr)
@@ -630,7 +611,7 @@ struct FNonFiniteConstantTracker
 			FVectorVMNonFiniteConstant& Constant = Constants.AddDefaulted_GetRef();
 			Constant.ConstantTableOffset = TableOffset;
 			Constant.FirstReadOpIndex    = static_cast<int32>(OpIndex);
-			Constant.StatScopeIndex      = StatScopeStack.IsEmpty() ? INDEX_NONE : StatScopeStack.Top();
+			Constant.StatScopeIndex      = Node->StatScopeIdx;
 			Constant.Value               = Value;
 			Constant.FirstReadOpCode     = OpCode;
 		}
@@ -932,6 +913,11 @@ bool EmitBytecodeForBlock(
 }
 
 } // namespace
+
+bool VectorVMIRMapToVmOp(EVvmIrOp IrOp, EVectorVMOp& OutVmOp)
+{
+	return TryMapToVvmOp(IrOp, OutVmOp);
+}
 
 // ---------------------------------------------------------------------------
 // Public entry point
