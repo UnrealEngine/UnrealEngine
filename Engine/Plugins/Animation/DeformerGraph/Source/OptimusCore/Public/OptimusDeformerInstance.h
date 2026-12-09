@@ -29,7 +29,11 @@ struct FOptimusValueContainerStruct;
 class UComputeDataInterface;
 class UComputeGraph;
 
-/** Identifies one enqueue of one compute graph of a deformer instance. Graph is only compared, never dereferenced; nullptr means none. */
+/**
+ * Identifies one enqueue of one compute graph of a deformer instance.
+ * Graph is only compared, never dereferenced, and nullptr means none.
+ * Serial is unique across all instances, so two instances of one graph never share an invocation.
+ */
 struct FOptimusGraphInvocation
 {
 	const UComputeGraph* Graph = nullptr;
@@ -365,7 +369,7 @@ public:
 	 *  Set on game thread before GetRenderProxy() calls, used by read/write proxies to inform the tracking extension. */
 	FName CurrentExecutionGroupName = NAME_None;
 
-	/** The graph enqueue that render proxies are currently being built for. Serial increases with every enqueue. */
+	/** The graph enqueue that render proxies are currently being built for. */
 	FOptimusGraphInvocation CurrentGraphInvocation;
 
 	/** Get the primary mesh component that owns this deformer instance. Null when the host is not a mesh component. */

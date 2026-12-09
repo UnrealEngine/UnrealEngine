@@ -22,8 +22,15 @@
 #include "RenderGraphBuilder.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
+#include <atomic>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDeformerInstance)
 
+namespace UE::Optimus::Private
+{
+	// Shared by every instance, so two instances of one graph on the same mesh never take each other's output for their own.
+	std::atomic<uint32> GNextGraphInvocationSerial = 0;
+}
 
 /** Container for a pooled buffer. */
 struct FOptimusPersistentStructuredBuffer
@@ -770,7 +777,7 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 				{
 					if (Info.GraphType == EOptimusNodeGraphType::Setup)
 					{
-						CurrentGraphInvocation = { .Graph = Info.ComputeGraph, .Serial = CurrentGraphInvocation.Serial + 1 };
+						CurrentGraphInvocation = { .Graph = Info.ComputeGraph, .Serial = ++UE::Optimus::Private::GNextGraphInvocationSerial };
 						bIsSetupEnqueued &= Info.ComputeGraphInstance.EnqueueWork(Info.ComputeGraph, InDesc.Scene, ExecutionGroupName, InDesc.OwnerName, InDesc.FallbackDelegate, this, GraphSortPriorityOffset);
 					}
 				}
@@ -794,7 +801,7 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 				{
 					if (Info.GraphType == EOptimusNodeGraphType::Update || GraphsToRun.Contains(Info.GraphName))
 					{
-						CurrentGraphInvocation = { .Graph = Info.ComputeGraph, .Serial = CurrentGraphInvocation.Serial + 1 };
+						CurrentGraphInvocation = { .Graph = Info.ComputeGraph, .Serial = ++UE::Optimus::Private::GNextGraphInvocationSerial };
 						bIsWorkEnqueued |= Info.ComputeGraphInstance.EnqueueWork(Info.ComputeGraph, InDesc.Scene, ExecutionGroupName, InDesc.OwnerName, InDesc.FallbackDelegate, this, GraphSortPriorityOffset);
 					}
 				}
