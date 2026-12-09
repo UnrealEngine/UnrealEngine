@@ -696,8 +696,8 @@ namespace NDIDynamicMeshLocal
 			// Setup Tangent Data
 			if (InstanceData->TangentBasisOffset != INDEX_NONE)
 			{
-				StaticMeshData.TangentBasisComponents[0] = FVertexStreamComponent(&InstanceData->VertexBuffer, /*InstanceData->TangentBasisOffset + 0*/0, sizeof(FPackedNormal) * 2, VET_PackedNormal, EVertexStreamUsage::ManualFetch);
-				StaticMeshData.TangentBasisComponents[1] = FVertexStreamComponent(&InstanceData->VertexBuffer, /*InstanceData->TangentBasisOffset + 4*/0, sizeof(FPackedNormal) * 2, VET_PackedNormal, EVertexStreamUsage::ManualFetch);
+				StaticMeshData.TangentBasisComponents[0] = FVertexStreamComponent(&InstanceData->VertexBuffer, InstanceData->TangentBasisOffset, 0, sizeof(FPackedNormal) * 2, VET_PackedNormal, EVertexStreamUsage::ManualFetch);
+				StaticMeshData.TangentBasisComponents[1] = FVertexStreamComponent(&InstanceData->VertexBuffer, InstanceData->TangentBasisOffset, sizeof(FPackedNormal), sizeof(FPackedNormal) * 2, VET_PackedNormal, EVertexStreamUsage::ManualFetch);
 				StaticMeshData.TangentsSRV = InstanceData->VertexBufferTangentBasisSRV;
 			}
 			else
@@ -713,7 +713,7 @@ namespace NDIDynamicMeshLocal
 				StaticMeshData.NumTexCoords = IntCastChecked<uint8>(InstanceData->NumTexCoords);
 				for (uint32 i=0; i < InstanceData->NumTexCoords; ++i)
 				{
-					StaticMeshData.TextureCoordinates.Emplace(&InstanceData->VertexBuffer, /*InstanceData->TexCoordOffset + (i * sizeof(FVector2f))*/0, int32(sizeof(FVector2f) * InstanceData->NumTexCoords), VET_Float2, EVertexStreamUsage::ManualFetch);
+					StaticMeshData.TextureCoordinates.Emplace(&InstanceData->VertexBuffer, InstanceData->TexCoordOffset, uint32(i * sizeof(FVector2f)), uint32(sizeof(FVector2f) * InstanceData->NumTexCoords), VET_Float2, EVertexStreamUsage::ManualFetch);
 				}
 				StaticMeshData.TextureCoordinatesSRV = InstanceData->VertexBufferTexCoordSRV;
 			}
@@ -728,7 +728,7 @@ namespace NDIDynamicMeshLocal
 			if (InstanceData->ColorOffset != INDEX_NONE)
 			{
 				StaticMeshData.ColorIndexMask = ~0u;
-				StaticMeshData.ColorComponent = FVertexStreamComponent(&InstanceData->VertexBuffer, /*InstanceData->ColorOffset*/0, sizeof(FColor), VET_Color, EVertexStreamUsage::ManualFetch);
+				StaticMeshData.ColorComponent = FVertexStreamComponent(&InstanceData->VertexBuffer, InstanceData->ColorOffset, 0, sizeof(FColor), VET_Color, EVertexStreamUsage::ManualFetch);
 				StaticMeshData.ColorComponentsSRV = InstanceData->VertexBufferColorSRV;
 			}
 			else
