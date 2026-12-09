@@ -22,9 +22,6 @@ namespace Ness::UE
 
 struct FDiffObjectContext;
 
-enum class EBindMode : uint8 { None, All, Source, Runtime };
-enum class EHookMode : uint8 { None, All, Bind, Load, Save };
-
 enum class ERoundtrip : uint8
 {
 	None 		= 0,

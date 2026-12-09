@@ -6,9 +6,9 @@
 #include "NessDrainBinding.h"
 #include "NessLog.h"
 #include "NessRegister.h"
-#include "NessRoundtripTest.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
+#include "NessUObjectHooks.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessVisualize.h"
 #include "Ness/NessUObjectHooksInternal.h"
@@ -16,7 +16,9 @@
 #include "Containers/ArrayView.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/AsyncPackageLoader.h"
@@ -46,10 +48,86 @@ DEFINE_LOG_CATEGORY(LogNessUObject);
 namespace Ness::UE
 {
 
-void			SetEngineHooks(EHookMode Mode);
-EBindMode		GetBindModeFromCommandLine();
-EHookMode		GetNessHookModeFromCommandLine();
-bool			IsNessCommandlineEnabled();
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+static bool IsRunningNessCommandlet()
+{
+	if (!IsRunningCommandlet())
+	{
+		return false;
+	}
+
+	FString CommandletName = GetCommandletNameFromCmdline();
+	return CommandletName.StartsWith(TEXT("Ness")) || CommandletName.StartsWith(TEXT("/Script/Ness"));
+}
+
+static bool IsRunningResaveCommandlet()
+{
+	return GetCommandletNameFromCmdline().Contains(TEXT("NessResave"));
+}
+
+// -ness       : type, load and save hooks
+// -ness=none  : no hooks, Ness disabled
+// -ness=bind  : type hook only
+// -ness=load  : type and load hooks
+// -ness=save  : type and save hooks
+// The ness roundtrip commandlets ignore -ness and pick the hooks they rely on.
+// The NessResave commandlet defaults to the save hook, -ness=bind resaves without the Ness payload, e.g. as a size baseline.
+static EHookMode GetStartupHookMode()
+{
+	static const EHookMode Mode = []()
+	{
+	#if WITH_EDITOR
+		if (IsRunningNessCommandlet() && !IsRunningResaveCommandlet())
+		{
+			return EHookMode::Bind;
+		}
+
+		const TCHAR* Params = FCommandLine::Get();
+		if (FString Value; FParse::Value(Params, TEXT("-ness="), Value))
+		{
+			if (Value.Equals(TEXT("none"), ESearchCase::IgnoreCase))
+			{
+				return EHookMode::None;
+			}
+			if (Value.Equals(TEXT("bind"), ESearchCase::IgnoreCase))
+			{
+				return EHookMode::Bind;
+			}
+			if (Value.Equals(TEXT("load"), ESearchCase::IgnoreCase))
+			{
+				return EHookMode::Load;
+			}
+			if (Value.Equals(TEXT("save"), ESearchCase::IgnoreCase))
+			{
+				return EHookMode::Save;
+			}
+			if (!Value.Equals(TEXT("all"), ESearchCase::IgnoreCase))
+			{
+				UE_LOGFMT(LogNessUObject, Warning, "Unknown '-ness={Value}', expected none, bind, load, save or all; using all.", Value);
+			}
+			return EHookMode::All;
+		}
+
+		if (FParse::Param(Params, TEXT("ness")))
+		{
+			return EHookMode::All;
+		}
+
+		if (IsRunningResaveCommandlet())
+		{
+			return EHookMode::Save;
+		}
+	#endif // WITH_EDITOR
+		return EHookMode::None;
+	}();
+	return Mode;
+}
+
+bool IsNessCommandlineEnabled()
+{
+	return GetStartupHookMode() != EHookMode::None;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -72,26 +150,23 @@ static void PatchUeLoadSaveSettings()
 	// Ness currently needs to adjust some operational settings of the
 	// engine, which we do here implicitly.
 
-	if (IsNessCommandlineEnabled())
+	FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled = false;
+
+	// While there is a CVar, GConfig is also used to set the CVar's storage
+	// and thus overrides. So we adjust config without leaving it dirty
+	if (FConfigFile* EngineConfig = GConfig->FindConfigFile(GEngineIni))
 	{
-		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled = false;
+		bool bWasDirty = EngineConfig->Dirty;
+		EngineConfig->SetBool(
+			TEXT("/Script/Engine.EditorStreamingSettings"),
+			TEXT("s.AllowMultithreadedLoading"),
+			false);
+		EngineConfig->Dirty = bWasDirty;
+	}
 
-		// While there is a CVar, GConfig is also used to set the CVar's storage
-		// and thus overrides. So we adjust config without leaving it dirty
-		if (FConfigFile* EngineConfig = GConfig->FindConfigFile(GEngineIni))
-		{
-			bool bWasDirty = EngineConfig->Dirty;
-			EngineConfig->SetBool(
-				TEXT("/Script/Engine.EditorStreamingSettings"),
-				TEXT("s.AllowMultithreadedLoading"),
-				false);
-			EngineConfig->Dirty = bWasDirty;
-		}
-
-		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("save.PackageOffsetTableEnabled")); Var != nullptr)
-		{
-			Var->Set(true);
-		}
+	if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("save.PackageOffsetTableEnabled")); Var != nullptr)
+	{
+		Var->Set(true);
 	}
 }
 
@@ -698,7 +773,7 @@ void BindUObjectModuleOnceImpl()
 void BindUObjectModuleOnce()
 {
 	// Might be better to pre-condition this function on Ness being enabled
-	if (GetBindModeFromCommandLine() != EBindMode::None)
+	if (IsNessCommandlineEnabled())
 	{
 		BindUObjectModuleOnceImpl();
 	}
@@ -717,16 +792,14 @@ static void BindUObject(FName Name, ECompiledInUObjectsRegisteredStatus Status)
 
 static void StartupUObject()
 {
-	EBindMode BindMode = GetBindModeFromCommandLine();
-
-	if (BindMode == EBindMode::None)
+	const EHookMode HookMode = GetStartupHookMode();
+	if (HookMode == EHookMode::None)
 	{
 		UE_LOGFMT(LogNessUObject, Log, "Ness is disabled.");
 		return;
 	}
 
-	UE_LOGFMT(LogNessUObject, Display,
-		"Ness is enabled with automatic binding registration on module loads (BindMode={BindMode}).", uint8(BindMode));
+	UE_LOGFMT(LogNessUObject, Display, "Ness is enabled with automatic binding registration on module loads.");
 
 	PatchUeLoadSaveSettings();
 	GBindUObjectHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(BindUObject);
@@ -734,10 +807,9 @@ static void StartupUObject()
 
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GIds.Indexer, "SensName");
 	InitBatchedProperties();
-	SetPropertyBindMode(BindMode);
 
 #if UE_WITH_NESS
-	SetEngineHooks(GetNessHookModeFromCommandLine());
+	SetEngineHooks(HookMode);
 #endif
 }
 

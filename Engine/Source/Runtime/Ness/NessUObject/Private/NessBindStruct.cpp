@@ -8,7 +8,6 @@
 #include "NessCastUE.h"
 #include "NessLog.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories
-#include "NessRoundtripTest.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectRuntime.h"
@@ -45,13 +44,11 @@ uint32 GetSchemaBindGeneration()
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Selection and policy helpers
 
-static EPropertyFlags GDontBind;
-
 static const UStruct* FindNearestStructToBind(const UStruct* Struct);
 
 bool ShouldBind(const FProperty* Property)
 {
-	if (Property->PropertyFlags & GDontBind)
+	if (Property->PropertyFlags & (CPF_Transient | CPF_SkipSerialization | CPF_Deprecated))
 	{
 		return false;
 	}
@@ -257,22 +254,6 @@ static void CheckLinked(const UStruct* Struct)
 	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
 		TEXT("Non-transient struct '%s' has not been linked"), *Struct->GetFullName());
 #endif
-}
-
-static EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
-{
-	EPropertyFlags Common = CPF_SkipSerialization | CPF_Deprecated;
-	switch (Mode)
-	{
-	case EBindMode::Source:		return Common | CPF_Transient;
-	case EBindMode::Runtime:	return Common | CPF_Transient | CPF_EditorOnly;
-	default:					return Common;
-	}
-}
-
-void SetPropertyBindMode(EBindMode Mode)
-{
-	GDontBind = GetPropertiesToSkip(Mode);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
