@@ -26,9 +26,13 @@ struct FSceneGraphEntityInfo
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TObjectPtr<UBaseEntity> Entity;
 
-	/** Friendly Verse name (the outliner label); keeps a uniquifying _<id> suffix. */
+	/** The name the entity was given, as the Outliner shows it. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString DisplayName;
+	FString Name;
+
+	/** Unique Verse name of the entity: its Name followed by a generated _<id> suffix. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString UniqueName;
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TSubclassOf<UBaseEntity> EntityClass;

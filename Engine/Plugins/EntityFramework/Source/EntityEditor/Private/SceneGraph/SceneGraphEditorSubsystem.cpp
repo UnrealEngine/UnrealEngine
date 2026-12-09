@@ -130,7 +130,7 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 			return;
 		}
 		FSceneGraphEntityInfo Info = MakeEntityInfo(Entity);
-		if (!NameFilter.IsEmpty() && !Info.DisplayName.Contains(NameFilter))
+		if (!NameFilter.IsEmpty() && !Info.UniqueName.Contains(NameFilter))
 		{
 			return;
 		}

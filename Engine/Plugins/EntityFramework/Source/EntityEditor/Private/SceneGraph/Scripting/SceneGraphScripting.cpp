@@ -11,6 +11,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Entity.h"
+#include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintGraphBridge.h"
@@ -49,7 +50,8 @@ namespace UE::SceneGraphScripting
 	{
 		FSceneGraphEntityInfo Info;
 		Info.Entity = Entity;
-		Info.DisplayName = ::Verse::Names::UEPropToVerseName(Entity->GetFName());
+		Info.Name = UE::EntityNameHelpers::GetEntityNameWithoutGuid(Entity->GetFName()).ToString();
+		Info.UniqueName = ::Verse::Names::UEPropToVerseName(Entity->GetFName());
 		Info.EntityClass = Entity->GetClass();
 		return Info;
 	}

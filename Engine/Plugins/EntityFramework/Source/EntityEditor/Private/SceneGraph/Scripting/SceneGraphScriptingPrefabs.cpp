@@ -389,7 +389,7 @@ namespace UE::SceneGraphScripting
 		{
 			if (Node.ParentId >= 0 && Node.FieldAccess.bHasInvalidLocalAccessOverride)
 			{
-				AddFinding(OutDescription, TEXT("StaleFieldAccessOnInheritedField"), true, Node.Entity.DisplayName,
+				AddFinding(OutDescription, TEXT("StaleFieldAccessOnInheritedField"), true, Node.Entity.UniqueName,
 					FString::Printf(TEXT("A local field access change on this inherited entity is ignored. Edit the declaration at %s instead."),
 						*Node.FieldAccess.DeclaringObjectPath), GetPathNameSafe(Node.Entity.Entity));
 			}
@@ -398,7 +398,7 @@ namespace UE::SceneGraphScripting
 			{
 				if (Component.FieldAccess.bHasInvalidLocalAccessOverride)
 				{
-					AddFinding(OutDescription, TEXT("StaleFieldAccessOnInheritedField"), true, Node.Entity.DisplayName + TEXT(".") + Component.Component.ComponentName,
+					AddFinding(OutDescription, TEXT("StaleFieldAccessOnInheritedField"), true, Node.Entity.UniqueName + TEXT(".") + Component.Component.ComponentName,
 						FString::Printf(TEXT("A local field access change on this inherited component is ignored. Edit the declaration at %s instead."),
 							*Component.FieldAccess.DeclaringObjectPath), GetPathNameSafe(Component.Component.Component));
 				}

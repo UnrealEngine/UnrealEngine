@@ -345,7 +345,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			for (const FSceneGraphWorldLevelInfo& Info : Tree.Levels)
 			{
 				TestNotNull(TEXT("Root handle is set"), Info.Root.Entity.Get());
-				TestFalse(TEXT("Root display name is set"), Info.Root.DisplayName.IsEmpty());
+				TestFalse(TEXT("Root unique name is set"), Info.Root.UniqueName.IsEmpty());
 				TestNotNull(TEXT("Root class is set"), Info.Root.EntityClass.Get());
 
 				TArray<FSceneGraphEntityInfo> Found;
@@ -951,6 +951,25 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			const FString BaseName = UE::EntityNameHelpers::GetEntityNameWithoutGuid(VerseEntity->GetFName()).ToString();
 			TestEqual(TEXT("Illegal characters are dropped and spaces become underscores"), BaseName, FString(TEXT("My_Entity")));
+		});
+
+		It(TEXT("Reports the requested name as Name and keeps the generated id in UniqueName"), [this]()
+		{
+			// Unique per run, so a sibling left by an earlier one cannot make the engine number the name.
+			const FString RequestedName = FString::Printf(
+				TEXT("ToolsetNamed_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+
+			FSceneGraphEntityInfo Created;
+			RaisedErrors->CaptureErrorsIn([this, &Created, &RequestedName]()
+			{
+				Created = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, RequestedName);
+			});
+			ON_SCOPE_EXIT { DeleteScratchEntity(Created.Entity); };
+			ExpectNoException();
+
+			TestEqual(TEXT("Name is the requested name"), Created.Name, RequestedName);
+			TestTrue(TEXT("UniqueName is Name followed by the generated id"),
+				Created.UniqueName.StartsWith(Created.Name + TEXT("_"), ESearchCase::CaseSensitive));
 		});
 
 		It(TEXT("Gives a duplicate a legal name when the source's name is not one"), [this]()
@@ -1809,7 +1828,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				Result = Subsystem->RenameEntity(Entity, FString::Printf(TEXT("  %s  "), *NewName));
 			});
 			ExpectNoException();
-			TestTrue(TEXT("The reported name starts with the trimmed name"), Result.DisplayName.StartsWith(NewName));
+			TestTrue(TEXT("The reported name starts with the trimmed name"), Result.UniqueName.StartsWith(NewName));
 		});
 
 		It(TEXT("Renames an entity, keeping its uniquifying suffix"), [this]()
@@ -1830,8 +1849,8 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			RaisedErrors->CaptureErrorsIn([this, &Result, Entity, &NewName]() { Result = Subsystem->RenameEntity(Entity, NewName); });
 			ExpectNoException();
 			TestTrue(TEXT("The same entity is returned, so the rename kept its identity"), Result.Entity == Entity);
-			TestTrue(TEXT("The reported name starts with the requested name"), Result.DisplayName.StartsWith(NewName));
-			TestTrue(TEXT("The reported name is not the requested name alone"), Result.DisplayName != NewName);
+			TestTrue(TEXT("The reported name starts with the requested name"), Result.UniqueName.StartsWith(NewName));
+			TestTrue(TEXT("The reported name is not the requested name alone"), Result.UniqueName != NewName);
 
 			TArray<FSceneGraphEntityInfo> Found;
 			RaisedErrors->CaptureErrorsIn([this, &Found, &NewName]()
@@ -1851,8 +1870,8 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			});
 			ExpectNoException();
 			TestEqual(TEXT("The entity keeps the suffix it already had"),
-				SecondResult.DisplayName.RightChop(SecondName.Len()),
-				Result.DisplayName.RightChop(NewName.Len()));
+				SecondResult.UniqueName.RightChop(SecondName.Len()),
+				Result.UniqueName.RightChop(NewName.Len()));
 		});
 
 		It(TEXT("Raises on the reserved name None"), [this]()
@@ -2381,7 +2400,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			FSceneGraphEntityInfo Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result, &Child, &NewName]() { Result = Subsystem->RenameEntity(Child.Entity, NewName); });
 			ExpectNoException();
-			TestTrue(TEXT("The reported name starts with the requested name"), Result.DisplayName.StartsWith(NewName));
+			TestTrue(TEXT("The reported name starts with the requested name"), Result.UniqueName.StartsWith(NewName));
 		});
 
 		It(TEXT("Refuses a class-default entity that is not a prefab template"), [this]()
