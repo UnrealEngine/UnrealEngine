@@ -187,12 +187,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void AppendObjectHashes(StringBuilder builder, int startingLength, IUhtPropertyMemberContext context)
-		{
-			builder.AppendObjectHash(startingLength, this, context, ScriptStruct);
-		}
-
-		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
 			bool hasNoOpConstructor = ScriptStruct.HasNoOpConstructor;

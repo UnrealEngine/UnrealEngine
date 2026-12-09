@@ -122,12 +122,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void AppendObjectHashes(StringBuilder builder, int startingLength, IUhtPropertyMemberContext context)
-		{
-			ValueProperty.AppendObjectHashes(builder, startingLength, context);
-		}
-
-		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
 			return builder.Append($"{this.TypeText.Construction}()");

@@ -168,12 +168,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void AppendObjectHashes(StringBuilder builder, int startingLength, IUhtPropertyMemberContext context)
-		{
-			builder.AppendObjectHash(startingLength, this, context, Enum);
-		}
-
-		/// <inheritdoc/>
 		public override StringBuilder AppendFunctionThunkParameterArg(StringBuilder builder)
 		{
 			if (Enum != null)

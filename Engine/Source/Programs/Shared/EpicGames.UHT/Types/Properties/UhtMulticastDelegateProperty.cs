@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -50,6 +51,12 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override IEnumerable<UhtType> EnumerateReferencedTypes()
+		{
+			yield return Function;
+		}
+
+		/// <inheritdoc/>
 		protected override void ResolveSelf(UhtResolvePhase phase)
 		{
 			base.ResolveSelf(phase);
@@ -89,12 +96,6 @@ namespace EpicGames.UHT.Types
 				default:
 					return destination.TryWrite($"{Function.SourceName}", out charsWritten);
 			}
-		}
-
-		/// <inheritdoc/>
-		public override void AppendObjectHashes(StringBuilder builder, int startingLength, IUhtPropertyMemberContext context)
-		{
-			builder.AppendObjectHash(startingLength, this, context, Function);
 		}
 
 		/// <inheritdoc/>

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -52,6 +53,12 @@ namespace EpicGames.UHT.Types
 			HeaderFile.AddReferencedHeader(function);
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.IsParameterSupportedByBlueprint |
 				UhtPropertyCaps.IsMemberSupportedByBlueprint;
+		}
+
+		/// <inheritdoc/>
+		public override IEnumerable<UhtType> EnumerateReferencedTypes()
+		{
+			yield return Function;
 		}
 
 		/// <inheritdoc/>
@@ -111,12 +118,6 @@ namespace EpicGames.UHT.Types
 		public override StringBuilder AppendFunctionThunkParameterArg(StringBuilder builder)
 		{
 			return builder.Append($"{Function.SourceName}({this.FunctionThunkParameterName})");
-		}
-
-		/// <inheritdoc/>
-		public override void AppendObjectHashes(StringBuilder builder, int startingLength, IUhtPropertyMemberContext context)
-		{
-			builder.AppendObjectHash(startingLength, this, context, Function);
 		}
 
 		/// <inheritdoc/>

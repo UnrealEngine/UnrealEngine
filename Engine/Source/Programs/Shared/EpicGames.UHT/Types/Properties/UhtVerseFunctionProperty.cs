@@ -327,13 +327,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void AppendObjectHashes(StringBuilder builder, int startingLength, IUhtPropertyMemberContext context)
-		{
-			// Disable for the immediate future since this causes an zero hash error
-			//builder.AppendObjectHash(startingLength, this, context, SignatureDelegate);
-		}
-
-		/// <inheritdoc/>
 		public override bool SanitizeDefaultValue(IUhtTokenReader defaultValueReader, StringBuilder innerDefaultValue)
 		{
 			return false;

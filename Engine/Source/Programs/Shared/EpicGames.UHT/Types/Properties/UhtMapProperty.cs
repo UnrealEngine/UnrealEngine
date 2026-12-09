@@ -131,11 +131,11 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override IEnumerable<UhtType> EnumerateReferencedTypes()
 		{
-			foreach (UhtType type in ValueProperty.EnumerateReferencedTypes())
+			foreach (UhtType type in KeyProperty.EnumerateReferencedTypes())
 			{
 				yield return type;
 			}
-			foreach (UhtType type in KeyProperty.EnumerateReferencedTypes())
+			foreach (UhtType type in ValueProperty.EnumerateReferencedTypes())
 			{
 				yield return type;
 			}
@@ -190,13 +190,6 @@ namespace EpicGames.UHT.Types
 			builder.Append($"(int32)sizeof({ValueProperty.TypeText.Generic}), ");
 			builder.Append($"(int16)alignof({ValueProperty.TypeText.Generic}), ");
 			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override void AppendObjectHashes(StringBuilder builder, int startingLength, IUhtPropertyMemberContext context)
-		{
-			KeyProperty.AppendObjectHashes(builder, startingLength, context);
-			ValueProperty.AppendObjectHashes(builder, startingLength, context);
 		}
 
 		/// <inheritdoc/>
