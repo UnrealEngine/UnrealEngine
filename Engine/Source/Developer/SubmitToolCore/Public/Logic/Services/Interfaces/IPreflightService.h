@@ -4,6 +4,7 @@
 
 #include "Logic/Services/Interfaces/ISubmitToolService.h"
 #include "Models/PreflightData.h"
+#include "Models/PresubmitHubPick.h"
 #include "Parameters/SubmitToolParameters.h"
 
 enum class EPreflightServiceState
@@ -11,8 +12,12 @@ enum class EPreflightServiceState
 	Idle,
 	WaitingForShelf,
 	StartPreflight,
+	WaitingForSuggestion,
 	Error,
 };
+
+/// InError is empty when Presubmit Hub answered.
+using FOnPresubmitHubSuggestions = TFunction<void(const TArray<FPresubmitHubPick>& InPicks, const FString& InError)>;
 
 class IPreflightService : public ISubmitToolService
 {
@@ -46,6 +51,14 @@ public:
 	// Horde's page for starting a preflight of the shelf with the template SubmitTool selects, which Start opens; empty
 	// when the CL has no shelved files or the preflight settings are missing.
 	virtual FString GetStartPreflightUrl() = 0;
+
+	// Presubmit Hub. Licensees have no hub, so the defaults leave the template regex route as the only one.
+	virtual bool IsPresubmitHubEnabled() const { return false; }
+	// Asks the hub which preflights the CL needs, best first. Answers once, possibly before returning.
+	virtual void SuggestPreflights(FOnPresubmitHubSuggestions InOnSuggestions) { InOnSuggestions({}, TEXT("Presubmit Hub is not configured.")); }
+	// Fetches the hub's first suggestion for the CL once, so GetStartPreflightUrl can point at it. For runs with no one to choose.
+	virtual void PrefetchSuggestedPreflight() {}
+	virtual bool IsSuggestionPending() const { return false; }
 
 	// Actions
 	virtual void RequestPreflight(const FString InTemplate = TEXT("")) = 0;

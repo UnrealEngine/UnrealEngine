@@ -23,6 +23,11 @@ public:
 		TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	~FPreflightService();
 
+	virtual bool IsPresubmitHubEnabled() const override;
+	virtual void SuggestPreflights(FOnPresubmitHubSuggestions InOnSuggestions) override;
+	virtual void PrefetchSuggestedPreflight() override;
+	virtual bool IsSuggestionPending() const override { return bSuggestionPending; }
+
 	virtual void RequestPreflight(const FString InTemplate = TEXT("")) override;
 	virtual void FetchPreflightInfo(bool bRequeue = false, const FString& InOAuthToken = TEXT("")) override;
 
@@ -50,6 +55,19 @@ private:
 	void Requeue();
 
 	void StartPreflight(const FString& InTemplate);
+	// Opens Horde's start page for InTemplateId, or for the template the ini selects when it is empty.
+	// InQueryParams replaces the ini's extra query string when it is not empty. InLaunchUrl, when not empty, is opened instead.
+	void StartConfiguredPreflight(const FString& InTemplateId, const FString& InQueryParams = FString(), const FString& InLaunchUrl = FString());
+	// Asks the hub, then lets the user pick among its suggestions. Falls back to StartConfiguredPreflight.
+	void StartHubPreflight();
+	// The absolute Horde link for a pick: the hub's own launchUrl made absolute.
+	FString MakeHubLaunchUrl(const FPresubmitHubPick& InPick) const;
+	// The pick to start, or null when the user declines every one.
+	const FPresubmitHubPick* ChoosePick(const TArray<FPresubmitHubPick>& InPicks) const;
+	// Runs InWork with a Horde token, or with an empty one when none can be had.
+	void WithHordeToken(TFunction<void(const FString&)> InWork);
+	// The CL the hub is asked about, empty when there is none to ask for.
+	FString GetHubCommitId() const;
 	// The start page's format arguments for InTemplateId, or for the selected template when it is empty.
 	TMap<FString, FStringFormatArg> GetStartPreflightFormat(const FString& InTemplateId);
 	FString GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead = false) const;
@@ -75,6 +93,10 @@ private:
 	// local data
 	bool bStopAskingTagUpdate = false;
 	bool bHordeInformationReady = false;
+	bool bSuggestionPending = false;
+	// The hub's first pick for SuggestedForCommit, when it gave one.
+	TOptional<FPresubmitHubPick> TopHubPick;
+	FString SuggestedForCommit;
 	FDateTime LastRequest = FDateTime::MinValue();
 	EPreflightServiceState State;
 	FTSTicker::FDelegateHandle TickHandle;

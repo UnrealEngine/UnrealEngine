@@ -18,11 +18,13 @@
 #include "Logic/Services/Interfaces/ISubmitToolExtensions.h"
 #include "Logic/Services/Interfaces/ITagService.h"
 #include "Logic/Services/Interfaces/ITelemetryService.h"
+#include "Logic/PresubmitHubClient.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "SubmitToolCoreUtils.h"
 #include "Utils/SubmitToolUtils.h"
+#include "View/Widgets/PresubmitHubPicker.h"
 
 namespace
 {
@@ -72,6 +74,11 @@ bool FPreflightService::Tick(float DeltaTime)
 		case EPreflightServiceState::WaitingForShelf:
 			// Advanced to StartPreflight by the EnsureShelfIsCurrent continuation registered in
 			// RequestPreflight (delivered on the game thread), so there is nothing to poll for here.
+			break;
+
+		//////////////////////////////////////////////////
+		case EPreflightServiceState::WaitingForSuggestion:
+			// Left by the SuggestPreflights continuation in StartHubPreflight.
 			break;
 
 		//////////////////////////////////////////////////
@@ -544,6 +551,12 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 
 FString FPreflightService::GetStartPreflightUrl()
 {
+	if (TopHubPick.IsSet() && SuggestedForCommit == GetHubCommitId() && !TopHubPick->LaunchUrl.IsEmpty()
+		&& !ServiceProvider.Pin()->GetService<IChangelistService>()->GetShelvedFilesInCL().IsEmpty())
+	{
+		return MakeHubLaunchUrl(TopHubPick.GetValue());
+	}
+
 	return ServiceProvider.Pin()->GetService<IChangelistService>()->GetShelvedFilesInCL().IsEmpty() ? FString() : FString::Format(*Definition.StartPreflightURLFormat, GetStartPreflightFormat(FString()));
 }
 
@@ -580,8 +593,25 @@ void FPreflightService::StartPreflight(const FString& InTemplateId)
 		return;
 	}
 
+	// A template the caller named is not the hub's to change.
+	if (InTemplateId.IsEmpty() && IsPresubmitHubEnabled())
+	{
+		StartHubPreflight();
+		return;
+	}
+
+	StartConfiguredPreflight(InTemplateId);
+}
+
+void FPreflightService::StartConfiguredPreflight(const FString& InTemplateId, const FString& InQueryParams, const FString& InLaunchUrl)
+{
 	TMap<FString, FStringFormatArg> FormatMap = GetStartPreflightFormat(InTemplateId);
-	FString StartPreflightUrl = FString::Format(*Definition.StartPreflightURLFormat, FormatMap);
+	if (!InQueryParams.IsEmpty())
+	{
+		FormatMap.Add(TEXT("QueryParams"), InQueryParams);
+	}
+
+	const FString StartPreflightUrl = InLaunchUrl.IsEmpty() ? FString::Format(*Definition.StartPreflightURLFormat, FormatMap) : InLaunchUrl;
 
 	// If for some reason, our preflight settings are missing, this will be empty, let's not popup a browser with nothing in it
 	if(!StartPreflightUrl.IsEmpty())
@@ -610,6 +640,165 @@ void FPreflightService::StartPreflight(const FString& InTemplateId)
 		LastErrorMessage = TEXT("Missing INI preflight settings");
 		State = EPreflightServiceState::Error;
 	}
+}
+
+bool FPreflightService::IsPresubmitHubEnabled() const
+{
+	return !Definition.PresubmitHubSuggestURLFormat.IsEmpty() && !Definition.HordeServerAddress.IsEmpty();
+}
+
+FString FPreflightService::GetHubCommitId() const
+{
+	const FString CommitId = ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID();
+	return CommitId == TEXT("default") ? FString() : CommitId;
+}
+
+void FPreflightService::WithHordeToken(TFunction<void(const FString&)> InWork)
+{
+	const TSharedPtr<ICredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<ICredentialsService>();
+	if (!CredentialsService.IsValid() || !CredentialsService->IsOIDCTokenEnabled())
+	{
+		InWork(FString());
+	}
+	else if (CredentialsService->IsTokenReady())
+	{
+		InWork(CredentialsService->GetToken());
+	}
+	else
+	{
+		CredentialsService->QueueWorkForToken(MoveTemp(InWork));
+	}
+}
+
+void FPreflightService::SuggestPreflights(FOnPresubmitHubSuggestions InOnSuggestions)
+{
+	const FString CommitId = GetHubCommitId();
+	if (!IsPresubmitHubEnabled() || CommitId.IsEmpty())
+	{
+		InOnSuggestions({}, TEXT("Presubmit Hub is not configured, or the changelist has no number yet."));
+		return;
+	}
+
+	TMap<FString, FStringFormatArg> FormatMap = GetFormatParameters();
+	const FString Url = FString::Format(*Definition.PresubmitHubSuggestURLFormat, FormatMap);
+	WithHordeToken([Url, OnSuggestions = MoveTemp(InOnSuggestions)](const FString& InToken)
+		{
+			if (InToken.IsEmpty())
+			{
+				OnSuggestions({}, TEXT("There is no Horde token to call Presubmit Hub with."));
+				return;
+			}
+
+			FPresubmitHubClient::Suggest(Url, InToken, OnSuggestions);
+		});
+}
+
+FString FPreflightService::MakeHubLaunchUrl(const FPresubmitHubPick& InPick) const
+{
+	// The hub's own link carries the template and options it chose, so it is opened as given.
+	if (InPick.LaunchUrl.StartsWith(TEXT("/")))
+	{
+		return Definition.HordeServerAddress.LeftChop(Definition.HordeServerAddress.EndsWith(TEXT("/")) ? 1 : 0) + InPick.LaunchUrl;
+	}
+
+	return InPick.LaunchUrl;
+}
+
+void FPreflightService::PrefetchSuggestedPreflight()
+{
+	const FString CommitId = GetHubCommitId();
+	if (bSuggestionPending || CommitId.IsEmpty() || SuggestedForCommit == CommitId || !IsPresubmitHubEnabled())
+	{
+		return;
+	}
+
+	bSuggestionPending = true;
+	SuggestedForCommit = CommitId;
+	TopHubPick.Reset();
+
+	SuggestPreflights([this](const TArray<FPresubmitHubPick>& InPicks, const FString& InError)
+		{
+			bSuggestionPending = false;
+			if (InError.IsEmpty())
+			{
+				TopHubPick = InPicks[0];
+			}
+			else
+			{
+				UE_LOGF(LogSubmitTool, Warning, "Preflight: %ls The start link uses the configured templates instead.", *InError);
+			}
+		});
+}
+
+void FPreflightService::StartHubPreflight()
+{
+	State = EPreflightServiceState::WaitingForSuggestion;
+	SuggestPreflights([this](const TArray<FPresubmitHubPick>& InPicks, const FString& InError)
+		{
+			// One event per start; the hub keeps its own telemetry on what it suggested
+			const auto SendOutcome = [this, &InPicks](const TCHAR* InOutcome, const FPresubmitHubPick* InChosen)
+			{
+				if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider.Pin()->GetService<ITelemetryService>())
+				{
+					TelemetryService->CustomEvent(TEXT("SubmitTool.PreflightHubSuggestion"), MakeAnalyticsEventAttributeArray(
+						TEXT("Outcome"), FString(InOutcome),
+						TEXT("PickCount"), InPicks.Num(),
+						TEXT("Template"), InChosen != nullptr ? InChosen->Template : FString(),
+						TEXT("ChosenRank"), InChosen != nullptr ? InChosen->Rank : 0,
+						TEXT("Source"), InChosen != nullptr ? InChosen->Source : FString(),
+						TEXT("Stream"), StreamName
+					));
+				}
+			};
+
+			if (!InError.IsEmpty())
+			{
+				UE_LOGF(LogSubmitTool, Warning, "Preflight: %ls Using the configured templates instead.", *InError);
+				SendOutcome(TEXT("Fallback"), nullptr);
+				StartConfiguredPreflight(FString());
+				return;
+			}
+
+			const FPresubmitHubPick* Chosen = ChoosePick(InPicks);
+			if (Chosen == nullptr)
+			{
+				UE_LOGF(LogSubmitTool, Log, "Preflight: No suggested preflight was chosen, nothing was started.");
+				SendOutcome(TEXT("Cancelled"), nullptr);
+				State = EPreflightServiceState::Idle;
+				return;
+			}
+
+			SendOutcome(TEXT("Chosen"), Chosen);
+
+			StartConfiguredPreflight(Chosen->Template, FPresubmitHubClient::MakeQueryParams(*Chosen), MakeHubLaunchUrl(*Chosen));
+		});
+}
+
+const FPresubmitHubPick* FPreflightService::ChoosePick(const TArray<FPresubmitHubPick>& InPicks) const
+{
+	constexpr int32 MaxPicks = 3;
+	const int32 PickCount = FMath::Min(InPicks.Num(), MaxPicks);
+
+	// Without a window nobody can choose, so the best suggestion stands.
+	if (!FSlateApplication::IsInitialized())
+	{
+		return &InPicks[0];
+	}
+
+	if (ModelInterface->GetMainTab().IsValid() && ModelInterface->GetMainTab().Pin()->GetParentWindow().IsValid())
+	{
+		ModelInterface->GetMainTab().Pin()->GetParentWindow()->DrawAttention(FWindowDrawAttentionParameters());
+	}
+
+	const TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
+	FPresubmitHubPicker::FHeader Header;
+	Header.Title = FString::Printf(TEXT("%ls %ls"), *ChangelistService->GetUserFacingIdLabel().ToString(), *ChangelistService->GetUserFacingId());
+	Header.Stream = StreamName;
+	Header.Description = ChangelistService->GetCLDescription();
+	Header.ShelvedFileCount = ChangelistService->GetShelvedFilesInCL().Num();
+	const TSharedPtr<SDockTab> MainTab = ModelInterface->GetMainTab().Pin();
+	const int32 ChosenIndex = FPresubmitHubPicker::ShowModal(Header, TArray<FPresubmitHubPick>(InPicks.GetData(), PickCount), MainTab.IsValid() ? MainTab->GetParentWindow() : TSharedPtr<SWindow>());
+	return ChosenIndex != INDEX_NONE ? &InPicks[ChosenIndex] : nullptr;
 }
 
 TArray<const FPreflightData*> FPreflightService::GetTaggedPreflights() const

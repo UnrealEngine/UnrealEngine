@@ -91,7 +91,6 @@ protected:
 	/// When -wait-for-preflight stops waiting; set the first time NeedsPreflightStarted holds.
 	mutable TOptional<double> PreflightWaitDeadline;
 	mutable bool bFetchedAtDeadline = false;
-
 	/// Set when GetOperatorBlockReason reports a Horde error, so the failure it leads to is reported as no result.
 	mutable bool bBlockedOnHordeError = false;
 };

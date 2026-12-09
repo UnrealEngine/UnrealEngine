@@ -564,6 +564,11 @@ struct FHordeParameters
 	float FetchPreflightEachSecondsWhenInProgress = 90;
 	UPROPERTY()
 	FString DefaultPreflightTemplate;
+
+	// Empty turns the suggestion route off, and templates come from Definitions alone.
+	UPROPERTY()
+	FString PresubmitHubSuggestURLFormat;
+
 	UPROPERTY()
 	TArray<FPreflightTemplateDefinition> Definitions;
 	UPROPERTY()

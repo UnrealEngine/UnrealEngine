@@ -93,6 +93,20 @@ bool FPreflightValidator::NeedsPreflightStarted() const
 
 bool FPreflightValidator::IsWaitingForPreflightStart() const
 {
+	if(IsHeadless() && NeedsPreflightStarted())
+	{
+		// The operator is pointed at the hub's first suggestion, so it is fetched before asking.
+		const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+		if(PreflightService.IsValid())
+		{
+			PreflightService->PrefetchSuggestedPreflight();
+			if(PreflightService->IsSuggestionPending())
+			{
+				return true;
+			}
+		}
+	}
+
 	const double WaitSeconds = IsHeadless() ? GetWaitForPreflightSeconds() : 0.0;
 	if(WaitSeconds <= 0.0 || !NeedsPreflightStarted())
 	{
@@ -240,6 +254,12 @@ FString FPreflightValidator::GetQueuedStatusDetail() const
 
 	if(IsWaitingForPreflightStart())
 	{
+		// Without a deadline the wait is for the hub's suggestion
+		if(!PreflightWaitDeadline.IsSet())
+		{
+			return FString(TEXT("Waiting for a preflight suggestion"));
+		}
+
 		return FString::Printf(TEXT("Waiting for a preflight to be started (%.0f min left)"), (PreflightWaitDeadline.GetValue() - GetNowSeconds()) / 60.0);
 	}
 
