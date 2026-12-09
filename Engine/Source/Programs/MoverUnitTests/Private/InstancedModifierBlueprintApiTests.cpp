@@ -9,6 +9,7 @@
 #include "MoverTestBackendLiaison.h"
 #include "MoverTestBlueprintModifiers.h"
 #include "MoverTestInstancedModifiers.h"
+#include "MoverTestLayeredMoves.h"
 #include "MoverTestObject.h"
 #include "UObject/Script.h"
 #include "UObject/UObjectGlobals.h"
@@ -249,4 +250,22 @@ TEST_CASE("Mover::InstancedModifierBlueprintApi::InvalidRequestsReturnInvalidHan
 	UMoverComponent* ComponentWithoutSimulation = NewObject<UMoverComponent>(GetTransientPackage());
 	CHECK_FALSE(ComponentWithoutSimulation->K2_QueueInstancedMovementModifier(UTestVelocityModifier::StaticClass()).IsValid());
 	ComponentWithoutSimulation->MarkAsGarbage();
+}
+
+TEST_CASE("Mover::BlueprintApi::RegisterMoveRejectsAbstractLogic", "[Mover][LayeredMove][Blueprint]")
+{
+	FBlueprintApiTestFixture Fixture;
+	REQUIRE(Fixture.Simulation != nullptr);
+
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Fatal);
+
+		// NewObject asserts on an abstract class, so reaching the check below means the guard rejected it.
+		Fixture.Component->K2_RegisterMove(ULayeredMoveLogic::StaticClass());
+	}
+
+	CHECK_FALSE(Fixture.Simulation->IsMoveLogicClassRegistered(ULayeredMoveLogic::StaticClass()));
+
+	Fixture.Component->K2_RegisterMove(UTestLayeredMoveLogic::StaticClass());
+	CHECK(Fixture.Simulation->IsMoveLogicClassRegistered(UTestLayeredMoveLogic::StaticClass()));
 }

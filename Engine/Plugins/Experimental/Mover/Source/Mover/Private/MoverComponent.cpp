@@ -1842,6 +1842,16 @@ void UMoverComponent::K2_RegisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass)
 		return;
 	}
 
+	// NewObject can't create these: abstract classes assert, and deprecated or replaced (stale Blueprint) classes mustn't be used.
+	if (MoveClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		UE_LOGF(LogMover, Error, "%ls: layered move logic %ls is abstract or out of date and can't be registered.",
+			*GetNameSafe(GetOwner()),
+			*MoveClass->GetName());
+
+		return;
+	}
+
 	const bool bIsAlreadyRegistered = Simulation ? Simulation->IsMoveLogicClassRegistered(MoveClass) : IsMoveAwaitingSimulation(MoveClass);
 	if (bIsAlreadyRegistered)
 	{

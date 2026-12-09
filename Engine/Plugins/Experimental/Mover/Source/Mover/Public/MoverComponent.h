@@ -259,7 +259,7 @@ public:
 
 	/** Registers layered move logic */
 	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Register Move")
-	void K2_RegisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass);
+	void K2_RegisterMove(UPARAM(meta = (AllowAbstract = "false")) TSubclassOf<ULayeredMoveLogic> MoveClass);
 
 	/** Registers an array of layered move logic classes */
 	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Register Moves")
