@@ -10,12 +10,15 @@
 #include "HAL/UnrealMemory.h"
 #include "Hash/xxhash.h"
 #include "IO/IoHash.h"
+#include "Interfaces/IPluginManager.h"
+#include "Interfaces/IProjectManager.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/Compression.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CommandLine.h"
 #include "Misc/CString.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
@@ -25,6 +28,8 @@
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleManifest.h"
+#include "ModuleDescriptor.h"
+#include "ProjectDescriptor.h"
 #include "Misc/App.h"
 #if UE_SHADER_COMPILE_WORKER_UTIL_READS_TARGET_RECEIPT
 #include "TargetReceipt.h"
@@ -35,6 +40,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/NameAsStringProxyArchive.h"
 #include "ShaderBuildSchema.h"
+#include "ShaderCompileWorkerPaths.h"
 #include "ShaderDiagnostics.h"
 
 static TAutoConsoleVariable<bool> CVarShadersPropagateLocalWorkerOOMs(
@@ -935,12 +941,12 @@ const TCHAR* DebugWorkerOutputFileName = TEXT("DebugCompile.out");
 const TCHAR* DebugCompileArgsFileName = TEXT("DebugCompileArgs.txt");
 const TCHAR* DebugCompileBatchFileName = TEXT("ExecuteDebugCompile.bat");
 
-static bool FindShaderCompileWorkerExecutableInLaunchDir(const FString& ExecutableName, FString& OutFilename)
+static bool FindShaderCompileWorkerExecutableInLaunchDir(const FString& LaunchDir, const FString& ExecutableName, FString& OutFilename)
 {
-	FString LocalShaderCompileWorkerName = FPaths::Combine(FPaths::LaunchDir(), ExecutableName);
+	FString LocalShaderCompileWorkerName = FPaths::Combine(LaunchDir, ExecutableName);
 	if (!IFileManager::Get().FileExists(*LocalShaderCompileWorkerName))
 	{
-		LocalShaderCompileWorkerName = FPaths::Combine(FPaths::LaunchDir(), TEXT("../../../Engine/Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName);
+		LocalShaderCompileWorkerName = FPaths::Combine(LaunchDir, TEXT("../../../Engine/Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName);
 
 		if (!IFileManager::Get().FileExists(*LocalShaderCompileWorkerName))
 		{
@@ -952,7 +958,10 @@ static bool FindShaderCompileWorkerExecutableInLaunchDir(const FString& Executab
 	return true;
 }
 
-FString FShaderCompileWorkerUtil::GetWorkerExecutablePath()
+namespace UE::Shaders::Private
+{
+
+FWorkerExecutablePaths FindWorkerExecutablePaths(const FString& EngineDir, const FString& ProjectDir, const FString* LaunchDir)
 {
 #if PLATFORM_WINDOWS
 #if PLATFORM_WINDOWS_ARM64EC
@@ -966,31 +975,123 @@ FString FShaderCompileWorkerUtil::GetWorkerExecutablePath()
 	FString ExecutableName("ShaderCompileWorker");
 #endif
 
-	// first look for project-specific version
-	FString WorkerPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName);
-	if (!IFileManager::Get().FileExists(*WorkerPath))
-	{
-		// fallback to standard Engine location
-		WorkerPath = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName);
-	}
+	FWorkerExecutablePaths Paths;
 
-	// Optionally allow the shader worker path to use the launch directory, this allows the engine to use a locally built shader compile worker when running with the -basedir argument
-	bool bUseShaderCompilerFromLaunchDir = false;
-	if (GConfig->GetBool(TEXT("DevOptions.Shaders"), TEXT("bUseShaderCompilerFromLaunchDir"), bUseShaderCompilerFromLaunchDir, GEngineIni) && bUseShaderCompilerFromLaunchDir)
+	// The launch directory lets the engine use a locally built worker when running with the -basedir argument
+	if (LaunchDir)
 	{
 		FString LocalShaderCompileWorkerName;
-		if (FindShaderCompileWorkerExecutableInLaunchDir(ExecutableName, LocalShaderCompileWorkerName))
+		if (FindShaderCompileWorkerExecutableInLaunchDir(*LaunchDir, ExecutableName, LocalShaderCompileWorkerName))
 		{
-			WorkerPath = LocalShaderCompileWorkerName;
+			Paths.Default = FPaths::ConvertRelativePathToFull(LocalShaderCompileWorkerName);
+			return Paths;
 		}
-		else
+
+		UE_LOGF(LogShaders, Warning, "Using -UseShaderCompilerFromLaunchDir but could not find shader compile worker in LaunchDir - '%ls'.", **LaunchDir);
+	}
+
+	Paths.Default = FPaths::ConvertRelativePathToFull(FPaths::Combine(EngineDir, TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName));
+
+	FString ProjectWorkerPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(ProjectDir, TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), ExecutableName));
+	// Without a project the project directory is the engine's, and the worker in it is not a project's
+	if (ProjectWorkerPath != Paths.Default && IFileManager::Get().FileExists(*ProjectWorkerPath))
+	{
+		Paths.Project = MoveTemp(ProjectWorkerPath);
+	}
+
+	return Paths;
+}
+
+bool IsUnderDirectoryOutsideEngine(const FString& File, const FString& Directory, const FString& EngineDir)
+{
+	return FPaths::IsUnderDirectory(File, FPaths::ConvertRelativePathToFull(Directory))
+		&& !FPaths::IsUnderDirectory(File, FPaths::ConvertRelativePathToFull(EngineDir));
+}
+
+} // namespace UE::Shaders::Private
+
+// Whether this process runs native code from the project directory: its executable is in there, or the project or one of its
+// plugins has it load a module whose binary is in there. The modules don't have to be loaded yet, which lets this be answered
+// before the first shader compiles.
+static bool IsRunningProjectNativeCode()
+{
+	const FString ProjectDir = FPaths::ProjectDir();
+	const FString EngineDir = FPaths::EngineDir();
+
+	if (UE::Shaders::Private::IsUnderDirectoryOutsideEngine(FPlatformProcess::ExecutablePath(), ProjectDir, EngineDir))
+	{
+		return true;
+	}
+
+	const auto HasProjectModule = [&ProjectDir, &EngineDir](const TArray<FModuleDescriptor>& Modules)
+	{
+		for (const FModuleDescriptor& Module : Modules)
 		{
-			UE_LOGF(LogShaders, Warning, "Using bUseShaderCompilerFromLaunchDir but could not find shader compile worker in LaunchDir - '%ls'.", *FPaths::LaunchDir());
+			// The binary has to be there: a module which is only declared runs nothing. The module manager takes the file name
+			// from a manifest, which a project can write without having the file.
+			FString ModuleFile;
+			if (Module.IsLoadedInCurrentConfiguration()
+				&& FModuleManager::Get().ModuleExists(*Module.Name.ToString(), &ModuleFile)
+				&& IFileManager::Get().FileExists(*ModuleFile)
+				&& UE::Shaders::Private::IsUnderDirectoryOutsideEngine(FPaths::ConvertRelativePathToFull(ModuleFile), ProjectDir, EngineDir))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	const FProjectDescriptor* Project = IProjectManager::Get().GetCurrentProject();
+	if (Project && HasProjectModule(Project->Modules))
+	{
+		return true;
+	}
+
+	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
+	{
+		if (HasProjectModule(Plugin->GetDescriptor().Modules))
+		{
+			return true;
 		}
 	}
 
-	// Threads must use absolute paths on Windows in case the current directory is changed on another thread!
-	return FPaths::ConvertRelativePathToFull(WorkerPath);
+	return false;
+}
+
+FString FShaderCompileWorkerUtil::GetWorkerExecutablePath()
+{
+	using namespace UE::Shaders::Private;
+
+	// Chosen on first use and kept, so that every worker of a process is the same executable
+	static const FString WorkerPath = []
+	{
+		// The launch directory's worker can only be asked for on the command line. A config value would let a project ask for
+		// it too, and have the engine launch an executable from wherever the process was started. The switch has to be an
+		// argument of its own: FParse::Param also finds it inside a quoted argument, and the path of the project is one.
+		TArray<FString> Tokens;
+		TArray<FString> Switches;
+		FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
+		const bool bUseLaunchDir = Switches.Contains(TEXT("UseShaderCompilerFromLaunchDir"));
+
+		const FString LaunchDir = FPaths::LaunchDir();
+		FWorkerExecutablePaths Paths = FindWorkerExecutablePaths(FPaths::EngineDir(), FPaths::ProjectDir(), bUseLaunchDir ? &LaunchDir : nullptr);
+		if (Paths.Project.IsEmpty())
+		{
+			return MoveTemp(Paths.Default);
+		}
+
+		// A project-specific worker replaces the engine's, but only in a process which runs native code from that project.
+		// A project without code of its own never does, so it can't have the engine launch an executable it brought along.
+		if (!IsRunningProjectNativeCode())
+		{
+			UE_LOGF(LogShaders, Warning, "Not using the project's ShaderCompileWorker '%ls': this process runs no native code from the project directory.", *Paths.Project);
+			return MoveTemp(Paths.Default);
+		}
+
+		return MoveTemp(Paths.Project);
+	}();
+
+	return WorkerPath;
 }
 
 /**

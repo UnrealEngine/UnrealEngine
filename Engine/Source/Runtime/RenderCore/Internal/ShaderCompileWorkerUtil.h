@@ -257,8 +257,12 @@ public:
 	RENDERCORE_API static FSCWErrorCode::ECode ReadTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& OutputFile, FShaderCompileWorkerDiagnostics* OutWorkerDiagnostics, EReadTasksFlags Flags = EReadTasksFlags::None);
 
 	/**
-	 * Absolute path of the ShaderCompileWorker executable to launch: the project-specific build if one exists, otherwise the
-	 * engine's, or the one in the launch directory when DevOptions.Shaders bUseShaderCompilerFromLaunchDir is set.
+	 * Absolute path of the ShaderCompileWorker executable to launch: the engine's, the project-specific build if one exists and
+	 * this process runs native code from the project directory, or the one in the launch directory when
+	 * -UseShaderCompilerFromLaunchDir is on the command line.
+	 *
+	 * The choice is made on the first call and kept for the process. That call reads the project's and the plugins' descriptors,
+	 * so it belongs on the game thread; FShaderCompileJobManager makes it when it is created.
 	 */
 	RENDERCORE_API static FString GetWorkerExecutablePath();
 

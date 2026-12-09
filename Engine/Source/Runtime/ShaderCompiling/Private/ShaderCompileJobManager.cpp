@@ -359,6 +359,13 @@ FShaderCompileJobManager::FShaderCompileJobManager() :
 	WorkersBusyTime = 0;
 
 	ShaderCompileWorkerName = FShaderCompileWorkerUtil::GetWorkerExecutablePath();
+	UE_LOGF(LogShaderCompilers, Log, "Launching shader compile workers from '%ls'.", *ShaderCompileWorkerName);
+
+	bool bLaunchDirAskedForByConfig = false;
+	if (GConfig->GetBool(TEXT("DevOptions.Shaders"), TEXT("bUseShaderCompilerFromLaunchDir"), bLaunchDirAskedForByConfig, GEngineIni) && bLaunchDirAskedForByConfig)
+	{
+		UE_LOGF(LogShaderCompilers, Display, "[DevOptions.Shaders] bUseShaderCompilerFromLaunchDir is ignored. Pass -UseShaderCompilerFromLaunchDir on the command line to use the ShaderCompileWorker in the launch directory.");
+	}
 
 	// Read values from the engine ini
 	verify(GConfig->GetBool( TEXT("DevOptions.Shaders"), TEXT("bAllowCompilingThroughWorkers"), bAllowCompilingThroughWorkers, GEngineIni ));
