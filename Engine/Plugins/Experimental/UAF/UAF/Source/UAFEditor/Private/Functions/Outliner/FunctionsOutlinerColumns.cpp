@@ -264,6 +264,7 @@ const TSharedRef<SWidget> FFunctionsOutlinerGuidColumn::ConstructRowWidget(FScen
 		[
 			SNew(STextBlock)
 			.Text(FText::FromString(Guid.IsValid() ? Guid.ToString() : TEXT("(invalid)")))
+			.ToolTipText(LOCTEXT("GuidTooltip", "Stable variant GUID identifying this function across renames"))
 			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 			.IsEnabled(Guid.IsValid())
 		];

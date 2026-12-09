@@ -38,6 +38,8 @@ struct FOutlinerAssetItem : FOutlinerItem
 	virtual FString GetPackageName() const override;
 	// End ISceneOutlinerTreeItem overrides
 
+	virtual FText GetToolTipText() const override;
+
 	// Renames the item to the specified name
 	virtual void Rename(const FText& InNewName) const override;
 

@@ -54,6 +54,7 @@ void SOutlinerEntryLabel::Construct(const FArguments& InArgs, FOutlinerEntryItem
 	ChildSlot
 	[
 		SNew(SHorizontalBox)
+		.ToolTipText(this, &SOutlinerEntryLabel::GetToolTipText)
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
@@ -122,6 +123,15 @@ FText SOutlinerEntryLabel::GetDisplayText() const
 		return FText::FromString(Item->GetDisplayString());
 	}
 	return FText();
+}
+
+FText SOutlinerEntryLabel::GetToolTipText() const
+{
+	if (const TSharedPtr<FOutlinerEntryItem> Item = TreeItem.Pin())
+	{
+		return Item->GetToolTipText();
+	}
+	return FText::GetEmpty();
 }
 
 void SOutlinerEntryLabel::OnTextCommited(const FText& InLabel, ETextCommit::Type InCommitInfo) const

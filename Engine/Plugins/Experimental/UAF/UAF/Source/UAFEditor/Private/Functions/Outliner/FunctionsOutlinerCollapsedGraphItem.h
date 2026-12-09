@@ -40,6 +40,7 @@ struct FFunctionsOutlinerCollapsedGraphItem : FOutlinerAccessSpecifierItem
 	virtual void GetItemIconAndColor(const FSlateBrush*& OutBrush, FSlateColor& OutColor) const override;
 	virtual void Rename(const FText& InNewName) const override;
 	virtual bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const override;
+	virtual FText GetToolTipText() const override;
 
 	TWeakObjectPtr<URigVMCollapseNode> WeakCollapseNode;
 	TWeakObjectPtr<URigVMLibraryNode> WeakOwningNode;

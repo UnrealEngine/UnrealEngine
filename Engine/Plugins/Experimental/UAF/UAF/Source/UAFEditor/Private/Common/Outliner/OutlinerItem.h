@@ -29,6 +29,7 @@ struct FOutlinerItem : ISceneOutlinerTreeItem
 	// Validates the new item name
 	virtual bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const { return false; }
 	virtual UPackage* GetPackage() const;
+	virtual FText GetToolTipText() const { return FText::GetEmpty(); }
 
 	TWeakObjectPtr<UUAFRigVMAsset> WeakOwner;
 	int32 SortValue = 0;

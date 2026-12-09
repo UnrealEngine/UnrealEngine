@@ -72,6 +72,7 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 				SAssignNew(TextBlock, SInlineEditableTextBlock)
 				.Font(FStyleFonts::Get().NormalBold)
 				.Text(this, &SOutlinerAssetLabel::GetDisplayText)
+				.ToolTipText(this, &SOutlinerAssetLabel::GetToolTipText)
 				.HighlightText(SceneOutliner.GetFilterHighlightText())
 				.ColorAndOpacity(this, &SOutlinerAssetLabel::GetForegroundColor)
 				.OnTextCommitted(this, &SOutlinerAssetLabel::OnTextCommited)
@@ -369,6 +370,15 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 		return FText();
 	}
 
+	FText GetToolTipText() const
+	{
+		if (const TSharedPtr<FOutlinerAssetItem> Item = TreeItem.Pin())
+		{
+			return Item->GetToolTipText();
+		}
+		return FText::GetEmpty();
+	}
+
 	const FSlateBrush* GetAssetIcon() const
 	{
 		if (const TSharedPtr<FOutlinerAssetItem> Item = TreeItem.Pin())
@@ -447,6 +457,11 @@ FSceneOutlinerTreeItemID FOutlinerAssetItem::GetID() const
 FString FOutlinerAssetItem::GetDisplayString() const
 {
 	return SoftAsset.GetAssetName();
+}
+
+FText FOutlinerAssetItem::GetToolTipText() const
+{
+	return FText::FromString(SoftAsset.ToSoftObjectPath().GetAssetPathString());
 }
 
 TSharedRef<SWidget> FOutlinerAssetItem::GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)

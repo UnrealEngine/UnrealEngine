@@ -46,6 +46,27 @@ FString FFunctionsOutlinerCollapsedGraphItem::GetDisplayString() const
 	return FString();
 }
 
+FText FFunctionsOutlinerCollapsedGraphItem::GetToolTipText() const
+{
+	if (const URigVMCollapseNode* Node = WeakCollapseNode.Get())
+	{
+		const FText NameText = FText::FromString(Node->GetName());
+		const URigVMLibraryNode* OwningNode = WeakOwningNode.Get();
+		const FText GraphText = OwningNode
+			? FText::Format(LOCTEXT("CollapsedGraphInFunctionTooltipFormat", "Collapsed graph '{0}' in function '{1}'"), NameText, FText::FromString(OwningNode->GetName()))
+			: FText::Format(LOCTEXT("CollapsedGraphTooltipFormat", "Collapsed graph '{0}'"), NameText);
+
+		const FString Description = Node->GetNodeDescription();
+		if (Description.IsEmpty())
+		{
+			return GraphText;
+		}
+		return FText::Format(LOCTEXT("CollapsedGraphWithDescriptionTooltipFormat", "{0}\n{1}"), GraphText, FText::FromString(Description));
+	}
+
+	return FText::GetEmpty();
+}
+
 FString FFunctionsOutlinerCollapsedGraphItem::GetPackageName() const
 {
 	if (URigVMCollapseNode* Node = WeakCollapseNode.Get())
