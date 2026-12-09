@@ -313,26 +313,7 @@ namespace AutomationTool.Tasks
 				metadata.Add("description", _parameters.Description);
 			}
 
-			// Add keys for the job that's executing
-			string? stepId = null;
-			string? jobId = HordeEnvVars.JobId;
-			if (!String.IsNullOrEmpty(jobId))
-			{
-				metadata.Add("job", jobId);
-
-				stepId = HordeEnvVars.StepId;
-				if (!String.IsNullOrEmpty(stepId))
-				{
-					metadata.Add("step", stepId);
-				}
-			}
-
-			string? hordeUrl = HordeEnvVars.HordeUrl?.ToString();
-			// if we are running in horde and have the required environment variables we append a link back to the horde job into metadata
-			if (!String.IsNullOrEmpty(hordeUrl) && !String.IsNullOrEmpty(jobId) && !String.IsNullOrEmpty(stepId))
-			{
-				metadata.Add("buildurl", $"{hordeUrl}job/{jobId}?step={stepId}");
-			}
+			AddHordeJobMetadata(metadata);
 
 			if (!String.IsNullOrEmpty(_parameters.BuildGroup))
 			{
@@ -350,23 +331,7 @@ namespace AutomationTool.Tasks
 			}
 			
 			// Figure out the current change and stream id
-			StreamId hordeStreamId;
-			if (!String.IsNullOrEmpty(_parameters.StreamId))
-			{
-				hordeStreamId = new StreamId(_parameters.StreamId);
-			}
-			else
-			{
-				string? streamIdEnvVar = HordeEnvVars.StreamId;
-				if (!String.IsNullOrEmpty(streamIdEnvVar))
-				{
-					hordeStreamId = new StreamId(streamIdEnvVar);
-				}
-				else
-				{
-					throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
-				}
-			}
+			StreamId hordeStreamId = GetHordeStreamId();
 			string bucketStream = ICloudStorage.GetBucketStream(_parameters.StreamId, CloudArtifactRetrieveUtils.GetDepotBranch(job.OwnerCommand?.ParseParamValue("Branch")));
 			metadata.Add("stream", bucketStream);
 			
@@ -757,6 +722,44 @@ namespace AutomationTool.Tasks
 				{
 					Logger.LogWarning(ex, "Exception registering Horde artifact: {Message}", ex.Message);
 				}
+			}
+		}
+
+		StreamId GetHordeStreamId()
+		{
+			if (!String.IsNullOrEmpty(_parameters.StreamId))
+			{
+				return new StreamId(_parameters.StreamId);
+			}
+
+			string? streamIdEnvVar = HordeEnvVars.StreamId;
+			if (String.IsNullOrEmpty(streamIdEnvVar))
+			{
+				throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
+			}
+			return new StreamId(streamIdEnvVar);
+		}
+
+		static void AddHordeJobMetadata(Dictionary<string, object> metadata)
+		{
+			string? stepId = null;
+			string? jobId = HordeEnvVars.JobId;
+			if (!String.IsNullOrEmpty(jobId))
+			{
+				metadata.Add("job", jobId);
+
+				stepId = HordeEnvVars.StepId;
+				if (!String.IsNullOrEmpty(stepId))
+				{
+					metadata.Add("step", stepId);
+				}
+			}
+
+			string? hordeUrl = HordeEnvVars.HordeUrl?.ToString();
+			// if we are running in horde and have the required environment variables we append a link back to the horde job into metadata
+			if (!String.IsNullOrEmpty(hordeUrl) && !String.IsNullOrEmpty(jobId) && !String.IsNullOrEmpty(stepId))
+			{
+				metadata.Add("buildurl", $"{hordeUrl}job/{jobId}?step={stepId}");
 			}
 		}
 
