@@ -274,6 +274,55 @@ static void UpdateAssetRegistry(const TArray<FLoreSourceControlState>& InStates)
 				}
 			}
 
+			// Rescanning deleted files keeps their folders cached, so collect those folders that are gone from disk, up to the mount point.
+			TSet<FString> PackagePathsDeleted;
+			if (FilenamesDeleted.Num() > 0)
+			{
+				// Collect directories.
+				TSet<FString> DirectoriesDeleted;
+				if (FilenamesDeleted.Num() > 0)
+				{
+					for (const FString& FilenameDeleted : FilenamesDeleted)
+					{
+						DirectoriesDeleted.Add(FPaths::GetPath(FilenameDeleted));
+					}
+				}
+
+				// Walk directory chain upwards, collecting paths that are gone.
+				for (const FString& DirectoryDeleted : DirectoriesDeleted)
+				{
+					FString Directory = DirectoryDeleted;
+					while (!FPaths::DirectoryExists(Directory))
+					{
+						// The trailing slash converts the last segment as a directory, rather than as a filename with an extension to strip.
+						FString PackagePath;
+						if (!FPackageName::TryConvertFilenameToLongPackageName(Directory / TEXT(""), PackagePath))
+						{
+							break;
+						}
+
+						// A mount point such as '/Game' has no parent path, and is never removed.
+						PackagePath.RemoveFromEnd(TEXT("/"));
+						if (FPackageName::GetLongPackagePathView(PackagePath).IsEmpty())
+						{
+							break;
+						}
+
+						// The parent paths of a path already collected were collected along with it.
+						if (PackagePathsDeleted.Contains(PackagePath))
+						{
+							break;
+						}
+
+						// A deleted directory was found - store its package path.
+						PackagePathsDeleted.Add(MoveTemp(PackagePath));
+
+						// Iterate.
+						Directory = FPaths::GetPath(Directory);
+					}
+				}
+			}
+
 			if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
 			{
 				if (FilenamesDeleted.Num() > 0)
@@ -283,6 +332,13 @@ static void UpdateAssetRegistry(const TArray<FLoreSourceControlState>& InStates)
 				if (FilenamesOther.Num() > 0)
 				{
 					AssetRegistryModule->Get().ScanModifiedAssetFiles(FilenamesOther);
+				}
+				if (PackagePathsDeleted.Num() > 0)
+				{
+					for (const FString& PackagePath : PackagePathsDeleted)
+					{
+						AssetRegistryModule->Get().RemovePath(PackagePath);
+					}
 				}
 			}
 		}
