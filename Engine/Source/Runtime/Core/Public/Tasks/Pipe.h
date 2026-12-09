@@ -23,7 +23,8 @@ namespace UE::Tasks
 	// dedicated threads.
 	// Execution order is FIFO for tasks that don't have prerequisites, i.e. it's the same as launching order. 
 	// Adding prerequisites to a pipe task can alter when the task is queued to the pipe, hence can change the execution order.
-	// A pipe must be alive until its last task is completed.
+	// A pipe must be alive until it is empty, which can be later than the completion of its last task.
+	// Call WaitUntilEmpty() before destroying the pipe.
 	// See `FTasksPipeTest` for tests and examples.
 	class FPipe
 	{
@@ -48,7 +49,7 @@ namespace UE::Tasks
 			return TaskCount.load(std::memory_order_relaxed) != 0;
 		}
 
-		// waits until the pipe is empty (its last task is executed)
+		// waits until the pipe is empty (no task remains in it)
 		// should be used only after no more tasks are launched in the pipe, e.g. preparing for the pipe destruction
 		CORE_API bool WaitUntilEmpty(FTimespan Timeout = FTimespan::MaxValue());
 
