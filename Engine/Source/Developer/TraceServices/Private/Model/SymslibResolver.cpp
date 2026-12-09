@@ -1040,6 +1040,7 @@ void FSymslibResolver::LoadModuleTracked(FModuleEntry* Entry, FStringView Overri
 	// Exhaust all the search paths
 	EModuleStatus Status = EModuleStatus::Failed;
 	TStringBuilder<128> StatusMessage;
+	TStringBuilder<128> VersionMismatchMessage;
 	for (const FString& SearchPath : SearchPaths)
 	{
 		if (CancelTasks.load())
@@ -1053,8 +1054,13 @@ void FSymslibResolver::LoadModuleTracked(FModuleEntry* Entry, FStringView Overri
 		{
 			break;
 		}
+		if (Status == EModuleStatus::VersionMismatch && VersionMismatchMessage.Len() == 0)
+		{
+			VersionMismatchMessage << StatusMessage.ToView();
+		}
 	}
 
+	FStringView FinalStatusMessage = StatusMessage.ToView();
 	if (Status == EModuleStatus::Loaded)
 	{
 		++ModulesLoaded;
@@ -1062,10 +1068,16 @@ void FSymslibResolver::LoadModuleTracked(FModuleEntry* Entry, FStringView Overri
 	else
 	{
 		++ModulesFailed;
+
+		if (VersionMismatchMessage.Len() > 0)
+		{
+			Status = EModuleStatus::VersionMismatch;
+			FinalStatusMessage = VersionMismatchMessage.ToView();
+		}
 	}
 
 	// Make the final status visible to the world
-	Module->StatusMessage = Session.StoreString(StatusMessage.ToView());
+	Module->StatusMessage = Session.StoreString(FinalStatusMessage);
 	Module->Status.store(Status);
 }
 
