@@ -25,6 +25,8 @@ FAutoConsoleVariableRef CVarVolumetricFogVoxelizationSlicesPerPass(
 	ECVF_ReadOnly
 	);
 
+extern int32 GVolumetricFog;
+
 int32 GVolumetricFogVoxelizationShowOnlyPassIndex = -1;
 FAutoConsoleVariableRef CVarVolumetricFogVoxelizationShowOnlyPassIndex(
 	TEXT("r.VolumetricFog.VoxelizationShowOnlyPassIndex"),
@@ -579,6 +581,15 @@ void FVoxelizeVolumeMeshProcessor::CollectPSOInitializers(
 		return;
 	}
 
+	// The mobile renderer only voxelizes with r.VolumetricFog and a full depth prepass or deferred shading without framebuffer fetch (bShouldRenderVolumetricFog
+	// in FMobileSceneRenderer::InitViews). Mobile platforms set r.VolumetricFog from device profile scalability, so a project without fog pays nothing.
+	if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Mobile
+		&& (!GVolumetricFog
+			|| (!MobileUsesFullDepthPrepass(ShaderPlatform) && !(IsMobileDeferredShadingEnabled(ShaderPlatform) && !MobileAllowFramebufferFetch(ShaderPlatform)))))
+	{
+		return;
+	}
+
 	const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(PreCacheParams);
 	ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
 	ERasterizerCullMode MeshCullMode = CM_None;
@@ -637,6 +648,7 @@ IPSOCollector* CreatePSOCollectorVoxelizeVolume(ERHIFeatureLevel::Type FeatureLe
 	return new FVoxelizeVolumeMeshProcessor(nullptr, FeatureLevel, nullptr, nullptr);
 }
 FRegisterPSOCollectorCreateFunction RegisterPSOCollectorVoxelizeVolume(&CreatePSOCollectorVoxelizeVolume, EShadingPath::Deferred, VoxelizeVolumePassName);
+FRegisterPSOCollectorCreateFunction RegisterMobilePSOCollectorVoxelizeVolume(&CreatePSOCollectorVoxelizeVolume, EShadingPath::Mobile, VoxelizeVolumePassName);
 
 void VoxelizeVolumePrimitive(FVoxelizeVolumeMeshProcessor& PassMeshProcessor,
 	const FViewInfo& View,
