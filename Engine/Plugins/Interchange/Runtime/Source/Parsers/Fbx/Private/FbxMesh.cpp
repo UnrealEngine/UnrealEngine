@@ -661,6 +661,8 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 		MaterialCount = MaterialNames.Num();
 	}
 
+	Mesh->RemoveBadPolygons();
+
 	// Must do this before triangulating the mesh due to an FBX bug in TriangulateMeshAdvance
 	int32 LayerSmoothingCount = Mesh->GetLayerCount(FbxLayerElement::eSmoothing);
 	if (LayerSmoothingCount == 0 && !GIsAutomationTesting)
@@ -683,7 +685,15 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 	{
 		//Since we want to avoid deleting the pointer, we set the bReplace to false
 		constexpr bool bReplace = false;
-		FbxNodeAttribute* TriangulatedNode = SDKGeometryConverter->Triangulate(Mesh, bReplace);
+		FbxNodeAttribute* TriangulatedNode = nullptr;
+		try
+		{
+			TriangulatedNode = SDKGeometryConverter->Triangulate(Mesh, bReplace);
+		}
+		catch (...)
+		{
+			TriangulatedNode = nullptr;
+		}
 
 		if (TriangulatedNode == nullptr || TriangulatedNode->GetAttributeType() != FbxNodeAttribute::eMesh)
 		{
