@@ -2912,123 +2912,45 @@ namespace UnrealBuildTool
 				}
 				compileTimer.End();
 
-				ConcurrentBag<UEBuildTarget> buildTargets = [];
-				ConcurrentDictionary<UEBuildTarget, ProjectFile> buildTargetToProjectFile = new();
-				ConcurrentDictionary<UEBuildTarget, string> buildTargetToCompileEnvironmentCacheKey = new();
-				using TelemetrySpan buildTargetsTimer = UbtTracer.StartActiveSpan("Creating Build Targets");
-				using (ProgressWriter progress = new("Creating Build Targets", true, logger))
-				{
-					int numTargets = supportedTargets.Count;
-					int numTasks = numTargets;
-					int tasksFinished = 0;
-
-					void CreateBuildTarget(ProjectFile targetProjectFile, ProjectTarget curTarget)
-					{
-						using TelemetrySpan _ = UbtTracer.StartActiveSpan(curTarget.Name);
-
-						List<string> newArguments = new(arguments.Length + 4);
-						if (curTarget.TargetRules!.Type != TargetType.Program)
-						{
-							newArguments.Add("-precompile");
-						}
-						newArguments.AddRange(arguments);
-
-						try
-						{
-							foreach (UnrealTargetPlatform intellisensePlatform in GetIntelliSensePlatforms().Where(x => curTarget.SupportedPlatforms.Contains(x)))
-							{
-								// Get the architecture from the target platform
-								UnrealArchitectures defaultArchitecture = UnrealArchitectureConfig.ForPlatform(intellisensePlatform).ActiveArchitectures(curTarget.UnrealProjectFilePath, curTarget.Name);
-
-								// Create the target descriptor
-								TargetDescriptor targetDesc = new(curTarget.UnrealProjectFilePath, curTarget.Name, intellisensePlatform, UnrealTargetConfiguration.Development, defaultArchitecture, new CommandLineArguments([.. newArguments]));
-								targetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
-								targetDesc.GenerationContext = GenerationContext;
-
-								// Create the target
-								UEBuildTarget target = UEBuildTarget.Create(targetDesc, true, false, UsePrecompiled, UnrealIntermediateEnvironment.GenerateProjectFiles, logger);
-								buildTargets.Add(target);
-								buildTargetToProjectFile.TryAdd(target, targetProjectFile);
-								string cacheKey = MakeGlobalCompileEnvironmentCacheKey(curTarget.UnrealProjectFilePath, curTarget.Name, intellisensePlatform, UnrealTargetConfiguration.Development, defaultArchitecture);
-								buildTargetToCompileEnvironmentCacheKey.TryAdd(target, cacheKey);
-							}
-						}
-						catch (Exception ex)
-						{
-							logger.LogWarning("Exception while creating build target for {Target}: {Ex}", curTarget.Name, ex.ToString());
-						}
-
-						progress.Write(Interlocked.Increment(ref tasksFinished), supportedTargets.Count);
-					}
-
-					Parallel2.ForEach(supportedTargets, item => CreateBuildTarget(item.Item1, item.Item2));
-				}
-				buildTargetsTimer.End();
-
 				string progressInfoText = OperatingSystem.IsWindows() ? "Binding IntelliSense data" : "Generating data for project indexing";
 				using TelemetrySpan intellisenseTimer = UbtTracer.StartActiveSpan(progressInfoText);
 				using (ProgressWriter progress = new(progressInfoText + "...", true, logger))
 				{
-					int tasksFinished = 0;
-					int totalTasks = buildTargets.Count;
-					if (ShouldGenerateIntelliSenseCompileEnvironments())
+					List<ProjectTargetRequest<IntelliSenseTargetModules>> requests = [];
+					int requestsFinished = 0;
+
+					void AddTarget(TargetModel model, IReadOnlyList<TargetModuleEnvironment> modules)
 					{
-						totalTasks += buildTargets.SelectMany(x => x.Binaries).SelectMany(x => x.Modules.OfType<UEBuildModuleCPP>()).Count();
+						AddTargetForIntellisense(model, modules, logger);
+						progress.Write(Interlocked.Increment(ref requestsFinished), requests.Count);
 					}
 
-					NullActionGraphBuilder builder = new(logger, _fileHashCache);
-
-					ConcurrentDictionary<ProjectFile, ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)>> toAdd = [];
-
-					void Gen(UEBuildTarget target)
+					ProjectGenerationContext generationContext = GenerationContext;
+					IReadOnlyDictionary<FileReference, ProjectFile>? moduleToProjectFile = ShouldGenerateIntelliSenseCompileEnvironments() ? ModuleToEditorProjectFileMap : null;
+					foreach ((ProjectFile projectFile, ProjectTarget target) in supportedTargets)
 					{
-						using TelemetrySpan _ = UbtTracer.StartActiveSpan(target.TargetName);
-						List<(UEBuildModuleCPP, CppCompileEnvironment)> modulesForTarget = [];
-
-						// If the project generator just cares about the result of UEBuildTarget.Create, skip generating the compile environments.
-						if (ShouldGenerateIntelliSenseCompileEnvironments() && buildTargetToProjectFile.TryGetValue(target, out ProjectFile? targetProjectFile))
+						try
 						{
-							// Generate a compile environment for each module in the binary, but read from cache if possible
-							CppCompileEnvironment globalCompileEnvironment;
-							if (!GlobalCompileEnvironmentCache.IsEmpty && buildTargetToCompileEnvironmentCacheKey.TryGetValue(target, out string? cacheKey) && GlobalCompileEnvironmentCache.TryGetValue(cacheKey, out CppCompileEnvironment? value))
+							foreach (UnrealTargetPlatform intellisensePlatform in GetIntelliSensePlatforms().Where(x => target.SupportedPlatforms.Contains(x)))
 							{
-								globalCompileEnvironment = value;
-							}
-							else
-							{
-								globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger, builder);
-							}
-
-							TargetModuleEnvironmentOptions moduleOptions = new((binary, module) => ModuleToEditorProjectFileMap.TryGetValue(module.RulesFile, out ProjectFile? projectFileForIDE) && projectFileForIDE == targetProjectFile, () => progress.Write(Interlocked.Increment(ref tasksFinished), totalTasks));
-							foreach (TargetModuleEnvironment moduleEnvironment in TargetCompileEnvironments.CreateModuleEnvironments(target, globalCompileEnvironment, builder, moduleOptions, logger))
-							{
-								toAdd.GetOrAdd(targetProjectFile, _ => []).Add((moduleEnvironment.Module, moduleEnvironment.CompileEnvironment));
-								modulesForTarget.Add((moduleEnvironment.Module, moduleEnvironment.CompileEnvironment));
+								requests.Add(IntelliSenseMergeConsumer.CreateRequest(projectFile, IntelliSenseMergeConsumer.CreateKey(target, intellisensePlatform, arguments, UsePrecompiled, generationContext), moduleToProjectFile, AddTarget));
 							}
 						}
-
-						AddTargetForIntellisense(target, modulesForTarget, logger);
-
-						progress.Write(Interlocked.Increment(ref tasksFinished), totalTasks);
+						catch (Exception ex)
+						{
+							logger.LogWarning("Exception while creating build target for {Target}: {Ex}", target.Name, ex.ToString());
+						}
 					}
 
-					Parallel2.ForEach(buildTargets, target =>
+					ProjectTargetPipeline pipeline = new(new CommandLineArguments(arguments), Environment.ProcessorCount)
 					{
-						Gen(target);
-					});
+						FindCachedGlobalEnvironment = key => !GlobalCompileEnvironmentCache.IsEmpty && GlobalCompileEnvironmentCache.TryGetValue(MakeGlobalCompileEnvironmentCacheKey(key.ProjectFile, key.TargetName, key.Platform, key.Configuration, key.Architectures), out CppCompileEnvironment? value) ? value : null,
+					};
+					IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> results = pipeline.Run(requests, new NullActionGraphBuilder(logger, _fileHashCache), null, logger);
+					progress.Write(requests.Count, requests.Count);
 
 					using TelemetrySpan _ = UbtTracer.StartActiveSpan("AddModules");
-					Parallel2.ForEach(toAdd, kv =>
-					{
-						// We have to sort this array because there are multiple .build.cs that shares same Source folder (WireInterface among others)
-						// And the source files end up under different module if this list is not sorted.
-						(UEBuildModuleCPP, CppCompileEnvironment)[] moduleAndEnv = [.. kv.Value];
-						Array.Sort(moduleAndEnv, static (a, b) => a.Item1.IntermediateDirectory.CompareTo(b.Item1.IntermediateDirectory));
-						foreach ((UEBuildModuleCPP module, CppCompileEnvironment compileEnv) in moduleAndEnv)
-						{
-							kv.Key.AddModuleForIntelliSense(module, compileEnv);
-						}
-					});
+					IntelliSenseMergeConsumer.Merge(results, logger);
 				}
 			}
 		}
@@ -3042,6 +2964,17 @@ namespace UnrealBuildTool
 		protected virtual void AddTargetForIntellisense(UEBuildTarget target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> modules, ILogger logger)
 		{
 
+		}
+
+		/// <summary>
+		/// Adds a target that the IntelliSense pass created, with the module environments of its project file
+		/// </summary>
+		/// <param name="model">The model of the created target</param>
+		/// <param name="modules">The module environments that map to the project file of the target, in binary then module order</param>
+		/// <param name="logger">Logger for output</param>
+		protected virtual void AddTargetForIntellisense(TargetModel model, IReadOnlyList<TargetModuleEnvironment> modules, ILogger logger)
+		{
+			AddTargetForIntellisense(model.Target, [.. modules.Select(x => (x.Module, x.CompileEnvironment))], logger);
 		}
 
 		/// <summary>
