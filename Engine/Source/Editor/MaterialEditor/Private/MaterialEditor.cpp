@@ -38,6 +38,7 @@
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionInterfaceBuildData.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -775,12 +776,12 @@ void FMaterialEditor::InitEditorForMaterialFunction(UMaterialFunction* InMateria
 		Material->Serialize(DummyArchive);
 	}
 	Material->SetShadingModel(MSM_Unlit);
-	Material->MaterialDomain = InMaterialFunction->PreviewMaterialDomain;
+	Material->MaterialDomain = InMaterialFunction->GetPartial<FMaterialFunctionBuildData>().PreviewMaterialDomain;
 
 	// Propagate all object flags except for RF_Standalone, otherwise the preview material function won't GC once
 	// the material editor releases the reference.
 	MaterialFunction = (UMaterialFunction*)StaticDuplicateObject(InMaterialFunction, GetTransientPackage(), NAME_None, ~RF_Standalone, UMaterialFunction::StaticClass()); 
-	MaterialFunction->ParentFunction = InMaterialFunction;
+	MaterialFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction = InMaterialFunction;
 
 	OriginalMaterial = Material;
 
@@ -918,8 +919,8 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 		// Support undo/redo for the material function if it exists
 		MaterialFunction->SetFlags(RF_Transactional);
 
-		MaterialFunction->MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph;
-		MaterialFunction->EditorMaterial = Material;
+		MaterialFunction->GetPartial<FMaterialFunctionBuildData>().MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph;
+		MaterialFunction->GetPartial<FMaterialFunctionBuildData>().EditorMaterial = Material;
 
 		Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(MaterialFunction->GetExpressionCollection());
 		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = Material->GetPartial<FMaterialBuildData>().GetExpressions();
@@ -1949,7 +1950,7 @@ void FMaterialEditor::CreateInternalWidgets()
 	MaterialEditorInstance->OriginalMaterial = OriginalMaterial;
 	if (MaterialFunction)
 	{
-		MaterialEditorInstance->OriginalFunction = MaterialFunction->ParentFunction;
+		MaterialEditorInstance->OriginalFunction = MaterialFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction;
 	}
 	FPropertyEditorModule& Module = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	if (!Generator.IsValid())
@@ -2468,9 +2469,9 @@ bool FMaterialEditor::ApproveSetPreviewAsset(UObject* InAsset)
 
 void FMaterialEditor::GetSaveableObjects(TArray<UObject*>& OutObjects) const
 {
-	if ((MaterialFunction != nullptr) && MaterialFunction->ParentFunction)
+	if ((MaterialFunction != nullptr) && MaterialFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction)
 	{
-		OutObjects.Add(MaterialFunction->ParentFunction);
+		OutObjects.Add(MaterialFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction);
 	}
 	else
 	{
@@ -2903,7 +2904,7 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 		{
 			// Use the user-selected output pin when previewing in the viewport
 			const int32 PreviewSourceIndex = PreviewExpression->GraphNode ? CastChecked<UMaterialGraphNode>(PreviewExpression->GraphNode)->GetPreviewSourceIndex() : 0;
-			UE::MaterialBuild::ConnectExpressionToPreviewMaterial(PreviewExpression, ExpressionPreviewMaterial, PreviewSourceIndex, MaterialFunction ? MaterialFunction->GetPreviewShadingModelOverride() : TOptional<EMaterialShadingModel>());
+			UE::MaterialBuild::ConnectExpressionToPreviewMaterial(PreviewExpression, ExpressionPreviewMaterial, PreviewSourceIndex, MaterialFunction ? MaterialFunction->GetPartial<FMaterialFunctionBuildData>().GetPreviewShadingModelOverride() : TOptional<EMaterialShadingModel>());
 		}
 	}
 
@@ -2919,7 +2920,7 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 
 		if (MaterialFunction)
 		{
-			ExpressionPreviewMaterial->BlendMode = MaterialFunction->PreviewBlendMode;
+			ExpressionPreviewMaterial->BlendMode = MaterialFunction->GetPartial<FMaterialFunctionBuildData>().PreviewBlendMode;
 		}
 
 		FMaterialUpdateContext UpdateContext(FMaterialUpdateContext::EOptions::SyncWithRenderingThread);
@@ -3091,39 +3092,40 @@ bool FMaterialEditor::UpdateOriginalMaterial(bool bShowDialogs)
 	{
 		// Copy the expressions back from the preview material
 		MaterialFunction->AssignExpressionCollection(Material->GetPartial<FMaterialBuildData>().GetExpressionCollection());
+		TObjectPtr<UMaterialFunction>& ParentFunction = MaterialFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction;
 
 		// Preserve the thumbnail info
-		UThumbnailInfo* OriginalThumbnailInfo = MaterialFunction->ParentFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo;
+		UThumbnailInfo* OriginalThumbnailInfo = ParentFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo;
 		UThumbnailInfo* ThumbnailInfo = MaterialFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo;
-		MaterialFunction->ParentFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = NULL;
+		ParentFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = NULL;
 		MaterialFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = NULL;
 
 		// Cache any metadata
-		const TMap<FName, FString>* MetaData = FMetaData::GetMapForObject(MaterialFunction->ParentFunction);
+		const TMap<FName, FString>* MetaData = FMetaData::GetMapForObject(ParentFunction);
 
 		// overwrite the original material function in place by constructing a new one with the same name
-		MaterialFunction->ParentFunction = (UMaterialFunction*)StaticDuplicateObject(
+		ParentFunction = (UMaterialFunction*)StaticDuplicateObject(
 			MaterialFunction, 
-			MaterialFunction->ParentFunction->GetOuter(), 
-			MaterialFunction->ParentFunction->GetFName(), 
+			ParentFunction->GetOuter(), 
+			ParentFunction->GetFName(), 
 			RF_AllFlags, 
-			MaterialFunction->ParentFunction->GetClass());
+			ParentFunction->GetClass());
 
 		// Restore the thumbnail info
-		MaterialFunction->ParentFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = OriginalThumbnailInfo;
+		ParentFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = OriginalThumbnailInfo;
 		MaterialFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = ThumbnailInfo;
 
 		// Restore the metadata
 		if (MetaData)
 		{
-			FMetaData& PackageMetaData = MaterialFunction->ParentFunction->GetPackage()->GetMetaData();
-			PackageMetaData.SetObjectValues(MaterialFunction->ParentFunction, *MetaData);
+			FMetaData& PackageMetaData = ParentFunction->GetPackage()->GetMetaData();
+			PackageMetaData.SetObjectValues(ParentFunction, *MetaData);
 		}
 
 		// Restore RF_Standalone on the original material function, as it had been removed from the preview material so that it could be GC'd.
-		MaterialFunction->ParentFunction->SetFlags( RF_Standalone );
+		ParentFunction->SetFlags( RF_Standalone );
 
-		for (UMaterialExpression* CurrentExpression : MaterialFunction->ParentFunction->GetExpressions())
+		for (UMaterialExpression* CurrentExpression : ParentFunction->GetExpressions())
 		{
 			ensureMsgf(CurrentExpression, TEXT("Invalid expression whilst saving material function."));
 
@@ -3131,10 +3133,10 @@ bool FMaterialEditor::UpdateOriginalMaterial(bool bShowDialogs)
 			if (CurrentExpression)
 			{
 				CurrentExpression->Material = NULL;
-				CurrentExpression->Function = MaterialFunction->ParentFunction;
+				CurrentExpression->Function = ParentFunction;
 			}	
 		}
-		for (UMaterialExpressionComment* CurrentExpression : MaterialFunction->ParentFunction->GetEditorComments())
+		for (UMaterialExpressionComment* CurrentExpression : ParentFunction->GetEditorComments())
 		{
 			ensureMsgf(CurrentExpression, TEXT("Invalid comment whilst saving material function."));
 
@@ -3142,7 +3144,7 @@ bool FMaterialEditor::UpdateOriginalMaterial(bool bShowDialogs)
 			if (CurrentExpression)
 			{
 				CurrentExpression->Material = NULL;
-				CurrentExpression->Function = MaterialFunction->ParentFunction;
+				CurrentExpression->Function = ParentFunction;
 			}
 		}
 
@@ -3152,9 +3154,9 @@ bool FMaterialEditor::UpdateOriginalMaterial(bool bShowDialogs)
 
 		// Since MaterialFunction->ParentFunction gets initialized as a duplicate here and bExposeToLibrary 
 		// is protected against duplicate for non-transient objects, we need to manually copy it
-		MaterialFunction->ParentFunction->bExposeToLibrary = MaterialFunction->bExposeToLibrary;
+		ParentFunction->bExposeToLibrary = MaterialFunction->bExposeToLibrary;
 
-		UMaterialEditingLibrary::UpdateMaterialFunction(MaterialFunction->ParentFunction, Material);
+		UMaterialEditingLibrary::UpdateMaterialFunction(ParentFunction, Material);
 	}
 	// Handle propagation of the material being edited
 	else
@@ -5984,7 +5986,7 @@ void GatherMaterialsToOverride(const TObjectPtr<UMaterialFunction>& MaterialFunc
 				bool bUpdate = false;
 				for (int32 FunctionIndex = 0; FunctionIndex < CurrentMaterial->GetCachedExpressionData().FunctionInfos.Num(); FunctionIndex++)
 				{
-					if (CurrentMaterial->GetCachedExpressionData().FunctionInfos[FunctionIndex].Function == MaterialFunction->ParentFunction)
+					if (CurrentMaterial->GetCachedExpressionData().FunctionInfos[FunctionIndex].Function == MaterialFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction)
 					{
 						bUpdate = true;
 						break;
@@ -7997,11 +7999,11 @@ void FMaterialEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyCha
 		}
 		else if( NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterial, MaterialDomain) ||
 				 NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterial, ShadingModel) ||
-				 NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterialFunction, PreviewMaterialDomain))
+				 NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(FMaterialFunctionBuildData, PreviewMaterialDomain))
 		{
 			if (MaterialFunction)
 			{
-				Material->MaterialDomain = MaterialFunction->PreviewMaterialDomain;
+				Material->MaterialDomain = MaterialFunction->GetPartial<FMaterialFunctionBuildData>().PreviewMaterialDomain;
 			}
 			
 			Material->GetPartial<FMaterialBuildData>().MaterialGraph->RebuildGraph();
@@ -9431,7 +9433,7 @@ void FMaterialEditor::RefreshGraphFromOriginal()
 
 	if (bIsFunctionEditor)
 	{
-		if (!MaterialFunction->ParentFunction || !Material)
+		if (!MaterialFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction || !Material)
 		{
 			return;
 		}
@@ -9468,15 +9470,15 @@ void FMaterialEditor::RefreshGraphFromOriginal()
 
 	if (bIsFunctionEditor)
 	{
-		UMaterialFunction* SourceFunction = MaterialFunction->ParentFunction;
+		UMaterialFunction* SourceFunction = MaterialFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction;
 
 		UMaterialFunction* NewPreview = (UMaterialFunction*)StaticDuplicateObject(SourceFunction, GetTransientPackage(), NAME_None, ~RF_Standalone, UMaterialFunction::StaticClass());
-		NewPreview->ParentFunction = SourceFunction;
+		NewPreview->GetPartial<FMaterialFunctionBuildData>().ParentFunction = SourceFunction;
 		NewPreview->SetFlags(RF_Transactional);
 
 		// Function-mode wiring: throwaway Material shadows the function's expression collection (see InitMaterialEditor).
-		NewPreview->MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph;
-		NewPreview->EditorMaterial = Material;
+		NewPreview->GetPartial<FMaterialFunctionBuildData>().MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph;
+		NewPreview->GetPartial<FMaterialFunctionBuildData>().EditorMaterial = Material;
 		Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(NewPreview->GetExpressionCollection());
 
 		Material->GetPartial<FMaterialBuildData>().MaterialGraph->MaterialFunction = NewPreview;

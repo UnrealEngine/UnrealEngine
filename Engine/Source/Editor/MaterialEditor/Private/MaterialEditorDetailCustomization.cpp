@@ -8,6 +8,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -1483,7 +1484,7 @@ void FMaterialFunctionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 			UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(Object.Get());
 			if (MaterialFunction)
 			{
-				bUIMaterial &= MaterialFunction->PreviewMaterialDomain == MD_UI;
+				bUIMaterial &= MaterialFunction->GetPartial<FMaterialFunctionBuildData>().PreviewMaterialDomain == MD_UI;
 			}
 			else
 			{
@@ -1501,16 +1502,16 @@ void FMaterialFunctionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 
 	// Implement custom dropdown for the Shading Model: a single dropdown with "Automatic" (not overridden) above the shading models
 	{
-		TSharedRef<IPropertyHandle> OverriddenHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialFunction, bPreviewShadingModelOverridden));
-		TSharedRef<IPropertyHandle> ShadingModelHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialFunction, PreviewShadingModel));
+		TSharedRef<IPropertyHandle> OverriddenHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(FMaterialFunctionBuildData, bPreviewShadingModelOverridden));
+		TSharedRef<IPropertyHandle> ShadingModelHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(FMaterialFunctionBuildData, PreviewShadingModel));
 
 		if (OverriddenHandle->IsValidHandle() && ShadingModelHandle->IsValidHandle())
 		{
 			IDetailCategoryBuilder& PreviewCategory = DetailLayout.EditCategory(TEXT("Preview"));
 
 			// Add the other preview properties explicitly so the custom row stays last
-			PreviewCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UMaterialFunction, PreviewBlendMode));
-			PreviewCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UMaterialFunction, PreviewMaterialDomain));
+			PreviewCategory.AddProperty(GET_MEMBER_NAME_CHECKED(FMaterialFunctionBuildData, PreviewBlendMode));
+			PreviewCategory.AddProperty(GET_MEMBER_NAME_CHECKED(FMaterialFunctionBuildData, PreviewMaterialDomain));
 			DetailLayout.HideProperty(OverriddenHandle);
 			DetailLayout.HideProperty(ShadingModelHandle);
 

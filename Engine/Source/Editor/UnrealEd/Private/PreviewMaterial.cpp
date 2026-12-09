@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialEditor/PreviewMaterial.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Modules/ModuleManager.h"
 #include "MaterialEditor/DEditorParameterValue.h"
@@ -328,9 +329,9 @@ void UMaterialEditorPreviewParameters::PostEditChangeProperty(FPropertyChangedEv
 		else
 		{
 			ApplySourceFunctionChanges();
-			if (OriginalFunction->PreviewMaterial)
+			if (OriginalFunction->GetPartial<FMaterialFunctionBuildData>().PreviewMaterial)
 			{
-				OriginalFunction->PreviewMaterial->PostEditChangeProperty(PropertyChangedEvent);
+				OriginalFunction->GetPartial<FMaterialFunctionBuildData>().PreviewMaterial->PostEditChangeProperty(PropertyChangedEvent);
 			}
 		}
 	}

@@ -37,7 +37,7 @@ public:
 /**
  * A Material Function is a collection of material expressions that can be reused in different materials
  */
-UCLASS(BlueprintType, hidecategories=object, MinimalAPI)
+UCLASS(BlueprintType, hidecategories=object, MinimalAPI, Partial)
 class UMaterialFunction : public UMaterialFunctionInterface
 {
 	GENERATED_UCLASS_BODY()
@@ -47,12 +47,6 @@ class UMaterialFunction : public UMaterialFunctionInterface
 
 	UMaterialFunctionEditorOnlyData* GetEditorOnlyData() { return CastChecked<UMaterialFunctionEditorOnlyData>(Super::GetEditorOnlyData()); }
 	const UMaterialFunctionEditorOnlyData* GetEditorOnlyData() const { return CastChecked<UMaterialFunctionEditorOnlyData>(Super::GetEditorOnlyData()); }
-#endif // WITH_EDITORONLY_DATA
-
-#if WITH_EDITORONLY_DATA
-	/** Used in the material editor, points to the function asset being edited, which this function is just a preview for. */
-	UPROPERTY(transient)
-	TObjectPtr<class UMaterialFunction> ParentFunction;
 #endif // WITH_EDITORONLY_DATA
 
 	/** Legacy description retained for C++ and serialized asset compatibility. */
@@ -95,36 +89,6 @@ class UMaterialFunction : public UMaterialFunctionInterface
 #endif
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(transient)
-	TObjectPtr<UMaterial> PreviewMaterial;
-
-	// The UMaterial which represents this function while the function itself is open in the material editor
-	TObjectPtr<UMaterial> EditorMaterial;
-
-	UPROPERTY()
-	TArray<TObjectPtr<class UMaterialExpressionMaterialFunctionCall>> DependentFunctionExpressionCandidates;
-
-	/** Determines the blend mode when previewing a material function. */
-	UPROPERTY(EditAnywhere, Category = Preview, AssetRegistrySearchable)
-	TEnumAsByte<enum EBlendMode> PreviewBlendMode = BLEND_Opaque;
-
-	/** The domain to use when previewing a material function. */
-	UPROPERTY(EditAnywhere, Category = Preview, AssetRegistrySearchable)
-	TEnumAsByte<enum EMaterialDomain> PreviewMaterialDomain;
-
-	/** When true, PreviewShadingModel is used for every previewed output. */
-	UPROPERTY(EditAnywhere, Category = Preview)
-	uint8 bPreviewShadingModelOverridden : 1;
-
-	/** The shading model to use when previewing a material function. Ignored for Substrate outputs. */
-	UPROPERTY(EditAnywhere, Category = Preview, meta = (EditCondition = "bPreviewShadingModelOverridden", InvalidEnumValues = "MSM_FromMaterialExpression"))
-	TEnumAsByte<enum EMaterialShadingModel> PreviewShadingModel = MSM_DefaultLit;
-
-	class UMaterialGraph* MaterialGraph = nullptr;
-
-	/* Whether all expressions in the function loaded correctly. */
-	uint8 bAllExpressionsLoadedCorrectly : 1;
-
 private:
 	/** Transient flag used to track re-entrance in recursive functions like IsDependent. */
 	UPROPERTY(transient)
@@ -162,12 +126,6 @@ public:
 	virtual const FText& GetDescriptionText() const override
 	{
 		return DescriptionText;
-	}
-
-	/** Returns the shading model the preview should use for every output, or unset to pick one from the previewed output type. */
-	TOptional<EMaterialShadingModel> GetPreviewShadingModelOverride() const
-	{
-		return bPreviewShadingModelOverridden ? TOptional<EMaterialShadingModel>(PreviewShadingModel.GetValue()) : TOptional<EMaterialShadingModel>();
 	}
 
 	/** Recursively update all function call expressions in this function, or in nested functions. */
@@ -265,12 +223,6 @@ private:
 	/** Localized editor tooltip; excluded from cooked packages. */
 	UPROPERTY(EditAnywhere, Category=MaterialFunction, meta=(DisplayName="Description", ScriptName="Description;DescriptionText"))
 	FText DescriptionText;
-
-	UPROPERTY()
-	TArray<TObjectPtr<UMaterialExpression>> FunctionExpressions_DEPRECATED;
-
-	UPROPERTY()
-	TArray<TObjectPtr<class UMaterialExpressionComment>> FunctionEditorComments_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 };
 

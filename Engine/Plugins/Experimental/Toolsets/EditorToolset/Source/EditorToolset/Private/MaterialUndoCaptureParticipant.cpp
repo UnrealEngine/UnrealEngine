@@ -8,6 +8,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "UObject/Package.h"
 
@@ -31,7 +32,7 @@ namespace UE::EditorToolset
 				return true;
 			}
 			const UMaterialFunction* Function = Cast<UMaterialFunction>(Current);
-			if (Function && Function->ParentFunction)
+			if (Function && Function->GetPartial<FMaterialFunctionBuildData>().ParentFunction)
 			{
 				return true;
 			}

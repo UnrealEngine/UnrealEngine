@@ -15,6 +15,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionBuildData.h"
 
 namespace UE::Editor::Private
 {
@@ -167,9 +168,9 @@ public:
 
 	virtual void NotifyMaterialFunctionGraphChanged(UMaterialFunction* MaterialFunction) const override
 	{
-		if (MaterialFunction->MaterialGraph)
+		if (UMaterialGraph* MaterialGraph = MaterialFunction->GetPartial<FMaterialFunctionBuildData>().MaterialGraph)
 		{
-			MaterialFunction->MaterialGraph->NotifyGraphChanged();
+			MaterialGraph->NotifyGraphChanged();
 		}
 	}
 

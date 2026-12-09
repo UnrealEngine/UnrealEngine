@@ -8,6 +8,7 @@
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -65,7 +66,7 @@ void FMaterialUndoCaptureParticipantSpec::Define()
 				NewObject<UMaterialFunction>(GetTransientPackage()));
 			TStrongObjectPtr<UMaterialFunction> WorkingCopy(
 				NewObject<UMaterialFunction>(GetTransientPackage()));
-			WorkingCopy->ParentFunction = EditedFunction.Get();
+			WorkingCopy->GetPartial<FMaterialFunctionBuildData>().ParentFunction = EditedFunction.Get();
 
 			TestTrue(TEXT("Working copy claimed"), Participant.IsDerivedEditorState(*WorkingCopy));
 			TestFalse(

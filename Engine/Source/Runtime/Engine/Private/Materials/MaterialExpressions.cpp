@@ -39,6 +39,7 @@
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionInterfaceBuildData.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #endif
@@ -12064,9 +12065,7 @@ UMaterialFunction::UMaterialFunction(const FObjectInitializer& ObjectInitializer
 	LibraryCategoriesText.Add(LOCTEXT("Misc", "Misc"));
 #endif
 #if WITH_EDITORONLY_DATA
-	PreviewMaterial = nullptr;
 	GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = nullptr;
-	bAllExpressionsLoadedCorrectly = true;
 #endif
 }
 
@@ -12084,6 +12083,8 @@ void UMaterialFunction::GetAssetRegistryTags(FAssetRegistryTagsContext Context) 
 #if WITH_EDITOR
 UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 {
+	FMaterialFunctionBuildData& BuildData = GetPartial<FMaterialFunctionBuildData>();
+	TObjectPtr<UMaterial>& PreviewMaterial = BuildData.PreviewMaterial;
 	if( nullptr == PreviewMaterial )
 	{
 		PreviewMaterial = NewObject<UMaterial>(this, NAME_None, RF_Transient | RF_Public);
@@ -12112,11 +12113,11 @@ UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 		if (PreviewOutput != nullptr)
 		{
 			// Apply Unlit when using a non Surface Domain, similar to UE::MaterialBuild::ConnectExpressionToPreviewMaterial
-			const TOptional<EMaterialShadingModel> ShadingModelOverride = PreviewMaterialDomain == MD_Surface ? GetPreviewShadingModelOverride() : TOptional<EMaterialShadingModel>();
+			const TOptional<EMaterialShadingModel> ShadingModelOverride = BuildData.PreviewMaterialDomain == MD_Surface ? BuildData.GetPreviewShadingModelOverride() : TOptional<EMaterialShadingModel>();
 			UE::MaterialBuild::ConnectExpressionToPreviewMaterial(PreviewOutput, PreviewMaterial, 0, ShadingModelOverride);
 		}
 
-		PreviewMaterial->MaterialDomain = PreviewMaterialDomain;
+		PreviewMaterial->MaterialDomain = BuildData.PreviewMaterialDomain;
 
 		//Compile the material.
 		PreviewMaterial->PreEditChange(nullptr);
@@ -12149,6 +12150,7 @@ void UMaterialFunction::UpdateInputOutputTypes()
 #if WITH_EDITOR
 void UMaterialFunction::UpdateDependentFunctionCandidates()
 {
+	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>>& DependentFunctionExpressionCandidates = GetPartial<FMaterialFunctionBuildData>().DependentFunctionExpressionCandidates;
 	DependentFunctionExpressionCandidates.Reset();
 	for (UMaterialExpression* CurrentExpression : GetExpressions())
 	{
@@ -12166,7 +12168,7 @@ void UMaterialFunction::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 
 	// many property changes can require rebuild of graph so always mark as changed
 	// not interested in PostEditChange calls though as the graph may have instigated it
-	if (PropertyChangedEvent.Property && MaterialGraph)
+	if (PropertyChangedEvent.Property && GetPartial<FMaterialFunctionBuildData>().MaterialGraph)
 	{
 		GEditorMaterialGraphProvider->NotifyMaterialFunctionGraphChanged(this);
 	}
@@ -12187,7 +12189,7 @@ void UMaterialFunction::ForceRecompileForRendering(FMaterialUpdateContext& Updat
 void UMaterialFunction::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	#if WITH_EDITORONLY_DATA
-	if (DependentFunctionExpressionCandidates.Remove(nullptr))
+	if (GetPartial<FMaterialFunctionBuildData>().DependentFunctionExpressionCandidates.Remove(nullptr))
 	{
 		UE_LOGF(LogMaterial, Warning, "Material Function %ls contained some null dependent function expression calls. "
 			"Please close and reopen this Material Function and verify it is still valid.",
@@ -12285,17 +12287,18 @@ void UMaterialFunction::PostLoad()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UMaterialFunctionEditorOnlyData* EditorOnly = GetEditorOnlyData();
+	FMaterialFunctionBuildData& BuildData = GetPartial<FMaterialFunctionBuildData>();
 
-	if (EditorOnly && FunctionExpressions_DEPRECATED.Num() > 0)
+	if (EditorOnly && BuildData.FunctionExpressions_DEPRECATED.Num() > 0)
 	{
 		ensure(EditorOnly->ExpressionCollection.Expressions.Num() == 0);
-		EditorOnly->ExpressionCollection.Expressions = MoveTemp(FunctionExpressions_DEPRECATED);
+		EditorOnly->ExpressionCollection.Expressions = MoveTemp(BuildData.FunctionExpressions_DEPRECATED);
 	}
 
-	if (EditorOnly && FunctionEditorComments_DEPRECATED.Num() > 0)
+	if (EditorOnly && BuildData.FunctionEditorComments_DEPRECATED.Num() > 0)
 	{
 		ensure(EditorOnly->ExpressionCollection.EditorComments.Num() == 0);
-		EditorOnly->ExpressionCollection.EditorComments = MoveTemp(FunctionEditorComments_DEPRECATED);
+		EditorOnly->ExpressionCollection.EditorComments = MoveTemp(BuildData.FunctionEditorComments_DEPRECATED);
 	}
 	
 	if (EditorOnly)
@@ -12323,7 +12326,7 @@ void UMaterialFunction::PostLoad()
 	}
 	UpdateDependentFunctionCandidates();
 
-	bAllExpressionsLoadedCorrectly = true;
+	BuildData.bAllExpressionsLoadedCorrectly = true;
 
 	if (GIsEditor && EditorOnly)
 	{
@@ -12340,13 +12343,13 @@ void UMaterialFunction::PostLoad()
 			}
 
 			// Mark this function as invalid. This will cause the material containing an active call to it to fail translation.
-			bAllExpressionsLoadedCorrectly = false;
+			BuildData.bAllExpressionsLoadedCorrectly = false;
 
 			EditorOnly->ExpressionCollection.Expressions.RemoveAt(i);
 			++NumDropped;
 		}
 
-		if (!bAllExpressionsLoadedCorrectly)
+		if (!BuildData.bAllExpressionsLoadedCorrectly)
 		{
 			UE::MaterialInterface::Private::LogDroppedMaterialExpressions(this, NumDropped);
 
@@ -12849,7 +12852,7 @@ bool UMaterialFunction::IsDependent(UMaterialFunctionInterface* OtherFunction)
 	bool bIsChild = false;
 #if WITH_EDITORONLY_DATA
 	UMaterialFunction* AsFunction = Cast<UMaterialFunction>(OtherFunction);
-	bIsChild = AsFunction && AsFunction->ParentFunction == this;
+	bIsChild = AsFunction && AsFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction == this;
 #endif
 
 	if (OtherFunction == this || bIsChild)
@@ -12888,7 +12891,7 @@ bool UMaterialFunction::IterateDependentFunctions(TFunctionRef<bool(UMaterialFun
 	{
 		return false;
 	}
-	for (UMaterialExpressionMaterialFunctionCall* MaterialFunctionExpression : DependentFunctionExpressionCandidates)
+	for (UMaterialExpressionMaterialFunctionCall* MaterialFunctionExpression : GetPartial<FMaterialFunctionBuildData>().DependentFunctionExpressionCandidates)
 	{
 		if(!MaterialFunctionExpression->IterateDependentFunctions(Predicate))
 		{
