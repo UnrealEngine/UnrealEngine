@@ -99,7 +99,7 @@ namespace UE::InsightsMCP::CliFatalError
 			if (bReportToLog && GLog != nullptr)
 			{
 				GLog->Serialize(*FString::Printf(TEXT("Fatal error: %s\n%s"), StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(Error)).Get(),
-					StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(Details)).Get()), ELogVerbosity::Error, LogInsightsMCP.GetCategoryName());
+					StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(Details)).Get()), ELogVerbosity::Error, FName("LogInsightsMCP"));
 				GLog->Panic();
 			}
 		}
