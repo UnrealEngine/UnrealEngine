@@ -6,6 +6,7 @@
 #include "Containers/Set.h"
 #include "CoreGlobals.h"
 #include "Fuel.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringBuilder.h"
@@ -75,8 +76,16 @@ namespace UE::Fuel::ClassUseModules
 	{
 		check(IsInGameThread());
 		// A module starts inside the object construction broadcast, which holds its lock until the module has started. A
-		// loader constructing objects on its own thread would block on that lock while the module's startup waits for it.
-		checkf(!IsAsyncLoadingMultithreaded(), TEXT("Starting modules on first use of their classes is unsupported with multithreaded async loading: it can deadlock the loader"));
+		// module whose startup waits on loads would wait on parallel loading workers, and a worker constructing an object
+		// blocks on that lock.
+		IConsoleVariable* AllowMultithreadedLoading = IConsoleManager::Get().FindConsoleVariable(TEXT("s.AllowMultithreadedLoading"));
+		checkf(AllowMultithreadedLoading, TEXT("Starting modules on first use of their classes needs s.AllowMultithreadedLoading to turn parallel loading off"));
+		if (AllowMultithreadedLoading->GetBool())
+		{
+			UE_LOGF(LogFuel, Display, "Turning off parallel package loading: modules start on first use of their classes");
+			AllowMultithreadedLoading->Set(false, ECVF_SetByCode);
+		}
+		checkf(!AllowMultithreadedLoading->GetBool(), TEXT("Starting modules on first use of their classes is unsupported with parallel package loading: it can deadlock the loader"));
 		GEnabled = true;
 
 		const FDelegateHandle LibraryLoadStartingHandle = FCoreDelegates::GetOnModuleLibraryLoadStarting().AddLambda([](FName)
