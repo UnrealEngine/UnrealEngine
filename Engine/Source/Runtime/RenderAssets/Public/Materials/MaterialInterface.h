@@ -310,11 +310,14 @@ struct FMaterialInheritanceChain
 	const UMaterial* BaseMaterial = nullptr;
 	/** Cached expression data to use */
 	const FMaterialCachedExpressionData* CachedExpressionData = nullptr;
+	/** The material interface that holds CachedExpressionData */
+	const UMaterialInterface* CachedExpressionDataOwner = nullptr;
 	/** All the instances in the chain, starting with the current instance, and ending with the instance closest to the root material */
 	TArray<const class UMaterialInstance*, TInlineAllocator<16>> MaterialInstances;
 
 	inline const UMaterial* GetBaseMaterial() const { checkSlow(BaseMaterial); return BaseMaterial; }
 	inline const FMaterialCachedExpressionData& GetCachedExpressionData() const { checkSlow(CachedExpressionData); return *CachedExpressionData; }
+	inline const UMaterialInterface& GetCachedExpressionDataOwner() const { checkSlow(CachedExpressionDataOwner); return *CachedExpressionDataOwner; }
 };
 
 /**

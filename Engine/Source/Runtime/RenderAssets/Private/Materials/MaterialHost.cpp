@@ -61,7 +61,7 @@ static struct FDefaultMaterialHost final : IMaterialHost
 	virtual TSoftObjectPtr<UObject> FromCurveLinearColorAtlasSoftPtr(const TSoftObjectPtr<UCurveLinearColorAtlas>& SoftPtr) override { return TSoftObjectPtr<UObject>(SoftPtr.ToSoftObjectPath()); }
 #endif
 
-	virtual UObject* GetFontPageTexture(const UFont&, int32) override { return nullptr; }
+	virtual UTexture* GetFontPageTexture(const UFont&, int32) override { return nullptr; }
 	virtual UObject* AsUObject(URuntimeVirtualTexture*) override { return nullptr; }
 
 	virtual FUintVector4 GetMaterialCacheTagUniformData(const FGuid&) override { return FUintVector4(ForceInitToZero); }

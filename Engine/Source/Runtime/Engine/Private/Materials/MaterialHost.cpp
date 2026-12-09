@@ -336,7 +336,7 @@ static struct FEngineMaterialHost final : IMaterialHost
 	}
 #endif
 
-	virtual UObject* GetFontPageTexture(const UFont& Font, int32 Page) override
+	virtual UTexture* GetFontPageTexture(const UFont& Font, int32 Page) override
 	{
 		return Font.Textures.IsValidIndex(Page) ? Font.Textures[Page].Get() : nullptr;
 	}

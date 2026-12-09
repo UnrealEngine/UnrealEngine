@@ -1574,6 +1574,7 @@ void UMaterialInstance::GetMaterialInheritanceChain(FMaterialInheritanceChain& O
 		if (!OutChain.CachedExpressionData)
 		{
 			OutChain.CachedExpressionData = CachedExpressionData.Get();
+			OutChain.CachedExpressionDataOwner = this;
 		}
 
 		if (Parent)
@@ -1687,7 +1688,7 @@ bool UMaterialInstance::GetParameterValue(EMaterialParameterType Type, const FMe
 	{
 		// We already have properties. Get value.
 		const FMaterialCachedExpressionData& UsedExpressionData = InstanceChain.GetCachedExpressionData();
-		UsedExpressionData.FillParameterValueByIndex(Type, ParamIndex, OutResult);
+		UsedExpressionData.FillParameterValueByIndex(Type, ParamIndex, OutResult, InstanceChain.GetCachedExpressionDataOwner());
 		bResult = true;
 	}
 
@@ -2787,7 +2788,7 @@ void UMaterialInstance::GetAllParametersOfType(EMaterialParameterType Type, TMap
 	GetMaterialInheritanceChain(InstanceChain);
 
 	OutParameters.Reset();
-	InstanceChain.GetCachedExpressionData().GetAllParametersOfType(Type, OutParameters);
+	InstanceChain.GetCachedExpressionData().GetAllParametersOfType(Type, OutParameters, InstanceChain.GetCachedExpressionDataOwner());
 
 	TArray<int32, TInlineAllocator<16>> LayerIndexRemap;
 	LayerIndexRemap.Empty(GetCachedInstanceData().ParentLayerIndexRemap.Num());

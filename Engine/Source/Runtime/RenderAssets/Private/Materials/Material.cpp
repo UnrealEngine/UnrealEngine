@@ -1722,6 +1722,7 @@ void UMaterial::GetMaterialInheritanceChain(FMaterialInheritanceChain& OutChain)
 	{
 		const FMaterialCachedExpressionData* LocalData = CachedExpressionData.Get();
 		OutChain.CachedExpressionData = LocalData ? LocalData : &FMaterialCachedExpressionData::EmptyData;
+		OutChain.CachedExpressionDataOwner = this;
 	}
 }
 
@@ -1738,7 +1739,7 @@ bool UMaterial::GetParameterValue(EMaterialParameterType Type, const FMemoryImag
 {
 	if (EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckNonOverrides) && CachedExpressionData)
 	{
-		return CachedExpressionData->GetParameterValue(Type, ParameterInfo, OutResult);
+		return CachedExpressionData->GetParameterValue(Type, ParameterInfo, OutResult, *this);
 	}
 
 	return false;

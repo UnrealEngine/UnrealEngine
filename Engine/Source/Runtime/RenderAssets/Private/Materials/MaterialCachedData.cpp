@@ -134,10 +134,10 @@ int32 FMaterialCachedExpressionData::FindParameterIndex(EMaterialParameterType T
 	return ElementId.AsInteger();
 }
 
-void FMaterialCachedExpressionData::FillParameterMetadataByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const
+void FMaterialCachedExpressionData::FillParameterMetadataByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult, const UMaterialInterface& Owner) const
 {
 	FillParameterPropertiesByIndex(Type, ParameterIndex, OutResult);
-	FillParameterValueByIndex(Type, ParameterIndex, OutResult);
+	FillParameterValueByIndex(Type, ParameterIndex, OutResult, Owner);
 }
 
 void FMaterialCachedExpressionData::FillParameterPropertiesByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const
@@ -209,7 +209,7 @@ void FMaterialCachedExpressionData::FillParameterPropertiesByIndex(EMaterialPara
 	}
 }
 
-void FMaterialCachedExpressionData::FillParameterValueByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const
+void FMaterialCachedExpressionData::FillParameterValueByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult, const UMaterialInterface& Owner) const
 {
 	switch (Type)
 	{
@@ -325,12 +325,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 }
 
-bool FMaterialCachedExpressionData::GetParameterValue(EMaterialParameterType Type, const FMemoryImageMaterialParameterInfo& ParameterInfo, FMaterialParameterMetadata& OutResult) const
+bool FMaterialCachedExpressionData::GetParameterValue(EMaterialParameterType Type, const FMemoryImageMaterialParameterInfo& ParameterInfo, FMaterialParameterMetadata& OutResult, const UMaterialInterface& Owner) const
 {
 	const int32 Index = FindParameterIndex(Type, ParameterInfo);
 	if (Index != INDEX_NONE)
 	{
-		FillParameterMetadataByIndex(Type, Index, OutResult);
+		FillParameterMetadataByIndex(Type, Index, OutResult, Owner);
 		return true;
 	}
 
@@ -358,7 +358,7 @@ const FGuid& FMaterialCachedExpressionData::GetExpressionGuid(EMaterialParameter
 	return EmptyGuid;
 }
 
-void FMaterialCachedExpressionData::GetAllParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) const
+void FMaterialCachedExpressionData::GetAllParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters, const UMaterialInterface& Owner) const
 {
 	const FMaterialCachedParameterEntry& Entry = GetParameterTypeEntry(Type);
 	const int32 NumParameters = Entry.ParameterInfoSet.Num();
@@ -368,7 +368,7 @@ void FMaterialCachedExpressionData::GetAllParametersOfType(EMaterialParameterTyp
 	{
 		const FMaterialParameterInfo& ParameterInfo = Entry.ParameterInfoSet[FSetElementId::FromInteger(ParameterIndex)];
 		FMaterialParameterMetadata& Result = OutParameters.Emplace(ParameterInfo);
-		FillParameterMetadataByIndex(Type, ParameterIndex, Result);
+		FillParameterMetadataByIndex(Type, ParameterIndex, Result, Owner);
 	}
 }
 
@@ -384,26 +384,6 @@ void FMaterialCachedExpressionData::GetAllParameterInfoOfType(EMaterialParameter
 		const int32 ParameterIndex = It.GetId().AsInteger();
 		OutParameterInfo.Add(*It);
 		OutParameterIds.Add(GetExpressionGuid(Type, ParameterIndex));
-	}
-}
-
-void FMaterialCachedExpressionData::GetAllGlobalParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) const
-{
-	const FMaterialCachedParameterEntry& Entry = GetParameterTypeEntry(Type);
-	const int32 NumParameters = Entry.ParameterInfoSet.Num();
-	OutParameters.Reserve(OutParameters.Num() + NumParameters);
-
-	for (int32 ParameterIndex = 0; ParameterIndex < NumParameters; ++ParameterIndex)
-	{
-		const FMaterialParameterInfo& ParameterInfo = Entry.ParameterInfoSet[FSetElementId::FromInteger(ParameterIndex)];
-		if (ParameterInfo.Association == GlobalParameter)
-		{
-			FMaterialParameterMetadata& Meta = OutParameters.FindOrAdd(ParameterInfo);
-			if (Meta.Value.Type == EMaterialParameterType::None)
-			{
-				FillParameterMetadataByIndex(Type, ParameterIndex, Meta);
-			}
-		}
 	}
 }
 

@@ -897,11 +897,15 @@ void UMaterialEditorInstanceConstant::ClearInvalidParameterOverrides()
 
 				// Get parent's parameter atlas texture. If identical to the one the editor parameter is using,
 				// we can keep the override on (as the selected atlas curve will still make sense).
-				FMaterialParameterMetadata Value;
-				if (CachedExpressionData && CachedExpressionData->GetParameterValue(EMaterialParameterType::Scalar, ScalarParameter->ParameterInfo, Value)
-					&& Value.ScalarAtlas == ScalarParameter->AtlasData.Atlas)
+				const int32 ParentIndex = CachedExpressionData ? CachedExpressionData->FindParameterIndex(EMaterialParameterType::Scalar, ScalarParameter->ParameterInfo) : INDEX_NONE;
+				if (ParentIndex != INDEX_NONE)
 				{
-					continue;
+					FMaterialParameterMetadata ParentProperties;
+					CachedExpressionData->FillParameterPropertiesByIndex(EMaterialParameterType::Scalar, ParentIndex, ParentProperties);
+					if (ParentProperties.ScalarAtlas == ScalarParameter->AtlasData.Atlas)
+					{
+						continue;
+					}
 				}
 
 				// The atlas texture of the newly bound material are different. Disable the override.

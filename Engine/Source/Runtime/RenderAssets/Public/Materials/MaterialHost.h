@@ -101,7 +101,7 @@ public:
 	virtual TSoftObjectPtr<UObject> FromCurveLinearColorAtlasSoftPtr(const TSoftObjectPtr<UCurveLinearColorAtlas>& SoftPtr) = 0;
 #endif
 
-	virtual UObject* GetFontPageTexture(const UFont& Font, int32 Page) = 0;
+	virtual UTexture* GetFontPageTexture(const UFont& Font, int32 Page) = 0;
 	virtual UObject* AsUObject(URuntimeVirtualTexture* Texture) = 0;
 
 	virtual FUintVector4 GetMaterialCacheTagUniformData(const FGuid& TagGuid) = 0;

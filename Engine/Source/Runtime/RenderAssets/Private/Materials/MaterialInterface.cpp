@@ -1416,7 +1416,9 @@ bool UMaterialInterface::GetStaticComponentMaskParameterDefaultValue(const FHash
 void UMaterialInterface::GetAllParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) const
 {
 	OutParameters.Reset();
-	GetCachedExpressionData().GetAllParametersOfType(Type, OutParameters);
+	// The non-virtual call returns this object's own data, so this object is its owner. UMaterialInstance, whose
+	// GetCachedExpressionData can return a parent's data, overrides this function.
+	UMaterialInterface::GetCachedExpressionData().GetAllParametersOfType(Type, OutParameters, *this);
 }
 
 void UMaterialInterface::GetAllParameterInfoOfType(EMaterialParameterType Type, TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const

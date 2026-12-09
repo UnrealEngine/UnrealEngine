@@ -108,8 +108,7 @@ bool IsTSROutlineEnabled(const FViewInfo& View)
 
 bool HasOutlineMaterialNode(const FMaterial& Material)
 {
-	FMaterialParameterMetadata Unused;
-	return Material.GetCachedExpressionData().GetParameterValue(EMaterialParameterType::Scalar, FMemoryImageMaterialParameterInfo(UMaterialExpressionOutlineLerp::GetLineScaleMaxParameterName()), Unused);
+	return Material.GetCachedExpressionData().FindParameterIndex(EMaterialParameterType::Scalar, FMemoryImageMaterialParameterInfo(UMaterialExpressionOutlineLerp::GetLineScaleMaxParameterName())) != INDEX_NONE;
 }
 
 static FOutlineMaterialConstants GetTSROutlineMaterialConstants(const FViewInfo& View, const FMaterialRenderProxy* MaterialRenderProxy, const FMaterial& Material)
@@ -119,26 +118,26 @@ static FOutlineMaterialConstants GetTSROutlineMaterialConstants(const FViewInfo&
 	const FMaterialCachedExpressionData& CachedData = Material.GetCachedExpressionData();
 	auto GetScalar = [&](FName Name, float& OutValue)
 	{
-		FMaterialParameterMetadata Meta;
 		if (MaterialRenderProxy->GetScalarValue(FHashedMaterialParameterInfo(Name), &OutValue, Context))
 		{
 			return;
 		}
-		if (CachedData.GetParameterValue(EMaterialParameterType::Scalar, FMemoryImageMaterialParameterInfo(Name), Meta))
+		const int32 Index = CachedData.FindParameterIndex(EMaterialParameterType::Scalar, FMemoryImageMaterialParameterInfo(Name));
+		if (Index != INDEX_NONE)
 		{
-			OutValue = Meta.Value.AsScalar();
+			OutValue = CachedData.ScalarValues[Index];
 		}
 	};
 	auto GetVector = [&](FName Name, FLinearColor& OutValue)
 	{
-		FMaterialParameterMetadata Meta;
 		if (MaterialRenderProxy->GetVectorValue(FHashedMaterialParameterInfo(Name), &OutValue, Context))
 		{
 			return;
 		}
-		if (CachedData.GetParameterValue(EMaterialParameterType::Vector, FMemoryImageMaterialParameterInfo(Name), Meta))
+		const int32 Index = CachedData.FindParameterIndex(EMaterialParameterType::Vector, FMemoryImageMaterialParameterInfo(Name));
+		if (Index != INDEX_NONE)
 		{
-			OutValue = Meta.Value.AsLinearColor();
+			OutValue = CachedData.VectorValues[Index];
 		}
 	};
 

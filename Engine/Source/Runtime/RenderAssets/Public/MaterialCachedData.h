@@ -255,27 +255,29 @@ struct FMaterialCachedExpressionData
 #endif
 
 	inline int32 GetNumParameters(EMaterialParameterType Type) const { return GetParameterTypeEntry(Type).ParameterInfoSet.Num(); }
-	int32 FindParameterIndex(EMaterialParameterType Type, const FMemoryImageMaterialParameterInfo& HashedParameterInfo) const;
+	UE_API int32 FindParameterIndex(EMaterialParameterType Type, const FMemoryImageMaterialParameterInfo& HashedParameterInfo) const;
 	
-	/** Finds parameter by ParameterInfo and fills parameter value and properties in the given FMaterialParameterMetadata. */
-	UE_API bool GetParameterValue(EMaterialParameterType Type, const FMemoryImageMaterialParameterInfo& ParameterInfo, FMaterialParameterMetadata& OutResult) const;
+	/**
+	 * Finds parameter by ParameterInfo and fills parameter value and properties in the given FMaterialParameterMetadata.
+	 * Owner is the material interface that holds this data; the value lookups below take it too.
+	 */
+	UE_API bool GetParameterValue(EMaterialParameterType Type, const FMemoryImageMaterialParameterInfo& ParameterInfo, FMaterialParameterMetadata& OutResult, const UMaterialInterface& Owner) const;
 
 	/** Name of a texture parameter's default value, resolved from the soft path without loading. */
 	FName GetTextureValueName(int32 ParameterIndex) const;
 
 	/** Finds parameter by ParameterIndex and fills parameter value and properties in the given FMaterialParameterMetadata. */
-	void FillParameterMetadataByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const;
+	void FillParameterMetadataByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult, const UMaterialInterface& Owner) const;
 
 	/** Finds parameter by ParameterIndex and fills parameters properties fields in the given FMaterialParameterMetadata. */
-	void FillParameterPropertiesByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const;
+	UE_API void FillParameterPropertiesByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const;
 
 	/** Finds parameter by ParameterIndex and fills parameter value field in the given FMaterialParameterMetadata. */
-	void FillParameterValueByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const;
+	void FillParameterValueByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult, const UMaterialInterface& Owner) const;
 
 	const FGuid& GetExpressionGuid(EMaterialParameterType Type, int32 Index) const;
-	void GetAllParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) const;
+	void GetAllParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters, const UMaterialInterface& Owner) const;
 	void GetAllParameterInfoOfType(EMaterialParameterType Type, TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
-	void GetAllGlobalParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) const;
 	void GetAllGlobalParameterInfoOfType(EMaterialParameterType Type, TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
 
 #if WITH_EDITORONLY_DATA
