@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 // RadAudioInterleave in portable scalar C, for targets that build the decoder from this source and have neither the SSE
 // nor the NEON kernels (WebAssembly). rada_decode.cpp's RadAInterleave calls it. N float channels in, interleaved S16
 // out, scaled and clamped as radaudio_decoder.h documents (-1..1 to -32768..32767).

@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 // This source file is licensed solely to users who have
 // accepted a valid Unreal Engine license agreement 
 // (see e.g., https://www.unrealengine.com/eula), and use

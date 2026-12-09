@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if defined(DEFINE_UE5_MAIN_VERSIONS)
 #define UE5_MAIN_VERSION(Version, ID) Version,

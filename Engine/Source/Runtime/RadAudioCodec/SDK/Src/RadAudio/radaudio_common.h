@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 #ifndef RADAUDIO_COMMON_H
 #define RADAUDIO_COMMON_H
 

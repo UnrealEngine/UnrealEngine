@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
 TMPDIR=$(ls -td /tmp/tmp.* 2>/dev/null | head -1)
 NM=/home/honk/git/android/prebuilts/clang/host/linux-x86/clang-r547379/bin/llvm-nm
 READELF=/home/honk/git/android/prebuilts/clang/host/linux-x86/clang-r547379/bin/llvm-readelf
