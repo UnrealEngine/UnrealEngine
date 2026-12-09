@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NessUObjectRuntime.h"
+#include "UObject/ObjectPtr.h"
 
 class UScriptStruct;
 struct FInstancedStruct;
