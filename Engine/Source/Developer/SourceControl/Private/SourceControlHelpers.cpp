@@ -4311,6 +4311,28 @@ TArray<FString> USourceControlHelpers::Delete(const TArray<FString>& Files)
 	}
 	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
 
+	TArray<FSourceControlStateRef> States;
+	if (Provider.GetState(LocalFiles, States, EStateCacheUsage::ForceUpdate) != ECommandResult::Succeeded)
+	{
+		RaiseScriptError(TEXT("failed to read the states of the files"));
+		return {};
+	}
+
+	// Providers refuse to mark a file that is opened for add for delete, and CanDelete() does not tell those files apart.
+	TArray<FString> AddedFiles;
+	for (int32 Index = 0; Index < States.Num(); ++Index)
+	{
+		if (States[Index]->IsAdded())
+		{
+			AddedFiles.Add(LocalFiles[Index]);
+		}
+	}
+	if (!AddedFiles.IsEmpty())
+	{
+		RaiseScriptError(FString::Printf(TEXT("cannot delete files that are opened for add, as they are not in source control yet; revert them, or delete their assets instead:\n  %s"), *FString::Join(AddedFiles, TEXT("\n  "))));
+		return {};
+	}
+
 	TSharedRef<FDelete, ESPMode::ThreadSafe> DeleteOp = ISourceControlOperation::Create<FDelete>();
 	const bool bDeleted = ApplyOperationAndReloadPackages(LocalFiles,
 		[&Provider, &DeleteOp, &LocalFiles](const TArray<FString>&)

@@ -174,7 +174,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
 	bool bCanEdit = false;
 
-	/** Determine if source control allows this file to be deleted. */
+	/** Determine if source control allows this file to be deleted. Also true for a file opened for add, which must be reverted rather than deleted. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
 	bool bCanDelete = false;
 
@@ -1318,6 +1318,8 @@ public:
 	 * Raises when no files are given.
 	 * Raises when source control is unavailable.
 	 * Raises when a file cannot be resolved.
+	 * Raises, without deleting, when a file is opened for add: it is not in source control yet, so revert it, or delete
+	 * its asset with EditorAssetSubsystem, which reverts the add and removes the file.
 	 * Raises when the provider refuses a file, for example one that is not tracked; the error has its reason.
 	 *
 	 * @param Files Files to delete, as absolute or relative file paths, or content paths. Must not be empty.
