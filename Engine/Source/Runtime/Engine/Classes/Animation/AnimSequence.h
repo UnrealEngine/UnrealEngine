@@ -281,6 +281,9 @@ public:
 	UPROPERTY(Category = Compression, EditAnywhere, meta = (ForceShowEngineContent))
 	TObjectPtr<class UVariableFrameStrippingSettings> VariableFrameStrippingSettings;
 
+	//~ A compression in flight reads the four additive settings below (AdditiveAnimType, RefPoseType, RefFrameIndex and RefPoseSeq).
+	//~ Do not write them directly in editor code: use SetAdditiveSettings, or PreEditChange and PostEditChangeProperty.
+
 	/** Additive animation type. **/
 	UPROPERTY(EditAnywhere, Category=AdditiveSettings, AssetRegistrySearchable)
 	TEnumAsByte<enum EAdditiveAnimationType> AdditiveAnimType;
@@ -378,6 +381,8 @@ public:
 	ENGINE_API virtual void CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext) override;
 	ENGINE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if WITH_EDITOR
+	// Waits for the compression in flight when the edit can change the additive settings (see SetAdditiveSettings).
+	ENGINE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	ENGINE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
@@ -795,6 +800,8 @@ protected:
 	TMap<FIoHash, TPimplPtr<UE::Anim::FAnimationSequenceAsyncCacheTask>> CacheTasksByKeyHash;
 	mutable UE::FSharedRecursiveMutex SharedCompressedDataMutex;
 	mutable UE::FMutex CacheTasksMutex;
+	// Set by SetAdditiveSettings inside an open data model bracket, where no compression can start, so that a bracket close compresses
+	bool bCompressWhenBracketCloses = false;
 
 	// Cached FIoHash keys stored according to ITargetPlatform type-hash
 	mutable TMap<uint32, FIoHash> PlatformHashToKeyHash;
@@ -811,8 +818,12 @@ protected:
 	ENGINE_API bool TryCancelAsyncTasks();
 	// Cancels in-flight compression tasks except those whose key hash requires residency, whose pinned
 	// data cannot be rebuilt once discarded (matching ClearAllCompressionData, which preserves
-	// residency-held tasks and data). Internal helper for the model-modified paths.
-	void CancelNonResidentAsyncTasks();
+	// residency-held tasks and data). Internal helper for the model-modified paths. Returns whether a residency-held task is in flight.
+	bool CancelNonResidentAsyncTasks();
+	// Cancels the in-flight compression and waits for it before the additive settings change, because the compression
+	// reads them. Tasks whose key hash requires residency complete instead, as in CancelNonResidentAsyncTasks. Inside an
+	// open data model bracket it cannot wait for such a task, because the task waits on the lock that the bracket holds.
+	void FinishCompressionBeforeAdditiveSettingsChange();
 	ENGINE_API bool WaitForAsyncTasks(float TimeLimitSeconds);
 	// Waits for every compression task and removes it, keeping the valid data the tasks wrote.
 	// bKeepResults = false is for the compiling manager when it unregisters a sequence whose results it will not apply
@@ -859,6 +870,27 @@ public:
 #if WITH_EDITOR
 	ENGINE_API void WaitOnExistingCompression(const bool bWantResults=true);
 	
+	/**
+	 * Sets the additive settings together and compresses the sequence again, the same way as an edit in the details panel.
+	 * Use this instead of writing the additive properties directly: a compression in flight reads them, so the write must
+	 * wait for it. Setting all four at once avoids invalid intermediate states and compresses one time.
+	 *
+	 * Editor only. Call it on the game thread.
+	 * - It applies the details panel rules to the arguments first, so the stored values can differ from them: an additive
+	 *   type with ABPT_None uses ABPT_RefPose, and InRefPoseSeq is cleared when the sequence is not additive or the base pose
+	 *   type does not use it (ABPT_RefPose, ABPT_LocalAnimFrame).
+	 * - It does nothing if the result equals the current settings: no compression, and the package stays clean.
+	 * - Otherwise it waits for the compression in flight, writes the settings, marks the package dirty (unless the sequence
+	 *   is a template or in PostLoad), discards the compressed data, and compresses again if the data model is valid.
+	 * - Inside an open data model bracket, no compression can start. The compression starts when the outermost bracket closes,
+	 *   except when the bracket resets the data model, or when this sequence or its base pose animation still has a compression
+	 *   in flight at the close (then a later bracket close compresses). If a compression that requires residency is in flight
+	 *   inside the bracket, it cannot wait for it: it fires an ensure and writes anyway.
+	 * - It calls no Modify(), so the caller owns the transaction.
+	 * - Unlike the details panel, it does not clear an InRefPoseSeq that uses another skeleton.
+	 */
+	ENGINE_API void SetAdditiveSettings(const EAdditiveAnimationType InAdditiveAnimType, const EAdditiveBasePoseType InRefPoseType, const int32 InRefFrameIndex, UAnimSequence* InRefPoseSeq);
+
 	// Returns hash identifying compressed animation data with the specified target platform its settings (these can overlap between different platforms due to the settings matching)
 	ENGINE_API FIoHash GetDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const;
 	
