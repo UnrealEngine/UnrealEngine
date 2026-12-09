@@ -79,7 +79,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangePhysicsAssetFactory::Beg
 	{
 		if (!SkeletalMesh)
 		{
-			UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+			UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();
 			Message->Text = FText::Format(NSLOCTEXT("InterchangePhysicsAssetFactory", "BeginImportAsset_GameThread_NoSkeletalMesh", "Cannot import PhysicsAsset asset {0} because its SkeletalMesh was not imported.")
 				, FText::FromString(Arguments.AssetName));
 			return ImportAssetResult;
