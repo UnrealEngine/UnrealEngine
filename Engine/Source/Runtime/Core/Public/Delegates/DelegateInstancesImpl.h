@@ -38,11 +38,6 @@ namespace UE::Delegates::Private
 template <typename FuncType, typename UserPolicy, typename... VarTypes>
 class UE_DELEGATE_INSTANCE_VISIBILITY TCommonDelegateInstanceState : protected IBaseDelegateInstance<FuncType, UserPolicy>
 {
-#if UE_DELEGATE_TRACKS_LIBRARY
-	// Bindings from an unloadable library are replaced in place by FDeadDelegateInstance, whose vtable layout must match.
-	static_assert(std::is_same_v<typename UserPolicy::FDelegateInstanceExtras, IDelegateInstance>, "Delegate policies with custom FDelegateInstanceExtras cannot be used from a module that can be unloaded");
-#endif
-
 public:
 	template <typename... InVarTypes>
 	explicit TCommonDelegateInstanceState(InVarTypes&&... Vars)
@@ -72,7 +67,6 @@ class UE_DELEGATE_INSTANCE_VISIBILITY TBaseUFunctionDelegateInstance<UserClass, 
 {
 private:
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
-	using DelegateBaseType = typename UserPolicy::FDelegateExtras;
 
 	static_assert(UE::Delegates::Private::IsUObjectPtr((UserClass*)nullptr), "You cannot use UFunction delegates with non UObject classes.");
 
@@ -198,7 +192,6 @@ class UE_DELEGATE_INSTANCE_VISIBILITY TBaseSPMethodDelegateInstance<bConst, User
 {
 private:
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
-	using DelegateBaseType = typename UserPolicy::FDelegateExtras;
 
 public:
 	using FMethodPtr = typename TMemFunPtrType<bConst, UserClass, RetValType(ParamTypes..., VarTypes...)>::Type;
@@ -317,7 +310,6 @@ private:
 	static_assert(std::is_same_v<FunctorType, std::remove_reference_t<FunctorType>>, "FunctorType cannot be a reference");
 
 	using Super = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
-	using DelegateBaseType = typename UserPolicy::FDelegateExtras;
 
 	using UserClass = const void;
 
@@ -409,7 +401,6 @@ private:
 	static_assert(!UE::Delegates::Private::IsUObjectPtr((UserClass*)nullptr), "You cannot use raw method delegates with UObjects.");
 
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
-	using DelegateBaseType = typename UserPolicy::FDelegateExtras;
 
 public:
 	using FMethodPtr = typename TMemFunPtrType<bConst, UserClass, RetValType(ParamTypes..., VarTypes...)>::Type;
@@ -524,7 +515,6 @@ class UE_DELEGATE_INSTANCE_VISIBILITY TBaseUObjectMethodDelegateInstance<bConst,
 {
 private:
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
-	using DelegateBaseType = typename UserPolicy::FDelegateExtras;
 
 	// UPARTIAL structs aren't UObjects, so they are tracked through the UObject they live in, at PartialOffset from it
 	static constexpr bool bIsPartial = UE::Delegates::Private::CPartial<UserClass>;
@@ -695,7 +685,6 @@ class UE_DELEGATE_INSTANCE_VISIBILITY TBaseStaticDelegateInstance<RetValType(Par
 {
 private:
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
-	using DelegateBaseType = typename UserPolicy::FDelegateExtras;
 
 public:
 	using FFuncPtr = RetValType(*)(ParamTypes..., VarTypes...);
@@ -788,7 +777,6 @@ private:
 	static_assert(std::is_same_v<FunctorType, std::remove_reference_t<FunctorType>>, "FunctorType cannot be a reference");
 
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
-	using DelegateBaseType = typename UserPolicy::FDelegateExtras;
 
 public:
 	template <typename InFunctorType, typename... InVarTypes>
@@ -873,7 +861,6 @@ private:
 	static_assert(std::is_same_v<FunctorType, std::remove_reference_t<FunctorType>>, "FunctorType cannot be a reference");
 
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
-	using DelegateBaseType = typename UserPolicy::FDelegateExtras;
 
 	// A dependency on the template parameter is required here to stop early instantiation of types which are
 	// defined in CoreUObject.

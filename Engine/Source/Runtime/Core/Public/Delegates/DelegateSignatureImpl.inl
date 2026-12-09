@@ -97,19 +97,16 @@ template <typename DelegateSignature, typename UserPolicy = FDefaultDelegateUser
 class TDelegateRegistration;
 
 template <typename InRetValType, typename... ParamTypes, typename UserPolicy>
-class TDelegateRegistration<InRetValType(ParamTypes...), UserPolicy> : public UserPolicy::FDelegateExtras
+class TDelegateRegistration<InRetValType(ParamTypes...), UserPolicy> : public TDelegateBase<typename UserPolicy::FThreadSafetyMode>
 {
 private:
-	using Super = typename UserPolicy::FDelegateExtras;
+	using Super = TDelegateBase<typename UserPolicy::FThreadSafetyMode>;
 
 protected:
 	using FuncType                      = InRetValType (ParamTypes...);
 	using DelegateInstanceInterfaceType = IBaseDelegateInstance<FuncType, UserPolicy>;
 
 private:
-	static_assert(std::is_convertible_v<typename UserPolicy::FDelegateInstanceExtras*, IDelegateInstance*>, "UserPolicy::FDelegateInstanceExtras should publicly inherit IDelegateInstance");
-	static_assert(std::is_convertible_v<typename UserPolicy::FMulticastDelegateExtras*, TMulticastDelegateBase<UserPolicy>*>, "UserPolicy::FMulticastDelegateExtras should publicly inherit TMulticastDelegateBase<UserPolicy>");
-
 	template <typename, typename>
 	friend class TDelegate;
 
@@ -819,10 +816,10 @@ template <typename DelegateSignature, typename UserPolicy = FDefaultDelegateUser
 class TMulticastDelegateRegistration;
 
 template <typename... ParamTypes, typename UserPolicy>
-class TMulticastDelegateRegistration<void(ParamTypes...), UserPolicy> : public UserPolicy::FMulticastDelegateExtras
+class TMulticastDelegateRegistration<void(ParamTypes...), UserPolicy> : public TMulticastDelegateBase<UserPolicy>
 {
 protected:
-	using Super                         = typename UserPolicy::FMulticastDelegateExtras;
+	using Super                         = TMulticastDelegateBase<UserPolicy>;
 	using DelegateInstanceInterfaceType = IBaseDelegateInstance<void (ParamTypes...), UserPolicy>;
 
 private:

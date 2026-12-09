@@ -7,11 +7,10 @@
 #include "AutoRTFM/Defines.h"
 #include "Delegates/DelegateBase.h"
 #include "Delegates/DelegateSettings.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/Tuple.h"
-
-class IDelegateInstance;
 
 template <typename FuncType, typename UserPolicy>
 struct IBaseDelegateInstance;
@@ -28,7 +27,7 @@ struct FPrivateDelegateAllocation;
 // IWYU pragma: end_exports
 
 template <typename RetType, typename... ArgTypes, typename UserPolicy>
-struct AUTORTFM_OVERRIDE_MAY_DISABLE UE_DELEGATE_LTO_VISIBILITY IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPolicy::FDelegateInstanceExtras
+struct AUTORTFM_OVERRIDE_MAY_DISABLE UE_DELEGATE_LTO_VISIBILITY IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public IDelegateInstance
 {
 	/**
 	 * Emplaces a copy of the delegate instance into the given target delegate.
@@ -55,7 +54,7 @@ struct AUTORTFM_OVERRIDE_MAY_DISABLE UE_DELEGATE_LTO_VISIBILITY IBaseDelegateIns
 // as disabled because they copy a bound payload.
 template <typename RetType, typename... ArgTypes, typename UserPolicy>
 	requires UE::Delegates::Private::bIsTransactionallySafeUserPolicy<UserPolicy>
-struct UE_DELEGATE_LTO_VISIBILITY IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPolicy::FDelegateInstanceExtras
+struct UE_DELEGATE_LTO_VISIBILITY IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public IDelegateInstance
 {
 	virtual void CreateCopy(const FPrivateDelegateAllocation& Target) const = 0;
 	virtual RetType Execute(ArgTypes...) const = 0;

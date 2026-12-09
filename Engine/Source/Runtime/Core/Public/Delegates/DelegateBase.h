@@ -43,39 +43,13 @@ ALIAS_TEMPLATE_TYPE_LAYOUT(template<typename ElementType>, FDelegateAllocatorTyp
 // not thread-safe version, with automatic race detection in dev builds
 struct FDefaultDelegateUserPolicy
 {
-	// To extend delegates, you should implement a policy struct like this and pass it as the second template
-	// argument to TDelegate and TMulticastDelegate.  This policy struct containing three classes called:
-	// 
-	// FDelegateInstanceExtras:
-	//   - Must publicly inherit IDelegateInstance.
-	//   - Should contain any extra data and functions injected into a binding (the object which holds and
-	//     is able to invoke the binding passed to FMyDelegate::CreateSP, FMyDelegate::CreateLambda etc.).
-	//   - This binding is not available through the public API of the delegate, but is accessible to FDelegateExtras.
-	//
-	// FDelegateExtras:
-	//   - Must publicly inherit TDelegateBase<FThreadSafetyMode>.
-	//   - Should contain any extra data and functions injected into a delegate (the object which holds an
-	//     FDelegateInstance-derived object, above).
-	//   - Public data members and member functions are accessible directly through the TDelegate object.
-	//   - Typically member functions in this class will forward calls to the inner FDelegateInstanceExtras,
-	//     by downcasting the result of a call to GetDelegateInstanceProtected().
-	//
-	// FMulticastDelegateExtras:
-	//   - Must publicly inherit TMulticastDelegateBase<FYourUserPolicyStruct>.
-	//   - Should contain any extra data and functions injected into a multicast delegate (the object which
-	//     holds an array of FDelegateExtras-derived objects which is the invocation list).
-	//   - Public data members and member functions are accessible directly through the TMulticastDelegate object.
-
-	using FDelegateInstanceExtras = IDelegateInstance;
-
+	// A user policy, the second template argument of TDelegate and TMulticastDelegate, names the thread-safety mode.
 	using FThreadSafetyMode =
 #if UE_DETECT_DELEGATES_RACE_CONDITIONS
 		FNotThreadSafeDelegateMode;
 #else
 		FNotThreadSafeNotCheckedDelegateMode;
 #endif
-	using FDelegateExtras = TDelegateBase<FThreadSafetyMode>;
-	using FMulticastDelegateExtras = TMulticastDelegateBase<FDefaultDelegateUserPolicy>;
 };
 
 // Disables delegate constructors, factories, and invocation in AutoRTFM closed code.
@@ -83,7 +57,6 @@ struct FDefaultDelegateUserPolicy
 // from closed code. Uses the same thread-safety mode as FDefaultDelegateUserPolicy.
 struct FTransactionallyUnsafeDelegateUserPolicy : FDefaultDelegateUserPolicy
 {
-	using FMulticastDelegateExtras = TMulticastDelegateBase<FTransactionallyUnsafeDelegateUserPolicy>;
 };
 
 // In AutoRTFM builds, this policy requires bindings to come from instrumented
@@ -91,25 +64,17 @@ struct FTransactionallyUnsafeDelegateUserPolicy : FDefaultDelegateUserPolicy
 // UFunction bindings are unavailable because their targets are resolved by name.
 struct FTransactionallySafeDelegateUserPolicy : FDefaultDelegateUserPolicy
 {
-	using FMulticastDelegateExtras = TMulticastDelegateBase<FTransactionallySafeDelegateUserPolicy>;
 };
 
 // thread-safe version
 struct FDefaultTSDelegateUserPolicy
 {
-	// see `FDefaultDelegateUserPolicy` for documentation
-
-	using FDelegateInstanceExtras = IDelegateInstance;
-
 	using FThreadSafetyMode = FThreadSafeDelegateMode;
-	using FDelegateExtras = TDelegateBase<FThreadSafetyMode>;
-	using FMulticastDelegateExtras = TMulticastDelegateBase<FDefaultTSDelegateUserPolicy>;
 };
 
 // Thread-safe version of FTransactionallySafeDelegateUserPolicy.
 struct FTransactionallySafeTSDelegateUserPolicy : FDefaultTSDelegateUserPolicy
 {
-	using FMulticastDelegateExtras = TMulticastDelegateBase<FTransactionallySafeTSDelegateUserPolicy>;
 };
 
 namespace UE::Delegates::Private
@@ -123,11 +88,7 @@ namespace UE::Delegates::Private
 // not thread-safe version, no race detection. used primarily for deprecated unsafe delegates that must be kept running for backward compatibility
 struct FNotThreadSafeNotCheckedDelegateUserPolicy
 {
-	using FDelegateInstanceExtras = IDelegateInstance;
-
 	using FThreadSafetyMode = FNotThreadSafeNotCheckedDelegateMode;
-	using FDelegateExtras = TDelegateBase<FThreadSafetyMode>;
-	using FMulticastDelegateExtras = TMulticastDelegateBase<FNotThreadSafeNotCheckedDelegateUserPolicy>;
 };
 
 struct FDelegateAllocation
