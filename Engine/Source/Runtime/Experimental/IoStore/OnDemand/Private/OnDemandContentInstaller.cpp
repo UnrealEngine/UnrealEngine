@@ -4,6 +4,7 @@
 
 #include "Algo/Accumulate.h"
 #include "Algo/AnyOf.h"
+#include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "Algo/Heapify.h"
 #include "Algo/HeapPop.h"
@@ -479,7 +480,7 @@ void VisitPackageDependencies(
 			return true;
 		});
 
-	// Packages are queued by their redirect target, so Visited and EditorOnlyMissing only ever hold IDs the walk visits.
+	// Packages are queued by their redirect target, so Visited and EditorOnlyMissing never hold a redirect source.
 	// Redirects are a single level: a redirect target is always a cooked package, never another redirect.
 	auto ResolveRedirect = [&PackageStore, &RedirectTargets](FQueuedPackage& Queued) -> bool
 	{
@@ -517,19 +518,26 @@ void VisitPackageDependencies(
 			ResolveRedirect(Queued);
 		}
 
-		if (Visited.Contains(Queued.PackageId))
-		{
-			return;
-		}
-
 #if WITH_EDITORONLY_DATA
-		if (Queued.EditorOnlyReferencer.IsValid() && EditorOnlyMissing.Contains(Queued.PackageId))
+		// A package queued by editor-only data is only marked visited when it is popped, and a runtime import still queues it
+		// until then. If it is missing the pop removes the mark again, so that a runtime import can still queue it and fail
+		// the install.
+		if (Queued.EditorOnlyReferencer.IsValid())
 		{
+			if (!Visited.Contains(Queued.PackageId) && !EditorOnlyMissing.Contains(Queued.PackageId))
+			{
+				Queue.Add(MoveTemp(Queued));
+			}
 			return;
 		}
 #endif // WITH_EDITORONLY_DATA
 
-		Queue.Add(MoveTemp(Queued));
+		bool bIsAlreadyInSet = false;
+		Visited.Add(Queued.PackageId, &bIsAlreadyInSet);
+		if (!bIsAlreadyInSet)
+		{
+			Queue.Add(MoveTemp(Queued));
+		}
 	};
 
 	Visited.Reserve(PackageIds.Num());
@@ -544,12 +552,25 @@ void VisitPackageDependencies(
 		const FQueuedPackage Queued = Queue.PopFrontValue();
 		const FPackageId PackageId = Queued.PackageId;
 
-		bool bIsAlreadyInSet = false;
-		Visited.Add(PackageId, &bIsAlreadyInSet);
-		if (bIsAlreadyInSet)
+#if WITH_EDITORONLY_DATA
+		// Runtime entries were marked when queued, so each one is queued once. Only this pop removes a mark again, and only
+		// one it added, so the visitor is called once per package. A package missing for editor-only data is still looked
+		// up again if a runtime import queues it later.
+		if (Queued.EditorOnlyReferencer.IsValid())
 		{
-			continue;
+			if (EditorOnlyMissing.Contains(PackageId))
+			{
+				continue;
+			}
+
+			bool bIsAlreadyInSet = false;
+			Visited.Add(PackageId, &bIsAlreadyInSet);
+			if (bIsAlreadyInSet)
+			{
+				continue;
+			}
 		}
+#endif // WITH_EDITORONLY_DATA
 
 		FPackageStoreEntry PackageStoreEntry;
 		bool bOnDemand = false;
@@ -3997,6 +4018,224 @@ TEST_CASE("IoStore::OnDemand::ContentInstaller::WalkFollowsAReferenceOnlyStore",
 		CHECK(Visited.Num() == 1);
 		CHECK(Visited.FindRef(RefOnlyRoot) == true);
 	}
+}
+
+namespace
+{
+
+/** Answers for a fixed set of packages and their imports. Every other package is missing. */
+class FTestWalkPackageStore final
+	: public IOnDemandPackageStoreBackend
+{
+public:
+	struct FTestPackage
+	{
+		TArray<FPackageId> ImportedPackageIds;
+#if WITH_EDITORONLY_DATA
+		/** Set for an optional segment entry. Imports that are not base imports come from editor-only data. */
+		TOptional<TArray<FPackageId>> BaseImportedPackageIds;
+#endif // WITH_EDITORONLY_DATA
+	};
+
+	TMap<FPackageId, FTestPackage> Packages;
+
+	virtual EPackageStoreEntryStatus GetPackageStoreEntryInternal(FPackageId PackageId, FPackageStoreEntry& Out) override
+	{
+		const FTestPackage* Package = Packages.Find(PackageId);
+		if (Package == nullptr)
+		{
+			return EPackageStoreEntryStatus::Missing;
+		}
+
+		Out = FPackageStoreEntry();
+		Out.ImportedPackageIds = Package->ImportedPackageIds;
+		return EPackageStoreEntryStatus::Ok;
+	}
+
+#if WITH_EDITORONLY_DATA
+	virtual bool GetBasePackageStoreEntry(FPackageId PackageId, FPackageStoreEntry& OutBaseEntry) const override
+	{
+		const FTestPackage* Package = Packages.Find(PackageId);
+		if (Package == nullptr || !Package->BaseImportedPackageIds.IsSet())
+		{
+			return false;
+		}
+
+		OutBaseEntry = FPackageStoreEntry();
+		OutBaseEntry.ImportedPackageIds = Package->BaseImportedPackageIds.GetValue();
+		return true;
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	virtual TOptional<bool> IsPackageInContainer(const FOnDemandContainer& Container, FPackageId PackageId) const override
+	{
+		return {};
+	}
+
+	virtual void NeedsUpdate() override
+	{
+	}
+
+#if !UE_BUILD_SHIPPING
+	virtual FString GetContainerNameForPackage(FPackageId PackageId) const override
+	{
+		return FString();
+	}
+#endif // !UE_BUILD_SHIPPING
+
+	virtual void OnMounted(TSharedRef<const FPackageStoreBackendContext> Context) override
+	{
+	}
+
+	virtual void BeginRead() override
+	{
+	}
+
+	virtual void EndRead() override
+	{
+	}
+
+	virtual EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry) override
+	{
+		return GetPackageStoreEntryInternal(PackageId, OutPackageStoreEntry);
+	}
+
+	virtual bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId) override
+	{
+		return false;
+	}
+};
+
+} // namespace
+
+TEST_CASE("IoStore::OnDemand::ContentInstaller::WalkVisitsEachPackageOnce", "[IoStoreOnDemand]")
+{
+	using namespace UE::IoStore::Private;
+	using FTestPackage = FTestWalkPackageStore::FTestPackage;
+
+	const FPackageId Root		= FPackageId::FromValue(10);
+	const FPackageId ImportA	= FPackageId::FromValue(11);
+	const FPackageId ImportB	= FPackageId::FromValue(12);
+	const FPackageId Shared		= FPackageId::FromValue(13);
+	const FPackageId Missing	= FPackageId::FromValue(14);
+
+	TSharedPtr<FTestWalkPackageStore> Store = MakeShared<FTestWalkPackageStore>();
+
+	// The walk's audit log names packages through the I/O dispatcher, which this test program does not create
+	const ELogVerbosity::Type AuditVerbosity = LogIoStoreOnDemandGraphAudit.GetVerbosity();
+	LogIoStoreOnDemandGraphAudit.SetVerbosity(ELogVerbosity::NoLogging);
+	ON_SCOPE_EXIT { LogIoStoreOnDemandGraphAudit.SetVerbosity(AuditVerbosity); };
+
+	/** Every visit in walk order, with the status the visitor was given. */
+	auto Walk = [&Store, Root]()
+	{
+		TArray<TPair<FPackageId, EPackageStoreEntryStatus>> Visits;
+		VisitPackageDependencies(
+			Store,
+			TSet<FPackageId>{ Root },
+			/*bIncludeSoftReferences=*/false,
+			[&Visits](FPackageId PackageId, EPackageStoreEntryStatus EntryStatus, const FPackageStoreEntry&, bool)
+			{
+				Visits.Emplace(PackageId, EntryStatus);
+				return true;
+			},
+			/*SoftRefFilter=*/{},
+			/*InReadScope=*/nullptr,
+			/*bPreferOnDemandPackageStore=*/true);
+		return Visits;
+	};
+
+	auto CountVisits = [](const TArray<TPair<FPackageId, EPackageStoreEntryStatus>>& Visits, FPackageId PackageId)
+	{
+		return Algo::CountIf(Visits, [PackageId](const TPair<FPackageId, EPackageStoreEntryStatus>& Visit)
+			{
+				return Visit.Key == PackageId;
+			});
+	};
+
+	auto FindStatus = [](const TArray<TPair<FPackageId, EPackageStoreEntryStatus>>& Visits, FPackageId PackageId)
+	{
+		const TPair<FPackageId, EPackageStoreEntryStatus>* Visit = Visits.FindByPredicate(
+			[PackageId](const TPair<FPackageId, EPackageStoreEntryStatus>& Candidate)
+			{
+				return Candidate.Key == PackageId;
+			});
+		return Visit != nullptr ? Visit->Value : EPackageStoreEntryStatus::None;
+	};
+
+	SECTION("APackageImportedTwiceIsVisitedOnceInFirstQueuedOrder")
+	{
+		Store->Packages.Add(Root, FTestPackage{ .ImportedPackageIds = { ImportA, ImportB, Shared } });
+		Store->Packages.Add(ImportA, FTestPackage{ .ImportedPackageIds = { Shared } });
+		Store->Packages.Add(ImportB, FTestPackage{ .ImportedPackageIds = { Shared, ImportA } });
+		Store->Packages.Add(Shared, FTestPackage{});
+
+		const TArray<TPair<FPackageId, EPackageStoreEntryStatus>> Visits = Walk();
+		REQUIRE(Visits.Num() == 4);
+		CHECK(Visits[0].Key == Root);
+		CHECK(Visits[1].Key == ImportA);
+		CHECK(Visits[2].Key == ImportB);
+		CHECK(Visits[3].Key == Shared);
+	}
+
+	SECTION("AMissingRuntimeImportIsVisitedOnceAsMissing")
+	{
+		Store->Packages.Add(Root, FTestPackage{ .ImportedPackageIds = { ImportA, Missing } });
+		Store->Packages.Add(ImportA, FTestPackage{ .ImportedPackageIds = { Missing } });
+
+		const TArray<TPair<FPackageId, EPackageStoreEntryStatus>> Visits = Walk();
+		CHECK(Visits.Num() == 3);
+		CHECK(CountVisits(Visits, Missing) == 1);
+		CHECK(FindStatus(Visits, Missing) == EPackageStoreEntryStatus::Missing);
+	}
+
+#if WITH_EDITORONLY_DATA
+	SECTION("AMissingEditorOnlyImportIsSkipped")
+	{
+		Store->Packages.Add(Root, FTestPackage{ .ImportedPackageIds = { ImportA, Missing }, .BaseImportedPackageIds = TArray<FPackageId>{} });
+		Store->Packages.Add(ImportA, FTestPackage{ .ImportedPackageIds = { Missing }, .BaseImportedPackageIds = TArray<FPackageId>{} });
+
+		const TArray<TPair<FPackageId, EPackageStoreEntryStatus>> Visits = Walk();
+		CHECK(Visits.Num() == 2);
+		CHECK(CountVisits(Visits, Missing) == 0);
+	}
+
+	SECTION("AMissingImportQueuedByEditorOnlyDataAndThenARuntimeImportFails")
+	{
+		// ImportB queues Missing as a runtime import before the editor-only entry ImportA queued is popped
+		Store->Packages.Add(Root, FTestPackage{ .ImportedPackageIds = { ImportA, ImportB } });
+		Store->Packages.Add(ImportA, FTestPackage{ .ImportedPackageIds = { Missing }, .BaseImportedPackageIds = TArray<FPackageId>{} });
+		Store->Packages.Add(ImportB, FTestPackage{ .ImportedPackageIds = { Missing } });
+
+		const TArray<TPair<FPackageId, EPackageStoreEntryStatus>> Visits = Walk();
+		CHECK(CountVisits(Visits, Missing) == 1);
+		CHECK(FindStatus(Visits, Missing) == EPackageStoreEntryStatus::Missing);
+	}
+
+	SECTION("AMissingImportSkippedForEditorOnlyDataFailsWhenARuntimeImportQueuesItLater")
+	{
+		// Missing is popped as an editor-only import before ImportB queues it as a runtime import
+		Store->Packages.Add(Root, FTestPackage{ .ImportedPackageIds = { Missing, ImportA }, .BaseImportedPackageIds = TArray<FPackageId>{ ImportA } });
+		Store->Packages.Add(ImportA, FTestPackage{ .ImportedPackageIds = { ImportB } });
+		Store->Packages.Add(ImportB, FTestPackage{ .ImportedPackageIds = { Missing } });
+
+		const TArray<TPair<FPackageId, EPackageStoreEntryStatus>> Visits = Walk();
+		CHECK(CountVisits(Visits, Missing) == 1);
+		CHECK(FindStatus(Visits, Missing) == EPackageStoreEntryStatus::Missing);
+	}
+
+	SECTION("APresentPackageImportedByEditorOnlyDataAndARuntimeImportIsVisitedOnce")
+	{
+		Store->Packages.Add(Root, FTestPackage{ .ImportedPackageIds = { Shared, ImportA }, .BaseImportedPackageIds = TArray<FPackageId>{ ImportA } });
+		Store->Packages.Add(ImportA, FTestPackage{ .ImportedPackageIds = { Shared } });
+		Store->Packages.Add(Shared, FTestPackage{});
+
+		const TArray<TPair<FPackageId, EPackageStoreEntryStatus>> Visits = Walk();
+		CHECK(Visits.Num() == 3);
+		CHECK(CountVisits(Visits, Shared) == 1);
+		CHECK(FindStatus(Visits, Shared) == EPackageStoreEntryStatus::Ok);
+	}
+#endif // WITH_EDITORONLY_DATA
 }
 
 #endif // WITH_IOSTORE_ONDEMAND_TESTS
