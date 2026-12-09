@@ -8,9 +8,7 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 
 #include "Algo/Replace.h"
 #include "Algo/ParallelSort.h"
-#include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParallelFor.h"
-#include "Async/ParkingLot.h"
 #include "Containers/HashTable.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
@@ -38,7 +36,6 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "Misc/StringBuilder.h"
 #include "PipelineFileCache.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
-#include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "RenderingThread.h"
@@ -97,13 +94,6 @@ static FAutoConsoleVariableRef CVarShaderLibraryReleaseUnreferencedShaders(
 	TEXT("r.ShaderLibrary.ReleaseUnreferencedShaders"),
 	GShaderLibraryReleaseUnreferencedShaders,
 	TEXT("Release cached shaders whose shader maps released them while other users, such as pipeline states, still referenced them, once those users are gone."),
-	ECVF_Default);
-
-static bool GShaderWorkGateEnabled = true;
-static FAutoConsoleVariableRef CVarShaderWorkGate(
-	TEXT("r.ShaderLibrary.ShaderWorkGate"),
-	GShaderWorkGateEnabled,
-	TEXT("When off, shader library closes move shader map resources without waiting for admitted shader work (async jobs that read the library binding)."),
 	ECVF_Default);
 
 static bool GShaderLibrarySearchAllLibrariesForShaderMap = true;
@@ -457,155 +447,6 @@ FSharedShaderMapResourceExplicitRelease OnSharedShaderMapResourceExplicitRelease
 namespace UE::ShaderLibrary
 {
 	RENDERCORE_API TUniqueFunction<void(TFunctionRef<void()>)> GUnloadShaderLibraryWithRenderStateRecreate;
-
-	namespace Private
-	{
-		// Bit 31 Moving, bit 30 RefuseOptional (set from BeginShaderWorkMove to EndShaderWorkMove), low bits the admitted scopes plus unfinished legacy preload tasks (refused attempts add, then undo).
-		// Every RMW is seq_cst: a release publishes the scope's binding reads to ReleaseOrMoveShaderMapResources, an admit acquires its writes.
-		static std::atomic<uint32> GShaderWorkGate = 0;
-		constexpr uint32 ShaderWorkGateMoving = 1u << 31;
-		constexpr uint32 ShaderWorkGateRefuseOptional = 1u << 30;
-		constexpr uint32 ShaderWorkGateFlagMask = ShaderWorkGateMoving | ShaderWorkGateRefuseOptional;
-		constexpr uint32 ShaderWorkGateCountMask = ShaderWorkGateRefuseOptional - 1;
-
-		// Only its address is used: a Required FShaderWorkAdmissionScope parks on it until EndShaderWorkMove wakes it. WaitShaderWorkDrained
-		// parks on &GShaderWorkGate, so neither wake reaches the other's waiters. Each wait checks GShaderWorkGate again, so no wake is lost.
-		static uint8 GShaderWorkMoveEndedKey;
-		static thread_local uint32 GShaderWorkAdmissionDepth = 0;
-
-		static void ReleaseShaderWorkAdmission()
-		{
-			const uint32 Previous = GShaderWorkGate.fetch_sub(1, std::memory_order_seq_cst);
-			checkSlow(Previous & ShaderWorkGateCountMask);
-			// The last scope or preload task to leave while RefuseOptional is set (count 1 -> 0) wakes the game thread parked in
-			// WaitShaderWorkDrained. Moving is ignored: that function has returned once Moving is set, so such a wake finds no waiter.
-			if ((Previous & (ShaderWorkGateRefuseOptional | ShaderWorkGateCountMask)) == (ShaderWorkGateRefuseOptional | 1))
-			{
-				ParkingLot::WakeAll(&GShaderWorkGate);
-			}
-		}
-
-		// Don't test the scope depth or r.ShaderLibrary.ShaderWorkGate: PreloadPackageShaderMap starts preloads without a scope, and a
-		// task started while the CVar is 0 must still be counted if it is turned on before WaitShaderWorkDrained.
-		void AddShaderWorkPreloadTask()
-		{
-			GShaderWorkGate.fetch_add(1, std::memory_order_seq_cst);
-		}
-
-		void ReleaseShaderWorkPreloadTask()
-		{
-			ReleaseShaderWorkAdmission();
-		}
-
-		void BeginShaderWorkMove()
-		{
-			check(IsInGameThread());
-			const uint32 Previous = GShaderWorkGate.fetch_or(ShaderWorkGateRefuseOptional, std::memory_order_seq_cst);
-			check(!(Previous & ShaderWorkGateFlagMask));
-		}
-
-		void WaitShaderWorkDrained()
-		{
-			check(IsInGameThread());
-			check(GShaderWorkAdmissionDepth == 0);
-			// A wait this long usually means an admitted job or a preload task waits on the game thread, which deadlocks: ParkingLot::WaitUntil doesn't pump.
-			FMonotonicTimePoint WarnTime = FMonotonicTimePoint::Now() + FMonotonicTimeSpan::FromSeconds(5.0);
-			for (;;)
-			{
-				uint32 Current = GShaderWorkGate.load(std::memory_order_seq_cst);
-				check((Current & ShaderWorkGateFlagMask) == ShaderWorkGateRefuseOptional);
-				if (!(Current & ShaderWorkGateCountMask))
-				{
-					// Success means Moving is set with the count at 0: no scope is admitted and new ones are refused, so ReleaseOrMoveShaderMapResources may move.
-					// Failure means a scope was admitted (or briefly refused) since the load; continue, don't park, as the count may be 0 again.
-					if (GShaderWorkGate.compare_exchange_strong(Current, Current | ShaderWorkGateMoving, std::memory_order_seq_cst))
-					{
-						return;
-					}
-					continue;
-				}
-				if (!WarnTime.IsInfinity() && FMonotonicTimePoint::Now() >= WarnTime)
-				{
-					UE_LOGF(LogShaderLibrary, Warning, "Shader library close has waited 5 s for %u admitted shader job(s) and preload task(s) to finish.", Current & ShaderWorkGateCountMask);
-					WarnTime = FMonotonicTimePoint::Infinity();
-				}
-#if CSV_PROFILER_STATS
-				const FMonotonicTimePoint ParkTime = FMonotonicTimePoint::Now();
-#endif
-				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(WaitShaderWorkDrained);
-					ParkingLot::WaitUntil(&GShaderWorkGate, [] { return (GShaderWorkGate.load(std::memory_order_seq_cst) & ShaderWorkGateCountMask) != 0; }, nullptr, WarnTime);
-				}
-#if CSV_PROFILER_STATS
-				CSV_CUSTOM_STAT(Shaders, ShaderLibraryCloseDrainWaitTime, static_cast<float>((FMonotonicTimePoint::Now() - ParkTime).ToMilliseconds()), ECsvCustomStatOp::Accumulate);
-#endif
-			}
-		}
-
-		void EndShaderWorkMove()
-		{
-			check(IsInGameThread());
-			const uint32 Previous = GShaderWorkGate.fetch_and(~ShaderWorkGateFlagMask, std::memory_order_seq_cst);
-			check((Previous & ShaderWorkGateFlagMask) == ShaderWorkGateFlagMask);
-			ParkingLot::WakeAll(&GShaderWorkMoveEndedKey);
-		}
-
-		// Don't gate ReleaseOrMoveShaderMapResources while this thread holds a scope: WaitShaderWorkDrained would wait for itself.
-		// Only ~FShaderLibraryInstance via FDeferredShaderLibraryInstanceDeleter can still get here with a scope held, e.g. Drain(false) at shutdown.
-		bool ShouldGateShaderWorkClose()
-		{
-			return GShaderWorkGateEnabled && GShaderWorkAdmissionDepth == 0;
-		}
-
-		bool IsShaderWorkMoving()
-		{
-			return (GShaderWorkGate.load(std::memory_order_relaxed) & ShaderWorkGateMoving) != 0;
-		}
-	}
-
-	FShaderWorkAdmissionScope::FShaderWorkAdmissionScope(EShaderWorkAdmission Mode)
-	{
-		using namespace Private;
-		if (GShaderWorkAdmissionDepth != 0)
-		{
-			++GShaderWorkAdmissionDepth;
-			bAdmitted = true;
-			return;
-		}
-
-		const uint32 RefusedMask = Mode == EShaderWorkAdmission::Optional ? ShaderWorkGateRefuseOptional : ShaderWorkGateMoving;
-		for (;;)
-		{
-			const uint32 Previous = GShaderWorkGate.fetch_add(1, std::memory_order_seq_cst);
-			if (!(Previous & RefusedMask))
-			{
-				GShaderWorkAdmissionDepth = 1;
-				bAdmitted = true;
-				return;
-			}
-			ReleaseShaderWorkAdmission();
-			if (Mode == EShaderWorkAdmission::Optional)
-			{
-				return;
-			}
-			// Only the game thread clears Moving, so it must never park here. Keep game-thread waits in ReleaseOrMoveShaderMapResources
-			// before EndShaderWorkMove from running game-thread tasks, which could reach this point.
-			checkf(!IsInGameThread(), TEXT("Required shader work on the game thread while it moves shader map resources would deadlock"));
-			// Lets the task scheduler wake another worker while this one parks.
-			LowLevelTasks::FOversubscriptionScope Oversubscription;
-			// Wait on Moving only, the bit EndShaderWorkMove clears before it wakes this key.
-			ParkingLot::Wait(&GShaderWorkMoveEndedKey, [] { return (GShaderWorkGate.load(std::memory_order_seq_cst) & ShaderWorkGateMoving) != 0; }, nullptr);
-		}
-	}
-
-	FShaderWorkAdmissionScope::~FShaderWorkAdmissionScope()
-	{
-		using namespace Private;
-		if (bAdmitted && --GShaderWorkAdmissionDepth == 0)
-		{
-			ReleaseShaderWorkAdmission();
-		}
-	}
 }
 
 static void AppendFNameAsUTF8(FAnsiStringBuilderBase& Out, const FName& InName)
@@ -5095,12 +4936,6 @@ static void ReleaseOrMoveShaderMapResourcesBeforeClose(FShaderLibraryInstance& I
 	{
 		return;
 	}
-	// Not expected: a game-thread wait under an FShaderWorkAdmissionScope ran a task that closes a library. Don't move here,
-	// WaitShaderWorkDrained would wait for this thread's own scope; ~FShaderLibraryInstance moves at OnEndFrame.
-	if (GShaderWorkGateEnabled && !ensureMsgf(UE::ShaderLibrary::Private::GShaderWorkAdmissionDepth == 0, TEXT("Shader library '%s' closed on the game thread inside an FShaderWorkAdmissionScope; its move is left to ~FShaderLibraryInstance"), *Instance.Library->GetName()))
-	{
-		return;
-	}
 	if (Instance.HasAnyShaderRHICreated() && UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate)
 	{
 		UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate([&Instance]() { Instance.ReleaseOrMoveShaderMapResources(); });
@@ -5286,7 +5121,7 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::CloseShaderCode(const FStr
 
 		// Defer the actual deletion of the shader library instance to the end of a frame, since some RHI resources might still hold on to their shaders in the current frame.
 		// Enqueue outside ComponentsMutex: the end-of-frame drain holds the deleter lock while taking ComponentsMutex (shadermap reparenting), so enqueueing under ComponentsMutex would invert that order and can deadlock.
-		// This also means a remount of the same chunk can register a new instance before the old instance's OnCloseShaderCode runs; benign, since OnCloseShaderCode only touches the old instance's own preload state and still runs before the container unmounts, right after this delegate returns.
+		// This also means a remount of the same chunk can register a new instance before the old instance's OnCloseShaderCode runs; benign, since OnCloseShaderCode only touches the old instance's own preload state and still runs before the pak unmounts at end of frame.
 		FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(RemovedComponent));
 	}
 }
