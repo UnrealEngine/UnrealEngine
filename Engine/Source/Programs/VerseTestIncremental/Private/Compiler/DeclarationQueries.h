@@ -112,6 +112,9 @@ NESS_REFLECT_STRUCT(, FModuleMembers, void, Members);
 // Not the members of a part that is compiled from a digest.
 void ModuleMembersQuery(IQueryContext& Context, TOutputHandle<FModuleMembers> OutHandle, TQueryHandle<FModuleParts> Module);
 
+// The entry of Name in Members, null if there is none
+const FModuleMember* FindMember(const FModuleMembers& Members, const uLang::CUTF8String& Name);
+
 // What Module has of Name: its entry in ModuleMembersQuery's output, or one with only the name if there is none.
 // Its content changes only when what the module has of that name does, not when another name is added or removed.
 void ModuleMemberQuery(IQueryContext& Context, TOutputHandle<FModuleMember> OutHandle, TQueryHandle<FModuleParts> Module, uLang::CUTF8String Name);
@@ -119,7 +122,28 @@ void ModuleMemberQuery(IQueryContext& Context, TOutputHandle<FModuleMember> OutH
 namespace VerseInc
 {
 class CExpressionBase;
+class CExprMacroCall;
+enum class EMacroClauseTag : uint32_t;
 
 // As IsIdentifierSymbol of the legacy analyzer: Expression is an identifier whose text is Word, with no context or qualifier
 bool IsPlainIdentifier(const CExpressionBase& Expression, const uLang::CUTF8String& Word);
+
+// The clause counts a macro allows, as ESimpleMacroForm of the legacy analyzer
+enum class ESimpleMacroForm : uint8
+{
+	// No clauses: `break`, `return`
+	m0 = 0x1 << 0,
+	// `MacroName{}`
+	m1 = 0x1 << 1,
+	// `MacroName(){}`
+	m2 = 0x1 << 2,
+	m1m2 = m1 | m2
+};
+
+// As ValidateMacroForm of the legacy analyzer: false where it reports a glitch
+bool ValidateMacroForm(const CExprMacroCall& MacroCall, ESimpleMacroForm AllowedForms);
+bool ValidateMacroForm(const CExprMacroCall& MacroCall, ESimpleMacroForm AllowedForms, EMacroClauseTag AllowedTags);
 } // namespace VerseInc
+
+// The macro call that is the value of a TypeDefinition declaration, null if it is of another kind or its value is no macro call
+const VerseInc::CExprMacroCall* GetTypeMacroCall(const FDeclaration& Declaration);

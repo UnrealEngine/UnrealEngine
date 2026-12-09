@@ -143,6 +143,80 @@ bool IsPlainIdentifier(const CExpressionBase& Expression, const uLang::CUTF8Stri
 		&& Identifier->_Symbol.GetText() == Word.ToStringView();
 }
 
+static bool IsFormAllowed(ESimpleMacroForm A, ESimpleMacroForm B)
+{
+	return (static_cast<uint8>(A) & static_cast<uint8>(B)) != 0;
+}
+
+bool ValidateMacroForm(const CExprMacroCall& MacroCall, ESimpleMacroForm AllowedForms)
+{
+	return ValidateMacroForm(MacroCall, AllowedForms, EMacroClauseTag::None);
+}
+
+// TODO: the glitches: ErrSemantic_TooManyMacroClauses, ErrSemantic_NotEnoughMacroClauses and ErrSyntax_UnexpectedClauseTag
+bool ValidateMacroForm(const CExprMacroCall& MacroCall, ESimpleMacroForm AllowedForms, EMacroClauseTag AllowedTags)
+{
+	const int32 ClauseNum = MacroCall.Clauses().Num();
+
+	// Check that the right number of clauses is present
+	if (AllowedForms == ESimpleMacroForm::m0)
+	{
+		// The parser produces a single empty clause for these
+		if (ClauseNum != 1 || MacroCall.Clauses()[0].Tag() != EMacroClauseTag::None || MacroCall.Clauses()[0].Exprs().Num())
+		{
+			return false;
+		}
+	}
+	else if (ClauseNum > 2)
+	{
+		return false;
+	}
+	else if (ClauseNum == 2 && !IsFormAllowed(AllowedForms, ESimpleMacroForm::m2))
+	{
+		return false;
+	}
+	else if (ClauseNum == 1 && !IsFormAllowed(AllowedForms, ESimpleMacroForm::m1))
+	{
+		return false;
+	}
+
+	// Check that clause tags are valid for simple forms (of, none)
+	if (ClauseNum == 0)
+	{
+		return true;
+	}
+
+	const EMacroClauseTag Tag0 = MacroCall.Clauses()[0].Tag();
+	if (ClauseNum == 1 && HasAnyTags(Tag0, AllowedTags))
+	{
+		return true;
+	}
+	if (ClauseNum == 2
+		&& (Tag0 == EMacroClauseTag::None || Tag0 == EMacroClauseTag::Of)
+		&& HasAnyTags(MacroCall.Clauses()[1].Tag(), AllowedTags))
+	{
+		return true;
+	}
+	return false;
+}
+
+} // namespace VerseInc
+
+const VerseInc::CExprMacroCall* GetTypeMacroCall(const FDeclaration& Declaration)
+{
+	if (Declaration.Kind != EDeclarationKind::TypeDefinition)
+	{
+		return nullptr;
+	}
+
+	const VerseInc::CExpressionBase* Node = Declaration.Node.Get();
+	check(Node != nullptr && Node->GetNodeType() == VerseInc::EAstNodeType::Definition);
+	const VerseInc::CExpressionBase& Value = *static_cast<const VerseInc::CExprDefinition&>(*Node).Value();
+	return Value.GetNodeType() == VerseInc::EAstNodeType::MacroCall ? static_cast<const VerseInc::CExprMacroCall*>(&Value) : nullptr;
+}
+
+namespace VerseInc
+{
 static bool IsPlainIdentifier(const CExpressionBase& Expression, const ::TArray<uLang::CUTF8String>& Words)
 {
 	for (const uLang::CUTF8String& Word : Words)
@@ -423,15 +497,18 @@ void ModuleMembersQuery(IQueryContext& Context, TOutputHandle<FModuleMembers> Ou
 	OutHandle.Finalize(MoveTemp(Result));
 }
 
+const FModuleMember* FindMember(const FModuleMembers& Members, const uLang::CUTF8String& Name)
+{
+	const int32 Index = FindMemberIndex(Members.Members, Name);
+	return Members.Members.IsValidIndex(Index) && Members.Members[Index].Name == Name ? &Members.Members[Index] : nullptr;
+}
+
 void ModuleMemberQuery(IQueryContext& Context, TOutputHandle<FModuleMember> OutHandle, TQueryHandle<FModuleParts> Module, uLang::CUTF8String Name)
 {
-	const TArray<FModuleMember>& Members = Context.Execute(ModuleMembersQuery, Module).Get()->Members;
-
 	FModuleMember Result;
-	const int32 Index = FindMemberIndex(Members, Name);
-	if (Members.IsValidIndex(Index) && Members[Index].Name == Name)
+	if (const FModuleMember* Member = FindMember(*Context.Execute(ModuleMembersQuery, Module).Get(), Name))
 	{
-		Result = Members[Index];
+		Result = *Member;
 	}
 	else
 	{

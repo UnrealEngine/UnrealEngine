@@ -26,7 +26,7 @@ struct FDataDefinitionType
 	EDataDefinitionTypeKind Kind = EDataDefinitionTypeKind::NotHandled;
 
 	// As CDataDefinition::_NegativeType and GetType of the legacy compiler. Null unless HasType.
-	// The positive type is also the result type of the definition and of its element.
+	// Of a `var` they are pointer types. Else the positive type is also the result type of the definition and of its element.
 	TQueryHandle<FType> NegativeType;
 	TQueryHandle<FType> PositiveType;
 
@@ -38,7 +38,7 @@ struct FDataDefinitionType
 NESS_REFLECT_STRUCT(, FDataDefinitionType, void, Kind, NegativeType, PositiveType, ValueDomain);
 
 // The type of Definition, a data definition of a module of Project.
-// So far only one with a value domain that is not `var` or `live`.
+// So far only one with a value domain that is not `live`.
 void DataDefinitionTypeQuery(IQueryContext& Context, TOutputHandle<FDataDefinitionType> OutHandle, TQueryHandle<FDesugaredProject> Project, TQueryHandle<FDeclaration> Definition);
 
 enum class EDataDefinitionValueKind : uint8

@@ -34,6 +34,9 @@ public:
 	/** The same handle, by identity. Reads nothing: the query does not depend on either value. */
 	bool operator==(const TQueryHandleUntyped& Other) const { return Identity == Other.Identity; }
 
+	/** An order by identity: fixed for a given set of handles, but not source order. Reads nothing. */
+	bool operator<(const TQueryHandleUntyped& Other) const { return Identity < Other.Identity; }
+
 	/**
 	 * The handle of this handle's metadata, null for a null handle. Getting it reads nothing.
 	 * It is empty if the handle was finalized with no metadata. TMetadata is the type the metadata was finalized as,

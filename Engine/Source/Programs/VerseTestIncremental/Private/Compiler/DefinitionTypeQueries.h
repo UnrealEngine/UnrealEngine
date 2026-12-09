@@ -1,0 +1,87 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Compiler/BuiltInQueries.h"
+#include "Compiler/DeclarationQueries.h"
+#include "Compiler/ModuleQueries.h"
+#include "Compiler/TypeQueries.h"
+#include "NessCtti.h"
+#include "QueryEngine/QueryContext.h"
+
+#include "Containers/Array.h"
+#include "HAL/Platform.h"
+
+#include "uLang/Common/Text/UTF8String.h"
+
+// The types that are of a definition. Apart from TypeQueries.h, which the headers of the definitions include.
+
+// The definition a type is of. Only the handle of its kind is set.
+struct FTypeDefinition
+{
+	TQueryHandle<FDeclaration> Declaration;
+	TQueryHandle<FBuiltInDefinition> BuiltIn;
+
+	// A module that no declaration makes
+	TQueryHandle<FModuleParts> Module;
+
+	// Of the class of a parametric type, a definition in the function Declaration: its name, as GetFunctionBodyMacroName gives it
+	uLang::CUTF8String ClassName;
+
+	bool operator==(const FTypeDefinition& Other) const
+	{
+		return Declaration == Other.Declaration && BuiltIn == Other.BuiltIn && Module == Other.Module && ClassName == Other.ClassName;
+	}
+};
+NESS_REFLECT_STRUCT(, FTypeDefinition, void, Declaration, BuiltIn, Module, ClassName);
+
+// As CClass of the legacy compiler: a class, a struct or an interface.
+// The legacy compiler has two objects for one class, the negative one of which points to the positive one. Here bNegative tells them apart.
+struct FClassType : FType
+{
+	using Super = FType;
+
+	static constexpr ETypeKind StaticKind = ETypeKind::Class;
+
+	FClassType() { Kind = StaticKind; }
+
+	FTypeDefinition Definition;
+	bool bNegative = false;
+
+	// Of an instance of a parametric class, what its type variables are. Of the negative class, those of the positive one.
+	TArray<FTypeVariableSubstitution> TypeVariableSubstitutions;
+};
+NESS_REFLECT_STRUCT(, FClassType, void, Kind, Definition, bNegative, TypeVariableSubstitutions);
+
+// The struct of a type that its definition alone says: as CModule, CEnumeration and CUnion of the legacy compiler
+struct FDefinitionType : FType
+{
+	using Super = FType;
+
+	FTypeDefinition Definition;
+};
+NESS_REFLECT_STRUCT(, FDefinitionType, void, Kind, Definition);
+
+// As CAliasType of the legacy compiler: what a use of a type alias is. Not a normal type: see GetNormalType.
+struct FAliasType : FType
+{
+	using Super = FType;
+
+	static constexpr ETypeKind StaticKind = ETypeKind::Alias;
+
+	FAliasType() { Kind = StaticKind; }
+
+	FTypeDefinition Definition;
+	TQueryHandle<FType> AliasedType;
+};
+NESS_REFLECT_STRUCT(, FAliasType, void, Kind, Definition, AliasedType);
+
+void ClassTypeQuery(IQueryContext& Context, TOutputHandle<FClassType> OutHandle, FTypeDefinition Definition, bool bNegative, FTypeVariableSubstitutionList TypeVariableSubstitutions);
+
+// Kind is Module, Enumeration or Union
+void DefinitionTypeQuery(IQueryContext& Context, TOutputHandle<FDefinitionType> OutHandle, ETypeKind Kind, FTypeDefinition Definition);
+
+void AliasTypeQuery(IQueryContext& Context, TOutputHandle<FAliasType> OutHandle, FTypeDefinition Definition, TLazyQueryHandle<FType> AliasedType);
+
+// As "(/Verse.org/Verse:)int"
+uLang::CUTF8String GetQualifiedName(const FTypeDefinition& Definition);

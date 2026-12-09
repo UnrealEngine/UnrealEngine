@@ -2,14 +2,19 @@
 
 #pragma once
 
+#include "Compiler/Ast/Attributable.h"
+#include "Compiler/EffectSet.h"
 #include "Compiler/TypeQueries.h"
 #include "NessCtti.h"
 #include "QueryEngine/QueryContext.h"
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
+#include "Misc/Optional.h"
 
 #include "uLang/Common/Text/UTF8String.h"
+#include "uLang/Common/Text/UTF8StringBuilder.h"
 
 // What kind a definition is, as CDefinition::EKind of the legacy compiler, in its order.
 // A built-in definition is a Class, Data, Function or TypeAlias. An attribute class and an access level are both a class there:
@@ -48,10 +53,60 @@ NESS_REFLECT_ENUM(, EAccessLevel, Public, Internal, Protected, Private, Scoped, 
 // As SAccessLevel::KindAsCString: "public", "epic_internal"
 const char* ToString(EAccessLevel Level);
 
-// What the legacy compiler itself defines of one name in one module or class, which no source file declares
+// As EExtensionFieldAccessorKind of the legacy compiler, in its order
+enum class EExtensionFieldAccessorKind : uint8
+{
+	Function,
+	ExtensionDataMember,
+	ExtensionMethod,
+};
+NESS_REFLECT_ENUM(, EExtensionFieldAccessorKind, Function, ExtensionDataMember, ExtensionMethod);
+
+struct FBuiltInDefinition;
+
+// One `Name := Value` of an attribute that is an archetype of its class
+struct FBuiltInAttributeArgument
+{
+	uLang::CUTF8String Name;
+	int64 Value = 0;
+};
+NESS_REFLECT_STRUCT(, FBuiltInAttributeArgument, void, Name, Value);
+
+// Ness finds a type's reflection in the type's namespace
+namespace VerseInc
+{
+NESS_REFLECT_ENUM(VerseInc::SAttribute, EType, Attribute, Specifier);
+}
+
+// As SAttribute of the legacy compiler, whose expression is the attribute class or an archetype of it
+struct FBuiltInAttribute
+{
+	TQueryHandle<FBuiltInDefinition> Class;
+
+	// As _Type
+	VerseInc::SAttribute::EType Type = VerseInc::SAttribute::EType::Specifier;
+
+	// Of an archetype, as `available{MinUploadedAtFNVersion := 4200}`. None if the attribute is the class itself.
+	TArray<FBuiltInAttributeArgument> Arguments;
+};
+NESS_REFLECT_STRUCT(, FBuiltInAttribute, void, Class, Type, Arguments);
+
+// As SSignature of the legacy compiler
+struct FBuiltInSignature
+{
+	TQueryHandle<FFunctionType> FunctionType;
+
+	// The data definitions of the function that are its parameters, in order
+	TArray<TQueryHandle<FBuiltInDefinition>> Params;
+};
+NESS_REFLECT_STRUCT(, FBuiltInSignature, void, FunctionType, Params);
+
+// What the legacy compiler itself defines, which no source file declares: what one name of a module is,
+// one function of a name of functions, a data member of a class, or a parameter of a function
 struct FBuiltInDefinition
 {
-	// Verse path of the module it is in, as "/Verse.org/Verse", or of the class a data member is in, as "/Verse.org/Verse/deprecated"
+	// Verse path of the module it is in, as "/Verse.org/Verse", or of the class a data member is in, as "/Verse.org/Verse/deprecated",
+	// or of the function a parameter is of
 	uLang::CUTF8String ModulePath;
 
 	uLang::CUTF8String Name;
@@ -61,31 +116,49 @@ struct FBuiltInDefinition
 	// How many definitions the name has: `operator'+'` is three functions
 	int32 NumDefinitions = 1;
 
-	// The type a type alias names, null if the definition has none
+	// Of the name of functions: each function, in the legacy compiler's order. Each is a definition of its own.
+	TArray<TQueryHandle<FBuiltInDefinition>> Functions;
+
+	// Of a type alias: its alias type (FAliasType), which has the type it names. Null if the definition is none.
 	TQueryHandle<FType> AliasType;
 
-	// Who can access the definition itself: `native` is epic_internal
-	// TODO: of a function it is not set, as each function of the name has its own
+	// Who can access the definition itself: `native` is epic_internal.
+	// Of the name of functions it is not set: each function has its own.
 	EAccessLevel DefinitionAccess = EAccessLevel::Public;
 
 	// Of a class: its superclass, null if it has none. Every one but `attribute` has `attribute`.
 	TQueryHandle<FBuiltInDefinition> Super;
 
-	// The attribute classes it has, in the legacy compiler's order (AddAttributeClass): `Inf` has `intrinsic`.
+	// The attributes it has, in the legacy compiler's order (AddAttributeClass): `Inf` has `intrinsic`.
 	// Those of a class say where it may be used, as `attribscope_function`. `predicts` has one twice, as it does there.
-	TArray<TQueryHandle<FBuiltInDefinition>> Attributes;
+	TArray<FBuiltInAttribute> Attributes;
 
 	// Of a class: its data members, in the legacy compiler's order. Each is a definition of its own, which is in no module.
 	TArray<TQueryHandle<FBuiltInDefinition>> Members;
 
 	// Of data: its type. Of a data member of a class: that it has a default value.
-	// TODO: the value; who can access a member, which is not set
+	// TODO: the value; who can access a member or a parameter, which is not set
 	TQueryHandle<FType> Type;
 	bool bHasDefault = false;
 
-	// TODO: of a function, its signatures
+	// As _NegativeType. Of a function: the type of its signature. Of `Inf`, `NaN` and a data member of a class: its type.
+	// Of a parameter: null, but of an explicit type parameter its type.
+	TQueryHandle<FType> NegativeType;
+
+	// Of an explicit type parameter (`t:type`): the type variable that uses of it are (_ImplicitParam)
+	TQueryHandle<FTypeVariableType> ImplicitParam;
+
+	// Of a function
+	FBuiltInSignature Signature;
+
+	// Of a function: as _ExtensionFieldAccessorKind
+	EExtensionFieldAccessorKind ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::Function;
+
+	// Of a function: as _LowerIdenticalFunctions, the functions that take its place in a set of overloads that has both
+	TArray<TQueryHandle<FBuiltInDefinition>> LowerIdenticalFunctions;
 };
-NESS_REFLECT_STRUCT(, FBuiltInDefinition, void, ModulePath, Name, Kind, NumDefinitions, AliasType, DefinitionAccess, Super, Attributes, Members, Type, bHasDefault);
+NESS_REFLECT_STRUCT(, FBuiltInDefinition, void, ModulePath, Name, Kind, NumDefinitions, Functions, AliasType, DefinitionAccess, Super, Attributes, Members, Type, bHasDefault,
+	NegativeType, ImplicitParam, Signature, ExtensionFieldAccessorKind, LowerIdenticalFunctions);
 
 // One definition of the table
 struct FBuiltInEntry
@@ -97,6 +170,33 @@ struct FBuiltInEntry
 	TQueryHandle<FBuiltInDefinition> Definition;
 };
 NESS_REFLECT_STRUCT(, FBuiltInEntry, void, ModulePath, Name, Definition);
+
+// As SEffectDescriptor of the legacy compiler, with the effect class that is its key there
+struct FEffectDescriptor
+{
+	TQueryHandle<FBuiltInDefinition> Class;
+
+	// What the class adds
+	FEffectSet EffectSet;
+
+	// What the class takes from the default before that
+	FEffectSet RescindFromDefault;
+
+	// The effect classes it may not be used with
+	TArray<TQueryHandle<FBuiltInDefinition>> MutualExclusions;
+
+	// If not, no set of effects prints as this class: `varies`
+	bool bAllowInDecomposition = true;
+};
+NESS_REFLECT_STRUCT(, FEffectDescriptor, void, Class, EffectSet, RescindFromDefault, MutualExclusions, bAllowInDecomposition);
+
+// As SDecompositionMapping of the legacy compiler
+struct FEffectDecompositionMapping
+{
+	FEffectSet Effects;
+	TQueryHandle<FBuiltInDefinition> Class;
+};
+NESS_REFLECT_STRUCT(, FEffectDecompositionMapping, void, Effects, Class);
 
 struct FBuiltInTable
 {
@@ -111,8 +211,21 @@ struct FBuiltInTable
 	TQueryHandle<FBuiltInDefinition> InternalClass;
 	TQueryHandle<FBuiltInDefinition> ScopedClass;
 	TQueryHandle<FBuiltInDefinition> EpicInternalClass;
+
+	// As namespace EffectSets of the legacy compiler
+	FEffectSets EffectSets;
+
+	// As _EffectDescriptorTable: one of each effect class, in the order they are added there
+	TArray<FEffectDescriptor> EffectDescriptorTable;
+
+	// As _OrderedEffectDecompositionData: the classes a set of effects prints as, those of the most effects first, then by name
+	TArray<FEffectDecompositionMapping> OrderedEffectDecompositionData;
+
+	// As _predictsClass
+	TQueryHandle<FBuiltInDefinition> PredictsClass;
 };
-NESS_REFLECT_STRUCT(, FBuiltInTable, void, Entries, PublicClass, ProtectedClass, PrivateClass, InternalClass, ScopedClass, EpicInternalClass);
+NESS_REFLECT_STRUCT(, FBuiltInTable, void, Entries, PublicClass, ProtectedClass, PrivateClass, InternalClass, ScopedClass, EpicInternalClass, EffectSets,
+	EffectDescriptorTable, OrderedEffectDecompositionData, PredictsClass);
 
 // The level Definition sets, if it is one of the table's access level classes. Opens no handle.
 bool FindAccessLevel(const FBuiltInTable& Table, const TQueryHandle<FBuiltInDefinition>& Definition, EAccessLevel& OutLevel);
@@ -131,11 +244,20 @@ NESS_REFLECT_STRUCT(, FBuiltInModule, void, Path, NativePath);
 // For the registration of a query that needs to know the modules: a query reads it as its data, with GetQueryData.
 FBuiltInModule MakeBuiltInModule();
 
-// Every name the legacy compiler itself defines (CSemanticProgram::PopulateCoreAPI), each with a handle of its own that has its kind
-// and how many definitions it has. A type alias has the handle of its type. The table names the handles of the access levels.
-// A data member of a class has a handle too, which its class has. The output changes only when a name of a module is added or taken away.
-// Opens no handle.
+// Every name the legacy compiler itself defines (CSemanticProgram::PopulateCoreAPI), each with a handle of its own, and the table of the effect classes.
+// The output changes only when a name of a module is added or taken away, or the table of the effect classes changes. Opens no handle.
 void BuiltInTableQuery(IQueryContext& Context, TOutputHandle<FBuiltInTable> OutHandle);
+
+// As CSemanticProgram::ConvertEffectClassesToEffectSet of the legacy compiler: the effects of what has EffectClasses,
+// and DefaultEffectSet if it has none. Not set if two of the classes may not be used together. Opens no handle.
+TOptional<FEffectSet> ConvertEffectClassesToEffectSet(const FBuiltInTable& Table, TConstArrayView<TQueryHandle<FBuiltInDefinition>> EffectClasses, const FEffectSet& DefaultEffectSet);
+
+// As CSemanticProgram::ConvertEffectSetToEffectClasses of the legacy compiler: the fewest effect classes that give TargetSet,
+// in the order of the table's OrderedEffectDecompositionData. Not set if none do. Opens no handle.
+TOptional<TArray<TQueryHandle<FBuiltInDefinition>>> ConvertEffectSetToEffectClasses(const FBuiltInTable& Table, const FEffectSet& TargetSet, const FEffectSet& DefaultEffectSet);
+
+// As CFunctionType::BuildEffectAttributeCode of the legacy compiler: "<transacts><decides>"
+void AppendEffectAttributeCode(uLang::CUTF8StringBuilder& Code, const FBuiltInTable& Table, const FEffectSet& Effects);
 
 // As "(/Verse.org/Verse:)int". Reads the definition alone.
 uLang::CUTF8String GetQualifiedName(const FBuiltInDefinition& Definition);

@@ -10,7 +10,23 @@
 #include "Templates/UnrealTemplate.h"
 
 // 1 - initial version
-static constexpr uint32 GDataDefinitionTypeQueryVersion = 1;
+// 2 - a `var` has pointer types
+// 3 - the negative type of an externally writable map has `false` for its value type
+static constexpr uint32 GDataDefinitionTypeQueryVersion = 3;
+
+struct FDataDefinitionWords
+{
+	// Name of the class of `<expose_to_web_data_sync_service_writes>` (CSemanticProgram::_expose_to_web_data_sync_service_writes)
+	uLang::CUTF8String ExternallyWritableClass;
+};
+NESS_REFLECT_STRUCT(, FDataDefinitionWords, void, ExternallyWritableClass);
+
+static FDataDefinitionWords MakeDataDefinitionWords()
+{
+	FDataDefinitionWords Words;
+	Words.ExternallyWritableClass = "expose_to_web_data_sync_service_writes";
+	return Words;
+}
 
 // 1 - initial version
 // 2 - reports the glitches of a number literal and of a definition with no value, in a glitch list that is the output's metadata.
@@ -20,7 +36,8 @@ static constexpr uint32 GDataDefinitionValueQueryVersion = 2;
 static void RegisterDataDefinitionQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&DataDefinitionTypeQuery, "DataDefinitionTypeQuery")
-		.AddVersion(GDataDefinitionTypeQueryVersion);
+		.AddVersion(GDataDefinitionTypeQueryVersion)
+		.AddData(MakeDataDefinitionWords());
 
 	Session.RegisterQuery(&DataDefinitionValueQuery, "DataDefinitionValueQuery")
 		.AddVersion(GDataDefinitionValueQueryVersion);
@@ -69,20 +86,46 @@ void DataDefinitionTypeQuery(IQueryContext& Context, TOutputHandle<FDataDefiniti
 		Result.ValueDomain = Context.Execute(TypeExpressionQuery, Project, Declaration.Parent, MakeAstNodeRef(Declaration.Node, *ValueDomain));
 		const FTypeExpression& TypeExpression = *Result.ValueDomain.Get();
 
+		// As IsExternallyWritable(GetPersistenceExternalAccess(..)), which is of the definition's own attributes: nothing can be
+		// put in the values of such a map. Before the pointer types of a `var` are made (LSA:21552).
+		TQueryHandle<FType> NegativeType = TypeExpression.NegativeType;
+		if (TypeExpression.Kind == ETypeExpressionKind::IsType)
+		{
+			bool bExternallyWritable = false;
+			for (const VerseInc::SAttribute& Attribute : DefinitionNode._Attributes)
+			{
+				bExternallyWritable |= IsAttributeHack(Attribute, Context.GetQueryData<FDataDefinitionWords>()->ExternallyWritableClass);
+			}
+			const FMapType* NegativeMapType = GetNormalType(NegativeType).Get()->As<FMapType>();
+			if (bExternallyWritable && NegativeMapType != nullptr)
+			{
+				// TODO: the glitch of AssertConstrain if the key type is not constrained by `false`
+				NegativeType = Context.Execute(MapTypeQuery, NegativeMapType->KeyType, Context.Execute(GlobalTypeQuery, ETypeKind::False), NegativeMapType->bWeak);
+			}
+		}
+
 		if (TypeExpression.Kind != ETypeExpressionKind::IsType)
 		{
 			// TODO: not handled, or not a type: the unknown type (GetFunctionTypes, GetDefaultUnknownType)
 		}
-		else if (Declaration.bVar || Declaration.bLive)
+		else if (Declaration.bLive)
 		{
-			// TODO: `var` and `live`: pointer and reference types and their checks (GetOrCreatePointerType, GetOrCreateReferenceType in AnalyzeType)
+			// TODO: `live`: ErrSemantic_Unimplemented, "Module-scoped `live` is not yet implemented", and its pointer types
+		}
+		else if (Declaration.bVar)
+		{
+			// TODO: a module's `var` that is no weak map of a key class for one is ErrSemantic_Unimplemented,
+			// "Module-scoped `var` must have `weak_map` type." (ValidateModuleScopedVarDef). The types are made anyway.
+			// TODO: the reference type of the element (GetOrCreateReferenceType)
+			Result.Kind = EDataDefinitionTypeKind::HasType;
+			Result.NegativeType = Context.Execute(PointerTypeQuery, TypeExpression.PositiveType, NegativeType);
+			Result.PositiveType = Context.Execute(PointerTypeQuery, NegativeType, TypeExpression.PositiveType);
 		}
 		else
 		{
-			// TODO: an externally writable persistent map has its negative value type made `false` (IsExternallyWritable, GetPersistenceExternalAccess)
 			// TODO: an attribute class is not a type of data (ValidateNonAttributeType)
 			Result.Kind = EDataDefinitionTypeKind::HasType;
-			Result.NegativeType = TypeExpression.NegativeType;
+			Result.NegativeType = NegativeType;
 			Result.PositiveType = TypeExpression.PositiveType;
 		}
 	}
@@ -173,7 +216,7 @@ void DataDefinitionValueQuery(IQueryContext& Context, TOutputHandle<FDataDefinit
 			Result.Kind = EDataDefinitionValueKind::NumberLiteral;
 			Result.bFloat = true;
 			Result.FloatValue = bNegative ? -Number._FloatValue : Number._FloatValue;
-			Result.Type = Context.Execute(FloatTypeQuery, Result.FloatValue, Result.FloatValue);
+			Result.Type = Context.Execute(FloatTypeQuery, GetFloatTypeBound(Result.FloatValue), GetFloatTypeBound(Result.FloatValue));
 		}
 	}
 

@@ -83,16 +83,16 @@ The exit code is 1 until every semantic assert passes. The parser comparison is 
 
 ## Semantic analysis through the queries
 
-`TestProjects/SemaCorpus` has every form of code the queries analyze today. `semacompare` lists each fact the queries find of its data definitions, and of the built-in definitions of a module, next to what the Legacy compiler finds:
+`TestProjects/SemaCorpus` has every form of code the queries analyze today. `semacompare` lists each fact the queries find of its data definitions and functions, and of the built-in definitions of a module, next to what the Legacy compiler finds:
 
 ```
 Engine\Binaries\Win64\VerseTestIncremental.exe SemaCorpus -run="legacybuild;semacompare Main"
 ```
 
-A passing run, as of 2026-12-04: exit code 0, `SUCCEEDED: 0 errors` from `legacybuild`, no `legacy only`, `queries only` or `not handled` line, and the last line
+A passing run, as of 2026-12-09: exit code 0, `SUCCEEDED: 0 errors` from `legacybuild`, no `legacy only`, `queries only` or `not handled` line, and the last line
 
 ```
-418 of 418 Legacy facts are the same, 0 are only from the queries
+2304 of 2304 Legacy facts are the same, 0 are only from the queries
 ```
 
 `semacompare` does not fail the host on a difference, so read that line. `DoSemaWork.md` has how the corpus grows and what to run before a change to semantic analysis is submitted.

@@ -102,15 +102,17 @@ static bool GetScopedModules(IQueryContext& Context, const TQueryHandle<FDesugar
 		return false;
 	}
 
-	// One untagged clause with a module in it, as ValidateMacroForm
-	const uLang::TArray<VerseInc::CExprMacroCall::CClause>& Clauses = MacroCall.Clauses();
-	if (Clauses.Num() != 1 || Clauses[0].Tag() != VerseInc::EMacroClauseTag::None || Clauses[0].Exprs().Num() == 0)
+	if (!VerseInc::ValidateMacroForm(MacroCall, VerseInc::ESimpleMacroForm::m1))
 	{
-		// TODO: ErrSemantic_NotEnoughMacroClauses, ErrSemantic_TooManyMacroClauses, ErrSyntax_UnexpectedClauseTag and ErrSemantic_MalformedMacro
+		return false;
+	}
+	if (MacroCall.Clauses()[0].Exprs().IsEmpty())
+	{
+		// TODO: ErrSemantic_MalformedMacro, "`scoped` clause must contain 1 or more module references."
 		return false;
 	}
 
-	for (const uLang::TSRef<VerseInc::CExpressionBase>& ModuleReference : Clauses[0].Exprs())
+	for (const uLang::TSRef<VerseInc::CExpressionBase>& ModuleReference : MacroCall.Clauses()[0].Exprs())
 	{
 		TQueryHandle<FModuleParts> Module;
 		if (!GetScopedModule(Context, Project, Scope, *ModuleReference, Module))
@@ -319,20 +321,8 @@ void DefinitionAccessLevelQuery(IQueryContext& Context, TOutputHandle<FDefinitio
 // As AnalyzeScopedAccessLevelDefinition of the legacy compiler: the modules resolve in the module of the definition. False if not handled.
 static bool GetDefinedScopes(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const FDeclaration& Declaration, TArray<TQueryHandle<FModuleParts>>& OutScopes)
 {
-	if (Declaration.Kind != EDeclarationKind::TypeDefinition)
-	{
-		return false;
-	}
-
-	const VerseInc::CExpressionBase* Node = Declaration.Node.Get();
-	check(Node != nullptr && Node->GetNodeType() == VerseInc::EAstNodeType::Definition);
-	const VerseInc::CExpressionBase& Value = *static_cast<const VerseInc::CExprDefinition&>(*Node).Value();
-	if (Value.GetNodeType() != VerseInc::EAstNodeType::MacroCall)
-	{
-		return false;
-	}
-
-	return GetScopedModules(Context, Project, Declaration.Parent, static_cast<const VerseInc::CExprMacroCall&>(Value), OutScopes);
+	const VerseInc::CExprMacroCall* MacroCall = GetTypeMacroCall(Declaration);
+	return MacroCall != nullptr && GetScopedModules(Context, Project, Declaration.Parent, *MacroCall, OutScopes);
 }
 
 void ScopedAccessLevelDefinitionQuery(IQueryContext& Context, TOutputHandle<FScopedAccessLevelDefinition> OutHandle, TQueryHandle<FDesugaredProject> Project, TQueryHandle<FDeclaration> Definition)

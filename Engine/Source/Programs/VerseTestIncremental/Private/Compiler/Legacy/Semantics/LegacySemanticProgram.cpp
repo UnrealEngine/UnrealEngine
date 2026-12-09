@@ -652,6 +652,10 @@ const CIntType& CSemanticProgram::GetOrCreateConstrainedIntType(FIntOrNegativeIn
 
 const CFloatType& CSemanticProgram::GetOrCreateConstrainedFloatType(double Min, double Max)
 {
+    // An edit of the copy: a zero bound is kept as 0.0, so the type prints the same whichever of 0.0 and -0.0 it was first made with.
+    Min = CMath::Extensionalize(Min);
+    Max = CMath::Extensionalize(Max);
+
     int64_t MinRanking = CMath::FloatRanking(Min);
     int64_t MaxRanking = CMath::FloatRanking(Max);
     if (const CFloatType* PreexistingType = _ConstrainedFloatTypes.Find(CFloatType::Key{ MinRanking, MaxRanking }))

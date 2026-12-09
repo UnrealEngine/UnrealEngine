@@ -44,7 +44,7 @@ Both have one package, `Main`, so the commands differ only in the project name.
      Engine\Binaries\Win64\VerseTestIncremental.exe Minimal -run="legacybuild;semacompare Verse/Verse"
      ```
 
-     Today that is 7 of 11: a data definition whose type is a class, and two with an attribute that is not an access level. It compares data definitions only. For every other kind (the functions and classes of `Incremental.A`'s packages, say) `sema` prints the declaration line and nothing under it; `legacyast <package>` shows what Legacy found. "Peel order" lists what is known to be next.
+     Today (2026-12-09, on SemaCorpus) that is 1239 of 1252: 5 functions whose signature is not handled and 2 data definitions whose access level is not. It compares top-level data definitions and functions, and the built-in definitions. For every other kind (classes and their members, say) `sema` prints the declaration line and nothing under it; `legacyast <package>` shows what Legacy found. "Peel order" lists what is known to be next.
    - The form has to compile: `legacybuild` on Minimal says 0 errors. Forms that are errors wait for glitches (piece 7).
 
 3. **Compare** on Minimal (section "Comparing `sema` with `legacyast`") and report the table. Say what was run and what was only read.
@@ -155,7 +155,7 @@ How the engine decides, in four lines:
 
 ## Comparing `sema` with `legacyast`
 
-- **`semacompare <package>` does the comparison for data definitions.** It runs `sema`, then lists each fact as `same`, `legacy only` or `queries only`, joined on snippet path, position and text. The Legacy side is `FLegacyBuild::ListFacts` (`Private/Compiler/LegacyBuild.cpp`), a walk over the analyzed program of the last `legacybuild`; the query side is what `sema` records as it prints (`AddSemaFact`).
+- **`semacompare <package>` does the comparison for top-level data definitions and functions.** It runs `sema`, then lists each fact as `same`, `legacy only` or `queries only`, joined on snippet path, position and text. The Legacy side is `FLegacyBuild::ListFacts` (`Private/Compiler/LegacyBuild.cpp`), a walk over the analyzed program of the last `legacybuild`; the query side is what `sema` records as it prints (`AddSemaFact`). The facts that print a type's structure are specified in `DESIGN.md`, appendix.
 - A new fact goes in both: the line `sema` prints, and the same text from Legacy's objects in `ListFacts`. Until it is in both, compare it by eye as below.
 - It does not fail the host: a form the queries do not handle is `queries only ... not handled` next to Legacy's `legacy only` line.
 - **It also compares the built-in definitions** of each module the package has a part of: `semacompare Verse/Verse` for `/Verse.org/Verse`, `semacompare Solaris/VerseNative` for `/Verse.org/Native`. These facts start with `built-in`, have the module's Verse path as their path and `0:0` as their position. Legacy's side (`ListBuiltInFacts`) is everything `PopulateCoreAPI` made:
@@ -163,7 +163,7 @@ How the engine decides, in four lines:
   - a type alias, a class or a data definition: `access`, `attributes`, and `type`, or `super` and a `member` line per data member;
   - a function: one `signature` line with its type as Legacy prints it, then what that leaves out (`params` with their names and both types of a reference, `returns` for a reference, `where` with the type of each type variable, `implicitly specialized`), then `access`, `attributes` with the `available` version, and whether it is an extension method or data member.
 
-  The query side records the name line with its kind and count, the `type` of a type alias or of data, and `access`, `attributes`, `super` and `member`. A `legacy only` line here is a field the built-in table (`BuiltInQueries.cpp`) does not have yet.
+  The query side records all of these (2026-12-08). A `legacy only` line here is a field the built-in table (`BuiltInQueries.cpp`) does not have.
 - With an overlay set it says so: Legacy reads the disk, so the two sides are of different sources.
 
 - **Join on source position.** A `sema` line has `row:column`; a Legacy node has `MappedVstNode := Kind(row,column,endRow,endColumn)`. Both are 1-based and come from the same Vst. The qualified name is a second key.
@@ -190,25 +190,53 @@ For `Base<public>:int = 10`.
 | 5 | Access level of a definition: resolve `<public>` | done for a module's data definition with at most one access level attribute, a built-in one that is not `private`, `protected` or `scoped`; with none it is the module's default (`AccessLevelQueries.h`) |
 | 6 | Initializer: type `10` against the definition's type | done for the value itself: a number literal, with or without `-`, has its value and its own type `type{10}` (`DataDefinitionValueQuery`). Not started: the definition's type applied to it, the constraint of `type{10}` against `int` and Legacy's `CExprInvokeType` (`ApplyTypeToExpression`) |
 | 7 | Glitches of the declaration, then the identifier, ambiguity, attribute and initializer checks | started: where glitches go is decided and built (`GlitchQueries.h`, "Glitches" in `SemanticAnalysis.md`), as the metadata of a query's output. `DataDefinitionValueQuery` reports its five. Every other glitch is not started |
-| 8 | A walker over the Legacy program, so the comparison is run and not done by eye | done for the facts of a top-level data definition: kind and name, qualified name, type, value domain, access level, and a number literal as its value (`semacompare`). Not the module member lists, and no other kind of definition |
-| 9 | The built-in table complete: every name `PopulateCoreAPI` defines, then attribute classes, then signatures | started. Legacy's side is listed by `semacompare`. The table has every name, 133, each a handle of its own, with Legacy's kind and count, its access, its attribute classes as handles, of a class its superclass and data members, and of data its type (2026-12-08): on SemaCorpus `semacompare Verse/Verse` has 378 built-in facts `same` and 69 `legacy only`, all function signatures, and `semacompare Solaris/VerseNative` is 5 of 5. Next: the function signatures, which need function types, type variables and references in `TypeQueries.h` first |
+| 8 | A walker over the Legacy program, so the comparison is run and not done by eye | done for the facts of a top-level data definition: kind and name, qualified name, type, value domain, access level, and a number literal as its value (`semacompare`). Since 2026-12-08 also the structure of each type and the facts of a top-level function. Not the module member lists, and no other kind of definition |
+| 9 | The built-in table complete: every name `PopulateCoreAPI` defines, then attribute classes, then signatures | started. Legacy's side is listed by `semacompare`. The table has every name, 133, each a handle of its own, with Legacy's kind and count, its access, its attribute classes as handles, of a class its superclass and data members, and of data its type (2026-12-08): on SemaCorpus `semacompare Verse/Verse` has 378 built-in facts `same` and 69 `legacy only`, all function signatures, and `semacompare Solaris/VerseNative` is 5 of 5. Since then (2026-12-08) the 69 function signatures are in the table and every built-in fact is `same` |
+| 10 | Types that hold everything Legacy knows (`DESIGN.md`) | done 2026-12-08: all kinds, alias types, the structure dump on both sides |
+| 11 | Source type declarations in type position | done for a module's class, struct, interface, enum and type alias (`DeclaredTypeQuery`). Not: constraints of a class (castable, concrete), `union`, the alias cycle error |
+| 12 | The other type expressions | done: function types, `type{_(..):t}`, the `subtype` family, `generator`, number ranges, type variables of a function. Not: qualified names, `weak_map`, `Inf` |
+| 13 | Signature of a module-scope function | done for one with a return type: every parameter shape, effects, extension methods, explicit type parameters, `where` type variables (`FunctionSignatureQuery`). Not: a return type that comes from the body, constructors, access level and attributes, glitches. The overlay checks are not run yet |
+| 14 | Parametric types and their instances | done for `c(t:type) := class{}` and `c(int)`. Not: a type parameter with a bound other than `type`, named arguments, overloaded callees |
+| 15 | Relations between types: subtype, join, meet, constrain, substitute | not started. Plan and questions for the owner: `D:/lore/types-run/inventory/relations-plan.md`. Unblocks: piece 6 (the type applied to a value), instances with bounded parameters, `weak_map` |
+| 16 | Class members: data, methods, and whether a class is castable or concrete | not started. Unblocks the constraints of piece 11 and `DESIGN.md` open question 2 |
+| 17 | Expressions in bodies | not started. Unblocks return types with no declaration, constructors, and the second entry of an instance. How inference is expressed is `relations-plan.md` question 1 |
+| 18 | Attribute expressions (`@doc(..)`, `@available{..}`), and the access level of a function | not started. The 2 `access: not handled` lines of `Verse/Verse` |
+| 19 | Choosing among several definitions: overloads, qualified names | not started. `ResolveIdentifierQuery` says `MoreThanOne`. When qualified names resolve in type position, the walk of `ProjectTypeDependenciesQuery` must follow them (`DESIGN.md` 10) |
 
 ## Baseline
 
 ### SemaCorpus
 
-2026-12-04, exit code 0, `legacybuild` 0 errors. 78 data definitions: 58 in `Main/DataDefinitions.verse`, 4 in `Main/AccessLevels.verse`, 14 in `Main/NumberLiterals.verse`, 2 in the submodule `Main/Inner`.
+2026-12-09, exit code 0, `legacybuild` 0 errors. 270 data definitions and 99 functions.
 
 ```
-418 of 418 Legacy facts are the same, 0 are only from the queries
+2481 of 2481 Legacy facts are the same, 0 are only from the queries
 ```
 
-A clean `sema Main` runs 1141 queries. On Minimal, with one definition, it runs 503.
+A clean `semacompare Main` runs 5651 queries, 418 of them `TypeTextQuery` and the types `AsCode` makes for it.
 
-What the corpus has:
+`semacompare Verse/Verse` on the same project, real code that is not expected to be all `same`:
 
-- A module's data definition with `<public>`, `<internal>` or no access level, and each built-in type alias that has a type and can be given a value at module scope as its value domain (`int`, `float`, `logic`, `char`, `char32`, `rational`, `any`, `comparable`, `void`); the same in a directory submodule.
-- A number literal as the value: decimal and hex ints up to the int64 limits, floats, one `-` on each, and two and three `-`. No octal literal: one needs a package at Verse version 1, and the corpus has none. The queries report its warning (checked on Minimal).
+```
+1239 of 1252 Legacy facts are the same, 7 are only from the queries
+```
+
+The 7 are `not handled` lines: 5 `signature` (four `c() := c(tuple())` and one with an overloaded callee) and 2 `access` (data with `@` attributes). No line may be a different value.
+
+The files of the corpus, all in `TestProjects/SemaCorpus/Main`:
+
+| File | Data | Functions | What it has |
+|---|---|---|---|
+| `DataDefinitions.verse` | 58 | | `<public>`, `<internal>` or no access level; each built-in type alias that can have a value at module scope; arrays, maps, options, tuples, `string` and `type`, nested |
+| `AccessLevels.verse` | 10 | | `scoped{..}` with module paths and submodule names, and scoped access levels defined in source |
+| `NumberLiterals.verse` | 14 | | decimal and hex ints up to the int64 limits, floats, one, two and three `-`. No octal literal: one needs a package at Verse version 1. The queries report its warning (checked on Minimal) |
+| `NominalTypes.verse` | 51 | | classes, structs, interfaces, enums and type aliases of the source as a value domain, also declared after their use, and type formers of them |
+| `TypeForms.verse` | 104 | 5 | function types (`t->u`, `type{_(..)<effects>:t}`), types of types, generators, ranges of ints and floats |
+| `Functions.verse` | 12 | 77 | signatures: parameter shapes, named and default parameters, effects, extension methods, explicit type parameters, types that name them, `where` type variables, parametric types and their instances |
+| `TypeDependencies.verse` | 7 | 7 | type aliases, classes and functions whose types name each other with no ring (`DESIGN.md` 10) |
+| `Inner/Inner.verse` | 2 | | data definitions in a directory submodule |
+| `Inner/NominalTypesInner.verse` | 7 | | classes, enums and type aliases in a directory submodule |
+
 
 ### Example: `Base<public>:int = 10`
 

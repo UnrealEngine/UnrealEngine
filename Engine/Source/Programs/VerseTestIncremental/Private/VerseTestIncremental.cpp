@@ -6,8 +6,10 @@
 #include "Compiler/BuildQueries.h"
 #include "Compiler/DataDefinitionQueries.h"
 #include "Compiler/DeclarationQueries.h"
+#include "Compiler/DefinitionTypeQueries.h"
 #include "Compiler/DesugarQueries.h"
 #include "Compiler/FilterQueries.h"
+#include "Compiler/FunctionSignatureQueries.h"
 #include "Compiler/GlitchQueries.h"
 #include "Compiler/GlitchRecord.h"
 #include "Compiler/LegacyBuild.h"
@@ -89,6 +91,13 @@ struct FReadRecord
 	FIoHash ContentIdentity;
 };
 NESS_REFLECT_STRUCT(, FReadRecord, void, bRead, NumBytes, ContentHash, ContentIdentity);
+
+// What `sema` prints of a type
+struct FTypeText
+{
+	uLang::CUTF8String Text;
+};
+NESS_REFLECT_STRUCT(, FTypeText, void, Text);
 
 static bool ReadLine(FString& OutLine)
 {
@@ -509,6 +518,7 @@ private:
 		}
 
 		SemaFacts.Reset();
+		TypedDataDefinitions.Reset();
 
 		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
@@ -548,6 +558,94 @@ private:
 		}
 		PrintFileSystemCounters(FileSystem->GetCounters() - FileSystemBefore);
 		PrintQueryCounters(QuerySession.GetQueryCounters() - QueriesBefore);
+	}
+
+	// The attributes of a built-in definition, in order, as the Legacy side of `semacompare` has them: "intrinsic, @available{4200}"
+	static uLang::CUTF8String ListBuiltInAttributes(const TArray<FBuiltInAttribute>& Attributes)
+	{
+		uLang::CUTF8StringBuilder Text;
+		for (const FBuiltInAttribute& Attribute : Attributes)
+		{
+			Text.Append(Text.IsFilled() ? ", " : "");
+			Text.Append(Attribute.Type == VerseInc::SAttribute::EType::Attribute ? "@" : "");
+			if (Attribute.Arguments.Num() == 0)
+			{
+				Text.Append(Attribute.Class.Get()->Name);
+			}
+			else
+			{
+				// The one archetype a built-in definition has is of `available`
+				Text.AppendFormat("%s{%lld}", Attribute.Class.Get()->Name.AsCString(), static_cast<long long>(Attribute.Arguments[0].Value));
+			}
+		}
+		return Text.MoveToString();
+	}
+
+	// The two facts of one built-in function, as the Legacy side of `semacompare` has them (ListBuiltInFacts)
+	static void ListBuiltInFunctionFacts(const FBuiltInDefinition& Function, TArray<uLang::CUTF8String>& OutFacts)
+	{
+		const FFunctionType& FunctionType = *Function.Signature.FunctionType.Get();
+
+		uLang::CUTF8StringBuilder Text;
+		Text.Append("signature ");
+		Text.Append(TypeText(Function.Signature.FunctionType));
+
+		// AsCode leaves out the names of the parameters, the negative type of a reference and the type of a type variable
+		const auto AsCodeWithReference = [](const TQueryHandle<FType>& Type)
+		{
+			const FReferenceType* Reference = GetNormalType(Type).Get()->As<FReferenceType>();
+			return Reference == nullptr ? TypeText(Type)
+				: uLang::CUTF8String("ref(%s, %s)", TypeText(Reference->NegativeValueType).AsCString(), TypeText(Reference->PositiveValueType).AsCString());
+		};
+		const char* Separator = "  params ";
+		for (const TQueryHandle<FBuiltInDefinition>& ParamHandle : Function.Signature.Params)
+		{
+			const FBuiltInDefinition& Param = *ParamHandle.Get();
+			Text.AppendFormat("%s%s:%s", Separator, Param.Name.AsCString(), AsCodeWithReference(Param.Type).AsCString());
+			Separator = ", ";
+		}
+		if (GetNormalType(FunctionType.ReturnType).Get()->IsA<FReferenceType>())
+		{
+			Text.AppendFormat("  returns %s", AsCodeWithReference(FunctionType.ReturnType).AsCString());
+		}
+		Separator = "  where ";
+		for (const TQueryHandle<FTypeVariableType>& VariableHandle : FunctionType.TypeVariables)
+		{
+			const FTypeVariableType& Variable = *VariableHandle.Get();
+			Text.AppendFormat("%s%s:%s", Separator, Variable.Name.AsCString(), TypeText(Variable.PositiveType).AsCString());
+			if (Variable.NegativeType != Variable.PositiveType)
+			{
+				Text.AppendFormat(" negative %s", TypeText(Variable.NegativeType).AsCString());
+			}
+			Separator = ", ";
+		}
+		Text.Append(FunctionType.bImplicitlySpecialized ? "  implicitly specialized" : "");
+
+		Text.AppendFormat("  access %s", ToString(Function.DefinitionAccess));
+		if (Function.Attributes.Num() > 0)
+		{
+			Text.AppendFormat("  attributes %s", ListBuiltInAttributes(Function.Attributes).AsCString());
+		}
+		if (Function.ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::ExtensionMethod)
+		{
+			Text.Append("  extension method");
+		}
+		else if (Function.ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::ExtensionDataMember)
+		{
+			Text.Append("  extension data member");
+		}
+		OutFacts.Add(Text.MoveToString());
+
+		uLang::CUTF8StringBuilder Structure;
+		Structure.Append("signature structure ");
+		Structure.Append(DumpType(Function.Signature.FunctionType));
+		for (const TQueryHandle<FBuiltInDefinition>& ParamHandle : Function.Signature.Params)
+		{
+			const FBuiltInDefinition& Param = *ParamHandle.Get();
+			Structure.AppendFormat("  param %s:", Param.Name.AsCString());
+			Structure.Append(DumpType(Param.Type));
+		}
+		OutFacts.Add(Structure.MoveToString());
 	}
 
 	// The package's snippets of the module at Path, then the members of the whole module, then the same for its submodules
@@ -594,7 +692,7 @@ private:
 				if (!BuiltIn.AliasType.IsNullOrEmpty())
 				{
 					const TQueryHandle<FType> TypeHandle = BuiltIn.AliasType;
-					UE_LOGF(LogVerseTestIncremental, Display, "        %ls  type %s", *LexToString(TypeHandle.GetContentHash()).Left(8), AsCode(*TypeHandle.Get()).AsCString());
+					UE_LOGF(LogVerseTestIncremental, Display, "        %ls  type %s", *LexToString(TypeHandle.GetContentHash()).Left(8), TypeText(TypeHandle).AsCString());
 				}
 
 				// The facts `semacompare` has the Legacy compiler's side of
@@ -604,7 +702,8 @@ private:
 				AddSemaFact(Place, uLang::CUTF8String("built-in %s  %s", QualifiedName.AsCString(), KindAndCount.AsCString()));
 				if (!BuiltIn.AliasType.IsNullOrEmpty())
 				{
-					AddSemaFact(Place, uLang::CUTF8String("built-in %s  type %s", QualifiedName.AsCString(), AsCode(*BuiltIn.AliasType.Get()).AsCString()));
+					AddSemaFact(Place, uLang::CUTF8String("built-in %s  type %s", QualifiedName.AsCString(), TypeText(BuiltIn.AliasType).AsCString()));
+					AddSemaFact(Place, uLang::CUTF8String("built-in %s  type structure %s", QualifiedName.AsCString(), DumpType(BuiltIn.AliasType).AsCString()));
 				}
 
 				// What else the entry has, each line as the Legacy side writes it
@@ -615,17 +714,12 @@ private:
 				}
 				if (BuiltIn.Attributes.Num() > 0)
 				{
-					uLang::CUTF8StringBuilder Attributes;
-					for (const TQueryHandle<FBuiltInDefinition>& Attribute : BuiltIn.Attributes)
-					{
-						Attributes.Append(Attributes.IsFilled() ? ", " : "");
-						Attributes.Append(Attribute.Get()->Name);
-					}
-					Details.Add(uLang::CUTF8String("attributes %s", Attributes.AsCString()));
+					Details.Add(uLang::CUTF8String("attributes %s", ListBuiltInAttributes(BuiltIn.Attributes).AsCString()));
 				}
 				if (!BuiltIn.Type.IsNullOrEmpty())
 				{
-					Details.Add(uLang::CUTF8String("type %s", AsCode(*BuiltIn.Type.Get()).AsCString()));
+					Details.Add(uLang::CUTF8String("type %s", TypeText(BuiltIn.Type).AsCString()));
+					Details.Add(uLang::CUTF8String("type structure %s  negative %s", DumpType(BuiltIn.Type).AsCString(), DumpType(BuiltIn.NegativeType).AsCString()));
 				}
 				if (!BuiltIn.Super.IsNullOrEmpty())
 				{
@@ -634,7 +728,12 @@ private:
 				for (const TQueryHandle<FBuiltInDefinition>& DataMemberHandle : BuiltIn.Members)
 				{
 					const FBuiltInDefinition& DataMember = *DataMemberHandle.Get();
-					Details.Add(uLang::CUTF8String("member %s:%s%s", DataMember.Name.AsCString(), AsCode(*DataMember.Type.Get()).AsCString(), DataMember.bHasDefault ? "  has default" : ""));
+					Details.Add(uLang::CUTF8String("member %s:%s%s", DataMember.Name.AsCString(), TypeText(DataMember.Type).AsCString(), DataMember.bHasDefault ? "  has default" : ""));
+					Details.Add(uLang::CUTF8String("member %s  type structure %s  negative %s", DataMember.Name.AsCString(), DumpType(DataMember.Type).AsCString(), DumpType(DataMember.NegativeType).AsCString()));
+				}
+				for (const TQueryHandle<FBuiltInDefinition>& FunctionHandle : BuiltIn.Functions)
+				{
+					ListBuiltInFunctionFacts(*FunctionHandle.Get(), Details);
 				}
 				for (const uLang::CUTF8String& Detail : Details)
 				{
@@ -691,6 +790,40 @@ private:
 		AddIdentifier(Definition.ValueDomain().Get());
 	}
 
+	// A data definition `sema` printed the type of
+	struct FTypedDataDefinition
+	{
+		FSemaFact Place;
+		uLang::CUTF8String QualifiedName;
+		TQueryHandle<FType> PositiveType;
+		TQueryHandle<FType> NegativeType;
+	};
+	TArray<FTypedDataDefinition> TypedDataDefinitions;
+
+	// For each typed data definition, the first one in fact order whose type has the same handle
+	void AddTypeIdentityFacts()
+	{
+		TypedDataDefinitions.StableSort([](const FTypedDataDefinition& A, const FTypedDataDefinition& B)
+		{
+			if (A.Place.Path != B.Place.Path)
+			{
+				return A.Place.Path < B.Place.Path;
+			}
+			if (A.Place.Row != B.Place.Row)
+			{
+				return A.Place.Row < B.Place.Row;
+			}
+			return A.Place.Column < B.Place.Column;
+		});
+
+		for (const FTypedDataDefinition& Typed : TypedDataDefinitions)
+		{
+			const FTypedDataDefinition* FirstPositive = TypedDataDefinitions.FindByPredicate([&Typed](const FTypedDataDefinition& Other) { return Other.PositiveType == Typed.PositiveType; });
+			const FTypedDataDefinition* FirstNegative = TypedDataDefinitions.FindByPredicate([&Typed](const FTypedDataDefinition& Other) { return Other.NegativeType == Typed.NegativeType; });
+			AddSemaFact(Typed.Place, uLang::CUTF8String("type identity %s  negative %s", FirstPositive->QualifiedName.AsCString(), FirstNegative->QualifiedName.AsCString()));
+		}
+	}
+
 	void AddSemaFact(const FSemaFact& Place, const uLang::CUTF8String& Text)
 	{
 		FSemaFact& Fact = SemaFacts.Add_GetRef(Place);
@@ -736,6 +869,7 @@ private:
 		}
 
 		Sema(PackageName);
+		AddTypeIdentityFacts();
 
 		UE_LOGF(LogVerseTestIncremental, Display, "  Data definitions and built-in definitions, compared with the Legacy compiler:");
 		if (FileSystem->HasOverlay())
@@ -856,14 +990,70 @@ private:
 		const FDataDefinitionType Type = *TypeHandle.Get();
 		const uLang::CUTF8String Text = Type.Kind != EDataDefinitionTypeKind::HasType
 			? uLang::CUTF8String("type: not handled")
-			: uLang::CUTF8String("type %s  negative %s", AsCode(*Type.PositiveType.Get()).AsCString(), AsCode(*Type.NegativeType.Get()).AsCString());
+			: uLang::CUTF8String("type %s  negative %s", TypeText(Type.PositiveType).AsCString(), TypeText(Type.NegativeType).AsCString());
 		UE_LOGF(LogVerseTestIncremental, Display, "      %ls  %s", *Hash, Text.AsCString());
 		AddSemaFact(Place, Text);
+
+		if (Type.Kind == EDataDefinitionTypeKind::HasType)
+		{
+			AddSemaFact(Place, uLang::CUTF8String("type structure %s  negative %s", DumpType(Type.PositiveType).AsCString(), DumpType(Type.NegativeType).AsCString()));
+
+			FTypedDataDefinition& Typed = TypedDataDefinitions.AddDefaulted_GetRef();
+			Typed.Place = Place;
+			Typed.QualifiedName = GetQualifiedName(*DeclarationHandle.Get());
+			Typed.PositiveType = Type.PositiveType;
+			Typed.NegativeType = Type.NegativeType;
+		}
 
 		if (!Type.ValueDomain.IsNullOrEmpty())
 		{
 			const VerseInc::CExprDefinition& Definition = static_cast<const VerseInc::CExprDefinition&>(*DeclarationHandle.Get()->Node.Get());
 			PrintTypeExpression(Type.ValueDomain, *Definition.ValueDomain().Get(), Place);
+		}
+	}
+
+	// One line for the signature of a function, with the content hash of the query, then one per parameter
+	void PrintFunctionSignature(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDeclaration>& DeclarationHandle, const FSemaFact& Place)
+	{
+		const TQueryHandle<FFunctionSignature> SignatureHandle = QuerySession.RequestQuery(&FunctionSignatureQuery, ProjectHandle, DeclarationHandle);
+		const FString Hash = LexToString(SignatureHandle.GetContentHash()).Left(8);
+
+		// Copied: a request can run queries
+		const FFunctionSignature Signature = *SignatureHandle.Get();
+		if (Signature.Kind != EFunctionSignatureKind::HasSignature)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  signature: not handled", *Hash);
+			AddSemaFact(Place, "signature: not handled");
+			return;
+		}
+
+		const uLang::CUTF8String Text("signature %s  negative %s", TypeText(Signature.PositiveType).AsCString(), TypeText(Signature.NegativeType).AsCString());
+		UE_LOGF(LogVerseTestIncremental, Display, "      %ls  %s", *Hash, Text.AsCString());
+		AddSemaFact(Place, Text);
+		AddSemaFact(Place, uLang::CUTF8String("signature structure %s  negative %s", DumpType(Signature.PositiveType).AsCString(), DumpType(Signature.NegativeType).AsCString()));
+
+		for (const FFunctionParam& Param : Signature.Params)
+		{
+			uLang::CUTF8StringBuilder ParamText;
+			ParamText.AppendFormat("param %s  type structure %s  negative %s", Param.Name.AsCString(), DumpType(Param.PositiveType).AsCString(), DumpType(Param.NegativeType).AsCString());
+			ParamText.Append(Param.bNamed ? "  named" : "");
+			// As the legacy side: the default is the value of the parameter's definition
+			const VerseInc::CExpressionBase* ParamNode = Param.Node.Get();
+			ParamText.Append(ParamNode != nullptr && static_cast<const VerseInc::CExprDefinition&>(*ParamNode).Value() ? "  has default" : "");
+			if (!Param.ImplicitParam.IsNullOrEmpty())
+			{
+				ParamText.AppendFormat("  type variable %s", Param.ImplicitParam.Get()->Name.AsCString());
+			}
+			AddSemaFact(Place, ParamText.MoveToString());
+		}
+
+		if (Signature.ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::ExtensionMethod)
+		{
+			AddSemaFact(Place, "extension method");
+		}
+		if (Signature.bParametricTypeScope)
+		{
+			AddSemaFact(Place, "parametric type");
 		}
 	}
 
@@ -913,7 +1103,7 @@ private:
 		uLang::CUTF8String Text("number: not handled");
 		if (Result.Kind == EDataDefinitionValueKind::NumberLiteral)
 		{
-			const uLang::CUTF8String Type = AsCode(*Result.Type.Get());
+			const uLang::CUTF8String Type = TypeText(Result.Type);
 			Text = Result.bFloat
 				? uLang::CUTF8String("number %.17g  type %s", Result.FloatValue, Type.AsCString())
 				: uLang::CUTF8String("number %lld  type %s", static_cast<long long>(Result.IntValue), Type.AsCString());
@@ -950,12 +1140,15 @@ private:
 
 		// The alias, as the legacy Ast has it
 		uLang::CUTF8String Alias;
-		if (!TypeExpression.Resolved.IsNullOrEmpty() && TypeExpression.Resolved.Get()->Kind == EResolvedKind::BuiltIn)
+		if (!TypeExpression.Resolved.IsNullOrEmpty())
 		{
-			Alias = uLang::CUTF8String("  alias %s", GetQualifiedName(*TypeExpression.Resolved.Get()->BuiltIn.Get()).AsCString());
+			if (const FAliasType* AliasType = TypeExpression.PositiveType.Get()->As<FAliasType>())
+			{
+				Alias = uLang::CUTF8String("  alias %s", GetQualifiedName(AliasType->Definition).AsCString());
+			}
 		}
 		const uLang::CUTF8String Text("value domain: %s  negative %s%s",
-			AsCode(*TypeExpression.PositiveType.Get()).AsCString(), AsCode(*TypeExpression.NegativeType.Get()).AsCString(), Alias.AsCString());
+			TypeText(TypeExpression.PositiveType).AsCString(), TypeText(TypeExpression.NegativeType).AsCString(), Alias.AsCString());
 		UE_LOGF(LogVerseTestIncremental, Display, "        %ls  %d:%d  %s", *Hash, Place.Row, Place.Column, Text.AsCString());
 		AddSemaFact(Place, Text);
 	}
@@ -1026,6 +1219,17 @@ private:
 					PrintLookup(ProjectHandle, ModuleHandle, Name);
 					PrintResolved(ProjectHandle, ModuleHandle, Name);
 				}
+			}
+			else if (Declaration.Kind == EDeclarationKind::Function)
+			{
+				FSemaFact Place;
+				Place.Path = SnippetPath;
+				Place.Row = Row;
+				Place.Column = Column;
+				AddSemaFact(Place, uLang::CUTF8String("function  %s", Declaration.Name.AsCString()));
+				AddSemaFact(Place, uLang::CUTF8String("qualified %s", GetQualifiedName(Declaration).AsCString()));
+
+				PrintFunctionSignature(ProjectHandle, DeclarationHandle, Place);
 			}
 		}
 
@@ -1572,6 +1776,17 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "  Handle identity %ls", *LexToString(Handle.Identity));
 	}
 
+	// AsCode of Type, which may make the types it asks about
+	static void TypeTextQuery(IQueryContext& Context, TOutputHandle<FTypeText> OutHandle, TQueryHandle<FType> Type)
+	{
+		OutHandle.Finalize(FTypeText{AsCode(Context, *Type.Get())});
+	}
+
+	static uLang::CUTF8String TypeText(const TQueryHandle<FType>& Type)
+	{
+		return GCurrentQuerySession->RequestQuery(&FSession::TypeTextQuery, Type).Get()->Text;
+	}
+
 	static void ReadQuery(IQueryContext& Context, TOutputHandle<FReadRecord> OutHandle, uLang::CUTF8String Path)
 	{
 		FReadRecord Record;
@@ -1599,6 +1814,9 @@ private:
 	// 1 - initial version
 	static constexpr uint32 ReadQueryVersion = 1;
 
+	// 1 - initial version
+	static constexpr uint32 TypeTextQueryVersion = 1;
+
 	static void RegisterQueries(IQuerySession& Session)
 	{
 		Session.RegisterQuery(&FSession::DesugarReportQuery, "DesugarReportQuery")
@@ -1606,6 +1824,9 @@ private:
 
 		Session.RegisterQuery(&FSession::ReadQuery, "ReadQuery")
 			.AddVersion(ReadQueryVersion);
+
+		Session.RegisterQuery(&FSession::TypeTextQuery, "TypeTextQuery")
+			.AddVersion(TypeTextQueryVersion);
 	}
 	static inline const FQueryRegistrar QueryRegistrar{&FSession::RegisterQueries};
 
