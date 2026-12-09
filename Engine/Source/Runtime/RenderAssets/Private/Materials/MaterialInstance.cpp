@@ -810,7 +810,9 @@ static bool IsSingleOverrideRedundant(const UMaterialInterface* /*Parent*/, cons
 bool UMaterialInstance::IsEligibleForRenderProxyElision() const
 {
 	// Elide only with an immutable parent (!GIsEditor, never a MID) and on the game thread (parent expression data lookup).
-	return UE::MaterialInstance::GetMIDRenderProxyCreationMode() == UE::MaterialInstance::EMIDRenderProxyCreationMode::ElideWhileRedundant
+	// Processes that never render create no proxy, so skip the parent lookup: it can sync load the parent's default textures.
+	return FApp::CanEverRender()
+		&& UE::MaterialInstance::GetMIDRenderProxyCreationMode() == UE::MaterialInstance::EMIDRenderProxyCreationMode::ElideWhileRedundant
 		&& !GIsEditor && IsInGameThread() && Parent && !Parent->IsA<UMaterialInstanceDynamic>()
 		&& !GetInstanceRenderProxy();
 }
