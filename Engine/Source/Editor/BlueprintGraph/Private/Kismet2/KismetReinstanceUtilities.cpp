@@ -36,6 +36,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/VerseValueProperty.h"
+#include "UObject/VerseValuePropertyReferences.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -415,8 +416,7 @@ struct FReplaceReferenceHelper
 #if WITH_VERSE_VM
 		else if (const FVRestValueProperty* RestValueProperty = CastField<const FVRestValueProperty>(TargetProp))
 		{
-			// TODO: deal with reinstancing in the new VM.
-			ensureMsgf(false && "NotImplemented", TEXT("NotImplemented"));
+			ForEachObjectReferencedByVerseValue(*RestValueProperty, ContainerAddress, ObjRefFunc);
 		}
 #endif
 	}
