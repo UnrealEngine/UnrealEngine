@@ -5,13 +5,25 @@
 #include "ContentBrowserConfig.h"
 #include "ContentBrowserStyle.h"
 #include "ContentBrowserUtils.h"
+#include "ContentSources/ContentSourcesBarMenuContext.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/MultiBox/SToolBarButtonBlock.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Types/ISlateMetaData.h"
 #include "IContentBrowserSingleton.h"
 #include "SLegacyContentSource.h"
 #include "Misc/CoreDelegates.h"
+#include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "Styling/ToolBarStyle.h"
 #include "ToolMenus.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SLeafWidget.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SContentSourcesView)
@@ -38,24 +50,154 @@ namespace UE::Editor::ContentBrowser
 			OnShowProjectContentSourceChangedEvent.Broadcast();
 		}));
 
+	// The menu of the source bar, and its child with no labels, each named as its toolbar style
+	static const FName SourceBarMenuName(TEXT("ContentBrowser.SourceBar"));
+	static const FName UnlabeledSourceBarMenuName(TEXT("ContentBrowser.SourceBar.Unlabeled"));
+
+	// The tag of each content source button, before its name, which finds the button under a right-click
+	static const FString ContentSourceButtonTagPrefix(TEXT("ContentBrowser.SourceBar."));
+
+	// The icon of a content source at the icon size of its button style, as the buttons size to their icon
+	static FSlateIcon MakeSourceBarIcon(const FSlateIcon& Icon, FName StyleName)
+	{
+		static FSlateStyleSet* IconStyle = []()
+		{
+			FSlateStyleSet* NewStyle = new FSlateStyleSet(TEXT("ContentBrowser.SourceBarIcons"));
+			FSlateStyleRegistry::RegisterSlateStyle(*NewStyle);
+			return NewStyle;
+		}();
+		const FSlateBrush* Brush = Icon.GetIcon();
+		const FVector2f IconSize = UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetWidgetStyle<FToolBarStyle>(StyleName).IconSize;
+		if (!Brush || Brush == FStyleDefaults::GetNoBrush() || FVector2f(Brush->GetImageSize()) == IconSize)
+		{
+			return Icon;
+		}
+		const FName SizedName(*FString::Printf(TEXT("%s.%s.%g"), *Icon.GetStyleSetName().ToString(), *Icon.GetStyleName().ToString(), IconSize.Y));
+		if (!IconStyle->GetOptionalBrush(SizedName, nullptr, nullptr))
+		{
+			FSlateBrush* SizedBrush = new FSlateBrush(*Brush);
+			SizedBrush->ImageSize = IconSize;
+			IconStyle->Set(SizedName, SizedBrush);
+		}
+		return FSlateIcon(IconStyle->GetStyleSetName(), SizedName);
+	}
+
+	// Draws the color of each source which has one as a line on the left of its button, found by its tag
+	class SSourceBarColorMarks : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SSourceBarColorMarks) {}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments&, TFunction<TSharedPtr<SWidget>()> InGetBar, TFunction<TOptional<FLinearColor>(FName)> InGetColor)
+		{
+			GetBar = MoveTemp(InGetBar);
+			GetColor = MoveTemp(InGetColor);
+			SetVisibility(EVisibility::HitTestInvisible);
+			// The buttons move and the colors change without invalidating this widget
+			ForceVolatile(true);
+		}
+
+		virtual FVector2D ComputeDesiredSize(float) const override
+		{
+			return FVector2D::ZeroVector;
+		}
+
+		virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
+			int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
+		{
+			const TSharedPtr<SWidget> PinnedBar = GetBar ? GetBar() : TSharedPtr<SWidget>();
+			if (!PinnedBar || !GetColor)
+			{
+				return LayerId;
+			}
+			const FSlateBrush* WhiteBrush = FAppStyle::GetBrush("WhiteBrush");
+			constexpr float LineWidth = 2.f;
+			constexpr float LineHeight = 20.f;
+			// The tag is on the toolbar block and on the content of its button: the innermost one, found last, is the button
+			TMap<FName, FGeometry> Buttons;
+			TFunction<void(SWidget&)> FindButtons = [&](SWidget& Widget)
+			{
+				// The clipped buttons are not in the children of the clipping box
+				if (!Widget.GetVisibility().IsVisible())
+				{
+					return;
+				}
+				for (const TSharedRef<FTagMetaData>& TagMetaData : Widget.GetAllMetaData<FTagMetaData>())
+				{
+					const FString TagString = TagMetaData->Tag.ToString();
+					if (TagString.StartsWith(ContentSourceButtonTagPrefix, ESearchCase::CaseSensitive))
+					{
+						Buttons.Add(FName(TagString.RightChop(ContentSourceButtonTagPrefix.Len())), Widget.GetPaintSpaceGeometry());
+					}
+				}
+				FChildren* Children = Widget.GetAllChildren();
+				for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
+				{
+					FindButtons(Children->GetChildAt(Index).Get());
+				}
+			};
+			FindButtons(*PinnedBar);
+			for (const TPair<FName, FGeometry>& Button : Buttons)
+			{
+				const TOptional<FLinearColor> Color = GetColor(Button.Key);
+				if (!Color.IsSet())
+				{
+					continue;
+				}
+				const FGeometry& ButtonGeometry = Button.Value;
+				const FVector2f Position = AllottedGeometry.AbsoluteToLocal(ButtonGeometry.GetAbsolutePosition());
+				const FVector2f Size = AllottedGeometry.AbsoluteToLocal(ButtonGeometry.GetAbsolutePosition() + ButtonGeometry.GetAbsoluteSize()) - Position;
+				const float Height = FMath::Min(LineHeight, Size.Y);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(FVector2f(LineWidth, Height), FSlateLayoutTransform(FVector2f(Position.X - LineWidth - 1.f, Position.Y + (Size.Y - Height) * 0.5f))),
+					WhiteBrush, ESlateDrawEffect::None, Color->CopyWithNewOpacity(0.8f) * InWidgetStyle.GetColorAndOpacityTint());
+			}
+			return LayerId;
+		}
+
+	private:
+		TFunction<TSharedPtr<SWidget>()> GetBar;
+		TFunction<TOptional<FLinearColor>(FName)> GetColor;
+	};
+
 	FDelayedAutoRegisterHelper SContentSourcesView::SourceBarMenuRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]
 	{
-		static const FName SourceBarMenuName("ContentBrowser.SourceBar");
 		if (!ensureAlways(!UToolMenus::Get()->IsMenuRegistered(SourceBarMenuName)))
 		{
 			return;
 		}
 		
 		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
-		UToolMenu* ToolBar = UToolMenus::Get()->RegisterMenu(SourceBarMenuName, NAME_None, EMultiBoxType::VerticalToolBar);
-		ToolBar->SetStyleSet(&UE::ContentBrowser::Private::FContentBrowserStyle::Get());
-		ToolBar->StyleName = SourceBarMenuName; // Style name is the same as the menu entry name
-		
-		ToolBar->AddSection("Sources")
-		.AddDynamicEntry(NAME_None,
-			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		// Last, after the sections of the other modules. Registered rather than added to the generated menu, which a refresh would rebuild
+		UToolMenus::Get()->RegisterMenu(ContentSourcesBarContextMenuName)->AddDynamicSection(TEXT("SourceBarView"),
+			FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+			{
+				const UContentSourcesViewMenuContext* ViewContext = InMenu->FindContext<UContentSourcesViewMenuContext>();
+				const TSharedPtr<SContentSourcesView> View = ViewContext ? ViewContext->ContentSourcesWidget.Pin() : nullptr;
+				if (!View)
+				{
+					return;
+				}
+				const bool bLabelsShown = View->AreSourceBarLabelsShown();
+				InMenu->AddSection(TEXT("SourceBarView"), LOCTEXT("SourceBarViewSection", "View"), FToolMenuInsert(NAME_None, EToolMenuInsertType::Last))
+					.AddMenuEntry(
+						TEXT("ToggleSourceBarLabels"),
+						bLabelsShown ? LOCTEXT("HideSourceBarLabels", "Hide Labels") : LOCTEXT("ShowSourceBarLabels", "Show Labels"),
+						FText(),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([WeakView = View.ToWeakPtr(), bLabelsShown]()
+						{
+							if (const TSharedPtr<SContentSourcesView> PinnedView = WeakView.Pin())
+							{
+								PinnedView->SetSourceBarLabelsShown(!bLabelsShown);
+							}
+						})));
+			}));
+		// The same entries in both menus. Not a parent and a child: a generated menu takes its style from the root of its hierarchy
+		const FNewToolMenuSectionDelegate MakeSourceEntries = FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 			{
 				if (const UContentSourcesViewMenuContext* Context = InSection.FindContext<UContentSourcesViewMenuContext>())
 				{
@@ -101,14 +243,21 @@ namespace UE::Editor::ContentBrowser
 							));
 
 						// Regular Content Sources
-						auto MakeSourceEntry = [Context, &InSection, bShowLabels](const TSharedRef<IContentSource>& ContentSource)
+						TOptional<FName> PreviousGroup;
+						auto MakeSourceEntry = [Context, &InSection, bShowLabels, &PreviousGroup](const TSharedRef<IContentSource>& ContentSource)
 						{
-							return InSection.AddEntry(
-							FToolMenuEntry::InitToolBarButton(
-								ContentSource->GetName(),
-								// Weak, because the garbage collection frees the generated menu only some time after the Content
-								// Browser closes, and the content source keeps its TEDS observers until it is released
-								FUIAction(
+							const FName Group = ContentSource->GetSourceBarGroup();
+							if (PreviousGroup.IsSet() && PreviousGroup.GetValue() != Group)
+							{
+								InSection.AddSeparator(NAME_None);
+							}
+							PreviousGroup = Group;
+							const FName BarStyleName = bShowLabels ? SourceBarMenuName : UnlabeledSourceBarMenuName;
+							const FName StyleName = ContentSource->HasCompactSourceBarButton()
+								? ISlateStyle::Join(BarStyleName, ".Compact") : BarStyleName;
+							// Weak, because the garbage collection frees the generated menu only some time after the Content
+							// Browser closes, and the content source keeps its TEDS observers until it is released
+							const FUIAction Action(
 									FExecuteAction::CreateLambda([WeakContentSource = ContentSource.ToWeakPtr(), Context]()
 									{
 										const TSharedPtr<IContentSource> PinnedContentSource = WeakContentSource.Pin();
@@ -128,18 +277,86 @@ namespace UE::Editor::ContentBrowser
 											return ContextContentSourceWidget->IsContentSourceActive(PinnedContentSource.ToSharedRef());
 										}
 										return false;
-									})),
-									bShowLabels ? ContentSource->GetDisplayName() : FText::GetEmpty(),
-									ContentSource->GetDisplayName(),
-									ContentSource->GetIcon(),
-								EUserInterfaceActionType::ToggleButton
-							));
+									}));
+							const FName SourceName = ContentSource->GetName();
+							const FText DisplayName = ContentSource->GetDisplayName();
+							const FSlateIcon MenuIcon = ContentSource->GetIcon();
+							const FName Tag(ContentSourceButtonTagPrefix + SourceName.ToString());
+							// Bound, as a content source can change its name, such as a palette with unsaved changes
+							const TAttribute<FText> LiveName = TAttribute<FText>::CreateLambda([WeakContentSource = ContentSource.ToWeakPtr(), DisplayName]()
+							{
+								const TSharedPtr<IContentSource> PinnedContentSource = WeakContentSource.Pin();
+								return PinnedContentSource ? PinnedContentSource->GetDisplayName() : DisplayName;
+							});
+							FToolMenuEntry Entry = FToolMenuEntry::InitToolBarButton(SourceName, Action,
+								bShowLabels ? LiveName : TAttribute<FText>(FText::GetEmpty()), LiveName, MakeSourceBarIcon(MenuIcon, StyleName),
+								EUserInterfaceActionType::ToggleButton, Tag);
+							// Built by hand for its entry in the overflow menu, which has the right-click menu of the bar. The
+							// overflow menu is another window, out of reach of OnSourceBarMouseButtonUp
+							Entry.ToolBarData.ConstructLegacy = FNewToolBarDelegateLegacy::CreateLambda(
+								[Action, SourceName, LiveName, MenuIcon, Tag, Label = Entry.Label, Icon = Entry.Icon, Context,
+									StyleOverride = StyleName != BarStyleName ? StyleName : NAME_None](FToolBarBuilder& ToolBarBuilder, UToolMenu*)
+								{
+									ToolBarBuilder.BeginStyleOverride(StyleOverride);
+									const TSharedPtr<FToolBarButtonBlock> Block = ToolBarBuilder.AddToolBarButton(Action, SourceName, Label,
+										LiveName, Icon, EUserInterfaceActionType::ToggleButton, Tag);
+									ToolBarBuilder.EndStyleOverride();
+									Block->SetCustomMenuDelegate(FNewMenuDelegate::CreateLambda(
+										[Action, SourceName, LiveName, MenuIcon, Tag, Context](FMenuBuilder& MenuBuilder)
+										{
+											const TSharedRef<SWidget> Content = SNew(SBorder)
+												.BorderImage(FStyleDefaults::GetNoBrush())
+												.Padding(0.0f)
+												.OnMouseButtonUp_Lambda([SourceName, Context](const FGeometry&, const FPointerEvent& MouseEvent)
+												{
+													const TSharedPtr<SContentSourcesView> View = Context->ContentSourcesWidget.Pin();
+													if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton || !View || !MouseEvent.GetEventPath())
+													{
+														return FReply::Unhandled();
+													}
+													View->OpenSourceBarContextMenu(SourceName, *MouseEvent.GetEventPath(), MouseEvent.GetScreenSpacePosition());
+													return FReply::Handled();
+												})
+												[
+													SNew(SHorizontalBox)
+													+ SHorizontalBox::Slot()
+													.AutoWidth()
+													.VAlign(VAlign_Center)
+													.Padding(2.0f, 0.0f, 6.0f, 0.0f)
+													[
+														SNew(SImage)
+														.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
+														.ColorAndOpacity(FSlateColor::UseForeground())
+														.Image(MenuIcon.GetIcon())
+													]
+													+ SHorizontalBox::Slot()
+													.FillWidth(1.0f)
+													.VAlign(VAlign_Center)
+													.Padding(2.0f, 0.0f, 6.0f, 0.0f)
+													[
+														SNew(STextBlock)
+														.TextStyle(FAppStyle::Get(), "Menu.Label")
+														.Text(LiveName)
+													]
+												];
+											MenuBuilder.AddMenuEntry(Action, Content, NAME_None, LiveName,
+												EUserInterfaceActionType::ToggleButton, Tag);
+										}));
+								});
+							InSection.AddEntry(Entry);
 						};
 
 						ContentSourceWidgetPin->ForEachContentSource(MakeSourceEntry);
 					}
 				}
-			}));
+			});
+		for (const FName MenuName : { SourceBarMenuName, UnlabeledSourceBarMenuName })
+		{
+			UToolMenu* ToolBar = UToolMenus::Get()->RegisterMenu(MenuName, NAME_None, EMultiBoxType::VerticalToolBar);
+			ToolBar->SetStyleSet(&UE::ContentBrowser::Private::FContentBrowserStyle::Get());
+			ToolBar->StyleName = MenuName; // Style name is the same as the menu entry name
+			ToolBar->AddSection("Sources").AddDynamicEntry(NAME_None, MakeSourceEntries);
+		}
 	});
 	
 	void SContentSourcesView::Construct(const FArguments& InArgs)
@@ -179,13 +396,41 @@ namespace UE::Editor::ContentBrowser
 				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
 				.OnMouseButtonUp(this, &SContentSourcesView::OnSourceBarMouseButtonUp)
 				[
-					SAssignNew(SourcesBarContainer, SBox)
-					.WidthOverride_Lambda([this, ContentSourceBarWidth, UnlabeledContentSourceBarWidth]()
-					{
-						return bShowSourceBarLabels ? ContentSourceBarWidth : UnlabeledContentSourceBarWidth;
-					})
+					SNew(SOverlay)
+					+ SOverlay::Slot()
 					[
-						CreateSourceBar()
+						SAssignNew(SourcesBarContainer, SBox)
+						.WidthOverride_Lambda([this, ContentSourceBarWidth, UnlabeledContentSourceBarWidth]()
+						{
+							return bShowSourceBarLabels ? ContentSourceBarWidth : UnlabeledContentSourceBarWidth;
+						})
+						[
+							CreateSourceBar()
+						]
+					]
+					+ SOverlay::Slot()
+					[
+						SNew(SSourceBarColorMarks,
+							[WeakThis = SharedThis(this).ToWeakPtr()]() -> TSharedPtr<SWidget>
+							{
+								const TSharedPtr<SContentSourcesView> PinnedThis = WeakThis.Pin();
+								return PinnedThis ? TSharedPtr<SWidget>(PinnedThis->SourcesBarContainer) : TSharedPtr<SWidget>();
+							},
+							[WeakThis = SharedThis(this).ToWeakPtr()](FName SourceName)
+							{
+								TOptional<FLinearColor> Color;
+								if (const TSharedPtr<SContentSourcesView> PinnedThis = WeakThis.Pin())
+								{
+									PinnedThis->ForEachContentSource([SourceName, &Color](const TSharedRef<IContentSource>& ContentSource)
+									{
+										if (ContentSource->GetName() == SourceName)
+										{
+											Color = ContentSource->GetSourceBarColor();
+										}
+									});
+								}
+								return Color;
+							})
 					]
 				]
 			]
@@ -319,23 +564,52 @@ namespace UE::Editor::ContentBrowser
 
 	FReply SContentSourcesView::OnSourceBarMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
-		if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton)
+		const FWidgetPath* EventPath = MouseEvent.GetEventPath();
+		if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton || !EventPath)
 		{
 			return FReply::Unhandled();
 		}
-		FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection*/ true, nullptr);
-		MenuBuilder.AddMenuEntry(
-			bShowSourceBarLabels ? LOCTEXT("HideSourceBarLabels", "Hide Labels") : LOCTEXT("ShowSourceBarLabels", "Show Labels"),
-			FText(),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSPLambda(this, [this]()
+		// The source of the button under the cursor, by the tag of its button
+		FName ContentSourceName;
+		for (int32 Index = EventPath->Widgets.Num() - 1; Index >= 0 && ContentSourceName.IsNone(); --Index)
+		{
+			for (const TSharedRef<FTagMetaData>& TagMetaData : EventPath->Widgets[Index].Widget->GetAllMetaData<FTagMetaData>())
 			{
-				SetSourceBarLabelsShown(!bShowSourceBarLabels);
-			})));
-		const FWidgetPath WidgetPath = MouseEvent.GetEventPath() ? *MouseEvent.GetEventPath() : FWidgetPath();
-		FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuBuilder.MakeWidget(), MouseEvent.GetScreenSpacePosition(),
-			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+				const FString TagString = TagMetaData->Tag.ToString();
+				if (TagString.StartsWith(ContentSourceButtonTagPrefix, ESearchCase::CaseSensitive))
+				{
+					ContentSourceName = FName(TagString.RightChop(ContentSourceButtonTagPrefix.Len()));
+					break;
+				}
+			}
+		}
+		OpenSourceBarContextMenu(ContentSourceName, *EventPath, MouseEvent.GetScreenSpacePosition());
 		return FReply::Handled();
+	}
+
+	void SContentSourcesView::OpenSourceBarContextMenu(FName ContentSourceName, const FWidgetPath& WidgetPath, const FVector2f& ScreenPosition)
+	{
+		if (UToolMenu* Menu = MakeSourceBarContextMenu(ContentSourceName))
+		{
+			FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, UToolMenus::Get()->GenerateWidget(Menu),
+				ScreenPosition, FPopupTransitionEffect::ContextMenu);
+		}
+	}
+
+	UToolMenu* SContentSourcesView::MakeSourceBarContextMenu(FName ContentSourceName)
+	{
+		UContentSourcesBarMenuContext* Context = NewObject<UContentSourcesBarMenuContext>();
+		Context->ContentSourceName = ContentSourceName;
+		if (const TSharedRef<IContentSource>* ContentSource = ContentSources.FindByPredicate(
+			[ContentSourceName](const TSharedRef<IContentSource>& Source) { return Source->GetName() == ContentSourceName; }))
+		{
+			Context->ContentSource = *ContentSource;
+		}
+		FToolMenuContext MenuContext(Context);
+		UContentSourcesViewMenuContext* ViewContext = NewObject<UContentSourcesViewMenuContext>();
+		ViewContext->ContentSourcesWidget = SharedThis(this);
+		MenuContext.AddObject(ViewContext);
+		return UToolMenus::Get()->GenerateMenu(ContentSourcesBarContextMenuName, MenuContext);
 	}
 
 	TSharedRef<SWidget> SContentSourcesView::CreateSourceBar()
@@ -344,13 +618,9 @@ namespace UE::Editor::ContentBrowser
 		UContentSourcesViewMenuContext* CommonContextObject = NewObject<UContentSourcesViewMenuContext>();
 		CommonContextObject->ContentSourcesWidget = SharedThis(this);
 		MenuContext.AddObject(CommonContextObject);
-		// The smaller buttons of a bar with no labels
-		UToolMenu* const Menu = UToolMenus::Get()->GenerateMenu("ContentBrowser.SourceBar", MenuContext);
-		if (!bShowSourceBarLabels)
-		{
-			Menu->StyleName = "ContentBrowser.SourceBar.Unlabeled";
-		}
-		return UToolMenus::Get()->GenerateWidget(Menu);
+		// The smaller buttons of a bar with no labels. A registered menu of its own, as UToolMenus rebuilds a menu widget from the
+		// registered menu, which would lose a style set on the generated one
+		return UToolMenus::Get()->GenerateWidget(bShowSourceBarLabels ? SourceBarMenuName : UnlabeledSourceBarMenuName, MenuContext);
 	}
 
 	void SContentSourcesView::OnContentSourcesChanged()

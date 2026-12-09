@@ -16,6 +16,7 @@ namespace UE::Editor::ContentBrowser
 
 class SBox;
 class SWidgetSwitcher;
+class UToolMenu;
 
 UCLASS()
 class UContentSourcesViewMenuContext : public UObject
@@ -70,10 +71,16 @@ namespace UE::Editor::ContentBrowser
 		bool AreSourceBarLabelsShown() const;
 		void SetSourceBarLabelsShown(bool bInShown);
 
+		// Opens the right-click menu of the source bar for that content source, or for the bar if None
+		void OpenSourceBarContextMenu(FName ContentSourceName, const FWidgetPath& WidgetPath, const FVector2f& ScreenPosition);
+
+		// Returns the right-click menu of the source bar for that content source, or for the bar if None
+		UToolMenu* MakeSourceBarContextMenu(FName ContentSourceName);
+
 	private:
 		TSharedRef<SWidget> CreateSourceBar();
 
-		// The right-click menu of the source bar, which hides or shows the labels of its buttons, as the category bar of Place Actors
+		// The right-click menu of the source bar: ContentSourcesBarContextMenuName for the button under the cursor, then Show or Hide Labels
 		FReply OnSourceBarMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 		void OnContentSourcesChanged();
 		void UpdateContentSourcesList();

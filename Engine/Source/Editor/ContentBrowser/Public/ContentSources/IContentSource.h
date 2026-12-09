@@ -25,6 +25,7 @@
 
 class FMenuBuilder;
 class SWidget;
+struct FAssetData;
 
 namespace UE::Editor::ContentBrowser
 {
@@ -213,6 +214,31 @@ namespace UE::Editor::ContentBrowser
 		// Adds the entries of the right-click menu of the rows selected at the moment of the click, navigable rows included.
 		// Returns true if it added an entry. No menu shows when nothing is added
 		UE_INTERNAL virtual bool FillItemContextMenu(FMenuBuilder& MenuBuilder, TConstArrayView<DataStorage::RowHandle> SelectedRows)
+		{
+			return false;
+		}
+
+		// Gives the asset which a drag of Row out of the view carries, such as into a viewport. Returns false to use the asset data
+		// column of the row, if it has one
+		UE_INTERNAL virtual bool GetDragAssetData(DataStorage::RowHandle Row, FAssetData& OutAssetData) const
+		{
+			return false;
+		}
+
+		// The content sources bar puts a separator between consecutive sources of different groups
+		UE_INTERNAL virtual FName GetSourceBarGroup() const
+		{
+			return NAME_None;
+		}
+
+		// The color of the source, which the content sources bar shows as a line on the left of its button
+		UE_INTERNAL virtual TOptional<FLinearColor> GetSourceBarColor() const
+		{
+			return {};
+		}
+
+		// Whether the content sources bar shows the button of the source smaller than the others
+		UE_INTERNAL virtual bool HasCompactSourceBarButton() const
 		{
 			return false;
 		}

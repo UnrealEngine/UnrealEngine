@@ -413,7 +413,45 @@ namespace UE::ContentBrowser::Private
 			FToolBarStyle UnlabeledSourceBarStyle = ContentBrowserSourceBarStyle;
 			UnlabeledSourceBarStyle.SetUniformBlockWidth(UnlabeledButtonSize);
 			UnlabeledSourceBarStyle.SetUniformBlockHeight(UnlabeledButtonSize);
+			// The icon fills the button with its padding, as the vertical toolbar padding of 8 fits only a 20 px icon
+			const FMargin UnlabeledIconPadding((UnlabeledButtonSize - DefaultIconSize.X) * 0.5f);
+			UnlabeledSourceBarStyle.SetIconPadding(UnlabeledIconPadding);
+			// The block takes this one while its label attribute is visible, even for an empty label
+			UnlabeledSourceBarStyle.SetIconPaddingWithVisibleLabel(UnlabeledIconPadding);
 			Set("ContentBrowser.SourceBar.Unlabeled", UnlabeledSourceBarStyle);
+
+			// The smaller buttons of the sources with HasCompactSourceBarButton, such as palettes: 80% of the others
+			static const FVector2f CompactIconSize = CoreStyleConstants::Icon20x20;
+			static constexpr float CompactButtonSize = 44.0f;
+			FToolBarStyle CompactSourceBarStyle = ContentBrowserSourceBarStyle;
+			CompactSourceBarStyle.SetIconSize(CompactIconSize);
+			CompactSourceBarStyle.SetUniformBlockWidth(CompactButtonSize);
+			CompactSourceBarStyle.SetUniformBlockHeight(CompactButtonSize);
+			FTextBlockStyle CompactLabelStyle = CompactSourceBarStyle.LabelStyle;
+			CompactLabelStyle.Font.Size = 7;
+			CompactSourceBarStyle.SetLabelStyle(CompactLabelStyle);
+			Set("ContentBrowser.SourceBar.Compact", CompactSourceBarStyle);
+
+			static constexpr float CompactUnlabeledButtonSize = 28.0f;
+			FToolBarStyle CompactUnlabeledSourceBarStyle = UnlabeledSourceBarStyle;
+			CompactUnlabeledSourceBarStyle.SetIconSize(CompactIconSize);
+			CompactUnlabeledSourceBarStyle.SetUniformBlockWidth(CompactUnlabeledButtonSize);
+			CompactUnlabeledSourceBarStyle.SetUniformBlockHeight(CompactUnlabeledButtonSize);
+			const FMargin CompactUnlabeledIconPadding((CompactUnlabeledButtonSize - CompactIconSize.X) * 0.5f);
+			CompactUnlabeledSourceBarStyle.SetIconPadding(CompactUnlabeledIconPadding);
+			CompactUnlabeledSourceBarStyle.SetIconPaddingWithVisibleLabel(CompactUnlabeledIconPadding);
+			Set("ContentBrowser.SourceBar.Unlabeled.Compact", CompactUnlabeledSourceBarStyle);
+
+			// The More menu of the bar is an overflow list of the sources, which shows no checked state
+			FCheckBoxStyle OverflowCheckStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("Menu.Check");
+			OverflowCheckStyle
+				.SetCheckedImage(FSlateNoResource())
+				.SetCheckedHoveredImage(FSlateNoResource())
+				.SetCheckedPressedImage(FSlateNoResource())
+				.SetUndeterminedImage(FSlateNoResource())
+				.SetUndeterminedHoveredImage(FSlateNoResource())
+				.SetUndeterminedPressedImage(FSlateNoResource());
+			Set("ClippingVerticalBox.Check", OverflowCheckStyle);
 			Set("ContentBrowser.Sources.PanelIcon.Opened", new CORE_IMAGE_BRUSH_SVG("Starship/Common/SidePanelLeft", DefaultIconSize));
 			Set("ContentBrowser.Sources.PanelIcon.Closed", new CORE_IMAGE_BRUSH_SVG("Starship/Common/SidePanelLeftClosed", DefaultIconSize));
 			Set("ContentBrowser.Sources.ProjectIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/folder-closed", DefaultIconSize));

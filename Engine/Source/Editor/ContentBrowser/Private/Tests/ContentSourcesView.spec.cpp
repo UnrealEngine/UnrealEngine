@@ -6,6 +6,7 @@
 #include "ContentSources/Widgets/SContentSourcesView.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "ToolMenus.h"
 
 BEGIN_DEFINE_SPEC(FContentSourcesViewSpec, "Editor.ContentBrowser.ContentSourcesView", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FContentSourcesViewSpec)
@@ -13,6 +14,29 @@ END_DEFINE_SPEC(FContentSourcesViewSpec)
 void FContentSourcesViewSpec::Define()
 {
 	using namespace UE::Editor::ContentBrowser;
+
+	It("offers to hide and show its labels in its right-click menu", [this]()
+	{
+		const TSharedRef<SContentSourcesView> View = SNew(SContentSourcesView);
+		auto FindToggle = [&View]() -> const FToolMenuEntry*
+		{
+			UToolMenu* Menu = View->MakeSourceBarContextMenu(NAME_None);
+			const FToolMenuSection* Section = Menu ? Menu->FindSection(TEXT("SourceBarView")) : nullptr;
+			return Section ? Section->FindEntry(TEXT("ToggleSourceBarLabels")) : nullptr;
+		};
+		const FToolMenuEntry* Toggle = FindToggle();
+		if (TestNotNull(TEXT("The labels entry of a registered section"), Toggle))
+		{
+			// The text of the menu, so the test holds in any culture
+			TestTrue(TEXT("Hide while shown"), Toggle->Label.Get().EqualTo(NSLOCTEXT("SContentSourcesView", "HideSourceBarLabels", "Hide Labels")));
+		}
+		View->SetSourceBarLabelsShown(false);
+		Toggle = FindToggle();
+		if (TestNotNull(TEXT("The labels entry while hidden"), Toggle))
+		{
+			TestTrue(TEXT("Show while hidden"), Toggle->Label.Get().EqualTo(NSLOCTEXT("SContentSourcesView", "ShowSourceBarLabels", "Show Labels")));
+		}
+	});
 
 	It("saves whether the source bar shows its labels for its Content Browser", [this]()
 	{

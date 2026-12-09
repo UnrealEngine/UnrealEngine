@@ -470,6 +470,21 @@ void SToolBarButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, con
 		];
 	}
 
+	// A vertical toolbar whose style has a uniform block size gives each button that size, such as a square
+	if (MultiBox->GetType() == EMultiBoxType::VerticalToolBar && ToolBarStyle.UniformBlockWidth > 0.f && ToolBarStyle.UniformBlockHeight > 0.f)
+	{
+		ChildSlot
+		.HAlign(HAlign_Center)
+		[
+			SNew(SBox)
+			.WidthOverride(ToolBarStyle.UniformBlockWidth)
+			.HeightOverride(ToolBarStyle.UniformBlockHeight)
+			[
+				ChildSlot.GetWidget()
+			]
+		];
+	}
+
 	if (OptionsBlockWidget.IsValid())
 	{
 		ChildSlot
