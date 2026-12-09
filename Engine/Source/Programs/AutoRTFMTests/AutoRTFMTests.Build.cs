@@ -41,6 +41,10 @@ public class AutoRTFMTests : ModuleRules
 			PrivateDefinitions.Add("AUTORTFMTESTS_WITH_ASSETREGISTRY=0");
 		}
 
+		// CoverageCounterRollback.cpp reads the coverage runtime's counters, which only a
+		// -CodeCoverage build links.
+		PrivateDefinitions.Add($"AUTORTFMTESTS_WITH_CODE_COVERAGE={(Target.bCodeCoverage ? 1 : 0)}");
+
 		PrivateIncludePaths.AddRange(
 			new string[]
 			{
