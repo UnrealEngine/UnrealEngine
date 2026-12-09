@@ -946,20 +946,26 @@ void ComputeSkyEnvMapDiffuseIrradianceCS(uint3 ThreadId : SV_DispatchThreadID)
 	}
 	GroupMemoryBarrierWithGroupSync();
 
-	// The smallest wave size is 16 on Intel hardware. So now we can do simple math operations without group sync.
+	// Do not rely on implicit wave lockstep to read groupshared values written by other threads: it is undefined behavior, see for instance NVIDIA Independent Thread Scheduling.
+	// This shader runs a single 64-thread group at most once per frame, so the extra syncs are negligible.
 
 	if (LinearIndex < 8)
 	{
 		IrradianceSHShared[LinearIndex] = AddSH3(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 8]);
 	}
+	GroupMemoryBarrierWithGroupSync();
+
 	if (LinearIndex < 4)
 	{
 		IrradianceSHShared[LinearIndex] = AddSH3(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 4]);
 	}
+	GroupMemoryBarrierWithGroupSync();
+
 	if (LinearIndex < 2)
 	{
 		IrradianceSHShared[LinearIndex] = AddSH3(IrradianceSHShared[LinearIndex], IrradianceSHShared[LinearIndex + 2]);
 	}
+	GroupMemoryBarrierWithGroupSync();
 
 	if (LinearIndex < 1)
 	{
