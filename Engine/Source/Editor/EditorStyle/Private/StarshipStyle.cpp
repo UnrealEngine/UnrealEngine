@@ -8913,29 +8913,41 @@ void FStarshipEditorStyle::FStyle::SetupSourceCodeStyles()
 	Set("SyntaxHighlight.HLSL.PreProcessorKeyword", SourceCodePreProcessorText);
 	
 	// Verse syntax colors
-	Set("SyntaxHighlight.Verse.Normal", SourceCodeNormalText);
-	Set("SyntaxHighlight.Verse.LogicalOperator", SourceCodeOperatorText);
-	Set("SyntaxHighlight.Verse.Operator", SourceCodeOperatorText);
-	
-	Set("SyntaxHighlight.Verse.LineComment", SourceCodeCommentText);
-	Set("SyntaxHighlight.Verse.BlockComment", SourceCodeCommentText);
-	
-	Set("SyntaxHighlight.Verse.Path", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(104, 151, 187))));
-	Set("SyntaxHighlight.Verse.DeclarationKeyword", SourceCodeKeywordText);
-	Set("SyntaxHighlight.Verse.ControlKeyword", SourceCodeKeywordText);
-	Set("SyntaxHighlight.Verse.Type", SourceCodeKeywordText);
-	Set("SyntaxHighlight.Verse.Definition", SourceCodeNormalText);
-	Set("SyntaxHighlight.Verse.Variable", SourceCodeNormalText);
-	Set("SyntaxHighlight.Verse.Punctuation", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(132, 153, 183))));
-	Set("SyntaxHighlight.Verse.Number", SourceCodeNumberText);
-	Set("SyntaxHighlight.Verse.Character", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(192, 144, 119))));
-	Set("SyntaxHighlight.Verse.Unit", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(146, 167, 136))));
-	Set("SyntaxHighlight.Verse.String", SourceCodeStringText);
-	Set("SyntaxHighlight.Verse.Escape", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(184, 144, 71))));
-	Set("SyntaxHighlight.Verse.Invalid", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor::Red));
-	Set("SyntaxHighlight.Verse.Brace", SourceCodeOperatorText);
-	Set("SyntaxHighlight.Verse.Bracket", SourceCodeOperatorText);
-	Set("SyntaxHighlight.Verse.Parenthesis", SourceCodeOperatorText);
+	auto VerseTextColor = [&NormalSourceCodeText](const FColor& Color)
+	{
+		return FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(Color));
+	};
+	const FTextBlockStyle VerseForegroundText = VerseTextColor(FColor(212, 212, 212));	// editor.foreground
+	const FTextBlockStyle VerseIdentifierText = VerseTextColor(FColor(185, 214, 255));	// variable
+	const FTextBlockStyle VerseOperatorText = VerseTextColor(FColor(119, 175, 175));		// keyword.operator
+	const FTextBlockStyle VerseDelimiterText = VerseTextColor(FColor(132, 153, 183));	// keyword.declaration, punctuation.definition
+	const FTextBlockStyle VerseKeywordText = VerseTextColor(FColor(86, 156, 214));		// keyword.control, constant.language
+	const FTextBlockStyle VerseCommentText = VerseTextColor(FColor(119, 176, 107));		// comment
+	const FTextBlockStyle VerseStringText = VerseTextColor(FColor(192, 144, 119));		// string
+
+	Set("SyntaxHighlight.Verse.Normal", VerseForegroundText);
+	Set("SyntaxHighlight.Verse.LogicalOperator", VerseOperatorText);	// and, or, not
+	Set("SyntaxHighlight.Verse.Operator", VerseOperatorText);
+
+	Set("SyntaxHighlight.Verse.LineComment", VerseCommentText);
+	Set("SyntaxHighlight.Verse.BlockComment", VerseCommentText);
+
+	Set("SyntaxHighlight.Verse.Path", VerseKeywordText);								// verse.json scopes paths as constant.language
+	Set("SyntaxHighlight.Verse.ControlKeyword", VerseKeywordText);						// return, yield, break, continue
+	Set("SyntaxHighlight.Verse.Type", VerseIdentifierText);								// verse.json gives type names no scope of their own
+	Set("SyntaxHighlight.Verse.Variable", VerseIdentifierText);
+	Set("SyntaxHighlight.Verse.Definition", VerseTextColor(FColor(229, 194, 255)));	// entity.name.function
+	Set("SyntaxHighlight.Verse.DeclarationKeyword", VerseDelimiterText);				// do, else, then, var, set...
+	Set("SyntaxHighlight.Verse.Punctuation", VerseDelimiterText);						// also specifiers such as <public>
+	Set("SyntaxHighlight.Verse.Character", VerseStringText);
+	Set("SyntaxHighlight.Verse.String", VerseStringText);
+	Set("SyntaxHighlight.Verse.Number", VerseTextColor(FColor(194, 221, 180)));		// constant.numeric
+	Set("SyntaxHighlight.Verse.Unit", VerseTextColor(FColor(146, 167, 136)));		// keyword.other.unit
+	Set("SyntaxHighlight.Verse.Escape", VerseTextColor(FColor(184, 144, 71)));		// constant.character.escape
+	Set("SyntaxHighlight.Verse.Invalid", VerseTextColor(FColor(244, 71, 71)));
+	Set("SyntaxHighlight.Verse.Brace", VerseForegroundText);							// verse.json gives brackets no scope
+	Set("SyntaxHighlight.Verse.Bracket", VerseForegroundText);
+	Set("SyntaxHighlight.Verse.Parenthesis", VerseForegroundText);
 }
 
 #undef LOCTEXT_NAMESPACE
