@@ -350,7 +350,7 @@ namespace UE::Mover::RollbackBlackboardDebug
 
 		static void EmitMessage(FOutputDevice& OutputDevice, const FString& Message)
 		{
-			OutputDevice.Log(LogMover.GetCategoryName(), ELogVerbosity::Display, Message);
+			OutputDevice.Log(UE_LOG_CATEGORY_TO_FNAME(LogMover), ELogVerbosity::Display, Message);
 		}
 	}
 
