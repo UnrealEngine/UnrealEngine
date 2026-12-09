@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Behavior tests for the namespace-pid helpers in UbaDetoursSharedPosix.h (uba_real_clone3_pidfd, uba_get_host_pid_from_pidfd, uba_check_parent_in_non_init_pid_ns).
 // UbaTest doesn't link the detour module, so the helpers are duplicated inline. Tests needing a fresh PID NS skip cleanly when CAP_SYS_ADMIN / unprivileged user NS is unavailable.

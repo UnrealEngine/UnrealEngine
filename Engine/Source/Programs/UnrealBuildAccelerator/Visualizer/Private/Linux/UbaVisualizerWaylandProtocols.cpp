@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // UBA-owned bindings for the small, explicitly versioned protocol surface used
 // by the visualizer. libwayland still owns transport, proxies and dispatch.
 // Protocol definitions: wayland.app/protocols/{xdg-shell,viewporter,fractional-scale-v1}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Standalone Program target that force-compiles shaders with NVIDIA Aftermath 
 // shader debug-info enabled, so the driver emits matching .nvdbg files that

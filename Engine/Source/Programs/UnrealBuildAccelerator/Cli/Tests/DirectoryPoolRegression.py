@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Black-box Windows/Linux tests. Run with: python DirectoryPoolRegression.py <UbaCli>
 
 Uses native Python children and socket barriers (no polling/sleeps). All storage

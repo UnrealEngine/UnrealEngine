@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // glibc-static detour bridge contract. Patcher locates g_glibcHandlerTable by scanning for kGlibcHandlerTableMagic, then for each entry writes a 5-byte
 // JMP rel32 over the libc wrapper's prologue pointing at Glibc<CamelName>, or stamps a function pointer at an ImportSlot offset. Handlers use SysV

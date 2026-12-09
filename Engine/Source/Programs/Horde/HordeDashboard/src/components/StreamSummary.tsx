@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { Callout, DefaultButton, DetailsList, DetailsListLayoutMode, DetailsRow, Dropdown, IColumn, IconButton, IDetailsGroupRenderProps, IDetailsListProps, IDropdownOption, mergeStyleSets, Pivot, PivotItem, ScrollablePane, ScrollbarVisibility, SelectionMode, Slider, Spinner, SpinnerSize, Stack, Text, Toggle, TooltipHost } from '@fluentui/react';
 import { action, makeObservable, observable } from 'mobx';

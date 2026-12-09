@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Only called from objects handed out by Detoured_CoCreateInstance, so the combase detours, which set g_coTaskMemFree, are attached
 static void LazyCoTaskMemFree(void* mem)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Time-accounting tests for UFallingMode and UAsyncFallingMode against real collision in the physics-backed object simulation.
 // Zero-progress refund tests check that a blocked step uses up its time instead of refunding it forever; hit-time tests compare

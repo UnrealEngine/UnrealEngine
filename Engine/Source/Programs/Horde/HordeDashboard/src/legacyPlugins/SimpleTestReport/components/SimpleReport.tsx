@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { Icon, Spinner, SpinnerSize, Stack, Text } from '@fluentui/react';
 import { mergeStyleSets, mergeStyles } from '@fluentui/react/lib/Styling';
