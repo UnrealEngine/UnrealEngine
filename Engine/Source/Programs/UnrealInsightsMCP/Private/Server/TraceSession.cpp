@@ -3996,6 +3996,577 @@ FNetEventTimelineResult FInsightsTraceSession::GetNetEventTimeline(int32 Connect
 
 namespace
 {
+	// The connection a net query reads, and its game instance: ConnectionIndex when it is not negative, else the
+	// connection with the most packets in Mode. Returns false when there is no such connection.
+	bool ResolveNetConnection(const TraceServices::INetProfilerProvider& Provider, int32 ConnectionIndex, TraceServices::ENetProfilerConnectionMode Mode, uint32& OutConnection, uint32& OutGameInstance)
+	{
+		bool bFound = false;
+		uint32 BestPackets = 0;
+		TArray<uint32> GameInstanceIndices;
+		Provider.ReadGameInstances(
+			[&GameInstanceIndices]
+			(const TraceServices::FNetProfilerGameInstance& GameInstance)
+			{
+				GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
+			});
+		for (uint32 GameInstanceIndex : GameInstanceIndices)
+		{
+			Provider.ReadConnections(GameInstanceIndex,
+				[&](const TraceServices::FNetProfilerConnection& Connection)
+				{
+					const uint32 Packets = Provider.GetPacketCount(Connection.ConnectionIndex, Mode);
+					const bool bMatch = ConnectionIndex >= 0 ? static_cast<int32>(Connection.ConnectionIndex) == ConnectionIndex : Packets > BestPackets;
+					if (bMatch)
+					{
+						BestPackets = Packets;
+						OutConnection = Connection.ConnectionIndex;
+						OutGameInstance = Connection.GameInstanceIndex;
+						bFound = true;
+					}
+				});
+		}
+		return bFound;
+	}
+
+	FString ReadNetName(const TraceServices::INetProfilerProvider& Provider, TraceServices::FNetProfilerNameIndexType NameIndex)
+	{
+		FString Name;
+		Provider.ReadName(NameIndex,
+			[&Name](const TraceServices::FNetProfilerName& InName)
+			{
+				Name = InName.Name ? FString(InName.Name) : FString();
+			});
+		return Name;
+	}
+}
+
+FNetWasteResult FInsightsTraceSession::GetNetWaste(int32 ConnectionIndex, const FString& Mode, const FString& SortBy, int32 TopN, const FString& PropertyType) const
+{
+	FNetWasteResult Out;
+
+	if (!bNetModeEnabled || !AnalysisSession.IsValid())
+	{
+		Out.ErrorMessage = TEXT("net data not analyzed");
+		return Out;
+	}
+	if (TopN <= 0)
+	{
+		TopN = UE::InsightsMCP::NetDefaults::TopResults;
+	}
+
+	const bool bIncoming = Mode.Equals(TEXT("incoming"), ESearchCase::IgnoreCase);
+	const TraceServices::ENetProfilerConnectionMode ConnMode = bIncoming ? TraceServices::Incoming : TraceServices::Outgoing;
+	Out.Mode = bIncoming ? TEXT("incoming") : TEXT("outgoing");
+
+	uint64 FNetWasteTypeStat::* SortKey = &FNetWasteTypeStat::WriteWasteBits;
+	Out.SortBy = TEXT("waste_bytes");
+	if (SortBy.Equals(TEXT("poll_waste"), ESearchCase::IgnoreCase))
+	{
+		SortKey = &FNetWasteTypeStat::PollWasteCount;
+		Out.SortBy = TEXT("poll_waste");
+	}
+	else if (SortBy.Equals(TEXT("write_waste"), ESearchCase::IgnoreCase))
+	{
+		SortKey = &FNetWasteTypeStat::WriteWasteCount;
+		Out.SortBy = TEXT("write_waste");
+	}
+	else if (SortBy.Equals(TEXT("write_bytes"), ESearchCase::IgnoreCase))
+	{
+		SortKey = &FNetWasteTypeStat::WriteBits;
+		Out.SortBy = TEXT("write_bytes");
+	}
+
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+
+	const TraceServices::INetProfilerProvider* Provider = TraceServices::ReadNetProfilerProvider(*AnalysisSession);
+	if (!Provider || Provider->GetNetTraceVersion() == 0)
+	{
+		Out.ErrorMessage = TEXT("no net data");
+		return Out;
+	}
+	Out.NetTraceVersion = Provider->GetNetTraceVersion();
+
+	// The packets select engine frames; the provider merges the frames of all ranges, so each frame counts once.
+	TArray<TraceServices::FNetProfilerPacketRange> Ranges;
+	if (ConnectionIndex >= 0)
+	{
+		uint32 Connection = 0;
+		uint32 GameInstance = 0;
+		if (ResolveNetConnection(*Provider, ConnectionIndex, ConnMode, Connection, GameInstance))
+		{
+			Out.ConnectionIndex = static_cast<int32>(Connection);
+			const uint32 PacketCount = Provider->GetPacketCount(Connection, ConnMode);
+			if (PacketCount > 0)
+			{
+				Ranges.Add({ Connection, 0, PacketCount - 1 });
+			}
+		}
+	}
+	else
+	{
+		TArray<uint32> GameInstanceIndices;
+		Provider->ReadGameInstances(
+			[&GameInstanceIndices]
+			(const TraceServices::FNetProfilerGameInstance& GameInstance)
+			{
+				GameInstanceIndices.Add(GameInstance.GameInstanceIndex);
+			});
+		for (uint32 GameInstanceIndex : GameInstanceIndices)
+		{
+			Provider->ReadConnections(GameInstanceIndex,
+				[&](const TraceServices::FNetProfilerConnection& Connection)
+				{
+					const uint32 PacketCount = Provider->GetPacketCount(Connection.ConnectionIndex, ConnMode);
+					if (PacketCount > 0)
+					{
+						Ranges.Add({ Connection.ConnectionIndex, 0, PacketCount - 1 });
+					}
+				});
+		}
+	}
+	if (Ranges.IsEmpty())
+	{
+		Out.ErrorMessage = TEXT("no connection with packets in this mode");
+		return Out;
+	}
+	Out.ConnectionCount = static_cast<uint32>(Ranges.Num());
+	for (const TraceServices::FNetProfilerPacketRange& Range : Ranges)
+	{
+		Out.PacketCount += Range.PacketEndIndex + 1;
+	}
+
+	Out.Totals.Name = TEXT("All types");
+	TOptional<TraceServices::FNetProfilerNameIndexType> PropertyTypeIndex;
+	TUniquePtr<TraceServices::ITable<TraceServices::FNetProfilerAggregatedTypeStats>> Table(Provider->CreateTypeStatsAggregation(Ranges, ConnMode));
+	if (Table.IsValid())
+	{
+		TUniquePtr<TraceServices::ITableReader<TraceServices::FNetProfilerAggregatedTypeStats>> Reader(Table->CreateReader());
+		for (; Reader->IsValid(); Reader->NextRow())
+		{
+			const TraceServices::FNetProfilerAggregatedTypeStats* Row = Reader->GetCurrentRow();
+			if (!Row)
+			{
+				continue;
+			}
+			FNetWasteTypeStat& Stat = Out.Types.AddDefaulted_GetRef();
+			Stat.Name = ReadNetName(*Provider, Row->TypeNameIndex);
+			Stat.PollCount = Row->PollCount;
+			Stat.PollWasteCount = Row->PollWasteCount;
+			Stat.WriteCount = Row->WriteCount;
+			Stat.WriteWasteCount = Row->WriteWasteCount;
+			Stat.WriteBits = Row->WriteBits;
+			Stat.WriteWasteBits = Row->WriteWasteBits;
+
+			Out.Totals.PollCount += Stat.PollCount;
+			Out.Totals.PollWasteCount += Stat.PollWasteCount;
+			Out.Totals.WriteCount += Stat.WriteCount;
+			Out.Totals.WriteWasteCount += Stat.WriteWasteCount;
+			Out.Totals.WriteBits += Stat.WriteBits;
+			Out.Totals.WriteWasteBits += Stat.WriteWasteBits;
+
+			if (!PropertyType.IsEmpty() && Stat.Name.Equals(PropertyType, ESearchCase::IgnoreCase))
+			{
+				PropertyTypeIndex = Row->TypeNameIndex;
+			}
+		}
+	}
+
+	Out.Types.Sort(
+		[SortKey](const FNetWasteTypeStat& A, const FNetWasteTypeStat& B)
+		{
+			return A.*SortKey != B.*SortKey ? A.*SortKey > B.*SortKey : A.Name < B.Name;
+		});
+	if (Out.Types.Num() > TopN)
+	{
+		Out.Types.SetNum(TopN);
+	}
+
+	Out.PropertyType = PropertyType;
+	if (PropertyTypeIndex.IsSet())
+	{
+		Out.bPropertyTypeFound = true;
+		TUniquePtr<TraceServices::ITable<TraceServices::FNetProfilerAggregatedPropertyStats>> PropertyTable(Provider->CreatePropertyStatsAggregation(Ranges, ConnMode, PropertyTypeIndex.GetValue()));
+		if (PropertyTable.IsValid())
+		{
+			TUniquePtr<TraceServices::ITableReader<TraceServices::FNetProfilerAggregatedPropertyStats>> Reader(PropertyTable->CreateReader());
+			for (; Reader->IsValid(); Reader->NextRow())
+			{
+				const TraceServices::FNetProfilerAggregatedPropertyStats* Row = Reader->GetCurrentRow();
+				if (!Row)
+				{
+					continue;
+				}
+				FNetWastePropertyStat& Stat = Out.Properties.AddDefaulted_GetRef();
+				Stat.State = ReadNetName(*Provider, Row->StateNameIndex);
+				Stat.Property = ReadNetName(*Provider, Row->PropertyNameIndex);
+				Stat.PollCount = Row->PollCount;
+			}
+		}
+		Out.Properties.Sort([](const FNetWastePropertyStat& A, const FNetWastePropertyStat& B) { return A.PollCount > B.PollCount; });
+		if (Out.Properties.Num() > TopN)
+		{
+			Out.Properties.SetNum(TopN);
+		}
+	}
+
+	Out.bSuccess = true;
+	return Out;
+}
+
+namespace
+{
+namespace NetReplicationBreakdown
+{
+	// Scope names the NetTrace reporters write, matched as the Replication Hotspots view in TraceInsights matches them.
+	const TCHAR* const RPCSizeName = TEXT("RPCSize");
+	const TCHAR* const FunctionLocatorName = TEXT("FunctionLocator");
+	const TCHAR* const FunctionParamsName = TEXT("FunctionParams");
+	const TCHAR* const LegacyRPCName = TEXT("LegacyRPC");
+	const TCHAR* const FieldHeaderName = TEXT("FieldHeader");
+	const TCHAR* const NetObjectReferenceName = TEXT("NetObjectReference");
+	const TCHAR* const FullNetObjectReferenceName = TEXT("FullNetObjectReference");
+	const TCHAR* const TargetObjectName = TEXT("TargetObject");
+	const TCHAR* const StateSuffix = TEXT("_State");
+	const TCHAR* const InitOnlySuffix = TEXT("_InitOnly");
+	const TCHAR* const LifetimeConditionalsSuffix = TEXT("_LifetimeConditionals");
+
+	const TCHAR* const LifetimeConditions[] =
+	{
+		TEXT("None"), TEXT("InitialOnly"), TEXT("OwnerOnly"), TEXT("SkipOwner"), TEXT("SimulatedOnly"), TEXT("AutonomousOnly"),
+		TEXT("SimulatedOrPhysics"), TEXT("InitialOrOwner"), TEXT("Custom"), TEXT("ReplayOrOwner"), TEXT("ReplayOnly"),
+		TEXT("SimulatedOnlyNoReplay"), TEXT("SimulatedOrPhysicsNoReplay"), TEXT("SkipReplay"), TEXT("Dynamic"), TEXT("Never"), TEXT("NetGroup")
+	};
+
+	enum ERPCField : uint8
+	{
+		RPCSize = 1 << 0,
+		RPCLocator = 1 << 1,
+		RPCParams = 1 << 2,
+		RPCAll = RPCSize | RPCLocator | RPCParams,
+	};
+
+	/** Whether Name is Prefix followed by Suffix, ignoring case, without building the concatenated string. */
+	bool IsConcatenation(FStringView Name, FStringView Prefix, FStringView Suffix)
+	{
+		return Name.Len() == Prefix.Len() + Suffix.Len() && Name.StartsWith(Prefix, ESearchCase::IgnoreCase) && Name.EndsWith(Suffix, ESearchCase::IgnoreCase);
+	}
+
+	struct FReplicationEvent
+	{
+		TraceServices::FNetProfilerContentEvent Content{};
+		FStringView Name;
+		FStringView ObjectName;
+		uint64 TypeId = 0;
+	};
+
+	struct FOwnerAggregate
+	{
+		FNetReplicationOwnerStat Stat;
+		TMap<FString, FNetReplicationMemberStat> Members;
+	};
+
+	enum EGroup { Properties = 0, RPCs = 1 };
+
+	/**
+	 * Adds the properties and RPCs of one packet's content events to Owners. Mirrors the classification of
+	 * FNetReplicationStats::AddPacket in TraceInsights: a property is a child of an object's _State, _InitOnly or
+	 * _LifetimeConditionals scope (also under a lifetime-condition scope), and an RPC is a scope with RPCSize,
+	 * FunctionLocator and FunctionParams children, or a legacy RPC with LegacyRPC and FieldHeader children. An RPC
+	 * counts under its target object when it names one. Each member counts its inclusive bits.
+	 * ponytail: a copy of those rules without the payload tree; change both together, or move the rules into
+	 * TraceServices when a second copy would be needed.
+	 */
+	void AddPacket(TConstArrayView<FReplicationEvent> Events, TMap<TPair<FString, uint64>, FOwnerAggregate> (&Owners)[2])
+	{
+		struct FScope
+		{
+			int32 Parent = INDEX_NONE;
+			int32 Object = INDEX_NONE;
+			int32 TargetObject = INDEX_NONE;
+			uint8 RPCFields = 0;
+			bool bHasLegacyRPCMarker = false;
+			bool bHasLegacyFieldHeader = false;
+			bool bInsideRPC = false;
+			bool bInsideProperty = false;
+			bool bIsProperty = false;
+		};
+		TArray<FScope, TInlineAllocator<64>> Scopes;
+		Scopes.SetNum(Events.Num());
+		TArray<int32, TInlineAllocator<32>> Stack;
+
+		// Pass 1: the parent and owning object of each scope, and the RPC markers among its children.
+		for (int32 Index = 0; Index < Events.Num(); ++Index)
+		{
+			const FReplicationEvent& Event = Events[Index];
+			while (!Stack.IsEmpty() && Events[Stack.Last()].Content.Level >= Event.Content.Level)
+			{
+				Stack.Pop(EAllowShrinking::No);
+			}
+
+			FScope& Scope = Scopes[Index];
+			Scope.Parent = Stack.IsEmpty() ? INDEX_NONE : Stack.Last();
+			Scope.Object = Scope.Parent != INDEX_NONE ? Scopes[Scope.Parent].Object : INDEX_NONE;
+			if (Event.Content.ObjectInstanceIndex != 0)
+			{
+				if (Scope.Object == INDEX_NONE || Events[Scope.Object].Content.ObjectInstanceIndex != Event.Content.ObjectInstanceIndex)
+				{
+					Scope.Object = Index;
+				}
+
+				// An object under TargetObject > FullNetObjectReference [> NetObjectReference] is the target of the RPC above.
+				int32 Reference = Scope.Parent;
+				if (Reference != INDEX_NONE && Events[Reference].Name == NetObjectReferenceName)
+				{
+					Reference = Scopes[Reference].Parent;
+				}
+				if (Reference != INDEX_NONE && Events[Reference].Name == FullNetObjectReferenceName)
+				{
+					const int32 Target = Scopes[Reference].Parent;
+					if (Target != INDEX_NONE && Events[Target].Name == TargetObjectName && Scopes[Target].Parent != INDEX_NONE)
+					{
+						Scopes[Scopes[Target].Parent].TargetObject = Index;
+					}
+				}
+			}
+			if (Scope.Parent != INDEX_NONE)
+			{
+				FScope& Parent = Scopes[Scope.Parent];
+				if (Event.Name == RPCSizeName)
+				{
+					Parent.RPCFields |= RPCSize;
+				}
+				else if (Event.Name == FunctionLocatorName)
+				{
+					Parent.RPCFields |= RPCLocator;
+				}
+				else if (Event.Name == FunctionParamsName)
+				{
+					Parent.RPCFields |= RPCParams;
+				}
+				else if (Event.Name == LegacyRPCName)
+				{
+					Parent.bHasLegacyRPCMarker = true;
+				}
+				else if (Event.Name == FieldHeaderName)
+				{
+					Parent.bHasLegacyFieldHeader = true;
+				}
+			}
+
+			if (!Event.Content.bIsCommitSummary)
+			{
+				Stack.Add(Index);
+			}
+		}
+
+		const auto AddMember =
+			[&Owners](EGroup Group, const FReplicationEvent& Object, FStringView MemberName, uint64 Bits)
+			{
+				const FStringView OwnerName = Object.ObjectName.IsEmpty() ? Object.Name : Object.ObjectName;
+				FOwnerAggregate& Owner = Owners[Group].FindOrAdd(TPair<FString, uint64>(FString(OwnerName), Object.TypeId));
+				Owner.Stat.Name = FString(OwnerName);
+				Owner.Stat.TypeId = Object.TypeId;
+				++Owner.Stat.Count;
+				Owner.Stat.TotalBits += Bits;
+				FNetReplicationMemberStat& Member = Owner.Members.FindOrAdd(FString(MemberName));
+				Member.Name = FString(MemberName);
+				++Member.Count;
+				Member.TotalBits += Bits;
+				Member.MaxBits = FMath::Max(Member.MaxBits, Bits);
+			};
+
+		// Pass 2: classify each scope as a property, an RPC, or neither, top down.
+		for (int32 Index = 0; Index < Events.Num(); ++Index)
+		{
+			const FReplicationEvent& Event = Events[Index];
+			FScope& Scope = Scopes[Index];
+			const FScope* Parent = Scope.Parent != INDEX_NONE ? &Scopes[Scope.Parent] : nullptr;
+			const bool bIsLegacyRPC = Scope.bHasLegacyRPCMarker && Scope.bHasLegacyFieldHeader;
+			const bool bIsRPC = Scope.RPCFields == RPCAll || bIsLegacyRPC;
+			Scope.bInsideRPC = bIsRPC || (Parent && Parent->bInsideRPC);
+			Scope.bInsideProperty = Parent && (Parent->bIsProperty || Parent->bInsideProperty);
+			const uint32 Start = Event.Content.StartPos;
+			const uint32 End = Event.Content.EndPos;
+			if (Event.Content.bIsCommitSummary || End < Start)
+			{
+				continue;
+			}
+
+			if (!Scope.bInsideRPC && !Scope.bInsideProperty && Scope.Object != INDEX_NONE && Scope.Object != Index && Parent && Event.Content.ObjectInstanceIndex == 0)
+			{
+				const FReplicationEvent& Object = Events[Scope.Object];
+				const FStringView OwnerName = Object.ObjectName.IsEmpty() ? Object.Name : Object.ObjectName;
+				int32 StateIndex = Scope.Parent;
+				bool bConditionScope = false;
+				for (const TCHAR* Condition : LifetimeConditions)
+				{
+					bConditionScope |= Event.Name == Condition;
+					if (Events[Scope.Parent].Name == Condition)
+					{
+						StateIndex = Parent->Parent;
+					}
+				}
+				if (StateIndex != INDEX_NONE)
+				{
+					const FStringView StateName = Events[StateIndex].Name;
+					const bool bIsLifetimeConditionalsState = IsConcatenation(StateName, OwnerName, LifetimeConditionalsSuffix);
+					const bool bIsConditionWrapper = bConditionScope && StateIndex == Scope.Parent && bIsLifetimeConditionalsState;
+					Scope.bIsProperty = !bIsConditionWrapper && (IsConcatenation(StateName, OwnerName, StateSuffix) || IsConcatenation(StateName, OwnerName, InitOnlySuffix) ||
+						bIsLifetimeConditionalsState || IsConcatenation(StateName, OwnerName, Event.Name));
+					if (Scope.bIsProperty)
+					{
+						AddMember(Properties, Object, Event.Name, End - Start);
+					}
+				}
+			}
+
+			if (bIsRPC)
+			{
+				const int32 RPCObject = Scope.TargetObject != INDEX_NONE ? Scope.TargetObject : Scope.Object;
+				FReplicationEvent Unknown;
+				Unknown.Name = TEXT("Unknown object type");
+				AddMember(RPCs, RPCObject != INDEX_NONE ? Events[RPCObject] : Unknown, Event.Name, End - Start);
+			}
+		}
+	}
+}
+}
+
+FNetReplicationBreakdownResult FInsightsTraceSession::GetNetReplicationBreakdown(int32 ConnectionIndex, const FString& Mode, const FString& Filter, int32 TopOwnersN, int32 TopMembersN) const
+{
+	using namespace NetReplicationBreakdown;
+
+	FNetReplicationBreakdownResult Out;
+
+	if (!bNetModeEnabled || !AnalysisSession.IsValid())
+	{
+		Out.ErrorMessage = TEXT("net data not analyzed");
+		return Out;
+	}
+	if (TopOwnersN <= 0)
+	{
+		TopOwnersN = UE::InsightsMCP::NetDefaults::TopResults;
+	}
+	if (TopMembersN <= 0)
+	{
+		TopMembersN = UE::InsightsMCP::NetDefaults::TopComponents;
+	}
+
+	const bool bIncoming = Mode.Equals(TEXT("incoming"), ESearchCase::IgnoreCase);
+	const TraceServices::ENetProfilerConnectionMode ConnMode = bIncoming ? TraceServices::Incoming : TraceServices::Outgoing;
+	Out.Mode = bIncoming ? TEXT("incoming") : TEXT("outgoing");
+	Out.Filter = Filter;
+
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+
+	const TraceServices::INetProfilerProvider* Provider = TraceServices::ReadNetProfilerProvider(*AnalysisSession);
+	if (!Provider || Provider->GetNetTraceVersion() == 0)
+	{
+		Out.ErrorMessage = TEXT("no net data");
+		return Out;
+	}
+	Out.NetTraceVersion = Provider->GetNetTraceVersion();
+
+	uint32 Connection = 0;
+	uint32 GameInstance = 0;
+	if (!ResolveNetConnection(*Provider, ConnectionIndex, ConnMode, Connection, GameInstance))
+	{
+		Out.ErrorMessage = TEXT("no connection with packets in this mode");
+		return Out;
+	}
+	const uint32 PacketCount = Provider->GetPacketCount(Connection, ConnMode);
+	Out.ConnectionIndex = Connection;
+	Out.PacketCount = PacketCount;
+	if (PacketCount == 0)
+	{
+		Out.bSuccess = true;
+		return Out;
+	}
+
+	// Filled once, so the name views in FReplicationEvent stay valid for the whole query.
+	TArray<FString> Names;
+	Provider->ReadNames(
+		[&Names](const TraceServices::FNetProfilerName* InNames, uint64 Count)
+		{
+			Names.SetNum(static_cast<int32>(Count));
+			for (uint64 Index = 0; Index < Count; ++Index)
+			{
+				Names[static_cast<int32>(Index)] = InNames[Index].Name ? InNames[Index].Name : TEXT("");
+			}
+		});
+
+	const uint32 ObjectCount = Provider->GetObjectCount(GameInstance);
+	TMap<uint32, TraceServices::FNetProfilerObjectInstance> Objects;
+	TMap<TPair<FString, uint64>, FOwnerAggregate> Owners[2];
+	TArray<FReplicationEvent> Events;
+	Provider->EnumeratePackets(Connection, ConnMode, 0, PacketCount - 1,
+		[&](const TraceServices::FNetProfilerPacket& Packet)
+		{
+			Events.Reset();
+			if (Packet.EventCount > 0 && Packet.EventCount - 1 <= MAX_uint32 - Packet.StartEventIndex)
+			{
+				Provider->EnumeratePacketContentEventsByIndex(Connection, ConnMode, Packet.StartEventIndex, Packet.StartEventIndex + Packet.EventCount - 1,
+					[&](const TraceServices::FNetProfilerContentEvent& Content)
+					{
+						FReplicationEvent& Event = Events.AddDefaulted_GetRef();
+						Event.Content = Content;
+						Event.Name = Names.IsValidIndex(Content.NameIndex) ? FStringView(Names[Content.NameIndex]) : FStringView(TEXT("Unknown scope"));
+						if (Content.ObjectInstanceIndex > 0 && Content.ObjectInstanceIndex < ObjectCount)
+						{
+							const TraceServices::FNetProfilerObjectInstance* Object = Objects.Find(Content.ObjectInstanceIndex);
+							if (!Object)
+							{
+								Provider->ReadObject(GameInstance, Content.ObjectInstanceIndex,
+									[&Objects](const TraceServices::FNetProfilerObjectInstance& InObject)
+									{
+										Objects.Add(InObject.ObjectIndex, InObject);
+									});
+								Object = Objects.Find(Content.ObjectInstanceIndex);
+							}
+							if (Object)
+							{
+								Event.ObjectName = Names.IsValidIndex(Object->NameIndex) ? FStringView(Names[Object->NameIndex]) : Event.Name;
+								Event.TypeId = Object->TypeId;
+							}
+						}
+					});
+			}
+			AddPacket(Events, Owners);
+		});
+
+	for (int32 Group = 0; Group < 2; ++Group)
+	{
+		TArray<FNetReplicationOwnerStat>& OutOwners = Group == Properties ? Out.ObjectTypes : Out.RPCs;
+		uint64& GroupBits = Group == Properties ? Out.PropertyBits : Out.RPCBits;
+		for (TPair<TPair<FString, uint64>, FOwnerAggregate>& Pair : Owners[Group])
+		{
+			FOwnerAggregate& Owner = Pair.Value;
+			GroupBits += Owner.Stat.TotalBits;
+			if (!Filter.IsEmpty() && !Owner.Stat.Name.Contains(Filter, ESearchCase::IgnoreCase))
+			{
+				continue;
+			}
+			Owner.Members.GenerateValueArray(Owner.Stat.Members);
+			Owner.Stat.Members.Sort([](const FNetReplicationMemberStat& A, const FNetReplicationMemberStat& B) { return A.TotalBits > B.TotalBits; });
+			if (Owner.Stat.Members.Num() > TopMembersN)
+			{
+				Owner.Stat.Members.SetNum(TopMembersN);
+			}
+			OutOwners.Add(MoveTemp(Owner.Stat));
+		}
+		OutOwners.Sort([](const FNetReplicationOwnerStat& A, const FNetReplicationOwnerStat& B) { return A.TotalBits > B.TotalBits; });
+		if (OutOwners.Num() > TopOwnersN)
+		{
+			OutOwners.SetNum(TopOwnersN);
+		}
+	}
+
+	Out.bSuccess = true;
+	return Out;
+}
+
+namespace
+{
 	// Resolves a [StartTime, EndTime] window for the Verse tools: negative bounds mean the session's
 	// start / end, and an inverted window is swapped.
 	void ResolveVerseWindow(const TraceServices::IAnalysisSession& Session, double& InOutStart, double& InOutEnd)

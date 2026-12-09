@@ -83,7 +83,7 @@ namespace
 			{ FName("trace-logs"),    TEXT("Log message summary and filtered message listing.") },
 			{ FName("trace-memory"),  TEXT("Memory overview, timeline, allocation growth by LLM tag, and resident memory per content package at a timepoint or as a time series over a range (attributes bytes to asset/package paths, so plugin memory under /PluginName/... can be summed, and group_by='mount' gives one curve per plugin). Requires trace_open include_memory=true.") },
 			{ FName("trace-assets"),  TEXT("Async asset-loading requests (requires trace_open include_asset_loading=true).") },
-			{ FName("trace-net"),     TEXT("NetProfiler bytes-on-wire, hitches, and huge-object analysis (requires trace_open include_net=true).") },
+			{ FName("trace-net"),     TEXT("NetProfiler bytes-on-wire, hitches, huge-object analysis, replication breakdown per property and RPC, and Iris network waste (requires trace_open include_net=true).") },
 			{ FName("trace-verse"),   TEXT("VerseVM sampling: top Verse functions, per-function callers/callees, hot source lines, and sample density over time, from server traces captured with the verse channel (requires trace_open include_verse=true).") },
 			{ FName("trace-export"),  TEXT("Raw streaming export of trace events to a file, mirroring the one-shot CLI export.") },
 			{ FName("trace-objects"), TEXT("UObject snapshot: how many objects exist, of which classes, the memory they account for, and the snapshot's metrics (process and GPU memory, texture streaming, world and quality values traced with it). This is what a UEFN memory snapshot contains, so analyse one with these tools rather than trace-memory (requires trace_open include_objects=true).") },

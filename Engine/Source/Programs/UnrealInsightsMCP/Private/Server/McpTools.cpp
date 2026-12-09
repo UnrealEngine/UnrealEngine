@@ -3297,6 +3297,186 @@ FString TraceNetEventTimeline(const FInsightsTraceSession& Session, int32 Connec
 
 namespace
 {
+	// The not-loaded / not-enabled / no-data preconditions shared by the net tools.
+	bool CheckNetSession(const FInsightsTraceSession& Session, FString& OutErrorJson)
+	{
+		const TCHAR* Error = nullptr;
+		if (!Session.IsLoaded())
+		{
+			Error = TEXT("No trace loaded. Use trace_open first.");
+		}
+		else if (!Session.IsNetModeEnabled())
+		{
+			Error = TEXT("Trace was opened without net analysis. Call trace_open again with include_net=true.");
+		}
+		else if (!Session.HasNetData())
+		{
+			Error = NoNetDataError;
+		}
+		if (Error)
+		{
+			OutErrorJson = FJsonDomBuilder::FObject().Set(TEXT("error"), Error).ToString<TCondensedJsonPrintPolicy>();
+		}
+		return Error == nullptr;
+	}
+
+	// Waste / Total in percent with one decimal, as the Network Waste view shows it; the field is left out when Total is 0.
+	void SetWastePct(FJsonDomBuilder::FObject& Json, const TCHAR* Field, uint64 Waste, uint64 Total)
+	{
+		if (Total > 0)
+		{
+			Json.Set(Field, FMath::RoundToDouble(1000.0 * static_cast<double>(Waste) / static_cast<double>(Total)) / 10.0);
+		}
+	}
+
+	FJsonDomBuilder::FObject MakeNetWasteJson(const FNetWasteTypeStat& Stat)
+	{
+		FJsonDomBuilder::FObject Json;
+		Json.Set(TEXT("name"), Stat.Name)
+			.Set(TEXT("poll_count"), static_cast<double>(Stat.PollCount))
+			.Set(TEXT("poll_waste_count"), static_cast<double>(Stat.PollWasteCount))
+			.Set(TEXT("write_count"), static_cast<double>(Stat.WriteCount))
+			.Set(TEXT("write_waste_count"), static_cast<double>(Stat.WriteWasteCount))
+			.Set(TEXT("write_bytes"), static_cast<double>((Stat.WriteBits + 7) / 8))
+			.Set(TEXT("write_waste_bytes"), static_cast<double>((Stat.WriteWasteBits + 7) / 8));
+		SetWastePct(Json, TEXT("poll_waste_pct"), Stat.PollWasteCount, Stat.PollCount);
+		SetWastePct(Json, TEXT("send_waste_pct"), Stat.WriteWasteCount, Stat.WriteCount);
+		SetWastePct(Json, TEXT("bandwidth_waste_pct"), Stat.WriteWasteBits, Stat.WriteBits);
+		return Json;
+	}
+
+	FJsonDomBuilder::FArray MakeNetReplicationOwnersJson(const TArray<FNetReplicationOwnerStat>& Owners)
+	{
+		FJsonDomBuilder::FArray OwnersArr;
+		for (const FNetReplicationOwnerStat& Owner : Owners)
+		{
+			FJsonDomBuilder::FArray MembersArr;
+			for (const FNetReplicationMemberStat& Member : Owner.Members)
+			{
+				const double AvgBytes = Member.Count > 0 ? static_cast<double>(Member.TotalBits) / 8.0 / static_cast<double>(Member.Count) : 0.0;
+				MembersArr.Add(FJsonDomBuilder::FObject()
+					.Set(TEXT("name"), Member.Name)
+					.Set(TEXT("count"), static_cast<double>(Member.Count))
+					.Set(TEXT("total_bytes"), static_cast<double>(Member.TotalBits) / 8.0)
+					.Set(TEXT("max_bytes"), static_cast<double>(Member.MaxBits) / 8.0)
+					.Set(TEXT("avg_bytes"), FMath::RoundToDouble(AvgBytes * 100.0) / 100.0)
+					.Set(TEXT("pct_of_type"), Owner.TotalBits > 0 ? FMath::RoundToDouble(1000.0 * static_cast<double>(Member.TotalBits) / static_cast<double>(Owner.TotalBits)) / 10.0 : 0.0));
+			}
+			OwnersArr.Add(FJsonDomBuilder::FObject()
+				.Set(TEXT("name"), Owner.Name)
+				.Set(TEXT("protocol_id"), static_cast<double>(Owner.TypeId))
+				.Set(TEXT("count"), static_cast<double>(Owner.Count))
+				.Set(TEXT("total_bytes"), static_cast<double>(Owner.TotalBits) / 8.0)
+				.Set(TEXT("members"), MembersArr));
+		}
+		return OwnersArr;
+	}
+}
+
+FString TraceNetWaste(const FInsightsTraceSession& Session, int32 ConnectionIndex, const FString& Mode, const FString& SortBy, int32 TopN, const FString& PropertyType, bool& bOutIsError)
+{
+	bOutIsError = false;
+
+	FString ErrorJson;
+	if (!CheckNetSession(Session, ErrorJson))
+	{
+		bOutIsError = true;
+		return ErrorJson;
+	}
+
+	FNetWasteResult Waste = Session.GetNetWaste(ConnectionIndex, Mode, SortBy, TopN, PropertyType);
+	if (!Waste.bSuccess)
+	{
+		bOutIsError = true;
+		return FJsonDomBuilder::FObject().Set(TEXT("error"), Waste.ErrorMessage).ToString<TCondensedJsonPrintPolicy>();
+	}
+
+	FJsonDomBuilder::FArray TypesArr;
+	for (const FNetWasteTypeStat& Stat : Waste.Types)
+	{
+		TypesArr.Add(MakeNetWasteJson(Stat));
+	}
+
+	FJsonDomBuilder::FObject Totals = MakeNetWasteJson(Waste.Totals);
+	FJsonDomBuilder::FObject Json;
+	Json.Set(TEXT("net_trace_version"), static_cast<double>(Waste.NetTraceVersion))
+		.Set(TEXT("mode"), Waste.Mode)
+		.Set(TEXT("scope"), Waste.ConnectionIndex >= 0 ? TEXT("connection") : TEXT("all_connections"))
+		.Set(TEXT("connection_count"), static_cast<double>(Waste.ConnectionCount))
+		.Set(TEXT("packet_count"), static_cast<double>(Waste.PacketCount))
+		.Set(TEXT("sort_by"), Waste.SortBy)
+		.Set(TEXT("totals"), Totals)
+		.Set(TEXT("types"), TypesArr);
+	if (Waste.ConnectionIndex >= 0)
+	{
+		Json.Set(TEXT("connection_index"), static_cast<double>(Waste.ConnectionIndex));
+	}
+	if (Waste.Types.IsEmpty())
+	{
+		Json.Set(TEXT("note"), TEXT("The trace has no Iris type stats for these frames. They are traced by a process that replicates with Iris while NetTrace is on (-NetTrace=<level>), usually the server."));
+	}
+	if (!Waste.PropertyType.IsEmpty())
+	{
+		FJsonDomBuilder::FArray PropertiesArr;
+		for (const FNetWastePropertyStat& Property : Waste.Properties)
+		{
+			PropertiesArr.Add(FJsonDomBuilder::FObject()
+				.Set(TEXT("state"), Property.State)
+				.Set(TEXT("property"), Property.Property)
+				.Set(TEXT("poll_count"), static_cast<double>(Property.PollCount)));
+		}
+		Json.Set(TEXT("type"), Waste.PropertyType)
+			.Set(TEXT("properties"), PropertiesArr);
+		if (!Waste.bPropertyTypeFound)
+		{
+			Json.Set(TEXT("properties_note"), TEXT("No type-stats category has this name. Use a name from types (top_n 0 lists all)."));
+		}
+		else if (Waste.Properties.IsEmpty())
+		{
+			Json.Set(TEXT("properties_note"), TEXT("No property poll counts for this type. Capture with net.Iris.Stats.RecordPropertyPollStats=1 to record them."));
+		}
+	}
+	return Json.ToString<TCondensedJsonPrintPolicy>();
+}
+
+FString TraceNetReplicationBreakdown(const FInsightsTraceSession& Session, int32 ConnectionIndex, const FString& Mode, const FString& Filter, int32 TopOwnersN, int32 TopMembersN, bool& bOutIsError)
+{
+	bOutIsError = false;
+
+	FString ErrorJson;
+	if (!CheckNetSession(Session, ErrorJson))
+	{
+		bOutIsError = true;
+		return ErrorJson;
+	}
+
+	FNetReplicationBreakdownResult Breakdown = Session.GetNetReplicationBreakdown(ConnectionIndex, Mode, Filter, TopOwnersN, TopMembersN);
+	if (!Breakdown.bSuccess)
+	{
+		bOutIsError = true;
+		return FJsonDomBuilder::FObject().Set(TEXT("error"), Breakdown.ErrorMessage).ToString<TCondensedJsonPrintPolicy>();
+	}
+
+	FJsonDomBuilder::FObject Json;
+	Json.Set(TEXT("net_trace_version"), static_cast<double>(Breakdown.NetTraceVersion))
+		.Set(TEXT("mode"), Breakdown.Mode)
+		.Set(TEXT("connection_index"), static_cast<double>(Breakdown.ConnectionIndex))
+		.Set(TEXT("packet_count"), static_cast<double>(Breakdown.PacketCount))
+		.Set(TEXT("filter"), Breakdown.Filter)
+		.Set(TEXT("property_bytes"), static_cast<double>(Breakdown.PropertyBits) / 8.0)
+		.Set(TEXT("rpc_bytes"), static_cast<double>(Breakdown.RPCBits) / 8.0)
+		.Set(TEXT("object_types"), MakeNetReplicationOwnersJson(Breakdown.ObjectTypes))
+		.Set(TEXT("rpcs"), MakeNetReplicationOwnersJson(Breakdown.RPCs));
+	// Properties are found only through the Iris replication-state scopes, so a trace from the legacy replication system gives RPCs only.
+	if (Breakdown.PropertyBits == 0)
+	{
+		Json.Set(TEXT("note"), TEXT("No Iris replication states (<Type>_State scopes) in these packets, so there is no property breakdown. Traces from the legacy replication system give RPCs only. For legacy property costs use trace_net_event_timeline with a property name as the filter."));
+	}
+	return Json.ToString<TCondensedJsonPrintPolicy>();
+}
+
+namespace
+{
 	double RoundVerseValue(double Ms)
 	{
 		return FMath::RoundToDouble(Ms * 1000.0) / 1000.0;

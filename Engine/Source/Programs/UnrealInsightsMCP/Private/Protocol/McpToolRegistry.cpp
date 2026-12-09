@@ -1868,6 +1868,95 @@ void FMcpToolRegistry::PopulateTools()
 
 	{
 		TSharedRef<FJsonObject> Props = MakeShared<FJsonObject>();
+		Props->SetObjectField(TEXT("connection_index"), MakeIntegerProp(TEXT("Global connection index whose packets select the frames. Omit or pass negative to aggregate the frames of every connection.")));
+		Props->SetObjectField(TEXT("mode"), MakeEnumStringProp(
+			TEXT("Packet stream whose frames to aggregate (default outgoing)."), { TEXT("outgoing"), TEXT("incoming") }));
+		Props->SetObjectField(TEXT("sort_by"), MakeEnumStringProp(
+			TEXT("Sort field (default waste_bytes)."), { TEXT("waste_bytes"), TEXT("poll_waste"), TEXT("write_waste"), TEXT("write_bytes") }));
+		Props->SetObjectField(TEXT("top_n"), MakeIntegerProp(TEXT("Max types, and max properties of type, to return (default 20). 0 or less returns all.")));
+		Props->SetObjectField(TEXT("type"), MakeStringProp(TEXT("A type name from types (any case): also return its per-property poll counts. Those need a capture with net.Iris.Stats.RecordPropertyPollStats=1.")));
+
+		Register(
+			"trace_net_waste",
+			TEXT("Iris replication waste per type-stats category, as the Network Waste view in Unreal Insights shows it: polls (objects dirty-checked), poll waste (polled with nothing to send: wasted CPU), writes, write waste (serialized then discarded, e.g. packet over budget) and the bytes of both, with poll/send/bandwidth waste percentages and totals. Categories are TypeStatsName tags of the replication bridge config, not UClasses. Iris only; recorded by the replicating process, usually the server. Requires trace_open with include_net=true."),
+			MakeSchema(Props),
+			EMcpToolAccessMode::Read,
+			ToolsetNet,
+			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
+			{
+				if (Context.Session == nullptr)
+				{
+					return NoTraceLoaded(Context);
+				}
+				int32 ConnectionIndex = -1;
+				Args->TryGetNumberField(TEXT("connection_index"), ConnectionIndex);
+
+				FString Mode = TEXT("outgoing");
+				Args->TryGetStringField(TEXT("mode"), Mode);
+
+				FString SortBy = TEXT("waste_bytes");
+				Args->TryGetStringField(TEXT("sort_by"), SortBy);
+
+				int32 TopN = UE::InsightsMCP::NetDefaults::TopResults;
+				Args->TryGetNumberField(TEXT("top_n"), TopN);
+				if (TopN <= 0)
+				{
+					TopN = MAX_int32;
+				}
+
+				FString Type;
+				Args->TryGetStringField(TEXT("type"), Type);
+
+				bool bIsError = false;
+				const FString ResultText = McpTools::TraceNetWaste(*Context.Session, ConnectionIndex, Mode, SortBy, TopN, Type, bIsError);
+				return FMcpToolResult::MakeResult(ResultText, bIsError);
+			});
+	}
+
+	{
+		TSharedRef<FJsonObject> Props = MakeShared<FJsonObject>();
+		Props->SetObjectField(TEXT("connection_index"), MakeIntegerProp(TEXT("Global connection index. Omit or pass negative to auto-select the busiest connection in the chosen mode.")));
+		Props->SetObjectField(TEXT("mode"), MakeEnumStringProp(
+			TEXT("Packet stream to analyze (default outgoing)."), { TEXT("outgoing"), TEXT("incoming") }));
+		Props->SetObjectField(TEXT("filter"), MakeStringProp(TEXT("Case-insensitive substring on the object type name. Empty matches all.")));
+		Props->SetObjectField(TEXT("top_types"), MakeIntegerProp(TEXT("Max object types per group (object_types, rpcs), sorted by bytes (default 20)")));
+		Props->SetObjectField(TEXT("top_members"), MakeIntegerProp(TEXT("Max properties or RPCs per object type, sorted by bytes (default 15)")));
+
+		Register(
+			"trace_net_replication_breakdown",
+			TEXT("Replication breakdown, as the Replication Hotspots view in Unreal Insights builds it: bytes on wire per replicated property, grouped by the object type that owns it (object_types), and per RPC, grouped by the object type it targets (rpcs), with write counts, max/avg size and each member's share of its type. Use to find which properties or RPCs of a class cost the bandwidth. Enumerates all packet content events (can be slow). Requires trace_open with include_net=true."),
+			MakeSchema(Props),
+			EMcpToolAccessMode::Read,
+			ToolsetNet,
+			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
+			{
+				if (Context.Session == nullptr)
+				{
+					return NoTraceLoaded(Context);
+				}
+				int32 ConnectionIndex = -1;
+				Args->TryGetNumberField(TEXT("connection_index"), ConnectionIndex);
+
+				FString Mode = TEXT("outgoing");
+				Args->TryGetStringField(TEXT("mode"), Mode);
+
+				FString Filter;
+				Args->TryGetStringField(TEXT("filter"), Filter);
+
+				int32 TopTypesN = UE::InsightsMCP::NetDefaults::TopResults;
+				Args->TryGetNumberField(TEXT("top_types"), TopTypesN);
+
+				int32 TopMembersN = UE::InsightsMCP::NetDefaults::TopComponents;
+				Args->TryGetNumberField(TEXT("top_members"), TopMembersN);
+
+				bool bIsError = false;
+				const FString ResultText = McpTools::TraceNetReplicationBreakdown(*Context.Session, ConnectionIndex, Mode, Filter, TopTypesN, TopMembersN, bIsError);
+				return FMcpToolResult::MakeResult(ResultText, bIsError);
+			});
+	}
+
+	{
+		TSharedRef<FJsonObject> Props = MakeShared<FJsonObject>();
 		Props->SetObjectField(TEXT("start_time"), MakeNumberProp(TEXT("Window start in seconds. Omitted = trace start.")));
 		Props->SetObjectField(TEXT("end_time"), MakeNumberProp(TEXT("Window end in seconds. Omitted = trace end.")));
 		Props->SetObjectField(TEXT("top_n"), MakeIntegerProp(TEXT("Number of functions to return (default 20)")));

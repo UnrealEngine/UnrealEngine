@@ -173,13 +173,14 @@ check(protocol_error(call(p, 64, "trace-logs", "trace_log_summary", {"min_verbos
 codes = [protocol_error(call(p, 65 + i, "trace-logs", tool, {"min_verbosity": value})) for i, (tool, value) in enumerate([("trace_log_messages", None), ("trace_log_summary", ["warning"])])]
 check(codes == [-32602] * 2, f"a min_verbosity that is null or an array is a -32602 error too, not the default ({codes})")
 
-section("the six net tools give one no-net-data message")
+section("the eight net tools give one no-net-data message")
 need(not opened.get("has_net_data"), "the trace carries no net data, as this section needs")
-net_tools = ["trace_net_stats", "trace_net_hitches", "trace_net_object_costs", "trace_net_huge_objects", "trace_net_huge_object_breakdown", "trace_net_event_timeline"]
+net_tools = ["trace_net_stats", "trace_net_hitches", "trace_net_object_costs", "trace_net_huge_objects", "trace_net_huge_object_breakdown", "trace_net_event_timeline",
+             "trace_net_waste", "trace_net_replication_breakdown"]
 errors = {tool: error_of(call(p, 70 + i, "trace-net", tool, {})) for i, tool in enumerate(net_tools)}
 distinct = set(errors.values())
 check(len(distinct) == 1 and "contains no net data" in next(iter(distinct)) and "-NetTrace=<level>" in next(iter(distinct)),
-      f"all six answer with the same message, which names -NetTrace ({len(distinct)} distinct: {[e[:60] for e in distinct]})")
+      f"all eight answer with the same message, which names -NetTrace ({len(distinct)} distinct: {[e[:60] for e in distinct]})")
 section("trace_regions caps and sorts its list, and summarizes per name")
 everything = call(p, 30, "trace-cpu", "trace_regions", {"top_n": 0})
 total = everything.get("matched")

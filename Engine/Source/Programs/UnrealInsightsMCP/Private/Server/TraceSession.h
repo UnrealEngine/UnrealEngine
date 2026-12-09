@@ -703,6 +703,85 @@ struct FNetEventTimelineResult
 	TArray<FNetEventTimelineBin> Bins;
 };
 
+// Iris per-type replication counters and their waste, as the Network Waste view in Unreal Insights shows them. Name
+// is a type-stats category (the TypeStatsName of the replication bridge config, "Undefined" when untagged), not a
+// UClass. A poll is waste when the object had nothing to send; a write is waste when it was serialized, then discarded.
+struct FNetWasteTypeStat
+{
+	FString Name;
+	uint64 PollCount = 0;
+	uint64 PollWasteCount = 0;
+	uint64 WriteCount = 0;
+	uint64 WriteWasteCount = 0;
+	uint64 WriteBits = 0;
+	uint64 WriteWasteBits = 0;
+};
+
+// Poll count of one replicated property of a type-stats category. Recorded only when the capture ran with
+// net.Iris.Stats.RecordPropertyPollStats=1.
+struct FNetWastePropertyStat
+{
+	FString State;
+	FString Property;
+	uint64 PollCount = 0;
+};
+
+// Result of a network-waste query over the engine frames that one connection, or every connection, sent or received
+// packets in. Type stats are recorded once per game instance and frame, so a frame shared by many connections counts once.
+struct FNetWasteResult
+{
+	bool bSuccess = false;
+	FString ErrorMessage;
+	uint32 NetTraceVersion = 0;
+	FString Mode;
+	int32 ConnectionIndex = INDEX_NONE;   // INDEX_NONE when the frames of every connection were aggregated
+	uint32 ConnectionCount = 0;
+	uint64 PacketCount = 0;
+	FString SortBy;
+	FNetWasteTypeStat Totals;             // sums over every type, before the TopN cut
+	TArray<FNetWasteTypeStat> Types;
+	FString PropertyType;                 // the type whose property poll counts were asked for; empty when none was
+	bool bPropertyTypeFound = false;
+	TArray<FNetWastePropertyStat> Properties;
+};
+
+// One property or RPC of a replicated object type in the replication breakdown: its serialized bits, summed over every
+// write of it in the selected packets.
+struct FNetReplicationMemberStat
+{
+	FString Name;
+	uint64 Count = 0;
+	uint64 TotalBits = 0;
+	uint64 MaxBits = 0;
+};
+
+// The properties, or the RPCs, of one replicated object type.
+struct FNetReplicationOwnerStat
+{
+	FString Name;
+	uint64 TypeId = 0;                    // replication protocol id; 0 when the trace has none
+	uint64 Count = 0;
+	uint64 TotalBits = 0;
+	TArray<FNetReplicationMemberStat> Members;
+};
+
+// Result of a replication breakdown for one connection+mode, as the Replication Hotspots view in Unreal Insights builds
+// it: property bits grouped by the object type that owns them, and RPC bits grouped by the object type they target.
+struct FNetReplicationBreakdownResult
+{
+	bool bSuccess = false;
+	FString ErrorMessage;
+	uint32 NetTraceVersion = 0;
+	FString Mode;
+	uint32 ConnectionIndex = 0;
+	uint32 PacketCount = 0;
+	FString Filter;
+	uint64 PropertyBits = 0;              // all property bits, before the filter and the TopN cuts
+	uint64 RPCBits = 0;                   // all RPC bits, before the filter and the TopN cuts
+	TArray<FNetReplicationOwnerStat> ObjectTypes;
+	TArray<FNetReplicationOwnerStat> RPCs;
+};
+
 // Aggregated cost of one Verse function on the Verse sampling timeline. Times are sample-derived
 // estimates: FVerseAnalyzer::ComputeSampleGap draws each sample back to the previous one while its
 // context keeps running Verse, so a function's inclusive time is roughly (samples it appears in) x
@@ -1114,6 +1193,34 @@ public:
 	 *         is unavailable. Enumerates all packet content events (can be slow).
 	 */
 	FNetEventTimelineResult GetNetEventTimeline(int32 ConnectionIndex, const FString& Mode, const FString& Filter, double BinSeconds, int32 TopTypesN) const;
+
+	/**
+	 * Iris per-type poll and write counts with their waste, the data of the Network Waste view in Unreal Insights,
+	 * over the engine frames of one connection's packets or of every connection's packets.
+	 *
+	 * @param ConnectionIndex Global connection index; negative aggregates the frames of every connection with packets in mode.
+	 * @param Mode            "incoming" or "outgoing" (default outgoing).
+	 * @param SortBy          "waste_bytes" (default), "poll_waste", "write_waste" or "write_bytes".
+	 * @param TopN            Max types returned (<= 0 means 20).
+	 * @param PropertyType    When not empty, the type-stats name (any case) whose per-property poll counts to return.
+	 * @return Populated FNetWasteResult; Types is empty when the trace has no type stats (no Iris, or NetTrace off).
+	 */
+	FNetWasteResult GetNetWaste(int32 ConnectionIndex, const FString& Mode, const FString& SortBy, int32 TopN, const FString& PropertyType) const;
+
+	/**
+	 * Serialized bits per property and per RPC, grouped by replicated object type, for one connection+mode: the data of
+	 * the Replication Hotspots view in Unreal Insights. Mirrors the classification of FNetReplicationStats::AddPacket
+	 * in TraceInsights, without its payload tree.
+	 *
+	 * @param ConnectionIndex Global connection index; negative auto-selects the busiest in mode.
+	 * @param Mode            "incoming" or "outgoing" (default outgoing).
+	 * @param Filter          Case-insensitive substring on the object type name (empty matches all).
+	 * @param TopOwnersN      Max object types returned in each group, sorted by bits (<= 0 means 20).
+	 * @param TopMembersN     Max properties or RPCs per object type, sorted by bits (<= 0 means 15).
+	 * @return Populated FNetReplicationBreakdownResult; bSuccess false with ErrorMessage when net data is unavailable.
+	 *         Enumerates all packet content events for the connection (can be slow).
+	 */
+	FNetReplicationBreakdownResult GetNetReplicationBreakdown(int32 ConnectionIndex, const FString& Mode, const FString& Filter, int32 TopOwnersN, int32 TopMembersN) const;
 
 	/**
 	 * Top Verse functions on the Verse sampling timeline over [StartTime, EndTime], aggregated

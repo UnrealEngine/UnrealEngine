@@ -6,7 +6,8 @@ order their batches come in, and reset at each game frame; trace_timing_calltree
 on a snapshot without objects; the inclusive sizes of a snapshot's objects, one whose outer is missing, and traced
 totals compared with them (totals_check), in trace_object_overview and trace_object_instances; the CSV frame of a Frame scope that ends before its metadata event, in trace_csv_frames
 and the CLI's CsvFrames records;
-trace_net_huge_object_breakdown at depths 1, 2 and past the deepest level; a GPU queue without GPU scopes, as a
+trace_net_huge_object_breakdown at depths 1, 2 and past the deepest level; trace_net_replication_breakdown's properties
+and RPCs, and trace_net_waste's type and property poll stats; a GPU queue without GPU scopes, as a
 -nullrhi run traces it, also with an end without its begin, and one with GPU work only in GPU frame 0 (which the
 GPU tools leave out), before the first frame boundary and after one that ends the engine's frame 0, in trace_open
 and the trace-gpu tools; GPU scopes before their queue's QueueSpec, on a queue without one (also next to work only in GPU frame 0) and in a
@@ -311,6 +312,58 @@ def write_net_trace(path):
                     GameInstanceId=1, ConnectionId=1, PacketType=0)
 
 
+def write_net_replication_trace(path):
+    """Two outgoing packets of one connection, in game frames 0 and 1. The first holds object SynthPawn (level 0) with
+    properties Health (40 bits) and Ammo (80 bits) under SynthPawn_State, and RPC ServerFire (200 bits) with its
+    RPCSize, FunctionLocator and FunctionParams. Frame 0 also has the Iris type stats of category SynthPawns and the
+    poll count of Health; the second packet starts frame 1, which stores frame 0."""
+    with TraceWriter(path) as trace:
+        trace.declare("Misc", "BeginFrame", [("Cycle", UINT64), ("FrameType", UINT8)])
+        trace.declare("Misc", "EndFrame", [("Cycle", UINT64), ("FrameType", UINT8)])
+        trace.declare("NetTrace", "InitEvent", [("Timestamp", UINT64), ("NetTraceVersion", UINT32),
+                                                ("NetTraceReporterVersion", UINT32)])
+        trace.declare("NetTrace", "NameEvent", [("NameId", UINT32), ("Name", ANSI_STRING)])
+        trace.declare("NetTrace", "ConnectionCreatedEvent", [("GameInstanceId", UINT8), ("ConnectionId", UINT16)])
+        trace.declare("NetTrace", "ObjectCreatedEvent", [("TypeId", UINT64), ("ObjectId", UINT64), ("NameId", UINT32),
+                                                         ("GameInstanceId", UINT8)])
+        trace.declare("NetTrace", "PacketContentEvent", [("ConnectionId", UINT16), ("GameInstanceId", UINT8),
+                                                         ("PacketType", UINT8), ("Data", UINT8_ARRAY)])
+        trace.declare("NetTrace", "PacketEvent", [("Timestamp", UINT64), ("PacketBits", UINT32),
+                                                  ("SequenceNumber", UINT32), ("GameInstanceId", UINT8),
+                                                  ("ConnectionId", UINT16), ("PacketType", UINT8)])
+        trace.declare("NetTrace", "NetTypeStatsEvent", [("EngineFrameNumber", UINT64), ("NameId", UINT32),
+                                                        ("PollCount", UINT32), ("PollWasteCount", UINT32),
+                                                        ("WriteCount", UINT32), ("WriteWasteCount", UINT32),
+                                                        ("WriteBits", UINT32), ("WriteWasteBits", UINT32),
+                                                        ("GameInstanceId", UINT8)])
+        trace.declare("NetTrace", "NetPropertyStatsEvent", [("Timestamp", UINT64), ("TypeNameId", UINT32),
+                                                            ("StateNameId", UINT32), ("PropertyNameId", UINT32),
+                                                            ("PollCount", UINT64), ("GameInstanceId", UINT8)])
+        trace.event("Misc", "BeginFrame", Cycle=trace.cycle(0.05), FrameType=0)
+        trace.event("NetTrace", "InitEvent", Timestamp=trace.cycle(0.1), NetTraceVersion=6, NetTraceReporterVersion=1)
+        names = ("SynthPawn", "SynthPawn_State", "Health", "Ammo", "ServerFire", "RPCSize", "FunctionLocator",
+                 "FunctionParams", "SynthPawns")
+        for name_id, name in enumerate(names, 1):
+            trace.event("NetTrace", "NameEvent", NameId=name_id, Name=name)
+        trace.event("NetTrace", "ConnectionCreatedEvent", GameInstanceId=1, ConnectionId=1)
+        trace.event("NetTrace", "ObjectCreatedEvent", TypeId=1, ObjectId=7, NameId=1, GameInstanceId=1)
+        trace.event("NetTrace", "PacketContentEvent", ConnectionId=1, GameInstanceId=1, PacketType=0,
+                    Data=content_events([(0, 0, 7, 0, 500), (1, 1, 2, 10, 200), (2, 1, 3, 20, 60), (2, 1, 4, 60, 140),
+                                         (1, 1, 5, 200, 400), (2, 1, 6, 202, 216), (2, 1, 7, 216, 230),
+                                         (2, 1, 8, 230, 400)]))
+        trace.event("NetTrace", "PacketEvent", Timestamp=trace.cycle(1.0), PacketBits=500, SequenceNumber=1,
+                    GameInstanceId=1, ConnectionId=1, PacketType=0)
+        trace.event("NetTrace", "NetTypeStatsEvent", EngineFrameNumber=0, NameId=9, PollCount=10, PollWasteCount=4,
+                    WriteCount=6, WriteWasteCount=2, WriteBits=800, WriteWasteBits=200, GameInstanceId=1)
+        trace.event("NetTrace", "NetPropertyStatsEvent", Timestamp=trace.cycle(1.2), TypeNameId=9, StateNameId=2,
+                    PropertyNameId=3, PollCount=9, GameInstanceId=1)
+        trace.event("Misc", "EndFrame", Cycle=trace.cycle(1.5), FrameType=0)
+        trace.event("Misc", "BeginFrame", Cycle=trace.cycle(1.5), FrameType=0)
+        trace.event("NetTrace", "PacketEvent", Timestamp=trace.cycle(2.0), PacketBits=8, SequenceNumber=2,
+                    GameInstanceId=1, ConnectionId=1, PacketType=0)
+        trace.event("Misc", "EndFrame", Cycle=trace.cycle(2.5), FrameType=0)
+
+
 def write_gpu_queue_trace(path, command_line, orphan_end=False, frame_zero_work=False):
     """The GPU data of a -nullrhi run: the null RHI declares one graphics queue, GPU0-Graphics0, and sends only its frame
     boundaries, no GPU work, wait or breadcrumb. The session's command line is command_line. With orphan_end, the trace
@@ -428,6 +481,7 @@ object_snapshot_quick_trace = os.path.join(state, "synthetic_object_snapshot_qui
 csv_frames_trace = os.path.join(state, "synthetic_csv_frames.utrace")
 net_trace = os.path.join(state, "synthetic_net.utrace")
 ops_trace = os.path.join(state, "synthetic_ops.utrace")
+net_replication_trace = os.path.join(state, "synthetic_net_replication.utrace")
 # The same GPU data, from a -nullrhi run, from a run without it, and with an end without its begin: (trace, its run,
 # its command line, -nullrhi, an orphan end).
 gpu_traces = ((os.path.join(state, "synthetic_gpu_nullrhi.utrace"), "a -nullrhi run",
@@ -456,6 +510,7 @@ write_object_snapshot_trace(object_snapshot_quick_trace, traced_totals=False)
 write_csv_frames_trace(csv_frames_trace)
 write_net_trace(net_trace)
 write_ops_trace(ops_trace)
+write_net_replication_trace(net_replication_trace)
 for gpu_trace, _, command_line, _, orphan_end in gpu_traces:
     write_gpu_queue_trace(gpu_trace, command_line, orphan_end=orphan_end)
 write_gpu_queue_trace(gpu_frame_zero_trace, " -trace=default -unattended", frame_zero_work=True)
@@ -576,6 +631,41 @@ for depth, expected in ((1, ["SynthComponent"]), (2, ["SynthProperty"]), (257, [
              if isinstance(types, list) else None)
     check(found == [("SynthVehicle", expected)],
           f"depth {depth}: SynthVehicle with components {expected} ({str(breakdown)[:200]})")
+
+section("net: trace_net_replication_breakdown groups property bits by object type and RPC bits by their target")
+need(open_trace(p, next(rids), net_replication_trace, include_net=True), "the net replication trace loads with include_net")
+breakdown = call(p, next(rids), "trace-net", "trace_net_replication_breakdown", {})
+
+
+def owners(group):
+    return ([(o.get("name"), [(m.get("name"), m.get("total_bytes")) for m in o.get("members", [])])
+             for o in breakdown.get(group, [])] if isinstance(breakdown, dict) else None)
+
+
+check(owners("object_types") == [("SynthPawn", [("Ammo", 10.0), ("Health", 5.0)])],
+      f"object_types: SynthPawn with Ammo (10 bytes) and Health (5 bytes) ({str(breakdown)[:300]})")
+check(owners("rpcs") == [("SynthPawn", [("ServerFire", 25.0)])], "rpcs: SynthPawn with ServerFire (25 bytes)")
+check(breakdown.get("property_bytes") == 15.0 and breakdown.get("rpc_bytes") == 25.0,
+      f"property_bytes 15 and rpc_bytes 25 ({breakdown.get('property_bytes')}, {breakdown.get('rpc_bytes')})")
+filtered = call(p, next(rids), "trace-net", "trace_net_replication_breakdown", {"filter": "nothing"})
+check(filtered.get("object_types") == [] and filtered.get("rpc_bytes") == 25.0,
+      "a filter that matches no type lists none, and keeps the totals")
+
+section("net: trace_net_waste reports the Iris type stats of the frames, with percentages, and a type's property polls")
+waste = call(p, next(rids), "trace-net", "trace_net_waste", {"type": "synthpawns"})
+waste_types = waste.get("types") if isinstance(waste, dict) else None
+expected_type = {"name": "SynthPawns", "poll_count": 10, "poll_waste_count": 4, "write_count": 6,
+                 "write_waste_count": 2, "write_bytes": 100, "write_waste_bytes": 25, "poll_waste_pct": 40.0,
+                 "send_waste_pct": 33.3, "bandwidth_waste_pct": 25.0}
+check(isinstance(waste_types, list) and len(waste_types) == 1 and waste_types[0] == expected_type
+      and waste.get("totals", {}).get("poll_count") == 10,
+      f"one type, SynthPawns, with its counts and percentages ({str(waste)[:400]})")
+check(waste.get("scope") == "all_connections" and waste.get("connection_count") == 1 and waste.get("packet_count") == 2,
+      "scope all_connections, over 1 connection and 2 packets")
+check(waste.get("properties") == [{"state": "SynthPawn_State", "property": "Health", "poll_count": 9}],
+      f"type synthpawns (any case): Health polled 9 times ({waste.get('properties')})")
+unknown = call(p, next(rids), "trace-net", "trace_net_waste", {"type": "NoSuchType"})
+check(unknown.get("properties") == [] and "properties_note" in unknown, "an unknown type has no properties, and a note")
 
 # The queue is GPU data (has_gpu_data), but with no GPU time in it: each answer says so, with the same text.
 for gpu_trace, run, _, nullrhi, _ in gpu_traces:

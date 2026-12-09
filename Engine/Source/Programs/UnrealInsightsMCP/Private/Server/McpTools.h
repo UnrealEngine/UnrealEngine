@@ -225,6 +225,37 @@ namespace McpTools
 	FString TraceNetEventTimeline(const FInsightsTraceSession& Session, int32 ConnectionIndex, const FString& Mode, const FString& Filter, double BinSeconds, int32 TopTypesN, bool& bOutIsError);
 
 	/**
+	 * Iris per-type replication waste, as the Network Waste view in Unreal Insights shows it: polls that found nothing
+	 * to send, and writes serialized then discarded. Requires trace_open include_net=true.
+	 *
+	 * @param ConnectionIndex Global connection index; negative aggregates the frames of every connection.
+	 * @param Mode            "incoming" or "outgoing" (default outgoing).
+	 * @param SortBy          "waste_bytes" (default), "poll_waste", "write_waste" or "write_bytes".
+	 * @param TopN            Max types returned (<= 0 means 20).
+	 * @param PropertyType    When not empty, a type name whose per-property poll counts to return.
+	 * @return JSON: {net_trace_version, mode, scope, connection_count, packet_count, sort_by, [connection_index],
+	 *               totals:{...}, types:[{name, poll_count, poll_waste_count, write_count, write_waste_count,
+	 *               write_bytes, write_waste_bytes, poll_waste_pct, send_waste_pct, bandwidth_waste_pct}], [note],
+	 *               [type, properties:[{state, property, poll_count}], properties_note]}.
+	 */
+	FString TraceNetWaste(const FInsightsTraceSession& Session, int32 ConnectionIndex, const FString& Mode, const FString& SortBy, int32 TopN, const FString& PropertyType, bool& bOutIsError);
+
+	/**
+	 * Serialized bytes per property and per RPC, grouped by replicated object type, as the Replication Hotspots view in
+	 * Unreal Insights shows them. Requires trace_open include_net=true.
+	 *
+	 * @param ConnectionIndex Global connection index; negative auto-selects the busiest in mode.
+	 * @param Mode            "incoming" or "outgoing" (default outgoing).
+	 * @param Filter          Case-insensitive substring on the object type name (empty matches all).
+	 * @param TopOwnersN      Max object types per group (<= 0 means 20).
+	 * @param TopMembersN     Max properties or RPCs per object type (<= 0 means 15).
+	 * @return JSON: {net_trace_version, mode, connection_index, packet_count, filter, property_bytes, rpc_bytes,
+	 *               object_types:[{name, protocol_id, count, total_bytes, members:[{name, count, total_bytes,
+	 *               max_bytes, avg_bytes, pct_of_type}]}], rpcs:[same shape]}.
+	 */
+	FString TraceNetReplicationBreakdown(const FInsightsTraceSession& Session, int32 ConnectionIndex, const FString& Mode, const FString& Filter, int32 TopOwnersN, int32 TopMembersN, bool& bOutIsError);
+
+	/**
 	 * Return session metadata: build, platform, branch, changelist, configuration,
 	 * duration.
 	 *
