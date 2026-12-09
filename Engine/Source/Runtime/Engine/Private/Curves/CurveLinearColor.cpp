@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "Curves/CurveLinearColor.h"
-#include "CanvasItem.h"
 #include "Math/Float16Color.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "Logging/MessageLog.h"
@@ -217,28 +216,6 @@ void UCurveLinearColor::PostEditChangeProperty(struct FPropertyChangedEvent& Pro
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
-
-void UCurveLinearColor::DrawThumbnail(FCanvas* Canvas, FVector2D StartXY, FVector2D SizeXY)
-{
-	// this draws the curve into the thumbnail texture
-	//	typically start == {0,0} and size == {256,256}
-	// this updates continuously when your mouse hovers over the thumbnail
-	FCanvasTileItem DrawItem(StartXY, FVector2D(1.f, SizeXY.Y), FLinearColor::Black);
-
-	// Render the gradient
-	float Width = SizeXY.X;
-	check( Width > 1.f );
-	for (float x = 0.f; x < Width; ++x)
-	{
-		DrawItem.Position.X = StartXY.X + x;
-
-		FLinearColor Color = GetLinearColorValue(x * (1.f / (Width-1)) );
-
-		DrawItem.SetColor(Color);
-		DrawItem.Draw(Canvas);
-	}
-}
-
 
 void UCurveLinearColor::PushToSourceData(TArrayView<FFloat16Color> &SrcData, int32 Start, int32 Width)
 {

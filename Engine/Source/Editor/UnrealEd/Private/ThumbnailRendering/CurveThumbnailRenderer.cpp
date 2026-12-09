@@ -192,12 +192,30 @@ void UCurveLinearColorThumbnailRenderer::GetThumbnailSize(UObject* Object, float
 	}
 }
 
+namespace UE::CurveThumbnailRenderer::Private
+{
+	// Runs every frame while the mouse hovers over the thumbnail
+	static void DrawGradientThumbnail(const UCurveLinearColor& GradientCurve, FCanvas* Canvas, FVector2D StartXY, FVector2D SizeXY)
+	{
+		FCanvasTileItem DrawItem(StartXY, FVector2D(1.f, SizeXY.Y), FLinearColor::Black);
+
+		const float Width = SizeXY.X;
+		check(Width > 1.f);
+		for (float x = 0.f; x < Width; ++x)
+		{
+			DrawItem.Position.X = StartXY.X + x;
+			DrawItem.SetColor(GradientCurve.GetLinearColorValue(x * (1.f / (Width - 1))));
+			DrawItem.Draw(Canvas);
+		}
+	}
+}
+
 void UCurveLinearColorThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Width, uint32 Height, FRenderTarget* Viewport, FCanvas* Canvas, bool bAdditionalViewFamily)
 {
-	if (UCurveLinearColor* GradientCurve = Cast<UCurveLinearColor>(Object))
+	if (const UCurveLinearColor* GradientCurve = Cast<UCurveLinearColor>(Object))
 	{
-		FVector2D TextureSize = Canvas->GetRenderTarget()->GetSizeXY();
-		GradientCurve->DrawThumbnail(Canvas, FVector2D(0.f, 0.f), TextureSize);
+		const FVector2D TextureSize = Canvas->GetRenderTarget()->GetSizeXY();
+		UE::CurveThumbnailRenderer::Private::DrawGradientThumbnail(*GradientCurve, Canvas, FVector2D(0.f, 0.f), TextureSize);
 	}
 }
 

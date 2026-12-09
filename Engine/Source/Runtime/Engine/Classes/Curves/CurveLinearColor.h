@@ -8,6 +8,8 @@
 #include "Curves/CurveBase.h"
 #include "CurveLinearColor.generated.h"
 
+#define UE_API ENGINE_API
+
 class UCurveLinearColor;
 
 USTRUCT(BlueprintType)
@@ -21,7 +23,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = RuntimeFloatCurve)
 	TObjectPtr<class UCurveLinearColor> ExternalCurve = nullptr;
 
-	ENGINE_API FLinearColor GetLinearColorValue(float InTime) const;
+	UE_API FLinearColor GetLinearColorValue(float InTime) const;
 };
 
 UCLASS(BlueprintType, collapsecategories, hidecategories = (FilePath), MinimalAPI)
@@ -35,49 +37,47 @@ class UCurveLinearColor : public UCurveBase
 
 	// Begin FCurveOwnerInterface
 	UE_DEPRECATED_OVERRIDE(5.6, "Use version taking a TAdderReserverRef")
-	ENGINE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
-	ENGINE_API virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
-	ENGINE_API virtual TArray<FRichCurveEditInfo> GetCurves() override;
+	UE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
+	UE_API virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
+	UE_API virtual TArray<FRichCurveEditInfo> GetCurves() override;
 	virtual bool IsLinearColorCurve() const override { return true; }
 
 	// GetLinearColorValue allows RGB > 1 for HDR
 	//	 if the input curves are LDR (<= 1) then the output is clamped to stay LDR, even if Adjustments would have changed it
 	UFUNCTION(BlueprintCallable, Category="Math|Curves")
-	ENGINE_API virtual FLinearColor GetLinearColorValue(float InTime) const override;
+	UE_API virtual FLinearColor GetLinearColorValue(float InTime) const override;
 
 	// GetClampedLinearColorValue always clamps RGB in [0,1] , eg. returns LDR colors
 	UFUNCTION(BlueprintCallable, Category = "Math|Curves")
-	ENGINE_API virtual FLinearColor GetClampedLinearColorValue(float InTime) const override;
+	UE_API virtual FLinearColor GetClampedLinearColorValue(float InTime) const override;
 
 	// GetUnadjustedLinearColorValue returns the raw curve values without color adjustments
 	//	also does NOT clamp in [0,1] , beware how the RGBA is used, you may want clamping, at least >= 0
 	UFUNCTION(BlueprintCallable, Category = "Math|Curves")
-	ENGINE_API FLinearColor GetUnadjustedLinearColorValue(float InTime) const;
+	UE_API FLinearColor GetUnadjustedLinearColorValue(float InTime) const;
 
 	bool HasAnyAlphaKeys() const override { return FloatCurves[3].GetNumKeys() > 0; }
 
-	ENGINE_API virtual bool IsValidCurve( FRichCurveEditInfo CurveInfo ) override;
+	UE_API virtual bool IsValidCurve( FRichCurveEditInfo CurveInfo ) override;
 	// End FCurveOwnerInterface
 
 	/** Determine if Curve is the same */
-	ENGINE_API bool operator == (const UCurveLinearColor& Curve) const;
+	UE_API bool operator == (const UCurveLinearColor& Curve) const;
 
 public:
 #if WITH_EDITOR
 
-	ENGINE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	ENGINE_API void DrawThumbnail(class FCanvas* Canvas, FVector2D StartXY, FVector2D SizeXY);
+	UE_API void PushToSourceData(TArrayView<FFloat16Color> &SrcData, int32 Start, int32 Width);
 
-	ENGINE_API void PushToSourceData(TArrayView<FFloat16Color> &SrcData, int32 Start, int32 Width);
+	UE_API void PushUnadjustedToSourceData(TArrayView<FFloat16Color>& SrcData, int32 Start, int32 Width);
 
-	ENGINE_API void PushUnadjustedToSourceData(TArrayView<FFloat16Color>& SrcData, int32 Start, int32 Width);
-
-	ENGINE_API virtual void OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos) override;
+	UE_API virtual void OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos) override;
 #endif
-	ENGINE_API virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
-	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 public:
 	// Properties for adjusting the color of the gradient
@@ -109,3 +109,4 @@ private:
 	FLinearColor GetAdjustedColorValue(float InTime, bool bClampOver1Always) const;
 };
 
+#undef UE_API

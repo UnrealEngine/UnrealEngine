@@ -10,6 +10,7 @@
 #include "ChaosFlesh/ChaosFlesh.h"
 #include "ChaosFlesh/TetrahedralCollection.h"
 #include "Chaos/Curve.h"
+#include "Curves/RichCurve.h"
 #include "Dataflow/DataflowSelection.h"
 #include "Engine/SkeletalMesh.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
@@ -23,6 +24,18 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosFleshComputeMuscleActivationNode)
+
+// Copies the rich curve's key times and values into a Chaos linear curve.
+static Chaos::FLinearCurve ToChaosLinearCurve(const FRichCurve& RichCurve)
+{
+	Chaos::FLinearCurve ChaosCurve;
+	ChaosCurve.Keys.Reserve(RichCurve.Keys.Num());
+	for (const FRichCurveKey& Key : RichCurve.Keys)
+	{
+		ChaosCurve.Keys.Add({ Key.Time, Key.Value });
+	}
+	return ChaosCurve;
+}
 
 // Editor toast for button results; dataflow context messages cover the node badge and tooltip.
 static void ShowToast(const FString& Message, const bool bSuccess)
@@ -379,9 +392,7 @@ void FSetMuscleActivationParameterNode::Evaluate(UE::Dataflow::FContext& Context
 			MuscleActivation.UpdateGlobalPeakIsometricTension(GlobalPeakIsometricTension);
 			if (bUseLengthActivationCurve)
 			{
-				Chaos::FLinearCurve ChaosCurve;
-				GlobalLengthActivationCurve.GetRichCurveConst()->ConvertToChaosCurve(ChaosCurve);
-				MuscleActivation.UpdateGlobalLengthActivationCurve(ChaosCurve);
+				MuscleActivation.UpdateGlobalLengthActivationCurve(ToChaosLinearCurve(*GlobalLengthActivationCurve.GetRichCurveConst()));
 			}
 			if (ParameterMethod == EParameterMethod::Custom)
 			{
@@ -401,9 +412,7 @@ void FSetMuscleActivationParameterNode::Evaluate(UE::Dataflow::FContext& Context
 						MuscleActivation.UpdatePeakIsometricTension(MuscleIndex, Params.PeakIsometricTension);
 						if (Params.bUseLengthActivationCurve)
 						{
-							Chaos::FLinearCurve ChaosCurve;
-							Params.LengthActivationCurve.GetRichCurveConst()->ConvertToChaosCurve(ChaosCurve);
-							MuscleActivation.UpdateLengthActivationCurve(MuscleIndex, ChaosCurve);
+							MuscleActivation.UpdateLengthActivationCurve(MuscleIndex, ToChaosLinearCurve(*Params.LengthActivationCurve.GetRichCurveConst()));
 						}
 					}
 				}
