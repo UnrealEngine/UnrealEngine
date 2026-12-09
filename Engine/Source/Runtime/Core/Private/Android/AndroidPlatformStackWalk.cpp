@@ -532,6 +532,14 @@ uint32 FAndroidPlatformStackWalk::CaptureThreadStackBackTrace(uint64 ThreadId, u
 
 int FAndroidPlatformStackWalk::CaptureThreadStackBackTraceAsync(FAsyncThreadBackTrace* BackTrace)
 {
+	// The signal is hooked along with the crash handler, see `FAndroidCrashContext::SetHandler`, which not every application
+	// sets: its default action terminates the process.
+	struct sigaction CurrentAction;
+	if (sigaction(THREAD_CALLSTACK_GENERATOR, nullptr, &CurrentAction) != 0 || CurrentAction.sa_handler == SIG_DFL)
+	{
+		return 0;
+	}
+
 	sigval UserData;
 	UserData.sival_ptr = BackTrace;
 
