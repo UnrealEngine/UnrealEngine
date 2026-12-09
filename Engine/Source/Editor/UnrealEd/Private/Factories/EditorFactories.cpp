@@ -260,6 +260,7 @@
 #include "JsonObjectConverter.h"
 #include "MaterialEditorModule.h"
 #include "Factories/CurveLinearColorAtlasFactory.h"
+#include "Curves/CurveAtlasEditorData.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Rendering/SkeletalMeshModel.h"
 
@@ -2465,7 +2466,7 @@ UObject* UCurveLinearColorAtlasFactory::FactoryCreateNew(UClass* Class, UObject*
 	
 	Object->TextureSize = FMath::Max(Width,2);
 
-	Object->UpdateTextures();
+	Object->GetPartial<FCurveAtlasEditorData>().UpdateTextures();
 
 	return Object;
 }

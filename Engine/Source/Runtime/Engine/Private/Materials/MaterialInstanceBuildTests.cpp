@@ -4,6 +4,7 @@
 
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
+#include "Curves/CurveAtlasEditorData.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "HAL/FileManager.h"
@@ -72,7 +73,7 @@ bool FMaterialParameterCurveAtlasPositionIndependentOfAtlasLoadStateTest::RunTes
 	UCurveLinearColorAtlas* Atlas = NewObject<UCurveLinearColorAtlas>(Package, TEXT("Atlas"), RF_Public | RF_Standalone);
 	Atlas->TextureSize = 2;
 	Atlas->GradientCurves = { FirstCurve, SecondCurve };
-	Atlas->UpdateTextures();
+	Atlas->GetPartial<FCurveAtlasEditorData>().UpdateTextures();
 
 	const auto ReleasePackage = [](UPackage* PackageToRelease)
 	{
