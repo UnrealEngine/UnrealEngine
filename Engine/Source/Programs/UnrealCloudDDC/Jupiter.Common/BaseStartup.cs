@@ -188,6 +188,10 @@ namespace Jupiter
 								{
 									options.Events = new JwtBearerEvents { OnTokenValidated = ResourcePermissionClaims.OnTokenValidatedAsync };
 								}
+								if (!string.IsNullOrEmpty(scheme.NameClaim))
+								{
+									options.TokenValidationParameters.NameClaimType = scheme.NameClaim;
+								}
 							});
 							break;
 						case SchemeImplementations.Okta:
@@ -201,7 +205,11 @@ namespace Jupiter
 							});
 							services.Configure<JwtBearerOptions>(name, options =>
 							{
-								if (Auth.RemapNameClaim)
+								if (!string.IsNullOrEmpty(scheme.NameClaim))
+								{
+									options.TokenValidationParameters.NameClaimType = scheme.NameClaim;
+								}
+								else if (Auth.RemapNameClaim)
 								{
 									options.TokenValidationParameters.NameClaimType = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier";
 								}
@@ -740,6 +748,11 @@ namespace Jupiter
 		/// Turn the token's resources claim, a list of {"resource_id": "...", "permission": ["..."]}, into one claim per permission, named resource-permission with the value resource_id#permission, so policies can require e.g. resource-permission=build-storage:org:ns#reader. JWTBearer only, off by default.
 		/// </summary>
 		public bool ResourcePermissions { get; set; } = false;
+
+		/// <summary>
+		/// The token claim that holds the user's name, for example preferred_username. Its value becomes the user name that the audit log records. Empty keeps the default: for Okta, RemapNameClaim decides.
+		/// </summary>
+		public string NameClaim { get; set; } = "";
 
 		/// <summary>
 		/// True when a token with this issuer (iss) belongs to this scheme.

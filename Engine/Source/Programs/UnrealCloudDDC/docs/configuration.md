@@ -156,6 +156,7 @@ Each entry under `Schemes` has these keys:
 | `OktaDomain` | `""` | Okta server URL (required for `Okta`). |
 | `OktaAuthorizationServerId` | *(Okta default)* | Okta authorization server id. |
 | `AllowedNamespaces` | `[]` | Namespaces this scheme may grant access to; empty means all. |
+| `NameClaim` | `""` | Token claim that holds the user's name, for example `preferred_username`. It is the user the audit log records. Empty keeps the default; for `Okta`, `RemapNameClaim` decides. |
 
 ```yaml
 Auth:

@@ -14,7 +14,9 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Tests.Functional;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -28,20 +30,20 @@ using Serilog.Core;
 namespace Jupiter.FunctionalTests.Builds
 {
 	/// <summary>
-	/// Build access decided by storage groups or UCS resource permissions alone, from trusted issuers: a person's (Okta-like),
-	/// a workload broker's limited to one namespace, and UCS (narrowed tokens, its issuer named differently than its url, also
+	/// Build access decided by storage groups or resource permissions alone, from trusted issuers: a person's (Okta-like),
+	/// a workload broker's limited to one namespace, and a resource issuer's (narrowed tokens, its issuer named differently than its url, also
 	/// limited to one namespace). Real routes, real JWT validation, real policies; storage in memory.
 	/// </summary>
 	[TestClass]
 	public class BuildAccessByIssuerTests : FunctionalTestBase
 	{
 		const string PersonIssuer = "https://okta.test/oauth2/storage";
-		const string WorkloadIssuer = "https://ucs-auth.test"; // UCS Auth, minting a build-storage token by exchange
+		const string WorkloadIssuer = "https://workload-broker.test"; // a token broker, minting a build-storage token by exchange
 		const string Audience = "build-storage";
-		// UCS: discovery at its url, but its tokens name it differently, and every token's audience is the same value
-		const string UcsAuthority = "https://ucs.test";
-		const string UcsIssuerName = "UCS_AUTH_TEST";
-		const string UcsAudience = ".epicgames.test";
+		// the resource issuer: discovery at its url, but its tokens name it differently, and every token's audience is the same value
+		const string ResourceAuthority = "https://resource-issuer.test";
+		const string ResourceIssuerName = "RESOURCE_ISSUER_TEST";
+		const string ResourceAudience = ".epicgames.test";
 		const string FortniteResource = "build-storage:org1:fortnite.oplog";
 		const string SecretResource = "build-storage:org1:secret.oplog";
 		const string ProjectGroup = "app-ue-storage-project-fn";
@@ -53,7 +55,7 @@ namespace Jupiter.FunctionalTests.Builds
 		readonly RSA _personKey = RSA.Create(2048);
 		readonly RSA _workloadKey = RSA.Create(2048);
 		readonly RSA _strangerKey = RSA.Create(2048);
-		readonly RSA _ucsKey = RSA.Create(2048);
+		readonly RSA _resourceKey = RSA.Create(2048);
 
 		static readonly JupiterAclAction[] s_read = { JupiterAclAction.ReadObject, JupiterAclAction.ReadBuildPart, JupiterAclAction.EnumerateBucket };
 		static readonly JupiterAclAction[] s_write = { JupiterAclAction.WriteObject, JupiterAclAction.WriteBuildPart };
@@ -89,7 +91,7 @@ namespace Jupiter.FunctionalTests.Builds
 			return policy;
 		}
 
-		// The split rules, plus rules on UCS resource permissions: reader reads, writer writes. Still no rule names a caller.
+		// The split rules, plus rules on resource permissions: reader reads, writer writes. Still no rule names a caller.
 		static List<AclPolicy> ResourceRules()
 		{
 			List<AclPolicy> rules = SplitRules();
@@ -116,12 +118,13 @@ namespace Jupiter.FunctionalTests.Builds
 				["Auth:Schemes:Workload:JwtAuthority"] = WorkloadIssuer,
 				["Auth:Schemes:Workload:JwtAudience"] = Audience,
 				["Auth:Schemes:Workload:AllowedNamespaces:0"] = "fortnite.oplog",
-				["Auth:Schemes:Ucs:Implementation"] = "JWTBearer",
-				["Auth:Schemes:Ucs:JwtAuthority"] = UcsAuthority,
-				["Auth:Schemes:Ucs:JwtIssuers:0"] = UcsIssuerName,
-				["Auth:Schemes:Ucs:JwtAudience"] = UcsAudience,
-				["Auth:Schemes:Ucs:ResourcePermissions"] = "true",
-				["Auth:Schemes:Ucs:AllowedNamespaces:0"] = "fortnite.oplog",
+				["Auth:Schemes:Resources:Implementation"] = "JWTBearer",
+				["Auth:Schemes:Resources:JwtAuthority"] = ResourceAuthority,
+				["Auth:Schemes:Resources:JwtIssuers:0"] = ResourceIssuerName,
+				["Auth:Schemes:Resources:JwtAudience"] = ResourceAudience,
+				["Auth:Schemes:Resources:ResourcePermissions"] = "true",
+				["Auth:Schemes:Resources:NameClaim"] = "preferred_username",
+				["Auth:Schemes:Resources:AllowedNamespaces:0"] = "fortnite.oplog",
 				// both namespaces exist; access is decided by the policies above, not these legacy entries (no actions)
 				["Namespaces:Policies:fortnite.oplog:Acls:0:Claims:0"] = "*",
 				["Namespaces:Policies:secret.oplog:Acls:0:Claims:0"] = "*",
@@ -150,11 +153,42 @@ namespace Jupiter.FunctionalTests.Builds
 							// each issuer's discovery document and keys, served in process
 							services.Configure<JwtBearerOptions>("Person", o => o.BackchannelHttpHandler = new Discovery(PersonIssuer, _personKey));
 							services.Configure<JwtBearerOptions>("Workload", o => o.BackchannelHttpHandler = new Discovery(WorkloadIssuer, _workloadKey));
-							services.Configure<JwtBearerOptions>("Ucs", o => o.BackchannelHttpHandler = new Discovery(UcsAuthority, _ucsKey));
+							services.Configure<JwtBearerOptions>("Resources", o => o.BackchannelHttpHandler = new Discovery(ResourceAuthority, _resourceKey));
 						});
 				}).Build());
 			await host.StartAsync();
+			_host = host;
 			return host.GetTestServer().CreateClient();
+		}
+
+		IHost? _host;
+
+		async Task<string?> UserNameAsync(string scheme, string token)
+		{
+			using IServiceScope scope = _host!.Services.CreateScope();
+			DefaultHttpContext context = new() { RequestServices = scope.ServiceProvider };
+			context.Request.Headers.Authorization = "Bearer " + token;
+			AuthenticateResult result = await context.AuthenticateAsync(scheme);
+			Assert.IsTrue(result.Succeeded, result.Failure?.Message);
+			return result.Principal!.Identity?.Name;
+		}
+
+		[TestMethod]
+		public async Task ResourceTokenUserNameComesFromTheSchemesNameClaimAsync()
+		{
+			await StartAsync(ResourceRules());
+			string token = ResourceToken(ResourceIssuerName, ResourceAudience, _resourceKey, "a-person-id",
+				new[] { (FortniteResource, new[] { "reader" }) },
+				new Dictionary<string, object> { ["preferred_username"] = "a.person" });
+			Assert.AreEqual("a.person", await UserNameAsync("Resources", token));
+		}
+
+		[TestMethod]
+		public async Task SchemeWithoutNameClaimKeepsTheDefaultUserNameAsync()
+		{
+			await StartAsync(ResourceRules());
+			string token = Token(PersonIssuer, _personKey, "a.person", s_readers);
+			Assert.IsNull(await UserNameAsync("Person", token));
 		}
 
 		static string Token(string issuer, RSA key, string subject, params string[] groups)
@@ -167,8 +201,8 @@ namespace Jupiter.FunctionalTests.Builds
 			return new JwtSecurityTokenHandler().WriteToken(token);
 		}
 
-		// A UCS-shaped token: t "z" with resources when narrowed, t "n" without. extra adds any other top-level claims.
-		static string UcsToken(string issuer, string audience, RSA key, string subject, (string Resource, string[] Permissions)[] resources, Dictionary<string, object>? extra = null)
+		// A token as a resource issuer mints it: t "z" with resources when narrowed, t "n" without. extra adds any other top-level claims.
+		static string ResourceToken(string issuer, string audience, RSA key, string subject, (string Resource, string[] Permissions)[] resources, Dictionary<string, object>? extra = null)
 		{
 			long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 			JwtPayload payload = new()
@@ -276,15 +310,15 @@ namespace Jupiter.FunctionalTests.Builds
 			HttpClient client = await StartAsync(SplitRules());
 			// the same reader groups, from each issuer
 			string person = Token(PersonIssuer, _personKey, "a.person", s_readers);
-			string workload = Token(WorkloadIssuer, _workloadKey, "backplane.builds-live", s_readers);
+			string workload = Token(WorkloadIssuer, _workloadKey, "a.build.service", s_readers);
 			string workloadWriter = Token(WorkloadIssuer, _workloadKey, "some.service", WriterGroup);
 
 			(string Who, string What, HttpStatusCode Status, bool Expected)[] rows =
 			{
-				("workload, reader groups (UCS Auth)", "read fortnite.oplog", await ReadAsync(client, workload, "fortnite.oplog"), true),
-				("workload, reader groups (UCS Auth)", "write fortnite.oplog", await WriteAsync(client, workload, "fortnite.oplog"), false),
-				("workload, reader groups (UCS Auth)", "read secret.oplog", await ReadAsync(client, workload, "secret.oplog"), false),
-				("workload, writer group (UCS Auth)", "write secret.oplog", await WriteAsync(client, workloadWriter, "secret.oplog"), false),
+				("workload, reader groups (broker)", "read fortnite.oplog", await ReadAsync(client, workload, "fortnite.oplog"), true),
+				("workload, reader groups (broker)", "write fortnite.oplog", await WriteAsync(client, workload, "fortnite.oplog"), false),
+				("workload, reader groups (broker)", "read secret.oplog", await ReadAsync(client, workload, "secret.oplog"), false),
+				("workload, writer group (broker)", "write secret.oplog", await WriteAsync(client, workloadWriter, "secret.oplog"), false),
 				("person, reader groups (Okta)", "read secret.oplog", await ReadAsync(client, person, "secret.oplog"), true),
 			};
 			foreach ((string who, string what, HttpStatusCode status, bool expected) in rows)
@@ -304,7 +338,7 @@ namespace Jupiter.FunctionalTests.Builds
 			{
 				("no token", await ReadAsync(client, null, "fortnite.oplog")),
 				("untrusted issuer, reader groups", await ReadAsync(client, stranger, "fortnite.oplog")),
-				("UCS Auth issuer, wrong signing key", await ReadAsync(client, forged, "fortnite.oplog")),
+				("broker issuer, wrong signing key", await ReadAsync(client, forged, "fortnite.oplog")),
 			};
 			foreach ((string who, HttpStatusCode status) in rows)
 			{
@@ -314,31 +348,31 @@ namespace Jupiter.FunctionalTests.Builds
 		}
 
 		[TestMethod]
-		public async Task UcsResourcePermissionsDecideAccessAsync()
+		public async Task ResourcePermissionsDecideAccessAsync()
 		{
 			HttpClient client = await StartAsync(ResourceRules());
 			(string, string[])[] reader = { (FortniteResource, new[] { "reader" }) };
-			string personReader = UcsToken(UcsIssuerName, UcsAudience, _ucsKey, "a.person", reader);
-			string writer = UcsToken(UcsIssuerName, UcsAudience, _ucsKey, "build-farm", new[] { (FortniteResource, new[] { "writer", "reader" }) });
-			string viaUrlIssuer = UcsToken(UcsAuthority, UcsAudience, _ucsKey, "a.person", reader);
-			string plain = UcsToken(UcsIssuerName, UcsAudience, _ucsKey, "a.person", Array.Empty<(string, string[])>());
-			string forged = UcsToken(UcsIssuerName, UcsAudience, _ucsKey, "a.person", Array.Empty<(string, string[])>(),
+			string personReader = ResourceToken(ResourceIssuerName, ResourceAudience, _resourceKey, "a.person", reader);
+			string writer = ResourceToken(ResourceIssuerName, ResourceAudience, _resourceKey, "build-farm", new[] { (FortniteResource, new[] { "writer", "reader" }) });
+			string viaUrlIssuer = ResourceToken(ResourceAuthority, ResourceAudience, _resourceKey, "a.person", reader);
+			string plain = ResourceToken(ResourceIssuerName, ResourceAudience, _resourceKey, "a.person", Array.Empty<(string, string[])>());
+			string forged = ResourceToken(ResourceIssuerName, ResourceAudience, _resourceKey, "a.person", Array.Empty<(string, string[])>(),
 				new() { [ResourcePermissionClaims.ResourcePermissionClaim] = $"{FortniteResource}#writer" });
-			string otherResource = UcsToken(UcsIssuerName, UcsAudience, _ucsKey, "a.person", new[] { ("lore-0123", new[] { "owner", "reader" }) });
-			string secretReader = UcsToken(UcsIssuerName, UcsAudience, _ucsKey, "a.person", new[] { (SecretResource, new[] { "reader" }) });
+			string otherResource = ResourceToken(ResourceIssuerName, ResourceAudience, _resourceKey, "a.person", new[] { ("repo-0123", new[] { "owner", "reader" }) });
+			string secretReader = ResourceToken(ResourceIssuerName, ResourceAudience, _resourceKey, "a.person", new[] { (SecretResource, new[] { "reader" }) });
 			// the setting is per scheme and off by default: an Okta token's resources claim means nothing
-			string oktaWithResources = UcsToken(PersonIssuer, Audience, _personKey, "a.person", new[] { (FortniteResource, new[] { "writer", "reader" }) });
+			string oktaWithResources = ResourceToken(PersonIssuer, Audience, _personKey, "a.person", new[] { (FortniteResource, new[] { "writer", "reader" }) });
 
 			(string Who, string What, HttpStatusCode Status, bool Expected)[] rows =
 			{
-				("UCS, reader on fortnite", "read fortnite.oplog", await ReadAsync(client, personReader, "fortnite.oplog"), true),
-				("UCS, reader on fortnite", "write fortnite.oplog", await WriteAsync(client, personReader, "fortnite.oplog"), false),
-				("UCS, writer on fortnite", "write fortnite.oplog", await WriteAsync(client, writer, "fortnite.oplog"), true),
-				("UCS (iss = its url), reader", "read fortnite.oplog", await ReadAsync(client, viaUrlIssuer, "fortnite.oplog"), true),
-				("UCS, not narrowed (t n)", "read fortnite.oplog", await ReadAsync(client, plain, "fortnite.oplog"), false),
-				("UCS, own resource-permission", "write fortnite.oplog", await WriteAsync(client, forged, "fortnite.oplog"), false),
-				("UCS, narrowed to a Lore repo", "read fortnite.oplog", await ReadAsync(client, otherResource, "fortnite.oplog"), false),
-				("UCS, reader on secret", "read secret.oplog", await ReadAsync(client, secretReader, "secret.oplog"), false),
+				("narrowed, reader on fortnite", "read fortnite.oplog", await ReadAsync(client, personReader, "fortnite.oplog"), true),
+				("narrowed, reader on fortnite", "write fortnite.oplog", await WriteAsync(client, personReader, "fortnite.oplog"), false),
+				("narrowed, writer on fortnite", "write fortnite.oplog", await WriteAsync(client, writer, "fortnite.oplog"), true),
+				("resource issuer (iss = its url)", "read fortnite.oplog", await ReadAsync(client, viaUrlIssuer, "fortnite.oplog"), true),
+				("narrowed, not narrowed (t n)", "read fortnite.oplog", await ReadAsync(client, plain, "fortnite.oplog"), false),
+				("narrowed, own resource-permission", "write fortnite.oplog", await WriteAsync(client, forged, "fortnite.oplog"), false),
+				("narrowed to another resource", "read fortnite.oplog", await ReadAsync(client, otherResource, "fortnite.oplog"), false),
+				("narrowed, reader on secret", "read secret.oplog", await ReadAsync(client, secretReader, "secret.oplog"), false),
 				("Okta token with resources claim", "write fortnite.oplog", await WriteAsync(client, oktaWithResources, "fortnite.oplog"), false),
 			};
 			foreach ((string who, string what, HttpStatusCode status, bool expected) in rows)
@@ -349,14 +383,14 @@ namespace Jupiter.FunctionalTests.Builds
 		}
 
 		[TestMethod]
-		public async Task UcsTokensFromAnUntrustedKeyOrAudienceAreRefusedAsync()
+		public async Task ResourceTokensFromAnUntrustedKeyOrAudienceAreRefusedAsync()
 		{
 			HttpClient client = await StartAsync(ResourceRules());
 			(string, string[])[] reader = { (FortniteResource, new[] { "reader" }) };
 			(string Who, HttpStatusCode Status)[] rows =
 			{
-				("UCS issuer name, wrong signing key", await ReadAsync(client, UcsToken(UcsIssuerName, UcsAudience, _strangerKey, "x", reader), "fortnite.oplog")),
-				("UCS issuer name, wrong audience", await ReadAsync(client, UcsToken(UcsIssuerName, "elsewhere", _ucsKey, "x", reader), "fortnite.oplog")),
+				("resource issuer name, wrong signing key", await ReadAsync(client, ResourceToken(ResourceIssuerName, ResourceAudience, _strangerKey, "x", reader), "fortnite.oplog")),
+				("resource issuer name, wrong audience", await ReadAsync(client, ResourceToken(ResourceIssuerName, "elsewhere", _resourceKey, "x", reader), "fortnite.oplog")),
 			};
 			foreach ((string who, HttpStatusCode status) in rows)
 			{
@@ -371,7 +405,7 @@ namespace Jupiter.FunctionalTests.Builds
 			_personKey.Dispose();
 			_workloadKey.Dispose();
 			_strangerKey.Dispose();
-			_ucsKey.Dispose();
+			_resourceKey.Dispose();
 		}
 
 		/// <summary>An issuer's discovery document and signing keys.</summary>
