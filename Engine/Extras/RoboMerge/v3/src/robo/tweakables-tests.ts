@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Unit tests for the admin tweakables layer: the RoboArgs override mechanism,
 // the registry's validation/apply/reset, drift reporting, and that log

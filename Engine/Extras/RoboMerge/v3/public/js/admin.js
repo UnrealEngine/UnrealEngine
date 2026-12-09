@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Admin tweakables panel. Renders the live-tweakable settings and the recent
 // stomp backout-restore decision log, and applies changes via the admin API.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // In-memory structured log history, kept per bot so that access to a bot's logs
 // can follow access to the bot. Entries come from the Console transport 'logged'

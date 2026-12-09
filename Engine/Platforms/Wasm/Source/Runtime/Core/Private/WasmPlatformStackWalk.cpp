@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Call stacks on Wasm come from JavaScript's Error().stack through emscripten_get_callstack. The wasm frames name
 // functions only when the binary keeps a name section (Development); Shipping maps them offline with the .symbols file.
 

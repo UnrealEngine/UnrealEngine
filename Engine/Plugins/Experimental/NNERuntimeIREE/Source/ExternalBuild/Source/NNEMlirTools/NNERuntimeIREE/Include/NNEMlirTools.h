@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // NNEMlirTools.h - minimal C API for introspecting MLIR modules via LLVM/MLIR.
 // The interface is provided as a single, versioned function table to ensure

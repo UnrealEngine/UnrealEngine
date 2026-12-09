@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Implements a very simple CSV style logger that is supplimental to the logging that the engine uses.  When enabled, it will record all inbound, outbound segment data.  This
 // is controlled via a CVar.  There is also a variable that will only log trace packets (UdpProcessor.LogOnlyTracedPackets).

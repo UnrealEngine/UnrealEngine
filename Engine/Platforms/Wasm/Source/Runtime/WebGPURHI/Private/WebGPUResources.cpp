@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // RHI resources. Created on the calling thread, their WebGPU objects on the
 // executor; uploads copy into memory the queued work owns (one exception on Wasm:
 // RHIAsyncCreateTexture2D from a background worker uploads from the caller's memory

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Core for Wasm. UBT adds this folder's Public and Private to Core when it builds for
 // Wasm (a <Module>_<Platform> rules subclass in the mirrored path).
 

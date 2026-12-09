@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Test only, never staged with a page: an init script for run_page.py (webrun.py run --init-script fault_createbuffer.js).
 // It makes the page's GPUDevice.createBuffer throw for one buffer, as a browser may when it cannot allocate it, so the
 // engine's handling of that failure runs through the real WebGPU bindings.

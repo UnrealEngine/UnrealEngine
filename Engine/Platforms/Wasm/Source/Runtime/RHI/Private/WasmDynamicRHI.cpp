@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // PlatformCreateDynamicRHI for Wasm, as RHI/Private/Linux/LinuxDynamicRHI.cpp does for
 // Vulkan: one RHI (WebGPU) at one feature level (ES3_1).
 

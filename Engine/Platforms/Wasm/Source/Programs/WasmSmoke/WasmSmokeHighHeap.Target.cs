@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // WasmSmoke with every address above 2 GB: static data, the stacks and the heap start at 2 GB (-sGLOBAL_BASE=2gb), so a
 // lowered Memory64 glue that indexes the heap with a signed shift fails at once. Runs in Node; WasmSmokeMain.cpp adds the
 // high-heap checks under WASMSMOKE_HIGH_HEAP. Win64 builds it as plain WasmSmoke (those checks are Wasm only), as it builds

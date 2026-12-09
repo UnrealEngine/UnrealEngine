@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // UE 5.9 compat: force-included into SceneCaptureToolset by its Build.cs (5.9-only file; ports/tools.md).
 // Maps UE6 names this toolset uses onto 5.8's. Every macro name below is absent from 5.8's headers, so defining it

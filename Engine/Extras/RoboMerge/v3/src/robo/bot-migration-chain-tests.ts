@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The four kinds of move between bots (rename a bot, fold a bot into an existing one, carve a
 // new bot out of an existing one, move a node between existing bots), each followed by each

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Maps source depot paths to target depot paths using a Perforce branch View,
 // for cross-server transfers where p4 integrate -b cannot be used.

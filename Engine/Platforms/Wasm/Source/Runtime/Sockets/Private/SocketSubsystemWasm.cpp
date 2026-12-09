@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The browser has no BSD sockets (PLATFORM_HAS_BSD_SOCKETS 0).
 // UE 5.9: the web socket subsystem. With no subsystem registered, ISocketSubsystem::Get() returns null, and the default plugins
 // call it unchecked (OnlineSubsystemNull's identity and sessions, OnlineBase's LAN beacon, OnlineSubsystemUtils): a

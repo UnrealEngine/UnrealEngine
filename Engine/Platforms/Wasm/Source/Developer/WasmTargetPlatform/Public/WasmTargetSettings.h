@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The Wasm project settings (Project Settings > Platforms > Wasm). One section for every web option
 // [/Script/WasmTargetPlatform.WasmTargetSettings] in the Wasm platform's Engine config: the page reads the Wasm hierarchy
 // (BaseWasmEngine.ini and the project's Platforms/Wasm/Config/WasmEngine.ini on top of DefaultEngine.ini) and saves to the

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // User-facing backout facility. Reverses an already-submitted changelist by
 // landing a new [Backout] changelist on the same stream, attributed to the

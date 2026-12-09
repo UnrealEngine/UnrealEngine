@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The link test of the web runtime modules that need no Engine module (ApplicationCore,
 // InputCore, SlateCore, Slate, Sockets, HTTP, Icmp, OodleDataCompression, ImageWrapper with libPNG and zlib, FreeType),
 // plus small checks of each in Node. The Engine-side modules (AudioMixerWebAudio, BinkAudioDecoder, RadAudioDecoder) are

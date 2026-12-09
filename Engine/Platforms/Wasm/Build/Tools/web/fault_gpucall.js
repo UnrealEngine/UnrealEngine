@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Test only, never staged with a page: an init script for run_page.py (webrun.py run --init-script fault_gpucall.js).
 // It makes one call of the page's WebGPU objects throw, as a browser may, so the engine's handling of a JavaScript exception
 // that escapes a WebGPU call on the browser main thread (UE-414229) runs through the real WebGPU bindings.

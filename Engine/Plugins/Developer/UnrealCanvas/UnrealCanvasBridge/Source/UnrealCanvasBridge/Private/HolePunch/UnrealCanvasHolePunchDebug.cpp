@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Console commands for driving and inspecting the hole punch with no visible
 // editor window. The punch is composited Slate over a CEF rect, so the obvious

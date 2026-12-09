@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Test only, never staged with a page: an init script for run_page.py (--init-script fault_shortmap.js) that gives one buffer
 // created mapped at creation a mapping shorter than the buffer, as WebKit can under GPU-process memory pressure (UE-416157: on
 // iOS a buffer mapped at creation whose allocation fails comes back with a short or empty mapping instead of failing the create).

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The crash report's hook in every pthread Worker (Engine/Platforms/Wasm/Docs/CrashReporting.md). A wasm trap or an abort that
 // ends a pthread (the game thread is one: PROXY_TO_PTHREAD) reaches the page only as the Worker's error event, which carries
 // the message but not the stack, and Emscripten prints the stack only with ASSERTIONS (not in Shipping). This library's postset
