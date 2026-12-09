@@ -491,9 +491,13 @@ void UpdateTime(FContext& Context)
 	FApp::SetDeltaTime(Context.DeltaSeconds);
 }
 
-void UpdateStats(FContext&)
+void UpdateStats(FContext& Context)
 {
-	UE::Stats::FStats::AdvanceFrame(false);
+	using FOnAdvanceRenderingThreadStats = UE::Stats::FStats::FOnAdvanceRenderingThreadStats;
+
+	// A host with a rendering thread adds the delegate that advances that thread's stats
+	const FOnAdvanceRenderingThreadStats* Found = Context.Find<FOnAdvanceRenderingThreadStats>(Steps::Stats);
+	UE::Stats::FStats::AdvanceFrame(false /*bDiscardCallstack*/, Found ? *Found : FOnAdvanceRenderingThreadStats());
 }
 
 void UpdateCoreTicker(FContext& Context)

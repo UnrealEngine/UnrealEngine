@@ -40,7 +40,7 @@ public:
 
 class FUpdateTexture2DSubresourceCS : public FUpdateTextureShaderBase
 {
-	DECLARE_EXPORTED_SHADER_TYPE(FUpdateTexture2DSubresourceCS, Global, ENGINE_API);
+	DECLARE_EXPORTED_SHADER_TYPE(FUpdateTexture2DSubresourceCS, Global, RENDERCORE_API);
 public:
 	FUpdateTexture2DSubresourceCS() {}
 	FUpdateTexture2DSubresourceCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -66,6 +66,7 @@ public:
 			UpdateRegionInBlocks.Width,
 			UpdateRegionInBlocks.Height
 		};
+
 		FIntVector SrcPosPitch(UpdateRegionInBlocks.SrcX, UpdateRegionInBlocks.SrcY, SrcElementPitch);
 
 		SetShaderValue(BatchedParameters, DestPosSizeParameter, DstPosSize);
@@ -87,7 +88,7 @@ protected:
 template<EUpdateTextureValueType ValueType>
 class TUpdateTexture2DSubresourceCS : public FUpdateTexture2DSubresourceCS
 {
-	DECLARE_EXPORTED_SHADER_TYPE(TUpdateTexture2DSubresourceCS, Global, ENGINE_API);
+	DECLARE_EXPORTED_SHADER_TYPE(TUpdateTexture2DSubresourceCS, Global, RENDERCORE_API);
 public:
 	TUpdateTexture2DSubresourceCS() {}
 	TUpdateTexture2DSubresourceCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -99,9 +100,10 @@ public:
 		FUpdateTexture2DSubresourceCS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 		const TCHAR* Type = nullptr;
+
 		switch (ValueType)
 		{
-		default: checkNoEntry();
+		default: checkf(false, TEXT("Unknown EUpdateTextureValueType %d."), int32(ValueType));
 		case EUpdateTextureValueType::Float: OutEnvironment.SetDefine(TEXT("COMPONENT_TYPE"), TEXT("float4")); break;
 		case EUpdateTextureValueType::Int32: OutEnvironment.SetDefine(TEXT("COMPONENT_TYPE"), TEXT("int4")); break;
 		case EUpdateTextureValueType::Uint32: OutEnvironment.SetDefine(TEXT("COMPONENT_TYPE"), TEXT("uint4")); break;
@@ -120,7 +122,7 @@ inline TShaderRef<FUpdateTexture2DSubresourceCS> FUpdateTexture2DSubresourceCS::
 {
 	switch (ValueType)
 	{
-	default: checkNoEntry();
+	default: checkf(false, TEXT("Unknown EUpdateTextureValueType %d."), int32(ValueType));
 	case EUpdateTextureValueType::Float: return FUpdateTexture2DSubresourceCS::SelectShader<TUpdateTexture2DSubresourceCS<EUpdateTextureValueType::Float>>(GlobalShaderMap);
 	case EUpdateTextureValueType::Int32: return FUpdateTexture2DSubresourceCS::SelectShader<TUpdateTexture2DSubresourceCS<EUpdateTextureValueType::Int32>>(GlobalShaderMap);
 	case EUpdateTextureValueType::Uint32: return FUpdateTexture2DSubresourceCS::SelectShader<TUpdateTexture2DSubresourceCS<EUpdateTextureValueType::Uint32>>(GlobalShaderMap);
@@ -129,7 +131,7 @@ inline TShaderRef<FUpdateTexture2DSubresourceCS> FUpdateTexture2DSubresourceCS::
 
 class FUpdateTexture3DSubresourceCS : public FUpdateTextureShaderBase
 {
-	DECLARE_EXPORTED_SHADER_TYPE(FUpdateTexture3DSubresourceCS, Global, ENGINE_API);
+	DECLARE_EXPORTED_SHADER_TYPE(FUpdateTexture3DSubresourceCS, Global, RENDERCORE_API);
 public:
 	FUpdateTexture3DSubresourceCS() {}
 	FUpdateTexture3DSubresourceCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -163,7 +165,7 @@ public:
 template<uint32 ElementsPerThread>
 class TCopyDataCS : public FUpdateTextureShaderBase
 {
-	DECLARE_EXPORTED_SHADER_TYPE(TCopyDataCS, Global, ENGINE_API);
+	DECLARE_EXPORTED_SHADER_TYPE(TCopyDataCS, Global, RENDERCORE_API);
 public:
 	TCopyDataCS() {}
 	TCopyDataCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -182,6 +184,7 @@ public:
 			case 1u: return TEXT("CopyData1CS"); break;
 			case 2u: return TEXT("CopyData2CS"); break;
 		}
+
 		return nullptr;
 	}
 

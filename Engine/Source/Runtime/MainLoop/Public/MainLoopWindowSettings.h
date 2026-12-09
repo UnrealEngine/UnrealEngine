@@ -22,7 +22,7 @@ struct FWindowSettings
 	EPixelFormat PixelFormat = PF_B8G8R8A8;
 	bool bLockToVsync = false;
 	// Draws into the viewport, called on the rendering thread inside its render pass. Needs MainLoopShaderSteps.inl.
-	TFunction<void(FRHICommandListImmediate&)> Draw;
+	TFunction<void(FRHICommandListImmediate&, FIntPoint ViewportSize)> Draw;
 };
 
 }

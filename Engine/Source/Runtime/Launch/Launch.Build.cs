@@ -88,6 +88,12 @@ public class Launch : ModuleRules
 			PrivateDependencyModuleNames.AddRange(new string[] { "EngineCore", "RenderCore", "RHI" });
 		}
 
+		// The remote console server runs console commands through Engine
+		if (!bWithEngine)
+		{
+			PrivateDefinitions.Add("WITH_REMOTE_CONSOLE_SERVER=0");
+		}
+
 		// Set a macro allowing us to switch between debuggame/development configuration
 		if (Target.Configuration == UnrealTargetConfiguration.DebugGame)
 		{

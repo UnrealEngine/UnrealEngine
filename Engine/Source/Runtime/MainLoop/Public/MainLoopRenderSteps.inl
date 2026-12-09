@@ -58,6 +58,16 @@ static void InitWindowStep(FContext& Context)
 {
 	FRenderWindow& RenderWindow = GetRenderWindow(Context);
 
+	FDisplayMetrics DisplayMetrics;
+	FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
+	const FPlatformRect& WorkArea = DisplayMetrics.PrimaryDisplayWorkAreaRect;
+
+	// Without windowed mode the window and its back buffers cover the display
+	if (!FPlatformProperties::SupportsWindowedMode())
+	{
+		RenderWindow.Settings.Size = { WorkArea.Right - WorkArea.Left, WorkArea.Bottom - WorkArea.Top };
+	}
+
 	TSharedRef<FGenericWindowDefinition> Definition = MakeShared<FGenericWindowDefinition>();
 	Definition->WidthDesiredOnScreen = float(RenderWindow.Settings.Size.X);
 	Definition->HeightDesiredOnScreen = float(RenderWindow.Settings.Size.Y);
@@ -73,10 +83,6 @@ static void InitWindowStep(FContext& Context)
 	Definition->HasSizingFrame = true;
 	Definition->IsRegularWindow = true;
 	Definition->Opacity = 1.0f;
-
-	FDisplayMetrics DisplayMetrics;
-	FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
-	const FPlatformRect& WorkArea = DisplayMetrics.PrimaryDisplayWorkAreaRect;
 	Definition->XDesiredPositionOnScreen = float((WorkArea.Left + WorkArea.Right - RenderWindow.Settings.Size.X) / 2);
 	Definition->YDesiredPositionOnScreen = float((WorkArea.Top + WorkArea.Bottom - RenderWindow.Settings.Size.Y) / 2);
 
@@ -150,6 +156,9 @@ static void InitViewportStep(FContext& Context)
 	const FWindowSettings& Settings = RenderWindow.Settings;
 	RenderWindow.Viewport = RHICreateViewport(FRHIViewportCreateDesc(RenderWindow.Window->GetOSWindowHandle(), Settings.Size, Settings.PixelFormat, false, {}));
 	RenderWindow.ViewportSize = Settings.Size;
+
+	// PresentViewportStep ends the RHI frame that completes each stats frame
+	Context.Add<UE::Stats::FStats::FOnAdvanceRenderingThreadStats>(Steps::Stats).BindStatic(&AdvanceRenderingThreadStatsGT);
 }
 
 static void ResizeViewport(FRenderWindow& RenderWindow)
@@ -169,7 +178,7 @@ static void PresentViewportStep(FContext& Context)
 	}
 	RHITick(float(FApp::GetDeltaTime()));
 	ENQUEUE_RENDER_COMMAND(MainLoopPresentViewport)(
-		[Viewport = RenderWindow.Viewport, bLockToVsync = RenderWindow.Settings.bLockToVsync, &Draw = RenderWindow.Settings.Draw, FrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
+		[Viewport = RenderWindow.Viewport, ViewportSize = RenderWindow.ViewportSize, bLockToVsync = RenderWindow.Settings.bLockToVsync, &Draw = RenderWindow.Settings.Draw, FrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
 		{
 			GFrameCounterRenderThread = FrameCounter;
 			UE::RenderCore::BeginFrameRenderThread(RHICmdList, FrameCounter);
@@ -180,11 +189,17 @@ static void PresentViewportStep(FContext& Context)
 			RHICmdList.BeginRenderPass(FRHIRenderPassInfo(BackBuffer, ERenderTargetActions::Clear_Store), TEXT("MainLoopViewport"));
 			if (Draw)
 			{
-				Draw(RHICmdList);
+				Draw(RHICmdList, ViewportSize);
 			}
 			RHICmdList.EndRenderPass();
 			RHICmdList.Transition(FRHITransitionInfo(BackBuffer, ERHIAccess::RTV, ERHIAccess::Present));
 			RHICmdList.EndDrawingViewport(Viewport, FRHIPresentArgs(true, bLockToVsync));
+
+			// Delete released RHI resources and end this frame's RHI task chains so that their tasks are freed
+			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::DeleteResources | ERHISubmitFlags::ClosePipes);
+
+			// Drop the references to command list tasks that have finished
+			RHICmdList.ImmediateFlush(EImmediateFlushType::WaitForOutstandingTasksOnly);
 			UE::RenderCore::EndFrameRenderThread(RHICmdList, FrameCounter);
 		});
 	FFrameEndSync::Sync(FFrameEndSync::EFlushMode::EndFrame);
@@ -202,8 +217,9 @@ static void ExitViewportStep(FContext& Context)
 static const FStep GRenderSteps[] =
 {
 	{ .Id = Steps::PlatformApplication, .Function = InitPlatformApplicationStep, .After = { Steps::ApplicationInit, Steps::Config } },
-	{ .Id = Steps::Window, .Function = InitWindowStep, .Condition = CanRender, .Requires = { Steps::PlatformApplication } },
-	{ .Id = Steps::DynamicRHI, .Function = InitDynamicRHIStep, .After = { Steps::Window, Steps::Config, Steps::ConsoleVariables } },
+	// Some RHIs initialize the graphics system that creating a window needs
+	{ .Id = Steps::DynamicRHI, .Function = InitDynamicRHIStep, .After = { Steps::PlatformApplication, Steps::Config, Steps::ConsoleVariables } },
+	{ .Id = Steps::Window, .Function = InitWindowStep, .Condition = CanRender, .Requires = { Steps::PlatformApplication }, .After = { Steps::DynamicRHI } },
 	{ .Id = Steps::PipelineStateCache, .Function = InitPipelineStateCacheStep, .Requires = { Steps::DynamicRHI } },
 	{ .Id = Steps::DynamicRHIPostInit, .Function = PostInitDynamicRHIStep, .Requires = { Steps::DynamicRHI }, .After = { Steps::PipelineStateCache } },
 	{ .Id = Steps::RenderingThread, .Function = InitRenderingThreadStep, .Requires = { Steps::PipelineStateCache, Steps::DynamicRHIPostInit } },

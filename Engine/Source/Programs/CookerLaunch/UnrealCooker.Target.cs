@@ -30,6 +30,8 @@ public class UnrealCookerTarget : TargetRules
 		bCompileAgainstApplicationCore = true;
 		bCompileAgainstEngine = false;
 		bBuildDeveloperTools = false;
+		// The RHI needs the shader platform names of every platform this cooks for
+		bNeedsExtraShaderFormats = true;
 		bUsesSlate = false;
 		bCompileCEF3 = false;
 		bCompileFreeType = false;

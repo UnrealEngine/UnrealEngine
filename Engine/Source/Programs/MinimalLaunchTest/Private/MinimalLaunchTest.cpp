@@ -19,7 +19,7 @@
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, MinimalLaunchTest);
 
-static void DrawTestTriangle(FRHICommandListImmediate& RHICmdList)
+static void DrawTestTriangle(FRHICommandListImmediate& RHICmdList, FIntPoint /*ViewportSize*/)
 {
 	static const FVector4f Vertices[] =
 	{

@@ -30,6 +30,52 @@
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, Launch);
 
+#if WITH_ENGINE
+
+/**
+ * Inits the engine loop
+ */
+AUTORTFM_DISABLE int32 EngineInit()
+{
+	int32 ErrorLevel = GEngineLoop.Init();
+
+	return( ErrorLevel );
+}
+
+/**
+ * Ticks the engine loop
+ */
+AUTORTFM_DISABLE LAUNCH_API void EngineTick( void )
+{
+	GEngineLoop.Tick();
+}
+
+#else // WITH_ENGINE
+
+AUTORTFM_DISABLE int32 EngineInit()
+{
+	const bool bInitialized = GLaunchLoop.Init();
+	GLog->EnableBacklog(false);
+	GIsRunning = bInitialized;
+
+	// The first EngineTick turns a failed init's exit request into the engine exit request
+	return bInitialized ? 0 : GLaunchLoop.GetContext().GetExitCode();
+}
+
+AUTORTFM_DISABLE LAUNCH_API void EngineTick( void )
+{
+	LaunchCheckTestExit();
+	GLaunchLoop.Update();
+
+	const UE::MainLoop::FContext& Context = GLaunchLoop.GetContext();
+	if (Context.IsExitRequested() && !IsEngineExitRequested())
+	{
+		RequestEngineExit(Context.GetExitReason());
+	}
+}
+
+#endif // WITH_ENGINE
+
 #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_UNIX || PLATFORM_USE_GENERIC_LAUNCH_IMPLEMENTATION
 
 FEngineLoop	GEngineLoop;
@@ -50,24 +96,6 @@ AUTORTFM_DISABLE int32 EnginePreInit( const TCHAR* CmdLine )
 }
 
 #if WITH_ENGINE
-
-/** 
- * Inits the engine loop 
- */
-AUTORTFM_DISABLE int32 EngineInit()
-{
-	int32 ErrorLevel = GEngineLoop.Init();
-
-	return( ErrorLevel );
-}
-
-/** 
- * Ticks the engine loop 
- */
-AUTORTFM_DISABLE LAUNCH_API void EngineTick( void )
-{
-	GEngineLoop.Tick();
-}
 
 /**
  * Shuts down the engine
@@ -90,27 +118,6 @@ void LaunchStaticShutdownAfterError()
 }
 
 #else // WITH_ENGINE
-
-AUTORTFM_DISABLE int32 EngineInit()
-{
-	const bool bInitialized = GLaunchLoop.Init();
-	GLog->EnableBacklog(false);
-	GIsRunning = bInitialized;
-	// A failed init has requested exit, which the first EngineTick turns into the engine exit request.
-	return bInitialized ? 0 : GLaunchLoop.GetContext().GetExitCode();
-}
-
-AUTORTFM_DISABLE LAUNCH_API void EngineTick( void )
-{
-	LaunchCheckTestExit();
-	GLaunchLoop.Update();
-
-	const UE::MainLoop::FContext& Context = GLaunchLoop.GetContext();
-	if (Context.IsExitRequested() && !IsEngineExitRequested())
-	{
-		RequestEngineExit(Context.GetExitReason());
-	}
-}
 
 AUTORTFM_DISABLE LAUNCH_API void EngineExit( void )
 {
