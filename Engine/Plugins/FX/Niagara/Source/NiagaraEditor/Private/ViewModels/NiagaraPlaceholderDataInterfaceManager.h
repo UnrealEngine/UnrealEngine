@@ -67,6 +67,15 @@ public:
 	*/
 	bool TryGetOwnerInformation(UNiagaraDataInterface* InDataInterface, FGuid& OutOwningEmitterHandleId, UNiagaraNodeFunctionCall*& OutOwningFunctionCallNode);
 
+	/** Copies a module's default into a placeholder for an input with no override, without writing it to the graph as an edit. */
+	void SyncPlaceholderToDefault(const FNiagaraPlaceholderDataInterfaceHandle& PlaceholderHandle, const UNiagaraDataInterface& DefaultDataInterface);
+
+	/**
+	 * Copies an override into a placeholder when it is not the override the placeholder writes its edits to, as after a reset to the
+	 * parent replaces it, without writing it back to the graph. Edits the placeholder holds for its own override are kept.
+	 */
+	void SyncPlaceholderToOverride(const FNiagaraPlaceholderDataInterfaceHandle& PlaceholderHandle, UNiagaraDataInterface& OverrideDataInterface);
+
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
@@ -81,6 +90,7 @@ private:
 private:
 	TWeakPtr<FNiagaraSystemViewModel> OwningSystemViewModelWeak;
 	TArray<FPlaceholderDataInterfaceInfo> PlaceholderDataInterfaceInfos;
+	bool bSyncingPlaceholder = false;
 };
 
 /* A handle to a placeholder data interface which is used to track the lifetime of the placeholder object.  When this handle is destructed the placeholder

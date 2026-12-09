@@ -15,6 +15,7 @@
 #include "Misc/ScopeExit.h"
 #include "NiagaraAssetOperationsTestUtilities.h"
 #include "NiagaraConstants.h"
+#include "NiagaraDataInterfaceColorCurve.h"
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorTestUtilities.h"
@@ -198,6 +199,129 @@ namespace NiagaraScriptAssetOperationsTests
 		Test.TestTrue(TEXT("Native edit produces a local input"), Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Local);
 		Test.TestTrue(TEXT("Native edit preserves the supplied value"), FNiagaraEditorUtilities::DataMatches(FConstStructView(Input->GetLocalValueStruct()), Value));
 		return !Test.HasAnyErrors();
+	}
+
+	/** Edits Scale Color's curve in a child emitter through its stack, resets it to the parent, and checks what the stack shows. */
+	void TestStackCurveResetToBase(FAutomationTestBase& Test, bool bParentOverridesCurve)
+	{
+		FNiagaraEditorTestUtilities::FScopedTestTransactionBuffer Transactions;
+		UNiagaraScript* ScaleColor = LoadObject<UNiagaraScript>(nullptr, TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor"));
+		if (!Test.TestNotNull(TEXT("The Scale Color module loads"), ScaleColor))
+		{
+			return;
+		}
+		TStrongObjectPtr<UNiagaraEmitter> Parent(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+		Parent->bIsInheritable = true;
+		UNiagaraGraph* ParentGraph = CastChecked<UNiagaraScriptSource>(Parent->GetLatestEmitterData()->GraphSource)->NodeGraph;
+		UNiagaraNodeFunctionCall* ParentModule = FNiagaraStackGraphUtilities::AddScriptModuleToStack(ScaleColor, *ParentGraph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript));
+		if (!Test.TestNotNull(TEXT("The parent has the module"), ParentModule))
+		{
+			return;
+		}
+		const FNiagaraParameterHandle CurveHandle = FNiagaraParameterHandle::CreateModuleParameterHandle(FName("Linear Color Curve"));
+		// The curve input only shows in the module's curve mode, the last of its scale modes.
+		UEdGraphPin* const* ScaleMode = ParentModule->Pins.FindByPredicate([](const UEdGraphPin* Pin) { return Pin->Direction == EGPD_Input && Pin->PinName == FName("Scale Mode"); });
+		if (!Test.TestNotNull(TEXT("The module has a scale mode"), ScaleMode))
+		{
+			return;
+		}
+		(*ScaleMode)->DefaultValue = TEXT("2");
+		ParentGraph->NotifyGraphChanged();
+		const UNiagaraDataInterface* ParentValue = nullptr;
+		if (bParentOverridesCurve)
+		{
+			UEdGraphPin& Pin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(*ParentModule, FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(CurveHandle, ParentModule),
+				FNiagaraTypeDefinition(UNiagaraDataInterfaceColorCurve::StaticClass()), FGuid(), FGuid());
+			UNiagaraDataInterface* DataInterface = nullptr;
+			FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(Pin, UNiagaraDataInterfaceColorCurve::StaticClass(), CurveHandle.GetParameterHandleString().ToString(), DataInterface);
+			UNiagaraDataInterfaceColorCurve* ParentCurve = CastChecked<UNiagaraDataInterfaceColorCurve>(DataInterface);
+			ParentCurve->RedCurve.Reset();
+			ParentCurve->RedCurve.AddKey(0.0f, 0.25f);
+			ParentCurve->RedCurve.AddKey(1.0f, 0.75f);
+			ParentCurve->UpdateLUT();
+			ParentValue = ParentCurve;
+		}
+		else
+		{
+			TArray<UNiagaraNodeInput*> ModuleInputs;
+			CastChecked<UNiagaraScriptSource>(ScaleColor->GetLatestSource())->NodeGraph->GetNodesOfClass(ModuleInputs);
+			// The module's one color curve is the default its curve input reads.
+			UNiagaraNodeInput* const* DefaultInput = ModuleInputs.FindByPredicate([](const UNiagaraNodeInput* Node) { return Cast<UNiagaraDataInterfaceColorCurve>(Node->GetDataInterface()) != nullptr; });
+			ParentValue = DefaultInput != nullptr ? (*DefaultInput)->GetDataInterface() : nullptr;
+		}
+		if (!Test.TestNotNull(TEXT("The parent's curve is known"), ParentValue))
+		{
+			return;
+		}
+
+		TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Parent.Get()));
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = false;
+		Options.MessageLogGuid = FGuid::NewGuid();
+		TSharedRef<FNiagaraSystemViewModel> Model = MakeShared<FNiagaraSystemViewModel>();
+		Model->Initialize(*System, Options);
+		ON_SCOPE_EXIT
+		{
+			Model->Cleanup();
+			System->KillAllActiveCompilations();
+			FNiagaraScriptMergeManager::Get()->ClearMergeAdapterCache();
+		};
+		const FGuid ModuleId = ParentModule->NodeGuid;
+		const auto FindStackCurve = [&Model, ModuleId, &CurveHandle]() -> UNiagaraStackFunctionInput*
+		{
+			Model->Tick(0.0f);
+			TArray<UNiagaraStackModuleItem*> Modules;
+			for (const TSharedRef<FNiagaraEmitterHandleViewModel>& Handle : Model->GetEmitterHandleViewModels())
+			{
+				Handle->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Modules, true);
+			}
+			for (UNiagaraStackModuleItem* Module : Modules)
+			{
+				if (Module->GetModuleNode().NodeGuid == ModuleId)
+				{
+					TArray<UNiagaraStackFunctionInput*> Inputs;
+					Module->GetUnfilteredChildrenOfType(Inputs, true);
+					for (UNiagaraStackFunctionInput* Input : Inputs)
+					{
+						if (Input->GetInputParameterHandle() == CurveHandle)
+						{
+							return Input;
+						}
+					}
+				}
+			}
+			return nullptr;
+		};
+
+		UNiagaraStackFunctionInput* Input = FindStackCurve();
+		if (!Test.TestNotNull(TEXT("The child's stack shows the curve"), Input) || !Test.TestNotNull(TEXT("The child's curve has a value"), Input->GetDataValueObject()))
+		{
+			return;
+		}
+		Test.TestTrue(TEXT("The child shows the parent's curve"), Input->GetDataValueObject()->Equals(ParentValue));
+
+		UNiagaraDataInterfaceColorCurve* Shown = CastChecked<UNiagaraDataInterfaceColorCurve>(Input->GetDataValueObject());
+		Shown->Modify();
+		Shown->RedCurve.Reset();
+		Shown->RedCurve.AddKey(0.0f, 9.0f);
+		Shown->UpdateLUT();
+		Shown->OnChanged().Broadcast();
+		Model->NotifyDataObjectChanged({ Shown }, ENiagaraDataObjectChange::Changed);
+
+		Input = FindStackCurve();
+		if (!Test.TestNotNull(TEXT("The edited curve is in the stack"), Input) || !Test.TestTrue(TEXT("The edited curve can reset to the parent"), Input->CanResetToBase()))
+		{
+			return;
+		}
+		Input->ResetToBase();
+		Input = FindStackCurve();
+		if (Test.TestNotNull(TEXT("The reset curve is in the stack"), Input) && Test.TestNotNull(TEXT("The reset curve has a value"), Input->GetDataValueObject()))
+		{
+			Test.TestTrue(TEXT("The stack shows the parent's curve"), Input->GetDataValueObject()->Equals(ParentValue));
+			Test.TestFalse(TEXT("A curve reset to the parent cannot reset again"), Input->CanResetToBase());
+		}
 	}
 }
 
@@ -943,6 +1067,84 @@ bool FNiagaraInputResetToBaseTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The reset is one undo entry"), Transactions.GetQueueLength(), 1);
 	TestTrue(TEXT("Undo succeeds"), Transactions.Undo());
 	TestTrue(TEXT("Undo restores the child's change"), CanResetInputToBase(**ChildModule, Input));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraCurveInputResetToBaseTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.ResetCurveToBase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraCurveInputResetToBaseTest::RunTest(const FString& Parameters)
+{
+	FNiagaraEditorTestUtilities::FScopedTestTransactionBuffer Transactions;
+	TStrongObjectPtr<UNiagaraEmitter> Parent(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+	Parent->bIsInheritable = true;
+	UNiagaraGraph* ParentGraph = CastChecked<UNiagaraScriptSource>(Parent->GetLatestEmitterData()->GraphSource)->NodeGraph;
+	UNiagaraNodeAssignment* ParentModule = NiagaraAssetOperationsTests::AddAssignment(*ParentGraph->FindOutputNode(ENiagaraScriptUsage::ParticleSpawnScript), FName("Particles.CurveHost"));
+	if (!TestNotNull(TEXT("The parent has the module"), ParentModule))
+	{
+		return false;
+	}
+	UNiagaraDataInterfaceCurve* ParentCurve = CastChecked<UNiagaraDataInterfaceCurve>(NiagaraAssetOperationsTests::AddCurveInput(*ParentModule, "Curve")->GetDataInterface());
+	ParentCurve->Curve.Reset();
+	ParentCurve->Curve.AddKey(0.0f, 2.0f);
+	ParentCurve->Curve.AddKey(1.0f, 3.0f);
+	ParentCurve->UpdateLUT();
+
+	TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Parent.Get()));
+	ON_SCOPE_EXIT
+	{
+		System->KillAllActiveCompilations();
+		FNiagaraScriptMergeManager::Get()->ClearMergeAdapterCache();
+	};
+	const FVersionedNiagaraEmitter Child = System->GetEmitterHandle(0).GetInstance();
+	UNiagaraGraph* ChildGraph = CastChecked<UNiagaraScriptSource>(Child.GetEmitterData()->GraphSource)->NodeGraph;
+	TArray<UNiagaraNodeAssignment*> ChildModules;
+	ChildGraph->GetNodesOfClass(ChildModules);
+	UNiagaraNodeAssignment* const* ChildModule = ChildModules.FindByPredicate([ParentModule](const UNiagaraNodeAssignment* Module) { return Module->NodeGuid == ParentModule->NodeGuid; });
+	if (!TestNotNull(TEXT("The child has the inherited module"), ChildModule))
+	{
+		return false;
+	}
+	const auto FindChildCurve = [ChildModule]() -> UNiagaraDataInterfaceCurve*
+	{
+		const UEdGraphPin* Override = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(**ChildModule, FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle("Curve"), *ChildModule));
+		const UNiagaraNodeInput* InputNode = Override != nullptr && Override->LinkedTo.Num() == 1 ? Cast<UNiagaraNodeInput>(Override->LinkedTo[0]->GetOwningNode()) : nullptr;
+		return InputNode != nullptr ? Cast<UNiagaraDataInterfaceCurve>(InputNode->GetDataInterface()) : nullptr;
+	};
+	UNiagaraDataInterfaceCurve* ChildCurve = FindChildCurve();
+	if (!TestNotNull(TEXT("The child has the inherited curve"), ChildCurve))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The child's curve starts as the parent's"), ChildCurve->Equals(ParentCurve));
+
+	ChildCurve->Modify();
+	ChildCurve->Curve.Reset();
+	ChildCurve->Curve.AddKey(0.0f, 7.0f);
+	ChildCurve->UpdateLUT();
+	ChildGraph->NotifyGraphChanged();
+	const FNiagaraVariableBase Input(FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass()), FNiagaraParameterHandle::CreateModuleParameterHandle("Curve").GetParameterHandleString());
+	TestTrue(TEXT("A changed curve can reset to the parent"), CanResetInputToBase(**ChildModule, Input));
+	TestTrue(TEXT("The curve resets to the parent"), ResetInputToBase(**ChildModule, Input));
+	ChildCurve = FindChildCurve();
+	if (TestNotNull(TEXT("The reset child has a curve"), ChildCurve))
+	{
+		TestEqual(TEXT("The reset curve has the parent's keys"), ChildCurve->Curve.GetNumKeys(), 2);
+		TestTrue(TEXT("The reset curve matches the parent's"), ChildCurve->Equals(ParentCurve));
+	}
+	TestFalse(TEXT("A curve reset to the parent cannot reset again"), CanResetInputToBase(**ChildModule, Input));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraStackCurveResetToOverriddenBaseTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Stack.ResetCurveToParentOverride", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraStackCurveResetToOverriddenBaseTest::RunTest(const FString& Parameters)
+{
+	TestStackCurveResetToBase(*this, true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraStackCurveResetToDefaultBaseTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Stack.ResetCurveToParentDefault", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraStackCurveResetToDefaultBaseTest::RunTest(const FString& Parameters)
+{
+	TestStackCurveResetToBase(*this, false);
 	return !HasAnyErrors();
 }
 

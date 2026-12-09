@@ -1502,7 +1502,11 @@ void UNiagaraStackFunctionInput::RefreshValues()
 			if (PlaceholderDataInterfaceHandle.IsValid())
 			{
 				// If there is an active placeholder data interface, display and edit it to keep other views consistent.  Changes to it will be copied to the target data interface
-				// by the placeholder manager.
+				// by the placeholder manager.  A reset to the parent replaces the override behind the placeholder, so it takes the new override's value.
+				if (InputValues.DataObject.IsValid())
+				{
+					GetSystemViewModel()->GetPlaceholderDataInterfaceManager()->SyncPlaceholderToOverride(*PlaceholderDataInterfaceHandle, *InputValues.DataObject);
+				}
 				InputValues.DataObject = PlaceholderDataInterfaceHandle->GetDataInterface();
 			}
 		}
@@ -1522,9 +1526,9 @@ void UNiagaraStackFunctionInput::RefreshValues()
 			PlaceholderDataInterfaceHandle = GetSystemViewModel()->GetPlaceholderDataInterfaceManager()->GetOrCreatePlaceholderDataInterface(EmitterHandleId, *OwningFunctionCallNode.Get(), InputParameterHandle, InputType.GetClass());
 			InputValues.Mode = EValueMode::Data;
 			InputValues.DataObject = PlaceholderDataInterfaceHandle->GetDataInterface();
-			if (DefaultInputValues.DataObject.IsValid() && InputValues.DataObject->Equals(DefaultInputValues.DataObject.Get()) == false)
+			if (DefaultInputValues.DataObject.IsValid())
 			{
-				DefaultInputValues.DataObject->CopyTo(InputValues.DataObject.Get());
+				GetSystemViewModel()->GetPlaceholderDataInterfaceManager()->SyncPlaceholderToDefault(*PlaceholderDataInterfaceHandle, *DefaultInputValues.DataObject);
 			}
 		}
 		else if (InputType.IsUObject() && DefaultInputValues.Mode == EValueMode::ObjectAsset)
@@ -2598,6 +2602,12 @@ void UNiagaraStackFunctionInput::ResetToBase()
 	}
 
 	RefreshChildren();
+	if (InputValues.Mode == EValueMode::Data && InputValues.DataObject.IsValid())
+	{
+		TArray<UObject*> ChangedObjects;
+		ChangedObjects.Add(InputValues.DataObject.Get());
+		OnDataObjectModified().Broadcast(ChangedObjects, ENiagaraDataObjectChange::Unknown);
+	}
 }
 
 FNiagaraVariable UNiagaraStackFunctionInput::CreateRapidIterationVariable(const FName& InName)

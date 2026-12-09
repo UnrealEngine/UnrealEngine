@@ -9,6 +9,7 @@
 #include "NiagaraEmitter.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "NiagaraNodeFunctionCall.h"
+#include "Templates/UnrealTemplate.h"
 
 FNiagaraPlaceholderDataInterfaceManager::FNiagaraPlaceholderDataInterfaceManager(TSharedRef<FNiagaraSystemViewModel> InOwningSystemViewModel)
 {
@@ -81,6 +82,38 @@ bool FNiagaraPlaceholderDataInterfaceManager::TryGetOwnerInformation(UNiagaraDat
 	return false;
 }
 
+void FNiagaraPlaceholderDataInterfaceManager::SyncPlaceholderToDefault(const FNiagaraPlaceholderDataInterfaceHandle& PlaceholderHandle, const UNiagaraDataInterface& DefaultDataInterface)
+{
+	UNiagaraDataInterface* PlaceholderDataInterface = PlaceholderHandle.GetDataInterface();
+	if (PlaceholderDataInterface != nullptr && !DefaultDataInterface.Equals(PlaceholderDataInterface))
+	{
+		TGuardValue<bool> SyncGuard(bSyncingPlaceholder, true);
+		DefaultDataInterface.CopyTo(PlaceholderDataInterface);
+	}
+}
+
+void FNiagaraPlaceholderDataInterfaceManager::SyncPlaceholderToOverride(const FNiagaraPlaceholderDataInterfaceHandle& PlaceholderHandle, UNiagaraDataInterface& OverrideDataInterface)
+{
+	UNiagaraDataInterface* PlaceholderDataInterface = PlaceholderHandle.GetDataInterface();
+	FPlaceholderDataInterfaceInfo* PlaceholderDataInterfaceInfo = PlaceholderDataInterfaceInfos.FindByPredicate([PlaceholderDataInterface](const FPlaceholderDataInterfaceInfo& Info) {
+		return Info.PlaceholderDataInterface == PlaceholderDataInterface; });
+	if (PlaceholderDataInterface == nullptr || PlaceholderDataInterfaceInfo == nullptr || PlaceholderDataInterfaceInfo->CachedOverrideDataInterface == &OverrideDataInterface)
+	{
+		return;
+	}
+
+	if (!OverrideDataInterface.Equals(PlaceholderDataInterface))
+	{
+		TGuardValue<bool> SyncGuard(bSyncingPlaceholder, true);
+		OverrideDataInterface.CopyTo(PlaceholderDataInterface);
+	}
+	PlaceholderDataInterfaceInfo->CachedOverrideDataInterface = &OverrideDataInterface;
+	if (PlaceholderDataInterfaceInfo->OwningFunctionCall.IsValid())
+	{
+		PlaceholderDataInterfaceInfo->OverrideDataInterfaceGraphChangeId = PlaceholderDataInterfaceInfo->OwningFunctionCall->GetNiagaraGraph()->GetChangeID();
+	}
+}
+
 void FNiagaraPlaceholderDataInterfaceManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	for (FPlaceholderDataInterfaceInfo& PlaceholderDataInterfaceInfo : PlaceholderDataInterfaceInfos)
@@ -106,7 +139,7 @@ FNiagaraPlaceholderDataInterfaceManager::FPlaceholderDataInterfaceInfo* FNiagara
 void FNiagaraPlaceholderDataInterfaceManager::PlaceholderDataInterfaceChanged(TWeakObjectPtr<UNiagaraDataInterface> PlaceholderDataInterfaceWeak)
 {
 	UNiagaraDataInterface* PlaceholderDataInterface = PlaceholderDataInterfaceWeak.Get();
-	if (PlaceholderDataInterface == nullptr)
+	if (PlaceholderDataInterface == nullptr || bSyncingPlaceholder)
 	{
 		return;
 	}
