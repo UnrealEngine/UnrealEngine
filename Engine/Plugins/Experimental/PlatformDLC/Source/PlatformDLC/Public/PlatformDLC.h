@@ -37,6 +37,12 @@ public:
 		Uninstalling,
 	};
 
+	enum class EDownloadFailureReason : uint8
+	{
+		Unknown,      // the platform gave no reason, or the last download did not fail
+		OutOfStorage, // the device does not have enough free storage for the DLC
+	};
+
 	// start initializing the platform DLC; subsequent calls after the first are ignored; returns true if initialization was started
 	virtual bool InitializeAsync() = 0;
 
@@ -86,6 +92,9 @@ public:
 	// determine the download size for the given DLC
 	// returns true if the download size is available
 	virtual bool GetDownloadSize( FName DLCName, uint64& OutCurrentInstallSize, uint64& OutFullInstallSize ) const = 0;
+
+	// returns why the most recent download of the given DLC failed; query it while handling a failed Downloaded notification
+	virtual EDownloadFailureReason GetDownloadFailureReason( FName DLCName ) const = 0;
 
 	// returns the file system mount point for the given DLC
 	virtual FString GetRootDirectory( FName DLCName ) const = 0;
@@ -177,6 +186,11 @@ public:
 	virtual bool GetDownloadSize( FName DLCName, uint64& OutCurrentInstallSize, uint64& OutFullInstallSize ) const override
 	{
 		return false;
+	}
+
+	virtual EDownloadFailureReason GetDownloadFailureReason( FName DLCName ) const override
+	{
+		return EDownloadFailureReason::Unknown;
 	}
 
 	virtual FString GetRootDirectory( FName DLCName ) const override

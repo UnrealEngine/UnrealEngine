@@ -686,7 +686,11 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 					// send the failure callback
 					FInstallBundleSourceUpdateContentResultInfo ResultInfo;
 					ResultInfo.BundleName = Request->BundleName;
-					ResultInfo.Result = EInstallBundleResult::InstallError;
+
+					// a failed mount says nothing about storage, so only a failed download reports it
+					const bool bOutOfStorage = Notification == IPlatformDLC::ENotification::Downloaded
+						&& PlatformDLC->GetDownloadFailureReason(DLCName) == IPlatformDLC::EDownloadFailureReason::OutOfStorage;
+					ResultInfo.Result = bOutOfStorage ? EInstallBundleResult::InstallerOutOfDiskSpaceError : EInstallBundleResult::InstallError;
 
 					Request->CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 					Request->bInProgress = false;
