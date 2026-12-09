@@ -48,40 +48,6 @@ NESS_REFLECT_ENUM(, EAccessLevel, Public, Internal, Protected, Private, Scoped, 
 // As SAccessLevel::KindAsCString: "public", "epic_internal"
 const char* ToString(EAccessLevel Level);
 
-// Where an attribute class may be used. Each is itself a built-in class, as `attribscope_function` (CSemanticProgram::_attributeScopeFunction),
-// and a class has those of the places it may be used at as its attributes.
-enum class EAttributeScope : uint8
-{
-	Attribute,
-	Specifier,
-	Module,
-	Class,
-	Struct,
-	Data,
-	Function,
-	Enum,
-	Union,
-	Enumerator,
-	AttributeClass,
-	Interface,
-	Identifier,
-	Expression,
-	ClassMacro,
-	StructMacro,
-	InterfaceMacro,
-	EnumMacro,
-	Var,
-	NameScope,
-	Effect,
-	TypeDefinition,
-	ScopedDefinition,
-	SuperType,
-};
-NESS_REFLECT_ENUM(, EAttributeScope, Attribute, Specifier, Module, Class, Struct, Data, Function, Enum, Union, Enumerator, AttributeClass, Interface, Identifier, Expression, ClassMacro, StructMacro, InterfaceMacro, EnumMacro, Var, NameScope, Effect, TypeDefinition, ScopedDefinition, SuperType);
-
-// The name of the scope's class: "attribscope_function", "attribscope_attribclass"
-const char* ToString(EAttributeScope Scope);
-
 // What the legacy compiler itself defines of one name in one module or class, which no source file declares
 struct FBuiltInDefinition
 {
@@ -105,20 +71,21 @@ struct FBuiltInDefinition
 	// Of a class: its superclass, null if it has none. Every one but `attribute` has `attribute`.
 	TQueryHandle<FBuiltInDefinition> Super;
 
-	// Of a class: where it may be used, in the order the legacy compiler gives them. `predicts` has one twice, as it does there.
-	TArray<EAttributeScope> AttributeScopes;
+	// The attribute classes it has, in the legacy compiler's order (AddAttributeClass): `Inf` has `intrinsic`.
+	// Those of a class say where it may be used, as `attribscope_function`. `predicts` has one twice, as it does there.
+	TArray<TQueryHandle<FBuiltInDefinition>> Attributes;
 
 	// Of a class: its data members, in the legacy compiler's order. Each is a definition of its own, which is in no module.
 	TArray<TQueryHandle<FBuiltInDefinition>> Members;
 
-	// Of a data member of a class: its type, and that it has a default value
-	// TODO: the value; the type of data in a module (`Inf`), which is null; who can access a member, which is not set
+	// Of data: its type. Of a data member of a class: that it has a default value.
+	// TODO: the value; who can access a member, which is not set
 	TQueryHandle<FType> Type;
 	bool bHasDefault = false;
 
 	// TODO: of a function, its signatures
 };
-NESS_REFLECT_STRUCT(, FBuiltInDefinition, void, ModulePath, Name, Kind, NumDefinitions, AliasType, DefinitionAccess, Super, AttributeScopes, Members, Type, bHasDefault);
+NESS_REFLECT_STRUCT(, FBuiltInDefinition, void, ModulePath, Name, Kind, NumDefinitions, AliasType, DefinitionAccess, Super, Attributes, Members, Type, bHasDefault);
 
 // One definition of the table
 struct FBuiltInEntry

@@ -613,15 +613,19 @@ private:
 				{
 					Details.Add(uLang::CUTF8String("access %s", ToString(BuiltIn.DefinitionAccess)));
 				}
-				if (BuiltIn.AttributeScopes.Num() > 0)
+				if (BuiltIn.Attributes.Num() > 0)
 				{
-					uLang::CUTF8StringBuilder Scopes;
-					for (const EAttributeScope Scope : BuiltIn.AttributeScopes)
+					uLang::CUTF8StringBuilder Attributes;
+					for (const TQueryHandle<FBuiltInDefinition>& Attribute : BuiltIn.Attributes)
 					{
-						Scopes.Append(Scopes.IsFilled() ? ", " : "");
-						Scopes.Append(ToString(Scope));
+						Attributes.Append(Attributes.IsFilled() ? ", " : "");
+						Attributes.Append(Attribute.Get()->Name);
 					}
-					Details.Add(uLang::CUTF8String("attributes %s", Scopes.AsCString()));
+					Details.Add(uLang::CUTF8String("attributes %s", Attributes.AsCString()));
+				}
+				if (!BuiltIn.Type.IsNullOrEmpty())
+				{
+					Details.Add(uLang::CUTF8String("type %s", AsCode(*BuiltIn.Type.Get()).AsCString()));
 				}
 				if (!BuiltIn.Super.IsNullOrEmpty())
 				{

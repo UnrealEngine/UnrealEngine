@@ -163,7 +163,7 @@ How the engine decides, in four lines:
   - a type alias, a class or a data definition: `access`, `attributes`, and `type`, or `super` and a `member` line per data member;
   - a function: one `signature` line with its type as Legacy prints it, then what that leaves out (`params` with their names and both types of a reference, `returns` for a reference, `where` with the type of each type variable, `implicitly specialized`), then `access`, `attributes` with the `available` version, and whether it is an extension method or data member.
 
-  The query side records the name line with its kind and count, the `type` of a type alias, and `access`, `attributes`, `super` and `member`. A `legacy only` line here is a field the built-in table (`BuiltInQueries.cpp`) does not have yet.
+  The query side records the name line with its kind and count, the `type` of a type alias or of data, and `access`, `attributes`, `super` and `member`. A `legacy only` line here is a field the built-in table (`BuiltInQueries.cpp`) does not have yet.
 - With an overlay set it says so: Legacy reads the disk, so the two sides are of different sources.
 
 - **Join on source position.** A `sema` line has `row:column`; a Legacy node has `MappedVstNode := Kind(row,column,endRow,endColumn)`. Both are 1-based and come from the same Vst. The qualified name is a second key.
@@ -191,7 +191,7 @@ For `Base<public>:int = 10`.
 | 6 | Initializer: type `10` against the definition's type | done for the value itself: a number literal, with or without `-`, has its value and its own type `type{10}` (`DataDefinitionValueQuery`). Not started: the definition's type applied to it, the constraint of `type{10}` against `int` and Legacy's `CExprInvokeType` (`ApplyTypeToExpression`) |
 | 7 | Glitches of the declaration, then the identifier, ambiguity, attribute and initializer checks | started: where glitches go is decided and built (`GlitchQueries.h`, "Glitches" in `SemanticAnalysis.md`), as the metadata of a query's output. `DataDefinitionValueQuery` reports its five. Every other glitch is not started |
 | 8 | A walker over the Legacy program, so the comparison is run and not done by eye | done for the facts of a top-level data definition: kind and name, qualified name, type, value domain, access level, and a number literal as its value (`semacompare`). Not the module member lists, and no other kind of definition |
-| 9 | The built-in table complete: every name `PopulateCoreAPI` defines, then attribute classes, then signatures | started. Legacy's side is listed by `semacompare`. The table has every name, 133, each a handle of its own, with Legacy's kind and count, and of a class its access, superclass, attribute scopes and data members (2026-12-08): on SemaCorpus `semacompare Verse/Verse` has 374 built-in facts `same` and 73 `legacy only`, `semacompare Solaris/VerseNative` is 5 of 5. Next: `intrinsic` and the types of `Inf` and `NaN`, then the function signatures, which need function types, type variables and references in `TypeQueries.h` first |
+| 9 | The built-in table complete: every name `PopulateCoreAPI` defines, then attribute classes, then signatures | started. Legacy's side is listed by `semacompare`. The table has every name, 133, each a handle of its own, with Legacy's kind and count, its access, its attribute classes as handles, of a class its superclass and data members, and of data its type (2026-12-08): on SemaCorpus `semacompare Verse/Verse` has 378 built-in facts `same` and 69 `legacy only`, all function signatures, and `semacompare Solaris/VerseNative` is 5 of 5. Next: the function signatures, which need function types, type variables and references in `TypeQueries.h` first |
 
 ## Baseline
 
@@ -250,7 +250,7 @@ And from `sema Verse/Verse`, two of the 132 built-in members of `/Verse.org/Vers
     e709fa44  type int
     access public
 f7f76887  name public
-  ee1362ab  member (/Verse.org/Verse:)public  built-in class
+  ddc7c2d3  member (/Verse.org/Verse:)public  built-in class
     access public
     attributes attribscope_module, attribscope_class, ... (19)
     super attribute

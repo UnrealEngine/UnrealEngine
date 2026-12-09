@@ -21,7 +21,8 @@
 // 9 - a definition has who can access it; a class has its superclass and where it may be used
 // 10 - the table names the handles of the access level classes; a definition does not say it sets a level
 // 11 - a class has its data members, each a definition with its type
-static constexpr uint32 GBuiltInTableQueryVersion = 11;
+// 12 - a definition has its attribute classes as handles, which of a class are where it may be used; `Inf` and `NaN` have their type
+static constexpr uint32 GBuiltInTableQueryVersion = 12;
 
 // What BuiltInTableQuery makes a handle for
 struct FBuiltInDefinitionKey
@@ -63,38 +64,6 @@ const char* ToString(EDefinitionKind Kind)
 	return "";
 }
 
-const char* ToString(EAttributeScope Scope)
-{
-	switch (Scope)
-	{
-	case EAttributeScope::Attribute: return "attribscope_attribute";
-	case EAttributeScope::Specifier: return "attribscope_specifier";
-	case EAttributeScope::Module: return "attribscope_module";
-	case EAttributeScope::Class: return "attribscope_class";
-	case EAttributeScope::Struct: return "attribscope_struct";
-	case EAttributeScope::Data: return "attribscope_data";
-	case EAttributeScope::Function: return "attribscope_function";
-	case EAttributeScope::Enum: return "attribscope_enum";
-	case EAttributeScope::Union: return "attribscope_union";
-	case EAttributeScope::Enumerator: return "attribscope_enumerator";
-	case EAttributeScope::AttributeClass: return "attribscope_attribclass";
-	case EAttributeScope::Interface: return "attribscope_interface";
-	case EAttributeScope::Identifier: return "attribscope_identifier";
-	case EAttributeScope::Expression: return "attribscope_expression";
-	case EAttributeScope::ClassMacro: return "attribscope_classmacro";
-	case EAttributeScope::StructMacro: return "attribscope_structmacro";
-	case EAttributeScope::InterfaceMacro: return "attribscope_interfacemacro";
-	case EAttributeScope::EnumMacro: return "attribscope_enummacro";
-	case EAttributeScope::Var: return "attribscope_var";
-	case EAttributeScope::NameScope: return "attribscope_name";
-	case EAttributeScope::Effect: return "attribscope_effect";
-	case EAttributeScope::TypeDefinition: return "attribscope_typedefinition";
-	case EAttributeScope::ScopedDefinition: return "attribscope_scopeddefinition";
-	case EAttributeScope::SuperType: return "attribscope_supertype";
-	}
-	return "";
-}
-
 const char* ToString(EAccessLevel Level)
 {
 	switch (Level)
@@ -116,6 +85,26 @@ void BuiltInTableQuery(IQueryContext& Context, TOutputHandle<FBuiltInTable> OutH
 	const uLang::CUTF8String NativePath = Context.GetQueryData<FBuiltInModule>()->NativePath;
 
 	TArray<FBuiltInDefinition> Definitions;
+
+	// The handle of a definition of a module, made when it is first asked for: a definition can have one before it is filled in.
+	// `attribscope_attribclass` has its own.
+	struct FMadeHandle
+	{
+		uLang::CUTF8String ModulePath;
+		uLang::CUTF8String Name;
+		TOutputHandle<FBuiltInDefinition> Handle;
+	};
+	TArray<FMadeHandle> MadeHandles;
+	const auto GetHandle = [&Context, &MadeHandles](const uLang::CUTF8String& ModulePath, const uLang::CUTF8String& Name) -> TOutputHandle<FBuiltInDefinition>
+	{
+		if (const FMadeHandle* Made = MadeHandles.FindByPredicate([&ModulePath, &Name](const FMadeHandle& Listed) { return Listed.ModulePath == ModulePath && Listed.Name == Name; }))
+		{
+			return Made->Handle;
+		}
+		const TOutputHandle<FBuiltInDefinition> Handle = Context.CreateHandle<FBuiltInDefinition>(FBuiltInDefinitionKey{ModulePath, Name});
+		MadeHandles.Add(FMadeHandle{ModulePath, Name, Handle});
+		return Handle;
+	};
 
 	const auto Add = [&Definitions](const uLang::CUTF8String& ModulePath, const char* Name, EDefinitionKind Kind, int32 NumDefinitions = 1) -> FBuiltInDefinition&
 	{
@@ -157,22 +146,46 @@ void BuiltInTableQuery(IQueryContext& Context, TOutputHandle<FBuiltInTable> OutH
 	AddTypeAlias("string", StringType);
 	AddTypeAlias("type", Context.Execute(TypeTypeQuery, OfKind(ETypeKind::False), OfKind(ETypeKind::Any)));
 
-	// The class every other built-in class has as its superclass: its handle is made first, for them to hold
-	const uLang::CUTF8String AttributeName("attribute");
-	const TOutputHandle<FBuiltInDefinition> AttributeClass = Context.CreateHandle<FBuiltInDefinition>(FBuiltInDefinitionKey{VersePath, AttributeName});
+	// The class every other built-in class has as its superclass
+	const TQueryHandle<FBuiltInDefinition> AttributeClass = GetHandle(VersePath, "attribute");
 
-	// A class as CreateAttributeClass of PopulateCoreAPI makes it, with the AddAttributeClass calls that follow it:
-	// who can access the class, and where it may be used, in the legacy compiler's order. A copy, which `semacompare` checks.
-	using S = EAttributeScope;
-	const auto AddClass = [&Add, &AttributeClass](const uLang::CUTF8String& ModulePath, const char* Name, EAccessLevel DefinitionAccess, std::initializer_list<EAttributeScope> Scopes) -> FBuiltInDefinition&
+	// Where an attribute class may be used, as CSemanticProgram::_attributeScopeFunction of the legacy compiler
+	const TQueryHandle<FBuiltInDefinition> ScopeAttribute = GetHandle(VersePath, "attribscope_attribute");
+	const TQueryHandle<FBuiltInDefinition> ScopeSpecifier = GetHandle(VersePath, "attribscope_specifier");
+	const TQueryHandle<FBuiltInDefinition> ScopeModule = GetHandle(VersePath, "attribscope_module");
+	const TQueryHandle<FBuiltInDefinition> ScopeClass = GetHandle(VersePath, "attribscope_class");
+	const TQueryHandle<FBuiltInDefinition> ScopeStruct = GetHandle(VersePath, "attribscope_struct");
+	const TQueryHandle<FBuiltInDefinition> ScopeData = GetHandle(VersePath, "attribscope_data");
+	const TQueryHandle<FBuiltInDefinition> ScopeFunction = GetHandle(VersePath, "attribscope_function");
+	const TQueryHandle<FBuiltInDefinition> ScopeEnum = GetHandle(VersePath, "attribscope_enum");
+	const TQueryHandle<FBuiltInDefinition> ScopeUnion = GetHandle(VersePath, "attribscope_union");
+	const TQueryHandle<FBuiltInDefinition> ScopeEnumerator = GetHandle(VersePath, "attribscope_enumerator");
+	const TQueryHandle<FBuiltInDefinition> ScopeAttributeClass = GetHandle(VersePath, "attribscope_attribclass");
+	const TQueryHandle<FBuiltInDefinition> ScopeInterface = GetHandle(VersePath, "attribscope_interface");
+	const TQueryHandle<FBuiltInDefinition> ScopeIdentifier = GetHandle(VersePath, "attribscope_identifier");
+	const TQueryHandle<FBuiltInDefinition> ScopeExpression = GetHandle(VersePath, "attribscope_expression");
+	const TQueryHandle<FBuiltInDefinition> ScopeClassMacro = GetHandle(VersePath, "attribscope_classmacro");
+	const TQueryHandle<FBuiltInDefinition> ScopeStructMacro = GetHandle(VersePath, "attribscope_structmacro");
+	const TQueryHandle<FBuiltInDefinition> ScopeInterfaceMacro = GetHandle(VersePath, "attribscope_interfacemacro");
+	const TQueryHandle<FBuiltInDefinition> ScopeEnumMacro = GetHandle(VersePath, "attribscope_enummacro");
+	const TQueryHandle<FBuiltInDefinition> ScopeVar = GetHandle(VersePath, "attribscope_var");
+	const TQueryHandle<FBuiltInDefinition> ScopeName = GetHandle(VersePath, "attribscope_name");
+	const TQueryHandle<FBuiltInDefinition> ScopeEffect = GetHandle(VersePath, "attribscope_effect");
+	const TQueryHandle<FBuiltInDefinition> ScopeTypeDefinition = GetHandle(VersePath, "attribscope_typedefinition");
+	const TQueryHandle<FBuiltInDefinition> ScopeScopedDefinition = GetHandle(VersePath, "attribscope_scopeddefinition");
+	const TQueryHandle<FBuiltInDefinition> ScopeSuperType = GetHandle(VersePath, "attribscope_supertype");
+
+	// A class as CreateAttributeClass of PopulateCoreAPI makes it, with the AddAttributeClass calls that follow it, in their order:
+	// who can access the class, and the attribute classes it has. A copy, which `semacompare` checks.
+	const auto AddClass = [&Add, &AttributeClass](const uLang::CUTF8String& ModulePath, const char* Name, EAccessLevel DefinitionAccess, std::initializer_list<TQueryHandle<FBuiltInDefinition>> Attributes) -> FBuiltInDefinition&
 	{
 		FBuiltInDefinition& Definition = Add(ModulePath, Name, EDefinitionKind::Class);
 		Definition.DefinitionAccess = DefinitionAccess;
 		Definition.Super = AttributeClass;
-		Definition.AttributeScopes.Append(Scopes);
+		Definition.Attributes.Append(Attributes);
 		return Definition;
 	};
-	AddClass(VersePath, AttributeName.AsCString(), EAccessLevel::EpicInternal, {}).Super = TQueryHandle<FBuiltInDefinition>();
+	AddClass(VersePath, "attribute", EAccessLevel::EpicInternal, {}).Super = TQueryHandle<FBuiltInDefinition>();
 
 	// As CreateDataDefinition on a class of PopulateCoreAPI, each of which is given a default value
 	const auto AddMember = [&Context](FBuiltInDefinition& Class, const char* Name, const TQueryHandle<FType>& Type)
@@ -190,10 +203,10 @@ void BuiltInTableQuery(IQueryContext& Context, TOutputHandle<FBuiltInTable> OutH
 	};
 
 	// As MakeAccessLevelAttributeClass, with the scopes of AddStandardAccessLevelAttributes
-	const auto AddAccessLevel = [&AddClass, &VersePath](const char* Name, EAccessLevel DefinitionAccess)
+	const auto AddAccessLevel = [&](const char* Name, EAccessLevel DefinitionAccess)
 	{
 		AddClass(VersePath, Name, DefinitionAccess,
-			{S::Module, S::Class, S::Struct, S::Function, S::Data, S::Enum, S::Enumerator, S::Union, S::AttributeClass, S::Interface, S::NameScope, S::TypeDefinition, S::ClassMacro, S::StructMacro, S::InterfaceMacro, S::EnumMacro, S::Var, S::Specifier, S::ScopedDefinition});
+			{ScopeModule, ScopeClass, ScopeStruct, ScopeFunction, ScopeData, ScopeEnum, ScopeEnumerator, ScopeUnion, ScopeAttributeClass, ScopeInterface, ScopeName, ScopeTypeDefinition, ScopeClassMacro, ScopeStructMacro, ScopeInterfaceMacro, ScopeEnumMacro, ScopeVar, ScopeSpecifier, ScopeScopedDefinition});
 	};
 	AddAccessLevel("public", EAccessLevel::Public);
 	AddAccessLevel("protected", EAccessLevel::Public);
@@ -202,82 +215,88 @@ void BuiltInTableQuery(IQueryContext& Context, TOutputHandle<FBuiltInTable> OutH
 	AddAccessLevel("scoped", EAccessLevel::Public);
 	AddAccessLevel("epic_internal", EAccessLevel::EpicInternal);
 
-	AddClass(VersePath, "abstract", EAccessLevel::Public, {S::ClassMacro, S::Class, S::Specifier});
-	AddClass(VersePath, "allocates", EAccessLevel::Public, {S::Function, S::Class, S::Interface, S::Struct, S::AttributeClass, S::Effect, S::Specifier});
-	AddClass(VersePath, "attribscope_attribclass", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_attribute", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_class", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_classmacro", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_data", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_effect", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_enum", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_enumerator", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_enummacro", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_expression", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_function", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_identifier", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_interface", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_interfacemacro", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_module", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_name", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_scopeddefinition", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_specifier", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_struct", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_structmacro", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_supertype", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "attribscope_typedefinition", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
+	AddClass(VersePath, "abstract", EAccessLevel::Public, {ScopeClassMacro, ScopeClass, ScopeSpecifier});
+	AddClass(VersePath, "allocates", EAccessLevel::Public, {ScopeFunction, ScopeClass, ScopeInterface, ScopeStruct, ScopeAttributeClass, ScopeEffect, ScopeSpecifier});
+	AddClass(VersePath, "attribscope_attribclass", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_attribute", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_class", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_classmacro", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_data", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_effect", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_enum", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_enumerator", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_enummacro", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_expression", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_function", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_identifier", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_interface", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_interfacemacro", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_module", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_name", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_scopeddefinition", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_specifier", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_struct", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_structmacro", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_supertype", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "attribscope_typedefinition", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
 	AddClass(VersePath, "attribscope_union", EAccessLevel::EpicInternal, {});
 	AddClass(VersePath, "attribscope_var", EAccessLevel::EpicInternal, {});
-	AddClass(VersePath, "castable", EAccessLevel::Public, {S::Class, S::ClassMacro, S::Interface, S::InterfaceMacro});
-	AddClass(VersePath, "closed", EAccessLevel::Public, {S::Function, S::Enum, S::EnumMacro, S::Effect, S::Specifier, S::Union});
-	AddClass(VersePath, "computes", EAccessLevel::Public, {S::Function, S::Class, S::Interface, S::Struct, S::AttributeClass, S::Effect, S::Specifier, S::Union});
-	AddClass(VersePath, "concrete", EAccessLevel::Public, {S::Class, S::ClassMacro, S::Struct, S::StructMacro, S::Specifier});
-	AddClass(VersePath, "constructor", EAccessLevel::Public, {S::Function, S::NameScope, S::Identifier, S::Specifier});
-	AddClass(VersePath, "converges", EAccessLevel::Public, {S::Function, S::Class, S::Interface, S::Struct, S::AttributeClass, S::Effect, S::Specifier, S::Union});
-	AddClass(VersePath, "customattribhandler", EAccessLevel::EpicInternal, {S::AttributeClass, S::Attribute});
-	AddClass(VersePath, "decides", EAccessLevel::Public, {S::Function, S::Class, S::Interface, S::Struct, S::AttributeClass, S::Effect, S::Specifier});
-	FBuiltInDefinition& Deprecated = AddClass(VersePath, "deprecated", EAccessLevel::EpicInternal, {S::Class, S::Struct, S::Data, S::Function, S::Enum, S::Enumerator, S::Interface, S::Attribute, S::TypeDefinition, S::Module});
+	AddClass(VersePath, "castable", EAccessLevel::Public, {ScopeClass, ScopeClassMacro, ScopeInterface, ScopeInterfaceMacro});
+	AddClass(VersePath, "closed", EAccessLevel::Public, {ScopeFunction, ScopeEnum, ScopeEnumMacro, ScopeEffect, ScopeSpecifier, ScopeUnion});
+	AddClass(VersePath, "computes", EAccessLevel::Public, {ScopeFunction, ScopeClass, ScopeInterface, ScopeStruct, ScopeAttributeClass, ScopeEffect, ScopeSpecifier, ScopeUnion});
+	AddClass(VersePath, "concrete", EAccessLevel::Public, {ScopeClass, ScopeClassMacro, ScopeStruct, ScopeStructMacro, ScopeSpecifier});
+	AddClass(VersePath, "constructor", EAccessLevel::Public, {ScopeFunction, ScopeName, ScopeIdentifier, ScopeSpecifier});
+	AddClass(VersePath, "converges", EAccessLevel::Public, {ScopeFunction, ScopeClass, ScopeInterface, ScopeStruct, ScopeAttributeClass, ScopeEffect, ScopeSpecifier, ScopeUnion});
+	AddClass(VersePath, "customattribhandler", EAccessLevel::EpicInternal, {ScopeAttributeClass, ScopeAttribute});
+	AddClass(VersePath, "decides", EAccessLevel::Public, {ScopeFunction, ScopeClass, ScopeInterface, ScopeStruct, ScopeAttributeClass, ScopeEffect, ScopeSpecifier});
+	FBuiltInDefinition& Deprecated = AddClass(VersePath, "deprecated", EAccessLevel::EpicInternal, {ScopeClass, ScopeStruct, ScopeData, ScopeFunction, ScopeEnum, ScopeEnumerator, ScopeInterface, ScopeAttribute, ScopeTypeDefinition, ScopeModule});
 	AddMember(Deprecated, "Message", StringType);
 	AddMember(Deprecated, "DiscontinuedAtFNVersion", IntType);
-	AddClass(VersePath, "experimental", EAccessLevel::EpicInternal, {S::Class, S::Struct, S::Data, S::Function, S::Enum, S::Enumerator, S::Interface, S::TypeDefinition, S::Attribute, S::Module});
-	AddClass(VersePath, "expose_to_web_data_sync_service_reads", EAccessLevel::EpicInternal, {S::Data, S::Attribute});
-	AddClass(VersePath, "expose_to_web_data_sync_service_writes", EAccessLevel::EpicInternal, {S::Data, S::Attribute});
-	AddClass(VersePath, "final", EAccessLevel::Public, {S::Function, S::Data, S::Class, S::ClassMacro, S::NameScope, S::Specifier, S::Union});
-	AddClass(VersePath, "final_super", EAccessLevel::Public, {S::Class, S::ClassMacro});
-	AddClass(VersePath, "final_super_base", EAccessLevel::EpicInternal, {S::Class, S::ClassMacro, S::Interface, S::InterfaceMacro});
-	AddClass(VersePath, "getter_attribute", EAccessLevel::EpicInternal, {S::Data, S::NameScope, S::Specifier});
-	AddClass(VersePath, "ignore_unreachable", EAccessLevel::EpicInternal, {S::Expression, S::Attribute});
-	AddClass(VersePath, "intrinsic", EAccessLevel::Private, {S::Function, S::Specifier});
-	AddClass(VersePath, "localizes", EAccessLevel::Public, {S::NameScope, S::Data, S::Specifier, S::Function});
-	AddClass(VersePath, "module_scoped_var_weak_map_key", EAccessLevel::EpicInternal, {S::Class, S::ClassMacro, S::Specifier});
-	AddClass(VersePath, "native", EAccessLevel::EpicInternal, {S::Class, S::Struct, S::Function, S::Data, S::Enum, S::Enumerator, S::AttributeClass, S::Interface, S::NameScope, S::TypeDefinition, S::Specifier});
-	AddClass(VersePath, "native_callable", EAccessLevel::EpicInternal, {S::Function, S::NameScope, S::Specifier});
-	AddClass(VersePath, "open", EAccessLevel::Public, {S::Enum, S::EnumMacro, S::Union});
-	AddClass(VersePath, "override", EAccessLevel::Public, {S::Function, S::Data, S::NameScope, S::Specifier});
-	AddClass(VersePath, "persistable", EAccessLevel::Public, {S::Class, S::ClassMacro, S::Struct, S::StructMacro, S::Enum, S::EnumMacro, S::Specifier, S::Union});
-	AddClass(VersePath, "persistent", EAccessLevel::EpicInternal, {S::Class, S::ClassMacro, S::Struct, S::StructMacro, S::Specifier});
-	AddClass(VersePath, "predicts", EAccessLevel::Public, {S::Function, S::Class, S::Interface, S::Struct, S::AttributeClass, S::Effect, S::Specifier, S::Data, S::NameScope, S::Specifier});
-	AddClass(VersePath, "predicts_compatible", EAccessLevel::EpicInternal, {S::Class});
-	AddClass(VersePath, "predicts_extern", EAccessLevel::EpicInternal, {S::Data});
-	AddClass(VersePath, "reads", EAccessLevel::Public, {S::Function, S::Class, S::Interface, S::Struct, S::AttributeClass, S::Effect, S::Specifier});
-	AddClass(VersePath, "rtfm_always_open", EAccessLevel::EpicInternal, {S::Function});
-	AddClass(VersePath, "setter_attribute", EAccessLevel::EpicInternal, {S::Data, S::NameScope, S::Specifier});
-	AddClass(VersePath, "suspends", EAccessLevel::Public, {S::Function, S::Class, S::Interface, S::Struct, S::AttributeClass, S::Effect, S::Specifier});
-	AddClass(VersePath, "transacts", EAccessLevel::Public, {S::Function, S::Class, S::Interface, S::Struct, S::AttributeClass, S::Effect, S::Specifier});
-	AddClass(VersePath, "uht_comparable", EAccessLevel::EpicInternal, {S::Struct, S::StructMacro});
-	AddClass(VersePath, "unique", EAccessLevel::Public, {S::Class, S::ClassMacro, S::Interface, S::InterfaceMacro, S::Specifier});
-	AddClass(VersePath, "varies", EAccessLevel::Public, {S::Function, S::Class, S::Interface, S::Struct, S::AttributeClass, S::Effect, S::Specifier});
-	AddClass(VersePath, "vm_no_effect_token", EAccessLevel::EpicInternal, {S::Function});
-	AddClass(VersePath, "writes", EAccessLevel::Public, {S::Function, S::Class, S::Interface, S::Struct, S::AttributeClass, S::Effect, S::Specifier});
-	FBuiltInDefinition& Available = AddClass(NativePath, "available", EAccessLevel::EpicInternal, {S::Class, S::Struct, S::Data, S::Function, S::Enum, S::Enumerator, S::Interface, S::Attribute, S::TypeDefinition, S::SuperType, S::Module});
+	AddClass(VersePath, "experimental", EAccessLevel::EpicInternal, {ScopeClass, ScopeStruct, ScopeData, ScopeFunction, ScopeEnum, ScopeEnumerator, ScopeInterface, ScopeTypeDefinition, ScopeAttribute, ScopeModule});
+	AddClass(VersePath, "expose_to_web_data_sync_service_reads", EAccessLevel::EpicInternal, {ScopeData, ScopeAttribute});
+	AddClass(VersePath, "expose_to_web_data_sync_service_writes", EAccessLevel::EpicInternal, {ScopeData, ScopeAttribute});
+	AddClass(VersePath, "final", EAccessLevel::Public, {ScopeFunction, ScopeData, ScopeClass, ScopeClassMacro, ScopeName, ScopeSpecifier, ScopeUnion});
+	AddClass(VersePath, "final_super", EAccessLevel::Public, {ScopeClass, ScopeClassMacro});
+	AddClass(VersePath, "final_super_base", EAccessLevel::EpicInternal, {ScopeClass, ScopeClassMacro, ScopeInterface, ScopeInterfaceMacro});
+	AddClass(VersePath, "getter_attribute", EAccessLevel::EpicInternal, {ScopeData, ScopeName, ScopeSpecifier});
+	AddClass(VersePath, "ignore_unreachable", EAccessLevel::EpicInternal, {ScopeExpression, ScopeAttribute});
+	AddClass(VersePath, "intrinsic", EAccessLevel::Private, {ScopeFunction, ScopeSpecifier});
+	AddClass(VersePath, "localizes", EAccessLevel::Public, {ScopeName, ScopeData, ScopeSpecifier, ScopeFunction});
+	AddClass(VersePath, "module_scoped_var_weak_map_key", EAccessLevel::EpicInternal, {ScopeClass, ScopeClassMacro, ScopeSpecifier});
+	AddClass(VersePath, "native", EAccessLevel::EpicInternal, {ScopeClass, ScopeStruct, ScopeFunction, ScopeData, ScopeEnum, ScopeEnumerator, ScopeAttributeClass, ScopeInterface, ScopeName, ScopeTypeDefinition, ScopeSpecifier});
+	AddClass(VersePath, "native_callable", EAccessLevel::EpicInternal, {ScopeFunction, ScopeName, ScopeSpecifier});
+	AddClass(VersePath, "open", EAccessLevel::Public, {ScopeEnum, ScopeEnumMacro, ScopeUnion});
+	AddClass(VersePath, "override", EAccessLevel::Public, {ScopeFunction, ScopeData, ScopeName, ScopeSpecifier});
+	AddClass(VersePath, "persistable", EAccessLevel::Public, {ScopeClass, ScopeClassMacro, ScopeStruct, ScopeStructMacro, ScopeEnum, ScopeEnumMacro, ScopeSpecifier, ScopeUnion});
+	AddClass(VersePath, "persistent", EAccessLevel::EpicInternal, {ScopeClass, ScopeClassMacro, ScopeStruct, ScopeStructMacro, ScopeSpecifier});
+	AddClass(VersePath, "predicts", EAccessLevel::Public, {ScopeFunction, ScopeClass, ScopeInterface, ScopeStruct, ScopeAttributeClass, ScopeEffect, ScopeSpecifier, ScopeData, ScopeName, ScopeSpecifier});
+	AddClass(VersePath, "predicts_compatible", EAccessLevel::EpicInternal, {ScopeClass});
+	AddClass(VersePath, "predicts_extern", EAccessLevel::EpicInternal, {ScopeData});
+	AddClass(VersePath, "reads", EAccessLevel::Public, {ScopeFunction, ScopeClass, ScopeInterface, ScopeStruct, ScopeAttributeClass, ScopeEffect, ScopeSpecifier});
+	AddClass(VersePath, "rtfm_always_open", EAccessLevel::EpicInternal, {ScopeFunction});
+	AddClass(VersePath, "setter_attribute", EAccessLevel::EpicInternal, {ScopeData, ScopeName, ScopeSpecifier});
+	AddClass(VersePath, "suspends", EAccessLevel::Public, {ScopeFunction, ScopeClass, ScopeInterface, ScopeStruct, ScopeAttributeClass, ScopeEffect, ScopeSpecifier});
+	AddClass(VersePath, "transacts", EAccessLevel::Public, {ScopeFunction, ScopeClass, ScopeInterface, ScopeStruct, ScopeAttributeClass, ScopeEffect, ScopeSpecifier});
+	AddClass(VersePath, "uht_comparable", EAccessLevel::EpicInternal, {ScopeStruct, ScopeStructMacro});
+	AddClass(VersePath, "unique", EAccessLevel::Public, {ScopeClass, ScopeClassMacro, ScopeInterface, ScopeInterfaceMacro, ScopeSpecifier});
+	AddClass(VersePath, "varies", EAccessLevel::Public, {ScopeFunction, ScopeClass, ScopeInterface, ScopeStruct, ScopeAttributeClass, ScopeEffect, ScopeSpecifier});
+	AddClass(VersePath, "vm_no_effect_token", EAccessLevel::EpicInternal, {ScopeFunction});
+	AddClass(VersePath, "writes", EAccessLevel::Public, {ScopeFunction, ScopeClass, ScopeInterface, ScopeStruct, ScopeAttributeClass, ScopeEffect, ScopeSpecifier});
+	FBuiltInDefinition& Available = AddClass(NativePath, "available", EAccessLevel::EpicInternal, {ScopeClass, ScopeStruct, ScopeData, ScopeFunction, ScopeEnum, ScopeEnumerator, ScopeInterface, ScopeAttribute, ScopeTypeDefinition, ScopeSuperType, ScopeModule});
 	AddMember(Available, "MinUploadedAtFNVersion", IntType);
 
 	// What follows is a copy of the names of PopulateCoreAPI, which `semacompare` checks: by name, kind and count only.
 
-	for (const char* Name : {"Inf", "NaN"})
+	// As _InfDefinition and _NaNDefinition: the type is the float type of the one value
+	const TQueryHandle<FBuiltInDefinition> IntrinsicClass = GetHandle(VersePath, "intrinsic");
+	const auto AddFloat = [&Context, &Add, &VersePath, &IntrinsicClass](const char* Name, double Value)
 	{
-		Add(VersePath, Name, EDefinitionKind::Data);
-	}
+		FBuiltInDefinition& Definition = Add(VersePath, Name, EDefinitionKind::Data);
+		Definition.Type = Context.Execute(FloatTypeQuery, Value, Value);
+		Definition.Attributes.Add(IntrinsicClass);
+	};
+	AddFloat("Inf", std::numeric_limits<double>::infinity());
+	AddFloat("NaN", std::numeric_limits<double>::quiet_NaN());
 
 	// The functions and operators, each with how many functions the name has
 	struct FFunctionName
@@ -357,12 +376,11 @@ void BuiltInTableQuery(IQueryContext& Context, TOutputHandle<FBuiltInTable> OutH
 		Entry.ModulePath = Definition.ModulePath;
 		Entry.Name = Definition.Name;
 
-		const bool bAttributeClass = Definition.ModulePath == VersePath && Definition.Name == AttributeName;
-		const TOutputHandle<FBuiltInDefinition> Handle = bAttributeClass ? AttributeClass
-			: Context.CreateHandle<FBuiltInDefinition>(FBuiltInDefinitionKey{Definition.ModulePath, Definition.Name});
+		const TOutputHandle<FBuiltInDefinition> Handle = GetHandle(Definition.ModulePath, Definition.Name);
 		Handle.Finalize(MoveTemp(Definition));
 		Entry.Definition = Handle;
 	}
+	checkf(MadeHandles.Num() == Table.Entries.Num(), TEXT("The built-in table made a handle for a definition it does not have"));
 
 	const auto FindClass = [&Table, &VersePath](const char* Name)
 	{
