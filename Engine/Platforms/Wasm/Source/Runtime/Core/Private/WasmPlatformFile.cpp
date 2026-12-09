@@ -11,11 +11,6 @@
 
 #include "WasmPlatformFile.h"
 
-// Note: Need to include this up here as
-// emscripten/bind.h has a "verify" which
-// conflicts with UE's verify Macro. 
-#include <emscripten/bind.h>
-
 #include "CoreTypes.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/PlatformProcess.h"
@@ -29,11 +24,6 @@
 #include "Misc/Paths.h"
 #include "Misc/App.h"
 
-#include "Dom/JsonObject.h"
-#include "Dom/JsonValue.h"
-#include "Misc/FileHelper.h"
-#include "Serialization/JsonSerializer.h"
-
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -42,13 +32,9 @@
 #include <dirent.h>
 #include <utime.h>
 
+#include <emscripten/em_asm.h>
 #include <emscripten/wasmfs.h>
-
-
-// Settings this to 0 falls back to loading and parsing
-// the file manifest json file to a local cache and iterate
-// the cache when iterating directories
-#define ENABLE_NATIVE_READDIR 0 
+#include <stdlib.h>
 
 #ifndef O_BINARY
 	#define O_BINARY 0
@@ -198,7 +184,8 @@ public:
 			// pwrite() here is Emscripten's WasmFS implementation of the POSIX call: it writes at Offset without moving the
 			// file offset and extends the file when writing at or beyond its end. Files under /opfs are backed by
 			// FileSystemSyncAccessHandle.write(), which the File System Standard specifies to pad the gap between the old
-			// end of file and the write position with 0x00 bytes; other WasmFS backends are not covered by that guarantee.
+			// end of file and the write position with 0x00 bytes, or without OPFS by the memory backend, whose buffer grows
+			// zero-filled; other WasmFS backends are not covered by that guarantee.
 			ssize_t BytesWritten = pwrite(FileHandle, Source, BytesToWriteSingleCall, Offset);
 
 			if (BytesWritten == -1 && errno == EINTR)
@@ -270,64 +257,30 @@ private:
 	bool bUseLocalStorage;
 };
 
-extern "C" 
-{
-	// Called by Javascript once it has finished reading 
-	// the manifest JSON file. 
-	EMSCRIPTEN_KEEPALIVE void OnLoadFiles(std::string JsonStr);
-}
 
 /**
  * Wasm File I/O implementation
 **/
 class CORE_API FWasmPlatformFile : public IPhysicalPlatformFile
 {
-private:
-	static FWasmPlatformFile* Instance;
-
 public:
-	TArray<FString> FileListCache;
-
-	static FWasmPlatformFile* GetInstance()
-	{
-		return Instance;
-	}
-
-	void SetFileListCache(const TArray<FString>& InList)
-	{
-		FileListCache.Empty();
-		for (const FString& File : InList)
-		{
-			FileListCache.Add(NormalizeFilename(*File));
-		}
-	}
-	
+	// The stage's files are read over HTTP and are read-only; everything else, what the game writes, lives in OPFS
 	FWasmPlatformFile()
 	{
-		Instance = this;
-		backend_t opfs = wasmfs_create_opfs_backend();
-		int err = wasmfs_create_directory("/opfs", 0777, opfs);
+		// A browser that refuses OPFS (a Safari private window) would fail WasmFS's root request, so the page checks first
+		const bool bOpfs = MAIN_THREAD_EM_ASM_INT({ return Module.ueOpfs !== false; }) != 0;
+		backend_t WrittenFiles = bOpfs ? wasmfs_create_opfs_backend() : wasmfs_create_memory_backend();
+		int err = wasmfs_create_directory("/opfs", 0777, WrittenFiles);
 		check(err == 0);
-		printf("Mounted OPFS root directory\n");
-
-		EM_ASM(
-#if WASMFS
-			var manifest = FS.readFile('/opfs/_DownloadedFiles.json');
-			data = new TextDecoder("utf-8").decode(manifest);
-			Module.OnLoadFiles(data);
-			//Module.ccall('OnLoadFiles', null, ['string'], [data]);
-#else
-			assert(false, "WASMFS is required");
-#endif
-		);
-
-#if !ENABLE_NATIVE_READDIR
-		printf("Enumerating File Manifest:\n");
-		for (const FString& File : FileListCache)
+		if (bOpfs)
 		{
-			printf("%s\n", TCHAR_TO_UTF8(*File));
+			UE_LOGF(LogWasmPlatformFile, Log, "Mounted OPFS root directory");
 		}
-#endif
+		else
+		{
+			UE_LOGF(LogWasmPlatformFile, Warning, "This browser gives the page no OPFS: what the game writes is kept in memory until the page closes");
+		}
+		MountStage();
 	}
 
 protected:
@@ -336,8 +289,7 @@ protected:
 		FString Result(Filename);
 		FPaths::NormalizeFilename(Result);
 		Result.TrimCharInline('/', nullptr);
-		FString Final = FString(TEXT("/opfs/")) + FPaths::ConvertRelativePathToFull(Result).Replace(TEXT("../"), TEXT(""));
-		return Final;
+		return RootOf(FPaths::ConvertRelativePathToFull(Result).Replace(TEXT("../"), TEXT("")));
 	}
 
 	virtual FString NormalizeDirectory(const TCHAR* Directory)
@@ -345,9 +297,70 @@ protected:
 		FString Result(Directory);
 		FPaths::NormalizeDirectoryName(Result);
 		Result.TrimCharInline('/', nullptr);
-		FString Final = FString(TEXT("/opfs/")) + FPaths::ConvertRelativePathToFull(Result).Replace(TEXT("../"), TEXT(""));
-		return Final;
+		return RootOf(FPaths::ConvertRelativePathToFull(Result).Replace(TEXT("../"), TEXT("")));
 	}
+
+	/** A stage-relative path under /stage when the page listed it (or a folder of it), else under /opfs */
+	FString RootOf(const FString& Relative) const
+	{
+		return (StagePaths.Contains(Relative) ? TEXT("/stage/") : TEXT("/opfs/")) + Relative;
+	}
+
+	/** Whether a normalized path is a listed stage file or folder, which the fetch backend serves read-only */
+	bool IsStagePath(const FString& Normalized) const
+	{
+		return Normalized.StartsWith(TEXT("/stage/"));
+	}
+
+	/**
+	 * Lists the page's stage files (Module.wasmManifest) under /stage with WasmFS's fetch backend: each file is fetched in
+	 * chunks on first read, through the page's service worker, which also folds the backend's "<dir>//<name>" URLs.
+	 */
+	void MountStage()
+	{
+		char* Listing = static_cast<char*>(MAIN_THREAD_EM_ASM_PTR({
+			const Paths = (Module.wasmManifest || []).map((Entry) => Entry.path);
+			return stringToNewUTF8([new URL(".", location.href).href.slice(0, -1), ...Paths].join("\n"));
+		}));
+		TArray<FString> Lines;
+		FString(UTF8_TO_TCHAR(Listing)).ParseIntoArrayLines(Lines);
+		free(Listing);
+		if (Lines.Num() < 2)
+		{
+			return;
+		}
+
+		backend_t Fetch = wasmfs_create_fetch_backend(TCHAR_TO_UTF8(*Lines[0]), 0);
+		int Err = wasmfs_create_directory("/stage", 0777, Fetch);
+		check(Err == 0);
+		int32 NumMounted = 0;
+		for (int32 Index = 1; Index < Lines.Num(); ++Index)
+		{
+			const FString Relative = Lines[Index].TrimChar(TEXT('/'));
+			const FString Path = TEXT("/stage/") + Relative;
+			for (int32 Slash = Relative.Find(TEXT("/")); Slash != INDEX_NONE;
+				Slash = Relative.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Slash + 1))
+			{
+				StagePaths.Add(Relative.Left(Slash));
+				mkdir(TCHAR_TO_UTF8(*(TEXT("/stage/") + Relative.Left(Slash))), 0777);
+			}
+			const int Fd = wasmfs_create_file(TCHAR_TO_UTF8(*Path), 0444, Fetch);
+			if (Fd >= 0)
+			{
+				close(Fd);
+				StagePaths.Add(Relative);
+				++NumMounted;
+			}
+			else
+			{
+				UE_LOGF(LogWasmPlatformFile, Warning, "Could not list stage file %ls (%d)", *Path, Fd);
+			}
+		}
+		UE_LOGF(LogWasmPlatformFile, Log, "Listed %d stage files from %ls", NumMounted, *Lines[0]);
+	}
+
+	/** Stage-relative paths of the listed files and their folders */
+	TSet<FString> StagePaths;
 
 public:
 	//~ For visibility of overloads we don't override
@@ -477,7 +490,7 @@ public:
 		}
 		else
 		{
-			printf("Failed to open read: %s\n", TCHAR_TO_UTF8(*fn));
+			UE_LOGF(LogWasmPlatformFile, Verbose, "Failed to open read: %ls", *fn);
 		}
 		return NULL;
 	}
@@ -502,13 +515,21 @@ public:
 			Flags |= O_WRONLY;
 		}
 
+		// The fetch backend cannot write: a listed stage file stays as the page serves it
+		const FString Normalized = NormalizeFilename(Filename);
+		if (IsStagePath(Normalized))
+		{
+			UE_LOGF(LogWasmPlatformFile, Warning, "Not writing %ls: it is a stage file, which is read-only", Filename);
+			return NULL;
+		}
+
 		// create directories if needed.
 		if (!CreateDirectoriesFromPath(Filename))
 		{
 			return NULL;
 		}
 
-		int32 Handle = open(TCHAR_TO_UTF8(*NormalizeFilename(Filename)), Flags, S_IRUSR | S_IWUSR);
+		int32 Handle = open(TCHAR_TO_UTF8(*Normalized), Flags, S_IRUSR | S_IWUSR);
 		if (Handle != -1)
 		{
 			FFileHandleWasm* FileHandleWasm = new FFileHandleWasm(Handle, Filename);
@@ -532,7 +553,13 @@ public:
 	}
 	virtual bool CreateDirectory(const TCHAR* Directory) override
 	{
-		return mkdir(TCHAR_TO_UTF8(*NormalizeFilename(Directory)), 0755) == 0;
+		const FString Normalized = NormalizeFilename(Directory);
+		if (mkdir(TCHAR_TO_UTF8(*Normalized), 0755) == 0)
+		{
+			return true;
+		}
+		// A folder the game writes may have parents only in the stage tree, so its OPFS parents are made first
+		return errno == ENOENT && CreateDirectoriesFromPath(Directory) && mkdir(TCHAR_TO_UTF8(*Normalized), 0755) == 0;
 	}
 
 	virtual bool DeleteDirectory(const TCHAR* Directory) override
@@ -581,7 +608,6 @@ public:
 	bool IterateDirectoryCommon(const TCHAR* Directory, const TFunctionRef<bool(const TCHAR*, bool)>& Visitor)
 	{
 		bool Result = false;
-#if ENABLE_NATIVE_READDIR
 		FString Normalized = NormalizeDirectory(Directory);
 		DIR* Handle = opendir(TCHAR_TO_UTF8(*Normalized));
 		if (Handle)
@@ -599,23 +625,8 @@ public:
 		}
 		else
 		{
-			printf("Unable to open dir: %s\n", TCHAR_TO_UTF8(*NormalizeDirectory(Directory)));
+			UE_LOGF(LogWasmPlatformFile, Verbose, "Unable to open dir: %ls", *Normalized);
 		}
-#else
-		// This is meant to be a temporary solution until we know why
-		// `opendir` above fails to retrieve the directory handle. 
-		// Until then we depend on the manifest file list cache to 
-		// "simulate" directory iteration. 
-		const FString NormalizedDirectory = NormalizeDirectory(Directory);
-		for (const FString& File : FileListCache)
-		{
-			if (File.Contains(NormalizedDirectory))
-			{
-				FString Entry = File.Mid(File.Find(NormalizedDirectory) + NormalizedDirectory.Len() + 1);
-				Result = Visitor(*Entry, false);
-			}
-		}
-#endif
 		return Result;
 	}
 
@@ -670,53 +681,4 @@ IPlatformFile& IPlatformFile::GetPlatformPhysical()
 {
 	static FWasmPlatformFile Singleton;
 	return Singleton;
-}
-
-FWasmPlatformFile* FWasmPlatformFile::Instance = nullptr;
-
-namespace Internal
-{
-	static TSharedPtr<FJsonObject> GetJsonObject(const FString& JsonStringBuffer)
-	{
-		TSharedPtr<FJsonObject> Result;
-		if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonStringBuffer), Result))
-		{
-			return Result;
-		}
-
-		return TSharedPtr<FJsonObject>();
-	}
-
-	static void ParseManifestFileJSON(FString InJSON)
-	{
-		TSharedPtr<FJsonObject> Json = GetJsonObject(InJSON);
-
-		const TArray<TSharedPtr<FJsonValue>> Files = Json->GetArrayField(TEXT("Files"));
-		TArray<FString> PathList = {};
-		for (const TSharedPtr<FJsonValue>& Val : Files)
-		{
-			FString Path = Val->AsObject()->GetStringField(TEXT("Path"));
-			PathList.Add(Path);
-		}
-
-		FWasmPlatformFile::GetInstance()->SetFileListCache(PathList);
-	}
-}
-
-extern "C"
-{
-	using namespace emscripten;
-
-	EMSCRIPTEN_KEEPALIVE void OnLoadFiles(std::string JsonStr)
-	{
-		using namespace Internal;
-
-		printf("OnLoadFiles(): Received File Manifest\n");
-		FString InJSONString = UTF8_TO_TCHAR(JsonStr.c_str());
-		ParseManifestFileJSON(InJSONString);
-	}
-}
-
-EMSCRIPTEN_BINDINGS(WasmPlatformFile) {
-	function("OnLoadFiles", &OnLoadFiles);
 }

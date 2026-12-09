@@ -1,144 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// The wasm frames appear in JavaScript's Error().stack, named only when the binary keeps its name section.
 
 #include "WasmPlatformStackWalk.h"
-#include "GenericPlatform/GenericPlatformStackWalk.h"
-#include <ctype.h>
-#include <stdlib.h>
+#include "CoreTypes.h"
 #include <emscripten/emscripten.h>
-#include <string.h>
 
-static char BacktraceLog[4096];
-
-static void ParseError(FProgramCounterSymbolInfo& out_SymbolInfo)
+void FWasmPlatformStackWalk::StackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, void* Context)
 {
-	///Fail with some defaults
-	out_SymbolInfo.LineNumber = 0;
-	strcpy(out_SymbolInfo.Filename,"???");
-	strcpy(out_SymbolInfo.FunctionName,"???");
+	if (HumanReadableString == nullptr || HumanReadableStringSize == 0)
+	{
+		return;
+	}
+	HumanReadableString[0] = 0;
+	const int Flags = EM_LOG_JS_STACK | EM_LOG_NO_PATHS;
+	if (emscripten_get_callstack(Flags, nullptr, 0) <= 0)
+	{
+		return;
+	}
+	const int MaxLen = static_cast<int>(HumanReadableStringSize > 0x7fffffff ? 0x7fffffff : HumanReadableStringSize);
+	emscripten_get_callstack(Flags, HumanReadableString, MaxLen);
+	HumanReadableString[HumanReadableStringSize - 1] = 0;
 }
 
-void FWasmPlatformStackWalk::ProgramCounterToSymbolInfo(uint64 ProgramCounter,FProgramCounterSymbolInfo& out_SymbolInfo)
+void FWasmPlatformStackWalk::StackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, const void* ProgramCounter, void* Context)
 {
-	char* TP = (char*)ProgramCounter;
-	// No module name, SymbolDisplacement, OffsetInModule or PC support
-	out_SymbolInfo.ModuleName[0] = 0;
-	out_SymbolInfo.SymbolDisplacement = 0;
-	out_SymbolInfo.OffsetInModule = 0;
-	out_SymbolInfo.ProgramCounter = 0;
-	for (int Index = 0; Index < FProgramCounterSymbolInfo::MAX_NAME_LENGTH && out_SymbolInfo.FunctionName[Index] != 0; ++Index)
-	{
-		out_SymbolInfo.FunctionName[Index] = 0;
-	}
-	for(int Index = 0; Index < FProgramCounterSymbolInfo::MAX_NAME_LENGTH && out_SymbolInfo.Filename[Index] != 0; ++Index)
-	{
-		out_SymbolInfo.Filename[Index] = 0;
-	}
-	// Parse string to get this info out...*sad face* format is "   at  $FunctionName($FunctionParameters) ($Filepath:$LineNumber:$Column)"
-	char* Ptr = strstr(TP, "at");
-	if (!Ptr)
-	{
-		return ParseError(out_SymbolInfo);
-	}
-	//skip at and any whitespace.
-	Ptr+=2;
-	while (isspace(*Ptr))
-	{
-		if (*Ptr == 0)
-		{
-			return ParseError(out_SymbolInfo);
-		}
-		++Ptr;
-	}
-	//Now assume that any non-whitespace is function symbol name, this may include a mangled js name
-	int32 Out=0;
-	bool ParameterParse=false;
-	while ((!isspace(*Ptr) || ParameterParse))
-	{
-		if(*Ptr == 0 || Out >= FProgramCounterSymbolInfo::MAX_NAME_LENGTH)
-		{
-			return ParseError(out_SymbolInfo);
-		}
-		if (*Ptr == '(')
-		{
-			ParameterParse = true;
-		}
-		if(*Ptr == ')')
-		{
-			ParameterParse = false;
-		}
-		out_SymbolInfo.FunctionName[Out++] = *Ptr;
-		++Ptr;
-	}
-	//skip whitespace
-	while(isspace(*Ptr))
-	{
-		if(*Ptr == 0)
-		{
-			return ParseError(out_SymbolInfo);
-		}
-		++Ptr;
-	}
-	// filename is surrounded by ()
-	char* Colon1 = nullptr;
-	char* Colon2 = nullptr;
-	Out=0;
-	while(*Ptr != '\n' && *Ptr != '\r')
-	{
-		if(*Ptr == 0 || Out >= FProgramCounterSymbolInfo::MAX_NAME_LENGTH)
-		{
-			return ParseError(out_SymbolInfo);
-		}
-		if (*Ptr == '(' || *Ptr == ')')
-		{
-			++Ptr;
-			continue;
-		}
-		if (*Ptr == ':')
-		{// It's possible for the file path to contain : characters (e.g. http://) we only care about the last two.
-			Colon1 = Colon2;
-			Colon2 = out_SymbolInfo.Filename+Out;
-		}
-		out_SymbolInfo.Filename[Out++] = *Ptr;
-		++Ptr;
-	}
-	if (Colon1 && Colon2)
-	{
-		*Colon2 = 0;
-		out_SymbolInfo.LineNumber = atoi(Colon1+1);
-		*Colon1 = 0;
-	}
-}
-
-uint32 FWasmPlatformStackWalk::CaptureStackBackTrace(uint64* BackTrace,uint32 MaxDepth,void* Context)
-{
-	return 0;
-	if (MaxDepth < 1)
-	{
-		return 0;
-	}
-
-	--MaxDepth;
-	emscripten_get_callstack(EM_LOG_C_STACK, BacktraceLog, sizeof(BacktraceLog));
-
-	int32 SP = 0;
-	for (char* P = strchr(BacktraceLog, '\n'); P != nullptr && SP < MaxDepth; P = strchr(P+1, '\n'))
-	{
-		BackTrace[SP++] = (uint64)(P+1);
-	}
-
-	BackTrace[SP] = 0;
-	return SP;
-}
-
-int32 FWasmPlatformStackWalk::GetStackBackTraceString(char* OutputString, int32 MaxLen)
-{
-	return 0;
-
-	auto l = emscripten_get_callstack(EM_LOG_C_STACK, OutputString, MaxLen);
-	char* p = OutputString;
-	while (*p && l) {
-		if (*p == '\n') *p = ' ';
-		p++;
-	}
-	return l;
+	StackWalkAndDump(HumanReadableString, HumanReadableStringSize, 0, Context);
 }

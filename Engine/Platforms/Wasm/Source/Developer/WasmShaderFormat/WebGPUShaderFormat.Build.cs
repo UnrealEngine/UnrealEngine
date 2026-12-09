@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 [SupportedPlatforms(UnrealPlatformClass.Desktop)]
@@ -18,9 +19,8 @@ public class WebGPUShaderFormat : ModuleRules
 		SDKVersionRelevantPlatforms.Add(UnrealTargetPlatform.Wasm);
 
 		PrivateIncludePathModuleNames.Add("TargetPlatform");
-
-		// Do not link the module (as that would require the vulkan dll), only the include paths
-		PublicIncludePathModuleNames.Add("WebGPURHI");
+		// WebShaderCode.h only
+		PrivateIncludePathModuleNames.Add("WebRHI");
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
@@ -29,26 +29,36 @@ public class WebGPUShaderFormat : ModuleRules
 				"ShaderBuild",
 				"ShaderCompilerCommon",
 				"ShaderPreprocessor",
-				"RHI", // @todo platplug: This would not be needed if we could move FDataDriveShaderPlatformInfo (and ERHIFeatureLevel) into RenderCore or maybe its own module?
-			}
-			);
+				"RHI",
+			});
 
-		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux)
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "ShaderConductorBinaries", "SPIRVReflect");
+
+		string TintRoot = Path.Combine(EngineDirectory, "Platforms", "Wasm", "Source", "ThirdParty", "Tint", "chromium-8059");
+		string TintLibrary = null;
+		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64)
 		{
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "ShaderConductorBinaries", "SPIRVReflect");
+			TintLibrary = Path.Combine(TintRoot, "lib", "Win64", "x64", "Release", "ue_tint.lib");
+			PrivateDefinitions.Add("UETINT_STATIC=1");
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			TintLibrary = Path.Combine(TintRoot, "lib", "Mac", "arm64", "Release", "libue_tint.a");
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			TintLibrary = Path.Combine(TintRoot, "lib", "Linux", "x86_64", "Release", "libue_tint.a");
 		}
 
-		if (Target.Platform != UnrealTargetPlatform.Win64 &&
-			Target.Platform != UnrealTargetPlatform.Android &&
-			!Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) &&
-			Target.Platform != UnrealTargetPlatform.Mac)
+		PrivateIncludePaths.Add(Path.Combine(TintRoot, "include"));
+		PrivateDefinitions.Add("WITH_UE_TINT=" + (TintLibrary != null ? "1" : "0"));
+		if (TintLibrary != null)
+		{
+			PublicAdditionalLibraries.Add(TintLibrary);
+		}
+		else
 		{
 			PrecompileForTargets = PrecompileTargetsType.None;
 		}
-
-		// Needed for SpirVShaderCompiler.inl
-		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("VulkanShaderFormat"), "Private"));
-
-//		AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
 	}
 }

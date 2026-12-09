@@ -32,6 +32,8 @@ struct CORE_API FWasmPlatformProcess : public FGenericPlatformProcess
 	static const TCHAR* BaseDir();
 	static void Sleep(float Seconds);
 	static void SleepNoStats(float Seconds);
+	/** WebAssembly has no pause or yield instruction, so spin-waits just count down */
+	static void YieldCycles(uint64 Cycles);
 	[[noreturn]] static void SleepInfinite();
 	static class FEvent* CreateSynchEvent(bool bIsManualReset = 0);
 	static class FRunnableThread* CreateRunnableThread();

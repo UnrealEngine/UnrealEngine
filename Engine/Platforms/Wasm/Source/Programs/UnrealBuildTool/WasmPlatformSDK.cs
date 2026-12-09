@@ -2,225 +2,158 @@
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using System.Diagnostics;
-using System.Text;
-using System.Text.RegularExpressions;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
-	internal partial class WasmPlatformSDK : UEBuildPlatformSDK
+	/// <summary>
+	/// The Emscripten SDK. The emsdk root is WASM_EMSDK_ROOT, else EMSDK; the installed version is
+	/// upstream/emscripten/emscripten-version.txt, and the valid range is Config/Wasm_SDK.json.
+	/// </summary>
+	internal class WasmPlatformSDK : UEBuildPlatformSDK
 	{
 		public WasmPlatformSDK(ILogger logger)
 			: base(logger)
 		{
 		}
 
-		public static string? GetEMSDKRoot() => WasmSDKInfo.SDKBasePath;
+		static string ExeSuffix => OperatingSystem.IsWindows() ? ".exe" : "";
 
-		public static string GetClangPath() => WasmSDKInfo.ClangPath;
-
-		public static string GetArPath() => WasmSDKInfo.ArchiverPath;
-		
-		public static string? GetEmscriptenLocation()
+		/// <summary>
+		/// The emsdk folder (holds upstream/, node/, python/ and .emscripten)
+		/// </summary>
+		public static DirectoryReference GetEmsdkRoot()
 		{
-			string? emsdkPath = GetEMSDKRoot();
-			if (emsdkPath != null)
+			string? root = Environment.GetEnvironmentVariable("WASM_EMSDK_ROOT");
+			if (String.IsNullOrWhiteSpace(root))
 			{
-				return Path.Combine(emsdkPath, "upstream", "emscripten");
+				root = Environment.GetEnvironmentVariable("EMSDK");
 			}
-
-			return null;
+			return String.IsNullOrWhiteSpace(root)
+				? DirectoryReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "NoEmsdk")
+				: new DirectoryReference(root.Trim().Trim('"'));
 		}
 
-		protected override string? GetInstalledSDKVersion()
+		public static DirectoryReference GetEmscriptenDir() => DirectoryReference.Combine(GetEmsdkRoot(), "upstream", "emscripten");
+
+		public static DirectoryReference GetLlvmBinDir() => DirectoryReference.Combine(GetEmsdkRoot(), "upstream", "bin");
+
+		/// <summary>
+		/// em++, as an executable launcher (emscripten 4.0.15 and later) or a batch file
+		/// </summary>
+		public static FileReference GetEmxx()
 		{
-			string? emscripten = GetEmscriptenLocation();
-			if (emscripten == null)
+			FileReference exe = FileReference.Combine(GetEmscriptenDir(), "em++" + ExeSuffix);
+			return FileReference.Exists(exe) ? exe : FileReference.Combine(GetEmscriptenDir(), "em++.bat");
+		}
+
+		/// <summary>
+		/// embuilder, as an executable launcher, a shell script or a batch file
+		/// </summary>
+		public static FileReference GetEmbuilder()
+		{
+			FileReference exe = FileReference.Combine(GetEmscriptenDir(), "embuilder" + ExeSuffix);
+			return FileReference.Exists(exe) ? exe : FileReference.Combine(GetEmscriptenDir(), "embuilder.bat");
+		}
+
+		/// <summary>
+		/// How to get the emsdk, for errors when it is missing
+		/// </summary>
+		public static string GetInstallHint()
+		{
+			string version = UEBuildPlatformSDK.GetSDKForPlatform(UnrealTargetPlatform.Wasm.ToString())?.GetMainVersion() ?? "(Wasm_SDK.json MainVersion)";
+			return $"Wasm needs emscripten {version}. Run 'emsdk install {version}' and 'emsdk activate {version}', then set EMSDK or WASM_EMSDK_ROOT to that emsdk folder. Looked at: {GetEmsdkRoot()}";
+		}
+
+		/// <summary>
+		/// The first subfolder of emsdk/node or emsdk/python (the emsdk installs one version of each)
+		/// </summary>
+		public static DirectoryReference? GetBundledToolDir(string kind)
+		{
+			DirectoryReference parent = DirectoryReference.Combine(GetEmsdkRoot(), kind);
+			return DirectoryReference.Exists(parent) ? DirectoryReference.EnumerateDirectories(parent).FirstOrDefault() : null;
+		}
+
+		/// <summary>
+		/// The emsdk's own Python
+		/// </summary>
+		public static FileReference? GetPythonExe()
+		{
+			DirectoryReference? bundled = GetBundledToolDir("python");
+			if (bundled == null)
 			{
 				return null;
 			}
+			FileReference bundledExe = FileReference.Combine(bundled, "bin", "python3");
+			return FileReference.Exists(bundledExe) ? bundledExe : FileReference.Combine(bundled, OperatingSystem.IsWindows() ? "python.exe" : "python");
+		}
 
-			return WasmSDKInfo.SDKVersion;
+		/// <summary>
+		/// The emsdk's own Node
+		/// </summary>
+		public static FileReference? GetNodeExe()
+		{
+			DirectoryReference? node = GetBundledToolDir("node");
+			if (node == null)
+			{
+				return null;
+			}
+			FileReference nodeExe = FileReference.Combine(node, "bin", "node" + ExeSuffix);
+			return FileReference.Exists(nodeExe) ? nodeExe : FileReference.Combine(node, "node" + ExeSuffix);
 		}
 
 		public static List<string> GetSystemIncludePaths() =>
 		[
-			WasmSDKInfo.SystemIncludePath.FullName
+			DirectoryReference.Combine(GetEmscriptenDir(), "cache", "sysroot", "include").FullName
 		];
+
+		protected override string? GetInstalledSDKVersion()
+		{
+			FileReference versionFile = FileReference.Combine(GetEmscriptenDir(), "emscripten-version.txt");
+			return FileReference.Exists(versionFile) ? FileReference.ReadAllText(versionFile).Trim().Trim('"') : null;
+		}
 
 		/// <inheritdoc/>
 		public override bool TryConvertVersionToInt(string? stringValue, out ulong outValue, string? hint = null)
 		{
 			outValue = 0;
-
-			if (String.IsNullOrEmpty(stringValue))
+			if (String.IsNullOrWhiteSpace(stringValue))
 			{
 				return false;
 			}
-
-			Match result = Regex.Match(stringValue, @"^(\d+).(\d+).(\d+)");
-
-			if (result.Success)
+			string[] parts = stringValue.Trim().Trim('"').Split('.');
+			if (parts.Length < 3)
 			{
-				outValue |= UInt64.Parse(result.Groups[1].Value) << (32 + 16);
-				outValue |= UInt64.Parse(result.Groups[2].Value) << (32 + 8);
-				outValue |= UInt64.Parse(result.Groups[3].Value) << (32 + 0);
-				return true;
+				return false;
 			}
-
-			return false;
-		}
-
-		protected override bool PlatformSupportsAutoSDKs()
-		{
+			ulong value = 0;
+			foreach (string part in parts.Take(3))
+			{
+				if (!UInt64.TryParse(part, out ulong number))
+				{
+					return false;
+				}
+				value = value * 100 + number;
+			}
+			outValue = value;
 			return true;
 		}
-	}
 
-	/// <summary>
-	/// 
-	/// </summary>
-	public static class WasmSDKInfo
-	{
-		/// <summary>
-		/// Base WASM SDK path
-		/// </summary>
-		public static string SDKBasePath 
+		protected override bool PlatformSupportsAutoSDKs() => false;
+
+		protected override SDKStatus HasRequiredManualSDKInternal()
 		{
-			get
+			string? version = GetInstalledSDKVersion();
+			GetValidVersionRange(out string? minVersion, out string? maxVersion);
+			bool inRange = TryConvertVersionToInt(version, out ulong installed)
+				&& (minVersion == null || (TryConvertVersionToInt(minVersion, out ulong min) && installed >= min))
+				&& (maxVersion == null || (TryConvertVersionToInt(maxVersion, out ulong max) && installed <= max));
+			if (!FileReference.Exists(GetEmxx()) || !inRange)
 			{
-				string emsdkPath = GetEnvVar("EMSDK");
-				try
-				{
-					
-					if (String.IsNullOrEmpty(emsdkPath))
-					{
-						// look bashrc or zshrc for a reference to the envvar
-						if (!OperatingSystem.IsWindows())
-						{
-							emsdkPath = Utils.RunLocalProcessAndReturnStdOut("/bin/sh", "-c \"sed -nr 's/^.* (.*)\\/emsdk_env.sh/\\1/p' ~/.zshrc\"");
-							if (emsdkPath.Length == 0)
-							{
-								emsdkPath = Utils.RunLocalProcessAndReturnStdOut("/bin/sh", "-c \"sed -nr 's/^.* (.*)\\/emsdk_env.sh/\\1/p' ~/.bashrc\"");
-							}
-						}
-					}
-
-					if (!String.IsNullOrEmpty(emsdkPath))
-					{
-						emsdkPath = emsdkPath.Replace("\"", "", StringComparison.Ordinal);
-					}
-				}
-				catch 
-				{
-					emsdkPath = String.Empty;
-				}
-
-				return emsdkPath;
+				Logger.LogDebug("{Hint} (installed version: {Version})", GetInstallHint(), version ?? "none");
+				return SDKStatus.Invalid;
 			}
+			return SDKStatus.Valid;
 		}
-
-		/// <summary>
-		/// Path to NodeJS binary in EMSDK
-		/// </summary>
-		public static string Node => GetEnvVar("EMSDK_NODE");
-
-		/// <summary>
-		/// Path to Python Binary in EMSDK
-		/// </summary>
-		public static string Python => GetEnvVar("EMSDK_PYTHON");
-
-		/// <summary>
-		/// Get Version of Python with this SDK
-		/// </summary>
-		public static readonly string? PythonVersion = GetVersion(Python);
-
-		/// <summary>
-		/// Get Version of NodeJS with this SDK
-		/// </summary>
-		public static readonly string? NodeVersion = GetVersion(Node);
-
-		/// <summary>
-		/// Path to clang in this SDK
-		/// </summary>
-		public static string ClangPath => Path.Combine(SDKBasePath, $"upstream/emscripten/emcc{ScriptExt}");
-
-		/// <summary>
-		/// Path to LLVM Archiver in this SDK
-		/// </summary>
-		public static string ArchiverPath => Path.Combine(SDKBasePath, $"upstream/emscripten/emar{ScriptExt}");
-
-		/// <summary>
-		/// List of SDK system include paths
-		/// </summary>
-		public static FileReference SystemIncludePath => FileReference.Combine(new DirectoryReference(SDKBasePath), "upstream/emscripten/system/include");
-
-		/// <summary>
-		/// EMSDK Version
-		/// </summary>
-		public static string? SDKVersion
-		{
-			get
-			{
-				string? versionString = GetVersion(ClangPath);
-				if(!String.IsNullOrEmpty(versionString))
-				{
-					Match match = Regex.Match(versionString, @"emcc \(.*?\) (.*?) \(.*?\)");
-					if (match.Success)
-					{
-						return match.Groups[1].Value;
-					}
-				}
-
-				return versionString; // Will contain the whole version string
-			}
-		}
-
-		private static string? GetVersion(string appPath, string versionArg = "--version", int successExitCode = 0)
-		{
-			try
-			{
-				ProcessStartInfo versionCheckProcess = new();
-				versionCheckProcess.FileName = appPath;
-				versionCheckProcess.Arguments = versionArg;
-				versionCheckProcess.UseShellExecute = false;
-				versionCheckProcess.RedirectStandardOutput = true;
-				versionCheckProcess.CreateNoWindow = true; 
-
-				using (Process? checkProcess = Process.Start(versionCheckProcess))
-				{
-					if(checkProcess == null)
-					{
-						throw new BuildException($"Unable to start process('{appPath}') for version check");
-					}
-
-					StringBuilder output = new();
-					checkProcess.OutputDataReceived += (sender, args) => output.AppendLine(args.Data);
-					checkProcess.BeginOutputReadLine();
-					checkProcess.WaitForExit();
-
-					if (checkProcess.ExitCode == successExitCode)
-					{
-						return output.ToString().Trim();
-					}
-					else
-					{
-						throw new BuildException($"Process exited with code {checkProcess.ExitCode}");
-					}
-				}
-			}
-			catch
-			{
-				return null;
-			}
-		}
-
-		private static string GetEnvVar(string key)
-		{
-			string? value = Environment.GetEnvironmentVariable(key);
-			return value == null ? String.Empty : value;
-		}
-
-		private static string ScriptExt => OperatingSystem.IsWindows() ? ".bat" : "";
 	}
 }

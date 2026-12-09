@@ -1,83 +1,41 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-PlatformCommon.ush:  12345678
-=============================================================================*/
+// Common shader code for SF_WEBGPU_MOBILE (HLSL -> DXC SPIR-V -> Tint WGSL), included by Platform.ush
+// through OVERRIDE_PLATFORMCOMMON_USH, which the shader format defines.
 
 #pragma once
 
-#pragma message("UESHADERMETADATA_VERSION D8B101E5-A275-4EF5-9E68-C14B74DC06C7")
+#pragma message("UESHADERMETADATA_VERSION 66465D96-6A2E-4D7A-84E7-6495F843C9F6")
 
-#define BRINGUP_HACKS 1
+#define COMPILER_SUPPORTS_UINT64_IMAGE_ATOMICS 0
+#define COMPILER_SUPPORTS_WAVE_SIZE 0
 
+// WebGPU has no A8 format: A8 textures are R8, so their value is in .r
 #define A8_SAMPLE_MASK .r
 
+// DXC writes the format as the SPIR-V image format, which Tint keeps as the WGSL texel format
+#define UE_UAV_FORMAT(Format) [[vk::image_format(#Format)]]
+// The shader format makes the typed buffer's module for this format; views of other formats get modules of their own
+#define UE_BUFFER_FORMAT(Format) [[vk::image_format(#Format)]]
 
-// this is in C++ but it keeps coming out as 1??
-#define COMPILER_SUPPORTS_DUAL_SOURCE_BLENDING_SLOT_DECORATION 0
+// The shader format takes the marked texture's name, removes the marker, and binds the texture as unfilterable-float with
+// non-filtering samplers paired with it
+#define UE_UNFILTERABLE_SRV UE_UNFILTERABLE_SRV_HINT
 
-// some noops to get stuff compiling - all hacks
-#define isinf(x) false
-#define isnan(x) false
-#define WaveActiveSum(x) 0
-#define WaveIsFirstLane() false
-#define WaveGetLaneCount() 0
-#define WaveReadLaneFirst(...) 0
-
-#define UE_NAN 0
-#ifdef POSITIVE_INFINITY
-#define POSITIVE_INFINITY 0
-#else
-#define POSITIVE_INFINITY 0
-#endif 
-
-#ifdef NEGATIVE_INFINITY
-#define NEGATIVE_INFINITY 0
-#else
-#define NEGATIVE_INFINITY 0
-#endif
-
-#if IS_PIXEL_SHADER
-#define RWBuffer RWStructuredBuffer
-#define Buffer StructuredBuffer
-#define StructuredBuffer RWStructuredBuffer
-#elif IS_VERTEX_SHADER
-//#define RWBuffer RWStructuredBuffer
-#define Buffer Texture1D
-#define StructuredBuffer Texture1D
-#else
-#define RWBuffer RWStructuredBuffer
-#define Buffer RWStructuredBuffer
-#define StructuredBuffer RWStructuredBuffer
-#endif
-
-#ifndef SV_RenderTargetArrayIndex
-#define SV_RenderTargetArrayIndex WGSLATTR0
-#endif
-
-
-#define noperspective
-#define GroupMemoryBarrier GroupMemoryBarrierWithGroupSync
-
-#define InterlockedAdd(...)
-#define InterlockedCompareExchange(x,y,z,w)
-#define COMPILER_SUPPORTS_WAVE_VOTE 0
-
-// tint? error with the level parameter to this, so hack it away
-#define GatherRed(x,y,...) GatherRed(x,y)
-
-
-#if BRINGUP_HACKS
-void GroupMemoryBarrierWithGroupSyncWorkaround()
-{
-}
-#define ENABLE_GROUP_BARRIERS 0
-#define GroupMemoryBarrierWithGroupSync GroupMemoryBarrierWithGroupSyncWorkaround
-#else
-#define ENABLE_GROUP_BARRIERS 1
-#define EARLYDEPTHSTENCIL
-#endif
-
-#define SWITCH_FALLTHROUGH_DISALLOWED 1
-
-
+// WGSL has no NaN or infinity tests and Tint rejects OpIsNan and OpIsInf: test the bits. Overloads, so integer and
+// min-precision arguments convert to float first as they do for the intrinsics (16-bit types are not enabled).
+bool  WebGPUIsNan(float X)  { return (asuint(X) & 0x7fffffffu) > 0x7f800000u; }
+bool2 WebGPUIsNan(float2 X) { return (asuint(X) & 0x7fffffffu) > 0x7f800000u; }
+bool3 WebGPUIsNan(float3 X) { return (asuint(X) & 0x7fffffffu) > 0x7f800000u; }
+bool4 WebGPUIsNan(float4 X) { return (asuint(X) & 0x7fffffffu) > 0x7f800000u; }
+bool  WebGPUIsInf(float X)  { return (asuint(X) & 0x7fffffffu) == 0x7f800000u; }
+bool2 WebGPUIsInf(float2 X) { return (asuint(X) & 0x7fffffffu) == 0x7f800000u; }
+bool3 WebGPUIsInf(float3 X) { return (asuint(X) & 0x7fffffffu) == 0x7f800000u; }
+bool4 WebGPUIsInf(float4 X) { return (asuint(X) & 0x7fffffffu) == 0x7f800000u; }
+bool  WebGPUIsFinite(float X)  { return (asuint(X) & 0x7f800000u) != 0x7f800000u; }
+bool2 WebGPUIsFinite(float2 X) { return (asuint(X) & 0x7f800000u) != 0x7f800000u; }
+bool3 WebGPUIsFinite(float3 X) { return (asuint(X) & 0x7f800000u) != 0x7f800000u; }
+bool4 WebGPUIsFinite(float4 X) { return (asuint(X) & 0x7f800000u) != 0x7f800000u; }
+#define isnan(x) WebGPUIsNan(x)
+#define isinf(x) WebGPUIsInf(x)
+#define isfinite(x) WebGPUIsFinite(x)

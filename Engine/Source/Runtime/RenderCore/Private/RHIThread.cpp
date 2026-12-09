@@ -2,6 +2,7 @@
 
 #include "RHIThread.h"
 #include "CoreGlobals.h"
+#include "DynamicRHI.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformAffinity.h"
 #include "HAL/Runnable.h"
@@ -112,14 +113,25 @@ public:
 };
 
 static FRHIThread* GRHIThread = nullptr;
+static bool GRHIThreadIsExternal = false;
 
 void StartRHIThread()
 {
-	GRHIThread = new FRHIThread();
+	GRHIThreadIsExternal = GDynamicRHI->RHIStartExternalRHIThread();
+	if (!GRHIThreadIsExternal)
+	{
+		GRHIThread = new FRHIThread();
+	}
 }
 
 void StopRHIThread()
 {
+	if (GRHIThreadIsExternal)
+	{
+		GDynamicRHI->RHIStopExternalRHIThread();
+		GRHIThreadIsExternal = false;
+		return;
+	}
 	delete GRHIThread;
 	GRHIThread = nullptr;
 }

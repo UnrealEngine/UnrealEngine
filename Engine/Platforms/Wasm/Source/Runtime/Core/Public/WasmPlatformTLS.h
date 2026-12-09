@@ -2,45 +2,21 @@
 
 
 #pragma once
-#include "Containers/Array.h"
 #include "GenericPlatform/GenericPlatformTLS.h"
 
-#ifdef __EMSCRIPTEN_PTHREADS__
 #include <pthread.h>
-#endif
 
 /**
  * Wasm implementation of the TLS OS functions
  */
 struct CORE_API FWasmTLS : public FGenericPlatformTLS
 {
-#ifndef __EMSCRIPTEN_PTHREADS__
-	/**
-	 * In singlethreaded Emscripten builds, returns a
-	 * regular array to serve as an emulated TLS storage
-	 * (Emscripten does support the pthread API even in
-	 * singlethreaded builds, so the same set/getspecific
-	 * code below could be used there, but it's faster
-	 * to use this this approach and reduces code size
-	 * a tiny bit.
-	 */
-	static TArray<void*>& GetFakeTLSArray()
-	{
-		static TArray<void*> TLS;
-		return TLS;
-	}
-#endif
-
 	/**
 	 * Returns the currently executing thread's id
 	 */
 	static inline uint32 GetCurrentThreadId(void)
 	{
-#ifdef __EMSCRIPTEN_PTHREADS__
 		return (uint32)pthread_self();
-#else
-		return 0;
-#endif
 	}
 
 	/**
@@ -48,7 +24,6 @@ struct CORE_API FWasmTLS : public FGenericPlatformTLS
 	 */
 	static inline uint32 AllocTlsSlot(void)
 	{
-#ifdef __EMSCRIPTEN_PTHREADS__
 		// allocate a per-thread mem slot
 		pthread_key_t Key = 0;
 		if (pthread_key_create(&Key, NULL) != 0)
@@ -56,9 +31,6 @@ struct CORE_API FWasmTLS : public FGenericPlatformTLS
 			Key = 0xFFFFFFFF;  // matches the Windows TlsAlloc() retval //@todo android: should probably check for this below, or assert out instead
 		}
 		return Key;
-#else
-		return GetFakeTLSArray().Add(0);
-#endif
 	}
 
 	/**
@@ -69,11 +41,7 @@ struct CORE_API FWasmTLS : public FGenericPlatformTLS
 	 */
 static inline void SetTlsValue(uint32 SlotIndex,void* Value)
 	{
-#ifdef __EMSCRIPTEN_PTHREADS__
 		pthread_setspecific((pthread_key_t)SlotIndex, Value);
-#else
-		GetFakeTLSArray()[SlotIndex] = Value;
-#endif
 	}
 
 	/**
@@ -83,11 +51,7 @@ static inline void SetTlsValue(uint32 SlotIndex,void* Value)
 	 */
 	static inline void* GetTlsValue(uint32 SlotIndex)
 	{
-#ifdef __EMSCRIPTEN_PTHREADS__
 		return pthread_getspecific((pthread_key_t)SlotIndex);
-#else
-		return GetFakeTLSArray()[SlotIndex];
-#endif
 	}
 
 	/**
@@ -97,12 +61,7 @@ static inline void SetTlsValue(uint32 SlotIndex,void* Value)
 	 */
 	static inline void FreeTlsSlot(uint32 SlotIndex)
 	{
-#ifdef __EMSCRIPTEN_PTHREADS__
 		pthread_key_delete((pthread_key_t)SlotIndex);
-#else
-		// nothing to do, just grow the array forever
-		// @todo if this done a lot, we can make a TMap
-#endif
 	}
 
 protected:

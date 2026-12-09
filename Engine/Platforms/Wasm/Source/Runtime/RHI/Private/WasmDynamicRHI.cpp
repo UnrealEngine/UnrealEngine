@@ -1,16 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHI.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
 
 FDynamicRHI* PlatformCreateDynamicRHI()
 {
-	FDynamicRHI* DynamicRHI = nullptr;
-
-	// Load the dynamic RHI module.
-	IDynamicRHIModule* DynamicRHIModule = &FModuleManager::LoadModuleChecked<IDynamicRHIModule>(TEXT("WebGPURHI"));
-
-	// Create the dynamic RHI.
-	DynamicRHI = DynamicRHIModule->CreateRHI();
-	return DynamicRHI;
+	IDynamicRHIModule& DynamicRHIModule = FModuleManager::LoadModuleChecked<IDynamicRHIModule>(TEXT("WebRHI"));
+	return DynamicRHIModule.CreateRHI();
 }

@@ -1150,6 +1150,34 @@ inline FRDGBufferRef CreateStructuredUploadBuffer(
 	return Buffer;
 }
 
+/** Read-only counterpart of CreateStructuredBuffer; empty data falls back to one default element. */
+template <typename ElementType>
+inline FRDGBufferRef CreateStructuredUploadBuffer(
+	FRDGBuilder& GraphBuilder,
+	const TCHAR* Name,
+	TConstArrayView<ElementType> InitialData,
+	ERDGInitialDataFlags InitialDataFlags = ERDGInitialDataFlags::None)
+{
+	static const ElementType DummyElement = ElementType();
+	if (InitialData.Num() == 0)
+	{
+		InitialData = MakeConstArrayView(&DummyElement, 1);
+		InitialDataFlags = ERDGInitialDataFlags::NoCopy;
+	}
+	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredUploadDesc(sizeof(ElementType), InitialData.Num()), Name);
+	GraphBuilder.QueueBufferUpload(Buffer, InitialData, InitialDataFlags);
+	return Buffer;
+}
+
+/** Read-only counterpart of the callback CreateStructuredBuffer. */
+RENDERCORE_API FRDGBufferRef CreateStructuredUploadBuffer(
+	FRDGBuilder& GraphBuilder,
+	const TCHAR* Name,
+	uint32 BytesPerElement,
+	FRDGBufferNumElementsCallback&& NumElementsCallback,
+	FRDGBufferInitialDataCallback&& InitialDataCallback,
+	FRDGBufferInitialDataSizeCallback&& InitialDataSizeCallback);
+
 /**
  * Helper to create a byte address upload buffer with initial data from a TArray.
  * NOTE: does not provide a 1-size fallback for empty initial data.

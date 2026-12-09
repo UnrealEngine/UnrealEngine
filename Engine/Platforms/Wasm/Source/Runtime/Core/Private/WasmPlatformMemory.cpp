@@ -7,10 +7,14 @@
 #include "WasmPlatformMemory.h"
 #include "HAL/MallocBinned.h"
 #include "HAL/MallocAnsi.h"
+#include "HAL/MallocMimalloc.h"
 #include "Misc/CoreStats.h"
 #include "CoreGlobals.h"
 
 #include "emscripten/console.h"
+#include <emscripten/heap.h>
+#include <malloc.h>
+#include <atomic>
 
 void FWasmPlatformMemory::Init()
 {
@@ -46,15 +50,37 @@ const FPlatformMemoryConstants& FWasmPlatformMemory::GetConstants()
 
 FPlatformMemoryStats FWasmPlatformMemory::GetStats()
 {
-	// @todo
+	// The wasm heap is the process memory: in use is what the allocator has handed out, the rest of the heap is reserved
+	static std::atomic<uint64> PeakUsed = 0;
+	const struct mallinfo Info = mallinfo();
+	const uint64 HeapSize = uint64(emscripten_get_heap_size());
+	const uint64 Used = uint64(Info.uordblks);
+	uint64 Peak = PeakUsed.load(std::memory_order_relaxed);
+	while (Used > Peak && !PeakUsed.compare_exchange_weak(Peak, Used, std::memory_order_relaxed))
+	{
+	}
+
 	FPlatformMemoryStats MemoryStats;
+	MemoryStats.TotalPhysical = GetConstants().TotalPhysical;
+	MemoryStats.TotalVirtual = MemoryStats.TotalPhysical;
+	MemoryStats.UsedPhysical = Used;
+	MemoryStats.PeakUsedPhysical = FMath::Max(Used, Peak);
+	MemoryStats.UsedVirtual = HeapSize;
+	MemoryStats.PeakUsedVirtual = HeapSize;
+	MemoryStats.AvailablePhysical = MemoryStats.TotalPhysical > Used ? MemoryStats.TotalPhysical - Used : 0;
+	MemoryStats.AvailableVirtual = MemoryStats.TotalVirtual > HeapSize ? MemoryStats.TotalVirtual - HeapSize : 0;
 	return MemoryStats;
 }
 
 
 FMalloc* FWasmPlatformMemory::BaseAllocator()
 {
+#if MIMALLOC_ENABLED
+	// Per-thread heaps: the C allocator's one global lock serialized every engine thread
+	return new FMallocMimalloc();
+#else
 	return new FMallocAnsi();
+#endif
 }
 
 void* FWasmPlatformMemory::BinnedAllocFromOS( SIZE_T Size )
@@ -82,40 +108,25 @@ size_t FWasmPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment()
 
 FWasmPlatformMemory::FPlatformVirtualMemoryBlock FWasmPlatformMemory::FPlatformVirtualMemoryBlock::AllocateVirtual(size_t InSize, size_t InAlignment)
 {
-	InSize = Align(InSize, GetVirtualSizeAlignment());
-	// TEMP: returning nullptr will force malloc usage everywhere. 
+	// Linear memory has no reserve/commit split: a reservation is an aligned heap allocation
 	FPlatformVirtualMemoryBlock Result;
+	InSize = Align(InSize, GetVirtualSizeAlignment());
 	Result.VMSizeDivVirtualSizeAlignment = InSize / GetVirtualSizeAlignment();
-	Result.Ptr = nullptr;
+	const size_t Alignment = FMath::Max(InAlignment, GetVirtualSizeAlignment());
+	Result.Ptr = aligned_alloc(Alignment, Result.GetActualSize());
+	if (!Result.Ptr)
+	{
+		FPlatformMemory::OnOutOfMemory(Result.GetActualSize(), Alignment);
+	}
 	return Result;
-
-	//size_t Alignment = FMath::Max(InAlignment, GetVirtualSizeAlignment());
-	//check(Alignment <= GetVirtualSizeAlignment());
-
-	////unimplemented(); 
-	////Result.Ptr = mmap(nullptr, Result.GetActualSize(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-	////if (!LIKELY(Result.Ptr != MAP_FAILED))
-	//{
-	//	//FPlatformMemory::OnOutOfMemory(Result.GetActualSize(), InAlignment);
-	//}
-	//check(Result.Ptr && IsAligned(Result.Ptr, Alignment));
-	//return Result;
 }
-
-
 
 void FWasmPlatformMemory::FPlatformVirtualMemoryBlock::FreeVirtual()
 {
 	if (Ptr)
 	{
 		check(GetActualSize() > 0);
-		unimplemented();
-//		if (munmap(Ptr, GetActualSize()) != 0)
-		{
-			// we can ran out of VMAs here
-			FPlatformMemory::OnOutOfMemory(GetActualSize(), 0);
-			// unreachable
-		}
+		free(Ptr);
 		Ptr = nullptr;
 		VMSizeDivVirtualSizeAlignment = 0;
 	}
@@ -124,4 +135,8 @@ void FWasmPlatformMemory::FPlatformVirtualMemoryBlock::FreeVirtual()
 void FWasmPlatformMemory::FPlatformVirtualMemoryBlock::Commit(size_t InOffset, size_t InSize)
 {
 	// TODO
+}
+
+void FWasmPlatformMemory::FPlatformVirtualMemoryBlock::Decommit(size_t InOffset, size_t InSize)
+{
 }

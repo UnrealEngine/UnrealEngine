@@ -99,7 +99,8 @@ bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform
 	// Quad modes don't compile/work on Metal < SM6 or Playstation.
 	const bool bSupportQuadComplexityModes =
 		!FDataDrivenShaderPlatformInfo::GetIsLanguageSony(Platform) &&
-		(!FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Platform) || IsMetalSM6Platform(Platform));
+		(!FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Platform) || IsMetalSM6Platform(Platform)) &&
+		FDataDrivenShaderPlatformInfo::GetSupportsTextureAtomics(Platform);
 
 	switch (ShaderMode)
 	{

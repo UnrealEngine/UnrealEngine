@@ -26,6 +26,11 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, PageFaultUAV)
 	END_SHADER_PARAMETER_STRUCT()
 
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FDataDrivenShaderPlatformInfo::GetSupportsTextureAtomics(Parameters.Platform);
+	}
+
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -38,6 +43,12 @@ IMPLEMENT_GLOBAL_SHADER(FGPUDebugCrashUtilsCS, "/Engine/Private/Tools/GPUDebugCr
 // create RDG pass for the shader/pass that's going to crash the GPU
 void ScheduleGPUDebugCrash(FRDGBuilder& GraphBuilder)
 {
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsTextureAtomics(GMaxRHIShaderPlatform))
+	{
+		GRHIGlobals.TriggerGPUCrash = ERequestedGPUCrash::None;
+		return;
+	}
+
 	FGPUDebugCrashUtilsCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FGPUDebugCrashUtilsCS::FPlatformBreakRequested>(EnumHasAnyFlags(GRHIGlobals.TriggerGPUCrash, ERequestedGPUCrash::Type_PlatformBreak));
 	PermutationVector.Set<FGPUDebugCrashUtilsCS::FAssertRequested>(EnumHasAnyFlags(GRHIGlobals.TriggerGPUCrash, ERequestedGPUCrash::Type_Assert));

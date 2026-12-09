@@ -105,7 +105,7 @@ private:
 	/**
 	* Close session/request handles and unregister callbacks
 	*/
-	void CleanupRequest();
+	virtual void CleanupRequest() override;
 
 	static void StaticReceiveCallback(void *arg, void *buffer, uint32 size, void* httpHeaders, int httpStatusCode);
 	void ReceiveCallback(void *arg, void *buffer, uint32 size, void* httpHeaders, int httpStatusCode);

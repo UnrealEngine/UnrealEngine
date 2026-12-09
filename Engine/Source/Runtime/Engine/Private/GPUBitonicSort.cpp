@@ -29,6 +29,7 @@
 
 // Max group count and coalesced access.
 #define BITONIC_GLOBAL_MERGE_EPT 1
+#define BITONIC_PAIRS_PER_GROUP (BITONIC_THREAD_COUNT * BITONIC_GLOBAL_MERGE_EPT)
 
 // Padded footprint at BLOCK_SIZE=1024: (1024+32) * 4 * 2  ~ 8.25 KB.
 static_assert((BITONIC_BLOCK_SIZE + (BITONIC_BLOCK_SIZE >> 5)) * sizeof(uint32) * 2 <= 32768, "Bitonic sort shared memory with padding exceeds 32 KB limit");
@@ -58,10 +59,18 @@ static bool UseWaveOps(EShaderPlatform ShaderPlatform)
 		|| (WaveOpsSupport == ERHIFeatureSupport::RuntimeGuaranteed);
 }
 
+// Platforms with smaller thread groups keep the block and pair sizes by giving each thread more elements
+static uint32 GetBitonicThreadCount(EShaderPlatform ShaderPlatform)
+{
+	const uint32 MaxThreads = FDataDrivenShaderPlatformInfo::GetMaxComputeWorkgroupInvocations(ShaderPlatform);
+	return FMath::Clamp<uint32>(1u << FMath::FloorLog2(FMath::Max(MaxThreads, 1u)), 64u, BITONIC_THREAD_COUNT);
+}
+
 static void SetBitonicSortShaderCompilerEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
-	OutEnvironment.SetDefine(TEXT("BITONIC_THREAD_COUNT"), BITONIC_THREAD_COUNT);
-	OutEnvironment.SetDefine(TEXT("BITONIC_ELEMENTS_PER_THREAD"), BITONIC_ELEMENTS_PER_THREAD);
+	const uint32 ThreadCount = GetBitonicThreadCount(Parameters.Platform);
+	OutEnvironment.SetDefine(TEXT("BITONIC_THREAD_COUNT"), ThreadCount);
+	OutEnvironment.SetDefine(TEXT("BITONIC_ELEMENTS_PER_THREAD"), BITONIC_BLOCK_SIZE / ThreadCount);
 	OutEnvironment.CompilerFlags.Add(CFLAG_StandardOptimization);
 
 	// Activates the wave-shuffle tier in BitonicSubSteps (zero-barrier medium strides).
@@ -177,7 +186,7 @@ public:
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("BITONIC_GLOBAL_MERGE"), 1);
-		OutEnvironment.SetDefine(TEXT("BITONIC_GLOBAL_MERGE_EPT"), BITONIC_GLOBAL_MERGE_EPT);
+		OutEnvironment.SetDefine(TEXT("BITONIC_GLOBAL_MERGE_EPT"), BITONIC_PAIRS_PER_GROUP / GetBitonicThreadCount(Parameters.Platform));
 		SetBitonicSortShaderCompilerEnvironment(Parameters, OutEnvironment);
 	}
 
@@ -485,7 +494,7 @@ int32 BitonicSortGPUBuffers(
 
 	// Global-merge constants
 	const int32 NumPairs = (int32)(PaddedCount / 2);
-	const int32 PairsPerGroup = BITONIC_THREAD_COUNT * BITONIC_GLOBAL_MERGE_EPT;
+	const int32 PairsPerGroup = BITONIC_PAIRS_PER_GROUP;
 	const int32 GlobalMergeGroups = FMath::Max(1, FMath::DivideAndRoundUp(NumPairs, PairsPerGroup));
 
 	for (uint32 Stage = Log2Block + 1; Stage <= Log2Padded; ++Stage)

@@ -1,0 +1,540 @@
+/* The page's look. Colours and the cover are custom properties: a project restyles the page by setting them. */
+:root {
+  --bg: #101010;
+  --panel: #1c1c1c;
+  --text: #ddd;
+  --muted: #999;
+  --accent: #f0b429;
+  --bad: #e5534b;
+  --line: #333;
+  --pill: #1b2130cc;
+  --paint: #f0b429;
+  --done: #8cc152;
+  --cover-top: #26292d;
+  --cover-bottom: #17191b;
+  --title: #e9e6df;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    14px system-ui,
+    sans-serif;
+  overflow: hidden;
+}
+[hidden] {
+  display: none !important;
+}
+
+/* The game gets every touch: without touch-action Safari scrolls, and zooms on a two-finger press. */
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* The cover is a size container, so the art and the loader scale with the window. */
+#cover {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  container-type: size;
+  background: var(--cover-bottom);
+  transition: opacity 0.5s;
+}
+#cover.lifting {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The canvas under the opaque cover is not drawn: the browser composites a hidden game far slower, which delays ready.
+   It shows again as the cover fades and while a click is awaited (pointer lock needs a visible canvas). */
+body:has(#cover:not([hidden]):not(.lifting):not(.click)) canvas {
+  visibility: hidden;
+}
+#cover.click,
+#cover.gate {
+  cursor: pointer;
+}
+#shell {
+  position: absolute;
+  inset: 0;
+}
+#shell:empty {
+  display: none;
+}
+#art {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, var(--cover-top), var(--cover-bottom));
+}
+#art.shell {
+  background: none;
+  pointer-events: none;
+}
+#art.shell h1 {
+  visibility: hidden;
+}
+#art .title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 30cqh;
+  text-align: center;
+}
+#art h1 {
+  margin: 0 16px;
+  font:
+    800 min(11cqh, 9cqw) / 1 system-ui,
+    sans-serif;
+  letter-spacing: 0.02em;
+  color: var(--title);
+  text-shadow: 0 0.03em 0.08em #0008;
+  overflow-wrap: anywhere;
+}
+
+/* The start-up steps (top left) and the bar (under the title). */
+#steps {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  margin: 0;
+  padding: 10px 14px;
+  list-style: none;
+  background: var(--pill);
+  color: #eef1f6;
+  border-radius: 10px;
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+  max-width: min(460px, calc(100cqw - 32px));
+  box-sizing: border-box;
+}
+#steps li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+#steps li::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid #8a93a6;
+  box-sizing: border-box;
+  transform: translateY(1px);
+}
+#steps li.active::before {
+  border-color: var(--paint);
+  border-top-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+#steps li.done::before {
+  background: var(--done);
+  border-color: var(--done);
+}
+#steps li.warn::before {
+  background: var(--paint);
+  border-color: var(--paint);
+}
+#steps li.pending {
+  color: #9aa3b5;
+}
+#steps .detail {
+  color: #b9c2d3;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes spin {
+  to {
+    transform: translateY(1px) rotate(360deg);
+  }
+}
+#loader {
+  width: min(66cqh, 74cqw, calc(100cqw - 32px));
+  margin: min(3cqh, 3.2cqw) auto 0;
+}
+.bar {
+  height: clamp(8px, 1.8cqh, 20px);
+  background: #000a;
+  border: 2px solid #000;
+  border-radius: 99px;
+  overflow: hidden;
+}
+.bar > div {
+  height: 100%;
+  width: 0;
+  background: var(--paint);
+  transition: width 0.3s;
+}
+#progress-text {
+  margin-top: 6px;
+  text-align: center;
+  color: #e9e4da;
+  font:
+    600 14px system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#notice {
+  width: min(640px, calc(100cqw - 32px));
+  box-sizing: border-box;
+  margin: min(2.4cqh, 2.6cqw) auto 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--pill);
+  color: #ffe3a3;
+  font-size: 13px;
+  text-align: center;
+}
+#notice.advice {
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #0b0c0de6;
+  border: 1px solid var(--paint);
+  font:
+    600 15px/1.4 system-ui,
+    sans-serif;
+  box-shadow: 0 2px 10px #0008;
+}
+
+/* The error card over the cover. */
+#error {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  box-sizing: border-box;
+  background: var(--panel);
+  border: 1px solid var(--bad);
+  border-radius: 10px;
+  padding: 18px 20px;
+  color: var(--text);
+}
+#error pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+#error .row + .row {
+  margin-top: 10px;
+}
+#report-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* A stop that is the browser's, GPU's, device's or site's: no loader, the card in the cover's middle in large type. */
+#cover.unsupported #loader,
+#cover.unsupported #notice {
+  display: none;
+}
+#cover.unsupported #error {
+  position: relative;
+  left: auto;
+  top: auto;
+  transform: none;
+  margin: min(3.2cqh, 3.2cqw) auto 0;
+  text-align: left;
+  width: min(620px, calc(100cqw - 32px));
+  max-height: calc(100cqh - 30cqh - min(11cqh, 9cqw) - 32px);
+  padding: 22px 24px;
+  background: #121315f5;
+  border: 2px solid var(--paint);
+  border-radius: 12px;
+  box-shadow: 0 10px 40px #000c;
+}
+#cover.unsupported #error-title {
+  display: block;
+  font:
+    800 26px/1.2 system-ui,
+    sans-serif;
+  color: #fff;
+}
+#cover.unsupported #error-text {
+  margin: 12px 0 18px;
+  max-height: none;
+  font:
+    500 17px/1.5 system-ui,
+    sans-serif;
+  color: #efe9dc;
+  user-select: text;
+  -webkit-user-select: text;
+}
+@container (max-height: 500px) {
+  #cover.unsupported #error {
+    padding: 14px 18px;
+  }
+  #cover.unsupported #error-title {
+    font-size: 20px;
+  }
+  #cover.unsupported #error-text {
+    font-size: 15px;
+    margin: 8px 0 12px;
+  }
+}
+
+/* The end card over the cover. */
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 22px 24px;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  box-sizing: border-box;
+}
+.endcard {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+#ended-link {
+  color: var(--accent);
+}
+#ended-sub {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+h1 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+.sub {
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+button,
+a.button {
+  display: inline-block;
+  font: inherit;
+  padding: 9px 18px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #2a2a2a;
+  color: var(--text);
+  cursor: pointer;
+  text-decoration: none;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #111;
+  font-weight: 600;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The playing page's top left: the key hint, then the toast, in one column so either grows without covering the other. */
+#corner {
+  position: fixed;
+  left: 16px;
+  top: 16px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+#toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(560px, 100%);
+  pointer-events: auto;
+  box-sizing: border-box;
+  padding: 8px 8px 8px 14px;
+  border-radius: 10px;
+  background: #0b0c0de6;
+  border: 1px solid #f0b42966;
+  color: #ffe3a3;
+  font:
+    500 15px/1.4 system-ui,
+    sans-serif;
+  box-shadow: 0 2px 10px #0008;
+  transition: opacity 0.4s;
+}
+#toast.leaving {
+  opacity: 0;
+}
+#toast button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: #ffffff1f;
+  color: #fff;
+  font:
+    700 18px/28px system-ui,
+    sans-serif;
+}
+#hint {
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: #0b0c0de6;
+  border: 1px solid #f0b42966;
+  color: #fff;
+  font:
+    600 16px/1.5 system-ui,
+    sans-serif;
+  pointer-events: none;
+  user-select: none;
+  box-shadow: 0 2px 10px #0008;
+}
+#hint kbd {
+  display: inline-block;
+  min-width: 34px;
+  padding: 0 7px;
+  margin-right: 8px;
+  border: 1px solid #000;
+  border-bottom-width: 3px;
+  border-radius: 5px;
+  background: var(--paint);
+  color: #111;
+  font:
+    800 14px/22px system-ui,
+    sans-serif;
+  text-align: center;
+}
+#hint .key + .key {
+  margin-left: 18px;
+}
+#hint .sound {
+  display: block;
+  color: #ffe3a3;
+  font-weight: 500;
+  font-size: 14px;
+}
+#hint.fresh {
+  animation: hint-pulse 1.2s ease-in-out 5;
+}
+@keyframes hint-pulse {
+  50% {
+    border-color: var(--paint);
+    box-shadow:
+      0 0 0 4px #f0b42955,
+      0 2px 10px #0008;
+  }
+}
+
+/* A link the game opened that the browser blocked as a popup. */
+.openurl {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--pill);
+  font-size: 14px;
+  z-index: 30;
+  overflow-wrap: anywhere;
+}
+.openurl a {
+  color: #ffe3a3;
+}
+
+/* A phone held upright: a game's UI is laid out landscape, so a card asks to turn it (the game loads on under it). */
+#rotate {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 18px;
+  background: var(--cover-bottom);
+  color: var(--title);
+  font-size: 18px;
+  text-align: center;
+  padding: 24px;
+  box-sizing: border-box;
+}
+#rotate svg {
+  width: 72px;
+  height: 72px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
+  html:not(.any-orientation) #rotate {
+    display: flex;
+  }
+}
+
+/* Android: no page zoom, scroll, bounce or long-press menu, and the plates clear the display's cut-outs. */
+html.android,
+html.android body {
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+html.android #steps,
+html.android #corner {
+  left: calc(16px + env(safe-area-inset-left));
+  top: calc(16px + env(safe-area-inset-top));
+}
+html.android #error pre {
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: pan-y;
+}
+
+/* Less motion for players who ask the system for it; a visible keyboard focus. */
+@media (prefers-reduced-motion: reduce) {
+  #cover,
+  .bar > div,
+  #toast {
+    transition: none;
+  }
+  #steps li.active::before,
+  #hint.fresh {
+    animation: none;
+  }
+}
+button:focus-visible,
+#cover:focus-visible,
+canvas:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}

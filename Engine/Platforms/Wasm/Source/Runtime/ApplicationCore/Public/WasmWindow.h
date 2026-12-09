@@ -30,13 +30,16 @@ public:
 	/** Returns the rectangle of the screen the window is associated with */
 	virtual bool GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32& Height ) const override;
 
-	virtual void ReshapeWindow(int32 X, int32 Y, int32 Width, int32 Height);
+	virtual void ReshapeWindow(int32 X, int32 Y, int32 Width, int32 Height) override;
 
 	virtual void SetOSWindowHandle(void*);
 
 	static FPlatformRect GetScreenRect();
 
 	static void CalculateSurfaceSize(void* InWindow, int32_t& SurfaceWidth, int32_t& SurfaceHeight);
+
+	/** Browser main thread: keeps the fullscreen state GetWindowMode reports up to date from the page's fullscreenchange events */
+	static void TrackFullscreenOnBrowserThread();
 
 
 protected:

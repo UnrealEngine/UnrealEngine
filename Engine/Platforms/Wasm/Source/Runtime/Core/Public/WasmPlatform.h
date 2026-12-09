@@ -6,6 +6,8 @@
 
 #pragma once
 
+// HEADER_UNIT_SKIP - Not included directly
+
 //#include "Misc/Build.h"
 #include "Clang/ClangPlatform.h"
 #include "WasmAssertionMacros.h"
@@ -46,9 +48,16 @@ using FPlatformTypes = FWasmTypes;
 #define PLATFORM_SUPPORTS_STACK_SYMBOLS						1
 #define PLATFORM_USE_FULL_TASK_GRAPH						0
 #define PLATFORM_SUPPORTS_LLM								0
+// FMallocAnsi blocks are plain malloc blocks, so memory from either side may be freed by the other
+#define PLATFORM_USE_ANSI_POSIX_MALLOC						1
+// The C allocator is thread-safe; an engine mutex around it would run proxied work re-entrantly while it blocks the browser main thread
+#define PLATFORM_IS_ANSI_MALLOC_THREADSAFE					1
+#define PLATFORM_SUPPORTS_MIMALLOC							1
 #define PLATFORM_SUPPORTS_OPUS_CODEC						0
 #define PLATFORM_SUPPORTS_VORBIS_CODEC						0
 #define PLATFORM_HAS_FPlatformVirtualMemoryBlock			1
+// A virtual reservation is committed linear memory
+#define UE_AUDIO_BUFFER_ROW_RESERVE_MB_PER_SIZE				1
 #define USE_NAIVE_TLockFreeFixedSizeAllocator_TLSCacheBase	1
 #define PLATFORM_SUPPORTS_GEOMETRY_SHADERS					0
 
@@ -78,8 +87,6 @@ using FPlatformTypes = FWasmTypes;
 // a callstack will be logged out in the JS console
 #define UE_FORCE_CRASH_AT_OFFSET(x) *(int32 *)x = 123; EM_ASM(checkStackCookie())
 
-#define COOKIE() 	printf("Cookie %s:%d\n", __FILE__, __LINE__); EM_ASM(checkStackCookie());
-
 
 
 // Ensure we can use this builtin - seems to be present on Clang 9, GCC 11 and MSVC 19.26,
@@ -98,17 +105,10 @@ using FPlatformTypes = FWasmTypes;
 			); \
 	} ()
 
-#ifdef __EMSCRIPTEN_PTHREADS__
-	#define PLATFORM_USE_PTHREADS							1
-	#if EXPERIMENTAL_OPENGL_RHITHREAD // see WasmToolChain.cs
-		#define PLATFORM_RHITHREAD_DEFAULT_BYPASS			1
-	#else
-		#define PLATFORM_RHITHREAD_DEFAULT_BYPASS			0
-		#define PLATFORM_SUPPORTS_EARLY_MOVIE_PLAYBACK		1 // movies will start before engine is initalized
-	#endif
-#else
-	#define PLATFORM_USE_PTHREADS							0
-#endif
+// Always built with -pthread; -nothreading is a runtime choice (FGenericPlatformProcess::SupportsMultithreading)
+#define PLATFORM_USE_PTHREADS								1
+#define PLATFORM_RHITHREAD_DEFAULT_BYPASS					0
+#define PLATFORM_SUPPORTS_EARLY_MOVIE_PLAYBACK				1
 
 // Function type macros.
 #define FORCEINLINE								inline __attribute__((__always_inline__))	/* Force code to be inline */

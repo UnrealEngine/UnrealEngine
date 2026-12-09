@@ -118,6 +118,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsBindless : 1;
 	uint32 StaticShaderBindingLayoutSupport : int32(ERHIStaticShaderBindingLayoutSupport::NumBits);
 	uint32 bSupportsVolumeTextureAtomics : 1;
+	uint32 bSupportsTextureAtomics : 1;
 	uint32 bSupportsROV : 1;
 	uint32 bSupportsOIT : 1;
 	uint32 bSupportsRealTypes : int32(ERHIFeatureSupport::NumBits);
@@ -131,6 +132,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsUniformBufferObjects : 1;
 	uint32 bRequiresBindfulUtilityShaders : 1;
 	uint32 MaxSamplers : 8;
+	uint32 MaxComputeWorkgroupInvocations : 11;
 	uint32 SupportsBarycentricsIntrinsics : 1;
 	uint32 SupportsBarycentricsSemantic : int32(ERHIFeatureSupport::NumBits);
 	uint32 bSupportsWave64 : 1;
@@ -808,6 +810,11 @@ public:
 		return Infos[Platform].bSupportsVolumeTextureAtomics;
 	}
 
+	static inline const bool GetSupportsTextureAtomics(const FStaticShaderPlatform Platform)
+	{
+		return Infos[Platform].bSupportsTextureAtomics;
+	}
+
 	static inline const bool GetSupportsPipelineShaders(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bSupportsShaderPipelines;
@@ -866,6 +873,13 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].MaxSamplers;
+	}
+
+	// The largest number of threads one compute thread group may have
+	static inline const uint32 GetMaxComputeWorkgroupInvocations(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].MaxComputeWorkgroupInvocations;
 	}
 
 	static inline const bool GetSupportsBarycentricsIntrinsics(const FStaticShaderPlatform Platform)

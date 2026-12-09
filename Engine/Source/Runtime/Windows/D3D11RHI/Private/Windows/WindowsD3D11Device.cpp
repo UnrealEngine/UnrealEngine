@@ -1568,6 +1568,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 
 		GRHISupportsTextureStreaming = true;
 		GRHISupportsFirstInstance = true;
+		GRHIGlobals.RequiresWholeBlockCompressedTextureSize = true;
 		GRHINeedsExtraDeletionLatency = false;
 		GRHISupportsEfficientUploadOnResourceCreation = true;
 

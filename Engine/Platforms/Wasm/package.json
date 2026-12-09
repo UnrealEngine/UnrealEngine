@@ -1,0 +1,13 @@
+{
+  "name": "ue-wasm-web",
+  "private": true,
+  "description": "Pinned tools for the Wasm page, service worker and their gates (Build/Tests/gates.py).",
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.73.0"
+  }
+}

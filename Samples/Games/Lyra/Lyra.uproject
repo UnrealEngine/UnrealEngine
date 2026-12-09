@@ -293,7 +293,10 @@
 		},
 		{
 			"Name": "TopDownArena",
-			"Enabled": true
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
 		},
 		{
 			"Name": "FunctionalTestingEditor",
@@ -301,11 +304,17 @@
 		},
 		{
 			"Name": "ShooterExplorer",
-			"Enabled": true
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
 		},
 		{
 			"Name": "ShooterTests",
-			"Enabled": true
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
 		},
 		{
 			"Name": "GameplayInteractions",

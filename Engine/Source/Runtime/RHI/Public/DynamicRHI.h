@@ -662,6 +662,15 @@ public:
 	virtual void RHIAcquireThreadOwnership() {}
 	virtual void RHIReleaseThreadOwnership() {}
 
+	//
+	// Called on the game thread where the engine would start a dedicated RHI thread. An RHI that runs the RHI thread's tasks on
+	// a thread it drives itself (one that must not block, such as a browser's main thread) attaches that thread to
+	// ENamedThreads::RHIThread, sets FTaskGraphInterface::SetExternalWakeHandler and returns true; the engine then starts no thread.
+	// Only required by WebGPU RHI
+	//
+	virtual bool RHIStartExternalRHIThread() { return false; }
+	virtual void RHIStopExternalRHIThread() {}
+
 	//  must be called from the main thread.
 	// FlushType: Thread safe
 	virtual FViewportRHIRef RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc) = 0;

@@ -2,8 +2,6 @@
 
 #pragma once
 
-#ifdef __EMSCRIPTEN_PTHREADS__
-
 #include <pthread.h>
 #include <emscripten/threading.h>
 #include "Runtime/Core/Private/HAL/PThreadRunnableThread.h"
@@ -36,59 +34,3 @@ EM_ASM_({ console.log("~FWasmPlatformProcess DESTROY [" + $0 + "]"); }, this);
 		return rc;
 	}
 };
-
-#else // #ifdef __EMSCRIPTEN_PTHREADS__
-
-#include "HAL/RunnableThread.h"
-
-/**
- * @todo Wasm threads: Dummy thread class
- */
-class FWasmRunnableThread : public FRunnableThread
-{
-public:
-
-	virtual void SetThreadPriority (EThreadPriority NewPriority)
-	{
-
-	}
-
-	virtual void Suspend (bool bShouldPause = 1)
-	{
-
-	}
-	virtual bool Kill (bool bShouldWait = false)
-	{
-		return false;
-	}
-
-	virtual void WaitForCompletion ()
-	{
-
-	}
-
-public:
-
-
-	/**
-	 * Virtual destructor
-	 */
-	virtual ~FWasmRunnableThread ()
-	{
-
-	}
-
-
-protected:
-
-	virtual bool CreateInternal(FRunnable* InRunnable, const TCHAR* InThreadName,
-		uint32 InStackSize = 0,
-		EThreadPriority InThreadPri = TPri_Normal, uint64 InThreadAffinityMask = 0,
-		EThreadCreateFlags InCreateFlags = EThreadCreateFlags::None)
-	{
-		return false;
-	}
-};
-
-#endif // #else // #if __EMSCRIPTEN_PTHREADS__
-

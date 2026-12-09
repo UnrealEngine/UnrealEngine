@@ -89,17 +89,20 @@ var UE_JavascriptLibrary = {
   // ================================================================================
   // ================================================================================
 
+  // The engine calls it from a worker, which has no alert or confirm: the text goes to the console and the default answer is kept
+  UE_MessageBox__sig: 'iipp',
   UE_MessageBox: function (type, message, caption ) {
     // type maps to EAppMsgType::Type
     var text = UTF8ToString(message);
-    if (!type) return confirm(text);
-    alert(text);
-    return 1;
+    console.error('MessageBox: ' + UTF8ToString(caption) + ': ' + text);
+    return type ? 1 : 0;
   },
 
   // ================================================================================
   // ================================================================================
 
+  UE_GetCurrentCultureName__sig: 'ipi',
+  UE_GetCurrentCultureName__deps: ['$stringToUTF8'],
   UE_GetCurrentCultureName: function (address, outsize) {
     var culture_name = navigator.language || navigator.browserLanguage;
     // TODO(kainino0x): on a pthread, navigator.language isn't available.
@@ -109,13 +112,14 @@ var UE_JavascriptLibrary = {
     }
     if (culture_name.length >= outsize)
       return 0;
-    Module.writeAsciiToMemory(culture_name, address);
+    stringToUTF8(culture_name, address, outsize);
     return 1;
   },
 
   // ================================================================================
   // ================================================================================
 
+  UE_MakeHTTPDataRequest__sig: 'vppppipiippp',
   UE_MakeHTTPDataRequest: function (ctx, url, verb, payload, payloadsize, headers, async, freeBuffer, onload, onerror, onprogress) {
     var _url = UTF8ToString(url);
     var _verb = UTF8ToString(verb);
@@ -130,7 +134,7 @@ var UE_JavascriptLibrary = {
       , timeout : 2 // allow 2 retries
     }
     if (_verb === "POST") {
-      xhr.UE_fetch.postData = Module.HEAP8.subarray(payload, payload + payloadsize);
+      xhr.UE_fetch.postData = HEAPU8.slice(payload, payload + payloadsize);
     }
 
     xhr.open(_verb, _url, !!async);
@@ -161,13 +165,13 @@ var UE_JavascriptLibrary = {
         HEAPU8.set(byteArray, buffer);
 
         if (onload)
-          dynCall('viiiii', onload, [ctx, buffer, byteArray.length, header_buffer, xhr.status]);
+          dynCall('vppipi', onload, [ctx, buffer, byteArray.length, header_buffer, xhr.status]);
         if (freeBuffer) // seems POST reqeusts keeps the buffer
           _free(buffer);
         _free(header_buffer);
       } else {
         if (onerror)
-          dynCall('viii', onerror, [ctx, xhr.status, xhr.statusText]);
+          dynCall('vpip', onerror, [ctx, xhr.status, 0]);
       }
     });
 
@@ -176,13 +180,13 @@ var UE_JavascriptLibrary = {
       if ( xhr.responseURL == "" )
         console.log('ERROR: Cross-Origin Resource Sharing [CORS] check FAILED'); // common error that's not quite so clear during onerror callbacks
       if (onerror)
-        dynCall('viii', onerror, [ctx, xhr.status, xhr.statusText]);
+        dynCall('vpip', onerror, [ctx, xhr.status, 0]);
     });
 
     // Onprogress event handler
     xhr.addEventListener('progress', function (e) {
       if (onprogress)
-        dynCall('viii', onprogress, [ctx, e.loaded, e.lengthComputable || e.lengthComputable === undefined ? e.total : 0]);
+        dynCall('vpii', onprogress, [ctx, e.loaded, e.lengthComputable || e.lengthComputable === undefined ? e.total : 0]);
     });
 
     // Ontimeout event handler
@@ -190,7 +194,7 @@ var UE_JavascriptLibrary = {
       if ( ! this.UE_fetch.timeout ) {
       console.log("Fetching " + this.UE_fetch.url + " timed out");
         if (onerror)
-          dynCall('viii', onerror, [ctx, xhr.status, xhr.statusText]);
+          dynCall('vpip', onerror, [ctx, xhr.status, 0]);
         return;
       }
       this.UE_fetch.timeout--;

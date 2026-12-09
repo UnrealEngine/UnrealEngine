@@ -20,13 +20,18 @@ public:
 
 	virtual ~FWasmApplication() {}
 
-	void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
+	virtual void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler ) override;
 
 	virtual void PollGameDeviceState( const float TimeDelta ) override;
 
 	virtual FPlatformRect GetWorkArea( const FPlatformRect& CurrentWindow ) const override;
 
-	TSharedRef< FGenericWindow > MakeWindow();
+	/** Pointer lock follows Slate: wanted for high-precision (captured, hidden-cursor) input, released when a cursor is shown */
+	virtual void SetHighPrecisionMouseMode( const bool Enable, const TSharedPtr< FGenericWindow >& InWindow ) override;
+
+	virtual bool IsUsingHighPrecisionMouseMode() const override;
+
+	virtual TSharedRef< FGenericWindow > MakeWindow() override;
 
 	EM_BOOL OnFocusEvent(int eventType, const EmscriptenFocusEvent *focusEvent);
 	EM_BOOL OnPointerLockChangeEvent(int eventType, const EmscriptenPointerlockChangeEvent *focusEvent);

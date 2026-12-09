@@ -13,6 +13,8 @@ THIRD_PARTY_INCLUDES_END
 
 #define WASM_INPUT_INTERFACE_MAX_CONTROLLERS 5
 #define WASM_INPUT_INTERFACE_BUTTON_MAPPING_CAP 16
+// Added to a right-hand modifier's DOM keyCode so the key map can tell the sides apart; above every DOM keyCode.
+#define WASM_INPUT_INTERFACE_RIGHT_MODIFIER_KEYCODE_BASE 0x100
 
 /**
  * Interface class for Wasm input devices
@@ -36,6 +38,9 @@ public:
 	 */
 	void SendControllerEvents();
 
+	void SetHighPrecisionMouseMode(bool bEnable);
+	bool IsUsingHighPrecisionMouseMode() const { return bHighPrecisionMouse; }
+
 
 private:
 
@@ -49,8 +54,28 @@ private:
 
 	TBitArray<FDefaultBitArrayAllocator> KeyStates;
 
-	EmscriptenGamepadEvent PrevGamePadState[WASM_INPUT_INTERFACE_MAX_CONTROLLERS];
-	double LastPressedTime[WASM_INPUT_INTERFACE_MAX_CONTROLLERS][WASM_INPUT_INTERFACE_BUTTON_MAPPING_CAP];
+	EmscriptenGamepadEvent PrevGamePadState[WASM_INPUT_INTERFACE_MAX_CONTROLLERS] = {};
+	double LastPressedTime[WASM_INPUT_INTERFACE_MAX_CONTROLLERS][WASM_INPUT_INTERFACE_BUTTON_MAPPING_CAP] = {};
+	/** Buttons that were down when their pad came back; they count again once released */
+	bool bButtonWaitsForRelease[WASM_INPUT_INTERFACE_MAX_CONTROLLERS][WASM_INPUT_INTERFACE_BUTTON_MAPPING_CAP] = {};
+
+	/** A mouse event in canvas pixels, with whether the canvas held pointer lock when the browser sent it */
+	struct FMouseEvent
+	{
+		int32 Type = 0;
+		int32 Button = 0;
+		float X = 0.0f, Y = 0.0f;
+		float DX = 0.0f, DY = 0.0f;
+		/** Wheel notches, up positive; only for EMSCRIPTEN_EVENT_WHEEL */
+		float WheelDelta = 0.0f;
+		bool bPointerLocked = false;
+	};
+
+	bool bHighPrecisionMouse = false;
+	/** Where the pointer last was without pointer lock; the cursor goes back there when high-precision mode ends */
+	FVector2D FreePointerPosition = FVector2D::ZeroVector;
+	bool bFreePointerSeen = false;
+	bool bCursorRestorePending = false;
 
 	
 	static void InitializeBrowserThread(void* This);
@@ -59,19 +84,28 @@ private:
 	void OnKeyEvent(int eventType, const EmscriptenKeyboardEvent *keyEvent);
 	
 	static EM_BOOL MouseCallbackBrowserThread(int eventType, const EmscriptenMouseEvent *e, void *userData);
-	void OnMouseEvent(int eventType, const EmscriptenMouseEvent *mouseEvent);
+	static EM_BOOL MouseEnterCallbackBrowserThread(int eventType, const EmscriptenMouseEvent *e, void *userData);
+	void OnMouseEvent(const FMouseEvent& MouseEvent);
 	
 	static EM_BOOL WheelCallbackBrowserThread(int eventType, const EmscriptenWheelEvent *e, void *userData);
-	void OnWheelEvent(int eventType, const EmscriptenWheelEvent *wheelEvent);
+	void OnWheelEvent(const FMouseEvent& WheelEvent);
 
 	// pass events from browser thread to game thread
 	static FCriticalSection EventSection;
 	
-	static TArray<int> MouseEventTypes;
-	static TArray<EmscriptenMouseEvent> MouseEvents;
+	static TArray<FMouseEvent> MouseEvents;
 	
 	static TArray<int> KeyboardEventTypes;
 	static TArray<EmscriptenKeyboardEvent> KeyboardEvents;
+
+	/** What the browser thread last read from the Gamepad API; a pad not live (unplugged, or the page has no focus) reads as idle */
+	struct FGamepadSample
+	{
+		EmscriptenGamepadEvent Pads[WASM_INPUT_INTERFACE_MAX_CONTROLLERS];
+		bool bLive[WASM_INPUT_INTERFACE_MAX_CONTROLLERS];
+	};
+	static FGamepadSample GamepadSample;
+	static void SampleGamepadsBrowserThread(void* UserData);
 	
 	
 };

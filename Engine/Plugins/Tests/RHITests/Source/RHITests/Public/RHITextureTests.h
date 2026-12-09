@@ -1961,10 +1961,9 @@ public:
 			return true;
 		}
 
-		// D3D11 rejects block compressed textures whose top level is not a block multiple, while the other RHIs accept them.
-		if (bBlockCompressed && RHIGetInterfaceType() == ERHIInterfaceType::D3D11 && (Width % FormatInfo.BlockSizeX != 0 || Height % FormatInfo.BlockSizeY != 0))
+		if (bBlockCompressed && GRHIGlobals.RequiresWholeBlockCompressedTextureSize && (Width % FormatInfo.BlockSizeX != 0 || Height % FormatInfo.BlockSizeY != 0))
 		{
-			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (D3D11 requires block multiple extents). \"%ls\"", *TestName);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (the RHI requires block multiple extents). \"%ls\"", *TestName);
 			return true;
 		}
 

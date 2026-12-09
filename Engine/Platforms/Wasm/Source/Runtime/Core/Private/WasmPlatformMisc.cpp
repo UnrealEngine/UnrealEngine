@@ -12,9 +12,11 @@
 #include "Containers/StringConv.h"
 #include <emscripten/trace.h>
 
+#if UE_ENABLE_ICU
 THIRD_PARTY_INCLUDES_START
 	#include "unicode/locid.h"
 THIRD_PARTY_INCLUDES_END
+#endif
 #include "WasmPlatformCrashContext.h"
 THIRD_PARTY_INCLUDES_START
 	#include <ctime>
@@ -25,6 +27,7 @@ THIRD_PARTY_INCLUDES_END
 //#include "WasmMapPakDownloaderModule.h"
 //#include "WasmMapPakDownloader.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogWasmMisc, Log, All);
 
 void FWasmMisc::PlatformInit()
 {
@@ -50,11 +53,12 @@ FString FWasmMisc::GetDefaultLocale()
 	{
 		return FString(StringCast<TCHAR>(AsciiCultureName).Get());
 	}
-	else
-	{
-		icu::Locale ICUDefaultLocale = icu::Locale::getDefault();
-		return FString(ICUDefaultLocale.getName());
-	}
+#if UE_ENABLE_ICU
+	icu::Locale ICUDefaultLocale = icu::Locale::getDefault();
+	return FString(ICUDefaultLocale.getName());
+#else
+	return TEXT("en");
+#endif
 }
 
 void FWasmMisc::GetSecureRandomBytes(void* Dest, SIZE_T Size)
@@ -77,7 +81,7 @@ void FWasmMisc::GetSecureRandomBytes(void* Dest, SIZE_T Size)
 
 EAppReturnType::Type FWasmMisc::MessageBoxExt(EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption)
 {
-	printf("MessageBox: %s\n", TCHAR_TO_ANSI(Text));
+	UE_LOGF(LogWasmMisc, Display, "MessageBox: %ls", Text);
 	return static_cast<EAppReturnType::Type>(UE_MessageBox(MsgType, TCHAR_TO_ANSI(Text), TCHAR_TO_ANSI(Caption)));
 }
 

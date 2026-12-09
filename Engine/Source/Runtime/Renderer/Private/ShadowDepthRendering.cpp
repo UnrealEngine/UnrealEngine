@@ -142,7 +142,7 @@ public:
 	{
 		if (IsMobilePlatform(Parameters.Platform))
 		{
-			return bUsingVertexLayers;
+			return bUsingVertexLayers && RHISupportsVertexShaderLayer(Parameters.Platform);
 		}
 		return true;
 	}

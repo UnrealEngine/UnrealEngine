@@ -6,13 +6,10 @@ using System.Text;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// Base class for platform-specific project generators
+	/// Project files for Wasm: the emsdk's system include paths for code navigation
 	/// </summary>
 	class WasmProjectGenerator : PlatformProjectGenerator
 	{
-		/// <summary>
-		/// Constructor
-		/// </summary>
 		/// <param name="arguments">Command line arguments passed to the project generator</param>
 		/// <param name="logger">Logger for output</param>
 #pragma warning disable IDE0060 // Remove unused parameter - constructor is found by reflection in GenerateProjectFilesMode.ExecuteAsync
@@ -40,16 +37,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override bool HasVisualStudioSupport(VSSettings inVSSettings)
-		{
-			// Wasm is not supported in VisualStudio
-			return false;
-		}
-
-		public override void GetVisualStudioPlatformToolsetString(VSSettings inVSSettings, StringBuilder projectFileBuilder)
-		{
-			base.GetVisualStudioPlatformToolsetString(inVSSettings, projectFileBuilder);
-		}
+		public override bool HasVisualStudioSupport(VSSettings inVSSettings) => false;
 
 		/// <inheritdoc/>
 		public override void GetVisualStudioPathsEntries(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nmakeOutputPath, StringBuilder projectFileBuilder)
@@ -59,16 +47,16 @@ namespace UnrealBuildTool
 			{
 				projectFileBuilder.AppendLine($"    <IncludePath>{String.Join(';', paths.Select(MSBuildEscaping.EscapeLiteralText))};$(UEModuleIncludePaths)</IncludePath>");
 			}
-			
+
 			base.GetVisualStudioPathsEntries(inVSSettings, targetType, targetRulesPath, projectFilePath, nmakeOutputPath, projectFileBuilder);
 		}
 
 		/// <inheritdoc/>
 		public override IList<string> GetSystemIncludePaths(UEBuildTarget inTarget)
 		{
-			if (!DirectoryReference.Exists(new DirectoryReference(WasmSDKInfo.SDKBasePath)))
+			if (!DirectoryReference.Exists(WasmPlatformSDK.GetEmsdkRoot()))
 			{
-				Logger.LogWarning("Unable to find base directory for WASM include paths");
+				Logger.LogWarning("No emsdk at {EmsdkRoot}: Wasm projects get no system include paths", WasmPlatformSDK.GetEmsdkRoot());
 				return base.GetSystemIncludePaths(inTarget);
 			}
 

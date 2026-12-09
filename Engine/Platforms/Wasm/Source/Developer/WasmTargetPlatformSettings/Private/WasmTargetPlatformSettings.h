@@ -51,9 +51,11 @@ public:
 
 	virtual void GetAllTargetedShaderFormats( TArray<FName>& OutFormats ) const override;
 
+	// Mobile forward reads the encoded captures, mobile deferred and clustered reflections the full ones (as 5.9)
 	virtual void GetReflectionCaptureFormats( TArray<FName>& OutFormats ) const override
 	{
 		OutFormats.Add(FName(TEXT("EncodedHDR")));
+		OutFormats.Add(FName(TEXT("FullHDR")));
 	}
 
 #if WITH_ENGINE

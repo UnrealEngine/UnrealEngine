@@ -22,7 +22,8 @@
 			"LoadingPhase" : "PreLoadingScreen",
 			"TargetDenyList": [ "Server" ],
 			"PlatformDenyList": [ 
-				"tvOS"
+				"tvOS",
+				"Wasm"
 			]
 		},
 		{

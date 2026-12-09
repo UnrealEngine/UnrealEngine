@@ -284,7 +284,7 @@ FRHIViewDesc::FBuffer::FViewInfo FRHIViewDesc::FBuffer::GetViewInfo(FRHIBuffer* 
 		Info.NumElements,
 		Desc.Size);
 		
-	checkf(Info.Format == PF_Unknown || GPixelFormats[Info.Format].Supported, TEXT("Unsupported format (%d: %s) requested in view of buffer resource: %s")
+	checkf(Info.Format == PF_Unknown || GPixelFormats[Info.Format].Supported || UE::PixelFormat::HasCapabilities(Info.Format, EPixelFormatCapabilities::Buffer), TEXT("Unsupported format (%d: %s) requested in view of buffer resource: %s")
 		, Info.Format
 		, GPixelFormats[Info.Format].Name
 		, *TargetBuffer->GetName().ToString()

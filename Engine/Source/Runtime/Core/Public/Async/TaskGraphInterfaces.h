@@ -246,6 +246,13 @@ public:
 	**/
 	virtual void ProcessThreadUntilRequestReturn(ENamedThreads::Type CurrentThread)=0;
 
+	/**
+	 *	For a named thread run by a host the engine does not own (a thread that must not block): Wake is called after a task is
+	 *	queued to it, in place of waking a stalled thread, and the host then calls ProcessThreadUntilIdle on that thread.
+	 *	Wake may run on any thread and must return without waiting. Pass an empty function to clear it.
+	**/
+	virtual void SetExternalWakeHandler(ENamedThreads::Type Thread, TFunction<void()>&& Wake)=0;
+
 	/** 
 	 *	Request that the given thread stop when it is idle
 	**/

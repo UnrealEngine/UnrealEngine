@@ -5,635 +5,75 @@ using EpicGames.Core;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
-using System.Net.Http;
 using UnrealBuildBase;
 using UnrealBuildTool;
 using Microsoft.Extensions.Logging;
-using System.IO.Compression;
 
 public class WasmPlatform : Platform
 {
-	// ini configurations
-	static bool Compressed = false;
-	static bool enableIndexedDB = false; // experimental for now...
-	static bool enableMultithreading = true;
-	static bool bMultithreading_UseOffscreenCanvas = true;
-	static bool bUseFixedTimeStep = false;
+	const string SettingsSection = "/Script/WasmPlatformEditor.WasmTargetSettings";
 
 	public WasmPlatform()
 		: base(UnrealTargetPlatform.Wasm)
 	{
 	}
 
-	public override void PostStagingFileCopy(ProjectParams Params, DeploymentContext SC)
-	{
-		FileReference Manifest = FileReference.Combine(SC.StageDirectory, "_FilesManifest.json");
-
-		// write a manifest usable when downloading from a web server (json for easy loading in JavaScript)
-		using (JsonWriter Writer = new JsonWriter(Manifest))
-		{
-			Writer.WriteObjectStart();
-			Writer.WriteArrayStart("Files");
-
-//			DateTime UnixEpoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-			foreach (FileReference StagedFile in DirectoryReference.EnumerateFiles(SC.StageDirectory, "*", SearchOption.AllDirectories))
-			{
-				// convert to ms since Unix epoch
-				DateTime ModTime = File.GetLastWriteTimeUtc(StagedFile.FullName);
-				long Milliseconds = (long)(ModTime - DateTime.UnixEpoch).TotalMilliseconds;
-
-				Writer.WriteObjectStart();
-				Writer.WriteValue("Path", StagedFile.MakeRelativeTo(SC.StageDirectory));
-				Writer.WriteValue("Timestamp", Milliseconds);
-				Writer.WriteObjectEnd();
-			}
-
-			Writer.WriteArrayEnd();
-			Writer.WriteObjectEnd();
-		}
-	}
-
-
-
+	/// <summary>The staged folder is the site as it is: PostStagingFileCopy wrote its lists, and -archive copies it</summary>
 	public override void Package(ProjectParams Params, DeploymentContext SC, int WorkingCL)
 	{
-		Logger.LogInformation("Package {0}", Params.RawProjectPath);
-
-		Logger.LogInformation("Setting Emscripten SDK for packaging..");
-		// @todo Wasm
-		//WasmSDKInfo.SetupEmscriptenTemp();
-		//WasmSDKInfo.SetUpEmscriptenConfigFile();
-
-		// ----------------------------------------
-		// ini configurations
-		ConfigHierarchy ConfigCache = UnrealBuildTool.ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Wasm);
-
-		ConfigCache.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "EnableMultithreading", out enableMultithreading);
-		ConfigCache.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "OffscreenCanvas", out bMultithreading_UseOffscreenCanvas);
-		ConfigCache.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "UseFixedTimeStep", out bUseFixedTimeStep);
-
-		// Debug and Development builds are not compressed to:
-		// - speed up iteration times
-		// - ensure (IndexedDB) data are not cached/used
-		// Shipping builds "can be":
-		// - compressed
-		// - (IndexedDB) cached
-		string ProjectConfiguration = Params.ClientConfigsToBuild[0].ToString();
-		if (ProjectConfiguration == "Shipping")
-		{
-			ConfigCache.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "Compressed", out Compressed);
-			ConfigCache.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "EnableIndexedDB", out enableIndexedDB);
-		}
-		Logger.LogInformation("WasmPlatform.Automation: Compressed = "       + Compressed      );
-		Logger.LogInformation("WasmPlatform.Automation: EnableIndexedDB = "  + enableIndexedDB );
-		Logger.LogInformation("WasmPlatform.Automation: Multithreading = "   + enableMultithreading );
-		Logger.LogInformation("WasmPlatform.Automation: OffscreenCanvas = "  + bMultithreading_UseOffscreenCanvas );
-
-		// ----------------------------------------
-		// package directory
-		string PackagePath = Path.Combine(Path.GetDirectoryName(Params.RawProjectPath.FullName), "Binaries", "Wasm");
-		if (!Directory.Exists(PackagePath))
-		{
-			Directory.CreateDirectory(PackagePath);
-		}
-		string _ProjectNameExtra = ProjectConfiguration != "Development" ? "-Wasm-" + ProjectConfiguration : "";
-		string _ProjectFullpath = Params.GetProjectExeForPlatform(UnrealTargetPlatform.Wasm).ToString();
-		string _ProjectFilename = Path.GetFileNameWithoutExtension(_ProjectFullpath) + _ProjectNameExtra;
-		string SrcUE4GameBasename = Path.Combine(Path.GetDirectoryName(_ProjectFullpath), _ProjectFilename);
-		string UE4GameBasename = Path.Combine(PackagePath, _ProjectFilename);
-		string ProjectBasename = Path.Combine(PackagePath, Params.ShortProjectName + _ProjectNameExtra);
-
-		// ----------------------------------------
-		// copy to package directory
-
-		// ensure the ue4game binary exists, if applicable
-		if (!FileExists_NoExceptions(SrcUE4GameBasename + ".js"))
-		{
-			Logger.LogInformation("Failed to find game application " + SrcUE4GameBasename + ".js");
-			throw new AutomationException(ExitCode.Error_MissingExecutable, "Stage Failed. Could not find application {0}. You may need to build the UE4 project with your target configuration and platform.", SrcUE4GameBasename + ".js");
-		}
-
-		if ( !Params.IsCodeBasedProject )
-		{
-			// template project - need to copy over UE4Game.*
-			File.Copy(SrcUE4GameBasename + ".wasm", UE4GameBasename + ".wasm", true);
-			File.Copy(SrcUE4GameBasename + ".js",   UE4GameBasename + ".js",   true);
-
-			File.SetAttributes(UE4GameBasename + ".wasm", FileAttributes.Normal);
-			File.SetAttributes(UE4GameBasename + ".js" ,  FileAttributes.Normal);
-
-			if (File.Exists(SrcUE4GameBasename + ".js.symbols"))
-			{
-				File.Copy(      SrcUE4GameBasename + ".js.symbols", UE4GameBasename + ".js.symbols", true);
-				File.SetAttributes(UE4GameBasename + ".js.symbols", FileAttributes.Normal);
-			}
-
-			if (enableMultithreading)
-			{
-				File.Copy(      SrcUE4GameBasename + ".js.mem", UE4GameBasename + ".js.mem", true);
-				File.SetAttributes(UE4GameBasename + ".js.mem", FileAttributes.Normal);
-
-				File.Copy(      SrcUE4GameBasename + ".worker.js", UE4GameBasename + ".worker.js", true);
-				File.SetAttributes(UE4GameBasename + ".worker.js", FileAttributes.Normal);
-			}
-			else
-			{
-				// delete possibly old deployed .worker.js, which is not needed for singlethreaded build.
-				File.Delete(UE4GameBasename + ".worker.js");
-			}
-		}
-		// else, c++ projects will compile "to" PackagePath
-
-
-		// ----------------------------------------
-		// generate HTML files to the package directory
-
-		// custom HTML, JS (if any), and CSS (if any) template files
-		string TemplateFilesPath = CombinePaths(CmdEnv.LocalRoot, "Engine/Platforms/Wasm/Build/TemplateFiles");
-		string BuildPath = Path.Combine(Path.GetDirectoryName(Params.RawProjectPath.FullName), "Build", "Wasm");
-		string TemplateFile = CombinePaths(BuildPath, "project_template.html");
-		if ( !File.Exists(TemplateFile) )
-		{
-			// fall back to default UE4 template files
-			BuildPath = TemplateFilesPath;
-			TemplateFile = CombinePaths(BuildPath, "project_template.html");
-		}
-		GenerateFileFromTemplate(TemplateFile, ProjectBasename + ".html", Params, ConfigCache);
-
-		TemplateFile = CombinePaths(BuildPath, "project_template.js");
-		if ( File.Exists(TemplateFile) )
-		{
-			GenerateFileFromTemplate(TemplateFile, ProjectBasename + ".UE4.js", Params, ConfigCache);
-		}
-
-		TemplateFile = CombinePaths(BuildPath, "project_template.css");
-		if ( File.Exists(TemplateFile) )
-		{
-			GenerateFileFromTemplate(TemplateFile, ProjectBasename + ".css", Params, ConfigCache);
-		}
-
-
-		// ----------------------------------------
-		// (development) support files
-		string MacBashTemplateFile = CombinePaths(TemplateFilesPath, "RunMacWasmLaunchHelper_template.command");
-		string MacBashOutputFile = Path.Combine(PackagePath, "RunMacWasmLaunchHelper.command");
-		string MonoPath = CombinePaths(CmdEnv.LocalRoot, "Engine/Build/BatchFiles/Mac/SetupMono.sh");
-		GenerateMacCommandFromTemplate(MacBashTemplateFile, MacBashOutputFile, MonoPath);
-
-		// ........................................
-		string htaccesspath = Path.Combine(PackagePath, ".htaccess");
-		if ( File.Exists(htaccesspath) )
-		{
-			FileAttributes attributes = File.GetAttributes(htaccesspath);
-			if ((attributes & FileAttributes.ReadOnly) == FileAttributes.ReadOnly)
-			{
-				attributes &= ~FileAttributes.ReadOnly;
-				File.SetAttributes(htaccesspath, attributes);
-			}
-		}
-		File.Copy(CombinePaths(TemplateFilesPath, "htaccess_template.txt"), htaccesspath, true);
-
-
-		// ----------------------------------------
-		// final copies
-
-		// Gather utlity .js files and combine into one file
-		string DestinationFile = PackagePath + "/Utility.js";
-		File.Delete(DestinationFile);
-		// spelling this out - one file at a time (i.e. don't slurp in project_template.js)
-		File.AppendAllText(DestinationFile, File.ReadAllText(CombinePaths(TemplateFilesPath, "json2.js")));
-		File.AppendAllText(DestinationFile, File.ReadAllText(CombinePaths(TemplateFilesPath, "jstorage.js")));
-		File.AppendAllText(DestinationFile, File.ReadAllText(CombinePaths(TemplateFilesPath, "moz_binarystring.js")));
-
-		if (Compressed)
-		{
-			Logger.LogInformation("Build configuration is " + ProjectConfiguration + ", so (gzip) compressing files for web servers.");
-
-			// Compress all files. These are independent tasks which can be threaded.
-			List<Task> CompressionTasks = new List<Task>();
-
-			CompressionTasks.Add(Task.Factory.StartNew(() => CompressFile(UE4GameBasename + ".wasm",       UE4GameBasename + ".wasmgz")));				// main game code
-			CompressionTasks.Add(Task.Factory.StartNew(() => CompressFile(UE4GameBasename + ".js",         UE4GameBasename + ".jsgz")));				// main js (emscripten)
-			CompressionTasks.Add(Task.Factory.StartNew(() => CompressFile(PackagePath + "/Utility.js",     PackagePath + "/Utility.jsgz")));			// Utility
-			CompressionTasks.Add(Task.Factory.StartNew(() => CompressFile(ProjectBasename + ".data",       ProjectBasename + ".datagz")));				// DATA file
-			CompressionTasks.Add(Task.Factory.StartNew(() => CompressFile(ProjectBasename + ".data.js" ,   ProjectBasename + ".data.jsgz")));			// DATA file .js driver (emscripten)
-			if ( File.Exists(UE4GameBasename + ".js.symbols") )
-			{
-				CompressionTasks.Add(Task.Factory.StartNew(() => CompressFile(UE4GameBasename + ".js.symbols", UE4GameBasename + ".js.symbolsgz")));	// symbols fil.
-			}
-			if ( File.Exists(ProjectBasename + ".UE4.js") )
-			{
-				CompressionTasks.Add(Task.Factory.StartNew(() => CompressFile(ProjectBasename + ".UE4.js" , ProjectBasename + ".UE4.jsgz")));			// UE4 js
-			}
-			if ( File.Exists(ProjectBasename + ".css") )
-			{
-				CompressionTasks.Add(Task.Factory.StartNew(() => CompressFile(ProjectBasename + ".css" , ProjectBasename + ".cssgz")));					// UE4 css
-			}
-			if (enableMultithreading)
-			{
-				CompressionTasks.Add(Task.Factory.StartNew(() => CompressFile(UE4GameBasename + ".js.mem", UE4GameBasename + ".js.memgz")));			// mem init file
-				CompressionTasks.Add(Task.Factory.StartNew(() => CompressFile(UE4GameBasename + ".worker.js", UE4GameBasename + ".worker.jsgz")));		// pthread file
-			}
-			Task.WaitAll(CompressionTasks.ToArray());
-		}
-		else
-		{
-			Logger.LogInformation("Build configuration is " + ProjectConfiguration + ", so not compressing. Build Shipping configuration to compress files to save space.");
-
-			// delete old compressed files to prevent using stale files
-			File.Delete(UE4GameBasename + ".wasmgz");
-			File.Delete(UE4GameBasename + ".jsgz");
-			File.Delete(UE4GameBasename + ".js.symbolsgz");
-			File.Delete(UE4GameBasename + ".js.memgz");
-			File.Delete(UE4GameBasename + ".worker.jsgz");
-			File.Delete(PackagePath + "/Utility.jsgz");
-			File.Delete(ProjectBasename + ".datagz");
-			File.Delete(ProjectBasename + ".data.jsgz");
-			File.Delete(ProjectBasename + ".UE4.jsgz");
-			File.Delete(ProjectBasename + ".cssgz");
-		}
-
-		if ( File.Exists(CombinePaths(CmdEnv.LocalRoot, "Engine/Binaries/DotNET/WasmLaunchHelper.exe")) ) // TODO: platforms-extension: this currently needs to be built manually
-		{
-			File.Copy(CombinePaths(CmdEnv.LocalRoot, "Engine/Binaries/DotNET/WasmLaunchHelper.exe"),CombinePaths(PackagePath, "WasmLaunchHelper.exe"),true);
-		}
-		PrintRunTime();
 	}
 
-	void CompressFile(string Source, string Destination)
+	/// <summary>wasm-manifest.json and wasm-cache.json, from the files staging copied (uewasm stage lists)</summary>
+	public override void PostStagingFileCopy(ProjectParams Params, DeploymentContext SC)
 	{
-		Logger.LogInformation(" Compressing " + Source);
-		bool DeleteSource = false;
-
-		if(  Source == Destination )
+		IProcessResult Result = RunUewasm($"stage lists --stage \"{SC.StageDirectory}\"", ERunOptions.Default);
+		if (Result.ExitCode != 0)
 		{
-			string CopyOrig = Source + ".Copy";
-			File.Copy(Source, CopyOrig);
-			Source = CopyOrig;
-			DeleteSource = true;
-		}
-
-		using (FileStream Input = File.OpenRead(Source))
-		{
-			using FileStream Output = File.Create(Destination);
-			using GZipStream GzipOutput = new(Output, CompressionLevel.Optimal);
-			Input.CopyTo(GzipOutput, 2048);
-		}
-
-		if (DeleteSource)
-		{
-			File.Delete(Source);
+			throw new AutomationException("Wasm: uewasm stage lists failed on {0} (exit code {1})", SC.StageDirectory, Result.ExitCode);
 		}
 	}
-
-	protected void GenerateFileFromTemplate(string InTemplateFile, string InOutputFile, ProjectParams Params, ConfigHierarchy ConfigCache)
-	{
-#if false
-		bool IsContentOnly = !Params.IsCodeBasedProject;
-		string ProjectConfiguration = Params.ClientConfigsToBuild[0].ToString();
-
-		string UE4GameName = IsContentOnly ? "UE4Game" : Params.ShortProjectName;
-		string ProjectName = Params.ShortProjectName;
-		if (ProjectConfiguration != "Development")
-		{
-			UE4GameName += "-Wasm-" + ProjectConfiguration;
-			ProjectName += "-Wasm-" + ProjectConfiguration;
-		}
-
-		string CanvasScaleMode;
-		ConfigCache.GetString("/Script/WasmPlatformEditor.WasmTargetSettings", "CanvasScalingMode", out CanvasScaleMode);
-
-		StringBuilder outputContents = new StringBuilder();
-		using (StreamReader reader = new StreamReader(InTemplateFile))
-		{
-			string LineStr = null;
-			while (reader.Peek() != -1)
-			{
-				LineStr = reader.ReadLine();
-				if (LineStr.Contains("%TIMESTAMP%"))
-				{
-					string TimeStamp = DateTime.UtcNow.ToString("yyyyMMddHHmm");
-					LineStr = LineStr.Replace("%TIMESTAMP%", TimeStamp);
-				}
-
-				if (LineStr.Contains("%SHORTNAME%"))
-				{
-					LineStr = LineStr.Replace("%SHORTNAME%", Params.ShortProjectName);
-				}
-
-				if (LineStr.Contains("%UE4GAMENAME%"))
-				{
-					LineStr = LineStr.Replace("%UE4GAMENAME%", UE4GameName);
-				}
-
-				if (LineStr.Contains("%PROJECTNAME%"))
-				{
-					LineStr = LineStr.Replace("%PROJECTNAME%", ProjectName);
-				}
-
-				if (LineStr.Contains("%SERVE_COMPRESSED%"))
-				{
-					LineStr = LineStr.Replace("%SERVE_COMPRESSED%", Compressed ? "true" : "false");
-				}
-
-				if (LineStr.Contains("%DISABLE_INDEXEDDB%"))
-				{
-					LineStr = LineStr.Replace("%DISABLE_INDEXEDDB%",
-							enableIndexedDB ? "" : "enableReadFromIndexedDB = false;\nenableWriteToIndexedDB = false;");
-				}
-
-				if (LineStr.Contains("%UE4CMDLINE%"))
-				{
-					string ArgumentString = "'../../../" + Params.ShortProjectName + "/" + Params.ShortProjectName + ".uproject',";
-					ArgumentString += "'-stdout',"; // suppress double printing to console.log
-					if (bUseFixedTimeStep)
-					{
-						ArgumentString += "'-UseFixedTimeStep',";
-					}
-					LineStr = LineStr.Replace("%UE4CMDLINE%", ArgumentString);
-				}
-
-				if (LineStr.Contains("%CANVASSCALEMODE%"))
-				{
-					string mode = "2 /*ASPECT*/"; // default
-					if ( CanvasScaleMode.Equals("stretch", StringComparison.InvariantCultureIgnoreCase))
-					{
-						mode = "1 /*STRETCH*/";
-					}
-					else if ( CanvasScaleMode.Equals("fixed", StringComparison.InvariantCultureIgnoreCase))
-					{
-						mode = "3 /*FIXED*/";
-					}
-					LineStr = LineStr.Replace("%CANVASSCALEMODE%", mode);
-				}
-
-				if (LineStr.Contains("%MULTITHREADED%"))
-				{
-					LineStr = LineStr.Replace("%MULTITHREADED%", enableMultithreading ? "true" : "false");
-				}
-
-				if (LineStr.Contains("%OFFSCREENCANVAS%"))
-				{
-					LineStr = LineStr.Replace("%OFFSCREENCANVAS%", bMultithreading_UseOffscreenCanvas ? "true" : "false");
-				}
-
-				if (LineStr.Contains("%EMSDK_VERSION%"))
-				{
-					string escpath = WasmSDKInfo.EMSCRIPTEN_ROOT.Replace("\\", "/");
-					LineStr = LineStr.Replace("%EMSDK_VERSION%", (ProjectConfiguration == "Shipping") ? WasmSDKInfo.EmscriptenVersion() : escpath);
-				}
-
-				if (LineStr.Contains("%EMSDK_CONFIG%"))
-				{
-					string escpath = WasmSDKInfo.DOT_EMSCRIPTEN.Replace("\\", "/");
-					LineStr = LineStr.Replace("%EMSDK_CONFIG%", (ProjectConfiguration == "Shipping") ? "" : escpath);
-				}
-
-				outputContents.AppendLine(LineStr);
-			}
-		}
-
-		if (outputContents.Length > 0)
-		{
-			// Save the file
-			try
-			{
-				Directory.CreateDirectory(Path.GetDirectoryName(InOutputFile));
-				File.WriteAllText(InOutputFile, outputContents.ToString(), Encoding.UTF8);
-			}
-			catch (Exception)
-			{
-				// Unable to write to the project file.
-			}
-		}
-#endif
-	}
-
-	protected void GenerateMacCommandFromTemplate(string InTemplateFile, string InOutputFile, string InMonoPath)
-	{
-		StringBuilder outputContents = new StringBuilder();
-		using (StreamReader reader = new StreamReader(InTemplateFile))
-		{
-			string InMonoPathParent = Path.GetDirectoryName(InMonoPath);
-			string LineStr = null;
-			while (reader.Peek() != -1)
-			{
-				LineStr = reader.ReadLine();
-				if (LineStr.Contains("${unreal_mono_pkg_path}"))
-				{
-					LineStr = LineStr.Replace("${unreal_mono_pkg_path}", InMonoPath);
-				}
-				if (LineStr.Contains("${unreal_mono_pkg_path_base}"))
-				{
-					LineStr = LineStr.Replace("${unreal_mono_pkg_path_base}", InMonoPathParent);
-				}
-
-				outputContents.Append(LineStr + '\n');
-			}
-		}
-
-		if (outputContents.Length > 0)
-		{
-			// Save the file. We Copy the template file to keep any permissions set to it.
-			try
-			{
-				Directory.CreateDirectory(Path.GetDirectoryName(InOutputFile));
-				if (File.Exists(InOutputFile))
-				{
-					File.SetAttributes(InOutputFile, File.GetAttributes(InOutputFile) & ~FileAttributes.ReadOnly);
-					File.Delete(InOutputFile);
-				}
-				File.Copy(InTemplateFile, InOutputFile);
-				File.SetAttributes(InOutputFile, File.GetAttributes(InOutputFile) & ~FileAttributes.ReadOnly);
-//				System.Diagnostics.Process.Start("chmod", "+x " + InOutputFile);
-				using (var CmdFile = File.Open(InOutputFile, FileMode.OpenOrCreate | FileMode.Truncate))
-				{
-					Byte[] BytesToWrite = new UTF8Encoding(true).GetBytes(outputContents.ToString());
-					CmdFile.Write(BytesToWrite, 0, BytesToWrite.Length);
-				}
-			}
-			catch (Exception)
-			{
-				// Unable to write to the project file.
-			}
-		}
-	}
-
-	// --------------------------------------------------------------------------------
-	// ArchiveCommand.Automation.cs
-
-	public override void GetFilesToArchive(ProjectParams Params, DeploymentContext SC)
-	{
-		if (SC.StageTargetConfigurations.Count != 1)
-		{
-			throw new AutomationException("iOS is currently only able to package one target configuration at a time, but StageTargetConfigurations contained {0} configurations", SC.StageTargetConfigurations.Count);
-		}
-
-		// copy to archive directory
-		string PackagePath = Path.Combine(Path.GetDirectoryName(Params.RawProjectPath.FullName), "Binaries", "Wasm");
-
-		string UE4GameBasename = Path.GetFileNameWithoutExtension(Params.GetProjectExeForPlatform(UnrealTargetPlatform.Wasm).ToString());
-		string ProjectBasename = Params.ShortProjectName;
-		string ProjectConfiguration = Params.ClientConfigsToBuild[0].ToString();
-		if (ProjectConfiguration != "Development")
-		{
-			UE4GameBasename += "-Wasm-" + ProjectConfiguration;
-			ProjectBasename += "-Wasm-" + ProjectConfiguration;
-		}
-
-		SC.ArchiveFiles(PackagePath, UE4GameBasename + ".wasm");			// MAIN game code
-		SC.ArchiveFiles(PackagePath, UE4GameBasename + ".js");				// MAIN js file (emscripten)
-		SC.ArchiveFiles(PackagePath, "Utility.js");							// utilities
-		SC.ArchiveFiles(PackagePath, ProjectBasename + ".data");			// DATA file
-		SC.ArchiveFiles(PackagePath, ProjectBasename + ".data.js");			// DATA file js driver (emscripten)
-		SC.ArchiveFiles(PackagePath, ProjectBasename + ".UE4.js");			// UE4 js file
-		SC.ArchiveFiles(PackagePath, ProjectBasename + ".css");				// UE4 css file
-		SC.ArchiveFiles(PackagePath, ProjectBasename + ".html");			// landing page.
-
-		if (File.Exists(CombinePaths(PackagePath, UE4GameBasename + ".symbols")))
-		{
-			SC.ArchiveFiles(PackagePath, UE4GameBasename + ".js.symbols");	// symbols file
-		}
-
-		if (enableMultithreading)
-		{
-			SC.ArchiveFiles(PackagePath, UE4GameBasename + ".js.mem");		// memory init file
-			SC.ArchiveFiles(PackagePath, UE4GameBasename + ".worker.js");
-		}
-
-		// Archive Wasm Server and a Readme.
-		if ( File.Exists(CombinePaths(CmdEnv.LocalRoot, "Engine/Binaries/DotNET/WasmLaunchHelper.exe")) ) // TODO: platforms-extension: this currently needs to be built manually
-		{
-			SC.ArchiveFiles(CombinePaths(CmdEnv.LocalRoot, "Engine/Binaries/DotNET/"), "WasmLaunchHelper.exe");
-		}
-		SC.ArchiveFiles(CombinePaths(CmdEnv.LocalRoot, "Engine/Build/Wasm/"), "Readme.txt");
-		SC.ArchiveFiles(PackagePath, "RunMacWasmLaunchHelper.command");
-		SC.ArchiveFiles(PackagePath, ".htaccess");
-
-		if (Compressed)
-		{
-			SC.ArchiveFiles(PackagePath, UE4GameBasename + ".wasmgz");
-			SC.ArchiveFiles(PackagePath, UE4GameBasename + ".jsgz");
-			SC.ArchiveFiles(PackagePath, "Utility.jsgz");
-			SC.ArchiveFiles(PackagePath, ProjectBasename + ".datagz");
-			SC.ArchiveFiles(PackagePath, ProjectBasename + ".data.jsgz");
-			SC.ArchiveFiles(PackagePath, ProjectBasename + ".UE4.jsgz");
-			SC.ArchiveFiles(PackagePath, ProjectBasename + ".cssgz");
-			if (File.Exists(CombinePaths(PackagePath, UE4GameBasename + ".js.symbolsgz")))
-			{
-				SC.ArchiveFiles(PackagePath, UE4GameBasename + ".js.symbolsgz");
-			}
-			if (enableMultithreading)
-			{
-				SC.ArchiveFiles(PackagePath, UE4GameBasename + ".js.memgz");
-				SC.ArchiveFiles(PackagePath, UE4GameBasename + ".worker.jsgz");
-			}
-		}
-		else
-		{
-			// delete old compressed files to prevent using stale files
-			File.Delete(UE4GameBasename + ".wasmgz");
-			File.Delete(UE4GameBasename + ".jsgz");
-			File.Delete(UE4GameBasename + ".js.symbolsgz");
-			File.Delete(UE4GameBasename + ".worker.jsgz");
-			File.Delete("Utility.jsgz");
-			File.Delete(ProjectBasename + ".datagz");
-			File.Delete(ProjectBasename + ".data.jsgz");
-			File.Delete(ProjectBasename + ".UE4.jsgz");
-			File.Delete(ProjectBasename + ".cssgz");
-		}
-
-		UploadToS3(SC, ProjectBasename + ".html");
-	}
-
-	// --------------------------------------------------------------------------------
-	// RunProjectCommand.Automation.cs
 
 	public override IProcessResult RunClient(ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params)
 	{
-		// look for browser
-		string BrowserPath = Params.Devices[0].Replace("Wasm@", "");
+		throw new AutomationException("Wasm: -run serves the staged folder: BuildCookRun -platform=Wasm ... -stage -run");
+	}
 
-		// open the webpage
-		Int32 ServerPort = 8000; // WasmLaunchHelper default
+	/// <summary>
+	/// Serves the staged folder with uewasm serve and opens the page with the run's arguments. The run ends with the game (its
+	/// exit code) or 10 s after the page's tab closes; the page's console lines are the client output UAT reads.
+	/// </summary>
+	public override IProcessResult RunClient(ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params, DeploymentContext SC)
+	{
+		// The page's cache belongs to its origin, so the same port every run keeps it; a busy port falls through to the next ones
+		ConfigHierarchy Config = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Wasm);
+		int Port = Config.GetInt32(SettingsSection, "DeployServerPort", out int Configured) ? Configured : 0;
 
-		var ConfigCache = UnrealBuildTool.ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Wasm);
-		ConfigCache.GetInt32("/Script/WasmPlatformEditor.WasmTargetSettings", "DeployServerPort", out ServerPort); // LaunchOn via Editor or FrontEnd
-		string WorkingDirectory = Path.GetDirectoryName(ClientApp);
-		string url = Path.GetFileName(ClientApp) +".html";
+		// UAT's switches for a native client mean nothing in a browser
+		string PageArgs = String.Join(" ", Regex.Matches(ClientCmdLine ?? "", "(?:[^\\s\"]+|\"[^\"]*\")+")
+			.Select(x => x.Value)
+			.Where(x => !x.StartsWith("-project=", StringComparison.OrdinalIgnoreCase) && !x.Equals("-Messaging", StringComparison.OrdinalIgnoreCase)
+				&& !x.Equals("-CrashForUAT", StringComparison.OrdinalIgnoreCase)));
+		string Page = "index.html?ue-session=1" + (String.IsNullOrWhiteSpace(PageArgs) ? "" : "&args=" + Uri.EscapeDataString(PageArgs));
 
-// UE-64628: seems proxy port is no longer used anymore -- leaving details here for future reference...
-//		// WARNING: splitting the following situation
-//		// if cookonthefly is used: tell the browser to use the PROXY at DEFAULT_HTTP_FILE_SERVING_PORT
-//		// leave the normal WasmLaunchHelper port (ServerPort) alone -- otherwise it will collide with the PROXY port
-		if (ClientCmdLine.Contains("filehostip"))
+		string Arguments = $"serve --root \"{SC.StageDirectory}\" --port {Port} --port-tries 10 --open \"{Page}\" --exit-after-session 10 --game-run";
+		return RunUewasm(Arguments, ClientRunFlags | ERunOptions.NoWaitForExit);
+	}
+
+	/// <summary>Runs Build/Tools/uewasm with UE_WASM_PYTHON, else the engine's Python, else python on PATH</summary>
+	static IProcessResult RunUewasm(string Arguments, ERunOptions Options)
+	{
+		DirectoryReference Tools = DirectoryReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools");
+		string Python = Environment.GetEnvironmentVariable("UE_WASM_PYTHON");
+		if (String.IsNullOrWhiteSpace(Python))
 		{
-			url += "?cookonthefly=true";
-//			Int32 ProxyPort = 41898; // DEFAULT_HTTP_FILE_SERVING_PORT
-//			url = String.Format("http://localhost:{0}/{1}", ProxyPort, url);
+			FileReference Engine = EnginePythonLocation.GetHostInterpreter();
+			Python = Engine != null && FileReference.Exists(Engine) ? Engine.FullName : (OperatingSystem.IsWindows() ? "python" : "python3");
 		}
-//		else
-//		{
-			url = String.Format("http://localhost:{0}/{1}", ServerPort, url);
-//		}
-
-		// Check WasmLaunchHelper source for command line args
-
-		var LowerBrowserPath = BrowserPath.ToLower();
-		var ProfileDirectory = Path.Combine(Unreal.UserSettingDirectory.FullName, "UE4_Wasm", "user");
-
-		string BrowserCommandline = url;
-
-		if (LowerBrowserPath.Contains("chrome"))
-		{
-			ProfileDirectory = Path.Combine(ProfileDirectory, "chrome");
-			// removing [--enable-logging] otherwise, chrome breaks with a bunch of the following errors:
-			// > ERROR:process_info.cc(631)] range at 0x7848406c00000000, size 0x1a4 fully unreadable
-			// leaving this note here for future reference: UE-45078
-			BrowserCommandline  += "  " + String.Format("--user-data-dir=\\\"{0}\\\"   --no-first-run", ProfileDirectory);
-		}
-		else if (LowerBrowserPath.Contains("firefox"))
-		{
-			ProfileDirectory = Path.Combine(ProfileDirectory, "firefox");
-			BrowserCommandline += "  " +  String.Format("-no-remote -profile \\\"{0}\\\"", ProfileDirectory);
-		}
-		else if (LowerBrowserPath.Contains("safari"))
-		{
-			// NOT SUPPORTED: cannot have a separate UE4 profile for safari
-			// -- this "can" be done with a different user (e.g. guest) account...
-			//    (which is not a turn key solution that can be done within UE4)
-			// -- some have tried using symlinks to "mimic" this
-			//    https://discussions.apple.com/thread/3327990
-			// -- but, none of these are fool proof with an existing/running safari instance
-
-			// -- also, "Safari Extensions JS" has been officially deprecated as of Safari 12
-			//    (in favor of using "Safari App Extension")
-			//    https://developer.apple.com/documentation/safariextensions
-
-			// this means, Safari "LaunchOn" (UE4 Editor -> Launch -> Safari) will run with your FULL
-			// Safari profile -- so, all of your "previously opened" tabs will all also be opened...
-		}
-
-		// TODO: test on other platforms to remove this first if() check
-		if (UnrealBuildTool.BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
-		{
-			if (!Directory.Exists(ProfileDirectory))
-			{
-				Directory.CreateDirectory(ProfileDirectory);
-			}
-		}
-
-		string LauncherArguments = string.Format(" -Browser=\"{0}\" + -BrowserCommandLine=\"{1}\" -ServerPort=\"{2}\" -ServerRoot=\"{3}\" ",
-				new object[] { BrowserPath, BrowserCommandline, ServerPort, WorkingDirectory });
-
-		var LaunchHelperPath = CombinePaths(CmdEnv.LocalRoot, "Engine/Binaries/DotNET/WasmLaunchHelper.exe");
-		IProcessResult BrowserProcess = Run(LaunchHelperPath, LauncherArguments, null, ClientRunFlags | ERunOptions.NoWaitForExit);
-
-		return BrowserProcess;
+		// -B: no bytecode caches in the engine tree
+		return Run(Python, "-B -m uewasm " + Arguments, null, Options, WorkingDir: Tools.FullName);
 	}
 
 	public override List<FileReference> GetExecutableNames(DeploymentContext SC)
@@ -641,14 +81,6 @@ public class WasmPlatform : Platform
 		List<FileReference> ExecutableNames = new List<FileReference>();
 		ExecutableNames.Add(FileReference.Combine(SC.ProjectRoot, "Binaries", "Wasm", SC.ShortProjectName));
 		return ExecutableNames;
-	}
-
-	// --------------------------------------------------------------------------------
-	// PackageCommand.Automation.cs
-
-	public override bool RequiresPackageToDeploy(ProjectParams Params)
-	{
-		return true;
 	}
 
 	// --------------------------------------------------------------------------------
@@ -664,232 +96,297 @@ public class WasmPlatform : Platform
 
 	public override void GetFilesToDeployOrStage(ProjectParams Params, DeploymentContext SC)
 	{
-//					SC.StageFiles(StagedFileType.UFS, ProjectShaderDir, StageFilesSearch.AllDirectories);
+		StagePage(Params, SC);
 
-		SC.StageFile(StagedFileType.NonUFS, FileReference.Combine(Unreal.EngineDirectory, "Platforms/Wasm/Build/TemplateFiles/UE.html"), new StagedFileReference("UE.html"));
-		SC.StageFile(StagedFileType.NonUFS, FileReference.Combine(Unreal.EngineDirectory, "Platforms/Wasm/Build/TemplateFiles/DownloadWorker.js"), new StagedFileReference("DownloadWorker.js"));
-		//SC.StageFile(StagedFileType.NonUFS, FileReference.Combine(Unreal.EngineDirectory, "Platforms/Wasm/Build/TemplateFiles/wasmserver.py"), new StagedFileReference("wasmserver.js"));
-		SC.StageFile(StagedFileType.NonUFS, FileReference.Combine(Unreal.EngineDirectory, "Platforms/Wasm/Build/TemplateFiles/wasmserver.py"), new StagedFileReference("wasmserver.py"));
-
-
-		// StagedDirectoryReference OutputDir = StagedDirectoryReference.Combine(StagedDirectoryReference.Root, "FortniteGame", "Binaries", "Win64", "URCCLI");
-		// SC.StageFiles(StagedFileType.NonUFS, InputDir, Files, OutputDir);
-
-		DirectoryReference ProjectDirectory = DirectoryReference.Combine(Params.RawProjectPath.Directory!, "Binaries", "Wasm");
-		SC.StageFiles(StagedFileType.NonUFS, ProjectDirectory, "*.js", StageFilesSearch.TopDirectoryOnly, new StagedDirectoryReference(""));
-		SC.StageFiles(StagedFileType.NonUFS, ProjectDirectory, "*.wasm", StageFilesSearch.TopDirectoryOnly, new StagedDirectoryReference(""));
-		SC.StageFiles(StagedFileType.NonUFS, ProjectDirectory, "*.map", StageFilesSearch.TopDirectoryOnly, new StagedDirectoryReference(""));
-		SC.StageFiles(StagedFileType.NonUFS, ProjectDirectory, "*.symbols", StageFilesSearch.TopDirectoryOnly, new StagedDirectoryReference(""));
+		// Only the staged targets' receipts: <Project>/Binaries/Wasm can hold other configurations, and the page runs the first game script it lists.
+		// A content-only project stages UnrealGame from the engine's binaries; the page loads them from <Project>/Binaries/Wasm (host-contract.json stage.binaries).
+		StagedDirectoryReference Binaries = new StagedDirectoryReference($"{SC.ShortProjectName}/Binaries/Wasm");
+		foreach (StageTarget Target in SC.StageTargets)
+		{
+			foreach (BuildProduct Product in Target.Receipt.BuildProducts)
+			{
+				string Extension = Product.Path.GetExtension();
+				if (Extension == ".js" || Extension == ".wasm" || Extension == ".symbols")
+				{
+					SC.StageFile(StagedFileType.NonUFS, Product.Path, StagedFileReference.Combine(Binaries, Product.Path.GetFileName()));
+				}
+			}
+		}
 	}
 
-	public override string GetPlatformPakCommandLine(ProjectParams Params, DeploymentContext SC)
+	/// <summary>
+	/// The page (Build/Web) at the stage root: tsc's output for the page and the service worker, page.css, and index.html with
+	/// the project's names and page settings filled in.
+	/// </summary>
+	static void StagePage(ProjectParams Params, DeploymentContext SC)
 	{
-		return Compressed ? " -compress" : "";
+		DirectoryReference Platform = DirectoryReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm");
+		DirectoryReference Web = DirectoryReference.Combine(Platform, "Build", "Web");
+		DirectoryReference Emitted = DirectoryReference.Combine(SC.ProjectRoot, "Intermediate", "Wasm", "Web");
+		EmitPageScripts(Platform, Web, Emitted);
+		foreach (FileReference Script in DirectoryReference.EnumerateFiles(Emitted, "*.js", SearchOption.AllDirectories))
+		{
+			SC.StageFile(StagedFileType.NonUFS, Script, new StagedFileReference(Script.MakeRelativeTo(Emitted).Replace('\\', '/')));
+		}
+		SC.StageFile(StagedFileType.NonUFS, FileReference.Combine(Web, "page.css"), new StagedFileReference("page.css"));
+
+		// %UE_GAME% is the target whose script the page loads: UnrealGame for a content-only project
+		string Game = SC.StageTargets.Select(x => x.Receipt.TargetName).FirstOrDefault(x => !String.IsNullOrEmpty(x)) ?? Params.ShortProjectName;
+		string Page = File.ReadAllText(FileReference.Combine(Web, "index.html").FullName)
+			.Replace("%UE_TITLE%", System.Net.WebUtility.HtmlEncode(Params.ShortProjectName))
+			.Replace("%UE_PROJECT%", Params.ShortProjectName)
+			.Replace("%UE_GAME%", Game);
+		Page = FillPageSettings(Page, Params, SC);
+		// A game linked with lowered Memory64 (WasmTargetRules.bLowerMemory64) runs in browsers without Memory64 (Safari)
+		FileReference GameWasm = SC.StageTargets.SelectMany(x => x.Receipt.BuildProducts).Where(x => x.Path.HasExtension(".js"))
+			.Select(x => x.Path.ChangeExtension(".wasm")).FirstOrDefault(FileReference.Exists);
+		if (GameWasm != null && IsMemory32(GameWasm) == true)
+		{
+			Page = SetMeta(Page, "ue-memory64", "lowered");
+		}
+		FileReference Index = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Wasm", "index.html");
+		DirectoryReference.CreateDirectory(Index.Directory);
+		File.WriteAllText(Index.FullName, Page, new UTF8Encoding(false));
+		SC.StageFile(StagedFileType.NonUFS, Index, new StagedFileReference("index.html"));
+	}
+
+	/// <summary>Project Setting -> page meta (host-contract.json page.settings), with the conversion to the meta's values</summary>
+	static readonly (string Key, string Meta, Func<string, string> Convert)[] MetaKeys =
+	{
+		("PageArgs", "ue-args", x => x),
+		("FirefoxArgs", "ue-args-firefox", x => x),
+		("MaxDevicePixelRatio", "ue-max-dpr", x => x),
+		("StartMode", "ue-start", x => x.ToLowerInvariant()),
+		("KeyHint", "ue-hint", x => x),
+		("EndLinkUrl", "ue-end-link", x => x),
+		("EndLinkText", "ue-end-link-text", x => x),
+		("IntroShellScript", "ue-shell", x => x),
+		("CrashReportUrl", "ue-crash-url", x => x),
+		("bCrashReportAsksFirst", "ue-crash-consent", x => new[] { "False", "No", "Off", "0" }.Contains(x.Trim(), StringComparer.OrdinalIgnoreCase) ? "always" : "ask"),
+		// EWasmCrashReportFormat: its name (also qualified) or its index (1 = Json)
+		("CrashReportFormat", "ue-crash-format", x => x.Trim().EndsWith("Json", StringComparison.OrdinalIgnoreCase) || x.Trim() == "1" ? "json" : "crc"),
+		("bCrashReportEnsures", "ue-crash-ensures", BoolMeta),
+		("bCrashReportOutOfMemory", "ue-crash-oom", BoolMeta),
+		("bCrashReportIncludeLog", "ue-crash-log", BoolMeta),
+		("MinLogicalCpus", "ue-min-cpus", x => x),
+		("MinDeviceMemoryGB", "ue-min-memory-gb", x => x),
+		("RequiredTextureFeatures", "ue-texture-formats", x => x),
+		("MobileDevices", "ue-mobile", x => x.ToLowerInvariant()),
+		("OtherBrowserAdvice", "ue-browser-advice", x => x),
+		("NativeBuildUrl", "ue-native-build", x => x),
+		("bGpuCheckPicksResolution", "ue-gpucheck", BoolMeta),
+		("PersistentStorage", "ue-persist", x => x.ToLowerInvariant()),
+		("bInjectIsolationHeaders", "ue-sw-isolation", BoolMeta),
+		("IOSThreadingMode", "ue-threads-ios", ThreadingMeta),
+		("AndroidThreadingMode", "ue-threads-android", ThreadingMeta),
+		("DesktopThreadingMode", "ue-threads-desktop", ThreadingMeta),
+		("bIOSEnableSound", "ue-sound-ios", BoolMeta),
+		("bAndroidEnableSound", "ue-sound-android", BoolMeta),
+		("bDesktopEnableSound", "ue-sound-desktop", BoolMeta),
+		("bSingleThreadedAudioThread", "ue-audio-thread", BoolMeta),
+		("bUseAudioThreadOnIOS26AndBelow", "ue-audio-thread-ios26", BoolMeta),
+		("IOSPthreadPoolSize", "ue-pool-ios", PoolMeta),
+		("AndroidPthreadPoolSize", "ue-pool-android", PoolMeta),
+		("DesktopPthreadPoolSize", "ue-pool-desktop", PoolMeta),
+	};
+
+	/// <summary>1 or 0, from the spellings the engine's config reader takes as true (FCString::ToBool)</summary>
+	static string BoolMeta(string Value)
+	{
+		string Trimmed = Value.Trim();
+		return new[] { "True", "Yes", "On" }.Contains(Trimmed, StringComparer.OrdinalIgnoreCase) || (int.TryParse(Trimmed, out int Number) && Number != 0) ? "1" : "0";
+	}
+
+	/// <summary>EWasmThreadingMode as single or threaded: its name (also qualified) or its index (0 = SingleThreaded)</summary>
+	static string ThreadingMeta(string Value)
+	{
+		string Name = Value.Trim();
+		Name = Name.Substring(Name.LastIndexOf(':') + 1);
+		return Name.Equals("SingleThreaded", StringComparison.OrdinalIgnoreCase) || Name == "0" ? "single" : "threaded";
+	}
+
+	/// <summary>A pthread pool size: 0 (automatic) to 128</summary>
+	static string PoolMeta(string Value)
+	{
+		return Int32.TryParse(Value, out int Size) ? Math.Clamp(Size, 0, 128).ToString() : "0";
+	}
+
+	/// <summary>
+	/// Each Project Setting the project sets replaces its meta's content in index.html; an unset one keeps the page's default.
+	/// QueryArgs (?args= from links) defaults to all in Debug and Development, safe in Test and Shipping.
+	/// </summary>
+	static string FillPageSettings(string Page, ProjectParams Params, DeploymentContext SC)
+	{
+		ConfigHierarchy Config = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig ?? "");
+		foreach ((string Key, string Meta, Func<string, string> Convert) in MetaKeys)
+		{
+			if (Config.GetString(SettingsSection, Key, out string Value))
+			{
+				Page = SetMeta(Page, Meta, Convert(Unquote(Value)));
+			}
+		}
+
+		bool bRelease = Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Shipping) || Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Test);
+		Config.GetString(SettingsSection, "QueryArgs", out string QueryArgs);
+		QueryArgs = Unquote(QueryArgs).ToLowerInvariant();
+		return SetMeta(Page, "ue-query-args", QueryArgs == "all" || QueryArgs == "safe" || QueryArgs == "off" ? QueryArgs : (bRelease ? "safe" : "all"));
+	}
+
+	/// <summary>Whether the module's memory (imported or defined) is 32-bit, from the import or memory section; null when
+	/// the file does not say (no memory before the code section, or an unexpected import kind)</summary>
+	static bool? IsMemory32(FileReference Wasm)
+	{
+		using FileStream Stream = FileReference.Open(Wasm, FileMode.Open, FileAccess.Read, FileShare.Read);
+		using BinaryReader Reader = new BinaryReader(Stream);
+		ulong Leb()
+		{
+			ulong Value = 0;
+			for (int Shift = 0; ; Shift += 7)
+			{
+				byte Byte = Reader.ReadByte();
+				Value |= (ulong)(Byte & 0x7f) << Shift;
+				if (Byte < 0x80)
+				{
+					return Value;
+				}
+			}
+		}
+		void Skip(ulong Count) => Stream.Seek((long)Count, SeekOrigin.Current);
+		// limits flag 0x04: 64-bit addresses
+		bool Is32(byte Flags) => (Flags & 0x04) == 0;
+		Skip(8); // magic and version
+		while (Stream.Position < Stream.Length)
+		{
+			byte Id = Reader.ReadByte();
+			ulong Size = Leb();
+			if (Id == 2)
+			{
+				for (ulong Count = Leb(); Count > 0; Count--)
+				{
+					Skip(Leb()); // module name
+					Skip(Leb()); // field name
+					byte Kind = Reader.ReadByte();
+					switch (Kind)
+					{
+						case 0: // function: type index
+							Leb();
+							break;
+						case 1: // table: element type, then limits (flags, min, max when flag 0x01)
+							Reader.ReadByte();
+							byte TableFlags = Reader.ReadByte();
+							Leb();
+							if ((TableFlags & 1) != 0)
+							{
+								Leb();
+							}
+							break;
+						case 2: // memory: the limits flags say 32 or 64 bit
+							return Is32(Reader.ReadByte());
+						case 3: // global: value type, mutability
+							Skip(2);
+							break;
+						case 4: // tag: attribute, type index
+							Reader.ReadByte();
+							Leb();
+							break;
+						default:
+							return null;
+					}
+				}
+			}
+			else if (Id == 5)
+			{
+				return Leb() > 0 ? Is32(Reader.ReadByte()) : (bool?)null;
+			}
+			else if (Id >= 10 && Id != 12)
+			{
+				return null; // code and data come after every memory declaration
+			}
+			else
+			{
+				Skip(Size);
+			}
+		}
+		return null;
+	}
+
+	/// <summary>One enclosing pair of quotes only, so PageArgs = -ExecCmds="stat fps" keeps its closing quote</summary>
+	static string Unquote(string Value)
+	{
+		Value = Value.Trim();
+		return Value.Length >= 2 && Value[0] == '"' && Value[Value.Length - 1] == '"' ? Value.Substring(1, Value.Length - 2) : Value;
+	}
+
+	static string SetMeta(string Page, string Meta, string Value)
+	{
+		Regex Content = new Regex("(<meta name=\"" + Regex.Escape(Meta) + "\" content=\")[^\"]*\"");
+		if (!Content.IsMatch(Page))
+		{
+			throw new AutomationException("Wasm: Build/Web/index.html has no <meta name=\"{0}\">, which host-contract.json lists", Meta);
+		}
+		Logger.LogInformation("Wasm: page meta {Meta} = {Value}", Meta, Value);
+		return Content.Replace(Page, x => x.Groups[1].Value + System.Net.WebUtility.HtmlEncode(Value) + "\"", 1);
+	}
+
+	/// <summary>
+	/// Runs tsc once per target: the page and the service worker type-check against different libraries (DOM, WebWorker).
+	/// tsc is the platform's pinned package: UE_WASM_NODE_MODULES, else Engine/Platforms/Wasm/node_modules.
+	/// </summary>
+	static void EmitPageScripts(DirectoryReference Platform, DirectoryReference Web, DirectoryReference Emitted)
+	{
+		var NodeModules = Environment.GetEnvironmentVariable("UE_WASM_NODE_MODULES");
+		DirectoryReference Modules = String.IsNullOrWhiteSpace(NodeModules) ? DirectoryReference.Combine(Platform, "node_modules") : new DirectoryReference(NodeModules);
+		FileReference Tsc = FileReference.Combine(Modules, "typescript", "bin", "tsc");
+		if (!FileReference.Exists(Tsc))
+		{
+			throw new AutomationException("Wasm: no TypeScript compiler at {0}: run npm ci in {1}, or set UE_WASM_NODE_MODULES", Tsc, Platform);
+		}
+
+		// A module removed from Build/Web must not stay in the stage
+		if (DirectoryReference.Exists(Emitted))
+		{
+			DirectoryReference.Delete(Emitted, true);
+		}
+		foreach (string Target in new[] { "page", "service-worker" })
+		{
+			FileReference Project = FileReference.Combine(Web, Target, "tsconfig.json");
+			string Arguments = $"\"{Tsc}\" -p \"{Project}\" --noEmit false --rootDir \"{Web}\" --outDir \"{Emitted}\"";
+			IProcessResult Result = Run(NodeExe(), Arguments, null, ERunOptions.Default);
+			if (Result.ExitCode != 0)
+			{
+				throw new AutomationException("Wasm: tsc failed on Build/Web/{0} (exit code {1}); Build/Tests/gates.py shows the same errors", Target, Result.ExitCode);
+			}
+		}
+	}
+
+	/// <summary>The emsdk's own Node (WASM_EMSDK_ROOT, else EMSDK, as UBT finds the emsdk), else node on PATH</summary>
+	static string NodeExe()
+	{
+		var Root = Environment.GetEnvironmentVariable("WASM_EMSDK_ROOT");
+		if (String.IsNullOrWhiteSpace(Root))
+		{
+			Root = Environment.GetEnvironmentVariable("EMSDK");
+		}
+		if (!String.IsNullOrWhiteSpace(Root))
+		{
+			DirectoryReference NodeDir = DirectoryReference.Combine(new DirectoryReference(Root), "node");
+			string Exe = OperatingSystem.IsWindows() ? "node.exe" : "node";
+			foreach (DirectoryReference Version in DirectoryReference.Exists(NodeDir) ? DirectoryReference.EnumerateDirectories(NodeDir) : Enumerable.Empty<DirectoryReference>())
+			{
+				foreach (FileReference Candidate in new[] { FileReference.Combine(Version, "bin", Exe), FileReference.Combine(Version, Exe) })
+				{
+					if (FileReference.Exists(Candidate))
+					{
+						return Candidate.FullName;
+					}
+				}
+			}
+		}
+		return "node";
 	}
 
 	// --------------------------------------------------------------------------------
 	// AutomationUtils/Platform.cs
 
 	public override bool IsSupported { get { return true; } }
-
-	// --------------------------------------------------------------------------------
-	// --------------------------------------------------------------------------------
-
-#region AMAZON S3
-	public void UploadToS3(DeploymentContext SC, string OutputFilename)
-	{
-		ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType);
-		bool Upload = false;
-
-		string Region = "";
-		string KeyId = "";
-		string AccessKey = "";
-		string BucketName = "";
-		string FolderName = "";
-
-		if (! Ini.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "UploadToS3", out Upload) || ! Upload )
-		{
-			return;
-		}
-
-		bool AmazonIdentity = Ini.GetString("/Script/WasmPlatformEditor.WasmTargetSettings", "S3Region", out Region) &&
-								Ini.GetString("/Script/WasmPlatformEditor.WasmTargetSettings", "S3KeyID", out KeyId) &&
-								Ini.GetString("/Script/WasmPlatformEditor.WasmTargetSettings", "S3SecretAccessKey", out AccessKey) &&
-								Ini.GetString("/Script/WasmPlatformEditor.WasmTargetSettings", "S3BucketName", out BucketName);
-
-		if ( !AmazonIdentity )
-		{
-			Logger.LogInformation("Amazon S3 Incorrectly configured");
-			return;
-		}
-
-		Ini.GetString("/Script/WasmPlatformEditor.WasmTargetSettings", "S3FolderName", out FolderName);
-		if ( FolderName == "" )
-		{
-			FolderName = SC.ShortProjectName;
-		}
-		else
-		{
-			// strip any before and after folder "/"
-			FolderName = Regex.Replace(Regex.Replace(FolderName, "^/+", "" ), "/+$", "");
-		}
-
-		List<Task> UploadTasks = new List<Task>();
-		long msTimeOut = 0;
-		foreach (KeyValuePair<string, string> Entry in SC.ArchivedFiles)
-		{
-			FileInfo Info = new FileInfo(Entry.Key);
-			UploadTasks.Add(UploadToS3Worker(Info, Region, KeyId, AccessKey, BucketName, FolderName));
-			if ( msTimeOut < Info.Length )
-			{
-				msTimeOut = Info.Length;
-			}
-		}
-		msTimeOut /= 100; // [miliseconds] give 10 secs for each ~MB ( (10s * 1000ms) / ( 1024KB * 1024MB * 1000ms ) )
-		if ( msTimeOut < (100*1000) ) // HttpClient: default timeout is 100 sec
-		{
-			msTimeOut = 100*1000;
-		}
-		Logger.LogInformation("Upload Timeout set to: " + (msTimeOut/1000) + "secs");
-		Task.WaitAll(UploadTasks.ToArray(), (int)msTimeOut); // set timeout [miliseconds]
-
-		string URL = "https://" + BucketName + ".s3.amazonaws.com/" + FolderName + "/" + OutputFilename;
-		Logger.LogInformation("Your project's shareable link is: " + URL);
-
-		Logger.LogInformation("Upload Tasks finished.");
-	}
-
-	private static IDictionary<string, string> MimeTypeMapping = new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase)
-		{
-			// the following will default to: "application/octet-stream"
-			// .data .datagz
-
-			{ ".wasm", "application/wasm" },
-			{ ".wasmgz", "application/wasm" },
-			{ ".htaccess", "text/plain"},
-			{ ".html", "text/html"},
-			{ ".css", "text/css"},
-			{ ".cssgz", "text/css"},
-			{ ".js", "application/x-javascript" },
-			{ ".jsgz", "application/x-javascript" },
-			{ ".symbols", "text/plain"},
-			{ ".symbolsgz", "text/plain"},
-			{ ".txt", "text/plain"}
-		};
-
-	static async Task UploadToS3Worker(FileInfo Info, string Region, string KeyId, string AccessKey, string BucketName, string FolderName)
-	{
-		// --------------------------------------------------
-		// "AWS Signature Version 4"
-		// http://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html
-		// --------------------------------------------------
-		Logger.LogInformation(" Uploading " + Info.Name);
-
-		// --------------------------------------------------
-		// http://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-post-example.html
-		string TimeStamp = DateTime.UtcNow.ToString("yyyyMMddTHHmmssZ");
-		string DateExpire = DateTime.UtcNow.AddDays(1).ToString("yyyy-MM-dd");
-		string AWSDate = DateTime.UtcNow.AddDays(1).ToString("yyyyMMdd");
-		string MimeType = (MimeTypeMapping.ContainsKey(Info.Extension))
-							? MimeTypeMapping[Info.Extension]
-							: "application/octet-stream";
-		string MimePath = MimeType.Split('/')[0];
-		string AWSCredential = KeyId + "/" + AWSDate + "/" + Region + "/s3/aws4_request";
-
-		// --------------------------------------------------
-		string policy = "{ \"expiration\": \"" + DateExpire + "T12:00:00.000Z\"," +
-						" \"conditions\": [" +
-						" { \"bucket\": \"" + BucketName + "\" }," +
-						" [ \"starts-with\", \"$key\", \"" + FolderName + "/\" ]," +
-						" { \"acl\": \"public-read\" }," +
-						" [ \"starts-with\", \"$content-type\", \"" + MimePath + "/\" ],";
-		if (Info.Extension.EndsWith("gz"))
-		{
-			policy += " [ \"starts-with\", \"$content-encoding\", \"gzip\" ],";
-		}
-		policy +=		" { \"x-amz-credential\": \"" + AWSCredential + "\" }," +
-						" { \"x-amz-algorithm\": \"AWS4-HMAC-SHA256\" }," +
-						" { \"x-amz-date\": \"" + TimeStamp + "\" }" +
-						" ]" +
-						"}";
-		string policyBase64 = System.Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(policy), Base64FormattingOptions.InsertLineBreaks);
-
-		// --------------------------------------------------
-		// http://docs.aws.amazon.com/general/latest/gr/signature-v4-examples.html
-#pragma warning disable SYSLIB0045 // Type or member is obsolete
-		var kha = KeyedHashAlgorithm.Create("HmacSHA256");
-#pragma warning restore SYSLIB0045 // Type or member is obsolete
-		kha.Key = Encoding.UTF8.GetBytes(("AWS4" + AccessKey).ToCharArray()); // kSecret
-		byte[] sig = kha.ComputeHash(Encoding.UTF8.GetBytes(AWSDate));
-		kha.Key = sig; // kDate
-
-		sig = kha.ComputeHash(Encoding.UTF8.GetBytes(Region));
-		kha.Key = sig; // kRegion
-
-		sig = kha.ComputeHash(Encoding.UTF8.GetBytes("s3"));
-		kha.Key = sig; // kService
-
-		sig = kha.ComputeHash(Encoding.UTF8.GetBytes("aws4_request"));
-		kha.Key = sig; // kSigning
-
-		sig = kha.ComputeHash(Encoding.UTF8.GetBytes(policyBase64));
-		string signature = BitConverter.ToString(sig).Replace("-", "").ToLower(); // for Authorization
-
-		// debugging...
-		//Console.WriteLine("policy: [" + policy + "]");
-		//Console.WriteLine("policyBase64: [" + policyBase64 + "]");
-		//Console.WriteLine("signature: [" + signature + "]");
-
-		// --------------------------------------------------
-		HttpClient httpClient = new HttpClient();
-		var formData = new MultipartFormDataContent();
-		formData.Add(new StringContent(FolderName + "/" + Info.Name), "key");
-		formData.Add(new StringContent("public-read"), "acl");
-		formData.Add(new StringContent(AWSCredential), "X-Amz-Credential");
-		formData.Add(new StringContent("AWS4-HMAC-SHA256"), "X-Amz-Algorithm");
-		formData.Add(new StringContent(signature), "X-Amz-Signature");
-		formData.Add(new StringContent(TimeStamp), "X-Amz-Date");
-		formData.Add(new StringContent(policyBase64), "Policy");
-		formData.Add(new StringContent(MimeType), "Content-Type");
-		if ( Info.Extension.EndsWith("gz") )
-		{
-			formData.Add(new StringContent("gzip"), "Content-Encoding");
-		}
-		// debugging...
-		//Console.WriteLine("key: [" + FolderName + "/" + Info.Name + "]");
-		//Console.WriteLine("AWSCredential: [" + AWSCredential + "]");
-		//Console.WriteLine("TimeStamp: [" + TimeStamp + "]");
-		//Console.WriteLine("MimeType: [" + MimeType + "]");
-
-		// the file ----------------------------------------
-		var fileContent = new ByteArrayContent(System.IO.File.ReadAllBytes(Info.FullName));
-		fileContent.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(MimeType);
-		formData.Add(fileContent, "file", Info.Name);
-		int adjustTimeout = (int)(Info.Length / (100*1000)); // [seconds] give 10 secs for each ~MB ( (10s * 1000ms) / ( 1024KB * 1024MB * 1000ms ) )
-		if ( adjustTimeout > 100 ) // default timeout is 100 sec
-		{
-			httpClient.Timeout = TimeSpan.FromSeconds(adjustTimeout); // increase timeout
-		}
-		//Console.WriteLine("httpClient Timeout: [" + httpClient.Timeout + "]" );
-
-		// upload ----------------------------------------
-		string URL = "https://" + BucketName + ".s3.amazonaws.com/";
-		var response = await httpClient.PostAsync(URL, formData);
-		if (response.IsSuccessStatusCode)
-		{
-			Logger.LogInformation("Upload done: " + Info.Name);
-		}
-		else
-		{
-			var contents = response.Content.ReadAsStringAsync();
-			var reason = Regex.Replace(
-/* grab inner block */ Regex.Replace(contents.Result, "<[^>]+>\n<[^>]+>([^<]+)</[^>]+>", "$1")
-/* strip tags */       , "<([^>]+)>([^<]+)</[^>]+>", "$1 - $2\n");
-
-			//Console.WriteLine("Fail to Upload: " + Info.Name + " Header - " + response.ToString());
-			Console.WriteLine("Fail to Upload: " + Info.Name + "\nResponse - " + reason);
-			throw new Exception("FAILED TO UPLOAD: " + Info.Name);
-		}
-	}
-#endregion
 }

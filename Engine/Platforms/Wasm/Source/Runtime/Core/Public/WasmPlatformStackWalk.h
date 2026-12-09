@@ -1,20 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
+// Call stacks come from emscripten_get_callstack; the binary does no symbolication (the .symbols map is read offline).
 
 #pragma once
+
+#include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 
-/**
-* Wasm platform stack walking
-*/
-struct CORE_API FWasmPlatformStackWalk : public FGenericPlatformStackWalk
+struct FWasmPlatformStackWalk : public FGenericPlatformStackWalk
 {
-	typedef FGenericPlatformStackWalk Parent;
-
-	static void ProgramCounterToSymbolInfo(uint64 ProgramCounter,FProgramCounterSymbolInfo& out_SymbolInfo);
-	static uint32 CaptureStackBackTrace(uint64* BackTrace,uint32 MaxDepth,void* Context = nullptr);
-	//Additional
-	static int32 GetStackBackTraceString(char* OutputString, int32 MaxLen);
+	static CORE_API void StackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, void* Context = nullptr);
+	static CORE_API void StackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, const void* ProgramCounter, void* Context = nullptr);
 };
 
 typedef FWasmPlatformStackWalk FPlatformStackWalk;

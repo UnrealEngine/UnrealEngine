@@ -1,17 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// libPNG 1.6.44 (the engine's source), built by
+// Engine/Platforms/Wasm/Build/BuildThirdParty.py libPNG.
 
-using UnrealBuildTool;
 using System.IO;
+using UnrealBuildTool;
 
 public class UElibPNG_Wasm : UElibPNG
 {
-	protected override string LibPNGVersion { get { return "libPNG-1.5.27"; } }
-	protected override string LibRootDirectory { get { return Target.WasmPlatform.PlatformThirdPartySourceDirectory; } }
-
-	protected override string LibPNGPath { get { return Path.Combine(LibRootDirectory, "libPNG", LibPNGVersion, "lib"); } }
-
 	public UElibPNG_Wasm(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PublicAdditionalLibraries.Add(Path.Combine(LibPNGPath, "libpng" + Target.WasmOptimizationSuffix + Target.WasmMemoryModeSuffix + ".a"));
+		PublicAdditionalLibraries.Add(Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "libPNG", "wasm64", "liblibPNG.a"));
 	}
 }

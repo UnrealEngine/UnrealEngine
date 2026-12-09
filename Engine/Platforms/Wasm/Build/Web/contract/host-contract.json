@@ -1,0 +1,464 @@
+{
+  "$schema": "./host-contract.schema.json",
+  "version": 1,
+  "http": {
+    "mime": {
+      ".wasm": "application/wasm",
+      ".js": "text/javascript",
+      ".mjs": "text/javascript",
+      ".json": "application/json",
+      ".webmanifest": "application/manifest+json",
+      ".html": "text/html; charset=utf-8",
+      ".css": "text/css",
+      ".png": "image/png",
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".gif": "image/gif",
+      ".webp": "image/webp",
+      ".ico": "image/x-icon",
+      ".svg": "image/svg+xml",
+      ".woff2": "font/woff2",
+      ".wgsl": "text/plain; charset=utf-8",
+      ".txt": "text/plain; charset=utf-8",
+      ".ini": "text/plain; charset=utf-8"
+    },
+    "headers": {
+      "all": {
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "require-corp",
+        "Cross-Origin-Resource-Policy": "cross-origin",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "revalidate": {
+        "Cache-Control": "no-cache"
+      }
+    },
+    "alwaysRevalidate": ["index.html", "wasm-manifest.json", "wasm-cache.json", "sw.js"],
+    "neverPublic": [
+      {
+        "glob": "*.js.symbols",
+        "why": "symbol map with every function name"
+      },
+      {
+        "glob": "*.psym",
+        "why": "crash symbols"
+      },
+      {
+        "glob": "*.pdb",
+        "why": "debug information"
+      },
+      {
+        "glob": "*.map",
+        "why": "debug information"
+      },
+      {
+        "glob": "*.dwp",
+        "why": "debug information"
+      },
+      {
+        "glob": "*.sym",
+        "why": "debug information"
+      },
+      {
+        "glob": "*.debug.wasm",
+        "why": "debug information"
+      },
+      {
+        "glob": "Manifest_*.txt",
+        "why": "UAT staged-file manifest with local paths"
+      },
+      {
+        "glob": "build-stamp.json",
+        "why": "names the build machine"
+      },
+      {
+        "glob": "**/Saved/**",
+        "why": "logs and crash dumps"
+      },
+      {
+        "glob": "*.bat",
+        "why": "local scripts"
+      },
+      {
+        "glob": "*.sh",
+        "why": "local scripts"
+      },
+      {
+        "glob": "*.tmp",
+        "why": "temporary files"
+      }
+    ]
+  },
+  "stage": {
+    "pageFiles": [
+      "index.html",
+      "page.css",
+      "sw.js",
+      "strings.js",
+      "manifest.webmanifest",
+      "UECommandLine.txt",
+      "NOTICES.txt"
+    ],
+    "pageFolders": ["page", "service-worker", "shared"],
+    "lists": {
+      "cache": "wasm-cache.json",
+      "mounts": "wasm-manifest.json",
+      "tiers": "wasm-tiers.json"
+    },
+    "binaries": "{project}/Binaries/Wasm/{game}{configSuffix}",
+    "configSuffix": {
+      "Development": "",
+      "other": "-Wasm-{config}"
+    },
+    "writtenLast": "wasm-cache.json",
+    "notListed": ["index.html", "sw.js", "wasm-manifest.json", "wasm-cache.json", "*.br", "*.js.symbols"]
+  },
+  "manifests": {
+    "cacheEntry": {
+      "required": {
+        "url": "string",
+        "size": "integer",
+        "sha256": "string",
+        "pieces": "string[]"
+      },
+      "optional": {
+        "br": "integer",
+        "code": "string",
+        "late": "boolean",
+        "tier": "tier",
+        "cold": "boolean"
+      },
+      "pieceBytes": 8388608,
+      "killSwitch": {
+        "sw": "off"
+      }
+    },
+    "mountEntry": {
+      "required": {
+        "path": "string",
+        "url": "string",
+        "size": "integer"
+      },
+      "optional": {
+        "late": "boolean",
+        "tier": "tier"
+      }
+    },
+    "tiers": ["forward", "deferred", "desktop"]
+  },
+  "page": {
+    "settings": {
+      "ue-args": {
+        "setting": "PageArgs",
+        "default": "-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25 -NoLogThread"
+      },
+      "ue-args-firefox": {
+        "setting": "FirefoxArgs",
+        "default": ""
+      },
+      "ue-max-dpr": {
+        "setting": "MaxDevicePixelRatio",
+        "default": "1"
+      },
+      "ue-start": {
+        "setting": "StartMode",
+        "default": "auto"
+      },
+      "ue-hint": {
+        "setting": "KeyHint",
+        "default": ""
+      },
+      "ue-end-link": {
+        "setting": "EndLinkUrl",
+        "default": ""
+      },
+      "ue-end-link-text": {
+        "setting": "EndLinkText",
+        "default": ""
+      },
+      "ue-shell": {
+        "setting": "IntroShellScript",
+        "default": ""
+      },
+      "ue-crash-url": {
+        "setting": "CrashReportUrl",
+        "default": ""
+      },
+      "ue-crash-consent": {
+        "setting": "bCrashReportAsksFirst",
+        "default": "ask",
+        "values": ["ask", "always"]
+      },
+      "ue-crash-format": {
+        "setting": "CrashReportFormat",
+        "default": "json",
+        "values": ["json", "crc"]
+      },
+      "ue-crash-ensures": {
+        "setting": "bCrashReportEnsures",
+        "default": "0",
+        "values": ["0", "1"]
+      },
+      "ue-crash-oom": {
+        "setting": "bCrashReportOutOfMemory",
+        "default": "0",
+        "values": ["0", "1"]
+      },
+      "ue-crash-log": {
+        "setting": "bCrashReportIncludeLog",
+        "default": "0",
+        "values": ["0", "1"],
+        "ignored": "A crash report never carries the game's log (privacy). UAT still writes the meta."
+      },
+      "ue-min-cpus": {
+        "setting": "MinLogicalCpus",
+        "default": "4"
+      },
+      "ue-min-memory-gb": {
+        "setting": "MinDeviceMemoryGB",
+        "default": "8"
+      },
+      "ue-texture-formats": {
+        "setting": "RequiredTextureFeatures",
+        "default": "texture-compression-bc"
+      },
+      "ue-mobile": {
+        "setting": "MobileDevices",
+        "default": "warn"
+      },
+      "ue-browser-advice": {
+        "setting": "OtherBrowserAdvice",
+        "default": ""
+      },
+      "ue-native-build": {
+        "setting": "NativeBuildUrl",
+        "default": ""
+      },
+      "ue-gpucheck": {
+        "setting": "bGpuCheckPicksResolution",
+        "default": "0",
+        "values": ["0", "1"]
+      },
+      "ue-persist": {
+        "setting": "PersistentStorage",
+        "default": "load"
+      },
+      "ue-sw-isolation": {
+        "setting": "bInjectIsolationHeaders",
+        "default": "0",
+        "values": ["0", "1"]
+      },
+      "ue-threads-ios": {
+        "setting": "IOSThreadingMode",
+        "default": "single",
+        "values": ["single", "threaded"]
+      },
+      "ue-threads-android": {
+        "setting": "AndroidThreadingMode",
+        "default": "threaded",
+        "values": ["single", "threaded"]
+      },
+      "ue-threads-desktop": {
+        "setting": "DesktopThreadingMode",
+        "default": "threaded",
+        "values": ["single", "threaded"]
+      },
+      "ue-sound-ios": {
+        "setting": "bIOSEnableSound",
+        "default": "1",
+        "values": ["0", "1"]
+      },
+      "ue-sound-android": {
+        "setting": "bAndroidEnableSound",
+        "default": "1",
+        "values": ["0", "1"]
+      },
+      "ue-sound-desktop": {
+        "setting": "bDesktopEnableSound",
+        "default": "1",
+        "values": ["0", "1"]
+      },
+      "ue-audio-thread": {
+        "setting": "bSingleThreadedAudioThread",
+        "default": "0",
+        "values": ["0", "1"]
+      },
+      "ue-audio-thread-ios26": {
+        "setting": "bUseAudioThreadOnIOS26AndBelow",
+        "default": "0",
+        "values": ["0", "1"]
+      },
+      "ue-pool-ios": {
+        "setting": "IOSPthreadPoolSize",
+        "default": "0"
+      },
+      "ue-pool-android": {
+        "setting": "AndroidPthreadPoolSize",
+        "default": "0"
+      },
+      "ue-pool-desktop": {
+        "setting": "DesktopPthreadPoolSize",
+        "default": "0"
+      },
+      "ue-memory64": {
+        "default": "native",
+        "values": ["native", "lowered"],
+        "written": "Staging writes lowered when the game's .wasm has 32-bit memory (WasmTargetRules.bLowerMemory64): the page then needs no Memory64 in the browser"
+      },
+      "ue-query-args": {
+        "setting": "QueryArgs",
+        "default": "safe",
+        "values": ["all", "safe", "off"]
+      }
+    },
+    "written": {
+      "ue-project": "%UE_PROJECT%",
+      "ue-game": "%UE_GAME%"
+    },
+    "params": {
+      "args": "extra engine arguments, filtered by ue-query-args",
+      "sw": "0 turns the service worker off for this load",
+      "tier": "force a renderer tier",
+      "threads": "1 or 0 forces threading on or off",
+      "sound": "1 or 0 forces sound on or off",
+      "harness": "1 marks an automated run",
+      "ue-session": "1 connects the page to the uewasm serve session"
+    },
+    "safeArgs": [
+      "^/Game/[\\w/.-]+$",
+      "^-culture=[\\w-]+$",
+      "^-WebQualityPreset=\\d$",
+      "^-WebScreenPercentage=\\d{2,3}$"
+    ]
+  },
+  "events": {
+    "fromEngine": [
+      "ue-progress",
+      "ue-first-frame",
+      "ue-ready",
+      "ue-hold",
+      "ue-settled",
+      "ue-exit",
+      "ue-ensure",
+      "ue-open-url",
+      "ue-error",
+      "ue-webgpu-device",
+      "ue-webgpu-tier",
+      "ue-first-canvas-frame"
+    ],
+    "fromPage": ["ue-error"],
+    "fromGame": ["ue-game-ready"]
+  },
+  "hooks": {
+    "ueOnWebGPUPipelineFailed": ["kind", "entry", "message", "fallback", "limit", "tier"],
+    "ueOnWebGPUDeviceLost": ["reason", "message"],
+    "ueOnWebGPUOutOfMemory": ["device"]
+  },
+  "log": {
+    "engine": {
+      "ready": "UE_RUN READY",
+      "hold": "UE_RUN HOLD",
+      "settled": "UE_RUN SETTLED",
+      "gameReady": "UE_RUN GAME_READY",
+      "crashStack": "UE_CRASH_STACK"
+    },
+    "page": {
+      "boot": "UE_RUN BOOT",
+      "error": "UE_RUN ERROR",
+      "done": "UE_RUN DONE",
+      "abort": "HARNESS ABORT",
+      "exit": "HARNESS EXIT"
+    },
+    "flushOn": ["UE_RUN DONE", "HARNESS EXIT", "UE_RUN ERROR", "HARNESS ABORT"]
+  },
+  "serve": {
+    "startupLine": "serve: {scheme}://{host}:{port}/ from {root}",
+    "endpoints": {
+      "session": "__ue/session",
+      "log": "__ue/log",
+      "inflight": "__ue/inflight"
+    },
+    "logHeader": "X-UE-Log",
+    "logMaxBytes": 4194304,
+    "portRange": [8910, 8989],
+    "portTries": 9
+  },
+  "exitCodes": {
+    "ok": 0,
+    "error": 1,
+    "setup": 2,
+    "crash": 3,
+    "timeout": 124,
+    "noProgress": 125,
+    "hang": 126,
+    "killed": 130
+  },
+  "dropped": {
+    "why": "These were knobs that are off by default with no known user or measurement. The default behavior each one controlled stays, as a constant in code; only the knob goes. Add one back when someone needs it.",
+    "templateMetas": [
+      "ue-touch-dpr",
+      "ue-start-gate",
+      "ue-pipeline-hold",
+      "ue-ready",
+      "ue-ready-wait",
+      "ue-pipeline-fallback",
+      "ue-device-lost",
+      "ue-default-tier",
+      "ue-desktop-tiers",
+      "ue-mobile-tiers",
+      "ue-resolution-floor",
+      "ue-min-gpu-limits",
+      "ue-min-apple-version",
+      "ue-profile-ios",
+      "ue-profile-android",
+      "ue-profile-desktop",
+      "ue-args-ios",
+      "ue-args-android",
+      "ue-args-desktop",
+      "ue-args-chrome",
+      "ue-args-safari",
+      "ue-args-edge",
+      "ue-sw-late-fill",
+      "ue-sw-waves",
+      "ue-prime-file",
+      "ue-prime-args",
+      "ue-prime-when",
+      "ue-memory-report-url",
+      "ue-orientation",
+      "ue-pool-first",
+      "ue-pool-batch"
+    ],
+    "params": [
+      "startgate",
+      "compat",
+      "bench",
+      "sp",
+      "gpucheck",
+      "textures",
+      "audiothread",
+      "profile",
+      "saved",
+      "ready",
+      "hold",
+      "orientation",
+      "android",
+      "tab",
+      "memory",
+      "swranges",
+      "blob",
+      "poolfirst",
+      "wasmearly",
+      "freshmodules",
+      "farm",
+      "farm_job_ms",
+      "gpufallback",
+      "pipelinefallback",
+      "debug"
+    ],
+    "pending": {
+      "prewarm": "D1",
+      "ue-texture-sets": "texture sets need a UE6 owner decision",
+      "ue-memory64": "UE6 memory model"
+    }
+  }
+}

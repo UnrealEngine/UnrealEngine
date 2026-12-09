@@ -15,39 +15,35 @@ THIRD_PARTY_INCLUDES_START
 #include <emscripten/key_codes.h>
 #include <emscripten/html5.h>
 #include <emscripten/emscripten.h>
-#include <emscripten/html5.h>
+#include <emscripten/eventloop.h>
 THIRD_PARTY_INCLUDES_END
 
 FCriticalSection FWasmInputInterface::EventSection;
-TArray<int> FWasmInputInterface::MouseEventTypes;
-TArray<EmscriptenMouseEvent> FWasmInputInterface::MouseEvents;
+TArray<FWasmInputInterface::FMouseEvent> FWasmInputInterface::MouseEvents;
+FWasmInputInterface::FGamepadSample FWasmInputInterface::GamepadSample;
 TArray<int> FWasmInputInterface::KeyboardEventTypes;
 TArray<EmscriptenKeyboardEvent> FWasmInputInterface::KeyboardEvents;
 
 
-// Web page developers have the following choices to hook into UE4's processing of input events. Implement a flexible
-// mechanism for users to choose from, since for most developers, recompiling from source to customize behavior would be a difficult
-// feat.
-// Input event has two modes: 'process' or 'discard'. With 'process', UE4 will act on the received input event. With 'discard', the
-// given input event is filtered out and not passed to UE4.
-// Suppress action has three modes: 'default', 'no', and 'yes'. With 'no', UE4 input handling will not suppress default browser
-// navigation from occurring. With 'yes', UE4 will call event.preventDefault(); to make browser not act on the input event. With
-// 'default', UE4 will use its default set of heuristics to suppress the event or not.
-#define UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_DEFAULT 0
-#define UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_NO 1
-#define UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_YES 2
-#define UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_DEFAULT 3
-#define UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_NO 4
-#define UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_YES 5
+// What a page input hook returns: 'process' passes the event to the engine, 'discard' drops it. Suppress 'yes' calls
+// preventDefault, 'no' leaves the browser's default action, 'default' lets the engine's heuristics decide.
+#define WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_DEFAULT 0
+#define WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_NO 1
+#define WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_YES 2
+#define WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_DEFAULT 3
+#define WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_NO 4
+#define WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_YES 5
 
-// Due to security, web browsers require that mouse pointer lock and fullscreen change requests are performed inside
-// browser's user-initiated keyboard and mouse input handlers. However, when running in multithreaded mode, all input
-// events are asynchronously routed to UE4 application thread to handle. This asynchronicity prevents us from synchronously
-// asking UE4 engine whether to request pointer lock or not. Therefore use the following global data field to create
-// a shared memory location where UE4 engine posts information whether it thinks mouse should now be locked or not.
-// By reading this shared memory location, the browser thread side can synchronously deduce when to initiate pointer lock
-// requests.
-static volatile bool ue4_desires_pointer_lock = false;
+// Browser thread: movementX/Y of the first move after start-up, after the pointer enters the canvas and after a pointer-lock
+// change is measured from wherever the browser last saw the pointer, so that move keeps its position and drops its movement
+static bool bResetRawMouseBaseline = true;
+static bool bLastPointerLocked = false;
+
+// Event coordinates are CSS pixels; the canvas is sized in device pixels
+static double CanvasPixelsPerCssPixel()
+{
+	return EM_ASM_DOUBLE({ var C = Module['canvas']; return (C && C.clientWidth > 0 && C.width > 0) ? C.width / C.clientWidth : 1.0; });
+}
 
 
 void FWasmInputInterface::InitializeBrowserThread(void* This)
@@ -59,8 +55,12 @@ void FWasmInputInterface::InitializeBrowserThread(void* This)
 	emscripten_set_mousedown_callback("#canvas", This, 0, MouseCallbackBrowserThread);
 	emscripten_set_mouseup_callback("#canvas", This, 0, MouseCallbackBrowserThread);
 	emscripten_set_mousemove_callback("#canvas", This, 0, MouseCallbackBrowserThread);
+	emscripten_set_mouseenter_callback("#canvas", This, 0, MouseEnterCallbackBrowserThread);
 
 	emscripten_set_wheel_callback("#canvas", This, 0, WheelCallbackBrowserThread);
+
+	// Pads can only be polled; sampling here keeps the game thread from waiting on the browser thread each frame
+	emscripten_set_interval(SampleGamepadsBrowserThread, 8.0, nullptr);
 }
 
 
@@ -131,8 +131,6 @@ FWasmInputInterface::FWasmInputInterface( const TSharedRef< FGenericApplicationM
 {
 //	emscripten_set_mousemove_callback("canvas", (void*)&Cursor, 1, mouse_move_callback);
 	
-//	ue4ThreadId = pthread_self();
-
 	em_proxying_queue* SystemQueue = emscripten_proxy_get_system_queue();
 	pthread_t MainThreadId = emscripten_main_runtime_thread_id();
 
@@ -149,16 +147,12 @@ void FWasmInputInterface::SetMessageHandler( const TSharedRef< FGenericApplicati
 
 void FWasmInputInterface::Tick( float DeltaTime)
 {
-	TArray<int> LocalMouseEventTypes;
-	TArray<EmscriptenMouseEvent> LocalMouseEvents;
+	TArray<FMouseEvent> LocalMouseEvents;
 	TArray<int> LocalKeyboardEventTypes;
 	TArray<EmscriptenKeyboardEvent> LocalKeyboardEvents;
 	
 	{
 		FScopeLock Lock(&EventSection);
-		
-		LocalMouseEventTypes = MoveTemp(MouseEventTypes);
-		MouseEventTypes.Reset();
 		
 		LocalMouseEvents = MoveTemp(MouseEvents);
 		MouseEvents.Reset();
@@ -172,28 +166,32 @@ void FWasmInputInterface::Tick( float DeltaTime)
 	
 	for (int Index = 0; Index < LocalMouseEvents.Num(); Index++)
 	{
-		OnMouseEvent(LocalMouseEventTypes[Index], &LocalMouseEvents[Index]);
+		OnMouseEvent(LocalMouseEvents[Index]);
+	}
+
+	// After the events that were queued when high-precision mode ended, so a newer free move wins
+	if (bCursorRestorePending)
+	{
+		bCursorRestorePending = false;
+		if (!bHighPrecisionMouse)
+		{
+			Cursor->SetPosition(FMath::RoundToInt(FreePointerPosition.X), FMath::RoundToInt(FreePointerPosition.Y));
+			MessageHandler->OnMouseMove();
+		}
 	}
 	
 	for (int Index = 0; Index < LocalKeyboardEvents.Num(); Index++)
 	{
 		OnKeyEvent(LocalKeyboardEventTypes[Index], &LocalKeyboardEvents[Index]);
 	}
-	
-	
-	// Update information to the web browser main thread about whether UE4 engine would like the browser pointer lock
-	// to be active ...
-	ue4_desires_pointer_lock = (((FWasmCursor*)Cursor.Get())->LockStatus && !((FWasmCursor*)Cursor.Get())->CursorStatus);
+}
 
-	// ... and if not, check if it was, and we should be exiting pointer lock mode.
-	if (!ue4_desires_pointer_lock)
+void FWasmInputInterface::SetHighPrecisionMouseMode(bool bEnable)
+{
+	bHighPrecisionMouse = bEnable;
+	if (!bEnable && bFreePointerSeen)
 	{
-		EmscriptenPointerlockChangeEvent pointerlockStatus = {};
-		emscripten_get_pointerlock_status(&pointerlockStatus);
-		if (pointerlockStatus.isActive)
-		{
-			emscripten_exit_pointerlock();
-		}
+		bCursorRestorePending = true;
 	}
 }
 
@@ -250,15 +248,15 @@ static void Utf8StringToUtf32(unsigned int *dstUtf32, int maxBytesToWrite, const
 }
 
 // This function is called on the main browser thread, and not on the application main thread!
-// Therefore do not access any Unreal Engine 4 data structures in this function.
+// Therefore do not access any engine data structures in this function.
 EM_BOOL FWasmInputInterface::KeyCallbackBrowserThread(int eventType, const EmscriptenKeyboardEvent *e, void *userData)
 {
 	// Event callback handling is a bit tricky when multithreading is involved. This is because we want to process
-	// the actual keyboard event on the UE4 main application thread, but we also want to choose to suppress some keys
+	// the actual keyboard event on the game thread, but we also want to choose to suppress some keys
 	// from getting the default browser behavior. For example, the Space key should not navigate the page one full
 	// page down, and Tab key should not cycle between DOM element focus, (at least not when we are in pointer lock mode)
 
-	// Proxy the input event to the UE4 main engine thread, and decide after that in browser thread whether to suppress the event or not.
+	// Proxy the input event to the game thread, and decide after that in browser thread whether to suppress the event or not.
 	// Allow web page developer to hook into this process, so that they have means to fine tune the behavior without having to rebuild
 	// the engine.
 
@@ -275,11 +273,10 @@ EM_BOOL FWasmInputInterface::KeyCallbackBrowserThread(int eventType, const Emscr
 	bool UECanvasHasFocus = EM_ASM_INT({return document.activeElement === document.body || document.activeElement === Module['canvas']});
 
 	// Let JavaScript page developer hook into keyboard input event handling behavior.
-	int processingBehavior = UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_DEFAULT;//EM_ASM_INT({ if (Module['UE4_keyEvent']) { return Module['UE4_keyEvent']($0, UTF8ToString($1), $2, $3, $4); }}, eventType, e->key, e->keyCode, domPhysicalKeyCode, e);
-//
-	if (processingBehavior == UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_YES) return EM_TRUE;
-	if (processingBehavior == UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_NO) return EM_FALSE;
-	if (UECanvasHasFocus && processingBehavior != UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_DEFAULT)
+	int processingBehavior = WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_DEFAULT;
+	if (processingBehavior == WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_YES) return EM_TRUE;
+	if (processingBehavior == WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_NO) return EM_FALSE;
+	if (UECanvasHasFocus && processingBehavior != WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_DEFAULT)
 	{
 		FScopeLock Lock(&EventSection);
 		KeyboardEventTypes.Add(eventType);
@@ -289,8 +286,8 @@ EM_BOOL FWasmInputInterface::KeyCallbackBrowserThread(int eventType, const Emscr
 		// alter the input structure.
 		domPhysicalKeyCode = emscripten_compute_dom_pk_code(e->code);
 	}
-	if (processingBehavior == UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_YES) return EM_TRUE;
-	if (processingBehavior == UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_NO) return EM_FALSE;
+	if (processingBehavior == WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_YES) return EM_TRUE;
+	if (processingBehavior == WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_NO) return EM_FALSE;
 
 	// This is where we decide which keys should be suppressed from getting the default browser event handling behavior.
 	// If we do not suppress a KeyDown event, it gets transformed to a KeyPress event in the browser. In practically all cases, this is
@@ -343,6 +340,13 @@ void FWasmInputInterface::OnKeyEvent(int eventType, const EmscriptenKeyboardEven
 	{
 		keyCode = DOM_VK_BACK_QUOTE;
 		CharCode = Character = '`';
+	}
+
+	// Browsers report both sides of a modifier with one keyCode and tell them apart only by location.
+	if (keyEvent->location == DOM_KEY_LOCATION_RIGHT
+		&& (keyCode == DOM_VK_SHIFT || keyCode == DOM_VK_CONTROL || keyCode == DOM_VK_ALT || keyCode == DOM_VK_WIN))
+	{
+		keyCode += WASM_INPUT_INTERFACE_RIGHT_MODIFIER_KEYCODE_BASE;
 	}
 
 	// HACK: trap (') key presses (i.e. do not process this key)
@@ -403,51 +407,62 @@ void FWasmInputInterface::OnKeyEvent(int eventType, const EmscriptenKeyboardEven
 }
 
 
-// This function runs on the main browser thread, do not synchronously call into any UE4 data structures, it would not be thread safe.
+// This function runs on the main browser thread, do not synchronously call into any engine data structures, it would not be thread safe.
 EM_BOOL FWasmInputInterface::MouseCallbackBrowserThread(int eventType, const EmscriptenMouseEvent *e, void *userData)
 {
 	// Let JavaScript page developer hook into mouse input event handling behavior.
-	int processingBehavior = UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_DEFAULT;//EM_ASM_INT({ if (Module['UE4_mouseEvent']) { return Module['UE4_mouseEvent']($0, $1, $2, $3, $4, $5); }}, eventType, e->canvasX, e->canvasY, e->button, e->buttons, e);
+	int processingBehavior = WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_DEFAULT;
 
-	if (processingBehavior == UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_YES) return EM_TRUE;
-	if (processingBehavior == UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_NO) return EM_FALSE;
-	if (processingBehavior != UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_DEFAULT)
-	{
-		FScopeLock Lock(&EventSection);
-		MouseEventTypes.Add(eventType);
-		MouseEvents.Add(*e);
-	}
-	if (processingBehavior == UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_YES) return EM_TRUE;
-	if (processingBehavior == UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_NO) return EM_FALSE;
-
-	// Deduce whether we should be initiating a pointer lock request.
-	if (ue4_desires_pointer_lock && eventType == EMSCRIPTEN_EVENT_MOUSEDOWN)
+	if (processingBehavior == WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_YES) return EM_TRUE;
+	if (processingBehavior == WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_NO) return EM_FALSE;
+	if (processingBehavior != WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_DEFAULT)
 	{
 		EmscriptenPointerlockChangeEvent pointerlockStatus = {};
 		emscripten_get_pointerlock_status(&pointerlockStatus);
-		if (!pointerlockStatus.isActive)
+		const bool bPointerLocked = pointerlockStatus.isActive && strcmp(pointerlockStatus.id, "canvas") == 0;
+		if (bPointerLocked != bLastPointerLocked)
 		{
-			EMSCRIPTEN_RESULT res = emscripten_request_pointerlock("#canvas", false);
-			if (res == EMSCRIPTEN_RESULT_SUCCESS)
-			{
-				// Force keyboard focus on the canvas, so that any other DOM elements having active input control will no longer be accepting
-				// input once we are in fullscreen.
-				EM_ASM({Module['canvas'].focus()});
-			}
+			bLastPointerLocked = bPointerLocked;
+			bResetRawMouseBaseline = true;
 		}
+
+		const double Scale = CanvasPixelsPerCssPixel();
+		FMouseEvent Event;
+		Event.Type = eventType;
+		Event.Button = e->button;
+		Event.X = float(double(e->targetX) * Scale);
+		Event.Y = float(double(e->targetY) * Scale);
+		Event.DX = float(double(e->movementX) * Scale);
+		Event.DY = float(double(e->movementY) * Scale);
+		Event.bPointerLocked = bPointerLocked;
+		if (eventType == EMSCRIPTEN_EVENT_MOUSEMOVE && bResetRawMouseBaseline)
+		{
+			bResetRawMouseBaseline = false;
+			Event.DX = 0.0f;
+			Event.DY = 0.0f;
+		}
+
+		FScopeLock Lock(&EventSection);
+		MouseEvents.Add(Event);
 	}
+	if (processingBehavior == WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_YES) return EM_TRUE;
+	if (processingBehavior == WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_NO) return EM_FALSE;
 
 	// Any mouse clicks on the client area of the canvas should suppress default browser behavior.
 	double w, h;
 	emscripten_get_element_css_size("#canvas", &w, &h);
 
-//	printf("MOUSE EVNET : %d / %f -- %d / %f!\n", e->canvasX, w, e->canvasY, h);
-
 	return (e->canvasX >= 0 && e->canvasY >= 0 && e->canvasX < w && e->canvasY < h);
 }
 
+EM_BOOL FWasmInputInterface::MouseEnterCallbackBrowserThread(int eventType, const EmscriptenMouseEvent *e, void *userData)
+{
+	bResetRawMouseBaseline = true;
+	return EM_FALSE;
+}
+
 // https://developer.mozilla.org/en-US/docs/Web/API/MouseEvent/button
-static EMouseButtons::Type DomMouseButtonToUE4MouseButton(int button)
+static EMouseButtons::Type DomMouseButtonToMouseButton(int button)
 {
 	switch(button)
 	{
@@ -460,83 +475,91 @@ static EMouseButtons::Type DomMouseButtonToUE4MouseButton(int button)
 	}
 }
 
-void FWasmInputInterface::OnMouseEvent(int eventType, const EmscriptenMouseEvent *mouseEvent)
+void FWasmInputInterface::OnMouseEvent(const FMouseEvent& MouseEvent)
 {
-	switch(eventType)
+	// In high-precision mode (mouse look) Slate gets only raw movement, and only from moves under the canvas's pointer lock; the
+	// cursor stays put, as on Windows. Otherwise the cursor follows the pointer and there is no raw movement
+	if (!MouseEvent.bPointerLocked)
+	{
+		FreePointerPosition = FVector2D(MouseEvent.X, MouseEvent.Y);
+		bFreePointerSeen = true;
+	}
+
+	switch (MouseEvent.Type)
 	{
 	case EMSCRIPTEN_EVENT_MOUSEDOWN:
-		MessageHandler->OnMouseDown(nullptr, DomMouseButtonToUE4MouseButton(mouseEvent->button));
-		UE_LOGF(LogWasmInput, Display, "MouseButtonDown ID:%d", DomMouseButtonToUE4MouseButton(mouseEvent->button));
-		break;
-
 	case EMSCRIPTEN_EVENT_MOUSEUP:
-		MessageHandler->OnMouseUp(DomMouseButtonToUE4MouseButton(mouseEvent->button));
-		UE_LOGF(LogWasmInput, Display, "MouseButtonUp ID:%d", DomMouseButtonToUE4MouseButton(mouseEvent->button));
+		{
+			if (!bHighPrecisionMouse)
+			{
+				Cursor->SetPosition(FMath::RoundToInt(MouseEvent.X), FMath::RoundToInt(MouseEvent.Y));
+			}
+			const FVector2D Position = (bHighPrecisionMouse && MouseEvent.bPointerLocked) ? Cursor->GetPosition() : FVector2D(MouseEvent.X, MouseEvent.Y);
+			const EMouseButtons::Type Button = DomMouseButtonToMouseButton(MouseEvent.Button);
+			if (MouseEvent.Type == EMSCRIPTEN_EVENT_MOUSEDOWN)
+			{
+				MessageHandler->OnMouseDown(nullptr, Button, Position);
+			}
+			else
+			{
+				MessageHandler->OnMouseUp(Button, Position);
+			}
+			UE_LOGF(LogWasmInput, Verbose, "MouseButton %ls ID:%d", MouseEvent.Type == EMSCRIPTEN_EVENT_MOUSEDOWN ? TEXT("Down") : TEXT("Up"), Button);
+		}
 		break;
 
 	case EMSCRIPTEN_EVENT_MOUSEMOVE:
+		if (bHighPrecisionMouse)
 		{
-//			bool bMouseMove = true;
-//			EmscriptenFullscreenChangeEvent fullscreenStatus = {};
-//			emscripten_get_fullscreen_status(&fullscreenStatus);
-//			if ( !fullscreenStatus.isFullscreen )
-//			{
-//				bool UE4CanvasHasFocus = EM_ASM_INT({return document.activeElement === document.body || document.activeElement === Module['canvas']});
-//				if ( ! UE4CanvasHasFocus )
-//				{
-//					if (ue4_desires_pointer_lock)
-//					{
-//						// Only send relative mouse motion events to the application when pointer lock is active, since the camera moving
-//						// around when one hovers the mouse cursor around the scene is distracting UX.
-//						EmscriptenPointerlockChangeEvent pointerlockStatus = {};
-////#ifndef __EMSCRIPTEN_PTHREADS__
-////						/// XXX TODO Restore this, emscripten_get_pointerlock_status() currently has a moderately high performance impact, so disabled for local testing
-//						emscripten_get_pointerlock_status(&pointerlockStatus);
-////#endif
-//						if (!pointerlockStatus.isActive)
-//						{
-//							bMouseMove = false;
-//						}
-//					}
-//				}
-//			}
-//
-//			if (bMouseMove)
-//			{
-				MessageHandler->OnRawMouseMove(mouseEvent->movementX, mouseEvent->movementY);
-				MessageHandler->OnMouseMove();
-				UE_LOGF(LogWasmInput, Verbose, "MouseMotion Pos(%d, %d) XRel:%d YRel:%d", mouseEvent->canvasX, mouseEvent->canvasY, mouseEvent->movementX, mouseEvent->movementY)
-//			}
+			if (MouseEvent.bPointerLocked && (MouseEvent.DX != 0.0f || MouseEvent.DY != 0.0f))
+			{
+				MessageHandler->OnRawMouseMove(FMath::RoundToInt(MouseEvent.DX), FMath::RoundToInt(MouseEvent.DY));
+			}
 		}
+		else
+		{
+			Cursor->SetPosition(FMath::RoundToInt(MouseEvent.X), FMath::RoundToInt(MouseEvent.Y));
+			MessageHandler->OnMouseMove();
+		}
+		break;
+
+	case EMSCRIPTEN_EVENT_WHEEL:
+		OnWheelEvent(MouseEvent);
 		break;
 	}
 }
 
 
 
-// This function runs on the main browser thread, do not synchronously call into any UE4 data structures, it would not be thread safe.
+// This function runs on the main browser thread, do not synchronously call into any engine data structures, it would not be thread safe.
 EM_BOOL FWasmInputInterface::WheelCallbackBrowserThread(int eventType, const EmscriptenWheelEvent *e, void *userData)
 {
 	// Let JavaScript page developer hook into mouse wheel input event handling behavior.
-	int processingBehavior = EM_ASM_INT({ if (Module['UE4_wheelEvent']) { return Module['UE4_wheelEvent']($0, $1, $2, $3, $4, $5, $6, $7); }}, eventType, e->mouse.canvasX, e->mouse.canvasY, e->mouse.button, e->mouse.buttons, e->deltaX, e->deltaY, e);
-	if (processingBehavior == UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_YES) return EM_TRUE;
-	if (processingBehavior == UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_NO) return EM_FALSE;
-	if (processingBehavior != UE4_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_DEFAULT)
-	{
-//		// Asynchronously post the input event to UE4 main engine thread to handle.
-//#ifdef __EMSCRIPTEN_PTHREADS__
-//		EmscriptenWheelEvent *wheelEvent = (EmscriptenWheelEvent*)malloc(sizeof(*e));
-//		memcpy(wheelEvent, e, sizeof(*e));
-//		emscripten_dispatch_to_thread_async(ue4ThreadId, EM_FUNC_SIG_IIII, wheel_callback_ue4_thread, wheelEvent, eventType, wheelEvent, userData);
-//#else
-//		wheel_callback_ue4_thread(eventType, e, userData);
-//#endif
-	}
-	if (processingBehavior == UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_YES) return EM_TRUE;
-	if (processingBehavior == UE4_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_NO) return EM_FALSE;
+	int processingBehavior = EM_ASM_INT({ if (Module['ueWheelEvent']) { return Module['ueWheelEvent']($0, $1, $2, $3, $4, $5, $6, $7); }}, eventType, e->mouse.canvasX, e->mouse.canvasY, e->mouse.button, e->mouse.buttons, e->deltaX, e->deltaY, e);
+	if (processingBehavior == WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_YES) return EM_TRUE;
+	if (processingBehavior == WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_NO) return EM_FALSE;
 
 	EmscriptenPointerlockChangeEvent pointerlockStatus = {};
 	emscripten_get_pointerlock_status(&pointerlockStatus);
+
+	if (processingBehavior != WASM_INPUT_EVENT_DISCARD_SUPPRESS_ACTION_DEFAULT)
+	{
+		// Queued with the mouse events so the game thread sees wheel, moves and clicks in browser order
+		const double Scale = CanvasPixelsPerCssPixel();
+		FMouseEvent Event;
+		Event.Type = eventType;
+		Event.X = float(double(e->mouse.targetX) * Scale);
+		Event.Y = float(double(e->mouse.targetY) * Scale);
+		Event.bPointerLocked = pointerlockStatus.isActive && strcmp(pointerlockStatus.id, "canvas") == 0;
+		// One notch: 100 pixels (Chrome's DOM_DELTA_PIXEL step), 3 lines or one page; up is positive in UE
+		const double Notches = e->deltaMode == DOM_DELTA_PIXEL ? e->deltaY / 100.0 : (e->deltaMode == DOM_DELTA_LINE ? e->deltaY / 3.0 : e->deltaY);
+		Event.WheelDelta = float(-Notches);
+
+		FScopeLock Lock(&EventSection);
+		MouseEvents.Add(Event);
+	}
+	if (processingBehavior == WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_YES) return EM_TRUE;
+	if (processingBehavior == WASM_INPUT_EVENT_PROCESS_SUPPRESS_ACTION_NO) return EM_FALSE;
 
 	double w, h;
 	emscripten_get_element_css_size("#canvas", &w, &h);
@@ -547,16 +570,12 @@ EM_BOOL FWasmInputInterface::WheelCallbackBrowserThread(int eventType, const Ems
 }
 
 
-void FWasmInputInterface::OnWheelEvent(int eventType, const EmscriptenWheelEvent *wheelEvent)
+void FWasmInputInterface::OnWheelEvent(const FMouseEvent& WheelEvent)
 {
-	switch(eventType)
-	{
-	case EMSCRIPTEN_EVENT_WHEEL:
-		const float SpinFactor = 1 / 120.0f;
-		MessageHandler->OnMouseWheel((float)wheelEvent->deltaY * SpinFactor);
-		UE_LOGF(LogWasmInput, Verbose, "MouseWheel deltaY=%f, scaled to SpinFactor=%f", wheelEvent->deltaY, wheelEvent->deltaY * SpinFactor);
-		break;
-	}
+	// Under mouse look the cursor stays put, so the wheel acts where it is, as clicks do
+	const FVector2D Position = (bHighPrecisionMouse && WheelEvent.bPointerLocked) ? Cursor->GetPosition() : FVector2D(WheelEvent.X, WheelEvent.Y);
+	MessageHandler->OnMouseWheel(WheelEvent.WheelDelta, Position);
+	UE_LOGF(LogWasmInput, Verbose, "MouseWheel Delta=%f", WheelEvent.WheelDelta);
 }
 
 
@@ -565,85 +584,94 @@ void FWasmInputInterface::OnWheelEvent(int eventType, const EmscriptenWheelEvent
 
 
 
+// Browser thread: the Gamepad API's snapshot lives there and is refreshed only by emscripten_sample_gamepad_data
+void FWasmInputInterface::SampleGamepadsBrowserThread(void* UserData)
+{
+	static FGamepadSample Sample;
+	FMemory::Memzero(Sample);
+
+	// Chrome serves pads to a visible page without focus, so from behind another window they would still drive the game
+	const bool bPageHasFocus = EM_ASM_INT({ return document.hasFocus() ? 1 : 0; }) != 0;
+	if (bPageHasFocus && emscripten_sample_gamepad_data() == EMSCRIPTEN_RESULT_SUCCESS)
+	{
+		const int32 NumPads = FMath::Min(emscripten_get_num_gamepads(), WASM_INPUT_INTERFACE_MAX_CONTROLLERS);
+		for (int32 PadIndex = 0; PadIndex < NumPads; ++PadIndex)
+		{
+			Sample.bLive[PadIndex] = emscripten_get_gamepad_status(PadIndex, &Sample.Pads[PadIndex]) == EMSCRIPTEN_RESULT_SUCCESS
+				&& Sample.Pads[PadIndex].connected;
+		}
+	}
+
+	FScopeLock Lock(&EventSection);
+	GamepadSample = Sample;
+}
+
 void FWasmInputInterface::SendControllerEvents()
 {
 #if ENABLE_WEBGPU_DEVTOOLS
 	return;
 #endif
 
-	// game pads can only be polled.
-	static int PrevNumGamepads = 0;
-
-	// XXX TODO warning, emscripten_get_num_gamepads() currently has a moderately high performance impact
-	static bool GamepadSupported = emscripten_sample_gamepad_data();
+	static FGamepadSample Sample;
+	{
+		FScopeLock Lock(&EventSection);
+		Sample = GamepadSample;
+	}
 
 	const double CurrentTime = FPlatformTime::Seconds();
+	const float RepeatDelta = 0.2f;
 
-	if (GamepadSupported) // NOTE: this will prevent hot plugin controllers...  is this wanted?
+	for (int32 PadIndex = 0; PadIndex < WASM_INPUT_INTERFACE_MAX_CONTROLLERS; ++PadIndex)
 	{
-		int NumGamepads = emscripten_get_num_gamepads();
-		if (NumGamepads != PrevNumGamepads)
+		// A pad that is unplugged, or read while the page has no focus, reads as idle: what it held is released
+		EmscriptenGamepadEvent& Pad = Sample.Pads[PadIndex];
+		if (!Sample.bLive[PadIndex])
 		{
-			if (NumGamepads == EMSCRIPTEN_RESULT_NOT_SUPPORTED)
+			FMemory::Memzero(Pad);
+		}
+		EmscriptenGamepadEvent& PrevPad = PrevGamePadState[PadIndex];
+		if (!Pad.connected && !PrevPad.connected)
+		{
+			continue;
+		}
+
+		const FInputDeviceId DeviceId = FInputDeviceId::CreateFromInternalId(PadIndex);
+		const FPlatformUserId UserId = IPlatformInputDeviceMapper::Get().GetUserForInputDevice(DeviceId);
+
+		for (int32 AxisIndex = 0; AxisIndex < AxisMappingCap; ++AxisIndex)
+		{
+			if (Pad.axis[AxisIndex] != PrevPad.axis[AxisIndex])
 			{
-				GamepadSupported = false;
-				return;
-			}
-			if ( NumGamepads > WASM_INPUT_INTERFACE_MAX_CONTROLLERS )
-			{
-				NumGamepads = WASM_INPUT_INTERFACE_MAX_CONTROLLERS;
+				MessageHandler->OnControllerAnalog(AxisMapping[AxisIndex], UserId, DeviceId, (float)Reversed[AxisIndex] * (float)Pad.axis[AxisIndex]);
 			}
 		}
 
-		for(int CurrentGamePad = 0; CurrentGamePad < NumGamepads; ++CurrentGamePad)
+		const bool bBecameLive = Pad.connected && !PrevPad.connected;
+		for (int32 ButtonIndex = 0; ButtonIndex < WASM_INPUT_INTERFACE_BUTTON_MAPPING_CAP; ++ButtonIndex)
 		{
-			// @todo wasm - better way to handle device/user id?
-			FInputDeviceId DeviceId = FInputDeviceId::CreateFromInternalId(CurrentGamePad);
-			FPlatformUserId UserId = IPlatformInputDeviceMapper::Get().GetUserForInputDevice(DeviceId);
+			// A button already down when the pad comes back (focus regained, plugged in) waits for its release, so it is no new press
+			bool& bWaits = bButtonWaitsForRelease[PadIndex][ButtonIndex];
+			bWaits = Pad.digitalButton[ButtonIndex] && (bWaits || bBecameLive);
+			const bool bDown = Pad.digitalButton[ButtonIndex] && !bWaits;
+			const bool bWasDown = PrevPad.digitalButton[ButtonIndex];
+			Pad.digitalButton[ButtonIndex] = bDown;
 
-			EmscriptenGamepadEvent GamePadEvent;
-			if ( emscripten_get_gamepad_status(CurrentGamePad, &GamePadEvent) == EMSCRIPTEN_RESULT_SUCCESS )
+			if (bDown && !bWasDown)
 			{
-				check(CurrentGamePad == GamePadEvent.index);
-				for(int CurrentAxis = 0; CurrentAxis < AxisMappingCap; ++CurrentAxis)
-				{
-					if (GamePadEvent.axis[CurrentAxis] != PrevGamePadState[CurrentGamePad].axis[CurrentAxis])
-					{
-						MessageHandler->OnControllerAnalog(AxisMapping[CurrentAxis], UserId, DeviceId, (float)Reversed[CurrentAxis]*(float)GamePadEvent.axis[CurrentAxis]);
-					}
-				}
-				// edge trigger.
-				for(int CurrentButton = 0; CurrentButton < WASM_INPUT_INTERFACE_BUTTON_MAPPING_CAP; ++CurrentButton)
-				{
-					// trigger for digital buttons.
-					if ( GamePadEvent.digitalButton[CurrentButton] != PrevGamePadState[CurrentGamePad].digitalButton[CurrentButton] )
-					{
-						if ( GamePadEvent.digitalButton[CurrentButton] )
-						{
-							MessageHandler->OnControllerButtonPressed(ButtonMapping[CurrentButton], UserId, DeviceId, false);
-							LastPressedTime[CurrentGamePad][CurrentButton] = CurrentTime;
-						}
-						else
-						{
-							MessageHandler->OnControllerButtonReleased(ButtonMapping[CurrentButton], UserId, DeviceId, false);
-						}
-					}
-				}
-				// repeat trigger.
-				const float RepeatDelta = 0.2f;
-				for(int CurrentButton = 0; CurrentButton < WASM_INPUT_INTERFACE_BUTTON_MAPPING_CAP; ++CurrentButton)
-				{
-					if ( GamePadEvent.digitalButton[CurrentButton] )
-					{
-						if (CurrentTime - LastPressedTime[CurrentGamePad][CurrentButton] > RepeatDelta)
-						{
-							MessageHandler->OnControllerButtonPressed(ButtonMapping[CurrentButton], UserId, DeviceId, true);
-							LastPressedTime[CurrentGamePad][CurrentButton] = CurrentTime;
-						}
-					}
-				}
-				PrevGamePadState[CurrentGamePad] = GamePadEvent;
+				MessageHandler->OnControllerButtonPressed(ButtonMapping[ButtonIndex], UserId, DeviceId, false);
+				LastPressedTime[PadIndex][ButtonIndex] = CurrentTime;
+			}
+			else if (!bDown && bWasDown)
+			{
+				MessageHandler->OnControllerButtonReleased(ButtonMapping[ButtonIndex], UserId, DeviceId, false);
+			}
+			else if (bDown && CurrentTime - LastPressedTime[PadIndex][ButtonIndex] > RepeatDelta)
+			{
+				MessageHandler->OnControllerButtonPressed(ButtonMapping[ButtonIndex], UserId, DeviceId, true);
+				LastPressedTime[PadIndex][ButtonIndex] = CurrentTime;
 			}
 		}
+
+		PrevPad = Pad;
 	}
 }

@@ -3,12 +3,32 @@
 #include "WasmWindow.h"
 #include "HAL/OutputDevices.h"
 
+#include <atomic>
+
 THIRD_PARTY_INCLUDES_START
 	#include <emscripten/emscripten.h>
 	#include <emscripten/html5.h>
 THIRD_PARTY_INCLUDES_END
 
 DEFINE_LOG_CATEGORY_STATIC(LogWasmWindow, Log, All);
+
+static std::atomic<bool> GIsCanvasFullscreen = false;
+
+static EM_BOOL OnFullscreenChange(int EventType, const EmscriptenFullscreenChangeEvent* Event, void* UserData)
+{
+	GIsCanvasFullscreen = Event->isFullscreen != 0;
+	return EM_FALSE;
+}
+
+void FWasmWindow::TrackFullscreenOnBrowserThread()
+{
+	EmscriptenFullscreenChangeEvent Status;
+	if (emscripten_get_fullscreen_status(&Status) == EMSCRIPTEN_RESULT_SUCCESS)
+	{
+		GIsCanvasFullscreen = Status.isFullscreen != 0;
+	}
+	emscripten_set_fullscreenchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, nullptr, EM_FALSE, OnFullscreenChange);
+}
 
 FWasmWindow::~FWasmWindow()
 {
@@ -66,14 +86,11 @@ void FWasmWindow::CalculateSurfaceSize(void* InWindow, int32_t& SurfaceWidth, in
 
 EWindowMode::Type FWasmWindow::GetWindowMode() const
 {
-//#ifdef __EMSCRIPTEN_PTHREADS__
 #if ENABLE_WEBGPU_DEVTOOLS
 	/// XXX TODO Restore this, emscripten_get_fullscreen_status() currently has a moderately high performance impact, so disabled for local testing
 	return EWindowMode::Windowed;
 #else
-	EmscriptenFullscreenChangeEvent fullscreenStatus;
-	EMSCRIPTEN_RESULT r = emscripten_get_fullscreen_status(&fullscreenStatus);
-	return (r == EMSCRIPTEN_RESULT_SUCCESS && fullscreenStatus.isFullscreen) ? EWindowMode::Fullscreen : EWindowMode::Windowed;
+	return GIsCanvasFullscreen ? EWindowMode::Fullscreen : EWindowMode::Windowed;
 #endif
 }
 

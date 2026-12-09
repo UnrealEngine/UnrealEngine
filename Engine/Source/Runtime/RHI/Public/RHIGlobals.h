@@ -284,6 +284,9 @@ struct FRHIGlobals
 	/** true if the RHI supports texture views (data aliasing) */
 	bool SupportsTextureViews = true;
 
+	/** true if a block-compressed texture's top mip must be a whole number of blocks wide and high */
+	bool RequiresWholeBlockCompressedTextureSize = false;
+
 	/** true if the pointer returned by Lock is a persistent direct pointer to gpu memory */
 	bool SupportsDirectGPUMemoryLock = false;
 

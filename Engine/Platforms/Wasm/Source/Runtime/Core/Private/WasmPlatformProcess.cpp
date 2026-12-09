@@ -5,16 +5,13 @@
 =============================================================================*/
 
 #include "WasmPlatformProcess.h"
-#ifdef __EMSCRIPTEN_PTHREADS__
 #include <unistd.h>
 #include <sys/time.h>
 #include <emscripten/threading.h>
 #include "HAL/PThreadEvent.h"
-#endif
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreStats.h"
 #include "Misc/App.h"
-#include "Misc/SingleThreadEvent.h"
 #include "Misc/CoreDelegates.h"
 #include "Stats/ThreadIdleStats.h"
 
@@ -41,14 +38,20 @@ void FWasmPlatformProcess::Sleep( float Seconds )
 
 void FWasmPlatformProcess::SleepNoStats(float Seconds)
 {
-#ifdef __EMSCRIPTEN_PTHREADS__
+	// The browser main thread must not block
 	if (!emscripten_is_main_browser_thread())
 	{
 		emscripten_thread_sleep((uint32)(Seconds * 1000));
 	}
-#else
-	printf("Sleeping is not pthreads, skipping:\n");
-#endif
+}
+
+void FWasmPlatformProcess::YieldCycles(uint64 Cycles)
+{
+	for (uint64 Index = 0; Index < Cycles; ++Index)
+	{
+		// A volatile read of the counter, so the spin is not optimized away
+		(void)*static_cast<volatile uint64*>(&Index);
+	}
 }
 
 void FWasmPlatformProcess::SleepInfinite()
@@ -56,18 +59,11 @@ void FWasmPlatformProcess::SleepInfinite()
 	while (true)
 	{
 		// stop this thread forever
-#ifdef __EMSCRIPTEN_PTHREADS__
 		if (!emscripten_is_main_browser_thread())
 		{
 			EM_ASM({ console.log("FWasmPlatformProcess::SleepInfinite()"); });
 			usleep(0xFFFFFFFF);
 		}
-#else
-		EM_ASM({
-			console.log("FWasmPlatformProcess::SleepInfinite()");
-			calling_a_function_that_does_not_exist_in_javascript_will__stop__the_thread_forever();
-			}); // =)
-#endif
 	}
 }
 
@@ -75,34 +71,13 @@ void FWasmPlatformProcess::SleepInfinite()
 
 FRunnableThread* FWasmPlatformProcess::CreateRunnableThread()
 {
-#ifdef __EMSCRIPTEN_PTHREADS__
 	return new FWasmRunnablePThread();
-#else
-	return new FWasmRunnableThread();
-#endif
 }
 
 class FEvent* FWasmPlatformProcess::CreateSynchEvent( bool bIsManualReset /*= 0*/ )
 {
-#ifdef __EMSCRIPTEN_PTHREADS__
-	bool bIsMultithread = FPlatformProcess::SupportsMultithreading();
-#else
-	bool bIsMultithread = false;
-#endif
-
-	// Allocate the new object
-	FEvent* Event = NULL;
-#ifdef __EMSCRIPTEN_PTHREADS__
-	if (bIsMultithread)
-	{
-		Event = new FPThreadEvent();
-	}
-	else
-#endif
-	{
-		// Fake event object.
-		Event = new FSingleThreadEvent();
-	}
+	// Real events even with -nothreading: the game thread is a pthread that waits on the browser main thread
+	FEvent* Event = new FPThreadEvent();
 	// If the internal create fails, delete the instance and return NULL
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!Event->Create(bIsManualReset))
@@ -116,23 +91,8 @@ class FEvent* FWasmPlatformProcess::CreateSynchEvent( bool bIsManualReset /*= 0*
 
 bool FWasmPlatformProcess::SupportsMultithreading()
 {
-#ifdef __EMSCRIPTEN_PTHREADS__
-	// TODO: EMSCRITPEN_TOOLCHAIN_UPGRADE_CHECK - cache this when multi-threaded ASMFS is live
-	bool bEnableMultithreading = EM_ASM_INT({
-		if ( ENVIRONMENT_IS_WORKER )
-		{	// worker threads do not have access to emscripten's Module object
-			return true; // but, if here in UE4 -- this is a "worker thread"
-		}
-		return Module['UE4_MultiThreaded'];
-	});
-	if ( bEnableMultithreading )
-	{	// if here, browser supports SharedArrayBuffer, allow project to override this
-		GConfig->GetBool(TEXT("/Script/WasmPlatformEditor.WasmTargetSettings"), TEXT("EnableMultithreading"), bEnableMultithreading, GEngineIni);
-	}
-	return bEnableMultithreading;
-#else
-	return false;
-#endif
+	// -nothreading, not GConfig: events are created while the config system holds its own lock
+	return FGenericPlatformProcess::SupportsMultithreading();
 }
 
 void FWasmPlatformProcess::LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error)

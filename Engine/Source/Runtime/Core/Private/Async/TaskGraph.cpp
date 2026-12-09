@@ -19,6 +19,7 @@
 #include "Async/ManualResetEvent.h"
 #include "Containers/LockFreeList.h"
 #include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 #include "Stats/Stats.h"
 #include "Misc/CoreStats.h"
 #include "Math/RandomStream.h"
@@ -634,6 +635,11 @@ public:
 
 	virtual void WakeUp(int32 QueueIndex = 0) = 0;
 
+	virtual void SetExternalWake(TFunction<void()>&& InWake)
+	{
+		check(0);
+	}
+
 	/** 
 	 *Return true if this thread is processing tasks. This is only a "guess" if you ask for a thread other than yourself because that can change before the function returns.
 	 *@param QueueIndex, Queue to request quit from
@@ -865,6 +871,11 @@ public:
 		uint32 PriIndex = ENamedThreads::GetTaskPriority(Task->GetThreadToExecuteOn()) ? 0 : 1;
 		int32 ThreadToStart = Queue(QueueIndex).StallQueue.Push(Task, PriIndex);
 		check(ThreadToStart < 0); // if I am stalled, then how can I be queueing a task?
+
+		if (TFunction<void()>* Wake = GetExternalWake(QueueIndex))
+		{
+			(*Wake)();
+		}
 	}
 
 	virtual void RequestQuit(int32 QueueIndex) override
@@ -899,6 +910,11 @@ public:
 		uint32 PriIndex = ENamedThreads::GetTaskPriority(Task->GetThreadToExecuteOn()) ? 0 : 1;
 		int32 ThreadToStart = Queue(QueueIndex).StallQueue.Push(Task, PriIndex);
 
+		if (TFunction<void()>* Wake = GetExternalWake(QueueIndex))
+		{
+			(*Wake)();
+			return true;
+		}
 		if (ThreadToStart >= 0)
 		{
 			checkThreadGraph(ThreadToStart == 0);
@@ -919,7 +935,25 @@ public:
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_TaskGraph_Wakeup_Trigger);
 		TASKGRAPH_SCOPE_CYCLE_COUNTER(1, STAT_TaskGraph_Wakeup_Trigger);
+		if (TFunction<void()>* Wake = GetExternalWake(QueueIndex))
+		{
+			(*Wake)();
+			return;
+		}
 		Queue(QueueIndex).StallRestartEvent->Trigger();
+	}
+
+	/** The external wake replaces only the shared queue's wake; local queues keep their own. */
+	TFunction<void()>* GetExternalWake(int32 QueueIndex) const
+	{
+		return QueueIndex == 0 ? ExternalWake.load(std::memory_order_acquire) : nullptr;
+	}
+
+	virtual void SetExternalWake(TFunction<void()>&& InWake) override
+	{
+		// A replaced handler may still be running on another thread, so it lives until the task graph shuts down
+		TFunction<void()>* Wake = InWake ? RetiredExternalWakes.Emplace_GetRef(MakeUnique<TFunction<void()>>(MoveTemp(InWake))).Get() : nullptr;
+		ExternalWake.store(Wake, std::memory_order_release);
 	}
 
 private:
@@ -988,6 +1022,11 @@ private:
 		checkThreadGraph(QueueIndex >= 0 && QueueIndex < ENamedThreads::NumQueues);
 		return Queues[QueueIndex];
 	}
+
+	/** Set when a host the engine does not own runs this thread's tasks; called instead of signalling StallRestartEvent */
+	std::atomic<TFunction<void()>*> ExternalWake = nullptr;
+	/** Every handler ever set, game thread only */
+	TArray<TUniquePtr<TFunction<void()>>> RetiredExternalWakes;
 
 	FThreadTaskQueue Queues[ENamedThreads::NumQueues];
 };
@@ -1550,6 +1589,13 @@ private:
 		check(CurrentThread >= 0 && CurrentThread < NumNamedThreads);
 		check(CurrentThread == GetCurrentThread());
 		return Thread(CurrentThread).ProcessTasksUntilIdle(QueueIndex);
+	}
+
+	void SetExternalWakeHandler(ENamedThreads::Type InThread, TFunction<void()>&& Wake) final override
+	{
+		const int32 ThreadIndex = ENamedThreads::GetThreadIndex(InThread);
+		check(ThreadIndex >= 0 && ThreadIndex < NumNamedThreads);
+		Thread(ThreadIndex).SetExternalWake(MoveTemp(Wake));
 	}
 
 	void ProcessThreadUntilRequestReturn(ENamedThreads::Type CurrentThread) final override

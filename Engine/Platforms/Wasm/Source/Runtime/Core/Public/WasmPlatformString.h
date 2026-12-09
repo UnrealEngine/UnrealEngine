@@ -29,18 +29,18 @@ typedef FGenericWidePlatformString FPlatformString;
 #define SSIZE_T_X_FMT "lX"
 
 // PTRINT format specifier for decimal output
-#define PTRINT_FMT "d"
+#define PTRINT_FMT "lld"
 // PTRINT format specifier for lowercase hexadecimal output
-#define PTRINT_x_FMT "x"
+#define PTRINT_x_FMT "llx"
 // PTRINT format specifier for uppercase hexadecimal output
-#define PTRINT_X_FMT "X"
+#define PTRINT_X_FMT "llX"
 
 // UPTRINT format specifier for decimal output
-#define UPTRINT_FMT "u"
+#define UPTRINT_FMT "llu"
 // UPTRINT format specifier for lowercase hexadecimal output
-#define UPTRINT_x_FMT "x"
+#define UPTRINT_x_FMT "llx"
 // UPTRINT format specifier for uppercase hexadecimal output
-#define UPTRINT_X_FMT "X"
+#define UPTRINT_X_FMT "llX"
 
 // int64 format specifier for decimal output
 #define INT64_FMT "lld"

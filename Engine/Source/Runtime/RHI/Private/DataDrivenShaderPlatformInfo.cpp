@@ -160,9 +160,11 @@ void FGenericDataDrivenShaderPlatformInfo::SetDefaultValues()
 	bSupportsTypedBufferSRVs = true;
 	bSupportsManualVertexFetch = true;
 	bSupportsVolumeTextureAtomics = true;
+	bSupportsTextureAtomics = true;
 	bSupportsClipDistance = true;
 	bSupportsShaderPipelines = true;
 	MaxSamplers = 16;
+	MaxComputeWorkgroupInvocations = 1024;
 }
 
 void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConfigSection& Section, uint32 Index, bool bAllowPreviewRayTracingMode)
@@ -310,6 +312,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsBindless);
 	GET_SECTION_STATIC_SHADER_BINDING_LAYOUT_SUPPORT_HELPER(StaticShaderBindingLayoutSupport);
 	GET_SECTION_BOOL_HELPER(bSupportsVolumeTextureAtomics);
+	GET_SECTION_BOOL_HELPER(bSupportsTextureAtomics);
 	GET_SECTION_BOOL_HELPER(bSupportsROV);
 	GET_SECTION_BOOL_HELPER(bSupportsOIT);
 	GET_SECTION_SUPPORT_HELPER(bSupportsRealTypes);
@@ -322,6 +325,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsUniformBufferObjects);
 	GET_SECTION_BOOL_HELPER(bRequiresBindfulUtilityShaders);
 	GET_SECTION_INT_HELPER(MaxSamplers);
+	GET_SECTION_INT_HELPER(MaxComputeWorkgroupInvocations);
 	GET_SECTION_BOOL_HELPER(SupportsBarycentricsIntrinsics);
 	GET_SECTION_SUPPORT_HELPER(SupportsBarycentricsSemantic);
 	GET_SECTION_BOOL_HELPER(bSupportsWave64);

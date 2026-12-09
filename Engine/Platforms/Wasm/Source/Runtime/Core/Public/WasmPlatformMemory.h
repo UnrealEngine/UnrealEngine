@@ -25,6 +25,12 @@ struct CORE_API FWasmPlatformMemory : public FGenericPlatformMemory
 	static void* BinnedAllocFromOS( SIZE_T Size );
 	static void BinnedFreeToOS( void* Ptr, SIZE_T Size );
 
+	// A virtual reservation is committed linear memory
+	UE_FORCEINLINE_HINT static bool CanOverallocateVirtualMemory()
+	{
+		return false;
+	}
+
 	static constexpr uint32 KernelAddressBit = 63;
 
 	//~ End FGenericPlatformMemory Interface

@@ -6,595 +6,763 @@ using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
-	internal enum WasmDebugInfoLevel : int
-	{
-		None = -1,
-		Level0 = 0,
-		Level1 = 1,
-		Level2 = 2,
-		Level3 = 3
-	}
-
-	internal enum WasmMemoryMode
-	{
-		Default = 0,
-		Memory64 = 1,
-		Memory64Emulated = 2
-	}
-
+	/// <summary>
+	/// Compiles with the emsdk's clang (the flags `em++ --cflags -pthread -m64` prints), archives with llvm-ar and links with em++.
+	/// Module rules pass em++ settings and ports (-sFOO=1, --use-port=file.py) as PublicSystemLibraries entries starting with '-'.
+	/// </summary>
 	class WasmToolChain : ClangToolChain
 	{
-		private string DebugLevelArg
+		readonly ReadOnlyTargetRules _target;
+
+		static List<string>? s_cachedEmscriptenCFlags;
+		static readonly System.Threading.Lock s_cFlagsLock = new();
+
+		static string ExeSuffix => OperatingSystem.IsWindows() ? ".exe" : "";
+
+		static DirectoryReference LinkWorkingDirectory => Unreal.EngineSourceDirectory;
+
+		static FileReference UnsignedHeapOffsetsPort => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "unsigned_heap_offsets.port.py");
+
+		static FileReference PthreadPoolLibrary => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "wasm_pthread_pool.js");
+
+		static FileReference CrashLibrary => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "wasm_crash.js");
+
+		static DirectoryReference ToolsDirectory => DirectoryReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools");
+
+		public WasmToolChain(ReadOnlyTargetRules target, ILogger logger)
+			: base(GetToolChainOptions(target), logger)
+		{
+			_target = target;
+		}
+
+		static bool WritesPsym(ReadOnlyTargetRules target) => target.WasmPlatform.bWritePsym || target.WasmPlatform.bPsymLines;
+
+		/// <summary>
+		/// Line tables for the .psym, only where the link runs at -O1: Binaryen then keeps the code the DWARF describes.
+		/// </summary>
+		bool PsymLines
 		{
 			get
 			{
-				switch (_debugInfo)
-				{
-					case WasmDebugInfoLevel.Level0: return "-g0";
-					case WasmDebugInfoLevel.Level1: return "-g1";
-					case WasmDebugInfoLevel.Level2: return "-g2";
-					case WasmDebugInfoLevel.Level3: return "-g3";
-					case WasmDebugInfoLevel.None:
-					default:
-						return String.Empty;
-				}
+				ReadOnlyWasmTargetRules rules = _target.WasmPlatform;
+				bool shippingLink = _target.Configuration is UnrealTargetConfiguration.Shipping or UnrealTargetConfiguration.Test;
+				string linkOpt = String.IsNullOrEmpty(rules.LinkOptimization) ? (shippingLink ? "-O3" : "-O1") : rules.LinkOptimization;
+				return rules.bPsymLines && linkOpt == "-O1";
 			}
 		}
 
-		private string MemoryModeArg
+		static ClangToolChainOptions GetToolChainOptions(ReadOnlyTargetRules target)
 		{
-			get
+			string lto = target.WasmPlatform.LTO;
+			if (String.Equals(lto, "thin", StringComparison.OrdinalIgnoreCase))
 			{
-				switch (_memoryMode)
-				{
-					case WasmMemoryMode.Memory64: return "-sMEMORY64=1";
-					case WasmMemoryMode.Memory64Emulated: return "-sMEMORY64=2";
-					case WasmMemoryMode.Default:
-					default:
-						return "-sMEMORY64=0";
-				}
+				return ClangToolChainOptions.EnableLinkTimeOptimization | ClangToolChainOptions.EnableThinLTO;
 			}
-		}
-
-		protected static string? ClangPath;
-		protected static string? ArPath;
-
-		public static string LibExt = ".wasm";  // experimental - LLVMWasmBackend
-
-		public bool EnableSIMD = false;
-		public bool EnableMultithreading = true;
-		public bool UseLLVMwasmBackend = false; // experimental
-		public bool EnableTracing = false; // Debug option
-		public bool Multithreading_UseOffscreenCanvas = true; // else use Offscreen_Framebuffer
-		public bool EnableWebGPUDevTools = false;
-		public bool Verbose = false;
-		public bool EnableMinimalRuntime = false;
-		private readonly bool _separateDebugFile = true;
-		private readonly bool _enableEmdawnWebGPU = true;
-
-		private readonly WasmDebugInfoLevel _debugInfo = WasmDebugInfoLevel.Level3;
-		private readonly WasmMemoryMode _memoryMode = WasmMemoryMode.Memory64;
-		private readonly string _overrideOptimizationLevel = String.Empty;
-
-		/// <inheritdoc/>
-		protected override int? DwarfVersion => 5;
-
-		// verbose feedback
-		delegate void VerbosePrint(CppConfiguration configuration, bool optimizeForSize, ILogger logger);  
-		static VerbosePrint s_printOnce = new(PrintOnceOn); 
-		static void PrintOnceOff(CppConfiguration configuration, bool optimizeForSize, ILogger logger) { }
-
-		static void PrintOnceOn(CppConfiguration configuration, bool optimizeForSize, ILogger logger)
-		{
-			if (configuration == CppConfiguration.Debug)
+			if (String.Equals(lto, "full", StringComparison.OrdinalIgnoreCase))
 			{
-				logger.LogInformation("WasmToolChain: {Configuration} -O0 faster compile time", configuration);
+				return ClangToolChainOptions.EnableLinkTimeOptimization;
 			}
-			else if (optimizeForSize)
+			if (!String.IsNullOrEmpty(lto))
 			{
-				logger.LogInformation("WasmToolChain: {Configuration} -Oz favor size over speed", configuration);
+				throw new BuildException($"Wasm LTO must be empty, thin or full (got '{lto}')");
 			}
-			else if (configuration == CppConfiguration.Development)
-			{
-				logger.LogInformation("WasmToolChain: {Configuration} -O2 aggressive size and speed optimization", configuration);
-			}
-			else if (configuration == CppConfiguration.Shipping)
-			{
-				logger.LogInformation("WasmToolChain: {Configuration} -O3 favor speed over size", configuration);
-			}
-
-			s_printOnce = new VerbosePrint(PrintOnceOff); // clear
-		}
-
-		public WasmToolChain(FileReference? inProjectFile, ClangToolChainOptions toolchainOptions, ILogger inLogger)
-			: base(toolchainOptions, inLogger)
-		{
-			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, inProjectFile?.Directory, UnrealTargetPlatform.Wasm);
-			
-			ini.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "EnableSIMD", out EnableSIMD);
-			ini.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "EnableMultithreading", out EnableMultithreading);
-			ini.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "OffscreenCanvas", out Multithreading_UseOffscreenCanvas);
-			ini.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "LLVMWasmBackend", out UseLLVMwasmBackend);
-			ini.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "EnableTracing", out EnableTracing);
-			ini.GetBool("/Script/WasmPlatformEditor.WasmTargetSettings", "Verbose", out Verbose);
-
-			int debugInfoLevelVal = (int)_debugInfo;
-			if (ini.GetInt32("/Script/WasmPlatformEditor.WasmTargetSettings", "DebugInfoLevel", out debugInfoLevelVal))
-			{
-				_debugInfo = (WasmDebugInfoLevel)debugInfoLevelVal;
-			}
-
-			int memoryModeVal = (int)_memoryMode;
-			if (ini.GetInt32("/Script/WasmPlatformEditor.WasmTargetSettings", "MemoryMode", out memoryModeVal))
-			{
-				_memoryMode = (WasmMemoryMode)memoryModeVal;
-			}
-
-			if (UseLLVMwasmBackend)
-			{
-				LibExt = ".a";  // experimental - LLVMWasmBackend
-			}
-
-			Logger.LogInformation("WasmToolChain: EnableSIMD {EnableSIMD}", EnableSIMD);
-			Logger.LogInformation("WasmToolChain: EnableMultithreading {EnableMultithreading}", EnableMultithreading);
-			Logger.LogInformation("WasmToolChain: OffscreenCanvas {OffScreenCanvas}", Multithreading_UseOffscreenCanvas);
-			Logger.LogInformation("WasmToolChain: LLVMWasmBackend {LLVMWasmBackend}", UseLLVMwasmBackend);
-			Logger.LogInformation("WasmToolChain: EnableTracing {EnableTracing}", EnableTracing);
-			Logger.LogInformation("WasmToolChain: MemoryMode {MemoryMode}", _memoryMode);
-			Logger.LogInformation("WasmToolChain: DebugLevel {DebugLevel}", DebugLevelArg);
-
-			s_printOnce = new VerbosePrint(PrintOnceOn); // reset
-			//string TempDir = WasmSDKInfo.SetupEmscriptenTemp();
-			//WasmSDKInfo.SetUpEmscriptenConfigFile();
-
-			if (Environment.GetEnvironmentVariable("EMSDK") == null) // If EMSDK is present, Emscripten is already configured by the developer
-			{
-				// If not using preset emsdk, configure our generated .emscripten config, instead of autogenerating one in the user's home directory.
-				//Environment.SetEnvironmentVariable("EM_CONFIG", WasmSDKInfo.DOT_EMSCRIPTEN);
-				//Environment.SetEnvironmentVariable("EM_CACHE", WasmSDKInfo.EMSCRIPTEN_CACHE);
-				//Environment.SetEnvironmentVariable("EMCC_TEMP_DIR", TempDir);
-			}
-
-			Logger.LogInformation("Setting Emscripten SDK: located in {SDKBasePath}", WasmSDKInfo.SDKBasePath);
-
-			WasmPlatformSDK sdk = (WasmPlatformSDK)UEBuildPlatformSDK.GetSDKForPlatform("Wasm")!;
-			ClangPath = WasmPlatformSDK.GetClangPath();
-			ArPath = WasmPlatformSDK.GetArPath();
-
-			Logger.LogInformation("*** Emscripten Config File: {ConfigFilePath}", Environment.GetEnvironmentVariable("EM_CONFIG"));
-		}
-
-		class WasmToolChainInfo : ClangToolChainInfo
-		{
-			public WasmToolChainInfo(FileReference clang, FileReference archiver, ILogger logger)
-				: base(new DirectoryReference(WasmPlatformSDK.GetEMSDKRoot()!), clang, archiver, logger)
-			{ }
-			protected override string QueryClangVersionString() => Utils.RunLocalProcessAndReturnStdOut(Clang.FullName, "-v", null);
-			protected override string QueryArchiverVersionString() => Utils.RunLocalProcessAndReturnStdOut(Archiver.FullName, "-v", null);
+			return ClangToolChainOptions.None;
 		}
 
 		protected override ClangToolChainInfo GetToolChainInfo()
 		{
-			return new WasmToolChainInfo(new(ClangPath!), new(ArPath!), Logger);
+			DirectoryReference bin = WasmPlatformSDK.GetLlvmBinDir();
+			return new ClangToolChainInfo(null, FileReference.Combine(bin, "clang++" + ExeSuffix), FileReference.Combine(bin, "llvm-ar" + ExeSuffix), Logger);
 		}
 
-		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment compileEnvironment, FileReference outResponseFile, IActionGraphBuilder graph)
+		public override void GetVersionInfo(List<string> lines)
 		{
-			// Seems like Wasm clang toolchain does not handle response files including response files
-			return compileEnvironment;
+			base.GetVersionInfo(lines);
+			lines.Add($"Using Emscripten {UEBuildPlatformSDK.GetSDKForPlatform(UnrealTargetPlatform.Wasm.ToString())?.GetInstalledVersion()} at {WasmPlatformSDK.GetEmsdkRoot()}");
 		}
+
+		/// <summary>
+		/// em++ and its Python need the emsdk environment; actions inherit UBT's environment, so set it on this process.
+		/// </summary>
+		public override void SetEnvironmentVariables()
+		{
+			base.SetEnvironmentVariables();
+			DirectoryReference root = WasmPlatformSDK.GetEmsdkRoot();
+			if (!FileReference.Exists(FileReference.Combine(root, ".emscripten")))
+			{
+				throw new BuildException(WasmPlatformSDK.GetInstallHint());
+			}
+			Environment.SetEnvironmentVariable("EMSDK", ToToolPath(root.FullName));
+			Environment.SetEnvironmentVariable("EM_CONFIG", FileReference.Combine(root, ".emscripten").FullName);
+			// A fresh emsdk's sanity-check banner would otherwise be read as compiler flags by GetEmscriptenCFlags
+			Environment.SetEnvironmentVariable("EMCC_SKIP_SANITY_CHECK", "1");
+			// em++ imports the module ports from the engine tree; no bytecode caches there
+			Environment.SetEnvironmentVariable("PYTHONDONTWRITEBYTECODE", "1");
+			List<string> pathAdds = [WasmPlatformSDK.GetEmscriptenDir().FullName, WasmPlatformSDK.GetLlvmBinDir().FullName];
+			FileReference? nodeExe = WasmPlatformSDK.GetNodeExe();
+			if (nodeExe != null)
+			{
+				Environment.SetEnvironmentVariable("EMSDK_NODE", nodeExe.FullName);
+				pathAdds.Add(nodeExe.Directory.FullName);
+			}
+			FileReference? pythonExe = WasmPlatformSDK.GetPythonExe();
+			if (pythonExe != null)
+			{
+				Environment.SetEnvironmentVariable("EMSDK_PYTHON", pythonExe.FullName);
+				pathAdds.Add(pythonExe.Directory.FullName);
+			}
+			string currentPath = Environment.GetEnvironmentVariable("PATH") ?? "";
+			Environment.SetEnvironmentVariable("PATH", String.Join(Path.PathSeparator, pathAdds) + Path.PathSeparator + currentPath);
+		}
+
+		/// <summary>
+		/// The target, sysroot and defines em++ itself would pass to clang, read once per run.
+		/// </summary>
+		List<string> GetEmscriptenCFlags()
+		{
+			lock (s_cFlagsLock)
+			{
+				if (s_cachedEmscriptenCFlags != null)
+				{
+					return s_cachedEmscriptenCFlags;
+				}
+				SetEnvironmentVariables();
+				string output = Utils.RunLocalProcessAndReturnStdOut(WasmPlatformSDK.GetEmxx().FullName, "--cflags -pthread -m64", Logger);
+				string flagsLine = output.Split('\n').FirstOrDefault(x => x.Contains("-target", StringComparison.Ordinal)) ?? output;
+				List<string> flags = [];
+				foreach (string token in SplitShellWords(flagsLine))
+				{
+					string previous = flags.Count > 0 ? flags[^1] : "";
+					bool isArgument = previous is "-target" or "-mllvm" or "-Xclang" or "-isystem" or "-include" or "-iwithsysroot" or "-iprefix" or "-idirafter";
+					if (!token.StartsWith('-') && !isArgument)
+					{
+						throw new BuildException($"em++ --cflags gave a token that is not a flag ('{token}'): {output}");
+					}
+					flags.Add(token);
+				}
+				string? sysrootFlag = flags.FirstOrDefault(x => x.StartsWith("--sysroot=", StringComparison.Ordinal));
+				if (sysrootFlag == null)
+				{
+					throw new BuildException($"em++ --cflags gave no sysroot: {output}");
+				}
+				EnsureSysrootBuilt(new DirectoryReference(sysrootFlag["--sysroot=".Length..]));
+				s_cachedEmscriptenCFlags = flags;
+				return flags;
+			}
+		}
+
+		/// <summary>
+		/// A fresh emsdk has no sysroot headers until embuilder builds them, and compiling with clang directly does not build them on demand.
+		/// </summary>
+		void EnsureSysrootBuilt(DirectoryReference sysroot)
+		{
+			FileReference probe = FileReference.Combine(sysroot, "include", "assert.h");
+			if (FileReference.Exists(probe))
+			{
+				return;
+			}
+			FileReference embuilder = WasmPlatformSDK.GetEmbuilder();
+			Logger.LogInformation("Building the Emscripten sysroot at {Sysroot} (once per emsdk)", sysroot);
+			int exitCode = Utils.RunLocalProcessAndLogOutput(embuilder.FullName, "build sysroot", Logger);
+			if (exitCode != 0 || !FileReference.Exists(probe))
+			{
+				throw new BuildException($"'{embuilder} build sysroot' failed (exit code {exitCode}); run it by hand to see why. {WasmPlatformSDK.GetInstallHint()}");
+			}
+		}
+
+		/// <summary>
+		/// Splits em++'s output (POSIX shell quoting) into words.
+		/// </summary>
+		static IEnumerable<string> SplitShellWords(string text)
+		{
+			System.Text.StringBuilder word = new();
+			bool inSingle = false, inDouble = false, hasWord = false;
+			foreach (char c in text)
+			{
+				if (inSingle)
+				{
+					if (c == '\'')
+					{
+						inSingle = false;
+					}
+					else
+					{
+						word.Append(c);
+					}
+				}
+				else if (inDouble)
+				{
+					if (c == '"')
+					{
+						inDouble = false;
+					}
+					else
+					{
+						word.Append(c);
+					}
+				}
+				else if (c == '\'')
+				{
+					inSingle = true;
+					hasWord = true;
+				}
+				else if (c == '"')
+				{
+					inDouble = true;
+					hasWord = true;
+				}
+				else if (Char.IsWhiteSpace(c))
+				{
+					if (hasWord)
+					{
+						yield return word.ToString();
+						word.Clear();
+						hasWord = false;
+					}
+				}
+				else
+				{
+					word.Append(c);
+					hasWord = true;
+				}
+			}
+			if (hasWord)
+			{
+				yield return word.ToString();
+			}
+		}
+
+		/// <summary>
+		/// One argument as em++ (shlex, POSIX) and clang (GNU tokenizer) read it back from a response file.
+		/// </summary>
+		internal static string QuoteForResponseFile(string argument) => $"\"{argument.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
+
+		static bool NeedsQuoting(string text) => text.Any(c => Char.IsWhiteSpace(c) || c == '\'' || c == '"' || c == '\\');
+
+		static string Quote(string argument) => (NeedsQuoting(argument) && !argument.StartsWith('"')) ? QuoteForResponseFile(argument) : argument;
+
+		/// <summary>
+		/// A module's em++ argument for the link's response file: its value after the first '=' is always quoted.
+		/// </summary>
+		internal static string QuotePassThrough(string argument)
+		{
+			int equalsIndex = argument.IndexOf('=', StringComparison.Ordinal);
+			if (equalsIndex < 0 || NeedsQuoting(argument[..equalsIndex]))
+			{
+				return QuoteForResponseFile(argument);
+			}
+			return $"{argument[..(equalsIndex + 1)]}{QuoteForResponseFile(argument[(equalsIndex + 1)..])}";
+		}
+
+		/// <summary>
+		/// The port file a --use-port argument names, or null for another argument or a built-in port.
+		/// </summary>
+		internal static string? GetPortFile(string argument)
+		{
+			const string Prefix = "--use-port=";
+			if (!argument.StartsWith(Prefix, StringComparison.Ordinal))
+			{
+				return null;
+			}
+			string value = argument[Prefix.Length..];
+			int pyIndex = value.IndexOf(".py", StringComparison.Ordinal);
+			if (pyIndex < 0)
+			{
+				return null;
+			}
+			int end = pyIndex + 3;
+			return (end == value.Length || value[end] == ':') ? value[..end] : null;
+		}
+
+		/// <summary>
+		/// em++ reads a ':' after a --use-port value's second character as the start of the port's options, so a rooted port
+		/// path is passed relative to the link's working directory.
+		/// </summary>
+		static string GetLoadablePortArgument(string argument)
+		{
+			string? portFile = GetPortFile(argument);
+			if (portFile == null || !Path.IsPathRooted(portFile))
+			{
+				return argument;
+			}
+			string relative = Path.GetRelativePath(LinkWorkingDirectory.FullName, portFile).Replace(Path.DirectorySeparatorChar, '/');
+			if (relative.Length > 2 && relative.IndexOf(':', 2) >= 0)
+			{
+				throw new BuildException($"em++ cannot load the port {portFile}: its path relative to {LinkWorkingDirectory} has a ':'.");
+			}
+			return $"--use-port={relative}{argument["--use-port=".Length..][portFile.Length..]}";
+		}
+
+		static string ToToolPath(string path) => Path.DirectorySeparatorChar == '\\' ? path.Replace('\\', '/') : path;
+
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment globalCompileEnvironment, LinkEnvironment globalLinkEnvironment)
+		{
+			base.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
+			// Actions outside UBA have no virtual file system, so they use real paths
+			globalLinkEnvironment.RootPaths.UseVfs = false;
+			if (CompilesOutsideUba)
+			{
+				globalCompileEnvironment.RootPaths.UseVfs = false;
+			}
+		}
+
+		/// <summary>
+		/// With UBA object compression on, objects written in UBA are compressed and the link, which runs outside UBA, cannot read them.
+		/// </summary>
+		bool CompilesOutsideUba => _target.bAllowUbaCompression;
 
 		protected override FileItem GetCompileArguments_FileType(CppCompileEnvironment compileEnvironment, FileItem sourceFile, DirectoryReference outputDir, List<string> arguments, Action compileAction, CPPOutput compileResult)
 		{
-			compileAction.CanExecuteRemotelyWithXGE = false;
-			compileAction.CanExecuteInUBA = false;
+			if (CompilesOutsideUba)
+			{
+				compileAction.CanExecuteRemotely = false;
+				compileAction.CanExecuteInUBA = false;
+				// A cache hit would also write the objects through UBA, compressed
+				compileAction.ArtifactMode = ArtifactMode.None;
+			}
 			return base.GetCompileArguments_FileType(compileEnvironment, sourceFile, outputDir, arguments, compileAction, compileResult);
+		}
+
+		protected override void GetCompileArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments)
+		{
+			arguments.Add("--driver-mode=g++");
+			foreach (string flag in GetEmscriptenCFlags())
+			{
+				arguments.Add(Quote(ToToolPath(flag)));
+			}
+			arguments.Add("-pthread");
+			arguments.Add("-mbulk-memory");
+			arguments.Add("-mnontrapping-fptoint");
+			arguments.Add("-msign-ext");
+			ReadOnlyWasmTargetRules rules = _target.WasmPlatform;
+			bool sseEmulation = rules.bSseEmulation && rules.bSimd128;
+			if (rules.bSimd128)
+			{
+				arguments.Add("-msimd128");
+			}
+			if (sseEmulation)
+			{
+				// What em++ adds for -msse4.1; clang rejects -msse4.1 for a wasm target. Emscripten's xmmintrin.h..smmintrin.h map them to SIMD128
+				foreach (string feature in new[] { "__SSE__", "__SSE2__", "__SSE3__", "__SSSE3__", "__SSE4_1__" })
+				{
+					arguments.Add($"-D{feature}=1");
+				}
+			}
+			arguments.Add($"-DPLATFORM_ENABLE_VECTORINTRINSICS={(sseEmulation ? 1 : 0)}");
+			arguments.Add("-m64");
+			arguments.Add("-fno-math-errno");
+			arguments.Add("-fvisibility=hidden");
+			arguments.Add(GetRTTIFlag(compileEnvironment));
+			if (!compileEnvironment.UseRTTI)
+			{
+				// What em++ adds with -fno-rtti, for embind
+				arguments.Add("-DEMSCRIPTEN_HAS_UNBOUND_TYPE_NAMES=0");
+			}
+			if (PsymLines)
+			{
+				// Line tables only, as DWARF 4: Binaryen moves DWARF 4 line tables with the code and leaves DWARF 5 ones behind
+				arguments.Add("-gline-tables-only");
+				arguments.Add("-fdebug-default-version=4");
+				arguments.Add("-gno-column-info");
+			}
+			if (!String.IsNullOrWhiteSpace(rules.ExtraCompileArgs))
+			{
+				arguments.Add(rules.ExtraCompileArgs);
+			}
+
+			base.GetCompileArguments_Global(compileEnvironment, arguments);
 		}
 
 		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			base.GetCompileArguments_WarningsAndErrors(compileEnvironment, arguments);
 
-			// it seems like no other platform gets these, but there are a LOT
-			arguments.Add("-Wno-shorten-64-to-32");
-
-			// Some metasound code is tripping this
-			arguments.Add("-Wno-extra-qualification");
-
-			// Debug build tripped this
-			arguments.Add("-Wno-ignored-attributes");
-			arguments.Add("-Wno-vla-cxx-extension");
-
-			arguments.Add("-Wno-deprecated-literal-operator");
-			arguments.Add("-Wno-unused-result");
-			arguments.Add("-Wno-unused-value");
-			arguments.Add("-Wno-nontrivial-memcall");
+			// The emsdk's clang is newer than the engine's other clang toolchains: new diagnostics stay warnings, each named
 			arguments.Add("-Wno-unknown-warning-option");
-			arguments.Add("-Wno-character-conversion");
-		}
-
-		/// <inheritdoc/>
-		protected override void GetCompileArguments_Debugging(CppCompileEnvironment compileEnvironment, List<string> arguments)
-		{
-			base.GetCompileArguments_Debugging(compileEnvironment, arguments);
-
-			if (!String.IsNullOrEmpty(DebugLevelArg))
-			{
-				arguments.Remove("-g");
-				arguments.Remove("-gline-tables-only");
-				arguments.Add(DebugLevelArg);
-			}
-		}
-
-		protected override void GetCompileArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments)
-		{
-			base.GetCompileArguments_Global(compileEnvironment, arguments);
-
-			arguments.Add("-sDISABLE_EXCEPTION_CATCHING=1");
-			arguments.Add("-sDISABLE_EXCEPTION_THROWING=1");
-			arguments.Add("-sWASM_OBJECT_FILES=1");
-			arguments.Add("-DWASMFS=1");
-
-			bool optimizeForSize = false;
-			s_printOnce(compileEnvironment.Configuration, optimizeForSize, Logger);
-
-			AddCommonCompileAndLinkArguments(arguments);
-			
-			if (EnableTracing)
-			{
-				arguments.Add("-D__EMSCRIPTEN_TRACING__");
-			}
+			arguments.Add("-Wno-error=deprecated-declarations");
+			arguments.Add("-Wno-error=nontrivial-memcall");
+			arguments.Add("-Wno-error=character-conversion");
+			arguments.Add("-Wno-error=ignored-attributes");
+			arguments.Add("-Wno-error=constant-logical-operand");
+			arguments.Add("-Wno-error=stringop-overread");
+			arguments.Add("-Wno-error=comment");
+			arguments.Add("-Wno-error=unreachable-code-loop-increment");
+			arguments.Add("-Wno-error=range-loop-construct");
+			arguments.Add("-Wno-error=ignored-pragmas");
 		}
 
 		protected override void GetCompileArguments_Optimizations(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			base.GetCompileArguments_Optimizations(compileEnvironment, arguments);
 
-			string optimizationLevel;
-			if (compileEnvironment.OptimizeCode)
+			ReadOnlyWasmTargetRules rules = _target.WasmPlatform;
+			if (!compileEnvironment.OptimizeCode)
 			{
-				switch(compileEnvironment.OptimizationLevel)
+				arguments.Add("-O0");
+			}
+			else if (rules.bHonorSizeOptimization && compileEnvironment.OptimizationLevel == OptimizationMode.Size)
+			{
+				arguments.Add("-Oz");
+			}
+			else if (rules.bHonorSizeOptimization && compileEnvironment.OptimizationLevel == OptimizationMode.SizeAndSpeed)
+			{
+				arguments.Add("-Os");
+			}
+			else if (compileEnvironment.Configuration == CppConfiguration.Shipping)
+			{
+				arguments.Add("-O3");
+			}
+			else
+			{
+				arguments.Add("-O2");
+			}
+		}
+
+		protected override string EscapePreprocessorDefinition(string definition)
+		{
+			string[] splitData = definition.Split('=', 2);
+			string key = splitData[0];
+			string? value = splitData.Length > 1 ? splitData[1] : null;
+			if (String.IsNullOrEmpty(key))
+			{
+				return "";
+			}
+			if (!String.IsNullOrEmpty(value))
+			{
+				if (!value.StartsWith('\"') && (value.Contains(' ', StringComparison.Ordinal) || value.Contains('$', StringComparison.Ordinal)))
 				{
-					case OptimizationMode.Size:
-						optimizationLevel = "-Oz";
-						break;
-					case OptimizationMode.SizeAndSpeed:
-						optimizationLevel = "-O3";
-						break;
-					case OptimizationMode.Speed:
-						optimizationLevel = "-O2";
-						break;
-					default:
-						optimizationLevel = "-O1";
-						break;
+					value = "\"" + value.Trim('\"') + "\"";
+				}
+				value = value.Replace("\"", "\\\"", StringComparison.Ordinal);
+			}
+			return value == null ? key : $"{key}={value}";
+		}
+
+		/// <summary>
+		/// The receipt lists the .wasm em++ writes beside the .js, and the symbol map.
+		/// </summary>
+		public override void ModifyBuildProducts(ReadOnlyTargetRules target, UEBuildBinary binary, IEnumerable<string> libraries, IEnumerable<UEBuildBundleResource> bundleResources, Dictionary<FileReference, BuildProductType> buildProducts)
+		{
+			base.ModifyBuildProducts(target, binary, libraries, bundleResources, buildProducts);
+			if (binary.Type != UEBuildBinaryType.Executable)
+			{
+				return;
+			}
+			foreach (FileReference outputFile in buildProducts.Where(x => x.Value == BuildProductType.Executable && x.Key.HasExtension(".js")).Select(x => x.Key).ToList())
+			{
+				buildProducts[outputFile.ChangeExtension(".wasm")] = BuildProductType.RequiredResource;
+				buildProducts[outputFile.ChangeExtension(".js.symbols")] = BuildProductType.SymbolFile;
+				if (WritesPsym(target))
+				{
+					buildProducts[outputFile.ChangeExtension(".wasm.psym")] = BuildProductType.SymbolFile;
 				}
 			}
-			else
-			{
-				optimizationLevel = "-O0";
-			}
-
-			if (!String.IsNullOrEmpty(_overrideOptimizationLevel))
-			{
-				optimizationLevel = $"-{_overrideOptimizationLevel}";
-			}
-
-			if (!String.IsNullOrEmpty(optimizationLevel))
-			{
-				arguments.Add(optimizationLevel);
-			}
 		}
 
-		protected void AddCommonCompileAndLinkArguments(List<string> arguments)
+		/// <summary>
+		/// Writes &lt;Game&gt;.wasm.psym from the linked .wasm, its symbol map and, with line tables, the debug .wasm.
+		/// </summary>
+		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules target, FileItem executable, LinkEnvironment executableLinkEnvironment, IActionGraphBuilder graph)
 		{
-			arguments.Add(MemoryModeArg);
-			arguments.Add("-Wno-experimental");
+			List<FileItem> outputs = [.. base.PostBuild(target, executable, executableLinkEnvironment, graph)];
+			if (!WritesPsym(target) || !executable.Location.HasExtension(".js"))
+			{
+				return outputs;
+			}
+			FileReference wasm = executable.Location.ChangeExtension(".wasm");
+			FileReference symbols = executable.Location.ChangeExtension(".js.symbols");
+			FileReference debugWasm = executable.Location.ChangeExtension(".wasm.debug.wasm");
+			FileItem psym = FileItem.GetItemByFileReference(executable.Location.ChangeExtension(".wasm.psym"));
 
-			if(_enableEmdawnWebGPU && TargetRules != null)
+			Action psymAction = graph.CreateAction(ActionType.PostBuildStep);
+			// -m resolves uewasm from the working directory; -E and -s keep the user's Python environment out
+			psymAction.WorkingDirectory = ToolsDirectory;
+			psymAction.CommandPath = GetToolsPython();
+			psymAction.CommandArguments = $"-E -s -B -m uewasm symbols --wasm \"{wasm.FullName}\" --symbols \"{symbols.FullName}\""
+				+ (PsymLines ? $" --debug-wasm \"{debugWasm.FullName}\"" : "") + $" -o \"{psym.AbsolutePath}\"";
+			psymAction.CommandDescription = "Psym";
+			psymAction.StatusDescription = psym.Location.GetFileName();
+			psymAction.CanExecuteRemotely = false;
+			psymAction.CanExecuteInUBA = false;
+			psymAction.PrerequisiteItems.Add(executable);
+			psymAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(wasm));
+			psymAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(symbols));
+			if (PsymLines)
 			{
-				//FileReference PortPath = FileReference.Combine(new DirectoryReference(TargetRules.WasmPlatform.PlatformThirdPartySourceDirectory), "Dawn", "emdawnwebgpu_pkg", "emdawnwebgpu.port.py");
-				//Arguments.Add($"--use-port=emdawnwebgpu");
+				psymAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(debugWasm));
 			}
-
-			if (_separateDebugFile)
-			{
-				arguments.Add("-gsplit-dwarf");
-				arguments.Add("-gseparate-dwarf");
-			}
-
-			if (EnableSIMD)
-			{
-				// JavaScript option overrides (see src/settings.js)
-				arguments.Add("-msimd128");
-				arguments.Add("-DPLATFORM_ENABLE_VECTORINTRINSICS=1");
-				arguments.Add("-msse2");
-				arguments.Add("-msse3");
-				arguments.Add("-mssse3");
-				arguments.Add("-msse4.1");
-				arguments.Add("-msse4.2");
-				arguments.Add("-mrelaxed-simd");
-			}
-			else
-			{
-				arguments.Add("-DPLATFORM_ENABLE_VECTORINTRINSICS=0");
-			}
-
-			if (EnableWebGPUDevTools)
-			{
-				arguments.Add("-DENABLE_WEBGPU_DEVTOOLS=1");
-			}
-
-			if (EnableMultithreading)
-			{
-				arguments.Add("-sUSE_PTHREADS=1");
-				arguments.Add("-DEXPERIMENTAL_OPENGL_RHITHREAD=0");
-			}
-			else
-			{
-				arguments.Add("-sUSE_PTHREADS=0");
-			}
-
-			// Expect that Emscripten SDK has been properly set up ahead in time (with emsdk and prebundled toolchains this is always the case)
-			// This speeds up builds a tiny bit.
-			Environment.SetEnvironmentVariable("EMCC_SKIP_SANITY_CHECK", "1");
-
-			// enable verbose mode
-			if (Verbose)
-			{
-				arguments.Add("-v"); // useful for path hunting issues
-				arguments.Add("-DVERBOSE=1");
-			}
+			psymAction.ProducedItems.Add(psym);
+			// A failed run must not leave an older link's .psym looking up to date
+			psymAction.DeleteItems.Add(psym);
+			outputs.Add(psym);
+			return outputs;
 		}
 
-		private enum WasmRuntimeStreamingType
+		/// <summary>
+		/// The emsdk's Python, else EMSDK_PYTHON (an emsdk without python/ names its own).
+		/// </summary>
+		static FileReference GetToolsPython()
 		{
-			None = 0,
-			StreamingCompilation,
-			StreamingInstantiation
-		}
-
-		protected override void GetLinkArguments_Optimizations(LinkEnvironment linkEnvironment, List<string> arguments)
-		{
-			base.GetLinkArguments_Optimizations(linkEnvironment, arguments);
-
-			arguments.Remove("-Wl,--icf=all"); // unsupported by wasm-ld
-		}
-
-		protected override void GetLinkArguments_Debugging(LinkEnvironment linkEnvironment, List<string> arguments)
-		{
-			base.GetLinkArguments_Debugging(linkEnvironment, arguments);
-
-			bool isDebugOrDevelopment = linkEnvironment.Configuration == CppConfiguration.Debug || linkEnvironment.Configuration == CppConfiguration.Development;
-
-			if (isDebugOrDevelopment)
+			FileReference? python = WasmPlatformSDK.GetPythonExe();
+			string? fromEnvironment = Environment.GetEnvironmentVariable("EMSDK_PYTHON");
+			if ((python == null || !FileReference.Exists(python)) && !String.IsNullOrWhiteSpace(fromEnvironment))
 			{
-				// As a lightweight alternative, just retain function names in output.
-				arguments.Add("--profiling-funcs");
+				python = new FileReference(fromEnvironment);
 			}
-
-			// Emit a .symbols map file of the minified function names. (on -g2 builds this has no effect)
-			arguments.Add("--emit-symbol-map");
-
-			// <Game>.js.symbols is redundant if -g2 is passed (i.e. --emit-symbol-map gets ignored)
-			if (linkEnvironment.CreateDebugInfo || !String.IsNullOrEmpty(DebugLevelArg))
+			if (python == null || !FileReference.Exists(python))
 			{
-				const string DefaultDebugInfoLevel = "-g";
-				string arg = String.IsNullOrEmpty(DebugLevelArg) ? DefaultDebugInfoLevel : DebugLevelArg;
-				arguments.Add(arg);
+				throw new BuildException("Writing the Wasm .psym needs Python 3.10 or later: install the emsdk's Python or set EMSDK_PYTHON, or build with -NoWasmPsym.");
 			}
-
-			if (isDebugOrDevelopment)
-			{
-				arguments.Add("-gsource-map");
-			}
-		}
-
-		protected override void GetLinkArguments_Global(LinkEnvironment linkEnvironment, List<string> arguments)
-		{
-			base.GetLinkArguments_Global(linkEnvironment, arguments);
-			AddCommonCompileAndLinkArguments(arguments);
-
-			// If enabled - uses minimal sized runtime without POSIX features, Module, preRun/preInit/etc.,
-			// Emscripten built-in XHR loading or library_browser.js. Enable this setting to target the
-			// smallest code size possible.
-			// Not too useful in scope of UE5 for now, but adding option anyway. 
-			if (EnableMinimalRuntime)
-			{
-				arguments.Add("-sMINIMAL_RUNTIME=1");
-				const WasmRuntimeStreamingType DefaultMinimalStreamType = WasmRuntimeStreamingType.StreamingInstantiation;
-				WasmRuntimeStreamingType streamType = DefaultMinimalStreamType;
-				switch (streamType)
-				{
-					case WasmRuntimeStreamingType.StreamingCompilation:
-						arguments.Add("-sMINIMAL_RUNTIME_STREAMING_WASM_COMPILATION");
-						break;
-					case WasmRuntimeStreamingType.StreamingInstantiation:
-						arguments.Add("-sMINIMAL_RUNTIME_STREAMING_WASM_INSTANTIATION");
-						break;
-					case WasmRuntimeStreamingType.None:
-					default:
-						break;
-				}
-			}
-
-			//Arguments.Add("-sLOAD_SOURCE_MAP");
-			
-			if (EnableTracing)
-			{
-				arguments.Add("--tracing");
-				arguments.Add("-D__EMSCRIPTEN_TRACING__");
-			}
-
-			arguments.Add("-sWASM=1");
-			arguments.Add("--no-wasm-opt");
-
-			if (linkEnvironment.Configuration == CppConfiguration.Debug)
-			{
-				arguments.Add("-sASSERTIONS=1");
-			}
-
-			if (linkEnvironment.Configuration == CppConfiguration.Debug || linkEnvironment.Configuration == CppConfiguration.Development)
-			{
-				// In non-shipping builds, don't run ctol evaller, it can take a bit of extra time.
-				arguments.Add("-sEVAL_CTORS=0");
-			}
-
-			// emscripten memory
-			arguments.Add("-sALLOW_MEMORY_GROWTH=1");
-			arguments.Add("-sMAXIMUM_MEMORY=10737418240");
-			arguments.Add("-sMIN_NODE_VERSION=230000");
-			arguments.Add("-sINITIAL_MEMORY=81920000");
-			arguments.Add("-sENVIRONMENT=web,webview,worker,node");
-
-			if (EnableMultithreading)
-			{
-				// NOTE: browsers needs to temporarly have some flags set:
-				//  https://github.com/kripken/emscripten/wiki/Pthreads-with-WebAssembly
-				//  https://kripken.github.io/emscripten-site/docs/porting/pthreads.html
-				arguments.Add("-pthread");
-				arguments.Add("-sPTHREAD_POOL_SIZE=16");
-				arguments.Add("-sSTACK_SIZE=2MB");
-				arguments.Add("-sDEFAULT_PTHREAD_STACK_SIZE=1MB");
-				if (!EnableWebGPUDevTools)
-				{
-					arguments.Add("-sPROXY_TO_PTHREAD=1");
-				}
-			}
-
-			// Embind
-			arguments.Add("-lembind");
-
-			// WebGPU
-			if(_enableEmdawnWebGPU)
-			{
-				// If using WebGPU port like emdawn,
-				// we need to disable Emscripten's WebGPU
-				//Arguments.Add("-sUSE_WEBGPU=0"); 
-			}
-			else
-			{
-				//Arguments.Add("-sUSE_WEBGPU=0");
-			}
-
-			arguments.Add("-sOFFSCREENCANVAS_SUPPORT=1");
-			arguments.Add("-sOFFSCREENCANVASES_TO_PTHREAD='#canvas'");
-			arguments.Add("-sEXPORTED_FUNCTIONS=\"['_main', '_on_fatal', '_UE_ConsoleCommand']\""); // Export console command handler. Export main func too because default exports ( e.g Main ) are overridden if we use custom exported functions.
-			arguments.Add("-sEXPORTED_RUNTIME_METHODS=\"['ccall', 'writeAsciiToMemory', 'stackTrace']\"");
-			arguments.Add("-sERROR_ON_UNDEFINED_SYMBOLS=0");
-			arguments.Add("-s NO_EXIT_RUNTIME=1");
-
-			// Emscripten Filesystem
-			arguments.Add("-sCASE_INSENSITIVE_FS=1");
-			arguments.Add("-sFORCE_FILESYSTEM=1");
-			arguments.Add("-sWASMFS=1");
-			arguments.Add("-lwasmfs");
-			arguments.Add("-lopfs.js"); // Links to OPFS lib
-			arguments.Add("-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE='$stringToUTF8OnStack'");
-			arguments.Add($"--post-js {Unreal.EngineDirectory.FullName.Replace("\\", "/", StringComparison.Ordinal)}/Platforms/Wasm/Build/TemplateFiles/UE_FunctionFixup.js");
-
-			// needed this with ue5 era em
-			//Arguments.Add("-sUSE_OFFSET_CONVERTER");
-			arguments.Add("-Wl,--error-limit=0");
-		}
-
-		string GetLinkArguments(LinkEnvironment linkEnvironment)
-		{
-			string result = "";
-
-			List<string> globalArguments = [];
-			GetLinkArguments_Global(linkEnvironment, globalArguments);
-			if (globalArguments.Count > 0)
-			{
-				result += " ";
-				result += String.Join(' ', globalArguments);
-			}
-
-			return result;
+			return python;
 		}
 
 		public override FileItem LinkFiles(LinkEnvironment linkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder graph)
 		{
-			FileItem outputFile;
-			FileReference toolPath = (linkEnvironment.IsBuildingLibrary) ? Info.Archiver : Info.Clang;
-			string toolVersion = (linkEnvironment.IsBuildingLibrary) ? Info.ArchiverVersionString : Info.ClangVersionString;
+			if (linkEnvironment.IsBuildingLibrary || buildImportLibraryOnly)
+			{
+				return CreateArchive(linkEnvironment, graph);
+			}
+			if (linkEnvironment.IsBuildingDLL)
+			{
+				throw new BuildException("Wasm links monolithic binaries only");
+			}
 
 			Action linkAction = graph.CreateAction(ActionType.Link);
-
-			// response file contents
-			List<string> responseLines = [ GetLinkArguments(linkEnvironment) ];
-
-			outputFile = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);
-			linkAction.ProducedItems.Add(outputFile);
-			responseLines.Add(String.Format(" -o \"{0}\"", outputFile.AbsolutePath));
-			Logger.LogInformation("XXX: -o {OutputPath}", outputFile.AbsolutePath);
-
+			linkAction.RootPaths = linkEnvironment.RootPaths;
+			linkAction.WorkingDirectory = LinkWorkingDirectory;
+			linkAction.CommandPath = WasmPlatformSDK.GetEmxx();
 			linkAction.CommandDescription = "Link";
-			linkAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-			linkAction.CommandPath = toolPath;
-			linkAction.CommandVersion = toolVersion;
-			linkAction.CommandArguments = "-v";
-
-			// Disable UBA
-			linkAction.CanExecuteRemotelyWithXGE = false;
+			linkAction.CommandVersion = Info.ClangVersionString;
+			// Local and outside UBA: em++ drives wasm-ld, Binaryen and node, which rewrite the .wasm in place, and under UBA a
+			// later pass can read a truncated file
+			linkAction.CanExecuteRemotely = false;
 			linkAction.CanExecuteInUBA = false;
+
+			FileItem outputFile = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);
+			linkAction.ProducedItems.Add(outputFile);
+			linkAction.ProducedItems.Add(FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath.ChangeExtension(".wasm")));
+			// Outputs of an earlier link with other settings must not be staged beside this .wasm
+			FileItem symbolMap = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath.ChangeExtension(".js.symbols"));
+			linkAction.DeleteItems.Add(symbolMap);
+			if (WritesPsym(_target))
+			{
+				linkAction.ProducedItems.Add(symbolMap);
+			}
+			else
+			{
+				linkAction.DeleteItems.Add(FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath.ChangeExtension(".wasm.psym")));
+			}
+			FileItem debugWasm = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath.ChangeExtension(".wasm.debug.wasm"));
+			if (_target.WasmPlatform.bSeparateDwarf || PsymLines)
+			{
+				linkAction.ProducedItems.Add(debugWasm);
+			}
+			else
+			{
+				linkAction.DeleteItems.Add(debugWasm);
+			}
+			linkAction.StatusDescription = outputFile.Location.GetFileName();
+			linkAction.DeleteItems.UnionWith(linkAction.ProducedItems);
+
+			List<string> responseLines = [.. GetEmscriptenLinkArguments(linkEnvironment)];
+			responseLines.Add($"-o {QuoteForResponseFile(ToToolPath(outputFile.AbsolutePath))}");
 
 			foreach (FileItem inputFile in linkEnvironment.InputFiles)
 			{
-				responseLines.Add($" \"{inputFile}\"");
+				responseLines.Add(QuoteForResponseFile(ToToolPath(inputFile.AbsolutePath)));
 				linkAction.PrerequisiteItems.Add(inputFile);
 			}
-			foreach (FileReference inputFile in linkEnvironment.Libraries)
+
+			foreach (DirectoryReference libraryPath in linkEnvironment.SystemLibraryPaths)
 			{
-				Logger.LogInformation("XXX: lib {LibraryPath}", inputFile);
-				if (inputFile.HasExtension(".js"))
+				responseLines.Add($"-L{QuoteForResponseFile(ToToolPath(libraryPath.FullName))}");
+			}
+
+			// Static libraries go in one group: module order is not dependency order
+			responseLines.Add("-Wl,--start-group");
+			List<string> javaScriptLibraries = [];
+			foreach (FileReference library in linkEnvironment.Libraries)
+			{
+				if (library.HasExtension(".js"))
 				{
-					if (!inputFile.FullName.EndsWith("-externs.js", StringComparison.Ordinal))
-					{
-						responseLines.Add($" --js-library \"{inputFile}\"");
-					}
-					else
-					{
-						linkEnvironment.AdditionalArguments += $" --closure-args=--externs=\"{inputFile}\"";
-					}
+					javaScriptLibraries.Add($"--js-library={QuoteForResponseFile(ToToolPath(library.FullName))}");
 				}
 				else
 				{
-					responseLines.Add($" \"{inputFile}\"");
+					responseLines.Add(QuoteForResponseFile(ToToolPath(library.FullName)));
 				}
-				linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(inputFile));
+				linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(library));
 			}
+			List<string> passThrough = [];
+			foreach (string systemLibrary in linkEnvironment.SystemLibraries.Distinct())
+			{
+				if (systemLibrary.StartsWith('-'))
+				{
+					passThrough.Add(QuotePassThrough(GetLoadablePortArgument(systemLibrary)));
+					if (GetPortFile(systemLibrary) is string portFile)
+					{
+						FileReference portFileReference = Path.IsPathRooted(portFile) ? new FileReference(portFile) : FileReference.Combine(LinkWorkingDirectory, portFile);
+						if (!FileReference.Exists(portFileReference))
+						{
+							throw new BuildException($"The Wasm link of {outputFile.Location.GetFileName()} uses the port {portFileReference} ({systemLibrary}), which does not exist.");
+						}
+						linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(portFileReference));
+					}
+				}
+				else if (Path.IsPathRooted(systemLibrary))
+				{
+					responseLines.Add(QuoteForResponseFile(ToToolPath(systemLibrary)));
+				}
+				else if (systemLibrary is not ("pthread" or "dl" or "rt" or "m"))
+				{
+					responseLines.Add($"-l{systemLibrary}");
+				}
+			}
+			responseLines.Add("-Wl,--end-group");
+			foreach (FileReference library in new[] { PthreadPoolLibrary, CrashLibrary })
+			{
+				responseLines.Add($"--js-library={QuoteForResponseFile(ToToolPath(library.FullName))}");
+				linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(library));
+			}
+			responseLines.AddRange(javaScriptLibraries);
+			responseLines.AddRange(passThrough.Distinct());
 
-			linkAction.StatusDescription = Path.GetFileName(outputFile.AbsolutePath);
+			if (!String.IsNullOrWhiteSpace(linkEnvironment.AdditionalArguments))
+			{
+				responseLines.Add(linkEnvironment.AdditionalArguments);
+			}
 
 			FileReference responseFileName = GetResponseFileName(linkEnvironment, outputFile);
-
-			// this is needed when using EMCC_DEBUG_SAVE
-			if (!FileReference.Exists(responseFileName))
-			{
-				DirectoryReference.CreateDirectory(responseFileName.Directory);
-			}
 			linkAction.ResponseFileContents = [.. responseLines];
 			FileItem responseFileItem = graph.CreateIntermediateTextFile(responseFileName, linkAction.ResponseFileContents);
-
-			linkAction.CommandArguments += $" @\"{responseFileName}\"";
 			linkAction.PrerequisiteItems.Add(responseFileItem);
+			linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(UnsignedHeapOffsetsPort));
+			linkAction.CommandArguments = $"@\"{ToToolPath(responseFileName.FullName)}\"";
 			return outputFile;
 		}
 
-		public override void ModifyBuildProducts(ReadOnlyTargetRules target, UEBuildBinary binary, IEnumerable<string> libraries, IEnumerable<UEBuildBundleResource> bundleResources, Dictionary<FileReference, BuildProductType> buildProducts)
+		/// <summary>
+		/// em++ settings for the final link: the runtime the page and the engine's Wasm code expect (WasmFS, embind, the
+		/// game thread proxied to a pthread, the exports the page calls).
+		/// </summary>
+		List<string> GetEmscriptenLinkArguments(LinkEnvironment linkEnvironment)
 		{
-			base.ModifyBuildProducts(target, binary, libraries, bundleResources, buildProducts);
-
-			// we need to include the generated .mem and .symbols file.
-			if (binary.Type != UEBuildBinaryType.StaticLibrary)
+			ReadOnlyWasmTargetRules rules = _target.WasmPlatform;
+			bool shipping = linkEnvironment.Configuration == CppConfiguration.Shipping;
+			List<string> arguments =
+			[
+				"-pthread",
+				"-sPROXY_TO_PTHREAD",
+				// The page picks the pool per device (uePthreadPoolSize, wasm_pthread_pool.js) unless the target fixes it
+				rules.PthreadPoolSize > 0 ? $"-sPTHREAD_POOL_SIZE={rules.PthreadPoolSize}" : "-sPTHREAD_POOL_SIZE=uePthreadPoolSize()",
+				"-sALLOW_MEMORY_GROWTH=1",
+				$"-sINITIAL_MEMORY={rules.InitialMemoryMB}MB",
+				$"-sMAXIMUM_MEMORY={rules.MaximumMemoryMB}MB",
+				$"-sSTACK_SIZE={rules.StackSizeKB}KB",
+				$"-sDEFAULT_PTHREAD_STACK_SIZE={rules.DefaultPthreadStackKB}KB",
+				$"-sMALLOC={rules.Malloc}",
+				"-sWASMFS=1",
+				"-sFORCE_FILESYSTEM=1",
+				"-lembind",
+				"-sEXPORTED_FUNCTIONS=_main,_on_fatal",
+				"-sEXPORTED_RUNTIME_METHODS=ccall,callMain,FS,UTF8ToString,stringToUTF8",
+				"-sALLOW_BLOCKING_ON_MAIN_THREAD=1",
+				"-sABORTING_MALLOC=0",
+				"-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stringToUTF8OnStack,$stringToNewUTF8,$uePthreadPoolSize,$ueCrashStackHook",
+				"-sENVIRONMENT=web,worker",
+				// The page runs the glue as a classic script and starts the engine through this factory (Build/Web/page/main.ts)
+				"-sMODULARIZE=1",
+				"-sEXPORT_NAME=createUEModule",
+				// The Module fields the page hands the glue (EngineModule in Build/Web/page/module-loader.ts); the glue ignores or rejects any other
+				"-sINCOMING_MODULE_JS_API=[arguments,canvas,instantiateWasm,locateFile,mainScriptUrlOrBlob,onAbort,onExit,onRuntimeInitialized,print,printErr]",
+				"-Wl,--error-limit=0",
+				// 2 GB heap addressing for a lowered link with a maximum heap over 2 GB, relative to the link's working directory
+				$"--use-port={QuoteForResponseFile(ToToolPath(UnsignedHeapOffsetsPort.MakeRelativeTo(LinkWorkingDirectory)))}",
+				"-m64",
+			];
+			if (rules.bTransferCanvasToPthread)
 			{
-				buildProducts.Add(binary.OutputFilePath.ChangeExtension("wasm"), BuildProductType.RequiredResource);
-				//if ( enableMultithreading )
-				//{
-				//	BuildProducts.Add(Binary.OutputFilePath + ".mem", BuildProductType.RequiredResource);
-				//}
-				buildProducts.Add(binary.OutputFilePath + ".symbols", BuildProductType.RequiredResource);
+				arguments.Add("-sOFFSCREENCANVAS_SUPPORT=1");
+				arguments.Add("-sOFFSCREENCANVASES_TO_PTHREAD=#canvas");
 			}
+			// Selects embind built without RTTI, matching objects compiled with -fno-rtti (EMSCRIPTEN_HAS_UNBOUND_TYPE_NAMES=0)
+			if (!_target.bForceEnableRTTI)
+			{
+				arguments.Add("-fno-rtti");
+			}
+			// Binaryen's memory64/table64 lowering; em++ applies -s settings after -m64, so this wins
+			if (rules.bLowerMemory64)
+			{
+				arguments.Add("-sMEMORY64=2");
+			}
+			string linkOpt = rules.LinkOptimization;
+			if (!String.IsNullOrEmpty(linkOpt) && linkOpt is not ("-O1" or "-O2" or "-O3" or "-Os" or "-Oz"))
+			{
+				throw new BuildException($"Wasm LinkOptimization must be -O1, -O2, -O3, -Os or -Oz (got '{linkOpt}')");
+			}
+			if (!String.IsNullOrEmpty(rules.LTO))
+			{
+				arguments.Add(String.Equals(rules.LTO, "thin", StringComparison.OrdinalIgnoreCase) ? "-flto=thin" : "-flto");
+			}
+			arguments.Add("--emit-symbol-map");
+			if (shipping)
+			{
+				arguments.Add(String.IsNullOrEmpty(linkOpt) ? "-O3" : linkOpt);
+			}
+			else
+			{
+				arguments.Add(String.IsNullOrEmpty(linkOpt) ? "-O1" : linkOpt);
+				arguments.Add("-sASSERTIONS=1");
+				if (rules.bDuplicateFunctionElimination)
+				{
+					arguments.Add("-sBINARYEN_EXTRA_PASSES=--duplicate-function-elimination");
+				}
+			}
+			// Writes <Game>.wasm.debug.wasm; the shipped .wasm keeps only that file's name
+			if (rules.bSeparateDwarf || PsymLines)
+			{
+				arguments.Add("-gseparate-dwarf");
+			}
+			if (rules.bKeepNames)
+			{
+				arguments.Add("--profiling-funcs");
+			}
+			if (!String.IsNullOrWhiteSpace(rules.ExtraLinkArgs))
+			{
+				arguments.Add(rules.ExtraLinkArgs);
+			}
+			return arguments;
 		}
-	};
+
+		FileItem CreateArchive(LinkEnvironment linkEnvironment, IActionGraphBuilder graph)
+		{
+			Action archiveAction = graph.CreateAction(ActionType.Link);
+			archiveAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+			archiveAction.CommandPath = Info.Archiver;
+			archiveAction.ProducesImportLibrary = true;
+			// Reads every object and does little else: remote gains nothing, and the link reads the archive outside UBA
+			archiveAction.CanExecuteRemotely = false;
+			archiveAction.CanExecuteInUBA = false;
+
+			FileItem outputFile = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);
+			archiveAction.ProducedItems.Add(outputFile);
+			archiveAction.CommandDescription = "Archive";
+			archiveAction.StatusDescription = outputFile.Location.GetFileName();
+
+			List<string> inputFileNames = [];
+			foreach (FileItem inputFile in linkEnvironment.InputFiles)
+			{
+				inputFileNames.Add(QuoteForResponseFile(ToToolPath(inputFile.AbsolutePath)));
+				archiveAction.PrerequisiteItems.Add(inputFile);
+			}
+			FileReference responsePath = GetResponseFileName(linkEnvironment, outputFile);
+			archiveAction.ResponseFileContents = [.. inputFileNames];
+			FileItem responseFileItem = graph.CreateIntermediateTextFile(responsePath, archiveAction.ResponseFileContents);
+			archiveAction.PrerequisiteItems.Add(responseFileItem);
+			// llvm-ar does not truncate an existing archive with "r": the stale one would keep removed objects
+			archiveAction.DeleteItems.Add(outputFile);
+			archiveAction.CommandArguments = $"rcs \"{ToToolPath(outputFile.AbsolutePath)}\" @\"{ToToolPath(responsePath.FullName)}\"";
+			return outputFile;
+		}
+	}
 }

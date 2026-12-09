@@ -43,6 +43,10 @@ public:
 	virtual void SetTypeShape(EMouseCursor::Type InCursorType, void* CursorHandle) override { }
 
 private:
+	/** Sets the canvas's CSS cursor on the browser main thread when it changes: none while hidden or while Slate draws its own */
+	void Apply();
+
+	int32 AppliedHidden = -1;
 	EMouseCursor::Type CurrentType;
 	FVector2D Position;	
 	bool CursorStatus; 

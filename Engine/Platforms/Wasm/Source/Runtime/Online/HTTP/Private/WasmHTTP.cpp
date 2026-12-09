@@ -475,7 +475,7 @@ bool FWasmHttpRequest::ProcessRequest()
 		// reset timeout
 		ElapsedTime = 0.0f;
 
-		UE_LOGF(LogHttp, Verbose, "Request is waiting for processing", this);
+		UE_LOGF(LogHttp, Verbose, "Request %p is waiting for processing", this);
 	}
 
 	return bStarted;

@@ -16,7 +16,7 @@ public class RHI_Wasm : RHI
 			// Dedicated servers should skip loading everything but NullDrv
 			if (Target.Type != TargetRules.TargetType.Server)   
 			{
-				DynamicallyLoadedModuleNames.Add("WebGPURHI");
+				DynamicallyLoadedModuleNames.Add("WebRHI");
 			}
 		}
 	}
