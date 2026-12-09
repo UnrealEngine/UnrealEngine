@@ -5178,6 +5178,13 @@ bool UAnimSequence::CreateDerivedDataKey(const ITargetPlatform* TargetPlatform, 
         return false;
     }
 
+    // Compression cannot sample a skeleton with no bones, so make no request
+    if (CurrentSkeleton->GetReferenceSkeleton().GetNum() == 0)
+    {
+        UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, Skeleton %ls has no bones.", *GetName(), *CurrentSkeleton->GetName());
+        return false;
+    }
+
     if (BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr || VariableFrameStrippingSettings == nullptr)
     {
         UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr || VariableFrameStrippingSettings == nullptr.", *GetName());
@@ -5264,6 +5271,13 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 	if (CurrentSkeleton == nullptr)
 	{
 		UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, Skeleton == nullptr.", *GetName());
+		return FString();
+	}
+
+	// Compression cannot sample a skeleton with no bones, so make no request
+	if (CurrentSkeleton->GetReferenceSkeleton().GetNum() == 0)
+	{
+		UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, Skeleton %ls has no bones.", *GetName(), *CurrentSkeleton->GetName());
 		return FString();
 	}
 
