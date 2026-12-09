@@ -14,8 +14,8 @@ namespace UE::Composite
 			/** Before any version changes were made in the plugin. */
 			BeforeCustomVersionWasAdded = 0,
 
-			/** Replaced UCompositeLayerSceneCapture::bCustomRenderPass with ECompositeSceneCapturePreset::CustomRenderPass. */
-			SceneCapturePreset = 1,
+			/** Replaced UCompositeLayerSceneCapture::bCustomRenderPass with ECompositeSceneCaptureSettings::CustomRenderPass. */
+			SceneCaptureSettings = 1,
 
 			// -----<new versions can be added above this line>-------------------------------------------------
 			VersionPlusOne,

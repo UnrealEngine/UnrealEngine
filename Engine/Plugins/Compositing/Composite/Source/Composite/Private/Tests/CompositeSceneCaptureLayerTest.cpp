@@ -180,7 +180,7 @@ TEST_CLASS_WITH_FLAGS(
 		ASSERT_THAT(IsFalse(bool(Mesh->bVisibleInSceneCaptureOnly)));
 	}
 
-	TEST_METHOD(PresetsConfigureSceneCaptureComponent)
+	TEST_METHOD(CaptureSettingsConfigureSceneCaptureComponent)
 	{
 		UCompositeSceneCapture2DComponent* Capture = Layer->GetSceneCaptureComponent();
 		ASSERT_THAT(IsNotNull(Capture));
@@ -192,7 +192,7 @@ TEST_CLASS_WITH_FLAGS(
 			FEngineShowFlagsSetting{ TEXT("TemporalAA"), true },
 		});
 
-		Layer->SetPreset(ECompositeSceneCapturePreset::Performance);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::Performance);
 		ASSERT_THAT(IsFalse(bool(Capture->bRenderInMainRenderer)));
 		ASSERT_THAT(IsFalse(Capture->bUseRayTracingIfEnabled));
 		ASSERT_THAT(IsNear(1.0f, Capture->PostProcessBlendWeight, KINDA_SMALL_NUMBER));
@@ -200,7 +200,7 @@ TEST_CLASS_WITH_FLAGS(
 		ASSERT_THAT(AreEqual(EReflectionMethod::None, Capture->PostProcessSettings.ReflectionMethod.GetValue()));
 		ASSERT_THAT(IsFalse(bool(Capture->ShowFlags.As<FPostProcessShowFlags>().TemporalAA)));
 
-		Layer->SetPreset(ECompositeSceneCapturePreset::Cinematic);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::Cinematic);
 		ASSERT_THAT(IsFalse(bool(Capture->bRenderInMainRenderer)));
 		ASSERT_THAT(IsTrue(Capture->bUseRayTracingIfEnabled));
 		ASSERT_THAT(IsNear(1.0f, Capture->PostProcessBlendWeight, KINDA_SMALL_NUMBER));
@@ -214,7 +214,7 @@ TEST_CLASS_WITH_FLAGS(
 		ASSERT_THAT(IsNear(1.0f, Capture->PostProcessSettings.LumenSurfaceCacheResolution, KINDA_SMALL_NUMBER));
 		ASSERT_THAT(IsTrue(bool(Capture->ShowFlags.As<FPostProcessShowFlags>().TemporalAA)));
 
-		Layer->SetPreset(ECompositeSceneCapturePreset::Default);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::Default);
 		ASSERT_THAT(IsFalse(bool(Capture->bRenderInMainRenderer)));
 		ASSERT_THAT(IsTrue(Capture->bUseRayTracingIfEnabled));
 		ASSERT_THAT(AreEqual(EDynamicGlobalIlluminationMethod::Lumen, Capture->PostProcessSettings.DynamicGlobalIlluminationMethod.GetValue()));
@@ -224,14 +224,14 @@ TEST_CLASS_WITH_FLAGS(
 		ASSERT_THAT(IsFalse(bool(Capture->PostProcessSettings.bOverride_LumenSurfaceCacheResolution)));
 		ASSERT_THAT(IsTrue(bool(Capture->ShowFlags.As<FPostProcessShowFlags>().TemporalAA)));
 
-		Layer->SetPreset(ECompositeSceneCapturePreset::CustomRenderPass);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::CustomRenderPass);
 		ASSERT_THAT(IsTrue(bool(Capture->bRenderInMainRenderer)));
 		ASSERT_THAT(AreEqual(ESceneCaptureSource::SCS_SceneColorHDR, Capture->CaptureSource.GetValue()));
 	}
 
-	TEST_METHOD(RecreatedCaptureComponentReceivesSelectedPreset)
+	TEST_METHOD(RecreatedCaptureComponentReceivesSelectedCaptureSettings)
 	{
-		Layer->SetPreset(ECompositeSceneCapturePreset::Performance);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::Performance);
 		CompositeActor->DestroySceneCaptures(Layer);
 
 		UCompositeSceneCapture2DComponent* Recreated = Layer->GetSceneCaptureComponent();
@@ -241,12 +241,12 @@ TEST_CLASS_WITH_FLAGS(
 		ASSERT_THAT(IsFalse(bool(Recreated->ShowFlags.As<FPostProcessShowFlags>().TemporalAA)));
 	}
 
-	TEST_METHOD(CustomPresetPreservesManualOverridesAndDeprecatedSetterIsNoOp)
+	TEST_METHOD(CustomCaptureSettingsPreservesManualOverridesAndDeprecatedSetterIsNoOp)
 	{
 		UCompositeSceneCapture2DComponent* Capture = Layer->GetSceneCaptureComponent();
 		ASSERT_THAT(IsNotNull(Capture));
 
-		Layer->SetPreset(ECompositeSceneCapturePreset::Custom);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::Custom);
 		Capture->bUseRayTracingIfEnabled = false;
 		Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
 
@@ -254,7 +254,7 @@ TEST_CLASS_WITH_FLAGS(
 		Layer->SetCustomRenderPass(false);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::Custom, Layer->GetPreset()));
+		ASSERT_THAT(AreEqual(ECompositeSceneCaptureSettings::Custom, Layer->GetSettings()));
 		ASSERT_THAT(AreEqual(Capture, Layer->GetSceneCaptureComponent()));
 		Layer->OnEndOfFrameUpdate(CompositeActor->GetWorld());
 
@@ -280,17 +280,17 @@ TEST_CLASS_WITH_FLAGS(
 		Layer->OnEndOfFrameUpdate(CompositeActor->GetWorld());
 		ASSERT_THAT(AreEqual(ESceneCaptureSource::SCS_FinalToneCurveHDR, Capture->CaptureSource.GetValue()));
 
-		Layer->SetPreset(ECompositeSceneCapturePreset::CustomRenderPass);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::CustomRenderPass);
 		ASSERT_THAT(AreEqual(ESceneCaptureSource::SCS_SceneColorHDR, Capture->CaptureSource.GetValue()));
 		ASSERT_THAT(IsTrue(bool(Capture->bRenderInMainRenderer)));
 
 		CompositeActor->MainRenderOutput = ECompositeMainRenderOutputMode::FinalColorHDR;
-		Layer->SetPreset(ECompositeSceneCapturePreset::Default);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::Default);
 		ASSERT_THAT(AreEqual(ESceneCaptureSource::SCS_FinalColorHDR, Capture->CaptureSource.GetValue()));
 		ASSERT_THAT(IsFalse(bool(Capture->bRenderInMainRenderer)));
 
 		// Verify Custom capture-source metadata for opaque no-alpha, non-opacity GBuffer, and sRGB LDR sources.
-		Layer->SetPreset(ECompositeSceneCapturePreset::Custom);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::Custom);
 		FSceneRenderingBulkObjectAllocator Allocator;
 		UE::CompositeCore::FPassInputDecl EmptyInput;
 		EmptyInput.Set<UE::CompositeCore::FPassExternalResourceDesc>({ UE::CompositeCore::ResourceId::BuiltInEmpty });
@@ -340,35 +340,35 @@ TEST_CLASS_WITH_FLAGS(
 			ASSERT_THAT(AreEqual(static_cast<int32>(UE::Composite::FCompositeCustomVersion::LatestVersion), Version->Version));
 		}
 
-		// Legacy version (< SceneCapturePreset) with bCustomRenderPass_DEPRECATED = true migrates to CustomRenderPass.
+		// Legacy version (< SceneCaptureSettings) with bCustomRenderPass_DEPRECATED = true migrates to CustomRenderPass.
 		{
 			UCompositeLayerSceneCapture* LegacyLayer = NewObject<UCompositeLayerSceneCapture>(CompositeActor);
 			DeprecatedProp->SetPropertyValue_InContainer(LegacyLayer, true);
 			LegacyLayer->MigrateDeprecatedProperties(UE::Composite::FCompositeCustomVersion::BeforeCustomVersionWasAdded);
 
-			ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::CustomRenderPass, LegacyLayer->GetPreset()));
+			ASSERT_THAT(AreEqual(ECompositeSceneCaptureSettings::CustomRenderPass, LegacyLayer->GetSettings()));
 			ASSERT_THAT(IsFalse(DeprecatedProp->GetPropertyValue_InContainer(LegacyLayer)));
 		}
 
-		// Legacy version (< SceneCapturePreset) with bCustomRenderPass_DEPRECATED = false migrates to Default even if inherited Preset was CustomRenderPass.
+		// Legacy version (< SceneCaptureSettings) with bCustomRenderPass_DEPRECATED = false migrates to Default even if inherited CaptureSettings was CustomRenderPass.
 		{
 			UCompositeLayerSceneCapture* LegacyLayer = NewObject<UCompositeLayerSceneCapture>(CompositeActor);
-			LegacyLayer->SetPreset(ECompositeSceneCapturePreset::CustomRenderPass);
+			LegacyLayer->SetSettings(ECompositeSceneCaptureSettings::CustomRenderPass);
 			DeprecatedProp->SetPropertyValue_InContainer(LegacyLayer, false);
 			LegacyLayer->MigrateDeprecatedProperties(UE::Composite::FCompositeCustomVersion::BeforeCustomVersionWasAdded);
 
-			ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::Default, LegacyLayer->GetPreset()));
+			ASSERT_THAT(AreEqual(ECompositeSceneCaptureSettings::Default, LegacyLayer->GetSettings()));
 		}
 
-		// Current version (>= SceneCapturePreset) skips migration and preserves authored Preset (also verified via PostLoad).
+		// Current version (>= SceneCaptureSettings) skips migration and preserves authored CaptureSettings (also verified via PostLoad).
 		{
 			UCompositeLayerSceneCapture* CurrentLayer = NewObject<UCompositeLayerSceneCapture>(CompositeActor);
-			CurrentLayer->SetPreset(ECompositeSceneCapturePreset::Cinematic);
-			CurrentLayer->MigrateDeprecatedProperties(UE::Composite::FCompositeCustomVersion::SceneCapturePreset);
-			ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::Cinematic, CurrentLayer->GetPreset()));
+			CurrentLayer->SetSettings(ECompositeSceneCaptureSettings::Cinematic);
+			CurrentLayer->MigrateDeprecatedProperties(UE::Composite::FCompositeCustomVersion::SceneCaptureSettings);
+			ASSERT_THAT(AreEqual(ECompositeSceneCaptureSettings::Cinematic, CurrentLayer->GetSettings()));
 
 			CurrentLayer->PostLoad();
-			ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::Cinematic, CurrentLayer->GetPreset()));
+			ASSERT_THAT(AreEqual(ECompositeSceneCaptureSettings::Cinematic, CurrentLayer->GetSettings()));
 		}
 	}
 
@@ -545,31 +545,31 @@ TEST_CLASS_WITH_FLAGS(
 		UCompositeSceneCapture2DComponent* Capture = Layer->GetSceneCaptureComponent();
 		ASSERT_THAT(IsNotNull(Capture));
 
-		Layer->SetPreset(ECompositeSceneCapturePreset::CustomRenderPass);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::CustomRenderPass);
 		ASSERT_THAT(IsTrue(Layer->IsUsingCustomRenderPass()));
 		ASSERT_THAT(IsTrue(bool(Capture->bRenderInMainRenderer)));
 
 		// Selecting a non-MainView CameraMode exits CustomRenderPass to Default.
 		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::Manual);
 		ASSERT_THAT(AreEqual(ECompositeSceneCaptureCameraMode::Manual, Layer->GetCameraMode()));
-		ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::Default, Layer->GetPreset()));
+		ASSERT_THAT(AreEqual(ECompositeSceneCaptureSettings::Default, Layer->GetSettings()));
 		ASSERT_THAT(IsFalse(Layer->IsUsingCustomRenderPass()));
 		ASSERT_THAT(IsFalse(bool(Capture->bRenderInMainRenderer)));
 
 		// Selecting CustomRenderPass resets CameraMode back to MainView.
-		Layer->SetPreset(ECompositeSceneCapturePreset::CustomRenderPass);
-		ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::CustomRenderPass, Layer->GetPreset()));
+		Layer->SetSettings(ECompositeSceneCaptureSettings::CustomRenderPass);
+		ASSERT_THAT(AreEqual(ECompositeSceneCaptureSettings::CustomRenderPass, Layer->GetSettings()));
 		ASSERT_THAT(AreEqual(ECompositeSceneCaptureCameraMode::MainView, Layer->GetCameraMode()));
 		ASSERT_THAT(IsTrue(Layer->IsUsingCustomRenderPass()));
 		ASSERT_THAT(IsTrue(bool(Capture->bRenderInMainRenderer)));
 
-		// Custom preset with bRenderInMainRenderer enabled disables bRenderInMainRenderer when switching to non-MainView.
-		Layer->SetPreset(ECompositeSceneCapturePreset::Custom);
+		// Custom capture settings with bRenderInMainRenderer enabled disables bRenderInMainRenderer when switching to non-MainView.
+		Layer->SetSettings(ECompositeSceneCaptureSettings::Custom);
 		Capture->bRenderInMainRenderer = true;
 		ASSERT_THAT(IsTrue(Layer->IsUsingCustomRenderPass()));
 
 		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::CameraActor);
-		ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::Custom, Layer->GetPreset()));
+		ASSERT_THAT(AreEqual(ECompositeSceneCaptureSettings::Custom, Layer->GetSettings()));
 		ASSERT_THAT(IsFalse(bool(Capture->bRenderInMainRenderer)));
 		ASSERT_THAT(IsFalse(Layer->IsUsingCustomRenderPass()));
 
@@ -582,13 +582,13 @@ TEST_CLASS_WITH_FLAGS(
 	TEST_METHOD(RecreatedCaptureComponentPreservesCameraMode)
 	{
 		ACameraActor& CustomCamera = Spawner->SpawnActor<ACameraActor>();
-		Layer->SetPreset(ECompositeSceneCapturePreset::Performance);
+		Layer->SetSettings(ECompositeSceneCaptureSettings::Performance);
 		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::CameraActor);
 		Layer->SetCameraActor(&CustomCamera);
 
 		CompositeActor->DestroySceneCaptures(Layer);
 
-		// Calling a camera setter after destruction must also apply the layer's selected preset on the recreated component.
+		// Calling a camera setter after destruction must also apply the layer's selected capture settings on the recreated component.
 		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::CameraActor);
 		UCompositeSceneCapture2DComponent* Recreated = Layer->GetSceneCaptureComponent();
 		ASSERT_THAT(IsNotNull(Recreated));

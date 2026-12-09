@@ -10,13 +10,14 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Engine/World.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailGroup.h"
 #include "IDetailPropertyRow.h"
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "PropertyHandle.h"
 #include "UI/SCompositeActorPickerTable.h"
-#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SComboBox.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FCompositeLayerSceneCaptureCustomization"
@@ -24,7 +25,158 @@
 namespace UE::Composite::Editor::Private
 {
 	/**
-	 * Customize an enum property row as a combo button whose individual menu entries can be selectively disabled
+	 * Standard SComboBox-backed enum picker that supports selectively disabling individual options
+	 * with a custom tooltip, matching the visual styling and spacing of standard Details enum dropdowns.
+	 */
+	class SCompositeEnumComboBox : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SCompositeEnumComboBox) {}
+			SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, PropertyHandle)
+			SLATE_ARGUMENT(const UEnum*, Enum)
+			SLATE_ARGUMENT(TFunction<bool(int64)>, IsValueEnabled)
+			SLATE_ARGUMENT(TFunction<FText(int64)>, DisabledToolTip)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs)
+		{
+			PropertyHandle = InArgs._PropertyHandle;
+			Enum = InArgs._Enum;
+			IsValueEnabled = InArgs._IsValueEnabled;
+			DisabledToolTip = InArgs._DisabledToolTip;
+
+			check(PropertyHandle.IsValid() && Enum != nullptr);
+
+			const int32 NumEnums = Enum->NumEnums() - 1; // Skip generated _MAX entry
+			Options.Reserve(NumEnums);
+			for (int32 Index = 0; Index < NumEnums; ++Index)
+			{
+				if (Enum->HasMetaData(TEXT("Hidden"), Index))
+				{
+					continue;
+				}
+				Options.Add(MakeShared<int64>(Enum->GetValueByIndex(Index)));
+			}
+
+			ChildSlot
+			[
+				SAssignNew(ComboBox, SComboBox<TSharedPtr<int64>>)
+				.OptionsSource(&Options)
+				.InitiallySelectedItem(FindCurrentOption())
+				.OnComboBoxOpening(this, &SCompositeEnumComboBox::SyncSelectionFromProperty)
+				.OnGenerateWidget(this, &SCompositeEnumComboBox::OnGenerateOptionWidget)
+				.OnSelectionChanged(this, &SCompositeEnumComboBox::OnSelectionChanged)
+				[
+					SNew(STextBlock)
+					.Text(this, &SCompositeEnumComboBox::GetCurrentDisplayText)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+			];
+		}
+
+	private:
+		TSharedPtr<int64> FindCurrentOption() const
+		{
+			uint8 CurrentValue = 0;
+			if (PropertyHandle->GetValue(CurrentValue) == FPropertyAccess::Success)
+			{
+				const int64 TargetValue = static_cast<int64>(CurrentValue);
+				for (const TSharedPtr<int64>& Option : Options)
+				{
+					if (Option.IsValid() && *Option == TargetValue)
+					{
+						return Option;
+					}
+				}
+			}
+			return nullptr;
+		}
+
+		void SyncSelectionFromProperty()
+		{
+			if (ComboBox.IsValid())
+			{
+				TGuardValue<bool> Guard(bSyncingSelection, true);
+				ComboBox->SetSelectedItem(FindCurrentOption());
+			}
+		}
+
+		TSharedRef<SWidget> OnGenerateOptionWidget(TSharedPtr<int64> InOption) const
+		{
+			const int64 EnumValue = InOption.IsValid() ? *InOption : 0;
+			const int32 EnumIndex = Enum->GetIndexByValue(EnumValue);
+			const FText DisplayName = Enum->GetDisplayNameTextByIndex(EnumIndex);
+			const FText DefaultToolTip = Enum->GetToolTipTextByIndex(EnumIndex);
+			const TWeakPtr<const SCompositeEnumComboBox> WeakSelf = SharedThis(this);
+
+			return SNew(SBox)
+				.ToolTipText_Lambda([WeakSelf, EnumValue, DefaultToolTip]() -> FText
+				{
+					if (TSharedPtr<const SCompositeEnumComboBox> Self = WeakSelf.Pin())
+					{
+						const bool bEnabled = !Self->IsValueEnabled || Self->IsValueEnabled(EnumValue);
+						return (!bEnabled && Self->DisabledToolTip) ? Self->DisabledToolTip(EnumValue) : DefaultToolTip;
+					}
+					return DefaultToolTip;
+				})
+				[
+					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text(DisplayName)
+					.IsEnabled_Lambda([WeakSelf, EnumValue]() -> bool
+					{
+						if (TSharedPtr<const SCompositeEnumComboBox> Self = WeakSelf.Pin())
+						{
+							return !Self->IsValueEnabled || Self->IsValueEnabled(EnumValue);
+						}
+						return true;
+					})
+				];
+		}
+
+		void OnSelectionChanged(TSharedPtr<int64> InSelectedOption, ESelectInfo::Type SelectInfo)
+		{
+			if (bSyncingSelection || SelectInfo == ESelectInfo::Direct || !InSelectedOption.IsValid())
+			{
+				return;
+			}
+
+			const int64 SelectedValue = *InSelectedOption;
+			if (IsValueEnabled && !IsValueEnabled(SelectedValue))
+			{
+				SyncSelectionFromProperty();
+				return;
+			}
+
+			PropertyHandle->SetValue(static_cast<uint8>(SelectedValue));
+		}
+
+		FText GetCurrentDisplayText() const
+		{
+			uint8 CurrentValue = 0;
+			const FPropertyAccess::Result AccessResult = PropertyHandle->GetValue(CurrentValue);
+			if (AccessResult == FPropertyAccess::MultipleValues)
+			{
+				return LOCTEXT("MultipleValues", "Multiple Values");
+			}
+			if (AccessResult == FPropertyAccess::Success)
+			{
+				return Enum->GetDisplayNameTextByValue(static_cast<int64>(CurrentValue));
+			}
+			return FText::GetEmpty();
+		}
+
+		TSharedPtr<IPropertyHandle> PropertyHandle;
+		const UEnum* Enum = nullptr;
+		TFunction<bool(int64)> IsValueEnabled;
+		TFunction<FText(int64)> DisabledToolTip;
+		TArray<TSharedPtr<int64>> Options;
+		TSharedPtr<SComboBox<TSharedPtr<int64>>> ComboBox;
+		bool bSyncingSelection = false;
+	};
+
+	/**
+	 * Customize an enum property row as a standard combo box whose individual options can be selectively disabled
 	 * with a custom tooltip explaining why.
 	 */
 	void CustomizeEnumRowWithDisabledEntries(
@@ -42,70 +194,12 @@ namespace UE::Composite::Editor::Private
 				InPropertyHandle->CreatePropertyNameWidget()
 			]
 			.ValueContent()
-			.MinDesiredWidth(160.0f)
 			[
-				SNew(SComboButton)
-				.ContentPadding(FMargin(4.0f, 2.0f))
-				.OnGetMenuContent_Lambda([InPropertyHandle, InEnum, IsValueEnabled = MoveTemp(InIsValueEnabled), DisabledToolTip = MoveTemp(InDisabledToolTip)]() -> TSharedRef<SWidget>
-				{
-					FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
-
-					uint8 CurrentValue = 0;
-					const bool bHasSingleValue = (InPropertyHandle->GetValue(CurrentValue) == FPropertyAccess::Success);
-
-					const int32 NumEnums = InEnum->NumEnums() - 1; // Skip generated _MAX entry
-					for (int32 Index = 0; Index < NumEnums; ++Index)
-					{
-						if (InEnum->HasMetaData(TEXT("Hidden"), Index))
-						{
-							continue;
-						}
-
-						const int64 EnumValue = InEnum->GetValueByIndex(Index);
-						const bool bEnabled = !IsValueEnabled || IsValueEnabled(EnumValue);
-						const FText DisplayName = InEnum->GetDisplayNameTextByIndex(Index);
-						const FText ToolTip = (!bEnabled && DisabledToolTip)
-							? DisabledToolTip(EnumValue)
-							: InEnum->GetToolTipTextByIndex(Index);
-
-						FUIAction Action(
-							FExecuteAction::CreateLambda([InPropertyHandle, EnumValue]()
-							{
-								InPropertyHandle->SetValue(static_cast<uint8>(EnumValue));
-							}),
-							FCanExecuteAction::CreateLambda([bEnabled]()
-							{
-								return bEnabled;
-							}),
-							FIsActionChecked::CreateLambda([bHasSingleValue, CurrentValue, EnumValue]()
-							{
-								return bHasSingleValue && static_cast<int64>(CurrentValue) == EnumValue;
-							}));
-
-						MenuBuilder.AddMenuEntry(DisplayName, ToolTip, FSlateIcon(), Action, NAME_None, EUserInterfaceActionType::RadioButton);
-					}
-
-					return MenuBuilder.MakeWidget();
-				})
-				.ButtonContent()
-				[
-					SNew(STextBlock)
-					.Text_Lambda([InPropertyHandle, InEnum]() -> FText
-					{
-						uint8 CurrentValue = 0;
-						const FPropertyAccess::Result AccessResult = InPropertyHandle->GetValue(CurrentValue);
-						if (AccessResult == FPropertyAccess::MultipleValues)
-						{
-							return LOCTEXT("MultipleValues", "Multiple Values");
-						}
-						if (AccessResult == FPropertyAccess::Success)
-						{
-							return InEnum->GetDisplayNameTextByValue(static_cast<int64>(CurrentValue));
-						}
-						return FText::GetEmpty();
-					})
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-				]
+				SNew(SCompositeEnumComboBox)
+				.PropertyHandle(InPropertyHandle)
+				.Enum(InEnum)
+				.IsValueEnabled(MoveTemp(InIsValueEnabled))
+				.DisabledToolTip(MoveTemp(InDisabledToolTip))
 			];
 	}
 }
@@ -167,28 +261,14 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayo
 		return false;
 	};
 
-	AddDefaultLayerProperties(LayerCategory, HiddenProperties,
-		[this, HasAnyNonMainViewCamera](const TSharedRef<IPropertyHandle>& InProperty, IDetailPropertyRow& InRow)
-		{
-			const FProperty* RawProperty = InProperty->GetProperty();
-			if (RawProperty != nullptr && RawProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Preset))
-			{
-				InProperty->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerSceneCaptureCustomization::OnLayoutPropertyChanged));
+	// Skip Settings in the default loop so we can place it below Scene Capture Content, directly above Scene Capture Settings.
+	static const FName DeferredDefaultProperties[] =
+	{
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors),
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Settings),
+	};
 
-				UE::Composite::Editor::Private::CustomizeEnumRowWithDisabledEntries(
-					InRow,
-					InProperty,
-					StaticEnum<ECompositeSceneCapturePreset>(),
-					[HasAnyNonMainViewCamera](int64 EnumValue) -> bool
-					{
-						return EnumValue != static_cast<int64>(ECompositeSceneCapturePreset::CustomRenderPass) || !HasAnyNonMainViewCamera();
-					},
-					[](int64 /*EnumValue*/) -> FText
-					{
-						return LOCTEXT("CustomRenderPassDisabledToolTip", "Custom Render Pass requires Camera Mode to be set to Main View.");
-					});
-			}
-		});
+	AddDefaultLayerProperties(LayerCategory, DeferredDefaultProperties);
 
 	// Layer passes are managed by the main panel layer tree
 	HideLayerPasses(InDetailLayout);
@@ -230,7 +310,27 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayo
 		];
 	}
 
-	bool bAnyCustomPreset = false;
+	TSharedRef<IPropertyHandle> SettingsHandle = InDetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Settings));
+	if (SettingsHandle->IsValidHandle())
+	{
+		IDetailPropertyRow& SettingsRow = LayerCategory.AddProperty(SettingsHandle);
+		SettingsHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerSceneCaptureCustomization::OnLayoutPropertyChanged));
+
+		UE::Composite::Editor::Private::CustomizeEnumRowWithDisabledEntries(
+			SettingsRow,
+			SettingsHandle,
+			StaticEnum<ECompositeSceneCaptureSettings>(),
+			[HasAnyNonMainViewCamera](int64 EnumValue) -> bool
+			{
+				return EnumValue != static_cast<int64>(ECompositeSceneCaptureSettings::CustomRenderPass) || !HasAnyNonMainViewCamera();
+			},
+			[](int64 /*EnumValue*/) -> FText
+			{
+				return LOCTEXT("CustomRenderPassDisabledToolTip", "Unlit (Custom Render Pass) requires Camera Mode to be set to Main View.");
+			});
+	}
+
+	bool bAnyCustomSettings = false;
 	bool bAnyManualCameraMode = false;
 	for (const TWeakObjectPtr<UCompositeLayerSceneCapture>& WeakLayer : Objects)
 	{
@@ -238,17 +338,17 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayo
 		{
 			if (!Layer->HasAnyFlags(RF_ClassDefaultObject) && IsValid(Layer->GetWorld()))
 			{
-				bAnyCustomPreset |= (Layer->GetPreset() == ECompositeSceneCapturePreset::Custom);
+				bAnyCustomSettings |= (Layer->GetSettings() == ECompositeSceneCaptureSettings::Custom);
 				bAnyManualCameraMode |= (Layer->GetCameraMode() == ECompositeSceneCaptureCameraMode::Manual);
 			}
 		}
 	}
 
-	TArray<UObject*> CustomPresetCaptureComponents;
+	TArray<UObject*> CustomSettingsCaptureComponents;
 	TArray<UObject*> ManualCameraCaptureComponents;
-	if (bAnyCustomPreset || bAnyManualCameraMode)
+	if (bAnyCustomSettings || bAnyManualCameraMode)
 	{
-		CustomPresetCaptureComponents.Reserve(Objects.Num());
+		CustomSettingsCaptureComponents.Reserve(Objects.Num());
 		ManualCameraCaptureComponents.Reserve(Objects.Num());
 
 		for (const TWeakObjectPtr<UCompositeLayerSceneCapture>& WeakLayer : Objects)
@@ -262,9 +362,9 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayo
 
 				if (UCompositeSceneCapture2DComponent* CaptureComponent = Layer->GetSceneCaptureComponent())
 				{
-					if (bAnyCustomPreset)
+					if (bAnyCustomSettings)
 					{
-						CustomPresetCaptureComponents.Add(CaptureComponent);
+						CustomSettingsCaptureComponents.Add(CaptureComponent);
 					}
 					if (Layer->GetCameraMode() == ECompositeSceneCaptureCameraMode::Manual)
 					{
@@ -275,8 +375,8 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayo
 		}
 	}
 
-	// Surface curated rendering settings directly from the managed scene capture component(s) when using the Custom preset.
-	if (bAnyCustomPreset && !CustomPresetCaptureComponents.IsEmpty())
+	// Surface curated rendering settings directly from the managed scene capture component(s) when using Custom settings.
+	if (bAnyCustomSettings && !CustomSettingsCaptureComponents.IsEmpty())
 	{
 		IDetailGroup& CaptureSettingsGroup = LayerCategory.AddGroup(
 			"SceneCaptureSettings",
@@ -290,19 +390,19 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayo
 			{
 				if (UCompositeLayerSceneCapture* Layer = WeakLayer.Get())
 				{
-					if (Layer->GetPreset() != ECompositeSceneCapturePreset::Custom)
+					if (Layer->GetSettings() != ECompositeSceneCaptureSettings::Custom)
 					{
 						Layer->Modify();
-						Layer->SetPreset(ECompositeSceneCapturePreset::Custom);
+						Layer->SetSettings(ECompositeSceneCaptureSettings::Custom);
 					}
 				}
 			}
 		});
 
-		auto AddCaptureSettingProperty = [&CaptureSettingsGroup, &CustomPresetCaptureComponents, &OnCaptureSettingChanged](FName PropertyName) -> IDetailPropertyRow&
+		auto AddCaptureSettingProperty = [&CaptureSettingsGroup, &CustomSettingsCaptureComponents, &OnCaptureSettingChanged](FName PropertyName) -> IDetailPropertyRow&
 		{
 			IDetailPropertyRow& Row = CaptureSettingsGroup.AddExternalObjectProperty(
-				CustomPresetCaptureComponents,
+				CustomSettingsCaptureComponents,
 				PropertyName,
 				EPropertyLocation::Default,
 				FAddPropertyParams());
@@ -350,7 +450,7 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayo
 			},
 			[](int64 /*EnumValue*/) -> FText
 			{
-				return LOCTEXT("CameraModeDisabledToolTip", "Unavailable while using Custom Render Pass (Render in Main Renderer). Switch Preset or disable Render in Main Renderer first.");
+				return LOCTEXT("CameraModeDisabledToolTip", "Unavailable while using Custom Render Pass (Render in Main Renderer). Switch Settings or disable Render in Main Renderer first.");
 			});
 	}
 

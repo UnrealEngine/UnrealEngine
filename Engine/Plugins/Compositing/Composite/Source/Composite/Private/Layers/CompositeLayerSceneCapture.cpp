@@ -21,10 +21,10 @@
 
 namespace UE::Composite::Private
 {
-	/** Resolve the scene capture source from the composite actor output mode and preset. */
-	ESceneCaptureSource GetSceneCaptureLayerCaptureSource(const ACompositeActor& CompositeActor, ECompositeSceneCapturePreset Preset)
+	/** Resolve the scene capture source from the composite actor output mode and settings. */
+	ESceneCaptureSource GetSceneCaptureLayerCaptureSource(const ACompositeActor& CompositeActor, ECompositeSceneCaptureSettings Settings)
 	{
-		if (Preset == ECompositeSceneCapturePreset::CustomRenderPass)
+		if (Settings == ECompositeSceneCaptureSettings::CustomRenderPass)
 		{
 			return ESceneCaptureSource::SCS_SceneColorHDR;
 		}
@@ -114,7 +114,7 @@ UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitialize
 #endif
 	, RenderTargetResolution{ FCompositeRenderTargetPool::DefaultSize }
 	, bVisibleInSceneCaptureOnly{ true } // By default, registered meshes will no longer be visible in the main render
-	, Preset{ ECompositeSceneCapturePreset::Default }
+	, Settings{ ECompositeSceneCaptureSettings::Default }
 	, CameraMode{ ECompositeSceneCaptureCameraMode::MainView }
 {
 	Operation = ECompositeCoreMergeOp::Over;
@@ -148,12 +148,12 @@ void UCompositeLayerSceneCapture::PostLoad()
 #if WITH_EDITORONLY_DATA
 void UCompositeLayerSceneCapture::MigrateDeprecatedProperties(int32 InCompositeCustomVersion)
 {
-	if (InCompositeCustomVersion < UE::Composite::FCompositeCustomVersion::SceneCapturePreset)
+	if (InCompositeCustomVersion < UE::Composite::FCompositeCustomVersion::SceneCaptureSettings)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Preset = bCustomRenderPass_DEPRECATED
-			? ECompositeSceneCapturePreset::CustomRenderPass
-			: ECompositeSceneCapturePreset::Default;
+		Settings = bCustomRenderPass_DEPRECATED
+			? ECompositeSceneCaptureSettings::CustomRenderPass
+			: ECompositeSceneCaptureSettings::Default;
 		bCustomRenderPass_DEPRECATED = false;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
@@ -231,9 +231,9 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 		SetActorsInternal(MoveTemp(Actors));
 		SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Preset))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Settings))
 	{
-		SetPreset(Preset);
+		SetSettings(Settings);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CameraMode))
 	{
@@ -278,9 +278,9 @@ void UCompositeLayerSceneCapture::PostEditUndo()
 
 	if (UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode::None))
 	{
-		if (Preset != ECompositeSceneCapturePreset::Custom)
+		if (Settings != ECompositeSceneCaptureSettings::Custom)
 		{
-			ApplyPresetSettings(*SceneCaptureComponent);
+			ApplySettings(*SceneCaptureComponent);
 		}
 		UpdateCaptureSource(*SceneCaptureComponent);
 		UpdateCameraSettings(*SceneCaptureComponent);
@@ -449,26 +449,26 @@ void UCompositeLayerSceneCapture::SetActorsInternal(TArray<TSoftObjectPtr<AActor
 
 bool UCompositeLayerSceneCapture::IsCustomRenderPass() const
 {
-	return Preset == ECompositeSceneCapturePreset::CustomRenderPass;
+	return Settings == ECompositeSceneCaptureSettings::CustomRenderPass;
 }
 
 void UCompositeLayerSceneCapture::SetCustomRenderPass(bool bInIsFastRenderPass)
 {
 	if (bInIsFastRenderPass)
 	{
-		SetPreset(ECompositeSceneCapturePreset::CustomRenderPass);
+		SetSettings(ECompositeSceneCaptureSettings::CustomRenderPass);
 	}
-	else if (Preset == ECompositeSceneCapturePreset::CustomRenderPass)
+	else if (Settings == ECompositeSceneCaptureSettings::CustomRenderPass)
 	{
-		SetPreset(ECompositeSceneCapturePreset::Default);
+		SetSettings(ECompositeSceneCaptureSettings::Default);
 	}
 }
 
-void UCompositeLayerSceneCapture::SetPreset(ECompositeSceneCapturePreset InPreset)
+void UCompositeLayerSceneCapture::SetSettings(ECompositeSceneCaptureSettings InSettings)
 {
-	Preset = InPreset;
+	Settings = InSettings;
 
-	if (Preset == ECompositeSceneCapturePreset::CustomRenderPass && CameraMode != ECompositeSceneCaptureCameraMode::MainView)
+	if (Settings == ECompositeSceneCaptureSettings::CustomRenderPass && CameraMode != ECompositeSceneCaptureCameraMode::MainView)
 	{
 		UE_LOGF(LogComposite, Warning, "Scene Capture layer '%ls': CustomRenderPass requires CameraMode to be MainView; resetting CameraMode to MainView.", *GetName());
 		CameraMode = ECompositeSceneCaptureCameraMode::MainView;
@@ -480,9 +480,9 @@ void UCompositeLayerSceneCapture::SetPreset(ECompositeSceneCapturePreset InPrese
 #if WITH_EDITOR
 		SceneCaptureComponent->Modify();
 #endif
-		if (Preset != ECompositeSceneCapturePreset::Custom)
+		if (Settings != ECompositeSceneCaptureSettings::Custom)
 		{
-			ApplyPresetSettings(*SceneCaptureComponent);
+			ApplySettings(*SceneCaptureComponent);
 		}
 
 		UpdateCaptureSource(*SceneCaptureComponent);
@@ -498,20 +498,20 @@ void UCompositeLayerSceneCapture::SetCameraMode(ECompositeSceneCaptureCameraMode
 
 	if (CameraMode != ECompositeSceneCaptureCameraMode::MainView)
 	{
-		if (Preset == ECompositeSceneCapturePreset::CustomRenderPass)
+		if (Settings == ECompositeSceneCaptureSettings::CustomRenderPass)
 		{
-			UE_LOGF(LogComposite, Warning, "Scene Capture layer '%ls': CustomRenderPass is incompatible with non-MainView CameraMode; switching Preset to Default.", *GetName());
-			Preset = ECompositeSceneCapturePreset::Default;
+			UE_LOGF(LogComposite, Warning, "Scene Capture layer '%ls': CustomRenderPass is incompatible with non-MainView CameraMode; switching Settings to Default.", *GetName());
+			Settings = ECompositeSceneCaptureSettings::Default;
 
 			if (IsValid(SceneCaptureComponent))
 			{
 #if WITH_EDITOR
 				SceneCaptureComponent->Modify();
 #endif
-				ApplyPresetSettings(*SceneCaptureComponent);
+				ApplySettings(*SceneCaptureComponent);
 			}
 		}
-		else if (Preset == ECompositeSceneCapturePreset::Custom && IsValid(SceneCaptureComponent) && SceneCaptureComponent->bRenderInMainRenderer)
+		else if (Settings == ECompositeSceneCaptureSettings::Custom && IsValid(SceneCaptureComponent) && SceneCaptureComponent->bRenderInMainRenderer)
 		{
 			UE_LOGF(LogComposite, Warning, "Scene Capture layer '%ls': Render in Main Renderer is incompatible with non-MainView CameraMode; disabling bRenderInMainRenderer.", *GetName());
 #if WITH_EDITOR
@@ -576,12 +576,12 @@ void UCompositeLayerSceneCapture::DetectAndStoreCameraSpawnableBinding(AActor* I
 
 bool UCompositeLayerSceneCapture::IsUsingCustomRenderPass() const
 {
-	if (Preset == ECompositeSceneCapturePreset::CustomRenderPass)
+	if (Settings == ECompositeSceneCaptureSettings::CustomRenderPass)
 	{
 		return true;
 	}
 
-	if (Preset == ECompositeSceneCapturePreset::Custom)
+	if (Settings == ECompositeSceneCaptureSettings::Custom)
 	{
 		if (const UCompositeSceneCapture2DComponent* CaptureComponent = CachedCaptureComponent.Get())
 		{
@@ -630,7 +630,7 @@ void UCompositeLayerSceneCapture::SetRenderTargetResolution(FIntPoint InRenderTa
 
 UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureComponent()
 {
-	return FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode::ApplyPresetIfCreated);
+	return FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode::ApplySettingsIfCreated);
 }
 
 UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode InInitMode) const
@@ -646,12 +646,12 @@ UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::FindOrCreateScen
 		UCompositeSceneCapture2DComponent* CaptureComponent = CompositeActor->FindOrCreateSceneCapture<UCompositeSceneCapture2DComponent>(this);
 		CachedCaptureComponent = CaptureComponent;
 
-		if (IsValid(CaptureComponent) && InInitMode == ESceneCaptureInitMode::ApplyPresetIfCreated)
+		if (IsValid(CaptureComponent) && InInitMode == ESceneCaptureInitMode::ApplySettingsIfCreated)
 		{
-			// Newly created or recreated components start with Default constructor settings; apply non-default presets immediately.
-			if (Preset != ECompositeSceneCapturePreset::Custom && Preset != ECompositeSceneCapturePreset::Default)
+			// Newly created or recreated components start with Default constructor settings; apply non-default settings immediately.
+			if (Settings != ECompositeSceneCaptureSettings::Custom && Settings != ECompositeSceneCaptureSettings::Default)
 			{
-				ApplyPresetSettings(*CaptureComponent);
+				ApplySettings(*CaptureComponent);
 			}
 			UpdateCaptureSource(*CaptureComponent);
 			UpdateCameraSettings(*CaptureComponent);
@@ -796,7 +796,7 @@ void UCompositeLayerSceneCapture::RestorePrimitiveVisibilityState(ERestoreVisibi
 
 void UCompositeLayerSceneCapture::UpdateCaptureSource(UCompositeSceneCapture2DComponent& InCaptureComponent) const
 {
-	if (Preset == ECompositeSceneCapturePreset::Custom)
+	if (Settings == ECompositeSceneCaptureSettings::Custom)
 	{
 		if (CameraMode != ECompositeSceneCaptureCameraMode::MainView && InCaptureComponent.bRenderInMainRenderer)
 		{
@@ -811,8 +811,8 @@ void UCompositeLayerSceneCapture::UpdateCaptureSource(UCompositeSceneCapture2DCo
 		return;
 	}
 
-	InCaptureComponent.bRenderInMainRenderer = (Preset == ECompositeSceneCapturePreset::CustomRenderPass) && (CameraMode == ECompositeSceneCaptureCameraMode::MainView);
-	InCaptureComponent.CaptureSource = UE::Composite::Private::GetSceneCaptureLayerCaptureSource(*CompositeActor, Preset);
+	InCaptureComponent.bRenderInMainRenderer = (Settings == ECompositeSceneCaptureSettings::CustomRenderPass) && (CameraMode == ECompositeSceneCaptureCameraMode::MainView);
+	InCaptureComponent.CaptureSource = UE::Composite::Private::GetSceneCaptureLayerCaptureSource(*CompositeActor, Settings);
 }
 
 void UCompositeLayerSceneCapture::UpdateCameraSettings(UCompositeSceneCapture2DComponent& InCaptureComponent) const
@@ -907,7 +907,7 @@ void UCompositeLayerSceneCapture::UpdateCameraSettings(UCompositeSceneCapture2DC
 		break;
 	}
 
-	if (Preset != ECompositeSceneCapturePreset::Custom)
+	if (Settings != ECompositeSceneCaptureSettings::Custom)
 	{
 		InCaptureComponent.bInheritMainViewCameraPostProcessSettings = bUsingMainViewCamera;
 	}
@@ -920,18 +920,18 @@ void UCompositeLayerSceneCapture::UpdateCameraSettings(UCompositeSceneCapture2DC
 	}
 }
 
-void UCompositeLayerSceneCapture::ApplyPresetSettings(UCompositeSceneCapture2DComponent& InCaptureComponent) const
+void UCompositeLayerSceneCapture::ApplySettings(UCompositeSceneCapture2DComponent& InCaptureComponent) const
 {
 	FPostProcessSettings& PostProcessSettings = InCaptureComponent.PostProcessSettings;
 
-	switch (Preset)
+	switch (Settings)
 	{
-	case ECompositeSceneCapturePreset::CustomRenderPass:
+	case ECompositeSceneCaptureSettings::CustomRenderPass:
 		InCaptureComponent.bRenderInMainRenderer = true;
 		InCaptureComponent.CaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
 		break;
 
-	case ECompositeSceneCapturePreset::Performance:
+	case ECompositeSceneCaptureSettings::Performance:
 		InCaptureComponent.bRenderInMainRenderer = false;
 		InCaptureComponent.bUseRayTracingIfEnabled = false;
 		InCaptureComponent.PostProcessBlendWeight = 1.0f;
@@ -948,7 +948,7 @@ void UCompositeLayerSceneCapture::ApplyPresetSettings(UCompositeSceneCapture2DCo
 		UE::Composite::Private::SetSceneCaptureShowFlagOverride(InCaptureComponent, TEXT("TemporalAA"), false);
 		break;
 
-	case ECompositeSceneCapturePreset::Default:
+	case ECompositeSceneCaptureSettings::Default:
 		InCaptureComponent.bRenderInMainRenderer = false;
 		InCaptureComponent.bUseRayTracingIfEnabled = true;
 		InCaptureComponent.PostProcessBlendWeight = 1.0f;
@@ -968,7 +968,7 @@ void UCompositeLayerSceneCapture::ApplyPresetSettings(UCompositeSceneCapture2DCo
 		UE::Composite::Private::SetSceneCaptureShowFlagOverride(InCaptureComponent, TEXT("TemporalAA"), TOptional<bool>());
 		break;
 
-	case ECompositeSceneCapturePreset::Cinematic:
+	case ECompositeSceneCaptureSettings::Cinematic:
 		InCaptureComponent.bRenderInMainRenderer = false;
 		InCaptureComponent.bUseRayTracingIfEnabled = true;
 		InCaptureComponent.PostProcessBlendWeight = 1.0f;
@@ -989,7 +989,7 @@ void UCompositeLayerSceneCapture::ApplyPresetSettings(UCompositeSceneCapture2DCo
 		UE::Composite::Private::SetSceneCaptureShowFlagOverride(InCaptureComponent, TEXT("TemporalAA"), TOptional<bool>());
 		break;
 
-	case ECompositeSceneCapturePreset::Custom:
+	case ECompositeSceneCaptureSettings::Custom:
 	default:
 		break;
 	}
