@@ -4,12 +4,13 @@
 
 #include "Containers/UnrealString.h"
 #include "GameInputBaseIncludes.h"
+#include "GameInputHaptics.h"
 #include "GameInputTouch.h"
 
 // These helpers are intentionally header-only: each consumer compiles them against its own
-// platform's GameInput header (GDK "v0" on Xbox, NuGet "v3" on Windows), and GameInputUtilities
-// keeps no shim-including .cpp of its own, so its unity blob can safely contain TUs that include
-// the raw v0 header (GameInputSynchronization.cpp, GameInputTouch.cpp).
+// platform's GameInput header (GDK "v0" or NuGet "v3", depending on the platform), and GameInputUtilities
+// keeps no shim-including .cpp of its own, so it can safely sit beside TUs that include a raw
+// versioned header (GameInputSynchronization.cpp, GameInputTouch.cpp, GameInputHaptics.cpp).
 
 namespace UE::GameInput
 {
@@ -28,10 +29,8 @@ namespace UE::GameInput
 #define UE_GAMEINPUT_DEVICE_STATUS_STRING(StatusFlag,DisplayName) if( DeviceStatus & StatusFlag ) Result += (FString(DisplayName) + TEXT("|"));
 		UE_GAMEINPUT_DEVICE_STATUS_STRING(GameInputDeviceConnected, TEXT("Connected"));
 
-		// GameInputDeviceHapticInfoReady only exists in the v2+ headers
-#if GAMEINPUT_API_VERSION >= 2
-		UE_GAMEINPUT_DEVICE_STATUS_STRING(GameInputDeviceHapticInfoReady, TEXT("HapticInfoReady"));
-#endif
+		// GameInputDeviceHapticInfoReady is not in the GDK "v0" header, so name the bit through the haptics shim constant
+		UE_GAMEINPUT_DEVICE_STATUS_STRING(HapticInfoReadyDeviceStatusV3, TEXT("HapticInfoReady"));
 
 #if UE_GAMEINPUT_SUPPORTS_DEVICE_STATUS
 		UE_GAMEINPUT_DEVICE_STATUS_STRING(GameInputDeviceInputEnabled, TEXT("InputEnabled"));

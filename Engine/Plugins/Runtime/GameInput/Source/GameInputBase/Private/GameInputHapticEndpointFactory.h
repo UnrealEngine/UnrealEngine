@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 
 #include "IAudioEndpoint.h"
 #include "AudioDefines.h"
@@ -119,4 +118,3 @@ private:
 	TArray<GUID> ActiveHapticLocations;
 };
 
-#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS

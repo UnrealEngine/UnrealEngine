@@ -7,9 +7,14 @@
 #include "GameInputBaseIncludes.h"
 #include "GameInputDeviceContainer.h"
 
+namespace UE::GameInput
+{
+	struct FGameInputHapticInfo;
+}
+
 /**
 * IInputDevice interface for the Game Input library. This is a base class
-* that is intended to be implemented on each platform that supports it (Xbox and PC).
+* that is intended to be implemented on each platform that supports it.
 * 
 * This stores all state about every unique Human Interface Device that the GameInput library
 * detects. 
@@ -108,14 +113,14 @@ protected:
 	 * Any platform specific haptic setup can be done here in an override.
 	 * The base implementation sets up WASAPI-backed audio endpoints for haptic audio.
 	 *
-	 * Note: You likely want to wrap the implementation of this function in #if UE_GAME_INPUT_SUPPORTS_HAPTICS.
+	 * @param HapticInfo	The haptic info of the device, read through the "v3" GameInput interface.
 	 */
-	GAMEINPUTBASE_API virtual void HandleHapticsReady_Impl(IGameInputDevice* Device, uint64 Timestamp, struct GameInputHapticInfo& HapticInfo);
+	GAMEINPUTBASE_API virtual void HandleHapticsReady_Impl(IGameInputDevice* Device, uint64 Timestamp, const UE::GameInput::FGameInputHapticInfo& HapticInfo);
 
-	/**
-	 * Tears down the WASAPI haptic audio device associated with the given GameInput device on disconnect.
-	 * Only has effect when UE_GAME_INPUT_SUPPORTS_HAPTICS is true.
-	 */
+	UE_DEPRECATED(6.0, "This overload is no longer called. Override the overload that takes a UE::GameInput::FGameInputHapticInfo instead.")
+	GAMEINPUTBASE_API virtual void HandleHapticsReady_Impl(IGameInputDevice* Device, uint64 Timestamp, struct GameInputHapticInfo& HapticInfo) final;
+
+	/** Tears down the WASAPI haptic audio device associated with the given GameInput device on disconnect. */
 	GAMEINPUTBASE_API virtual void TeardownHapticAudio_Impl(IGameInputDevice* Device);
 
 	/**

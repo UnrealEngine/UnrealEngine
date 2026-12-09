@@ -5,9 +5,8 @@
 #include "GameInputLogging.h"
 #include "GameInputUtils.h"
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 #include "GameInputHapticEndpointFactory.h"
-#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
+#include "GameInputHaptics.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/GenericPlatformInputPump.h"
 #include "Misc/CoreDelegates.h"
@@ -439,12 +438,26 @@ bool IGameInputDeviceInterface::BindDeviceStatusCallbacks()
 	// TODO: should this be a member variable that subclasses can override? That might be desirable on PC
 	GameInputDeviceStatus DeviceStatusMask = (GameInputDeviceNoStatus | GameInputDeviceConnected);
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	// Only register for the haptic status when this client can receive it. The runtime filters what it reports by
+	// the API version a client was created with, and a QueryInterface for another version can succeed on a client
+	// that still never receives that version's data (touch on a "v3" client, see FGameInputTouchReaderV0). This
+	// client was created through the GameInputCreate of GameInputBaseIncludes.h, so its version is GAMEINPUT_API_VERSION.
+	constexpr bool bClientCreatedWithHapticsApi = (GAMEINPUT_API_VERSION >= 3);
 	if (GetDefault<UGameInputDeveloperSettings>()->IsHapticSupportEnabled())
 	{
-		DeviceStatusMask |= GameInputDeviceHapticInfoReady;	
+		if (!bClientCreatedWithHapticsApi)
+		{
+			UE_LOGF(LogGameInput, Log, "Haptic support is enabled, but the IGameInput client was created with API v%d, which does not report haptic info. Haptic audio will not be available.", GAMEINPUT_API_VERSION);
+		}
+		else if (!UE::GameInput::IsHapticInfoSupportedV3(GameInput.Get()))
+		{
+			UE_LOGF(LogGameInput, Log, "Haptic support is enabled, but the GameInput runtime does not implement the v3 interface. Haptic audio will not be available.");
+		}
+		else
+		{
+			DeviceStatusMask |= static_cast<GameInputDeviceStatus>(UE::GameInput::HapticInfoReadyDeviceStatusV3);
+		}
 	}
-#endif
 	const GameInputKind RegisterInputKindMask = GetCurrentGameInputKindSupport();
 
 	UE_LOGF(LogGameInput, Log, "Registering Device Callback for GameInputKind: '%ls'. Listening for Device Status: '%ls'.", *UE::GameInput::LexToString(RegisterInputKindMask), *UE::GameInput::LexToString(DeviceStatusMask));
@@ -526,24 +539,24 @@ bool IGameInputDeviceInterface::IsSupportedDevice(IGameInputDevice* Device) cons
 
 void IGameInputDeviceInterface::HandleHapticsReady(IGameInputDevice* Device, uint64 Timestamp)
 {
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
-	// TODO: Any shared haptic setup can be placed here
-	GameInputHapticInfo HapticInfo = {};
-	
-	HRESULT Res = Device->GetHapticInfo(&HapticInfo);
-	if (FAILED(Res))
+	UE::GameInput::FGameInputHapticInfo HapticInfo;
+	if (!UE::GameInput::QueryHapticInfoV3(Device, HapticInfo))
 	{
 		UE_LOGF(LogGameInput, Error, "Failed to get haptic info for device %ls", *UE::GameInput::LexToString(Device));
 		return;
 	}
-	
+
 	HandleHapticsReady_Impl(Device, Timestamp, HapticInfo);
-#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
 }
 
-void IGameInputDeviceInterface::HandleHapticsReady_Impl(IGameInputDevice* Device, uint64 Timestamp, GameInputHapticInfo& HapticInfo)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void IGameInputDeviceInterface::HandleHapticsReady_Impl(IGameInputDevice* Device, uint64 Timestamp, struct GameInputHapticInfo& HapticInfo)
 {
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void IGameInputDeviceInterface::HandleHapticsReady_Impl(IGameInputDevice* Device, uint64 Timestamp, const UE::GameInput::FGameInputHapticInfo& HapticInfo)
+{
 	FGameInputHapticEndpointFactory* HapticFactory = UE::GameInput::GetHapticEndpointFactory();
 	if (!HapticFactory)
 	{
@@ -569,34 +582,24 @@ void IGameInputDeviceInterface::HandleHapticsReady_Impl(IGameInputDevice* Device
 		return;
 	}
 
-	const FString AudioEndpointId(HapticInfo.audioEndpointId);
-	const int32 NumLocations = FMath::Clamp((int32)HapticInfo.locationCount, 0, (int32)GAMEINPUT_HAPTIC_MAX_LOCATIONS);
-
 	// Pass the haptic location GUID array through to the WASAPI renderer so it can
-	// build the correct WAVEFORMATEXTENSIBLE channel mask. Positionally indexed:
-	// locations[i] occupies output channel i.
-	const TArrayView<const GUID> HapticLocations(HapticInfo.locations, NumLocations);
-
+	// build the correct WAVEFORMATEXTENSIBLE channel mask.
 	UE_LOGF(LogGameInput, Log,
 		"HandleHapticsReady_Impl: setting up haptic audio for endpoint='%ls', locations=%d",
-		*AudioEndpointId, NumLocations);
+		*HapticInfo.AudioEndpointId, HapticInfo.Locations.Num());
 
-	HapticFactory->InitializeDevice(DeviceId, AudioEndpointId, HapticLocations);
-#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
+	HapticFactory->InitializeDevice(DeviceId, HapticInfo.AudioEndpointId, HapticInfo.Locations);
 }
 
 void IGameInputDeviceInterface::TeardownHapticAudio(IGameInputDevice* Device)
 {
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 	// This is a public dispatch function where, if in the future, there is some shared logic that we want to apply
 	// every time haptics are torn down, we can add it here a bit easier.
 	TeardownHapticAudio_Impl(Device);
-#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
 }
 
 void IGameInputDeviceInterface::TeardownHapticAudio_Impl(IGameInputDevice* Device)
 {
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 	FGameInputHapticEndpointFactory* HapticFactory = UE::GameInput::GetHapticEndpointFactory();
 	if (!HapticFactory)
 	{
@@ -610,7 +613,6 @@ void IGameInputDeviceInterface::TeardownHapticAudio_Impl(IGameInputDevice* Devic
 	}
 
 	HapticFactory->RemoveDevice(Container->GetGameInputDeviceId());
-#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
 }
 
 void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
@@ -622,11 +624,10 @@ void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
 		
 		for (const FDeferredDeviceConnectionChanges& Event : DeferredDeviceConnectionChanges)
 		{
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 			// If this event was for a connection, we also need to check if there is Haptic info ready yet.
 			// We may receive an event after the initial connection from the device to handle haptics being ready.
-			const bool bCurrentlyHasHapticsReady = (Event.CurrentStatus & GameInputDeviceStatus::GameInputDeviceHapticInfoReady) != 0;
-			const bool bHadHapticsReady = (Event.PreviousStatus & GameInputDeviceStatus::GameInputDeviceHapticInfoReady) != 0;
+			const bool bCurrentlyHasHapticsReady = (static_cast<uint32>(Event.CurrentStatus) & UE::GameInput::HapticInfoReadyDeviceStatusV3) != 0;
+			const bool bHadHapticsReady = (static_cast<uint32>(Event.PreviousStatus) & UE::GameInput::HapticInfoReadyDeviceStatusV3) != 0;
 
 			// If the haptics were previously ready, and they no longer are, then we need to tear them down.
 			// This can happen when the device is connected or disconnected
@@ -634,7 +635,6 @@ void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
 			{
 				TeardownHapticAudio(Event.Device);
 			}
-#endif	// #if UE_GAME_INPUT_SUPPORTS_HAPTICS
 			
 			// No status means that the device has been disconnected
 			if (Event.Status == EInputDeviceConnectionState::Disconnected)
@@ -665,13 +665,11 @@ void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
 				}
 			}
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 			// If the haptics are ready, and they weren't before, then we need to init them for a connected device.
 			if (bCurrentlyHasHapticsReady && !bHadHapticsReady)
 			{
 				HandleHapticsReady(Event.Device, Event.Timestamp);
 			}
-#endif
 		}
 		
 		DeferredDeviceConnectionChanges.Reset();

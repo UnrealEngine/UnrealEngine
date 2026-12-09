@@ -4,10 +4,10 @@
 
 #include "CoreMinimal.h"
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 
 #include "Containers/CircularQueue.h"
 #include "HAL/Runnable.h"
+#include "Templates/SharedPointer.h"
 #include "IAudioEndpoint.h"
 #include "GameInputHapticEndpointSettings.h"
 
@@ -19,7 +19,11 @@
 THIRD_PARTY_INCLUDES_START
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+// ksmedia.h is desktop-partition only. On other platforms, mmreg.h (via audioclient.h) supplies the
+// SPEAKER_* masks and KSDATAFORMAT_SUBTYPE_IEEE_FLOAT.
+#if PLATFORM_WINDOWS
 #include <ksmedia.h>
+#endif
 THIRD_PARTY_INCLUDES_END
 
 #include "Microsoft/HideMicrosoftPlatformAtomics.h"
@@ -68,7 +72,7 @@ private:
 // audio endpoint. Created by FGameInputHapticEndpointFactory and initialized
 // once GameInputHapticInfo is available from HandleHapticsReady_Impl.
 // ----------------------------------------------------------------------------
-class FGameInputHapticAudioDevice
+class FGameInputHapticAudioDevice : public TSharedFromThis<FGameInputHapticAudioDevice>
 {
 public:
 
@@ -153,7 +157,8 @@ private:
 	int32                       NumChannels   = 2;
 	uint32                      SampleRate    = 48000;
 	uint32                      BlockAlign    = sizeof(float) * 2;
-	float                       OutputGain    = 1.f;
+	// Written on the audio thread, read on the audio render thread.
+	std::atomic<float>          OutputGain    { 1.f };
 	std::atomic_bool            bIsSetup      { false };
 };
 
@@ -177,7 +182,7 @@ public:
 		// Return the engine sample rate so the UE mixer does NOT create a
 		// resampler — matching WinDualShock's approach. WASAPI handles the
 		// final rate conversion to whatever the controller's endpoint
-		// negotiates (e.g. 8000 Hz on Xbox) via AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM.
+		// negotiates (e.g. 8000 Hz on some platforms) via AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM.
 		return static_cast<float>(UE::GameInput::EHapticAudioDefaults::HapticSampleRate);
 	}
 
@@ -185,7 +190,7 @@ public:
 	{
 		// Must return a stable constant from the moment the mixer reads it during submix setup.
 		// Returning Device->GetNumChannels() here would cause a check() failure in OnAudioCallback
-		// if the device's channel count changes after Initialize() is called (e.g. Xbox negotiates
+		// if the device's channel count changes after Initialize() is called (e.g. some platforms negotiate
 		// 4 haptic channels after the controller connects). The mixer configures the submix's
 		// channel layout once and never re-reads this — match WinDualShock's VibrationChannels = 2.
 		return 2;
@@ -221,4 +226,3 @@ private:
 	TSharedRef<FGameInputHapticAudioDevice> Device;
 };
 
-#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS

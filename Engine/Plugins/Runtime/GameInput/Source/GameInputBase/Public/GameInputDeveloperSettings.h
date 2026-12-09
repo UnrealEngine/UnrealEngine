@@ -575,16 +575,16 @@ public:
 	bool bDoNotProcessDuplicateCapabilitiesForSingleUser;
 
 	/**
-	 * @return True if this build target supports haptics (UE_GAME_INPUT_SUPPORTS_HAPTICS) and the project setting
-	 * for enabling haptic support is true.
+	 * @return True if the project setting for enabling haptic support is true. Haptics also need a GameInput
+	 * runtime that implements the "v3" interface, which is checked at runtime.
 	 */
 	bool IsHapticSupportEnabled() const;
 	
 protected:
 	
 	/**
-	 * If true, then Game Input will listen for the GameInputDeviceHapticInfoReady device status on platforms
-	 * which UE_GAME_INPUT_SUPPORTS_HAPTICS is true.
+	 * If true, then Game Input will listen for the GameInputDeviceHapticInfoReady device status when the
+	 * GameInput runtime implements the "v3" interface.
 	 *
 	 * Haptic sensor support is like a "fancy" force feedback. On supported devices, an audio endpoint is created.
 	 * You can use audio files to drive sound and vibration on the devices.

@@ -201,11 +201,7 @@ UGameInputDeveloperSettings::UGameInputDeveloperSettings(const FObjectInitialize
 
 bool UGameInputDeveloperSettings::IsHapticSupportEnabled() const
 {
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 	return bEnableHapticSensorSupport;
-#else
-	return false;
-#endif
 }
 
 #if WITH_EDITOR

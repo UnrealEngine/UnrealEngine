@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Linq;
 
 namespace UnrealBuildTool.Rules
@@ -7,8 +8,10 @@ namespace UnrealBuildTool.Rules
 	public class GameInputBase : ModuleRules
 	{		
 		/**
-		 * True on platforms which support Haptics through game input.
+		 * No longer read. Haptic audio is always compiled in, and it is enabled at runtime when the GameInput
+		 * runtime implements the "v3" interface (see GameInputHaptics.h in GameInputUtilities).
 		 */
+		[Obsolete("Deprecated in UE 6.0; haptic support is detected at runtime and this property is ignored.")]
 		protected virtual bool bSupportsHapticDevices => true;
 
 
@@ -32,13 +35,11 @@ namespace UnrealBuildTool.Rules
 					"InputDevice",				
 					"CoreUObject",
 					"DeveloperSettings",
-					// AudioExtensions is always a public dep because UGameInputHapticEndpointSettings (UCLASS)
-					// must not be inside preprocessor blocks per UHT requirements.
+					// AudioExtensions is a public dep because UGameInputHapticEndpointSettings (UCLASS)
+					// derives from UAudioEndpointSettingsBase.
 					"AudioExtensions",
 				}
 			);
-			
-			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_HAPTICS=" + (bSupportsHapticDevices ? "1" : "0"));
 
 			// GameInputUtilities owns GameInputBaseIncludes.h and lives under ThirdParty/Microsoft, so it is only
 			// referenceable on Microsoft platforms. This module is platform-gated to Microsoft platforms via the
@@ -46,21 +47,16 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.Add("GameInputUtilities");
 			PublicDependencyModuleNames.Add("GameInputLibrary");
 
-			// WASAPI and audio mixer dependencies for haptic audio support
-			if (bSupportsHapticDevices)
+			// WASAPI and audio mixer dependencies for haptic audio. WindowsMMDeviceEnumeration provides
+			// FScopedCoInitialize, which is a no-op off Windows; the WASAPI audio mixer on other platforms depends on it the same way.
+			PrivateDependencyModuleNames.AddRange(new string[] { "AudioMixerCore", "AudioMixer", "WindowsMMDeviceEnumeration" });
+
+			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
-				PrivateDependencyModuleNames.AddRange(new string[] { "AudioMixerCore", "AudioMixer" });
-
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-				{
-					// FScopedCoInitialize lives here; also provides a shared MM device enumeration surface.
-					PrivateDependencyModuleNames.Add("WindowsMMDeviceEnumeration");
-
-					// WASAPI / MMDevice API linkage. combaseapi (CoCreateInstance, CoTaskMemFree) and
-					// audioclient come from the Windows SDK implicit libs, but mmdevapi.lib exposes
-					// MMDeviceEnumerator's CLSID and IMMDevice vtable — link it explicitly.
-					PublicSystemLibraries.AddRange(new string[] { "mmdevapi.lib", "Avrt.lib" });
-				}
+				// WASAPI / MMDevice API linkage. combaseapi (CoCreateInstance, CoTaskMemFree) and
+				// audioclient come from the Windows SDK implicit libs, but mmdevapi.lib exposes
+				// MMDeviceEnumerator's CLSID and IMMDevice vtable, so link it explicitly.
+				PublicSystemLibraries.AddRange(new string[] { "mmdevapi.lib", "Avrt.lib" });
 			}
 		}
 	}

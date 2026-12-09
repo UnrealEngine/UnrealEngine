@@ -2,9 +2,9 @@
 
 #include "GameInputHapticAudioDevice.h"
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 
 #include "AudioDevice.h"
+#include "AudioThread.h"
 #include "Engine/Engine.h"
 #include "GameInputBaseIncludes.h"   // GAMEINPUT_HAPTIC_LOCATION_* constants
 #include "GameInputLogging.h"
@@ -118,17 +118,24 @@ bool FGameInputHapticAudioDevice::Initialize(const FString& AudioEndpointId, TAr
 		return false;
 	}
 
-	// Cache the platform headroom gain compensation. Initialize is called from the
-	// game thread (HandleHapticsReady_Impl), so we read the headroom synchronously
-	// before the first OnAudioCallback can fire.
-	if (GEngine)
+	// Initialize can run on the game or input thread (device connection) and the platform headroom can only be read on
+	// the audio thread. Until this command runs, samples keep the previous gain, which is unity before the first one.
+	FAudioThread::RunCommandOnAudioThread([WeakThis = AsWeak()]()
 	{
+		if (!GEngine)
+		{
+			return;
+		}
+
 		if (FAudioDeviceHandle MainAudioDevice = GEngine->GetMainAudioDevice())
 		{
 			const float Headroom = FMath::Clamp(MainAudioDevice->GetPlatformAudioHeadroom(), UE_KINDA_SMALL_NUMBER, 1.f);
-			OutputGain = 1.f / Headroom;
+			if (TSharedPtr<FGameInputHapticAudioDevice> This = WeakThis.Pin())
+			{
+				This->OutputGain.store(1.f / Headroom, std::memory_order_relaxed);
+			}
 		}
-	}
+	});
 
 	const int32 QueueSize =
 		UE::GameInput::EHapticAudioDefaults::HapticNumFrames *
@@ -395,13 +402,14 @@ void FGameInputHapticAudioDevice::PushAudio(const TArrayView<const float>& InAud
 	}
 
 	const float* Src = InAudio.GetData();
+	const float Gain = OutputGain.load(std::memory_order_relaxed);
 
 	if (InNumChannels == 1)
 	{
 		// Upmix mono to all haptic channels.
 		for (int32 i = 0; i < InAudio.Num(); ++i)
 		{
-			const float Sample = Src[i] * OutputGain;
+			const float Sample = Src[i] * Gain;
 			for (int32 Ch = 0; Ch < NumChannels; ++Ch)
 			{
 				AudioQueue->Enqueue(Sample);
@@ -412,7 +420,7 @@ void FGameInputHapticAudioDevice::PushAudio(const TArrayView<const float>& InAud
 	{
 		for (int32 i = 0; i < InAudio.Num(); ++i)
 		{
-			AudioQueue->Enqueue(Src[i] * OutputGain);
+			AudioQueue->Enqueue(Src[i] * Gain);
 		}
 	}
 	else
@@ -421,7 +429,7 @@ void FGameInputHapticAudioDevice::PushAudio(const TArrayView<const float>& InAud
 		const int32 NumFrames = InAudio.Num() / InNumChannels;
 		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
 		{
-			const float Sample = Src[Frame * InNumChannels] * OutputGain;
+			const float Sample = Src[Frame * InNumChannels] * Gain;
 			for (int32 Ch = 0; Ch < NumChannels; ++Ch)
 			{
 				AudioQueue->Enqueue(Sample);
@@ -502,4 +510,3 @@ void FGameInputHapticAudioDevice::RecoverFromInvalidation()
 	}
 }
 
-#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS

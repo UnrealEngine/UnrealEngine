@@ -15,11 +15,10 @@
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 #include "GameInputHapticEndpointFactory.h"
+#include "GameInputHaptics.h"
 #include "GameInputDeveloperSettings.h"
 #include "IAudioEndpoint.h"
-#endif	// #if UE_GAME_INPUT_SUPPORTS_HAPTICS
 
 #if WITH_EDITOR || WITH_RELOAD
 #include "GameInputDeveloperSettings.h"
@@ -200,9 +199,7 @@ void FGameInputBaseModule::StartupModule()
 	
 #endif	// !PLATFORM_WINDOWS
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 	InitializeHapticAudioFactory();
-#endif
 	
 	InitializeGameInputKeys();
 	
@@ -230,9 +227,7 @@ void FGameInputBaseModule::ShutdownModule()
 	UE::GameInput::GRefreshPlatformSettingsOnReinstancingHandle.Reset();
 #endif	// #if WITH_RELOAD
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 	ShutdownHapticAudioFactory();
-#endif
 
 #if PLATFORM_WINDOWS
 	FScopeLock Lock(&GameInputCreationLock);
@@ -328,27 +323,45 @@ void FGameInputBaseModule::InitializeGameInputKeys()
 
 }
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 void FGameInputBaseModule::InitializeHapticAudioFactory()
 {
 	// Create the haptic endpoint factory early — before the audio device initializes
 	// and calls InitializeSoundSubmixes. If we create it later (e.g. in IGameInputDeviceInterface
 	// ctor, which runs on first input tick), the endpoint submix will already have been
 	// initialized with a dummy factory and our CreateNewEndpointInstance will never be called.
-	if (GetDefault<UGameInputDeveloperSettings>()->IsHapticSupportEnabled()
-		&& FGenericPlatformMisc::IsPreferredInputDevice(TEXT("GameInput")))
+	if (!GetDefault<UGameInputDeveloperSettings>()->IsHapticSupportEnabled()
+		|| !FGenericPlatformMisc::IsPreferredInputDevice(TEXT("GameInput")))
 	{
-		UE_LOGF(LogGameInput, Log, "GameInputBase: creating haptic endpoint factory (Vibration Output)");
-		
-		HapticAudioFactory = MakeUnique<FGameInputHapticEndpointFactory>();
+		return;
 	}
+
+	// Without the haptic-ready device status no device is ever initialized, and an implemented endpoint would make the
+	// mixer render every endpoint submix of this type for nothing. Mirror the gate on the status registration in
+	// IGameInputDeviceInterface.
+	constexpr bool bClientCreatedWithHapticsApi = (GAMEINPUT_API_VERSION >= 3);
+	if (!bClientCreatedWithHapticsApi)
+	{
+		return;
+	}
+
+#if !PLATFORM_WINDOWS
+	// On Windows the interface is created on a background task and may not exist yet, so the runtime check there is
+	// left to the status registration.
+	if (!UE::GameInput::GGameInputInterface || !UE::GameInput::IsHapticInfoSupportedV3(UE::GameInput::GGameInputInterface.Get()))
+	{
+		return;
+	}
+#endif	// !PLATFORM_WINDOWS
+
+	UE_LOGF(LogGameInput, Log, "GameInputBase: creating haptic endpoint factory (Vibration Output)");
+
+	HapticAudioFactory = MakeUnique<FGameInputHapticEndpointFactory>();
 }
 
 void FGameInputBaseModule::ShutdownHapticAudioFactory()
 {
 	HapticAudioFactory.Reset();
 }
-#endif
 
 IMPLEMENT_MODULE(FGameInputBaseModule, GameInputBase)
 

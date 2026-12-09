@@ -2,7 +2,6 @@
 
 #include "GameInputHapticEndpointFactory.h"
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 
 #include "IAudioExtensionPlugin.h"
 #include "AudioDevice.h"
@@ -230,4 +229,3 @@ void FGameInputHapticEndpointFactory::RemoveDevice(const APP_LOCAL_DEVICE_ID& In
 	}
 }
 
-#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS

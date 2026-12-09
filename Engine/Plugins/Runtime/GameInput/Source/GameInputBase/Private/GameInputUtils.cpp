@@ -6,9 +6,7 @@
 #include "GameInputDeveloperSettings.h"
 #include "Misc/Paths.h"
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 #include "GameInputHapticEndpointFactory.h"
-#endif
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsRedistributableValidation.h"
@@ -294,11 +292,9 @@ namespace UE::GameInput
 		return ID_XboxOne;
 	}
 
-#if UE_GAME_INPUT_SUPPORTS_HAPTICS
 	FGameInputHapticEndpointFactory* GetHapticEndpointFactory()
 	{
 		return FGameInputBaseModule::Get().GetHapticFactory();
 	}
-#endif
 
 }
