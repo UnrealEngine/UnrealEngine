@@ -5866,6 +5866,13 @@ void FLinkerLoad::Preload( UObject* Object )
 						// the above conditions are met we don't want to run the native serializer:
 						bCanRunNativeSerialize = false;
 					}
+					else if (Export.ScriptSerializationStartOffset == 0 && Export.ScriptSerializationEndOffset == Export.SerialSize && Export.SerialSize != 0)
+					{
+						// UObject::Serialize always writes after the tagged properties, so nothing
+						// a native serializer wrote is in an export that ends where they end.
+						bSerializeOnlyScriptProperties = true;
+						bCanRunNativeSerialize = false;
+					}
 				}
 #endif
 				// move to the position in the file where this object's data
