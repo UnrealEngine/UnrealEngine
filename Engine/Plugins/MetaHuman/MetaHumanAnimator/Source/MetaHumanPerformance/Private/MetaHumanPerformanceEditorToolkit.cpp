@@ -1469,6 +1469,16 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged(c
 				if (PerformerControlRig != nullptr)
 				{
 					PerformerControlRig->Initialize();
+
+					// Sequencer fits the rig it plays back to the reference pose of the mesh it is bound to. The rig that solves
+					// the body keys has to be fitted to that same mesh, otherwise the keys only hold for the proportions the rig was authored on
+					USkeletalMeshComponent* BodySkeletalMeshComponent = AnimationDataType == EFrameAnimationDataType::Body ? GetBodySkeletalMeshComponent() : nullptr;
+					if (BodySkeletalMeshComponent != nullptr)
+					{
+						PerformerControlRig->RequestInit();
+						PerformerControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(BodySkeletalMeshComponent, true);
+					}
+
 					PerformerControlRig->Evaluate_AnyThread();
 				}
 

@@ -1093,6 +1093,16 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigTrack(const FBakeControlRig
 			ControlRig->GetObjectBinding()->BindToObject(InParams.ObjectToBind);
 			ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, ControlRig->GetObjectBinding()->GetBoundObject());
 			ControlRig->Initialize();
+
+			// Sequencer fits a rig to the reference pose of the mesh it is bound to when it plays the track back. The body keys
+			// have to be solved on a rig fitted the same way, otherwise they only hold for the proportions the rig was authored on
+			USkeletalMeshComponent* BodySkeletalMeshComponent = InParams.BodyBoneTransforms ? Cast<USkeletalMeshComponent>(InParams.ObjectToBind) : nullptr;
+			if (BodySkeletalMeshComponent != nullptr)
+			{
+				ControlRig->RequestInit();
+				ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(BodySkeletalMeshComponent, true);
+			}
+
 			ControlRig->Evaluate_AnyThread();
 
 			ControlRigTrack->Modify();
