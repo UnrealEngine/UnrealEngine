@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Tests of a variable replace on the bindings inside a Sub Tree Input that a State Tree's Anim Tree node holds.
 // The sub tree is authored as the details panel authors it, through the Anim Tree node's parameter bindings.
