@@ -147,7 +147,9 @@ UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::UMassInstantiateStat
 	, EntityQuery(*this)
 {
 	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
-	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// A dedicated server world presents nothing, so auto-ISM groups built there would never be rendered.
+	// A listen server world carries the Client flag and keeps the pass.
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Client | EProcessorExecutionFlags::EditorWorld);
 	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Setup);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::SetupRenderState;
 }
@@ -494,7 +496,9 @@ UMassDirtyRenderISMInstanceProcessor::UMassDirtyRenderISMInstanceProcessor(const
 	// SignalEntities destroys proxies and calls FScene::UpdatePrimitiveInstances, so it cannot run off the game thread.
 	// The sibling render state processors all declare this; this one did not.
 	bRequiresGameThreadExecution = true;
-	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// A dedicated server world creates no auto-ISM groups, so subscribing to instance signals would only buffer work.
+	// A listen server world carries the Client flag and keeps the pass.
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Client | EProcessorExecutionFlags::EditorWorld);
 	// The Apply stage, after Setup, so the frame's publications, physics-written poses included, are in place when the slots are rewritten.
 	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Apply);
 	// The create pass runs after the update group, so a group this pass re-keys is created with its slots already settled.
@@ -676,10 +680,9 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 		BatchingContext->Process();
 	}
 
-	// Only groups still carrying a live proxy: the bounds feed UpdateInstances through BuildSceneDesc, so they must be rebuilt on the line before it.
-	// Groups the slow path tore down are skipped instead - UpdateInstances would no-op on the null proxy, and the bounds get overwritten by
-	// UMassCreateRenderStateProcessor on the next end-of-frame pass, once this pass's end flush lands the deferred tag removal.
-	// Emptied groups are skipped too, their deferred destroy taking the proxy with it.
+	// Bounds feed UpdateInstances through BuildSceneDesc and are refreshed even without live render state.
+	// UpdateInstances requires an FScene, which a group without a created render state may lack.
+	// Slow-path groups are skipped because UMassCreateRenderStateProcessor rebuilds their bounds and render state on the next pass.
 	for (const FMassEntityHandle GroupHandle : GroupsToRefresh)
 	{
 		if (SlowPathGroups.Contains(GroupHandle))
@@ -691,7 +694,11 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 		if (GroupView.GetFragmentData<FMassRenderISMFragment>().NumLiveInstances > 0)
 		{
 			UE::MassEngine::Mesh::RefreshGroupBounds(GroupView);
-			GroupView.GetFragmentData<FMassPrimitiveRenderStateFragment>().GetRenderStateHelper<FMassISMRenderStateHelper>().UpdateInstances();
+			FMassISMRenderStateHelper& GroupHelper = GroupView.GetFragmentData<FMassPrimitiveRenderStateFragment>().GetRenderStateHelper<FMassISMRenderStateHelper>();
+			if (GroupHelper.IsRenderStateCreated())
+			{
+				GroupHelper.UpdateInstances();
+			}
 		}
 	}
 }
