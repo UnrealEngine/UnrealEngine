@@ -410,7 +410,7 @@ bool FCanvasTileRendererItem::Render_GameThread(const FCanvas* Canvas, FCanvasRe
 
 		RenderScope.EnqueueRenderCommand(
 			[LocalData = Data, View, bIsHitTesting, bRequiresExplicit128bitRT]
-			(FCanvasRenderContext& RenderContext) mutable
+			(FCanvasRenderContext& RenderContext)
 		{
 			FMeshPassProcessorRenderState DrawRenderState;
 
@@ -418,11 +418,11 @@ bool FCanvasTileRendererItem::Render_GameThread(const FCanvas* Canvas, FCanvasRe
 			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
 
 			LocalData->RenderTiles(RenderContext, DrawRenderState, *View, bIsHitTesting, bRequiresExplicit128bitRT);
-
-			RenderContext.DeferredRelease(MoveTemp(LocalData));
-			RenderContext.DeferredDelete(View->Family);
-			RenderContext.DeferredDelete(View);
 		});
+
+		RenderScope.DeferredRelease(Data);
+		RenderScope.DeferredDelete(View);
+		RenderScope.DeferredDelete(View->Family);
 
 		if (bDeleteOnRender)
 		{

@@ -597,13 +597,11 @@ public:
 		{
 			FSceneView* View;
 			FRenderData* RenderData;
-			uint32 AllowedCanvasModes;
 		};
 		FDrawMaterialParameters DrawMaterialParameters =
 		{
 			View,
-			Data,
-			Canvas->GetAllowedModes()
+			Data
 		};
 
 		FDrawMaterialParameters Parameters = DrawMaterialParameters;
@@ -616,15 +614,12 @@ public:
 			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
 
 			RenderMaterial(RenderContext, DrawRenderState, *Parameters.View, *Parameters.RenderData);
-
-			RenderContext.DeferredDelete(Parameters.View);
-			if (Parameters.AllowedCanvasModes & FCanvas::Allow_DeleteOnRender)
-			{
-				RenderContext.DeferredDelete(Parameters.RenderData);
-			}
 		});
+
+		RenderScope.DeferredDelete(View);
 		if (Canvas->GetAllowedModes() & FCanvas::Allow_DeleteOnRender)
 		{
+			RenderScope.DeferredDelete(Data);
 			Data = nullptr;
 		}
 		return true;

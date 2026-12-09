@@ -35,6 +35,7 @@
 #include "TextureResource.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RendererInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Canvas)
 
@@ -558,7 +559,6 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 			uint32 ViewportSizeX;
 			uint32 ViewportSizeY;
 			float DisplayGamma;
-			bool bAllowDeleteOnRender;
 			EShaderPlatform ShaderPlatform;
 			FBatchedElementsHDROutput HDROutput;
 		};
@@ -570,7 +570,6 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 			(uint32)CanvasRenderTarget->GetSizeXY().X,
 			(uint32)CanvasRenderTarget->GetSizeXY().Y,
 			Gamma,
-			bAllowDeleteOnRender,
 			Canvas->GetShaderPlatform(),
 			GetCanvasHDROutput(*CanvasRenderTarget)
 		};
@@ -597,15 +596,11 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 				EBlendModeFilter::All,
 				1,
 				DrawParameters.HDROutput);
-
-			if (DrawParameters.bAllowDeleteOnRender)
-			{
-				delete DrawParameters.RenderData;
-			}
 		});
 
 		if (bAllowDeleteOnRender)
 		{
+			RenderScope.DeferredDelete(Data);
 			Data = nullptr;
 		}
 	}
@@ -625,46 +620,74 @@ FCanvasRenderContext::FCanvasRenderContext(FRDGBuilder& InGraphBuilder, const FR
 	}
 }
 
+FCanvasRenderBatch::~FCanvasRenderBatch()
+{
+	if (RenderCommands.IsEmpty() && ReleaseCommands.IsEmpty())
+	{
+		return;
+	}
+
+	// The commands are destroyed on the render thread too: they can hold the last reference to render resources.
+	ENQUEUE_RENDER_COMMAND(ReleaseCanvasRenderBatch)(
+		[RenderCommandsToRelease = MoveTemp(RenderCommands), ReleaseCommandsToRun = MoveTemp(ReleaseCommands)](FRHICommandListImmediate& RHICmdList) mutable
+	{
+		for (ReleaseCommandFunction& ReleaseCommand : ReleaseCommandsToRun)
+		{
+			ReleaseCommand();
+		}
+	});
+}
+
+void FCanvasRenderBatch::Render_RenderThread(FRHICommandListImmediate& RHICmdList) const
+{
+	check(IsInRenderingThread());
+
+	GetRendererModule().InitializeSystemTextures(RHICmdList);
+	FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("CanvasRenderThreadScope"));
+	FCanvasRenderContext RenderContext(GraphBuilder, RenderTarget, ViewRect, ScissorRect, bScaledToRenderTarget, SliceIndex);
+
+	for (const RenderCommandFunction& RenderCommand : RenderCommands)
+	{
+		RenderCommand(RenderContext);
+	}
+
+	// MSAA resolve as the last optional render pass
+	if (RenderTarget->GetRenderTargetTexture()->GetDesc().IsMultisample())
+	{
+		FRenderTargetParameters* PassParameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
+		FRDGTextureRef ResolveTexture = RegisterExternalTexture(GraphBuilder, RenderTarget->GetShaderResourceTexture(), TEXT("MSAAResolveCanvasTexture"));
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(
+			RenderTarget->GetRenderTargetTexture(GraphBuilder),
+			ResolveTexture,
+			ERenderTargetLoadAction::ELoad,
+			/*MipIndex*/0,
+			SliceIndex
+		);
+
+		GraphBuilder.AddPass(RDG_EVENT_NAME("MSAAResolveCanvas"), PassParameters, ERDGPassFlags::Raster, [](FRDGAsyncTask, FRHICommandList&) {});
+	}
+
+	GraphBuilder.Execute();
+}
+
 FCanvasRenderThreadScope::FCanvasRenderThreadScope(const FCanvas& InCanvas)
 	: Canvas(InCanvas)
+	, Batch(MakeUnique<FCanvasRenderBatch>())
 {
-	RenderCommands = new RenderCommandFunctionArray;
 }
 
 FCanvasRenderThreadScope::~FCanvasRenderThreadScope()
 {
-	RenderCommandFunctionArray* RenderCommandArray = RenderCommands;
+	Batch->RenderTarget = Canvas.RenderTarget;
+	Batch->ViewRect = Canvas.ViewRect;
+	Batch->ScissorRect = Canvas.ScissorRect;
+	Batch->bScaledToRenderTarget = Canvas.bScaledToRenderTarget;
+	Batch->SliceIndex = Canvas.SliceIndex;
 
 	ENQUEUE_RENDER_COMMAND(DispatchCanvasRenderCommands)(
-		[RenderCommandArray, RenderTarget = Canvas.RenderTarget, ViewRect = Canvas.ViewRect, ScissorRect = Canvas.ScissorRect, bScaledToRenderTarget = Canvas.bScaledToRenderTarget, SliceIndex = Canvas.SliceIndex](FRHICommandListImmediate& RHICmdList) mutable
+		[RenderBatch = MoveTemp(Batch)](FRHICommandListImmediate& RHICmdList)
 	{
-		GetRendererModule().InitializeSystemTextures(RHICmdList);
-		FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("CanvasRenderThreadScope"));
-		FCanvasRenderContext RenderContext(GraphBuilder, RenderTarget, ViewRect, ScissorRect, bScaledToRenderTarget, SliceIndex);
-
-		for (uint32 Index = 0, Count = RenderCommandArray->Num(); Index < Count; ++Index)
-		{
-			(*RenderCommandArray)[Index](RenderContext);
-		}
-
-		// MSAA resolve as the last optional render pass
-		if (RenderTarget->GetRenderTargetTexture()->GetDesc().IsMultisample())
-		{
-			FRenderTargetParameters* PassParameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
-			FRDGTextureRef ResolveTexture = RegisterExternalTexture(GraphBuilder, RenderTarget->GetShaderResourceTexture(), TEXT("MSAAResolveCanvasTexture"));
-			PassParameters->RenderTargets[0] = FRenderTargetBinding(
-				RenderTarget->GetRenderTargetTexture(GraphBuilder),
-				ResolveTexture,
-				ERenderTargetLoadAction::ELoad,
-				/*MipIndex*/0,
-				SliceIndex
-			);
-
-			GraphBuilder.AddPass(RDG_EVENT_NAME("MSAAResolveCanvas"), PassParameters, ERDGPassFlags::Raster, [](FRDGAsyncTask, FRHICommandList&) {});
-		}
-
-		GraphBuilder.Execute();
-		delete RenderCommandArray;
+		RenderBatch->Render_RenderThread(RHICmdList);
 	});
 }
 

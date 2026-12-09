@@ -97,17 +97,51 @@ private:
 	int16 SliceIndex;
 };
 
+/**
+ * The render commands of one canvas flush, recorded on the game thread. The resources the commands use are released
+ * on the render thread when the batch is destroyed.
+ */
+class FCanvasRenderBatch
+{
+public:
+	using RenderCommandFunction = TFunction<void(FCanvasRenderContext&)>;
+	using ReleaseCommandFunction = TFunction<void()>;
+
+	FCanvasRenderBatch() = default;
+	ENGINE_API ~FCanvasRenderBatch();
+
+	UE_NONCOPYABLE(FCanvasRenderBatch);
+
+	/** Renders the commands onto the canvas's render target. Render thread only. */
+	ENGINE_API void Render_RenderThread(FRHICommandListImmediate& RHICmdList) const;
+
+private:
+	friend class FCanvasRenderThreadScope;
+
+	/** Only render: a command never releases what it uses. */
+	TArray<RenderCommandFunction> RenderCommands;
+	TArray<ReleaseCommandFunction> ReleaseCommands;
+	const FRenderTarget* RenderTarget = nullptr;
+	FIntRect ViewRect;
+	FIntRect ScissorRect;
+	int16 SliceIndex = -1;
+	bool bScaledToRenderTarget = false;
+};
+
 class FCanvasRenderThreadScope
 {
-	using RenderCommandFunction = TFunction<void(FCanvasRenderContext&)>;
-	using RenderCommandFunctionArray = TArray<RenderCommandFunction>;
 public:
+	/** Enqueues a single render of the recorded commands when the scope ends. */
 	ENGINE_API FCanvasRenderThreadScope(const FCanvas& Canvas);
+
 	ENGINE_API ~FCanvasRenderThreadScope();
 
-	void EnqueueRenderCommand(RenderCommandFunction&& Lambda)
+	UE_NONCOPYABLE(FCanvasRenderThreadScope);
+
+	/** The command must not release anything it uses; release through DeferredDelete or DeferredRelease. */
+	void EnqueueRenderCommand(FCanvasRenderBatch::RenderCommandFunction&& Lambda)
 	{
-		RenderCommands->Add(MoveTemp(Lambda));
+		Batch->RenderCommands.Add(MoveTemp(Lambda));
 	}
 
 	template <typename ExecuteLambdaType>
@@ -115,22 +149,33 @@ public:
 	{
 		EnqueueRenderCommand(
 			[PassName, InLambda = Forward<ExecuteLambdaType&&>(Lambda)]
-		(FCanvasRenderContext& RenderContext) mutable
+		(FCanvasRenderContext& RenderContext)
 		{
-			RenderContext.AddPass(RDG_EVENT_NAME("%s", PassName), Forward<ExecuteLambdaType&&>(InLambda));
+			RenderContext.AddPass(RDG_EVENT_NAME("%s", PassName), InLambda);
 		});
 	}
 
+	/** Deletes Ptr on the render thread after the last render of the recorded commands. */
 	template <typename T>
 	void DeferredDelete(const T* Ptr)
 	{
-		EnqueueRenderCommand([Ptr](FCanvasRenderContext& RenderContext)
+		Batch->ReleaseCommands.Add([Ptr]()
 		{
-			RenderContext.DeferredDelete(Ptr);
+			delete Ptr;
+		});
+	}
+
+	/** Holds a reference to Ptr until after the last render of the recorded commands, then drops it on the render thread. */
+	template <typename T>
+	void DeferredRelease(TSharedPtr<T> Ptr)
+	{
+		Batch->ReleaseCommands.Add([Ptr = MoveTemp(Ptr)]() mutable
+		{
+			Ptr.Reset();
 		});
 	}
 
 private:
 	const FCanvas& Canvas;
-	RenderCommandFunctionArray* RenderCommands;
+	TUniquePtr<FCanvasRenderBatch> Batch;
 };

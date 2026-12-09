@@ -343,7 +343,7 @@ bool FCanvasTriangleRendererItem::Render_GameThread(const FCanvas* Canvas, FCanv
 	const bool bDeleteOnRender = Canvas->GetAllowedModes() & FCanvas::Allow_DeleteOnRender;
 
 	RenderScope.EnqueueRenderCommand(
-		[LocalData = Data, View, bIsHitTesting](FCanvasRenderContext& RenderContext) mutable
+		[LocalData = Data, View, bIsHitTesting](FCanvasRenderContext& RenderContext)
 	{
 		FMeshPassProcessorRenderState DrawRenderState;
 
@@ -351,11 +351,11 @@ bool FCanvasTriangleRendererItem::Render_GameThread(const FCanvas* Canvas, FCanv
 		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
 
 		LocalData->RenderTriangles(RenderContext, DrawRenderState, *View, bIsHitTesting);
-
-		RenderContext.DeferredRelease(MoveTemp(LocalData));
-		RenderContext.DeferredDelete(View->Family);
-		RenderContext.DeferredDelete(View);
 	});
+
+	RenderScope.DeferredRelease(Data);
+	RenderScope.DeferredDelete(View);
+	RenderScope.DeferredDelete(View->Family);
 
 	if (Canvas->GetAllowedModes() & FCanvas::Allow_DeleteOnRender)
 	{
