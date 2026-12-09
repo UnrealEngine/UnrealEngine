@@ -6,6 +6,8 @@
 #include "ContentBrowserMenuContexts.h"
 #include "Factories/MaterialFunctionInstanceFactory.h"
 #include "Materials/MaterialFunctionBuildData.h"
+#include "Materials/MaterialFunctionMaterialLayerBlendInstance.h"
+#include "Materials/MaterialFunctionMaterialLayerInstance.h"
 #include "ToolMenus.h"
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 #include "IAssetTools.h"

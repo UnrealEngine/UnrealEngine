@@ -11,6 +11,7 @@
 #include "IMaterialEditor.h"
 
 #include "Materials/Material.h"
+#include "Materials/MaterialExpression.h"
 #include "Materials/MaterialFunction.h"
 #include "Misc/Paths.h"
 

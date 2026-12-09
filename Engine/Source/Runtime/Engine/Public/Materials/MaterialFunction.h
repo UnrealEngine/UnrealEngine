@@ -7,32 +7,19 @@
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
 #include "Templates/Casts.h"
-#include "Engine/EngineTypes.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialTranslatorProfile.h"
 #include "StaticParameterSet.h"
 #include "MaterialDomain.h"
-#include "Materials/MaterialExpression.h"
 #include "MaterialFunction.generated.h"
 
+#define UE_API ENGINE_API
+
 class UMaterial;
+class UMaterialExpression;
+class UMaterialFunctionEditorOnlyData;
 class UTexture;
 struct FPropertyChangedEvent;
-class UMaterialExpression;
-
-UCLASS(MinimalAPI, Optional)
-class UMaterialFunctionEditorOnlyData : public UMaterialFunctionInterfaceEditorOnlyData
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
-	FMaterialExpressionCollection ExpressionCollection;
-
-	//~ Begin UObject Interface.
-	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	//~ End UObject Interface.
-};
 
 /**
  * A Material Function is a collection of material expressions that can be reused in different materials
@@ -43,10 +30,10 @@ class UMaterialFunction : public UMaterialFunctionInterface
 	GENERATED_UCLASS_BODY()
 
 #if WITH_EDITORONLY_DATA
-	virtual const UClass* GetEditorOnlyDataClass() const override { return UMaterialFunctionEditorOnlyData::StaticClass(); }
+	virtual const UClass* GetEditorOnlyDataClass() const override;
 
-	UMaterialFunctionEditorOnlyData* GetEditorOnlyData() { return CastChecked<UMaterialFunctionEditorOnlyData>(Super::GetEditorOnlyData()); }
-	const UMaterialFunctionEditorOnlyData* GetEditorOnlyData() const { return CastChecked<UMaterialFunctionEditorOnlyData>(Super::GetEditorOnlyData()); }
+	UE_API UMaterialFunctionEditorOnlyData* GetEditorOnlyData();
+	UE_API const UMaterialFunctionEditorOnlyData* GetEditorOnlyData() const;
 #endif // WITH_EDITORONLY_DATA
 
 	/** Legacy description retained for C++ and serialized asset compatibility. */
@@ -159,10 +146,10 @@ public:
 	 *
 	 * @return true if all dependent functions were visited, false if the Predicate did break iteration
 	 */
-	ENGINE_API virtual bool IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const override;
+	UE_API virtual bool IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const override;
 
 	/** Returns an array of the functions that this function is dependent on, directly or indirectly. */
-	ENGINE_API virtual void GetDependentFunctions(TArray<UMaterialFunctionInterface*>& DependentFunctions) const override;
+	UE_API virtual void GetDependentFunctions(TArray<UMaterialFunctionInterface*>& DependentFunctions) const override;
 
 	/** Returns If returns an empty string, use the default class name for the material function. Otherwise, the string will be the name shown when the function is exposed to users in the material graph as a node, or from the contextual menu when searching for nodes. */
 	virtual FString GetUserExposedCaption() const override { return UserExposedCaption; }
@@ -185,7 +172,7 @@ public:
 	virtual UMaterialFunctionInterface* GetBaseFunctionInterface() override { return this; }
 	virtual const UMaterialFunctionInterface* GetBaseFunctionInterface() const override { return this; }
 #if WITH_EDITORONLY_DATA
-	ENGINE_API virtual TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const override;
+	UE_API virtual TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const override;
 #endif // WITH_EDITORONLY_DATA
 	//~ End UMaterialFunctionInterface interface
 
@@ -205,6 +192,4 @@ private:
 #endif // WITH_EDITORONLY_DATA
 };
 
-/** Returns whether the given expression class is allowed. */
-UE_DEPRECATED(5.8, "Should call UMaterialExpression::IsAllowedIn on the Class' DefaultObject")
-extern ENGINE_API bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction);
+#undef UE_API

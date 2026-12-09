@@ -4,6 +4,8 @@
 
 
 #include "Material/AssetDefinition_MaterialFunction.h"
+#include "Materials/MaterialFunctionMaterialLayerBlendInstance.h"
+#include "Materials/MaterialFunctionMaterialLayerInstance.h"
 #include "AssetDefinition_MaterialFunctionInstance.generated.h"
 
 enum class EAssetCommandResult : uint8;

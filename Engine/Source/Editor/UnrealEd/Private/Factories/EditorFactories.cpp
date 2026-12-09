@@ -53,6 +53,8 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
+#include "Materials/MaterialFunctionMaterialLayerBlendInstance.h"
+#include "Materials/MaterialFunctionMaterialLayerInstance.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"

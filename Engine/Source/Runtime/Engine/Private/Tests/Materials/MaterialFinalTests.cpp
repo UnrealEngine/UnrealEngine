@@ -16,6 +16,7 @@
 #include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
+#include "Materials/MaterialFunctionMaterialLayerInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/DataValidation.h"
 #include "Misc/OutputDevice.h"

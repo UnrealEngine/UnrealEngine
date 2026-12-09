@@ -67,6 +67,8 @@
 #include "SMaterialLayersFunctionsTree.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
+#include "Materials/MaterialFunctionMaterialLayerBlendInstance.h"
+#include "Materials/MaterialFunctionMaterialLayerInstance.h"
 #include "Factories/MaterialFunctionMaterialLayerFactory.h"
 #include "Factories/MaterialFunctionMaterialLayerBlendFactory.h"
 #include "Curves/CurveLinearColorAtlas.h"

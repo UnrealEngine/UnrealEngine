@@ -2,10 +2,14 @@
 
 #pragma once
 
+#include "Materials/MaterialDefinitions.h"
+#include "Materials/MaterialExpression.h"
 #include "Materials/MaterialFunction.h"
 #include "Misc/Optional.h"
 
 #include "MaterialFunctionBuildData.generated.h"
+
+#define UE_API ENGINE_API
 
 class UMaterial;
 class UMaterialExpression;
@@ -35,15 +39,15 @@ struct FMaterialFunctionBuildData
 		return bPreviewShadingModelOverridden ? TOptional<EMaterialShadingModel>(PreviewShadingModel.GetValue()) : TOptional<EMaterialShadingModel>();
 	}
 
-	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
-	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
-	ENGINE_API FMaterialExpressionCollection& GetExpressionCollection();
-	ENGINE_API void AssignExpressionCollection(const FMaterialExpressionCollection& InCollection);
+	UE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
+	UE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
+	UE_API FMaterialExpressionCollection& GetExpressionCollection();
+	UE_API void AssignExpressionCollection(const FMaterialExpressionCollection& InCollection);
 
 #if WITH_EDITOR
-	ENGINE_API void UpdateDependentFunctionCandidates();
+	UE_API void UpdateDependentFunctionCandidates();
 
-	ENGINE_API bool SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
+	UE_API bool SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
 #endif // WITH_EDITOR
 
 	/** Used in the material editor, points to the function asset being edited, which this function is just a preview for. */
@@ -92,3 +96,5 @@ struct FMaterialFunctionBuildData
 };
 
 #endif // WITH_EDITORONLY_DATA
+
+#undef UE_API

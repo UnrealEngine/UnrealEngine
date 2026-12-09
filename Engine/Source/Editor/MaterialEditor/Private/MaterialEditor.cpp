@@ -39,6 +39,7 @@
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunctionBuildData.h"
+#include "Materials/MaterialFunctionEditorOnlyData.h"
 #include "Materials/MaterialFunctionInterfaceBuildData.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"

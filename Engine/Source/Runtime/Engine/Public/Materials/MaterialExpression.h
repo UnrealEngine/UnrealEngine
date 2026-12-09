@@ -848,4 +848,8 @@ UE_DEPRECATED(5.8, "Use the CanConnectMaterialValueTypes(EMaterialValueType, EMa
 extern UE_API bool CanConnectMaterialValueTypes(const uint32 InputType, const uint32 OutputType);
 extern UE_API bool CanConnectMaterialValueTypes(const EMaterialValueType InputType, const EMaterialValueType OutputType);
 
+/** Returns whether the given expression class is allowed. */
+UE_DEPRECATED(5.8, "Should call UMaterialExpression::IsAllowedIn on the Class' DefaultObject")
+extern UE_API bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction);
+
 #undef UE_API

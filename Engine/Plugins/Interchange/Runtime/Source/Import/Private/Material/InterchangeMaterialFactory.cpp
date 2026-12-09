@@ -50,6 +50,7 @@
 
 #if WITH_EDITORONLY_DATA
 #include "EditorFramework/AssetImportData.h"
+#include "Materials/MaterialFunctionEditorOnlyData.h"
 #include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterfaceBuildData.h"

@@ -46,6 +46,7 @@
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionEditorOnlyData.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "Materials/MaterialFunctionInstance.h"
@@ -12064,10 +12065,24 @@ UMaterialFunction::UMaterialFunction(const FObjectInitializer& ObjectInitializer
 #if WITH_EDITORONLY_DATA
 	LibraryCategoriesText.Add(LOCTEXT("Misc", "Misc"));
 #endif
-#if WITH_EDITORONLY_DATA
-	GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = nullptr;
-#endif
 }
+
+#if WITH_EDITORONLY_DATA
+const UClass* UMaterialFunction::GetEditorOnlyDataClass() const
+{
+	return UMaterialFunctionEditorOnlyData::StaticClass();
+}
+
+UMaterialFunctionEditorOnlyData* UMaterialFunction::GetEditorOnlyData()
+{
+	return CastChecked<UMaterialFunctionEditorOnlyData>(Super::GetEditorOnlyData());
+}
+
+const UMaterialFunctionEditorOnlyData* UMaterialFunction::GetEditorOnlyData() const
+{
+	return CastChecked<UMaterialFunctionEditorOnlyData>(Super::GetEditorOnlyData());
+}
+#endif // WITH_EDITORONLY_DATA
 
 void UMaterialFunction::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
@@ -12880,17 +12895,6 @@ bool UMaterialFunction::IterateDependentFunctions(TFunctionRef<bool(UMaterialFun
 		if(!MaterialFunctionExpression->IterateDependentFunctions(Predicate))
 		{
 			return false;
-		}
-	}
-#else
-	for (UMaterialExpression* CurrentExpression : FunctionExpressions)
-	{
-		if (UMaterialExpressionMaterialFunctionCall* MaterialFunctionExpression = Cast<UMaterialExpressionMaterialFunctionCall>(CurrentExpression))
-		{
-			if (!MaterialFunctionExpression->IterateDependentFunctions(Predicate))
-			{
-				return false;
-			}
 		}
 	}
 #endif

@@ -18,6 +18,7 @@
 #include "Engine/Texture2D.h"
 
 #include "Materials/Material.h"
+#include "Materials/MaterialExpression.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 

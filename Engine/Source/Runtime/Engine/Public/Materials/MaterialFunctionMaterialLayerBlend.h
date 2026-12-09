@@ -6,7 +6,6 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Materials/MaterialFunction.h"
-#include "Materials/MaterialFunctionInstance.h"
 #include "MaterialFunctionMaterialLayerBlend.generated.h"
 
 //Legacy nodes rely on these hard coded names, this is mainly for fixup code.
@@ -21,13 +20,4 @@ class UMaterialFunctionMaterialLayerBlend : public UMaterialFunction
 {
 	GENERATED_BODY()
 	virtual void PostLoad() override;
-};
-
-/**
-* Specialized Material Function Instance that instances a blend
-*/
-UCLASS(hidecategories = object, MinimalAPI)
-class UMaterialFunctionMaterialLayerBlendInstance : public UMaterialFunctionInstance
-{
-	GENERATED_BODY()
 };
