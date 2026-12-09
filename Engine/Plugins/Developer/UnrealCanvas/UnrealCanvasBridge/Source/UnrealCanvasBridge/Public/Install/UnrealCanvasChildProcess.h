@@ -8,6 +8,7 @@
 #include "CoreTypes.h"
 #include "Delegates/DelegateCombinations.h"
 #include "HAL/PlatformProcess.h"
+#include "Install/UnrealCanvasInstallChecklist.h"
 #include "Internationalization/Text.h"
 #include "Logging/LogMacros.h"
 
@@ -22,6 +23,7 @@ namespace UE::UnrealCanvasBridge
 {
 	DECLARE_DELEGATE_OneParam(FOnUnrealCanvasChildOutputLine, const FString&);
 	DECLARE_DELEGATE_TwoParams(FOnUnrealCanvasChildProgressLine, float /*Progress*/, const FString& /*Message*/);
+	DECLARE_DELEGATE_OneParam(FOnUnrealCanvasChildInstallEvent, const FUnrealCanvasInstallEvent&);
 
 	/** Bytes of child output retained for the failure card. */
 	inline constexpr int32 OutputTailLimit = 4096;
@@ -48,11 +50,29 @@ namespace UE::UnrealCanvasBridge
 	}
 
 	/**
+	 * Read one line of installer output as a plan or item event (contract C2), under either tag:
+	 *
+	 *   <tag> plan {"v":1,"items":[{"id":"...","ns":"...","key":"...","label":"...","bytes":123}]}
+	 *   <tag> item <id> start | bytes <done> <total> | done | skipped | failed <message to end of line>
+	 *
+	 * Shared by FUnrealCanvasChildProcess and FUnrealCanvasInstaller, the two drains, so they cannot
+	 * disagree on the format. Progress lines are left to TryGetProgressRemainder: this returns NotEvent
+	 * for them, and for every untagged line. A tagged line with an unknown verb, an unknown item event,
+	 * an id outside [A-Za-z0-9._-]+, a bad number or a plan it cannot read is logged at Verbose and
+	 * returned as Ignored. Unknown JSON fields are ignored.
+	 *
+	 * @param Line     One complete line, without its line ending.
+	 * @param OutEvent Written only when this returns Event.
+	 */
+	UNREALCANVASBRIDGE_API EUnrealCanvasInstallLineKind TryParseInstallEvent(const FString& Line, FUnrealCanvasInstallEvent& OutEvent);
+
+	/**
 	 * One hidden child process with its output piped back.
 	 *
 	 * Drains the pipe, parses the "<InstallProgressTag> progress <0..100> <message>"
-	 * protocol that the bootstrap script and install-assets.py both emit, and keeps
-	 * a bounded tail of everything else for the failure card.
+	 * protocol that the bootstrap script and install-assets.py both emit, folds the
+	 * plan and item events (TryParseInstallEvent) into a checklist, and keeps a
+	 * bounded tail of everything else for the failure card.
 	 *
 	 * Deliberately knows nothing about which script it is running, what its exit
 	 * codes mean, or that an install lock exists.
@@ -128,6 +148,9 @@ namespace UE::UnrealCanvasBridge
 		 *  a poll, which can stand for several. Same rules as OnOutputLine. */
 		FOnUnrealCanvasChildProgressLine& OnProgressLine() { return ProgressLineDelegate; }
 
+		/** Called for each plan or item event, after GetChecklist has applied it. Same rules as OnOutputLine. */
+		FOnUnrealCanvasChildInstallEvent& OnInstallEvent() { return InstallEventDelegate; }
+
 		/** 0..1 from the last progress line. Never rescaled for a multi-phase run. */
 		float GetProgress() const
 		{
@@ -137,6 +160,12 @@ namespace UE::UnrealCanvasBridge
 		FText GetProgressMessage() const
 		{
 			return ProgressMessage;
+		}
+
+		/** Per-item state from the runner's plan and item events. Empty when it sent no plan. */
+		const FUnrealCanvasInstallChecklist& GetChecklist() const
+		{
+			return Checklist;
 		}
 
 		/** Tail of the child's non-progress output, shown on the failure card. */
@@ -166,6 +195,9 @@ namespace UE::UnrealCanvasBridge
 		FString OutputTail;
 		FOnUnrealCanvasChildOutputLine OutputLineDelegate;
 		FOnUnrealCanvasChildProgressLine ProgressLineDelegate;
+		FOnUnrealCanvasChildInstallEvent InstallEventDelegate;
+
+		FUnrealCanvasInstallChecklist Checklist;
 
 		float Progress = 0.0f;
 		FText ProgressMessage;

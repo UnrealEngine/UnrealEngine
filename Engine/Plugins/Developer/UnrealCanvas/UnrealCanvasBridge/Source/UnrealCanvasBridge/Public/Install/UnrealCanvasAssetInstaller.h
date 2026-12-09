@@ -89,6 +89,11 @@ namespace UE::UnrealCanvasBridge
 		 *  the panel can still show what failed. Empty before any run. */
 		const TArray<FUnrealCanvasAssetDownloadItem>& GetDownloadItems() const { return DownloadItems; }
 
+		/** The runner's plan and per-item events for the current run, or the last one once it has
+		 *  finished. Empty when the runner sent no plan: install-assets.py in older server builds
+		 *  does not, and then GetDownloadItems is the only per-item view. */
+		const FUnrealCanvasInstallChecklist& GetChecklist() const { return Child.GetChecklist(); }
+
 		/** Poll the child process; call from the module tick. */
 		void Tick();
 

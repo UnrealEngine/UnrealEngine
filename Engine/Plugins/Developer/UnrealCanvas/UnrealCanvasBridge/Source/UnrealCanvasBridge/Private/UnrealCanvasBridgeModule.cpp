@@ -33,6 +33,7 @@
 #include "Install/UnrealCanvasInstaller.h"
 #include "Install/UnrealCanvasAssetInstaller.h"
 #include "Install/UnrealCanvasAssetPlan.h"
+#include "Install/UnrealCanvasChildEnvironment.h"
 #include "Install/UnrealCanvasRemoteCatalog.h"
 #include "WindowShare/UnrealCanvasWindowShare.h"
 #include "WindowShare/UnrealCanvasWindowShareTools.h"
@@ -1635,11 +1636,24 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 			*ExtensionCatalog, Version.Major, Version.Minor, Version.Patch);
 	}
 
+	// The editor's UI language and formatting locale, so the page starts in them. Environment only,
+	// never flags, and on every server version: one that predates them ignores them, where clap's
+	// strict parser would exit(2) on an unknown flag. UE has no per-child environment, so they are set
+	// on this process for the launch call alone and put back after it (FUnrealCanvasScopedChildEnvironment).
+	const TArray<TPair<FString, FString>> LanguageEnvironment = UE::UnrealCanvasBridge::MakeServerLanguageEnvironment();
+	for (const TPair<FString, FString>& Variable : LanguageEnvironment)
+	{
+		UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] Server environment: %ls=%ls", *Variable.Key, *Variable.Value);
+	}
+
 	// Paths and the catalog can hold anything a folder name or URL can, so each reaches the server
 	// as one argument, as written, whatever this platform's CreateProc would make of it.
 	uint32 ProcessId = 0;
-	ServerProcess = UE::UnrealCanvasBridge::Private::CreateProcWithArguments(
-		ServerExe, Args, &ProcessId, StdoutPipe.WriteHandle, StderrPipe.WriteHandle);
+	{
+		const UE::UnrealCanvasBridge::FUnrealCanvasScopedChildEnvironment ScopedEnvironment(LanguageEnvironment);
+		ServerProcess = UE::UnrealCanvasBridge::Private::CreateProcWithArguments(
+			ServerExe, Args, &ProcessId, StdoutPipe.WriteHandle, StderrPipe.WriteHandle);
+	}
 
 	if (ServerProcess.IsValid())
 	{

@@ -48,6 +48,25 @@ namespace UE::UnrealCanvas::ExternalNames
 	/** The progress tag install-assets.py still emits in server builds made before it took InstallProgressTag. Read, never written. */
 	inline constexpr const TCHAR* LegacyInstallProgressTag = TEXT("[MERLIN-INSTALL]");
 
+	/**
+	 * Verbs install-assets.py prints after either install tag, one event per line:
+	 * "<tag> plan <json>" once before any item starts, then "<tag> item <id> <event> [args]".
+	 * The item events are "start", "bytes <done> <total>", "done", "skipped" and "failed <message>".
+	 */
+	inline constexpr const TCHAR* InstallPlanVerb = TEXT("plan");
+	inline constexpr const TCHAR* InstallItemVerb = TEXT("item");
+	inline constexpr const TCHAR* InstallItemStartEvent = TEXT("start");
+	inline constexpr const TCHAR* InstallItemBytesEvent = TEXT("bytes");
+	inline constexpr const TCHAR* InstallItemDoneEvent = TEXT("done");
+	inline constexpr const TCHAR* InstallItemSkippedEvent = TEXT("skipped");
+	inline constexpr const TCHAR* InstallItemFailedEvent = TEXT("failed");
+
+	/** The plan's JSON schema version ("v") this plugin reads. It changes only on a breaking change. */
+	inline constexpr int32 InstallPlanVersion = 1;
+
+	/** String Table id and namespace of the installer's item labels. Keyed by manifest item id. */
+	inline constexpr const TCHAR* InstallerStringTableId = TEXT("UnrealCanvasInstaller");
+
 	/** Prefix of a structured event line on the server's stdout. Servers before 0.20.0 print another, which is why that is the MIN server version. */
 	inline constexpr const TCHAR* ServerEventSentinel = TEXT("[[UNREALCANVAS]] ");
 
@@ -61,6 +80,11 @@ namespace UE::UnrealCanvas::ExternalNames
 
 	/** Environment variables the server reads. */
 	inline constexpr const TCHAR* AIModelsRootEnvVar = TEXT("MERLIN_AIMODELS_ROOT");
+
+	/** The editor's UI language and its formatting locale, as UE culture names ("en", "zh-Hans", "pt-BR").
+	 *  Set on the server's environment only, never as flags, since older servers reject unknown flags. */
+	inline constexpr const TCHAR* LanguageEnvVar = TEXT("UNREALCANVAS_LANGUAGE");
+	inline constexpr const TCHAR* LocaleEnvVar = TEXT("UNREALCANVAS_LOCALE");
 
 	/** Telemetry field the server sends, and the attribute name analytics stores it under. */
 	inline constexpr const TCHAR* TelemetrySessionIdField = TEXT("merlinSessionId");

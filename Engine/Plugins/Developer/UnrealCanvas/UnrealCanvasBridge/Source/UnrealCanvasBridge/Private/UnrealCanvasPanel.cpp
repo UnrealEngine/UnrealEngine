@@ -48,6 +48,7 @@
 #include "Install/UnrealCanvasInstaller.h"
 #include "Install/UnrealCanvasInstallState.h"
 #include "Install/UnrealCanvasInstallDecision.h"
+#include "Install/SUnrealCanvasInstallChecklist.h"
 #include "SUnrealCanvasComponentsDialog.h"
 #include "Algo/AllOf.h"
 #include "Misc/App.h"
@@ -1276,6 +1277,20 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildInstallingWidget()
 					})
 				]
 			]
+
+			// Collapsed until the run sends a plan, so a bootstrap without one leaves this card as it was.
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.HAlign(HAlign_Center)
+			[
+				SNew(UE::UnrealCanvasBridge::SUnrealCanvasInstallChecklist)
+				.OnGetChecklist_Lambda([]() -> const UE::UnrealCanvasBridge::FUnrealCanvasInstallChecklist*
+				{
+					// Re-fetched rather than captured, like the lambdas above.
+					FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge");
+					return Module ? &Module->GetInstaller().GetChecklist() : nullptr;
+				})
+			]
 		];
 }
 
@@ -1460,6 +1475,13 @@ namespace
 		return Items.IsValidIndex(Index) ? &Items[Index] : nullptr;
 	}
 
+	/** The asset installer's checklist, re-fetched for the same reason as FindDownloadItem. */
+	const UE::UnrealCanvasBridge::FUnrealCanvasInstallChecklist* GetComponentsChecklist()
+	{
+		FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge");
+		return Module ? &Module->GetAssetInstaller().GetChecklist() : nullptr;
+	}
+
 	FText DescribeDownloadState(const UE::UnrealCanvasBridge::FUnrealCanvasAssetDownloadItem& Item)
 	{
 		using EState = UE::UnrealCanvasBridge::FUnrealCanvasAssetDownloadItem::EState;
@@ -1598,103 +1620,126 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildComponentsBanner()
 			return bOffered || IsDownloading() ? EVisibility::Visible : EVisibility::Collapsed;
 		})
 		[
-			SNew(SHorizontalBox)
+			SNew(SVerticalBox)
 
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			.VAlign(VAlign_Center)
-			.Padding(4.0f, 0.0f)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SNew(STextBlock)
-				.Text_Lambda([IsDownloading]()
-				{
-					if (!IsDownloading())
-					{
-						return LOCTEXT("UnrealCanvasComponentsMissing",
-							"Some of Unreal Canvas's optional components are not installed, so the nodes that need them may not run.");
-					}
-					FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge");
-					const FText Message = Module->GetAssetInstaller().GetProgressMessage();
-					if (Message.IsEmpty())
-					{
-						return LOCTEXT("UnrealCanvasComponentsStarting", "Starting the download of Unreal Canvas's optional components");
-					}
-					return FText::Format(LOCTEXT("UnrealCanvasComponentsDownloading", "{0}  ({1})"),
-						Message, FText::AsPercent(Module->GetAssetInstaller().GetProgress()));
-				})
-				.Font(FAppStyle::GetFontStyle("NormalFont"))
-				.AutoWrapText(true)
-			]
+				SNew(SHorizontalBox)
 
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(4.0f, 0.0f)
-			[
-				SNew(SBox)
-				.WidthOverride(240.0f)
-				.Visibility_Lambda([IsDownloading]()
-				{
-					return IsDownloading() ? EVisibility::Visible : EVisibility::Collapsed;
-				})
-				[
-					SNew(SProgressBar)
-					.Percent_Lambda([]()
-					{
-						FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge");
-						return Module ? Module->GetAssetInstaller().GetProgress() : 0.0f;
-					})
-				]
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(4.0f, 0.0f)
-			[
-				SNew(SComboButton)
-				.Visibility_Lambda([]()
-				{
-					return FindDownloadItem(0) ? EVisibility::Visible : EVisibility::Collapsed;
-				})
-				.ButtonContent()
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f)
 				[
 					SNew(STextBlock)
-					.Text(LOCTEXT("UnrealCanvasComponentsDetails", "Details"))
+					.Text_Lambda([IsDownloading]()
+					{
+						if (!IsDownloading())
+						{
+							return LOCTEXT("UnrealCanvasComponentsMissing",
+								"Some of Unreal Canvas's optional components are not installed, so the nodes that need them may not run.");
+						}
+						FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge");
+						const FText Message = Module->GetAssetInstaller().GetProgressMessage();
+						if (Message.IsEmpty())
+						{
+							return LOCTEXT("UnrealCanvasComponentsStarting", "Starting the download of Unreal Canvas's optional components");
+						}
+						return FText::Format(LOCTEXT("UnrealCanvasComponentsDownloading", "{0}  ({1})"),
+							Message, FText::AsPercent(Module->GetAssetInstaller().GetProgress()));
+					})
+					.Font(FAppStyle::GetFontStyle("NormalFont"))
+					.AutoWrapText(true)
 				]
-				.ToolTipText(LOCTEXT("UnrealCanvasComponentsDetailsTooltip", "Each component of the download, and how far along it is"))
-				.OnGetMenuContent_Static(&BuildDownloadList)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f)
+				[
+					SNew(SBox)
+					.WidthOverride(240.0f)
+					.Visibility_Lambda([IsDownloading]()
+					{
+						return IsDownloading() ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+					[
+						SNew(SProgressBar)
+						.Percent_Lambda([]()
+						{
+							FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge");
+							return Module ? Module->GetAssetInstaller().GetProgress() : 0.0f;
+						})
+					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f)
+				[
+					SNew(SComboButton)
+					.Visibility_Lambda([]()
+					{
+						// The checklist below lists the same downloads once the runner sends a plan, so the
+						// Details list is only offered without one (a runner that sends none).
+						const bool bChecklistShown = UE::UnrealCanvasBridge::SUnrealCanvasInstallChecklist::GetVisibilityFor(
+							GetComponentsChecklist()) == EVisibility::Visible;
+						return FindDownloadItem(0) && !bChecklistShown ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+					.ButtonContent()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("UnrealCanvasComponentsDetails", "Details"))
+					]
+					.ToolTipText(LOCTEXT("UnrealCanvasComponentsDetailsTooltip", "Each component of the download, and how far along it is"))
+					.OnGetMenuContent_Static(&BuildDownloadList)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f)
+				[
+					SNew(SButton)
+					.Visibility_Lambda([IsDownloading]()
+					{
+						return IsDownloading() ? EVisibility::Collapsed : EVisibility::Visible;
+					})
+					.Text(LOCTEXT("UnrealCanvasComponentsDownload", "Download"))
+					.ToolTipText(LOCTEXT("UnrealCanvasComponentsDownloadTooltip",
+						"See which optional components are missing and download them"))
+					.OnClicked(this, &SUnrealCanvasPanel::OnDownloadComponentsClicked)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f)
+				[
+					SNew(SButton)
+					.Visibility_Lambda([IsDownloading]()
+					{
+						return IsDownloading() ? EVisibility::Collapsed : EVisibility::Visible;
+					})
+					.Text(LOCTEXT("UnrealCanvasComponentsDismiss", "Dismiss"))
+					.ToolTipText(LOCTEXT("UnrealCanvasComponentsDismissTooltip", "Hide this until the Unreal Canvas panel is opened again"))
+					.OnClicked(this, &SUnrealCanvasPanel::OnDismissComponentsClicked)
+				]
 			]
 
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
+			// The download's items as the runner reports them. Collapsed until it sends a plan, so a
+			// runner without one leaves the banner as it was, with the Details list as its only item view.
+			// While this is shown, the Details button is hidden. Fill rather than Left, so the rows take the
+			// banner's width and their labels wrap in a narrow docked panel instead of clipping.
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.HAlign(HAlign_Fill)
 			.Padding(4.0f, 0.0f)
 			[
-				SNew(SButton)
-				.Visibility_Lambda([IsDownloading]()
-				{
-					return IsDownloading() ? EVisibility::Collapsed : EVisibility::Visible;
-				})
-				.Text(LOCTEXT("UnrealCanvasComponentsDownload", "Download"))
-				.ToolTipText(LOCTEXT("UnrealCanvasComponentsDownloadTooltip",
-					"See which optional components are missing and download them"))
-				.OnClicked(this, &SUnrealCanvasPanel::OnDownloadComponentsClicked)
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(4.0f, 0.0f)
-			[
-				SNew(SButton)
-				.Visibility_Lambda([IsDownloading]()
-				{
-					return IsDownloading() ? EVisibility::Collapsed : EVisibility::Visible;
-				})
-				.Text(LOCTEXT("UnrealCanvasComponentsDismiss", "Dismiss"))
-				.ToolTipText(LOCTEXT("UnrealCanvasComponentsDismissTooltip", "Hide this until the Unreal Canvas panel is opened again"))
-				.OnClicked(this, &SUnrealCanvasPanel::OnDismissComponentsClicked)
+				SNew(UE::UnrealCanvasBridge::SUnrealCanvasInstallChecklist)
+				.OnGetChecklist_Static(&GetComponentsChecklist)
 			]
 		];
 }

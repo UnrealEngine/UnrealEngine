@@ -83119,6 +83119,7 @@
     <File Name="Engine/Plugins/Developer/UnrealCanvas/UnrealCanvasBridge/Binaries/unrealcanvas-server-linux-x64.zip" Hash="217051d8f7185d986e2d5f3b70e9ee025b7236b1" />
     <File Name="Engine/Plugins/Developer/UnrealCanvas/UnrealCanvasBridge/Binaries/unrealcanvas-server-macos-arm64.zip" Hash="ae661281141a18af684e188e33227e81fa090d29" />
     <File Name="Engine/Plugins/Developer/UnrealCanvas/UnrealCanvasBridge/Binaries/unrealcanvas-server-windows-x64.zip" Hash="1934b883e611e90e119790cc99b37920b436cd59" />
+    <File Name="Engine/Plugins/Developer/UnrealCanvas/UnrealCanvasBridge/Content/Localization/UnrealCanvasInstaller.csv" Hash="74f2cf6091270f47b3169a2ecbca1b4b6d0daa00" />
     <File Name="Engine/Plugins/Developer/UnrealCanvas/UnrealCanvasBridge/Content/MRG/MPC_MrgNode.uasset" Hash="22093db5b64a2bb3e1acea093185fe384de1784d" />
     <File Name="Engine/Plugins/Developer/UnrealCanvas/UnrealCanvasBridge/Content/MRG/MrgNodePreset.uasset" Hash="72b619374d30bafbacdf48e7b78e6d17f92c3081" />
     <File Name="Engine/Plugins/Developer/UnrealCanvas/UnrealCanvasBridge/Content/MRG/PPM_MrgNodeDepth.uasset" Hash="0f9391eb53fb8747cd2d389fbcd8374c46473cad" />
@@ -169168,6 +169169,7 @@
     <Blob Hash="74efd4180f5c21853aec2cbc418eae4543ac0d43" Size="4873" PackHash="3d60068d7819e7daaa35048f78eb004a5729e40e" PackOffset="1590381" />
     <Blob Hash="74f22b1059109d70014aefeedec9ee1b92ef62af" Size="1855784" PackHash="ba6f37547d48c1fe87586ca7aed4e5a17409774f" PackOffset="8" />
     <Blob Hash="74f22cda2d99cc4ba5b500e0843a08b4ff22b91d" Size="4317" PackHash="8656a47f70563af6e77ff2c63f77d8fcf096845d" PackOffset="1663640" />
+    <Blob Hash="74f2cf6091270f47b3169a2ecbca1b4b6d0daa00" Size="337" PackHash="06b2c1d71c7d752d2afede30de479b5fe4a0cae2" PackOffset="8" />
     <Blob Hash="74f301b8f3359ea6cd6b6e90d9c3576d9517552a" Size="92464" PackHash="2d0b33d66a4f508e273997dcb5587559f4685f9f" PackOffset="951312" />
     <Blob Hash="74f33eacbde063beaa0db7477d7c25bbc4170b3c" Size="13900" PackHash="5a775aff97d7d79fbf08570e774bae3bfb2d45c3" PackOffset="238964" />
     <Blob Hash="74f344e55eaa933e7fccbdf08463ba72a2f282d0" Size="586544" PackHash="5f8c483a6963e79e8c611805a20253c14edeeca5" PackOffset="8" />
@@ -216395,6 +216397,7 @@
     <Pack Hash="06b06ec91c0bc064691e2b94c9c57db59b894d01" Size="1424" CompressedSize="693" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="06b1a598b967aa8b002280883b796204e611d8c5" Size="2097152" CompressedSize="666505" RemotePath="UnrealEngine-53128804" />
     <Pack Hash="06b1ece8687ddae3751a9e78575effa0f08af833" Size="3067160" CompressedSize="1128473" RemotePath="UnrealEngine-53566873" />
+    <Pack Hash="06b2c1d71c7d752d2afede30de479b5fe4a0cae2" Size="345" CompressedSize="178" RemotePath="UnrealEngine-61130490" />
     <Pack Hash="06b90f75f0b758a326e42463163c09775a3a11f9" Size="1493387" CompressedSize="227211" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="06baa3e6e0dcf65c5cecb79dc115d05ee4dc11d4" Size="1514606" CompressedSize="157780" RemotePath="UnrealEngine-53180902" />
     <Pack Hash="06bf87f70c0d403ae2d76ceea209ab042ccf5c6b" Size="2096412" CompressedSize="618345" RemotePath="UnrealEngine-32566973" />

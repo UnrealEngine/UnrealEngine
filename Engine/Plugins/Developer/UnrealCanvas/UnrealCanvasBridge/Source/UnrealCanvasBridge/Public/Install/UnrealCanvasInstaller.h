@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/IHttpRequest.h"
+#include "Install/UnrealCanvasInstallChecklist.h"
 #include "Install/UnrealCanvasReleaseManifest.h"
 #include "Install/UnrealCanvasRemoteCatalog.h"
 
@@ -103,6 +104,10 @@ namespace UE::UnrealCanvasBridge
 		float GetProgress() const { return Progress; }
 
 		FText GetProgressMessage() const { return ProgressMessage; }
+
+		/** Per-item state from the bootstrap's plan and item events (TryParseInstallEvent), kept after
+		 *  the run ends. Empty when it sent no plan, which every bootstrap so far does not. */
+		const FUnrealCanvasInstallChecklist& GetChecklist() const { return Checklist; }
 
 		/** Poll the child process; call from a Slate active timer or module tick. */
 		void Tick();
@@ -214,6 +219,7 @@ namespace UE::UnrealCanvasBridge
 
 		float Progress = 0.0f;
 		FText ProgressMessage;
+		FUnrealCanvasInstallChecklist Checklist;
 
 		FOnInstallFinished OnInstallFinishedDelegate;
 	};

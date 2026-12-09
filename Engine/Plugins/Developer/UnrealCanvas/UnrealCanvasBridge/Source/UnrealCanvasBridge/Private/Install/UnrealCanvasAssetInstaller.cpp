@@ -76,9 +76,10 @@ namespace UE::UnrealCanvasBridge
 			return false;
 		}
 
-		// A run that never starts has no items, rather than the last run's.
+		// A run that never starts has no items, rather than the last run's. That includes the checklist.
 		DownloadItems.Reset();
 		PendingIds.Reset();
+		Child.Reset();
 
 		const FUnrealCanvasAssetInvocation Invocation = BuildAssetInvocation(Manifest, SelectedIds, Params);
 		if (Invocation.bSkip)
@@ -119,7 +120,6 @@ namespace UE::UnrealCanvasBridge
 
 		EnsureChildCertificateEnvironment();
 
-		Child.Reset();
 		FailedIds.Reset();
 		Child.OnOutputLine().BindLambda([this](const FString& Line)
 		{
@@ -133,6 +133,21 @@ namespace UE::UnrealCanvasBridge
 				{
 					DownloadItems[Index].State = FUnrealCanvasAssetDownloadItem::EState::Failed;
 				}
+			}
+		});
+		Child.OnInstallEvent().BindLambda([this](const FUnrealCanvasInstallEvent& Event)
+		{
+			// The runner's own word that an item failed, so the partial-failure wording names it
+			// even when no "error: <id>:" line follows.
+			if (Event.Type != EUnrealCanvasInstallEventType::ItemFailed)
+			{
+				return;
+			}
+			const int32 Index = PendingIds.IndexOfByKey(Event.ItemId);
+			if (DownloadItems.IsValidIndex(Index))
+			{
+				FailedIds.AddUnique(Event.ItemId);
+				DownloadItems[Index].State = FUnrealCanvasAssetDownloadItem::EState::Failed;
 			}
 		});
 		Child.OnProgressLine().BindLambda([this](float RunProgress, const FString& Message)
