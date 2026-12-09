@@ -88,11 +88,12 @@ FInstanceSceneData LoadInstanceDataUBO(uint DrawInstanceId)
 	}
 #endif
 
-	// CustomDataCount | PayloadExtensionSize << 16 + PrimitiveSlotIndex + PrimitiveData.Flags + SkinningData
+	// CustomDataCount | PayloadExtensionSize << 16 | ViewIndex << 24 + PrimitiveSlotIndex + PrimitiveData.Flags + SkinningData
 	{
 		float4 Data = LoadInstanceDataElementUBO(DrawInstanceId, DataIdx+0);
 		const uint PackedCounts = asuint(Data.x);
-		InstanceData.PayloadExtensionSize = PackedCounts >> 16u;
+		InstanceData.PayloadExtensionSize = (PackedCounts >> 16u) & 0xFFu;
+		InstanceData.BatchedViewIndex = PackedCounts >> 24u;
 		InstanceData.PayloadExtensionOffset = InstanceData.PayloadExtensionSize > 0u ? DrawInstanceId * BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 + DataIdx + 1u : INVALID_INSTANCE_PAYLOAD_OFFSET;
 #if ENABLE_PER_INSTANCE_CUSTOM_DATA
 		InstanceData.CustomDataCount = PackedCounts & 0xFFFFu;
@@ -259,7 +260,7 @@ float LoadInstanceCustomDataElementUBO(uint DrawInstanceId, uint CustomDataIdx, 
 	const uint CustomDataCount = PackedCounts & 0xFFFFu;
 	const uint Float4Index = (CustomDataIdx >> 2u);
 	// base where instance custom data starts
-	CustomDataFloat4Offset += 1u + (PackedCounts >> 16u);
+	CustomDataFloat4Offset += 1u + ((PackedCounts >> 16u) & 0xFFu);
 	if (CustomDataIdx < CustomDataCount)
 	{
 		const float4 Float4Packed = LoadInstanceDataElementUBO(DrawInstanceId, Float4Index + CustomDataFloat4Offset);

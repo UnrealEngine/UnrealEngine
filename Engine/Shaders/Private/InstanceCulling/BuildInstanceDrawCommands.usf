@@ -107,6 +107,7 @@ void WriteInstance(uint InstanceOffset, uint InstanceId, FInstanceSceneData Inst
 	checkSlow(InstanceId < GetSceneData().MaxAllocatedInstanceId);
 
 #if PLATFORM_USES_PRIMITIVE_UBO
+	InstanceData.BatchedViewIndex = ViewIdIndex;
 	WriteInstanceDataUBO(BatchedInstanceDataOut, InstanceOffset, InstanceId, InstanceData);
 #else
 	uint PackedId = PackInstanceCullingOutput(InstanceId, ViewIdIndex, CullingFlags);

@@ -1711,8 +1711,10 @@ void FInstanceCullingContext::SetupDrawCommands(
 	const int32 NumViews = ViewIds.Num();
 	const bool bAlwaysUseIndirectDraws = (SingleInstanceProcessingMode != EBatchProcessingMode::UnCulled);
 	const bool bOrderPreservationEnabled = IsInstanceOrderPreservationEnabled();
-	// On UBO platforms, the maximum UBO size limits how many primitives and instances can be batched together
-	const uint32 MaxInstanceBatchSize = bUsesUniformBufferView ? (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / BATCHED_INSTANCE_DATA_STRIDE) : MAX_uint32;
+	// On UBO platforms, the maximum UBO size limits how many primitives and instances can be batched together. Each instance takes one record per view
+	const uint32 NumRecordsPerInstance = FMath::Max<uint32>(NumViews, 1u);
+	const uint32 MaxInstanceBatchSize = bUsesUniformBufferView ? (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / (BATCHED_INSTANCE_DATA_STRIDE * NumRecordsPerInstance)) : MAX_uint32;
+	const uint32 InstanceBatchDataStride = bUsesUniformBufferView ? (MaxInstanceBatchSize * NumRecordsPerInstance * BATCHED_INSTANCE_DATA_STRIDE) : 0u;
 	const uint32 MaxCompactedDrawCommands = bUsesUniformBufferView ? FMath::Min(MaxInstanceBatchSize, GMaxPrimitiveSlotsInDraw) : MAX_uint32;
 	
 	// Used to detect when we change between direct and indirect draws and break auto instancing there. This is a workaround for the fact that we need an indirect draw to support GPU culling and when MDCs are identical they could batch together otherwise.
@@ -1784,7 +1786,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 			// kept 1:1 with the retained (not compacted) mesh draw commands, implicitly clears num instances
 			FMeshDrawCommandInfo& RESTRICT DrawCmd = MeshDrawCommandInfos.AddZeroed_GetRef();
 			DrawCmd.NumBatches = 1;
-			DrawCmd.BatchDataStride = PLATFORM_MAX_UNIFORM_BUFFER_RANGE;
+			DrawCmd.BatchDataStride = InstanceBatchDataStride;
 
 			// TODO: redundantly create an indirect arg slot for every draw command (even thoug those that don't support GPU-scene don't need one)
 			//       the unsupported ones are skipped in FMeshDrawCommand::SubmitDrawBegin/End.

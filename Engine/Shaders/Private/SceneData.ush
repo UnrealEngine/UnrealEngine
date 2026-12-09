@@ -261,6 +261,8 @@ struct FInstanceSceneData
 	uint BatchedPrimitiveSlotIndex;
 	// Stored in instance record in UBO case, to avoid loading primitive data just for its flags
 	uint PrimitiveFlags; 
+	// Index of the pass view the instance record was written for
+	uint BatchedViewIndex;
 #endif
 
 #if USE_EDITOR_SHADERS
@@ -1311,7 +1313,7 @@ FSceneDataIntermediates GetSceneDataIntermediatesUBO(uint DrawInstanceId)
 	Intermediates.InstanceData.ValidInstance = true;
 	Intermediates.InstanceData.PrimitiveId = DrawInstanceId;
 	Intermediates.CullingFlags = INSTANCE_CULLING_FLAGS_DEFAULT;
-	Intermediates.ViewIndex = 0U;
+	Intermediates.ViewIndex = Intermediates.InstanceData.BatchedViewIndex;
 	Intermediates.PrimitiveId = DrawInstanceId;
 	Intermediates.InstanceId = 0U;
 	return Intermediates;

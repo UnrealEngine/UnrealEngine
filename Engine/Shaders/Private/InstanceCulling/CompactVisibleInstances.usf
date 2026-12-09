@@ -93,14 +93,15 @@ void CalculateCompactBlockInstanceOffsetsCS(uint3 GroupId : SV_GroupID, uint Gro
 #if PLATFORM_USES_PRIMITIVE_UBO
 		if (DrawCommandData.NumInstances > 0)
 		{
-			// Mobile UBO path: instance capacity of one draw batch
+			// Mobile UBO path: instance capacity of one draw batch, each instance takes one record per view
 			// A draw command has one indirect arg per draw batch, allocated consecutively
-			const uint MAX_INSTANCES_PER_BATCH = (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / BATCHED_INSTANCE_DATA_STRIDE);
+			const uint MAX_INSTANCES_PER_BATCH = (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / BATCHED_INSTANCE_DATA_STRIDE) / DrawCommandData.NumViews;
+			const uint MAX_RECORDS_PER_BATCH = MAX_INSTANCES_PER_BATCH * DrawCommandData.NumViews;
 			const uint NumInstanceBatches = ((DrawCommandData.NumInstances - 1U) / MAX_INSTANCES_PER_BATCH) + 1U;
 			uint RemainingInstances = CurInstanceOffset;
 			for (uint BatchIndex = 0; BatchIndex < NumInstanceBatches; ++BatchIndex)
 			{
-				const uint BatchInstanceCount = min(RemainingInstances, MAX_INSTANCES_PER_BATCH);
+				const uint BatchInstanceCount = min(RemainingInstances, MAX_RECORDS_PER_BATCH);
 				DrawIndirectArgsBufferOut[(DrawCommandData.IndirectArgIndex + BatchIndex) * INDIRECT_ARGS_NUM_WORDS + 1] = BatchInstanceCount;
 				RemainingInstances -= BatchInstanceCount;
 			}
@@ -192,6 +193,7 @@ void CompactVisibleInstances(uint3 GroupId : SV_GroupID, uint GroupThreadIndex :
 			// UBO order-preserving draws are never auto-instanced with identical draws (enforced in SetupDrawCommands), so the draw-relative primitive slot is always 0.
 			InstanceData.BatchedPrimitiveSlotIndex = 0;
 			InstanceData.PrimitiveFlags = PrimitiveData.Flags;
+			InstanceData.BatchedViewIndex = ViewIdIndex;
 
 			const uint DestElementOffset = DrawCommandData.DestInstanceIdOffset + (BlockDestSlotOffset + BlockDestInstanceIndex) * BATCHED_INSTANCE_DATA_STRIDE_FLOAT4;
 			WriteInstanceDataUBO(BatchedInstanceDataOut, DestElementOffset, UnpackedInstanceId, InstanceData);

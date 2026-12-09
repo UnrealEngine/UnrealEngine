@@ -161,10 +161,10 @@ void WriteInstanceDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint I
 		PayloadExtensionSize = InstanceData.PayloadExtensionSize;
 	}
 
-	// CustomDataCount | PayloadExtensionSize << 16 + PrimitiveSlotIndex + PrimitiveData.Flags + SkinningData
+	// CustomDataCount | PayloadExtensionSize << 16 | ViewIndex << 24 + PrimitiveSlotIndex + PrimitiveData.Flags + SkinningData
 	{
 		CustomDataCount = min(CustomDataCount, (NumFreeFloat4s - PayloadExtensionSize) * 4u);
-		const uint PackedCounts = CustomDataCount | (PayloadExtensionSize << 16u);
+		const uint PackedCounts = CustomDataCount | (PayloadExtensionSize << 16u) | (InstanceData.BatchedViewIndex << 24u);
 		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(asfloat(PackedCounts), asfloat(InstanceData.BatchedPrimitiveSlotIndex), asfloat(InstanceData.PrimitiveFlags), SkinningDataValue));
 		DataIdx += 1u;
 	}
