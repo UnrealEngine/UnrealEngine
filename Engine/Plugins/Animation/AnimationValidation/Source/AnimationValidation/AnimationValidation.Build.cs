@@ -48,7 +48,16 @@ public class AnimationValidation : ModuleRules
 			ExternalDependencies.Add(CatalogueFile.FullName);
 		}
 
-		Action<ILogger, DirectoryReference> GenerateCatalogues = (Logger, OutputDirectory) => AnimationValidationCatalogueGenerator.Generate(Logger, OutputDirectory, CatalogueDirectory, "ANIMATIONVALIDATION_API");
+		// An installed engine ships the generated catalogues but not Docs/Catalogue, so it keeps them as they are: generating
+		// there would empty them. The entry stays registered, as it puts the generated directory on the include path
+		bool bGenerate = !Target.bIsEngineInstalled;
+		Action<ILogger, DirectoryReference> GenerateCatalogues = (Logger, OutputDirectory) =>
+		{
+			if (bGenerate)
+			{
+				AnimationValidationCatalogueGenerator.Generate(Logger, OutputDirectory, CatalogueDirectory, "ANIMATIONVALIDATION_API");
+			}
+		};
 		GenerateHeaderFuncs.Add(("Catalogue", GenerateCatalogues));
 	}
 }
