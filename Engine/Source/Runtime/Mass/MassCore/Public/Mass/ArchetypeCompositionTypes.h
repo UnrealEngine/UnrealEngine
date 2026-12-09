@@ -635,7 +635,7 @@ struct FMassArchetypeSharedFragmentValues
 		{
 			UE::TUniqueLock WriteLock{ HashLock };
 			// another thread may have published the hash between the shared lock's release and this lock's acquisition
-			if (HashCache == UINT32_MAX)
+			if (HashCache == UINT32_MAX) //-V547
 			{
 				// an unsorted instance is reported, and still gets the hash Sort() would produce rather than one value shared by every unsorted set
 				if (testableEnsureMsgf(bSorted, "%hs: hashing an unsorted value set, Sort() has to be called first", __FUNCTION__))
