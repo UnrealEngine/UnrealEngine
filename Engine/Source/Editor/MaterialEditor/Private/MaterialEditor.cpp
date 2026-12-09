@@ -922,7 +922,7 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 		MaterialFunction->GetPartial<FMaterialFunctionBuildData>().MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph;
 		MaterialFunction->GetPartial<FMaterialFunctionBuildData>().EditorMaterial = Material;
 
-		Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(MaterialFunction->GetExpressionCollection());
+		Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(MaterialFunction->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection());
 		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = Material->GetPartial<FMaterialBuildData>().GetExpressions();
 
 		// Ensure there are no null entries
@@ -3091,7 +3091,7 @@ bool FMaterialEditor::UpdateOriginalMaterial(bool bShowDialogs)
 	if (MaterialFunction)
 	{
 		// Copy the expressions back from the preview material
-		MaterialFunction->AssignExpressionCollection(Material->GetPartial<FMaterialBuildData>().GetExpressionCollection());
+		MaterialFunction->GetPartial<FMaterialFunctionBuildData>().AssignExpressionCollection(Material->GetPartial<FMaterialBuildData>().GetExpressionCollection());
 		TObjectPtr<UMaterialFunction>& ParentFunction = MaterialFunction->GetPartial<FMaterialFunctionBuildData>().ParentFunction;
 
 		// Preserve the thumbnail info
@@ -3136,7 +3136,7 @@ bool FMaterialEditor::UpdateOriginalMaterial(bool bShowDialogs)
 				CurrentExpression->Function = ParentFunction;
 			}	
 		}
-		for (UMaterialExpressionComment* CurrentExpression : ParentFunction->GetEditorComments())
+		for (UMaterialExpressionComment* CurrentExpression : ParentFunction->GetPartial<FMaterialFunctionBuildData>().GetEditorComments())
 		{
 			ensureMsgf(CurrentExpression, TEXT("Invalid comment whilst saving material function."));
 
@@ -9479,7 +9479,7 @@ void FMaterialEditor::RefreshGraphFromOriginal()
 		// Function-mode wiring: throwaway Material shadows the function's expression collection (see InitMaterialEditor).
 		NewPreview->GetPartial<FMaterialFunctionBuildData>().MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph;
 		NewPreview->GetPartial<FMaterialFunctionBuildData>().EditorMaterial = Material;
-		Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(NewPreview->GetExpressionCollection());
+		Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(NewPreview->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection());
 
 		Material->GetPartial<FMaterialBuildData>().MaterialGraph->MaterialFunction = NewPreview;
 		MaterialFunction = NewPreview;

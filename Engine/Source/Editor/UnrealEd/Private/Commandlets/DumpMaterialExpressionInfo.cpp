@@ -2,6 +2,7 @@
 
 #include "Commandlets/DumpMaterialExpressionInfo.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Modules/ModuleManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
@@ -434,7 +435,7 @@ int32 UDumpMaterialExpressionInfoCommandlet::Main(const FString& Params)
 		}
 		else if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(AssetData.GetAsset()))
 		{
-			Expressions = &MaterialFunction->GetExpressionCollection();
+			Expressions = &MaterialFunction->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection();
 		}
 		check(Expressions);
 

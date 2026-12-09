@@ -11,6 +11,7 @@
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialTranslatorProfile.h"
 #include "MIR/MIRModule.h"
 #include "RHIShaderPlatform.h"
@@ -42,7 +43,7 @@ namespace UE::MaterialTranslationTests
 	ExpressionType* AddExpression(UMaterialFunction& Function)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&Function);
-		Function.GetExpressionCollection().AddExpression(Expression);
+		Function.GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Function = &Function;
 		return Expression;
 	}

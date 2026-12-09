@@ -470,7 +470,7 @@ namespace MaterialEditingLibraryImpl
 		}
 		if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(MaterialOrFunction))
 		{
-			return &MaterialFunction->GetExpressionCollection();
+			return &MaterialFunction->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection();
 		}
 		return nullptr;
 	}
@@ -943,7 +943,7 @@ UMaterialExpression* UMaterialEditingLibrary::DuplicateMaterialExpression(UMater
 
 		if (MaterialFunction && !Material)
 		{
-			MaterialFunction->GetExpressionCollection().AddExpression(NewExpression);
+			MaterialFunction->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(NewExpression);
 		}
 
 		// Create a GUID for the node
@@ -993,7 +993,7 @@ UMaterialExpression* UMaterialEditingLibrary::CreateMaterialExpressionEx(UMateri
 
 		if (MaterialFunction && !Material)
 		{
-			MaterialFunction->GetExpressionCollection().AddExpression(NewExpression);
+			MaterialFunction->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(NewExpression);
 		}
 
 		NewExpression->MaterialExpressionEditorX = NodePosX;
@@ -1730,7 +1730,7 @@ void UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(UMaterialFuncti
 		// Break any links to this expression
 		BreakLinksToExpression(MaterialFunction->GetExpressions(), Expression);
 
-		MaterialFunction->GetExpressionCollection().RemoveExpression(Expression);
+		MaterialFunction->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().RemoveExpression(Expression);
 
 		Expression->MarkAsGarbage();
 

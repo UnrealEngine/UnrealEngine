@@ -167,17 +167,12 @@ public:
 	/** Returns If returns an empty string, use the default class name for the material function. Otherwise, the string will be the name shown when the function is exposed to users in the material graph as a node, or from the contextual menu when searching for nodes. */
 	virtual FString GetUserExposedCaption() const override { return UserExposedCaption; }
 
-	/** Retrieves an array of all custom output expressions in a Material Function */
-	void GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCustomOutput*>& OutCustomOutputs) const;
-
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	virtual UMaterialInterface* GetPreviewMaterial() override;
 
 	virtual void UpdateInputOutputTypes() override;
-
-	virtual void UpdateDependentFunctionCandidates();
 
 	/**
 	 * Checks whether a Material Function is arranged in the old style, with inputs flowing from right to left
@@ -191,27 +186,11 @@ public:
 	virtual const UMaterialFunctionInterface* GetBaseFunctionInterface() const override { return this; }
 #if WITH_EDITORONLY_DATA
 	ENGINE_API virtual TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const override;
-	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
-
-	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
-	ENGINE_API FMaterialExpressionCollection& GetExpressionCollection();
-	ENGINE_API void AssignExpressionCollection(const FMaterialExpressionCollection& InCollection);
 #endif // WITH_EDITORONLY_DATA
 	//~ End UMaterialFunctionInterface interface
 
 
 #if WITH_EDITOR
-	ENGINE_API bool SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
-	ENGINE_API bool SetVectorParameterValueEditorOnly(FName ParameterName, FLinearColor InValue);
-	ENGINE_API bool SetScalarParameterValueEditorOnly(FName ParameterName, float InValue);
-	ENGINE_API bool SetTextureParameterValueEditorOnly(FName ParameterName, class UTexture* InValue);
-	ENGINE_API bool SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, class URuntimeVirtualTexture* InValue);
-	ENGINE_API bool SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, class USparseVolumeTexture* InValue);
-	ENGINE_API bool SetToonProfileParameterValueEditorOnly(FName ParameterName, class UToonProfile* InValue);
-	ENGINE_API bool SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage);
-	ENGINE_API bool SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid);
-	ENGINE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);
-
 	virtual bool GetReentrantFlag() const override { return bReentrantFlag; }
 	virtual void SetReentrantFlag(bool bIsReentrant) override { bReentrantFlag = bIsReentrant; }
 

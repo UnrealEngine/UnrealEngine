@@ -513,7 +513,7 @@ void UMaterialEditorPreviewParameters::ApplySourceFunctionChanges()
 					FMaterialParameterMetadata EditorValue;
 					if (Parameter->GetValue(EditorValue))
 					{
-						OriginalFunction->SetParameterValueEditorOnly(Parameter->ParameterInfo.Name, EditorValue);
+						OriginalFunction->GetPartial<FMaterialFunctionBuildData>().SetParameterValueEditorOnly(Parameter->ParameterInfo.Name, EditorValue);
 					}
 				}
 			}

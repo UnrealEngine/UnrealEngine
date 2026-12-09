@@ -2,6 +2,7 @@
 
 #include "MaterialInstanceEditor.h"
 
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Widgets/Text/STextBlock.h"
@@ -350,7 +351,7 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 	}
 	if (UMaterialFunction* BaseFunction = Cast<UMaterialFunction>(BaseFunctionInterface))
 	{
-		FunctionMaterialProxy->GetPartial<FMaterialBuildData>().AssignExpressionCollection(BaseFunction->GetExpressionCollection());
+		FunctionMaterialProxy->GetPartial<FMaterialBuildData>().AssignExpressionCollection(BaseFunction->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection());
 	}
 
 	// Set expressions to be used with preview material

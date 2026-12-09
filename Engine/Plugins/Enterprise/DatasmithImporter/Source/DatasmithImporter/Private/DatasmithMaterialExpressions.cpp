@@ -9,6 +9,7 @@
 #include "DatasmithScene.h"
 #include "DatasmithTypes.h"
 #include "IDatasmithSceneElements.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "ObjectTemplates/DatasmithMaterialInstanceTemplate.h"
 
 #include "Utility/DatasmithImporterUtils.h"
@@ -381,7 +382,7 @@ bool FDatasmithMaterialExpressions::MatOrFuncDelExpression(UObject* Object, UMat
 	else if (Object->IsA< UMaterialFunction >())
 	{
 		UMaterialFunction* Func = (UMaterialFunction*)Object;
-		Func->GetExpressionCollection().RemoveExpression(ToBeConnected);
+		Func->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().RemoveExpression(ToBeConnected);
 		return true;
 	}
 	return false;
@@ -2631,13 +2632,13 @@ UMaterialFunction* FDatasmithMaterialExpressions::CreateDatasmithMaterialFunc(UP
 	Attrib->EmissiveColor.Expression = nullptr;
 	Attrib->Opacity.Expression = nullptr;
 	Attrib->OpacityMask.Expression = nullptr;
-	UnrealMaterialFunc->GetExpressionCollection().Empty();
+	UnrealMaterialFunc->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().Empty();
 
 	CreateDatasmithMaterialHelper(Package, ShaderElement, AssetsContext, UnrealMaterialFunc);
 
 	UMaterialEditingLibrary::LayoutMaterialFunctionExpressions( UnrealMaterialFunc );
 
-	UnrealMaterialFunc->UpdateDependentFunctionCandidates();
+	UnrealMaterialFunc->GetPartial<FMaterialFunctionBuildData>().UpdateDependentFunctionCandidates();
 
 	return UnrealMaterialFunc;
 }
@@ -3182,7 +3183,7 @@ UMaterialFunction* FDatasmithMaterialExpressions::CreateUEPbrMaterialFunction(UP
 
 	UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(UnrealMaterialFunc);
 
-	UnrealMaterialFunc->UpdateDependentFunctionCandidates();
+	UnrealMaterialFunc->GetPartial<FMaterialFunctionBuildData>().UpdateDependentFunctionCandidates();
 
 	return UnrealMaterialFunc;
 }

@@ -35,6 +35,17 @@ struct FMaterialFunctionBuildData
 		return bPreviewShadingModelOverridden ? TOptional<EMaterialShadingModel>(PreviewShadingModel.GetValue()) : TOptional<EMaterialShadingModel>();
 	}
 
+	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
+	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
+	ENGINE_API FMaterialExpressionCollection& GetExpressionCollection();
+	ENGINE_API void AssignExpressionCollection(const FMaterialExpressionCollection& InCollection);
+
+#if WITH_EDITOR
+	ENGINE_API void UpdateDependentFunctionCandidates();
+
+	ENGINE_API bool SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
+#endif // WITH_EDITOR
+
 	/** Used in the material editor, points to the function asset being edited, which this function is just a preview for. */
 	UPROPERTY(transient)
 	TObjectPtr<UMaterialFunction> ParentFunction;

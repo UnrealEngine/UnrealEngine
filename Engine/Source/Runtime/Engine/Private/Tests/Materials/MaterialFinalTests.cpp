@@ -13,6 +13,7 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -42,7 +43,7 @@ namespace MaterialFinalTests
 	ExpressionType* AddFunctionExpression(UMaterialFunction& InOutFunction)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&InOutFunction);
-		InOutFunction.GetExpressionCollection().AddExpression(Expression);
+		InOutFunction.GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Function = &InOutFunction;
 		return Expression;
 	}

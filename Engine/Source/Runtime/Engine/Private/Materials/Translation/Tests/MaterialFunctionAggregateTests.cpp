@@ -20,6 +20,7 @@
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "RHIShaderPlatform.h"
 #include "StaticParameterSet.h"
 #include "UObject/Package.h"
@@ -59,7 +60,7 @@ namespace MaterialFunctionAggregateTests
 	static ExpressionType* AddFunctionExpression(UMaterialFunction& InOutFunction)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&InOutFunction);
-		InOutFunction.GetExpressionCollection().AddExpression(Expression);
+		InOutFunction.GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Function = &InOutFunction;
 		return Expression;
 	}

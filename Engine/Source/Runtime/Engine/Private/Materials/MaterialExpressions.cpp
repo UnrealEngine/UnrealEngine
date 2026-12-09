@@ -12090,7 +12090,7 @@ UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 		PreviewMaterial = NewObject<UMaterial>(this, NAME_None, RF_Transient | RF_Public);
 		PreviewMaterial->bIsPreviewMaterial = true;
 
-		PreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(GetExpressionCollection());
+		PreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(BuildData.GetExpressionCollection());
 		//Update cached expression data to ensure function calls are populated for resolving the preview
 		PreviewMaterial->UpdateCachedExpressionData();
 
@@ -12148,11 +12148,10 @@ void UMaterialFunction::UpdateInputOutputTypes()
 }
 
 #if WITH_EDITOR
-void UMaterialFunction::UpdateDependentFunctionCandidates()
+void FMaterialFunctionBuildData::UpdateDependentFunctionCandidates()
 {
-	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>>& DependentFunctionExpressionCandidates = GetPartial<FMaterialFunctionBuildData>().DependentFunctionExpressionCandidates;
 	DependentFunctionExpressionCandidates.Reset();
-	for (UMaterialExpression* CurrentExpression : GetExpressions())
+	for (UMaterialExpression* CurrentExpression : GetOwner().GetExpressions())
 	{
 		if (UMaterialExpressionMaterialFunctionCall* MaterialFunctionExpression = Cast<UMaterialExpressionMaterialFunctionCall>(CurrentExpression))
 		{
@@ -12178,7 +12177,7 @@ void UMaterialFunction::ForceRecompileForRendering(FMaterialUpdateContext& Updat
 {
 #if WITH_EDITORONLY_DATA
 	UpdateInputOutputTypes();
-	UpdateDependentFunctionCandidates();
+	GetPartial<FMaterialFunctionBuildData>().UpdateDependentFunctionCandidates();
 #endif
 
 	Super::ForceRecompileForRendering(UpdateContext, InPreviewMaterial);
@@ -12239,21 +12238,6 @@ void UMaterialFunction::Serialize(FArchive& Ar)
 	}
 #endif // #if WITH_EDITOR
 }
-
-#if WITH_EDITORONLY_DATA
-void UMaterialFunction::GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCustomOutput*>& OutCustomOutputs) const
-{
-	for (UMaterialExpression* Expression : GetExpressions())
-	{
-		UMaterialExpressionCustomOutput* CustomOutput = Cast<UMaterialExpressionCustomOutput>(Expression);
-		if (CustomOutput)
-		{
-			OutCustomOutputs.Add(CustomOutput);
-		}
-	}
-}
-
-#endif //WITH_EDITORONLY_DATA
 
 void UMaterialFunction::PostDuplicate(bool bDuplicateForPIE)
 {
@@ -12324,7 +12308,7 @@ void UMaterialFunction::PostLoad()
 	{
 		UpdateInputOutputTypes();
 	}
-	UpdateDependentFunctionCandidates();
+	BuildData.UpdateDependentFunctionCandidates();
 
 	BuildData.bAllExpressionsLoadedCorrectly = true;
 
@@ -12457,24 +12441,24 @@ TConstArrayView<TObjectPtr<UMaterialExpression>> UMaterialFunction::GetExpressio
 	return GetEditorOnlyData()->ExpressionCollection.Expressions;
 }
 
-TConstArrayView<TObjectPtr<UMaterialExpressionComment>> UMaterialFunction::GetEditorComments() const
+TConstArrayView<TObjectPtr<UMaterialExpressionComment>> FMaterialFunctionBuildData::GetEditorComments() const
 {
-	return GetEditorOnlyData()->ExpressionCollection.EditorComments;
+	return GetOwner().GetEditorOnlyData()->ExpressionCollection.EditorComments;
 }
 
-const FMaterialExpressionCollection& UMaterialFunction::GetExpressionCollection() const
+const FMaterialExpressionCollection& FMaterialFunctionBuildData::GetExpressionCollection() const
 {
-	return GetEditorOnlyData()->ExpressionCollection;
+	return GetOwner().GetEditorOnlyData()->ExpressionCollection;
 }
 
-FMaterialExpressionCollection& UMaterialFunction::GetExpressionCollection()
+FMaterialExpressionCollection& FMaterialFunctionBuildData::GetExpressionCollection()
 {
-	return GetEditorOnlyData()->ExpressionCollection;
+	return GetOwner().GetEditorOnlyData()->ExpressionCollection;
 }
 
-void UMaterialFunction::AssignExpressionCollection(const FMaterialExpressionCollection& InCollection)
+void FMaterialFunctionBuildData::AssignExpressionCollection(const FMaterialExpressionCollection& InCollection)
 {
-	GetEditorOnlyData()->ExpressionCollection = InCollection;
+	GetOwner().GetEditorOnlyData()->ExpressionCollection = InCollection;
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -12949,10 +12933,10 @@ bool UMaterialFunction::HasFlippedCoordinates() const
 	return ReversedInputCount > StandardInputCount;
 }
 
-bool UMaterialFunction::SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta)
+bool FMaterialFunctionBuildData::SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta)
 {
 	bool bResult = false;
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 	{
 		if (Expression->SetParameterValue(ParameterName, Meta))
 		{
@@ -12982,71 +12966,6 @@ bool UMaterialFunction::SetParameterValueEditorOnly(const FName& ParameterName, 
 	return bResult;
 }
 
-bool UMaterialFunction::SetVectorParameterValueEditorOnly(FName ParameterName, FLinearColor InValue)
-{
-	FMaterialParameterMetadata Meta;
-	Meta.Value = InValue;
-	return SetParameterValueEditorOnly(ParameterName, Meta);
-}
-
-bool UMaterialFunction::SetScalarParameterValueEditorOnly(FName ParameterName, float InValue)
-{
-	FMaterialParameterMetadata Meta;
-	Meta.Value = InValue;
-	return SetParameterValueEditorOnly(ParameterName, Meta);
-};
-
-bool UMaterialFunction::SetTextureParameterValueEditorOnly(FName ParameterName, class UTexture* InValue)
-{
-	FMaterialParameterMetadata Meta;
-	Meta.Value = InValue;
-	return SetParameterValueEditorOnly(ParameterName, Meta);
-};
-
-bool UMaterialFunction::SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, class URuntimeVirtualTexture* InValue)
-{
-	FMaterialParameterMetadata Meta;
-	Meta.Value = InValue;
-	return SetParameterValueEditorOnly(ParameterName, Meta);
-};
-
-bool UMaterialFunction::SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, class USparseVolumeTexture* InValue)
-{
-	FMaterialParameterMetadata Meta;
-	Meta.Value = InValue;
-	return SetParameterValueEditorOnly(ParameterName, Meta);
-};
-
-bool UMaterialFunction::SetToonProfileParameterValueEditorOnly(FName ParameterName, class UToonProfile* InValue)
-{
-	FMaterialParameterMetadata Meta;
-	Meta.Value = InValue;
-	return SetParameterValueEditorOnly(ParameterName, Meta);
-};
-
-bool UMaterialFunction::SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage)
-{
-	FMaterialParameterMetadata Meta;
-	Meta.Value = FMaterialParameterValue(InFontValue, InFontPage);
-	return SetParameterValueEditorOnly(ParameterName, Meta);
-};
-
-bool UMaterialFunction::SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid)
-{
-	FMaterialParameterMetadata Meta;
-	Meta.Value = OutValue;
-	Meta.ExpressionGuid = OutExpressionGuid;
-	return SetParameterValueEditorOnly(ParameterName, Meta);
-};
-
-bool UMaterialFunction::SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid)
-{
-	FMaterialParameterMetadata Meta;
-	Meta.Value = FMaterialParameterValue(R, G, B, A);
-	Meta.ExpressionGuid = OutExpressionGuid;
-	return SetParameterValueEditorOnly(ParameterName, Meta);
-};
-
 bool UMaterialFunction::IsUsingNewHLSLGenerator() const
 {
 	return GetDefaultMaterialTranslatorProfile() != EMaterialTranslatorProfile::Legacy;
@@ -13073,7 +12992,7 @@ void UMaterialFunctionMaterialLayerBlend::PostLoad()
 		bool TopAssigned = false;
 		bool BottomAssigned = false;
 
-		TArray<TObjectPtr<UMaterialExpression>>& BlendExpressions = GetExpressionCollection().Expressions;
+		TArray<TObjectPtr<UMaterialExpression>>& BlendExpressions = GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().Expressions;
 		for (UMaterialExpression* Expression : BlendExpressions)
 		{
 			UMaterialExpressionFunctionInput* InputNode = Cast<UMaterialExpressionFunctionInput>(Expression);

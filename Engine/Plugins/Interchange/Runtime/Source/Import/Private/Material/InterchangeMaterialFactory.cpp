@@ -30,6 +30,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceDynamicEngineData.h"
@@ -2472,7 +2473,7 @@ void UInterchangeMaterialFunctionFactory::SetupMaterial(UMaterialFunction* Mater
 
 	UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(MaterialFunction);
 
-	MaterialFunction->UpdateDependentFunctionCandidates();
+	MaterialFunction->GetPartial<FMaterialFunctionBuildData>().UpdateDependentFunctionCandidates();
 }
 
 void FInterchangeImportMaterialAsyncHelper::UpdateFromFunctionResource(UMaterialExpressionMaterialFunctionCall* MaterialFunctionCall)

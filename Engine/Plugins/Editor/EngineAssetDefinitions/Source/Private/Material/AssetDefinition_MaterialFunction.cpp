@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetIdentifier.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Factories/MaterialFunctionInstanceFactory.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "ToolMenus.h"
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 #include "IAssetTools.h"
@@ -76,7 +77,7 @@ EAssetCommandResult UAssetDefinition_MaterialFunction::PerformAssetDiff(const FA
 			OldMaterialGraph->Material->Serialize(DummyArchive);
 		}
 		OldMaterialGraph->Material->SetShadingModel(MSM_Unlit);
-		OldMaterialGraph->Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(OldMaterialGraph->MaterialFunction->GetExpressionCollection());
+		OldMaterialGraph->Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(OldMaterialGraph->MaterialFunction->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection());
 		OldMaterialGraph->RebuildGraph();
 	}
 
@@ -92,7 +93,7 @@ EAssetCommandResult UAssetDefinition_MaterialFunction::PerformAssetDiff(const FA
 			NewMaterialGraph->Material->Serialize(DummyArchive);
 		}
 		NewMaterialGraph->Material->SetShadingModel(MSM_Unlit);
-		NewMaterialGraph->Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(NewMaterialGraph->MaterialFunction->GetExpressionCollection());
+		NewMaterialGraph->Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(NewMaterialGraph->MaterialFunction->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection());
 		NewMaterialGraph->RebuildGraph();
 	}
 

@@ -22,6 +22,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "UObject/UObjectIterator.h"
 #include "Materials/Material.h"
@@ -186,8 +187,8 @@ namespace UE::MaterialBakeTool::Tests
 		UMaterialExpressionFunctionOutput* Output = NewObject<UMaterialExpressionFunctionOutput>(Function);
 		Output->OutputName = TEXT("Result");
 		Output->A.Connect(0, Constant);
-		Function->GetExpressionCollection().AddExpression(Constant);
-		Function->GetExpressionCollection().AddExpression(Output);
+		Function->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(Constant);
+		Function->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(Output);
 		Function->PostEditChange();
 		return Function;
 	}
@@ -2901,7 +2902,7 @@ bool FMaterialBakeToolTargetNestedGraphTest::RunTest(const FString& Parameters)
 	UMaterialFunction* Wrapper = NewConstantFunction(0.2f);
 	UMaterialExpressionMaterialFunctionCall* Call = NewObject<UMaterialExpressionMaterialFunctionCall>(Wrapper);
 	Call->SetMaterialFunction(Nested);
-	Wrapper->GetExpressionCollection().AddExpression(Call);
+	Wrapper->GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(Call);
 	UMaterialExpressionFunctionOutput* FunctionOutput = CastChecked<UMaterialExpressionFunctionOutput>(Wrapper->GetExpressions()[1]);
 	FunctionOutput->A.Connect(0, Call);
 	Wrapper->PostEditChange();

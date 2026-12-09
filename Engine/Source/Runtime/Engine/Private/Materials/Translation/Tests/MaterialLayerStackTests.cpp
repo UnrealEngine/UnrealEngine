@@ -25,6 +25,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialLayerSignature.h"
@@ -64,7 +65,7 @@ namespace MaterialLayerStackTests
 	static ExpressionType* AddFunctionExpression(UMaterialFunction& InOutFunction)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&InOutFunction);
-		InOutFunction.GetExpressionCollection().AddExpression(Expression);
+		InOutFunction.GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Function = &InOutFunction;
 		return Expression;
 	}

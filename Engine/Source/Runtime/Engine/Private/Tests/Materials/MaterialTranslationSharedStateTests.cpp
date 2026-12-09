@@ -24,6 +24,7 @@
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeExit.h"
@@ -45,7 +46,7 @@ namespace UE::MaterialTranslationSharedStateTests
 	static ExpressionType* AddFunctionExpression(UMaterialFunction& InOutFunction)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&InOutFunction);
-		InOutFunction.GetExpressionCollection().AddExpression(Expression);
+		InOutFunction.GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Function = &InOutFunction;
 		return Expression;
 	}
