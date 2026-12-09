@@ -30,7 +30,6 @@
 #include "Containers/Set.h"
 #include "CoreGlobals.h"
 #include "RenderUtils.h"
-#include "Engine/RendererSettings.h"
 
 #include "Input/HittestGrid.h"
 #include "Framework/Application/SlateApplication.h"

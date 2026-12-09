@@ -46,7 +46,6 @@
 #include "MetalLLM.h"
 #include "Engine/RendererSettings.h"
 #include "MetalTransitionData.h"
-#include "EngineGlobals.h"
 #include "MetalBindlessDescriptors.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "MetalResourceCollection.h"

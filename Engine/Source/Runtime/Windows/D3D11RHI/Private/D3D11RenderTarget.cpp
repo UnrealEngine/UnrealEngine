@@ -5,8 +5,6 @@
 =============================================================================*/
 
 #include "D3D11RHIPrivate.h"
-#include "BatchedElements.h"
-#include "ScreenRendering.h"
 #include "RHIStaticStates.h"
 #include "ResolveShader.h"
 #include "PipelineStateCache.h"

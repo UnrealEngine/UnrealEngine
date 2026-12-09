@@ -21,7 +21,6 @@
 #include "RenderUtils.h"
 #include "OpenGLDrv.h"
 #include "OpenGLDrvPrivate.h"
-#include "SceneUtils.h"
 #include "GlobalShader.h"
 
 #include "HardwareInfo.h"

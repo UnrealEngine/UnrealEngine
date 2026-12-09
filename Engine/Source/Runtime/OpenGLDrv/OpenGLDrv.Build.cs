@@ -19,7 +19,6 @@ public class OpenGLDrv : ModuleRules
 			"Engine",
 			"RHICore",
 			"RenderCore",
-			"PreLoadScreen",
 			"TraceLog",
 		});
 

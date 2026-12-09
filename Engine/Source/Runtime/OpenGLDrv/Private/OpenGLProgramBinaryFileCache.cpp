@@ -14,7 +14,6 @@
 #include "OpenGLDrvPrivate.h"
 #include "Shader.h"
 #include "GlobalShader.h"
-#include "SceneUtils.h"
 #include "PsoLruCache.h"
 #include "OpenGLBinaryProgramUtils.h"
 #include <Serialization/StaticMemoryReader.h>

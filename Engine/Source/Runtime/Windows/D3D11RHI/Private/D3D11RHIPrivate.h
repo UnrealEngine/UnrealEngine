@@ -14,8 +14,6 @@
 #include "GPUProfiler.h"
 #include "ShaderCore.h"
 #include "Containers/ResourceArray.h"
-#include "EngineGlobals.h"
-#include "Engine/Engine.h"
 #include "HDRHelper.h"
 #include "BoundShaderStateHistory.h"
 #include "DXGIUtilities.h"

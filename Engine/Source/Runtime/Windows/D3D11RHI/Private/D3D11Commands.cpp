@@ -12,8 +12,6 @@
 #include "RHICommandList.h"
 #include "RHIStaticStates.h"
 #include "ShaderParameterUtils.h"
-#include "SceneUtils.h"
-#include "EngineGlobals.h"
 #include "RHIShaderParametersShared.h"
 #include "RHIUniformBufferUtilities.h"
 

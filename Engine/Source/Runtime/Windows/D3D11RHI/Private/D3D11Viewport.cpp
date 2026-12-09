@@ -7,7 +7,6 @@
 #include "D3D11Viewport.h"
 #include "D3D11RHIPrivate.h"
 #include "RenderCore.h"
-#include "Engine/RendererSettings.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "RHIUtilities.h"
 #include "RHIFramePacing.h"

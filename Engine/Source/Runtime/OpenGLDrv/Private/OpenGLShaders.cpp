@@ -14,7 +14,6 @@
 #include "OpenGLDrvPrivate.h"
 #include "Shader.h"
 #include "GlobalShader.h"
-#include "SceneUtils.h"
 #include "PsoLruCache.h"
 #include "RHICoreShader.h"
 #include "RHIUniformBufferUtilities.h"
@@ -28,7 +27,6 @@
 #if PLATFORM_WINDOWS && PLATFORM_CPU_X86_FAMILY
 #include <mmintrin.h>
 #endif
-#include "SceneUtils.h"
 
 static TAutoConsoleVariable<int32> CVarEnableLRU(
 	TEXT("r.OpenGL.EnableProgramLRUCache"),

@@ -6,13 +6,10 @@
 
 #include "OpenGLDrv.h"
 #include "Modules/ModuleManager.h"
-#include "EngineGlobals.h"
 #include "StaticBoundShaderState.h"
 #include "RHIStaticStates.h"
-#include "Engine/Engine.h"
 #include "OpenGLDrvPrivate.h"
 #include "PipelineStateCache.h"
-#include "Engine/GameViewportClient.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
 

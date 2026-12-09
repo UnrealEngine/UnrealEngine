@@ -29,7 +29,6 @@
 #endif
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/PlatformFramePacer.h"
-#include "Runtime/HeadMountedDisplay/Public/IHeadMountedDisplayModule.h"
 
 #include "MetalStaticSamplers.h"
 #include "MetalProfiler.h"

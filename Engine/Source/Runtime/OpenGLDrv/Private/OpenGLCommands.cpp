@@ -11,7 +11,6 @@
 #include "RHIDefinitions.h"
 #include "RHI.h"
 #include "RHIUtilities.h"
-#include "EngineGlobals.h"
 #include "RenderResource.h"
 #include "OpenGLDrv.h"
 #include "OpenGLDrvPrivate.h"

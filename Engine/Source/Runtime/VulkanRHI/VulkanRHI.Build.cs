@@ -47,7 +47,7 @@ public class VulkanRHI : ModuleRules
 
 		if (Target.bCompileAgainstEngine)
 		{
-			PrivateDependencyModuleNames.AddRange(["Engine", "HeadMountedDisplay", "PreLoadScreen"]);
+			PrivateDependencyModuleNames.AddRange(["Engine", "HeadMountedDisplay"]);
 		}
 
 		if (Target.Platform == UnrealTargetPlatform.Android)

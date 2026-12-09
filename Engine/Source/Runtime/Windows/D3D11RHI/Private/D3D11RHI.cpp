@@ -8,7 +8,6 @@
 #include "D3D11RHIPrivate.h"
 #include "RHIStaticStates.h"
 #include "StaticBoundShaderState.h"
-#include "Engine/GameViewportClient.h"
 #include "ProfilingDebugging/MemoryTrace.h"
 #include "RHICoreStats.h"
 
