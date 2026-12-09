@@ -110,7 +110,7 @@ namespace UnrealBuildTool
 					debugOptions += MSBuildEscaping.EscapeLiteralText(projectName);
 				}
 
-				vcUserFileContent.AppendLine($"    <{localOrRemoteString}DebuggerCommandArguments>{debugOptions}</{localOrRemoteString}DebuggerCommandArguments>");
+				vcUserFileContent.AppendLine(debugOptions.Length > 0 ? $"    <{localOrRemoteString}DebuggerCommandArguments>{debugOptions}</{localOrRemoteString}DebuggerCommandArguments>" : $"    <{localOrRemoteString}DebuggerCommandArguments />");
 			}
 
 			vcUserFileContent.AppendLine($"    <DebuggerFlavor>Windows{localOrRemoteString}Debugger</DebuggerFlavor>");

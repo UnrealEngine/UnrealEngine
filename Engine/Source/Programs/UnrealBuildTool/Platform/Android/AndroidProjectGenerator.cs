@@ -204,7 +204,7 @@ namespace UnrealBuildTool
 				if (nmakeOutputPath != null)
 				{
 					// It's critical to have AndroidDebugTarget here and for it to be before properties that use it (e.g. AndroidPostApkInstallCommands), otherwise MSBuild will evaluate it to empty string.
-					output.AppendLine("    <AndroidDebugTarget></AndroidDebugTarget>");
+					output.AppendLine("    <AndroidDebugTarget />");
 
 					string uatPath = MSBuildEscaping.EscapeLiteralText(Path.Combine(Unreal.RootDirectory.FullName, "Engine", "Build", "BatchFiles", "RunUAT.bat"));
 					string shortAbi = GetShortAbi(inVSSettings);
