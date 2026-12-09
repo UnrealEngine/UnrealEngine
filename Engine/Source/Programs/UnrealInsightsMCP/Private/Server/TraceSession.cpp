@@ -18,6 +18,7 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/UnrealMemory.h"
 #include "Tasks/Task.h"
+#include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 
 #include "Trace/Analysis.h"
@@ -98,6 +99,38 @@ namespace
 			++SampleCount;
 			return true;
 		}
+	};
+
+	// Pass-1 analyzer that keeps the names of the trace's threads, for the frame tools' thread argument. The analysis
+	// engine passes thread info to every analyzer, but retires one that routes no event, so it routes
+	// $Trace.ThreadInfo, a few important events.
+	struct FThreadNameRecorder : public UE::Trace::IAnalyzer
+	{
+		explicit FThreadNameRecorder(TMap<uint32, FString>& InThreadNames)
+			: ThreadNames(InThreadNames)
+		{
+		}
+
+		virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override
+		{
+			Context.InterfaceBuilder.RouteEvent(0, "$Trace", "ThreadInfo");
+		}
+
+		virtual bool OnEvent(uint16 /*RouteId*/, EStyle /*Style*/, const FOnEventContext& /*Context*/) override
+		{
+			return true;
+		}
+
+		virtual void OnThreadInfo(const FThreadInfo& ThreadInfo) override
+		{
+			const ANSICHAR* Name = ThreadInfo.GetName();
+			if (Name && *Name)
+			{
+				ThreadNames.Add(ThreadInfo.GetId(), FString(Name));
+			}
+		}
+
+		TMap<uint32, FString>& ThreadNames;
 	};
 
 	/**
@@ -262,6 +295,9 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 		FTraceEventProbe EventProbe;
 		AnalysisContext.AddAnalyzer(EventProbe);
 
+		FThreadNameRecorder ThreadNameRecorder(ThreadNames);
+		AnalysisContext.AddAnalyzer(ThreadNameRecorder);
+
 		// The analysis engine reports a corrupt or unsupported stream only through this delegate, on the analysis thread;
 		// the messages are read once Wait has returned. Warnings too, as Insights shows them: the engine stops at some
 		// (an event of an unknown uid), and warns of data it could not read at the end of the analysis.
@@ -305,6 +341,7 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 		// Scopes with metadata were retained under their raw ~MetadataId; resolve them now that every
 		// metadata event has been analyzed.
 		CpuProvider.ResolveRetainedMetadataTimerIds();
+		CpuProvider.GetRetainedScopeCounts(ThreadScopeCounts);
 
 		if (GpuProvider)
 		{
@@ -832,7 +869,7 @@ bool FInsightsTraceSession::GetFrameTimeWindow(
 }
 
 TArray<FTimerAggregation> FInsightsTraceSession::GetTimerAggregationsInWindow(
-	double WindowStart, double WindowEnd, int32 TopN) const
+	double WindowStart, double WindowEnd, int32 TopN, const TSet<uint32>* ThreadIds) const
 {
 	TArray<FTimerAggregation> Results;
 
@@ -849,7 +886,7 @@ TArray<FTimerAggregation> FInsightsTraceSession::GetTimerAggregationsInWindow(
 		const FTimerInfo* Info = TimerInfoMap.Find(TimerId);
 		FString TimerName = Info ? Info->Name : FString::Printf(TEXT("Timer_%u"), TimerId);
 
-		FTimerAggregation Agg = TraceAnalysisCore::AggregateTimerInWindow(TimerId, TimerName, Events, WindowStart, WindowEnd);
+		FTimerAggregation Agg = TraceAnalysisCore::AggregateTimerInWindow(TimerId, TimerName, Events, WindowStart, WindowEnd, ThreadIds);
 		if (Agg.Count > 0)
 		{
 			Results.Add(MoveTemp(Agg));
@@ -868,6 +905,115 @@ TArray<FTimerAggregation> FInsightsTraceSession::GetTimerAggregationsInWindow(
 	}
 
 	return Results;
+}
+
+TArray<FString> FInsightsTraceSession::GetThreadNamesByScopeCount(int32 MaxNames, int32& OutTotal) const
+{
+	TArray<TPair<uint32, uint64>> Counts;
+	for (const TPair<uint32, uint64>& Pair : ThreadScopeCounts)
+	{
+		Counts.Emplace(Pair.Key, Pair.Value);
+	}
+	Counts.Sort([](const TPair<uint32, uint64>& A, const TPair<uint32, uint64>& B)
+	{
+		return A.Value != B.Value ? A.Value > B.Value : A.Key < B.Key;
+	});
+	OutTotal = Counts.Num();
+
+	TArray<FString> Names;
+	for (const TPair<uint32, uint64>& Count : Counts)
+	{
+		if (Names.Num() >= MaxNames)
+		{
+			break;
+		}
+		const FString* Name = ThreadNames.Find(Count.Key);
+		Names.Add(Name ? *Name : FString::Printf(TEXT("Thread_%u"), Count.Key));
+	}
+	return Names;
+}
+
+bool FInsightsTraceSession::SelectThreads(const FString& Thread, uint8 FrameType, FThreadSelection& Out, FString& OutError) const
+{
+	Out = FThreadSelection();
+	if (Thread.Equals(TEXT("all"), ESearchCase::IgnoreCase))
+	{
+		Out.bAll = true;
+		Out.Name = TEXT("all");
+		return true;
+	}
+
+	// The selected names, each once, in thread id order, for the result.
+	TArray<FString> Names;
+	auto SelectWhere = [this, &Out, &Names](TFunctionRef<bool(const FString&)> Matches)
+	{
+		TArray<uint32> Ids;
+		ThreadNames.GenerateKeyArray(Ids);
+		Ids.Sort();
+		for (const uint32 Id : Ids)
+		{
+			const FString& Name = ThreadNames[Id];
+			if (Matches(Name))
+			{
+				Out.ThreadIds.Add(Id);
+				Names.AddUnique(Name);
+			}
+		}
+	};
+	auto IsGameThread = [](const FString& Name) { return Name.Equals(TEXT("GameThread"), ESearchCase::IgnoreCase); };
+
+	if (Thread.IsEmpty())
+	{
+		if (FrameType == 1)
+		{
+			SelectWhere([](const FString& Name) { return Name.StartsWith(TEXT("RenderThread"), ESearchCase::IgnoreCase); });
+		}
+		if (Out.ThreadIds.IsEmpty())
+		{
+			SelectWhere(IsGameThread);
+		}
+		if (Out.ThreadIds.IsEmpty())
+		{
+			Out.bAll = true;
+			Out.Name = TEXT("all");
+			return true;
+		}
+	}
+	else
+	{
+		SelectWhere([&Thread](const FString& Name) { return Name.Equals(Thread, ESearchCase::IgnoreCase); });
+
+		// Thread_<id>: a thread with CPU scopes that the trace does not name, as GetThreadNamesByScopeCount lists it.
+		const TCHAR* const UnnamedPrefix = TEXT("Thread_");
+		if (Out.ThreadIds.IsEmpty() && Thread.StartsWith(UnnamedPrefix, ESearchCase::IgnoreCase))
+		{
+			const FString IdText = Thread.RightChop(FCString::Strlen(UnnamedPrefix));
+			bool bIsId = !IdText.IsEmpty() && IdText.Len() <= 10;
+			for (const TCHAR Char : IdText)
+			{
+				bIsId = bIsId && FChar::IsDigit(Char);
+			}
+			const uint64 Id = bIsId ? FCString::Strtoui64(*IdText, nullptr, 10) : MAX_uint64;
+			if (Id <= MAX_uint32 && ThreadScopeCounts.Contains(uint32(Id)) && !ThreadNames.Contains(uint32(Id)))
+			{
+				Out.ThreadIds.Add(uint32(Id));
+				Names.Add(FString::Printf(TEXT("Thread_%u"), uint32(Id)));
+			}
+		}
+
+		if (Out.ThreadIds.IsEmpty())
+		{
+			constexpr int32 MaxListed = 20;
+			int32 NumThreads = 0;
+			const TArray<FString> Listed = GetThreadNamesByScopeCount(MaxListed, NumThreads);
+			OutError = FString::Printf(TEXT("No thread named '%s' in this trace. Its threads with CPU scopes, the most scopes first: %s%s. Pass one of them, or all for every thread."),
+				*Thread, Listed.IsEmpty() ? TEXT("none") : *FString::Join(Listed, TEXT(", ")),
+				NumThreads > Listed.Num() ? *FString::Printf(TEXT(" (and %d more)"), NumThreads - Listed.Num()) : TEXT(""));
+			return false;
+		}
+	}
+	Out.Name = FString::Join(Names, TEXT(", "));
+	return true;
 }
 
 bool FInsightsTraceSession::FindTimerIdByName(const FString& TimerName, uint32& OutTimerId) const

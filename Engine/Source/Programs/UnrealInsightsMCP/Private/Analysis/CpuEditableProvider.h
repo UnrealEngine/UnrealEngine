@@ -99,6 +99,9 @@ public:
 	// analysis, when SetMetadata has repointed every placeholder whose metadata arrived.
 	void ResolveRetainedMetadataTimerIds();
 
+	// RetainInSession only: the number of scopes retained on each thread that has any, by thread id.
+	void GetRetainedScopeCounts(TMap<uint32, uint64>& OutCounts) const;
+
 private:
 	// Live scope on a thread's stack. ChildInclusiveTime accumulates the inclusive durations of this
 	// scope's direct children as they pop; the server subtracts it eagerly, the CLI stores it raw.
@@ -130,6 +133,10 @@ private:
 		uint32 ThreadId;
 		FCpuEditableProvider* Provider;
 		TArray<FScopeEntry> ScopeStack;
+
+	public:
+		// The scopes the retain path kept on this thread.
+		uint64 NumRetainedScopes = 0;
 	};
 
 	struct FMetadata
@@ -167,7 +174,8 @@ private:
 
 	// The single CSV frame-number CBOR decode, called from BOTH pop paths -- a second copy is a
 	// defect. When Entry is a "Frame" scope carrying breadcrumb metadata, decodes its CSV frame
-	// number and inserts {StartTime, CsvFrameNum} into CsvFrameNumbers, in time order. A scope can
+	// number and inserts {StartTime, CsvFrameNum} into CsvFrameNumbers, in time order, once per
+	// engine frame: the frame keeps the earliest start of its breadcrumbs (CsvFrameStartTimes). A scope can
 	// end before its CpuProfiler.Metadata event is analyzed: its metadata is then still the
 	// analyzer's placeholder (no payload, the "<unknown>" timer), and the scope waits in
 	// PendingCsvFrames until SetMetadata replaces it. No-op when no destination is wired. Never
@@ -191,6 +199,9 @@ private:
 	// The start times of the scopes that ended while their metadata was the analyzer's placeholder,
 	// by metadata index. Only with a CsvFrameNumbers destination.
 	TMap<uint32, TArray<double>> PendingCsvFrames;
+
+	// The start time in CsvFrameNumbers of each engine frame number seen in a breadcrumb.
+	TMap<uint64, double> CsvFrameStartTimes;
 
 	// StreamAndEmit only.
 	TMap<uint32, FString> ThreadNames;

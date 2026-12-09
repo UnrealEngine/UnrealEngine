@@ -306,15 +306,19 @@ namespace McpTools
 	FString TraceFrameSummary(const FInsightsTraceSession& Session, const FString& FrameType, double HitchThresholdMs, bool& bOutIsError);
 
 	/**
-	 * Butterfly view: callers and/or callees of a named timer.
+	 * Butterfly view: callers and/or callees of one timer.
 	 *
-	 * @param TimerName Exact timer name, or substring if no exact match.
+	 * @param TimerName Timer name: the timers of that exact name, else those whose name contains it, ignoring case.
+	 *                  Of several, the one with the most inclusive time; the others are listed as candidates.
+	 * @param TimerId   The timer's id, as the timer rows report it: selects the timer when set, and TimerName is not
+	 *                  used.
 	 * @param Direction "callers", "callees", or "both".
-	 * @param TopN      Maximum entries per section.
-	 * @return JSON: {timer, direction, top_n, callers:[{name, count,
-	 *               total_inclusive_ms, avg_inclusive_ms}], callees:[same]}.
+	 * @param TopN      Maximum entries per section, candidates included.
+	 * @return JSON: {timer, timer_id, direction, top_n, [candidate_count, candidates:[{timer_id, name, count,
+	 *               total_inclusive_ms}],] callers:[{name, [timer_id,] count, total_inclusive_ms, avg_inclusive_ms}],
+	 *               callees:[same]}; a root caller is <root>, without timer_id.
 	 */
-	FString TraceTimingCalltree(const FInsightsTraceSession& Session, const FString& TimerName, const FString& Direction, int32 TopN, bool& bOutIsError);
+	FString TraceTimingCalltree(const FInsightsTraceSession& Session, const FString& TimerName, TOptional<uint32> TimerId, const FString& Direction, int32 TopN, bool& bOutIsError);
 
 	/**
 	 * Top timers active in a specific frame or frame range.
@@ -323,27 +327,30 @@ namespace McpTools
 	 * @param StartFrame     Range start when bHasRange.
 	 * @param EndFrame       Range end (inclusive) when bHasRange.
 	 * @param FrameType      "game" (default) or "render".
+	 * @param Thread         The threads whose timers are ranked: a thread name, "all", or empty for the frame type's
+	 *                       own thread (FInsightsTraceSession::SelectThreads).
 	 * @param TopN           Maximum timers to return.
 	 * @param bHasFrameIndex Caller provided frame_index.
 	 * @param bHasRange      Caller provided start_frame/end_frame.
-	 * @return JSON: {frame_type, start_frame, end_frame, window_duration_ms,
+	 * @return JSON: {frame_type, thread, start_frame, end_frame, window_duration_ms,
 	 *               timers:[...]}, with the frames as given: a frame past the trace's
 	 *               frames is an error that names the valid range, never clamped. The
 	 *               caller rejects negative and inverted indices.
 	 */
-	FString TraceFrameDetails(const FInsightsTraceSession& Session, int32 FrameIndex, int32 StartFrame, int32 EndFrame, const FString& FrameType, int32 TopN, bool bHasFrameIndex, bool bHasRange, bool& bOutIsError);
+	FString TraceFrameDetails(const FInsightsTraceSession& Session, int32 FrameIndex, int32 StartFrame, int32 EndFrame, const FString& FrameType, const FString& Thread, int32 TopN, bool bHasFrameIndex, bool bHasRange, bool& bOutIsError);
 
 	/**
 	 * Analyze hitches: find timers that dominate frames exceeding the threshold.
 	 *
 	 * @param HitchThresholdMs Frame time above which a frame counts as a hitch.
 	 * @param FrameType        "game" (default) or "render".
+	 * @param Thread           The threads whose timers are ranked, as in TraceFrameDetails.
 	 * @param TopN             Maximum timers to return.
-	 * @return JSON: {hitch_threshold_ms, frame_type, total_frames, hitch_count,
+	 * @return JSON: {hitch_threshold_ms, frame_type, thread, total_frames, hitch_count,
 	 *               hitch_pct, worst_frame:{index,duration_ms}|null,
 	 *               top_timers:[...], worst_frame_top_timers:[...]}.
 	 */
-	FString TraceHitchAnalysis(const FInsightsTraceSession& Session, double HitchThresholdMs, const FString& FrameType, int32 TopN, bool& bOutIsError);
+	FString TraceHitchAnalysis(const FInsightsTraceSession& Session, double HitchThresholdMs, const FString& FrameType, const FString& Thread, int32 TopN, bool& bOutIsError);
 
 	/**
 	 * Compare two frame ranges. Timers sorted by absolute delta descending;
@@ -361,12 +368,13 @@ namespace McpTools
 	 *                    error that names the range and the valid frames, never clamped; the
 	 *                    caller rejects negative and inverted ranges.
 	 * @param FrameType   "game" (default) or "render".
+	 * @param Thread      The threads whose timers are compared, as in TraceFrameDetails, selected in each trace.
 	 * @param TopN        Maximum timers to return.
-	 * @return JSON: {[session_id_a, session_id_b,] frame_type, range_a:{start,end,frame_count,duration_ms},
-	 *               range_b:{same}, timers:[{name, total_a_ms, total_b_ms,
-	 *               delta_ms, avg_a_ms, avg_b_ms}]}.
+	 * @return JSON: {[session_id_a, session_id_b,] frame_type, thread, [thread_b,] range_a:{start,end,frame_count,
+	 *               duration_ms}, range_b:{same}, timers:[{name, [timer_id,] total_a_ms, total_b_ms, delta_ms, avg_a_ms,
+	 *               avg_b_ms}]}: timer_id within one trace; thread_b when the threads of trace B have other names.
 	 */
-	FString TraceCompareFrames(const FInsightsTraceSession& SessionA, const FString& SessionIdA, const FInsightsTraceSession& SessionB, const FString& SessionIdB, int32 RangeAStart, int32 RangeAEnd, int32 RangeBStart, int32 RangeBEnd, const FString& FrameType, int32 TopN, bool& bOutIsError);
+	FString TraceCompareFrames(const FInsightsTraceSession& SessionA, const FString& SessionIdA, const FInsightsTraceSession& SessionB, const FString& SessionIdB, int32 RangeAStart, int32 RangeAEnd, int32 RangeBStart, int32 RangeBEnd, const FString& FrameType, const FString& Thread, int32 TopN, bool& bOutIsError);
 
 	/**
 	 * Time-series values for a counter, LTTB-downsampled to fit context.

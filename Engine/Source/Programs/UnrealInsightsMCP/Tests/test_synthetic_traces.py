@@ -4,8 +4,12 @@ ids of their own past 10,000 counters; a trace with more than 65,536 counters; S
 longer than 10 bytes or an op the decoder does not know; Stats counter values from every op, in time order whatever
 order their batches come in, and reset at each game frame; trace_timing_calltree's root scopes; trace_object_metrics
 on a snapshot without objects; the inclusive sizes of a snapshot's objects, one whose outer is missing, and traced
-totals compared with them (totals_check), in trace_object_overview and trace_object_instances; the CSV frame of a Frame scope that ends before its metadata event, in trace_csv_frames
-and the CLI's CsvFrames records;
+totals compared with them (totals_check), in trace_object_overview and trace_object_instances; CSV frames, in
+trace_csv_frames and the CLI's CsvFrames records: one per engine frame, at the earliest start of its breadcrumbs, also
+of a Frame scope that ends before its metadata event or after a later copy, or is still open at the end of the trace,
+and of a new CSV capture's frames, in a time window too (and the CLI's -timers ignored); the frame tools' thread
+argument (the frame type's own thread by default, all, a name in any case, Thread_<id> for a thread without a name, an
+unknown one) and timer ids, with two timers of one name in trace_timing_calltree;
 trace_net_huge_object_breakdown at depths 1, 2 and past the deepest level; trace_net_replication_breakdown's properties
 and RPCs, and trace_net_waste's type and property poll stats; a GPU queue without GPU scopes, as a
 -nullrhi run traces it, also with an end without its begin, and one with GPU work only in GPU frame 0 (which the
@@ -18,8 +22,8 @@ import struct
 
 from common import (EXE, Proxy, check, env_for, fresh_state, info, json_lines, need, report, require_exe, run_exe,
                     section, tool_json)
-from trace_writer import (ANSI_STRING, BOOL, INT32, INT64, UINT16, UINT32, UINT64, UINT8, UINT8_ARRAY, WIDE_STRING,
-                          TraceWriter, varint, zigzag)
+from trace_writer import (ANSI_STRING, BOOL, INT32, INT64, THREAD_TID, UINT16, UINT32, UINT64, UINT8, UINT8_ARRAY,
+                          WIDE_STRING, TraceWriter, varint, zigzag)
 
 require_exe()
 
@@ -48,6 +52,9 @@ GPU_WAIT = [("QueueId", UINT32), ("StartTime", UINT64), ("EndTime", UINT64)]
 # passes the important events of each read before the others, so a QueueSpec in the same read as the work before it
 # still reaches the analyzer first.
 GPU_QUEUE_SPEC_PADDING = 500_000
+
+# The threads of the synthetic traces besides the game thread (THREAD_TID).
+WORKER_TID, RENDER_TID, RHI_TID, UNNAMED_TID = 4, 5, 6, 7
 
 # The Id of a Counters.Spec event is 16-bit: a trace's Counters channel has ids 1-65535.
 TRACE_COUNTER_IDS = 65536
@@ -252,26 +259,80 @@ def cbor_uint(value):
     return bytes([25]) + value.to_bytes(2, "big")
 
 
+def metadata_scope_begin(trace, seconds, metadata_id):
+    """The begin of a CpuProfiler.EventBatchV3 scope that carries metadata: the cycle, shifted left by 2, with bit 0 set;
+    then the metadata id, shifted left by 1, with bit 0 set."""
+    return varint((trace.cycle(seconds) << 2) | 1) + varint((metadata_id << 1) | 1)
+
+
 def cpu_scope(trace, begin, end, metadata_id):
-    """A CpuProfiler.EventBatchV3 payload with one scope that carries metadata: its begin (the cycle, shifted left by 2,
-    with bit 0 set; then the metadata id, shifted left by 1, with bit 0 set) and its end (the cycle shifted left by 2).
-    The cycles are absolute, which a cycle not below the last one is."""
-    return (varint((trace.cycle(begin) << 2) | 1) + varint((metadata_id << 1) | 1)
-            + varint(trace.cycle(end) << 2))
+    """A CpuProfiler.EventBatchV3 payload with one scope that carries metadata: its begin and its end (the cycle shifted
+    left by 2). The cycles are absolute, which a cycle not below the thread's last one is."""
+    return metadata_scope_begin(trace, begin, metadata_id) + scope_end(trace, end)
 
 
 def write_csv_frames_trace(path):
-    """Two Frame scopes with the CSV profiler's breadcrumb (the frame number and the CSV frame number, as two CBOR
-    unsigned integers): the first ends before its CpuProfiler.Metadata event, the second comes after its own."""
+    """Frame scopes with the RHI's Frame breadcrumb (the engine's frame number and the CSV frame number, as two CBOR
+    unsigned integers), which begins on the render thread and again on each thread that translates the frame: engine
+    frame 100's scope ends before its CpuProfiler.Metadata event; 101's comes after its own, and again later on the RHI
+    thread; 102's ends after a copy that started later, as a scope on another thread can (here nested, so that it is
+    analyzed second); 200, of a new CSV capture, numbers its CSV frame 7 again; 201's is still open at the end of the
+    trace, and its RHI thread copy, which starts later, ends."""
     with TraceWriter(path) as trace:
         trace.declare("CpuProfiler", "EventSpec", CPU_EVENT_SPEC)
         trace.declare("CpuProfiler", "Metadata", CPU_METADATA)
         trace.declare("CpuProfiler", "EventBatchV3", CPU_BATCH)
+        trace.thread(RHI_TID, "RHIThread")
         trace.event("CpuProfiler", "EventSpec", Id=1, Name="Frame")
         trace.event("CpuProfiler", "EventBatchV3", Data=cpu_scope(trace, 1.0, 1.5, 1))
         trace.event("CpuProfiler", "Metadata", Id=1, SpecId=1, Metadata=cbor_uint(100) + cbor_uint(7))
         trace.event("CpuProfiler", "Metadata", Id=2, SpecId=1, Metadata=cbor_uint(101) + cbor_uint(8))
         trace.event("CpuProfiler", "EventBatchV3", Data=cpu_scope(trace, 2.0, 2.5, 2))
+        trace.event("CpuProfiler", "EventBatchV3", Data=cpu_scope(trace, 2.2, 2.3, 2), on_thread=RHI_TID)
+        trace.event("CpuProfiler", "Metadata", Id=3, SpecId=1, Metadata=cbor_uint(102) + cbor_uint(9))
+        trace.event("CpuProfiler", "EventBatchV3", Data=metadata_scope_begin(trace, 3.0, 3)
+                    + metadata_scope_begin(trace, 3.2, 3) + scope_end(trace, 3.3) + scope_end(trace, 3.5))
+        trace.event("CpuProfiler", "Metadata", Id=4, SpecId=1, Metadata=cbor_uint(200) + cbor_uint(7))
+        trace.event("CpuProfiler", "EventBatchV3", Data=cpu_scope(trace, 4.0, 4.5, 4))
+        trace.event("CpuProfiler", "Metadata", Id=5, SpecId=1, Metadata=cbor_uint(201) + cbor_uint(8))
+        trace.event("CpuProfiler", "EventBatchV3", Data=metadata_scope_begin(trace, 5.0, 5))
+        trace.event("CpuProfiler", "EventBatchV3", Data=cpu_scope(trace, 5.2, 5.3, 5), on_thread=RHI_TID)
+
+
+def write_threads_trace(path):
+    """CPU scopes on three threads, for the frame tools' thread argument. In each game frame, GameThread has Frame with
+    SynthGameWork in it; Foreground Worker #0 waits (WaitForTasks) for longer; RenderThread 0 has a Frame timer of its
+    own, with SynthRenderWork in it. A thread the trace does not name has SynthUnnamedWork, in game frame 0 only. Each
+    thread's first scopes come before their EventSpec events, so that the analysis keeps the two Frame timers apart
+    instead of merging them by name, as in a trace that starts late; whatever order it reads the threads in. Game frames
+    start at 1, 2, 4 and 5 s, so frame 1 lasts 2 s, and render frames 0.1 s later."""
+    with TraceWriter(path) as trace:
+        trace.declare("Misc", "BeginFrame", BEGIN_FRAME)
+        trace.declare("CpuProfiler", "EventSpec", CPU_EVENT_SPEC)
+        trace.declare("CpuProfiler", "EventBatchV3", CPU_BATCH)
+        trace.thread(WORKER_TID, "Foreground Worker #0")
+        trace.thread(RENDER_TID, "RenderThread 0")
+        starts = (1.0, 2.0, 4.0, 5.0)
+        for start, end in zip(starts, starts[1:]):
+            if start == starts[1]:
+                for spec_id, name, tid in ((1, "Frame", THREAD_TID), (2, "SynthGameWork", THREAD_TID),
+                                           (3, "WaitForTasks", THREAD_TID), (4, "Frame", RENDER_TID),
+                                           (5, "SynthRenderWork", RENDER_TID), (6, "SynthUnnamedWork", UNNAMED_TID)):
+                    trace.event("CpuProfiler", "EventSpec", Id=spec_id, Name=name, on_thread=tid)
+            if start == starts[0]:
+                trace.event("CpuProfiler", "EventBatchV3", Data=scope_begin(trace, start, 6) + scope_end(trace, start + 0.5),
+                            on_thread=UNNAMED_TID)
+            trace.event("Misc", "BeginFrame", Cycle=trace.cycle(start), FrameType=GAME_FRAME)
+            trace.event("Misc", "BeginFrame", Cycle=trace.cycle(start + 0.1), FrameType=RENDERING_FRAME)
+            trace.event("CpuProfiler", "EventBatchV3", Data=scope_begin(trace, start, 1) + scope_begin(trace, start + 0.1, 2)
+                        + scope_end(trace, start + 0.5) + scope_end(trace, end - 0.1))
+            trace.event("CpuProfiler", "EventBatchV3", Data=scope_begin(trace, start, 3) + scope_end(trace, end - 0.01),
+                        on_thread=WORKER_TID)
+            trace.event("CpuProfiler", "EventBatchV3", Data=scope_begin(trace, start + 0.1, 4)
+                        + scope_begin(trace, start + 0.15, 5) + scope_end(trace, start + 0.25)
+                        + scope_end(trace, start + 0.3), on_thread=RENDER_TID)
+        trace.event("Misc", "BeginFrame", Cycle=trace.cycle(starts[-1]), FrameType=GAME_FRAME)
+        trace.event("Misc", "BeginFrame", Cycle=trace.cycle(starts[-1] + 0.1), FrameType=RENDERING_FRAME)
 
 
 def content_events(events):
@@ -479,6 +540,7 @@ snapshot_trace = os.path.join(state, "synthetic_snapshot.utrace")
 object_snapshot_trace = os.path.join(state, "synthetic_object_snapshot.utrace")
 object_snapshot_quick_trace = os.path.join(state, "synthetic_object_snapshot_quick.utrace")
 csv_frames_trace = os.path.join(state, "synthetic_csv_frames.utrace")
+threads_trace = os.path.join(state, "synthetic_threads.utrace")
 net_trace = os.path.join(state, "synthetic_net.utrace")
 ops_trace = os.path.join(state, "synthetic_ops.utrace")
 net_replication_trace = os.path.join(state, "synthetic_net_replication.utrace")
@@ -508,6 +570,7 @@ write_snapshot_trace(snapshot_trace)
 write_object_snapshot_trace(object_snapshot_trace, traced_totals=True)
 write_object_snapshot_trace(object_snapshot_quick_trace, traced_totals=False)
 write_csv_frames_trace(csv_frames_trace)
+write_threads_trace(threads_trace)
 write_net_trace(net_trace)
 write_ops_trace(ops_trace)
 write_net_replication_trace(net_replication_trace)
@@ -517,7 +580,8 @@ write_gpu_queue_trace(gpu_frame_zero_trace, " -trace=default -unattended", frame
 for gpu_trace, _, _, spec in gpu_queue_spec_traces:
     write_gpu_queue_spec_trace(gpu_trace, spec)
 info(f"traces written: {os.path.getsize(main_trace)}, {os.path.getsize(many_trace)}, "
-     f"{os.path.getsize(snapshot_trace)}, {os.path.getsize(csv_frames_trace)}, {os.path.getsize(net_trace)}, "
+     f"{os.path.getsize(snapshot_trace)}, {os.path.getsize(csv_frames_trace)}, {os.path.getsize(threads_trace)}, "
+     f"{os.path.getsize(net_trace)}, "
      f"{os.path.getsize(ops_trace)}, "
      f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_traces)}, {os.path.getsize(gpu_frame_zero_trace)}, "
      f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_queue_spec_traces)} bytes")
@@ -614,12 +678,97 @@ check(overview.get("has_total_memory_sizes") is True and overview.get("has_trace
       f"inclusive sizes, no traced totals and no totals_check ({str(overview)[:300]})")
 
 # Until its metadata event arrives, the analyzer names the scope "<unknown>" and gives it no payload.
-section("csv frames: a Frame scope that ends before its metadata event still has its CSV frame")
+section("csv frames: one per engine frame, at its breadcrumb's earliest start, also when the scope ends before its "
+        "metadata event")
 need(open_trace(p, next(rids), csv_frames_trace, include_csv_frames=True),
      "the CSV frames trace loads with include_csv_frames")
 frames = call(p, next(rids), "trace-cpu", "trace_csv_frames", {})
-check(isinstance(frames, dict) and frames.get("times") == [1.0, 2.0] and frames.get("csv_frames") == [7, 8],
-      f"trace_csv_frames: CSV frames 7 at 1 s and 8 at 2 s, in time order ({str(frames)[:200]})")
+check(isinstance(frames, dict) and frames.get("times") == [1.0, 2.0, 3.0, 4.0, 5.0]
+      and frames.get("csv_frames") == [7, 8, 9, 7, 8],
+      "trace_csv_frames: CSV frames 7, 8, 9, 7 (a new capture) and 8 at 1, 2, 3, 4 and 5 s: not again for the RHI "
+      "thread's copy, frame 9 at the start of the scope that ended last, and the last frame at the start of the scope "
+      f"still open at the end of the trace ({str(frames)[:200]})")
+frames = call(p, next(rids), "trace-cpu", "trace_csv_frames", {"start_time": 2.1})
+check(isinstance(frames, dict) and frames.get("times") == [3.0, 4.0, 5.0] and frames.get("csv_frames") == [9, 7, 8],
+      "trace_csv_frames from 2.1 s: the frames that start from there, not CSV frame 8 at its RHI thread copy's 2.2 s "
+      f"({str(frames)[:200]})")
+
+section("threads: the frame tools rank the frame type's own thread by default, all on request, a name in any case")
+need(open_trace(p, next(rids), threads_trace), "the threads trace loads")
+
+
+def timer_names(answer, key="timers"):
+    rows = answer.get(key) if isinstance(answer, dict) else None
+    return [row.get("name") for row in rows] if isinstance(rows, list) else None
+
+
+details = call(p, next(rids), "trace-cpu", "trace_frame_details", {"frame_index": 1})
+check(isinstance(details, dict) and details.get("thread") == "GameThread"
+      and timer_names(details) == ["Frame", "SynthGameWork"],
+      f"trace_frame_details, frame 1: GameThread's Frame and SynthGameWork, not the worker's wait ({str(details)[:300]})")
+rows = details.get("timers") if isinstance(details, dict) else None
+check(isinstance(rows, list) and all(isinstance(row.get("timer_id"), int) for row in rows),
+      f"trace_frame_details: each timer row has its timer_id ({str(rows)[:200]})")
+game_frame_id = rows[0].get("timer_id") if rows else None
+every = call(p, next(rids), "trace-cpu", "trace_frame_details", {"frame_index": 1, "thread": "all"})
+check(isinstance(every, dict) and every.get("thread") == "all" and (timer_names(every) or [None])[0] == "WaitForTasks"
+      and sorted(timer_names(every)) == ["Frame", "Frame", "SynthGameWork", "SynthRenderWork", "WaitForTasks"],
+      f"trace_frame_details, thread all: every thread's timers, the worker's wait first ({str(every)[:300]})")
+worker = call(p, next(rids), "trace-cpu", "trace_frame_details", {"frame_index": 1, "thread": "foreground WORKER #0"})
+check(isinstance(worker, dict) and worker.get("thread") == "Foreground Worker #0"
+      and timer_names(worker) == ["WaitForTasks"],
+      f"trace_frame_details, a thread named in another case: that thread only, as the trace names it ({str(worker)[:300]})")
+render = call(p, next(rids), "trace-cpu", "trace_frame_details", {"frame_index": 1, "frame_type": "render"})
+render_rows = render.get("timers") if isinstance(render, dict) else None
+check(isinstance(render, dict) and render.get("thread") == "RenderThread 0"
+      and timer_names(render) == ["Frame", "SynthRenderWork"] and render_rows[0].get("timer_id") != game_frame_id,
+      f"trace_frame_details, render frames: RenderThread 0's timers, its Frame another timer than GameThread's "
+      f"({str(render)[:300]})")
+unknown = call(p, next(rids), "trace-cpu", "trace_frame_details", {"frame_index": 1, "thread": "NoSuchThread"})
+check("error" in unknown and "GameThread, RenderThread 0, Foreground Worker #0, Thread_7." in unknown["error"],
+      f"trace_frame_details, an unknown thread: an error that lists the trace's threads, the most scopes first, one "
+      f"without a name as Thread_<id> ({str(unknown)[:300]})")
+unnamed = call(p, next(rids), "trace-cpu", "trace_frame_details", {"frame_index": 0, "thread": "thread_7"})
+check(isinstance(unnamed, dict) and unnamed.get("thread") == "Thread_7" and timer_names(unnamed) == ["SynthUnnamedWork"],
+      f"trace_frame_details, Thread_7 as the error lists it: that thread without a name ({str(unnamed)[:300]})")
+hitches = call(p, next(rids), "trace-cpu", "trace_hitch_analysis", {"hitch_threshold_ms": 1500})
+check(isinstance(hitches, dict) and hitches.get("thread") == "GameThread" and hitches.get("hitch_count") == 1
+      and timer_names(hitches, "top_timers") == ["Frame", "SynthGameWork"]
+      and timer_names(hitches, "worst_frame_top_timers") == ["Frame", "SynthGameWork"],
+      f"trace_hitch_analysis: frame 1, with GameThread's timers ({str(hitches)[:300]})")
+hitches = call(p, next(rids), "trace-cpu", "trace_hitch_analysis", {"hitch_threshold_ms": 1500, "thread": "all"})
+every_timer = ["Frame", "Frame", "SynthGameWork", "SynthRenderWork", "WaitForTasks"]
+check(isinstance(hitches, dict) and hitches.get("thread") == "all"
+      and all((timer_names(hitches, key) or [None])[0] == "WaitForTasks"
+              and sorted(timer_names(hitches, key)) == every_timer for key in ("top_timers", "worst_frame_top_timers")),
+      f"trace_hitch_analysis, thread all: every thread's timers, the worker's wait first ({str(hitches)[:300]})")
+compared = call(p, next(rids), "trace-cpu", "trace_compare_frames",
+                {"range_a_start": 0, "range_a_end": 0, "range_b_start": 1, "range_b_end": 1})
+compared_rows = compared.get("timers") if isinstance(compared, dict) else None
+game_ids = {row.get("name"): row.get("timer_id") for row in rows or []}
+check(isinstance(compared, dict) and compared.get("thread") == "GameThread"
+      and sorted(timer_names(compared) or []) == ["Frame", "SynthGameWork"]
+      and all(isinstance(row.get("timer_id"), int) and row.get("timer_id") == game_ids.get(row.get("name"))
+              for row in compared_rows),
+      f"trace_compare_frames: GameThread's timers, each with its own timer_id, as trace_frame_details gives it "
+      f"({game_ids}; {str(compared)[:300]})")
+invalid = p.tool(next(rids), "call_tool", {"toolset_name": "trace-cpu", "tool_name": "trace_hitch_analysis",
+                                           "arguments": {"thread": ""}}, timeout=60)
+check(isinstance(invalid, dict) and invalid.get("error", {}).get("code") == -32602,
+      f"trace_hitch_analysis, an empty thread: invalid params ({str(invalid)[:200]})")
+
+section("timer ids: trace_timing_calltree picks the timer of a shared name with the most time, or the one of timer_id")
+tree = call(p, next(rids), "trace-cpu", "trace_timing_calltree", {"timer_name": "Frame"})
+candidates = tree.get("candidates") if isinstance(tree, dict) else None
+render_frame_id = render_rows[0].get("timer_id") if render_rows else None
+check(isinstance(tree, dict) and tree.get("timer_id") == game_frame_id and tree.get("candidate_count") == 2
+      and [c.get("timer_id") for c in candidates or []] == [game_frame_id, render_frame_id]
+      and timer_names(tree, "callees") == ["SynthGameWork"],
+      f"trace_timing_calltree Frame: GameThread's Frame, with both timers as candidates ({str(tree)[:300]})")
+tree = call(p, next(rids), "trace-cpu", "trace_timing_calltree", {"timer_id": render_frame_id})
+check(isinstance(tree, dict) and tree.get("timer_id") == render_frame_id and "candidates" not in tree
+      and timer_names(tree, "callees") == ["SynthRenderWork"],
+      f"trace_timing_calltree, the render Frame's timer_id: its own callees ({str(tree)[:300]})")
 
 # The levels of net content events are 8-bit: the object's level plus a depth of 257 would wrap to 2, its components.
 section("net: trace_net_huge_object_breakdown reports the depth asked for, also past the deepest level")
@@ -803,10 +952,15 @@ check(callers == ["SynthAlpha"] and callees == [], f"SynthBeta: called from Synt
 callers, callees, answer = calltree("SynthGamma")
 check(callers == ["<root>"] and callees == [], f"SynthGamma: called from the root ({answer})")
 p.close()
-result = run_exe([EXE, csv_frames_trace, "-logger=CsvFrames"], timeout=120)
-records = [(o.get("time_s"), o.get("csv_frame")) for o in json_lines(result.stdout)[0]
-           if o.get("type") == "csv_frame_number"]
-check(result.returncode == 0 and records == [(1.0, 7), (2.0, 8)],
-      f"-logger=CsvFrames: the same two records, in time order (exit {result.returncode}, {records})")
+for extra, expected, what in (
+        ([], [(1.0, 7), (2.0, 8), (3.0, 9), (4.0, 7), (5.0, 8)], "the same five records, in time order"),
+        (["-timeA=2.1"], [(3.0, 9), (4.0, 7), (5.0, 8)], "-timeA=2.1: the same three records as trace_csv_frames"),
+        (["-timers=NoSuchTimer"], [(1.0, 7), (2.0, 8), (3.0, 9), (4.0, 7), (5.0, 8)],
+         "-timers, which this mode ignores, as its warning says: the five records")):
+    result = run_exe([EXE, csv_frames_trace, "-logger=CsvFrames", *extra], timeout=120)
+    records = [(o.get("time_s"), o.get("csv_frame")) for o in json_lines(result.stdout)[0]
+               if o.get("type") == "csv_frame_number"]
+    check(result.returncode == 0 and records == expected,
+          f"-logger=CsvFrames, {what} (exit {result.returncode}, {records})")
 
 report()

@@ -32,6 +32,7 @@ static FJsonDomBuilder::FArray MakeTimerArray(const TArray<FTimerAggregation>& T
 	{
 		Arr.Add(FJsonDomBuilder::FObject()
 			.Set(TEXT("name"), Timer.Name)
+			.Set(TEXT("timer_id"), static_cast<double>(Timer.TimerId))
 			.Set(TEXT("count"), static_cast<double>(Timer.Count))
 			.Set(TEXT("total_inclusive_ms"),   FMath::RoundToDouble(Timer.TotalInclusiveTime   * 100.0)  / 100.0)
 			.Set(TEXT("avg_inclusive_ms"),     FMath::RoundToDouble(Timer.AvgInclusiveTime     * 1000.0) / 1000.0)
@@ -495,6 +496,7 @@ FString TraceFrameSummary(
 FString TraceTimingCalltree(
 	const FInsightsTraceSession& Session,
 	const FString& TimerName,
+	TOptional<uint32> TimerId,
 	const FString& Direction,
 	int32 TopN,
 	bool& bOutIsError)
@@ -506,34 +508,86 @@ FString TraceTimingCalltree(
 		return FJsonDomBuilder::FObject().Set(TEXT("error"), TEXT("No trace loaded. Use trace_open first.")).ToString<TCondensedJsonPrintPolicy>();
 	}
 
-	uint32 TargetTimerId = 0;
-	bool bResolvedTimer = Session.FindTimerIdByName(TimerName, TargetTimerId);
-	if (!bResolvedTimer)
+	const TMap<uint32, TArray<FScopeEvent>>& AllScopeEvents = Session.GetScopeEvents();
+	const TMap<uint32, FTimerInfo>& TimerInfoMap = Session.GetTimerInfoMap();
+
+	// The timers the call is about: the one of timer_id, else the timers of that exact name, else those whose name
+	// contains it. Several timers can share a name, such as the game thread's Frame and the RHI's Frame breadcrumb;
+	// the tree is of the one with the most inclusive time, and the others are listed so that a call can pick one.
+	struct FCandidate
 	{
-		for (const TPair<uint32, FTimerInfo>& Pair : Session.GetTimerInfoMap())
+		uint32 TimerId = 0;
+		uint64 Count = 0;
+		double TotalInclusiveMs = 0.0;
+	};
+	TArray<FCandidate> Candidates;
+	auto AddCandidate = [&Candidates, &AllScopeEvents](uint32 Id)
+	{
+		FCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+		Candidate.TimerId = Id;
+		if (const TArray<FScopeEvent>* Events = AllScopeEvents.Find(Id))
 		{
-			if (Pair.Value.Name.Contains(TimerName))
+			Candidate.Count = Events->Num();
+			for (const FScopeEvent& Ev : *Events)
 			{
-				TargetTimerId = Pair.Key;
-				bResolvedTimer = true;
-				break;
+				const double Ms = Ev.Duration * 1000.0;
+				if (FMath::IsFinite(Ms) && Ms >= 0.0)
+				{
+					Candidate.TotalInclusiveMs += Ms;
+				}
 			}
 		}
-	}
-	if (!bResolvedTimer)
+	};
+	if (TimerId.IsSet())
 	{
-		bOutIsError = true;
-		return FJsonDomBuilder::FObject().Set(TEXT("error"), FString::Printf(TEXT("Timer not found: %s"), *TimerName)).ToString<TCondensedJsonPrintPolicy>();
+		// A timer without a name has scopes only; the timer rows list it as Timer_<id>.
+		if (!TimerInfoMap.Contains(TimerId.GetValue()) && !AllScopeEvents.Contains(TimerId.GetValue()))
+		{
+			bOutIsError = true;
+			return FJsonDomBuilder::FObject().Set(TEXT("error"), FString::Printf(TEXT("Timer id not found: %u"), TimerId.GetValue())).ToString<TCondensedJsonPrintPolicy>();
+		}
+		AddCandidate(TimerId.GetValue());
 	}
-
-	const FTimerInfo* TargetInfo = Session.GetTimerInfoMap().Find(TargetTimerId);
-	FString ResolvedName = TargetInfo ? TargetInfo->Name : TimerName;
+	else
+	{
+		for (const TPair<uint32, FTimerInfo>& Pair : TimerInfoMap)
+		{
+			if (Pair.Value.Name.Equals(TimerName, ESearchCase::IgnoreCase))
+			{
+				AddCandidate(Pair.Key);
+			}
+		}
+		if (Candidates.IsEmpty())
+		{
+			for (const TPair<uint32, FTimerInfo>& Pair : TimerInfoMap)
+			{
+				if (Pair.Value.Name.Contains(TimerName, ESearchCase::IgnoreCase))
+				{
+					AddCandidate(Pair.Key);
+				}
+			}
+		}
+		if (Candidates.IsEmpty())
+		{
+			bOutIsError = true;
+			return FJsonDomBuilder::FObject().Set(TEXT("error"), FString::Printf(TEXT("Timer not found: %s"), *TimerName)).ToString<TCondensedJsonPrintPolicy>();
+		}
+	}
+	Candidates.Sort([](const FCandidate& A, const FCandidate& B)
+	{
+		return A.TotalInclusiveMs != B.TotalInclusiveMs ? A.TotalInclusiveMs > B.TotalInclusiveMs
+			: (A.Count != B.Count ? A.Count > B.Count : A.TimerId < B.TimerId);
+	});
+	auto NameOf = [&TimerInfoMap](uint32 Id)
+	{
+		const FTimerInfo* Info = TimerInfoMap.Find(Id);
+		return Info ? Info->Name : FString::Printf(TEXT("Timer_%u"), Id);
+	};
+	const uint32 TargetTimerId = Candidates[0].TimerId;
+	const FString ResolvedName = NameOf(TargetTimerId);
 
 	bool bShowCallers = (Direction == TEXT("callers") || Direction == TEXT("both"));
 	bool bShowCallees = (Direction == TEXT("callees") || Direction == TEXT("both"));
-
-	const TMap<uint32, TArray<FScopeEvent>>& AllScopeEvents = Session.GetScopeEvents();
-	const TMap<uint32, FTimerInfo>& TimerInfoMap = Session.GetTimerInfoMap();
 
 	FJsonDomBuilder::FArray CallerArr;
 	if (bShowCallers)
@@ -584,8 +638,13 @@ FString TraceTimingCalltree(
 					: FString::Printf(TEXT("Timer_%u"), Caller.ParentId));
 			double Avg = (Caller.Count > 0) ? (Caller.TotalInclusiveMs / Caller.Count) : 0.0;
 
-			CallerArr.Add(FJsonDomBuilder::FObject()
-				.Set(TEXT("name"), ParentName)
+			FJsonDomBuilder::FObject Row;
+			Row.Set(TEXT("name"), ParentName);
+			if (Caller.ParentId != RootCallerId)
+			{
+				Row.Set(TEXT("timer_id"), static_cast<double>(Caller.ParentId));
+			}
+			CallerArr.Add(Row
 				.Set(TEXT("count"), static_cast<double>(Caller.Count))
 				.Set(TEXT("total_inclusive_ms"), FMath::RoundToDouble(Caller.TotalInclusiveMs * 100.0) / 100.0)
 				.Set(TEXT("avg_inclusive_ms"),   FMath::RoundToDouble(Avg                    * 1000.0) / 1000.0));
@@ -642,16 +701,34 @@ FString TraceTimingCalltree(
 
 			CalleeArr.Add(FJsonDomBuilder::FObject()
 				.Set(TEXT("name"), ChildName)
+				.Set(TEXT("timer_id"), static_cast<double>(Callee.ChildId))
 				.Set(TEXT("count"), static_cast<double>(Callee.Count))
 				.Set(TEXT("total_inclusive_ms"), FMath::RoundToDouble(Callee.TotalInclusiveMs * 100.0) / 100.0)
 				.Set(TEXT("avg_inclusive_ms"),   FMath::RoundToDouble(Avg                    * 1000.0) / 1000.0));
 		}
 	}
 
-	return FJsonDomBuilder::FObject()
-		.Set(TEXT("timer"), ResolvedName)
+	FJsonDomBuilder::FObject Json;
+	Json.Set(TEXT("timer"), ResolvedName)
+		.Set(TEXT("timer_id"), static_cast<double>(TargetTimerId))
 		.Set(TEXT("direction"), Direction)
-		.Set(TEXT("top_n"), TopN)
+		.Set(TEXT("top_n"), TopN);
+	if (Candidates.Num() > 1)
+	{
+		FJsonDomBuilder::FArray CandidateArr;
+		for (int32 Index = 0; Index < Candidates.Num() && (TopN <= 0 || Index < TopN); ++Index)
+		{
+			const FCandidate& Candidate = Candidates[Index];
+			CandidateArr.Add(FJsonDomBuilder::FObject()
+				.Set(TEXT("timer_id"), static_cast<double>(Candidate.TimerId))
+				.Set(TEXT("name"), NameOf(Candidate.TimerId))
+				.Set(TEXT("count"), static_cast<double>(Candidate.Count))
+				.Set(TEXT("total_inclusive_ms"), FMath::RoundToDouble(Candidate.TotalInclusiveMs * 100.0) / 100.0));
+		}
+		Json.Set(TEXT("candidate_count"), Candidates.Num())
+			.Set(TEXT("candidates"), CandidateArr);
+	}
+	return Json
 		.Set(TEXT("callers"), CallerArr)
 		.Set(TEXT("callees"), CalleeArr)
 		.ToString<TCondensedJsonPrintPolicy>();
@@ -684,7 +761,7 @@ static FString FrameRangeError(const FInsightsTraceSession& Session, uint8 Frame
 FString TraceFrameDetails(
 	const FInsightsTraceSession& Session,
 	int32 FrameIndex, int32 StartFrame, int32 EndFrame,
-	const FString& FrameType, int32 TopN,
+	const FString& FrameType, const FString& Thread, int32 TopN,
 	bool bHasFrameIndex, bool bHasRange,
 	bool& bOutIsError)
 {
@@ -730,11 +807,20 @@ FString TraceFrameDetails(
 		return FJsonDomBuilder::FObject().Set(TEXT("error"), TEXT("No frame data available for the specified frame type.")).ToString<TCondensedJsonPrintPolicy>();
 	}
 
+	FThreadSelection Threads;
+	FString ThreadError;
+	if (!Session.SelectThreads(Thread, FrameTypeId, Threads, ThreadError))
+	{
+		bOutIsError = true;
+		return FJsonDomBuilder::FObject().Set(TEXT("error"), ThreadError).ToString<TCondensedJsonPrintPolicy>();
+	}
+
 	double WindowDurationMs = (WindowEndTime - WindowStartTime) * 1000.0;
-	TArray<FTimerAggregation> Timers = Session.GetTimerAggregationsInWindow(WindowStartTime, WindowEndTime, TopN);
+	TArray<FTimerAggregation> Timers = Session.GetTimerAggregationsInWindow(WindowStartTime, WindowEndTime, TopN, Threads.GetFilter());
 
 	return FJsonDomBuilder::FObject()
 		.Set(TEXT("frame_type"), FrameType.IsEmpty() ? FString(TEXT("game")) : FrameType)
+		.Set(TEXT("thread"), Threads.Name)
 		.Set(TEXT("start_frame"), EffectiveStartFrame)
 		.Set(TEXT("end_frame"), EffectiveEndFrame)
 		.Set(TEXT("window_duration_ms"), FMath::RoundToDouble(WindowDurationMs * 100.0) / 100.0)
@@ -746,6 +832,7 @@ FString TraceHitchAnalysis(
 	const FInsightsTraceSession& Session,
 	double HitchThresholdMs,
 	const FString& FrameType,
+	const FString& Thread,
 	int32 TopN,
 	bool& bOutIsError)
 {
@@ -763,6 +850,14 @@ FString TraceHitchAnalysis(
 		bOutIsError = true;
 		return FJsonDomBuilder::FObject().Set(TEXT("error"), TEXT("No frame data available for the specified frame type.")).ToString<TCondensedJsonPrintPolicy>();
 	}
+	FThreadSelection Threads;
+	FString ThreadError;
+	if (!Session.SelectThreads(Thread, FrameTypeId, Threads, ThreadError))
+	{
+		bOutIsError = true;
+		return FJsonDomBuilder::FObject().Set(TEXT("error"), ThreadError).ToString<TCondensedJsonPrintPolicy>();
+	}
+	const TSet<uint32>* ThreadFilter = Threads.GetFilter();
 
 	struct FHitchFrame
 	{
@@ -800,6 +895,7 @@ FString TraceHitchAnalysis(
 	FJsonDomBuilder::FObject Json;
 	Json.Set(TEXT("hitch_threshold_ms"), HitchThresholdMs)
 		.Set(TEXT("frame_type"), FrameType.IsEmpty() ? FString(TEXT("game")) : FrameType)
+		.Set(TEXT("thread"), Threads.Name)
 		.Set(TEXT("total_frames"), TotalFrames)
 		.Set(TEXT("hitch_count"), Hitches.Num())
 		.Set(TEXT("hitch_pct"), FMath::RoundToDouble(HitchPct * 100.0) / 100.0);
@@ -826,6 +922,10 @@ FString TraceHitchAnalysis(
 		uint32 TimerId = TimerPair.Key;
 		for (const FScopeEvent& Ev : TimerPair.Value)
 		{
+			if (ThreadFilter && !ThreadFilter->Contains(Ev.ThreadId))
+			{
+				continue;
+			}
 			const int32 Upper = Algo::UpperBound(Hitches, Ev.StartTime,
 				[](double EventStart, const FHitchFrame& Hitch) { return EventStart < Hitch.Start; });
 			if (Upper == 0)
@@ -859,7 +959,7 @@ FString TraceHitchAnalysis(
 
 	double WorstStart = (*StartTimes)[WorstFrameIndex];
 	double WorstEnd = (*StartTimes)[WorstFrameIndex + 1];
-	TArray<FTimerAggregation> WorstTimers = Session.GetTimerAggregationsInWindow(WorstStart, WorstEnd, 10);
+	TArray<FTimerAggregation> WorstTimers = Session.GetTimerAggregationsInWindow(WorstStart, WorstEnd, 10, ThreadFilter);
 
 	return Json
 		.Set(TEXT("worst_frame"), FJsonDomBuilder::FObject()
@@ -875,7 +975,7 @@ FString TraceCompareFrames(
 	const FInsightsTraceSession& SessionB, const FString& SessionIdB,
 	int32 RangeAStart, int32 RangeAEnd,
 	int32 RangeBStart, int32 RangeBEnd,
-	const FString& FrameType, int32 TopN,
+	const FString& FrameType, const FString& Thread, int32 TopN,
 	bool& bOutIsError)
 {
 	bOutIsError = false;
@@ -916,8 +1016,23 @@ FString TraceCompareFrames(
 		return FJsonDomBuilder::FObject().Set(TEXT("error"), TEXT("Range B: no frame data available.")).ToString<TCondensedJsonPrintPolicy>();
 	}
 
-	TArray<FTimerAggregation> AggsA = SessionA.GetTimerAggregationsInWindow(WindowAStart, WindowAEnd, 0);
-	TArray<FTimerAggregation> AggsB = SessionB.GetTimerAggregationsInWindow(WindowBStart, WindowBEnd, 0);
+	// Each trace selects its own threads by the name: their ids are per trace.
+	FThreadSelection ThreadsA;
+	FThreadSelection ThreadsB;
+	FString ThreadError;
+	if (!SessionA.SelectThreads(Thread, FrameTypeId, ThreadsA, ThreadError))
+	{
+		bOutIsError = true;
+		return FJsonDomBuilder::FObject().Set(TEXT("error"), (bCrossSession ? TEXT("Range A: ") : TEXT("")) + ThreadError).ToString<TCondensedJsonPrintPolicy>();
+	}
+	if (!SessionB.SelectThreads(Thread, FrameTypeId, ThreadsB, ThreadError))
+	{
+		bOutIsError = true;
+		return FJsonDomBuilder::FObject().Set(TEXT("error"), TEXT("Range B: ") + ThreadError).ToString<TCondensedJsonPrintPolicy>();
+	}
+
+	TArray<FTimerAggregation> AggsA = SessionA.GetTimerAggregationsInWindow(WindowAStart, WindowAEnd, 0, ThreadsA.GetFilter());
+	TArray<FTimerAggregation> AggsB = SessionB.GetTimerAggregationsInWindow(WindowBStart, WindowBEnd, 0, ThreadsB.GetFilter());
 
 	// Within one trace timers match by id; across traces by name, since ids are per trace. A timer without
 	// metadata has no name to match by: across traces its key names its trace too, so it never meets the
@@ -972,6 +1087,7 @@ FString TraceCompareFrames(
 
 	struct FEntry
 	{
+		FString Key;
 		FString Name;
 		double TotalA = 0.0;
 		double TotalB = 0.0;
@@ -985,6 +1101,7 @@ FString TraceCompareFrames(
 	for (const FString& Key : AllKeys)
 	{
 		FEntry Entry;
+		Entry.Key = Key;
 		Entry.Name = bCrossSession
 			? Key
 			: NameOf(TimerInfoMapA, static_cast<uint32>(FCString::Strtoui64(*Key, nullptr, 10)));
@@ -1015,8 +1132,14 @@ FString TraceCompareFrames(
 	FJsonDomBuilder::FArray TimerArr;
 	for (const FEntry& Entry : Entries)
 	{
-		TimerArr.Add(FJsonDomBuilder::FObject()
-			.Set(TEXT("name"), Entry.Name)
+		FJsonDomBuilder::FObject Row;
+		Row.Set(TEXT("name"), Entry.Name);
+		if (!bCrossSession)
+		{
+			// Within one trace the key is the timer id, which tells apart the timers that share a name.
+			Row.Set(TEXT("timer_id"), static_cast<double>(FCString::Strtoui64(*Entry.Key, nullptr, 10)));
+		}
+		TimerArr.Add(Row
 			.Set(TEXT("total_a_ms"), FMath::RoundToDouble(Entry.TotalA * 100.0) / 100.0)
 			.Set(TEXT("total_b_ms"), FMath::RoundToDouble(Entry.TotalB * 100.0) / 100.0)
 			.Set(TEXT("delta_ms"),   FMath::RoundToDouble(Entry.Delta  * 100.0) / 100.0)
@@ -1032,8 +1155,13 @@ FString TraceCompareFrames(
 	{
 		Result.Set(TEXT("session_id_a"), SessionIdA).Set(TEXT("session_id_b"), SessionIdB);
 	}
+	Result.Set(TEXT("frame_type"), FrameType.IsEmpty() ? FString(TEXT("game")) : FrameType)
+		.Set(TEXT("thread"), ThreadsA.Name);
+	if (!ThreadsB.Name.Equals(ThreadsA.Name, ESearchCase::CaseSensitive))
+	{
+		Result.Set(TEXT("thread_b"), ThreadsB.Name);
+	}
 	return Result
-		.Set(TEXT("frame_type"), FrameType.IsEmpty() ? FString(TEXT("game")) : FrameType)
 		.Set(TEXT("range_a"), FJsonDomBuilder::FObject()
 			.Set(TEXT("start"), RangeAStart)
 			.Set(TEXT("end"), RangeAEnd)

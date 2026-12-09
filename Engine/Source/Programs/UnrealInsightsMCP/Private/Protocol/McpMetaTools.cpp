@@ -34,6 +34,22 @@ namespace
 		return FMcpToolResult::MakeResult(SerializeCompact(ErrorObject), /*bIsError=*/true);
 	}
 
+	/**
+	 * Reads a meta-tool's string argument by JSON type: false, with OutError set, for a value of another type or a null,
+	 * which the engine's accessor would turn into text ("5", "true") or into "not given". Not named like the readers of
+	 * McpToolRegistry.cpp, whose anonymous namespace can share a unity file with this one.
+	 */
+	bool ReadMetaString(const FJsonObject& Arguments, const TCHAR* Name, FString& OutValue, FString& OutError)
+	{
+		const TSharedPtr<FJsonValue> Value = Arguments.TryGetField(Name);
+		if (Value.IsValid() && (Value->Type != EJson::String || !Value->TryGetString(OutValue)))
+		{
+			OutError = FString::Printf(TEXT("Invalid parameter: %s must be a string"), Name);
+			return false;
+		}
+		return true;
+	}
+
 	TSharedRef<FJsonObject> MakeMetaStringProp(const FString& Description)
 	{
 		TSharedRef<FJsonObject> Prop = MakeShared<FJsonObject>();
@@ -154,7 +170,12 @@ FMcpToolResult McpMetaTools::ListToolsets(const FMcpToolRegistry& Registry)
 FMcpToolResult McpMetaTools::DescribeToolset(const FMcpToolRegistry& Registry, const TSharedRef<FJsonObject>& Arguments)
 {
 	FString ToolsetName;
-	if (!Arguments->TryGetStringField(TEXT("toolset_name"), ToolsetName) || ToolsetName.IsEmpty())
+	FString InvalidError;
+	if (!ReadMetaString(*Arguments, TEXT("toolset_name"), ToolsetName, InvalidError))
+	{
+		return MakeErrorResult(InvalidError);
+	}
+	if (ToolsetName.IsEmpty())
 	{
 		return MakeErrorResult(TEXT("Missing required parameter: toolset_name"));
 	}
@@ -195,7 +216,28 @@ FMcpToolResult McpMetaTools::DescribeToolset(const FMcpToolRegistry& Registry, c
 FMcpToolResult McpMetaTools::CallTool(const FMcpToolRegistry& Registry, FMcpToolContext& Context, const TSharedRef<FJsonObject>& Arguments)
 {
 	FString ToolName;
-	if (!Arguments->TryGetStringField(TEXT("tool_name"), ToolName) || ToolName.IsEmpty())
+	FString ToolsetName;
+	FString InvalidError;
+	if (!ReadMetaString(*Arguments, TEXT("tool_name"), ToolName, InvalidError) ||
+		!ReadMetaString(*Arguments, TEXT("toolset_name"), ToolsetName, InvalidError))
+	{
+		return MakeErrorResult(InvalidError);
+	}
+	// Arguments are optional and default to an empty object, so a tool's own required-param check still fires (e.g.
+	// call_tool trace_open with no arguments returns the -32602 "missing file_path" protocol error, exactly as a direct
+	// tools/call would). Any other value is an error: a string (an object a client encoded as JSON text) or a null would
+	// run the tool with no arguments, answering another question.
+	TSharedRef<FJsonObject> InnerArguments = MakeShared<FJsonObject>();
+	const TSharedPtr<FJsonValue> ArgumentsValue = Arguments->TryGetField(TEXT("arguments"));
+	if (ArgumentsValue.IsValid())
+	{
+		if (ArgumentsValue->Type != EJson::Object || !ArgumentsValue->AsObject().IsValid())
+		{
+			return MakeErrorResult(TEXT("Invalid parameter: arguments must be an object"));
+		}
+		InnerArguments = ArgumentsValue->AsObject().ToSharedRef();
+	}
+	if (ToolName.IsEmpty())
 	{
 		return MakeErrorResult(TEXT("Missing required parameter: tool_name"));
 	}
@@ -211,8 +253,7 @@ FMcpToolResult McpMetaTools::CallTool(const FMcpToolRegistry& Registry, FMcpTool
 	// Wire-compatible toolset split (Epic FToolsetRegistryToolAdapterManager::DispatchToolCall):
 	// a non-empty toolset_name scopes the lookup to that toolset; an omitted/empty one dispatches
 	// only to a top-level tool.
-	FString ToolsetName;
-	const bool bHasToolset = Arguments->TryGetStringField(TEXT("toolset_name"), ToolsetName) && !ToolsetName.IsEmpty();
+	const bool bHasToolset = !ToolsetName.IsEmpty();
 	const FName ToolToolset = Tool->GetToolset();
 	if (bHasToolset)
 	{
@@ -227,16 +268,6 @@ FMcpToolResult McpMetaTools::CallTool(const FMcpToolRegistry& Registry, FMcpTool
 		return MakeErrorResult(FString::Printf(
 			TEXT("Tool '%s' belongs to toolset '%s'; pass toolset_name to call it"),
 			*ToolName, *ToolToolset.ToString()));
-	}
-
-	// Arguments are optional and default to an empty object, so a tool's own required-param
-	// check still fires (e.g. call_tool trace_open with no arguments returns the -32602
-	// "missing file_path" protocol error, exactly as a direct tools/call would).
-	TSharedRef<FJsonObject> InnerArguments = MakeShared<FJsonObject>();
-	const TSharedPtr<FJsonObject>* ArgumentsField = nullptr;
-	if (Arguments->TryGetObjectField(TEXT("arguments"), ArgumentsField) && ArgumentsField->IsValid())
-	{
-		InnerArguments = ArgumentsField->ToSharedRef();
 	}
 
 	// Return the inner result verbatim -- the whole point of call_tool's parity guarantee.

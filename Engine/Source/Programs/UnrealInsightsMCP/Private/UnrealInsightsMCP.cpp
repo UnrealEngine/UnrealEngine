@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UnrealInsightsMCP.h"
+#include "CliFatalError.h"
 #include "Daemon.h"
 #include "LiveTrace.h"
 #include "LocalIpc.h"
@@ -347,6 +348,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// ETraceExportExit value directly as the process exit code -- a malformed invocation
 	// therefore exits non-zero here and never falls through to server mode. Its error paths
 	// return without requesting engine exit.
+	UE::InsightsMCP::CliFatalError::Install(AbsLogFile.IsValid());
 	const int32 ExitCode = TraceExportMain(ArgC, ArgV);
 	RequestExit();
 	return ExitCode;

@@ -121,8 +121,14 @@ void FJsonTraceAnalyzer::OnAnalysisEnd()
 	// Emit CSV frame number records (populated when bWantCsvFrameNumbers is set).
 	// One record per game frame that had a "Frame" scope with RHI breadcrumb metadata.
 	// {"type":"csv_frame_number","time_s":N.NNN,"csv_frame":NNN}
+	// The -timeA/-timeB window applies to each frame's earliest start, as trace_csv_frames applies it: the
+	// provider collects the breadcrumbs of the whole trace (FCpuEditableProvider::AppendEndEventStream).
 	for (const TPair<double, int64>& Pair : CsvFrameNumbers)
 	{
+		if (!PassesTimeFilter(Pair.Key))
+		{
+			continue;
+		}
 		FString Line = FString::Printf(
 			TEXT("{\"type\":\"csv_frame_number\",\"time_s\":%.6f,\"csv_frame\":%lld}"),
 			Pair.Key, Pair.Value);

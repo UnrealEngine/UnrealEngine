@@ -150,15 +150,6 @@ namespace
 		bool bIncludeSwaps = false;
 	};
 
-	FAllocKindArgs ReadAllocKindArgs(const TSharedRef<FJsonObject>& Args)
-	{
-		FAllocKindArgs Out;
-		Args->TryGetBoolField(TEXT("include_allocs"), Out.bIncludeAllocs);
-		Args->TryGetBoolField(TEXT("include_heaps"), Out.bIncludeHeaps);
-		Args->TryGetBoolField(TEXT("include_swaps"), Out.bIncludeSwaps);
-		return Out;
-	}
-
 	// The first word of a trace stream, read as the analysis engine reads it: a native uint32, compared with the
 	// multi-character constants spelt out. "TRCE" and "TRC2" start a header; the earliest traces had none and start
 	// with their protocol and transport versions.
@@ -640,15 +631,153 @@ namespace
 		return ReadIntValue(Args->TryGetField(Name), OutValue);
 	}
 
-	/** Reads a string argument by JSON type: a null, number, array or object is Invalid, not the default. */
-	EArgRead ReadStringArg(const TSharedRef<FJsonObject>& Args, const TCHAR* Name, FString& OutValue)
+	/** Reads a string argument value by JSON type: a null, number, array or object is Invalid, not the default. */
+	EArgRead ReadStringValue(const TSharedPtr<FJsonValue>& Value, FString& OutValue)
 	{
-		const TSharedPtr<FJsonValue> Value = Args->TryGetField(Name);
 		if (!Value.IsValid())
 		{
 			return EArgRead::Absent;
 		}
 		return Value->Type == EJson::String && Value->TryGetString(OutValue) ? EArgRead::Valid : EArgRead::Invalid;
+	}
+
+	/** Reads the string argument Name: ReadStringValue on its value. */
+	EArgRead ReadStringArg(const TSharedRef<FJsonObject>& Args, const TCHAR* Name, FString& OutValue)
+	{
+		return ReadStringValue(Args->TryGetField(Name), OutValue);
+	}
+
+	/**
+	 * Reads a number argument value by JSON type: a finite number. The engine's reader makes infinity of inf and of a
+	 * number past the double range, and NaN of nan, which no tool takes for a time, a size or a count.
+	 */
+	EArgRead ReadNumberValue(const TSharedPtr<FJsonValue>& Value, double& OutValue)
+	{
+		if (!Value.IsValid())
+		{
+			return EArgRead::Absent;
+		}
+		double Number = 0.0;
+		if (Value->Type != EJson::Number || !Value->TryGetNumber(Number) || !FMath::IsFinite(Number))
+		{
+			return EArgRead::Invalid;
+		}
+		OutValue = Number;
+		return EArgRead::Valid;
+	}
+
+	/**
+	 * The typed reader of a tool's arguments. The engine's accessors (TryGetNumberField and the like) read a number out of
+	 * a string ("ten" as 0, "7" as 7), true out of "yes" or 1, round -0.4 to 0, and take a null or an integer past the
+	 * int32 range as not given, so a wrong argument silently became the default. This reads each argument by its JSON
+	 * type: a value of another type, a null, an integer argument with a fraction or past the int32 range, or a number
+	 * that is not finite is an error. A handler reads all its arguments first and returns Error() when HasError(), before
+	 * its session guard, so that a malformed call is a protocol error whether or not a trace is loaded. Argument names
+	 * match in any case, as the JSON object's own lookup does.
+	 */
+	class FToolArgs
+	{
+	public:
+		explicit FToolArgs(const TSharedRef<FJsonObject>& InArgs)
+			: Args(InArgs)
+		{
+		}
+
+		/** Whether the call gives the argument, with any value. */
+		bool Has(const TCHAR* Name) const
+		{
+			return Args->HasField(Name);
+		}
+
+		/** Each reader sets the value and returns true when the argument is given and of its type. */
+		bool Int(const TCHAR* Name, int32& OutValue)
+		{
+			return Check(Name, ReadIntValue(Args->TryGetField(Name), OutValue), TEXT("an integer"));
+		}
+
+		bool Number(const TCHAR* Name, double& OutValue)
+		{
+			return Check(Name, ReadNumberValue(Args->TryGetField(Name), OutValue), TEXT("a finite number"));
+		}
+
+		bool String(const TCHAR* Name, FString& OutValue)
+		{
+			return Check(Name, ReadStringArg(Args, Name, OutValue), TEXT("a string"));
+		}
+
+		bool Bool(const TCHAR* Name, bool& bOutValue)
+		{
+			return Check(Name, ReadBoolValue(Args->TryGetField(Name), bOutValue), TEXT("true or false"));
+		}
+
+		/** An array of finite numbers. */
+		bool NumberArray(const TCHAR* Name, TArray<double>& OutValues)
+		{
+			const TSharedPtr<FJsonValue> Value = Args->TryGetField(Name);
+			if (!Value.IsValid())
+			{
+				return false;
+			}
+			TArray<double> Values;
+			bool bValid = Value->Type == EJson::Array;
+			if (bValid)
+			{
+				for (const TSharedPtr<FJsonValue>& Item : Value->AsArray())
+				{
+					double Number = 0.0;
+					bValid = bValid && ReadNumberValue(Item, Number) == EArgRead::Valid;
+					Values.Add(Number);
+				}
+			}
+			if (bValid)
+			{
+				OutValues = MoveTemp(Values);
+			}
+			return Check(Name, bValid ? EArgRead::Valid : EArgRead::Invalid, TEXT("an array of finite numbers"));
+		}
+
+		/** A handler's own check of a value of the right type, kept unless an earlier argument failed. */
+		void Fail(const FString& InMessage)
+		{
+			if (Message.IsEmpty())
+			{
+				Message = InMessage;
+			}
+		}
+
+		bool HasError() const
+		{
+			return !Message.IsEmpty();
+		}
+
+		/** The first argument that failed, as a -32602 error. */
+		FMcpToolResult Error() const
+		{
+			return FMcpToolResult::MakeProtocolError(-32602, Message);
+		}
+
+	private:
+		bool Check(const TCHAR* Name, EArgRead Read, const TCHAR* Expected)
+		{
+			if (Read == EArgRead::Invalid)
+			{
+				Fail(FString::Printf(TEXT("Invalid params: %s must be %s"), Name, Expected));
+			}
+			return Read == EArgRead::Valid;
+		}
+
+		TSharedRef<FJsonObject> Args;
+		FString Message;
+	};
+
+	/** The include_allocs / include_heaps / include_swaps options of the allocation-query tools. */
+	FAllocKindArgs ReadAllocKindArgs(FToolArgs& Reader)
+	{
+		FAllocKindArgs Out;
+		Reader.Bool(TEXT("include_allocs"), Out.bIncludeAllocs);
+		Reader.Bool(TEXT("include_heaps"), Out.bIncludeHeaps);
+		Reader.Bool(TEXT("include_swaps"), Out.bIncludeSwaps);
+		return Out;
 	}
 
 	/**
@@ -678,6 +807,25 @@ namespace
 	FMcpToolResult InvalidFrameType()
 	{
 		return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: frame_type must be game or render"));
+	}
+
+	/** The thread argument of the frame tools (FInsightsTraceSession::SelectThreads). */
+	TSharedRef<FJsonObject> MakeThreadProp()
+	{
+		return MakeStringProp(TEXT("Whose timers are ranked: a thread name as the trace has it, ignoring case (e.g. GameThread, RenderThread 0; Thread_<id> for a thread the trace does not name), or all for every thread, where idle waits of worker threads come first. Default: GameThread for game frames, the render thread for render frames."));
+	}
+
+	/** Reads the thread argument: empty when absent (the frame type's own thread); false unless a non-empty string. */
+	bool ReadThreadArg(const TSharedRef<FJsonObject>& Args, FString& OutThread)
+	{
+		const EArgRead Read = ReadStringArg(Args, TEXT("thread"), OutThread);
+		OutThread.TrimStartAndEndInline();
+		return Read == EArgRead::Absent || (Read == EArgRead::Valid && !OutThread.IsEmpty());
+	}
+
+	FMcpToolResult InvalidThread()
+	{
+		return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: thread must be a thread name or all"));
 	}
 
 	/** The session_id argument the registry adds to every tool but trace_open and trace_sessions. */
@@ -843,32 +991,37 @@ void FMcpToolRegistry::PopulateTools()
 			NAME_None,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
 				FString FilePath;
-				if (!Args->TryGetStringField(TEXT("file_path"), FilePath))
+				if (!Reader.String(TEXT("file_path"), FilePath) && !Reader.HasError())
 				{
 					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: missing file_path"));
 				}
 
 				bool bIncludeMemory = false;
-				Args->TryGetBoolField(TEXT("include_memory"), bIncludeMemory);
+				Reader.Bool(TEXT("include_memory"), bIncludeMemory);
 
 				bool bIncludeAssetLoading = false;
-				Args->TryGetBoolField(TEXT("include_asset_loading"), bIncludeAssetLoading);
+				Reader.Bool(TEXT("include_asset_loading"), bIncludeAssetLoading);
 
 				bool bIncludeNet = false;
-				Args->TryGetBoolField(TEXT("include_net"), bIncludeNet);
+				Reader.Bool(TEXT("include_net"), bIncludeNet);
 
 				bool bIncludeCsvFrames = false;
-				Args->TryGetBoolField(TEXT("include_csv_frames"), bIncludeCsvFrames);
+				Reader.Bool(TEXT("include_csv_frames"), bIncludeCsvFrames);
 
 				bool bIncludeObjects = false;
-				Args->TryGetBoolField(TEXT("include_objects"), bIncludeObjects);
+				Reader.Bool(TEXT("include_objects"), bIncludeObjects);
 
 				bool bIncludeVerse = false;
-				Args->TryGetBoolField(TEXT("include_verse"), bIncludeVerse);
+				Reader.Bool(TEXT("include_verse"), bIncludeVerse);
 
 				bool bIncludeGpu = false;
-				Args->TryGetBoolField(TEXT("include_gpu"), bIncludeGpu);
+				Reader.Bool(TEXT("include_gpu"), bIncludeGpu);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 
 				// Checked before any trace is freed to make room for this one: a wrong path, or a file that is not a
 				// trace (which would load as an empty session), must not cost a loaded trace.
@@ -959,18 +1112,23 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetCpu,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				int32 TopN = UE::InsightsMCP::CpuDefaults::TopResults;
+				Reader.Int(TEXT("top_n"), TopN);
+
+				FString SortBy = TEXT("total_inclusive");
+				Reader.String(TEXT("sort_by"), SortBy);
+
+				FString Filter;
+				Reader.String(TEXT("filter"), Filter);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				int32 TopN = UE::InsightsMCP::CpuDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
-
-				FString SortBy = TEXT("total_inclusive");
-				Args->TryGetStringField(TEXT("sort_by"), SortBy);
-
-				FString Filter;
-				Args->TryGetStringField(TEXT("filter"), Filter);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceTimingSummary(*Context.Session, TopN, SortBy, Filter, bIsError);
@@ -1018,7 +1176,9 @@ void FMcpToolRegistry::PopulateTools()
 	{
 		TSharedRef<FJsonObject> Props = MakeShared<FJsonObject>();
 		Props->SetObjectField(TEXT("timer_name"),
-			MakeStringProp(TEXT("Timer name to inspect (exact match, then substring fallback)")));
+			MakeStringProp(TEXT("Timer name to inspect (exact match, then substring fallback, ignoring case). Of several matching timers, the one with the most inclusive time; the result lists the others as candidates.")));
+		Props->SetObjectField(TEXT("timer_id"),
+			MakeIntegerProp(TEXT("The timer's id, as timer rows and candidates report it, to pick one of the timers that share a name. Used instead of timer_name.")));
 		Props->SetObjectField(TEXT("direction"), MakeEnumStringProp(
 			TEXT("Direction: callers, callees, or both (default both)"),
 			{ TEXT("callers"), TEXT("callees"), TEXT("both") }));
@@ -1026,16 +1186,43 @@ void FMcpToolRegistry::PopulateTools()
 
 		Register(
 			"trace_timing_calltree",
-			TEXT("Butterfly view: show callers and/or callees of a timer with aggregated stats."),
-			MakeSchema(Props, RequiredList({ TEXT("timer_name") })),
+			TEXT("Butterfly view: show callers and/or callees of a timer with aggregated stats. Give timer_name or timer_id."),
+			MakeSchema(Props),
 			EMcpToolAccessMode::Read,
 			ToolsetCpu,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
 				FString TimerName;
-				if (!Args->TryGetStringField(TEXT("timer_name"), TimerName))
+				int32 TimerIdValue = 0;
+				const EArgRead NameRead = ReadStringArg(Args, TEXT("timer_name"), TimerName);
+				const EArgRead IdRead = ReadIntArg(Args, TEXT("timer_id"), TimerIdValue);
+				if (IdRead == EArgRead::Invalid || (IdRead == EArgRead::Valid && TimerIdValue < 0))
 				{
-					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: missing timer_name"));
+					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: timer_id must be an integer, 0 or greater"));
+				}
+				if (NameRead == EArgRead::Invalid)
+				{
+					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: timer_name must be a string"));
+				}
+				if (NameRead == EArgRead::Absent && IdRead == EArgRead::Absent)
+				{
+					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: missing timer_name (or timer_id)"));
+				}
+				TOptional<uint32> TimerId;
+				if (IdRead == EArgRead::Valid)
+				{
+					TimerId = static_cast<uint32>(TimerIdValue);
+				}
+
+				FToolArgs Reader(Args);
+				FString Direction = TEXT("both");
+				Reader.String(TEXT("direction"), Direction);
+
+				int32 TopN = UE::InsightsMCP::CpuDefaults::TopCallTreeEntries;
+				Reader.Int(TEXT("top_n"), TopN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
 				}
 
 				if (Context.Session == nullptr)
@@ -1043,14 +1230,8 @@ void FMcpToolRegistry::PopulateTools()
 					return NoTraceLoaded(Context);
 				}
 
-				FString Direction = TEXT("both");
-				Args->TryGetStringField(TEXT("direction"), Direction);
-
-				int32 TopN = UE::InsightsMCP::CpuDefaults::TopCallTreeEntries;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
-
 				bool bIsError = false;
-				const FString ResultText = McpTools::TraceTimingCalltree(*Context.Session, TimerName, Direction, TopN, bIsError);
+				const FString ResultText = McpTools::TraceTimingCalltree(*Context.Session, TimerName, TimerId, Direction, TopN, bIsError);
 				return FMcpToolResult::MakeResult(ResultText, bIsError);
 			});
 	}
@@ -1062,11 +1243,12 @@ void FMcpToolRegistry::PopulateTools()
 		Props->SetObjectField(TEXT("end_frame"), MakeIntegerProp(TEXT("End of frame range (inclusive)")));
 		Props->SetObjectField(TEXT("frame_type"), MakeEnumStringProp(
 			TEXT("Frame type (default game)"), { TEXT("game"), TEXT("render") }));
+		Props->SetObjectField(TEXT("thread"), MakeThreadProp());
 		Props->SetObjectField(TEXT("top_n"), MakeIntegerProp(TEXT("Number of timers to return (default 20)")));
 
 		Register(
 			"trace_frame_details",
-			TEXT("Show top timers active in a specific frame or frame range."),
+			TEXT("Show top timers active in a specific frame or frame range, on one thread (default: the frame type's own thread)."),
 			MakeSchema(Props),
 			EMcpToolAccessMode::Read,
 			ToolsetCpu,
@@ -1108,17 +1290,26 @@ void FMcpToolRegistry::PopulateTools()
 				{
 					return InvalidFrameType();
 				}
+				FString Thread;
+				if (!ReadThreadArg(Args, Thread))
+				{
+					return InvalidThread();
+				}
+				FToolArgs Reader(Args);
+				int32 TopN = UE::InsightsMCP::CpuDefaults::TopResults;
+				Reader.Int(TEXT("top_n"), TopN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
 
-				int32 TopN = UE::InsightsMCP::CpuDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
-
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceFrameDetails(*Context.Session, FrameIndex, StartFrame, EndFrame,
-					FrameType, TopN, bHasFrameIndex, bHasRange, bIsError);
+					FrameType, Thread, TopN, bHasFrameIndex, bHasRange, bIsError);
 				return FMcpToolResult::MakeResult(ResultText, bIsError);
 			});
 	}
@@ -1128,11 +1319,12 @@ void FMcpToolRegistry::PopulateTools()
 		Props->SetObjectField(TEXT("hitch_threshold_ms"), MakeNumberProp(TEXT("Frame time threshold in ms (default 33.3)")));
 		Props->SetObjectField(TEXT("frame_type"), MakeEnumStringProp(
 			TEXT("Frame type (default game)"), { TEXT("game"), TEXT("render") }));
+		Props->SetObjectField(TEXT("thread"), MakeThreadProp());
 		Props->SetObjectField(TEXT("top_n"), MakeIntegerProp(TEXT("Number of timers to show (default 10)")));
 
 		Register(
 			"trace_hitch_analysis",
-			TEXT("Analyze hitchy frames: find which timers dominate frames exceeding a threshold."),
+			TEXT("Analyze hitchy frames: find which timers dominate frames exceeding a threshold, on one thread (default: the frame type's own thread)."),
 			MakeSchema(Props),
 			EMcpToolAccessMode::Read,
 			ToolsetCpu,
@@ -1148,16 +1340,25 @@ void FMcpToolRegistry::PopulateTools()
 				{
 					return InvalidFrameType();
 				}
+				FString Thread;
+				if (!ReadThreadArg(Args, Thread))
+				{
+					return InvalidThread();
+				}
+				FToolArgs Reader(Args);
+				int32 TopN = UE::InsightsMCP::CpuDefaults::TopHitchTimers;
+				Reader.Int(TEXT("top_n"), TopN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
 
-				int32 TopN = UE::InsightsMCP::CpuDefaults::TopHitchTimers;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
-
 				bool bIsError = false;
-				const FString ResultText = McpTools::TraceHitchAnalysis(*Context.Session, HitchThresholdMs, FrameType, TopN, bIsError);
+				const FString ResultText = McpTools::TraceHitchAnalysis(*Context.Session, HitchThresholdMs, FrameType, Thread, TopN, bIsError);
 				return FMcpToolResult::MakeResult(ResultText, bIsError);
 			});
 	}
@@ -1172,13 +1373,14 @@ void FMcpToolRegistry::PopulateTools()
 		Props->SetObjectField(TEXT("range_b_end"), MakeIntegerProp(TEXT("Range B end frame (inclusive)")));
 		Props->SetObjectField(TEXT("frame_type"), MakeEnumStringProp(
 			TEXT("Frame type (default game)"), { TEXT("game"), TEXT("render") }));
+		Props->SetObjectField(TEXT("thread"), MakeThreadProp());
 		Props->SetObjectField(TEXT("top_n"), MakeIntegerProp(TEXT("Number of timers to show (default 15)")));
 
 		Props->SetObjectField(TEXT("session_id_b"), MakeStringProp(TEXT("Compare across traces: the session_id of the loaded trace that range B is taken from (default: the same trace as range A). Timers are then matched by name.")));
 
 		Register(
 			"trace_compare_frames",
-			TEXT("Compare two frame ranges to find which timers changed the most (useful for 'why did FPS drop?'). With session_id_b, range B comes from another loaded trace, to compare two captures."),
+			TEXT("Compare two frame ranges to find which timers changed the most (useful for 'why did FPS drop?'), on one thread (default: the frame type's own thread). With session_id_b, range B comes from another loaded trace, to compare two captures."),
 			MakeSchema(Props, RequiredList({ TEXT("range_a_start"), TEXT("range_a_end"), TEXT("range_b_start"), TEXT("range_b_end") })),
 			EMcpToolAccessMode::Read,
 			ToolsetCpu,
@@ -1226,13 +1428,22 @@ void FMcpToolRegistry::PopulateTools()
 				{
 					return InvalidFrameType();
 				}
+				FString Thread;
+				if (!ReadThreadArg(Args, Thread))
+				{
+					return InvalidThread();
+				}
+				FToolArgs Reader(Args);
+				int32 TopN = UE::InsightsMCP::CpuDefaults::TopComparedTimers;
+				Reader.Int(TEXT("top_n"), TopN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-
-				int32 TopN = UE::InsightsMCP::CpuDefaults::TopComparedTimers;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
 
 				const FInsightsTraceSession* SessionB = Context.Session;
 				if (!SessionIdB.IsEmpty())
@@ -1250,7 +1461,7 @@ void FMcpToolRegistry::PopulateTools()
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceCompareFrames(*Context.Session, Context.SessionId, *SessionB, SessionIdB,
-					RangeAStart, RangeAEnd, RangeBStart, RangeBEnd, FrameType, TopN, bIsError);
+					RangeAStart, RangeAEnd, RangeBStart, RangeBEnd, FrameType, Thread, TopN, bIsError);
 				return FMcpToolResult::MakeResult(ResultText, bIsError);
 			});
 	}
@@ -1269,19 +1480,23 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetCpu,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
 				FString CounterName;
-				if (!Args->TryGetStringField(TEXT("counter_name"), CounterName))
+				if (!Reader.String(TEXT("counter_name"), CounterName) && !Reader.HasError())
 				{
 					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: missing counter_name"));
+				}
+				int32 MaxSamples = UE::InsightsMCP::CpuDefaults::MaxSeriesSamples;
+				Reader.Int(TEXT("max_samples"), MaxSamples);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
 				}
 
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-
-				int32 MaxSamples = UE::InsightsMCP::CpuDefaults::MaxSeriesSamples;
-				Args->TryGetNumberField(TEXT("max_samples"), MaxSamples);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceCounterValues(*Context.Session, CounterName, MaxSamples, bIsError);
@@ -1342,21 +1557,25 @@ void FMcpToolRegistry::PopulateTools()
 				{
 					return InvalidLogVerbosity();
 				}
+				FToolArgs Reader(Args);
+				FString Category;
+				Reader.String(TEXT("category"), Category);
+
+				double StartTime = -1.0;
+				double EndTime = -1.0;
+				Reader.Number(TEXT("start_time"), StartTime);
+				Reader.Number(TEXT("end_time"), EndTime);
+
+				int32 MaxMessages = UE::InsightsMCP::LogDefaults::MaxMessages;
+				Reader.Int(TEXT("max_messages"), MaxMessages);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-
-				FString Category;
-				Args->TryGetStringField(TEXT("category"), Category);
-
-				double StartTime = -1.0;
-				double EndTime = -1.0;
-				Args->TryGetNumberField(TEXT("start_time"), StartTime);
-				Args->TryGetNumberField(TEXT("end_time"), EndTime);
-
-				int32 MaxMessages = UE::InsightsMCP::LogDefaults::MaxMessages;
-				Args->TryGetNumberField(TEXT("max_messages"), MaxMessages);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceLogMessages(*Context.Session, MinVerbosity, Category,
@@ -1401,20 +1620,25 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetMemory,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				FString Metric;
+				Reader.String(TEXT("metric"), Metric);
+
+				int32 MaxSamples = UE::InsightsMCP::CpuDefaults::MaxSeriesSamples;
+				Reader.Int(TEXT("max_samples"), MaxSamples);
+
+				FString TagFilter;
+				Reader.String(TEXT("tag_filter"), TagFilter);
+
+				const FAllocKindArgs Kinds = ReadAllocKindArgs(Reader);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				FString Metric;
-				Args->TryGetStringField(TEXT("metric"), Metric);
-
-				int32 MaxSamples = UE::InsightsMCP::CpuDefaults::MaxSeriesSamples;
-				Args->TryGetNumberField(TEXT("max_samples"), MaxSamples);
-
-				FString TagFilter;
-				Args->TryGetStringField(TEXT("tag_filter"), TagFilter);
-
-				const FAllocKindArgs Kinds = ReadAllocKindArgs(Args);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceMemoryTimeline(*Context.Session, Metric, MaxSamples, TagFilter,
@@ -1444,33 +1668,38 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetMemory,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
-				if (Context.Session == nullptr)
-				{
-					return NoTraceLoaded(Context);
-				}
+				FToolArgs Reader(Args);
 				FString Rule;
-				Args->TryGetStringField(TEXT("rule"), Rule);
+				Reader.String(TEXT("rule"), Rule);
 
 				double TimeA = 0.0;
 				double TimeB = 0.0;
 				double TimeC = 0.0;
 				double TimeD = 0.0;
-				Args->TryGetNumberField(TEXT("time_a"), TimeA);
-				Args->TryGetNumberField(TEXT("time_b"), TimeB);
-				Args->TryGetNumberField(TEXT("time_c"), TimeC);
-				Args->TryGetNumberField(TEXT("time_d"), TimeD);
+				Reader.Number(TEXT("time_a"), TimeA);
+				Reader.Number(TEXT("time_b"), TimeB);
+				Reader.Number(TEXT("time_c"), TimeC);
+				Reader.Number(TEXT("time_d"), TimeD);
 
 				FString TagFilter;
-				Args->TryGetStringField(TEXT("tag_filter"), TagFilter);
+				Reader.String(TEXT("tag_filter"), TagFilter);
 
 				int32 TopTagsN = UE::InsightsMCP::MemoryDefaults::TopTags;
 				int32 TopCallstacksPerTagN = UE::InsightsMCP::MemoryDefaults::TopCallstacksPerTag;
 				int32 TimeoutMs = UE::InsightsMCP::MemoryDefaults::QueryTimeoutMs;
-				Args->TryGetNumberField(TEXT("top_tags_n"), TopTagsN);
-				Args->TryGetNumberField(TEXT("top_callstacks_per_tag_n"), TopCallstacksPerTagN);
-				Args->TryGetNumberField(TEXT("timeout_ms"), TimeoutMs);
+				Reader.Int(TEXT("top_tags_n"), TopTagsN);
+				Reader.Int(TEXT("top_callstacks_per_tag_n"), TopCallstacksPerTagN);
+				Reader.Int(TEXT("timeout_ms"), TimeoutMs);
 
-				const FAllocKindArgs Kinds = ReadAllocKindArgs(Args);
+				const FAllocKindArgs Kinds = ReadAllocKindArgs(Reader);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
+				if (Context.Session == nullptr)
+				{
+					return NoTraceLoaded(Context);
+				}
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceMemoryGrowth(*Context.Session, Rule, TimeA, TimeB, TimeC, TimeD, TagFilter,
@@ -1507,31 +1736,53 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetMemory,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				FString PackageFilter;
+				Reader.String(TEXT("package_filter"), PackageFilter);
+
+				int32 TimeoutMs = 0;
+				Reader.Int(TEXT("timeout_ms"), TimeoutMs);
+
+				double Time = 0.0;
+				const bool bHasTime = Reader.Number(TEXT("time"), Time);
+
+				int32 TopN = 0;
+				const bool bHasTopN = Reader.Int(TEXT("top_n"), TopN);
+
+				// An entry of 'times' that is not a number fails the call: skipping it would quietly shrink an explicit
+				// sample list, and skipping every entry would leave ExplicitTimes empty, which TraceMemoryByPackageSeries
+				// reads as "no times given" and answers with a default full-trace grid instead.
+				McpTools::FPackageSeriesRequest Request;
+				Reader.Number(TEXT("time_start"), Request.TimeStart);
+				Reader.Number(TEXT("time_end"), Request.TimeEnd);
+				Reader.Number(TEXT("sample_step"), Request.SampleStep);
+				Reader.Int(TEXT("sample_count"), Request.SampleCount);
+				Reader.NumberArray(TEXT("times"), Request.ExplicitTimes);
+				Reader.Int(TEXT("series_top_n"), Request.SeriesTopN);
+				Reader.String(TEXT("group_by"), Request.GroupBy);
+				Reader.String(TEXT("mode"), Request.Mode);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
+
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
 
-				FString PackageFilter;
-				Args->TryGetStringField(TEXT("package_filter"), PackageFilter);
-
-				int32 TimeoutMs = 0;
-				Args->TryGetNumberField(TEXT("timeout_ms"), TimeoutMs);
-
-				const TArray<TSharedPtr<FJsonValue>>* TimesArray = nullptr;
-				const bool bHasTimes = Args->TryGetArrayField(TEXT("times"), TimesArray) && TimesArray != nullptr && TimesArray->Num() > 0;
 				const bool bHasRange =
-					bHasTimes ||
-					Args->HasField(TEXT("time_start")) ||
-					Args->HasField(TEXT("time_end")) ||
-					Args->HasField(TEXT("sample_step")) ||
-					Args->HasField(TEXT("sample_count"));
+					Request.ExplicitTimes.Num() > 0 ||
+					Reader.Has(TEXT("time_start")) ||
+					Reader.Has(TEXT("time_end")) ||
+					Reader.Has(TEXT("sample_step")) ||
+					Reader.Has(TEXT("sample_count"));
 
 				// The schema advertises 'time' and the range arguments as mutually exclusive,
 				// so enforce it rather than running the sweep and dropping 'time' unread. A
 				// caller who passes both has the wrong model of the call and needs telling,
 				// not a silently different question answered.
-				if (bHasRange && Args->HasField(TEXT("time")))
+				if (bHasRange && Reader.Has(TEXT("time")))
 				{
 					return FMcpToolResult::MakeResult(
 						TEXT("{\"error\":\"'time' is mutually exclusive with the range arguments (time_start, time_end, sample_step, sample_count, times); pass one form or the other\"}"), true);
@@ -1539,15 +1790,16 @@ void FMcpToolRegistry::PopulateTools()
 
 				if (!bHasRange)
 				{
-					double Time = 0.0;
-					if (!Args->TryGetNumberField(TEXT("time"), Time))
+					if (!bHasTime)
 					{
 						return FMcpToolResult::MakeResult(
 							TEXT("{\"error\":\"pass 'time' for a single timepoint, or time_start/time_end (or 'times') for a series\"}"), true);
 					}
 
-					int32 TopN = UE::InsightsMCP::MemoryDefaults::TopPackages;
-					Args->TryGetNumberField(TEXT("top_n"), TopN);
+					if (!bHasTopN)
+					{
+						TopN = UE::InsightsMCP::MemoryDefaults::TopPackages;
+					}
 					if (TimeoutMs <= 0)
 					{
 						TimeoutMs = UE::InsightsMCP::MemoryDefaults::PackageQueryTimeoutMs;
@@ -1558,35 +1810,11 @@ void FMcpToolRegistry::PopulateTools()
 					return FMcpToolResult::MakeResult(ResultText, bIsError);
 				}
 
-				McpTools::FPackageSeriesRequest Request;
 				Request.PackageFilter = PackageFilter;
 				Request.TimeoutMs = TimeoutMs;
-				Args->TryGetNumberField(TEXT("time_start"), Request.TimeStart);
-				Args->TryGetNumberField(TEXT("time_end"), Request.TimeEnd);
-				Args->TryGetNumberField(TEXT("sample_step"), Request.SampleStep);
-				Args->TryGetNumberField(TEXT("sample_count"), Request.SampleCount);
-				Args->TryGetNumberField(TEXT("top_n"), Request.TopN);
-				Args->TryGetNumberField(TEXT("series_top_n"), Request.SeriesTopN);
-				Args->TryGetStringField(TEXT("group_by"), Request.GroupBy);
-				Args->TryGetStringField(TEXT("mode"), Request.Mode);
-
-				if (bHasTimes)
+				if (bHasTopN)
 				{
-					Request.ExplicitTimes.Reserve(TimesArray->Num());
-					for (const TSharedPtr<FJsonValue>& Value : *TimesArray)
-					{
-						double SampleTime = 0.0;
-						if (!Value.IsValid() || !Value->TryGetNumber(SampleTime))
-						{
-							// Skipping the entry would quietly shrink an explicit sample list,
-							// and skipping every entry would leave ExplicitTimes empty --
-							// which TraceMemoryByPackageSeries reads as "no times given" and
-							// answers with a default full-trace grid instead.
-							return FMcpToolResult::MakeResult(
-								TEXT("{\"error\":\"every entry of 'times' must be a number\"}"), true);
-						}
-						Request.ExplicitTimes.Add(SampleTime);
-					}
+					Request.TopN = TopN;
 				}
 
 				bool bIsError = false;
@@ -1614,26 +1842,31 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetAssets,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				double StartTime = -1.0;
+				double EndTime = -1.0;
+				Reader.Number(TEXT("start_time"), StartTime);
+				Reader.Number(TEXT("end_time"), EndTime);
+
+				int32 TopN = UE::InsightsMCP::AssetDefaults::TopRequests;
+				Reader.Int(TEXT("top_n"), TopN);
+
+				FString SortBy = TEXT("start_time");
+				Reader.String(TEXT("sort_by"), SortBy);
+
+				FString PackageNameFilter;
+				Reader.String(TEXT("package_name_filter"), PackageNameFilter);
+
+				int32 MaxPackagesPerRequest = 0;
+				Reader.Int(TEXT("max_packages_per_request"), MaxPackagesPerRequest);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				double StartTime = -1.0;
-				double EndTime = -1.0;
-				Args->TryGetNumberField(TEXT("start_time"), StartTime);
-				Args->TryGetNumberField(TEXT("end_time"), EndTime);
-
-				int32 TopN = UE::InsightsMCP::AssetDefaults::TopRequests;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
-
-				FString SortBy = TEXT("start_time");
-				Args->TryGetStringField(TEXT("sort_by"), SortBy);
-
-				FString PackageNameFilter;
-				Args->TryGetStringField(TEXT("package_name_filter"), PackageNameFilter);
-
-				int32 MaxPackagesPerRequest = 0;
-				Args->TryGetNumberField(TEXT("max_packages_per_request"), MaxPackagesPerRequest);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceAssetLoadRequests(*Context.Session, StartTime, EndTime, TopN, SortBy,
@@ -1657,18 +1890,23 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetNet,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				int32 ConnectionIndex = -1;
+				Reader.Int(TEXT("connection_index"), ConnectionIndex);
+
+				FString Mode = TEXT("outgoing");
+				Reader.String(TEXT("mode"), Mode);
+
+				int32 TopN = UE::InsightsMCP::NetDefaults::TopResults;
+				Reader.Int(TEXT("top_n"), TopN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				int32 ConnectionIndex = -1;
-				Args->TryGetNumberField(TEXT("connection_index"), ConnectionIndex);
-
-				FString Mode = TEXT("outgoing");
-				Args->TryGetStringField(TEXT("mode"), Mode);
-
-				int32 TopN = UE::InsightsMCP::NetDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceNetStats(*Context.Session, ConnectionIndex, Mode, TopN, bIsError);
@@ -1692,21 +1930,26 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetNet,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				FString Mode = TEXT("outgoing");
+				Reader.String(TEXT("mode"), Mode);
+
+				double BinMs = UE::InsightsMCP::NetDefaults::HitchBinMs;
+				Reader.Number(TEXT("bin_ms"), BinMs);
+
+				int32 TopPacketsN = UE::InsightsMCP::NetDefaults::TopSpikePackets;
+				Reader.Int(TEXT("top_packets"), TopPacketsN);
+
+				int32 TopWriteEventsN = UE::InsightsMCP::NetDefaults::TopWriteEvents;
+				Reader.Int(TEXT("top_write_events"), TopWriteEventsN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				FString Mode = TEXT("outgoing");
-				Args->TryGetStringField(TEXT("mode"), Mode);
-
-				double BinMs = UE::InsightsMCP::NetDefaults::HitchBinMs;
-				Args->TryGetNumberField(TEXT("bin_ms"), BinMs);
-
-				int32 TopPacketsN = UE::InsightsMCP::NetDefaults::TopSpikePackets;
-				Args->TryGetNumberField(TEXT("top_packets"), TopPacketsN);
-
-				int32 TopWriteEventsN = UE::InsightsMCP::NetDefaults::TopWriteEvents;
-				Args->TryGetNumberField(TEXT("top_write_events"), TopWriteEventsN);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceNetHitches(*Context.Session, Mode, BinMs, TopPacketsN, TopWriteEventsN, bIsError);
@@ -1729,18 +1972,23 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetNet,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				int32 ConnectionIndex = -1;
+				Reader.Int(TEXT("connection_index"), ConnectionIndex);
+
+				FString Mode = TEXT("outgoing");
+				Reader.String(TEXT("mode"), Mode);
+
+				int32 TopN = UE::InsightsMCP::NetDefaults::TopResults;
+				Reader.Int(TEXT("top_n"), TopN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				int32 ConnectionIndex = -1;
-				Args->TryGetNumberField(TEXT("connection_index"), ConnectionIndex);
-
-				FString Mode = TEXT("outgoing");
-				Args->TryGetStringField(TEXT("mode"), Mode);
-
-				int32 TopN = UE::InsightsMCP::NetDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceNetObjectCosts(*Context.Session, ConnectionIndex, Mode, TopN, bIsError);
@@ -1763,18 +2011,23 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetNet,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				int32 ConnectionIndex = -1;
+				Reader.Int(TEXT("connection_index"), ConnectionIndex);
+
+				FString Mode = TEXT("outgoing");
+				Reader.String(TEXT("mode"), Mode);
+
+				int32 TopN = UE::InsightsMCP::NetDefaults::TopResults;
+				Reader.Int(TEXT("top_n"), TopN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				int32 ConnectionIndex = -1;
-				Args->TryGetNumberField(TEXT("connection_index"), ConnectionIndex);
-
-				FString Mode = TEXT("outgoing");
-				Args->TryGetStringField(TEXT("mode"), Mode);
-
-				int32 TopN = UE::InsightsMCP::NetDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceNetHugeObjects(*Context.Session, ConnectionIndex, Mode, TopN, bIsError);
@@ -1799,24 +2052,29 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetNet,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				int32 ConnectionIndex = -1;
+				Reader.Int(TEXT("connection_index"), ConnectionIndex);
+
+				FString Mode = TEXT("outgoing");
+				Reader.String(TEXT("mode"), Mode);
+
+				int32 TopTypesN = UE::InsightsMCP::NetDefaults::TopResults;
+				Reader.Int(TEXT("top_types"), TopTypesN);
+
+				int32 TopComponentsN = UE::InsightsMCP::NetDefaults::TopComponents;
+				Reader.Int(TEXT("top_components"), TopComponentsN);
+
+				int32 Depth = 1;
+				Reader.Int(TEXT("depth"), Depth);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				int32 ConnectionIndex = -1;
-				Args->TryGetNumberField(TEXT("connection_index"), ConnectionIndex);
-
-				FString Mode = TEXT("outgoing");
-				Args->TryGetStringField(TEXT("mode"), Mode);
-
-				int32 TopTypesN = UE::InsightsMCP::NetDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_types"), TopTypesN);
-
-				int32 TopComponentsN = UE::InsightsMCP::NetDefaults::TopComponents;
-				Args->TryGetNumberField(TEXT("top_components"), TopComponentsN);
-
-				int32 Depth = 1;
-				Args->TryGetNumberField(TEXT("depth"), Depth);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceNetHugeObjectBreakdown(*Context.Session, ConnectionIndex, Mode, TopTypesN, TopComponentsN, Depth, bIsError);
@@ -1841,24 +2099,29 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetNet,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				int32 ConnectionIndex = -1;
+				Reader.Int(TEXT("connection_index"), ConnectionIndex);
+
+				FString Mode = TEXT("outgoing");
+				Reader.String(TEXT("mode"), Mode);
+
+				FString Filter;
+				Reader.String(TEXT("filter"), Filter);
+
+				double BinSeconds = UE::InsightsMCP::NetDefaults::TimelineBinSeconds;
+				Reader.Number(TEXT("bin_seconds"), BinSeconds);
+
+				int32 TopTypesN = UE::InsightsMCP::NetDefaults::TopResults;
+				Reader.Int(TEXT("top_types"), TopTypesN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				int32 ConnectionIndex = -1;
-				Args->TryGetNumberField(TEXT("connection_index"), ConnectionIndex);
-
-				FString Mode = TEXT("outgoing");
-				Args->TryGetStringField(TEXT("mode"), Mode);
-
-				FString Filter;
-				Args->TryGetStringField(TEXT("filter"), Filter);
-
-				double BinSeconds = UE::InsightsMCP::NetDefaults::TimelineBinSeconds;
-				Args->TryGetNumberField(TEXT("bin_seconds"), BinSeconds);
-
-				int32 TopTypesN = UE::InsightsMCP::NetDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_types"), TopTypesN);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceNetEventTimeline(*Context.Session, ConnectionIndex, Mode, Filter, BinSeconds, TopTypesN, bIsError);
@@ -1884,28 +2147,33 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetNet,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
-				if (Context.Session == nullptr)
-				{
-					return NoTraceLoaded(Context);
-				}
+				FToolArgs Reader(Args);
 				int32 ConnectionIndex = -1;
-				Args->TryGetNumberField(TEXT("connection_index"), ConnectionIndex);
+				Reader.Int(TEXT("connection_index"), ConnectionIndex);
 
 				FString Mode = TEXT("outgoing");
-				Args->TryGetStringField(TEXT("mode"), Mode);
+				Reader.String(TEXT("mode"), Mode);
 
 				FString SortBy = TEXT("waste_bytes");
-				Args->TryGetStringField(TEXT("sort_by"), SortBy);
+				Reader.String(TEXT("sort_by"), SortBy);
 
 				int32 TopN = UE::InsightsMCP::NetDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
+				Reader.Int(TEXT("top_n"), TopN);
 				if (TopN <= 0)
 				{
 					TopN = MAX_int32;
 				}
 
 				FString Type;
-				Args->TryGetStringField(TEXT("type"), Type);
+				Reader.String(TEXT("type"), Type);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
+				if (Context.Session == nullptr)
+				{
+					return NoTraceLoaded(Context);
+				}
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceNetWaste(*Context.Session, ConnectionIndex, Mode, SortBy, TopN, Type, bIsError);
@@ -1930,24 +2198,29 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetNet,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				int32 ConnectionIndex = -1;
+				Reader.Int(TEXT("connection_index"), ConnectionIndex);
+
+				FString Mode = TEXT("outgoing");
+				Reader.String(TEXT("mode"), Mode);
+
+				FString Filter;
+				Reader.String(TEXT("filter"), Filter);
+
+				int32 TopTypesN = UE::InsightsMCP::NetDefaults::TopResults;
+				Reader.Int(TEXT("top_types"), TopTypesN);
+
+				int32 TopMembersN = UE::InsightsMCP::NetDefaults::TopComponents;
+				Reader.Int(TEXT("top_members"), TopMembersN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				int32 ConnectionIndex = -1;
-				Args->TryGetNumberField(TEXT("connection_index"), ConnectionIndex);
-
-				FString Mode = TEXT("outgoing");
-				Args->TryGetStringField(TEXT("mode"), Mode);
-
-				FString Filter;
-				Args->TryGetStringField(TEXT("filter"), Filter);
-
-				int32 TopTypesN = UE::InsightsMCP::NetDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_types"), TopTypesN);
-
-				int32 TopMembersN = UE::InsightsMCP::NetDefaults::TopComponents;
-				Args->TryGetNumberField(TEXT("top_members"), TopMembersN);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceNetReplicationBreakdown(*Context.Session, ConnectionIndex, Mode, Filter, TopTypesN, TopMembersN, bIsError);
@@ -1973,24 +2246,29 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetVerse,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				double StartTime = -1.0;
+				Reader.Number(TEXT("start_time"), StartTime);
+
+				double EndTime = -1.0;
+				Reader.Number(TEXT("end_time"), EndTime);
+
+				int32 TopN = UE::InsightsMCP::VerseDefaults::TopResults;
+				Reader.Int(TEXT("top_n"), TopN);
+
+				FString SortBy = TEXT("total_inclusive");
+				Reader.String(TEXT("sort_by"), SortBy);
+
+				FString Filter;
+				Reader.String(TEXT("filter"), Filter);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				double StartTime = -1.0;
-				Args->TryGetNumberField(TEXT("start_time"), StartTime);
-
-				double EndTime = -1.0;
-				Args->TryGetNumberField(TEXT("end_time"), EndTime);
-
-				int32 TopN = UE::InsightsMCP::VerseDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
-
-				FString SortBy = TEXT("total_inclusive");
-				Args->TryGetStringField(TEXT("sort_by"), SortBy);
-
-				FString Filter;
-				Args->TryGetStringField(TEXT("filter"), Filter);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceVerseSummary(*Context.Session, StartTime, EndTime, TopN, SortBy, Filter, bIsError);
@@ -2018,30 +2296,36 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetVerse,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
-				if (Context.Session == nullptr)
-				{
-					return NoTraceLoaded(Context);
-				}
+				FToolArgs Reader(Args);
 				FString FunctionName;
-				if (!Args->TryGetStringField(TEXT("function_name"), FunctionName) || FunctionName.TrimStartAndEnd().IsEmpty())
+				const bool bHasFunctionName = Reader.String(TEXT("function_name"), FunctionName);
+				if (!Reader.HasError() && (!bHasFunctionName || FunctionName.TrimStartAndEnd().IsEmpty()))
 				{
 					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: missing function_name"));
 				}
 
 				double StartTime = -1.0;
-				Args->TryGetNumberField(TEXT("start_time"), StartTime);
+				Reader.Number(TEXT("start_time"), StartTime);
 
 				double EndTime = -1.0;
-				Args->TryGetNumberField(TEXT("end_time"), EndTime);
+				Reader.Number(TEXT("end_time"), EndTime);
 
 				FString File;
-				Args->TryGetStringField(TEXT("file"), File);
+				Reader.String(TEXT("file"), File);
 
 				int32 DefinitionLine = 0;
-				Args->TryGetNumberField(TEXT("definition_line"), DefinitionLine);
+				Reader.Int(TEXT("definition_line"), DefinitionLine);
 
 				int32 TopN = UE::InsightsMCP::VerseDefaults::TopCallTreeEntries;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
+				Reader.Int(TEXT("top_n"), TopN);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
+				if (Context.Session == nullptr)
+				{
+					return NoTraceLoaded(Context);
+				}
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceVerseCallTree(*Context.Session, FunctionName, File, DefinitionLine, StartTime, EndTime, TopN, bIsError);
@@ -2063,18 +2347,23 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetVerse,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				double StartTime = -1.0;
+				Reader.Number(TEXT("start_time"), StartTime);
+
+				double EndTime = -1.0;
+				Reader.Number(TEXT("end_time"), EndTime);
+
+				double BinSeconds = UE::InsightsMCP::VerseDefaults::TimelineBinSeconds;
+				Reader.Number(TEXT("bin_seconds"), BinSeconds);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				double StartTime = -1.0;
-				Args->TryGetNumberField(TEXT("start_time"), StartTime);
-
-				double EndTime = -1.0;
-				Args->TryGetNumberField(TEXT("end_time"), EndTime);
-
-				double BinSeconds = UE::InsightsMCP::VerseDefaults::TimelineBinSeconds;
-				Args->TryGetNumberField(TEXT("bin_seconds"), BinSeconds);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceVerseTimeline(*Context.Session, StartTime, EndTime, BinSeconds, bIsError);
@@ -2097,21 +2386,26 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetVerse,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				double StartTime = -1.0;
+				Reader.Number(TEXT("start_time"), StartTime);
+
+				double EndTime = -1.0;
+				Reader.Number(TEXT("end_time"), EndTime);
+
+				int32 TopN = UE::InsightsMCP::VerseDefaults::TopResults;
+				Reader.Int(TEXT("top_n"), TopN);
+
+				FString FunctionName;
+				Reader.String(TEXT("function_name"), FunctionName);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-				double StartTime = -1.0;
-				Args->TryGetNumberField(TEXT("start_time"), StartTime);
-
-				double EndTime = -1.0;
-				Args->TryGetNumberField(TEXT("end_time"), EndTime);
-
-				int32 TopN = UE::InsightsMCP::VerseDefaults::TopResults;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
-
-				FString FunctionName;
-				Args->TryGetStringField(TEXT("function_name"), FunctionName);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceVerseLines(*Context.Session, StartTime, EndTime, TopN, FunctionName, bIsError);
@@ -2172,7 +2466,7 @@ void FMcpToolRegistry::PopulateTools()
 				{
 					if (MakeStringView(Arg.Key).Equals(TEXT("output_path"), ESearchCase::IgnoreCase))
 					{
-						if (!Args->TryGetStringField(TEXT("output_path"), OutputPath))
+						if (ReadStringValue(Arg.Value, OutputPath) != EArgRead::Valid)
 						{
 							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: output_path must be a string"));
 						}
@@ -2199,17 +2493,17 @@ void FMcpToolRegistry::PopulateTools()
 					if (Mapping->bIsNumber)
 					{
 						double Number = 0.0;
-						if (!Args->TryGetNumberField(Mapping->ArgName, Number))
+						if (ReadNumberValue(Arg.Value, Number) != EArgRead::Valid)
 						{
 							return FMcpToolResult::MakeProtocolError(-32602,
-								FString::Printf(TEXT("Invalid params: %s must be a number"), Mapping->ArgName));
+								FString::Printf(TEXT("Invalid params: %s must be a finite number"), Mapping->ArgName));
 						}
 						// %.17g round-trips any double exactly; the child parses it with Atod.
 						FlagValue = FString::Printf(TEXT("%.17g"), Number);
 					}
 					else
 					{
-						if (!Args->TryGetStringField(Mapping->ArgName, FlagValue))
+						if (ReadStringValue(Arg.Value, FlagValue) != EArgRead::Valid)
 						{
 							return FMcpToolResult::MakeProtocolError(-32602,
 								FString::Printf(TEXT("Invalid params: %s must be a string"), Mapping->ArgName));
@@ -2410,7 +2704,7 @@ void FMcpToolRegistry::PopulateTools()
 
 		Register(
 			"trace_csv_frames",
-			TEXT("Time-ordered (time, csv_frame) pairs: the CSV profiler frame number decoded from each 'Frame' scope's breadcrumb -- per frame, no scope key, matching the CLI csv_frame_number record. Requires trace_open with include_csv_frames=true."),
+			TEXT("Time-ordered (time, csv_frame) pairs: the CSV profiler frame number decoded from the RHI 'Frame' scope's breadcrumb -- one pair per frame, at the earliest start of that frame's breadcrumb on any thread, no scope key, matching the CLI csv_frame_number record. Requires trace_open with include_csv_frames=true."),
 			MakeSchema(Props),
 			EMcpToolAccessMode::Read,
 			ToolsetCpu,
@@ -2424,23 +2718,23 @@ void FMcpToolRegistry::PopulateTools()
 				{
 					if (MakeStringView(Arg.Key).Equals(TEXT("start_time"), ESearchCase::IgnoreCase))
 					{
-						if (!Args->TryGetNumberField(TEXT("start_time"), StartTime))
+						if (ReadNumberValue(Arg.Value, StartTime) != EArgRead::Valid)
 						{
-							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: start_time must be a number"));
+							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: start_time must be a finite number"));
 						}
 					}
 					else if (MakeStringView(Arg.Key).Equals(TEXT("end_time"), ESearchCase::IgnoreCase))
 					{
-						if (!Args->TryGetNumberField(TEXT("end_time"), EndTime))
+						if (ReadNumberValue(Arg.Value, EndTime) != EArgRead::Valid)
 						{
-							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: end_time must be a number"));
+							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: end_time must be a finite number"));
 						}
 					}
 					else if (MakeStringView(Arg.Key).Equals(TEXT("max_samples"), ESearchCase::IgnoreCase))
 					{
-						if (!Args->TryGetNumberField(TEXT("max_samples"), MaxSamples))
+						if (ReadIntValue(Arg.Value, MaxSamples) != EArgRead::Valid)
 						{
-							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: max_samples must be a number"));
+							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: max_samples must be an integer"));
 						}
 					}
 					else
@@ -2674,19 +2968,23 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetObjects,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				int32 TopN = 25;
+				Reader.Int(TEXT("top_n"), TopN);
+
+				FString SortBy;
+				Reader.String(TEXT("sort_by"), SortBy);
+
+				FString NameFilter;
+				Reader.String(TEXT("filter"), NameFilter);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-
-				int32 TopN = 25;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
-
-				FString SortBy;
-				Args->TryGetStringField(TEXT("sort_by"), SortBy);
-
-				FString NameFilter;
-				Args->TryGetStringField(TEXT("filter"), NameFilter);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceObjectClasses(*Context.Session, TopN, SortBy, NameFilter, bIsError);
@@ -2708,22 +3006,26 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetObjects,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
+				int32 TopN = 25;
+				Reader.Int(TEXT("top_n"), TopN);
+
+				FString SortBy;
+				Reader.String(TEXT("sort_by"), SortBy);
+
+				FString ClassFilter;
+				Reader.String(TEXT("class_filter"), ClassFilter);
+
+				FString NameFilter;
+				Reader.String(TEXT("name_filter"), NameFilter);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				if (Context.Session == nullptr)
 				{
 					return NoTraceLoaded(Context);
 				}
-
-				int32 TopN = 25;
-				Args->TryGetNumberField(TEXT("top_n"), TopN);
-
-				FString SortBy;
-				Args->TryGetStringField(TEXT("sort_by"), SortBy);
-
-				FString ClassFilter;
-				Args->TryGetStringField(TEXT("class_filter"), ClassFilter);
-
-				FString NameFilter;
-				Args->TryGetStringField(TEXT("name_filter"), NameFilter);
 
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceObjectInstances(*Context.Session, TopN, SortBy, ClassFilter, NameFilter, bIsError);
@@ -2828,8 +3130,13 @@ void FMcpToolRegistry::PopulateTools()
 			ToolsetSession,
 			[](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
 			{
+				FToolArgs Reader(Args);
 				bool bAllWorkspaces = false;
-				Args->TryGetBoolField(TEXT("all_workspaces"), bAllWorkspaces);
+				Reader.Bool(TEXT("all_workspaces"), bAllWorkspaces);
+				if (Reader.HasError())
+				{
+					return Reader.Error();
+				}
 				const FString ResultText = McpTools::TraceSessions(
 					Context.ListSessions(bAllWorkspaces), Context.WorkspaceKey, bAllWorkspaces);
 				return FMcpToolResult::MakeResult(ResultText, /*bIsError=*/false);

@@ -160,14 +160,15 @@ FTimerAggregation AggregateTimer(uint32 TimerId, const FString& Name, const TArr
 }
 
 FTimerAggregation AggregateTimerInWindow(uint32 TimerId, const FString& Name,
-	const TArray<FScopeEvent>& Events, double WindowStart, double WindowEnd)
+	const TArray<FScopeEvent>& Events, double WindowStart, double WindowEnd, const TSet<uint32>* ThreadIds)
 {
 	TArray<FScopeEvent> Filtered;
 	Filtered.Reserve(Events.Num() / 4);
 
 	for (const FScopeEvent& Event : Events)
 	{
-		if (Event.StartTime >= WindowStart && Event.StartTime < WindowEnd)
+		if (Event.StartTime >= WindowStart && Event.StartTime < WindowEnd
+			&& (ThreadIds == nullptr || ThreadIds->Contains(Event.ThreadId)))
 		{
 			Filtered.Add(Event);
 		}

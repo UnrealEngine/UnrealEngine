@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 
 // Frontend record/result types the MCP-typed overloads consume/produce. Only forward-declared here so an
@@ -109,11 +110,11 @@ FDurationAggregate AggregateDurations(const TArray<double>& Values, EAverageBasi
 FTimerAggregation AggregateTimer(uint32 TimerId, const FString& Name, const TArray<FScopeEvent>& Events);
 
 /**
- * As AggregateTimer, restricted to events whose StartTime is in [WindowStart, WindowEnd). Events outside
- * the window are ignored.
+ * As AggregateTimer, restricted to events whose StartTime is in [WindowStart, WindowEnd) and, when ThreadIds is
+ * given, whose thread is one of them. Other events are ignored.
  */
 FTimerAggregation AggregateTimerInWindow(uint32 TimerId, const FString& Name,
-	const TArray<FScopeEvent>& Events, double WindowStart, double WindowEnd);
+	const TArray<FScopeEvent>& Events, double WindowStart, double WindowEnd, const TSet<uint32>* ThreadIds = nullptr);
 
 /**
  * Compute frame statistics (count, min/max/avg, p50/p95/p99, hitch count, avg FPS) from consecutive frame

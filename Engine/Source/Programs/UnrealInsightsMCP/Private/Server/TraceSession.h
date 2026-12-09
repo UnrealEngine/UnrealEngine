@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Optional.h"
@@ -140,6 +141,22 @@ struct FTimerAggregation
 	double MaxExclusiveTime = 0.0;
 	double AvgExclusiveTime = 0.0;
 	double MedianExclusiveTime = 0.0;
+};
+
+/** The threads whose CPU scopes a frame tool ranks (FInsightsTraceSession::SelectThreads). */
+struct FThreadSelection
+{
+	/** What the result reports: the selected threads' names as the trace has them, or "all". */
+	FString Name;
+	/** The trace's ids of the selected threads; unused when bAll is set. */
+	TSet<uint32> ThreadIds;
+	bool bAll = false;
+
+	/** The thread filter of GetTimerAggregationsInWindow and AggregateTimerInWindow: null for every thread. */
+	const TSet<uint32>* GetFilter() const
+	{
+		return bAll ? nullptr : &ThreadIds;
+	}
 };
 
 struct FFrameData
@@ -1597,10 +1614,40 @@ public:
 	 * @param WindowStart Inclusive lower bound in seconds.
 	 * @param WindowEnd   Exclusive upper bound in seconds.
 	 * @param TopN        Maximum timers to return. 0 or negative means no limit.
+	 * @param ThreadIds   Only the scope events of these threads; null for every thread.
 	 * @return Windowed aggregations sorted by total_inclusive descending.
 	 */
 	TArray<FTimerAggregation> GetTimerAggregationsInWindow(
-		double WindowStart, double WindowEnd, int32 TopN) const;
+		double WindowStart, double WindowEnd, int32 TopN, const TSet<uint32>* ThreadIds = nullptr) const;
+
+	/** The names of the trace's threads, by trace thread id, from its $Trace.ThreadInfo events. */
+	const TMap<uint32, FString>& GetThreadNames() const
+	{
+		return ThreadNames;
+	}
+
+	/** The number of CPU scopes of each thread that has any, by trace thread id. */
+	const TMap<uint32, uint64>& GetThreadScopeCounts() const
+	{
+		return ThreadScopeCounts;
+	}
+
+	/**
+	 * The threads whose CPU scopes a frame tool ranks, so that idle threads do not top it: every thread whose name equals
+	 * Thread, ignoring case, Thread_<id> for a thread with CPU scopes that the trace does not name (as
+	 * GetThreadNamesByScopeCount lists it), or every thread for "all". An empty Thread selects the frame type's own thread: GameThread
+	 * for game frames (FrameType 0); for render frames the render thread (the threads whose name starts with
+	 * RenderThread), or GameThread without one, since rendering then runs on it. Without that thread, every thread.
+	 *
+	 * @return false, with an error that lists the trace's threads, for a name that no thread of the trace has.
+	 */
+	bool SelectThreads(const FString& Thread, uint8 FrameType, FThreadSelection& Out, FString& OutError) const;
+
+	/**
+	 * The names of the trace's threads with CPU scopes, the most scopes first, at most MaxNames of them; OutTotal
+	 * receives the number of such threads. A thread without a name is listed as Thread_<id>.
+	 */
+	TArray<FString> GetThreadNamesByScopeCount(int32 MaxNames, int32& OutTotal) const;
 
 	/**
 	 * Exact-match timer lookup by name. Matching is case-insensitive because
@@ -1643,6 +1690,8 @@ private:
 	FFrameData FrameData;
 	TMap<uint32, FTimerInfo> TimerInfoMap;
 	TMap<uint32, TArray<FScopeEvent>> ScopeEvents;
+	TMap<uint32, FString> ThreadNames;
+	TMap<uint32, uint64> ThreadScopeCounts;
 	FGpuData GpuData;
 	TMap<uint32, FCounterInfo> CounterInfoMap;
 	TMap<uint32, TArray<FCounterSample>> CounterSamples;

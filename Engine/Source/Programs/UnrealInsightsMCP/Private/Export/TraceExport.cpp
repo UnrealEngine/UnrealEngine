@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TraceExport.h"
+#include "CliFatalError.h"
 #include "JsonTraceAnalyzer.h"
 #include "CsvTraceAnalyzer.h"
 #include "CpuEditableProvider.h"
@@ -537,8 +538,15 @@ int32 TraceExportMain(int32 ArgC, TCHAR const* const* ArgV)
 	{
 		FJsonTraceAnalyzer Analyzer(Options);
 
+		// The analyzers' OnAnalysisEnd runs in the order they are added, and Analyzer writes its records in its own.
+		// Under -logger=CsvFrames it goes after the CPU profiler's, which ends the scopes still open at the end of the
+		// trace: a frame whose earliest breadcrumb is one of them keeps that start, as in trace_csv_frames. That mode
+		// keeps no scope, so its records are all the order changes.
 		UE::Trace::FAnalysisContext AnalysisContext;
-		AnalysisContext.AddAnalyzer(Analyzer);
+		if (!Options.bWantCsvFrameNumbers)
+		{
+			AnalysisContext.AddAnalyzer(Analyzer);
+		}
 
 		// Create an analysis session (needed by TraceServices factory analyzers for string
 		// interning, edit scopes, etc.). We drive analysis ourselves via FAnalysisContext::Process,
@@ -563,6 +571,10 @@ int32 TraceExportMain(int32 ArgC, TCHAR const* const* ArgV)
 			CpuProfilerAnalyzer = TraceServices::CreateCpuProfilerAnalyzer(
 				*Session, CpuProfilerProvider, CpuProfilerProvider);
 			AnalysisContext.AddAnalyzer(*CpuProfilerAnalyzer);
+		}
+		if (Options.bWantCsvFrameNumbers)
+		{
+			AnalysisContext.AddAnalyzer(Analyzer);
 		}
 
 		// Counters via TraceServices factory analyzer
@@ -772,6 +784,7 @@ int32 TraceExportMain(int32 ArgC, TCHAR const* const* ArgV)
 		AnalysisContext.Process(DataStream).Wait();
 	}
 
+	UE::InsightsMCP::CliFatalError::TriggerTestFatalError();
 	RequestEngineExit(TEXT("TraceQuery completed"));
 	return (int32)ETraceExportExit::Success;
 }

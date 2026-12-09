@@ -1,7 +1,8 @@
 """Writes small synthetic traces, for checks that need data no capture has: malformed Stats batches, more counters than
 a capture declares, an empty object snapshot. The format is the one UE::Trace::FTraceWriter (TraceAnalysis) writes:
 transport TidPacketSync, protocol 7, packets not compressed. Events are declared before their first use; important
-events go to the Importants stream, the others to one thread, all without serial numbers (NoSync).
+events go to the Importants stream, the others to the game thread unless an event names another (thread()), all
+without serial numbers (NoSync).
 
     with TraceWriter(path) as trace:
         trace.declare("Misc", "RegionBegin", [("Cycle", UINT64), ("RegionName", WIDE_STRING)])
@@ -26,8 +27,11 @@ _IMPORTANT, _MAYBE_HAS_AUX, _NO_SYNC = 1, 2, 4
 _NEW_EVENT, _AUX_DATA, _AUX_DATA_TERMINAL, _FIRST_USER_UID = 0, 1, 3, 16
 _AUX_FIELD_SHIFT, _AUX_SIZE_SHIFT = 8, 13
 
-# Packet thread ids: declarations, important events, and the one thread of the other events.
+# Packet thread ids: declarations, important events, and the game thread, which gets the other events by default. A
+# thread's id is from _FIRST_THREAD_TID (ETransportTid::Bias) up to _END_THREAD_TID (ETransportTid::End), not included:
+# the ids from there are the transport's own (the on-connect events, sync packets).
 _EVENTS_TID, _IMPORTANTS_TID, THREAD_TID = 0, 1, 3
+_FIRST_THREAD_TID, _END_THREAD_TID = 2, 0x3FF0
 
 _TRANSPORT_TID_PACKET_SYNC, _PROTOCOL_7 = 4, 7
 _FLUSH_SIZE = 8192
@@ -56,7 +60,7 @@ class TraceWriter:
                                               ("Name", ANSI_STRING)], important=True)
         self.event("$Trace", "NewTrace", StartCycle=0, CycleFrequency=self.FREQUENCY, Endian=0x524D, PointerSize=8,
                    StartDateTime=0.0)
-        self.event("$Trace", "ThreadInfo", ThreadId=THREAD_TID, SystemId=1, Name="GameThread")
+        self.thread(THREAD_TID, "GameThread")
 
     def __enter__(self):
         return self
@@ -93,12 +97,20 @@ class TraceWriter:
         self._append(struct.pack("<HH", _NEW_EVENT, len(body)) + body)
         self._flush()
 
-    def event(self, logger, name, **values):
-        """Writes one event of a declared kind; a field not given is 0 (or empty). A string is text, an array bytes."""
+    def thread(self, tid, name):
+        """Names a thread (its $Trace.ThreadInfo event); tid is what event()'s on_thread takes."""
+        assert _FIRST_THREAD_TID <= tid < _END_THREAD_TID, f"thread id {tid}: a thread's is 2 up to 0x3ff0"
+        self.event("$Trace", "ThreadInfo", ThreadId=tid, SystemId=tid, Name=name)
+
+    def event(self, logger, name, on_thread=THREAD_TID, **values):
+        """Writes one event of a declared kind; a field not given is 0 (or empty). A string is text, an array bytes. A
+        non-important event goes to the thread on_thread, the game thread by default."""
         uid, fields, flags = self.declared[(logger, name)]
         unknown = set(values) - {field_name for field_name, _ in fields}
         assert not unknown, f"{logger}.{name} has no field {sorted(unknown)}"
         important = bool(flags & _IMPORTANT)
+        assert important or _FIRST_THREAD_TID <= on_thread < _END_THREAD_TID, \
+            f"on_thread {on_thread}: a thread's id is 2 up to 0x3ff0"
         fixed = b"".join(struct.pack(_FIXED[kind], values.get(field_name, 0))
                          for field_name, kind in fields if kind in _FIXED)
         aux = b""
@@ -120,7 +132,7 @@ class TraceWriter:
             header = struct.pack("<HH", uid, len(fixed) + len(aux))
         else:
             header = struct.pack("<H", (uid << 1) | 1)
-        self._switch(_IMPORTANTS_TID if important else THREAD_TID)
+        self._switch(_IMPORTANTS_TID if important else on_thread)
         self._append(header + fixed + aux)
 
     def close(self):

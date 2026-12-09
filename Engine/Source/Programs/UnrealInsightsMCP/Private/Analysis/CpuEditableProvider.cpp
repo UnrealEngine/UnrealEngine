@@ -136,6 +136,17 @@ void FCpuEditableProvider::ResolveRetainedMetadataTimerIds()
 	*ScopeEvents = MoveTemp(Resolved);
 }
 
+void FCpuEditableProvider::GetRetainedScopeCounts(TMap<uint32, uint64>& OutCounts) const
+{
+	for (const TPair<uint32, TUniquePtr<FThread>>& Pair : Threads)
+	{
+		if (Pair.Value->NumRetainedScopes > 0)
+		{
+			OutCounts.Add(Pair.Key, Pair.Value->NumRetainedScopes);
+		}
+	}
+}
+
 TArrayView<uint8> FCpuEditableProvider::GetEditableMetadata(uint32 TimerId)
 {
 	if (int32(TimerId) >= 0)
@@ -265,17 +276,45 @@ void FCpuEditableProvider::AppendCsvFrameNumber(uint32 MetadataIndex, double Sta
 	// The RHI Frame breadcrumb payload is two sequential CBOR uints:
 	//   Field 0: "Frame Number"     (engine frame counter)
 	//   Field 1: "Csv Frame Number"
-	// Skip the first value, then read the second.
 	int32 ReadOffset = 0;
+	uint64 FrameNum = 0;
 	uint64 CsvFrameNum = 0;
-	if (SkipCborPrimitive(Payload.GetData(), Payload.Num(), ReadOffset) &&
-		DecodeCborUint(Payload.GetData(), Payload.Num(), ReadOffset, CsvFrameNum))
+	if (!DecodeCborUint(Payload.GetData(), Payload.Num(), ReadOffset, FrameNum) ||
+		!DecodeCborUint(Payload.GetData(), Payload.Num(), ReadOffset, CsvFrameNum))
 	{
-		// In time order: a frame whose metadata came late goes before the frames that ended since.
-		const int32 Index = Algo::UpperBoundBy(*CsvFrameNumbers, StartTime,
-			[](const TPair<double, int64>& Frame) { return Frame.Key; });
-		CsvFrameNumbers->Insert({ StartTime, static_cast<int64>(CsvFrameNum) }, Index);
+		return;
 	}
+
+	// One entry per frame, at its earliest start: the breadcrumb begins on the render thread and again on every thread
+	// that translates the frame's command lists (about 21 times a frame in a Fortnite trace). Keyed by the engine's frame
+	// number, as a new CSV capture numbers its frames from 0 again. Scopes are reported as they end, so a later scope can
+	// hold an earlier start: the frame then moves to it.
+	auto TimeOf = [](const TPair<double, int64>& Frame) { return Frame.Key; };
+	if (double* const KnownStart = CsvFrameStartTimes.Find(FrameNum))
+	{
+		if (*KnownStart <= StartTime)
+		{
+			return;
+		}
+		for (int32 Index = Algo::LowerBoundBy(*CsvFrameNumbers, *KnownStart, TimeOf);
+			Index < CsvFrameNumbers->Num() && (*CsvFrameNumbers)[Index].Key == *KnownStart; ++Index)
+		{
+			if ((*CsvFrameNumbers)[Index].Value == static_cast<int64>(CsvFrameNum))
+			{
+				CsvFrameNumbers->RemoveAt(Index);
+				break;
+			}
+		}
+		*KnownStart = StartTime;
+	}
+	else
+	{
+		CsvFrameStartTimes.Add(FrameNum, StartTime);
+	}
+
+	// In time order: a frame whose metadata came late goes before the frames that ended since.
+	const int32 Index = Algo::UpperBoundBy(*CsvFrameNumbers, StartTime, TimeOf);
+	CsvFrameNumbers->Insert({ StartTime, static_cast<int64>(CsvFrameNum) }, Index);
 }
 
 void FCpuEditableProvider::ResolvePendingCsvFrames(uint32 MetadataIndex)
@@ -354,6 +393,7 @@ void FCpuEditableProvider::FThread::AppendEndEventRetain(const FScopeEntry& Entr
 	if (Provider->ScopeEvents)
 	{
 		Provider->ScopeEvents->FindOrAdd(RawTimerId).Add(ScopeEvent);
+		++NumRetainedScopes;
 	}
 
 	// CSV frame-number opt-in (trace_open include_csv_frames): the same shared CBOR walk the CLI
@@ -373,6 +413,18 @@ void FCpuEditableProvider::FThread::AppendEndEventStream(const FScopeEntry& Entr
 	if (Provider->Options && Provider->Options->bSummaryOnly)
 	{
 		return;
+	}
+
+	// CsvFrames breadcrumb path: capture only the "Frame" scope's CSV frame number (the shared
+	// walk), and drop every scope (including "Frame") from ScopeGroups -- CsvFrames output is just
+	// csv_frame_number records. The suppression belongs to THIS pop path alone. Before the filters
+	// below: -timers does not apply to this mode, and the TimeA/TimeB window applies to each frame's
+	// earliest start (FJsonTraceAnalyzer::OnAnalysisEnd), as trace_csv_frames applies it, not to each
+	// of its breadcrumbs.
+	if (Provider->Options && Provider->Options->bWantCsvFrameNumbers)
+	{
+		Provider->TryAppendCsvFrameNumber(Entry);
+		return; // In CsvFrames mode, never add to ScopeGroups.
 	}
 
 	double Duration = EndTime - Entry.StartTime;
@@ -400,15 +452,6 @@ void FCpuEditableProvider::FThread::AppendEndEventStream(const FScopeEntry& Entr
 		{
 			return;
 		}
-	}
-
-	// CsvFrames breadcrumb path: capture only the "Frame" scope's CSV frame number (the shared
-	// walk), and drop every scope (including "Frame") from ScopeGroups -- CsvFrames output is just
-	// csv_frame_number records. The suppression belongs to THIS pop path alone.
-	if (Provider->Options && Provider->Options->bWantCsvFrameNumbers)
-	{
-		Provider->TryAppendCsvFrameNumber(Entry);
-		return; // In CsvFrames mode, never add to ScopeGroups.
 	}
 
 	if (Provider->ScopeGroups)
