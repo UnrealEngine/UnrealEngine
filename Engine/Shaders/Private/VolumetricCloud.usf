@@ -1171,11 +1171,16 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 			// Compute the weighted average of t for the aerial perspective evaluation.
 			if (any(PMC.ExtinctionCoefficients[0] > 0.0))
 			{
-				float tAPWeight = MATVEC_Min(TransmittanceToView);
+				// We evaluate fog only once at a single position being a weighted average of sample positions according to their importance:
+				//  - TransmittanceToView: when a sample is less visible due to other cloud elements, we will reduce its weight to account more for the denser parts of the medium in front of it.
+				//  - SampleCoverage: when a sample is not contributing much to the lighting and transmittance integral, we will reduce its weight to account more for the denser parts of the medium.
+				// With this, the weights should add up to CloudMeanCoverage = 1.0 - MeanTransmittance, the cloud coverage the fog is applied with.
+				const float SampleCoverage = 1.0f - exp(-MATVEC_Max(PMC.ExtinctionCoefficients[0]) * dtMeters);
+				const float tAPWeight = MATVEC_Min(TransmittanceToView) * SampleCoverage;
 				tAPWeightedSum += t * tAPWeight;
 				tAPWeightsSum += tAPWeight;
 
-			#if CLOUD_MIN_AND_MAX_DEPTH
+#if CLOUD_MIN_AND_MAX_DEPTH
 				ClostestTAPWeightedSum += SampleContributeToClosest ? t * tAPWeight : 0.0f;
 				ClostestTAPWeightsSum  += SampleContributeToClosest ?     tAPWeight : 0.0f;
 			#endif // CLOUD_MIN_AND_MAX_DEPTH
