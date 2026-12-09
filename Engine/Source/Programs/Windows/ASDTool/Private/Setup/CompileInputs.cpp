@@ -11,7 +11,7 @@ namespace ASDTool
 {
 
 /** Bump when fields or their encoding change. */
-static constexpr uint32 CompileInputsSchemeVersion = 1;
+static constexpr uint32 CompileInputsSchemeVersion = 2;
 
 /** Stable token per backend; enum values are not part of the identity. */
 static const TCHAR* GetPSDBBackendToken(EPSDBBackend Backend)
@@ -28,20 +28,51 @@ static const TCHAR* GetPSDBBackendToken(EPSDBBackend Backend)
 	}
 }
 
+FToolCompileIdentity MakeToolCompileIdentity(const FIoHash& CompilerDllHash)
+{
+	FToolCompileIdentity Identity;
+	Identity.SchemeVersion = CompileInputsSchemeVersion;
+	Identity.FormatVersion = ASDCompileFormatVersion;
+	Identity.CompilerDllHash = CompilerDllHash;
+	return Identity;
+}
+
+bool GetToolCompileIdentity(FToolCompileIdentity& OutIdentity, FString& OutError)
+{
+	const FString CompilerDll = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
+	FIoHash CompilerDllHash;
+	int64 CompilerDllSize = 0;
+	if (CompilerDll.IsEmpty() || !ASDCore::HashFileContents(CompilerDll, CompilerDllHash, CompilerDllSize))
+	{
+		OutError = FString::Printf(TEXT("Could not find or hash D3D12StateObjectCompiler.dll ('%s')."), *CompilerDll);
+		return false;
+	}
+	OutIdentity = MakeToolCompileIdentity(CompilerDllHash);
+	return true;
+}
+
+FIoHash ComputeToolCompileId(const FToolCompileIdentity& Identity)
+{
+	FBlake3 Hasher;
+	UpdateLenString(Hasher, TEXT("ASD_TOOL_COMPILE_IDENTITY"));
+	UpdatePOD(Hasher, Identity.SchemeVersion);
+	UpdatePOD(Hasher, Identity.FormatVersion);
+	UpdatePOD(Hasher, Identity.CompilerDllHash);
+	return FIoHash(Hasher.Finalize());
+}
+
 FIoHash ComputeCompileInputsId(const FCompileInputsDesc& Desc)
 {
 	FBlake3 Hasher;
 
 	UpdateLenString(Hasher, TEXT("ASD_COMPILE_INPUTS"));
-	UpdatePOD(Hasher, CompileInputsSchemeVersion);
-	UpdatePOD(Hasher, ASDCompileFormatVersion);
+	UpdatePOD(Hasher, ComputeToolCompileId(MakeToolCompileIdentity(Desc.CompilerDllHash)));
 
 	UpdateLenString(Hasher, Desc.IHV);
 	UpdateLenString(Hasher, Desc.AdapterFamily);
 	UpdatePOD(Hasher, Desc.ABI);
 	UpdateLenString(Hasher, Desc.CompilerVersion);
 	UpdatePOD(Hasher, Desc.PluginDllHash);
-	UpdatePOD(Hasher, Desc.CompilerDllHash);
 	UpdatePOD(Hasher, Desc.AppProfileVersion);
 
 	UpdateLenString(Hasher, Desc.Identity.AppName);
@@ -69,6 +100,12 @@ FIoHash ComputeCompileInputsId(const FCompileInputsDesc& Desc)
 		UpdateLenString(Hasher, Output->Name);
 		UpdateLenString(Hasher, Output->SODBName);
 		UpdatePOD(Hasher, Output->SODBId);
+		// Only when set, so the CompileInputsId of every other library stays what it was
+		if (!Output->OnDemandInputsId.IsZero())
+		{
+			UpdateLenString(Hasher, TEXT("OnDemand"));
+			UpdatePOD(Hasher, Output->OnDemandInputsId);
+		}
 	}
 
 	return FIoHash(Hasher.Finalize());

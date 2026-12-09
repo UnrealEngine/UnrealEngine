@@ -186,6 +186,33 @@ bool FSODBIdentityValidationTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FToolCompileIdentityTest, "System.ASD.CompileInputs.ToolIdentity",
+	EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FToolCompileIdentityTest::RunTest(const FString& Parameters)
+{
+	const FIoHash DllA = FIoHash::HashBuffer(TEXT("A"), sizeof(TCHAR));
+	const FIoHash DllB = FIoHash::HashBuffer(TEXT("B"), sizeof(TCHAR));
+
+	const FToolCompileIdentity IdentityA = MakeToolCompileIdentity(DllA);
+	TestEqual(TEXT("Identity carries the compiler DLL hash"), IdentityA.CompilerDllHash, DllA);
+	TestEqual(TEXT("Same identity gives the same id"), ComputeToolCompileId(IdentityA), ComputeToolCompileId(MakeToolCompileIdentity(DllA)));
+	TestNotEqual(TEXT("Compiler DLL changes the tool id"), ComputeToolCompileId(IdentityA), ComputeToolCompileId(MakeToolCompileIdentity(DllB)));
+
+	FToolCompileIdentity NewerFormat = IdentityA;
+	++NewerFormat.FormatVersion;
+	TestNotEqual(TEXT("Format version changes the tool id"), ComputeToolCompileId(IdentityA), ComputeToolCompileId(NewerFormat));
+
+	// The DLL hash reaches CompileInputsId only through the tool id.
+	FCompileInputsDesc InputsA;
+	InputsA.CompilerDllHash = DllA;
+	FCompileInputsDesc InputsB = InputsA;
+	InputsB.CompilerDllHash = DllB;
+	TestNotEqual(TEXT("Compiler DLL changes CompileInputsId"), ComputeCompileInputsId(InputsA), ComputeCompileInputsId(InputsB));
+	TestEqual(TEXT("CompileInputsId is deterministic"), ComputeCompileInputsId(InputsA), ComputeCompileInputsId(InputsA));
+	return true;
+}
+
 } // namespace ASDTool
 
 #endif

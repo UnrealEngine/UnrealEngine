@@ -16,12 +16,32 @@ namespace ASDTool
 /** Bump when an ASDTool change alters the produced PSDB content for identical inputs. */
 inline constexpr uint32 ASDCompileFormatVersion = 1;
 
+/** The part of every CompileInputsId that the ASDTool build itself decides. A tool with a different
+ *  ToolCompileId makes every group's CompileInputsId stale; 'ASDTool version' reports it so the
+ *  backend can tell without running setup. */
+struct FToolCompileIdentity
+{
+	uint32  SchemeVersion = 0;
+	uint32  FormatVersion = 0;
+	FIoHash CompilerDllHash;  // D3D12StateObjectCompiler.dll of the Agility SDK this tool loads
+};
+
+/** Identity of this ASDTool build for a given compiler DLL hash. */
+FToolCompileIdentity MakeToolCompileIdentity(const FIoHash& CompilerDllHash);
+
+/** Identity of this ASDTool build, hashing the Agility SDK compiler DLL it loads. */
+bool GetToolCompileIdentity(FToolCompileIdentity& OutIdentity, FString& OutError);
+
+/** Hashed first into every CompileInputsId. */
+FIoHash ComputeToolCompileId(const FToolCompileIdentity& Identity);
+
 /** One output file of a group. */
 struct FCompileInputsOutput
 {
 	FString Name;       // Output filename, e.g. "default.psdb"
 	FString SODBName;   // Source SODB base name
 	FIoHash SODBId;     // Hash of the uncompressed SODB
+	FIoHash OnDemandInputsId; // Install-on-demand library: OnDemandExport::ComputeOnDemandInputsId; zero otherwise
 };
 
 struct FCompileInputsDesc

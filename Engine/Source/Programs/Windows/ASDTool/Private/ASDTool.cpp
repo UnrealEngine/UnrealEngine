@@ -1,19 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/LowLevelMemTracker.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/EngineVersion.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/CString.h"
 #include "Misc/ScopeExit.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProjectUtilities.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 
 #include "Commands/ASDToolCommands.h"
+#include "Compile/DDCCacheKey.h"
+#include "Setup/CompileInputs.h"
 
 // Defined to 1 by the AgilitySDK module only when building against the preview SDK.
 #ifndef D3D12_SUPPORTS_PARTIAL_PROGRAMS
@@ -71,6 +81,77 @@ static ASDCore::FApplicationDesc ParseAppIdentity(const TCHAR* CmdLine)
 	return Desc;
 }
 
+/** Bump when version file fields are removed or change meaning. */
+static constexpr int32 VersionFileSchemaVersion = 1;
+
+// version -Output=<file>: the backend reads toolCompileId on every tick; a promoted tool with a
+// different id makes every group's CompileInputsId stale. The other fields are informational.
+// Written to a file because engine init already logs to stdout.
+static int32 WriteVersion()
+{
+	const TCHAR* CmdLine = FCommandLine::Get();
+	if (FParse::Param(CmdLine, TEXT("help")))
+	{
+		UE_LOGF(LogASDTool, Display, "version: write this tool's compile identity as JSON");
+		UE_LOGF(LogASDTool, Display, "    -Output=<file>    Destination file (required). Replaced only on success.");
+		return 0;
+	}
+
+	// No separator stop: an unquoted path may contain ',' or ')'. A value starting with '-' or '/' is
+	// the next switch, left over from an empty -Output=.
+	FString OutputPath;
+	if (!FParse::Value(CmdLine, TEXT("-Output="), OutputPath, false) || OutputPath.IsEmpty()
+		|| OutputPath.StartsWith(TEXT("-")) || OutputPath.StartsWith(TEXT("/")))
+	{
+		UE_LOGF(LogASDTool, Error, "version: -Output=<file> is required");
+		return 1;
+	}
+
+	IFileManager& FileManager = IFileManager::Get();
+
+	ASDTool::FToolCompileIdentity Identity;
+	FString Error;
+	if (!ASDTool::GetToolCompileIdentity(Identity, Error))
+	{
+		UE_LOGF(LogASDTool, Error, "version: %ls", *Error);
+		return 1;
+	}
+
+	const FString ToolCompileId = LexToString(ASDTool::ComputeToolCompileId(Identity));
+
+	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetNumberField(TEXT("schemaVersion"), VersionFileSchemaVersion);
+	Root->SetStringField(TEXT("toolCompileId"), ToolCompileId);
+	Root->SetNumberField(TEXT("compileInputsSchemeVersion"), Identity.SchemeVersion);
+	Root->SetNumberField(TEXT("compileFormatVersion"), Identity.FormatVersion);
+	Root->SetStringField(TEXT("compilerDllHash"), LexToString(Identity.CompilerDllHash));
+	Root->SetNumberField(TEXT("cacheFormatVersion"), ASDTool::GetASDCacheFormatVersion());
+	Root->SetStringField(TEXT("agilitySdkVersion"), TEXT(AGILITY_SDK_VERSION_STRING));
+	Root->SetNumberField(TEXT("changelist"), FEngineVersion::Current().GetChangelist());
+	Root->SetStringField(TEXT("branch"), FApp::GetBranchName());
+
+	FString OutputString;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+	if (!FJsonSerializer::Serialize(Root, Writer))
+	{
+		UE_LOGF(LogASDTool, Error, "version: failed to serialize the version JSON");
+		return 1;
+	}
+
+	// Written to a unique sibling temp file and moved, so a reader never sees a partial or missing file.
+	const FString TempPath = FString::Printf(TEXT("%s.%s.tmp"), *OutputPath, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	if (!FFileHelper::SaveStringToFile(OutputString, *TempPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
+		|| !FileManager.Move(*OutputPath, *TempPath, true, true))
+	{
+		FileManager.Delete(*TempPath, false, true);
+		UE_LOGF(LogASDTool, Error, "version: failed to write %ls", *OutputPath);
+		return 1;
+	}
+
+	UE_LOGF(LogASDTool, Display, "version: toolCompileId %ls written to %ls", *ToolCompileId, *OutputPath);
+	return 0;
+}
+
 int32 ASDMain()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ASDMain);
@@ -96,6 +177,7 @@ int32 ASDMain()
 		UE_LOGF(LogASDTool, Display, "  downloadpsdb      Detect local GPU adapter, download matching PSDB from a staged build");
 		UE_LOGF(LogASDTool, Display, "  downloadmanifest  Download and validate a public PSDB manifest");
 		UE_LOGF(LogASDTool, Display, "  uploadpsdbs       Upload manifest and PSDB files to S3");
+		UE_LOGF(LogASDTool, Display, "  version           Write the tool's compile identity as JSON (-Output=<file>)");
 		UE_LOGF(LogASDTool, Display, "");
 		UE_LOGF(LogASDTool, Display, "Use 'ASDTool <command> -help' for more information on a specific command.");
 		// compileworker is intentionally undocumented -- it's the spawned-child compile
@@ -153,6 +235,11 @@ int32 ASDMain()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UploadPSDBs);
 		RetCode = ASDTool::UploadPSDBs();
+	}
+	else if (!FCString::Stricmp(Command, TEXT("version")))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(WriteVersion);
+		RetCode = WriteVersion();
 	}
 	else
 	{

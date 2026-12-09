@@ -8,6 +8,7 @@
 #include "ASDFiles/SODBFile.h"
 #include "ASDFiles/PSDBFile.h"
 #include "Setup/ASDCompileJobList.h"
+#include "Setup/CompileInputs.h"
 
 #include "DerivedDataCacheKey.h"
 
@@ -28,6 +29,11 @@ namespace ASDTool
 	
 /** Cache record layout version. Bump to invalidate all prior records. */
 static constexpr uint32 kASDCacheFormatVersion = 2;
+
+uint32 GetASDCacheFormatVersion()
+{
+	return kASDCacheFormatVersion;
+}
 
 static const UE::DerivedData::FCacheBucket& GetASDCacheBucket()
 {
@@ -120,6 +126,8 @@ FIoHash ComputeGlobalInputHash(const ASDCore::FASDCompileJobItem&   Job, uint64 
 	const FAnsiStringView Magic = "ASD_PSDB_v1";
 	UpdateLenBytes(Hasher, Magic.GetData(), Magic.Len());
 	UpdatePOD(Hasher, kASDCacheFormatVersion);
+	// A bump that forces recompiles must also miss the cache, or the recompile returns old blobs.
+	UpdatePOD(Hasher, ASDCompileFormatVersion);
 
 	// Identity strings. Redundant with the DLL hashes below for collision avoidance, but cheap
 	// and make miss diagnosis easier in cross-IHV runs.

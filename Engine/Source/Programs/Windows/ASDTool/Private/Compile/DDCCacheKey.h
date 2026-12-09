@@ -25,7 +25,7 @@ struct FPSDBEntry;
 // Cache key composition for ASD PSDB DDC caching.
 //
 // CacheKey = ComposePSODecCacheKey(ComputeGlobalInputHash(...), Entry).
-// Global covers IHV/Family/ABI + plugin + AgilitySDK DLL bytes + FormatVersion.
+// Global covers IHV/Family/ABI + plugin + AgilitySDK DLL bytes + cache and compile FormatVersions.
 // Per-PSO covers Key/Version/EntryType + RootSigData + StageDXBC[*], plus GraphicsState +
 // InputElements (graphics only) or PartialProgramType/PartialExportName/PartialProgramName (partial only).
 //
@@ -35,6 +35,9 @@ struct FPSDBEntry;
 // because a profile change can change generated shader data. Add more identity fields only when
 // evidence shows they affect the generated blobs.
 //--------------------------------------------------------------------------------------------------
+
+/** Layout version of the PSO cache records. Not part of the recompile decision. */
+uint32 GetASDCacheFormatVersion();
 
 /** Per-job global input hash. Returns FIoHash{} on failure (missing plugin / AgilitySDK DLL). */
 FIoHash ComputeGlobalInputHash(const ASDCore::FASDCompileJobItem& Job, uint64 AppProfileVersion);
