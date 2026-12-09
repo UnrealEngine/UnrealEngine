@@ -263,9 +263,6 @@ public:
     /// Optional digest to be used instead of source if desired
     TOptional<SVersionedDigest> _Digest;
 
-    /// The public-only digest, if it exists.
-    TOptional<SVersionedDigest> _PublicDigest;
-
     /// Construct from name
     CSourcePackage(const CUTF8StringView& Name, const TSRef<CSourceModule>& RootModule) : _RootModule(RootModule), _Name(Name) {}
     CSourcePackage(const CUTF8StringView Name, const CUTF8StringView PublicName, const TSRef<CSourceModule>& RootModule) : _RootModule(RootModule), _Name(Name), _PublicName(PublicName) {}
