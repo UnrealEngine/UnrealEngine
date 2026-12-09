@@ -7,6 +7,8 @@
 #include "MIR/MIREmitter.h"
 #include "Materials/Translation/MaterialEmitter.h"
 
+#define UE_API ENGINE_API
+
 class FMaterial;
 struct FShaderCompilerEnvironment;
 class URuntimeVirtualTexture;
@@ -18,59 +20,59 @@ struct FMaterialCacheTagLayout;
 namespace MaterialTranslation
 {
 
-ENGINE_API MIR::FType GetVirtualTextureType();
+UE_API MIR::FType GetVirtualTextureType();
 
-ENGINE_API MIR::FType GetRuntimeVirtualTextureType(bool bAdaptive);
+UE_API MIR::FType GetRuntimeVirtualTextureType(bool bAdaptive);
 
-ENGINE_API MIR::FType GetMeshPaintVirtualTextureType();
+UE_API MIR::FType GetMeshPaintVirtualTextureType();
 
-ENGINE_API bool IsVirtualTextureType(MIR::FType Type);
+UE_API bool IsVirtualTextureType(MIR::FType Type);
 
-ENGINE_API bool IsVirtualTextureCollectionType(MIR::FType Type);
+UE_API bool IsVirtualTextureCollectionType(MIR::FType Type);
 
-ENGINE_API bool IsTextureFromVirtualCollection(MIR::FValueRef Value);
+UE_API bool IsTextureFromVirtualCollection(MIR::FValueRef Value);
 
-ENGINE_API bool IsMeshPaintVirtualTextureType(MIR::FType Type);
+UE_API bool IsMeshPaintVirtualTextureType(MIR::FType Type);
 
-ENGINE_API EMaterialValueType GetVirtualTextureMaterialValueType(MIR::FType Type);
+UE_API EMaterialValueType GetVirtualTextureMaterialValueType(MIR::FType Type);
 
-ENGINE_API EMaterialValueType GetVirtualTextureMaterialValueType(const UObject* TextureObject);
+UE_API EMaterialValueType GetVirtualTextureMaterialValueType(const UObject* TextureObject);
 
 // Adapts a virtual texture source to the texture and sampler ABI used by custom HLSL.
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitVirtualTextureCustomHLSLInput(FMaterialEmitter& Em, MIR::FValueRef Value);
+[[nodiscard]] UE_API MIR::FValueRef EmitVirtualTextureCustomHLSLInput(FMaterialEmitter& Em, MIR::FValueRef Value);
 
 // Returns the uniform texture reference assigned during analysis.
-ENGINE_API int32 GetVirtualTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value);
+UE_API int32 GetVirtualTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value);
 
 // Unwraps a virtual texture source to its underlying texture uniform.
-[[nodiscard]] ENGINE_API MIR::FValueRef GetVirtualTextureUniformValue(MIR::FValueRef Value);
+[[nodiscard]] UE_API MIR::FValueRef GetVirtualTextureUniformValue(MIR::FValueRef Value);
 
 // As above, preserving side effects.
-[[nodiscard]] ENGINE_API MIR::FValueRef GetVirtualTextureUniformValue(FMaterialEmitter& Em, MIR::FValueRef Value);
+[[nodiscard]] UE_API MIR::FValueRef GetVirtualTextureUniformValue(FMaterialEmitter& Em, MIR::FValueRef Value);
 
 // Emits a texture uniform, using a virtual texture source when required.
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitVirtualTextureUniform(FMaterialEmitter& Em, FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
+[[nodiscard]] UE_API MIR::FValueRef EmitVirtualTextureUniform(FMaterialEmitter& Em, FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
 
 // Emits a runtime virtual texture source, optionally at preallocated stack indices.
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitRuntimeVirtualTextureUniform(FMaterialEmitter& Em, FName Name, URuntimeVirtualTexture* VirtualTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex = INDEX_NONE, int32 VTPageTableIndex = 0);
+[[nodiscard]] UE_API MIR::FValueRef EmitRuntimeVirtualTextureUniform(FMaterialEmitter& Em, FName Name, URuntimeVirtualTexture* VirtualTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex = INDEX_NONE, int32 VTPageTableIndex = 0);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitMeshPaintVirtualTexture(FMaterialEmitter& Em);
+[[nodiscard]] UE_API MIR::FValueRef EmitMeshPaintVirtualTexture(FMaterialEmitter& Em);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitVirtualTextureCollection(FMaterialEmitter& Em, FName Name, UTextureCollection* TextureCollection);
+[[nodiscard]] UE_API MIR::FValueRef EmitVirtualTextureCollection(FMaterialEmitter& Em, FName Name, UTextureCollection* TextureCollection);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitTextureFromVirtualCollection(FMaterialEmitter& Em, MIR::FValueRef Collection, MIR::FValueRef Index, MIR::FType MemberType);
+[[nodiscard]] UE_API MIR::FValueRef EmitTextureFromVirtualCollection(FMaterialEmitter& Em, MIR::FValueRef Collection, MIR::FValueRef Index, MIR::FType MemberType);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitVirtualTextureCollectionCount(FMaterialEmitter& Em, MIR::FValueRef Collection);
+[[nodiscard]] UE_API MIR::FValueRef EmitVirtualTextureCollectionCount(FMaterialEmitter& Em, MIR::FValueRef Collection);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitVirtualTextureGather(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::ETextureReadMode GatherMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
+[[nodiscard]] UE_API MIR::FValueRef EmitVirtualTextureGather(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::ETextureReadMode GatherMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitVirtualTextureSample(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
+[[nodiscard]] UE_API MIR::FValueRef EmitVirtualTextureSample(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitVirtualTextureSampleLevel(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipLevel, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
+[[nodiscard]] UE_API MIR::FValueRef EmitVirtualTextureSampleLevel(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipLevel, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitVirtualTextureSampleBias(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipBias, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
+[[nodiscard]] UE_API MIR::FValueRef EmitVirtualTextureSampleBias(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipBias, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitVirtualTextureSampleGrad(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
+[[nodiscard]] UE_API MIR::FValueRef EmitVirtualTextureSampleGrad(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);
 
 enum class EMaterialCacheAttributeDecode : uint8
 {
@@ -89,58 +91,66 @@ struct FMaterialCacheAttributeDecode
 	EMaterialCacheAttributeDecode Op = EMaterialCacheAttributeDecode::None;
 };
 
-ENGINE_API MIR::FType GetMaterialCacheFieldType();
+UE_API MIR::FType GetMaterialCacheFieldType();
 
-ENGINE_API bool IsMaterialCacheFieldType(MIR::FType Type);
+UE_API bool IsMaterialCacheFieldType(MIR::FType Type);
 
 // Why a tag of Layout can't be written or sampled (no layers, or missing those surface distance is reconstructed from),
 // empty if it can. Same checks as the legacy translator.
 FString GetMaterialCacheTagLayoutError(const FMaterialCacheTagLayout& Layout);
 
 // Returns the stack index, reusing the stack of an identical layout.
-ENGINE_API int32 RegisterMaterialCacheTagStack(FMaterialEmitter& Em, const FMaterialCacheTagLayout& Layout);
+UE_API int32 RegisterMaterialCacheTagStack(FMaterialEmitter& Em, const FMaterialCacheTagLayout& Layout);
 
 /** Returns the field stack index, reusing the stack of the same parameter */
-ENGINE_API int32 RegisterMaterialCacheFieldStack(FMaterialEmitter& Em, FName ParameterName);
+UE_API int32 RegisterMaterialCacheFieldStack(FMaterialEmitter& Em, FName ParameterName);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitMaterialCacheFieldParameter(FMaterialEmitter& Em, FName ParameterName);
+[[nodiscard]] UE_API MIR::FValueRef EmitMaterialCacheFieldParameter(FMaterialEmitter& Em, FName ParameterName);
 
 // The struct of the values a runtime virtual texture sample holds.
-ENGINE_API const MIR::FAggregate* GetRuntimeVirtualTextureSampleAggregate();
+UE_API const MIR::FAggregate* GetRuntimeVirtualTextureSampleAggregate();
 
-// Samples a runtime virtual texture.
-MIR::FValueRef EmitRuntimeVirtualTextureSample(FMaterialEmitter& Em, const FMaterialEmitter::FRuntimeVirtualTextureSampleParams& Params);
+// Samples a runtime virtual texture, returning an FRuntimeVirtualTextureSample of BaseColor, Specular, Roughness, Normal,
+// WorldHeight, Mask, Displacement and Mask4. Values the texture doesn't hold are defaults, and so is every value when
+// the texture is null or the platform lacks virtual texturing.
+UE_API MIR::FValueRef EmitRuntimeVirtualTextureSample(FMaterialEmitter& Em, const FMaterialEmitter::FRuntimeVirtualTextureSampleParams& Params);
 
 // The structs of the source and of the options of a Material Cache sample.
-ENGINE_API const MIR::FAggregate* GetMaterialCacheSourceAggregate();
-ENGINE_API const MIR::FAggregate* GetMaterialCacheOptionsAggregate();
+UE_API const MIR::FAggregate* GetMaterialCacheSourceAggregate();
+UE_API const MIR::FAggregate* GetMaterialCacheOptionsAggregate();
 
-// The source of a Material Cache sample, and the sample itself.
-MIR::FValueRef EmitMaterialCacheSource(FMaterialEmitter& Em, FMaterialEmitter::EMaterialCacheSource Kind, MIR::FValueRef Value);
-MIR::FValueRef SetMaterialCacheSampleSource(FMaterialEmitter& Em, FMaterialEmitter::FMaterialCacheSampleParams& Params, MIR::FValueRef Source, MIR::FValueRef Options);
-MIR::FValueRef EmitMaterialCacheSample(FMaterialEmitter& Em, const FMaterialEmitter::FMaterialCacheSampleParams& Params);
+// A material cache source of Kind. Value (int) is the primitive ID or the tag offset.
+UE_API MIR::FValueRef EmitMaterialCacheSource(FMaterialEmitter& Em, FMaterialEmitter::EMaterialCacheSource Kind, MIR::FValueRef Value = {});
+// Sets where and how Params samples. Source is null for the shaded primitive, a field, or a material cache source of
+// constant kind. Options, null for the defaults, is a constant FMaterialCacheOptions for position samples. Returns the
+// error, null if none.
+UE_API MIR::FValueRef SetMaterialCacheSampleSource(FMaterialEmitter& Em, FMaterialEmitter::FMaterialCacheSampleParams& Params, MIR::FValueRef Source, MIR::FValueRef Options = {});
+// Samples a material cache, returning a struct of the values of the attributes of Params.Attributes in order, then of the
+// geometric normal if requested, named like the attributes of the tag. A surface distance, measured from the position
+// sampled at, is an error when sampling at a UV, reported if it is read. Returns the error on error.
+UE_API MIR::FValueRef EmitMaterialCacheSample(FMaterialEmitter& Em, const FMaterialEmitter::FMaterialCacheSampleParams& Params);
 
-ENGINE_API MIR::FType GetMaterialCacheABufferType(FMaterialEmitter& Em, int32 StackIndex);
+UE_API MIR::FType GetMaterialCacheABufferType(FMaterialEmitter& Em, int32 StackIndex);
 
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitMaterialCacheTexture(FMaterialEmitter& Em, int32 StackIndex, int32 LayerIndex);
+[[nodiscard]] UE_API MIR::FValueRef EmitMaterialCacheTexture(FMaterialEmitter& Em, int32 StackIndex, int32 LayerIndex);
 
 /** A null TagOffset binds the shaded primitive's own tag */
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitMaterialCacheBinding(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TagOffset);
+[[nodiscard]] UE_API MIR::FValueRef EmitMaterialCacheBinding(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TagOffset);
 
-ENGINE_API FMaterialCacheAttributeDecode GetMaterialCacheAttributeDecode(const FMaterialCacheTagLayout& Layout, int32 PackedAttributeIndex);
+UE_API FMaterialCacheAttributeDecode GetMaterialCacheAttributeDecode(const FMaterialCacheTagLayout& Layout, int32 PackedAttributeIndex);
 
 // Keeps a writer error live so compatibility compiles still report it, even when no MaterialCache output is emitted.
-[[nodiscard]] ENGINE_API MIR::FValueRef RetainMaterialCacheError(FMaterialEmitter& Em, MIR::FValueRef Value);
+[[nodiscard]] UE_API MIR::FValueRef RetainMaterialCacheError(FMaterialEmitter& Em, MIR::FValueRef Value);
 
 // Returns a retained error if the stack already has a writer.
-[[nodiscard]] ENGINE_API MIR::FValueRef RecordMaterialCacheOutput(FMaterialEmitter& Em, int32 StackIndex, MIR::FValueRef Value, const TCHAR* TagName);
+[[nodiscard]] UE_API MIR::FValueRef RecordMaterialCacheOutput(FMaterialEmitter& Em, int32 StackIndex, MIR::FValueRef Value, const TCHAR* TagName);
 
-ENGINE_API bool UsesMaterialCache(const MIR::FModule& Module);
+UE_API bool UsesMaterialCache(const MIR::FModule& Module);
 
 // Emits deferred MaterialCache outputs. Called at root scope once the expression graph is built.
-ENGINE_API void PostBuildVirtualTextures(FMaterialEmitter& Em, MIR::FModule& Module);
+UE_API void PostBuildVirtualTextures(FMaterialEmitter& Em, MIR::FModule& Module);
 
-ENGINE_API void PostAnalyzeVirtualTextures(MIR::FModule& Module);
+UE_API void PostAnalyzeVirtualTextures(MIR::FModule& Module);
 
 // Gets what the virtual texture stack with the given index reads once the module is analyzed: the uniform value of the
 // virtual texture of each layer, null for a layer no texture is set to, and the index of the referenced texture the
@@ -150,10 +160,12 @@ void GetVirtualTextureStackLayout(const MIR::FModule& Module, int32 StackIndex, 
 // Gets the tag of each material cache tag stack of the module and the parameter of each of its field stacks.
 void GetMaterialCacheStacks(const MIR::FModule& Module, TArray<FGuid>& OutTags, TArray<FMaterialParameterInfo>& OutFieldParameters);
 
-ENGINE_API void GenerateVirtualTextureHLSL(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters);
+UE_API void GenerateVirtualTextureHLSL(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters);
 
-ENGINE_API void ModifyVirtualTextureCompilationEnvironment(const FMaterial* Material, const MIR::FModule* Module, FShaderCompilerEnvironment& OutEnvironment);
+UE_API void ModifyVirtualTextureCompilationEnvironment(const FMaterial* Material, const MIR::FModule* Module, FShaderCompilerEnvironment& OutEnvironment);
 
 } // namespace MaterialTranslation
+
+#undef UE_API
 
 #endif // WITH_EDITOR

@@ -15,6 +15,11 @@
 #include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Materials/Translation/DistanceFieldTranslation.h"
+#include "Materials/Translation/NoiseTranslation.h"
+#include "Materials/Translation/SceneTextureTranslation.h"
+#include "Materials/Translation/SparseVolumeTextureTranslation.h"
+#include "Materials/Translation/TransformTranslation.h"
 #include "Materials/Translation/VirtualTextureTranslation.h"
 #include "RenderUtils.h"
 #include "ShaderPlatformConfig.h"
@@ -366,7 +371,7 @@ static FValueRef EmitTransform(FMaterialEmitter& Em, FUMSLArguments Args, bool b
 
 	const bool bNeedsTileSize = bIsPosition && (Source == MCB_PeriodicWorld || Dest == MCB_PeriodicWorld);
 	const bool bNeedsAlpha = bIsPosition && (Source == MCB_FirstPerson || Dest == MCB_FirstPerson);
-	return Em.TransformVector(Args[0], Source, Dest, bIsPosition, bNeedsTileSize ? Args[3] : FValueRef{}, bNeedsAlpha ? Args[4] : FValueRef{});
+	return MaterialTranslation::EmitTransformVector(Em, Args[0], Source, Dest, bIsPosition, bNeedsTileSize ? Args[3] : FValueRef{}, bNeedsAlpha ? Args[4] : FValueRef{});
 }
 
 // Whether Texture is a texture of a collection, virtual or not, which has no sampler of its own.
@@ -487,8 +492,8 @@ static FValueRef EmitSparseVolumeTextureSample(FMaterialEmitter& Em, FUMSLArgume
 	const ESamplerSourceMode SamplerSource = static_cast<ESamplerSourceMode>(*Args.Last()->TryGetConstantInteger());
 	const FValueRef Samples[] =
 	{
-		Em.SampleSparseVolumeTexture(Args[0], Args[1], Mip, 0, SamplerSource),
-		Em.SampleSparseVolumeTexture(Args[0], Args[1], Mip, 1, SamplerSource),
+		MaterialTranslation::EmitSparseVolumeTextureSample(Em, Args[0], Args[1], Mip, 0, SamplerSource),
+		MaterialTranslation::EmitSparseVolumeTextureSample(Em, Args[0], Args[1], Mip, 1, SamplerSource),
 	};
 	return Em.Aggregate(GetSparseVolumeTextureSampleAggregate(), {}, Samples);
 }
@@ -546,11 +551,11 @@ static TConstArrayView<FUMSLFunction> GetSceneTextureMembers()
 		const FUMSLParam Texture = FUMSLParam::Any(TEXT("texture"));
 		M.Add(TEXT("Sample"), { .ReturnType = Float4(), .Params = { Texture, FUMSLParam::Of(TEXT("uv"), Float2()).Optional(),
 			FUMSLParam::Of(TEXT("filtered"), Bool()).Const().DefaultsWith([](FMaterialEmitter& Em, FUMSLArguments) { return Em.ConstantBool(false); }, TEXT("false")) } },
-			[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.SampleSceneTexture(Args[0], Args[1], *Args[2]->TryGetConstantBool()); }, EUMSLFunctionKind::Method);
+			[](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitSceneTextureSample(Em, Args[0], Args[1], *Args[2]->TryGetConstantBool()); }, EUMSLFunctionKind::Method);
 		M.Add(TEXT("Size"), { .ReturnType = Float2(), .Params = { Texture } },
-			[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.Swizzle(Em.SceneTextureViewSize(Args[0]), MIR::FSwizzleMask::XY()); }, EUMSLFunctionKind::Property);
+			[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.Swizzle(MaterialTranslation::EmitSceneTextureViewSize(Em, Args[0]), MIR::FSwizzleMask::XY()); }, EUMSLFunctionKind::Property);
 		M.Add(TEXT("TexelSize"), { .ReturnType = Float2(), .Params = { Texture } },
-			[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.Swizzle(Em.SceneTextureViewSize(Args[0]), MIR::FSwizzleMask::ZW()); }, EUMSLFunctionKind::Property);
+			[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.Swizzle(MaterialTranslation::EmitSceneTextureViewSize(Em, Args[0]), MIR::FSwizzleMask::ZW()); }, EUMSLFunctionKind::Property);
 		return M;
 	}();
 	return Members.Functions;
@@ -592,7 +597,7 @@ static FValueRef EmitRuntimeVirtualTextureSample(FMaterialEmitter& Em, FUMSLArgu
 		.Mip = GetSampleMip(Args, MipMode),
 		.bWorldDerivatives = bWorldPosition && MipMode == TMVM_Derivative,
 	};
-	return Em.SampleRuntimeVirtualTexture(Params);
+	return MaterialTranslation::EmitRuntimeVirtualTextureSample(Em, Params);
 }
 
 // The sampling methods of runtime virtual textures: the Sample methods sample at a UV, the SampleWorld ones at an absolute
@@ -651,7 +656,7 @@ static FValueRef EmitMaterialCacheTagSample(FMaterialEmitter& Em, FUMSLArguments
 	Params.bPosition = bPosition;
 	Params.Mip = GetSampleMip(Args, MipMode);
 	const int32 SourceIndex = Args.Num() - (bPosition ? 2 : 1);
-	if (const FValueRef SourceError = Em.SetMaterialCacheSampleSource(Params, Args[SourceIndex], bPosition ? Args.Last() : FValueRef{}))
+	if (const FValueRef SourceError = MaterialTranslation::SetMaterialCacheSampleSource(Em, Params, Args[SourceIndex], bPosition ? Args.Last() : FValueRef{}))
 	{
 		return SourceError;
 	}
@@ -662,7 +667,7 @@ static FValueRef EmitMaterialCacheTagSample(FMaterialEmitter& Em, FUMSLArguments
 	Params.TagLayout = &Layout;
 	Params.Attributes = Attributes;
 	Params.bGeometricNormal = HasMaterialCacheGeometricNormal(Layout);
-	return Em.SampleMaterialCache(Params);
+	return MaterialTranslation::EmitMaterialCacheSample(Em, Params);
 }
 
 // The sampling methods of material cache tags: the Sample methods sample at a UV, the SampleWorld ones at an absolute world
@@ -1044,7 +1049,7 @@ FUMSLBuiltins::FUMSLBuiltins()
 		const FString& Name = GetShaderPlatformInfoNames()[*Args[0]->TryGetConstantInteger()];
 		return Em.ConstantBool(FGenericDataDrivenShaderPlatformInfo::PropertyToShaderPlatformFunctionMap[Name](Em.GetShaderPlatform()));
 	});
-	AddValue(TEXT("IsDistanceFieldsEnabled"), Bool(), [](FMaterialEmitter& Em) { return Em.ConstantBool(Em.IsDistanceFieldsEnabled()); });
+	AddValue(TEXT("IsDistanceFieldsEnabled"), Bool(), [](FMaterialEmitter& Em) { return Em.ConstantBool(MaterialTranslation::IsDistanceFieldsEnabled(Em.GetShaderPlatform())); });
 	AddValue(TEXT("IsVirtualTexturingEnabled"), Bool(), [](FMaterialEmitter& Em) { return Em.ConstantBool(UseVirtualTexturing(Em.GetShaderPlatform())); });
 	AddValue(TEXT("MaxSamplers"), Int(), [](FMaterialEmitter& Em) { return Em.ConstantInt(FDataDrivenShaderPlatformInfo::GetMaxSamplers(Em.GetShaderPlatform())); });
 	AddValue(TEXT("IsMaterialExport"), Bool(), [](FMaterialEmitter& Em) { return Em.ConstantBool(Em.IsMaterialExport()); });
@@ -1080,8 +1085,8 @@ FUMSLBuiltins::FUMSLBuiltins()
 	});
 
 	const FUMSLParam WorldPosition = FUMSLParam::Of(TEXT("position"), Double3()).DefaultsToValue(TEXT("UE::Position()"));
-	Add(TEXT("DistanceToNearestSurface"), { .ReturnType = Float(), .Params = { WorldPosition } }, [](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.DistanceToNearestSurface(Args[0]); });
-	Add(TEXT("DistanceFieldGradient"), { .ReturnType = Float3(), .Params = { WorldPosition } }, [](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.DistanceFieldGradient(Args[0]); });
+	Add(TEXT("DistanceToNearestSurface"), { .ReturnType = Float(), .Params = { WorldPosition } }, [](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitDistanceToNearestSurface(Em, Args[0]); });
+	Add(TEXT("DistanceFieldGradient"), { .ReturnType = Float3(), .Params = { WorldPosition } }, [](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitDistanceFieldGradient(Em, Args[0]); });
 	Add(TEXT("DistanceFieldApproxAO"), { .ReturnType = Float(), .Params = {
 		WorldPosition,
 		FUMSLParam::Of(TEXT("normal"), Float3()).Optional(),
@@ -1093,7 +1098,7 @@ FUMSLBuiltins::FUMSLBuiltins()
 	{
 		// Clamped before the unsigned conversion, so a negative count doesn't wrap to the maximum.
 		const uint32 NumSteps = static_cast<uint32>(FMath::Clamp<MIR::TInteger>(*Args[4]->TryGetConstantInteger(), 1, MAX_uint32));
-		return Em.DistanceFieldApproxAO(Args[0], Args[1], Args[2], Args[3], NumSteps, *Args[5]->TryGetConstantFloat());
+		return MaterialTranslation::EmitDistanceFieldApproxAO(Em, Args[0], Args[1], Args[2], Args[3], NumSteps, *Args[5]->TryGetConstantFloat());
 	});
 
 	const FUMSLParam ZeroFloat2Seed = FUMSLParam::Of(TEXT("seed"), Float2()).DefaultsWith([](FMaterialEmitter& Em, FUMSLArguments) { return Em.ConstantFloat2({ 0.0f, 0.0f }); }, TEXT("float2(0, 0)"));
@@ -1101,9 +1106,9 @@ FUMSLBuiltins::FUMSLBuiltins()
 		FUMSLParam::Of(TEXT("cell"), Float2()).DefaultsWith([](FMaterialEmitter& Em, FUMSLArguments) { return Em.ConstantFloat2({ 0.0f, 0.0f }); }, TEXT("float2(0, 0)")),
 		FUMSLParam::Of(TEXT("index"), Int()).DefaultsTo(0),
 		ZeroFloat2Seed } },
-		[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.Sobol(Args[0], Args[1], Args[2]); });
+		[](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitSobol(Em, Args[0], Args[1], Args[2]); });
 	Add(TEXT("TemporalSobol"), { .ReturnType = Float2(), .Params = { FUMSLParam::Of(TEXT("index"), Int()).DefaultsTo(0), ZeroFloat2Seed } },
-		[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.TemporalSobol(Args[0], Args[1]); });
+		[](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitTemporalSobol(Em, Args[0], Args[1]); });
 
 	Add(TEXT("SRGBColorToWorkingColorSpace"), { .Params = { FUMSLParam::Any(TEXT("color")) } }, [](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.SRGBColorToWorkingColorSpace(Args[0]); });
 
@@ -1159,7 +1164,7 @@ FUMSLBuiltins::FUMSLBuiltins()
 	auto IsOffsetFraction = [](FValueRef Mode) { return *Mode->TryGetConstantInteger() == 1; };
 	const FUMSLType SceneTextureType{ MaterialTranslation::GetSceneTextureType() };
 	Add(TEXT("SceneTexture"), { .ReturnType = SceneTextureType, .Params = { FUMSLParam::OfEnum(TEXT("id"), *FindBuiltinEnum(TEXT("ESceneTexture"))).Const() } },
-		[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.SceneTexture(static_cast<ESceneTextureId>(*Args[0]->TryGetConstantInteger())); });
+		[](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitSceneTexture(Em, static_cast<ESceneTextureId>(*Args[0]->TryGetConstantInteger())); });
 	Add(TEXT("UserSceneTexture"), { .ReturnType = SceneTextureType, .Params = { FUMSLParam::Of(TEXT("name"), FUMSLType::String()).Const() } },
 		[](FMaterialEmitter& Em, FUMSLArguments Args) -> FValueRef
 	{
@@ -1168,33 +1173,33 @@ FUMSLBuiltins::FUMSLBuiltins()
 		{
 			return Em.Error(TEXT("A user scene texture has a name, e.g. UE::UserSceneTexture(\"Blurred\")."));
 		}
-		return Em.UserSceneTexture(FName(*Name));
+		return MaterialTranslation::EmitUserSceneTexture(Em, FName(*Name));
 	});
 	Uses(EUMSLBuiltinUsage::SceneColor);
 	Add(TEXT("SceneColor"), { .ReturnType = Float4(), .Params = { SceneUV, SceneUVMode } },
-		[IsOffsetFraction](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.SceneColor(Args[0], IsOffsetFraction(Args[1])); });
+		[IsOffsetFraction](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitSceneColorSample(Em, Args[0], IsOffsetFraction(Args[1])); });
 	Add(TEXT("SceneDepth"), { .ReturnType = Float(), .Params = { SceneUV, SceneUVMode } },
-		[IsOffsetFraction](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.SceneDepth(Args[0], IsOffsetFraction(Args[1])); });
+		[IsOffsetFraction](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitSceneDepthSample(Em, Args[0], IsOffsetFraction(Args[1])); });
 	Add(TEXT("SceneDepthWithoutWater"), { .ReturnType = Float(), .Params = { SceneUV, FUMSLParam::Of(TEXT("fallback"), Float()).DefaultsTo(1000000.0), SceneUVMode } },
-		[IsOffsetFraction](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.SceneDepthWithoutWater(Args[0], IsOffsetFraction(Args[2]), Args[1]); });
+		[IsOffsetFraction](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitSceneDepthWithoutWaterSample(Em, Args[0], IsOffsetFraction(Args[2]), Args[1]); });
 	Add(TEXT("DBufferTexture"), { .ReturnType = Float4(), .Params = { FUMSLParam::OfEnum(TEXT("id"), *FindBuiltinEnum(TEXT("EDBufferTexture"))).Const(), SceneUV } },
-		[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.SampleDBufferTexture(static_cast<EDBufferTextureId>(*Args[0]->TryGetConstantInteger()), Args[1]); });
+		[](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitDBufferTextureSample(Em, static_cast<EDBufferTextureId>(*Args[0]->TryGetConstantInteger()), Args[1]); });
 	Add(TEXT("PathTracingBuffer"), { .ReturnType = Float4(), .Params = { FUMSLParam::OfEnum(TEXT("id"), *FindBuiltinEnum(TEXT("EPathTracingBuffer"))).Const(), SceneUV } },
-		[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.SamplePathTracingBufferTexture(static_cast<EPathTracingBufferTextureId>(*Args[0]->TryGetConstantInteger()), Args[1]); });
+		[](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitPathTracingBufferTextureSample(Em, static_cast<EPathTracingBufferTextureId>(*Args[0]->TryGetConstantInteger()), Args[1]); });
 
 	using EMaterialCacheSource = FMaterialEmitter::EMaterialCacheSource;
 	const FUMSLType MaterialCacheSourceType{ MIR::FType::MakeAggregate(MaterialTranslation::GetMaterialCacheSourceAggregate()) };
 	Add(TEXT("CachePrimitive"), { .ReturnType = MaterialCacheSourceType, .Params = { FUMSLParam::Of(TEXT("id"), Int()) } },
-		[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.MaterialCacheSource(EMaterialCacheSource::Primitive, Args[0]); });
+		[](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitMaterialCacheSource(Em, EMaterialCacheSource::Primitive, Args[0]); });
 	Add(TEXT("CacheTagOffset"), { .ReturnType = MaterialCacheSourceType, .Params = { FUMSLParam::Of(TEXT("offset"), Int()) } },
-		[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.MaterialCacheSource(EMaterialCacheSource::TagOffset, Args[0]); });
-	Table.Add(TEXT("CacheGlobalField"), { .ReturnType = MaterialCacheSourceType }, [](FMaterialEmitter& Em, FUMSLArguments) -> FValueRef { return Em.MaterialCacheSource(EMaterialCacheSource::GlobalField); }, EUMSLFunctionKind::Value);
+		[](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitMaterialCacheSource(Em, EMaterialCacheSource::TagOffset, Args[0]); });
+	Table.Add(TEXT("CacheGlobalField"), { .ReturnType = MaterialCacheSourceType }, [](FMaterialEmitter& Em, FUMSLArguments) -> FValueRef { return MaterialTranslation::EmitMaterialCacheSource(Em, EMaterialCacheSource::GlobalField); }, EUMSLFunctionKind::Value);
 
 	Add(TEXT("Noise"), { .ReturnType = Float(), .Params = {
 		WorldPosition,
 		FUMSLParam::Of(TEXT("options"), FUMSLType{ MIR::FType::MakeAggregate(MaterialTranslation::GetNoiseOptionsAggregate()) }).Const().DefaultsWith([](FMaterialEmitter& Em, FUMSLArguments) { return Em.Aggregate(MaterialTranslation::GetNoiseOptionsAggregate()); }, TEXT("{}")),
 		FUMSLParam::Of(TEXT("filterWidth"), Float()).DefaultsTo(0.0) } },
-		[](FMaterialEmitter& Em, FUMSLArguments Args) { return Em.Noise(Args[0], Args[2], Args[1]); });
+		[](FMaterialEmitter& Em, FUMSLArguments Args) { return MaterialTranslation::EmitNoise(Em, Args[0], Args[2], Args[1]); });
 
 	// The vector noises, one per function of the Vector Noise expression, which tile every tileSize units if tiling.
 	const TArray<FUMSLParam> VectorNoiseParams =
@@ -1208,7 +1213,7 @@ FUMSLBuiltins::FUMSLBuiltins()
 	{
 		Add(Name, { .ReturnType = ReturnType, .Params = VectorNoiseParams }, [Function](FMaterialEmitter& Em, FUMSLArguments Args)
 		{
-			return Em.VectorNoise(Args[0], Function, static_cast<int32>(*Args[1]->TryGetConstantInteger()), *Args[2]->TryGetConstantBool(), *Args[3]->TryGetConstantFloat());
+			return MaterialTranslation::EmitVectorNoise(Em, Args[0], Function, static_cast<int32>(*Args[1]->TryGetConstantInteger()), *Args[2]->TryGetConstantBool(), *Args[3]->TryGetConstantFloat());
 		});
 	};
 	AddVectorNoise(TEXT("CellNoise"), VNF_CellnoiseALU, Float3());

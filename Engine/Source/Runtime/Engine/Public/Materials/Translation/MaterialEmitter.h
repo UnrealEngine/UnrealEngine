@@ -586,8 +586,6 @@ public:
 	// Emits the representation selected for the supplied texture collection.
 	[[nodiscard]] UE_API MIR::FValueRef TextureCollectionUniform(FName Name, UTextureCollection* TextureCollection);
 
-	[[nodiscard]] UE_API MIR::FValueRef MaterialCacheFieldUniform(FName Name);
-
 	// Emits a texture-like uniform with a caller-defined user type. Element tells apart the uniforms declared for one
 	// object, such as the layers of a runtime virtual texture.
 	[[nodiscard]] UE_API MIR::FValueRef UserTypeTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType, int32 Element = 0);
@@ -620,9 +618,6 @@ public:
 	UE_API ERHIFeatureLevel::Type GetFeatureLevelToCompile() const;
 
 	UE_API ERHIShadingPath::Type GetShadingPathToCompile() const;
-
-	// Whether the target platform renders distance fields.
-	UE_API bool IsDistanceFieldsEnabled() const;
 
 	// Returns the domain the source material is translating for, which derived translations such as material baking
 	// override. Like the legacy translator, translation decisions use it, while expression validation uses the base
@@ -789,15 +784,6 @@ public:
 
 	static constexpr int32 NumRuntimeVirtualTextureSampleValues = 8;
 
-	// Samples a runtime virtual texture, returning an FRuntimeVirtualTextureSample of BaseColor, Specular, Roughness,
-	// Normal, WorldHeight, Mask, Displacement and Mask4. Values the texture doesn't hold are defaults, and so is every value
-	// when the texture is null or the platform lacks virtual texturing.
-	[[nodiscard]] UE_API MIR::FValueRef SampleRuntimeVirtualTexture(const FRuntimeVirtualTextureSampleParams& Params);
-
-	// Samples attribute set AttributeSet (0 for A, 1 for B) of the sparse volume texture Texture at UVW (float3), returning
-	// a float4. Only the pixel and compute stages can sample it.
-	[[nodiscard]] UE_API MIR::FValueRef SampleSparseVolumeTexture(MIR::FValueRef Texture, MIR::FValueRef UVW, const FTextureSampleMip& Mip, int32 AttributeSet, ESamplerSourceMode SamplerSourceMode);
-
 	struct FMaterialCacheSampleParams
 	{
 		// The cache's tag layout, and the tag attributes to read.
@@ -840,19 +826,6 @@ public:
 		// The global field grid's field covering the sampled position.
 		GlobalField,
 	};
-
-	// Emits a material cache source of Kind. Value (int) is the primitive ID or the tag offset.
-	[[nodiscard]] UE_API MIR::FValueRef MaterialCacheSource(EMaterialCacheSource Kind, MIR::FValueRef Value = {});
-
-	// Sets where and how Params samples. Source is null for the shaded primitive, a field, or a material cache source of
-	// constant kind. Options, null for the defaults, is a constant FMaterialCacheOptions for position samples. Returns the
-	// error, null if none.
-	[[nodiscard]] UE_API MIR::FValueRef SetMaterialCacheSampleSource(FMaterialCacheSampleParams& Params, MIR::FValueRef Source, MIR::FValueRef Options = {});
-
-	// Samples a material cache, returning a struct of the values of the attributes of Params.Attributes in order, then of
-	// the geometric normal if requested, named like the attributes of the tag. A surface distance, measured from the
-	// position sampled at, is an error when sampling at a UV, reported if it is read. Returns the error on error.
-	[[nodiscard]] UE_API MIR::FValueRef SampleMaterialCache(const FMaterialCacheSampleParams& Params);
 
 	// The maximum number of arguments ExternFromMaterialDecl() can pass to an extern.
 	static constexpr int32 MaxExternFromMaterialDeclArguments = 4;
@@ -1003,13 +976,6 @@ public:
 	// Emits the instance-local-to-world transform (float4x4).
 	UE_API MIR::FValueRef GetInstanceToWorld();
 
-	// Transforms InputValue, a vector or a position (bIsPositionTransform), between bases. A scalar in tangent space is a
-	// height along the normal. Returns a float3, or a double3 for a world space position. The periodic world and first
-	// person bases need PeriodicWorldTileSizeValue and FirstPersonInterpolationAlphaValue. Positions have no tangent
-	// basis, and the first person basis is only a destination.
-	UE_API MIR::FValueRef TransformVector(MIR::FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
-		bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue = {}, MIR::FValueRef FirstPersonInterpolationAlphaValue = {});
-
 	// Emits elapsed game time in seconds (float); affected by game pause.
 	UE_API MIR::FValueRef GameTime();
 
@@ -1019,18 +985,6 @@ public:
 
 	// The particle system's dynamic parameter at Index (0 to 3) (float4), Default where none is set.
 	UE_API MIR::FValueRef DynamicParameter(int32 Index, const FVector4f& Default);
-
-	// The distance from WorldPosition (absolute double3, or camera-relative float3) to the nearest surface of the global
-	// distance field (float).
-	UE_API MIR::FValueRef DistanceToNearestSurface(MIR::FValueRef WorldPosition);
-
-	// The gradient of the global distance field at WorldPosition (absolute double3, or camera-relative float3) (float3).
-	UE_API MIR::FValueRef DistanceFieldGradient(MIR::FValueRef WorldPosition);
-
-	// The ambient occlusion the global distance field approximates at WorldPosition (absolute double3, or camera-relative
-	// float3) around Normal (float3), the vertex normal if null: NumSteps steps (clamped to 1 to 4) from BaseDistance up
-	// to Radius, each StepScale (at least 1) times longer than the previous. Radius is read only with more than one step.
-	UE_API MIR::FValueRef DistanceFieldApproxAO(MIR::FValueRef WorldPosition, MIR::FValueRef Normal, MIR::FValueRef BaseDistance, MIR::FValueRef Radius, uint32 NumSteps, float StepScale);
 
 	struct FNoiseParams
 	{
@@ -1051,24 +1005,6 @@ public:
 		bool bTiling = false;
 		float RepeatSize = 512.0f;
 	};
-
-	// The noise at WorldPosition (absolute double3) (float). FilterWidth (float), null for 0, fades out the octaves finer
-	// than it.
-	UE_API MIR::FValueRef Noise(MIR::FValueRef WorldPosition, MIR::FValueRef FilterWidth, const FNoiseParams& Params);
-
-	// Overload taking a constant FNoiseOptions, the defaults if null.
-	UE_API MIR::FValueRef Noise(MIR::FValueRef WorldPosition, MIR::FValueRef FilterWidth, MIR::FValueRef Options);
-
-	// The vector noise Function at Position (float3): a float4 for the Perlin gradient (the gradient and the value) and
-	// Voronoi (the nearest point and its distance), a float3 for the others. Tiling repeats it every TileSize units.
-	UE_API MIR::FValueRef VectorNoise(MIR::FValueRef Position, EVectorNoiseFunction Function, int32 Quality, bool bTiling, float TileSize);
-
-	// The Sobol point Index (int) of the cell Cell (float2), scrambled by Seed (float2) (float2: the cell plus the point in
-	// it).
-	UE_API MIR::FValueRef Sobol(MIR::FValueRef Cell, MIR::FValueRef Index, MIR::FValueRef Seed);
-
-	// The Sobol point Index (int) of the pixel for the current frame, scrambled by Seed (float2) (float2, from 0 to 1).
-	UE_API MIR::FValueRef TemporalSobol(MIR::FValueRef Index, MIR::FValueRef Seed);
 
 	// Color (float3 or float4) converted from sRGB to the engine's working color space, keeping its alpha.
 	UE_API MIR::FValueRef SRGBColorToWorkingColorSpace(MIR::FValueRef Color);
@@ -1100,37 +1036,6 @@ public:
 	// The shading model Model (int), for the ShadingModel material attribute; the default lit one where the platform masks
 	// it out.
 	UE_API MIR::FValueRef ShadingModel(EMaterialShadingModel Model);
-
-	// The scene texture Id, an object SampleSceneTexture and SceneTextureViewSize read.
-	UE_API MIR::FValueRef SceneTexture(ESceneTextureId Id);
-
-	// The user scene texture Name, an object like SceneTexture: the texture post process materials write and read by name.
-	UE_API MIR::FValueRef UserSceneTexture(FName Name);
-
-	// The scene texture SceneTexture at UV (float2), a viewport UV, the pixel's if null (float4), filtered bilinearly if
-	// bFiltered; bClamped clamps the pixel's UV too, for lower resolution user scene textures. Checks that the material
-	// can read it, e.g. not an opaque surface.
-	UE_API MIR::FValueRef SampleSceneTexture(MIR::FValueRef SceneTexture, MIR::FValueRef UV, bool bFiltered, bool bClamped = false);
-
-	// The view size of the scene texture SceneTexture (float4): its size in pixels, then the inverse. Doesn't read the
-	// texture.
-	UE_API MIR::FValueRef SceneTextureViewSize(MIR::FValueRef SceneTexture);
-
-	// The color of the scene behind the surface at UV (float2), a viewport UV, or an offset fraction from the pixel's
-	// screen position if bOffsetFraction; the pixel's if null (float4).
-	UE_API MIR::FValueRef SceneColor(MIR::FValueRef UV, bool bOffsetFraction);
-
-	// The depth of the scene at UV (float).
-	UE_API MIR::FValueRef SceneDepth(MIR::FValueRef UV, bool bOffsetFraction);
-
-	// The depth of the scene under single layer water at UV (float), FallbackDepth (float) where there is no water.
-	UE_API MIR::FValueRef SceneDepthWithoutWater(MIR::FValueRef UV, bool bOffsetFraction, MIR::FValueRef FallbackDepth);
-
-	// The decal buffer Id at UV (float2), a viewport UV, the pixel's if null (float4).
-	UE_API MIR::FValueRef SampleDBufferTexture(EDBufferTextureId Id, MIR::FValueRef UV);
-
-	// The path tracer buffer Id at UV (float2), the pixel's if null (float4). Only post process materials read them.
-	UE_API MIR::FValueRef SamplePathTracingBufferTexture(EPathTracingBufferTextureId Id, MIR::FValueRef UV);
 
 	// Emits elapsed real time in seconds (float); unaffected by game pause.
 	UE_API MIR::FValueRef RealTime();

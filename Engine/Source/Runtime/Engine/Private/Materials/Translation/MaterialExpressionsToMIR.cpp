@@ -13,9 +13,13 @@
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/Material.h"
+#include "Materials/Translation/DistanceFieldTranslation.h"
 #include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/NoiseTranslation.h"
 #include "Materials/Translation/SceneTextureTranslation.h"
+#include "Materials/Translation/SparseVolumeTextureTranslation.h"
 #include "Materials/Translation/SubstrateTranslation.h"
+#include "Materials/Translation/TransformTranslation.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialExpression.h"
@@ -1274,7 +1278,7 @@ void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Build(FMaterialEmitt
 
 void UMaterialExpressionDistanceFieldsRenderingSwitch::Build(FMaterialEmitter& Em)
 {
-	const bool bDistanceFieldsEnabled = Em.IsDistanceFieldsEnabled();
+	const bool bDistanceFieldsEnabled = MaterialTranslation::IsDistanceFieldsEnabled(Em.GetShaderPlatform());
 
 	// Make sure both input pins are always connected to some expression even if we don't build one.
 	if (Em.IsCompatibilityMode())
@@ -2059,18 +2063,18 @@ static FValueRef SceneTextureExpressionTexCoords(FMaterialEmitter& Em, FValueRef
 
 void UMaterialExpressionSceneTexture::Build(FMaterialEmitter& Em)
 {
-	const FValueRef Texture = Em.SceneTexture(SceneTextureId);
-	Em.Output(0, Em.SampleSceneTexture(Texture, Em.TryInput(&Coordinates), bFiltered));
-	const FValueRef ViewSize = Em.SceneTextureViewSize(Texture);
+	const FValueRef Texture = MaterialTranslation::EmitSceneTexture(Em, SceneTextureId);
+	Em.Output(0, MaterialTranslation::EmitSceneTextureSample(Em, Texture, Em.TryInput(&Coordinates), bFiltered));
+	const FValueRef ViewSize = MaterialTranslation::EmitSceneTextureViewSize(Em, Texture);
 	Em.Output(1, Em.Swizzle(ViewSize, MIR::FSwizzleMask::XY()));
 	Em.Output(2, Em.Swizzle(ViewSize, MIR::FSwizzleMask::ZW()));
 }
 
 void UMaterialExpressionUserSceneTexture::Build(FMaterialEmitter& Em)
 {
-	const FValueRef Texture = Em.UserSceneTexture(UserSceneTexture);
-	Em.Output(0, Em.SampleSceneTexture(Texture, Em.TryInput(&Coordinates), bFiltered, bClamped));
-	const FValueRef ViewSize = Em.SceneTextureViewSize(Texture);
+	const FValueRef Texture = MaterialTranslation::EmitUserSceneTexture(Em, UserSceneTexture);
+	Em.Output(0, MaterialTranslation::EmitSceneTextureSample(Em, Texture, Em.TryInput(&Coordinates), bFiltered, bClamped));
+	const FValueRef ViewSize = MaterialTranslation::EmitSceneTextureViewSize(Em, Texture);
 	Em.Output(1, Em.Swizzle(ViewSize, MIR::FSwizzleMask::XY()));
 	Em.Output(2, Em.Swizzle(ViewSize, MIR::FSwizzleMask::ZW()));
 }
@@ -2094,7 +2098,7 @@ void UMaterialExpressionSceneColor::Build(FMaterialEmitter& Em)
 	FValueRef UV;
 	if (ReadSceneAttributeUV(Em, Input, InputMode, ConstInput, UV))
 	{
-		Em.OutputsWithComponentMask(Em.SceneColor(UV, InputMode == EMaterialSceneAttributeInputMode::OffsetFraction));
+		Em.OutputsWithComponentMask(MaterialTranslation::EmitSceneColorSample(Em, UV, InputMode == EMaterialSceneAttributeInputMode::OffsetFraction));
 	}
 }
 
@@ -2103,7 +2107,7 @@ void UMaterialExpressionSceneDepth::Build(FMaterialEmitter& Em)
 	FValueRef UV;
 	if (ReadSceneAttributeUV(Em, Input, InputMode, ConstInput, UV))
 	{
-		Em.Output(0, Em.SceneDepth(UV, InputMode == EMaterialSceneAttributeInputMode::OffsetFraction));
+		Em.Output(0, MaterialTranslation::EmitSceneDepthSample(Em, UV, InputMode == EMaterialSceneAttributeInputMode::OffsetFraction));
 	}
 }
 
@@ -2112,13 +2116,13 @@ void UMaterialExpressionSceneDepthWithoutWater::Build(FMaterialEmitter& Em)
 	FValueRef UV;
 	if (ReadSceneAttributeUV(Em, Input, InputMode, ConstInput, UV))
 	{
-		Em.Output(0, Em.SceneDepthWithoutWater(UV, InputMode == EMaterialSceneAttributeInputMode::OffsetFraction, Em.ConstantFloat(FallbackDepth)));
+		Em.Output(0, MaterialTranslation::EmitSceneDepthWithoutWaterSample(Em, UV, InputMode == EMaterialSceneAttributeInputMode::OffsetFraction, Em.ConstantFloat(FallbackDepth)));
 	}
 }
 
 void UMaterialExpressionDBufferTexture::Build(FMaterialEmitter& Em)
 {
-	Em.OutputsWithComponentMask(Em.SampleDBufferTexture(DBufferTextureId, Em.TryInput(&Coordinates)));
+	Em.OutputsWithComponentMask(MaterialTranslation::EmitDBufferTextureSample(Em, DBufferTextureId, Em.TryInput(&Coordinates)));
 }
 
 void UMaterialExpressionSphericalParticleOpacity::Build(FMaterialEmitter& Em)
@@ -2634,7 +2638,7 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(FMaterialEmitter& Em)
 
 	auto OutputValues = [&Em, &Params]
 	{
-		const FValueRef Sample = Em.SampleRuntimeVirtualTexture(Params);
+		const FValueRef Sample = MaterialTranslation::EmitRuntimeVirtualTextureSample(Em, Params);
 		for (int32 OutputIndex = 0; OutputIndex < FMaterialEmitter::NumRuntimeVirtualTextureSampleValues; ++OutputIndex)
 		{
 			Em.Output(OutputIndex, Em.Subscript(Sample, OutputIndex));
@@ -2709,7 +2713,7 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(FMaterialEmitter& Em)
 				// Promote camera relative world position to LWC for calculating texture coordinates.
 				// This can all be done in single precision if we can guarantee that world is small enough. 
 				// todo: Consider making that an option on the RVT sample material expression for "float precision only" or something.
-				Params.Coordinates = Em.TransformVector(Params.Coordinates, MCB_TranslatedWorld, MCB_World, true, {}, {});
+				Params.Coordinates = MaterialTranslation::EmitTransformVector(Em, Params.Coordinates, MCB_TranslatedWorld, MCB_World, true, {}, {});
 			}
 		}
 		else
@@ -2876,7 +2880,7 @@ static void BuildSparseVolumeTextureSampleExpression(FMaterialEmitter& Em, UMate
 	static constexpr int32 NumSVTAttributeSets = 2;
 	for (int32 Channel = 0; Channel < NumSVTAttributeSets; ++Channel)
 	{
-		Em.Output(Channel, Em.SampleSparseVolumeTexture(SVTValue, UVW, Mip, Channel, Expr->SamplerSource));
+		Em.Output(Channel, MaterialTranslation::EmitSparseVolumeTextureSample(Em, SVTValue, UVW, Mip, Channel, Expr->SamplerSource));
 	}
 }
 
@@ -3287,7 +3291,7 @@ void UMaterialExpressionMaterialCache::Build(FMaterialEmitter& Em)
 	// Sample path, also for write nodes so their outputs can be read: an output per tag attribute, then the geometric
 	// normal. MIR builds every custom output as a root, so an unconnected sample node registers one benign extra tag
 	// stack, which legacy skips. Source, UV and mip were resolved above, before the write path's sidecar side effect.
-	const FValueRef Sample = Em.SampleMaterialCache(Params);
+	const FValueRef Sample = MaterialTranslation::EmitMaterialCacheSample(Em, Params);
 	const int32 NumOutputs = Params.Attributes.Num() + (Params.bGeometricNormal ? 1 : 0);
 	for (int32 OutputIndex = 0; OutputIndex < NumOutputs; ++OutputIndex)
 	{
@@ -3361,7 +3365,7 @@ static void BuildTransformVector(
 		return;
 	}
 
-	Em.Output(0, Em.TransformVector(InputValue, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue));
+	Em.Output(0, MaterialTranslation::EmitTransformVector(Em, InputValue, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue));
 }
 
 void UMaterialExpressionTransform::Build(FMaterialEmitter& Em)
@@ -4857,11 +4861,11 @@ void UMaterialExpressionDistanceFieldApproxAO::Build(FMaterialEmitter& Em)
 	const FValueRef BaseDistanceValue = Em.InputDefaultFloat(&BaseDistance, BaseDistanceDefault);
 	// A single step doesn't reach the radius.
 	const FValueRef RadiusValue = FMath::Clamp(NumSteps, 1u, 4u) > 1 ? Em.InputDefaultFloat(&Radius, RadiusDefault) : FValueRef{};
-	Em.Output(0, Em.DistanceFieldApproxAO(PositionValue, NormalValue, BaseDistanceValue, RadiusValue, NumSteps, StepScaleDefault));
+	Em.Output(0, MaterialTranslation::EmitDistanceFieldApproxAO(Em, PositionValue, NormalValue, BaseDistanceValue, RadiusValue, NumSteps, StepScaleDefault));
 }
 
 // Position defaults to the pixel's.
-static void EmitDistanceFieldExpression(FMaterialEmitter& Em, FExpressionInput& Position, EPositionOrigin WorldPositionOriginType, FValueRef (FMaterialEmitter::*Function)(FValueRef))
+static void EmitDistanceFieldExpression(FMaterialEmitter& Em, FExpressionInput& Position, EPositionOrigin WorldPositionOriginType, FValueRef (*Function)(FMaterialEmitter&, FValueRef))
 {
 	FValueRef PositionInputValue = Em.TryInput(&Position);
 
@@ -4870,17 +4874,17 @@ static void EmitDistanceFieldExpression(FMaterialEmitter& Em, FExpressionInput& 
 	{
 		return;
 	}
-	Em.Output(0, (Em.*Function)(Em.WorldPositionOrDefault(PositionInputValue, WorldPositionOriginType)));
+	Em.Output(0, Function(Em, Em.WorldPositionOrDefault(PositionInputValue, WorldPositionOriginType)));
 }
 
 void UMaterialExpressionDistanceFieldGradient::Build(FMaterialEmitter& Em)
 {
-	EmitDistanceFieldExpression(Em, Position, WorldPositionOriginType, &FMaterialEmitter::DistanceFieldGradient);
+	EmitDistanceFieldExpression(Em, Position, WorldPositionOriginType, &MaterialTranslation::EmitDistanceFieldGradient);
 }
 
 void UMaterialExpressionDistanceToNearestSurface::Build(FMaterialEmitter& Em)
 {
-	EmitDistanceFieldExpression(Em, Position, WorldPositionOriginType, &FMaterialEmitter::DistanceToNearestSurface);
+	EmitDistanceFieldExpression(Em, Position, WorldPositionOriginType, &MaterialTranslation::EmitDistanceToNearestSurface);
 }
 
 void UMaterialExpressionFresnel::Build(FMaterialEmitter& Em)
@@ -5397,7 +5401,7 @@ void UMaterialExpressionBumpOffset::Build(FMaterialEmitter& Em)
 	Em.Output(0,
 		Em.Add(
 			Em.Multiply(
-				Em.Swizzle(Em.TransformVector(Em.CameraVector(), MCB_World, MCB_Tangent, false, nullptr, nullptr), MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)),
+				Em.Swizzle(MaterialTranslation::EmitTransformVector(Em, Em.CameraVector(), MCB_World, MCB_Tangent, false, nullptr, nullptr), MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)),
 				Em.Add(
 					Em.Multiply(
 						HeightRatioArg,
@@ -5439,7 +5443,7 @@ void UMaterialExpressionNoise::Build(FMaterialEmitter& Em)
 	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
 	{
 		// LWC_TODO: add support for translated world positions in the corresponding HLSL function
-		PositionInput = Em.TransformVector(PositionInput, MCB_TranslatedWorld, MCB_World, true, {}, {});
+		PositionInput = MaterialTranslation::EmitTransformVector(Em, PositionInput, MCB_TranslatedWorld, MCB_World, true, {}, {});
 	}
 
 	FMaterialEmitter::FNoiseParams Params;
@@ -5458,7 +5462,7 @@ void UMaterialExpressionNoise::Build(FMaterialEmitter& Em)
 	{
 		return;
 	}
-	Em.Output(0, Em.Noise(PositionInput, FilterWidthValue, Params));
+	Em.Output(0, MaterialTranslation::EmitNoise(Em, PositionInput, FilterWidthValue, Params));
 }
 
 void UMaterialExpressionVectorNoise::Build(FMaterialEmitter& Em)
@@ -5476,10 +5480,10 @@ void UMaterialExpressionVectorNoise::Build(FMaterialEmitter& Em)
 	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
 	{
 		// LWC_TODO: add support for translated world positions in the corresponding HLSL function
-		PositionInput = Em.TransformVector(PositionInput, MCB_TranslatedWorld, MCB_World, true, {}, {});
+		PositionInput = MaterialTranslation::EmitTransformVector(Em, PositionInput, MCB_TranslatedWorld, MCB_World, true, {}, {});
 	}
 
-	Em.Output(0, Em.VectorNoise(PositionInput, NoiseFunction, Quality, bTiling, static_cast<float>(TileSize)));
+	Em.Output(0, MaterialTranslation::EmitVectorNoise(Em, PositionInput, NoiseFunction, Quality, bTiling, static_cast<float>(TileSize)));
 }
 
 void UMaterialExpressionPanner::Build(FMaterialEmitter& Em)
@@ -5786,7 +5790,7 @@ void UMaterialExpressionOutlineLerp::Build(FMaterialEmitter& Em)
 	const FValueRef B = Em.Multiply(K, Em.Lerp(S, Gray, DesaturationFractionParameter));
 	const FValueRef Full = Em.Max(Em.Lerp(B, S, M), Zero);
 
-	const FValueRef Depth = Em.SceneDepth({}, false);
+	const FValueRef Depth = MaterialTranslation::EmitSceneDepthSample(Em, {}, false);
 	const FValueRef CocRadius = Em.ExternFromMaterialDecl(GetDefault<UMaterialExpressionDepthOfFieldFunction>()->ExternalCodeIdentifiers[0],
 		{ Depth, Em.ConstantInt((MIR::TInteger)TDOF_CircleOfConfusionRadius) });
 	const FValueRef Unfocused = Em.Saturate(Em.Divide(Em.Abs(CocRadius), Em.Max(FocusFadeRadiusParameter, Epsilon)));
@@ -6017,7 +6021,7 @@ void UMaterialExpressionMaterialProxyReplace::Build(FMaterialEmitter& Em)
 
 void UMaterialExpressionPathTracingBufferTexture::Build(FMaterialEmitter& Em)
 {
-	Em.OutputsWithComponentMask(Em.SamplePathTracingBufferTexture(PathTracingBufferTextureId, Em.TryInput(&Coordinates)));
+	Em.OutputsWithComponentMask(MaterialTranslation::EmitPathTracingBufferTextureSample(Em, PathTracingBufferTextureId, Em.TryInput(&Coordinates)));
 }
 
 void UMaterialExpressionPostVolumeUserFlagTest::Build(FMaterialEmitter& Em)
@@ -6145,11 +6149,11 @@ static FValueRef EmitProcessPhysicsField(FMaterialEmitter& Em, FExpressionInput*
 	// LWC_TODO: support translated-world coordinates
 	if (PositionValue && PositionOriginType == EPositionOrigin::CameraRelative)
 	{
-		PositionValue = Em.TransformVector(PositionValue, MCB_TranslatedWorld, MCB_World, true, {}, {});
+		PositionValue = MaterialTranslation::EmitTransformVector(Em, PositionValue, MCB_TranslatedWorld, MCB_World, true, {}, {});
 	}
 	else if (!PositionValue && PositionOriginType == EPositionOrigin::CameraRelative)
 	{
-		PositionValue = Em.TransformVector(Em.WorldPosition(WPT_CameraRelative), MCB_TranslatedWorld, MCB_World, true, {}, {});
+		PositionValue = MaterialTranslation::EmitTransformVector(Em, Em.WorldPosition(WPT_CameraRelative), MCB_TranslatedWorld, MCB_World, true, {}, {});
 	}
 	return Em.PhysicsField(PositionValue, Target, bSampleField);
 }
@@ -6189,7 +6193,7 @@ void UMaterialExpressionSobol::Build(FMaterialEmitter& Em)
 	const FValueRef CellValue = Em.InputDefaultFloat2(&Cell, { 0.f, 0.f });
 	const FValueRef IndexValue = Em.InputDefaultInt(&Index, ConstIndex);
 	const FValueRef SeedValue = Em.InputDefaultFloat2(&Seed, { (float)ConstSeed.X, (float)ConstSeed.Y });
-	Em.Output(0, Em.Sobol(CellValue, IndexValue, SeedValue));
+	Em.Output(0, MaterialTranslation::EmitSobol(Em, CellValue, IndexValue, SeedValue));
 }
 
 void UMaterialExpressionSpeedTree::Build(FMaterialEmitter& Em)
@@ -6218,7 +6222,7 @@ void UMaterialExpressionTemporalSobol::Build(FMaterialEmitter& Em)
 {
 	const FValueRef IndexValue = Em.InputDefaultInt(&Index, ConstIndex);
 	const FValueRef SeedValue = Em.InputDefaultFloat2(&Seed, { (float)ConstSeed.X, (float)ConstSeed.Y });
-	Em.Output(0, Em.TemporalSobol(IndexValue, SeedValue));
+	Em.Output(0, MaterialTranslation::EmitTemporalSobol(Em, IndexValue, SeedValue));
 }
 
 void UMaterialExpressionNeuralNetworkInput::Build(FMaterialEmitter& Em)

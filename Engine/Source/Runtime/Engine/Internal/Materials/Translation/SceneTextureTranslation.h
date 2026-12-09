@@ -8,46 +8,49 @@
 #if WITH_EDITOR
 
 #include "CoreMinimal.h"
-#include "Materials/MaterialSharedPrivate.h"
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRValues.h"
+
+#define UE_API ENGINE_API
 
 class FMaterialEmitter;
 enum EDBufferTextureId : int;
 enum EPathTracingBufferTextureId : int;
 enum ESceneTextureId : int;
+namespace UE::MaterialTranslatorUtils { struct FCustomHLSLSceneTextureRef; }
 
 namespace MaterialTranslation
 {
 
 // The scene texture Id, an object EmitSceneTextureSample and EmitSceneTextureViewSize read.
-MIR::FValueRef EmitSceneTexture(FMaterialEmitter& Em, ESceneTextureId Id);
+UE_API MIR::FValueRef EmitSceneTexture(FMaterialEmitter& Em, ESceneTextureId Id);
 
 // The user scene texture Name: the texture post process materials write and read by name.
-MIR::FValueRef EmitUserSceneTexture(FMaterialEmitter& Em, FName Name);
+UE_API MIR::FValueRef EmitUserSceneTexture(FMaterialEmitter& Em, FName Name);
 
 // The scene texture SceneTexture at UV, a viewport UV, the pixel's if null (float4), filtered bilinearly if bFiltered.
-// bClamped also clamps the pixel's UV, for lower resolution user scene textures.
-MIR::FValueRef EmitSceneTextureSample(FMaterialEmitter& Em, MIR::FValueRef SceneTexture, MIR::FValueRef UV, bool bFiltered, bool bClamped);
+// bClamped also clamps the pixel's UV, for lower resolution user scene textures. Checks that the material can read it,
+// e.g. not an opaque surface.
+UE_API MIR::FValueRef EmitSceneTextureSample(FMaterialEmitter& Em, MIR::FValueRef SceneTexture, MIR::FValueRef UV, bool bFiltered, bool bClamped = false);
 
 // The size of the view of SceneTexture in pixels, then its inverse (float4). Doesn't read the texture.
-MIR::FValueRef EmitSceneTextureViewSize(FMaterialEmitter& Em, MIR::FValueRef SceneTexture);
+UE_API MIR::FValueRef EmitSceneTextureViewSize(FMaterialEmitter& Em, MIR::FValueRef SceneTexture);
 
 // The scene color (float4), scene depth (float) or scene depth below water (float, FallbackDepth where there is no
 // water) at UV: a viewport UV, or an offset fraction from the pixel's screen position if bOffsetFraction; the pixel's if
 // null.
-MIR::FValueRef EmitSceneColorSample(FMaterialEmitter& Em, MIR::FValueRef UV, bool bOffsetFraction);
-MIR::FValueRef EmitSceneDepthSample(FMaterialEmitter& Em, MIR::FValueRef UV, bool bOffsetFraction);
-MIR::FValueRef EmitSceneDepthWithoutWaterSample(FMaterialEmitter& Em, MIR::FValueRef UV, bool bOffsetFraction, MIR::FValueRef FallbackDepth);
+UE_API MIR::FValueRef EmitSceneColorSample(FMaterialEmitter& Em, MIR::FValueRef UV, bool bOffsetFraction);
+UE_API MIR::FValueRef EmitSceneDepthSample(FMaterialEmitter& Em, MIR::FValueRef UV, bool bOffsetFraction);
+UE_API MIR::FValueRef EmitSceneDepthWithoutWaterSample(FMaterialEmitter& Em, MIR::FValueRef UV, bool bOffsetFraction, MIR::FValueRef FallbackDepth);
 
 // The scene depth at the pixel's screen-aligned position (float).
 MIR::FValueRef EmitPixelSceneDepth(FMaterialEmitter& Em);
 
 // The decal buffer texture Id at UV, a viewport UV, the pixel's if null (float4).
-MIR::FValueRef EmitDBufferTextureSample(FMaterialEmitter& Em, EDBufferTextureId Id, MIR::FValueRef UV);
+UE_API MIR::FValueRef EmitDBufferTextureSample(FMaterialEmitter& Em, EDBufferTextureId Id, MIR::FValueRef UV);
 
 // The path tracing buffer texture Id at UV, the pixel's if null (float4). Post process materials only.
-MIR::FValueRef EmitPathTracingBufferTextureSample(FMaterialEmitter& Em, EPathTracingBufferTextureId Id, MIR::FValueRef UV);
+UE_API MIR::FValueRef EmitPathTracingBufferTextureSample(FMaterialEmitter& Em, EPathTracingBufferTextureId Id, MIR::FValueRef UV);
 
 // The UV a lookup of SceneTexture (a scene texture, or constant 0 for the view rect) reads at. UV is a viewport UV, or
 // an offset fraction from the pixel's screen position if bOffsetFraction; null for the pixel's UV. Viewport UVs and
@@ -58,5 +61,7 @@ MIR::FValueRef EmitSceneTextureUV(FMaterialEmitter& Em, MIR::FValueRef SceneText
 MIR::FValueRef EmitCustomHLSLSceneTextureUse(FMaterialEmitter& Em, const UE::MaterialTranslatorUtils::FCustomHLSLSceneTextureRef& Ref);
 
 } // namespace MaterialTranslation
+
+#undef UE_API
 
 #endif // WITH_EDITOR

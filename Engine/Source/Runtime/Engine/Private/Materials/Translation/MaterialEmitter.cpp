@@ -30,10 +30,6 @@
 #include "ColorManagement/ColorSpace.h"
 #include "Materials/MaterialExpressionSamplePhysicsField.h"
 #include "Materials/MaterialExpressionPathTracingBufferTexture.h"
-#include "Materials/Translation/DistanceFieldTranslation.h"
-#include "Materials/Translation/NoiseTranslation.h"
-#include "Materials/Translation/SceneTextureTranslation.h"
-#include "Materials/Translation/SparseVolumeTextureTranslation.h"
 #include "Materials/Translation/TransformTranslation.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Engine/Font.h"
@@ -1281,7 +1277,7 @@ MIR::FValueRef FMaterialEmitter::Parameter(FName Name, const FMaterialParameterM
 			return NamedPrimitiveUniform(Name, ConstantFloat(0.0f), EMaterialParameterType::ToonProfile);
 
 		case EMaterialParameterType::MaterialCacheField:
-			return MaterialCacheFieldUniform(Name);
+			return MaterialTranslation::EmitMaterialCacheFieldParameter(*this, Name);
 
 		case EMaterialParameterType::RuntimeVirtualTexture:
 			return Value.RuntimeVirtualTexture
@@ -1328,11 +1324,6 @@ MIR::FValueRef FMaterialEmitter::ParameterCollectionMember(UMaterialParameterCol
 	// Scalars are packed four per vector.
 	const MIR::FValueRef Vector = ParameterCollectionVector(Collection, ParameterIndex);
 	return ComponentIndex != INDEX_NONE ? Subscript(Vector, ComponentIndex % 4) : Vector;
-}
-
-MIR::FValueRef FMaterialEmitter::MaterialCacheFieldUniform(FName Name)
-{
-	return MaterialTranslation::EmitMaterialCacheFieldParameter(*this, Name);
 }
 
 
@@ -1447,7 +1438,7 @@ MIR::FValueRef FMaterialEmitter::ObjectLocalBoundsMax()
 MIR::FValueRef FMaterialEmitter::ObjectLocalBoundsUVW()
 {
 	const MIR::FValueRef AbsoluteWorldPosition = WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
-	const MIR::FValueRef LocalPosition = TransformVector(AbsoluteWorldPosition, MCB_World, MCB_Local, /*bIsPositionTransform=*/true);
+	const MIR::FValueRef LocalPosition = MaterialTranslation::EmitTransformVector(*this, AbsoluteWorldPosition, MCB_World, MCB_Local, /*bIsPositionTransform=*/true);
 	const MIR::FValueRef BoundsMin = ObjectLocalBoundsMin();
 	const MIR::FValueRef BoundsMax = ObjectLocalBoundsMax();
 	return Saturate(Divide(Subtract(LocalPosition, BoundsMin), Subtract(BoundsMax, BoundsMin)));
@@ -1617,12 +1608,6 @@ MIR::FValueRef FMaterialEmitter::GetInstanceToWorld()
 {
 	static const FName Name(TEXT("GetInstanceToWorld"));
 	return ExternFromMaterialDecl(Name);
-}
-
-MIR::FValueRef FMaterialEmitter::TransformVector(MIR::FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
-	bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue, MIR::FValueRef FirstPersonInterpolationAlphaValue)
-{
-	return MaterialTranslation::EmitTransformVector(*this, InputValue, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
 }
 
 MIR::FType FMaterialEmitter::TypeFromMaterialValue(EMaterialValueType Type)
@@ -2961,31 +2946,6 @@ MIR::FValueRef FMaterialEmitter::SampleCurveAtlas(UCurveLinearColorAtlas* Atlas,
 	});
 }
 
-MIR::FValueRef FMaterialEmitter::SampleRuntimeVirtualTexture(const FRuntimeVirtualTextureSampleParams& Params)
-{
-	return MaterialTranslation::EmitRuntimeVirtualTextureSample(*this, Params);
-}
-
-MIR::FValueRef FMaterialEmitter::SampleSparseVolumeTexture(MIR::FValueRef Texture, MIR::FValueRef UVW, const FTextureSampleMip& Mip, int32 AttributeSet, ESamplerSourceMode SamplerSourceMode)
-{
-	return MaterialTranslation::EmitSparseVolumeTextureSample(*this, Texture, UVW, Mip, AttributeSet, SamplerSourceMode);
-}
-
-MIR::FValueRef FMaterialEmitter::MaterialCacheSource(EMaterialCacheSource Kind, MIR::FValueRef Value)
-{
-	return MaterialTranslation::EmitMaterialCacheSource(*this, Kind, Value);
-}
-
-MIR::FValueRef FMaterialEmitter::SetMaterialCacheSampleSource(FMaterialCacheSampleParams& Params, MIR::FValueRef Source, MIR::FValueRef Options)
-{
-	return MaterialTranslation::SetMaterialCacheSampleSource(*this, Params, Source, Options);
-}
-
-MIR::FValueRef FMaterialEmitter::SampleMaterialCache(const FMaterialCacheSampleParams& Params)
-{
-	return MaterialTranslation::EmitMaterialCacheSample(*this, Params);
-}
-
 MIR::FValueRef FMaterialEmitter::TexCoord(int32 Index)
 {
 	if (Index < 0)
@@ -3452,31 +3412,6 @@ struct FDistanceCullFadeExtern
 	}
 };
 
-MIR::FValueRef FMaterialEmitter::Noise(MIR::FValueRef WorldPosition, MIR::FValueRef FilterWidth, const FNoiseParams& Params)
-{
-	return MaterialTranslation::EmitNoise(*this, WorldPosition, FilterWidth, Params);
-}
-
-MIR::FValueRef FMaterialEmitter::Noise(MIR::FValueRef WorldPosition, MIR::FValueRef FilterWidth, MIR::FValueRef Options)
-{
-	return MaterialTranslation::EmitNoise(*this, WorldPosition, FilterWidth, Options);
-}
-
-MIR::FValueRef FMaterialEmitter::VectorNoise(MIR::FValueRef Position, EVectorNoiseFunction Function, int32 Quality, bool bTiling, float TileSize)
-{
-	return MaterialTranslation::EmitVectorNoise(*this, Position, Function, Quality, bTiling, TileSize);
-}
-
-MIR::FValueRef FMaterialEmitter::Sobol(MIR::FValueRef Cell, MIR::FValueRef Index, MIR::FValueRef Seed)
-{
-	return MaterialTranslation::EmitSobol(*this, Cell, Index, Seed);
-}
-
-MIR::FValueRef FMaterialEmitter::TemporalSobol(MIR::FValueRef Index, MIR::FValueRef Seed)
-{
-	return MaterialTranslation::EmitTemporalSobol(*this, Index, Seed);
-}
-
 MIR::FValueRef FMaterialEmitter::SRGBColorToWorkingColorSpace(MIR::FValueRef Color)
 {
 	Color = CheckIsVector(Color, 3, 4);
@@ -3716,51 +3651,6 @@ MIR::FValueRef FMaterialEmitter::ShadingModel(EMaterialShadingModel Model)
 	return Extern<FShadingModelExtern>({ Model });
 }
 
-MIR::FValueRef FMaterialEmitter::SceneTexture(ESceneTextureId Id)
-{
-	return MaterialTranslation::EmitSceneTexture(*this, Id);
-}
-
-MIR::FValueRef FMaterialEmitter::UserSceneTexture(FName Name)
-{
-	return MaterialTranslation::EmitUserSceneTexture(*this, Name);
-}
-
-MIR::FValueRef FMaterialEmitter::SampleSceneTexture(MIR::FValueRef SceneTexture, MIR::FValueRef UV, bool bFiltered, bool bClamped)
-{
-	return MaterialTranslation::EmitSceneTextureSample(*this, SceneTexture, UV, bFiltered, bClamped);
-}
-
-MIR::FValueRef FMaterialEmitter::SceneTextureViewSize(MIR::FValueRef SceneTexture)
-{
-	return MaterialTranslation::EmitSceneTextureViewSize(*this, SceneTexture);
-}
-
-MIR::FValueRef FMaterialEmitter::SceneColor(MIR::FValueRef UV, bool bOffsetFraction)
-{
-	return MaterialTranslation::EmitSceneColorSample(*this, UV, bOffsetFraction);
-}
-
-MIR::FValueRef FMaterialEmitter::SceneDepth(MIR::FValueRef UV, bool bOffsetFraction)
-{
-	return MaterialTranslation::EmitSceneDepthSample(*this, UV, bOffsetFraction);
-}
-
-MIR::FValueRef FMaterialEmitter::SceneDepthWithoutWater(MIR::FValueRef UV, bool bOffsetFraction, MIR::FValueRef FallbackDepth)
-{
-	return MaterialTranslation::EmitSceneDepthWithoutWaterSample(*this, UV, bOffsetFraction, FallbackDepth);
-}
-
-MIR::FValueRef FMaterialEmitter::SampleDBufferTexture(EDBufferTextureId Id, MIR::FValueRef UV)
-{
-	return MaterialTranslation::EmitDBufferTextureSample(*this, Id, UV);
-}
-
-MIR::FValueRef FMaterialEmitter::SamplePathTracingBufferTexture(EPathTracingBufferTextureId Id, MIR::FValueRef UV)
-{
-	return MaterialTranslation::EmitPathTracingBufferTextureSample(*this, Id, UV);
-}
-
 ERHIFeatureLevel::Type FMaterialEmitter::GetFeatureLevelToCompile() const
 {
 	return MaterialTranslation::GetFeatureLevelToCompile(GetShaderPlatform(), GetFeatureLevel());
@@ -3769,11 +3659,6 @@ ERHIFeatureLevel::Type FMaterialEmitter::GetFeatureLevelToCompile() const
 ERHIShadingPath::Type FMaterialEmitter::GetShadingPathToCompile() const
 {
 	return MaterialTranslation::GetShadingPathToCompile(GetShaderPlatform(), GetFeatureLevel());
-}
-
-bool FMaterialEmitter::IsDistanceFieldsEnabled() const
-{
-	return MaterialTranslation::IsDistanceFieldsEnabled(GetShaderPlatform());
 }
 
 MIR::FValueRef FMaterialEmitter::DistanceCullFade()
@@ -3838,21 +3723,6 @@ MIR::FValueRef FMaterialEmitter::DynamicParameter(int32 Index, const FVector4f& 
 		return Errorf(TEXT("The index of a dynamic parameter is from 0 to 3, got %d."), Index);
 	}
 	return Extern<FDynamicParameterExtern>({ Default, static_cast<uint32>(Index) });
-}
-
-MIR::FValueRef FMaterialEmitter::DistanceToNearestSurface(MIR::FValueRef WorldPosition)
-{
-	return MaterialTranslation::EmitDistanceToNearestSurface(*this, WorldPosition);
-}
-
-MIR::FValueRef FMaterialEmitter::DistanceFieldGradient(MIR::FValueRef WorldPosition)
-{
-	return MaterialTranslation::EmitDistanceFieldGradient(*this, WorldPosition);
-}
-
-MIR::FValueRef FMaterialEmitter::DistanceFieldApproxAO(MIR::FValueRef WorldPosition, MIR::FValueRef Normal, MIR::FValueRef BaseDistance, MIR::FValueRef Radius, uint32 NumSteps, float StepScale)
-{
-	return MaterialTranslation::EmitDistanceFieldApproxAO(*this, WorldPosition, Normal, BaseDistance, Radius, NumSteps, StepScale);
 }
 
 MIR::FValueRef FMaterialEmitter::GameTime()
