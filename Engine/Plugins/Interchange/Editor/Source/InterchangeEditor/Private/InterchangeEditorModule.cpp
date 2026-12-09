@@ -4,6 +4,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "Engine/Engine.h"
+#include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -69,6 +70,16 @@ namespace UE::Interchange::InterchangeEditorModule
 	bool ShouldDisableCPUThrottling()
 	{
 		return GInterchangeDisableCPUThrottling && UInterchangeManager::GetInterchangeManager().IsInterchangeActive();
+	}
+
+	// UEditorEngine::PreExit deinitializes the editor subsystems that the import completion callbacks use.
+	void FinishImportsBeforeEditorExit()
+	{
+		if (UInterchangeManager::IsInterchangeImportEnabled())
+		{
+			const bool bCancel = !IsRunningCommandlet();
+			UInterchangeManager::GetInterchangeManager().WaitUntilAllTasksDone(bCancel);
+		}
 	}
 
 	bool HasErrorsOrWarnings(TStrongObjectPtr<UInterchangeResultsContainer> InResultsContainer)
@@ -586,6 +597,7 @@ void FInterchangeEditorModule::StartupModule()
 
 	FInterchangeResetContextMenuExtender::SetupLevelEditorContextMenuExtender();
 	FCoreDelegates::OnPreExit.AddStatic(FInterchangePipelineSettingsCacheHandler::ShutdownCacheHandler);
+	FEditorDelegates::OnEditorPreExit.AddStatic(&InterchangeEditorModule::FinishImportsBeforeEditorExit);
 
 	RegisterSequencerAnimationImport();
 }

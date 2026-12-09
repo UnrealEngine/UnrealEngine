@@ -1048,6 +1048,12 @@ public:
 	UE_API bool WarnIfInterchangeIsActive();
 
 	/**
+	 * Wait synchronously until all tasks are done.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
+	UE_API void WaitUntilAllTasksDone(bool bCancel);
+
+	/**
 	 * Returns the list of supported formats for a given translator type.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
@@ -1139,13 +1145,6 @@ protected:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	UE_API void CancelAllTasks();
-
-	/**
-	 * Wait synchronously until all tasks are done.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	UE_API void WaitUntilAllTasksDone(bool bCancel);
-
 
 	/**
 	 * If we set the mode to active, we will setup the timer and add the thread that will block the GC.
