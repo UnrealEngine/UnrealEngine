@@ -62,6 +62,8 @@ namespace UE::TmvMedia::Wmf
 		FString LastError;
 		std::atomic<bool> bAbort = false;
 		bool bSucceeded = false;
+		/** Set once Run created the output file. */
+		bool bOutputCreated = false;
 
 		FEventRef FrameArrived;
 		FEventRef WorkerDone;

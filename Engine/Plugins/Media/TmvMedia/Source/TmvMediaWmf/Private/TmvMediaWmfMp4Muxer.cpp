@@ -4,6 +4,7 @@
 
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "HAL/FileManager.h"
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/ScopeExit.h"
@@ -171,6 +172,11 @@ namespace UE::TmvMedia::Wmf
 		Async(EAsyncExecution::Thread, [This = AsShared()]()
 		{
 			This->bSucceeded = This->Run();
+			if (!This->bSucceeded && This->bOutputCreated)
+			{
+				// Run released the sink writer: what it wrote can't be played, and an empty file would pass for an output.
+				IFileManager::Get().Delete(*This->Config.OutputFilename, /*bRequireExists*/ false, /*bEvenReadOnly*/ false, /*bQuiet*/ true);
+			}
 			This->StatusDelegate.ExecuteIfBound(This->bSucceeded ? EStatus::Finished : EStatus::Failed);
 			This->bWorkerRunning = false;
 			This->WorkerDone->Trigger();
@@ -312,6 +318,7 @@ namespace UE::TmvMedia::Wmf
 			SetError(FString::Printf(TEXT("Failed to create \"%s\" (0x%08x)."), *Config.OutputFilename, static_cast<uint32>(Result)));
 			return false;
 		}
+		bOutputCreated = true;
 
 		DWORD VideoStream = 0;
 		DWORD AudioStream = 0;

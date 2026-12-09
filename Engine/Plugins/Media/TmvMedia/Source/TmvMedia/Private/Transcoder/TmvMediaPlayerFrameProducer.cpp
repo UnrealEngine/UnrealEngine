@@ -428,6 +428,7 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	bMediaEndReached = false;
 	bAskedAgainAfterEnd = false;
 	AskedAgainAfterSampleTime = FTimespan::MinValue();
+	FailureReason = FText::GetEmpty();
 	LastMovedSampleTime = FTimespan::MinValue();
 	PumpedSampleTimesInFlight.Reset();
 	StepStats = FStepStats();
@@ -755,7 +756,8 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 			if (InParentJob->IsRunning() && !InParentJob->bIsError)
 			{
 				UTmvMediaTranscodeJob::SafeReportError(InParentJob,
-					CurrentState == EState::TimedOut ? LOCTEXT("ReaderTimedOut", "The frame producer timed out")
+					!FailureReason.IsEmpty() ? FailureReason
+					: CurrentState == EState::TimedOut ? LOCTEXT("ReaderTimedOut", "The frame producer timed out")
 					: CurrentState == EState::NotSupported ? LOCTEXT("ReaderNotSupported", "The media player does not support this source")
 					: LOCTEXT("ReaderFailed", "The media player failed to read the source"));
 			}
@@ -2082,11 +2084,21 @@ void UTmvMediaPlayerFrameProducer::TryUpdatePlaybackRange()
 		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media Playback Range [%ls, %ls].",
 			*ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()));
 
-		// Make sure the media has a video track.
-		if (MediaPlayer->GetNumTracks(EMediaPlayerTrack::Video) <= 0 || MediaPlayer->GetTrackFormat(EMediaPlayerTrack::Video, 0) < 0)
+		// Make sure the media has a video track the player can decode: a player can list a track it has no format for.
+		// Any track, not the selected one: the selection is only known once the tracks-changed event has run.
+		bool bHasDecodableVideoTrack = false;
+		for (int32 TrackIndex = 0; TrackIndex < MediaPlayer->GetNumTracks(EMediaPlayerTrack::Video) && !bHasDecodableVideoTrack; ++TrackIndex)
+		{
+			bHasDecodableVideoTrack = MediaPlayer->GetTrackFormat(EMediaPlayerTrack::Video, TrackIndex) >= 0;
+		}
+		if (!bHasDecodableVideoTrack)
 		{
 			UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: Media has no video track.");
+			FailureReason = FText::Format(LOCTEXT("NoDecodableVideoTrack",
+				"{0} found no video track it can decode in \"{1}\". The codec's decoder plugin may not be enabled (for example VPxDecoderElectra for VP8 and VP9, AV1DecoderElectra for AV1)."),
+				FText::FromName(MediaPlayer->GetPlayerName()), FText::FromString(MediaSource->GetUrl()));
 			CurrentState = EState::NotSupported;
+			return;
 		}
 		
         // Update the track info
@@ -2172,6 +2184,12 @@ void UTmvMediaPlayerFrameProducer::OnMediaClosed()
 void UTmvMediaPlayerFrameProducer::OnMediaOpened(FString InUrl)
 {
 	UE_LOGF(LogTmvMedia, Verbose, "MediaPlayerFrameProducer Media \"%ls\" Opened", *InUrl);
+
+	// The native open event (HandleMediaPlayerEvent) can run first and already find the media unreadable.
+	if (CurrentState == EState::NotSupported || CurrentState == EState::Failed)
+	{
+		return;
+	}
 
 	// Give it a moment in case the metadata is not immediately available.
 	WatchdogTimeRemaining = 5.0f;	// Todo: tune/expose this for slower computers.
@@ -2283,6 +2301,11 @@ void UTmvMediaPlayerFrameProducer::HandleMediaPlayerEvent(EMediaEvent Event)
 
 	// Ensure FrameDuration and playback range are queried before we use them below.
 	TryUpdateMediaInfo();
+	if (CurrentState == EState::NotSupported || CurrentState == EState::Failed)
+	{
+		// Blocking on a first frame that can't come would stall the game thread until the facade gives up.
+		return;
+	}
 
 	// Anchor the seek/block-on at the start of the playback range, which is the trim start when the job trims. A
 	// player that does not know its duration yet still gets the trim start.

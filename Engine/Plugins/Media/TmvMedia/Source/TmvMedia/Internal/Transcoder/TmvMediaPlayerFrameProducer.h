@@ -478,6 +478,9 @@ protected:
 	/** Current state of the frame producer. Atomic: the step thread changes it while it steps. */
 	std::atomic<EState> CurrentState = EState::Closed;
 
+	/** Why the source can't be read, reported as the job's error in place of the generic message when set. */
+	FText FailureReason;
+
 	/** Watch dog counter for states that can get stuck and time out. */
 	float WatchdogTimeRemaining = 0.0f;
 };
