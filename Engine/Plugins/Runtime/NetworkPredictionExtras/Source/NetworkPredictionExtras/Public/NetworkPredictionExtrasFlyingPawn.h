@@ -43,7 +43,7 @@ enum class ENetworkPredictionExtrasFlyingInputPreset: uint8
 };
 
 /** Sample pawn that uses UFlyingMovementComponent. The main thing this provides is actually producing user input for the component/simulation to consume. */
-UCLASS()
+UCLASS(Abstract)
 class NETWORKPREDICTIONEXTRAS_API ANetworkPredictionExtrasFlyingPawn : public APawn
 {
 	GENERATED_BODY()
@@ -114,7 +114,7 @@ enum class ENetworkPredictionExtrasMockAbilityInputPreset: uint8
 
 
 // Example subclass of ANetworkPredictionExtrasFlyingPawn that uses the MockAbility simulation
-UCLASS()
+UCLASS(Abstract)
 class NETWORKPREDICTIONEXTRAS_API ANetworkPredictionExtrasFlyingPawn_MockAbility : public ANetworkPredictionExtrasFlyingPawn
 {
 	GENERATED_BODY()
