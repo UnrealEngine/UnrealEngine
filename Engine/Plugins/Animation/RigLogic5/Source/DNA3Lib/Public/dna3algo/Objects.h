@@ -171,23 +171,23 @@ DNA3ALGO_API Result deltaGroupControls(const dna3::Fragment& fragment, n2io::Per
 
 // The PSD definition of PSD control `control`: the phase the control
 // drives (the first `drivingControlIds` cell naming it), a Split's source
-// chain followed to its end, is the corrective of exactly that definition.
-// Null when the control drives no phase of the fragment, the chain breaks
-// (a Split with no input, an unresolved phase, a cycle) or ends outside
-// every definition's `correctiveExpressionPhaseIds`; the first definition in table
-// order where two list one corrective. Allocation-free: a scan of the
-// phase and definition tables of this fragment alone.
+// chain followed to its end, is the corrective of a triplet of exactly
+// that definition, the first triplet holding it. Null when the control
+// drives no phase of the fragment, the chain breaks (a Split with no
+// input, an unresolved phase, a cycle) or ends at a phase no triplet holds
+// as corrective. Allocation-free: a scan of the phase, expression and
+// definition tables of this fragment alone.
 DNA3ALGO_API n2io::PersistentId psdDefinitionOf(const dna3::Fragment& fragment, n2io::PersistentId control);
 
-// The nesting layer of the PSD definition listing `correctivePhase` in
-// `correctiveExpressionPhaseIds`, the first in table order where two do;
-// the target is matched by id, where an input stands for a definition only
-// through a corrective the phase table keys. Ok with the layer in `data`;
-// InvalidTarget when no definition lists `correctivePhase` (null
-// included); CorrectiveChainBroken; ValidationFailed when the phase
-// table's stated length is past what this build addresses; Incomplete,
-// nothing checked, while the phase or the definition table is held
-// unfetched. Reads this fragment's phase and definition tables alone.
+// The nesting layer of the first PSD triplet holding `correctivePhase` as
+// its corrective; the target is matched by id, where an input stands for a
+// triplet only through a corrective the phase table keys. Ok with the
+// layer in `data`; InvalidTarget when no triplet holds `correctivePhase`
+// (null included); CorrectiveChainBroken; ValidationFailed when the phase
+// or the definition table's stated length is past what this build
+// addresses; Incomplete, nothing checked, while the phase, the expression
+// or the definition table is held unfetched. Reads this fragment's phase,
+// expression and definition tables alone.
 // Unlike the queries that take no memory resource it allocates: `memRes`
 // (nullptr = the pma default) backs memory freed before the call
 // returns: a bounded number of entries per phase and per distinct base
@@ -210,9 +210,10 @@ public:
     virtual bool visit(n2io::PersistentId definition, std::uint32_t layer) = 0;
 };
 
-// Every PSD definition with its nesting layer, read as psdLayerOf reads a
-// definition's complex phase, in table order, a slot holding no id passed
-// by. Checked before anything is delivered: NullArgument for a null
+// Every PSD definition with the nesting layer of its stated triplet, read
+// as psdLayerOf reads a triplet's complex phase, in table order, a slot
+// holding no id passed by; the layer of a triplet by position is
+// psdLayerOf's alone. Checked before anything is delivered: NullArgument for a null
 // `enumerator`, Incomplete and ValidationFailed as psdLayerOf's,
 // CorrectiveChainBroken when any definition has no layer. Then Cancelled
 // when the enumerator stops the delivery, else Ok; `data` the definitions

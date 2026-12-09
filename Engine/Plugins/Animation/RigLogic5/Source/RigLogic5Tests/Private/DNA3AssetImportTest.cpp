@@ -8,6 +8,8 @@
 #include "DNA3AssetDetails.h"
 #include "DNA3AssetFactory.h"
 #include "DNA3AssetImportData.h"
+#include "DNA3AssetUserData.h"
+#include "DNA3ConversionTestFixture.h"
 #include "DNA3CoordinateSystem.h"
 #include "DNA3LegacyDNAConverter.h"
 #include "DNA3EditorTestSupport.h"
@@ -15,34 +17,48 @@
 #include "DNA3ImportDialogModel.h"
 #include "DNA3ImportOptions.h"
 #include "DNA3ObjectCensus.h"
+#include "DNA3ProjectConversion.h"
 #include "DNA3VendoredRevisions.h"
 #include "DNAAssetUserData.h"
 #include "DNACommon.h"
+#include "RL5AnimBlueprintBuilder.h"
 #include "RL5StoredAsset.h"
 #include "RL5StreamedImage.h"
 
 #include "CoreMinimal.h"
+#include "AnimGraphNode_Base.h"
+#include "Animation/AnimBlueprint.h"
+#include "Animation/Skeleton.h"
 #include "AssetImportTask.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/ArrayView.h"
 #include "EditorFramework/AssetImportData.h"
 #include "EditorReimportHandler.h"
 #include "Engine/SkeletalMesh.h"
 #include "Factories/Factory.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "InterchangeManager.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeTranslatorBase.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "ModuleDescriptor.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Templates/Casts.h"
 #include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 
 #include <dna3/DNA.h>
@@ -60,32 +76,6 @@ namespace UE::DNA3Editor::Tests
 {
 	using namespace UE::DNA3Editor::TestSupport;
 
-	// The DNA test suite: legacy rigs at the root, their DNA3 twins converted by DNA3Tools under dna3/.
-	static FString SuitePath(const TCHAR* Relative)
-	{
-		return FPaths::Combine(FPlatformMisc::GetEnvironmentVariable(TEXT("DNA3_TEST_SUITE_DIR")), Relative);
-	}
-
-	// False, with the skip warning, on a machine that names no suite: the suite's location is never assumed.
-	static bool SuiteNamed(FAutomationTestBase& Test)
-	{
-		if (FPlatformMisc::GetEnvironmentVariable(TEXT("DNA3_TEST_SUITE_DIR")).IsEmpty())
-		{
-			Test.AddWarning(TEXT("skipped: DNA3_TEST_SUITE_DIR is not set; it names the suite directory"));
-			return false;
-		}
-		return true;
-	}
-
-	// The file names under a suite directory that match a wildcard, in name order.
-	static TArray<FString> SuiteFileNames(const TCHAR* Directory, const TCHAR* Wildcard)
-	{
-		TArray<FString> Names;
-		IFileManager::Get().FindFiles(Names, *FPaths::Combine(SuitePath(Directory), Wildcard), true, false);
-		Names.Sort();
-		return Names;
-	}
-
 	// The first DNA3 image of the suite, whichever rig it is; empty on a machine without the suite, which reports
 	// the test as skipped (a warning), never as passed silently.
 	static FString FirstSuiteImage(FAutomationTestBase& Test)
@@ -101,27 +91,6 @@ namespace UE::DNA3Editor::Tests
 			return FString();
 		}
 		return SuitePath(*FPaths::Combine(TEXT("dna3"), Names[0]));
-	}
-
-	// The first legacy rig of the suite whose DNA3 twin is present; false, with the skip warning, when there is none.
-	static bool FirstSuiteLegacyPair(FAutomationTestBase& Test, FString& OutLegacyPath, FString& OutTwinPath)
-	{
-		if (!SuiteNamed(Test))
-		{
-			return false;
-		}
-		for (const FString& Name : SuiteFileNames(TEXT(""), TEXT("*.dna")))
-		{
-			const FString TwinPath = SuitePath(*FPaths::Combine(TEXT("dna3"), FPaths::GetBaseFilename(Name) + TEXT(".dna3")));
-			if (FPaths::FileExists(TwinPath))
-			{
-				OutLegacyPath = SuitePath(*Name);
-				OutTwinPath = TwinPath;
-				return true;
-			}
-		}
-		Test.AddWarning(FString::Printf(TEXT("skipped: %s holds no legacy .dna with a twin under dna3/; DNA3_TEST_SUITE_DIR names the suite directory"), *SuitePath(TEXT(""))));
-		return false;
 	}
 
 	static UDNA3Asset* ImportThroughFactory(FAutomationTestBase& Test, const FString& Path, const TCHAR* Name)
@@ -910,7 +879,7 @@ bool FDNA3AssetALegacyAssetConvertsBesideItself::RunTest(const FString& Paramete
 	UDNA3Asset* OfTheMesh = FDNA3LegacyDNAConverter().Convert(Mesh, *Factory).Asset;
 	if (TestNotNull(TEXT("the mesh's legacy DNA converts"), OfTheMesh))
 	{
-		TestEqual(TEXT("into an asset named after the mesh, beside it"), OfTheMesh->GetPathName(), FString(TEXT("/Temp/RigLogic5Tests/LegacyMesh_DNA3.LegacyMesh_DNA3")));
+		TestTrue(TEXT("into the legacy asset's own conversion beside the legacy asset, which every mesh naming it shares"), OfTheMesh == Converted);
 		TestTrue(TEXT("storing the bytes the legacy asset's own conversion stores"), SameBytes(ImageBytes(OfTheMesh), First));
 	}
 	UPackage* OlderPackage = CreatePackage(TEXT("/Temp/RigLogic5Tests/LegacyOlderMesh"));
@@ -1226,6 +1195,489 @@ bool FDNA3AssetALockedImageShowsOneRowAndItsCapturedTags::RunTest(const FString&
 		TestEqual(TEXT("the tags are the authored image's"), Locked, FString(TEXT("0, (absent), 1, streamed test rig, 3, 1")));
 	}
 	TestTrue(TEXT("behind the locked image's end the details show the fragment rows again"), !IsTheReadingRow(FDNA3AssetDetails::MakeRows(*Streamed.Asset)));
+	return true;
+}
+
+// A project's conversion saves the legacy asset's conversion beside it and attaches it to the mesh naming it; the
+// asset's bytes are those the Content Browser's conversion gives the same legacy DNA.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3ProjectConvertsAndAttachesOnDisk,
+	"RigLogic5.DNA3.Convert.Project.ConvertsAndAttachesOnDisk",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3ProjectConvertsAndAttachesOnDisk::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	FConvertProjectFixture Fixture(*this, TEXT("Converts"));
+	if (!Fixture.AddLegacyMesh(LegacyPath))
+	{
+		return false;
+	}
+	const FDNA3ProjectConversionReport Report = UE::DNA3Converter::ConvertProject(Fixture.Config());
+	TestEqual(TEXT("the legacy asset is converted"), Report.Converted.Num(), 1);
+	TestTrue(TEXT("and nothing is refused"), Report.Refused.IsEmpty());
+	TestTrue(TEXT("the conversion's file stands beside the legacy asset's"), IFileManager::Get().FileExists(*Fixture.Filename(TEXT("Legacy_DNA3"))));
+	const UDNA3AssetUserData* UserData = Fixture.Mesh->GetAssetUserData<UDNA3AssetUserData>();
+	UDNA3Asset* Converted = UserData != nullptr ? UserData->DNA3Asset.Get() : nullptr;
+	TestTrue(TEXT("the mesh's DNA3 user data names it"), Converted != nullptr && Converted->GetOutermost()->GetName() == Fixture.PackageName(TEXT("Legacy_DNA3")));
+
+	UDNA* Twin = MakeLegacyAsset(*this, LegacyPath, TEXT("ConvertProjectTwin"), FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform));
+	UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+	UDNA3Asset* OfTheTwin = Twin != nullptr ? FDNA3LegacyDNAConverter().Convert(Twin, *Factory).Asset : nullptr;
+	const TArray<uint8> Bytes = ImageBytes(Converted);
+	TestTrue(TEXT("its bytes are the Content Browser's conversion of the same legacy DNA"), OfTheTwin != nullptr && Bytes.Num() > 0 && SameBytes(Bytes, ImageBytes(OfTheTwin)));
+	Release(OfTheTwin);
+	Release(Twin);
+	return true;
+}
+
+// Run again over what it converted, a project's conversion changes no file: it decides the legacy asset done from
+// the registry alone - the conversion's tags, and the mesh's saved package referring to it and to the legacy asset no
+// more - and every line it makes is SKIPPED.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3ProjectASecondRunChangesNoFile,
+	"RigLogic5.DNA3.Convert.Project.ASecondRunChangesNoFile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3ProjectASecondRunChangesNoFile::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	FConvertProjectFixture Fixture(*this, TEXT("SecondRun"));
+	if (!Fixture.AddLegacyMesh(LegacyPath))
+	{
+		return false;
+	}
+	TestEqual(TEXT("the first run converts the legacy asset"), UE::DNA3Converter::ConvertProject(Fixture.Config()).Converted.Num(), 1);
+	const TArray<FString> Before = Fixture.Hashes();
+	const FDNA3ProjectConversionReport Second = UE::DNA3Converter::ConvertProject(Fixture.Config());
+	TestTrue(TEXT("the second run changes no file"), Before.Num() > 0 && Fixture.Hashes() == Before);
+	TestTrue(TEXT("it converts, refuses and warns of nothing"), Second.Converted.IsEmpty() && Second.Refused.IsEmpty() && Second.Warnings.IsEmpty());
+	TestTrue(TEXT("its one SKIPPED line is the legacy asset's"), Second.Skipped.Num() == 1 && Second.Skipped[0].StartsWith(Fixture.Legacy->GetPathName() + TEXT(": already converted")));
+	TestEqual(TEXT("and of TO EDIT BY HAND it keeps the line every run makes alone"), Second.ToEditByHand.Num(), 1);
+	return true;
+}
+
+// A refusal changes no file, for each refusal a fixture can raise: a mesh's file read-only with no revision control;
+// the conversion's name borne by an object that is no conversion; a package of that name standing on disk holding no
+// object of it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3ProjectARefusalChangesNoFile,
+	"RigLogic5.DNA3.Convert.Project.ARefusalChangesNoFile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3ProjectARefusalChangesNoFile::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	const auto RefusedChangingNoFile = [this](FConvertProjectFixture& Fixture, const TCHAR* Refusal)
+	{
+		const TArray<FString> Before = Fixture.Hashes();
+		const FDNA3ProjectConversionReport Report = UE::DNA3Converter::ConvertProject(Fixture.Config());
+		TestTrue(*FString::Printf(TEXT("%s: the one line is a refusal saying so"), Refusal), Report.Refused.Num() == 1 && Report.Refused[0].Contains(Refusal) && Report.Converted.IsEmpty());
+		TestTrue(*FString::Printf(TEXT("%s: no file changed"), Refusal), Before.Num() > 0 && Fixture.Hashes() == Before);
+	};
+	AddExpectedErrorPlain(TEXT("is read-only; nothing is converted"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("is no conversion of a legacy DNA of it"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("stands on disk and holds no object"), EAutomationExpectedErrorFlags::Contains, 1);
+	{
+		FConvertProjectFixture Fixture(*this, TEXT("ReadOnlyMesh"));
+		if (Fixture.AddLegacyMesh(LegacyPath) && TestTrue(TEXT("the mesh's file is made read-only"), FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*Fixture.Filename(TEXT("Mesh")), true)))
+		{
+			RefusedChangingNoFile(Fixture, TEXT("is read-only; nothing is converted"));
+		}
+	}
+	{
+		FConvertProjectFixture Fixture(*this, TEXT("NameBorne"));
+		if (Fixture.AddLegacyMesh(LegacyPath))
+		{
+			UDNA3AssetUserData* Bearer = NewObject<UDNA3AssetUserData>(CreatePackage(*Fixture.PackageName(TEXT("Legacy_DNA3"))), TEXT("Legacy_DNA3"), RF_Public | RF_Standalone);
+			if (Fixture.Save(*Bearer))
+			{
+				RefusedChangingNoFile(Fixture, TEXT("is no conversion of a legacy DNA of it"));
+			}
+		}
+	}
+	{
+		FConvertProjectFixture Fixture(*this, TEXT("NameOnDisk"));
+		if (Fixture.AddLegacyMesh(LegacyPath))
+		{
+			UDNA3AssetUserData* Other = NewObject<UDNA3AssetUserData>(CreatePackage(*Fixture.PackageName(TEXT("Legacy_DNA3"))), TEXT("Other"), RF_Public | RF_Standalone);
+			if (Fixture.Save(*Other))
+			{
+				RefusedChangingNoFile(Fixture, TEXT("stands on disk and holds no object"));
+			}
+		}
+	}
+	return true;
+}
+
+// A dry run changes no file and makes, line for line but the verb, the lines the run over a twin fixture makes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3ProjectADryRunChangesNoFile,
+	"RigLogic5.DNA3.Convert.Project.ADryRunChangesNoFileAndMakesTheRunsLines",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3ProjectADryRunChangesNoFile::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	FConvertProjectFixture Dry(*this, TEXT("DryRun"));
+	FConvertProjectFixture Twin(*this, TEXT("Run"));
+	if (!Dry.AddLegacyMesh(LegacyPath) || !Twin.AddLegacyMesh(LegacyPath))
+	{
+		return false;
+	}
+	const TArray<FString> Before = Dry.Hashes();
+	FDNA3ProjectConversionConfig DryConfig = Dry.Config();
+	DryConfig.bDryRun = true;
+	const FDNA3ProjectConversionReport DryReport = UE::DNA3Converter::ConvertProject(DryConfig);
+	TestTrue(TEXT("the dry run changes no file"), Before.Num() > 0 && Dry.Hashes() == Before);
+	TestTrue(TEXT("nor the mesh in memory"), Dry.Mesh->GetAssetUserData<UDNA3AssetUserData>() == nullptr && Dry.Mesh->GetAssetUserData<UDNAAssetUserData>() != nullptr);
+	TestFalse(TEXT("and makes no package of the conversion's name"), PackageStands(*Dry.PackageName(TEXT("Legacy_DNA3"))));
+
+	const FDNA3ProjectConversionReport Ran = UE::DNA3Converter::ConvertProject(Twin.Config());
+	const auto AsTheRunsLines = [&Dry, &Twin](const TArray<FString>& Lines)
+	{
+		TArray<FString> Restated;
+		for (const FString& Line : Lines)
+		{
+			Restated.Add(Line.Replace(TEXT("would convert into"), TEXT("converted into")).Replace(*Dry.Root, *Twin.Root));
+		}
+		return Restated;
+	};
+	TestTrue(TEXT("its CONVERTED line is the run's but for the verb"), Ran.Converted.Num() == 1 && AsTheRunsLines(DryReport.Converted) == Ran.Converted);
+	TestTrue(TEXT("its TO EDIT BY HAND lines are the run's"), AsTheRunsLines(DryReport.ToEditByHand) == Ran.ToEditByHand);
+	TestTrue(TEXT("its WARNING, SKIPPED and REFUSED lines are the run's"), AsTheRunsLines(DryReport.Warnings) == Ran.Warnings && AsTheRunsLines(DryReport.Skipped) == Ran.Skipped && AsTheRunsLines(DryReport.Refused) == Ran.Refused);
+	return true;
+}
+
+// A conversion whose save fails is attached to no mesh: the mesh's file and the mesh in memory are as they were. The
+// save is made to fail by a read-only directory standing at the conversion's file name, which no package check sees.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3ProjectAMeshIsAttachedOnlyBehindItsSavedAsset,
+	"RigLogic5.DNA3.Convert.Project.AMeshIsAttachedOnlyBehindItsSavedAsset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3ProjectAMeshIsAttachedOnlyBehindItsSavedAsset::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	FConvertProjectFixture Fixture(*this, TEXT("SaveFails"));
+	if (!Fixture.AddLegacyMesh(LegacyPath))
+	{
+		return false;
+	}
+	const FString Blocking = Fixture.Filename(TEXT("Legacy_DNA3"));
+	if (!TestTrue(TEXT("a read-only directory stands at the conversion's file name"), IFileManager::Get().MakeDirectory(*Blocking, true) && FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*Blocking, true)))
+	{
+		return false;
+	}
+	const TArray<FString> Before = Fixture.Hashes();
+	// The converter's line, and the engine's two of the save it refuses (SavePackageUtilities.cpp, SavePackage2.cpp).
+	AddExpectedErrorPlain(TEXT("the save to"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("as it is read only"), EAutomationExpectedErrorFlags::Contains, 0);
+	AddExpectedErrorPlain(TEXT("Error saving"), EAutomationExpectedErrorFlags::Contains, 0);
+	const FDNA3ProjectConversionReport Report = UE::DNA3Converter::ConvertProject(Fixture.Config());
+	TestTrue(TEXT("the one line is the refusal of an asset not saved and attached to no mesh"), Report.Refused.Num() == 1 && Report.Refused[0].Contains(TEXT("not saved, attached to no mesh")) && Report.Converted.IsEmpty());
+	TestTrue(TEXT("no file changed, the mesh's included"), Before.Num() > 0 && Fixture.Hashes() == Before);
+	TestTrue(TEXT("the mesh in memory carries its legacy user data and no DNA3 user data"), Fixture.Mesh->GetAssetUserData<UDNAAssetUserData>() != nullptr && Fixture.Mesh->GetAssetUserData<UDNA3AssetUserData>() == nullptr);
+	return true;
+}
+
+// Two meshes naming one legacy asset share its one conversion.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3ProjectTwoMeshesShareOneAsset,
+	"RigLogic5.DNA3.Convert.Project.TwoMeshesShareOneAsset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3ProjectTwoMeshesShareOneAsset::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	FConvertProjectFixture Fixture(*this, TEXT("TwoMeshes"));
+	USkeletalMesh* Other = Fixture.AddLegacyMesh(LegacyPath) ? Fixture.AddMesh(TEXT("Other"), Fixture.Legacy) : nullptr;
+	if (Other == nullptr)
+	{
+		return false;
+	}
+	const FDNA3ProjectConversionReport Report = UE::DNA3Converter::ConvertProject(Fixture.Config());
+	TestEqual(TEXT("the legacy asset is converted once"), Report.Converted.Num(), 1);
+	const UDNA3AssetUserData* First = Fixture.Mesh->GetAssetUserData<UDNA3AssetUserData>();
+	const UDNA3AssetUserData* Second = Other->GetAssetUserData<UDNA3AssetUserData>();
+	TestTrue(TEXT("both meshes' DNA3 user data name one asset"), First != nullptr && Second != nullptr && First->DNA3Asset != nullptr && First->DNA3Asset == Second->DNA3Asset);
+	TArray<FString> Conversions;
+	IFileManager::Get().FindFilesRecursive(Conversions, *Fixture.Directory, *(FString(TEXT("*_DNA3")) + FPackageName::GetAssetPackageExtension()), true, false);
+	TestEqual(TEXT("in one file"), Conversions.Num(), 1);
+	return true;
+}
+
+// A mesh embedding the older legacy DNA is converted under -AllMeshes alone, into <mesh>_DNA3 beside it, which it
+// then carries in place of the older user data; without it, no file changes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3ProjectAnEmbeddedLegacyDNAConvertsBesideItsMesh,
+	"RigLogic5.DNA3.Convert.Project.AnEmbeddedLegacyDNAConvertsBesideItsMesh",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3ProjectAnEmbeddedLegacyDNAConvertsBesideItsMesh::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	FConvertProjectFixture Fixture(*this, TEXT("Embedded"));
+	USkeletalMesh* Mesh = Fixture.NewMesh(TEXT("Embedding"));
+	UDNAAsset* Older = NewObject<UDNAAsset>(Mesh);
+	if (!TestTrue(TEXT("the older legacy asset user data initializes from the file"), Older->Init(LegacyPath)))
+	{
+		return false;
+	}
+	Mesh->AddAssetUserData(Older);
+	if (!Fixture.Save(*Mesh))
+	{
+		return false;
+	}
+	const TArray<FString> Before = Fixture.Hashes();
+	FDNA3ProjectConversionConfig Searched = Fixture.Config();
+	const FDNA3ProjectConversionReport Without = UE::DNA3Converter::ConvertProject(Searched);
+	TestTrue(TEXT("without -AllMeshes nothing is converted or refused"), Without.Converted.IsEmpty() && Without.Refused.IsEmpty());
+	TestTrue(TEXT("and no file changes"), Before.Num() > 0 && Fixture.Hashes() == Before);
+
+	Searched.bAllMeshes = true;
+	const FDNA3ProjectConversionReport With = UE::DNA3Converter::ConvertProject(Searched);
+	TestEqual(TEXT("under -AllMeshes the mesh's legacy DNA is converted"), With.Converted.Num(), 1);
+	const UDNA3AssetUserData* UserData = Mesh->GetAssetUserData<UDNA3AssetUserData>();
+	TestTrue(TEXT("into <mesh>_DNA3 beside the mesh, saved, which the mesh carries"), UserData != nullptr && UserData->DNA3Asset != nullptr &&
+		UserData->DNA3Asset->GetOutermost()->GetName() == Fixture.PackageName(TEXT("Embedding_DNA3")) && IFileManager::Get().FileExists(*Fixture.Filename(TEXT("Embedding_DNA3"))));
+	TestNull(TEXT("in place of the older legacy user data"), Mesh->GetAssetUserData<UDNAAsset>());
+	return true;
+}
+
+// An anim graph holding the legacy node is named under TO EDIT BY HAND and left as it is, and the mesh whose legacy
+// user data leaves while it stands gets the WARNING line.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3ProjectAGraphHoldingTheLegacyNodeIsReported,
+	"RigLogic5.DNA3.Convert.Project.AGraphHoldingTheLegacyNodeIsReported",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3ProjectAGraphHoldingTheLegacyNodeIsReported::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	UClass* LegacyNode = LoadClass<UAnimGraphNode_Base>(nullptr, TEXT("/Script/RigLogicDeveloper.AnimGraphNode_RigLogic"));
+	if (LegacyNode == nullptr)
+	{
+		AddWarning(TEXT("skipped: the legacy RigLogic plugin's graph node does not load; RigLogicDeveloper is not loaded"));
+		return true;
+	}
+	FConvertProjectFixture Fixture(*this, TEXT("Graph"));
+	if (!Fixture.AddLegacyMesh(LegacyPath))
+	{
+		return false;
+	}
+	USkeleton* Skeleton = NewObject<USkeleton>(CreatePackage(*Fixture.PackageName(TEXT("Skeleton"))), TEXT("Skeleton"), RF_Public | RF_Standalone);
+	UAnimBlueprint* Graph = UE::RL5Developer::Tests::MakeBlueprint(*this, Skeleton, LegacyNode);
+	if (Graph == nullptr || !Fixture.Save(*Skeleton) ||
+		!TestTrue(TEXT("the anim blueprint moves under the fixture's root"), Graph->Rename(TEXT("Graph"), CreatePackage(*Fixture.PackageName(TEXT("Graph"))), REN_DontCreateRedirectors | REN_NonTransactional)) ||
+		!Fixture.Save(*Graph))
+	{
+		return false;
+	}
+	const FString GraphFile = Fixture.Filename(TEXT("Graph"));
+	const FString GraphHash = LexToString(FMD5Hash::HashFile(*GraphFile));
+	AddExpectedErrorPlain(TEXT("its legacy user data is removed while"), EAutomationExpectedErrorFlags::Contains, 1);
+	const FDNA3ProjectConversionReport Report = UE::DNA3Converter::ConvertProject(Fixture.Config());
+	const FString GraphPath = Graph->GetPathName();
+	TestTrue(TEXT("TO EDIT BY HAND names the anim blueprint holding the legacy node"), Report.ToEditByHand.ContainsByPredicate([&GraphPath](const FString& Line)
+	{
+		return Line.StartsWith(GraphPath + TEXT(" (")) && Line.Contains(TEXT("an anim graph holding the legacy RigLogic node"));
+	}));
+	TestEqual(TEXT("whose file is left as it is"), LexToString(FMD5Hash::HashFile(*GraphFile)), GraphHash);
+	TestTrue(TEXT("and the mesh whose legacy user data left gets the WARNING line"), Report.Warnings.Num() == 1 && Report.Warnings[0].Contains(Fixture.Mesh->GetPathName()));
+	return true;
+}
+
+// By default the legacy user data leaves the mesh, the CONVERTED line says so, and the mesh's saved package refers
+// to the conversion and no more to the legacy asset: the removed user data is not saved with it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3ProjectTheLegacyUserDataLeavesByDefault,
+	"RigLogic5.DNA3.Convert.Project.TheLegacyUserDataLeavesByDefault",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3ProjectTheLegacyUserDataLeavesByDefault::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	FConvertProjectFixture Fixture(*this, TEXT("Leaves"));
+	if (!Fixture.AddLegacyMesh(LegacyPath))
+	{
+		return false;
+	}
+	const FDNA3ProjectConversionReport Report = UE::DNA3Converter::ConvertProject(Fixture.Config());
+	TestTrue(TEXT("the CONVERTED line says the legacy user data is removed"), Report.Converted.Num() == 1 && Report.Converted[0].EndsWith(TEXT("the legacy user data removed")));
+	TestNull(TEXT("the mesh carries no legacy user data"), Fixture.Mesh->GetAssetUserData<UDNAAssetUserData>());
+	const TArray<FName> Dependencies = Fixture.DependenciesOf(TEXT("Mesh"));
+	TestTrue(TEXT("its saved package refers to the conversion's"), Dependencies.Contains(FName(*Fixture.PackageName(TEXT("Legacy_DNA3")))));
+	TestFalse(TEXT("and no more to the legacy asset's"), Dependencies.Contains(FName(*Fixture.PackageName(TEXT("Legacy")))));
+	return true;
+}
+
+// Under -KeepLegacyUserData the mesh carries both user data, the CONVERTED line says the legacy one is kept, no
+// WARNING line is made, and a second run is SKIPPED with no file changed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3ProjectKeepLegacyUserDataKeepsIt,
+	"RigLogic5.DNA3.Convert.Project.KeepLegacyUserDataKeepsIt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3ProjectKeepLegacyUserDataKeepsIt::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	FConvertProjectFixture Fixture(*this, TEXT("Keeps"));
+	if (!Fixture.AddLegacyMesh(LegacyPath))
+	{
+		return false;
+	}
+	FDNA3ProjectConversionConfig Searched = Fixture.Config();
+	Searched.bKeepLegacyUserData = true;
+	const FDNA3ProjectConversionReport First = UE::DNA3Converter::ConvertProject(Searched);
+	TestTrue(TEXT("the CONVERTED line says the legacy user data is kept"), First.Converted.Num() == 1 && First.Converted[0].EndsWith(TEXT("the legacy user data kept")));
+	TestTrue(TEXT("the mesh carries both user data"), Fixture.Mesh->GetAssetUserData<UDNAAssetUserData>() != nullptr && Fixture.Mesh->GetAssetUserData<UDNA3AssetUserData>() != nullptr);
+	TestTrue(TEXT("and no WARNING line is made"), First.Warnings.IsEmpty());
+	const TArray<FString> Before = Fixture.Hashes();
+	const FDNA3ProjectConversionReport Second = UE::DNA3Converter::ConvertProject(Searched);
+	TestTrue(TEXT("a second run is SKIPPED"), Second.Converted.IsEmpty() && Second.Refused.IsEmpty() && Second.Skipped.Num() == 1);
+	TestTrue(TEXT("and changes no file"), Before.Num() > 0 && Fixture.Hashes() == Before);
+	return true;
+}
+
+// A legacy asset's per-platform LOD limit converts platform by platform, legacy "Max LOD" into MinLOD ("Minimum
+// LOD") and "Min LOD" into MaxLOD ("Maximum LOD"); its -1 and a value past 254 are 255; the commandlet's line names
+// what is carried. A legacy asset at its defaults converts into the DNA3 asset's own limit and names none.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetTheLegacyLODLimitIsCarriedPlatformByPlatform,
+	"RigLogic5.DNA3.Convert.TheLegacyLODLimitIsCarriedPlatformByPlatform",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetTheLegacyLODLimitIsCarriedPlatformByPlatform::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor;
+	using namespace UE::DNA3Editor::Tests;
+
+	const FDNA3LegacyLODLimit AtDefaults = UE::DNA3Converter::LODLimitOf(FDNAConfig());
+	TestTrue(TEXT("a legacy configuration at its defaults carries a new DNA3 asset's limit"), AtDefaults.MinLOD.Default == GetDefault<UDNA3Asset>()->MinLOD.Default
+		&& AtDefaults.MaxLOD.Default == GetDefault<UDNA3Asset>()->MaxLOD.Default && AtDefaults.MinLOD.PerPlatform.IsEmpty() && AtDefaults.MaxLOD.PerPlatform.IsEmpty());
+	TestEqual(TEXT("and names none"), UE::DNA3Converter::DescribeCarried(AtDefaults), FString());
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	FDNAConfig Config = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
+	Config.MaxLODPerPlatform = FPerPlatformInt(1);
+	Config.MaxLODPerPlatform.PerPlatform.Add(TEXT("Android"), 2);
+	Config.MinLODPerPlatform = FPerPlatformInt(-1);
+	Config.MinLODPerPlatform.PerPlatform.Add(TEXT("Android"), 3);
+	Config.MinLODPerPlatform.PerPlatform.Add(TEXT("Switch"), 300);
+	UDNA* Legacy = MakeLegacyAsset(*this, LegacyPath, TEXT("LegacyLimited"), Config);
+	if (Legacy == nullptr)
+	{
+		return false;
+	}
+	UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+	UDNA3Asset* Converted = FDNA3LegacyDNAConverter().Convert(Legacy, *Factory).Asset;
+	if (!TestNotNull(TEXT("the legacy asset converts"), Converted))
+	{
+		Release(Legacy);
+		return false;
+	}
+	TestTrue(TEXT("a carried limit is the asset's own: its switch is on"), Converted->bOverrideLODLimit);
+	TestEqual(TEXT("legacy Max LOD is the Minimum LOD"), Converted->MinLOD.Default, 1);
+	TestTrue(TEXT("platform by platform"), Converted->MinLOD.PerPlatform.Num() == 1 && Converted->MinLOD.PerPlatform.FindRef(TEXT("Android")) == 2);
+	TestEqual(TEXT("legacy Min LOD -1 is the last LOD"), Converted->MaxLOD.Default, 255);
+	TestTrue(TEXT("legacy Min LOD by platform, 300 the last LOD"), Converted->MaxLOD.PerPlatform.Num() == 2
+		&& Converted->MaxLOD.PerPlatform.FindRef(TEXT("Android")) == 3 && Converted->MaxLOD.PerPlatform.FindRef(TEXT("Switch")) == 255);
+	TestEqual(TEXT("the commandlet's line names what is carried"), UE::DNA3Converter::DescribeCarried(UE::DNA3Converter::LODLimitOf(Legacy->DNAConfig)),
+		FString(TEXT("Minimum LOD 1, Android 2, Maximum LOD 255, Android 3, Switch 255")));
+	Release(Converted);
+	Release(Legacy);
+	return true;
+}
+
+// A legacy asset's ExactLODs are not carried: its conversion warns once and holds the limit its Max and Min LOD name.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetLegacyExactLODsAreWarnedOfNotCarried,
+	"RigLogic5.DNA3.Convert.LegacyExactLODsAreWarnedOfNotCarried",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetLegacyExactLODsAreWarnedOfNotCarried::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor;
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	FDNAConfig Config = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
+	Config.ExactLODs = {0, 2};
+	UDNA* Legacy = MakeLegacyAsset(*this, LegacyPath, TEXT("LegacyExact"), Config);
+	if (Legacy == nullptr)
+	{
+		return false;
+	}
+	AddExpectedError(TEXT("its legacy ExactLODs are not carried"), EAutomationExpectedErrorFlags::Contains, 1);
+	UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+	UDNA3Asset* Converted = FDNA3LegacyDNAConverter().Convert(Legacy, *Factory).Asset;
+	if (!TestNotNull(TEXT("the legacy asset converts"), Converted))
+	{
+		Release(Legacy);
+		return false;
+	}
+	TestTrue(TEXT("the limit is the one Max and Min LOD name"), Converted->MinLOD.Default == 0 && Converted->MaxLOD.Default == 255
+		&& Converted->MinLOD.PerPlatform.IsEmpty() && Converted->MaxLOD.PerPlatform.IsEmpty());
+	TestFalse(TEXT("a limit at the legacy defaults leaves the switch off: the project's limit applies"), Converted->bOverrideLODLimit);
+	Release(Converted);
+	Release(Legacy);
 	return true;
 }
 

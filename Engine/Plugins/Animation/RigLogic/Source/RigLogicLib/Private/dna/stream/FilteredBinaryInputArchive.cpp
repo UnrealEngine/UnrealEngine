@@ -86,21 +86,40 @@ std::uint16_t FilteredBinaryInputArchive::boundCount(std::size_t size) {
 }
 
 template<class TContainer>
-void FilteredBinaryInputArchive::processSubset(TContainer& dest, std::size_t offset, std::size_t size) {
+void FilteredBinaryInputArchive::processSubset(TContainer& dest, std::size_t offset, std::uint64_t size) {
     using ElementType = typename TContainer::value_type;
     // The stream of a refused archive need not stand at a list
     if (malformed) {
         return;
     }
     const auto availableSize = processSize();
-    assert(offset + size <= availableSize);
+    // The stream stands at the list's first element, after its length: a well-formed list lies in what is left of the
+    // stream, so a stored length past those bytes is refused, as is a subset past the stored list (its bounds come from
+    // other fields of the file), before anything is read or allocated
     const auto startPosition = stream->tell();
+    const auto streamSize = stream->size();
+    // In 64 bits, as the stream's positions are: a 32-bit product wraps from a stored length of 2^30 four-byte elements
+    const std::uint64_t storedLength = availableSize;
+    const auto storedBytes = storedLength * sizeof(ElementType);
+    if ((startPosition > streamSize) || (storedBytes > streamSize - startPosition) || (offset > availableSize) ||
+        (size > availableSize - offset)) {
+        malformed = true;
+        return;
+    }
     // Skip over first N elements
-    stream->seek(startPosition + offset * sizeof(ElementType));
+    const std::uint64_t skippedLength = offset;
+    stream->seek(startPosition + skippedLength * sizeof(ElementType));
     // Read requested number of elements
-    BaseArchive::processElements(dest, size);
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
+    BaseArchive::processElements(dest, static_cast<std::size_t>(size));
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic pop
+#endif
     // Even if not all elements were read, seek to the end of the list
-    stream->seek(startPosition + availableSize * sizeof(ElementType));
+    stream->seek(startPosition + storedBytes);
 }
 
 void FilteredBinaryInputArchive::process(RawDescriptor& dest) {
@@ -177,6 +196,9 @@ void FilteredBinaryInputArchive::process(RawControls& dest) {
 }
 
 void FilteredBinaryInputArchive::process(RawJoints& dest) {
+    if (malformed) {
+        return;
+    }
     process(dest.rowCount);
     process(dest.colCount);
     if (!lodConstraint.hasImpactOn(unconstrainedLODCount)) {
@@ -187,6 +209,10 @@ void FilteredBinaryInputArchive::process(RawJoints& dest) {
     const auto jointGroupCount = processSize();
     dest.jointGroups.reserve(jointGroupCount);
     for (std::size_t i = 0ul; i < jointGroupCount; ++i) {
+        // A refused joint index list leaves the stream inside the group before this one
+        if (malformed) {
+            return;
+        }
         RawJointGroup jointGroup{memRes};
         process(jointGroup.lods);
         // Discard everything that falls outside the region bounded by LOD constraints
@@ -208,7 +234,12 @@ void FilteredBinaryInputArchive::process(RawJoints& dest) {
             attrIdx = static_cast<std::uint16_t>(JointFilter::remapped(jntIdx) * jointAttributeCount + relAttrIdx);
         }
 
-        processSubset(jointGroup.values, 0ul, jointGroupRowCount * jointGroupColumnCount);
+        // A 16-bit row count times a column count held in 32 bits does not wrap in 64 bits, whatever the platform
+        processSubset(jointGroup.values, 0ul, static_cast<std::uint64_t>(jointGroupRowCount) * jointGroupColumnCount);
+        // The stream of a refused group stands inside it: nothing is read from there
+        if (malformed) {
+            return;
+        }
         // Load and remap joint indices (according to the remapping created while loading the Definition layer)
         process(jointGroup.jointIndices);
         extd::filter(jointGroup.jointIndices,
@@ -223,6 +254,9 @@ void FilteredBinaryInputArchive::process(RawJoints& dest) {
 }
 
 void FilteredBinaryInputArchive::process(RawBlendShapeChannels& dest) {
+    if (malformed) {
+        return;
+    }
     process(dest.lods);
     if (!lodConstraint.hasImpactOn(unconstrainedLODCount)) {
         process(dest.inputIndices);
@@ -237,6 +271,9 @@ void FilteredBinaryInputArchive::process(RawBlendShapeChannels& dest) {
 }
 
 void FilteredBinaryInputArchive::process(RawAnimatedMaps& dest) {
+    if (malformed) {
+        return;
+    }
     process(dest.lods);
     if (!lodConstraint.hasImpactOn(unconstrainedLODCount)) {
         process(dest.conditionals);

@@ -377,6 +377,19 @@ inline pma::Vector<LODDomainEntry> buildDomainOrder(const dna3::Fragment& fragme
 // bounds-checks the index only for Split / Subtract / Sum.
 constexpr std::uint16_t kNoFunction = 0xFFFFu;
 constexpr std::uint16_t kNoControl = 0xFFFFu;
+constexpr std::uint16_t kNoExpression = 0xFFFFu;
+
+// What the record of phase `phase` of a multi-phase expression appends to
+// the expression's name.
+struct PhaseRecordSuffix {
+    char text[16];
+};
+
+inline PhaseRecordSuffix phaseRecordSuffix(std::uint16_t phase) {
+    PhaseRecordSuffix suffix{};
+    std::snprintf(suffix.text, sizeof(suffix.text), "_ph%u", static_cast<unsigned>(phase) + 1u);
+    return suffix;
+}
 
 constexpr std::uint32_t kNoPhaseSlot = ~0u;
 
@@ -544,7 +557,7 @@ bool rdfJointGroupToDNA3(const rdf::RigDefinitionReader& reader, dna3::Fragment&
 // names (main, k) and which carries the phase's exported flag, driving
 // control, animated maps and regions; a Phase-typed record is such a phase
 // record when its row names an in-range record of another function type,
-// and a record with no phase record is its own single phase. Expression
+// and a record with no phase record carries its phase 0. Expression
 // identity (name + type) is assigned in the order of the records that are
 // not phase records, then one ExpressionPhase object per phase,
 // expression-major, listed in `expressions().expressionPhaseIds()[g]` by phase number
@@ -552,11 +565,17 @@ bool rdfJointGroupToDNA3(const rdf::RigDefinitionReader& reader, dna3::Fragment&
 // record's name), exported flag, driving control (resolved through the flat
 // control list) and the function row the expression's record holds, one
 // per phase with its operands resolved to phase PIDs for that phase - a
-// main operand at the phase's own number (its last when it has fewer), a
-// phase record at its phase. A reference to a main names its first phase;
-// a record declaring numPhases 0 is its one phase, as a record is. Under
-// `report`: a nonzero declared numPhases the records do not spell (the
-// spelled phases are stored), a main of several phases whose own record
+// main operand holding one phase at it, any other main operand at the
+// phase's own number, a phase record at its phase. An expression holds the
+// phases its records spell and, past them, each phase up to its declared
+// numPhases that a phase of another expression reads at its own number;
+// such a phase has no record: named `<main>_ph<k+1>`, not exported, driven
+// by no control, listing no region or animated map, deforming what the
+// main lists. A reference to a main names its first phase; a record
+// declaring numPhases 0 is its one phase, as a record is. Under `report`: a
+// nonzero declared numPhases other than the phases held (the held ones are
+// stored), an operand main holding no phase at the number read (the input
+// is stored null), a main of several phases whose own record
 // is exported, driven or lists animated maps (the phase records carry the
 // phases'; its regions are what the export derives), phase numbers out of
 // sequence, and a Sum function whose expressions and multipliers differ in
@@ -859,13 +878,15 @@ PhaseExport buildPhaseExport(const dna3::Fragment& fragment, Report& report, con
 // control, numPhases, phase 0's function row - the row every phase
 // computes by) followed by one Main-typed record per phase named
 // `<main>_ph<k+1>`, its Phase row naming (main, k), carrying the phase's
-// exported flag and driving control; one listing no phase is a record
-// declaring numPhases 0 (read back as one phase). RDF's type-specific
+// exported flag and driving control - or, where the RDF import reads the
+// phases back from it alone, that one record carrying phase 0 and
+// numPhases; one listing no phase is a record declaring numPhases 0 (read
+// back as one phase). RDF's type-specific
 // function tables are rebuilt by re-assigning per-type indices in record
 // order (original indices not preserved; re-assigning is deterministic so
 // RT->RT2 is stable); a reference to phase 0 names the main (a file naming
 // the first phase record reads back as the main), to a later phase its
-// record. A pure-DNA rig synthesises one-phase expressions from its
+// record, or the main where it has none. A pure-DNA rig synthesises one-phase expressions from its
 // RBF-pose control refs. Under `report`: a phase whose exported name is not
 // its record's name (the record's is written), a later phase whose
 // function row is not the one RDF derives from phase 0's (dropped), and a

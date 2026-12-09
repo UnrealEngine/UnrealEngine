@@ -19,7 +19,8 @@ struct FDNA3AssetDetailsRow
 };
 
 // Adds a Content category to a UDNA3Asset's details: each fragment, under its DNA3 asset, with its units
-// and, of a whole image, the objects of every type it defines, read through the dna3 views.
+// and, of a whole image, the objects of every type it defines, read through the dna3 views. Edits MinLOD and
+// MaxLOD, the default's and each platform's, as dropdowns of the rig's own LODs.
 class FDNA3AssetDetails : public IDetailCustomization
 {
 public:

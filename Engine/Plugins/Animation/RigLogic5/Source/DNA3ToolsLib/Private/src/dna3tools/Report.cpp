@@ -283,6 +283,8 @@ CodeFacts factsOf(Report::Code code) {
         return {Report::Type::Loss, "VertexMirrorNotReciprocal"};
     case Report::Code::ExpressionPhaseLengthDeclaredOtherwise:
         return {Report::Type::Loss, "ExpressionPhaseLengthDeclaredOtherwise"};
+    case Report::Code::ExpressionPhaseOperandUnheld:
+        return {Report::Type::Loss, "ExpressionPhaseOperandUnheld"};
     case Report::Code::ExpressionPhaseNumbersNotRanks:
         return {Report::Type::Loss, "ExpressionPhaseNumbersNotRanks"};
     case Report::Code::ExpressionOwnRecordStatesWhatPhasesCarry:
@@ -401,6 +403,14 @@ CodeFacts factsOf(Report::Code code) {
         return {Report::Type::Rewrite, "RBFPoseRemovedWithItsSolvers"};
     case Report::Code::FragmentNotRestored:
         return {Report::Type::Rewrite, "FragmentNotRestored"};
+    case Report::Code::MLScatterNamesLaterNetworks:
+        return {Report::Type::Loss, "MLScatterNamesLaterNetworks"};
+    case Report::Code::RBFPoseInputsNameUnpairedRawControl:
+        return {Report::Type::Loss, "RBFPoseInputsNameUnpairedRawControl"};
+    case Report::Code::MLWeightedSumTermsLeftOut:
+        return {Report::Type::Loss, "MLWeightedSumTermsLeftOut"};
+    case Report::Code::MLOperationDependenciesLeftOut:
+        return {Report::Type::Loss, "MLOperationDependenciesLeftOut"};
     }
     return {Report::Type::Content, "?"};
 }

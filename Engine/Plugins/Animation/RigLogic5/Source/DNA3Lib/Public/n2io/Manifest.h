@@ -7,6 +7,7 @@
 // detection and lookups. Nothing here is generated from the schema DSL.
 
 #include "n2io/Flags.h"
+#include "n2io/Hash.h"
 #include "n2io/Image.h"
 #include "n2io/Macros.h"
 #include "n2io/TypeDefs.h"
@@ -463,6 +464,14 @@ inline AbsOffType manifestEnd(const char* base) {
     const AbsOffType indicesStart =
         sizeof(ImageHeader) + offsetof(IndexTable, indices) + static_cast<AbsOffType>(indexTable->indices.relOffset);
     return indicesStart + static_cast<AbsOffType>(indexTable->indices.numElements) * sizeof(Index);
+}
+
+// manifestEnd IS the normative definition of the hashed extent.
+inline void refreshManifestHash(ResidentImage* image) {
+    const AbsOffType manifestExtent = manifestEnd(image->get(0));
+    auto* hdr = viewAs<ImageHeader>(image->get(0));
+    hdr->manifestHash = 0;
+    hdr->manifestHash = fnv1a64qword(image->get(0), static_cast<std::size_t>(manifestExtent));
 }
 
 }  // namespace impl

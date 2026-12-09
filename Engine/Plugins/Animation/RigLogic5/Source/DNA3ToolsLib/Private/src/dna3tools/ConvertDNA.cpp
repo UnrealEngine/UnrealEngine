@@ -19,6 +19,7 @@
 #include "dna3tools/Objects.h"
 #include "dna3tools/OutputStream.h"
 #include "dna3tools/RDFMeshes.h"
+#include "dna3tools/ReaderCompareCommon.h"
 #include "dna3tools/Rehome.h"
 #include "dna3tools/ReportAccess.h"
 
@@ -791,15 +792,17 @@ bool dnaJointBehaviorMetadataToDNA3(const dna::JointBehaviorMetadataReader& read
     }
     // Not a refusal: the import succeeds, but the re-encoded values are no
     // longer byte-exact against the legacy file.
-    char note[320];
+    char note[448];
     std::snprintf(note,
                   sizeof(note),
                   "joints %zu..%zu: %zu joint(s) flagged Quaternion, their neutral rotations and %zu Euler delta row(s) "
-                  "re-encoded as quaternions; legacy values round-trip within float tolerance, not byte-exact",
+                  "re-encoded as quaternions; an export gives each back as the same rotation within "
+                  "kReencodedRotationToleranceDegrees (%g degrees), not the same numbers; every other value bit for bit",
                   flagged.first,
                   flagged.last,
                   flagged.numIndices,
-                  reencodedRows);
+                  reencodedRows,
+                  static_cast<double>(detail::kReencodedRotationToleranceDegrees));
     addNote(report, Report::Code::QuaternionFlaggedJointRotationsReencoded, note);
     return true;
 }
@@ -3761,8 +3764,10 @@ Payload dna3FragmentToDNAStream(const dna3::Fragment& fragment,
     return stream;
 }
 
+// Past the 16-bit ML type the writer refuses the fragment and the export
+// withdraws what it recorded: no rank is counted there.
 bool isRestoredGraphName(const ExportChoices&,
-                         const dna3::Fragment&,
+                         const dna3::Fragment& fragment,
                          n2io::UnitKey,
                          n2io::LengthType slot,
                          av::ConstArrayView<char> text) {
@@ -3773,11 +3778,12 @@ bool isRestoredGraphName(const ExportChoices&,
     if (text.size() == legacyLength && std::memcmp(text.data(), kRestoredLegacyGraphName, legacyLength) == 0) {
         return true;
     }
-    if (slot > std::numeric_limits<std::uint16_t>::max()) {
+    const auto ids = fragment.mlGraphs().ids();
+    if (slot >= ids.length() || ids.length() > std::numeric_limits<std::uint16_t>::max()) {
         return false;
     }
     char name[kRestoredGraphNameCapacity];
-    const std::size_t length = restoredGraphName(static_cast<std::uint16_t>(slot), name);
+    const std::size_t length = restoredGraphName(static_cast<std::uint16_t>(mlTypeOf(ids, slot)), name);
     return text.size() == length && std::memcmp(text.data(), name, length) == 0;
 }
 

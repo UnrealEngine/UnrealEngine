@@ -15,9 +15,12 @@ struct FDNA3AssetCustomVersion
 	{
 		// A cooked package names its layout first, an int32 ahead of everything else the asset writes behind UObject's
 		// own; every package then names the DNA3 schema fingerprint of the build that wrote it, a uint64; a cooked package
-		// then carries the image extension's cooked configuration as a length byte and its bytes; then the bulk data: the
-		// inline data, the bulk payloads, the ranges and the image's length behind them. A range may hold no bytes: a cook
-		// for a game leaves out the units no game's rig reads that the asset's CookedContent does not keep.
+		// then carries the image extension's cooked configuration as a length byte and its bytes, then the settings the
+		// cook resolved for its target (FDNA3AssetSettings: MinLOD and MaxLOD as int32, ResidencyPolicy and EvictionPolicy
+		// as uint8); then the bulk data: the inline data, the bulk payloads, the ranges and the image's length behind them.
+		// A range may hold no bytes: a cook for a game leaves out the units no game's rig reads that the asset's
+		// CookedContent does not keep. An editor package's override switches and its per-platform ResidencyPolicy and
+		// EvictionPolicy are tagged properties of UObject's own.
 		InitialVersion = 0,
 
 		VersionPlusOne,

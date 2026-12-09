@@ -8,7 +8,6 @@
 #include "Stats/Stats.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Templates/Function.h"
-#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/ObjectKey.h"
@@ -17,6 +16,8 @@
 #include "RL5Configuration.h"
 #include "RL5KeptAlive.h"
 #include "RL5MeshMapping.h"
+#include "RL5ResidencyStats.h"
+#include "RL5ScriptResult.h"
 
 #include <dna3/Types.h>
 #include <riglogic5/types/Status.h>
@@ -206,10 +207,11 @@ public:
 	// The asset's residency where one stands; makes none. Game thread.
 	const FRL5Residency* FindResidency(const UDNA3Asset& Asset) const;
 
-	// One line a residency, those pending release included: its name (the asset's path), policy, eviction,
-	// representation, the finest LOD in use as the last Advance found it, the finest LOD its rig is whole from, and the
-	// instruction set and floating point type its kernels run. Game thread.
-	RL5MODULE_API void ListResidencies(FOutputDevice& Output) const;
+	// The stats of every residency, those pending release last; where Output is given, one line a residency printed from
+	// its stats: its name (the asset's path), policy, eviction, representation, the finest LOD in use as the last Advance
+	// found it, the finest LOD its rig is whole from, and the instruction set and floating point type its kernels run.
+	// Game thread.
+	RL5MODULE_API TArray<FRL5ResidencyStats> ListResidencies(FOutputDevice* Output = nullptr) const;
 
 private:
 	// GetResidency with the platform FRL5Configuration::OfAsset takes for Running: the editor's own, none in a build
@@ -272,8 +274,36 @@ private:
 	}
 #endif
 #if WITH_EDITOR
-	// Registered with the engine's asset compiling manager from Initialize to Deinitialize.
-	TPimplPtr<UE::RL5Module::Private::FRigCompilingManager> CompilingManager;
+	// The module's compiling manager walks these rigs from TakeCompilingManager, in Initialize, to
+	// LetGoOfCompilingManager, in Deinitialize. Game thread.
+	void TakeCompilingManager();
+	void LetGoOfCompilingManager();
+
+	// Not owned: FRL5Module's, held between those two calls for the frame's end, with no lookup of the module a frame.
+	UE::RL5Module::Private::FRigCompilingManager* CompilingManager = nullptr;
 	friend class UE::RL5Module::Private::FRigCompilingManager;
+#endif
+
+#if WITH_EDITOR
+public:
+	// The script-facing evaluation: a one-off on the game thread, never per frame; it reads or writes no node's instance.
+	// A refusal is the returned status, an evaluation's also its result's error; the stats calls raise a null asset as a
+	// script error besides. Off the game thread an evaluation is null, as every awaitable call of the plugin is.
+
+	// One evaluation of the asset's rig on an instance of its own with one lane at rig LOD LOD, the named raw controls, by
+	// the curves an anim graph drives them by, set to ControlValues clamped to [0, 1] as a node reads them, the rest at
+	// their defaults. Complete inside the call where the rig stands at LOD; else it keeps LOD alive and completes from
+	// the core ticker once the rig stands there or is refused (RigRefused). InvalidArgument: a null asset, a negative LOD,
+	// unequal lengths, a value not finite, a name the rig holds no raw control of, a LOD the rig does not evaluate.
+	UFUNCTION(meta = (PythonCallable), Category = "RigLogic 5")
+	RL5MODULE_API URL5EvaluationResult* EvaluateOnce(UDNA3Asset* Asset, const TArray<FName>& ControlNames, const TArray<float>& ControlValues, int32 LOD);
+
+	// The standing rig's rl5::Stats; NoResidency where none stands (none is made), RigPending, RigRefused.
+	UFUNCTION(meta = (PythonCallable), Category = "RigLogic 5")
+	RL5MODULE_API FRL5RigStats GetRigStats(UDNA3Asset* Asset);
+
+	// What the standing rig's units are made from, from its rl5::Stats; NoResidency, RigPending, RigRefused as GetRigStats.
+	UFUNCTION(meta = (PythonCallable), Category = "RigLogic 5")
+	RL5MODULE_API FRL5CompiledUnitsStatus GetCompiledUnitsStatus(UDNA3Asset* Asset);
 #endif
 };

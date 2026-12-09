@@ -6,6 +6,7 @@
 
 #include "dna3algo/Analysis.h"
 #include "dna3algo/Common.h"
+#include "dna3algo/PhaseChains.h"
 
 #include <dna3/Fragment.h>
 #include <dna3/Types.h>
@@ -127,16 +128,38 @@ struct MLIndex {
     PidMap transformScatters;
 };
 
-// The phases the PSD definitions list, per column - a corrective with the
-// definition listing it, the first in frame and table order, as
-// psdDefinitionOf derives it - and the phases some function names as an
-// input, over the asset's fragments. The triplet a definition slot holding
-// no id retains lists nothing.
+// Phase -> owning expression (the first lister when shared; sharing is
+// OwnershipListing's subject), and per frame the expression slots of the
+// lists of two phases or more, ascending: one walk over the lists fills
+// both.
+struct PhaseOwners {
+    PidToPid owners;
+    pma::Vector<pma::Vector<LengthType>> multiPhaseLists;
+};
+
+// A corrective phase's definition and the complex phase its triplet reads.
+struct CorrectiveTriplet {
+    ObjectSlot definition;
+    PersistentId complex;
+};
+
+using PidToCorrective = pma::UnorderedMap<PersistentId, CorrectiveTriplet>;
+
+// The phases a PSD triplet gives a role, per role - a corrective with the
+// first triplet holding it, in frame order and as psdDefinitionOf derives
+// it - and the phases some function names as an input, over the asset's
+// fragments. A fragment past kMaxNumPSDStepsByPosition gives the sets its
+// stated triplets alone.
 struct ExpressionIndex {
     PidSet complexListed;
     PidSet targetListed;
-    PidMap correctiveToDefinition;
+    PidToCorrective correctiveToDefinition;
     PidSet consumed;
+    // Per frame, the steps the walk by position makes over its PSD
+    // definitions, and the triplets by position it visits, none past
+    // kMaxNumPSDStepsByPosition.
+    pma::Vector<std::uint64_t> numStepsByPosition;
+    pma::Vector<pma::Vector<impl::Triplet>> tripletsByPosition;
 };
 
 // What a part's endpoints are held to, over the asset's fragments:
@@ -340,7 +363,7 @@ struct Context : impl::ObjectIndex {
     mutable Census<MeshPayloads> cachedMeshPayloads;
     mutable Census<MLIndex> cachedMLIndex;
     mutable Census<PidToPid> cachedOperationGraphs;
-    mutable Census<PidToPid> cachedPhaseOwners;
+    mutable Census<PhaseOwners> cachedPhaseOwners;
     mutable Census<ExpressionIndex> cachedExpressionIndex;
     mutable Census<pma::Vector<const Frame*>> cachedDeclaringFrames;
 
@@ -369,11 +392,13 @@ struct Context : impl::ObjectIndex {
                               impl::makeHashed<PidMap>(alloc),
                               impl::makeHashed<PidMap>(alloc)}},
         cachedOperationGraphs{impl::makeHashed<PidToPid>(alloc)},
-        cachedPhaseOwners{impl::makeHashed<PidToPid>(alloc)},
+        cachedPhaseOwners{PhaseOwners{impl::makeHashed<PidToPid>(alloc), impl::makeVec<pma::Vector<LengthType>>(alloc)}},
         cachedExpressionIndex{ExpressionIndex{impl::makeHashed<PidSet>(alloc),
                                               impl::makeHashed<PidSet>(alloc),
-                                              impl::makeHashed<PidMap>(alloc),
-                                              impl::makeHashed<PidSet>(alloc)}},
+                                              impl::makeHashed<PidToCorrective>(alloc),
+                                              impl::makeHashed<PidSet>(alloc),
+                                              impl::makeVec<std::uint64_t>(alloc),
+                                              impl::makeVec<pma::Vector<impl::Triplet>>(alloc)}},
         cachedDeclaringFrames{impl::makeVec<const Frame*>(alloc)} {
     }
 
@@ -388,6 +413,7 @@ struct Context : impl::ObjectIndex {
     const MLIndex& mlIndex() const;
     const PidToPid& operationGraphs() const;
     const PidToPid& phaseOwners() const;
+    const pma::Vector<LengthType>& multiPhaseLists(std::size_t fx) const;
     const ExpressionIndex& expressionIndex() const;
     // The frames that declare a numLODs, sorted by (database, asset), an
     // asset's in frame order.
@@ -422,6 +448,12 @@ PersistentId idAt(n2io::Buffer<const PersistentId> ids, LengthType ord);
 inline dna3::LODSet entryActivity(const Frame& frame, std::uint32_t chunk) {
     const dna3::LODSet set = impl::lodSetOf(frame.sets, true, chunk);
     return set;
+}
+
+// Whether `chunk` of a Partitioned table states some LOD: a chunk stating
+// none writes nothing.
+inline bool activeAnywhere(const Frame& frame, std::uint32_t chunk) {
+    return impl::anyLOD(entryActivity(frame, chunk));
 }
 
 // The slot of `id` in a key column: its slot map's answer when that slot
@@ -794,6 +826,10 @@ void checkRBFSolvers(const Context& ctx, Reporter& reporter);
 void checkAnimatedMapWriters(const Context& ctx, Reporter& reporter);
 
 void checkPSDTopology(const Context& ctx, Reporter& reporter);
+
+// After every selected check: once for each frame past
+// kMaxNumPSDStepsByPosition, wherever a check read the expression index.
+void checkPSDStepsByPosition(const Context& ctx, Reporter& reporter);
 
 void checkPSDControlChains(const Context& ctx, Reporter& reporter);
 

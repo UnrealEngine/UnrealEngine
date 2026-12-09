@@ -877,8 +877,6 @@ bool dnaRBFEnrichToDNA3(const dna::RBFBehaviorReader& reader,
     if (paired.poses.size() != numPoses || paired.solvers.size() != numSolvers) {
         return unpaired();
     }
-    const std::uint32_t kTotalLods = numLODs + 1u;
-
     const auto drivers = buildControlDrivers(cfrag, alloc);
     const auto controls = dnaControlBufferOf(cfrag, numPSDControls, alloc);
     // Each pose's output weights, kept from the judgement for the rows below.
@@ -941,18 +939,6 @@ bool dnaRBFEnrichToDNA3(const dna::RBFBehaviorReader& reader,
 
     if (numPoses > 0u) {
         const auto slots = objectSlots(cfrag, dna3::objects::RBFPose, alloc);
-        for (std::uint32_t L = 0; L < kTotalLods; ++L) {
-            const auto n = cfrag.rbfPoses(L).ids().length();
-            if (n == 0u) {
-                continue;
-            }
-            if (!fragment.rbfPoses(L).scales().resize(n)) {
-                return passRefused("dnaRBFEnrichToDNA3", "shaping a LOD's RBF pose scales");
-            }
-            if (!fragment.rbfPoses(L).outputControlWeights().resize(n)) {
-                return passRefused("dnaRBFEnrichToDNA3", "shaping a LOD's RBF pose output weights");
-            }
-        }
         for (std::uint16_t pIdx = 0; pIdx < numPoses; ++pIdx) {
             const auto stored = slots.find(paired.poses[pIdx]);
             if (stored == slots.end()) {
@@ -960,6 +946,14 @@ bool dnaRBFEnrichToDNA3(const dna::RBFBehaviorReader& reader,
             }
             const auto L = stored->second.unit;
             const auto slot = static_cast<std::uint32_t>(stored->second.slot);
+            // The unit each paired pose is held at, wherever that is, is shaped to its ids.
+            const auto n = cfrag.rbfPoses(L).ids().length();
+            if (!fragment.rbfPoses(L).scales().resize(n)) {
+                return passRefused("dnaRBFEnrichToDNA3", "shaping a LOD's RBF pose scales");
+            }
+            if (!fragment.rbfPoses(L).outputControlWeights().resize(n)) {
+                return passRefused("dnaRBFEnrichToDNA3", "shaping a LOD's RBF pose output weights");
+            }
             {
                 auto scales = fragment.rbfPoses(L).scales();
                 scales[slot] = reader.getRBFPoseScale(pIdx);
@@ -999,11 +993,15 @@ bool dnaRBFEnrichToDNA3(const dna::RBFBehaviorReader& reader,
 
     if (numSolvers > 0u) {
         const auto slots = objectSlots(cfrag, dna3::objects::RBFSolver, alloc);
-        for (std::uint32_t L = 0; L < kTotalLods; ++L) {
-            const auto n = cfrag.rbfSolvers(L).ids().length();
-            if (n == 0u) {
-                continue;
+        for (std::uint16_t g = 0; g < numSolvers; ++g) {
+            const auto stored = slots.find(paired.solvers[g]);
+            if (stored == slots.end()) {
+                return unpaired();
             }
+            const auto L = stored->second.unit;
+            const auto slot = static_cast<std::uint32_t>(stored->second.slot);
+            // The unit each paired solver is held at, wherever that is, is shaped to its ids.
+            const auto n = cfrag.rbfSolvers(L).ids().length();
             if (!fragment.rbfSolvers(L).normalizeMethods().resize(n)) {
                 return passRefused("dnaRBFEnrichToDNA3", "shaping a LOD's RBF solver normalize methods");
             }
@@ -1022,14 +1020,6 @@ bool dnaRBFEnrichToDNA3(const dna::RBFBehaviorReader& reader,
             if (!fragment.rbfSolvers(L).deltas().resize(n)) {
                 return passRefused("dnaRBFEnrichToDNA3", "shaping a LOD's RBF solver delta matrices");
             }
-        }
-        for (std::uint16_t g = 0; g < numSolvers; ++g) {
-            const auto stored = slots.find(paired.solvers[g]);
-            if (stored == slots.end()) {
-                return unpaired();
-            }
-            const auto L = stored->second.unit;
-            const auto slot = static_cast<std::uint32_t>(stored->second.slot);
             {
                 auto col = fragment.rbfSolvers(L).normalizeMethods();
                 col[slot] = rbfNormalizeMethodToDNA3(reader.getRBFSolverNormalizeMethod(g));

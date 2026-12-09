@@ -426,14 +426,6 @@ RepackStatus repackUnit(ResidentImage* image,
     return RepackStatus::Repacked;
 }
 
-// manifestEnd IS the normative definition of the hashed extent.
-inline void refreshManifestHash(ResidentImage* image) {
-    const AbsOffType manifestExtent = impl::manifestEnd(image->get(0));
-    auto* hdr = viewAs<ImageHeader>(image->get(0));
-    hdr->manifestHash = 0;
-    hdr->manifestHash = fnv1a64qword(image->get(0), static_cast<std::size_t>(manifestExtent));
-}
-
 // Close the gap `evict` leaves between the indices reservation and the
 // first unit payload (it decrements numElements but leaves the freed
 // sizeof(Index) bytes in place). Schema-independent; part of what makes a

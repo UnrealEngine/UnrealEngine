@@ -5,6 +5,8 @@
 #include "dna3algo/Common.h"
 #include "dna3algo/DeltaRows.h"
 #include "dna3algo/GUIToRawRuns.h"
+#include "dna3algo/PhaseChains.h"
+#include "dna3algo/PhaseIndex.h"
 
 #include <dna3/Fragment.h>
 #include <dna3/Types.h>
@@ -64,35 +66,54 @@ n2io::Buffer<const PersistentId> inputsAt(const Context& ctx, const ObjectSlot& 
     return impl::rowOf(fragmentAt(ctx, phase).expressionPhases().inputPhaseIds(), phase.ordinal);
 }
 
-// Phase -> owning expression (the first lister when shared; sharing is
-// OwnershipListing's subject).
-PidToPid collectPhaseOwners(const Context& ctx) {
-    auto owners = impl::makeHashed<PidToPid>(ctx.alloc);
-    for (std::size_t fx = 0; fx < ctx.frames.size(); ++fx) {
-        const auto expressions = ctx.frames[fx].fragment->expressions();
-        const auto ids = expressions.ids();
-        const auto lists = expressions.expressionPhaseIds();
-        const auto numEntries = ids.length() < lists.length() ? ids.length() : lists.length();
-        for (LengthType i = 0; i < numEntries; ++i) {
-            if (isNull(ids[i])) {
-                continue;
-            }
-            const auto list = lists[i];
-            const auto length = list.length();
-            for (LengthType k = 0; k < length; ++k) {
-                if (!isNull(list[k])) {
-                    owners.emplace(list[k], ids[i]);
-                }
-            }
+// The owners of `list`'s phases, expression `expression`, into `owners`
+// (not null), a phase's first lister kept.
+void addOwners(PidToPid* owners, const n2io::Buffer<const PersistentId>& list, PersistentId expression) {
+    const auto length = list.length();
+    for (LengthType k = 0; k < length; ++k) {
+        if (!isNull(list[k])) {
+            owners->emplace(list[k], expression);
         }
     }
-    return owners;
+}
+
+// The owners `f`'s lists give into `owners` (not null), and the slots of
+// its lists of two phases or more, whatever the slot's id.
+pma::Vector<LengthType> collectFrameOwners(const Context& ctx, const dna3::Fragment& f, PidToPid* owners) {
+    auto multiPhaseLists = impl::makeVec<LengthType>(ctx.alloc);
+    const auto expressions = f.expressions();
+    const auto ids = expressions.ids();
+    const auto lists = expressions.expressionPhaseIds();
+    const auto numIds = ids.length();
+    const auto numLists = lists.length();
+    for (LengthType i = 0; i < numLists; ++i) {
+        const auto list = lists[i];
+        if (impl::isMultiPhaseList(list)) {
+            multiPhaseLists.push_back(i);
+        }
+        if (i < numIds && !isNull(ids[i])) {
+            addOwners(owners, list, ids[i]);
+        }
+    }
+    return multiPhaseLists;
+}
+
+PhaseOwners collectPhaseOwners(const Context& ctx) {
+    PhaseOwners found{impl::makeHashed<PidToPid>(ctx.alloc), impl::makeVec<pma::Vector<LengthType>>(ctx.alloc)};
+    for (std::size_t fx = 0; fx < ctx.frames.size(); ++fx) {
+        found.multiPhaseLists.push_back(collectFrameOwners(ctx, *ctx.frames[fx].fragment, &found.owners));
+    }
+    return found;
 }
 
 }  // namespace
 
 const PidToPid& Context::phaseOwners() const {
-    return cachedPhaseOwners.fill(*this, &collectPhaseOwners);
+    return cachedPhaseOwners.fill(*this, &collectPhaseOwners).owners;
+}
+
+const pma::Vector<LengthType>& Context::multiPhaseLists(std::size_t fx) const {
+    return cachedPhaseOwners.fill(*this, &collectPhaseOwners).multiPhaseLists[fx];
 }
 
 namespace {
@@ -117,15 +138,11 @@ dna3::ExpressionType ownerTypeOf(const Context& ctx, const PidToPid& phaseOwners
                                                                                             : dna3::ExpressionType::Invalid;
 }
 
-// Member phases of a definition's complex-pose Combine; empty when the
+// Member phases of a triplet's complex-pose Combine; empty when the
 // complex phase is unresolvable.
-PidSet complexPoseMembers(const Context& ctx, const ObjectSlot& definition) {
+PidSet complexPoseMembers(const Context& ctx, const CorrectiveTriplet& triplet) {
     auto members = impl::makeHashed<PidSet>(ctx.alloc);
-    const auto complexIds = fragmentAt(ctx, definition).psdDefinitions().complexExpressionPhaseIds();
-    if (definition.ordinal >= complexIds.length()) {
-        return members;
-    }
-    const auto* complexSlot = findPhase(ctx, complexIds[definition.ordinal]);
+    const auto* complexSlot = findPhase(ctx, triplet.complex);
     if (complexSlot == nullptr) {
         return members;
     }
@@ -220,7 +237,7 @@ PersistentId splitChainEnd(const Context& ctx, PidToPid& chainEnds, PersistentId
 // source chain ends in one. False when no owner resolves.
 bool ownerIsCorrective(const Context& ctx,
                        const PidToPid& phaseOwners,
-                       const PidMap& correctiveToDefinition,
+                       const PidToCorrective& correctiveToDefinition,
                        PidToPid& chainEnds,
                        PersistentId phase) {
     const auto it = phaseOwners.find(phase);
@@ -261,57 +278,75 @@ void insertColumn(PidSet& set, n2io::Buffer<const PersistentId> column, LengthTy
     }
 }
 
+// The roles frame `fx`'s triplets give into `index` (not null), its
+// stated triplets' alone past the steps ceiling, and the frame's steps.
+void collectTriplets(const Context& ctx, std::size_t fx, ExpressionIndex* index) {
+    const dna3::Fragment& f = *ctx.frames[fx].fragment;
+    const impl::DefinitionRoles roles{f.psdDefinitions()};
+    const auto add = [index, fx](const impl::Triplet& triplet) {
+        if (!isNull(triplet.complex)) {
+            index->complexListed.insert(triplet.complex);
+        }
+        if (!isNull(triplet.target)) {
+            index->targetListed.insert(triplet.target);
+        }
+        if (!isNull(triplet.corrective)) {
+            const ObjectSlot definition{static_cast<std::uint32_t>(fx), 0u, triplet.definition};
+            const CorrectiveTriplet held{definition, triplet.complex};
+            index->correctiveToDefinition.emplace(triplet.corrective, held);
+        }
+        return true;
+    };
+    N2IO_UNUSED(impl::forEachStatedTriplet(roles, add));
+    index->tripletsByPosition.push_back(impl::makeVec<impl::Triplet>(ctx.alloc));
+    const pma::Vector<LengthType>& multiPhaseLists = ctx.multiPhaseLists(fx);
+    if (multiPhaseLists.empty()) {
+        index->numStepsByPosition.push_back(0u);
+        return;
+    }
+    const impl::IdListColumn lists = f.expressions().expressionPhaseIds();
+    const impl::PhaseIndex phases{f, multiPhaseLists, ctx.alloc};
+    const impl::DefinitionRoleLists<impl::PhaseIndex> roleLists{roles, lists, phases};
+    index->numStepsByPosition.push_back(impl::numStepsByPosition(roleLists));
+    if (index->numStepsByPosition.back() <= kMaxNumPSDStepsByPosition) {
+        pma::Vector<impl::Triplet>& byPosition = index->tripletsByPosition.back();
+        N2IO_UNUSED(impl::forEachTripletByPosition(roleLists, [&add, &byPosition](const impl::Triplet& triplet) {
+            byPosition.push_back(triplet);
+            return add(triplet);
+        }));
+    }
+}
+
+// The phases `f`'s functions name as inputs, into `consumed` (not null).
+void collectConsumed(const dna3::Fragment& f, PidSet* consumed) {
+    const auto phases = f.expressionPhases();
+    const auto ids = phases.ids();
+    // Read through the resolved column: the handle tests its data
+    // cache on every index.
+    const PersistentId* phaseIds = ids.data();
+    const auto inputLists = phases.inputPhaseIds();
+    const auto numEntries = ids.length() < inputLists.length() ? ids.length() : inputLists.length();
+    for (LengthType i = 0; i < numEntries; ++i) {
+        // The input row a slot holding no id retains consumes
+        // nothing.
+        if (isNull(phaseIds[i])) {
+            continue;
+        }
+        const auto inputs = inputLists[i];
+        insertColumn(*consumed, inputs, inputs.length());
+    }
+}
+
 ExpressionIndex collectExpressionIndex(const Context& ctx) {
     ExpressionIndex index{impl::makeHashed<PidSet>(ctx.alloc),
                           impl::makeHashed<PidSet>(ctx.alloc),
-                          impl::makeHashed<PidMap>(ctx.alloc),
-                          impl::makeHashed<PidSet>(ctx.alloc)};
+                          impl::makeHashed<PidToCorrective>(ctx.alloc),
+                          impl::makeHashed<PidSet>(ctx.alloc),
+                          impl::makeVec<std::uint64_t>(ctx.alloc),
+                          impl::makeVec<pma::Vector<impl::Triplet>>(ctx.alloc)};
     for (std::size_t fx = 0; fx < ctx.frames.size(); ++fx) {
-        const dna3::Fragment& f = *ctx.frames[fx].fragment;
-        {
-            const auto definitions = f.psdDefinitions();
-            const auto ids = definitions.ids();
-            const auto complexIds = definitions.complexExpressionPhaseIds();
-            const auto targetIds = definitions.targetExpressionPhaseIds();
-            const auto correctiveIds = definitions.correctiveExpressionPhaseIds();
-            const auto length = ids.length();
-            const auto numComplexes = complexIds.length();
-            const auto numTargets = targetIds.length();
-            const auto numCorrectives = correctiveIds.length();
-            for (LengthType i = 0; i < length; ++i) {
-                if (isNull(ids[i])) {
-                    continue;
-                }
-                if (i < numComplexes && !isNull(complexIds[i])) {
-                    index.complexListed.insert(complexIds[i]);
-                }
-                if (i < numTargets && !isNull(targetIds[i])) {
-                    index.targetListed.insert(targetIds[i]);
-                }
-                if (i < numCorrectives && !isNull(correctiveIds[i])) {
-                    const ObjectSlot definition{static_cast<std::uint32_t>(fx), 0u, i};
-                    index.correctiveToDefinition.emplace(correctiveIds[i], definition);
-                }
-            }
-        }
-        {
-            const auto phases = f.expressionPhases();
-            const auto ids = phases.ids();
-            // Read through the resolved column: the handle tests its data
-            // cache on every index.
-            const PersistentId* phaseIds = ids.data();
-            const auto inputLists = phases.inputPhaseIds();
-            const auto numEntries = ids.length() < inputLists.length() ? ids.length() : inputLists.length();
-            for (LengthType i = 0; i < numEntries; ++i) {
-                // The input row a slot holding no id retains consumes
-                // nothing.
-                if (isNull(phaseIds[i])) {
-                    continue;
-                }
-                const auto inputs = inputLists[i];
-                insertColumn(index.consumed, inputs, inputs.length());
-            }
-        }
+        collectTriplets(ctx, fx, &index);
+        collectConsumed(*ctx.frames[fx].fragment, &index.consumed);
     }
     return index;
 }
@@ -322,7 +357,31 @@ const ExpressionIndex& Context::expressionIndex() const {
     return cachedExpressionIndex.fill(*this, &collectExpressionIndex);
 }
 
+void checkPSDStepsByPosition(const Context& ctx, Reporter& reporter) {
+    if (!ctx.cachedExpressionIndex.built) {
+        return;
+    }
+    const ExpressionIndex& index = ctx.cachedExpressionIndex.table;
+    for (std::size_t fx = 0; fx < ctx.frames.size() && reporter.keepWalking(); ++fx) {
+        if (index.numStepsByPosition[fx] > kMaxNumPSDStepsByPosition) {
+            reporter.setFrame(*ctx.frames[fx].fragment);
+            Issue issue = makeIssue(IssueCode::NumPSDStepsByPosition, 0u, "targetExpressionPhaseIds");
+            issue.subIndex = index.numStepsByPosition[fx];
+            issue.measure = static_cast<float>(kMaxNumPSDStepsByPosition);
+            reporter.report(issue);
+        }
+    }
+}
+
 namespace {
+
+// Whether every frame's roles by position were read: none passes the
+// steps ceiling.
+bool readsEveryRoleByPosition(const ExpressionIndex& index) {
+    return std::all_of(index.numStepsByPosition.begin(), index.numStepsByPosition.end(), [](std::uint64_t num) {
+        return num <= kMaxNumPSDStepsByPosition;
+    });
+}
 
 void checkExpressionsFrame(const Context& ctx, Reporter& reporter, const Frame& frame, PidToBool& ownersListed) {
     const dna3::Fragment& f = *frame.fragment;
@@ -417,7 +476,7 @@ void checkExpressionsFrame(const Context& ctx, Reporter& reporter, const Frame& 
                 reporter.report(issue);
             }
             if (coverage && leaf && undriven && ownerType == dna3::ExpressionType::Authored && index.consumed.count(id) == 0u &&
-                index.targetListed.count(id) == 0u && holdsWholeAsset(ctx)) {
+                index.targetListed.count(id) == 0u && holdsWholeAsset(ctx) && readsEveryRoleByPosition(index)) {
                 Issue issue = makeIssue(IssueCode::ExpressionOrphan, unitId, "drivingControlIds");
                 issue.object = id;
                 issue.index = i;
@@ -523,57 +582,102 @@ void checkExpressionGraph(const Context& ctx, Reporter& reporter) {
 
 namespace {
 
-// Definition triplets carry what their role requires: a complex or
-// corrective phase a Combine with inputs on a Computed expression, a target
-// phase a Combine on an Authored one.
-void checkPSDDefinitionsFrame(const Context& ctx, Reporter& reporter, const Frame& frame) {
-    const dna3::Fragment& f = *frame.fragment;
-    if (unitAdmitted(ctx, frame, dna3::units::psdDefinitionIdTable, 0u)) {
-        const std::uint32_t unitId = 0;
-        const auto definitions = f.psdDefinitions();
-        const auto ids = definitions.ids();
-        const auto complexIds = definitions.complexExpressionPhaseIds();
-        const auto targetIds = definitions.targetExpressionPhaseIds();
-        const auto correctiveIds = definitions.correctiveExpressionPhaseIds();
-        const auto length = ids.length();
-        struct Role {
-            const char* field;
-            n2io::Buffer<const PersistentId> refs;
-            dna3::ExpressionType required;
-            bool inputs;
-        };
-        const Role roles[] = {
-            {"complexExpressionPhaseIds", complexIds, dna3::ExpressionType::Computed, true},
-            {"targetExpressionPhaseIds", targetIds, dna3::ExpressionType::Authored, false},
-            {"correctiveExpressionPhaseIds", correctiveIds, dna3::ExpressionType::Computed, true},
-        };
-        forEachAdmittedSlot(ctx, reporter, ids, length, [&](LengthType i) {
-            for (const auto& role : roles) {
-                if (i >= role.refs.length()) {
-                    continue;
-                }
-                const auto* slot = findPhase(ctx, role.refs[i]);
-                if (slot == nullptr) {
-                    continue;  // null / dangling belongs to DanglingReference
-                }
-                const auto ownerType = ownerTypeOf(ctx, ctx.phaseOwners(), role.refs[i]);
-                if (ownerType == dna3::ExpressionType::Invalid) {
-                    continue;
-                }
-                bool fits = ownerType == role.required && functionTypeAt(ctx, *slot) == dna3::ExpressionFunctionType::Combine;
-                if (fits && role.inputs) {
-                    fits = inputsAt(ctx, *slot).length() != 0u;
-                }
-                if (!fits) {
-                    Issue issue = makeIssue(IssueCode::PSDDefinitionFunctionType, unitId, role.field);
-                    issue.object = ids[i];
-                    issue.reference = role.refs[i];
-                    issue.index = i;
-                    reporter.report(issue);
-                }
-            }
-        });
+struct PSDRole {
+    const char* field;
+    dna3::ExpressionType required;
+    bool inputs;
+
+    // The PSDDefinitionFunctionType finding of `phase` failing the role in
+    // definition slot `index`.
+    Issue issue(PersistentId definition, LengthType index, PersistentId phase) const {
+        Issue found = makeIssue(IssueCode::PSDDefinitionFunctionType, 0u, field);
+        found.object = definition;
+        found.reference = phase;
+        found.index = index;
+        return found;
     }
+};
+
+// Whether `phase` carries what `role` requires: a complex or corrective
+// phase a Combine with inputs on a Computed expression, a target phase a
+// Combine on an Authored one. Abstains (true) on a phase the set does not
+// resolve - null / dangling belongs to DanglingReference - or whose owner
+// is unresolved or typed Invalid.
+bool fitsPSDRole(const Context& ctx, const PSDRole& role, PersistentId phase) {
+    const auto* slot = findPhase(ctx, phase);
+    if (slot == nullptr) {
+        return true;
+    }
+    const auto ownerType = ownerTypeOf(ctx, ctx.phaseOwners(), phase);
+    if (ownerType == dna3::ExpressionType::Invalid) {
+        return true;
+    }
+    bool fits = ownerType == role.required && functionTypeAt(ctx, *slot) == dna3::ExpressionFunctionType::Combine;
+    if (fits && role.inputs) {
+        fits = inputsAt(ctx, *slot).length() != 0u;
+    }
+    return fits;
+}
+
+const PSDRole kComplexRole{"complexExpressionPhaseIds", dna3::ExpressionType::Computed, true};
+const PSDRole kTargetRole{"targetExpressionPhaseIds", dna3::ExpressionType::Authored, false};
+const PSDRole kCorrectiveRole{"correctiveExpressionPhaseIds", dna3::ExpressionType::Computed, true};
+
+// The stated triplets' phases carry what their role requires, by admitted
+// definition slot.
+void checkStatedPSDRoles(const Context& ctx, Reporter& reporter, const impl::DefinitionRoles& roles) {
+    const auto& ids = roles.ids;
+    forEachAdmittedSlot(ctx, reporter, ids, ids.length(), [&](LengthType i) {
+        const PSDRole* const stated[impl::kNumDefinitionRoles] = {&kComplexRole, &kTargetRole, &kCorrectiveRole};
+        for (impl::DefinitionRole role = impl::DefinitionRole::Complex; role != impl::DefinitionRole::Count;
+             role = impl::nextRole(role)) {
+            const impl::IdColumn& column = roles.columnOf(role);
+            const PSDRole& required = *stated[static_cast<std::size_t>(role)];
+            if (i < column.length() && !fitsPSDRole(ctx, required, column[i])) {
+                reporter.report(required.issue(ids[i], i, column[i]));
+            }
+        }
+    });
+}
+
+// The triplets by position's phases carry what their role requires, each
+// phase once a triplet, a complex phase once a definition where its
+// triplets repeat it; no triplet is walked in a frame past the steps
+// ceiling, nor in one making no step.
+void checkPSDRolesByPositionFrame(const Context& ctx, Reporter& reporter, const Frame& frame) {
+    const impl::DefinitionRoles roles{frame.fragment->psdDefinitions()};
+    LengthType lastDefinition = n2io::kInvalidSlot;
+    PersistentId lastComplex{};
+    for (const impl::Triplet& triplet : ctx.expressionIndex().tripletsByPosition[frameIndexOf(ctx, frame)]) {
+        if (!reporter.keepWalking()) {
+            return;
+        }
+        const LengthType d = triplet.definition;
+        if (!objectAdmitted(ctx, roles.ids[d])) {
+            continue;
+        }
+        const bool complexMoved = triplet.complex != impl::DefinitionRoles::cell(roles.complexes, d) &&
+                                  (d != lastDefinition || triplet.complex != lastComplex);
+        lastDefinition = d;
+        lastComplex = triplet.complex;
+        if (complexMoved && !fitsPSDRole(ctx, kComplexRole, triplet.complex)) {
+            reporter.report(kComplexRole.issue(roles.ids[d], d, triplet.complex));
+        }
+        if (!isNull(triplet.target) && !fitsPSDRole(ctx, kTargetRole, triplet.target)) {
+            reporter.report(kTargetRole.issue(roles.ids[d], d, triplet.target));
+        }
+        if (!isNull(triplet.corrective) && !fitsPSDRole(ctx, kCorrectiveRole, triplet.corrective)) {
+            reporter.report(kCorrectiveRole.issue(roles.ids[d], d, triplet.corrective));
+        }
+    }
+}
+
+void checkPSDDefinitionsFrame(const Context& ctx, Reporter& reporter, const Frame& frame) {
+    if (!unitAdmitted(ctx, frame, dna3::units::psdDefinitionIdTable, 0u)) {
+        return;
+    }
+    checkStatedPSDRoles(ctx, reporter, impl::DefinitionRoles{frame.fragment->psdDefinitions()});
+    checkPSDRolesByPositionFrame(ctx, reporter, frame);
 }
 
 // Widens `members` to a fixed point, each expanded once: a Split among them
@@ -581,7 +685,10 @@ void checkPSDDefinitionsFrame(const Context& ctx, Reporter& reporter, const Fram
 // end - by its complex pose, so a pose layered on correctives is reached
 // through the members those correctives combine. False when nothing was
 // added.
-bool addMemberCorrectivePoses(const Context& ctx, const PidMap& correctiveToDefinition, PidToPid& chainEnds, PidSet& members) {
+bool addMemberCorrectivePoses(const Context& ctx,
+                              const PidToCorrective& correctiveToDefinition,
+                              PidToPid& chainEnds,
+                              PidSet& members) {
     bool widened = false;
     auto frontier = impl::makeHashed<PidSet>(ctx.alloc);
     frontier.insert(members.begin(), members.end());
@@ -615,7 +722,7 @@ bool addMemberCorrectivePoses(const Context& ctx, const PidMap& correctiveToDefi
 void checkPSDControlsFrame(const Context& ctx,
                            Reporter& reporter,
                            const Frame& frame,
-                           const PidMap& correctiveToDefinition,
+                           const PidToCorrective& correctiveToDefinition,
                            const PidToPid& drivenByControl,
                            PidToPid& chainEnds) {
     if (!holdsWholeAsset(ctx)) {
@@ -729,8 +836,8 @@ void checkPSDControlsFrame(const Context& ctx,
                 if (validated && !found) {
                     Issue issue = makeIssue(IssueCode::PSDControlDefinitionAgreement, chunk, "inputControlIds");
                     issue.object = control;
-                    issue.reference =
-                        idAt(fragmentAt(ctx, definition->second).psdDefinitions().ids(), definition->second.ordinal);
+                    issue.reference = idAt(fragmentAt(ctx, definition->second.definition).psdDefinitions().ids(),
+                                           definition->second.definition.ordinal);
                     issue.index = i;
                     reporter.report(issue);
                 }
@@ -745,7 +852,7 @@ void checkPSDTopology(const Context& ctx, Reporter& reporter) {
     // The reverse lookup in frame and table order, first sighting kept, so
     // the derivation agrees with psdDefinitionOf: driving control -> driven
     // phase.
-    const PidMap& correctiveToDefinition = ctx.expressionIndex().correctiveToDefinition;
+    const PidToCorrective& correctiveToDefinition = ctx.expressionIndex().correctiveToDefinition;
     auto drivenByControl = impl::makeHashed<PidToPid>(ctx.alloc);
     auto chainEnds = impl::makeHashed<PidToPid>(ctx.alloc);
     for (std::size_t fx = 0; fx < ctx.frames.size(); ++fx) {

@@ -197,7 +197,8 @@ public:
         // reads; its rows follow the scatter's listing.
         MLScatterListedApartFromNetwork,
         // Quaternion-flagged joints' neutral rotations and Euler delta rows
-        // are stored as quaternions; values round-trip within tolerance.
+        // are stored as quaternions; an export gives back their rotations,
+        // not their numbers.
         QuaternionFlaggedJointRotationsReencoded,
         // Joints moved to the chunk of a driver active at that LOD; the entry
         // names every one with its two LODs.
@@ -370,8 +371,8 @@ public:
         // An ML scatter's stated rows per LOD differ from those the placement
         // derives; the stated rows are dropped.
         MLScatterRowsPerLODStatedOtherwise,
-        // An ML scatter names several MLP operations; its rows read the first,
-        // what the others write is dropped.
+        // An ML scatter names several MLP operations in the sets ahead of its
+        // own; its rows read the first, what the others write is dropped.
         MLScatterNamesSeveralNetworks,
         // An ML scatter writes outputs past what its network produces; their
         // rows have no LOD that computes them.
@@ -456,9 +457,13 @@ public:
         // its own pair, a Left or Right side of it NoSymmetry. One entry per
         // symmetry mesh.
         VertexMirrorNotReciprocal,
-        // An expression declares another number of phases than it spells; the
-        // spelled phases are stored.
+        // An expression declares another number of phases than it holds -
+        // those its records spell or an operand reads; the held ones are
+        // stored.
         ExpressionPhaseLengthDeclaredOtherwise,
+        // A phase's function reads an operand at a phase the operand does not
+        // hold; the input is stored null.
+        ExpressionPhaseOperandUnheld,
         // An expression's phase records number a phase off its rank; the
         // phases are stored by rank.
         ExpressionPhaseNumbersNotRanks,
@@ -629,7 +634,29 @@ public:
         RBFPoseRemovedWithItsSolvers,
         // The fragment could not be restored after a refused step of the pass;
         // it is unusable and must be discarded.
-        FragmentNotRestored
+        FragmentNotRestored,
+        // An ML scatter names an MLP operation in its own set or later, which
+        // the evaluator has not run when it writes the scatter. One entry a
+        // scatter. Beside a producer, the entries naming one are left out of
+        // the stored dependencies: the entry counts them and names the
+        // first. Without a producer, no network writes the scatter, its rows
+        // take positions from 0.
+        MLScatterNamesLaterNetworks,
+        // An RDF raw control a merge pairs with no stored raw control is read
+        // by RBF poses the import authors; those inputs are stored as the
+        // null id. One entry per such control: its name and the number of
+        // poses reading it.
+        RBFPoseInputsNameUnpairedRawControl,
+        // Terms of a weighted sum name no operation of its graph (a null, a
+        // control, an op of another graph); the legacy export leaves each out,
+        // with the weight the sum holds for it where it holds one. One entry
+        // per sum: the number of terms left out.
+        MLWeightedSumTermsLeftOut,
+        // The same for the dependencies of an ML operation of another type
+        // (Gather, Network, ControlScatter, TransformScatter): the legacy
+        // export leaves each out of the operation's dependency lists. One
+        // entry per operation: the number left out.
+        MLOperationDependenciesLeftOut
     };
 
     // `memRes` holds the entries (nullptr = default resource).

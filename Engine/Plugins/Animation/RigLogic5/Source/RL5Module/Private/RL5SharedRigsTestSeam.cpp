@@ -266,4 +266,16 @@ const FDNA3LockedImage& FRL5SharedRigsTestSeam::GetLockedOfTheEndedTask(FRL5Resi
 	return Residency.Task.GetResult().Locked;
 }
 
+#if WITH_EDITOR
+void FRL5SharedRigsTestSeam::LetGoOfCompilingManager(URL5SharedRigs& Rigs)
+{
+	Rigs.LetGoOfCompilingManager();
+}
+
+void FRL5SharedRigsTestSeam::TakeCompilingManager(URL5SharedRigs& Rigs)
+{
+	Rigs.TakeCompilingManager();
+}
+#endif
+
 #endif

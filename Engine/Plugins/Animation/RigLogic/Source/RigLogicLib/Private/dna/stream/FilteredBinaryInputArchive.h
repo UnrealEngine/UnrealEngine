@@ -103,7 +103,7 @@ private:
     }
 
     template<typename TContainer>
-    void processSubset(TContainer& dest, std::size_t offset, std::size_t size);
+    void processSubset(TContainer& dest, std::size_t offset, std::uint64_t size);
 
     // The filters and the remaps count a table's entries in 16 bits: the length of a table longer than such a count
     // states sets malformed and is counted as 0

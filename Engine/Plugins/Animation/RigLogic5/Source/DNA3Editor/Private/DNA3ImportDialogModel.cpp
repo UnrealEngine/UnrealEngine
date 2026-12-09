@@ -152,12 +152,7 @@ const FDNA3ImportSource& FDNA3ImportDialogModel::GetSource() const
 
 int32 FDNA3ImportDialogModel::GetNumErrors() const
 {
-	int32 Num = 0;
-	for (const FDNA3IssueStats& Stats : Source.Report.IssueStats)
-	{
-		Num += Stats.Severity == dna3algo::Severity::Error ? Stats.NumIssues : 0;
-	}
-	return Num;
+	return Source.Report.NumErrors;
 }
 
 TConstArrayView<FDNA3ImportDialogAsset> FDNA3ImportDialogModel::GetAssets() const

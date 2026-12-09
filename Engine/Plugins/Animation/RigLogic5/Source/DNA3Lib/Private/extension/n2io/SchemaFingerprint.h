@@ -23,9 +23,11 @@ namespace walk {
 N2IO_IGNORE_WEAK_VTABLES_PUSH
 
 // The fingerprint of the schema walk it is handed, a whole schema's or one
-// unit's, for a test that pins a unit's declaration to its (type, version)
-// and for a schema's fingerprint(): bytes written under another declaration
-// of a (type, version) that still lay out pass every gate.
+// unit's, for a test that pins a unit's declaration to its (type, version),
+// for a schema's fingerprint() and, in the UnitLayout scope, for a host that
+// holds the declarations an image was written under: bytes written under
+// another declaration of a (type, version) that still lay out pass every
+// gate.
 //
 // Each unit is fnv1a64qword over the stream below, begun afresh and ended
 // with three more numbers, each the high half of the hash so far; value()
@@ -63,11 +65,12 @@ N2IO_IGNORE_WEAK_VTABLES_PUSH
 // name it, where its tag follows the spelling of its C++ type (unsigned
 // long long is U64 on one platform and Opaque on another).
 //
-// Every event and every member the walk hands over is written but the
-// descriptor identities, which are addresses. What the walk does not hand
-// over does not show: the enumerators of an enum with no EnumOf description
-// (the language lists none) or left out of one, and the interior of a
-// registered scalar (opaque to every walk) - both by size, alignment and
+// Under Declaration every event and every member the walk hands over is
+// written but the descriptor identities, which are addresses, and a unit's
+// schema status. What the walk does not hand over does not show: the
+// enumerators of an enum with no EnumOf description (the language lists
+// none) or left out of one, and the interior of a registered scalar
+// (opaque to every walk) - both by size, alignment and
 // encoding alone; which format of a platform's own a floating leaf is in,
 // its size and alignment showing; an edge's relation; a description's
 // foreign owner; the schema's signature and version; the meaning of a
@@ -77,7 +80,8 @@ N2IO_IGNORE_WEAK_VTABLES_PUSH
 // has a fingerprint per platform, as it has bytes per platform.
 class SchemaFingerprint : public SchemaVisitor {
 public:
-    SchemaFingerprint() :
+    explicit SchemaFingerprint(FingerprintScope scope_ = FingerprintScope::Declaration) :
+        scope{scope_},
         unit{fnv1a64seed()},
         sum{0u} {
     }
@@ -88,16 +92,19 @@ public:
 
     void onUnitBegin(const UnitMetadata& metadata) override {
         unit = fnv1a64seed();
-        text(metadata.unitLabel);
+        label(metadata.unitLabel);
         number(metadata.type);
         number(metadata.version);
-        number(metadata.fileVersion);
+        declared(metadata.fileVersion);
         number(static_cast<std::uint32_t>(metadata.flags));
         number(metadata.size);
         number(metadata.alignment);
     }
 
     void onUnitDependency(UnitType dependsOn) override {
+        if (scope == FingerprintScope::UnitLayout) {
+            return;
+        }
         event(Event::UnitDependency);
         number(dependsOn);
     }
@@ -111,7 +118,7 @@ public:
 
     void onTableBegin(const char* unitLabel, ObjectType assigns) override {
         event(Event::TableBegin);
-        text(unitLabel);
+        label(unitLabel);
         number(assigns.value);
     }
 
@@ -130,13 +137,16 @@ public:
         number(metadata.leafSize);
         number(metadata.leafAlignment);
         number(static_cast<std::uint8_t>(metadata.semantic));
-        number(static_cast<std::uint32_t>(metadata.flags));
-        number(metadata.targetObjectType.value);
+        declared(static_cast<std::uint32_t>(metadata.flags));
+        declared(metadata.targetObjectType.value);
         number(static_cast<std::uint8_t>(metadata.disposition));
-        number(metadata.required ? 1u : 0u);
-        number(static_cast<std::uint8_t>(metadata.ownershipScope));
+        declared(metadata.required ? 1u : 0u);
+        declared(static_cast<std::uint8_t>(metadata.ownershipScope));
         text(metadata.anchorField);
         text(metadata.columnAnchorField);
+        if (scope == FingerprintScope::UnitLayout) {
+            return;
+        }
         const std::uint32_t bindingLength = metadata.binding != nullptr ? metadata.binding->length : 0u;
         number(bindingLength);
         for (std::uint32_t i = 0u; i != bindingLength; ++i) {
@@ -159,7 +169,7 @@ public:
 
     void onFieldEnum(const EnumMetadata& metadata) override {
         event(Event::FieldEnum);
-        text(metadata.name);
+        label(metadata.name);
         number(metadata.byteWidth);
         number(metadata.entryLength);
         for (std::uint32_t i = 0u; i != metadata.entryLength; ++i) {
@@ -215,6 +225,18 @@ private:
         number(static_cast<std::uint8_t>(type));
     }
 
+    void declared(std::uint64_t word) {
+        if (scope == FingerprintScope::Declaration) {
+            number(word);
+        }
+    }
+
+    void label(const char* characters) {
+        if (scope == FingerprintScope::Declaration) {
+            text(characters);
+        }
+    }
+
     void text(const char* characters) {
         if (characters == nullptr) {
             number(0xFFFFFFFFu);
@@ -227,6 +249,7 @@ private:
         }
     }
 
+    FingerprintScope scope;
     HashType unit;
     HashType sum;
 };

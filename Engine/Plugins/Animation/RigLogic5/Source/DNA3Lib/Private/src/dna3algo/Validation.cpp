@@ -914,7 +914,7 @@ Result validateSet(Context& ctx, Reporter& reporter) {
     if (selectsAny(config, {K::Shapes, K::Values, K::Uniqueness, K::Graphs, K::Writers})) {
         checkTwistSwing(ctx, reporter);
     }
-    if (selectsAny(config, {K::References, K::Values, K::Graphs, K::Writers})) {
+    if (selectsAny(config, {K::References, K::Shapes, K::Values, K::Graphs, K::Writers})) {
         checkConstraints(ctx, reporter);
     }
     if (config.selects(K::Graphs)) {
@@ -942,6 +942,7 @@ Result validateSet(Context& ctx, Reporter& reporter) {
     if (config.selects(K::Identity)) {
         checkDuplicateNames(ctx, reporter);
     }
+    checkPSDStepsByPosition(ctx, reporter);
 
     return reporter.result();
 }
@@ -1507,6 +1508,8 @@ const char* issueCodeName(IssueCode code) {
         return "RBFSolverOutputDuplicate";
     case IssueCode::RBFSolverDependencyCycle:
         return "RBFSolverDependencyCycle";
+    case IssueCode::NumRBFSolverPoses:
+        return "NumRBFSolverPoses";
     case IssueCode::TwistFormInvalid:
         return "TwistFormInvalid";
     case IssueCode::SwingFormInvalid:
@@ -1809,6 +1812,12 @@ const char* issueCodeName(IssueCode code) {
         return "ConstraintAimVectorInvalid";
     case IssueCode::ConstraintUpObjectAbsent:
         return "ConstraintUpObjectAbsent";
+    case IssueCode::NumConstraintPathSteps:
+        return "NumConstraintPathSteps";
+    case IssueCode::ValueBeyondHalfFloat:
+        return "ValueBeyondHalfFloat";
+    case IssueCode::NumPSDStepsByPosition:
+        return "NumPSDStepsByPosition";
     case IssueCode::Count:
         break;
     }
@@ -1896,6 +1905,8 @@ IssueType issueType(IssueCode code) {
     case IssueCode::RBFRotationRowsIncomplete:
     case IssueCode::NumTwistInputs:
     case IssueCode::NumSwingInputs:
+    case IssueCode::NumRBFSolverPoses:
+    case IssueCode::NumConstraintPathSteps:
     case IssueCode::MLNetworkLayerShapeMismatch:
     case IssueCode::MLNetworkWithoutLayers:
     case IssueCode::MLNetworkLayerDimensionZero:
@@ -1938,6 +1949,7 @@ IssueType issueType(IssueCode code) {
     case IssueCode::SkinWeightSumNotNormalized:
     case IssueCode::BlendShapeTargetIndexRange:
     case IssueCode::NonFiniteValue:
+    case IssueCode::ValueBeyondHalfFloat:
     case IssueCode::PartMemberObjectTypeInvalid:
     case IssueCode::PartSideInvalid:
     case IssueCode::ExpressionPhaseMeshDeformationTypeInvalid:
@@ -2051,6 +2063,7 @@ IssueType issueType(IssueCode code) {
     case IssueCode::StructuralInvalid:
     case IssueCode::UnitVersionUndeclared:
     case IssueCode::DerivedUnitIdUnheld:
+    case IssueCode::NumPSDStepsByPosition:
         return IssueType::Structural;
     case IssueCode::OwnedRecordExcluded:
     case IssueCode::EditReachesImmutableBacking:
@@ -2101,6 +2114,7 @@ ValidationExtent issueExtent(IssueCode code) {
     case IssueCode::SwingOutputNotDistinct:
     case IssueCode::NumTwistInputs:
     case IssueCode::NumSwingInputs:
+    case IssueCode::NumRBFSolverPoses:
     case IssueCode::TwistSwingDependencyChain:
     case IssueCode::PSDDefinitionFunctionType:
     case IssueCode::PSDControlOutputType:
@@ -2140,6 +2154,7 @@ ValidationExtent issueExtent(IssueCode code) {
     case IssueCode::BlendShapeTargetVertexOrder:
     case IssueCode::MeshCountMismatch:
     case IssueCode::NonFiniteValue:
+    case IssueCode::ValueBeyondHalfFloat:
     case IssueCode::InactiveReferenceAtLOD:
     case IssueCode::AuxiliaryEntryOutsideOwnerUnit:
     case IssueCode::GUIToRawMappingUnitMismatch:
@@ -2247,6 +2262,8 @@ ValidationExtent issueExtent(IssueCode code) {
     case IssueCode::ConstraintOutputDuplicate:
     case IssueCode::ConstraintOutputRowDuplicate:
     case IssueCode::ConstraintDependencyCycle:
+    case IssueCode::NumConstraintPathSteps:
+    case IssueCode::NumPSDStepsByPosition:
     case IssueCode::DuplicateName:
     case IssueCode::AnimatedMapChannelDuplicate:
     case IssueCode::PartObjectUncovered:

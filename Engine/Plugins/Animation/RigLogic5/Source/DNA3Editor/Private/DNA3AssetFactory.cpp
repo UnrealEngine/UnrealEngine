@@ -209,9 +209,9 @@ namespace UE::DNA3Editor::Private
 	}
 
 	// The issues of one severity as a log line states them: "12 warnings (OrphanRawControl x12)".
-	static FString Summarize(TConstArrayView<FDNA3IssueStats> IssueStats, dna3algo::Severity Severity)
+	static FString Summarize(TConstArrayView<FDNA3IssueStats> IssueStats, EDNA3IssueSeverity Severity)
 	{
-		const bool bErrors = Severity == dna3algo::Severity::Error;
+		const bool bErrors = Severity == EDNA3IssueSeverity::Error;
 		int32 Num = 0;
 		FString ByCode;
 		for (const FDNA3IssueStats& Stats : IssueStats)
@@ -219,7 +219,7 @@ namespace UE::DNA3Editor::Private
 			if (Stats.Severity == Severity)
 			{
 				Num += Stats.NumIssues;
-				ListCounted(ByCode, FString(UTF8_TO_TCHAR(dna3algo::issueCodeName(Stats.Code))), Stats.NumIssues);
+				ListCounted(ByCode, Stats.Code.ToString(), Stats.NumIssues);
 			}
 		}
 		const FString Total = Counted(Num, bErrors ? TEXT("error") : TEXT("warning"));
@@ -240,7 +240,7 @@ namespace UE::DNA3Editor::Private
 			return FString::Printf(TEXT("%s: the image %s failed the structural validation gates: %s"), *Filename, Stage, *Report.Verdict);
 		case EDNA3ImportRefusal::Semantic:
 			return FString::Printf(TEXT("%s: the image %s failed the semantic validation: %s, %s, %s"), *Filename, Stage, *Report.Verdict,
-				*Summarize(Report.IssueStats, dna3algo::Severity::Error), *Summarize(Report.IssueStats, dna3algo::Severity::Warning));
+				*Summarize(Report.IssueStats, EDNA3IssueSeverity::Error), *Summarize(Report.IssueStats, EDNA3IssueSeverity::Warning));
 		}
 		return FString();
 	}
@@ -401,7 +401,7 @@ namespace UE::DNA3Editor::Private
 			static_cast<long long>(Image.GetBytes().Num()));
 		const FString Conversion = Source.Conversion.IsEmpty() ? FString() : FString::Printf(TEXT("; legacy conversion %s"), *Source.Conversion);
 		return FString::Printf(TEXT("%s: imported into %s: asset %u of database %u%s, %s%s; %s"), *Source.Filename, *Asset.GetPathName(), TakenAssetId, ImportData.DatabaseId,
-			*Under, *Holds, *Conversion, *Summarize(Report.IssueStats, dna3algo::Severity::Warning));
+			*Under, *Holds, *Conversion, *Summarize(Report.IssueStats, EDNA3IssueSeverity::Warning));
 	}
 }
 
@@ -452,9 +452,7 @@ FDNA3ImportResult UDNA3AssetFactory::ImportInteractive(const FDNA3ImportSource& 
 	using namespace UE::DNA3Editor::Private;
 
 	FDNA3ImportResult Imported;
-	AdditionalImportedObjects.Empty();
 	const UDNA3ImportOptions* Options = &InOptions;
-	const FString& Filename = Source.Filename;
 
 	// What the dialog confirmed, one import per UDNA3Asset; none where nobody is asked and Options name
 	// the one asset.
@@ -473,12 +471,21 @@ FDNA3ImportResult UDNA3AssetFactory::ImportInteractive(const FDNA3ImportSource& 
 			return Imported;
 		}
 	}
+	return ImportTicked(Source, Ticked, *Options, InClass, MakeParent, InName, InFlags, Parms, Warn);
+}
 
+FDNA3ImportResult UDNA3AssetFactory::ImportTicked(const FDNA3ImportSource& Source, TConstArrayView<FDNA3ImportDialogImport> Ticked, const UDNA3ImportOptions& Options, UClass* InClass, TFunctionRef<UObject*()> MakeParent, FName InName, EObjectFlags InFlags, const TCHAR* Parms, FFeedbackContext* Warn)
+{
+	using namespace UE::DNA3Editor::Private;
+
+	FDNA3ImportResult Imported;
+	AdditionalImportedObjects.Empty();
+	const FString& Filename = Source.Filename;
 	UObject* InParent = MakeParent();
 	UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>();
 	ImportSubsystem->BroadcastAssetPreImport(this, InClass, InParent, InName, Parms);
 
-	Imported = ImportAt(Source, Ticked.IsEmpty() ? *Options : *Ticked[0].Options, InParent, InClass, InName, InFlags, EImportOver::AnyAsset, Warn);
+	Imported = ImportAt(Source, Ticked.IsEmpty() ? Options : *Ticked[0].Options, InParent, InClass, InName, InFlags, EImportOver::AnyAsset, Warn);
 	UDNA3Asset* First = Imported.Asset;
 	const UPackage* Beside = InParent->GetOutermost();
 	const FString Path = FPackageName::GetLongPackagePath(Beside->GetName());

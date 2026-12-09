@@ -155,7 +155,7 @@ struct RotationBlock {
     // loaded whole and the four transposed into the product's vectors and back, rather than gathered through memory into
     // a block whose vector loads wait for the narrower stores to retire. `holds(i)` names an element with a target
     // (element 0 has one: a flush holds a group), `writes(i)` one whose product is stored; an element without a target
-    // reads element 0's and stores nothing. The bits are composeAll's: the same values reach the same product.
+    // reads element 0's and stores nothing. The same values reach composeAll's product.
     template<typename THalf, typename TTarget, typename THolds, typename TWrites>
     static bool composeContiguous(const tdm::quat<TFVec>& q,
                                   TTarget target,
@@ -514,10 +514,8 @@ void scatterRotations(const MLTransformScatter& scatter,
 }
 
 // Whether THalf's model rounds each product before its sum: the Precise model's where the build pins the models'
-// regions. Elsewhere a product and its sum may fuse and the compiler decides each fused form in each inlined copy of
-// one expression on its own (the farm's fusing cl rounded a joint-major quaternion one unit in the last place away
-// from the general scatter's), so the joint-major kernel exists, and the operations' loop over THalf enters it, only
-// where this holds.
+// regions. The joint-major kernel exists, and the operations' loop over THalf enters it, only where this holds: the
+// farm's fusing cl rounded a joint-major quaternion one unit in the last place away from the general scatter's.
 #if defined(TRIMD_FP_REGIONS_AVAILABLE)
 template<typename THalf>
 using RoundsProducts = std::integral_constant<bool, THalf::model() == trimd::FPModel::Precise>;

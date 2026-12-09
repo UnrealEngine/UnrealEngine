@@ -24,6 +24,27 @@
 
 namespace dna3algo {
 
+// The ceilings of NumRBFSolverPoses and NumConstraintPathSteps: past them
+// a compile from source holds more than the format's size bounds - a
+// solver's P poses compile P x P coefficients and a cubic solve, a unit's
+// path steps its targets times their chains' depth.
+constexpr std::uint32_t kMaxNumRBFSolverPoses = 4096u;
+constexpr std::uint32_t kMaxNumConstraintPathSteps = 16777216u;
+// The ceiling of NumPSDStepsByPosition: past it the walks over a fragment's
+// roles by position cost time without bound in what is stored - N
+// definitions over one L-phase list step N x L offsets. psdDefinitionOf,
+// psdLayerOf, psdLayers, affectedJointsOf and affectedJoints read no
+// ceiling: a call costs one pass over the expression lists, about 69
+// instructions a list, measured, plus the steps of its walk; a caller
+// needing the bound validates first.
+constexpr std::uint32_t kMaxNumPSDStepsByPosition = 65536u;
+
+// The smallest magnitude a 16-bit float rounds to infinity under
+// round-to-nearest-even: the midpoint of the largest finite half, 65504,
+// and 65536.
+constexpr float kHalfFloatInfinityFrom = 65520.0f;
+
+// A code's number never moves: a code is appended, ahead of Count.
 enum class IssueCode : std::uint16_t {
     // A stored PersistentId (a null id means "no reference" and always
     // passes) resolves to no object of the referrer's asset. `field` names
@@ -471,11 +492,14 @@ enum class IssueCode : std::uint16_t {
     // DanglingReference's). `object` = the entry, `index` = its slot,
     // `unit` = directionConstraints, `field` = upObjectJointIds.
     ConstraintUpObjectAbsent,
-    // A PSDDefinition's complex / target / corrective phase doesn't carry
-    // what its role requires: a complex or corrective phase a Combine with
-    // inputs on a Computed expression, a target phase a Combine on an
-    // Authored one. Abstains on a phase whose owner is unresolved or typed
-    // Invalid; a null or dangling cell is DanglingReference's.
+    // A phase one of a PSDDefinition's triplets gives the complex, target
+    // or corrective role doesn't carry what that role requires: a complex
+    // or corrective phase a Combine with inputs on a Computed expression, a
+    // target phase a Combine on an Authored one. `object` = the
+    // definition, `reference` = the phase, `index` = the definition's
+    // slot; a complex phase its triplets by position repeat reports once.
+    // Abstains on a phase whose owner is unresolved or typed Invalid; a
+    // null or dangling cell is DanglingReference's.
     PSDDefinitionFunctionType,
     // The phase a PSD control drives (its net's output) is owned by an
     // expression that is not a corrective: no phase of it sits in a PSD
@@ -1600,6 +1624,50 @@ enum class IssueCode : std::uint16_t {
     // null, `unitId` = its id, `subIndex` = its type; `object` is empty.
     DerivedUnitIdUnheld,
 
+    // An RBF solver's rbfPoseIds row lists more than kMaxNumRBFSolverPoses
+    // poses, null cells included, whatever its rows hold. Checked in a
+    // chunk stating some LOD. `object` = the solver, `index` = its slot,
+    // `field` = rbfPoseIds, `subIndex` = the number listed, `measure` = the
+    // ceiling.
+    NumRBFSolverPoses,
+    // The constraint entries of one chunk stating some LOD, both tables and
+    // every slot, keyed or not, compose through more than
+    // kMaxNumConstraintPathSteps path steps: a step is one joint of a
+    // target's path, or of the up object's path under Object or
+    // ObjectRotation, into the parent frame of the entry's constrained
+    // joint - the joints ConstraintDependencyCycle names as read, a root
+    // constrained joint's included. A path whose joint or frame reaches no
+    // root is no step. Where Shapes is selected, the chunk's walk ends at
+    // the step past the ceiling: its later steps and entries are read for
+    // no code, ConstraintDependencyCycle's edges and seeds included: a
+    // cycle behind the stop may go unreported. One finding per chunk:
+    // `unitId` = the chunk, `field` = targetJointIds, `subIndex` = the
+    // steps counted, the ceiling plus one, `measure` = the ceiling.
+    NumConstraintPathSteps,
+
+    // Warning: a finite value of a delta block's `deltas` or of a network
+    // layer's `weights` or `biases` has a magnitude of kHalfFloatInfinityFrom
+    // or more: an evaluator holding these columns as 16-bit floats holds it
+    // as infinity. The data is well-formed and exact in 32-bit storage.
+    // First offender per column per entry, addressed as NonFiniteValue's;
+    // `field` names the column, `measure` carries the value. Not checked
+    // past a column's first non-finite value (NonFiniteValue's).
+    ValueBeyondHalfFloat,
+    // The walk over a fragment's roles by position steps more than
+    // kMaxNumPSDStepsByPosition offsets: for each definition holding an id,
+    // every offset j >= 1 past its stated target and corrective along the
+    // first expression list of two phases or more holding each, whether
+    // the phase there takes a role or not. Counted without the walk where a
+    // check first reads the roles by position: past the ceiling, no role by
+    // position of the fragment is read, so PSDDefinitionFunctionType and
+    // PSDControlDefinitionAgreement go unreported on such roles and, while
+    // any fragment of the set is past it, ExpressionOrphan is not checked.
+    // Reported after the selected checks, once per fragment, under every
+    // selection whose checks read the roles by position (Shapes, Coverage,
+    // Graphs) and every scope: `field` = targetExpressionPhaseIds,
+    // `subIndex` = the steps counted, `measure` = the ceiling.
+    NumPSDStepsByPosition,
+
     Count,  // sentinel - keep last
 };
 
@@ -1642,8 +1710,9 @@ struct Issue {
     // declared numLODs for CompositionLodMapDefaulted, the first block's
     // unit for DeltaGroupComponentRowsSplit, the control's unit for
     // GUIToRawMappingUnitMismatch, the Gather's chunk for
-    // MLOperationControlCycle, the reading chunk for MLChunkControlCycle; 0
-    // otherwise.
+    // MLOperationControlCycle, the reading chunk for MLChunkControlCycle,
+    // the ceiling for NumRBFSolverPoses, NumConstraintPathSteps and
+    // NumPSDStepsByPosition; 0 otherwise.
     float measure;
 };
 
@@ -1704,7 +1773,9 @@ enum class IssueType : std::uint8_t {
     // Declared shapes: required columns present, parallel columns and
     // pools of one length, pools packed under their spans, rows and lists
     // of the length their shape declares, one rotation representation per
-    // record, a joint's delta rows of one component in one block.
+    // record, a joint's delta rows of one component in one block, a
+    // solver's poses and a chunk's constraint path steps within their
+    // ceilings.
     Shapes,
     // Stored values inside their domain: finite, in range, unit
     // quaternions, enumerators and tags the schema names, indices inside
@@ -1752,8 +1823,9 @@ enum class IssueType : std::uint8_t {
     // followed by a composition's children.
     Conventions,
     // What no kind's check reads: StructuralInvalid, the gate ahead of
-    // every kind, UnitVersionUndeclared and DerivedUnitIdUnheld. Never
-    // opt-out.
+    // every kind, UnitVersionUndeclared, DerivedUnitIdUnheld and
+    // NumPSDStepsByPosition, the ceiling of the kinds reading the roles by
+    // position. Never opt-out.
     Structural,
     // OwnedRecordExcluded, EditReachesImmutableBacking,
     // MLGatherAheadOfWriter: a pass's, never validate's.

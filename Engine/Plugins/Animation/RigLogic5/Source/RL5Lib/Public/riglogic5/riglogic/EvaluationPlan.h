@@ -123,8 +123,10 @@ private:
 
 // The plans of a rig's LODs and the units they run. The rig's own (`RigLogic::plan`) is scheduled at its create and
 // swapped for the link of a host's at a `RigLogic::schedule` that swaps: one `create` makes, which `RigLogic::amend`,
-// `RigLogic::link` and `RigLogic::schedule` fill. Its units are destroyed through their rig's modules, so a plan
-// holding units lives within its rig's lifetime.
+// `RigLogic::link` and `RigLogic::schedule` fill. Its units are destroyed through their rig's modules. Holding units,
+// amended ids or a link, it is used with the rig that amended or linked it alone and within that rig's lifetime: with
+// another rig, one created after it ended included, it is a caller's defect the library does not detect; the StalePlan
+// the three answer for what they tell apart by value is a help, not this rule.
 class RL5API_TYPE EvaluationPlan {
 private:
     explicit EvaluationPlan(MemoryResource* memRes_);

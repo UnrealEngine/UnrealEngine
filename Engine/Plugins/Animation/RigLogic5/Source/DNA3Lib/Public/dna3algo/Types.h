@@ -93,19 +93,20 @@ enum class Status : std::uint16_t {
     // build addresses.
     ValidationFailed,
     // Pipeline infrastructure refusal - a scratch copy, a save or a
-    // checkpoint the run needs failed, or its passes left a DNA's scratch
+    // checkpoint the run needs failed, its passes left a DNA's scratch
     // another membership than the originals' or two originals under one
-    // pair - with nothing of the refusing step written to the run target.
+    // pair, or the one DNA::load(DNA*) publishing a DNA run's results
+    // refused them - with nothing of the refusing step written to the run
+    // target: a DNA's fragments byte for byte as before the run, a handle
+    // over one that load restored stale.
     // A refusing PASS returns its own status instead - PipelineRefused too
     // where a caller's pass answers it, and what such a pass wrote to an
     // InPlace target stays; a null run target returns NullArgument.
     PipelineRefused,
-    // The transactional swap-back (or a restore after a refused write) was
-    // refused by Fragment::load, which leaves the target's bytes as before
-    // that load - the swap-back's original content, a restore's half-written
-    // state - with every view handle over it stale, or, in a run over a
-    // DNA, a later fragment's scratch did not serialize behind one already
-    // published; a DNA set is then inconsistent and to be discarded.
+    // The transactional swap-back of a run over one fragment (or a restore
+    // after a refused write) was refused by Fragment::load, which leaves the
+    // target's bytes as before that load - the swap-back's original content,
+    // a restore's half-written state - with every view handle over it stale.
     SwapFailed,
     // A pass or operation configuration is unusable: empty
     // unreferencedBy roots, a repeated Select setter, a component mask

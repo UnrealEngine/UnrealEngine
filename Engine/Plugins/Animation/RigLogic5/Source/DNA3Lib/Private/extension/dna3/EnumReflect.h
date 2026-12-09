@@ -7,6 +7,10 @@
 // bindings). One hand-spelled specialization per enum; TestSchemaConformance
 // fails on any wire enum without one. Values are spelled through the
 // enumerators, never literals, so a renumbering keeps the descriptors true.
+// The walks detect a description by SFINAE, so every header that
+// instantiates a walk over the wire enums includes this one: without it an
+// enum walks as an opaque leaf, with no onFieldEnum, another instantiation
+// of one template and another fingerprint.
 
 #ifndef DNA3_EXTENSION_AUTHOR
     #error "<dna3/EnumReflect.h> is for extension AUTHORS only. Link the DNA3::extension_api CMake target to opt in."

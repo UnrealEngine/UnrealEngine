@@ -420,11 +420,20 @@ void checkRBFSolversFrame(const Context& ctx, Reporter& reporter, const Frame& f
             continue;  // not authored for this chunk
         }
         const auto radii = solvers.radii();
+        const bool compiled = shapes && activeAnywhere(frame, chunk);
         forEachAdmittedSlot(ctx, reporter, ids, ids.length(), [&](LengthType s) {
             const auto joints = impl::rowOf(jointIds, s);
             const auto attrs = impl::rowOf(attributes, s);
             const auto numRows = attrs.length();
             const auto numPoses = impl::rowOf(poses, s).length();
+            if (compiled && numPoses > kMaxNumRBFSolverPoses) {
+                Issue issue = makeIssue(IssueCode::NumRBFSolverPoses, chunk, "rbfPoseIds");
+                issue.object = ids[s];
+                issue.index = s;
+                issue.subIndex = numPoses;
+                issue.measure = static_cast<float>(kMaxNumRBFSolverPoses);
+                reporter.report(issue);
+            }
             const bool shapeHolds = joints.length() == numRows && impl::rowOf(deltas, s).length() == numRows * numPoses;
             const auto method = cellAt(methods, s);
             const auto axis = cellAt(axes, s);
@@ -910,12 +919,6 @@ void checkTwistSwing(const Context& ctx, Reporter& reporter) {
 }
 
 namespace {
-
-// Whether `chunk` of a Partitioned table states some LOD: a chunk stating
-// none writes nothing.
-bool activeAnywhere(const Frame& frame, std::uint32_t chunk) {
-    return impl::anyLOD(entryActivity(frame, chunk));
-}
 
 // The resident rbfPoses unit of `frame` holding `pose`, a chunk stating no
 // LOD aside; false for a pose no such unit holds. `slot` indexes the pose's

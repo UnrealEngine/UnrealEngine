@@ -31,7 +31,7 @@ PSDLayerWalk::PSDLayerWalk(const dna3::Fragment& fragment, const pma::PolyAlloca
     states.assign(numPhases, State::Open);
 }
 
-// A complex phase named by several definitions, and a base input listed
+// A complex phase named by several triplets, and a base input listed
 // several times, is added once: the lists stay one entry per distinct base
 // input of each complex phase.
 void PSDLayerWalk::collectBases(const pma::PolyAllocator<char>& alloc) {
@@ -41,29 +41,29 @@ void PSDLayerWalk::collectBases(const pma::PolyAllocator<char>& alloc) {
     // taken[s] == c: base input s already added for complex phase c.
     auto taken = makeVec<n2io::LengthType>(alloc);
     taken.assign(numPhases, n2io::kInvalidSlot);
-    for (n2io::LengthType d = 0; d < graph.definitions().length(); ++d) {
-        const n2io::LengthType complex = isNull(graph.definitions()[d]) ? n2io::kInvalidSlot : graph.complexOf(d);
+    N2IO_UNUSED(graph.forEachTriplet([&](const Triplet& triplet) {
+        const n2io::LengthType complex = keyedSlot(graph.phases(), triplet.complex);
         if (complex == n2io::kInvalidSlot || collected[static_cast<std::size_t>(complex)] != 0u) {
-            continue;
+            return true;
         }
         collected[static_cast<std::size_t>(complex)] = 1u;
         const IdColumn inputs = graph.inputsOf(complex);
         for (n2io::LengthType i = 0; i < inputs.length(); ++i) {
             const n2io::LengthType slot = keyedSlot(graph.phases(), inputs[i]);
             if (slot != n2io::kInvalidSlot && taken[static_cast<std::size_t>(slot)] != complex &&
-                graph.definitionThrough(slot) == n2io::kInvalidSlot) {
+                graph.definitionThrough(slot).definition == n2io::kInvalidSlot) {
                 taken[static_cast<std::size_t>(slot)] = complex;
                 baseInputs.add(complex, slot);
                 holders.add(slot, complex);
             }
         }
-    }
+        return true;
+    }));
     baseInputs.settle(graph.phases().length());
     holders.settle(graph.phases().length());
 }
 
-bool PSDLayerWalk::settle(n2io::LengthType definition) {
-    const n2io::LengthType complex = graph.complexOf(definition);
+bool PSDLayerWalk::settle(n2io::LengthType complex) {
     return complex != n2io::kInvalidSlot && settleComplex(complex);
 }
 
@@ -101,8 +101,8 @@ bool PSDLayerWalk::settleComplex(n2io::LengthType complex) {
 }
 
 // Puts `complex` on the path at layer 1 with its definitions below
-// stacked; false when a definition whose corrective it lists names no
-// complex phase the fragment keys.
+// stacked; false when a triplet whose corrective it lists names no complex
+// phase the fragment keys.
 bool PSDLayerWalk::enter(n2io::LengthType complex) {
     states[static_cast<std::size_t>(complex)] = State::OnPath;
     layers[static_cast<std::size_t>(complex)] = 1u;
@@ -115,16 +115,16 @@ bool PSDLayerWalk::enter(n2io::LengthType complex) {
     return true;
 }
 
-// The complex phases of the definitions whose correctives `complex` lists,
+// The complex phases of the triplets whose correctives `complex` lists,
 // each read through its Split chain.
 bool PSDLayerWalk::stackListedBelow(n2io::LengthType complex) {
     const IdColumn inputs = graph.inputsOf(complex);
     for (n2io::LengthType i = 0; i < inputs.length(); ++i) {
-        const n2io::LengthType definition = definitionOfInput(inputs[i]);
-        if (definition == n2io::kInvalidSlot) {
+        const TripletKey triplet = definitionOfInput(inputs[i]);
+        if (triplet.definition == n2io::kInvalidSlot) {
             continue;
         }
-        const n2io::LengthType listed = graph.complexOf(definition);
+        const n2io::LengthType listed = graph.complexOf(triplet);
         if (listed == n2io::kInvalidSlot) {
             return false;
         }
@@ -162,9 +162,9 @@ void PSDLayerWalk::stackBelow(n2io::LengthType belowComplex, n2io::LengthType co
     }
 }
 
-// The definition whose corrective `input` stands for, through its Split
+// The triplet whose corrective `input` stands for, through its Split
 // chain; kInvalidSlot also for an id the fragment does not key.
-n2io::LengthType PSDLayerWalk::definitionOfInput(n2io::PersistentId input) {
+TripletKey PSDLayerWalk::definitionOfInput(n2io::PersistentId input) {
     return graph.definitionThrough(keyedSlot(graph.phases(), input));
 }
 

@@ -162,7 +162,7 @@ const n2io::ImageFilter& FDNA3Module::GetInlineUnits() const
 
 uint64 UE::DNA3Module::SchemaFingerprint()
 {
-	return dna3::schemaFingerprint();
+	return dna3::fingerprint(n2io::walk::FingerprintScope::Declaration);
 }
 
 bool UE::DNA3Module::PassesSchemaFingerprintGate(uint64 Stored, dna3::FileVersion FileVersion)

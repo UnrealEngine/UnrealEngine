@@ -1297,6 +1297,9 @@ struct PhaseExport {
     pma::Vector<pma::Vector<std::uint32_t>> slotsOfExpression;
     // Per expression: the RDF index of its own record.
     pma::Vector<std::uint16_t> indexOfExpression;
+    // Per expression: 1 where its phases are written as phase records past
+    // its own record, 0 where its own record alone states them.
+    pma::Vector<std::uint8_t> spellsPhases;
     // The RDF expression records the layout takes, past 0xFFFF when RDF's
     // expression index cannot name them all.
     std::uint32_t numRecords;
@@ -1323,6 +1326,7 @@ struct PhaseExport {
     PhaseExport(Report& reportIn, const pma::PolyAllocator<char>& alloc) :
         slotsOfExpression{impl::makeVec<pma::Vector<std::uint32_t>>(alloc)},
         indexOfExpression{impl::makeVec<std::uint16_t>(alloc)},
+        spellsPhases{impl::makeVec<std::uint8_t>(alloc)},
         numRecords{0u},
         refs{impl::makeVec<PhaseRef>(alloc)},
         refOfPhase{impl::makeHashed<impl::PidIndexMap>(alloc)},
@@ -1333,22 +1337,28 @@ struct PhaseExport {
     }
 
     // The RDF expression index a reference to a phase names (a synthetic
-    // expression its position).
+    // expression its position): a phase no record carries is named by its
+    // expression's own record.
     std::uint16_t indexOf(const PhaseRef& ref) const {
         if (ref.expression >= indexOfExpression.size()) {
             return ref.expression;
         }
-        return ref.phase == 0u ? indexOfExpression[ref.expression] : recordOf(ref.expression, ref.phase);
+        const std::uint16_t record = ref.phase == 0u ? kNoExpression : recordOf(ref.expression, ref.phase);
+        return record == kNoExpression ? indexOfExpression[ref.expression] : record;
     }
 
     // The RDF record carrying phase `p` of expression `g` (a synthetic
-    // expression its position).
+    // expression its position): kNoExpression for a later phase its own record
+    // alone states.
     std::uint16_t recordOf(std::uint16_t g, std::uint16_t p) const {
         if (g >= indexOfExpression.size()) {
             return g;
         }
         const std::uint16_t main = indexOfExpression[g];
-        return slotsOfExpression[g].size() > 1u ? static_cast<std::uint16_t>(main + 1u + p) : main;
+        if (spellsPhases[g] != 0u) {
+            return static_cast<std::uint16_t>(main + 1u + p);
+        }
+        return p == 0u ? main : kNoExpression;
     }
 
     // Every record past an expression's own one is a phase record, holding
@@ -1448,6 +1458,134 @@ struct PhaseExport {
     }
 };
 
+namespace {
+
+bool namedAs(n2io::Buffer<const char> name, const impl::String& expected) {
+    N2IO_IGNORE_USELESS_CAST_PUSH
+    const std::size_t length = static_cast<std::size_t>(name.length());
+    N2IO_IGNORE_USELESS_CAST_POP
+    return length == expected.size() && (length == 0u || std::memcmp(name.data(), expected.data(), length) == 0);
+}
+
+// Whether an expression of several phases is what the RDF import makes of a
+// record stating a phase count no phase record spells, so that its own
+// record alone restates it: phase 0 carries the expression's name, and every
+// later phase is named as its record would be, exported and driven by
+// nothing, and referenced only as an input of the phase at its own number of
+// an expression of several phases - where the import reads it back - the
+// last one so, as the import holds no phase nothing reads. A read the export
+// restates is one whose reader's phase 0 names the same expression at the
+// same input position: RDF's one function row names that expression.
+class OwnRecordShape {
+public:
+    OwnRecordShape(const dna3::Fragment& fragment, const PhaseExport& phaseExport, const pma::PolyAllocator<char>& alloc) :
+        fragment_{&fragment},
+        alloc_{alloc},
+        uses_{impl::makeHashed<impl::PidIndexMap>(alloc)} {
+        noteInputs(phaseExport);
+        const auto pd = fragment.psdDefinitions();
+        for (const auto& column :
+             {pd.complexExpressionPhaseIds(), pd.targetExpressionPhaseIds(), pd.correctiveExpressionPhaseIds()}) {
+            for (std::uint32_t d = 0; d < column.length(); ++d) {
+                note(column[d], kReadOtherwise);
+            }
+        }
+        const auto lists = fragment.partMembers().memberIds();
+        for (n2io::LengthType e = 0; e < lists.length(); ++e) {
+            const auto list = lists[e];
+            for (n2io::LengthType k = 0; k < list.length(); ++k) {
+                note(list[k], kReadOtherwise);
+            }
+        }
+    }
+
+    bool holds(std::uint32_t g, const pma::Vector<std::uint32_t>& slots) const {
+        const auto names = fragment_->expressions().names();
+        const auto phases = fragment_->expressionPhases();
+        if (g >= names.length()) {
+            return false;
+        }
+        const auto own = names[g];
+        N2IO_IGNORE_USELESS_CAST_PUSH
+        auto expected = impl::makeString(own.data(), static_cast<std::size_t>(own.length()), alloc_);
+        N2IO_IGNORE_USELESS_CAST_POP
+        const std::size_t ownLength = expected.size();
+        for (std::size_t p = 0; p < slots.size(); ++p) {
+            const std::uint32_t slot = slots[p];
+            if (slot >= phases.names().length() || slot >= phases.flags().length() ||
+                slot >= phases.drivingControlIds().length() || slot >= phases.ids().length()) {
+                return false;
+            }
+            if (p != 0u) {
+                expected.resize(ownLength);
+                expected.append(phaseRecordSuffix(static_cast<std::uint16_t>(p)).text);
+                if (!unspelled(phases.ids()[slot], p + 1u == slots.size()) ||
+                    (phases.flags()[slot] & dna3::objectFlags::Exported) != 0u ||
+                    !(phases.drivingControlIds()[slot] == n2io::PersistentId{})) {
+                    return false;
+                }
+            }
+            if (!namedAs(phases.names()[slot], expected)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    enum : std::uint32_t {
+        kReadAtItsNumber = 1u,
+        kReadOtherwise = 2u
+    };
+
+    void noteInputs(const PhaseExport& phaseExport) {
+        for (const auto& slots : phaseExport.slotsOfExpression) {
+            for (std::size_t r = 0; r < slots.size(); ++r) {
+                noteInputsOf(phaseExport, slots, r);
+            }
+        }
+    }
+
+    // The inputs of phase `r` of the expression listing `slots`.
+    void noteInputsOf(const PhaseExport& phaseExport, const pma::Vector<std::uint32_t>& slots, std::size_t r) {
+        const auto inputLists = fragment_->expressionPhases().inputPhaseIds();
+        const auto inputs = entryAt(inputLists, slots[r], n2io::Buffer<const n2io::PersistentId>{});
+        const auto first = entryAt(inputLists, slots[0], n2io::Buffer<const n2io::PersistentId>{});
+        for (std::uint32_t j = 0; j < inputs.length(); ++j) {
+            const auto it = phaseExport.refOfPhase.find(inputs[j]);
+            if (it == phaseExport.refOfPhase.end()) {
+                continue;
+            }
+            const PhaseRef read = phaseExport.refs[it->second];
+            const auto named = j < first.length() ? phaseExport.refOfPhase.find(first[j]) : phaseExport.refOfPhase.end();
+            const bool restated = slots.size() > 1u && read.phase == r && named != phaseExport.refOfPhase.end() &&
+                                  phaseExport.refs[named->second].expression == read.expression &&
+                                  phaseExport.refs[named->second].phase == 0u;
+            note(inputs[j], restated ? kReadAtItsNumber : kReadOtherwise);
+        }
+    }
+
+    // Keeps the use that restates the phase less.
+    void note(const n2io::PersistentId& phase, std::uint32_t use) {
+        const auto found = uses_.emplace(phase, use);
+        if (!found.second && found.first->second < use) {
+            found.first->second = use;
+        }
+    }
+
+    bool unspelled(const n2io::PersistentId& phase, bool last) const {
+        const auto it = uses_.find(phase);
+        const std::uint32_t use = it == uses_.end() ? 0u : it->second;
+        return use != kReadOtherwise && (!last || use == kReadAtItsNumber);
+    }
+
+    const dna3::Fragment* fragment_;
+    pma::PolyAllocator<char> alloc_;
+    impl::PidIndexMap uses_;
+};
+
+}  // namespace
+
 PhaseExport buildPhaseExport(const dna3::Fragment& fragment, Report& report, const pma::PolyAllocator<char>& alloc) {
     PhaseExport out{report, alloc};
     const auto numExprs = fragment.expressions().ids().length();
@@ -1508,10 +1646,13 @@ PhaseExport buildPhaseExport(const dna3::Fragment& fragment, Report& report, con
         }
     }
     out.indexOfExpression.resize(static_cast<std::size_t>(numExprs));
+    out.spellsPhases.resize(static_cast<std::size_t>(numExprs));
+    const OwnRecordShape ownRecord{fragment, out, alloc};
     for (std::uint32_t g = 0; g < numExprs; ++g) {
         out.indexOfExpression[g] = static_cast<std::uint16_t>(out.numRecords);
         const auto listed = out.slotsOfExpression[g].size();
-        out.numRecords += listed > 1u ? 1u + static_cast<std::uint32_t>(listed) : 1u;
+        out.spellsPhases[g] = listed > 1u && !ownRecord.holds(g, out.slotsOfExpression[g]) ? 1u : 0u;
+        out.numRecords += out.spellsPhases[g] != 0u ? 1u + static_cast<std::uint32_t>(listed) : 1u;
     }
     return out;
 }
@@ -1667,15 +1808,18 @@ void dna3ExpressionToRDF(const dna3::Fragment& fragment,
         return entryAt(splitMapIds, slot, n2io::Buffer<const n2io::PersistentId>{});
     };
 
-    // The phase an operand of phase 0's row names for phase `p`: a main's
-    // phase p, its last when it has fewer, a phase record its own.
+    // The phase an operand of phase 0's row names for phase `p`: a phase
+    // record its own, a main of one phase that phase, any other main its
+    // phase p.
     const auto derivedPhase = [&phaseExport](const PhaseRef& first, std::uint16_t p) {
         if (first.phase != 0u || first.expression >= phaseExport.slotsOfExpression.size()) {
             return first.phase;
         }
-        const auto listed = phaseExport.slotsOfExpression[first.expression].size();
-        const std::uint16_t last = listed == 0u ? std::uint16_t{0} : static_cast<std::uint16_t>(listed - 1u);
-        return p < last ? p : last;
+        return phaseExport.slotsOfExpression[first.expression].size() == 1u ? std::uint16_t{0} : p;
+    };
+    const auto holdsNoPhase = [&phaseExport](const PhaseRef& ref) {
+        return ref.expression < phaseExport.slotsOfExpression.size() &&
+               ref.phase >= phaseExport.slotsOfExpression[ref.expression].size();
     };
     // The function type the export writes for phase `slot`: NoOperation where
     // the phase holds none.
@@ -1705,11 +1849,19 @@ void dna3ExpressionToRDF(const dna3::Fragment& fragment,
         }
         for (std::uint32_t j = 0; j < ia.length(); ++j) {
             const auto ra = phaseExport.refOfPhase.find(ia[j]);
-            const auto rb = phaseExport.refOfPhase.find(ib[j]);
-            if (ra == phaseExport.refOfPhase.end() || rb == phaseExport.refOfPhase.end()) {
+            if (ra == phaseExport.refOfPhase.end()) {
                 return false;
             }
             const PhaseRef expected{phaseExport.refs[ra->second].expression, derivedPhase(phaseExport.refs[ra->second], p)};
+            const auto rb = phaseExport.refOfPhase.find(ib[j]);
+            if (rb == phaseExport.refOfPhase.end()) {
+                // The import reads a null input back where the operand
+                // holds no derived phase.
+                if (!(ib[j] == n2io::PersistentId{}) || !holdsNoPhase(expected)) {
+                    return false;
+                }
+                continue;
+            }
             const PhaseRef got = phaseExport.refs[rb->second];
             if (got.expression != expected.expression || got.phase != expected.phase) {
                 return false;
@@ -1906,14 +2058,15 @@ void dna3ExpressionToRDF(const dna3::Fragment& fragment,
             writer.setExpressionControlIndex(main, kNoControl);
         }
         writeFunctionRow(main, g, fn);
+        const bool spellsPhases = phaseExport.spellsPhases[g] != 0u;
         for (std::uint16_t p = 0; p < numPhases; ++p) {
             const std::uint32_t slot = slots[p];
             const std::uint16_t record = phaseExport.recordOf(g, p);
             auto recordName = name;
-            if (numPhases > 1u) {
-                char suffix[16];
-                std::snprintf(suffix, sizeof(suffix), "_ph%u", static_cast<unsigned>(p) + 1u);
-                recordName.append(suffix);
+            if (numPhases > 1u && (spellsPhases || p != 0u)) {
+                recordName.append(phaseRecordSuffix(p).text);
+            }
+            if (spellsPhases) {
                 writer.setExpressionName(record, recordName.c_str());
                 writer.setExpressionType(record, rdf::ExpressionType::Main);
                 writer.setExpressionPhaseCount(record, 1u);
@@ -1922,23 +2075,23 @@ void dna3ExpressionToRDF(const dna3::Fragment& fragment,
                 writer.setExpressionFunctionIndex(record, fi);
                 writer.setPhaseExpressionFunctionSourceExpressionIndex(fi, main);
                 writer.setPhaseExpressionFunctionSourceExpressionPhase(fi, p);
-                if (p != 0u && !derivesFromFirst(slots[0], slot, p, rdfType)) {
-                    char note[192];
-                    std::snprintf(note,
-                                  sizeof(note),
-                                  "expression %u phase %u: its function row is not the one RDF derives from phase 0's, "
-                                  "which alone RDF holds; dropped",
-                                  static_cast<unsigned>(g),
-                                  static_cast<unsigned>(p));
-                    addNote(report, Report::Code::ExpressionPhaseFunctionNotDerived, note);
-                }
+            }
+            if (p != 0u && !derivesFromFirst(slots[0], slot, p, rdfType)) {
+                char note[192];
+                std::snprintf(note,
+                              sizeof(note),
+                              "expression %u phase %u: its function row is not the one RDF derives from phase 0's, "
+                              "which alone RDF holds; dropped",
+                              static_cast<unsigned>(g),
+                              static_cast<unsigned>(p));
+                addNote(report, Report::Code::ExpressionPhaseFunctionNotDerived, note);
             }
             if (slot < phaseNames.length()) {
                 const auto nm = phaseNames[slot];
-                N2IO_IGNORE_USELESS_CAST_PUSH
-                const std::size_t length = static_cast<std::size_t>(nm.length());
-                N2IO_IGNORE_USELESS_CAST_POP
-                if (length != recordName.size() || (length != 0u && std::memcmp(nm.data(), recordName.data(), length) != 0)) {
+                if (!namedAs(nm, recordName)) {
+                    N2IO_IGNORE_USELESS_CAST_PUSH
+                    const std::size_t length = static_cast<std::size_t>(nm.length());
+                    N2IO_IGNORE_USELESS_CAST_POP
                     char note[256];
                     std::snprintf(note,
                                   sizeof(note),
@@ -1951,6 +2104,9 @@ void dna3ExpressionToRDF(const dna3::Fragment& fragment,
                                   recordName.c_str());
                     addNote(report, Report::Code::ExpressionPhaseNameNotRecordName, note);
                 }
+            }
+            if (record == kNoExpression) {
+                continue;
             }
             const bool exported = slot < flags.length() && (flags[slot] & dna3::objectFlags::Exported) != 0u;
             writer.setExpressionExportedToRig(record, exported);
@@ -2081,9 +2237,10 @@ bool dna3AnimatedMapToRDF(const dna3::Fragment& fragment,
         for (std::size_t r = begin; r < end; ++r) {
             indices.push_back(static_cast<std::uint16_t>(r));
         }
-        writer.setExpressionAnimatedMapIndices(phaseExport.recordOf(records[begin].expression, records[begin].phase),
-                                               indices.data(),
-                                               static_cast<std::uint16_t>(indices.size()));
+        // A driven phase has a record: OwnRecordShape.
+        const std::uint16_t record = phaseExport.recordOf(records[begin].expression, records[begin].phase);
+        assert(record != kNoExpression && "dna3AnimatedMapToRDF: an activation of a phase no record carries");
+        writer.setExpressionAnimatedMapIndices(record, indices.data(), static_cast<std::uint16_t>(indices.size()));
         begin = end;
     }
     if (!records.empty()) {
@@ -2266,14 +2423,18 @@ void dna3ExpressionRegionsToRDF(const dna3::Fragment& fragment,
                 addNote(report, Report::Code::ExpressionPhasePartsNotRDFRegions, note);
             }
             const auto& regions = regionsOfSlot[slot];
+            const std::uint16_t record = phaseExport.recordOf(g, p);
+            if (record == kNoExpression) {
+                // A phase a part lists has a record: OwnRecordShape.
+                assert(regions.empty() && "dna3ExpressionRegionsToRDF: a region of a phase no record carries");
+                continue;
+            }
             for (const std::uint16_t index : regions) {
                 if (std::find(mainRegions.begin(), mainRegions.end(), index) == mainRegions.end()) {
                     mainRegions.push_back(index);
                 }
             }
-            writer.setExpressionRegionIndices(phaseExport.recordOf(g, p),
-                                              regions.data(),
-                                              static_cast<std::uint16_t>(regions.size()));
+            writer.setExpressionRegionIndices(record, regions.data(), static_cast<std::uint16_t>(regions.size()));
         }
         if (numPhases > 1u && g < ownRecordRead.size() && ownRecordRead[g] != 0u) {
             writer.setExpressionRegionIndices(phaseExport.indexOfExpression[g],
@@ -2349,7 +2510,10 @@ void dna3ExpressionMeshDeformationToRDF(const dna3::Fragment& fragment,
                               static_cast<unsigned>(p));
                 addNote(report, Report::Code::ExpressionPhaseMeshDeformationsNotShared, note);
             }
-            write(phaseExport.recordOf(g, p), together);
+            const std::uint16_t record = phaseExport.recordOf(g, p);
+            if (record != kNoExpression) {
+                write(record, together);
+            }
         }
         if (numPhases > 1u) {
             write(phaseExport.indexOfExpression[g], together);

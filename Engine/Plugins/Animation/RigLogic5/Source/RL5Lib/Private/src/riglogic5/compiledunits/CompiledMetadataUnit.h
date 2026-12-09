@@ -86,7 +86,8 @@ struct CompiledSlotTable {
 
 static_assert(sizeof(CompiledSlotTable) == 12u && alignof(CompiledSlotTable) == 4u, "a CompiledSlotTable is laid as it is");
 
-// One object of another fragment the unit's slots lie in: its `length` slots of `space`.
+// One object of another fragment the unit's slots lie in: its `length` slots of `space`, a joint's in Transform the
+// configuration's stride.
 struct CompiledSlotObject {
     n2io::PersistentId object;
     AddressSpace space;
@@ -112,24 +113,43 @@ struct ValuesOf {
     static constexpr FloatingPointType kValueType = TValueType;
 };
 
+// What a build must have to restore a fragment's compiled units, each flag of the units it touches (combinable bits); a
+// new flag is a bit.
+enum class CompiledMetadataFlags : std::uint32_t {
+    None = 0,
+    // Every typed span of the fragment's compiled units (consecutive `ValuesOf` fields) is held by its HalfFloat field;
+    // clear: by its Float field. The one record of the storage type the units were made in; it touches the units that
+    // hold a typed span alone.
+    HalfFloats = 1 << 0,
+};
+
+constexpr CompiledMetadataFlags operator|(CompiledMetadataFlags a, CompiledMetadataFlags b) {
+    return static_cast<CompiledMetadataFlags>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+
+constexpr bool anyOf(CompiledMetadataFlags flags, CompiledMetadataFlags query) {
+    return (static_cast<std::uint32_t>(flags) & static_cast<std::uint32_t>(query)) != 0u;
+}
+
 // What a fragment's compiled units were made under: what the Metadata check holds against the build, the
 // Configuration and the fragment's source units. Derived: made from the fragment's other units, evicted at any time.
 // A compiled block depends on the facts this unit records and the Metadata check holds against the reading rig (the
-// storage type `floatingPointType` among them: another one refuses, and the units compile from source); a value a
-// kernel variant computes may also depend on the variant each `CompiledModule` records.
+// storage type `flags` states among them: another one than the reading rig's active one refuses the units that
+// hold a typed span, which compile from source); a value a kernel variant computes may also depend on the variant each
+// `CompiledModule` records.
 struct CompiledMetadataUnit
-    : n2io::UnitDef<units::compiledMetadata, n2io::rev(1, 0), n2io::rev(3, 0), n2io::Singleton, n2io::Derived> {
+    : n2io::UnitDef<units::compiledMetadata, n2io::rev(2, 0), n2io::rev(3, 0), n2io::Singleton, n2io::Derived> {
     static constexpr const char* unitLabel() {
         return "compiledMetadata";
     }
 
-    std::uint32_t buildToggles;  // the build toggles the units need (`impl::compiledBuildNeeds`)
+    // The compiled metadata's own flags (what this fragment's compiled units were compiled as), not N2IO's unit flags.
+    CompiledMetadataFlags flags;
     float translationPruningThreshold;
     float rotationPruningThreshold;
     float scalePruningThreshold;
-    FloatingPointType floatingPointType;  // the dumping rig's active storage type
     RotationType rotationType;
-    std::uint8_t padding[6];
+    std::uint8_t padding[7];
     // A plain scalar, no reference cell: an edit that stales it changes a source unit's hash.
     n2io::PersistentId guiMapping;
     n2io::Array<CompiledModule> modules;
@@ -340,20 +360,12 @@ struct Reflect<rl5::format::CompiledSlotObject> {
 
 template<>
 struct Reflect<rl5::format::CompiledMetadataUnit> {
-    struct BuildToggles : Field<rl5::format::CompiledMetadataUnit,
-                                decltype(rl5::format::CompiledMetadataUnit::buildToggles),
-                                &rl5::format::CompiledMetadataUnit::buildToggles> {
-        static const std::size_t kOffset = offsetof(rl5::format::CompiledMetadataUnit, buildToggles);
+    struct Flags : Field<rl5::format::CompiledMetadataUnit,
+                         decltype(rl5::format::CompiledMetadataUnit::flags),
+                         &rl5::format::CompiledMetadataUnit::flags> {
+        static const std::size_t kOffset = offsetof(rl5::format::CompiledMetadataUnit, flags);
         static constexpr const char* name() {
-            return "buildToggles";
-        }
-    };
-    struct FloatingPointType : Field<rl5::format::CompiledMetadataUnit,
-                                     decltype(rl5::format::CompiledMetadataUnit::floatingPointType),
-                                     &rl5::format::CompiledMetadataUnit::floatingPointType> {
-        static const std::size_t kOffset = offsetof(rl5::format::CompiledMetadataUnit, floatingPointType);
-        static constexpr const char* name() {
-            return "floatingPointType";
+            return "flags";
         }
     };
     struct RotationType : Field<rl5::format::CompiledMetadataUnit,
@@ -436,11 +448,10 @@ struct Reflect<rl5::format::CompiledMetadataUnit> {
             return "slotTables";
         }
     };
-    using Fields = reflect::FieldList<BuildToggles,
+    using Fields = reflect::FieldList<Flags,
                                       TranslationPruningThreshold,
                                       RotationPruningThreshold,
                                       ScalePruningThreshold,
-                                      FloatingPointType,
                                       RotationType,
                                       Padding,
                                       GuiMapping,

@@ -610,15 +610,14 @@ public:
     //
     // `filter` applies at manifest-parse time: rejected Units never get a
     // slot, and later `fetch` calls see the filtered manifest. It is asked
-    // before any Descriptor is held, so a filter answering by the LOD
-    // statement - a dna3::filters::LODFilter - refuses the load
-    // UnitNotResident, nothing installed, whether or not the fragment
-    // states sets: load unfiltered, fetch the Required units, then fetch
-    // or evict through it. The no-op
-    // default `completionMutex` holds only while `source` fires callbacks
-    // on the thread owning the fragment then; one firing on another thread
-    // needs a real lock, or its completions race the owner's fetch and
-    // evict.
+    // before any Descriptor is held, so an ask standing on no LOD statement
+    // refuses the load UnitNotResident, nothing installed, whether or not
+    // the fragment states sets: to keep by the statement, load unfiltered,
+    // fetch the Required units, then fetch or evict through the filter.
+    // The no-op default `completionMutex` holds only while `source` fires
+    // callbacks on the thread owning the fragment then; one firing on
+    // another thread needs a real lock, or its completions race the
+    // owner's fetch and evict.
     DNA3API Result load(const char* manifest,
                         std::size_t manifestSize,
                         n2io::RangedByteSource* source,

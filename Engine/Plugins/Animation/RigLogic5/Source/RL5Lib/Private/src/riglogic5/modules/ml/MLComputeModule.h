@@ -44,12 +44,11 @@ public:
                          LocalJacobian* out) const override;
 
     // Forms every member of `unit` the machine or the block's address decides: its lane widths, its kernels (the value
-    // type with them) and tiling, its views of its block, laid again from the block's base. Compile's last call,
-    // and the one a block moved or copied to `unit` takes. Past its Lengths it trusts the block to be a compile's of
-    // this module: the block records no value type, and what its records
-    // index (a chunk's operations, a scatter's groups, the spans against `bufferSize`, rotation groups beside a
-    // sequence without its scatter kernel) is no check of here. A block from anywhere else needs a walk of its
-    // bounds first.
+    // type with them) and tiling, its views of its block, laid again from the block's base. Compile's last call, and the
+    // one a block moved or copied to `unit` takes. Past its Lengths it trusts the block to be a compile's of this module:
+    // the block records no value type, and what its records index (a chunk's operations, a scatter's groups, the spans
+    // against `bufferSize`, rotation groups beside a sequence without its scatter kernel) is no check of here. A block
+    // from anywhere else needs a walk of its bounds first.
     Result makeView(MLComputeUnit* unit) const;
 
 private:

@@ -30,9 +30,7 @@ namespace format {
 // no data does. A host holds it beside bytes it can build again and builds
 // them again when it differs; no file DNA3 writes holds it and DNA3 compares
 // it nowhere. An attached extension's units are not in it: their value is
-// the fingerprint() of the extension's delta schema. A translation unit that
-// calls it sees dna3/EnumReflect.h: without it a described enum walks as an
-// opaque leaf and the value is another.
+// the fingerprint() of the extension's delta schema.
 using DNASchema = n2io::ImageSchema<n2io::sid4("DNA "),
                                     static_cast<n2io::VersionType>(FileVersion::latest),
                                     FragmentMetadataUnit,

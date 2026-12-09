@@ -4,6 +4,7 @@
 
 #include "dna3algo/Common.h"
 #include "dna3algo/PhaseChains.h"
+#include "dna3algo/PhaseGraph.h"
 #include "dna3algo/SlotLists.h"
 
 #include <dna3/Fragment.h>
@@ -20,28 +21,27 @@ namespace impl {
 
 N2IO_IGNORE_USELESS_CAST_PUSH
 
-// The layers of the complex phases of one fragment's PSD definitions,
-// settled on demand by a depth-first walk over the definitions below each:
-// a definition's layer is its complex phase's, so a complex phase is
-// settled once however many definitions name it, and a Split chain is
-// walked once.
+// The layers of the complex phases of one fragment's PSD triplets,
+// settled on demand by a depth-first walk over the triplets below each: a
+// triplet's layer is its complex phase's, so a complex phase is settled
+// once however many triplets name it, and a Split chain is walked once.
 class PSDLayerWalk {
 public:
     PSDLayerWalk(const dna3::Fragment& fragment, const pma::PolyAllocator<char>& alloc_);
 
-    const IdColumn& definitions() const {
-        return graph.definitions();
+    const PhaseGraph& phaseGraph() const {
+        return graph;
     }
 
-    // Settles the complex phase of `definition` and every complex phase
-    // below it; false when a definition the walk reaches names a complex
-    // phase the fragment does not key, or names none, or the walk returns
-    // to a complex phase on its path.
-    bool settle(n2io::LengthType definition);
+    // Settles the complex phase at slot `complex` and every complex phase
+    // below it; false for kInvalidSlot, and when a triplet the walk reaches
+    // names a complex phase the fragment does not key, or names none, or
+    // the walk returns to a complex phase on its path.
+    bool settle(n2io::LengthType complex);
 
-    // The layer of a definition `settle` returned true for.
-    std::uint32_t layerOf(n2io::LengthType definition) const {
-        return layers[static_cast<std::size_t>(graph.complexOf(definition))];
+    // The layer of a complex phase `settle` returned true for.
+    std::uint32_t layerOf(n2io::LengthType complex) const {
+        return layers[static_cast<std::size_t>(complex)];
     }
 
 private:
@@ -66,12 +66,11 @@ private:
     bool stackListedBelow(n2io::LengthType complex);
     void stackContainedBelow(n2io::LengthType complex);
     void stackBelow(n2io::LengthType belowComplex, n2io::LengthType complex);
-    n2io::LengthType definitionOfInput(n2io::PersistentId input);
+    TripletKey definitionOfInput(n2io::PersistentId input);
     void raise(n2io::LengthType complex, std::uint32_t belowLayer);
 
     PhaseGraph graph;
-    // The base inputs of each complex phase a definition holding an id
-    // names, and the complex phases holding each base input, by phase slot.
+    // The base inputs of each complex phase a triplet names, and the complex phases holding each base input, by phase slot.
     SlotLists baseInputs;
     SlotLists holders;
     // marks[s] == c: complex phase s already stacked below complex phase c.

@@ -398,18 +398,22 @@ PersistentId commonAncestor(const PidToPid& parentOf, PersistentId a, std::size_
 }
 
 // `joint`'s chain up to `stop`, exclusive - the whole chain, root
-// included, for a null `stop` - handed to `onJoint`; `joint`'s chain
-// reaches a root and `stop` is on it or null.
+// included, for a null `stop` - handed to `onJoint` until it returns false,
+// the walk's verdict; `joint`'s chain reaches a root and `stop` is on it or
+// null.
 template<class TOnJoint>
-void forEachChainJoint(const PidToPid& parentOf, PersistentId joint, PersistentId stop, TOnJoint&& onJoint) {
+bool forEachChainJoint(const PidToPid& parentOf, PersistentId joint, PersistentId stop, TOnJoint&& onJoint) {
     while (joint != stop) {
-        onJoint(joint);
+        if (!onJoint(joint)) {
+            return false;
+        }
         const auto parent = jointParentOf(parentOf, joint);
         if (parent == joint) {
-            return;
+            return true;
         }
         joint = parent;
     }
+    return true;
 }
 
 // The frame a constrained joint's reads compose into: its parent and the
@@ -420,20 +424,42 @@ struct ParentFrame {
 };
 
 // The joints a read of `joint` composes through into `frame`, handed to
-// `onJoint`, the read joint's side first; nothing when the read joint's
-// chain reaches no root.
+// `onJoint` until it returns false, the walk's verdict, the read joint's
+// side first; nothing when the read joint's chain reaches no root.
 template<class TOnJoint>
-void forEachPathJoint(const PidToPid& parentOf, PersistentId joint, const ParentFrame& frame, TOnJoint&& onJoint) {
+bool forEachPathJoint(const PidToPid& parentOf, PersistentId joint, const ParentFrame& frame, TOnJoint&& onJoint) {
     const auto jointDepth = chainDepth(parentOf, joint);
     if (jointDepth == kNoDepth) {
-        return;
+        return true;
     }
     const PersistentId ancestor =
         isNull(frame.joint) ? PersistentId{} : commonAncestor(parentOf, joint, jointDepth, frame.joint, frame.depth);
-    forEachChainJoint(parentOf, joint, ancestor, onJoint);
-    if (!isNull(frame.joint)) {
-        forEachChainJoint(parentOf, frame.joint, ancestor, onJoint);
+    if (!forEachChainJoint(parentOf, joint, ancestor, onJoint)) {
+        return false;
     }
+    return isNull(frame.joint) || forEachChainJoint(parentOf, frame.joint, ancestor, onJoint);
+}
+
+// One chunk's walk of its constraint paths: every joint a path composes
+// through is a step, an edge of the cycle walk's where `writers` is not
+// null, counted where `counted`, which stops the walk past
+// kMaxNumConstraintPathSteps.
+struct PathWalk {
+    const JointWriters* writers;
+    AdjacencyMap* edges;
+    bool counted;
+    std::uint64_t numSteps;
+};
+
+bool walkStep(PathWalk& walk, PersistentId constraint, PersistentId read) {
+    if (walk.writers != nullptr && !isNull(constraint)) {
+        addConstraintEdges(*walk.edges, *walk.writers, constraint, read);
+    }
+    if (!walk.counted) {
+        return true;
+    }
+    ++walk.numSteps;
+    return walk.numSteps <= kMaxNumConstraintPathSteps;
 }
 
 // False for a joint no table defines, one with a null parent cell and one
@@ -448,34 +474,36 @@ bool parentFrameOf(const PidToPid& parentOf, PersistentId joint, ParentFrame& fr
     return frame.depth != kNoDepth;
 }
 
-// Every entry of one table seeds the cycle walk, each target's path its
-// edges.
+// Every keyed entry of one table seeds the cycle walk where `walk` takes
+// edges, and every entry's targets' paths are walked; false once the walk
+// stops.
 template<class TView>
-void collectConstraintTargetEdges(pma::Vector<PersistentId>& seeds,
-                                  AdjacencyMap& edges,
-                                  const JointWriters& writers,
-                                  const PidToPid& parentOf,
-                                  const TView& view) {
+bool walkTargetPaths(pma::Vector<PersistentId>& seeds, PathWalk& walk, const PidToPid& parentOf, const TView& view) {
     const auto ids = view.ids();
     const auto constrained = view.constrainedJointIds();
     const auto targets = view.targetJointIds();
     const auto length = ids.length();
     for (LengthType s = 0; s < length; ++s) {
-        if (isNull(ids[s])) {
+        if (isNull(ids[s]) && !walk.counted) {
             continue;
         }
-        seeds.push_back(ids[s]);
+        if (!isNull(ids[s]) && walk.writers != nullptr) {
+            seeds.push_back(ids[s]);
+        }
         ParentFrame frame;
         if (!parentFrameOf(parentOf, idAt(constrained, s), frame)) {
             continue;
         }
-        const auto onJoint = [&](PersistentId read) { addConstraintEdges(edges, writers, ids[s], read); };
+        const auto onJoint = [&](PersistentId read) { return walkStep(walk, ids[s], read); };
         const auto row = impl::rowOf(targets, s);
         const auto numRows = row.length();
         for (LengthType k = 0; k < numRows; ++k) {
-            forEachPathJoint(parentOf, row[k], frame, onJoint);
+            if (!forEachPathJoint(parentOf, row[k], frame, onJoint)) {
+                return false;
+            }
         }
     }
+    return true;
 }
 
 void checkTransformConstraintConfigs(const Context& ctx,
@@ -601,26 +629,24 @@ void checkDirectionConstraints(const Context& ctx,
     });
 }
 
-// Every aim entry's edges to the translation writers of its own joint and
-// along its up object's path under the modes that read it; a mode outside
-// the enum reads nothing.
-void collectAimReadEdges(AdjacencyMap& edges,
-                         const JointWriters& writers,
-                         const PidToPid& parentOf,
-                         const dna3::DirectionConstraints<dna3::ReadOnly>& aims) {
+// Every keyed aim entry's edges to the translation writers of its own
+// joint where `walk` takes edges, and every aim entry's up object's path
+// under the modes that read it; a mode outside the enum reads nothing.
+void walkAimReads(PathWalk& walk, const PidToPid& parentOf, const dna3::DirectionConstraints<dna3::ReadOnly>& aims) {
     const auto ids = aims.ids();
     const auto constrained = aims.constrainedJointIds();
     const auto length = ids.length();
     for (LengthType s = 0; s < length; ++s) {
-        if (isNull(ids[s])) {
+        if (isNull(ids[s]) && !walk.counted) {
             continue;
         }
         const auto joint = idAt(constrained, s);
-        const auto written = writers.find(joint);
-        if (written != writers.end()) {
+        const bool edged = walk.writers != nullptr && !isNull(ids[s]);
+        const auto written = edged ? walk.writers->find(joint) : JointWriters::const_iterator{};
+        if (edged && written != walk.writers->end()) {
             for (const auto& writer : written->second) {
                 if (writer.constraint != ids[s] && (writer.slots & impl::familySlots(impl::kTranslationFamily)) != 0u) {
-                    addConstraintEdge(edges, ids[s], writer.constraint);
+                    addConstraintEdge(*walk.edges, ids[s], writer.constraint);
                 }
             }
         }
@@ -629,9 +655,10 @@ void collectAimReadEdges(AdjacencyMap& edges,
         if (!worldUpModeKnown(mode) || !readsUpObject(mode) || !parentFrameOf(parentOf, joint, frame)) {
             continue;
         }
-        forEachPathJoint(parentOf, idAt(aims.upObjectJointIds(), s), frame, [&](PersistentId read) {
-            addConstraintEdges(edges, writers, ids[s], read);
-        });
+        const auto onJoint = [&](PersistentId read) { return walkStep(walk, ids[s], read); };
+        if (!forEachPathJoint(parentOf, idAt(aims.upObjectJointIds(), s), frame, onJoint)) {
+            return;
+        }
     }
 }
 
@@ -746,13 +773,15 @@ void checkClaimsAgainstOtherWriters(Reporter& reporter, const Frame& frame, cons
 
 // Pass one checks every admitted entry's attributes list and claims every
 // entry's slots in walk order; pass two checks each admitted table's
-// configuration cells and records every read edge against the claims;
-// pass three the twist, swing, scatter and delta block writers against
-// them; the edges, collected once some entry claims a slot (no writer, no
-// edge), close with the cycle walk. The claims and the edges span the set
-// whatever the scope: the codes they feed are Whole-extent.
+// configuration cells and walks each chunk's paths once, its steps the
+// read edges against the claims and, Shapes selected, against the
+// ceiling; pass three the twist, swing, scatter and delta block writers
+// against them; the edges, collected once some entry claims a slot (no
+// writer, no edge), close with the cycle walk. The claims and the edges
+// span the set whatever the scope: the codes they feed are Whole-extent.
 void checkConstraints(const Context& ctx, Reporter& reporter) {
     const bool values = ctx.config.selects(IssueType::Values);
+    const bool shapes = ctx.config.selects(IssueType::Shapes);
     const bool references = ctx.config.selects(IssueType::References);
     const bool graphs = ctx.config.selects(IssueType::Graphs);
     const bool writersChecked = ctx.config.selects(IssueType::Writers);
@@ -800,11 +829,20 @@ void checkConstraints(const Context& ctx, Reporter& reporter) {
             if ((values || references) && unitAdmitted(ctx, frame, kDirectionConstraints.type, chunk)) {
                 checkDirectionConstraints(ctx, reporter, chunk, aims, values, references);
             }
-            if (graphs && !claims.empty()) {
+            const bool held = entries.ids().length() != 0u || aims.ids().length() != 0u;
+            const bool edged = graphs && !claims.empty();
+            PathWalk walk{edged ? &writers : nullptr, &edges, shapes && held && activeAnywhere(frame, chunk), 0u};
+            if (held && (edged || walk.counted)) {
                 const PidToPid& parentOf = ctx.jointParents();
-                collectConstraintTargetEdges(seeds, edges, writers, parentOf, entries);
-                collectConstraintTargetEdges(seeds, edges, writers, parentOf, aims);
-                collectAimReadEdges(edges, writers, parentOf, aims);
+                if (walkTargetPaths(seeds, walk, parentOf, entries) && walkTargetPaths(seeds, walk, parentOf, aims)) {
+                    walkAimReads(walk, parentOf, aims);
+                }
+            }
+            if (walk.numSteps > kMaxNumConstraintPathSteps) {
+                Issue issue = makeIssue(IssueCode::NumConstraintPathSteps, chunk, "targetJointIds");
+                issue.subIndex = walk.numSteps;
+                issue.measure = static_cast<float>(kMaxNumConstraintPathSteps);
+                reporter.report(issue);
             }
         }
     }

@@ -12,7 +12,10 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"UnrealEd",
+					"EditorSubsystem",
+					"AsyncFunctionResult",
 					"DNA3Module",
+					"RL5Module",
 					"DNA3Lib"
 				}
 			);
@@ -27,15 +30,20 @@ namespace UnrealBuildTool.Rules
 					"DetailCustomizations",
 					"EditorWidgets",
 					"DeveloperSettings",
-					"RL5Module",
 					"AssetRegistry",
+					"AssetTools",
+					"ContentBrowserData",
+					"SharedSettingsWidgets",
 					"Slate",
 					"SlateCore",
 					"MainFrame",
 					"RigLogicLib",
+					"RL5Lib",
 					"InputCore"
 				}
 			);
+
+			PrivateIncludePathModuleNames.Add("TargetPlatform");
 		}
 	}
 }

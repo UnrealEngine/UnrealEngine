@@ -203,8 +203,13 @@ inline WalkStop ownerAnchorEventsOf(const Image* image,
         const AbsOffType column = ownerAbs + static_cast<AbsOffType>(ref.offset);
         N2IO_IGNORE_USELESS_CAST_POP
         const PathComponent member{parent, ref.field, 0u, PathComponentType::Member};
+        const std::uint64_t captured = ownersOf.capture();
         if (!sink.onOwnerAnchor(ownerAnchorMetadataOf(ref, unit, id, &member), ownersOf(column))) {
             return WalkStop::Sink;
+        }
+        const WalkStop stop = ownersOf.stopPast(captured, ownerAbs, sizeof(TOwner));
+        if (stop != WalkStop::None) {
+            return stop;
         }
     }
     return WalkStop::None;
@@ -234,9 +239,9 @@ inline bool rowAligned(const Image* image, AbsOffType ownerAbs, AbsOffType colum
 }
 
 // One `event(entry path, inner list offset)` per inner list of the ragged
-// `column` of the owner at `ownerAbs`, on the edit capability; Sink where an
-// event stops, Diverged, ahead of the first, where the rows are not
-// aligned.
+// `column` of the owner at `ownerAbs`, on the edit capability; the stop an
+// event returns where one stops, Diverged, ahead of the first, where the
+// rows are not aligned.
 template<class TOwner, class TEvent>
 inline WalkStop raggedColumnEvents(const Image* image,
                                    AbsOffType ownerAbs,
@@ -256,8 +261,9 @@ inline WalkStop raggedColumnEvents(const Image* image,
             column + static_cast<AbsOffType>(outer->offset()) + static_cast<AbsOffType>(e) * sizeof(Array<PersistentId>);
         N2IO_IGNORE_USELESS_CAST_POP
         const PathComponent entry{&member, nullptr, e, PathComponentType::Index};
-        if (!event(entry, innerAbs)) {
-            return WalkStop::Sink;
+        const WalkStop stop = event(entry, innerAbs);
+        if (stop != WalkStop::None) {
+            return stop;
         }
     }
     return WalkStop::None;
@@ -276,7 +282,11 @@ inline WalkStop keyedAnchorColumnEvents(const Image* image,
                                         TOwnersFn ownersOf,
                                         std::true_type /*edit*/) {
     const auto anchor = [&](const PathComponent& entry, AbsOffType innerAbs) {
-        return sink.onOwnerAnchor(ownerAnchorMetadataOf(ref, unit, id, &entry), ownersOf(innerAbs));
+        const std::uint64_t captured = ownersOf.capture();
+        if (!sink.onOwnerAnchor(ownerAnchorMetadataOf(ref, unit, id, &entry), ownersOf(innerAbs))) {
+            return WalkStop::Sink;
+        }
+        return ownersOf.stopPast(captured, column, sizeof(Array<Array<PersistentId>>));
     };
     return raggedColumnEvents<TOwner>(image, ownerAbs, column, member, anchor);
 }
@@ -352,13 +362,22 @@ inline WalkStop erasedEntryEventsOf(const Image* image,
         const AbsOffType column = ownerAbs + static_cast<AbsOffType>(ref.offset);
         N2IO_IGNORE_USELESS_CAST_POP
         if (ref.flat) {
+            const std::uint64_t captured = ownersOf.capture();
             if (!sink.onErasedWithTarget(ownerAnchorMetadataOf(ref, unit, id, &member), ownersOf(column))) {
                 return WalkStop::Sink;
+            }
+            const WalkStop stop = ownersOf.stopPast(captured, ownerAbs, sizeof(TOwner));
+            if (stop != WalkStop::None) {
+                return stop;
             }
             continue;
         }
         const auto erased = [&](const PathComponent& entry, AbsOffType innerAbs) {
-            return sink.onErasedWithTarget(ownerAnchorMetadataOf(ref, unit, id, &entry), ownersOf(innerAbs));
+            const std::uint64_t captured = ownersOf.capture();
+            if (!sink.onErasedWithTarget(ownerAnchorMetadataOf(ref, unit, id, &entry), ownersOf(innerAbs))) {
+                return WalkStop::Sink;
+            }
+            return ownersOf.stopPast(captured, column, sizeof(Array<Array<PersistentId>>));
         };
         const WalkStop stop = raggedColumnEvents<TOwner>(image, ownerAbs, column, member, erased);
         if (stop != WalkStop::None) {
@@ -396,8 +415,13 @@ inline WalkStop erasedRecordEventsOf(UnitType unit,
             continue;
         }
         RecordCells records = ownersOf.records(arrayAbs, sizeof(TRecord), ref.offset);
+        const std::uint64_t captured = ownersOf.capture();
         if (!sink.onErasedWithTargetRecords(ownerAnchorMetadataOf(ref, unit, id, parent), &records)) {
             return WalkStop::Sink;
+        }
+        const WalkStop stop = ownersOf.stopPast(captured, arrayAbs, sizeof(Array<TRecord>));
+        if (stop != WalkStop::None) {
+            return stop;
         }
     }
     return WalkStop::None;
@@ -896,6 +920,14 @@ struct ConstOwners {
     Buffer<const PersistentId> operator()(AbsOffType offset) const {
         return n2io::impl::handleThroughCell<Buffer<const PersistentId>>(unit, image, offset);
     }
+
+    std::uint64_t capture() const {
+        return 0u;
+    }
+
+    WalkStop stopPast(std::uint64_t, AbsOffType, SizeType) const {
+        return WalkStop::None;
+    }
 };
 
 struct MutableOwners {
@@ -910,7 +942,66 @@ struct MutableOwners {
     RecordCells records(AbsOffType arrayOffset, std::size_t stride, std::size_t cellOffset) const {
         return RecordCells{image, arrayOffset, stride, cellOffset};
     }
+
+    std::uint64_t capture() const {
+        return n2io::impl::captureUnitGeneration(unit);
+    }
+
+    // Diverged past a visit that moved the `extent` bytes at `held` - the
+    // innermost header or owner the walk reads past the event; every outer
+    // one lies ahead of it and a move of one moves it too.
+    WalkStop stopPast(std::uint64_t captured, AbsOffType held, SizeType extent) const {
+        return unit == nullptr || unit->generation == captured ? WalkStop::None
+                                                               : stopPastAdvance(*unit, captured, held, held + extent);
+    }
+
+    N2IO_NO_INLINE static WalkStop stopPastAdvance(const UnitGeneration& cell,
+                                                   std::uint64_t captured,
+                                                   AbsOffType from,
+                                                   AbsOffType to) {
+        return n2io::impl::outsideAdvances(cell, captured, from, to) ? WalkStop::None : WalkStop::Diverged;
+    }
 };
+
+// Where the Ready unit of TUnit keyed `id` stands in the live table, past a
+// visit: its start and the cell of its slot, or `standing` false where it
+// is gone. A backing that reloads answers gone: it moves no resident unit,
+// so a whole advance of the unit's cell there is its eviction or a re-init.
+struct StandingUnit {
+    bool standing;
+    AbsOffType start;
+    const UnitGeneration* cell;
+};
+
+template<class TUnit>
+N2IO_NO_INLINE StandingUnit standingUnit(const ResidentImage* image, UnitId id) {
+    const StandingUnit gone{false, 0u, nullptr};
+    if (n2io::impl::lockedBackingOf(image) != nullptr || !n2io::validation::hasValidIndexLength(image)) {
+        return gone;
+    }
+    const auto* table = viewAs<const IndexTable>(image->get(sizeOf<ImageHeader>()));
+    const UnitKey key{TUnit::type(), TUnit::version(), id};
+    const n2io::impl::SlotSpan span =
+        n2io::impl::slotsOfKeyRange(*table, image->assetId(), image->fragmentId(), UnitKeyRange{key, key});
+    if (span.from == span.to || table->indices[span.from].status() != UnitStatus::Ready) {
+        return gone;
+    }
+    return StandingUnit{true,
+                        table->indices[span.from].offset(image->get(0)),
+                        n2io::impl::unitGenerationCellAt(image, span.from)};
+}
+
+// A Diverged unit walk whose visits advanced the unit's cell past
+// `entered` and left no unit standing ends the unit's walk alone: the visit
+// evicted it. A diverged table, or a move of what the walk held of a unit
+// left standing, stops the walk.
+template<class TUnit>
+inline WalkStop unitStopPast(const MutableOwners& owners, UnitId id, std::uint64_t entered, WalkStop stop) {
+    if (stop != WalkStop::Diverged || owners.unit == nullptr || owners.unit->generation == entered) {
+        return stop;
+    }
+    return standingUnit<TUnit>(owners.image, id).standing ? stop : WalkStop::None;
+}
 
 // One resident unit's READ table events: keyed units fire onKeyTable (the
 // bulk identity surface) then their owner-anchor discovery (the alignment
@@ -971,11 +1062,18 @@ inline WalkStop tableUnitEvents(ResidentImage* image,
                                                   std::integral_constant<bool, ColumnsOf<TUnit>::kHasDisplayName>()))) {
         return WalkStop::Sink;
     }
-    // A visit that moved the unit's slot, its start standing, advanced the
-    // cell of the slot it left: the cell is looked up again then.
-    const UnitGeneration* const owners =
-        unit != nullptr && unit->generation == seen ? unit : n2io::impl::captureUnitGenerationCell(image, unitOffset);
-    return ownerAnchorEvents<TUnit>(image, id, unitOffset, sink, MutableOwners{image, owners});
+    // Past a key visit that re-based the unit, moved its slot or evicted it,
+    // no anchor event has been delivered: the unit is looked up again by key.
+    StandingUnit at{true, unitOffset, unit};
+    if (MutableOwners{image, unit}.stopPast(seen, unitOffset, sizeof(TUnit)) != WalkStop::None) {
+        at = standingUnit<TUnit>(image, id);
+        if (!at.standing) {
+            return WalkStop::None;
+        }
+    }
+    const MutableOwners owners{image, at.cell};
+    const std::uint64_t entered = n2io::impl::captureUnitGeneration(owners.unit);
+    return unitStopPast<TUnit>(owners, id, entered, ownerAnchorEvents<TUnit>(image, id, at.start, sink, owners));
 }
 
 template<class TUnit>
@@ -984,11 +1082,9 @@ inline WalkStop tableUnitEvents(ResidentImage* image,
                                 AbsOffType unitOffset,
                                 TableEditor& sink,
                                 std::false_type /*keyless*/) {
-    return ownerAnchorEvents<TUnit>(image,
-                                    id,
-                                    unitOffset,
-                                    sink,
-                                    MutableOwners{image, n2io::impl::captureUnitGenerationCell(image, unitOffset)});
+    const MutableOwners owners{image, n2io::impl::captureUnitGenerationCell(image, unitOffset)};
+    const std::uint64_t entered = n2io::impl::captureUnitGeneration(owners.unit);
+    return unitStopPast<TUnit>(owners, id, entered, ownerAnchorEvents<TUnit>(image, id, unitOffset, sink, owners));
 }
 
 // forUnit callback of the table read: `result` is the walk of the unit

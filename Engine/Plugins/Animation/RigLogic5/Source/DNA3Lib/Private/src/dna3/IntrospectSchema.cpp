@@ -9,8 +9,13 @@
 #include "dna3/Schema.h"
 #include "dna3/SchemaTypeList.h"
 
+#include <n2io/Image.h>
+#include <n2io/Manifest.h>
 #include <n2io/Schema.h>
 #include <n2io/SchemaFingerprint.h>
+#include <n2io/TypeDefs.h>
+
+#include <arrayview/ArrayView.h>
 
 #include <cassert>
 #include <cstddef>
@@ -32,8 +37,85 @@ Result introspect(n2io::SchemaVisitor* sink) {
     return impl::introspect<format::DNASchema>(*sink);
 }
 
-n2io::HashType schemaFingerprint() {
-    return format::DNASchema::fingerprint();
+namespace {
+
+const n2io::IndexTable* indexTableOf(const Fragment& f) {
+    return n2io::indexTableOf(static_cast<const n2io::Image*>(ext::image(&f)));
+}
+
+// Whether the fragment's own index entries hold a unit of (type, version).
+bool holdsPair(const Fragment& f, n2io::UnitType type, n2io::VersionType version) {
+    const n2io::IndexTable* indexTable = indexTableOf(f);
+    if (indexTable == nullptr) {
+        return false;
+    }
+    const n2io::AssetId assetId = f.assetId();
+    const n2io::FragmentId fragmentId = f.fragmentId();
+    const n2io::LengthType slot = indexTable->position(type, version, 0u, assetId, fragmentId);
+    if (slot == indexTable->indices.length()) {
+        return false;
+    }
+    const n2io::Index& idx = indexTable->indices.data()[slot];
+    return idx.type == type && idx.version == version && idx.assetId == assetId && idx.fragmentId == fragmentId;
+}
+
+bool heldByAny(av::ConstArrayView<const Fragment* const> fragments, n2io::UnitType type, n2io::VersionType version) {
+    for (const Fragment* fragment : fragments) {
+        if (holdsPair(*fragment, type, version)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Each (type, version) pair of `f`'s own index entries that no fragment of
+// `earlier` holds, walked once into `sink`. The table sorts by type, then
+// version, so the partition's entries of one pair lie together.
+void walkHeldPairs(const Fragment& f, av::ConstArrayView<const Fragment* const> earlier, n2io::SchemaVisitor& sink) {
+    const n2io::IndexTable* indexTable = indexTableOf(f);
+    if (indexTable == nullptr) {
+        return;
+    }
+    const n2io::AssetId assetId = f.assetId();
+    const n2io::FragmentId fragmentId = f.fragmentId();
+    const n2io::Index* previous = nullptr;
+    const n2io::LengthType numEntries = indexTable->indices.length();
+    for (n2io::LengthType slot = 0u; slot < numEntries; ++slot) {
+        const n2io::Index& idx = indexTable->indices.data()[slot];
+        if (idx.assetId != assetId || idx.fragmentId != fragmentId) {
+            continue;
+        }
+        const bool nextPair = previous == nullptr || idx.type != previous->type || idx.version != previous->version;
+        previous = &idx;
+        if (nextPair && !heldByAny(earlier, idx.type, idx.version)) {
+            // UnknownUnit for a pair the base schema does not declare, whose
+            // walk fires no event.
+            static_cast<void>(impl::introspect<format::DNASchema>(idx.type, idx.version, sink));
+        }
+    }
+}
+
+}  // namespace
+
+n2io::HashType fingerprint(n2io::walk::FingerprintScope scope) {
+    n2io::walk::SchemaFingerprint sink{scope};
+    static_cast<void>(impl::introspect<format::DNASchema>(sink));
+    return sink.value();
+}
+
+n2io::HashType fingerprint(n2io::walk::FingerprintScope scope, const Fragment& fragment) {
+    n2io::walk::SchemaFingerprint sink{scope};
+    walkHeldPairs(fragment, av::ConstArrayView<const Fragment* const>{}, sink);
+    return sink.value();
+}
+
+n2io::HashType fingerprint(n2io::walk::FingerprintScope scope, const DNA& dna) {
+    n2io::walk::SchemaFingerprint sink{scope};
+    const auto fragments = dna.fragments();
+    for (std::size_t i = 0u; i < fragments.size(); ++i) {
+        walkHeldPairs(*fragments[i], av::ConstArrayView<const Fragment* const>{fragments.data(), i}, sink);
+    }
+    return sink.value();
 }
 
 namespace impl {

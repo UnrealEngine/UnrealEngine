@@ -42,7 +42,9 @@ public:
 #if WITH_EDITOR
 	// The cook's dump: the whole Image loaded Mutable, its rig's compiled units under Configuration written into each
 	// fragment, then saved Canonical into Bytes; Message names the instruction set run where the machine lacks
-	// Configuration's. Refused: Message names the step and its status. Game thread; MemRes holds every step's memory.
+	// Configuration's. ImageRefused where a unit's interior, the compiled units' by their declarations, fails the unit
+	// layout gate, ahead of the create; Refused: Message names the step and its status. Game thread; MemRes holds every
+	// step's memory.
 	static RL5MODULE_API FDNA3CookedImage DumpCompiledUnits(TConstArrayView<uint8> Image, const FRL5Configuration& Configuration, pma::MemoryResource* MemRes);
 #endif
 

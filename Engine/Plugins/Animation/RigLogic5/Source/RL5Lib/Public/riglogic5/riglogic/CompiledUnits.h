@@ -30,17 +30,18 @@ public:
     // Null `base`: null.
     RL5API_MEMBER static CompiledUnits* create(Fragment* base, MemoryResource* memRes = nullptr);
     RL5API_MEMBER static void destroy(const CompiledUnits* instance);
-    // Metadata: of each fragment whose compiled-metadata unit is Ready, that unit against this build (Build: a build
-    // toggle its units need that this build lacks, half floats where the dumping rig held its values as halves; each
+    // Metadata: of each fragment whose compiled-metadata unit is Ready, that unit against this build (Build: a flag of
+    // its `flags` this build does not know; each
     // module the unit lists and `modules` registers under its compiled unit type at its compiledFormat; a listed module
     // `modules` does not register is passed over, its units never restored, and nothing reports it: the compiled units of
     // one module depend on no other's, and a rig of fewer modules than the dump's restores the units of the ones it
     // registers; a registered module listed at a block layout other than the one its `ModuleMetadata::blockLayout` states
-    // here is no finding), at most as many modules
+    // here is no finding, nor its storage type: a registered module whose compiled unit holds typed values in another
+    // storage type than the rig's active one has its units alone left to source), at most as many modules
     // as the schema declares compiled unit types, each listed module once and each unitless id of a listed module, inside
     // the fragment's unit id span, in key order, with no unit of its type in the manifest and its type listed at no more
-    // than one unit version (else Damaged), `config` (null: defaults; Configuration: its active floating point type, its
-    // rotation type, pruning thresholds and GUI mapping), and the source units both ways (Source: the schema DependsOn
+    // than one unit version (else Damaged), `config` (null: defaults; Configuration: its rotation type, pruning thresholds
+    // and GUI mapping), and the source units both ways (Source: the schema DependsOn
     // closure of each listed module `modules` registers not empty, else no edit would stale its unit; the list in key
     // order, each one in the manifest at its hash and not Dirty, and every unit of the fragment of a type the registered
     // modules' compiled unit types' schema DependsOn closures hold listed, a recorded one of a type no such closure holds
@@ -48,9 +49,10 @@ public:
     // unit by offset under its own bounds; fetches nothing; a unit at another unit version, or a padding member not zero, is
     // Damaged. Ok: `data` = units accepted. Content: Metadata, then each compiled unit Ready in `dna` of a registered module, of
     // a fragment whose compiled-metadata unit is Ready (a fragment with none is not compared, nor a module whose instruction set
-    // the unit records otherwise than this rig runs it, or whose block layout it records otherwise than the module's own: a
-    // unit compiled for another instruction set or block layout is well formed, and this rig cannot compile it again to
-    // compare; the floating point model is not compared, as no compile reads it), compared
+    // the unit records otherwise than this rig runs it, whose block layout it records otherwise than the module's own, or
+    // whose compiled unit holds typed values the unit's flags state in another storage type than the rig's active one: a
+    // unit compiled for another instruction set, block layout or storage type is well formed, and this rig cannot compile
+    // it again to compare; the floating point model is not compared, as no compile reads it), compared
     // byte for byte with the one a dump of the rig `RigLogic::create` makes of `dna` under `config` writes (a dump it refuses
     // is a finding of Content); its precondition is `create`'s; opt-in; a unit that dump writes at an id the image lists
     // unitless is a finding. Ok: `data` = the compiled units of a registered module left uncompared (what was not checked,
@@ -87,8 +89,9 @@ public:
 // inclusive, of the units `inner` keeps (null: every unit; it outlives this one), every fragment of `dna` on the rig's
 // LOD axis. Read once, here: each fragment's compiled-metadata unit, and where it is Ready the Metadata check of
 // `CompiledUnits::validate`, Compiled where that unit is listed and not Ready; where it is Ready, a fragment's verdict
-// holds for every module of it but one the unit does not list at its compiled format or lists at a block layout the
-// rig's does not walk, which stands in for no id and keeps none of its compiled units. A unit of a type the DependsOn closure of
+// holds for every module of it but one the unit does not list at its compiled format, lists at a block layout the
+// rig's does not walk, or whose compiled unit holds typed values the unit's flags state in another storage type than the
+// rig's active one, which stands in for no id and keeps none of its compiled units. A unit of a type the DependsOn closure of
 // a registered module's compiled unit type holds, neither a keyed table (a type the schema declares keyed, its units assigning an
 // object type's ids: kept whoever's closure names it, as a restoring create reads no source unit but the ids of the tables the
 // rig assigns slots from, and a compile from source behind a refused restore reads the others, as GUIToRaw's mapping-set check

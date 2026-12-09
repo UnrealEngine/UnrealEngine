@@ -82,6 +82,10 @@ public:
     // Runtime bits and the declared bits (kDeclaredFlagsMask) are not
     // replaced: `bits`' are ignored and the entry's own kept - library state
     // and the declaration's, not author-settable.
+    // Marks no unit - an entry's flags are none of its unit's bytes. A call
+    // that changes a bit refreshes the manifest hash over the whole table, as
+    // evict does, so the live manifest is coherent after it whatever it was
+    // before; a call that changes no bit writes nothing.
     bool setFlags(FlagsType bits) {
         assert(image != nullptr && "n2io::Unit::setFlags on an invalid Unit");
         if (readOnlyHandle) {
@@ -94,12 +98,16 @@ public:
         if ((image->traits() & traits::Mutable) == 0u) {
             return false;
         }
-        auto* table = indexTableOf(image);
+        Index& entry = indexTableOf(image)->indices[slotIndex];
         // The entry's current runtime and declared bits survive the
         // rewrite: wholesale replacement would wipe a pending Dirty mark and
         // hide stale-hash state from `clean`, or override the declaration.
-        const FlagsType preserved = table->indices[slotIndex].flags & (kRuntimeFlagsMask | kDeclaredFlagsMask);
-        table->indices[slotIndex].flags = (bits & kPersistentMask & ~kDeclaredFlagsMask) | preserved;
+        const FlagsType preserved = entry.flags & (kRuntimeFlagsMask | kDeclaredFlagsMask);
+        const FlagsType stated = (bits & kPersistentMask & ~kDeclaredFlagsMask) | preserved;
+        if (stated != entry.flags) {
+            entry.flags = stated;
+            impl::refreshManifestHash(image);
+        }
         return true;
     }
 

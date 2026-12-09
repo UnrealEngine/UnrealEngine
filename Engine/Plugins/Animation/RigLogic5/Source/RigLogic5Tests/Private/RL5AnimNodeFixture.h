@@ -314,10 +314,6 @@ namespace UE::RL5Module::Tests
 			const rl5::RigInstance& Outputs = *Instance;
 			const rl5::ConstArrayView<float> Delta = Outputs.values(rl5::AddressSpace::Transform);
 			const uint32 LaneStride = Outputs.laneStride();
-			static constexpr rl5::JointAttribute Attributes[10] = {
-				rl5::JointAttribute::TranslationX, rl5::JointAttribute::TranslationY, rl5::JointAttribute::TranslationZ,
-				rl5::JointAttribute::QuaternionX, rl5::JointAttribute::QuaternionY, rl5::JointAttribute::QuaternionZ, rl5::JointAttribute::QuaternionW,
-				rl5::JointAttribute::ScaleX, rl5::JointAttribute::ScaleY, rl5::JointAttribute::ScaleZ};
 			const auto ValueOf = [&](rl5::AddressSpace AddressSpace, n2io::PersistentId Id, float& OutValue)
 			{
 				if (!Library.bind(Binding.get(), AddressSpace, rl5::ConstArrayView<n2io::PersistentId>(&Id, 1)) || Binding->slots().size() != 1)
@@ -338,7 +334,7 @@ namespace UE::RL5Module::Tests
 				{
 					const n2io::PersistentId Id = Rigs[Index].JointIds[Joint];
 					const n2io::PersistentId Ids[10] = {Id, Id, Id, Id, Id, Id, Id, Id, Id, Id};
-					if (!Library.bind(Binding.get(), rl5::AddressSpace::Transform, rl5::ConstArrayView<n2io::PersistentId>(Ids, 10), rl5::ConstArrayView<rl5::JointAttribute>(Attributes, 10)))
+					if (!Library.bind(Binding.get(), rl5::AddressSpace::Transform, rl5::ConstArrayView<n2io::PersistentId>(Ids, 10), rl5::ConstArrayView<rl5::JointAttribute>(UE::RL5Module::JointAttributes, FRL5JointMapping::NumAttributes)))
 					{
 						Test.AddError(TEXT("a joint of the authored rig does not bind"));
 						return false;

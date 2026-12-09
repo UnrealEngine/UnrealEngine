@@ -9,7 +9,6 @@
     #error "<dna3/CompareImpl.h> is for extension AUTHORS only. Link the DNA3::extension_api CMake target to opt in."
 #endif
 
-// EnumReflect.h is load-bearing: the walks detect described enums by SFINAE.
 #include "dna3/Backing.h"
 #include "dna3/Compare.h"
 #include "dna3/DNA.h"

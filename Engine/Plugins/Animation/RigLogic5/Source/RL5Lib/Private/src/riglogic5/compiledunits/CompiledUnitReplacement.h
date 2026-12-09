@@ -15,11 +15,12 @@ namespace impl {
 
 // One dump's replacement of a fragment's compiled set, all or nothing. `begin` refuses, writing nothing, unless every
 // unit the dump writes is one the writers write: one held Ready at its declaration's unit version, no shorter than its
-// head, its arrays inside its bytes and declared by an extension attached to the fragment, or one not held of a type the compiled
-// units' schema declares at the fragment's file version; it then takes n2io's checkpoint of the image and inserts the others
-// as one list. `revert` after a refusal restores the checkpoint: the image holds, byte for byte, what it held before
-// `begin`. `end` after the last write evicts every compiled unit the fragment holds that the dump did not write. One a
-// dump, on its thread.
+// head, its arrays inside its bytes and declared by an extension attached to the fragment, or one not held, or held at another
+// unit version than its declaration's, of a type the compiled units' schema declares at the fragment's file version; it takes
+// n2io's checkpoint of the image, evicts each one held at another unit version unread, and inserts the others as one list; a
+// refusal past the checkpoint restores it. `revert` after a refusal restores the checkpoint: the image holds, byte for byte, what
+// it held before `begin`. `end` after the last write evicts every compiled unit the fragment holds that the dump did not write.
+// One a dump, on its thread.
 class CompiledUnitReplacement {
 public:
     CompiledUnitReplacement(Fragment* fragment, MemoryResource* memRes);

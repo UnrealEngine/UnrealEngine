@@ -85,8 +85,8 @@ namespace UE::DNA3Editor::ReferringFragmentTests
 		FString Text;
 		for (const FDNA3IssueStats& Stats : IssueStats)
 		{
-			Text += FString::Printf(TEXT("%s%s %s x%d"), Text.IsEmpty() ? TEXT("") : TEXT(", "), Stats.Severity == dna3algo::Severity::Error ? TEXT("Error") : TEXT("Warning"),
-				UTF8_TO_TCHAR(dna3algo::issueCodeName(Stats.Code)), Stats.NumIssues);
+			Text += FString::Printf(TEXT("%s%s %s x%d"), Text.IsEmpty() ? TEXT("") : TEXT(", "), Stats.Severity == EDNA3IssueSeverity::Error ? TEXT("Error") : TEXT("Warning"),
+				*Stats.Code.ToString(), Stats.NumIssues);
 		}
 		return Text;
 	}

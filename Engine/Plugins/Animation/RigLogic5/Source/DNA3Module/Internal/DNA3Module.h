@@ -115,7 +115,7 @@ private:
 
 namespace UE::DNA3Module
 {
-	// The fingerprint of the DNA3 unit declarations this build reads (dna3::schemaFingerprint): the one place the plugin
+	// The fingerprint of the DNA3 unit declarations this build reads (dna3::fingerprint, scope Declaration): the one place the plugin
 	// asks the library for it. Every package the asset writes names it, the cook key and the class schema hold it, and an
 	// asset naming another one restores no compiled unit. A walk of the schema a call, no state read: any thread, the
 	// class schema's among them. One value on every 64-bit target: the walk hashes fixed-width leaves' sizes, alignments

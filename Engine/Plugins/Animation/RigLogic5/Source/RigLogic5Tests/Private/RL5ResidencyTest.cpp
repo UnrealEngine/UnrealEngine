@@ -4374,15 +4374,12 @@ bool FRL5ResidencyAStalePlanIsLinkedAgainOnTheTask::RunTest(const FString& Param
 	if (OtherLinked)
 	{
 		const FRL5RigLogic& Linking = Rig;
-		// Waited for whole: it reads the test's locals. A compile that finds no unit still amends its id.
+		// Waited for whole: it reads the test's locals. An id whose compile finds no unit is still amended.
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Linking, &Arriving, &Reservation, &OtherPlan, &Ids, &OtherLinked]()
 		{
 			const pma::ScopedPtr<rl5::Compilation> Compilation = pma::makeScoped<rl5::Compilation>(FDNA3ImageTestSeam::GetMemoryResources()->Get(EDNA3MemoryCategory::Rig));
-			for (int32 Index = 0; OtherLinked && Index < Ids.Num(); ++Index)
-			{
-				OtherLinked = Linking.GetLibraryRig().compile(Arriving, *Reservation, Ids[Index], Compilation.get());
-				OtherLinked = OtherLinked ? Linking.Amend(Compilation.get(), OtherPlan.get()) : OtherLinked;
-			}
+			OtherLinked = Linking.GetLibraryRig().compile(Arriving, *Reservation, rl5::ConstArrayView<rl5::CompilationId>(Ids.GetData(), static_cast<std::size_t>(Ids.Num())), Compilation.get());
+			OtherLinked = OtherLinked ? Linking.Amend(Compilation.get(), OtherPlan.get()) : OtherLinked;
 			OtherLinked = OtherLinked ? Linking.Link(OtherPlan.get()) : OtherLinked;
 		}).Wait();
 		// Every compile over it returned: closed ahead of the schedule, as the residency closes its own.
@@ -5278,8 +5275,8 @@ bool FRL5ResidencyEagerMakesTheRigFromTheFinestLOD::RunTest(const FString& Param
 	return true;
 }
 
-// A residency made Eager beside WhenUnused, the pair an asset stored past the editor's fix-up hands it: the residency's
-// ensure reports it, as an error of the test, and the residency is Eager and evicts Never.
+// A residency made Eager beside WhenUnused, a pair the shared rigs never hand it: the residency's ensure reports it, as
+// an error of the test, and the residency is Eager and evicts Never.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5ResidencyEagerAskedWhenUnusedEvictsNever,
 	"RigLogic5.RL5.Residency.AnEagerResidencyAskedToEvictWhenUnusedReportsTheDefectAndEvictsNever",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -5512,8 +5509,9 @@ bool FRL5ResidencyANodeEvaluatedNotUpdatedBehindARetireGivesTheSourcePose::RunTe
 	{
 		return false;
 	}
-	Stored.Asset->ResidencyPolicy = EDNA3ResidencyPolicy::OnDemand;
-	Stored.Asset->EvictionPolicy = EDNA3EvictionPolicy::WhenUnused;
+	Stored.Asset->bOverrideResidency = true;
+	Stored.Asset->ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(EDNA3ResidencyPolicy::OnDemand);
+	Stored.Asset->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(EDNA3EvictionPolicy::WhenUnused);
 	Fixture.AttachAsset(*this, Stored.Asset);
 	Fixture.BuildComponent(URL5AnimInstance::StaticClass());
 	const TSharedPtr<FRL5Residency> Residency = Rigs->GetResidency(*Stored.Asset);
@@ -5607,14 +5605,15 @@ bool FRL5ResidencyTheConsoleVariablesOverrideThePolicies::RunTest(const FString&
 		{
 			return false;
 		}
-		Assets[Index]->ResidencyPolicy = EDNA3ResidencyPolicy::OnDemand;
-		Assets[Index]->EvictionPolicy = EDNA3EvictionPolicy::WhenUnused;
+		Assets[Index]->bOverrideResidency = true;
+		Assets[Index]->ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(EDNA3ResidencyPolicy::OnDemand);
+		Assets[Index]->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(EDNA3EvictionPolicy::WhenUnused);
 	}
-	// Stored as choosing Eager in the editor stores it: Eager beside WhenUnused is a defect the residency's ensure reports.
-	Assets[3]->ResidencyPolicy = EDNA3ResidencyPolicy::Eager;
-	Assets[3]->EvictionPolicy = EDNA3EvictionPolicy::Never;
-	Assets[5]->ResidencyPolicy = EDNA3ResidencyPolicy::Eager;
-	Assets[6]->EvictionPolicy = EDNA3EvictionPolicy::Never;
+	// Asset 5 holds Eager beside WhenUnused: Eager evicts Never; made OnDemand it evicts by its own WhenUnused.
+	Assets[3]->ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(EDNA3ResidencyPolicy::Eager);
+	Assets[3]->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(EDNA3EvictionPolicy::Never);
+	Assets[5]->ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(EDNA3ResidencyPolicy::Eager);
+	Assets[6]->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(EDNA3EvictionPolicy::Never);
 	const auto HasPolicies = [](const TSharedPtr<FRL5Residency>& Residency, EDNA3ResidencyPolicy Policy, EDNA3EvictionPolicy Eviction)
 	{
 		return Residency.IsValid() && FRL5SharedRigsTestSeam::GetPolicy(*Residency) == Policy && FRL5SharedRigsTestSeam::GetEviction(*Residency) == Eviction;
@@ -5845,8 +5844,9 @@ bool FRL5CompiledUnitsARigEvaluatesAsTheRigFromSource::RunTest(const FString& Pa
 }
 
 // The fetches of a window asked in Compiled against its twin asked in Source over the same image, eager and on demand:
-// the twin's, and no turn to Source. An image dumped under another Configuration is fetched as its twin is and makes no
-// compiled unit resident.
+// the twin's, and no turn to Source. An image dumped under another floating point type is fetched as its twin is: its
+// joints and ML compiled units are refused, those units compiling from source, every other compiled unit is restored,
+// and behind the rig's unloads no compiled unit stays resident.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5CompiledUnitsTheFetchCounts,
 	"RigLogic5.RL5.CompiledUnits.AWindowAskedInCompiledFetchesAsItsTwinFromSourceAndNeverTurnsToSource",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -5891,10 +5891,26 @@ bool FRL5CompiledUnitsTheFetchCounts::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FCompiledUnits OtherUnits(Authored.Image->TryLock(), OtherDumped->TryLock());
+	// RigLogic 5's compiled joints and ML unit types: the two whose values the storage type lays.
+	const n2io::UnitType CompiledJoints = n2io::sid4("rljt");
+	const n2io::UnitType CompiledML = n2io::sid4("rlml");
+	TArray<FUnitState> Typed;
+	TArray<FUnitState> Untyped;
+	for (const FUnitState& Unit : OtherUnits.Units)
+	{
+		(Unit.Type == CompiledJoints || Unit.Type == CompiledML ? Typed : Untyped).Add(Unit);
+	}
+	const FDNA3LockedImage Locked = Compiled.Fixture.Image->TryLock();
+	const rl5::Stats Units = Compiled.Shared->GetRigLogic().GetStats(nullptr);
 	const FRL5Residency::FStepRecord& Asked = FRL5SharedRigsTestSeam::GetStepRecord(*Compiled.Fixture.Residency);
-	return TestTrue(TEXT("dumped under another Configuration: the twin's one fetch, no turn to Source, no compiled unit resident"),
-		Asked.NumFetches == FRL5SharedRigsTestSeam::GetStepRecord(*Source.Fixture.Residency).NumFetches && Asked.NumSourceFallbacks == 0u
-			&& OtherUnits.Units.Num() > 0 && FCompiledUnits::NumOf(OtherUnits.Units, Compiled.Fixture.Image->TryLock(), n2io::UnitStatus::Ready) == 0);
+	TestEqual(TEXT("dumped under another floating point type: the twin's fetches"), Asked.NumFetches, FRL5SharedRigsTestSeam::GetStepRecord(*Source.Fixture.Residency).NumFetches);
+	TestEqual(TEXT("dumped under another floating point type: no turn to Source"), Asked.NumSourceFallbacks, 0u);
+	TestTrue(TEXT("the dump holds joints or ML compiled units"), Typed.Num() > 0);
+	TestTrue(TEXT("the dump holds compiled units of other modules"), Untyped.Num() > 0);
+	TestEqual(TEXT("every joints and ML compiled unit is refused, its unit compiled from source"), Units.numRefusedUnits, static_cast<uint32>(Typed.Num()));
+	TestEqual(TEXT("every other compiled unit is restored"), Units.numRestoredUnits, static_cast<uint32>(Untyped.Num()));
+	// A rig that stands has unloaded every compiled unit it restored.
+	return TestEqual(TEXT("behind the unloads, no compiled unit is resident"), FCompiledUnits::NumOf(OtherUnits.Units, Locked, n2io::UnitStatus::Ready), 0);
 }
 
 // A compiled unit whose bytes the restore refuses, met at the first use (eager) or at the arrival of LOD 0 behind a
@@ -6435,12 +6451,12 @@ bool FRL5ResidencyTheStatsAreWhatTheCommandPrints::RunTest(const FString& Parame
 		return false;
 	}
 	TestTrue(TEXT("the stats are the residency's state: the LOD told in use, the rig's LODs, nothing in flight"),
-		Stats->FinestMeshLODInUse == 0 && Stats->FirstResidentRigLOD == static_cast<int32>(Rig->GetFirstLOD().Value) && Stats->NumRigLODs == static_cast<int32>(Rig->GetRigLogic().GetLibraryRig().lods())
+		Stats->MinMeshLODInUse == 0 && Stats->FirstResidentRigLOD == static_cast<int32>(Rig->GetFirstLOD().Value) && Stats->NumRigLODs == static_cast<int32>(Rig->GetRigLogic().GetLibraryRig().lods())
 		&& !Stats->bTaskInFlight && !Stats->bFetchInFlight);
 	FCapturedLines Captured;
 	IConsoleManager::Get().ProcessUserConsoleInput(TEXT("a.RigLogic5.ListResidencies"), Captured, nullptr);
 	TestTrue(TEXT("the command prints the asset's line with the stats' finest LOD in use"),
-		Captured.Text.Contains(FString::Printf(TEXT("%s: "), *Asset->GetPathName())) && Captured.Text.Contains(FString::Printf(TEXT("finest LOD in use %d"), Stats->FinestMeshLODInUse)));
+		Captured.Text.Contains(FString::Printf(TEXT("%s: "), *Asset->GetPathName())) && Captured.Text.Contains(FString::Printf(TEXT("finest LOD in use %d"), Stats->MinMeshLODInUse)));
 	return true;
 }
 
@@ -6716,8 +6732,9 @@ bool FRL5ResidencyAnEvaluationAtTheNextResidentLODIsOneEvaluation::RunTest(const
 	{
 		return false;
 	}
-	Stored.Asset->ResidencyPolicy = EDNA3ResidencyPolicy::OnDemand;
-	Stored.Asset->EvictionPolicy = EDNA3EvictionPolicy::WhenUnused;
+	Stored.Asset->bOverrideResidency = true;
+	Stored.Asset->ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(EDNA3ResidencyPolicy::OnDemand);
+	Stored.Asset->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(EDNA3EvictionPolicy::WhenUnused);
 	Fixture.AttachAsset(*this, Stored.Asset);
 	Fixture.BuildComponent(URL5AnimInstance::StaticClass());
 	const TSharedPtr<FRL5Residency> Residency = Rigs->GetResidency(*Stored.Asset);

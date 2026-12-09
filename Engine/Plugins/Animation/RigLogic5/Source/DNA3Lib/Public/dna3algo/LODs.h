@@ -14,12 +14,26 @@
 
 namespace dna3algo {
 
+// The span chunk `chunk` states in the standard layout of `numLODs` (N)
+// LODs, a pure function of N whatever the unit type: chunk c below N states
+// [0, c]; chunk N states dna3::kNoLOD (the objects no LOD uses keep their
+// id); chunk N + l states [l, l] for 0 < l < N; a chunk from 2N on is past
+// the stated chunks and states dna3::kNoLOD, as dna3::LODSets::setOf reads
+// it. The standard layout states no gap.
+inline dna3::LODRange standardSpanOf(std::uint32_t numLODs, n2io::UnitId chunk) {
+    if (chunk < numLODs) {
+        return dna3::LODRange{0u, chunk};
+    }
+    if (chunk - numLODs < numLODs && chunk != numLODs) {
+        return dna3::LODRange{chunk - numLODs, chunk - numLODs};
+    }
+    return dna3::kNoLOD;
+}
+
 // Writes `numLODs` (N) and the four LOD columns of `fragment`'s descriptor,
-// creating the unit, in the standard layout, a pure function of N: chunk c
-// below N states [0, c]; chunk N states dna3::kNoLOD (the objects no LOD
-// uses keep their id); chunk N + l states [l, l] for 0 < l < N. No chunk has
-// a gap: the gap columns are written empty, the packed form of a pool
-// holding none. N = 0 states no chunk: the fragment's Partitioned units
+// creating the unit, in the standard layout: chunk c below 2N states
+// standardSpanOf(N, c), the gap columns written empty, the packed form of a
+// pool holding none. N = 0 states no chunk: the fragment's Partitioned units
 // then are active at no LOD. It overwrites: whatever sets the fragment stated, it states these
 // after the call; any other ranges are written through the raw columns of
 // dna3::Descriptor. Ok with `data` the chunks stated, 2N; NullArgument for

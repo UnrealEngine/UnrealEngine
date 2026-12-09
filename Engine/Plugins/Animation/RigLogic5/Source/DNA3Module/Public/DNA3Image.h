@@ -64,8 +64,10 @@ public:
 	// is not resident answers UnitNotResident.
 	DNA3MODULE_API dna3::Result Validate(dna3::ValidationTier Tiers, const n2io::ImageFilter* Filter = nullptr) const;
 #if WITH_EDITOR
-	// What an import asks of an image: DNA::validate(All), then dna3algo::validate with no Error finding.
-	DNA3MODULE_API FDNA3ImportReport ValidateForImport() const;
+	// DNA::validate(Tiers), then where bSemantic dna3algo::validate with no Error finding, keeping at most MaxNumIssues
+	// findings in the report; the default is what an import asks. The structural mask is added under bSemantic: no
+	// semantic walk reads ungated bytes.
+	DNA3MODULE_API FDNA3ImportReport ValidateForImport(dna3::ValidationTier Tiers = dna3::ValidationTier::All, bool bSemantic = true, int32 MaxNumIssues = 1000) const;
 #endif
 	DNA3MODULE_API const TSharedRef<FDNA3MemoryResources>& GetMemoryResources() const;
 
@@ -122,9 +124,11 @@ class FDNA3Image : public TSharedFromThis<FDNA3Image>
 {
 public:
 #if WITH_EDITOR
-	// The one maker from foreign bytes, which it takes: the load gates, then ValidateForImport. No image where a gate
-	// refuses, bytes above the library's file version (NewerFileVersion) among them; the report says which gate.
-	DNA3MODULE_API static FDNA3ImportedImage Import(TArray<uint8>&& InBytes);
+	// The one maker from foreign bytes, which it takes: the load gates, then ValidateForImport of Tiers, bSemantic and
+	// MaxNumIssues, an import's by default. No image where a gate refuses, bytes above the library's file version
+	// (NewerFileVersion) among them; the report says which gate. An image made under fewer tiers than an import's is
+	// for its report alone: no typed read is made of it.
+	DNA3MODULE_API static FDNA3ImportedImage Import(TArray<uint8>&& InBytes, dna3::ValidationTier Tiers = dna3::ValidationTier::All, bool bSemantic = true, int32 MaxNumIssues = 1000);
 #endif
 
 	// Finds no read in flight - the asset's IsReadyForFinishDestroy and a residency's end wait for the last fetch's

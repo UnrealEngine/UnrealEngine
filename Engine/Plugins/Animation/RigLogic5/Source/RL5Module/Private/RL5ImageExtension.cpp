@@ -9,6 +9,7 @@
 #include "RL5Configuration.h"
 #include "RL5Result.h"
 #include "RL5RigLogic.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "RL5Module.h"
 #include "RL5Settings.h"
@@ -60,6 +61,12 @@ UE_COOK_DEPENDENCY_FUNCTION(HashRigLogic5Revision, UE::RL5Module::Private::HashR
 const n2io::ImageFilter* FRL5ImageExtension::GetInlineUnits() const
 {
 	return &InlineUnits;
+}
+
+FDNA3AssetSettings FRL5ImageExtension::GetProjectSettings(FName PlatformName) const
+{
+	const URL5Settings* Settings = GetDefault<URL5Settings>();
+	return FDNA3AssetSettings(Settings->MinLOD, Settings->MaxLOD, Settings->ResidencyPolicy, Settings->EvictionPolicy, PlatformName);
 }
 
 #if WITH_EDITOR

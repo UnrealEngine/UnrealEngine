@@ -28,6 +28,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "ProfilingDebugging/ResourceSize.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 
 #include <dna3/Filters.h>
@@ -222,16 +223,16 @@ namespace UE::DNA3Module::Private
 }
 
 UDNA3Asset::UDNA3Asset() :
-	FinestLOD(0),
-	CoarsestLOD(static_cast<int32>(FDNA3LODLimit().Coarsest)),
+	MinLOD(FDNA3AssetSettings().MinLOD),
+	MaxLOD(FDNA3AssetSettings().MaxLOD),
 	BulkData(MakeShared<FDNA3ImageBulkData>())
 {
 }
 
 UDNA3Asset::UDNA3Asset(FVTableHelper& Helper) :
 	Super(Helper),
-	FinestLOD(0),
-	CoarsestLOD(static_cast<int32>(FDNA3LODLimit().Coarsest)),
+	MinLOD(FDNA3AssetSettings().MinLOD),
+	MaxLOD(FDNA3AssetSettings().MaxLOD),
 	BulkData(MakeShared<FDNA3ImageBulkData>())
 {
 }
@@ -498,21 +499,61 @@ TOptional<uint64> UDNA3Asset::GetSchemaFingerprint() const
 	return SchemaFingerprint;
 }
 
+FDNA3AssetSettings::FDNA3AssetSettings(const FPerPlatformInt& InMinLOD, const FPerPlatformInt& InMaxLOD, const FPerPlatformInt& InResidencyPolicy, const FPerPlatformInt& InEvictionPolicy, FName Platform)
+{
+#if WITH_EDITOR
+	const auto ValueOf = [Platform](const FPerPlatformInt& Value) { return Value.GetValueForPlatform(Platform); };
+#else
+	const auto ValueOf = [](const FPerPlatformInt& Value) { return Value.Default; };
+#endif
+	MinLOD = ValueOf(InMinLOD);
+	MaxLOD = ValueOf(InMaxLOD);
+	ResidencyPolicy = ValueOf(InResidencyPolicy) == static_cast<int32>(EDNA3ResidencyPolicy::Eager) ? EDNA3ResidencyPolicy::Eager : EDNA3ResidencyPolicy::OnDemand;
+	EvictionPolicy = ValueOf(InEvictionPolicy) == static_cast<int32>(EDNA3EvictionPolicy::WhenUnused) ? EDNA3EvictionPolicy::WhenUnused : EDNA3EvictionPolicy::Never;
+}
+
+FDNA3AssetSettings UDNA3Asset::SettingsOf(FName Platform) const
+{
+	FDNA3AssetSettings Settings;
+	const IDNA3ImageExtension* ImageExtension = FDNA3Module::Get().GetImageExtension();
+	if ((!bOverrideLODLimit || !bOverrideResidency) && ImageExtension != nullptr)
+	{
+		Settings = ImageExtension->GetProjectSettings(Platform);
+	}
+	const FDNA3AssetSettings Own(MinLOD, MaxLOD, ResidencyPolicy, EvictionPolicy, Platform);
+	if (bOverrideLODLimit)
+	{
+		Settings.MinLOD = Own.MinLOD;
+		Settings.MaxLOD = Own.MaxLOD;
+	}
+	if (bOverrideResidency)
+	{
+		Settings.ResidencyPolicy = Own.ResidencyPolicy;
+		Settings.EvictionPolicy = Own.EvictionPolicy;
+	}
+	return Settings;
+}
+
+EDNA3ResidencyPolicy UDNA3Asset::GetResidencyPolicy() const
+{
+	return SettingsOf(FName(FPlatformProperties::IniPlatformName())).ResidencyPolicy;
+}
+
+EDNA3EvictionPolicy UDNA3Asset::GetEvictionPolicy() const
+{
+	return SettingsOf(FName(FPlatformProperties::IniPlatformName())).EvictionPolicy;
+}
+
 FDNA3LODLimit UDNA3Asset::GetLODLimit() const
 {
 	check(IsInGameThread());
-#if WITH_EDITORONLY_DATA
-	const FName Platform(FPlatformProperties::IniPlatformName());
-	const int32 Finest = FinestLOD.GetValueForPlatform(Platform);
-	const int32 Coarsest = CoarsestLOD.GetValueForPlatform(Platform);
-#else
-	const int32 Finest = FinestLOD.Default;
-	const int32 Coarsest = CoarsestLOD.Default;
-#endif
+	const FDNA3AssetSettings Settings = SettingsOf(FName(FPlatformProperties::IniPlatformName()));
+	const int32 Min = Settings.MinLOD;
+	const int32 Max = Settings.MaxLOD;
 	FDNA3LODLimit Limit;
-	Limit.Finest = static_cast<uint32>(FMath::Max(Finest, 0));
-	Limit.Coarsest = static_cast<uint32>(FMath::Max(Coarsest, 0));
-	Limit.bHeldToTheRig = Finest < 0 || Coarsest < 0;
+	Limit.Min = static_cast<uint32>(FMath::Max(Min, 0));
+	Limit.Max = static_cast<uint32>(FMath::Max(Max, 0));
+	Limit.bHeldToTheRig = Min < 0 || Max < 0;
 	return Limit;
 }
 
@@ -536,9 +577,9 @@ void UDNA3Asset::Serialize(FArchive& Ar)
 	TSharedPtr<FDNA3ImageBulkData> CookedLayout;
 	TArray<uint8> SavedConfiguration;
 	bool bCookRefused = false;
+	const FSavedLayout* Prepared = bCookSave ? SavedLayouts.Find(Ar.CookingTarget()) : nullptr;
 	if (bCookSave && Image.IsValid() && !Image->IsStreamed())
 	{
-		const FSavedLayout* Prepared = SavedLayouts.Find(Ar.CookingTarget());
 		const FString* Refusal = !CookRefusal.IsEmpty() ? &CookRefusal : Prepared != nullptr && !Prepared->Refusal.IsEmpty() ? &Prepared->Refusal : nullptr;
 		if (ValidatedImage.Pin() != Image || (Refusal == nullptr && Prepared == nullptr))
 		{
@@ -623,6 +664,25 @@ void UDNA3Asset::Serialize(FArchive& Ar)
 			{
 				CookedConfiguration = MoveTemp(Configuration);
 			}
+			// The cook's settings resolved for its target, as int32, int32, uint8, uint8: a cooked game holds no project
+			// default by platform and no platform map, so it takes them as the asset's own.
+#if WITH_EDITOR
+			FDNA3AssetSettings Settings = Prepared != nullptr ? Prepared->Settings : FDNA3AssetSettings();
+#else
+			FDNA3AssetSettings Settings;
+#endif
+			uint8 Residency = static_cast<uint8>(Settings.ResidencyPolicy);
+			uint8 Eviction = static_cast<uint8>(Settings.EvictionPolicy);
+			Ar << Settings.MinLOD << Settings.MaxLOD << Residency << Eviction;
+			if (Ar.IsLoading() && !Ar.IsError())
+			{
+				MinLOD = FPerPlatformInt(Settings.MinLOD);
+				MaxLOD = FPerPlatformInt(Settings.MaxLOD);
+				ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(static_cast<EDNA3ResidencyPolicy>(Residency));
+				EvictionPolicy = FPerPlatformDNA3EvictionPolicy(static_cast<EDNA3EvictionPolicy>(Eviction));
+				bOverrideLODLimit = true;
+				bOverrideResidency = true;
+			}
 		}
 	}
 	// A load or a reload replaces the bytes under the image read from them.
@@ -700,32 +760,65 @@ void UDNA3Asset::PreSave(FObjectPreSaveContext SaveContext)
 	}
 	const ITargetPlatform* const Target = SaveContext.GetTargetPlatform();
 	SavedLayouts.Remove(Target);
-	if (!SaveContext.IsCooking() || !Image.IsValid() || Image->IsStreamed())
+	if (!SaveContext.IsCooking())
 	{
 		return;
 	}
-	TRACE_CPUPROFILER_EVENT_SCOPE(UDNA3Asset::PreSave);
-	ValidateForCook();
 	// A refused image is not cooked: its Serialize fails the save with the refusal.
-	if (CookRefusal.IsEmpty())
+	TOptional<FSavedLayout> Prepared = PrepareCook(Target);
+	if (Prepared.IsSet())
 	{
-		const FString Platform = Target != nullptr ? Target->IniPlatformName() : FString();
-		const int32 Finest = FinestLOD.GetValueForPlatform(*Platform);
-		const int32 Coarsest = CoarsestLOD.GetValueForPlatform(*Platform);
-		if (Finest > Coarsest)
-		{
-			SavedLayouts.Add(Target, FSavedLayout{nullptr, TArray<uint8>(), FString::Printf(TEXT("its Minimum LOD for %s, %d, is coarser than its Maximum LOD, %d"), *Platform, Finest, Coarsest)});
-			return;
-		}
-		// The key, and with it the source image's hash, is taken once a save, here.
-		const IDNA3ImageExtension* ImageExtension = FDNA3Module::Get().GetImageExtension();
-		SavedLayouts.Add(Target, FSavedLayout{CreateCookedLayout(Target, CookKeyOf(CookKeyInputs(Target))),
-			ImageExtension != nullptr ? ImageExtension->GetCookedConfiguration(Target) : TArray<uint8>(), FString()});
+		SavedLayouts.Add(Target, MoveTemp(*Prepared));
 	}
 #endif
 }
 
 #if WITH_EDITOR
+TOptional<UDNA3Asset::FSavedLayout> UDNA3Asset::PrepareCook(const ITargetPlatform* Target)
+{
+	// Every cooked package carries its target's resolved settings, whatever image it holds.
+	const FString Platform = Target != nullptr ? Target->IniPlatformName() : FString();
+	const FDNA3AssetSettings Settings = SettingsOf(FName(*Platform));
+	if (!Image.IsValid() || Image->IsStreamed())
+	{
+		return FSavedLayout{nullptr, TArray<uint8>(), FString(), Settings};
+	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(UDNA3Asset::PrepareCook);
+	ValidateForCook();
+	if (!CookRefusal.IsEmpty())
+	{
+		return {};
+	}
+	if (Settings.MinLOD > Settings.MaxLOD)
+	{
+		return FSavedLayout{nullptr, TArray<uint8>(), FString::Printf(TEXT("its Minimum LOD for %s, %d, is coarser than its Maximum LOD, %d"), *Platform, Settings.MinLOD, Settings.MaxLOD), Settings};
+	}
+	// The key, and with it the source image's hash, is taken once a save, here.
+	const IDNA3ImageExtension* ImageExtension = FDNA3Module::Get().GetImageExtension();
+	TValueOrError<TSharedPtr<FDNA3ImageBulkData>, FString> Layout = CreateCookedLayout(Target, CookKeyOf(CookKeyInputs(Target)));
+	if (Layout.HasError())
+	{
+		return FSavedLayout{nullptr, TArray<uint8>(), Layout.StealError(), Settings};
+	}
+	return FSavedLayout{Layout.StealValue(), ImageExtension != nullptr ? ImageExtension->GetCookedConfiguration(Target) : TArray<uint8>(), FString(), Settings};
+}
+
+FString UDNA3Asset::PreflightCook(const ITargetPlatform* Target)
+{
+	check(IsInGameThread());
+	// What a cook's Serialize fails the save with, in its order: no image, the validation's refusal, then the prepared one.
+	if (!Image.IsValid())
+	{
+		return TEXT("it holds no image");
+	}
+	const TOptional<FSavedLayout> Prepared = PrepareCook(Target);
+	if (!Prepared.IsSet())
+	{
+		return CookRefusal;
+	}
+	return Prepared->Refusal;
+}
+
 void UDNA3Asset::ValidateForCook()
 {
 	if (ValidatedImage.Pin() == Image)
@@ -779,7 +872,7 @@ FString UDNA3Asset::CookKeyOf(const TArray<FString>& Inputs)
 	return TEXT("DNA3COOK_") + BytesToHex(Key.GetBytes(), static_cast<int32>(sizeof(FBlake3Hash::ByteArray)));
 }
 
-TSharedPtr<FDNA3ImageBulkData> UDNA3Asset::CreateCookedLayout(const ITargetPlatform* Target, const FString& CacheKey) const
+TValueOrError<TSharedPtr<FDNA3ImageBulkData>, FString> UDNA3Asset::CreateCookedLayout(const ITargetPlatform* Target, const FString& CacheKey) const
 {
 	FDNA3Module& Module = FDNA3Module::Get();
 	const IDNA3ImageExtension* ImageExtension = Module.GetImageExtension();
@@ -787,7 +880,7 @@ TSharedPtr<FDNA3ImageBulkData> UDNA3Asset::CreateCookedLayout(const ITargetPlatf
 	if (ImageExtension == nullptr)
 	{
 		Module.LogCookWithoutImageExtension(GetPathName());
-		return FDNA3ImageBulkData::Create(*Image, Kept);
+		return MakeValue(FDNA3ImageBulkData::Create(*Image, Kept));
 	}
 	// A cooked image, the cache's or built here, is stored only behind the load gates, the structural gates and the
 	// extension's check of its units; else the refusal's words.
@@ -833,7 +926,7 @@ TSharedPtr<FDNA3ImageBulkData> UDNA3Asset::CreateCookedLayout(const ITargetPlatf
 		TSharedPtr<FDNA3ImageBulkData> CachedLayout = Hit.HasValue() ? FDNA3ImageBulkData::Create(*Hit.GetValue(), Kept) : nullptr;
 		if (CachedLayout.IsValid())
 		{
-			return CachedLayout;
+			return MakeValue(MoveTemp(CachedLayout));
 		}
 		UE_LOGF(LogDNA3, Log, "%ls: the cooked image the derived data cache holds is refused: %ls: it is cooked again", *GetPathName(),
 			Hit.HasValue() ? TEXT("it has no stored layout") : *Hit.GetError());
@@ -848,10 +941,12 @@ TSharedPtr<FDNA3ImageBulkData> UDNA3Asset::CreateCookedLayout(const ITargetPlatf
 		}
 		break;
 	case EDNA3CookStatus::NothingToAdd:
-		return FDNA3ImageBulkData::Create(*Image, Kept);
+		return MakeValue(FDNA3ImageBulkData::Create(*Image, Kept));
 	case EDNA3CookStatus::Refused:
 		UE_LOGF(LogDNA3, Warning, "%ls: no compiled unit is cooked: %ls", *GetPathName(), *CookedImage.Message);
-		return FDNA3ImageBulkData::Create(*Image, Kept);
+		return MakeValue(FDNA3ImageBulkData::Create(*Image, Kept));
+	case EDNA3CookStatus::ImageRefused:
+		return MakeError(MoveTemp(CookedImage.Message));
 	}
 	const TValueOrError<TSharedRef<FDNA3Image>, FString> Built = Gate(MoveTemp(CookedImage.Bytes));
 	TSharedPtr<FDNA3ImageBulkData> CookedLayout = Built.HasValue() ? FDNA3ImageBulkData::Create(*Built.GetValue(), Kept) : nullptr;
@@ -859,19 +954,19 @@ TSharedPtr<FDNA3ImageBulkData> UDNA3Asset::CreateCookedLayout(const ITargetPlatf
 	{
 		UE_LOGF(LogDNA3, Warning, "%ls: no compiled unit is cooked: the cooked image is refused: %ls", *GetPathName(),
 			Built.HasValue() ? TEXT("it has no stored layout") : *Built.GetError());
-		return FDNA3ImageBulkData::Create(*Image, Kept);
+		return MakeValue(FDNA3ImageBulkData::Create(*Image, Kept));
 	}
 	// A refused cook is never cached, nor one the cook warned of.
 	if (!CookedImage.Message.IsEmpty())
 	{
-		return CookedLayout;
+		return MakeValue(MoveTemp(CookedLayout));
 	}
 	const TConstArrayView<uint8> Bytes = Built.GetValue()->GetBytes();
 	// Stored where an entry stands too; the put outlives its owner, as a put the cook does not wait for.
 	FRequestOwner Storing(EPriority::Normal);
 	GetCache().PutValue({FCachePutValueRequest{UE::FSharedString(GetPathName()), Key, FValue::Compress(FSharedBuffer::MakeView(Bytes.GetData(), Bytes.Num())), ECachePolicy::Store}}, Storing);
 	Storing.KeepAlive();
-	return CookedLayout;
+	return MakeValue(MoveTemp(CookedLayout));
 }
 
 void UDNA3Asset::PostSaveRoot(FObjectPostSaveRootContext SaveContext)
@@ -895,15 +990,6 @@ void UDNA3Asset::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEven
 	{
 		ImageExtension->OnCookEvent(CookEvent, CookContext);
 	}
-}
-
-void UDNA3Asset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UDNA3Asset, ResidencyPolicy) && ResidencyPolicy == EDNA3ResidencyPolicy::Eager)
-	{
-		EvictionPolicy = EDNA3EvictionPolicy::Never;
-	}
-	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 #endif
 
@@ -930,7 +1016,8 @@ bool UDNA3Asset::IsReadyForFinishDestroy()
 void UDNA3Asset::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
-	if (!Image.IsValid())
+	// Off the game thread none of Image, BulkData or the image's resident size is read: the game thread replaces them.
+	if (!IsInGameThread() || !Image.IsValid())
 	{
 		return;
 	}
@@ -941,7 +1028,7 @@ void UDNA3Asset::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	}
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(BulkData->GetInlineData().Num());
 	// A residency's task fetches and unloads under the locked image it holds, so its units are read only where none stands.
-	const FDNA3LockedImage Locked = IsInGameThread() ? Image->TryLock() : FDNA3LockedImage();
+	const FDNA3LockedImage Locked = Image->TryLock();
 	if (!Locked.IsValid())
 	{
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(static_cast<SIZE_T>(Image->GetResidentSize()));
@@ -962,22 +1049,27 @@ EDataValidationResult UDNA3Asset::IsDataValid(FDataValidationContext& Context) c
 		Context.AddError(FText::Format(LOCTEXT("NoImage", "{0} holds no image: the log's error line on its load says why"), FText::FromString(GetPathName())));
 		Result = EDataValidationResult::Invalid;
 	}
-	// The defaults' pair, NAME_None, then every platform either value names.
+	// The asset's own pair where its switch is on: the defaults', NAME_None, then every platform either value names. The
+	// project's pair is the project's; a cook refuses a target whose resolved pair is reversed.
 	TArray<FName> Platforms;
-	FinestLOD.PerPlatform.GetKeys(Platforms);
-	for (const TPair<FName, int32>& Each : CoarsestLOD.PerPlatform)
+	if (bOverrideLODLimit)
 	{
-		Platforms.AddUnique(Each.Key);
+		MinLOD.PerPlatform.GetKeys(Platforms);
+		for (const TPair<FName, int32>& Each : MaxLOD.PerPlatform)
+		{
+			Platforms.AddUnique(Each.Key);
+		}
+		Platforms.Insert(NAME_None, 0);
 	}
-	Platforms.Insert(NAME_None, 0);
 	for (const FName Platform : Platforms)
 	{
-		const int32 Finest = Platform == NAME_None ? FinestLOD.Default : FinestLOD.GetValueForPlatform(Platform);
-		const int32 Coarsest = Platform == NAME_None ? CoarsestLOD.Default : CoarsestLOD.GetValueForPlatform(Platform);
-		if (Finest > Coarsest)
+		const FDNA3AssetSettings Settings = SettingsOf(Platform);
+		const int32 Min = Settings.MinLOD;
+		const int32 Max = Settings.MaxLOD;
+		if (Min > Max)
 		{
-			Context.AddError(FText::Format(LOCTEXT("FinestCoarserThanCoarsest", "{0}: its Minimum LOD for {1}, {2}, is coarser than its Maximum LOD, {3}"), FText::FromString(GetPathName()),
-				Platform == NAME_None ? LOCTEXT("EveryPlatform", "every platform it names no value for") : FText::FromName(Platform), FText::AsNumber(Finest), FText::AsNumber(Coarsest)));
+			Context.AddError(FText::Format(LOCTEXT("MinLODCoarserThanMaxLOD", "{0}: its Minimum LOD for {1}, {2}, is coarser than its Maximum LOD, {3}"), FText::FromString(GetPathName()),
+				Platform == NAME_None ? LOCTEXT("EveryPlatform", "every platform it names no value for") : FText::FromName(Platform), FText::AsNumber(Min), FText::AsNumber(Max)));
 			Result = EDataValidationResult::Invalid;
 		}
 	}
@@ -1017,6 +1109,8 @@ void UDNA3Asset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	if (AssetImportData != nullptr)
 	{
 		Context.AddTag(FAssetRegistryTag(SourceFileTagName(), AssetImportData->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden));
+		Context.AddTag(FAssetRegistryTag(UE::DNA3Module::ConvertedFromTagName, AssetImportData->ConvertedFrom.ToString(), FAssetRegistryTag::TT_Hidden));
+		Context.AddTag(FAssetRegistryTag(UE::DNA3Module::DNA3ToolsRevisionTagName, AssetImportData->DNA3ToolsRevision, FAssetRegistryTag::TT_Hidden));
 		AssetImportData->AppendAssetRegistryTags(Context);
 	}
 	if (!Image.IsValid())

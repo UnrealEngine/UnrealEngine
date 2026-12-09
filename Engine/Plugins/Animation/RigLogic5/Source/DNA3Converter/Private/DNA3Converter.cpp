@@ -43,21 +43,27 @@ private:
 	void RegisterMenus()
 	{
 		const FToolMenuOwnerScoped OwnerScoped(this);
+		// The entry attaches the conversion to the selected mesh alone, a selected legacy DNA asset's to no mesh: a click
+		// changes what was selected. True attaches it to every mesh naming the legacy asset, as the commandlet does.
+		constexpr bool bAttachEveryMesh = false;
 		const auto AddConversion = [](FToolMenuSection& Section, const TArray<FAssetData>& LegacyObjects)
 		{
 			Section.AddMenuEntry(
 				TEXT("DNA3_ConvertLegacyDNA"),
 				LOCTEXT("ConvertLegacyDNA", "Convert to DNA3"),
-				LOCTEXT("ConvertLegacyDNATooltip", "Convert the legacy DNA of this asset to a DNA3 asset beside it"),
+				bAttachEveryMesh ?
+					LOCTEXT("ConvertLegacyDNATooltip", "Convert the legacy DNA of this asset to a DNA3 asset beside the legacy DNA asset, save it, and attach it to every mesh naming that asset in place of its legacy DNA data") :
+					LOCTEXT("ConvertLegacyDNASelectedTooltip", "Convert the legacy DNA of this asset to a DNA3 asset beside the legacy DNA asset and save it; a selected skeletal mesh gets it in place of its legacy DNA data, no other mesh is changed"),
 				FSlateIcon(),
 				FUIAction(FExecuteAction::CreateLambda([LegacyObjects]()
 				{
 					const TStrongObjectPtr<UDNA3AssetFactory> Factory(NewObject<UDNA3AssetFactory>(GetTransientPackage()));
-					const FDNA3LegacyDNAConverter Converter;
+					FDNA3LegacyDNAConverter Converter;
+					Converter.ConversionConfig.bAttachEveryMesh = bAttachEveryMesh;
 					bool bCancelled = false;
 					for (int32 Index = 0; Index < LegacyObjects.Num() && !bCancelled; ++Index)
 					{
-						bCancelled = Converter.Convert(LegacyObjects[Index].GetAsset(), *Factory).bOperationCanceled;
+						bCancelled = Converter.ConvertAndAttach(Converter.Preflight(LegacyObjects[Index].GetAsset()), *Factory).Imported.bOperationCanceled;
 					}
 				})));
 		};

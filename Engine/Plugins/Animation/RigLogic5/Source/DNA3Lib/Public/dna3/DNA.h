@@ -314,11 +314,8 @@ public:
     // another thread needs a real lock, or its completions race the
     // owners' fetch and evict.
     // `data` = the sum of Fragment::load's over the fragments created;
-    // extents whose sum passes `data`'s range refuse LoadFailed. A filter
-    // answering by the LOD statement - a dna3::filters::LODFilter - is
-    // asked before any Descriptor is held and refuses the load
-    // UnitNotResident, no fragment created, whatever each partition states.
-    // Atomic per call. Invalidates any `fragments()` view.
+    // extents whose sum passes `data`'s range refuse LoadFailed. Atomic per
+    // call. Invalidates any `fragments()` view.
     DNA3API Result load(const char* manifest,
                         std::size_t manifestSize,
                         n2io::RangedByteSource* source,
@@ -359,10 +356,12 @@ public:
     // Fragment::load(Fragment*) answers a backed fragment.
     // A refusal leaves both DNAs' fragments, bytes and identities as before
     // the call, each restored receiver's generation advanced as a refused
-    // stream load leaves it. Ok carries `data` = the fragments that moved;
-    // where a moved image is above `FileVersion::latest` every giver still
-    // moves and the answer is NewerFileVersion, `data` = the highest such
-    // file version. No UnitLayout, Padding or Hash tier runs; the
+    // stream load leaves it. Ok carries `data` = the fragments that moved.
+    // A moved image off `FileVersion::latest` moves every giver still, and
+    // the set answers one notice whatever its members' file versions:
+    // NewerFileVersion, `data` = the highest, where any is above;
+    // OlderFileVersion, `data` = the lowest, where none is above and any is
+    // below. No UnitLayout, Padding or Hash tier runs; the
     // ordinal-counter gate above does. Invalidates any `fragments()` view
     // of `source`, none of this DNA.
     DNA3API Result load(DNA* source);

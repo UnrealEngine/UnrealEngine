@@ -303,15 +303,14 @@ struct ObjectSlots {
         }
     }
 
-    // Transform is addressed per attribute, so the object form resolves nothing there. `page` is
-    // AddressSpaceSlots::entryOf's `last`, of one space's span.
+    // `page` is AddressSpaceSlots::entryOf's `last`, of one space's span.
     Slot slotOf(AddressSpace addressSpace, PersistentId object, const SlotPage** page = nullptr) const {
         return spanOf(addressSpace, object, page).first;
     }
 
     // The slots [first, last) of `object`; both kInvalidSlot for an object the map does not hold.
     SlotRange spanOf(AddressSpace addressSpace, PersistentId object, const SlotPage** page = nullptr) const {
-        if ((spaceIndex(addressSpace) >= kNumAddressSpaces) || (addressSpace == AddressSpace::Transform)) {
+        if (spaceIndex(addressSpace) >= kNumAddressSpaces) {
             return SlotRange{addressSpace, kInvalidSlot, kInvalidSlot};
         }
         const AddressSpaceSlots& slots = spaces[spaceIndex(addressSpace)];
@@ -320,12 +319,19 @@ struct ObjectSlots {
         if (first == kInvalidSlot) {
             return SlotRange{addressSpace, kInvalidSlot, kInvalidSlot};
         }
-        const Slot width = slots.widthed ? slots.widths[entry] : Slot{1u};
-        return SlotRange{addressSpace, first, static_cast<Slot>(first + width)};
+        return SlotRange{addressSpace, first, static_cast<Slot>(first + widthOf(addressSpace, entry))};
     }
 
-    // The cook's reverse of slotOf, a scan of the space's pages: the object whose span (a joint's the Transform stride)
-    // holds `slot`; a null id where none holds it.
+    // The number of slots of the object at `entry` of `addressSpace`'s map: a joint's the Transform stride.
+    Slot widthOf(AddressSpace addressSpace, std::size_t entry) const {
+        const AddressSpaceSlots& slots = spaces[spaceIndex(addressSpace)];
+        return (addressSpace == AddressSpace::Transform) ? transformLayout.stride
+               : slots.widthed                           ? slots.widths[entry]
+                                                         : Slot{1u};
+    }
+
+    // The cook's reverse of spanOf, a scan of the space's pages: the object whose span holds `slot`; a null id where none
+    // holds it.
     PersistentId objectAt(AddressSpace addressSpace, Slot slot) const {
         if (spaceIndex(addressSpace) >= kNumAddressSpaces) {
             return PersistentId{};
@@ -337,10 +343,7 @@ struct ObjectSlots {
                 if ((first == kInvalidSlot) || (slot < first)) {
                     continue;
                 }
-                const Slot width = (addressSpace == AddressSpace::Transform) ? transformLayout.stride
-                                   : slots.widthed                           ? slots.widths[page.first + entry]
-                                                                             : Slot{1u};
-                if (slot - first < width) {
+                if (slot - first < widthOf(addressSpace, page.first + entry)) {
                     return PersistentId::make(page.key.databaseId(),
                                               page.key.assetId(),
                                               page.key.fragmentId(),
@@ -871,46 +874,52 @@ struct CompiledUnit {
     UnitPorts ports;
 };
 
-// `reserved` names the tables of the rig whose compile filled it, null while it holds none; `listed` tells whether an
-// amend lists the unit, as the reservation's entry told the compile; `compiled` holds from a compile that answered Ok
-// until the amend; `unit` holds the unit that compile made, none where the module left none; `representation` and
-// `status` are what that compile states of it (`Compilation::representation`, `Compilation::status`).
-struct Compilation::Impl {
-    MemoryResource* memRes;
+// What a compile made of one id of its call, `identity`: `result` is that id's verdict; `listed` whether an amend lists
+// the unit, as the reservation's entry told the compile; `unit` holds the unit a compile answering Ok made, none where the module
+// left none or the id was refused; `representation` and `status` are what the compile states of it
+// (`Compilation::representation`, `Compilation::status`).
+struct CompilationEntry {
     CompilationId identity;
-    const SlotTables* reserved;
+    Result result;
     bool listed;
-    bool compiled;
     UnitRepresentation representation;
     CompilationStatus status;
     CompiledUnit unit;
 
-    explicit Impl(MemoryResource* memRes_) :
-        memRes{memRes_},
-        identity{},
-        reserved{nullptr},
-        listed{false},
-        compiled{false},
+    CompilationEntry(CompilationId identity_, bool listed_, MemoryResource* memRes) :
+        identity{identity_},
+        result{},
+        listed{listed_},
         representation{UnitRepresentation::Source},
         status{CompilationStatus::Ok},
-        unit{nullptr, nullptr, UnitPorts{memRes_}} {
+        unit{nullptr, nullptr, UnitPorts{memRes}} {
+    }
+};
+
+// `reserved` names the tables of the rig whose compile filled it, null while it holds none; `entries` holds one entry an id
+// of that compile's call, in its order. An amend empties it and keeps its capacity.
+struct Compilation::Impl {
+    MemoryResource* memRes;
+    const SlotTables* reserved;
+    Vector<CompilationEntry> entries;
+
+    explicit Impl(MemoryResource* memRes_) :
+        memRes{memRes_},
+        reserved{nullptr},
+        entries{memRes_} {
     }
 
     ~Impl() {
-        if (unit.unit != nullptr) {
-            unit.computeModule->destroyUnit(unit.unit, memRes);
+        for (CompilationEntry& entry : entries) {
+            if (entry.unit.unit != nullptr) {
+                entry.unit.computeModule->destroyUnit(entry.unit.unit, memRes);
+            }
         }
     }
 
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
 };
-
-// By size and alignment, not offsetof (the record is not standard layout): four one-byte members start where
-// `reserved` ends, on the alignment of `unit`.
-static_assert((sizeof(bool) == 1u) && (sizeof(UnitRepresentation) == 1u) && (sizeof(CompilationStatus) == 1u) &&
-                  (alignof(CompiledUnit) == alignof(const SlotTables*)) && (4u <= alignof(CompiledUnit)),
-              "the listed, compiled, representation and status bytes stay in the padding behind reserved");
 
 // The rig's published units of one fragment, at [module * span + unitId], null where it holds none.
 struct PublishedUnits {

@@ -96,7 +96,7 @@ namespace UE::RL5Module::Private
 	{
 		const dna3::DNA& DNA = Locked.GetDNA();
 		const bool bCompositionHeld = IsCompositionHeld(Locked, Composition);
-		const uint32 NumLODs = FMath::Min(UE::DNA3Module::NumRigLODsOf(DNA, Composition), LODLimit.Coarsest + 1u);
+		const uint32 NumLODs = FMath::Min(UE::DNA3Module::NumRigLODsOf(DNA, Composition), LODLimit.Max + 1u);
 		TArray<FRL5SharedRig::FFragmentLODs> FragmentLODs;
 		for (const dna3::Fragment* Fragment : DNA.fragments())
 		{

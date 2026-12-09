@@ -175,9 +175,9 @@ public:
 //   - parts keyed by the parts table list the phase: the Joint members,
 //     Traversal::Transitive, of each such part;
 //   - the phase is the complex, target or corrective phase of PSD
-//     definitions: over each, the union of the sets of the complex
-//     phase's inputs that are no corrective - an input whose Split chain
-//     ends in a definition's corrective - a null input adding nothing;
+//     triplets: over each, the union of the sets of the complex phase's
+//     inputs that are no corrective - an input whose Split chain ends in a
+//     triplet's corrective - a null input adding nothing;
 //   - the phase is a Split: its source's set, of which it keeps the
 //     joints of its split joints with a multiplier other than 0, less
 //     those of the ones with multiplier 0, a split joint's joints being
@@ -193,7 +193,7 @@ public:
 // phase the phase table does not key, null included;
 // CorrectiveChainBroken, nothing delivered, when a set the query needs
 // has no value: a Split with no source or a source the table does not
-// key, a definition whose complex phase or non-null input the table does
+// key, a triplet whose complex phase or non-null input the table does
 // not key, a set needing itself; ValidationFailed when a table's stated
 // length is past what this build addresses, the phase table's at half;
 // Incomplete, nothing read past the residency check, while a table it
@@ -202,14 +202,14 @@ public:
 // default) backs a few entries per phase, part and split joint slot, an
 // index of the part and PSD definition listings, and the sets it settles,
 // all freed before the call returns; a refusal ahead of the walk allocates
-// nothing. Its cost: the index reads the part members, the PSD definitions
-// and the phase table once; then each phase, complex phase's inputs, part
+// nothing. Its cost: the index reads the part members, the PSD definitions,
+// the expression lists and the phase table once; then each phase, complex phase's inputs, part
 // and split joint the query reaches is settled once - a phase or a
 // complex phase's inputs by one union over the sets it needs, a Split
 // chain walked once, a part's joints by one membersOf walk of it,
 // Transitive, which reads every part's parent chain and, per part under
 // it, the part members - so a complex phase's inputs are read once however
-// many definitions name it. Every settled set is held until the call
+// many triplets name it. Every settled set is held until the call
 // returns, none larger than the joints the parts list: time grows with the
 // parts reached times the parts' chains and the part members, memory with
 // the sets settled times the joints listed. A caller wanting every phase
@@ -336,10 +336,10 @@ DNA3ALGO_API Completeness compositionComplete(const dna3::DNA& dna, n2io::Persis
 // pairs a joint's LOD by this rule under the asset its fragment is of, a
 // fragment of another database than the composing fragment's being of no
 // listed asset.
-DNA3ALGO_API n2io::UnitId memberLodOf(const dna3::DNA& dna,
-                                      n2io::PersistentId composition,
-                                      n2io::AssetId memberAsset,
-                                      n2io::UnitId lod);
+DNA3ALGO_API std::uint32_t memberLodOf(const dna3::DNA& dna,
+                                       n2io::PersistentId composition,
+                                       n2io::AssetId memberAsset,
+                                       std::uint32_t lod);
 
 // The Fragment form over the fragments fragmentsOf names, in load order,
 // `lods` being the COMPOSITION's: each fragment is checked by the LODs its

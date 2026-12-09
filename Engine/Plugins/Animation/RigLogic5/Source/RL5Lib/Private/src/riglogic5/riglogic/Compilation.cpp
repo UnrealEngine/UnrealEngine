@@ -55,16 +55,24 @@ void Compilation::destroy(const Compilation* instance) {
     alloc.deleteObject(mutableInstance);
 }
 
-CompilationId Compilation::id() const {
-    return pImpl->identity;
+std::size_t Compilation::length() const {
+    return pImpl->entries.size();
 }
 
-UnitRepresentation Compilation::representation() const {
-    return pImpl->representation;
+CompilationId Compilation::id(std::size_t entry) const {
+    return (entry < pImpl->entries.size()) ? pImpl->entries[entry].identity : CompilationId{};
 }
 
-CompilationStatus Compilation::status() const {
-    return pImpl->status;
+Result Compilation::result(std::size_t entry) const {
+    return (entry < pImpl->entries.size()) ? pImpl->entries[entry].result : Result{};
+}
+
+UnitRepresentation Compilation::representation(std::size_t entry) const {
+    return (entry < pImpl->entries.size()) ? pImpl->entries[entry].representation : UnitRepresentation::Source;
+}
+
+CompilationStatus Compilation::status(std::size_t entry) const {
+    return (entry < pImpl->entries.size()) ? pImpl->entries[entry].status : CompilationStatus::Ok;
 }
 
 }  // namespace rl5

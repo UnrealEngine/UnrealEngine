@@ -5,6 +5,7 @@
 #include "DNA3Asset.h"
 #include "DNA3Image.h"
 #include "DNA3ObjectCensus.h"
+#include "DNA3PerPlatformEnumCustomization.h"
 #include "DNA3RigLODs.h"
 
 #include "DetailCategoryBuilder.h"
@@ -12,6 +13,7 @@
 #include "DetailWidgetRow.h"
 #include "HAL/PlatformProperties.h"
 #include "IDetailGroup.h"
+#include "PropertyHandle.h"
 #include "Templates/Casts.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Text/STextBlock.h"
@@ -70,6 +72,34 @@ void FDNA3AssetDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 			];
 	}
+
+	// Minimum LOD and Maximum LOD name the rig's LODs where a locked image says how many it has (a streamed one does);
+	// else they stay the engine's numbers.
+	uint32 NumRigLODs = 0u;
+	if (const TSharedPtr<const FDNA3Image> Image = Asset->GetImage())
+	{
+		const FDNA3LockedImage Locked = Image->TryLock();
+		NumRigLODs = Locked.IsValid() ? UE::DNA3Module::NumRigLODsOf(Locked.GetDNA(), Asset->GetComposition()) : 0u;
+	}
+	if (NumRigLODs == 0u)
+	{
+		return;
+	}
+	// A custom builder does not see the pair's EditCondition: the switch, added ahead of it, enables it here.
+	IDetailCategoryBuilder& LODs = DetailBuilder.EditCategory("LODs");
+	const TSharedRef<IPropertyHandle> Switch = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UDNA3Asset, bOverrideLODLimit));
+	LODs.AddProperty(Switch);
+	for (const FName Name : {GET_MEMBER_NAME_CHECKED(UDNA3Asset, MinLOD), GET_MEMBER_NAME_CHECKED(UDNA3Asset, MaxLOD)})
+	{
+		const TSharedRef<IPropertyHandle> Handle = DetailBuilder.GetProperty(Name);
+		DetailBuilder.HideProperty(Handle);
+		LODs.AddCustomBuilder(UE::DNA3Editor::MakePerPlatformChoiceBuilder(Handle, UE::DNA3Editor::LODChoicesOf(NumRigLODs),
+			TAttribute<bool>::CreateLambda([Handle, Switch]()
+			{
+				bool bOverride = false;
+				return Handle->IsEditable() && Switch->GetValue(bOverride) == FPropertyAccess::Success && bOverride;
+			})));
+	}
 }
 
 TArray<FDNA3AssetDetailsRow> FDNA3AssetDetails::MakeRows(const UDNA3Asset& Asset)
@@ -108,7 +138,7 @@ TArray<FDNA3AssetDetailsRow> FDNA3AssetDetails::MakeRows(const UDNA3Asset& Asset
 			}
 		}
 	}
-	// The running platform's FinestLOD and CoarsestLOD, as its game holds them to the rig.
+	// The running platform's MinLOD and MaxLOD, as its game holds them to the rig.
 	const uint32 NumRigLODs = UE::DNA3Module::NumRigLODsOf(Locked.GetDNA(), Asset.GetComposition());
 	if (NumRigLODs == 0u)
 	{
@@ -123,16 +153,16 @@ TArray<FDNA3AssetDetailsRow> FDNA3AssetDetails::MakeRows(const UDNA3Asset& Asset
 		return First == Last ? FText::Format(LOCTEXT("LODSpanOne", "LOD {0}"), FText::AsNumber(First))
 			: FText::Format(LOCTEXT("LODSpan", "LOD {0} to {1}"), FText::AsNumber(First), FText::AsNumber(Last));
 	};
-	// EvaluatedLODOf is the clamp to [Finest, Coarsest]: the LODs below the span evaluate at its first, those above it at
+	// EvaluatedLODOf is the clamp to [Min, Max]: the LODs below the span evaluate at its first, those above it at
 	// its last.
-	if (Limit.Finest > 0u)
+	if (Limit.Min > 0u)
 	{
-		Rows.Add({SpanOf(0u, Limit.Finest - 1u), FText::Format(LOCTEXT("BelowMinimum", "evaluates at LOD {0} (Minimum LOD)"), FText::AsNumber(Limit.EvaluatedLODOf(0u))), Group, ToolTip});
+		Rows.Add({SpanOf(0u, Limit.Min - 1u), FText::Format(LOCTEXT("BelowMinimum", "evaluates at LOD {0} (Minimum LOD)"), FText::AsNumber(Limit.EvaluatedLODOf(0u))), Group, ToolTip});
 	}
-	Rows.Add({SpanOf(Limit.Finest, Limit.Coarsest), Limit.Finest == Limit.Coarsest ? LOCTEXT("OwnLOD", "evaluates at its own LOD") : LOCTEXT("OwnLODs", "each evaluates at its own LOD"), Group, ToolTip});
-	if (Limit.Coarsest + 1u < NumRigLODs)
+	Rows.Add({SpanOf(Limit.Min, Limit.Max), Limit.Min == Limit.Max ? LOCTEXT("OwnLOD", "evaluates at its own LOD") : LOCTEXT("OwnLODs", "each evaluates at its own LOD"), Group, ToolTip});
+	if (Limit.Max + 1u < NumRigLODs)
 	{
-		Rows.Add({SpanOf(Limit.Coarsest + 1u, NumRigLODs - 1u), FText::Format(LOCTEXT("AboveMaximum", "evaluates at LOD {0} (Maximum LOD)"), FText::AsNumber(Limit.EvaluatedLODOf(NumRigLODs - 1u))), Group, ToolTip});
+		Rows.Add({SpanOf(Limit.Max + 1u, NumRigLODs - 1u), FText::Format(LOCTEXT("AboveMaximum", "evaluates at LOD {0} (Maximum LOD)"), FText::AsNumber(Limit.EvaluatedLODOf(NumRigLODs - 1u))), Group, ToolTip});
 	}
 	return Rows;
 }

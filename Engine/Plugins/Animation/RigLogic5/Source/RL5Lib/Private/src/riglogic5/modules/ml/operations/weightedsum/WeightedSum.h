@@ -24,9 +24,8 @@ void accumulateLane(const float* term, float sumWeight, std::uint32_t rows, floa
 }
 
 // The term over a lane vector. A zero-weight lane, and in a row another step reaches (`states`) an idle or a
-// foreign one, is skipped, not selected around, so both arms are the one multiply-add statement the compiler
-// contracts alike and a lane's bits do not depend on the range it is judged in (a multiply-add with a select
-// inside it, or a select on its sum, is not contracted on every compiler).
+// foreign one, is skipped, not selected around, so both arms are the one multiply-add statement the Fast arm may
+// contract (a multiply-add with a select inside it, or a select on its sum, is not contracted on every compiler).
 template<typename TFVec>
 RL5_NOINLINE void accumulateLanes(const float* term,
                                   float sumWeight,

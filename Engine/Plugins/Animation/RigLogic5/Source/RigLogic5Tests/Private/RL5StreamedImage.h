@@ -842,13 +842,14 @@ namespace UE::RL5Module::Tests
 		return Fetched.IsCompleted() && Locked.Commit() == n2io::ReadResult::Status::Done;
 	}
 
-	// A transient asset streaming Served through OutHeld, its record started behind the inline units. Null where
-	// Served's manifest does not load or its inline units do not land.
-	inline UDNA3Asset* MakeHeldAsset(const TSharedRef<FDNA3Image>& Whole, TConstArrayView<uint8> Served, FHeldByteSource*& OutHeld, n2io::PersistentId Composition = n2io::PersistentId())
+	// A transient asset streaming Served through OutHeld, its record started behind the inline units, Name in Package
+	// (null: unnamed in the transient package). Null where Served's manifest does not load or its inline units do not land.
+	inline UDNA3Asset* MakeHeldAsset(const TSharedRef<FDNA3Image>& Whole, TConstArrayView<uint8> Served, FHeldByteSource*& OutHeld, n2io::PersistentId Composition = n2io::PersistentId(),
+		UPackage* Package = nullptr, FName Name = NAME_None)
 	{
 		FHeldByteSource* Held = new FHeldByteSource(Served);
 		const TSharedPtr<FDNA3Image> Streamed = FDNA3ImageTestSeam::Load(Served.Left(ManifestLength(Served)), TUniquePtr<FDNA3ByteSource>(Held)).Image;
-		UDNA3Asset* Asset = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+		UDNA3Asset* Asset = NewObject<UDNA3Asset>(Package != nullptr ? Package : GetTransientPackage(), Name, RF_Transient);
 		FDNA3FetchLock Locked = Streamed.IsValid() ? Streamed->TryLockToFetch() : FDNA3FetchLock();
 		const bool bTheInlineUnits = FetchTheInlineUnits(Locked, Held);
 		Locked = FDNA3FetchLock();

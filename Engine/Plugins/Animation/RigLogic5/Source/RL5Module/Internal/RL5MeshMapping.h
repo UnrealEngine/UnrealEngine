@@ -19,6 +19,7 @@
 #include <n2io/PersistentId.h>
 #include <riglogic5/riglogic/EvaluationPlan.h>
 #include <riglogic5/types/AddressSpace.h>
+#include <riglogic5/types/Aliases.h>
 
 class FDNA3LockedImage;
 class FRL5RigLogic;
@@ -121,6 +122,14 @@ struct FRL5JointMapping
 	// Bit a: a step of the LOD reads attribute a and no step of any LOD writes it.
 	uint16 Read = 0;
 };
+
+namespace UE::RL5Module
+{
+	inline constexpr rl5::JointAttribute JointAttributes[FRL5JointMapping::NumAttributes] = {
+		rl5::JointAttribute::TranslationX, rl5::JointAttribute::TranslationY, rl5::JointAttribute::TranslationZ,
+		rl5::JointAttribute::QuaternionX, rl5::JointAttribute::QuaternionY, rl5::JointAttribute::QuaternionZ, rl5::JointAttribute::QuaternionW,
+		rl5::JointAttribute::ScaleX, rl5::JointAttribute::ScaleY, rl5::JointAttribute::ScaleZ};
+}
 
 // What the rig writes and reads at one of its LODs, as the plan's steps of that LOD declare it.
 struct FRL5LODMapping

@@ -602,7 +602,7 @@ void markFusedGathers(Compile* c, MemoryResource* memRes) {
     }
 }
 
-// The bounds between operations, which MLValidator, judging the Source ahead of the graph, cannot hold: they
+// The bounds between operations, which MLValidator, validating the Source ahead of the graph, cannot hold: they
 // take the producers, the active operations and the folded gathers. Every producer of an active operation that
 // bakes its dependencies is active (a scatter that reads no row is not, and holds no record for a dependency to
 // index; a Gather bakes none), the rows a Network gathers or copies into its input half are its first layer's at
@@ -663,7 +663,8 @@ struct OperationPorts {
     Vector<std::uint32_t> jointStamp;       // per joint: the chunk that last touched it, 0 none          [1 1 0]
     Vector<std::uint32_t> jointBits;        // per joint: its written attributes, a bit per tag            [0b1110]
     Vector<std::uint32_t> jointBase;        // per joint: its first slot in the chunk's Transform port     [0 3 6]
-    Vector<std::uint32_t> touched;          // the joints this chunk writes, in first-touch order          [0 1]
+    Vector<Slot> jointSlot;                 // per joint: its first slot in Transform                      [10 0 20]
+    Vector<std::uint32_t> touched;          // the joints this chunk writes, by rising `jointSlot`          [1 0]
     Vector<std::uint32_t> controlStamp;     // per control: the chunk that last touched it, 0 none        [1 0]
     Vector<std::uint32_t> controlPosition;  // per control: its position in the chunk's Control port       [0 1]
     Vector<PersistentId> portJoints;        // the Transform port's joints, one entry per attribute
@@ -686,6 +687,7 @@ struct OperationPorts {
         jointStamp{c.joints.objects.size(), 0u, memRes},
         jointBits{c.joints.objects.size(), 0u, memRes},
         jointBase{c.joints.objects.size(), 0u, memRes},
+        jointSlot{c.joints.objects.size(), kInvalidSlot, memRes},
         touched{memRes},
         controlStamp{c.controls.objects.size(), 0u, memRes},
         controlPosition{c.controls.objects.size(), 0u, memRes},
@@ -774,6 +776,7 @@ Result declareOperationPorts(Ports* ports,
                 if (p->jointStamp[joint] != stamp) {
                     p->jointStamp[joint] = stamp;
                     p->jointBits[joint] = 0u;
+                    p->jointSlot[joint] = ports->slotOf(AddressSpace::Transform, c->joints.objects[joint]);
                     p->touched.push_back(joint);
                 }
                 if (isRotationFamily(attribute) && !c->additiveEuler(index, attribute)) {
@@ -785,6 +788,12 @@ Result declareOperationPorts(Ports* ports,
             }
         }
     }
+    // A joint's attributes follow in tag order, which is their slot order: the port lists its slots rising, as a
+    // restore declares them from the compiled unit, which keeps slots and not the order the scatters reach them in.
+    // A joint the reservation does not hold (kInvalidSlot) sorts last, to be refused by the declaration.
+    std::sort(p->touched.begin(), p->touched.end(), [p](std::uint32_t a, std::uint32_t b) {
+        return (p->jointSlot[a] < p->jointSlot[b]) || ((p->jointSlot[a] == p->jointSlot[b]) && (a < b));
+    });
     for (const std::uint32_t joint : p->touched) {
         p->jointBase[joint] = static_cast<std::uint32_t>(p->portJoints.size());
         for (std::uint8_t tag = 1u; tag < dna3::kNumJointAttributes; ++tag) {
@@ -1378,14 +1387,12 @@ Result declareRestoredChunk(Ports* ports,
 // Intermediate: a finer compile from source imports it at its kept width and reads that many rows from the span's
 // first slot. A Gather's width is bounded by its lists. A Network's span is its width rounded up to a half block, so
 // its kept width is held to that block alone: another width in the same block reads inside the span, and the finer
-// compile over it is then not the twin of one over the true width. An object `fragment` may still be assigned, an
-// operation table of it reserved by the length its compiled form lists and its objects not assigned, has no span to
-// hold its width to here: the finer compile's import holds it to the span once it is assigned.
-bool keptWidthsReserved(const MLOperationUnit& produced, const CompileFrame* reserved, FragmentKey fragment) {
-    const bool assigning =
-        (reserved != nullptr) && std::any_of(reserved->bases->begin(), reserved->bases->end(), [fragment](const SlotBase& base) {
-            return base.pending && (base.fragment == fragment) && (base.space == AddressSpace::Intermediate);
-        });
+// compile over it is then not the twin of one over the true width. Where `own`, the unit's own operation table, null
+// where none is reserved, is reserved by the length its compiled form lists, its objects not assigned, its own
+// operations have no span: an operation without one is passed, and one whose id names an object that holds a span is
+// held to it; the finer compile's import holds each width to its span once the table is assigned.
+bool keptWidthsReserved(const MLOperationUnit& produced, const CompileFrame* reserved, const SlotBase* own) {
+    const bool pending = (own != nullptr) && own->pending;
     for (const MLOperationLists& op : produced.operations) {
         if (op.type == dna3::MLOperationType::Gather) {
             continue;
@@ -1393,16 +1400,33 @@ bool keptWidthsReserved(const MLOperationUnit& produced, const CompileFrame* res
         const SlotRange span = (reserved == nullptr) ? SlotRange{AddressSpace::Intermediate, kInvalidSlot, kInvalidSlot}
                                                      : reserved->slots->spanOf(AddressSpace::Intermediate, op.id);
         if (span.first == kInvalidSlot) {
-            if (!assigning) {
-                return false;
+            if (pending) {
+                continue;
             }
-            continue;
+            return false;
         }
         if (std::uint32_t{span.last} - span.first != ml::intermediateWidth(op.type, op.width)) {
             return false;
         }
     }
     return true;
+}
+
+// Whether the kept widths of `produced` together fill `own`, the unit's own operation table, where it is reserved by
+// the length its compiled form lists: the one length they fill (ml::operationWidths), since the listing and the unit's
+// own entry of the table are bytes a forger writes alike. A unit that keeps nothing holds no kept width to that length
+// and is never asked: a finer compile reads its operations from their source units, never from `produced`.
+bool keptWidthsFill(const MLOperationUnit& produced, const SlotBase* own) {
+    if ((own == nullptr) || !own->pending) {
+        return true;
+    }
+    std::uint64_t filled = 0u;
+    for (const MLOperationLists& op : produced.operations) {
+        if (op.type != dna3::MLOperationType::Gather) {
+            filled += ml::intermediateWidth(op.type, op.width);
+        }
+    }
+    return filled == own->length;
 }
 
 }  // namespace
@@ -1461,10 +1485,16 @@ Result MLComputeModule::restore(CompileContext* context, ComputeUnit* computeUni
     // invariant. A list of another length begins listsOf's regions away from the stored ones, one space's slot read as
     // the other's.
     const ml::Bounds bounds = ml::bounded(*unit, valueType, transformLayout.rotationSpan);
-    if (!bounds.bounded || (unit->produced.numInputs() != numInputs) ||
-        !keptWidthsReserved(unit->produced,
-                            PortsAccess::frame(*context->ports()),
-                            FragmentKey{context->fragment().assetId(), context->fragment().fragmentId()})) {
+    const CompileFrame* reserved = PortsAccess::frame(*context->ports());
+    const SlotBase* own = (reserved == nullptr)
+                              ? nullptr
+                              : reservedTable(*reserved->bases,
+                                              FragmentKey{context->fragment().assetId(), context->fragment().fragmentId()},
+                                              unitId,
+                                              dna3::objects::MLOperation,
+                                              AddressSpace::Intermediate);
+    if (!bounds.bounded || (unit->produced.numInputs() != numInputs) || !keptWidthsReserved(unit->produced, reserved, own) ||
+        ((keeps != 0u) && !keptWidthsFill(unit->produced, own))) {
         return refused;
     }
     unit->unit = unitId;

@@ -1612,7 +1612,7 @@ bool rdfMeshToDNA3(const rdf::RigDefinitionReader& reader, dna3::Fragment& fragm
             pairedLod[g] = static_cast<std::int32_t>(L);
             pairedSlot[g] = slot;
         }
-        if (!everyStoredMeshClaimed("rdfMeshToDNA3", cfrag, numLODs, claimed, alloc)) {
+        if (!everyStoredMeshClaimed("rdfMeshToDNA3", cfrag, Format::RDF, claimed, alloc)) {
             return false;
         }
         // The paired rows take RDF's definition columns (the RDF export reads
@@ -2146,13 +2146,42 @@ bool rdfJointGroupToDNA3(const rdf::RigDefinitionReader& reader,
 
 namespace {
 
-constexpr std::uint16_t kNoExpression = 0xFFFFu;
+// Calls `fn` with the RDF index of each operand the function row of record
+// `x` names, in row order.
+template<class TFn>
+void forEachOperand(const rdf::RigDefinitionReader& reader, std::uint16_t x, TFn fn) {
+    const std::uint16_t fi = reader.getExpressionFunctionIndex(x);
+    switch (reader.getExpressionFunctionType(x)) {
+    case rdf::ExpressionFunctionType::Split:
+        fn(reader.getSplitExpressionFunctionSourceExpressionIndex(fi));
+        break;
+    case rdf::ExpressionFunctionType::Subtract:
+        fn(reader.getSubtractExpressionFunctionMinuendExpressionIndex(fi));
+        fn(reader.getSubtractExpressionFunctionSubtrahendExpressionIndex(fi));
+        break;
+    case rdf::ExpressionFunctionType::Sum: {
+        const auto ei = reader.getSumExpressionFunctionExpressionIndices(fi);
+        const std::size_t paired = pairsBothListsState(ei.size(), reader.getSumExpressionFunctionMultipliers(fi).size());
+        for (std::size_t j = 0; j < paired; ++j) {
+            fn(ei[j]);
+        }
+        break;
+    }
+    case rdf::ExpressionFunctionType::NoOperation:
+    case rdf::ExpressionFunctionType::Phase:
+    case rdf::ExpressionFunctionType::Unspecified:
+    default:
+        break;
+    }
+}
 
 // The RDF expression records of one import (rdfExpressionToDNA3's
 // contract) mapped onto DNA3's expressions and phases: phases are assigned
-// expression-major, so slot = base[g] + k. Constructed before the phase ids
-// exist it holds the record tables alone; the phase columns are snapshot
-// once, as later variable-size column writes relocate the unit.
+// expression-major, so slot = base[g] + k; a phase past those an
+// expression's records spell has no record.
+// Constructed before the phase ids exist it holds the record tables alone;
+// the phase columns are snapshot once, as later variable-size column writes
+// relocate the unit.
 class PhaseImport {
 public:
     PhaseImport(const rdf::RigDefinitionReader& reader, const dna3::Fragment& fragment, const pma::PolyAllocator<char>& alloc) :
@@ -2200,7 +2229,8 @@ public:
                 phaseRecords[expressionOf_[source[x]]].push_back(x);
             }
         }
-        base_.assign(n + 1u, 0u);
+        auto numPhases = impl::makeVec<std::uint16_t>(alloc);
+        numPhases.resize(n);
         for (std::size_t g = 0; g < n; ++g) {
             auto& records = phaseRecords[g];
             std::stable_sort(records.begin(), records.end(), [this](std::uint16_t l, std::uint16_t r) {
@@ -2212,9 +2242,16 @@ public:
             for (std::size_t k = 0; k < records.size(); ++k) {
                 expressionOf_[records[k]] = static_cast<std::uint16_t>(g);
                 phaseOf_[records[k]] = static_cast<std::uint16_t>(k);
-                recordOf_.push_back(records[k]);
             }
-            base_[g + 1u] = base_[g] + static_cast<std::uint32_t>(records.size());
+            numPhases[g] = static_cast<std::uint16_t>(records.size());
+        }
+        holdNamedPhases(reader, numPhases);
+        base_.assign(n + 1u, 0u);
+        for (std::size_t g = 0; g < n; ++g) {
+            const auto& records = phaseRecords[g];
+            recordOf_.insert(recordOf_.end(), records.begin(), records.end());
+            recordOf_.resize(recordOf_.size() + (numPhases[g] - records.size()), kNoExpression);
+            base_[g + 1u] = base_[g] + numPhases[g];
         }
         const auto driving = fragment.expressionPhases().drivingControlIds();
         driving_.assign(driving.begin(), driving.end());
@@ -2233,10 +2270,20 @@ public:
         return static_cast<std::uint16_t>(base_[static_cast<std::size_t>(g) + 1u] - base_[g]);
     }
 
-    // The record phase `k` of expression `g` is read from: the expression's
-    // own when it holds one phase, else the phase record.
+    // The record phase `k` of expression `g` is read from: the phase record
+    // that spells it, the expression's own for phase 0 of an expression
+    // spelling none, kNoExpression for a phase only an operand names.
     std::uint16_t recordOf(std::uint16_t g, std::uint16_t k) const {
         return recordOf_[slot(g, k)];
+    }
+
+    // The leading phases of expression `g` a record spells.
+    std::uint16_t numSpelledPhases(std::uint16_t g) const {
+        std::uint16_t k = 0;
+        while (k < phases(g) && recordOf(g, k) != kNoExpression) {
+            ++k;
+        }
+        return k;
     }
 
     bool isPhaseRecord(std::uint16_t x) const {
@@ -2278,8 +2325,9 @@ public:
         return s < pids_.size() ? pids_[s] : n2io::PersistentId{};
     }
 
-    // The phase an operand of phase `k`'s function row names: a main's phase
-    // `k`, its last when it has fewer, a phase record its own phase.
+    // The phase an operand of phase `k`'s function row names: a phase record
+    // its own phase, a main holding one phase that phase at every `k`, any
+    // other main its phase `k` - the null id where it holds none.
     n2io::PersistentId operandPid(std::uint16_t x, std::uint16_t k) const {
         if (x >= expressionOf_.size()) {
             return n2io::PersistentId{};
@@ -2287,8 +2335,8 @@ public:
         if (isPhaseRecord(x)) {
             return pid(x);
         }
-        const std::uint16_t last = static_cast<std::uint16_t>(phases(expressionOf_[x]) - 1u);
-        return pid(expressionOf_[x], k < last ? k : last);
+        const std::uint16_t g = expressionOf_[x];
+        return pid(g, phases(g) == 1u ? std::uint16_t{0} : k);
     }
 
     // The control driving a phase - control-space consumers (PSD net inputs,
@@ -2299,6 +2347,41 @@ public:
     }
 
 private:
+    // Grows `numPhases` to a fixed point: an operand main declaring more than
+    // one phase holds each phase up to its declared count that a phase of
+    // the expression naming it reads at its own number. A main declaring one
+    // phase is read at it by every phase, and needs no more.
+    void holdNamedPhases(const rdf::RigDefinitionReader& reader, pma::Vector<std::uint16_t>& numPhases) const {
+        bool grown = true;
+        while (grown) {
+            grown = false;
+            for (std::size_t g = 0; g < numPhases.size(); ++g) {
+                grown = growOperandsOf(reader, g, numPhases) || grown;
+            }
+        }
+    }
+
+    // True when an operand main of expression `g` grew.
+    bool growOperandsOf(const rdf::RigDefinitionReader& reader, std::size_t g, pma::Vector<std::uint16_t>& numPhases) const {
+        const std::uint16_t asked = numPhases[g];
+        bool grown = false;
+        if (asked <= 1u) {
+            return grown;
+        }
+        forEachOperand(reader, indexOfExpression_[g], [&](std::uint16_t x) {
+            if (x >= expressionOf_.size() || isPhaseRecord(x)) {
+                return;
+            }
+            const std::uint16_t held = std::min(asked, reader.getExpressionPhaseCount(x));
+            std::uint16_t& holds = numPhases[expressionOf_[x]];
+            if (held > holds) {
+                holds = held;
+                grown = true;
+            }
+        });
+        return grown;
+    }
+
     pma::Vector<std::uint16_t> expressionOf_;
     pma::Vector<std::uint16_t> phaseOf_;
     pma::Vector<std::uint16_t> indexOfExpression_;
@@ -2307,6 +2390,35 @@ private:
     pma::Vector<n2io::PersistentId> pids_;
     pma::Vector<n2io::PersistentId> driving_;
 };
+
+// Operand `operand` of the function of phase `phase` of expression
+// `expression`.
+struct OperandRead {
+    std::uint16_t operand;
+    std::uint16_t expression;
+    std::uint16_t phase;
+};
+
+// The phase `read` names; an operand main holding no phase at its number
+// leaves the input null, one entry naming it.
+n2io::PersistentId readOperand(const PhaseImport& phaseRef, const OperandRead& read, Report& report) {
+    const n2io::PersistentId pid = phaseRef.operandPid(read.operand, read.phase);
+    const std::uint16_t source = phaseRef.expressionOf(read.operand);
+    if (pid == n2io::PersistentId{} && source != kNoExpression) {
+        char note[192];
+        std::snprintf(note,
+                      sizeof(note),
+                      "expression %u phase %u: its function reads expression %u at phase %u, which it does not hold "
+                      "(%u phases); the input is stored null",
+                      static_cast<unsigned>(phaseRef.indexOfExpression(read.expression)),
+                      static_cast<unsigned>(read.phase),
+                      static_cast<unsigned>(read.operand),
+                      static_cast<unsigned>(read.phase),
+                      static_cast<unsigned>(phaseRef.phases(source)));
+        addNote(report, Report::Code::ExpressionPhaseOperandUnheld, note);
+    }
+    return pid;
+}
 
 // The owner lists and function columns of every phase, the phase table
 // sized and its ids and scalar columns written (rdfExpressionToDNA3).
@@ -2327,7 +2439,7 @@ bool rdfExpressionPhasesToDNA3(const rdf::RigDefinitionReader& reader,
         if (declared != 0u && declared != phases) {
             std::snprintf(note,
                           sizeof(note),
-                          "expression %u: declares %u phases and spells %u; the spelled phases are stored",
+                          "expression %u: declares %u phases and holds %u; those are stored",
                           static_cast<unsigned>(x),
                           static_cast<unsigned>(declared),
                           static_cast<unsigned>(phases));
@@ -2356,7 +2468,8 @@ bool rdfExpressionPhasesToDNA3(const rdf::RigDefinitionReader& reader,
                           static_cast<unsigned>(x));
             addNote(report, Report::Code::ExpressionOwnRecordStatesWhatPhasesCarry, note);
         }
-        for (std::uint16_t k = 0; k < phases; ++k) {
+        const std::uint16_t spelled = phaseRef.numSpelledPhases(g);
+        for (std::uint16_t k = 0; k < spelled; ++k) {
             const std::uint16_t numbered = reader.getPhaseExpressionFunctionSourceExpressionPhase(
                 reader.getExpressionFunctionIndex(phaseRef.recordOf(g, k)));
             if (numbered != k) {
@@ -2410,7 +2523,7 @@ bool rdfExpressionPhasesToDNA3(const rdf::RigDefinitionReader& reader,
                     if (!ie.resize(1u)) {
                         return passRefused("rdfExpressionPhasesToDNA3", "shaping a Split phase's input");
                     }
-                    ie[0] = phaseRef.operandPid(src, k);
+                    ie[0] = readOperand(phaseRef, OperandRead{src, g, k}, report);
                 }
                 const auto sj = reader.getSplitExpressionFunctionSplitJointsIndices(fi);
                 {
@@ -2444,8 +2557,8 @@ bool rdfExpressionPhasesToDNA3(const rdf::RigDefinitionReader& reader,
                     if (!ie.resize(2u)) {
                         return passRefused("rdfExpressionPhasesToDNA3", "shaping a Subtract phase's inputs");
                     }
-                    ie[0] = phaseRef.operandPid(m, k);
-                    ie[1] = phaseRef.operandPid(s, k);
+                    ie[0] = readOperand(phaseRef, OperandRead{m, g, k}, report);
+                    ie[1] = readOperand(phaseRef, OperandRead{s, g, k}, report);
                 }
                 {
                     auto mu = fragment.expressionPhases().multipliers()[slot];
@@ -2467,7 +2580,7 @@ bool rdfExpressionPhasesToDNA3(const rdf::RigDefinitionReader& reader,
                         return passRefused("rdfExpressionPhasesToDNA3", "shaping a Sum phase's inputs");
                     }
                     for (std::size_t j = 0; j < paired; ++j) {
-                        ie[static_cast<std::uint32_t>(j)] = phaseRef.operandPid(ei[j], k);
+                        ie[static_cast<std::uint32_t>(j)] = readOperand(phaseRef, OperandRead{ei[j], g, k}, report);
                     }
                 }
                 {
@@ -2491,6 +2604,18 @@ bool rdfExpressionPhasesToDNA3(const rdf::RigDefinitionReader& reader,
     }
     N2IO_IGNORE_USELESS_CAST_POP
     return true;
+}
+
+// The name of phase `k` of the expression record `x` states, which no
+// record spells: the name the RDF export gives its phase record.
+impl::String unspelledPhaseName(const rdf::RigDefinitionReader& reader,
+                                std::uint16_t x,
+                                std::uint16_t k,
+                                const pma::PolyAllocator<char>& alloc) {
+    const auto own = reader.getExpressionName(x);
+    auto name = impl::makeString(own.data(), own.size(), alloc);
+    name.append(phaseRecordSuffix(k).text);
+    return name;
 }
 
 }  // namespace
@@ -2583,6 +2708,15 @@ bool rdfExpressionToDNA3(const rdf::RigDefinitionReader& reader,
             const std::uint16_t phases = shape.phases(g);
             for (std::uint16_t k = 0; k < phases; ++k, ++slot) {
                 const std::uint16_t x = shape.recordOf(g, k);
+                if (x == kNoExpression) {
+                    const auto nm = unspelledPhaseName(reader, shape.indexOfExpression(g), k, alloc);
+                    if (!writeStringToBuffer(names[slot], nm.data(), nm.size())) {
+                        return passRefused("rdfExpressionToDNA3", "authoring an expression phase's name");
+                    }
+                    flags[slot] = 0u;
+                    driving[slot] = n2io::PersistentId{};
+                    continue;
+                }
                 const auto nm = reader.getExpressionName(x);
                 if (!writeStringToBuffer(names[slot], nm.data(), nm.size())) {
                     return passRefused("rdfExpressionToDNA3", "authoring an expression phase's name");
@@ -2621,8 +2755,8 @@ bool rdfExpressionRegionsToDNA3(const rdf::RigDefinitionReader& reader,
     {
         const std::uint16_t expressions = phaseRef.numExpressions();
         for (std::uint16_t g = 0; g < expressions; ++g) {
-            const std::uint16_t phases = phaseRef.phases(g);
-            for (std::uint16_t k = 0; k < phases; ++k) {
+            const std::uint16_t spelled = phaseRef.numSpelledPhases(g);
+            for (std::uint16_t k = 0; k < spelled; ++k) {
                 const auto indices = reader.getExpressionRegionIndices(phaseRef.recordOf(g, k));
                 const n2io::PersistentId phase = phaseRef.pid(g, k);
                 impl::DroppedIndices dropped;
@@ -2700,8 +2834,14 @@ bool rdfExpressionMeshDeformationToDNA3(const rdf::RigDefinitionReader& reader,
         if (listedOfPhase.size() < phases) {
             listedOfPhase.resize(phases);
         }
+        const std::uint16_t numSpelled = phaseRef.numSpelledPhases(g);
         for (std::uint16_t k = 0; k < phases; ++k) {
-            const std::uint16_t record = phaseRef.recordOf(g, k);
+            // RDF's phases share one list: a phase no record spells deforms
+            // what the expression's own record lists, whose findings are
+            // recorded at the first phase reading it.
+            const std::uint16_t spelled = phaseRef.recordOf(g, k);
+            const std::uint16_t record = spelled == kNoExpression ? x : spelled;
+            const bool firstRead = spelled != kNoExpression || (k == numSpelled && phaseRef.recordOf(g, 0u) != x);
             const auto mi = reader.getExpressionMeshIndices(record);
             const auto dt = reader.getExpressionMeshDeformationTypes(record);
             bool meshOrdered = true;
@@ -2745,7 +2885,12 @@ bool rdfExpressionMeshDeformationToDNA3(const rdf::RigDefinitionReader& reader,
                 held->deformationType = deformationTypeFromRDF(first->type);
             }
             const bool paired = mi.size() == dt.size();
-            if (!meshOrdered || unresolved.numIndices != 0u || !paired || repeated != 0u) {
+            if (!meshOrdered) {
+                std::stable_sort(listed.begin(), listed.end(), [](const RDFMeshDeformation& l, const RDFMeshDeformation& r) {
+                    return l.mesh < r.mesh;
+                });
+            }
+            if (firstRead && (!meshOrdered || unresolved.numIndices != 0u || !paired || repeated != 0u)) {
                 char subject[48];
                 if (record == x) {
                     std::snprintf(subject, sizeof(subject), "expression %u", static_cast<unsigned>(x));
@@ -2783,9 +2928,6 @@ bool rdfExpressionMeshDeformationToDNA3(const rdf::RigDefinitionReader& reader,
                                   "that order",
                                   subject);
                     addNote(report, Report::Code::ExpressionMeshDeformationsOutOfMeshOrder, note);
-                    std::stable_sort(listed.begin(), listed.end(), [](const RDFMeshDeformation& l, const RDFMeshDeformation& r) {
-                        return l.mesh < r.mesh;
-                    });
                 }
             }
             foldMeshDeformations(together, listed);
@@ -2802,7 +2944,8 @@ bool rdfExpressionMeshDeformationToDNA3(const rdf::RigDefinitionReader& reader,
                           static_cast<unsigned>(k));
             addNote(report, Report::Code::ExpressionPhaseMeshDeformationsNotShared, note);
         }
-        if (phaseRef.recordOf(g, 0u) == x) {
+        // A phase no record spells stores the own record's lists.
+        if (phaseRef.recordOf(g, 0u) == x || numSpelled < phases) {
             continue;
         }
         const auto mi = reader.getExpressionMeshIndices(x);
@@ -3352,7 +3495,7 @@ bool rdfSwingToDNA3(const rdf::RigDefinitionReader& reader,
 
 // What RDF pose `pose` states: an input the raw control it indexes
 // (`rawControls`, the id of each RDF raw control - null for one a merge
-// left unpaired, which no stored pose reads), an output the control driving
+// left unpaired), an output the control driving
 // the first phase of the expression it names; one past the raw controls, or
 // naming a phase with no driving control, is dropped under `report`. RDF's
 // validator bounds an input by the raw control count, where a DNA input
@@ -3386,6 +3529,48 @@ static void rdfRBFPoseFacts(const rdf::RigDefinitionReader& reader,
     impl::reportUnresolvedMembers(report, "rbfPose", pose, "outputs", droppedOutputs, "");
 }
 
+// One Loss entry per RDF raw control a merge left unpaired (null in
+// `rawControls`, indexed in RDF's raw-control order) that RDF poses read:
+// rdfRBFPoseFacts keeps each such input as the null id.
+static void reportUnpairedRawControlInputs(const rdf::RigDefinitionReader& reader, const PidVec& rawControls, Report& report) {
+    if (std::find(rawControls.begin(), rawControls.end(), n2io::PersistentId{}) == rawControls.end()) {
+        return;
+    }
+    const std::uint16_t numControls = reader.getControlCount();
+    const std::uint16_t numPoses = reader.getRBFPoseCount();
+    std::size_t raw = 0;
+    for (std::uint16_t c = 0; c < numControls && raw < rawControls.size(); ++c) {
+        if (reader.getControlType(c) != rdf::ControlType::Raw) {
+            continue;
+        }
+        const std::size_t ordinal = raw++;
+        if (!(rawControls[ordinal] == n2io::PersistentId{})) {
+            continue;
+        }
+        std::size_t numReading = 0;
+        for (std::uint16_t g = 0; g < numPoses; ++g) {
+            const auto in = reader.getRBFPoseInputRawControlIndices(g);
+            if (std::find(in.begin(), in.end(), ordinal) != in.end()) {
+                ++numReading;
+            }
+        }
+        if (numReading == 0u) {
+            continue;
+        }
+        const auto name = reader.getControlName(c);
+        char note[320];
+        std::snprintf(note,
+                      sizeof(note),
+                      "rawControl %zu \"%.*s\": pairs with no raw control the rig carries; the inputs of %zu RBF pose(s) "
+                      "naming it are stored as the null id",
+                      ordinal,
+                      static_cast<int>(name.size()),
+                      name.data(),
+                      numReading);
+        addNote(report, Report::Code::RBFPoseInputsNameUnpairedRawControl, note);
+    }
+}
+
 bool rdfRBFPoseToDNA3(const rdf::RigDefinitionReader& reader,
                       dna3::Fragment& fragment,
                       PidVec& poses,
@@ -3398,6 +3583,7 @@ bool rdfRBFPoseToDNA3(const rdf::RigDefinitionReader& reader,
         return true;
     const auto rawCtlPid = rawControlOrderOf(asConst(fragment), Format::RDF, alloc);
     const PhaseImport phaseRef{reader, asConst(fragment), alloc};
+    reportUnpairedRawControlInputs(reader, rawCtlPid, report);
 
     // RDF carries no per-LOD RBF activation - poses are global, so an
     // RDF-sourced pose is stored in chunk numLODs - 1, active at every LOD
@@ -3855,8 +4041,8 @@ bool rdfAnimatedMapToDNA3(const rdf::RigDefinitionReader& reader,
     auto texturesOfPhase = impl::makeVec<std::uint16_t>(alloc);
     const PhaseImport phaseRef{reader, cfrag, alloc};
     for (std::uint16_t e = 0; e < phaseRef.numExpressions(); ++e) {
-        const std::uint16_t phases = phaseRef.phases(e);
-        for (std::uint16_t p = 0; p < phases; ++p) {
+        const std::uint16_t spelled = phaseRef.numSpelledPhases(e);
+        for (std::uint16_t p = 0; p < spelled; ++p) {
             const std::uint16_t x = phaseRef.recordOf(e, p);
             const auto maps = reader.getExpressionAnimatedMapIndices(x);
             if (maps.size() == 0u) {
@@ -4160,8 +4346,10 @@ bool rdfAnimatedMapToDNA3(const rdf::RigDefinitionReader& reader,
         auto rowsOfUnit = impl::makeVec<pma::Vector<dna3::AnimatedMapMapping>>(alloc);
         rowsOfUnit.resize(chunkSpan);
         for (std::size_t k = 0; k < merged.rows.size(); ++k) {
-            // Bounded by the IndexTable's order, which DNA3's load gate checks and every N2IO insert keeps.
-            assert(merged.rows[k].unit < rowsOfUnit.size());
+            // objectSlots names a stored map's lowest unit only while its unit type is declared at one unit version.
+            if (merged.rows[k].unit >= rowsOfUnit.size()) {
+                return passRefused("rdfAnimatedMapToDNA3", "placing an animated map row at a unit past the chunks it walks");
+            }
             const auto stored = storedOfKey.find(merged.rows[k].key);
             if (stored != storedOfKey.end()) {
                 rowsOfUnit[merged.rows[k].unit].push_back(storedRows[stored->second].row);
@@ -4637,7 +4825,8 @@ void reportDroppedMainRegionLists(const rdf::RigDefinitionReader& reader,
         const bool read = g < ownRecordRead.size() && ownRecordRead[g] != 0u;
         if (read) {
             auto held = impl::makeVec<std::uint16_t>(alloc);
-            for (std::uint16_t k = 0; k < phaseRef.phases(g); ++k) {
+            const std::uint16_t spelled = phaseRef.numSpelledPhases(g);
+            for (std::uint16_t k = 0; k < spelled; ++k) {
                 const auto listed = reader.getExpressionRegionIndices(phaseRef.recordOf(g, k));
                 held.clear();
                 for (std::size_t i = 0; i < listed.size(); ++i) {

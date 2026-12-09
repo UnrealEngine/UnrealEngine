@@ -354,11 +354,13 @@ inline bool everyStoredObjectClaimed(n2io::UnitId span,
     return true;
 }
 
-// False, reported, when a stored mesh is neither in `claimed` nor RDF's
-// own (recorded under RDF and not exported to the rig).
+// False, reported, when a stored mesh `format`'s list numbers
+// (numberedUnitIdSpan), in a chunk stating one LOD or several, is neither
+// in `claimed` nor RDF's own (recorded under RDF and not exported to the
+// rig).
 inline bool everyStoredMeshClaimed(const char* importer,
                                    const dna3::Fragment& fragment,
-                                   std::uint16_t numLODs,
+                                   Format format,
                                    const pma::UnorderedMap<n2io::PersistentId, std::uint8_t>& claimed,
                                    const pma::PolyAllocator<char>& alloc) {
     auto rdfOwned = impl::makeHashed<pma::UnorderedMap<n2io::PersistentId, std::uint8_t>>(alloc);
@@ -369,10 +371,9 @@ inline bool everyStoredMeshClaimed(const char* importer,
             rdfOwned.emplace(recorded[i], present);
         }
     }
-    const ChunkLODs meshChunks{fragment, dna3::units::meshIdTable, alloc};
     return everyStoredObjectClaimed(
-        std::uint32_t{numLODs} + 1u,
-        [&fragment, &meshChunks](std::uint32_t L) { return fragment.meshes(meshChunks.ownChunkOf(L)); },
+        numberedUnitIdSpan(fragment, format, dna3::objects::Mesh),
+        [&fragment](std::uint32_t L) { return fragment.meshes(L); },
         claimed,
         [&rdfOwned](const dna3::Meshes<dna3::ReadOnly>& meshes, n2io::LengthType i) {
             const auto flags = meshes.flags();

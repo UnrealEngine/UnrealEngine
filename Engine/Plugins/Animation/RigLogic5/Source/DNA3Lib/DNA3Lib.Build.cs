@@ -4,7 +4,7 @@ using System.IO;
 
 namespace UnrealBuildTool.Rules
 {
-	// N2IO, DNA3 and DNA3Algo compiled from source at the revisions Source/vendor-libraries.sh pins.
+	// N2IO, DNA3 and DNA3Algo compiled from source at the revisions DNA3VendoredRevisions.h records.
 	public class DNA3Lib : ModuleRules
 	{
 		public DNA3Lib(ReadOnlyTargetRules Target) : base(Target)
@@ -24,11 +24,10 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			// The sources' own tier, then DNA3's extension-author tier and N2IO's internal headers: the library TUs' own,
+			// The sources' own tier, then the extension root, which holds DNA3's extension-author tier and N2IO's internal headers: the library TUs' own,
 			// and DNA3ToolsLib's.
 			PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "Private", "src"));
 			PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "Private", "extension"));
-			PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "Private", "n2io_internal"));
 			PrivateDefinitions.Add("DNA3_EXTENSION_AUTHOR=1");
 
 			if (Target.LinkType != TargetLinkType.Monolithic)

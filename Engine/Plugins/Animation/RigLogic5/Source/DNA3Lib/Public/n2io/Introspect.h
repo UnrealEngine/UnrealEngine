@@ -680,20 +680,13 @@ public:
 // units: past a unit's walk the walk goes on at the first entry of the
 // unit's type keyed past it, so a unit inserted keyed past it is visited
 // once, one keyed before it or of a type walked already never; where the
-// visit left the image no table, it stops there as at a diverged one. Until
-// the unit's walk returns - after its last event too - it reads the unit at
-// the offsets its events found, the unit's start and those of the arrays it
-// is in: a visit must not move one the walk reads past it (on a Mutable
-// image inserting any unit moves every unit's start, evicting one those
-// laid behind it, a resize every payload laid behind the one resized) nor
-// evict the unit where the walk reads it past the visit. Its handles past
-// the key event gate on the generation cell of the slot the unit held at its
-// first event past it (a keyless unit's first event), so a visit at one of
-// those events but the last must not evict a unit the table orders before
-// it either - on a Mutable image a zero-size one, which only a crafted image
-// holds, moves that slot and no start: the later handles would gate on the
-// slot left, which neither the unit's later edits advance nor, where it is
-// the table's last, its eviction. The Buffers are image handles as
+// visit left the image no table, it stops there as at a diverged one. Past a
+// key event that re-based its unit, moved its slot or evicted it, the walk
+// finds the unit again by key and walks it at its live start, or goes on
+// past it where it is gone; past any other event, a visit that moved bytes
+// the walk reads on through - the unit's start or slot, an owner or an
+// array header it is inside - ends the unit's walk where it evicted the
+// unit, and stops the walk there as at a diverged table otherwise. The Buffers are image handles as
 // TableVisitor's are. This walk stops at a diverged table as the read walk
 // does, and at an erase column of one too.
 class TableEditor {

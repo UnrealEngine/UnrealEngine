@@ -8,9 +8,10 @@
 
 // Author-tier wire schema (UnitDefs + `dna3::format::DNASchema`): extension
 // authors build `ExtendedSchema<DNASchema, MyUnits...>` from it; consumers
-// never see it.
+// never see it. It carries the wire enums' n2io::EnumOf descriptions.
 
 #include "dna3/DNA.h"
+#include "dna3/EnumReflect.h"
 #include "dna3/Types.h"
 #include "dna3/views/AnimatedMapMappings.h"
 #include "dna3/views/ExpressionPhaseMeshDeformations.h"
@@ -2395,16 +2396,25 @@ struct Reflect<dna3::format::PSDControlIdTableUnit> {
 namespace dna3 {
 namespace format {
 
-// PSDDefinitionIdTable (rig-global singleton): the static (complex, target,
-// corrective) phase triplet; the controls computing a corrective are the PSD
-// controls driving it (PSDControlIdTableUnit). The nesting layer is not
-// stored: 1 + the deepest layer of the definitions below a definition, 1
-// where none is. A definition is below another when the other's complex
-// phase lists its corrective among its inputs, an input read through its
-// Split source chain, or when its complex phase's base inputs - the keyed
-// inputs whose chain ends at no definition's corrective, compared as
-// listed (a Split as itself, not its source), at least two - are a strict
-// subset of the other's.
+// PSDDefinitionIdTable (rig-global singleton): a definition states one
+// (complex, target, corrective) phase triplet, its triplet at offset 0. Its
+// triplet at offset j is the phases j places past the stated ones, each
+// along the first expression list of two phases or more holding its keyed
+// stated phase: the complex's, the list's last where it holds fewer; the
+// target's and the corrective's, none past the list's end, and none for a
+// phase some definition states in that role. The first triplet holding a
+// corrective phase - the stated ones in table order, then by definition
+// and offset - stands for it. A role by position is no stored reference:
+// referrers of such a phase does not name the definition. The controls
+// computing a corrective are the PSD controls driving it
+// (PSDControlIdTableUnit). The nesting layer is not stored: a triplet's is
+// 1 + the deepest layer of the triplets below it, 1 where none is. A
+// triplet is below another when the other's complex phase lists its
+// corrective among its inputs, an input read through its Split source
+// chain, or when its complex phase's base inputs - the keyed inputs whose
+// chain ends at no triplet's corrective, compared as listed (a Split as
+// itself, not its source), at least two - are a strict subset of the
+// other's.
 struct PSDDefinitionIdTableUnit
     : n2io::UnitDef<dna3::units::psdDefinitionIdTable, n2io::rev(1, 0), n2io::rev(3, 0), n2io::Singleton> {
     static constexpr const char* unitLabel() {

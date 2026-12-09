@@ -38,6 +38,19 @@ N2IO_IGNORE_STDLIB_WARNINGS_PUSH
 #include <vector>
 N2IO_IGNORE_STDLIB_WARNINGS_POP
 
+// Stale-pointer detector: the byte store MOVES on every size change and on
+// every reserve that succeeds, so a raw pointer held across a resize cascade
+// or a reservation deterministically dereferences freed memory (ASan / debug
+// heaps) instead of happening to still work. On wherever NDEBUG is not
+// defined; a target compiled with N2IO_ENABLE_FORCED_RELOCATION (meant for
+// fuzz and sanitizer builds) has it under NDEBUG too, and every translation
+// unit of one program compiles alike, as for NDEBUG. Elsewhere the store
+// moves only when it must grow. ANY resize or reserve invalidates raw
+// pointers into the image either way.
+#if !defined(NDEBUG) && !defined(N2IO_ENABLE_FORCED_RELOCATION)
+    #define N2IO_ENABLE_FORCED_RELOCATION
+#endif
+
 namespace n2io {
 
 class GatedManifest;
@@ -179,13 +192,7 @@ public:
     void resizeDefaultInit(SizeType newSize) {
         nextGeneration();
         N2IO_IGNORE_USELESS_CAST_PUSH
-#ifndef NDEBUG
-        // Stale-pointer detector: force the byte buffer to MOVE on every size
-        // change and on every reserve that succeeds, so raw pointers held
-        // across a resize cascade or a reservation deterministically
-        // dereference freed memory (ASan / debug heaps) instead of happening
-        // to still work. ANY resize or reserve invalidates raw pointers into
-        // the image; release builds keep amortised growth.
+#if defined(N2IO_ENABLE_FORCED_RELOCATION)
         if (newSize != static_cast<SizeType>(bytes.size())) {
             bytes.relocate(static_cast<std::size_t>(newSize));
         }
@@ -209,10 +216,8 @@ public:
     // The allocation boundary of every mutation of the store, amortised by
     // doubling; the generation cells of the slots a table outgrows are
     // allocated apart (ensureUnitGenerationCells).
-    // Debug builds keep the stale-pointer detector's forced move
-    // on every size change and every reserve - an allocation of its own
-    // AFTER the headers were patched - so intact-on-failure is a
-    // release-build guarantee.
+    // The forced relocation is an allocation of its own AFTER the headers
+    // were patched, so intact-on-failure holds only without it.
     bool reserve(SizeType capacity) override {
         const auto ceiling = addressable();
         if (capacity > ceiling) {
@@ -227,7 +232,7 @@ public:
             // though no offset moved.
             nextGeneration();
         }
-#ifndef NDEBUG
+#if defined(N2IO_ENABLE_FORCED_RELOCATION)
         else {
             bytes.relocate(static_cast<std::size_t>(current));
             nextGeneration();
@@ -940,10 +945,7 @@ public:
         // slack and re-hashes over it) leave a manifest it no longer
         // describes. A whole load of a packed blob keeps it byte-identical.
         if (keptLength != numOriginalIndices || strippedRuntime || repacked) {
-            const AbsOffType manifestExtent = impl::manifestEnd(get(0));
-            auto* hdr = viewAs<ImageHeader>(get(0));
-            hdr->manifestHash = 0;
-            hdr->manifestHash = fnv1a64qword(get(0), static_cast<std::size_t>(manifestExtent));
+            impl::refreshManifestHash(this);
         }
 
         ensureUnitGenerationCells();

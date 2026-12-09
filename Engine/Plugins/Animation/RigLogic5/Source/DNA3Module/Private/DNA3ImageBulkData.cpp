@@ -350,7 +350,7 @@ void FDNA3ImageBulkData::Serialize(FArchive& Ar, UObject* Owner, int32 Layout)
 		LoadError = FString::Printf(TEXT("the package is cooked in layout %d and this build reads cooked layout %d; cook it again"),
 			Layout, static_cast<int32>(FDNA3AssetCustomVersion::LatestVersion));
 	}
-	else if (Layout != FDNA3AssetCustomVersion::LatestVersion)
+	else if (Layout < FDNA3AssetCustomVersion::InitialVersion || Layout > FDNA3AssetCustomVersion::LatestVersion)
 	{
 		LoadError = FString::Printf(TEXT("the asset is stored in layout %d and this build reads layout %d%s"),
 			Layout, static_cast<int32>(FDNA3AssetCustomVersion::LatestVersion), WhatFixesIt());

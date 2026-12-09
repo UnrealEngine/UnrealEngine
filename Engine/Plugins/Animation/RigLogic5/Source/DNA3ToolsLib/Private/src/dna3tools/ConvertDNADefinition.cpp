@@ -712,7 +712,7 @@ bool dnaDefinitionToDNA3(const dna::Reader& reader,
                 }
                 dnaMeshPids[g] = it->second;
             }
-            if (numMeshes != 0u && !everyStoredMeshClaimed("dnaDefinitionToDNA3", cfrag, numLODs, claimed, alloc)) {
+            if (numMeshes != 0u && !everyStoredMeshClaimed("dnaDefinitionToDNA3", cfrag, Format::DNA, claimed, alloc)) {
                 return false;
             }
         } else {

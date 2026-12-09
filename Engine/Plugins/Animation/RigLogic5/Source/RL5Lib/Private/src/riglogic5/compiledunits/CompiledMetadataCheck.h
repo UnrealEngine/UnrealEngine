@@ -44,9 +44,8 @@ private:
 // and one bit each in a set of them.
 using CompiledUnitTypes = UnitGraph<CompiledUnitsDelta::Units>;
 
-// One bit a build toggle that changes a compiled byte or its meaning: bit 0 half floats, bits 1 to 6 the rotation
-// orders XYZ, XZY, YXZ, YZX, ZXY and ZYX built in. A build restores a unit whose recorded toggles it has.
-std::uint32_t compiledBuildToggles();
+// The flags this build has. A build restores units whose recorded flags it has.
+format::CompiledMetadataFlags compiledMetadataFlags();
 
 // A compiled unit in its fragment's manifest: the compiled-metadata unit, or a module's compiled unit at an id.
 enum class CompiledUnitResidence : std::uint8_t {
@@ -91,6 +90,10 @@ SourceTypes compiledSourceTypes(UnitType compiled);
 // declares a unit of it.
 bool compiledKeyedTable(UnitType type);
 
+// Whether the compiled unit the schema declares of `type` holds values in the storage type of the compile that dumped
+// it (a field tagged ValuesOf); false where the schema declares none of it.
+bool compiledTypedValues(UnitType type);
+
 // What a module set's compiled unit types are made from, formed by compiledSources from the closures of
 // format::CompiledUnitsSchema: it depends on the modules alone. Held in place, with no allocation: formed once by the
 // verb that reads it, on its stack (the filter alone keeps one, read after its constructor).
@@ -126,10 +129,12 @@ inline Result compiledUnitRefused(CompilationStatus reason) {
 }
 
 // The verdict of checkCompiledMetadata: Ok, `view` the unit as the check read it, or CompiledUnitRefused at the first
-// finding, `view` unspecified.
+// finding, `view` unspecified; `needs` the flags the reading rig's units need (compiledBuildNeeds), which the
+// per-module path holds the unit's flags against.
 struct CheckedCompiledMetadata {
     Result result;
     CompiledMetadataView view;
+    format::CompiledMetadataFlags needs;
 };
 
 // The Metadata check of `bytes`, the fragment's compiled-metadata unit, as CompiledUnits::validate states it, for a rig
@@ -140,14 +145,24 @@ CheckedCompiledMetadata checkCompiledMetadata(const Fragment& fragment,
                                               const CompiledSources& sources,
                                               const Configuration& config);
 
+// The first record of `view` at the compiled unit type and compiledFormat `stated` states, the one every reader of a
+// module's record takes: a form no Metadata check accepted may list a type twice. Null where it lists none.
+const format::CompiledModule* listedCompiledModule(const CompiledMetadataView& view, const ModuleMetadata& stated);
+
 // Of the module that states `stated`, listed in `view`, a unit the Metadata check accepted, at its compiled unit type and
-// compiledFormat: Ok, at its own block layout (`ModuleMetadata::blockLayout`); NarrowerBlockLayout, at one its own
-// walks; BlockLayout, at one it does not walk. Damaged where it is not listed so.
-CompilationStatus listedModuleStatus(const CompiledMetadataView& view, const ModuleMetadata& stated);
+// compiledFormat, read by a rig whose units need the flags `needs` (compiledBuildNeeds): where its compiled unit holds
+// typed values (compiledTypedValues) in another storage type than those state, Build where this build lacks the one the
+// unit's flags state, else Configuration, ahead of the block layout (a re-cook at the reader's layout would still not
+// restore); else Ok, at its own block layout (`ModuleMetadata::blockLayout`); NarrowerBlockLayout, at one its own walks;
+// BlockLayout, at one it does not walk. Damaged where it is not listed so.
+CompilationStatus listedModuleStatus(const CompiledMetadataView& view,
+                                     const ModuleMetadata& stated,
+                                     format::CompiledMetadataFlags needs);
 
 // What a fragment's compiled form offers one module of a rig, in the words a unit that module compiles of it states
 // (`Compilation::representation`, `Compilation::status`). Compiled: its units the manifest lists restore, the status
-// Ok or NarrowerBlockLayout. Source: each compiles from source, the status BlockLayout, the Metadata check's finding
+// Ok or NarrowerBlockLayout. Source: each compiles from source, the status BlockLayout, Build or Configuration (its
+// typed values in another storage type: listedModuleStatus), the Metadata check's finding
 // (the whole form refused), Damaged (a unit of its compiled type in a manifest whose form does not list it) or Ok
 // (nothing of it to restore).
 struct ListedForm {

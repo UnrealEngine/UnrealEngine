@@ -4,7 +4,9 @@
 
 #include "riglogic5/Defs.h"
 #include "riglogic5/types/Aliases.h"
+#include "riglogic5/types/Status.h"
 
+#include <cstddef>
 #include <cstdint>
 
 namespace rl5 {
@@ -52,7 +54,10 @@ inline bool operator!=(CompilationId a, CompilationId b) {
 // What one `RigLogic::reserve` fills: the ids it was handed and the one picture of the rig's slot tables their
 // compiles read - which fragments the rig was shown may still bring objects, every address space's object-to-slot
 // map and the slot bases of every reserved (fragment, LOD) - so a worker reads nothing a verb changes. Const while
-// the units compile; the next reserve into it replaces both.
+// the units compile; the next reserve into it replaces both. Used with the rig whose `reserve` filled it alone and
+// within that rig's lifetime: with another rig, one created after it ended included, it is a caller's defect the library
+// does not detect, as it knows that rig by an address a later rig may take; the StaleReservation the verbs answer for
+// what they tell apart by value is a help, not this rule.
 class RL5API_TYPE Reservation {
 private:
     explicit Reservation(MemoryResource* memRes);
@@ -60,9 +65,8 @@ private:
 public:
     RL5API_MEMBER ~Reservation();
     RL5API_MEMBER static Reservation* create(MemoryResource* memRes = nullptr);
-    // Of a reservation open on a rig (`RigLogic::discard`), discards it there first, on discard's thread and terms: it
-    // lives within that rig's lifetime, and the rig's end with one still open on it is undefined: a Debug build trips the
-    // guard, a Release build reads and writes freed memory. Of any other, on any thread.
+    // Of a reservation open on a rig (`RigLogic::discard`), discards it there first, on discard's thread and terms; the
+    // rig's end with one still open on it trips a guard in a Debug build. Of any other, on any thread.
     RL5API_MEMBER static void destroy(const Reservation* instance);
 
     RL5API_MEMBER ConstArrayView<CompilationId> ids() const;
@@ -73,10 +77,13 @@ private:
     ScopedPtr<Impl, PolyAllocatorDestroy<Impl>> pImpl;
 };
 
-// One module's unit of a (fragment, LOD), its compile in flight: created empty by the caller, filled by
-// `RigLogic::compile`, emptied by `RigLogic::amend` into a plan, reusable: one per compiling thread serves every
-// unit of an arrival. The unit `compile` makes lives on the compilation's resource and is destroyed through its
-// module, so a compilation holding a unit lives within its rig's lifetime.
+// The units of the ids of one `RigLogic::compile` call, each one module's unit of a (fragment, LOD), their compile in
+// flight: created empty by the caller, filled by `compile`, one entry an id of the call in the call's order, emptied by
+// `RigLogic::amend` into a plan, reusable: one per compiling thread is reused for every arrival. The units `compile` makes live
+// on the compilation's resource and are destroyed through their rig's modules. Holding a compile answered Ok, with a unit or
+// none, it is amended by that rig alone and within its lifetime: by another rig, one created after it ended included, it is
+// a caller's defect the library does not detect; the StaleReservation `amend` answers for what it tells apart by value is a
+// help, not this rule.
 class RL5API_TYPE Compilation {
 private:
     explicit Compilation(MemoryResource* memRes);
@@ -88,26 +95,34 @@ public:
     RL5API_MEMBER static Compilation* create(MemoryResource* memRes = nullptr);
     RL5API_MEMBER static void destroy(const Compilation* instance);
 
-    RL5API_MEMBER CompilationId id() const;
-    // How the compile that filled it made its unit: Compiled, restored from the fragment's compiled unit; Source,
-    // compiled from source. An empty compilation states Source, and so does one whose compile asked a module and did
-    // not return Ok.
-    RL5API_MEMBER UnitRepresentation representation() const;
-    // Of a compile that returned Ok: NarrowerBlockLayout where it restored a unit laid at a narrower block layout than
-    // its module's own (`ModuleMetadata::blockLayout`), its values walked at the heights it holds; Ok where it restored
-    // one laid at that layout, and where it compiled from source with no compiled unit refused (the manifest lists none
+    // The number of ids of the call that filled it, zero for an empty compilation.
+    RL5API_MEMBER std::size_t length() const;
+    // The id at `entry`, the call's order; the null id at and past `length()`.
+    RL5API_MEMBER CompilationId id(std::size_t entry) const;
+    // What the compile answered for the id at `entry`: the Result a call of that id alone answers. Ok at and past
+    // `length()`.
+    RL5API_MEMBER Result result(std::size_t entry) const;
+    // How the compile made the unit of the id at `entry`: Compiled, restored from the fragment's compiled unit; Source,
+    // compiled from source. Source at and past `length()`, and for an id whose compile asked a module and did not
+    // answer Ok.
+    RL5API_MEMBER UnitRepresentation representation(std::size_t entry) const;
+    // Of the id at `entry`, its compile answering Ok: NarrowerBlockLayout where it restored a unit laid at a narrower block
+    // layout than its module's own (`ModuleMetadata::blockLayout`), its values walked at the heights it holds; Ok where it
+    // restored one laid at that layout, and where it compiled from source with no compiled unit refused (the manifest lists none
     // at its id, or lists one not Ready under a form that stands and a module whose restores the rig refuses not: the
     // host did not fetch it); else why it compiled from source a unit whose compiled unit the manifest lists, Ready or
     // not: the finding of the Metadata check of `CompiledUnits::validate` that refused the whole form; BlockLayout,
-    // its module listed at a block layout its own does not walk; Damaged, its module not listed at its compiled format,
-    // or a restore the module or the rig refused. Of a compile that returned NotResident: that status where the compiled unit is
-    // Ready, and the compile waits for its module's source: the host fetches under the Source representation, which brings it; a
-    // fetch under the Compiled representation never does; Ok for any other wait. An empty compilation states Ok, and so does one
-    // whose compile from source was refused. Behind a create that refused GUIToRaw's restores (a restored unit left the
+    // its module listed at a block layout its own does not walk; Configuration, its module's compiled unit holding typed
+    // values in another storage type than the rig's active one (Build where this build lacks the one the form states);
+    // Damaged, its module not listed at its compiled format,
+    // or a restore the module or the rig refused. Of an id whose compile answered NotResident: that status where the compiled
+    // unit is Ready, and the compile waits for its module's source: the host fetches under the Source representation, which
+    // brings it; a fetch under the Compiled representation never does; Ok for any other wait. Ok at and past `length()`, and for
+    // an id whose compile from source was refused. Behind a create that refused GUIToRaw's restores (a restored unit left the
     // configured GUI mapping held by no unit), every compile of a GUIToRaw unit on that rig whose compiled unit the
     // manifest lists under a form that stands, of every fragment and for the rig's life, a later dump included, states
     // Damaged and compiles from source, waiting NotResident where that unit is Ready and the source is not loaded.
-    RL5API_MEMBER CompilationStatus status() const;
+    RL5API_MEMBER CompilationStatus status(std::size_t entry) const;
 
 private:
     friend class RigLogic;

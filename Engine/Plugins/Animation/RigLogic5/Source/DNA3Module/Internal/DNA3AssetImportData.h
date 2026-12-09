@@ -11,6 +11,14 @@
 
 #include "DNA3AssetImportData.generated.h"
 
+namespace UE::DNA3Module
+{
+	// The registry tags of ConvertedFrom and DNA3ToolsRevision, by which a conversion is found done without loading
+	// the asset; empty for a .dna3 file's import.
+	inline const TCHAR* const ConvertedFromTagName = TEXT("ConvertedFrom");
+	inline const TCHAR* const DNA3ToolsRevisionTagName = TEXT("DNA3ToolsRevision");
+}
+
 // What an import took of its source and how it stored the image: what a reimport asks again and the registry
 // tags show. Editor-only: nothing of it is cooked.
 UCLASS(MinimalAPI)

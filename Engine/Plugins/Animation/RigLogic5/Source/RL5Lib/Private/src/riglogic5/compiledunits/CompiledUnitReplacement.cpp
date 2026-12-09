@@ -67,6 +67,26 @@ public:
     bool found;
 };
 
+// Whether a unit `held` names is one no schema `fragment` walks declares, or the walk fails: no writer resizes it.
+bool anyHeldUndeclared(Fragment* fragment, ConstArrayView<n2io::UnitKey> held) {
+    const auto isHeld = [held](n2io::UnitType type, n2io::UnitId id) {
+        for (const n2io::UnitKey& one : held) {
+            if ((one.type == type) && (one.id == id)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    UndeclaredHeld<decltype(isHeld)> undeclared{isHeld};
+    return (held.size() != 0u) && (!fragment->enumerate(&undeclared) || undeclared.found);
+}
+
+// Evicts `superseded` from `fragment`, then inserts `inserted`: whether each that is not empty passed.
+bool evictAndInsert(Fragment* fragment, ConstArrayView<n2io::UnitKey> superseded, av::ArrayView<n2io::UnitKey> inserted) {
+    return ((superseded.size() == 0u) || (fragment->evict(superseded).status == dna3::Status::Ok)) &&
+           ((inserted.size() == 0u) || (fragment->insert(inserted).status == dna3::Status::Ok));
+}
+
 }  // namespace
 
 CompiledUnitReplacement::CompiledUnitReplacement(Fragment* fragment_, MemoryResource* memRes) :
@@ -85,6 +105,7 @@ bool CompiledUnitReplacement::begin(ConstArrayView<n2io::UnitKey> keys) {
     const n2io::IndexTable* table = n2io::indexTableOf(image);
     const n2io::VersionType fileVersion = n2io::viewAs<n2io::ImageHeader>(image->get(0))->version;
     Vector<n2io::UnitKey> inserted{written.get_allocator()};
+    Vector<n2io::UnitKey> superseded{written.get_allocator()};
     Vector<n2io::UnitKey> held{written.get_allocator()};
     for (const n2io::UnitKey& key : keys) {
         n2io::VersionType version{};
@@ -93,7 +114,11 @@ bool CompiledUnitReplacement::begin(ConstArrayView<n2io::UnitKey> keys) {
         }
         const n2io::Index* entry = table->get(key.type, key.id, fragment->assetId(), fragment->fragmentId());
         written.push_back(n2io::UnitKey{key.type, version, key.id});
-        if (entry == nullptr) {
+        const bool supersedes = (entry != nullptr) && (entry->version != version);
+        if (supersedes) {
+            superseded.push_back(n2io::UnitKey{key.type, entry->version, key.id});
+        }
+        if ((entry == nullptr) || supersedes) {
             inserted.push_back(n2io::UnitKey{key.type, fileVersion, key.id});
             continue;
         }
@@ -103,22 +128,17 @@ bool CompiledUnitReplacement::begin(ConstArrayView<n2io::UnitKey> keys) {
         }
         held.push_back(key);
     }
-    const ConstArrayView<n2io::UnitKey> heldKeys{held.data(), held.size()};
-    const auto isHeld = [heldKeys](n2io::UnitType type, n2io::UnitId id) {
-        for (const n2io::UnitKey& one : heldKeys) {
-            if ((one.type == type) && (one.id == id)) {
-                return true;
-            }
-        }
-        return false;
-    };
-    UndeclaredHeld<decltype(isHeld)> undeclared{isHeld};
-    if (!held.empty() && (!fragment->enumerate(&undeclared) || undeclared.found)) {
+    if (anyHeldUndeclared(fragment, ConstArrayView<n2io::UnitKey>{held.data(), held.size()})) {
         return false;
     }
     checkpoint.capture(image);
-    return inserted.empty() ||
-           (fragment->insert(av::ArrayView<n2io::UnitKey>{inserted.data(), inserted.size()}).status == dna3::Status::Ok);
+    const bool begun = evictAndInsert(fragment,
+                                      ConstArrayView<n2io::UnitKey>{superseded.data(), superseded.size()},
+                                      av::ArrayView<n2io::UnitKey>{inserted.data(), inserted.size()});
+    if (!begun) {
+        revert();
+    }
+    return begun;
 }
 
 void CompiledUnitReplacement::revert() {

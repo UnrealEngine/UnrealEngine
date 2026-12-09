@@ -89,12 +89,14 @@ struct CompiledArrayField<TField, true> {
 };
 
 // A unit's compiled arrays as its Reflect fields state them: how many, the maximum number of slot fields an element of
-// one holds, and whether it holds the slot lists that make it a compiled unit.
+// one holds, whether it holds the slot lists that make it a compiled unit, and whether a field of it carries a ValuesOf
+// tag (its values are held in the storage type of the compile that dumped it).
 template<class TUnit, bool = n2io::reflect::HasFields<TUnit>::value>
 struct CompiledArraysOf {
     static constexpr std::size_t kArrays = 0u;
     static constexpr std::size_t kSlotFields = 0u;
     static constexpr bool kCompiled = false;
+    static constexpr bool kTyped = false;
 };
 
 template<class... TFields>
@@ -102,6 +104,7 @@ struct CompiledArraysOf<n2io::TypeList<TFields...>, false> {
     static constexpr std::size_t kArrays = SumOf<CompiledArrayField<TFields>::kArrays...>::value;
     static constexpr std::size_t kSlotFields = MaxOf<CompiledArrayField<TFields>::kSlotFields...>::value;
     static constexpr bool kCompiled = SumOf<CompiledArrayField<TFields>::kSlotLists...>::value != 0u;
+    static constexpr bool kTyped = SumOf<(IsValuesField<TFields>::value ? 1u : 0u)...>::value != 0u;
 };
 
 template<class TUnit>
@@ -412,6 +415,8 @@ struct UnitSlotLayout {
 
 private:
     bool note(AddressSpace space, Slot slot, const CompileFrame& reserved, FragmentKey fragment);
+    // A slot of note's in no own table: the object of another fragment holding it, noted apart from the base scan.
+    bool noteObject(AddressSpace space, Slot slot, const CompileFrame& reserved, FragmentKey fragment);
     Result number(const CompileFrame& reserved, FragmentKey fragment);
     void layOutRigSlots();
 };
@@ -793,7 +798,8 @@ Result restoreCompiledTables(const CompiledArrays& arrays,
         }
     }
     if (numPlaced != 0u) {
-        const Result allocated = tables->allocate(memRes, lengths);
+        // restoredSources holds each placed array's source to that array's bytes: the copy below writes every one.
+        const Result allocated = tables->allocate(memRes, lengths, BlockFill::Written);
         if (!allocated) {
             return Status::ModuleRefused;
         }

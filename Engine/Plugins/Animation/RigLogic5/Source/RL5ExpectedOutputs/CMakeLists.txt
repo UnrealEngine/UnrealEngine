@@ -3,9 +3,9 @@
 # Builds rl5-expected-outputs, which writes the files under the suite
 # directory's rl5expected/ that the plugin's evaluation test compares the
 # RL5Module wrappers' outputs with, bit for bit: the standalone RigLogic 5
-# library at the revision Source/vendor-libraries.sh pins, built with the
-# dependencies that checkout pins itself (its N2IO and DNA3 are the script's,
-# by the script's own rule; its PolyAlloc is not the engine's), evaluated
+# library at the revision DNA3VendoredRevisions.h records, built with the
+# dependencies that checkout pins itself (its N2IO and DNA3 are the header's
+# or ancestors of them, as vendoring requires; its PolyAlloc is not the engine's), evaluated
 # over a suite rig's DNA3 twin. The files are generated data and stay beside
 # the suite, outside the depot.
 #
@@ -15,7 +15,7 @@
 #   <build>/rl5-expected-outputs [--compact] <suite>/dna3/<rig>.dna3 <suite>/rl5expected/<rig>.rl5expected
 #
 # The twin is the one the test reads (DNA3_TEST_SUITE_DIR), converted by
-# dna-to-dna3 of the DNA3Tools revision the script pins. Build with the
+# dna-to-dna3 of the DNA3Tools revision the header records. Build with the
 # toolchain UnrealBuildTool compiles the plugin with and, where the target
 # compiles RL5Lib under an /arch, with that flag (CMAKE_CXX_FLAGS): the
 # library's options below are RL5Lib.Build.cs's definitions, so both builds
@@ -24,7 +24,7 @@
 cmake_minimum_required(VERSION 3.15)
 project(RL5ExpectedOutputs LANGUAGES C CXX)
 
-set(RL5_SOURCE_DIR "" CACHE PATH "RigLogic 5 checkout at the revision Source/vendor-libraries.sh pins")
+set(RL5_SOURCE_DIR "" CACHE PATH "RigLogic 5 checkout at the revision DNA3VendoredRevisions.h records")
 if(NOT IS_DIRECTORY "${RL5_SOURCE_DIR}")
     message(FATAL_ERROR "RL5_SOURCE_DIR names no directory: ${RL5_SOURCE_DIR}")
 endif()

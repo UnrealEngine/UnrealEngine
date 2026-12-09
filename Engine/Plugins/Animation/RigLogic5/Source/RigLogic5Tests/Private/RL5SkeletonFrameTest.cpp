@@ -418,7 +418,8 @@ namespace UE::RL5Module::SkeletonFrameTests
 			{
 				return false;
 			}
-			Streamed->EvictionPolicy = Eviction;
+			Streamed->bOverrideResidency = true;
+			Streamed->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(Eviction);
 			Fixture.UserData->DNA3Asset = Streamed.Get();
 			Residency = Rigs->GetResidency(*Streamed);
 			return Test.TestTrue(TEXT("its residency"), Residency.IsValid());

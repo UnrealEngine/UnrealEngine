@@ -30,10 +30,25 @@ enum class FloatingPointType : std::uint8_t {
 // Which arm of the kernels a rig evaluates with and answers its local Jacobians with: Joints, Twist and
 // Swing, Constraints and the ML network have both arms, RBF and the conditional table (GUI to raw,
 // animated maps) the Precise one alone, under either request. `Precise` is the kernel's own
-// arithmetic in a fixed order without contraction, bit-reproducible across machines of equal libm;
-// `Fast` fuses `a * b + c` where the hardware fuses and relaxes nothing else; on hardware without
-// fused multiply-add the two arms compute the same bits, and a local Jacobian, one lane of scalar
-// code, fuses where the build's own target has one. The shared helpers a kernel calls (the tdm
+// arithmetic in a fixed order without contraction, bit-reproducible across machines of equal libm
+// for one number of lanes; `Fast` fuses `a * b + c` where the hardware fuses and relaxes nothing
+// else, which products fuse being the compiler's choice in each kernel, so its values reproduce for
+// one build and one number of lanes. Across numbers of lanes, under Precise, a lane holds the bits a one-lane
+// instance holds over the same inputs in GUI to raw, PSD, RBF, the blend shape channels, the animated maps and
+// Constraints, and differs in the last bits in four places, and so does what is computed from them: where the
+// instruction set has a lane tile, a lane vector crowded enough to run it sums a Joints linear row's and an ML
+// network row's columns in storage order where one lane sums the residue classes of its unrolling, the two within
+// 2 (n + 2) 2^-23 (sum |w x| + |b|) for a row of n columns, a later ML layer adding sum |w| times its inputs'
+// difference (every activation is 1-Lipschitz); from two lanes, under every instruction set, Twist takes tdm's
+// atan2 polynomial and rotation about its axis where one lane takes libm's atan2, sin and cos, an output within
+// 1.6e-6 rad of rotation (3.6e-6 on a quaternion component); from two lanes, under every instruction set, Swing's
+// power takes libm's sine and cosine of one angle one value at a time where one lane evaluates and element by element
+// where two or more do, one sincos call on one side and two calls on the other, so the two hold the same bits only
+// where the libm's sincos returns its sin's and cos's (glibc 2.28 on hardware with fused multiply-add does not), an
+// output within 5.7e-6 on a quaternion component (2.3e-5 rad of rotation on an Euler slot). Fast instances of
+// different numbers of lanes may differ besides in which products fuse;
+// on hardware without fused multiply-add the two arms compute the same bits, and a local Jacobian,
+// one lane of scalar code, fuses where the build's own target has one. The shared helpers a kernel calls (the tdm
 // conversions) and the rest of the evaluation compile as the build environment sets, on every
 // compiler. The arms are pinned with the toolchain's scoped floating point pragmas, and a build
 // with those regions carries both. `Default` asks for no model by name: with the regions on it

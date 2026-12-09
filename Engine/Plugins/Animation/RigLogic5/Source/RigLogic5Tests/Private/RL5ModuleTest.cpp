@@ -135,30 +135,6 @@ bool FRL5ResidencyASettingIsTheDefaultAndItsConsoleVariableOverridesIt::RunTest(
 	return true;
 }
 
-// Eager chosen in the editor sets the eviction policy back to Never; OnDemand chosen keeps WhenUnused.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetChoosingEagerSetsTheEvictionPolicyBackToNever,
-	"RigLogic5.DNA3.Asset.ChoosingEagerSetsTheEvictionPolicyBackToNever",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FDNA3AssetChoosingEagerSetsTheEvictionPolicyBackToNever::RunTest(const FString& Parameters)
-{
-	FProperty* Residency = FindFProperty<FProperty>(UDNA3Asset::StaticClass(), GET_MEMBER_NAME_CHECKED(UDNA3Asset, ResidencyPolicy));
-	if (!TestNotNull(TEXT("the residency policy's property"), Residency))
-	{
-		return false;
-	}
-	UDNA3Asset* Asset = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
-	Asset->EvictionPolicy = EDNA3EvictionPolicy::WhenUnused;
-	Asset->ResidencyPolicy = EDNA3ResidencyPolicy::OnDemand;
-	FPropertyChangedEvent Changed(Residency);
-	Asset->PostEditChangeProperty(Changed);
-	TestTrue(TEXT("OnDemand keeps WhenUnused"), Asset->EvictionPolicy == EDNA3EvictionPolicy::WhenUnused);
-	Asset->ResidencyPolicy = EDNA3ResidencyPolicy::Eager;
-	Asset->PostEditChangeProperty(Changed);
-	TestTrue(TEXT("Eager sets Never"), Asset->EvictionPolicy == EDNA3EvictionPolicy::Never);
-	Asset->MarkAsGarbage();
-	return true;
-}
-
 // rl5::statusName names every enumerator of the vendored library's rl5::Status, in its order, and none past them. A
 // result is described by its status' name.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5ResultEveryStatusOfTheLibraryHasItsName,

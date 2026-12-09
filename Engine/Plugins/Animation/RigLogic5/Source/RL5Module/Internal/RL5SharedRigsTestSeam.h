@@ -95,6 +95,12 @@ struct RL5MODULE_API FRL5SharedRigsTestSeam
 	// stale: a mapping no rig of Slot or fewer Transform slots lays out, the one state the cached pose's guard refuses.
 	// False for a node holding no such joint.
 	static bool PlaceAWrittenJointAt(FAnimNode_RL5& Node, rl5::Slot Slot);
+#if WITH_EDITOR
+	// What Deinitialize and Initialize do to the module's compiling manager; a test that lets go of it takes it again
+	// ahead of its end.
+	static void LetGoOfCompilingManager(URL5SharedRigs& Rigs);
+	static void TakeCompilingManager(URL5SharedRigs& Rigs);
+#endif
 };
 
 #endif

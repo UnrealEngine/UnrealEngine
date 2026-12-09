@@ -80,6 +80,26 @@ struct Candidate {
     std::uint32_t linked;
 };
 
+// Whether `a` comes ahead of `b` in a LOD's order of its candidates: by module, then asset, fragment and unit id, then
+// chunk, an order no value depends on.
+bool candidateAhead(const Vector<PublishedUnit>& units, const Candidate& a, const Candidate& b) {
+    const CompilationId idA = units[a.unitIndex].compilation;
+    const CompilationId idB = units[b.unitIndex].compilation;
+    if (units[a.unitIndex].moduleIndex != units[b.unitIndex].moduleIndex) {
+        return units[a.unitIndex].moduleIndex < units[b.unitIndex].moduleIndex;
+    }
+    if (idA.assetId != idB.assetId) {
+        return idA.assetId < idB.assetId;
+    }
+    if (idA.fragmentId != idB.fragmentId) {
+        return idA.fragmentId < idB.fragmentId;
+    }
+    if (idA.unitId != idB.unitId) {
+        return idA.unitId < idB.unitId;
+    }
+    return a.chunk < b.chunk;
+}
+
 // What a link finds of each chunk of `units` once for every LOD it orders, a chunk numbered `chunkBase[unit] + chunk`.
 // `spaces` holds a bit per space the chunk declared a port in, none for a chunk that is a candidate at no LOD the link
 // orders, and the same bit 16 places up where its write set of the space is a sorted copy: a declared list that does not
@@ -122,6 +142,13 @@ struct LinkedChunks {
         status{Status::Ok} {
     }
 
+    // The chunk `chunk` as a Candidate: the unit whose chunks hold it, and its chunk there.
+    Candidate candidateOf(std::uint32_t chunk) const {
+        const auto unitEnd = std::upper_bound(chunkBase.begin(), chunkBase.end(), chunk);
+        const auto u = static_cast<std::uint32_t>(unitEnd - chunkBase.begin()) - 1u;
+        return Candidate{u, chunk - chunkBase[u], chunk};
+    }
+
     // `chunk`'s entry of space `s`, which it declared a port in.
     std::size_t entryOf(std::uint32_t chunk, std::size_t s) const {
         const std::uint32_t bit = 1u << s;
@@ -150,6 +177,9 @@ struct LinkedChunks {
     // The writers of the span `span` of `chunk`'s reads of space `s`, which it reads and some chunk writes.
     ConstArrayView<std::uint32_t> writersOf(std::uint32_t chunk, std::size_t s, std::size_t span) const {
         const std::size_t first = entries[entryOf(chunk, s)].spansFirst + span;
+        // The link and orderSteps count a chunk's spans of `s` off the one stated list its ports hold, under the one
+        // `composes` rule: a span past the link's lists is a defect of the library, whatever the input.
+        assert(first + 1ul < writersFirst.size());
         return ConstArrayView<std::uint32_t>{writers.data() + writersFirst[first],
                                              static_cast<std::size_t>(writersFirst[first + 1ul] - writersFirst[first])};
     }
@@ -388,6 +418,12 @@ struct VectorFill {
     #pragma warning(pop)
 #endif
 
+static_assert((alignof(LaneFill) == alignof(FillVec)) && (alignof(VectorFill) == alignof(FillVec)) &&
+                  (sizeof(LaneFill) == sizeof(VectorFill)) &&
+                  (sizeof(LaneFill) ==
+                   (sizeof(FillVec) + sizeof(float) + alignof(FillVec) - 1u) / alignof(FillVec) * alignof(FillVec)),
+              "a fill is laid as it is under every struct packing");
+
 // The unit types the writes of the rig's units name through `after`, pair by pair, and the stage a
 // read's `after` names. `at` holds the named types and every type a chain of pairs leads back to from
 // one; `past` every type a chain leads back from to a latest named type, one no other named type stands
@@ -495,7 +531,7 @@ struct CompiledForm {
     impl::CompiledSources sources;
     const Fragment* fragment = nullptr;
     bool read = false;
-    impl::CheckedCompiledMetadata checked{Result{}, impl::CompiledMetadataView{}};
+    impl::CheckedCompiledMetadata checked{Result{}, impl::CompiledMetadataView{}, format::CompiledMetadataFlags::None};
 };
 
 }  // namespace
@@ -1133,7 +1169,8 @@ struct RigLogic::Impl {
         }
     }
 
-    // Compiles into `compilation` the unit of the reservation's entry `entry`, its module's of the (fragment, LOD). A
+    // Appends to `compilation` the entry of the reservation's entry `entry` and compiles into it the unit of its module's of
+    // the (fragment, LOD), the entry holding the Result answered. A
     // module declaring no chunk has nothing to evaluate there and leaves no unit unless it keeps one (`ComputeUnitFlags::Kept`),
     // as one the fragment lists no unit type of at that id or a finer one, which is not asked; a module answering NotResident (a
     // unit it reads is listed but not loaded) leaves the unit uncompiled, and so does a port's UnknownObject for an object whose
@@ -1150,22 +1187,32 @@ struct RigLogic::Impl {
                    bool restores,
                    CompiledForm* form,
                    Compilation::Impl* compilation) const {
-        discard(compilation);
-        const ReservedUnit& reservedUnit = reservation.units[entry];
-        compilation->identity = reservation.ids[entry];
         compilation->reserved = &tables;
-        compilation->listed = reservedUnit.listed;
+        compilation->entries.emplace_back(reservation.ids[entry], reservation.units[entry].listed, compilation->memRes);
+        CompilationEntry* compiled = &compilation->entries.back();
+        compiled->result = compileUnit(fragment, loaded, reservation, entry, restores, form, compilation);
+        return compiled->result;
+    }
+
+    // The compile of `compile`, into the compilation's last entry.
+    Result compileUnit(const Fragment& fragment,
+                       const ResidentUnits& loaded,
+                       const Reservation::Impl& reservation,
+                       std::size_t entry,
+                       bool restores,
+                       CompiledForm* form,
+                       Compilation::Impl* compilation) const {
         if (!loaded.descriptorReadable()) {
             return Status::NotResident;
         }
+        const ReservedUnit& reservedUnit = reservation.units[entry];
         const bool unevaluated = (reservedUnit.metadata.numLODs == 0u);
-        const n2io::UnitId unitId = compilation->identity.unitId;
-        const ModuleInstance& instance = modules[moduleIndexOf(compilation->identity.unitType)];
+        const n2io::UnitId unitId = reservation.ids[entry].unitId;
+        const ModuleInstance& instance = modules[moduleIndexOf(reservation.ids[entry].unitType)];
         const bool mapsGUI = (instance.unitType == rl5::modules::GUIToRaw::unitType());
         const bool asked = reads(loaded, *instance.computeModule, unitId) &&
                            (!unevaluated || (mapsGUI && (config.guiMapping != PersistentId{})));
         if (!asked) {
-            compilation->compiled = true;
             return Status::Ok;
         }
         CompileFrame frame{&reservation.slots,
@@ -1189,14 +1236,14 @@ struct RigLogic::Impl {
                                                               : RestoreAsk{false, false, CompilationStatus::Ok};
         CompilationStatus refused = restore.asked ? CompilationStatus::Ok : restore.status;
         if (restore.asked && restore.unitless) {
-            compilation->compiled = true;
             return Status::Ok;
         }
+        CompilationEntry* compiled = &compilation->entries.back();
         if (restore.asked && (residence == impl::CompiledUnitResidence::Ready)) {
             const Result restored = ask(fragment, loaded, reservation, entry, &frame, true, compilation);
             if (restored) {
-                compilation->representation = UnitRepresentation::Compiled;
-                compilation->status = restore.status;
+                compiled->representation = UnitRepresentation::Compiled;
+                compiled->status = restore.status;
             }
             if (restored || (restored.status == Status::NotResident)) {
                 return restored;
@@ -1205,12 +1252,12 @@ struct RigLogic::Impl {
         }
         const bool listed = (residence != impl::CompiledUnitResidence::Unlisted);
         const bool ready = (residence == impl::CompiledUnitResidence::Ready);
-        const Result compiled = ask(fragment, loaded, reservation, entry, &frame, false, compilation);
+        const Result fromSource = ask(fragment, loaded, reservation, entry, &frame, false, compilation);
         // Ok: why a compiled unit the manifest lists was not restored. NotResident: the turn to the Source
         // representation, of a unit Ready alone: a fetch under Compiled brought it and never its source.
-        const bool stated = compiled ? listed : ((compiled.status == Status::NotResident) && ready);
-        compilation->status = stated ? refused : CompilationStatus::Ok;
-        return compiled;
+        const bool stated = fromSource ? listed : ((fromSource.status == Status::NotResident) && ready);
+        compiled->status = stated ? refused : CompilationStatus::Ok;
+        return fromSource;
     }
 
     // Whether the fragment's compiled-metadata unit is Ready and the Metadata check of CompiledUnits::validate accepts it
@@ -1224,8 +1271,10 @@ struct RigLogic::Impl {
             if (form->read && !form->sources.formed) {
                 form->sources = impl::compiledSources(table);
             }
-            form->checked = form->read ? impl::checkCompiledMetadata(fragment, bytes, table, form->sources, config)
-                                       : impl::CheckedCompiledMetadata{Result{}, impl::CompiledMetadataView{}};
+            form->checked =
+                form->read
+                    ? impl::checkCompiledMetadata(fragment, bytes, table, form->sources, config)
+                    : impl::CheckedCompiledMetadata{Result{}, impl::CompiledMetadataView{}, format::CompiledMetadataFlags::None};
         }
         return form->read && static_cast<bool>(form->checked.result);
     }
@@ -1250,7 +1299,7 @@ struct RigLogic::Impl {
     }
 
     // One ask of the module of the reservation's entry `entry`, a restore where `restore`, else a compile from source,
-    // into `compilation`, as `compile` states it; a refusal leaves `compilation` as it found it.
+    // into the unit of the compilation's last entry, as `compile` states it; a refusal leaves that unit as it found it.
     Result ask(const Fragment& fragment,
                const ResidentUnits& loaded,
                const Reservation::Impl& reservation,
@@ -1258,10 +1307,11 @@ struct RigLogic::Impl {
                CompileFrame* frame,
                bool restore,
                Compilation::Impl* compilation) const {
+        MemoryResource* unitRes = compilation->memRes;
         const ReservedUnit& reservedUnit = reservation.units[entry];
         const bool unevaluated = (reservedUnit.metadata.numLODs == 0u);
-        MemoryResource* unitRes = compilation->memRes;
-        const ModuleInstance& instance = modules[moduleIndexOf(compilation->identity.unitType)];
+        const CompilationId identity = reservation.ids[entry];
+        const ModuleInstance& instance = modules[moduleIndexOf(identity.unitType)];
         const bool mapsGUI = (instance.unitType == rl5::modules::GUIToRaw::unitType());
         ComputeUnit* unit = instance.computeModule->createUnit(unitRes);
         if (unit == nullptr) {
@@ -1272,7 +1322,7 @@ struct RigLogic::Impl {
         frame->committed = false;
         ports.pImpl->frame = frame;
         CompileContext context{fragment,
-                               compilation->identity.unitId,
+                               identity.unitId,
                                reservedUnit.metadata,
                                &ports,
                                reservation.publishedUnits().of(moduleIndexOf(instance.unitType)),
@@ -1282,10 +1332,9 @@ struct RigLogic::Impl {
             restore ? instance.computeModule->restore(&context, unit) : instance.computeModule->compile(&context, unit);
         if (!result) {
             instance.computeModule->destroyUnit(unit, unitRes);
-            const bool waits =
-                (result.status == Status::NotResident) ||
-                ((result.status == Status::UnknownObject) &&
-                 awaits(ConstArrayView<FragmentKey>{reservation.pending}, compilation->identity, ports.pImpl->unresolved));
+            const bool waits = (result.status == Status::NotResident) ||
+                               ((result.status == Status::UnknownObject) &&
+                                awaits(ConstArrayView<FragmentKey>{reservation.pending}, identity, ports.pImpl->unresolved));
             const Status refusal = (result.status == Status::UnknownObject) ? Status::UnknownObject : Status::ModuleRefused;
             return Result{waits ? Status::NotResident : refusal, instance.unitType};
         }
@@ -1296,11 +1345,11 @@ struct RigLogic::Impl {
                 instance.computeModule->destroyUnit(unit, unitRes);
                 return Result{Status::ModuleRefused, instance.unitType};
             }
-            compilation->unit.computeModule = instance.computeModule;
-            compilation->unit.unit = unit;
-            compilation->unit.ports.swap(ports.pImpl->ports);
+            CompiledUnit& held = compilation->entries.back().unit;
+            held.computeModule = instance.computeModule;
+            held.unit = unit;
+            held.ports.swap(ports.pImpl->ports);
         }
-        compilation->compiled = true;
         return Result{Status::Ok, mapsGUI ? result.data : 0ul};
     }
 
@@ -1382,27 +1431,14 @@ struct RigLogic::Impl {
                    : ChunkSets{ConstArrayView<dna3::LODRange>{}, false};
     }
 
-    void discard(Compilation::Impl* compilation) const {
-        CompiledUnit& held = compilation->unit;
-        if (held.unit != nullptr) {
-            held.computeModule->destroyUnit(held.unit, compilation->memRes);
-            held.unit = nullptr;
-            UnitPorts{compilation->memRes}.swap(held.ports);
+    // Destroys the units the compilation holds and empties it, its capacity kept.
+    static void discard(Compilation::Impl* compilation) {
+        for (CompilationEntry& entry : compilation->entries) {
+            if (entry.unit.unit != nullptr) {
+                entry.unit.computeModule->destroyUnit(entry.unit.unit, compilation->memRes);
+            }
         }
-        compilation->compiled = false;
-        compilation->representation = UnitRepresentation::Source;
-        compilation->status = CompilationStatus::Ok;
-    }
-
-    // The compilation as created: its unit is the plan's by now.
-    static void drain(Compilation::Impl* compilation) {
-        assert(compilation->unit.unit == nullptr);
-        compilation->identity = CompilationId{};
-        compilation->reserved = nullptr;
-        compilation->listed = false;
-        compilation->compiled = false;
-        compilation->representation = UnitRepresentation::Source;
-        compilation->status = CompilationStatus::Ok;
+        compilation->entries.clear();
     }
 
     std::uint32_t fragmentIndexOf(FragmentKey key) {
@@ -1476,34 +1512,41 @@ struct RigLogic::Impl {
         return kNoUnit;
     }
 
-    // Moves the compilation's unit, or the id where it holds none, into `plan` and leaves the compilation empty; a
-    // unit `plan` held under the id is destroyed here, and the plan holds no link. Reads nothing a reserve grows:
-    // the fragment's entry is found at link. The plan holds no other rig's units (`tables`).
+    // Moves the unit of every entry of the compilation answered Ok, or its id where it holds none, into `plan` in the
+    // entries' order and leaves the compilation empty; a unit `plan` held under the id is destroyed here, and the plan
+    // holds no link. Reads nothing a reserve grows: the fragment's entry is found at link. The plan holds no other rig's
+    // units (`tables`).
     void amend(Compilation::Impl* compilation, EvaluationPlan::Impl* plan) const {
-        const CompilationId id = compilation->identity;
-        const std::uint32_t moduleIndex = moduleIndexOf(id.unitType);
-        CompiledUnit& compiled = compilation->unit;
-        plan->remove(id);
-        plan->unlink();
-        plan->tables = &tables;
-        UnitPorts* ports = nullptr;
-        if (compiled.unit != nullptr) {
-            ports = PolyAllocator<UnitPorts>{compilation->memRes}.newObject(std::move(compiled.ports));
+        for (std::size_t e = 0ul; e < compilation->entries.size(); ++e) {
+            CompilationEntry& entry = compilation->entries[e];
+            if (!entry.result) {
+                continue;
+            }
+            const CompilationId id = entry.identity;
+            const std::uint32_t moduleIndex = moduleIndexOf(id.unitType);
+            CompiledUnit& compiled = entry.unit;
+            plan->remove(id);
+            plan->unlink();
+            plan->tables = &tables;
+            UnitPorts* ports = nullptr;
+            if (compiled.unit != nullptr) {
+                ports = PolyAllocator<UnitPorts>{compilation->memRes}.newObject(std::move(compiled.ports));
+            }
+            plan->amended.push_back(AmendedUnit{PublishedUnit{id,
+                                                              kNoUnit,
+                                                              modules[moduleIndex].backend,
+                                                              entry.representation,
+                                                              entry.status,
+                                                              moduleIndex,
+                                                              compiled.computeModule,
+                                                              compiled.unit,
+                                                              compilation->memRes,
+                                                              ports},
+                                                entry.listed});
+            compiled.unit = nullptr;
         }
-        plan->amended.push_back(AmendedUnit{PublishedUnit{id,
-                                                          kNoUnit,
-                                                          modules[moduleIndex].backend,
-                                                          compilation->representation,
-                                                          compilation->status,
-                                                          moduleIndex,
-                                                          compiled.computeModule,
-                                                          compiled.unit,
-                                                          compilation->memRes,
-                                                          ports},
-                                            compilation->listed});
-        compiled.unit = nullptr;
-        UnitPorts{compilation->memRes}.swap(compiled.ports);
-        drain(compilation);
+        discard(compilation);
+        compilation->reserved = nullptr;
     }
 
     // Whether a fragment of `asset` is one the rig is made of: every one with no composition, under one the
@@ -1683,9 +1726,10 @@ struct RigLogic::Impl {
             for (std::size_t entry = 0ul; entry < ids.size(); ++entry) {
                 const Result result =
                     compile(*attached[f], residents[f], *reservation, entry, restores, &state->form, compilation);
-                // A module that waits is left out, its unit listed: the others publish.
+                // A module that waits is left out, its unit listed: the others publish. An amend empties the compilation.
                 if (result.status == Status::NotResident) {
                     found.uncompiled = true;
+                    discard(compilation);
                     continue;
                 }
                 if (!result) {
@@ -1694,8 +1738,8 @@ struct RigLogic::Impl {
                 }
                 found.mappingHeld = found.mappingHeld || (result.data != 0ul);
                 found.restoredGUIToRaw =
-                    found.restoredGUIToRaw || ((compilation->identity.unitType == rl5::modules::GUIToRaw::unitType()) &&
-                                               (compilation->representation == UnitRepresentation::Compiled));
+                    found.restoredGUIToRaw || ((ids[entry].unitType == rl5::modules::GUIToRaw::unitType()) &&
+                                               (compilation->entries.back().representation == UnitRepresentation::Compiled));
                 amend(compilation, state->built.pImpl.get());
             }
         }
@@ -2066,13 +2110,33 @@ struct RigLogic::Impl {
         return planned;
     }
 
-    // The rig's place of the fragment `key` in `held`, which holds it.
+    // The rig's place of the fragment `key` in `held`, `held.size()` where it holds none.
     static std::uint32_t fragmentIndexIn(const Vector<FragmentCompilations>& held, FragmentKey key) {
         std::size_t f = 0ul;
-        while (held[f].key != key) {
+        while ((f < held.size()) && (held[f].key != key)) {
             ++f;
         }
         return static_cast<std::uint32_t>(f);
+    }
+
+    // Writes to `amended`'s unit its fragment's place in `planned` and its module's index in this rig, Ok; StalePlan, the
+    // unit unwritten, for an id another rig amended, one created in the place of an ended one, of a fragment this rig
+    // was never shown, a unit type it holds no module of, or listed at a chunk past those it holds of the fragment: the
+    // standings `link` indexes by them are the ones `publish` copies over the rig's at their length. This check and
+    // `RigLogic::amend`'s ask `moduleIndexOf`, a scan of the modules, once an amended id and once an entry: measured
+    // +0.16 percent of the instructions of a small rig's arrivals, accepted on a path run once an arrival.
+    Result placeAmended(const Vector<FragmentCompilations>& planned, AmendedUnit* amended) const {
+        PublishedUnit& unit = amended->unit;
+        const std::uint32_t fragmentIndex =
+            fragmentIndexIn(planned, FragmentKey{unit.compilation.assetId, unit.compilation.fragmentId});
+        const std::uint32_t moduleIndex = moduleIndexOf(unit.compilation.unitType);
+        if ((fragmentIndex == planned.size()) || (moduleIndex == numModules()) ||
+            (amended->listed && (unit.compilation.unitId >= fragments[fragmentIndex].numChunksHeld(numModules())))) {
+            return Status::StalePlan;
+        }
+        unit.fragmentIndex = fragmentIndex;
+        unit.moduleIndex = moduleIndex;
+        return Status::Ok;
     }
 
     // Builds in `built` the plans over the rig's units less the retiring and those an amended id replaces, the
@@ -2101,9 +2165,11 @@ struct RigLogic::Impl {
             keptAt[unit] = kNoUnit;
         }
         for (AmendedUnit& amended : built->amended) {
+            if (!placeAmended(built->fragments, &amended)) {
+                built->clear();
+                return Status::StalePlan;
+            }
             PublishedUnit& unit = amended.unit;
-            unit.fragmentIndex =
-                fragmentIndexIn(built->fragments, FragmentKey{unit.compilation.assetId, unit.compilation.fragmentId});
             const std::uint32_t former = unitIndexOf(unit.compilation);
             if (former != kNoUnit) {
                 keptAt[former] = kNoUnit;
@@ -2791,6 +2857,9 @@ struct RigLogic::Impl {
         Vector<std::uint32_t>& writers = found.writers;
         StepLists<std::uint32_t> slotWriters{0u, built.memRes};
         Vector<std::uint32_t> sharedSlots{built.memRes};
+        // The refusal of two units writing one slot of a space that does not compose, at the lowest LOD it is met: the
+        // link of a rig it refuses lists no more writers.
+        CoWritten coWritten{UINT32_MAX, Status::Ok};
         for (std::size_t s = 0ul; s < kNumAddressSpaces; ++s) {
             const std::size_t written = writtenLengths[s];
             // A space no chunk writes has no spans: orderSteps orders none of its reads.
@@ -2804,6 +2873,13 @@ struct RigLogic::Impl {
                 return found;
             }
             const bool composing = composes(static_cast<AddressSpace>(s));
+            if (!composing) {
+                const CoWritten met = coWrittenOf(built, orders, found, slotWriters, sharedSlots, coWritten.lod);
+                coWritten = (met.lod < coWritten.lod) ? met : coWritten;
+            }
+            if (coWritten.lod != UINT32_MAX) {
+                continue;
+            }
             for (std::size_t u = 0ul; u < units.size(); ++u) {
                 for (std::uint32_t chunk = found.chunkBase[u]; chunk < found.chunkBase[u + 1ul]; ++chunk) {
                     const std::uint32_t c = chunk - found.chunkBase[u];
@@ -2843,7 +2919,62 @@ struct RigLogic::Impl {
                 }
             }
         }
+        found.status = coWritten.status;
         return found;
+    }
+
+    // The refusal two units writing one slot answer, and the LOD it is met at.
+    struct CoWritten {
+        std::uint32_t lod;
+        Result status;
+    };
+
+    // The SlotWrittenByModule two units writing one slot of a space that does not compose answer, for the slots
+    // `sharedSlots` holds: at the lowest LOD `orders` marks below `below` where two of a slot's writers `slotWriters` lists
+    // are candidates, naming the unit of the writer second of its slot in that LOD's order of candidates, the first such
+    // writer in that order. Writes in siblings siblingWritten refused first.
+    CoWritten coWrittenOf(const EvaluationPlan::Impl& built,
+                          const Vector<std::uint8_t>& orders,
+                          const LinkedChunks& found,
+                          const StepLists<std::uint32_t>& slotWriters,
+                          const Vector<std::uint32_t>& sharedSlots,
+                          std::uint32_t below) const {
+        const Vector<PublishedUnit>& units = built.units;
+        for (std::uint32_t lod = 0u; (lod < orders.size()) && (lod < below); ++lod) {
+            if (orders[lod] == 0u) {
+                continue;
+            }
+            bool met = false;
+            Candidate named{};
+            for (const std::uint32_t slot : sharedSlots) {
+                std::size_t numActive = 0ul;
+                Candidate first{};
+                Candidate second{};
+                for (const std::uint32_t writer : slotWriters.of(slot)) {
+                    const Candidate candidate = found.candidateOf(writer);
+                    const std::uint32_t own = activeOwnLod(built, units[candidate.unitIndex], lod);
+                    const LODRange active = units[candidate.unitIndex].ports->chunks[candidate.chunk].lods();
+                    if ((own == UINT32_MAX) || (own < active.first) || (own >= active.end)) {
+                        continue;
+                    }
+                    if ((numActive == 0ul) || candidateAhead(units, candidate, first)) {
+                        second = first;
+                        first = candidate;
+                    } else if ((numActive == 1ul) || candidateAhead(units, candidate, second)) {
+                        second = candidate;
+                    }
+                    ++numActive;
+                }
+                if ((numActive > 1ul) && (!met || candidateAhead(units, second, named))) {
+                    named = second;
+                    met = true;
+                }
+            }
+            if (met) {
+                return CoWritten{lod, Result{Status::SlotWrittenByModule, units[named.unitIndex].compilation.unitType}};
+            }
+        }
+        return CoWritten{UINT32_MAX, Status::Ok};
     }
 
     // ModuleRefused naming the unit two of whose chunks `slotWriters` lists on one slot, where a LOD `orders` marks has both
@@ -2859,8 +2990,7 @@ struct RigLogic::Impl {
         for (const std::uint32_t slot : sharedSlots) {
             const ConstArrayView<std::uint32_t> writers = slotWriters.of(slot);
             for (std::size_t w = 1ul; w < writers.size();) {
-                const auto unitEnd = std::upper_bound(found.chunkBase.begin(), found.chunkBase.end(), writers[w - 1ul]);
-                const auto u = static_cast<std::size_t>(unitEnd - found.chunkBase.begin()) - 1ul;
+                const std::size_t u = found.candidateOf(writers[w - 1ul]).unitIndex;
                 std::size_t end = w;
                 while ((end < writers.size()) && (writers[end] >= found.chunkBase[u])) {
                     ++end;
@@ -2950,21 +3080,7 @@ struct RigLogic::Impl {
             }
         }
         std::sort(candidates.begin(), candidates.end(), [&units](const Candidate& a, const Candidate& b) {
-            const CompilationId idA = units[a.unitIndex].compilation;
-            const CompilationId idB = units[b.unitIndex].compilation;
-            if (units[a.unitIndex].moduleIndex != units[b.unitIndex].moduleIndex) {
-                return units[a.unitIndex].moduleIndex < units[b.unitIndex].moduleIndex;
-            }
-            if (idA.assetId != idB.assetId) {
-                return idA.assetId < idB.assetId;
-            }
-            if (idA.fragmentId != idB.fragmentId) {
-                return idA.fragmentId < idB.fragmentId;
-            }
-            if (idA.unitId != idB.unitId) {
-                return idA.unitId < idB.unitId;
-            }
-            return a.chunk < b.chunk;
+            return candidateAhead(units, a, b);
         });
         if ((candidates.size() > kPlanCeiling) || (units.size() > kPlanCeiling)) {
             return Result{Status::PlanCeilingExceeded, lod};
@@ -3022,28 +3138,14 @@ struct RigLogic::Impl {
             }
             const bool composing = composes(static_cast<AddressSpace>(s));
             writers.invert(writtenLengths[s], SpaceWrites<CandidateWriters>{linkedChunks, CandidateWriters{candidates}, s});
-            // Each write in the order the writes were walked: a space that does not compose takes one writer a slot. Two
-            // chunks of one unit writing a slot at the LOD refused the link.
+            // A space that does not compose takes one writer a slot: two writers of one at the LOD refused the link.
             bool shared = false;
-            for (std::uint32_t i = 0u; i < numCandidates; ++i) {
+            for (std::uint32_t i = 0u; (i < numCandidates) && !shared; ++i) {
                 for (const Slot slot : linkedChunks.writesOf(candidates[i], s)) {
-                    const ConstArrayView<std::uint16_t> slotWriters = writers.of(slot);
-                    if (slotWriters.size() < 2ul) {
-                        continue;
-                    }
-                    shared = true;
-                    if (composing) {
-                        continue;
-                    }
-                    std::size_t listed = 0ul;
-                    while (slotWriters[listed] != i) {
-                        ++listed;
-                    }
-                    if (listed + 2ul == slotWriters.size()) {
-                        return Result{Status::SlotWrittenByModule, units[candidates[i].unitIndex].compilation.unitType};
-                    }
+                    shared = shared || (writers.of(slot).size() > 1ul);
                 }
             }
+            assert(composing || !shared);
             for (std::uint32_t i = 0u; i < numCandidates; ++i) {
                 if ((linkedChunks.spaces[candidates[i].linked] & (1u << s)) == 0u) {
                     continue;
@@ -3799,24 +3901,39 @@ Result RigLogic::reserve(const Fragment& fragment, ConstArrayView<CompilationId>
 
 Result RigLogic::compile(const Fragment& fragment,
                          const Reservation& reservation,
-                         CompilationId id,
+                         ConstArrayView<CompilationId> ids,
                          Compilation* compilation) const {
     if (compilation == nullptr) {
         return Result{Status::NullArgument, 0ul};
     }
     const Reservation::Impl& source = *reservation.pImpl;
-    const std::size_t entry = source.entryOf(id);
-    if ((source.rig != pImpl.get()) || (source.fragment != &fragment) || (entry == source.ids.size()) ||
-        (id.assetId != fragment.assetId()) || (id.fragmentId != fragment.fragmentId())) {
+    if ((source.rig != pImpl.get()) || (source.fragment != &fragment)) {
         return Result{Status::StaleReservation, 0ul};
     }
+    for (const CompilationId id : ids) {
+        if ((source.entryOf(id) == source.ids.size()) || (id.assetId != fragment.assetId()) ||
+            (id.fragmentId != fragment.fragmentId())) {
+            return Result{Status::StaleReservation, 0ul};
+        }
+    }
     Compilation::Impl& target = *compilation->pImpl;
+    // One listing and one form for every id of the call, as boot shares them across a fragment's compiles.
     const ResidentUnits loaded{fragment, target.memRes};
     if (!pImpl->admits(loaded)) {
-        return Result{Status::UnknownLOD, id.unitType};
+        return (ids.size() == 0u) ? Result{Status::UnknownLOD, 0ul} : Result{Status::UnknownLOD, ids[0].unitType};
     }
+    pImpl->discard(&target);
+    target.entries.reserve(ids.size());
     CompiledForm form{};
-    return pImpl->compile(fragment, loaded, source, entry, true, &form, &target);
+    // The first refusal, else Ok carrying the first `data` an id's Ok carries.
+    Result result{};
+    for (const CompilationId id : ids) {
+        const Result compiled = pImpl->compile(fragment, loaded, source, source.entryOf(id), true, &form, &target);
+        if (result && (!compiled || (result.data == 0ul))) {
+            result = compiled;
+        }
+    }
+    return result;
 }
 
 Result RigLogic::amend(Compilation* compilation, EvaluationPlan* plan) const {
@@ -3824,7 +3941,19 @@ Result RigLogic::amend(Compilation* compilation, EvaluationPlan* plan) const {
         return Status::NullArgument;
     }
     Compilation::Impl& source = *compilation->pImpl;
-    if ((source.reserved != &pImpl->tables) || !source.compiled) {
+    if (source.reserved != &pImpl->tables) {
+        return Status::StaleReservation;
+    }
+    // An entry answered Ok of a unit type the rig holds no module of: refused ahead of the first entry handed over, as
+    // `Impl::amend` indexes the rig's modules by the module of its unit type.
+    bool compiled = false;
+    for (const CompilationEntry& entry : source.entries) {
+        if (entry.result && (pImpl->moduleIndexOf(entry.identity.unitType) == pImpl->modules.size())) {
+            return Status::StaleReservation;
+        }
+        compiled = compiled || static_cast<bool>(entry.result);
+    }
+    if (!compiled) {
         return Status::StaleReservation;
     }
     EvaluationPlan::Impl& target = *plan->pImpl;
@@ -3885,24 +4014,20 @@ Result RigLogic::discard(Reservation* reservation) {
 
 namespace {
 
-// `record` at the block layout and instruction set the form of `fragment` lists the module that states `stated` at,
-// where its units the rig holds were all restored from that form at a narrower block layout than the module's own
-// (`allNarrower`) and the form still lists it so: a dump states the layout its units hold. Else false.
-bool narrowerRecordOf(const Fragment& fragment, const ModuleMetadata& stated, bool allNarrower, format::CompiledModule* record) {
+// The record the form of `fragment` lists the module that states `stated` by, where that form still lists it at a
+// narrower block layout than the module's own to a rig whose units need the flags `needs`: a dump of units all restored
+// from that form states the layout and instruction set they hold. Else nullptr. It points into `fragment`'s image.
+const format::CompiledModule* narrowerRecordOf(const Fragment& fragment,
+                                               const ModuleMetadata& stated,
+                                               format::CompiledMetadataFlags needs) {
     ConstArrayView<char> bytes{};
     impl::CompiledMetadataView view{};
-    if (!allNarrower || (impl::compiledMetadataOf(fragment, &bytes) != impl::CompiledUnitResidence::Ready) ||
+    if ((impl::compiledMetadataOf(fragment, &bytes) != impl::CompiledUnitResidence::Ready) ||
         !impl::readCompiledMetadata(bytes, &view) ||
-        (impl::listedModuleStatus(view, stated) != CompilationStatus::NarrowerBlockLayout)) {
-        return false;
+        (impl::listedModuleStatus(view, stated, needs) != CompilationStatus::NarrowerBlockLayout)) {
+        return nullptr;
     }
-    for (const format::CompiledModule& listed : view.modules) {
-        if (listed.compiledUnitType == stated.compiledUnitType) {
-            record->blockLayout = listed.blockLayout;
-            record->instructionSet = listed.instructionSet;
-        }
-    }
-    return true;
+    return impl::listedCompiledModule(view, stated);
 }
 
 }  // namespace
@@ -3990,15 +4115,19 @@ Result RigLogic::dump(Fragment* fragment) const {
         // A module is listed where it wrote a unit or lists an id unitless: its restore then asks no compile from source
         // there.
         if ((keys.size() != before) || (unitless.size() != unitlessBefore)) {
-            format::CompiledModule record{metadata.compiledUnitType,
-                                          metadata.compiledFormat,
-                                          metadata.blockLayout,
-                                          features.instructionSet,
-                                          features.floatingPointModel};
-            if ((numNarrower != 0u) && !narrowerRecordOf(*fragment, metadata, numNarrower == keys.size() - before, &record)) {
+            // Units restored at a narrower block layout are dumped only where every unit the module wrote is one.
+            const bool narrower = (numNarrower != 0u);
+            const format::CompiledModule* listed = (narrower && (numNarrower == keys.size() - before))
+                                                       ? narrowerRecordOf(*fragment, metadata, impl::compiledBuildNeeds(features))
+                                                       : nullptr;
+            if (narrower && (listed == nullptr)) {
                 return Result{Status::ModuleRefused, 0u};
             }
-            dumped.push_back(record);
+            dumped.push_back(format::CompiledModule{metadata.compiledUnitType,
+                                                    metadata.compiledFormat,
+                                                    (listed != nullptr) ? listed->blockLayout : metadata.blockLayout,
+                                                    (listed != nullptr) ? listed->instructionSet : features.instructionSet,
+                                                    features.floatingPointModel});
         }
     }
     std::sort(unitless.begin(), unitless.end(), [](const format::CompiledUnitlessId& a, const format::CompiledUnitlessId& b) {
@@ -4129,6 +4258,9 @@ Result RigLogic::bind(Binding* binding, AddressSpace addressSpace, ConstArrayVie
     target.slotList.clear();
     target.boundGeneration = 0u;
     target.space = addressSpace;
+    if ((addressSpace == AddressSpace::Transform) && (objects.size() != 0ul)) {
+        return Status::UnknownObject;
+    }
     for (const PersistentId object : objects) {
         const SlotRange span = pImpl->tables.slots.spanOf(addressSpace, object);
         if (span.first == kInvalidSlot) {

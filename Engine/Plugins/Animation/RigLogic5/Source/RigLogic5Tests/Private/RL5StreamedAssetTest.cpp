@@ -23,6 +23,7 @@
 
 #include "CoreMinimal.h"
 #include "Async/Async.h"
+#include "Async/Future.h"
 #include "Containers/ArrayView.h"
 #include "Containers/SharedString.h"
 #include "DerivedDataCache.h"
@@ -56,6 +57,7 @@
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/GarbageCollection.h"
+#include "UObject/Linker.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -4281,7 +4283,7 @@ bool FDNA3AssetANonPersistentArchiveKeepsTheImage::RunTest(const FString& Parame
 }
 
 // A cooked image the derived data cache holds under the cook's key, every gate of the bytes passed, whose compiled units
-// the Metadata check refuses (the dump under the other floating point type): the cook builds it again, says so in one
+// the Metadata check refuses (the dump under the other rotation type): the cook builds it again, says so in one
 // line at Log, and stores the dump under the asked configuration; the asset's own image is unchanged.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookACachedImageWhoseCompiledUnitsAreRefusedIsBuiltAgain,
 	"RigLogic5.DNA3.Cook.ACachedImageWhoseCompiledUnitsTheMetadataCheckRefusesIsBuiltAgain",
@@ -4318,7 +4320,7 @@ bool FDNA3CookACachedImageWhoseCompiledUnitsAreRefusedIsBuiltAgain::RunTest(cons
 	const FRL5ImageExtension Extension;
 	const FRL5Configuration Asked = Extension.GetDumpConfiguration(Asset->GetComposition(), Running);
 	FRL5Configuration Other = Asked;
-	Other.FloatingPointType = Asked.FloatingPointType == ERL5FloatingPointType::Float ? ERL5FloatingPointType::HalfFloat : ERL5FloatingPointType::Float;
+	Other.RotationType = Asked.RotationType == ERL5RotationType::Quaternions ? ERL5RotationType::EulerAngles : ERL5RotationType::Quaternions;
 	const TArray<uint8> Stale = FRL5RigLogic::DumpCompiledUnits(Rig.Image->GetBytes(), Other, Scratch).Bytes;
 	const TArray<uint8> Fresh = FRL5RigLogic::DumpCompiledUnits(Rig.Image->GetBytes(), Asked, Scratch).Bytes;
 	const FString Key = FDNA3AssetTestSeam::GetCookKey(FDNA3AssetTestSeam::GetCookKeyInputs(*Asset, Running));
@@ -4335,7 +4337,7 @@ bool FDNA3CookACachedImageWhoseCompiledUnitsAreRefusedIsBuiltAgain::RunTest(cons
 	GLog->RemoveOutputDevice(&Refusals);
 	const TArray<uint8> Cooked = CookedBytesOf(*Asset, Running);
 	Settings->JointsLayout = LayoutWas;
-	TestTrue(TEXT("the two dumps differ: the cached one is of another floating point type"), !Stale.IsEmpty() && !Fresh.IsEmpty() && Stale != Fresh);
+	TestTrue(TEXT("the two dumps differ: the cached one is of another rotation type"), !Stale.IsEmpty() && !Fresh.IsEmpty() && Stale != Fresh);
 	TestTrue(TEXT("the cached image is refused in one line naming the Metadata check"), Refusals.NumLines == 1);
 	TestTrue(TEXT("the cook stores the dump under the asked configuration, not the cached one"), HoldSameBytes(Cooked, Fresh));
 	TestTrue(TEXT("the asset's own image is unchanged"), Asset->GetImage().IsValid() && HoldSameBytes(Asset->GetImage()->GetBytes(), Rig.Image->GetBytes()));

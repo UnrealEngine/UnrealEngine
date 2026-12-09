@@ -582,7 +582,7 @@ struct Cells {
     n2io::Buffer<const n2io::PersistentId> providers;
     n2io::Buffer<const dna3::CorrespondenceMode> modes;
     n2io::Buffer<const n2io::AssetId> assets;
-    n2io::Buffer<n2io::Buffer<const n2io::UnitId>> rows;
+    n2io::Buffer<n2io::Buffer<const std::uint32_t>> rows;
     n2io::LengthType numEdges;
     n2io::LengthType numPairs;
     n2io::LengthType numRows;
@@ -678,17 +678,17 @@ std::uint32_t declaredLodsOf(const dna3::DNA& dna, const impl::AssetKey& asset, 
 // (empty when the composition holds none) and its declared numLODs (0
 // when no resident fragment declares one).
 struct MemberAxis {
-    n2io::Buffer<const n2io::UnitId> row;
+    n2io::Buffer<const std::uint32_t> row;
     std::uint32_t declared;
 };
 
 // The memberLods entry of `member` among `cells`, the lists of a
 // composition `composing` holds: that of the first memberAssetIds cell
 // listing it, empty where none does.
-n2io::Buffer<const n2io::UnitId> memberEntryOf(const dna3::Fragment& composing,
-                                               const Cells& cells,
-                                               const impl::AssetKey& member) {
-    n2io::Buffer<const n2io::UnitId> entry;
+n2io::Buffer<const std::uint32_t> memberEntryOf(const dna3::Fragment& composing,
+                                                const Cells& cells,
+                                                const impl::AssetKey& member) {
+    n2io::Buffer<const std::uint32_t> entry;
     for (n2io::LengthType a = 0; a < cells.numRows; ++a) {
         if (cells.assets[a] == member.assetId) {
             if (impl::sameDatabase(composing, member)) {
@@ -703,7 +703,7 @@ n2io::Buffer<const n2io::UnitId> memberEntryOf(const dna3::Fragment& composing,
 // memberLodOf's rule: the cell `entry` holds for `lod`, else `lod` clamped
 // to the member's declared numLODs, `declared()`, read only then.
 template<typename TDeclared>
-n2io::UnitId memberLodAt(const n2io::Buffer<const n2io::UnitId>& entry, n2io::UnitId lod, TDeclared&& declared) {
+std::uint32_t memberLodAt(const n2io::Buffer<const std::uint32_t>& entry, std::uint32_t lod, TDeclared&& declared) {
     if (lod < entry.length()) {
         return entry[lod];
     }
@@ -714,7 +714,7 @@ n2io::UnitId memberLodAt(const n2io::Buffer<const n2io::UnitId>& entry, n2io::Un
     return lod < span ? lod : span - 1u;
 }
 
-n2io::UnitId memberLodAt(const MemberAxis& axis, n2io::UnitId lod) {
+std::uint32_t memberLodAt(const MemberAxis& axis, std::uint32_t lod) {
     return memberLodAt(axis.row, lod, [&] { return axis.declared; });
 }
 
@@ -754,7 +754,7 @@ Status pairedActivity(Resolution& r,
     dna3::LODSet destinationSet{};
     sourceSet = impl::lodSetOf(sourceSets, true, source.chunk);
     destinationSet = impl::lodSetOf(destinationSets, true, destination.chunk);
-    for (n2io::UnitId k = 0; k < characterLods; ++k) {
+    for (std::uint32_t k = 0u; k < characterLods; ++k) {
         if (!destinationSet.activeAt(memberLodAt(destinationAxis, k))) {
             continue;
         }
@@ -1168,9 +1168,9 @@ Result fragmentsOf(const dna3::DNA& dna, n2io::PersistentId composition, Fragmen
     return delivery.verdict();
 }
 
-n2io::UnitId memberLodOf(const dna3::DNA& dna, n2io::PersistentId composition, n2io::AssetId memberAsset, n2io::UnitId lod) {
+std::uint32_t memberLodOf(const dna3::DNA& dna, n2io::PersistentId composition, n2io::AssetId memberAsset, std::uint32_t lod) {
     const impl::AssetKey member{composition.databaseId(), memberAsset};
-    n2io::Buffer<const n2io::UnitId> entry;
+    n2io::Buffer<const std::uint32_t> entry;
     const dna3::Fragment* owner = dna.find(composition.assetId(), composition.fragmentId());
     if (owner != nullptr) {
         const auto compositions = owner->compositions();

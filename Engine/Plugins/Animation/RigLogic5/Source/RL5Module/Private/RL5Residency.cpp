@@ -179,12 +179,19 @@ TOptional<FRL5MeshLOD> FRL5Residency::GetFinestMeshLODInUse() const
 	return KeptAlive.GetFinest();
 }
 
+static_assert(static_cast<uint8>(ERL5UnitRepresentation::Compiled) == static_cast<uint8>(rl5::UnitRepresentation::Compiled));
+static_assert(static_cast<uint8>(ERL5UnitRepresentation::Source) == static_cast<uint8>(rl5::UnitRepresentation::Source));
+
 FRL5ResidencyStats FRL5Residency::GetStats() const
 {
 	check(IsInGameThread());
 	FRL5ResidencyStats Stats;
+	Stats.AssetPath = Name;
+	Stats.ResidencyPolicy = Policy;
+	Stats.EvictionPolicy = Eviction;
+	Stats.Representation = static_cast<ERL5UnitRepresentation>(Representation);
 	const TOptional<FRL5MeshLOD> Finest = KeptAlive.GetFinest();
-	Stats.FinestMeshLODInUse = Finest.IsSet() ? Finest->Value : INDEX_NONE;
+	Stats.MinMeshLODInUse = Finest.IsSet() ? Finest->Value : INDEX_NONE;
 	if (Rig.IsValid())
 	{
 		Stats.FirstResidentRigLOD = static_cast<int32>(Rig->GetFirstLOD().Value);
@@ -327,7 +334,7 @@ const FDNA3LODLimit& FRL5Residency::HoldLODLimit(const FDNA3LockedImage& Locked)
 		if (LODLimit.bHeldToTheRig)
 		{
 			UE_LOGF(LogRL5, Warning, "%ls: its Minimum LOD and Maximum LOD for %hs name no LODs of its rig's 0 to %u in order: LODs %u to %u are evaluated",
-				*Name, FPlatformProperties::IniPlatformName(), NumRigLODs == 0u ? 0u : NumRigLODs - 1u, LODLimit.Finest, LODLimit.Coarsest);
+				*Name, FPlatformProperties::IniPlatformName(), NumRigLODs == 0u ? 0u : NumRigLODs - 1u, LODLimit.Min, LODLimit.Max);
 		}
 	}
 	return LODLimit;

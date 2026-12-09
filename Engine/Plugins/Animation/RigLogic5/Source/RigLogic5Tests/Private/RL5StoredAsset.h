@@ -5,7 +5,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "DNA3Asset.h"
-#include "DNA3AssetCustomVersion.h"
 #include "DNA3Image.h"
 #include "DNA3ImageBulkData.h"
 #include "RL5AuthoredRig.h"
@@ -194,16 +193,14 @@ namespace UE::RL5Module::Tests
 		return State;
 	}
 
-	// A transient asset that takes Saved as a load gives an asset its state, from a package that names
-	// the asset's custom version Version: a cooked package where bCooked, as a cook's save wrote Saved, whose layout is
-	// the number in its own bytes whatever Version says.
-	inline UDNA3Asset* LoadFrom(TArray<uint8>& Saved, bool bCooked, int32 Version = FDNA3AssetCustomVersion::LatestVersion)
+	// A transient asset that takes Saved as a load gives an asset its state, from a package that names the running
+	// build's custom versions: a cooked package where bCooked, as a cook's save wrote Saved, whose layout is the number in
+	// its own bytes.
+	inline UDNA3Asset* LoadFrom(TArray<uint8>& Saved, bool bCooked)
 	{
 		UDNA3Asset* Loaded = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
 		FMemoryReader Reader(Saved, true);
-		FCustomVersionContainer Versions = FCurrentCustomVersions::GetAll();
-		Versions.SetVersion(FDNA3AssetCustomVersion::GUID, Version, TEXT("DNA3AssetVersion"));
-		Reader.SetCustomVersions(Versions);
+		Reader.SetCustomVersions(FCurrentCustomVersions::GetAll());
 		Reader.SetIsLoadingFromCookedPackage(bCooked);
 		FObjectAndNameAsStringProxyArchive Loading(Reader, false);
 		Loaded->Serialize(Loading);

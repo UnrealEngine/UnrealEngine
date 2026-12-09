@@ -400,7 +400,8 @@ struct ListedUnits {
 
 struct PSDTableUnits {
     bool operator()(n2io::UnitType type) const {
-        return type == dna3::units::expressionPhaseIdTable || type == dna3::units::psdDefinitionIdTable;
+        return type == dna3::units::expressionPhaseIdTable || type == dna3::units::psdDefinitionIdTable ||
+               type == dna3::units::expressionIdTable;
     }
 };
 
@@ -911,29 +912,28 @@ n2io::PersistentId psdDefinitionOf(const dna3::Fragment& fragment, n2io::Persist
     if (slot == n2io::kInvalidSlot) {
         return n2io::PersistentId{};
     }
-    const impl::CorrectiveListings listings{fragment.psdDefinitions()};
-    const n2io::LengthType definition = listings.definitionOf(ids[slot]);
-    return definition == n2io::kInvalidSlot ? n2io::PersistentId{} : listings.definitionIds[definition];
+    const n2io::LengthType definition = impl::tripletOfCorrective(fragment, ids[slot]).definition;
+    return definition == n2io::kInvalidSlot ? n2io::PersistentId{} : fragment.psdDefinitions().ids()[definition];
 }
 
 Result psdLayerOf(const dna3::Fragment& fragment, n2io::PersistentId correctivePhase, dna3::MemoryResource* memRes) {
     if (unitsUnfetched(fragment, PSDTableUnits{})) {
         return Result{Status::Incomplete, 0u};
     }
-    const impl::CorrectiveListings listings{fragment.psdDefinitions()};
-    const n2io::LengthType definition =
-        impl::isNull(correctivePhase) ? n2io::kInvalidSlot : listings.definitionOf(correctivePhase);
-    if (definition == n2io::kInvalidSlot) {
+    const impl::Triplet triplet = impl::tripletOfCorrective(fragment, correctivePhase);
+    if (triplet.definition == n2io::kInvalidSlot) {
         return Result{Status::InvalidTarget, 0u};
     }
-    if (!impl::scratchHolds(fragment.expressionPhases().ids())) {
+    if (!impl::scratchHolds(fragment.expressionPhases().ids()) || !impl::scratchHolds(fragment.psdDefinitions().ids()) ||
+        !impl::scratchHolds(fragment.expressions().expressionPhaseIds())) {
         return Result{Status::ValidationFailed, 0u};
     }
     impl::PSDLayerWalk walk{fragment, pma::PolyAllocator<char>{memRes}};
-    if (!walk.settle(definition)) {
+    const n2io::LengthType complex = impl::keyedSlot(walk.phaseGraph().phases(), triplet.complex);
+    if (!walk.settle(complex)) {
         return Result{Status::CorrectiveChainBroken, 0u};
     }
-    return Result{Status::Ok, walk.layerOf(definition)};
+    return Result{Status::Ok, walk.layerOf(complex)};
 }
 
 Result psdLayers(const dna3::Fragment& fragment, PSDLayerEnumerator* enumerator, dna3::MemoryResource* memRes) {
@@ -943,13 +943,15 @@ Result psdLayers(const dna3::Fragment& fragment, PSDLayerEnumerator* enumerator,
     if (unitsUnfetched(fragment, PSDTableUnits{})) {
         return Result{Status::Incomplete, 0u};
     }
-    if (!impl::scratchHolds(fragment.expressionPhases().ids())) {
+    if (!impl::scratchHolds(fragment.expressionPhases().ids()) || !impl::scratchHolds(fragment.psdDefinitions().ids()) ||
+        !impl::scratchHolds(fragment.expressions().expressionPhaseIds())) {
         return Result{Status::ValidationFailed, 0u};
     }
     impl::PSDLayerWalk walk{fragment, pma::PolyAllocator<char>{memRes}};
-    const impl::IdColumn& ids = walk.definitions();
+    const impl::PhaseGraph& graph = walk.phaseGraph();
+    const impl::IdColumn& ids = graph.definitions().ids;
     for (n2io::LengthType d = 0; d < ids.length(); ++d) {
-        if (!impl::isNull(ids[d]) && !walk.settle(d)) {
+        if (!impl::isNull(ids[d]) && !walk.settle(graph.complexOf(impl::TripletKey{d, 0u}))) {
             return Result{Status::CorrectiveChainBroken, 0u};
         }
     }
@@ -957,7 +959,7 @@ Result psdLayers(const dna3::Fragment& fragment, PSDLayerEnumerator* enumerator,
     for (n2io::LengthType d = 0; d < ids.length() && !delivery.stopped; ++d) {
         if (!impl::isNull(ids[d])) {
             ++delivery.delivered;
-            delivery.stopped = !enumerator->visit(ids[d], walk.layerOf(d));
+            delivery.stopped = !enumerator->visit(ids[d], walk.layerOf(graph.complexOf(impl::TripletKey{d, 0u})));
         }
     }
     return delivery.verdict();

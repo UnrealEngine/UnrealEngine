@@ -38,8 +38,8 @@ enum class ERL5HolderFilter : uint8
 	Unmapped,
 };
 
-// One fragment's part of an arrival: the ids its one reserve names, one per (chunk, unit type a module
-// of the rig is registered under), and the reservation that reserve makes and its compiles read.
+// One fragment's part of an arrival: the ids its one reserve and its one compile name, one per (chunk, unit type a
+// module of the rig is registered under), and the reservation that reserve makes and that compile reads.
 struct FRL5Reserving
 {
 	// The locked image's: valid while the locked image moves with the arrival.
@@ -63,7 +63,7 @@ struct FRL5Arrival
 	// Pass Gate's, on the task: each fragment's ids at every chunk whose set holds an own LOD the rig LODs [FirstLOD,
 	// EndLOD) add and none of the rig's from EndLOD on; EvictUnusedLODs retires the same ids.
 	void NameUnits(const FDNA3LockedImage& Locked);
-	// Pass Compile's, on the task: each id compiled and amended into a new Plan.
+	// Pass Compile's, on the task: each fragment's ids compiled in one call and amended into a new Plan.
 	void Compile(const FDNA3LockedImage& Locked);
 	// Behind Compile, on the task: the names read anew where it compiled every id; whether it read them.
 	bool ReadNames(const FDNA3LockedImage& Locked, n2io::PersistentId Composition);
@@ -96,7 +96,7 @@ struct FRL5Arrival
 	// The first reserve, compile, amend or link that did not answer Ok, and which one it was.
 	rl5::Result Result;
 	const TCHAR* RefusedBy = TEXT("");
-	// The rl5::Compilation::status of the compile Result holds; Ok where Result is no compile's. A compile NotResident with
+	// The rl5::Compilation::status of the first refused entry of the compile Result holds; Ok where Result is no compile's. A compile NotResident with
 	// it not Ok waits for its module's source, which a fetch under Compiled never brings.
 	rl5::CompilationStatus CompiledStatus = rl5::CompilationStatus::Ok;
 	// Read by pass Compile; unset: the rig's.

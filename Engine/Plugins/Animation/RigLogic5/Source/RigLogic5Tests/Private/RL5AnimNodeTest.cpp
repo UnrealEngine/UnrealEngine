@@ -695,7 +695,7 @@ namespace UE::RL5Module::AnimNodeTests
 		Figures.NumBytesFetched = Record.NumBytesFetched;
 		Figures.EvaluatedLOD = Instance != nullptr ? Instance->GetLibraryInstance().lod(0u) : MAX_uint32;
 		const FRL5ResidencyStats Stats = Residency.GetStats();
-		Figures.FinestMeshLODInUse = Stats.FinestMeshLODInUse;
+		Figures.FinestMeshLODInUse = Stats.MinMeshLODInUse;
 		Figures.FirstResidentRigLOD = Stats.FirstResidentRigLOD;
 		return Figures;
 	}
@@ -760,8 +760,9 @@ namespace UE::RL5Module::AnimNodeTests
 			Test.AddError(TEXT("the twin's asset hands out no streamed image"));
 			return Figures;
 		}
-		Twin->ResidencyPolicy = Policy;
-		Twin->EvictionPolicy = Eviction;
+		Twin->bOverrideResidency = true;
+		Twin->ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(Policy);
+		Twin->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(Eviction);
 		const TSharedPtr<FRL5Residency> Residency = Rigs->GetResidency(*Twin);
 		if (!Residency.IsValid())
 		{
@@ -807,8 +808,9 @@ namespace UE::RL5Module::AnimNodeTests
 			Test.AddError(TEXT("the character's asset hands out no streamed image"));
 			return Figures;
 		}
-		Asset->ResidencyPolicy = Policy;
-		Asset->EvictionPolicy = Eviction;
+		Asset->bOverrideResidency = true;
+		Asset->ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(Policy);
+		Asset->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(Eviction);
 		UDNA3AssetUserData* UserData = NewObject<UDNA3AssetUserData>(Fixture.Mesh.Get(), NAME_None, RF_Transient);
 		UserData->DNA3Asset = Asset;
 		Fixture.Mesh->AddAssetUserData(UserData);

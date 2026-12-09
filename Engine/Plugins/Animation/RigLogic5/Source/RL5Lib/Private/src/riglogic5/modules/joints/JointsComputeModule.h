@@ -41,15 +41,14 @@ std::uint16_t blockLayoutOf(const ActiveFeatures& features, RotationType rotatio
 // to seven, one short of seven, its converted rows no more than its rows, at most three per rotation of the unit 65,535, its
 // write list its rows then a w and the absent elements a quad (DeclaredWrites); `rotationElements`, `columnSlots` (the groups'
 // read lists back to back) and `writeSlots` (their write lists) exactly as long as the groups read; a quad's four slots
-// consecutive, x first, and no Transform slot written twice across the unit. What a slot indexes is the ports' to bound.
+// consecutive, x first. What a slot indexes is the ports' to bound.
 bool bounded(ConstArrayView<format::CompiledJointGroup> laid,
              ConstArrayView<std::uint8_t> rotationElements,
              ConstArrayView<Slot> columnSlots,
              ConstArrayView<Slot> writeSlots,
              std::size_t valuesLength,
              const JointKernels& kernels,
-             bool quaternionRig,
-             MemoryResource* memRes);
+             bool quaternionRig);
 
 // Controls to joint attributes over `deltaBlocks`: one ComputeUnit per DNA3 unit u, compiled as the
 // compilation (fragment, u) from unit u's rows alone and serving the LODs 0..u through a Prepare chunk

@@ -493,7 +493,11 @@ bool FDNA3ImportDialogListsTheFragmentsOfTheImage::RunTest(const FString& Parame
 	TestTrue(TEXT("options naming a fragment tick that fragment alone"), NarrowedToAFragment.GetNumSelectedFragments(0) == 1 && NarrowedToAFragment.GetAssets()[0].Fragments[1].bSelected && NarrowedToAFragment.GetNumSelectedFragments(1) == 0);
 
 	FDNA3ImportSource Warned = Source;
-	Warned.Report.IssueStats.Add({dna3algo::IssueCode::OrphanRawControl, dna3algo::Severity::Warning, 2});
+	FDNA3IssueStats& OrphanRawControls = Warned.Report.IssueStats.AddDefaulted_GetRef();
+	OrphanRawControls.Code = FName(UTF8_TO_TCHAR(dna3algo::issueCodeName(dna3algo::IssueCode::OrphanRawControl)));
+	OrphanRawControls.CodeNumber = static_cast<int32>(dna3algo::IssueCode::OrphanRawControl);
+	OrphanRawControls.Severity = EDNA3IssueSeverity::Warning;
+	OrphanRawControls.NumIssues = 2;
 	Warned.Report.NumWarnings = 2;
 	const FDNA3ImportDialogModel WarnedModel(Warned, *GetDefault<UDNA3ImportOptions>());
 	TestTrue(TEXT("a source with warnings alone may be imported"), WarnedModel.CanImport() && WarnedModel.GetNumErrors() == 0);
@@ -788,7 +792,7 @@ bool FDNA3ImportDialogAnImageFailingValidationCannotBeImported::RunTest(const FS
 		const FDNA3ImportDialogModel Model(UDNA3AssetFactory::ReadSource(Defective.Path), *GetDefault<UDNA3ImportOptions>());
 		TestTrue(TEXT("the defective image is refused by the semantic validation"), !Model.GetSource().Image.IsValid() && Model.GetSource().Report.Refusal == EDNA3ImportRefusal::Semantic);
 		TestTrue(TEXT("its errors are counted"), Model.GetNumErrors() > 0);
-		TestTrue(TEXT("by code"), Model.GetSource().Report.IssueStats.ContainsByPredicate([](const FDNA3IssueStats& Stats) { return Stats.Severity == dna3algo::Severity::Error && Stats.NumIssues > 0 && Stats.Code < dna3algo::IssueCode::Count; }));
+		TestTrue(TEXT("by code"), Model.GetSource().Report.IssueStats.ContainsByPredicate([](const FDNA3IssueStats& Stats) { return Stats.Severity == EDNA3IssueSeverity::Error && Stats.NumIssues > 0 && Stats.CodeNumber < static_cast<int32>(dna3algo::IssueCode::Count); }));
 		TestEqual(TEXT("nothing of it is listed"), Model.GetAssets().Num(), 0);
 		TestFalse(TEXT("it may not be imported"), Model.CanImport());
 		TestEqual(TEXT("the refusal is the validation's line"), Model.GetRefusal().ToString(), Model.GetSource().Refusal);

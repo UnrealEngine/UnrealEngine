@@ -23,14 +23,9 @@
 #include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
-#include "AssetCompilingManager.h"
-#include "AsyncCompilationHelpers.h"
-#include "IAssetCompilingManager.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Internationalization/Text.h"
+#include "RL5CompilingManager.h"
 #endif
-
-#include <atomic>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RL5SharedRig)
 
@@ -59,136 +54,20 @@ namespace UE::RL5Module::Private
 		TEXT("WhenUnused: the LODs finer than every LOD in use are evicted a.RigLogic5.ResidencyEvictionDelay seconds behind the last frame they were in use."),
 		ECVF_Default);
 
-	static int64 ResidencyPolicyOverride()
-	{
-		return EnumeratorValueOf(*StaticEnum<EDNA3ResidencyPolicy>(), CVarResidencyPolicy.GetValueOnGameThread());
-	}
-
 	static EDNA3ResidencyPolicy ResidencyPolicyOf(const UDNA3Asset& Asset)
 	{
-		const int64 Override = ResidencyPolicyOverride();
-		return Override == INDEX_NONE ? Asset.ResidencyPolicy : static_cast<EDNA3ResidencyPolicy>(Override);
+		const int64 Override = EnumeratorValueOf(*StaticEnum<EDNA3ResidencyPolicy>(), CVarResidencyPolicy.GetValueOnGameThread());
+		return Override == INDEX_NONE ? Asset.GetResidencyPolicy() : static_cast<EDNA3ResidencyPolicy>(Override);
 	}
 
-	// Never where the residency policy resolves to Eager and a console variable has a say in either: none brings an
-	// eviction beside Eager, so only a pair stored on the asset reaches the residency's ensure.
+	// The eviction the resolved pair runs under, each from the asset, the project or a console variable: Eager beside
+	// WhenUnused is a setting, not a defect, and never reaches the residency's ensure.
 	static EDNA3EvictionPolicy EvictionPolicyOf(const UDNA3Asset& Asset)
 	{
 		const int64 Override = EnumeratorValueOf(*StaticEnum<EDNA3EvictionPolicy>(), CVarEvictionPolicy.GetValueOnGameThread());
-		if (ResidencyPolicyOf(Asset) == EDNA3ResidencyPolicy::Eager && (Override != INDEX_NONE || ResidencyPolicyOverride() != INDEX_NONE))
-		{
-			return EDNA3EvictionPolicy::Never;
-		}
-		return Override == INDEX_NONE ? Asset.EvictionPolicy : static_cast<EDNA3EvictionPolicy>(Override);
+		return UE::DNA3Module::EvictionPolicyUnder(ResidencyPolicyOf(Asset), Override == INDEX_NONE ? Asset.GetEvictionPolicy() : static_cast<EDNA3EvictionPolicy>(Override));
 	}
 }
-
-#if WITH_EDITOR
-namespace UE::RL5Module::Private
-{
-	// The rigs whose task is in flight, as the engine's asset compiling manager counts and finishes them; game thread.
-	// A pump takes every ended task that changes no standing rig, so pumping until none remain leaves the first rigs
-	// standing. Only a first use is counted: an arrival changes a standing rig and an unload makes none, so no loop on the
-	// count waits for a take a pump may not make. FinishAllCompilation finishes every residency, arrivals included where
-	// no world is inside its tick; FinishCompilationForObjects is not overridden: a rig is no asset's compile state.
-	class FRigCompilingManager final : public IAssetCompilingManager
-	{
-	public:
-		explicit FRigCompilingManager(URL5SharedRigs& InRigs)
-			: Rigs(InRigs)
-			, Notification(GetAssetNameFormat())
-		{
-		}
-
-		virtual FName GetAssetTypeName() const override
-		{
-			return TEXT("RigLogic5-Rig");
-		}
-
-		virtual FTextFormat GetAssetNameFormat() const override
-		{
-			return NSLOCTEXT("RL5SharedRigs", "RigNameFormat", "{0}|plural(one=RigLogic 5 Rig,other=RigLogic 5 Rigs)");
-		}
-
-		virtual TArrayView<FName> GetDependentTypeNames() const override
-		{
-			return TArrayView<FName>();
-		}
-
-		// Any thread, as the engine's own managers answer it: off the game thread (a stage monitor's frame provider asks
-		// there) the count the game thread last recorded, with no walk of the residencies.
-		virtual int32 GetNumRemainingAssets() const override
-		{
-			return IsInGameThread() ? CountFirstUsesInFlight() : NumRemainingAssets.load(std::memory_order_relaxed);
-		}
-
-		// At each frame's end and each pump and finish of the engine's.
-		void RecordNumRemainingAssets()
-		{
-			NumRemainingAssets.store(CountFirstUsesInFlight(), std::memory_order_relaxed);
-		}
-
-		// The residencies are walked as they stood at the call: a load a task wait pumps may add one.
-		virtual void FinishAllCompilation() override
-		{
-			check(IsInGameThread());
-			const double NowSeconds = FPlatformTime::Seconds();
-			const TOptional<FRL5FrameEnd> FrameEnd = Rigs.MakeFrameEnd();
-			TArray<TSharedRef<FRL5Residency>> Residencies;
-			Rigs.Residencies.GenerateValueArray(Residencies);
-			for (const TSharedRef<FRL5Residency>& Each : Residencies)
-			{
-				Each->Finish(NowSeconds, FrameEnd.GetPtrOrNull());
-			}
-			RecordNumRemainingAssets();
-			Notification.Update(NumRemainingAssets.load(std::memory_order_relaxed));
-		}
-
-		virtual void Shutdown() override
-		{
-			check(IsInGameThread());
-			TArray<TSharedRef<FRL5Residency>> Residencies;
-			Rigs.Residencies.GenerateValueArray(Residencies);
-			Residencies.Append(Rigs.PendingRelease);
-			for (const TSharedRef<FRL5Residency>& Each : Residencies)
-			{
-				Each->WaitForTask();
-			}
-		}
-
-	protected:
-		// bLimitExecutionTime is not read: a take is a move and a short walk, and the rigs are few.
-		virtual void ProcessAsyncTasks(bool bLimitExecutionTime) override
-		{
-			check(IsInGameThread());
-			const double NowSeconds = FPlatformTime::Seconds();
-			for (const TPair<TObjectKey<const UDNA3Asset>, TSharedRef<FRL5Residency>>& Each : Rigs.Residencies)
-			{
-				Each.Value->TakeCompletedTask(NowSeconds, nullptr);
-			}
-			RecordNumRemainingAssets();
-			Notification.Update(NumRemainingAssets.load(std::memory_order_relaxed));
-		}
-
-	private:
-		int32 CountFirstUsesInFlight() const
-		{
-			check(IsInGameThread());
-			int32 NumTasks = 0;
-			for (const TPair<TObjectKey<const UDNA3Asset>, TSharedRef<FRL5Residency>>& Each : Rigs.Residencies)
-			{
-				NumTasks += Each.Value->HasFirstUseInFlight() ? 1 : 0;
-			}
-			return NumTasks;
-		}
-
-		URL5SharedRigs& Rigs;
-		FAsyncCompilationNotification Notification;
-		// Atomic, as a thread the engine owns reads it while the game thread, its one writer, records it.
-		std::atomic<int32> NumRemainingAssets{0};
-	};
-}
-#endif
 
 TValueOrError<TSharedRef<FRL5SharedRig>, rl5::Result> FRL5SharedRig::Create(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration, FRL5RigLOD FirstLOD, TArray<FFragmentLODs>&& FragmentLODs, const FDNA3LODLimit* LODLimit, TFunction<void(double CreateSeconds, double NamesSeconds)> OnTimed)
 {
@@ -210,8 +89,8 @@ TValueOrError<TSharedRef<FRL5SharedRig>, rl5::Result> FRL5SharedRig::Create(cons
 	// window resident: no rig, NotResident. The window ends at the limit's coarsest: no coarser LOD's own units are fetched.
 	const uint32 NumLODs = Rig->GetLibraryRig().lods();
 	const FDNA3LODLimit Limit = (LODLimit != nullptr ? *LODLimit : FDNA3LODLimit()).HeldTo(NumLODs);
-	const uint32 EndLOD = FMath::Min(Limit.Coarsest + 1u, NumLODs);
-	const uint32 WindowFirstLOD = FMath::Min(FirstLOD.Value, Limit.Coarsest);
+	const uint32 EndLOD = FMath::Min(Limit.Max + 1u, NumLODs);
+	const uint32 WindowFirstLOD = FMath::Min(FirstLOD.Value, Limit.Max);
 	uint32 RigFirstLOD = EndLOD;
 	while (RigFirstLOD > WindowFirstLOD && Rig->GetLibraryRig().resident(RigFirstLOD - 1u))
 	{
@@ -323,16 +202,14 @@ void URL5SharedRigs::Initialize(FSubsystemCollectionBase& Collection)
 	InstanceAllocatedBytesStat = FDynamicStats::CreateMemoryStatId<FStatGroup_STATGROUP_RigLogic5>(FName(TEXT("Instance Allocated Bytes")));
 #endif
 #if WITH_EDITOR
-	CompilingManager = MakePimpl<UE::RL5Module::Private::FRigCompilingManager>(*this);
-	FAssetCompilingManager::Get().RegisterManager(CompilingManager.Get());
+	TakeCompilingManager();
 #endif
 }
 
 void URL5SharedRigs::Deinitialize()
 {
 #if WITH_EDITOR
-	FAssetCompilingManager::Get().UnregisterManager(CompilingManager.Get());
-	CompilingManager.Reset();
+	LetGoOfCompilingManager();
 #endif
 	FWorldDelegates::OnWorldTickEnd.Remove(WorldTickEnd);
 	FWorldDelegates::OnWorldTickStart.Remove(WorldTickStart);
@@ -361,6 +238,20 @@ void URL5SharedRigs::Deinitialize()
 #endif
 	Super::Deinitialize();
 }
+
+#if WITH_EDITOR
+void URL5SharedRigs::TakeCompilingManager()
+{
+	CompilingManager = &FRL5Module::GetCompilingManager();
+	CompilingManager->SetRigs(this);
+}
+
+void URL5SharedRigs::LetGoOfCompilingManager()
+{
+	CompilingManager->SetRigs(nullptr);
+	CompilingManager = nullptr;
+}
+#endif
 
 TSharedPtr<FRL5Residency> URL5SharedRigs::GetResidency(UDNA3Asset& Asset)
 {
@@ -420,36 +311,45 @@ const FRL5Residency* URL5SharedRigs::FindResidency(const UDNA3Asset& Asset) cons
 	return Found != nullptr ? &Found->Get() : nullptr;
 }
 
-void URL5SharedRigs::ListResidencies(FOutputDevice& Output) const
+TArray<FRL5ResidencyStats> URL5SharedRigs::ListResidencies(FOutputDevice* Output) const
 {
 	check(IsInGameThread());
-	const auto ListOne = [&Output](const FRL5Residency& Residency, const TCHAR* State)
+	TArray<FRL5ResidencyStats> Listed;
+	Listed.Reserve(Residencies.Num() + PendingRelease.Num());
+	const auto ListOne = [Output, &Listed](const FRL5Residency& Residency, bool bPendingRelease)
 	{
-		const int32 FinestInUse = Residency.GetStats().FinestMeshLODInUse;
-		const FString InUse = FinestInUse == INDEX_NONE ? FString(TEXT("none"))
-			: FinestInUse == FRL5Residency::CoarsestLOD ? FString(TEXT("the coarsest")) : FString::FromInt(FinestInUse);
+		FRL5ResidencyStats& Stats = Listed.Add_GetRef(Residency.GetStats());
+		Stats.bPendingRelease = bPendingRelease;
+		if (Output == nullptr)
+		{
+			return;
+		}
+		const FString InUse = Stats.MinMeshLODInUse == INDEX_NONE ? FString(TEXT("none"))
+			: Stats.MinMeshLODInUse == FRL5Residency::CoarsestLOD ? FString(TEXT("the coarsest")) : FString::FromInt(Stats.MinMeshLODInUse);
 		const TSharedPtr<FRL5SharedRig> Rig = Residency.GetRig().Rig;
 		FString Resident(TEXT("no rig"));
 		if (Rig.IsValid())
 		{
 			const rl5::Stats Kernels = Rig->GetRigLogic().GetStats(nullptr);
-			Resident = FString::Printf(TEXT("from LOD %u, instruction set %s, floating point type %s"), Rig->GetFirstLOD().Value,
+			Resident = FString::Printf(TEXT("from LOD %d, instruction set %s, floating point type %s"), Stats.FirstResidentRigLOD,
 				*StaticEnum<ERL5InstructionSet>()->GetNameStringByValue(static_cast<int64>(Kernels.instructionSet)),
 				static_cast<int64>(Kernels.floatingPointType) == static_cast<int64>(ERL5FloatingPointType::Float) ? TEXT("Float") : TEXT("HalfFloat"));
 		}
-		Output.Logf(TEXT("%s%s: policy %s, eviction %s, representation %s, finest LOD in use %s, resident %s"), *Residency.GetName(), State,
-			*StaticEnum<EDNA3ResidencyPolicy>()->GetNameStringByValue(static_cast<int64>(Residency.GetPolicy())),
-			*StaticEnum<EDNA3EvictionPolicy>()->GetNameStringByValue(static_cast<int64>(Residency.GetEviction())),
-			Residency.GetRepresentation() == rl5::UnitRepresentation::Compiled ? TEXT("Compiled") : TEXT("Source"), *InUse, *Resident);
+		Output->Logf(TEXT("%s%s: policy %s, eviction %s, representation %s, finest LOD in use %s, resident %s"), *Stats.AssetPath,
+			Stats.bPendingRelease ? TEXT(" (pending release)") : TEXT(""),
+			*StaticEnum<EDNA3ResidencyPolicy>()->GetNameStringByValue(static_cast<int64>(Stats.ResidencyPolicy)),
+			*StaticEnum<EDNA3EvictionPolicy>()->GetNameStringByValue(static_cast<int64>(Stats.EvictionPolicy)),
+			*StaticEnum<ERL5UnitRepresentation>()->GetNameStringByValue(static_cast<int64>(Stats.Representation)), *InUse, *Resident);
 	};
 	for (const TPair<TObjectKey<const UDNA3Asset>, TSharedRef<FRL5Residency>>& Each : Residencies)
 	{
-		ListOne(*Each.Value, TEXT(""));
+		ListOne(*Each.Value, false);
 	}
 	for (const TSharedRef<FRL5Residency>& Each : PendingRelease)
 	{
-		ListOne(*Each, TEXT(" (pending release)"));
+		ListOne(*Each, true);
 	}
+	return Listed;
 }
 
 void URL5SharedRigs::AdvanceFrameEnd(double NowSeconds)
@@ -464,7 +364,10 @@ void URL5SharedRigs::AdvanceFrameEnd(double NowSeconds)
 		Each.Value->OnEndFrame(NowSeconds);
 	}
 #if WITH_EDITOR
-	CompilingManager.Get()->RecordNumRemainingAssets();
+	if (CompilingManager != nullptr)
+	{
+		CompilingManager->RecordNumRemainingAssets();
+	}
 #endif
 }
 

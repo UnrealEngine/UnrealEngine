@@ -11,7 +11,9 @@ namespace UnrealBuildTool.Rules
 				{
 					"Core",
 					"CoreUObject",
-					"Engine"
+					"Engine",
+					"AsyncFunctionResult",
+					"DNA3Module"
 				}
 			);
 
@@ -21,7 +23,6 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"RigLogicLib",
 					"DNA3Lib",
-					"DNA3Module",
 					"RL5Lib"
 				}
 			);

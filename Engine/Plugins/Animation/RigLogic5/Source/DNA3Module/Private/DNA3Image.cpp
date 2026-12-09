@@ -67,37 +67,74 @@ TValueOrError<TSharedRef<FDNA3Image>, dna3::Result> FDNA3Image::Load(TArray<uint
 #if WITH_EDITOR
 namespace UE::DNA3Module::Private
 {
-	static FString Describe(const dna3algo::Issue& Issue)
+	static FString Describe(const FDNA3Issue& Issue)
 	{
-		return FString::Printf(TEXT("[%s] %s fragment=%u lod=%u unit=%s unitId=%u field=%s object=(type=%u ordinal=%u) reference=(type=%u ordinal=%u) index=%llu subIndex=%llu measure=%g"),
-			Issue.severity == dna3algo::Severity::Error ? TEXT("Error") : TEXT("Warning"),
-			UTF8_TO_TCHAR(dna3algo::issueCodeName(Issue.code)),
-			Issue.fragmentId,
-			Issue.lod,
-			Issue.unit != nullptr ? UTF8_TO_TCHAR(Issue.unit) : TEXT("-"),
-			static_cast<uint32>(Issue.unitId),
-			Issue.field != nullptr ? UTF8_TO_TCHAR(Issue.field) : TEXT("-"),
-			static_cast<uint32>(Issue.object.objectType().value),
-			Issue.object.ordinal(),
-			static_cast<uint32>(Issue.reference.objectType().value),
-			Issue.reference.ordinal(),
-			static_cast<unsigned long long>(Issue.index),
-			static_cast<unsigned long long>(Issue.subIndex),
-			Issue.measure);
+		return FString::Printf(TEXT("[%s] %s fragment=%lld lod=%lld unit=%s unitId=%lld field=%s object=(type=%d ordinal=%lld) reference=(type=%d ordinal=%lld) index=%lld subIndex=%lld measure=%g"),
+			Issue.Severity == EDNA3IssueSeverity::Error ? TEXT("Error") : TEXT("Warning"),
+			*Issue.Code.ToString(),
+			Issue.FragmentId,
+			Issue.LOD,
+			Issue.Unit.IsNone() ? TEXT("-") : *Issue.Unit.ToString(),
+			Issue.UnitId,
+			Issue.Field.IsNone() ? TEXT("-") : *Issue.Field.ToString(),
+			Issue.ObjectType,
+			Issue.ObjectOrdinal,
+			Issue.ReferenceType,
+			Issue.ReferenceOrdinal,
+			Issue.Index,
+			Issue.SubIndex,
+			Issue.Measure);
+	}
+
+	static FDNA3Issue IssueOf(const dna3algo::Issue& Found)
+	{
+		FDNA3Issue Issue;
+		Issue.Severity = Found.severity == dna3algo::Severity::Error ? EDNA3IssueSeverity::Error : EDNA3IssueSeverity::Warning;
+		Issue.Code = FName(UTF8_TO_TCHAR(dna3algo::issueCodeName(Found.code)));
+		Issue.CodeNumber = static_cast<int32>(Found.code);
+		Issue.AssetId = static_cast<int64>(Found.assetId);
+		Issue.FragmentId = static_cast<int64>(Found.fragmentId);
+		Issue.LOD = static_cast<int64>(Found.lod);
+		Issue.Unit = Found.unit != nullptr ? FName(UTF8_TO_TCHAR(Found.unit)) : FName();
+		Issue.UnitId = static_cast<int64>(Found.unitId);
+		Issue.Field = Found.field != nullptr ? FName(UTF8_TO_TCHAR(Found.field)) : FName();
+		Issue.ObjectType = static_cast<int32>(Found.object.objectType().value);
+		Issue.ObjectOrdinal = static_cast<int64>(Found.object.ordinal());
+		Issue.ReferenceType = static_cast<int32>(Found.reference.objectType().value);
+		Issue.ReferenceOrdinal = static_cast<int64>(Found.reference.ordinal());
+		Issue.Index = static_cast<int64>(Found.index);
+		Issue.SubIndex = static_cast<int64>(Found.subIndex);
+		Issue.Measure = static_cast<double>(Found.measure);
+		Issue.Message = Describe(Issue);
+		return Issue;
+	}
+
+	static FDNA3IssueStats StatsOf(uint32 Code, EDNA3IssueSeverity Severity, int32 NumIssues)
+	{
+		FDNA3IssueStats Stats;
+		Stats.Code = FName(UTF8_TO_TCHAR(dna3algo::issueCodeName(static_cast<dna3algo::IssueCode>(Code))));
+		Stats.CodeNumber = static_cast<int32>(Code);
+		Stats.Severity = Severity;
+		Stats.NumIssues = NumIssues;
+		return Stats;
 	}
 }
 
-FDNA3ImportReport FDNA3LockedImage::ValidateForImport() const
+FDNA3ImportReport FDNA3LockedImage::ValidateForImport(dna3::ValidationTier Tiers, bool bSemantic, int32 MaxNumIssues) const
 {
 	using namespace UE::DNA3Module::Private;
 
 	check(Image.IsValid());
 	FDNA3ImportReport Report;
-	const dna3::Result Structural = Validate(dna3::ValidationTier::All);
+	const dna3::Result Structural = Validate(bSemantic ? Tiers | dna3::ValidationTier::Structural : Tiers);
 	if (!Structural)
 	{
 		Report.Refusal = EDNA3ImportRefusal::Structural;
 		Report.Verdict = UTF8_TO_TCHAR(dna3::statusName(Structural.status));
+		return Report;
+	}
+	if (!bSemantic)
+	{
 		return Report;
 	}
 	pma::MemoryResource* MemRes = Image->MemoryResources->Get(EDNA3MemoryCategory::Scratch);
@@ -105,25 +142,39 @@ FDNA3ImportReport FDNA3LockedImage::ValidateForImport() const
 	const dna3algo::Result Semantic = dna3algo::validate(GetDNA(), nullptr, nullptr, &Sink, MemRes);
 	TMap<uint32, int32> Errors;
 	TMap<uint32, int32> Warnings;
-	for (const dna3algo::Issue& Issue : Sink.issues())
+	TArray<FDNA3Issue> Kept;
+	for (const dna3algo::Issue& Found : Sink.issues())
 	{
-		UE_LOGF(LogDNA3, Verbose, "the image: %ls", *Describe(Issue));
-		const bool bError = Issue.severity == dna3algo::Severity::Error;
+		const FDNA3Issue Issue = IssueOf(Found);
+		UE_LOGF(LogDNA3, Verbose, "the image: %ls", *Issue.Message);
+		const bool bError = Issue.Severity == EDNA3IssueSeverity::Error;
 		if (bError && Report.FirstError.IsEmpty())
 		{
-			Report.FirstError = Describe(Issue);
+			Report.FirstError = Issue.Message;
 		}
-		++(bError ? Errors : Warnings).FindOrAdd(static_cast<uint32>(Issue.code));
+		++(bError ? Errors : Warnings).FindOrAdd(static_cast<uint32>(Found.code));
+		if (bError && Report.Issues.Num() < MaxNumIssues)
+		{
+			Report.Issues.Add(Issue);
+		}
+		else if (!bError && Kept.Num() < MaxNumIssues)
+		{
+			Kept.Add(Issue);
+		}
 	}
 	for (const TPair<uint32, int32>& Code : Errors)
 	{
-		Report.IssueStats.Add({static_cast<dna3algo::IssueCode>(Code.Key), dna3algo::Severity::Error, Code.Value});
+		Report.IssueStats.Add(StatsOf(Code.Key, EDNA3IssueSeverity::Error, Code.Value));
 	}
 	for (const TPair<uint32, int32>& Code : Warnings)
 	{
-		Report.IssueStats.Add({static_cast<dna3algo::IssueCode>(Code.Key), dna3algo::Severity::Warning, Code.Value});
+		Report.IssueStats.Add(StatsOf(Code.Key, EDNA3IssueSeverity::Warning, Code.Value));
 	}
+	Report.NumErrors = static_cast<int32>(Sink.numErrors());
 	Report.NumWarnings = static_cast<int32>(Sink.numWarnings());
+	// Errors first: the warnings fill what the errors leave of MaxNumIssues.
+	Report.Issues.Append(Kept.GetData(), FMath::Min(Kept.Num(), FMath::Max(0, MaxNumIssues - Report.Issues.Num())));
+	Report.bIssuesTruncated = Report.Issues.Num() < Report.NumErrors + Report.NumWarnings;
 	if (!Semantic)
 	{
 		Report.Refusal = EDNA3ImportRefusal::Semantic;
@@ -132,7 +183,7 @@ FDNA3ImportReport FDNA3LockedImage::ValidateForImport() const
 	return Report;
 }
 
-FDNA3ImportedImage FDNA3Image::Import(TArray<uint8>&& InBytes)
+FDNA3ImportedImage FDNA3Image::Import(TArray<uint8>&& InBytes, dna3::ValidationTier Tiers, bool bSemantic, int32 MaxNumIssues)
 {
 	FDNA3ImportedImage Imported;
 	TValueOrError<TSharedRef<FDNA3Image>, dna3::Result> Loaded = Load(MoveTemp(InBytes), FDNA3Module::Get().GetMemoryResources());
@@ -143,7 +194,7 @@ FDNA3ImportedImage FDNA3Image::Import(TArray<uint8>&& InBytes)
 		return Imported;
 	}
 	const TSharedRef<FDNA3Image> Image = Loaded.StealValue();
-	Imported.Report = Image->TryLock().ValidateForImport();
+	Imported.Report = Image->TryLock().ValidateForImport(Tiers, bSemantic, MaxNumIssues);
 	if (Imported.Report.Refusal == EDNA3ImportRefusal::None)
 	{
 		Imported.Image = Image;

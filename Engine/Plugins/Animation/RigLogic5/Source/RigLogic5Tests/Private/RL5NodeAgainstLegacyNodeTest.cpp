@@ -957,7 +957,7 @@ namespace UE::DNA3Editor::LegacyNodeTests
 			return false;
 		}
 		dna3tools::ImportConfig Config;
-		Config.pruneDeltas = FDNA3LegacyDNAConverter().bPruneDeltas;
+		Config.pruneDeltas = FDNA3LegacyDNAConverter().ConversionConfig.bPruneDeltas;
 		Config.rewriteHalfRotationsAsTwists = false;
 		const av::ConstArrayView<char> LegacyBytes{reinterpret_cast<const char*>(Legacy.GetData()), static_cast<std::size_t>(Legacy.Num())};
 		const pma::ScopedPtr<trio::MemoryStream> Stream = pma::makeScoped<trio::MemoryStream>(FDNA3ImageTestSeam::GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch));

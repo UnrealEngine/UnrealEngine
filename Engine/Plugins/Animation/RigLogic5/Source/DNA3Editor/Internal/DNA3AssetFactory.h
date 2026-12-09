@@ -3,17 +3,20 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
 #include "DNA3Asset.h"
 #include "DNA3ImportReport.h"
 #include "EditorReimportHandler.h"
 #include "Factories/Factory.h"
 #include "Templates/Function.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "DNA3AssetFactory.generated.h"
 
 class FDNA3Image;
 class FDNA3ImportDialogModel;
+struct FDNA3ImportDialogImport;
 class FFeedbackContext;
 class UDNA3ImportOptions;
 
@@ -85,8 +88,10 @@ public:
 	// its import data but for the source file. False, Asset untouched, on a refusal.
 	DNA3EDITOR_API static bool ImportSource(const FDNA3ImportSource& Source, const UDNA3ImportOptions& Options, UDNA3Asset* Asset, FFeedbackContext* Warn = nullptr);
 
-	// Asks a person (IsInteractiveImport) over the dialog, then makes one UDNA3Asset per asset and per composition
-	// ticked, the first as InName in the parent MakeParent makes, which it calls only for an import that goes
-	// ahead, the others beside it as InName_<name> or InName_<id>; asking nobody, the one asset Options name.
+	// Asks a person (IsInteractiveImport) over the dialog, then ImportTicked of what was ticked; asking nobody,
+	// ImportTicked of none.
 	DNA3EDITOR_API FDNA3ImportResult ImportInteractive(const FDNA3ImportSource& Source, const UDNA3ImportOptions& Options, UClass* InClass, TFunctionRef<UObject*()> MakeParent, FName InName, EObjectFlags InFlags, const TCHAR* Parms, FFeedbackContext* Warn);
+	// Makes one UDNA3Asset per import Ticked holds, the first as InName in the parent MakeParent makes, the others beside
+	// it as InName_<name> or InName_<id>; with none ticked, the one asset Options name, as InName. Opens no window.
+	DNA3EDITOR_API FDNA3ImportResult ImportTicked(const FDNA3ImportSource& Source, TConstArrayView<FDNA3ImportDialogImport> Ticked, const UDNA3ImportOptions& Options, UClass* InClass, TFunctionRef<UObject*()> MakeParent, FName InName, EObjectFlags InFlags, const TCHAR* Parms, FFeedbackContext* Warn);
 };

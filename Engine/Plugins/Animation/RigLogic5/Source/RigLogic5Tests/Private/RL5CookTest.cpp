@@ -300,7 +300,7 @@ bool FDNA3CookACookWithNoImageExtensionLogsOneError::RunTest(const FString& Para
 	return true;
 }
 
-// dna3::schemaFingerprint() is a walk at run time, never a constant expression: the value of the vendored declarations
+// dna3::fingerprint(Declaration) is a walk at run time, never a constant expression: the value of the vendored declarations
 // is pinned here. A cook for another platform writes this build's value, which the target's own build computes alike.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookTheSchemaFingerprintIsTheVendoredDeclarationsValue,
 	"RigLogic5.DNA3.Cook.TheSchemaFingerprintIsTheVendoredDeclarationsValue",
@@ -308,8 +308,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookTheSchemaFingerprintIsTheVendoredDecla
 bool FDNA3CookTheSchemaFingerprintIsTheVendoredDeclarationsValue::RunTest(const FString& Parameters)
 {
 	const uint64 Declarations = UE::DNA3Module::SchemaFingerprint();
-	TestEqual(TEXT("the plugin's door answers the library's value"), Declarations, static_cast<uint64>(dna3::schemaFingerprint()));
-	TestEqual(TEXT("the vendored DNA3's declarations (7cb32fe3, unchanged at 3f3eebf3): a change of them moves this pin"), Declarations, static_cast<uint64>(0x911A418FFA3C9A76ull));
+	TestEqual(TEXT("the plugin's door answers the library's value"), Declarations, static_cast<uint64>(dna3::fingerprint(n2io::walk::FingerprintScope::Declaration)));
+	TestEqual(TEXT("the vendored DNA3's declarations (7cb32fe3, unchanged at c62746b0): a change of them moves this pin"), Declarations, static_cast<uint64>(0x911A418FFA3C9A76ull));
 	return true;
 }
 
@@ -1013,11 +1013,18 @@ bool FDNA3CookACookedPackageNamingALayoutThisBuildDoesNotReadIsRefused::RunTest(
 	const uint8 RecordedConfiguration[] = {0x04, 0x01, 0x00, 0x02, 0x02};
 	const uint64 Declarations = UE::DNA3Module::SchemaFingerprint();
 	const int32 PrefixOffset = Offset - static_cast<int32>(sizeof(int32) + sizeof(uint64));
-	TestTrue(TEXT("the cooked prefix is the recorded one: a change of it steps the layout or the configuration's form, and this record"),
-		Fast.Bytes.Num() >= Offset + static_cast<int32>(sizeof(RecordedConfiguration)) && FMemory::Memcmp(Fast.Bytes.GetData() + PrefixOffset, RecordedLayout, sizeof(RecordedLayout)) == 0
-		&& FMemory::Memcmp(Fast.Bytes.GetData() + PrefixOffset + sizeof(RecordedLayout), &Declarations, sizeof(Declarations)) == 0
-		&& FMemory::Memcmp(Fast.Bytes.GetData() + Offset, RecordedConfiguration, sizeof(RecordedConfiguration)) == 0);
-	TestTrue(TEXT("the fingerprint the package names is the library's"), Declarations == dna3::schemaFingerprint());
+	if (!TestTrue(TEXT("the cooked package holds the configuration's bytes behind its length byte"), Fast.Bytes.Num() >= Offset + static_cast<int32>(sizeof(RecordedConfiguration))))
+	{
+		return false;
+	}
+	const uint8* Prefix = Fast.Bytes.GetData() + PrefixOffset;
+	TestEqual(TEXT("the cooked layout word is the recorded one: a change of it steps the layout, and this record"),
+		BytesToHex(Prefix, static_cast<int32>(sizeof(RecordedLayout))), BytesToHex(RecordedLayout, static_cast<int32>(sizeof(RecordedLayout))));
+	TestEqual(TEXT("the fingerprint behind the layout word is this build's"),
+		BytesToHex(Prefix + sizeof(RecordedLayout), static_cast<int32>(sizeof(Declarations))), BytesToHex(reinterpret_cast<const uint8*>(&Declarations), static_cast<int32>(sizeof(Declarations))));
+	TestEqual(TEXT("the cooked configuration is the recorded one: a change of it steps the configuration's form, and this record"),
+		BytesToHex(Fast.Bytes.GetData() + Offset, static_cast<int32>(sizeof(RecordedConfiguration))), BytesToHex(RecordedConfiguration, static_cast<int32>(sizeof(RecordedConfiguration))));
+	TestTrue(TEXT("the fingerprint the package names is the library's"), Declarations == dna3::fingerprint(n2io::walk::FingerprintScope::Declaration));
 	UDNA3Asset* Twin = LoadFrom(Fast.Bytes, true);
 	const TSharedPtr<const FDNA3Image> Cooked = Twin->GetImage();
 	if (!TestTrue(TEXT("the package as cooked hands out its image and its configuration"), Cooked.IsValid() && !Cooked->IsStreamed() && Cooked->GetBytes().Num() > 0
@@ -1027,7 +1034,7 @@ bool FDNA3CookACookedPackageNamingALayoutThisBuildDoesNotReadIsRefused::RunTest(
 		return false;
 	}
 	const int32 Latest = FDNA3AssetCustomVersion::LatestVersion;
-	// Latest + 2 is the layout the plugin's cooks named ahead of its layout's first value.
+	// Layouts this build does not read are refused ahead of every read.
 	for (const int32 Layout : {static_cast<int32>(INDEX_NONE), Latest + 1, Latest + 2})
 	{
 		TArray<uint8> Named = NamingTheLayout(Fast.Bytes, Offset, Layout);

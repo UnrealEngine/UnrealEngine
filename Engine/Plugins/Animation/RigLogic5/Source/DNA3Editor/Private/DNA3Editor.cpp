@@ -25,7 +25,7 @@ void FDNA3Editor::StartupModule()
 	for (const FDNA3PerPlatformEnum& Setting : UE::DNA3Editor::PerPlatformEnums())
 	{
 		PropertyModule.RegisterCustomPropertyTypeLayout(Setting.Struct->GetFName(),
-			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::DNA3Editor::MakePerPlatformEnumCustomization, Setting.Enum));
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda([Setting]() { return UE::DNA3Editor::MakePerPlatformEnumCustomization(Setting); }));
 	}
 }
 

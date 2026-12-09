@@ -8,6 +8,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/PerPlatformProperties.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
 
 #include <n2io/PersistentId.h>
 
@@ -54,22 +55,35 @@ struct FDNA3PersistentId
 	uint64 Lo = 0;
 };
 
-UENUM()
+UENUM(BlueprintType)
 enum class EDNA3ResidencyPolicy : uint8
 {
 	OnDemand UMETA(DisplayName = "On Demand"),
 	Eager UMETA(DisplayName = "Eager"),
 };
 
-UENUM()
+UENUM(BlueprintType)
 enum class EDNA3EvictionPolicy : uint8
 {
 	Never UMETA(DisplayName = "Never"),
 	WhenUnused UMETA(DisplayName = "When Unused"),
 };
 
+// An Eager residency evicts Never, whatever eviction policy is set beside it: each policy is set per platform on its own.
+namespace UE::DNA3Module
+{
+	inline constexpr EDNA3ResidencyPolicy EvictionFixingResidencyPolicy = EDNA3ResidencyPolicy::Eager;
+	inline constexpr EDNA3EvictionPolicy FixedEvictionPolicy = EDNA3EvictionPolicy::Never;
+
+	// The eviction a residency of ResidencyPolicy runs under where EvictionPolicy is set beside it.
+	constexpr EDNA3EvictionPolicy EvictionPolicyUnder(EDNA3ResidencyPolicy ResidencyPolicy, EDNA3EvictionPolicy EvictionPolicy)
+	{
+		return ResidencyPolicy == EvictionFixingResidencyPolicy ? FixedEvictionPolicy : EvictionPolicy;
+	}
+}
+
 // What a cook for a game keeps of the image: each level keeps all the one before it keeps.
-UENUM()
+UENUM(BlueprintType)
 enum class EDNA3CookedContent : uint8
 {
 	// The units a rig is made from and names its morph targets by: DNA3's runtime preset, the mesh-to-channel pairs, and
@@ -87,6 +101,65 @@ struct FPerPlatformDNA3CookedContent : public FPerPlatformInt
 
 	FPerPlatformDNA3CookedContent()
 		: FPerPlatformInt(static_cast<int32>(EDNA3CookedContent::Runtime))
+	{
+	}
+};
+
+// A DNA3 asset's LOD limit and residency pairs on one platform: the class defaults as constructed, the project's
+// (IDNA3ImageExtension::GetProjectSettings), or an asset's effective ones.
+USTRUCT(BlueprintType)
+struct FDNA3AssetSettings
+{
+	GENERATED_BODY()
+
+	FDNA3AssetSettings() = default;
+	// The four per-platform values resolved for Platform: its entry, its group's where it has none, else the default; a
+	// game, which holds no entry, the default. A policy value no enumerator holds resolves to OnDemand or Never.
+	DNA3MODULE_API FDNA3AssetSettings(const FPerPlatformInt& InMinLOD, const FPerPlatformInt& InMaxLOD, const FPerPlatformInt& InResidencyPolicy, const FPerPlatformInt& InEvictionPolicy, FName Platform);
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
+	int32 MinLOD = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
+	int32 MaxLOD = static_cast<int32>(FDNA3LODLimit().Max);
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
+	EDNA3ResidencyPolicy ResidencyPolicy = EDNA3ResidencyPolicy::OnDemand;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
+	EDNA3EvictionPolicy EvictionPolicy = EDNA3EvictionPolicy::Never;
+};
+
+// An EDNA3ResidencyPolicy by platform.
+USTRUCT()
+struct FPerPlatformDNA3ResidencyPolicy : public FPerPlatformInt
+{
+	GENERATED_BODY()
+
+	FPerPlatformDNA3ResidencyPolicy()
+		: FPerPlatformInt(static_cast<int32>(FDNA3AssetSettings().ResidencyPolicy))
+	{
+	}
+
+	explicit FPerPlatformDNA3ResidencyPolicy(EDNA3ResidencyPolicy Value)
+		: FPerPlatformInt(static_cast<int32>(Value))
+	{
+	}
+};
+
+// An EDNA3EvictionPolicy by platform.
+USTRUCT()
+struct FPerPlatformDNA3EvictionPolicy : public FPerPlatformInt
+{
+	GENERATED_BODY()
+
+	FPerPlatformDNA3EvictionPolicy()
+		: FPerPlatformInt(static_cast<int32>(FDNA3AssetSettings().EvictionPolicy))
+	{
+	}
+
+	explicit FPerPlatformDNA3EvictionPolicy(EDNA3EvictionPolicy Value)
+		: FPerPlatformInt(static_cast<int32>(Value))
 	{
 	}
 };
@@ -110,26 +183,38 @@ public:
 	TObjectPtr<UDNA3AssetImportData> AssetImportData;
 #endif
 
-	// Which LODs of a streamed rig are resident: OnDemand the LOD in use and every coarser one, Eager every LOD.
-	// a.RigLogic5.ResidencyPolicy overrides it by the enumerator's name.
+	// Whether ResidencyPolicy and EvictionPolicy are the asset's own; off, the default, the project's (Project Settings >
+	// RigLogic 5) apply and the two are ignored.
 	UPROPERTY(EditAnywhere, Category = "DNA3")
-	EDNA3ResidencyPolicy ResidencyPolicy = EDNA3ResidencyPolicy::OnDemand;
+	bool bOverrideResidency = false;
 
-	// Under OnDemand, whether finer LODs no character uses are evicted a.RigLogic5.ResidencyEvictionDelay seconds after
-	// their last use (WhenUnused) or stay (Never). a.RigLogic5.EvictionPolicy overrides it by the enumerator's name.
-	UPROPERTY(EditAnywhere, Category = "DNA3", meta = (EditCondition = "ResidencyPolicy == EDNA3ResidencyPolicy::OnDemand"))
-	EDNA3EvictionPolicy EvictionPolicy = EDNA3EvictionPolicy::Never;
+	// Which LODs of a streamed rig are resident, by platform: OnDemand the LOD in use and every coarser one, Eager every
+	// LOD. a.RigLogic5.ResidencyPolicy overrides it by the enumerator's name.
+	UPROPERTY(EditAnywhere, Category = "DNA3", meta = (EditCondition = "bOverrideResidency"))
+	FPerPlatformDNA3ResidencyPolicy ResidencyPolicy;
 
-	// The finest rig LOD a platform evaluates (LOD 0, the default, is the finest): a mesh LOD whose rig LOD is finer
+	// Under OnDemand, by platform, whether finer LODs no character uses are evicted a.RigLogic5.ResidencyEvictionDelay
+	// seconds after their last use (WhenUnused) or stay (Never); a platform whose ResidencyPolicy is Eager ignores it.
+	// a.RigLogic5.EvictionPolicy overrides it by the enumerator's name.
+	UPROPERTY(EditAnywhere, Category = "DNA3", meta = (EditCondition = "bOverrideResidency"))
+	FPerPlatformDNA3EvictionPolicy EvictionPolicy;
+
+	// Whether MinLOD and MaxLOD are the asset's own; off, the default, the project's per platform (Project
+	// Settings > RigLogic 5) apply and the two are ignored.
+	UPROPERTY(EditAnywhere, Category = "LODs", meta = (DisplayName = "Override LOD Limit"))
+	bool bOverrideLODLimit = false;
+
+	// The minimum rig LOD a platform evaluates; the minimum is the finest end, the LOD 0 side, and the maximum the
+	// coarsest (LOD 0, the default, is the finest): a mesh LOD whose rig LOD is finer
 	// evaluates at this one, and no finer LOD is ever loaded.
-	UPROPERTY(EditAnywhere, Category = "LODs", meta = (DisplayName = "Minimum LOD"))
-	FPerPlatformInt FinestLOD;
+	UPROPERTY(EditAnywhere, Category = "LODs", meta = (DisplayName = "Minimum LOD", EditCondition = "bOverrideLODLimit"))
+	FPerPlatformInt MinLOD;
 
-	// The coarsest rig LOD a platform evaluates: a mesh LOD whose rig LOD is coarser evaluates at this one, and no coarser
+	// The maximum rig LOD a platform evaluates: a mesh LOD whose rig LOD is coarser evaluates at this one, and no coarser
 	// LOD's own data is ever loaded. 255, the default, is every rig's last LOD. A value past the rig's LODs is held to
 	// them, with a warning.
-	UPROPERTY(EditAnywhere, Category = "LODs", meta = (DisplayName = "Maximum LOD"))
-	FPerPlatformInt CoarsestLOD;
+	UPROPERTY(EditAnywhere, Category = "LODs", meta = (DisplayName = "Maximum LOD", EditCondition = "bOverrideLODLimit"))
+	FPerPlatformInt MaxLOD;
 
 #if WITH_EDITORONLY_DATA
 	// What a platform's cook for a game keeps, by platform: RigLogic only, the default; Everything (the geometry, names,
@@ -155,16 +240,32 @@ public:
 	// The DNA3 schema fingerprint (UE::DNA3Module::SchemaFingerprint) of the build that wrote the package the asset was
 	// loaded from; unset for an asset no package was read into.
 	DNA3MODULE_API TOptional<uint64> GetSchemaFingerprint() const;
-	// FinestLOD and CoarsestLOD of the platform that runs: a cooked package's are its target's, which its cook wrote as
-	// the per-platform values' default; an editor's the running platform's. Not yet held to a rig: a negative value is
-	// held to 0 and so marked. Game thread.
+	// Whether the last load read a cooked package.
+	bool IsLoadedFromCookedPackage() const
+	{
+		return bLoadedFromCookedPackage;
+	}
+	// The effective MinLOD and MaxLOD of the platform that runs: a cooked package's are its target's, which its
+	// cook resolved; an editor's the running platform's. Not yet held to a rig: a negative value is held to 0 and so
+	// marked. Game thread.
 	DNA3MODULE_API FDNA3LODLimit GetLODLimit() const;
+	// The effective ResidencyPolicy and EvictionPolicy, as GetLODLimit's pair; the console variables force every asset on
+	// top of them.
+	DNA3MODULE_API EDNA3ResidencyPolicy GetResidencyPolicy() const;
+	DNA3MODULE_API EDNA3EvictionPolicy GetEvictionPolicy() const;
+	// The one resolution of the four settings for Platform (its defaults' for NAME_None; a game's cooked package holds its
+	// target's alone): each pair the asset's own where its override switch is on, else the project's.
+	DNA3MODULE_API FDNA3AssetSettings SettingsOf(FName Platform) const;
 
 #if WITH_EDITOR
 	// The one way an image enters an asset. False, nothing changed, for a streamed image, one failing the unit layout gate
 	// or Create, or one holding a fragment outside the composition (or of a second asset where none). Records the image
 	// and AssetImportData in the open transaction ahead of their first write. Game thread, no reader on another.
 	DNA3MODULE_API bool Import(const TSharedRef<FDNA3Image>& InImage, n2io::PersistentId InComposition = n2io::PersistentId());
+	// Why a cook's save for Target would fail, asked ahead of the cook: the judgement its PreSave makes, empty where the
+	// save would store the image. Keeps no layout; a cooked image it builds is cached under the key the cook asks, and
+	// the image's validation stands for the cook's as ValidateForCook's does. Game thread.
+	DNA3MODULE_API FString PreflightCook(const ITargetPlatform* Target);
 #endif
 
 	// A cook's save fails, archive in error, for no image, a refused PreSave or none for its platform; it may run on a save
@@ -176,6 +277,7 @@ public:
 	virtual void BeginDestroy() override;
 	virtual bool IsReadyForFinishDestroy() override;
 	// A streamed image's inline data and resident units; where a locked image stands, the size the residency recorded.
+	// Off the game thread UObject's size alone.
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	// Waits for the fetches in flight over every image the asset handed out that still stands, so none reads the file
 	// being written. Prepares a cook's save of a whole image on the game thread: validated once an image, then the
@@ -185,9 +287,7 @@ public:
 	// Releases the platform's saved layouts of every DNA3 asset of the package; the engine calls it on the root alone.
 	virtual void PostSaveRoot(FObjectPostSaveRootContext SaveContext) override;
 	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
-	// Choosing Eager sets EvictionPolicy back to Never.
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	// Invalid where no image is held, or a platform's FinestLOD is coarser than its CoarsestLOD.
+	// Invalid where no image is held, or a platform's MinLOD is coarser than its MaxLOD.
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 	// An undo or a redo hands back the recorded image and bulk data; nothing is read again.
 	virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
@@ -219,8 +319,9 @@ private:
 	// What Target's cooked layout keeps: for a cook for a game its platform's CookedContent, Runtime where the value names
 	// no level; Everything for an editor platform's cook. The one place that asks.
 	EDNA3CookedContent CookedContentOf(const ITargetPlatform* Target) const;
-	// Null where none is made. A cached value under CacheKey is taken only where it passes the gates a built one passes.
-	TSharedPtr<FDNA3ImageBulkData> CreateCookedLayout(const ITargetPlatform* Target, const FString& CacheKey) const;
+	// Null where none is made; the refusal Target's save fails with where the image extension refuses the image itself. A
+	// cached value under CacheKey is taken only where it passes the gates a built one passes.
+	TValueOrError<TSharedPtr<FDNA3ImageBulkData>, FString> CreateCookedLayout(const ITargetPlatform* Target, const FString& CacheKey) const;
 #endif
 
 	// The composition the asset holds the DNA3 assets of.
@@ -243,6 +344,8 @@ private:
 		TArray<uint8> CookedConfiguration;
 		// Why the save's target is not cooked, empty where it is: its Serialize fails the save with it.
 		FString Refusal;
+		// SettingsOf the save's target: a cook's Serialize writes them.
+		FDNA3AssetSettings Settings;
 	};
 	// By platform, since a second platform's PreSave may run ahead of the first's Serialize; held to PostSaveRoot.
 	// Written on the game thread outside a cook's Serialize, which reads it on a save worker.
@@ -251,5 +354,8 @@ private:
 	// Written by ValidateForCook alone, read by a cook's Serialize.
 	TWeakPtr<const FDNA3Image> ValidatedImage;
 	FString CookRefusal;
+	// What a cook's save for Target is to write: the settings, the layout or the refusal; unset where ValidateForCook
+	// refused the image, which CookRefusal says.
+	TOptional<FSavedLayout> PrepareCook(const ITargetPlatform* Target);
 #endif
 };

@@ -86,23 +86,37 @@ av::ConstArrayView<char> mappedBytes(trio::MemoryStream* stream) {
     return av::ConstArrayView<char>{stream->mappedData(), stream->mappedSize()};
 }
 
-// The bytes by which the file a Canonical save of `target` writes now
-// differs from the one a save of `scratch` writes, into `diff`. `scratch`
-// is cleaned and read where it stands, its bytes its file from then on,
-// or, on a backing `clean` refuses with ImmutableBacking, saved into a
-// stream as the run publishes it. `target` is read where it stands where
-// captureCanonical would only copy its live bytes - a Mutable backing,
-// which holds its fragment alone, that is not dirty - and captured
-// otherwise. False where `scratch` gives no file or `target` no capture.
-bool canonicalDiff(const dna3::Fragment& target, dna3::Fragment* scratch, n2io::SizeType* diff, dna3::MemoryResource* memRes) {
+// The file a Transactional run over a DNA publishes from `scratch`:
+// `scratch` cleaned, its bytes that file from then on, `saved` null; or,
+// on a backing `clean` refuses with ImmutableBacking, its save in `saved`.
+// `given` false where neither gives one.
+struct PublishedFile {
     StreamPtr saved;
+    bool given;
+};
+
+PublishedFile publishedFile(dna3::Fragment* scratch, dna3::MemoryResource* memRes) {
     const dna3::Status cleaned = scratch->clean().status;
-    if (cleaned == dna3::Status::ImmutableBacking) {
-        saved = saveToStream(*scratch, memRes);
+    if (cleaned != dna3::Status::ImmutableBacking) {
+        return PublishedFile{StreamPtr{}, cleaned == dna3::Status::Ok};
     }
-    if (cleaned != dna3::Status::Ok && !saved) {
+    StreamPtr saved = saveToStream(*scratch, memRes);
+    const bool given = static_cast<bool>(saved);
+    return PublishedFile{std::move(saved), given};
+}
+
+// The bytes by which the file a Canonical save of `target` writes now
+// differs from the publishedFile of `scratch`, into `diff`. `target` is
+// read where it stands where captureCanonical would only copy its live
+// bytes - a Mutable backing, which holds its fragment alone, that is not
+// dirty - and captured otherwise. False where `scratch` gives no file or
+// `target` no capture.
+bool canonicalDiff(const dna3::Fragment& target, dna3::Fragment* scratch, n2io::SizeType* diff, dna3::MemoryResource* memRes) {
+    const PublishedFile published = publishedFile(scratch, memRes);
+    if (!published.given) {
         return false;
     }
+    const StreamPtr& saved = published.saved;
     const av::ConstArrayView<char> after = saved ? mappedBytes(saved.get()) : scratch->bytes();
     if (impl::isMutable(target) && !target.dirty()) {
         *diff = byteDiff(target.bytes(), after);
@@ -785,6 +799,47 @@ dna3::Fragment* contextFragment(dna3::DNA* dna) {
     return fragments[0];
 }
 
+// Leaves in `scratch` as the givers of DNA::load(DNA*) the results the run
+// publishes into `original`, which publishRefusal passed: for each Mutable
+// original, the fragment standing for it as its publishedFile where it
+// publishes - cleaned where it stands, or a Mutable load of its save in
+// its place - and leaving `scratch` where it does not. A fragment standing
+// for an original the run does not write views its bytes: no giver. False,
+// `original` untouched, where a result gives no file, no Mutable load or
+// no attach in its place.
+bool prepareGivers(const dna3::DNA& original, dna3::DNA* scratch, dna3::MemoryResource* memRes) {
+    const auto originals = original.fragments();
+    for (std::size_t i = 0; i < originals.size(); ++i) {
+        const dna3::Fragment& target = *originals[i];
+        if (!impl::isMutable(target)) {
+            continue;
+        }
+        const n2io::AssetId assetId = target.assetId();
+        const n2io::FragmentId fragmentId = target.fragmentId();
+        dna3::Fragment* standing = scratch->find(assetId, fragmentId);
+        if (!publishes(target, *standing)) {
+            scratch->detach(assetId, fragmentId);
+            continue;
+        }
+        const PublishedFile published = publishedFile(standing, memRes);
+        if (!published.given) {
+            return false;
+        }
+        if (!published.saved) {
+            continue;
+        }
+        auto loaded = pma::makeScoped<dna3::Fragment>(memRes);
+        if (!loaded || !loaded->load(published.saved.get()).supported()) {
+            return false;
+        }
+        scratch->detach(assetId, fragmentId);
+        if (!scratch->attach(std::move(loaded))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 Result Pipeline::run(dna3::DNA* dna, DiagnosticSink* sink, RunPolicy policy) {
@@ -811,9 +866,6 @@ Result Pipeline::run(dna3::DNA* dna, DiagnosticSink* sink, RunPolicy policy) {
     if (ran.status != Status::Ok) {
         return ran;
     }
-    // Read after the passes, which may have attached or detached scratch
-    // fragments.
-    auto scratchFragments = scratch->fragments();
     // Checked BEFORE the first original is touched: publishing only surviving
     // members would report Ok while silently ignoring the membership edit,
     // or the fragment a pass put in the place of one the run does not write.
@@ -821,25 +873,8 @@ Result Pipeline::run(dna3::DNA* dna, DiagnosticSink* sink, RunPolicy policy) {
     if (refusal != Status::Ok) {
         return Result{refusal, 0};
     }
-    // The per-fragment loads are not atomic as a set: once the first target
-    // load has run, any failure is SwapFailed and the DNA must be discarded.
-    // Before that point nothing was touched, so a failure is still
-    // PipelineRefused.
-    bool swapStarted = false;
-    dna3::MemoryResource* const memRes = pImpl->memRes;
-    const Status published = forEachScratchFragment(
-        *dna,
-        scratchFragments,
-        [&swapStarted, memRes](dna3::Fragment* scratchFragment, dna3::Fragment* original, bool written) -> Status {
-            if (!written) {
-                return Status::Ok;
-            }
-            const Result one = publish(original, scratchFragment, memRes);
-            swapStarted = swapStarted || one.data != 0u;
-            return one.status;
-        });
-    if (published != Status::Ok) {
-        return Result{swapStarted ? Status::SwapFailed : published, 0};
+    if (!prepareGivers(*dna, scratch.get(), pImpl->memRes) || !dna->load(scratch.get()).supported()) {
+        return Result{Status::PipelineRefused, 0};
     }
     return Result{Status::Ok, runSink.changes};
 }

@@ -105,7 +105,7 @@ struct RigUnitsFilter::Impl {
         const bool read = (metadata == impl::CompiledUnitResidence::Ready);
         const impl::CheckedCompiledMetadata checked =
             read ? impl::checkCompiledMetadata(fragment, bytes, instances, sources, config)
-                 : impl::CheckedCompiledMetadata{Result{}, impl::CompiledMetadataView{}};
+                 : impl::CheckedCompiledMetadata{Result{}, impl::CompiledMetadataView{}, format::CompiledMetadataFlags::None};
         const impl::CompiledMetadataView& view = checked.view;
         const bool accepted = !read || (checked.result.status == Status::Ok);
         standing.compiled = standing.listsMetadata && accepted;

@@ -39,6 +39,7 @@
 #include "dna3tools/Containers.h"
 #include "dna3tools/DescriptorConventions.h"
 #include "dna3tools/FormatOrder.h"
+#include "dna3tools/Ids.h"
 #include "dna3tools/Loss.h"
 #include "dna3tools/ReportAccess.h"
 #include <dna3/DNA.h>
@@ -1025,6 +1026,17 @@ inline std::size_t restoredGraphName(std::uint16_t type, char (&name)[kRestoredG
     return written > 0 ? static_cast<std::size_t>(written) : 0u;
 }
 
+// The ML type the DNA export gives the graph at `slot` of `ids`, the
+// fragment's graphs: the number of graphs whose whole id precedes its own,
+// its rank in the export's sort of them.
+inline std::size_t mlTypeOf(n2io::Buffer<const n2io::PersistentId> ids, n2io::LengthType slot) {
+    std::size_t type = 0u;
+    for (n2io::LengthType i = 0u; i < ids.length(); ++i) {
+        type += impl::pidBefore(ids[i], ids[slot]) ? 1u : 0u;
+    }
+    return type;
+}
+
 // The name the RDF import gives an animated map it authors,
 // "<texture map>.<texture mask>", handed to `append` piece by piece.
 template<class TText, class TAppend>
@@ -1458,9 +1470,9 @@ pma::UnorderedMap<n2io::PersistentId, std::uint16_t> buildDNAMeshPidToGlobal(con
 // n is. A mirror imports from the legacy reader (the chain is
 // synthesized); anything else is decoded op by op. The export applies the
 // same predicate over the DNA3 views, matching each chain by the MLP's net
-// rather than by position - there the Network ops rank by ordinal as the
+// rather than by position - there the Network ops rank by id as the
 // nets, net n's input / output lists are the Gather / ControlScatter ops of
-// ordinal rank n, net n's activation is its MLP op's, and a scatter group
+// rank n by id, net n's activation is its MLP op's, and a scatter group
 // stands for the chain's scatter where the
 // mirror's reading (every output computed wherever the net runs) loses
 // nothing - to choose between re-emitting the mirror and deriving ext sets.
@@ -1468,6 +1480,8 @@ dna3::MLActivationFunctionType activationFunctionToDNA3(dna::ActivationFunction 
 dna::ActivationFunction activationFunctionFromDNA3(dna3::MLActivationFunctionType v);
 dna3::MLOperationType mlOperationTypeFromExt(dna::MachineLearnedBehaviorOperationType v);
 dna::MachineLearnedBehaviorOperationType mlOperationTypeToExt(dna3::MLOperationType v);
+// The type's enumerator name, as the ML entries of a Report spell it.
+const char* mlOperationTypeName(dna3::MLOperationType v);
 bool isLegacyMirror(const dna::MachineLearnedBehaviorReader& legacy,
                     const dna::MachineLearnedBehaviorExtReader& ext,
                     std::uint16_t numLODs);
@@ -1850,11 +1864,70 @@ bool countsMLOperation(const dna::MachineLearnedBehaviorExtReader& reader,
                        std::uint16_t opSet,
                        std::uint16_t op);
 
-// A Scatter op's producer: the first MLP among its dependencies, in
-// dependency order. DNA3 holds one producer per scatter, so the import
-// reads the scatter's rows from this MLP's output vector and its row
-// prefix alone; the evaluator also lets every other MLP the scatter names
-// write the outputs, which the import reports dropped. False when none.
+// The MLP ops a Scatter op names among its dependencies, in dependency
+// order, once per naming entry: `visit(entry, set, op, producer)`, `entry`
+// the entry's position in the dependency list. `producer` holds for an op
+// of a set ahead of the scatter's: the evaluator has run no later set when
+// it writes the scatter, so those alone are its producers.
+template<class TVisit>
+void visitMLPDependencies(const dna::MachineLearnedBehaviorExtReader& reader,
+                          std::uint16_t mlType,
+                          std::uint16_t opSet,
+                          std::uint16_t op,
+                          TVisit visit) {
+    const auto depSets = reader.getMLOperationDependencyOperationSetIndices(mlType, opSet, op);
+    const auto depOps = reader.getMLOperationDependencyOperationIndices(mlType, opSet, op);
+    const std::size_t numDeps = std::min(depSets.size(), depOps.size());
+    for (std::size_t i = 0; i < numDeps; ++i) {
+        if (countsMLOperation(reader, mlType, depSets[i], depOps[i]) &&
+            reader.getMLOperationType(mlType, depSets[i], depOps[i]) == dna::MachineLearnedBehaviorOperationType::MLP) {
+            visit(i, depSets[i], depOps[i], depSets[i] < opSet);
+        }
+    }
+}
+
+// The entries of an ML op's dependency list the import stores, in authored
+// order: `visit(set, op)`. A Scatter op with a producer stores no entry
+// naming an MLP op that is none: the evaluator has not run it when it
+// writes the scatter, so it feeds nothing. Every other op stores its list
+// as authored.
+template<class TVisit>
+void visitStoredMLDependencies(const dna::MachineLearnedBehaviorExtReader& reader,
+                               std::uint16_t mlType,
+                               std::uint16_t opSet,
+                               std::uint16_t op,
+                               TVisit visit) {
+    const auto depSets = reader.getMLOperationDependencyOperationSetIndices(mlType, opSet, op);
+    const auto depOps = reader.getMLOperationDependencyOperationIndices(mlType, opSet, op);
+    const std::size_t numDeps = std::min(depSets.size(), depOps.size());
+    bool produced = false;
+    if (reader.getMLOperationType(mlType, opSet, op) == dna::MachineLearnedBehaviorOperationType::Scatter) {
+        visitMLPDependencies(reader, mlType, opSet, op, [&produced](std::size_t, std::uint16_t, std::uint16_t, bool producer) {
+            produced = produced || producer;
+        });
+    }
+    std::size_t next = 0;
+    if (produced) {
+        visitMLPDependencies(reader, mlType, opSet, op, [&](std::size_t entry, std::uint16_t, std::uint16_t, bool producer) {
+            if (producer) {
+                return;
+            }
+            for (; next < entry; ++next) {
+                visit(depSets[next], depOps[next]);
+            }
+            next = entry + 1u;
+        });
+    }
+    for (; next < numDeps; ++next) {
+        visit(depSets[next], depOps[next]);
+    }
+}
+
+// A Scatter op's producer: the first producer visitMLPDependencies visits.
+// DNA3 holds one producer per scatter, so the import reads the scatter's
+// rows from this MLP's output vector and its row prefix alone; the
+// evaluator also lets every other producer write the outputs, which the
+// import reports dropped. False when none.
 bool firstMLPDependencyOf(const dna::Reader& reader,
                           std::uint16_t mlType,
                           std::uint16_t opSet,
@@ -1865,8 +1938,7 @@ bool firstMLPDependencyOf(const dna::Reader& reader,
 // The position of a Scatter op's first parameter in its producer's output
 // vector - that of its LAST entry naming the producer: the evaluator writes
 // the scatter's parameters once per entry and the last write stands - and
-// 0 for a scatter without a producer or one in a set at or before its
-// producer's, which the evaluator never writes.
+// 0 for a scatter without a producer.
 std::uint32_t scatterConcatenationOffset(const dna::Reader& reader, std::uint16_t mlType, std::uint16_t opSet, std::uint16_t op);
 
 // The outputs a Scatter op writes at LOD `lod`: those of its `numOutputs`

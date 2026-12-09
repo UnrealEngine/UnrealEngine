@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DNA3Asset.h"
 #if WITH_EDITOR
 #include "Cooker/CookEvents.h"
 #endif
@@ -24,6 +25,9 @@ enum class EDNA3CookStatus : uint8
 	NothingToAdd,
 	// Error says why: the source image is stored.
 	Refused,
+	// The source image fails the extension's own gates, Message the refusal: the image is not cooked, its save fails
+	// with it.
+	ImageRefused,
 };
 
 struct FDNA3CookedImage
@@ -31,7 +35,7 @@ struct FDNA3CookedImage
 	EDNA3CookStatus Status = EDNA3CookStatus::NothingToAdd;
 	// Empty but where Status is Cooked.
 	TArray<uint8> Bytes;
-	// Refused: why. Cooked: what the cook warns of, empty where nothing; the asset logs it as one warning and puts no such
+	// Refused, ImageRefused: why. Cooked: what the cook warns of, empty where nothing; the asset logs it as one warning and puts no such
 	// image into the derived data cache, whose key names what was asked and not what a warned cook made.
 	FString Message;
 };
@@ -45,6 +49,12 @@ public:
 	// The whole inline set, by unit type alone: the one filter asked, so it admits DNA3's Required units as well as the extension's own;
 	// never null, held by the extension. Game thread.
 	virtual const n2io::ImageFilter* GetInlineUnits() const = 0;
+	// The project's values for PlatformName (its defaults' for NAME_None) of the pairs a DNA3 asset whose override switch
+	// is off takes; the class defaults where the extension holds none. Game thread.
+	virtual FDNA3AssetSettings GetProjectSettings(FName PlatformName) const
+	{
+		return FDNA3AssetSettings();
+	}
 #if WITH_EDITOR
 	// The cook's image for Target: SourceImage, a whole image, with the extension's units written into each fragment. Game thread.
 	virtual FDNA3CookedImage CookImage(const FDNA3Image& SourceImage, n2io::PersistentId Composition, const ITargetPlatform* Target) const = 0;

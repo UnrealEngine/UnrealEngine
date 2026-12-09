@@ -81,18 +81,15 @@ bool firstMLPDependencyOf(const dna::Reader& reader,
                           std::uint16_t op,
                           std::uint16_t& mlpSet,
                           std::uint16_t& mlpOp) {
-    const auto depSets = reader.getMLOperationDependencyOperationSetIndices(mlType, opSet, op);
-    const auto depOps = reader.getMLOperationDependencyOperationIndices(mlType, opSet, op);
-    const std::size_t numDeps = std::min(depSets.size(), depOps.size());
-    for (std::size_t i = 0; i < numDeps; ++i) {
-        if (countsMLOperation(reader, mlType, depSets[i], depOps[i]) &&
-            reader.getMLOperationType(mlType, depSets[i], depOps[i]) == dna::MachineLearnedBehaviorOperationType::MLP) {
-            mlpSet = depSets[i];
-            mlpOp = depOps[i];
-            return true;
+    bool found = false;
+    visitMLPDependencies(reader, mlType, opSet, op, [&](std::size_t, std::uint16_t depSet, std::uint16_t depOp, bool producer) {
+        if (producer && !found) {
+            mlpSet = depSet;
+            mlpOp = depOp;
+            found = true;
         }
-    }
-    return false;
+    });
+    return found;
 }
 
 std::uint32_t scatterConcatenationOffset(const dna::Reader& reader, std::uint16_t mlType, std::uint16_t opSet, std::uint16_t op) {
@@ -394,14 +391,11 @@ ControlOwnerLods computeControlOwnerLods(const dna::Reader& reader, const pma::P
         }
         for (std::uint16_t RS = 0; RS < numSets; ++RS) {
             for (std::uint16_t RO = 0; RO < reader.getMLOperationCount(T, RS); ++RO) {
-                const auto depSets = reader.getMLOperationDependencyOperationSetIndices(T, RS, RO);
-                const auto depOps = reader.getMLOperationDependencyOperationIndices(T, RS, RO);
-                const std::size_t deps = std::min(depSets.size(), depOps.size());
-                for (std::size_t d = 0; d < deps; ++d) {
-                    if (depSets[d] < numSets && depOps[d] < read[depSets[d]].size()) {
-                        read[depSets[d]][depOps[d]] = 1u;
+                visitStoredMLDependencies(reader, T, RS, RO, [&](std::uint16_t depSet, std::uint16_t depOp) {
+                    if (depSet < numSets && depOp < read[depSet].size()) {
+                        read[depSet][depOp] = 1u;
                     }
-                }
+                });
             }
         }
         for (std::uint16_t S = 0; S < numSets; ++S) {
@@ -450,14 +444,9 @@ ControlOwnerLods computeControlOwnerLods(const dna::Reader& reader, const pma::P
         std::uint16_t sweepSet = numSets;
         std::uint16_t sweepOp = 0;
         const auto raiseRead = [&](const Turn& turn) {
-            const auto depSets = reader.getMLOperationDependencyOperationSetIndices(T, turn.set, turn.op);
-            const auto depOps = reader.getMLOperationDependencyOperationIndices(T, turn.set, turn.op);
-            const std::size_t deps = std::min(depSets.size(), depOps.size());
-            for (std::size_t d = 0; d < deps; ++d) {
-                const std::uint16_t readSet = depSets[d];
-                const std::uint16_t readOp = depOps[d];
+            visitStoredMLDependencies(reader, T, turn.set, turn.op, [&](std::uint16_t readSet, std::uint16_t readOp) {
                 if (!countsMLOperation(reader, T, readSet, readOp) || ownStatement(readSet, readOp)) {
-                    continue;
+                    return;
                 }
                 const bool gather =
                     reader.getMLOperationType(T, readSet, readOp) == dna::MachineLearnedBehaviorOperationType::Gather;
@@ -482,7 +471,7 @@ ControlOwnerLods computeControlOwnerLods(const dna::Reader& reader, const pma::P
                     }
                     inSpan = true;
                 }
-            }
+            });
         };
         // Last set first: a chain read in set order raises only ops ahead of the sweep.
         while (sweepSet-- > 0u) {
@@ -1524,8 +1513,11 @@ bool dnaBehaviorToDNA3(const dna::BehaviorReader& reader,
             // The group entries - the import refuses a fragment holding any -
             // then each block with the group's DNA input order as its columns (requires
             // ML + RBF conversion first); a group with inputs and no row any
-            // prefix lists keeps its order in a zero-row block on the
-            // lowest-detail unit.
+            // prefix lists keeps its order in a zero-row block in the chunk
+            // that states no LOD: active at no LOD, it names its controls
+            // from no LOD they are absent at, and a LOD load leaves it out as
+            // the legacy reader under a LOD constraint drops the inputs of a
+            // group with no row.
             // Refetch views around every resize; a relocation invalidates
             // stale buffers.
             if (!fragment.deltaGroups().ids().resize(numJointGroups)) {
@@ -1563,15 +1555,20 @@ bool dnaBehaviorToDNA3(const dna::BehaviorReader& reader,
             recordFormatOrder(fragment, Format::DNA, dna3::objects::DeltaGroup, groupPids);
 
             auto chunkRowIndices = impl::makeVec<std::uint16_t>(alloc);
-            for (std::uint16_t L = 0; L < numLODs; ++L) {
+            // Chunk numLODs is the chunk that states no LOD.
+            for (std::uint16_t L = 0; L <= numLODs; ++L) {
                 const auto orderOnly = [&](std::uint16_t g) {
-                    return !groupPlaced[g] && static_cast<std::uint16_t>(L + 1u) == numLODs &&
-                           reader.getJointGroupInputIndices(g).size() != 0u;
+                    return !groupPlaced[g] && L == numLODs && reader.getJointGroupInputIndices(g).size() != 0u;
                 };
                 n2io::LengthType numBlocks = 0;
                 for (std::uint16_t g = 0; g < numJointGroups; ++g) {
                     const auto& chunks = rowChunks[g];
                     numBlocks += (std::find(chunks.begin(), chunks.end(), L) != chunks.end() || orderOnly(g)) ? 1u : 0u;
+                }
+                // The accessor creates the unit it names: the chunk that
+                // states no LOD is named only for a block it holds.
+                if (L == numLODs && numBlocks == 0u) {
+                    continue;
                 }
                 // After the blocks the unit holds (a merge target's).
                 n2io::LengthType block = cfrag.deltaBlocks(static_cast<std::uint32_t>(L)).blocks().length();

@@ -323,6 +323,18 @@ inline Result loadVerdict(n2io::VersionType stored, n2io::SizeType installed) {
     return Result{Status::Ok, installed};
 }
 
+// The answer of a set of loads, `folded` so far, after one more answering
+// `taken`, both installed; Ok keeps `folded`'s data.
+inline Result foldLoadVerdict(const Result& folded, const Result& taken) {
+    if (taken.status == Status::NewerFileVersion) {
+        return folded.status == Status::NewerFileVersion && folded.data >= taken.data ? folded : taken;
+    }
+    if (taken.status == Status::OlderFileVersion && folded.status != Status::NewerFileVersion) {
+        return folded.status == Status::OlderFileVersion && folded.data <= taken.data ? folded : taken;
+    }
+    return folded;
+}
+
 // Whether `convert` moves an image from or to `version`.
 inline bool convertible(FileVersion version) {
     return FileVersion::minSupported <= version && version <= FileVersion::latest;

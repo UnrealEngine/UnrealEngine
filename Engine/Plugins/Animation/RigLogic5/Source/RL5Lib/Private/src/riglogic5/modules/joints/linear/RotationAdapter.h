@@ -37,13 +37,15 @@ struct NoRotation {
 };
 
 // A quaternion rig: each converted rotation's Euler angles, read from its rows (zero for an element without one) in the
-// rig's unit, become the quad at its output, one rotation at a time through tdm over TLane, the kernel's one-lane lane of
-// the same tag, so the whole conversion runs inside the kernel TU's model region and the tag reaches every symbol. A
-// rotation reads its angles before it stores its quad; over the slots they stand in that quad alone (GroupView), so the
-// rotations run in any order. A group whose every rotation has three rows reads three consecutive floats a rotation and
-// tests nothing. A block of several rotations through a wider vector measured slower on a face rig and on an ML rig (four
-// a block: +16 thousand instructions a frame of a dense large face, +11 to +16 thousand of the ML rig). The unit scale is
-// one multiply, by one under radians.
+// rig's unit, become the quad at its output, one rotation at a time through tdm over TLane, the kernel's one-lane lane
+// of the same tag, so the whole conversion runs inside the kernel TU's model region and the tag reaches every symbol. A
+// rotation reads its angles before it stores its quad; a compile lays a rotation's angles in its own quad alone
+// (GroupView), so the rotations run in any order. A restored unit is not held to that lay: two rotations on one quad,
+// or a row on a slot of its own group's quad, convert to values no compile lays, every read and store inside the
+// Transform values (a quad's slots are listed writes, each below the space's ceiling). A group whose every rotation has
+// three rows reads three consecutive floats a rotation and tests nothing. A block of several rotations through a wider
+// vector measured slower on a face rig and on an ML rig (four a block: +16 thousand instructions a frame of a dense
+// large face, +11 to +16 thousand of the ML rig). The unit scale is one multiply, by one under radians.
 template<tdm::rot_seq Order, typename TLane>
 struct EulerToQuaternion {
     static constexpr bool kReadsPairLayout = true;

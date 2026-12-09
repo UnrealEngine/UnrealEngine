@@ -21,6 +21,7 @@
 #include <dna3/Types.h>
 #include <n2io/Image.h>
 #include <n2io/Streaming.h>
+#include <n2io/Utils.h>
 
 namespace UE::RL5Module::StreamedImageTests
 {
@@ -425,8 +426,9 @@ bool FDNA3ImageAManifestAloneAnswersTheIndex::RunTest(const FString& Parameters)
 	};
 	const uint32 Latest = static_cast<uint32>(dna3::FileVersion::latest);
 	const TArray<uint8> Newer = AtFileVersion(Latest + 1);
-	// The word below the latest names the generation before the library's: no older file version of this one exists.
-	const TArray<uint8> OfAnotherGeneration = AtFileVersion(Latest - 1);
+	// Every file version from minSupported to latest is of latest's generation (the header gate compares the high 16 bits
+	// alone): the generation below latest's is another one wherever the floor and the latest stand.
+	const TArray<uint8> OfAnotherGeneration = AtFileVersion(n2io::rev(static_cast<uint16>(n2io::high16(Latest) - 1u), n2io::low16(Latest)));
 	const FDNA3ImageTestSeam::FImageResult OfTheNewer = FDNA3ImageTestSeam::Load(Newer, MakeUnique<FDNA3BulkByteSource>(StoredLayoutOf(Bytes)));
 	TestTrue(TEXT("a manifest one file version above the latest is refused as NewerFileVersion"),
 		!OfTheNewer.Image.IsValid() && OfTheNewer.Result.status == dna3::Status::NewerFileVersion);

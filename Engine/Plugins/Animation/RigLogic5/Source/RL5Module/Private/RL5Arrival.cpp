@@ -34,6 +34,20 @@ namespace
 		}
 		return false;
 	}
+
+	// The status of the first entry Compilation holds whose compile did not answer Ok; Ok where none did, as a refusal
+	// ahead of every entry leaves it.
+	rl5::CompilationStatus FirstRefusedStatus(const rl5::Compilation& Compilation)
+	{
+		for (std::size_t Entry = 0u; Entry < Compilation.length(); ++Entry)
+		{
+			if (!Compilation.result(Entry))
+			{
+				return Compilation.status(Entry);
+			}
+		}
+		return rl5::CompilationStatus::Ok;
+	}
 }
 
 uint32 UE::RL5Module::Private::OwnFirstLODAt(const FRL5SharedRig::FFragmentLODs& Fragment, FRL5RigLOD RigLOD)
@@ -80,28 +94,31 @@ void FRL5Arrival::Compile(const FDNA3LockedImage& Locked)
 {
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic5_ResidencyArrivalCompileTime);
 	const FRL5RigLogic& RigLogic = Rig->GetRigLogic();
-	// One compilation serves every unit: each amend leaves it empty, moving the unit into the plan on its resource.
+	// One compilation is reused for every fragment: each amend leaves it empty, moving the units into the plan on its resource.
 	const pma::ScopedPtr<rl5::Compilation> Compilation = pma::makeScoped<rl5::Compilation>(Locked.GetMemoryResources()->Get(EDNA3MemoryCategory::Rig));
 	Plan = pma::makeScoped<rl5::EvaluationPlan>(Locked.GetMemoryResources()->Get(EDNA3MemoryCategory::Rig));
 	for (int32 Index = 0; Result && Index < Reservations.Num(); ++Index)
 	{
 		const FRL5Reserving& Each = Reservations[Index];
-		for (const rl5::CompilationId& Id : Each.Ids)
+		// A fragment with no ids is neither compiled nor amended: an amend over a compile of no ids is StaleReservation.
+		if (Each.Ids.IsEmpty())
 		{
-			rl5::Result Done = RigLogic.GetLibraryRig().compile(*Each.Fragment, *Each.Reservation, Id, Compilation.get());
-			CompiledStatus = Done ? rl5::CompilationStatus::Ok : Compilation->status();
-			const TCHAR* By = TEXT("a compile");
-			if (Done)
-			{
-				Done = RigLogic.Amend(Compilation.get(), Plan.get());
-				By = TEXT("an amend");
-			}
-			if (!Done)
-			{
-				Result = Done;
-				RefusedBy = By;
-				break;
-			}
+			continue;
+		}
+		// One compile of the fragment's ids answers its first refusal in their order; the amend behind an Ok hands every
+		// unit to the plan in that order.
+		rl5::Result Done = RigLogic.GetLibraryRig().compile(*Each.Fragment, *Each.Reservation, rl5::ConstArrayView<rl5::CompilationId>(Each.Ids.GetData(), static_cast<std::size_t>(Each.Ids.Num())), Compilation.get());
+		CompiledStatus = Done ? rl5::CompilationStatus::Ok : FirstRefusedStatus(*Compilation);
+		const TCHAR* By = TEXT("a compile");
+		if (Done)
+		{
+			Done = RigLogic.Amend(Compilation.get(), Plan.get());
+			By = TEXT("an amend");
+		}
+		if (!Done)
+		{
+			Result = Done;
+			RefusedBy = By;
 		}
 	}
 }

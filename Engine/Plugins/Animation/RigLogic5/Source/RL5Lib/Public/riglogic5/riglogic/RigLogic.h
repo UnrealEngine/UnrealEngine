@@ -301,12 +301,19 @@ public:
     // from source at its next compile. A slot ceiling is SlotCeilingExceeded. The rig keeps whether
     // the fragment may still bring it objects (`create`), as this reserve found, and the reservation carries to `compile` which
     // of the fragments the rig was shown, by `create` or by a `reserve` answered Ok, may. `compile` creates and fills the unit of
-    // `id`'s module, writing only into `compilation`, with the module's unit type in the Result of a refusal, and replaces the
-    // unit the compilation held; an `id` the reservation does not hold, or a reservation not filled by this rig for `fragment`,
-    // the object its reserve was handed, is StaleReservation, null `compilation` NullArgument and a fragment whose sets `create`
-    // refuses UnknownLOD, the compilation untouched. A module the fragment lists no unit type of at that chunk, nor, where the
-    // chunk's set holds every LOD the fragment declares, at another chunk
-    // (`ModuleMetadata::unitTypes`), is not asked and the compile returns Ok with no unit,
+    // the module of each id of `ids`, writing only into `compilation`: it replaces the units the compilation held with one
+    // entry an id in the order of `ids`, each holding what a call of that id alone answers, the module's unit type in the
+    // Result of a refusal (`Compilation::result`), and answers the first refusal in that order, else Ok. A refused id leaves
+    // its entry no unit and changes no other id's. A repeated id compiles twice and the later entry stands, `amend`
+    // destroying the earlier's unit. An empty `ids` checks the fragment's sets, empties the compilation and answers Ok with
+    // no entry, so `amend` answers StaleReservation over it. The call lists the fragment's units and checks its compiled form
+    // once for all its ids and keeps neither past its return, so a unit landing, leaving or rewritten between two calls over one
+    // reservation is the second's to find: a host names an arrival's ids in one call, one compiling on several threads each
+    // thread's part of them. An id the reservation does not hold, or a reservation not filled by this rig for `fragment`, the
+    // object its reserve was handed, is StaleReservation, null `compilation` NullArgument and a fragment whose sets `create`
+    // refuses UnknownLOD, the first id's unit type in `data`, the compilation untouched. A module the fragment lists no unit type
+    // of at that chunk, nor, where the chunk's set holds every LOD the fragment declares, at another chunk
+    // (`ModuleMetadata::unitTypes`), is not asked and the id answers Ok with no unit,
     // as, of every module but GUIToRaw, at a LOD of a fragment finer than every LOD the
     // rig evaluates it at. It resolves against the reservation's picture alone: an object unassigned at its reserve is unknown to
     // it whatever a later reserve assigned, until the unit is reserved again. A unit's ports name objects of the id tables of
@@ -316,11 +323,13 @@ public:
     // a port names an unknown object of a fragment the reservation found pending, one the rig was shown that could still bring it
     // objects; UnknownObject for an unknown object of any other fragment, one the rig was never shown included, a refusal naming
     // no object - a module's own lookup, a null id - being judged as `fragment`'s; ModuleRefused where the module refuses its
-    // data. Ok carries in `data` whether the fragment holds the configured `guiMapping`, which GUIToRaw's unit alone judges: a
-    // mapping no fragment holds is `create`'s and `validate`'s refusal, which no verb judges. `amend` hands the compilation's
-    // unit to `plan` and leaves the compilation empty and the plan with no link: a unit the plan held under the same id is
-    // destroyed here, and a compilation whose compile made no unit hands over the id with none. It writes nothing of the rig.
-    // StaleReservation for a compilation holding no compile by this rig that answered Ok, StalePlan for a plan holding
+    // data. An id's Ok carries in `data` whether the fragment holds the configured `guiMapping`, which GUIToRaw's unit alone
+    // checks, and the call's Ok the first such `data` that is not zero: a mapping no fragment holds is `create`'s and
+    // `validate`'s refusal, which no verb checks. `amend` hands the unit of every entry of the compilation answered Ok to
+    // `plan`, in the entries' order, and leaves the compilation empty and the plan with no link: a unit the plan held under
+    // the same id is destroyed here, an entry with no unit hands over its id with none, and a refused entry hands over
+    // nothing. It writes nothing of the rig. StaleReservation for a compilation holding no entry of a compile by this rig
+    // answered Ok, StalePlan for a plan holding
     // another rig's units, NullArgument for either null, each leaving the compilation, the plan and the rig as they were.
     // `link` builds in `plan` the plans over the rig's units, less the retired and those an id of the plan replaces,
     // and the plan's own behind them, destroying first what a schedule left in it, and writes nothing of the rig: the
@@ -369,7 +378,7 @@ public:
     RL5API_MEMBER Result reserve(const Fragment& fragment, ConstArrayView<CompilationId> ids, Reservation* reservation);
     RL5API_MEMBER Result compile(const Fragment& fragment,
                                  const Reservation& reservation,
-                                 CompilationId id,
+                                 ConstArrayView<CompilationId> ids,
                                  Compilation* compilation) const;
     RL5API_MEMBER Result amend(Compilation* compilation, EvaluationPlan* plan) const;
     RL5API_MEMBER Result link(EvaluationPlan* plan) const;

@@ -652,7 +652,7 @@ void FAnimNode_RL5::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			++Resident;
 		}
-		if (Resident >= RigLogic.GetLibraryRig().lods() || Resident >= Mapped.GetNumLODs() || Resident > Bound.Rig->GetLODLimit().Coarsest)
+		if (Resident >= RigLogic.GetLibraryRig().lods() || Resident >= Mapped.GetNumLODs() || Resident > Bound.Rig->GetLODLimit().Max)
 		{
 			INC_DWORD_STAT(STAT_RigLogic5_PassThroughNodeCount);
 			return;

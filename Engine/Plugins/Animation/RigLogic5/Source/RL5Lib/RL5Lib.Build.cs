@@ -4,7 +4,7 @@ using System.IO;
 
 namespace UnrealBuildTool.Rules
 {
-	// RigLogic 5 compiled from source at the revision Source/vendor-libraries.sh pins, over RigLogicLib's TRiMD.
+	// RigLogic 5 compiled from source at the revision DNA3VendoredRevisions.h records, over RigLogicLib's TRiMD.
 	public class RL5Lib : ModuleRules
 	{
 		// False in the rules of a platform whose instruction sets are fixed: they name those sets, the only ones
@@ -38,7 +38,6 @@ namespace UnrealBuildTool.Rules
 			CppCompileWarningSettings.ModuleIncludePrivateWarningLevel = WarningLevel.Off;
 			PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "Private", "src"));
 			PrivateIncludePaths.Add(Path.Combine(DNA3LibPath, "Private", "extension"));
-			PrivateIncludePaths.Add(Path.Combine(DNA3LibPath, "Private", "n2io_internal"));
 			PrivateDefinitions.Add("DNA3_EXTENSION_AUTHOR=1");
 
 			if (Target.LinkType != TargetLinkType.Monolithic)

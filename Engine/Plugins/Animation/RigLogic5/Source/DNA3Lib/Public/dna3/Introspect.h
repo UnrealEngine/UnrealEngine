@@ -16,6 +16,7 @@
 #include <n2io/Image.h>
 #include <n2io/Introspect.h>
 #include <n2io/Macros.h>
+#include <n2io/Schema.h>
 #include <n2io/TypeDefs.h>
 
 namespace dna3 {
@@ -71,9 +72,22 @@ DNA3API Result introspect(const DNA& dna, n2io::TableVisitor* sink, const n2io::
 DNA3API Result introspect(n2io::UnitType type, n2io::VersionType version, n2io::SchemaVisitor* sink);
 DNA3API Result introspect(n2io::SchemaVisitor* sink);
 
-// format::DNASchema::fingerprint(), compiled in the library, for a caller
-// that cannot name the schema.
-DNA3API n2io::HashType schemaFingerprint();
+// The schema walk hashed in n2io's fingerprint `scope` over the base
+// schema's declarations of the (type, version) pairs the subject selects,
+// each pair walked once. No subject selects every pair the base schema
+// declares (under Declaration, format::DNASchema::fingerprint() for a
+// caller that cannot name the schema); a fragment the pairs its own index
+// entries hold, what a host holds under UnitLayout beside the image to
+// refuse one whose units were laid out by another build's declarations at
+// the same unit versions; a DNA the union of the pairs its loaded
+// fragments hold. Neither the walk's order nor how many units hold a pair
+// shows. A held pair the base schema does not declare adds nothing: an
+// attached extension's unit, a unit no schema knows, and a unit version
+// the base schema does not declare of a type it declares, which
+// Fragment::validate's file version rule refuses. Allocation-free.
+DNA3API n2io::HashType fingerprint(n2io::walk::FingerprintScope scope);
+DNA3API n2io::HashType fingerprint(n2io::walk::FingerprintScope scope, const Fragment& fragment);
+DNA3API n2io::HashType fingerprint(n2io::walk::FingerprintScope scope, const DNA& dna);
 
 // The declared trees of the schemas a fragment is read under: the base
 // schema's units, then those each attached extension adds (attach order);
@@ -169,7 +183,8 @@ DNA3API const char* unitLabel(n2io::UnitType type, n2io::VersionType version);
 // never offered), the TableEditor's handles write through, and structural
 // edits through those handles are legal (the walk re-resolves per step).
 // A stop - the editor's Cancel, a table event's false, the walk's own
-// refusal of a diverged table - ends the walk with Cancelled and the edits
+// refusal of a diverged table or of a TableEditor visit that moved bytes
+// the walk reads on through - ends the walk with Cancelled and the edits
 // already made stand; the read walks keep a stop the visitor's own.
 // Rollback is a transaction's business (the dna3algo pipeline's), never
 // the walk's. Result.data = cells nulled; on refusals `data` carries the

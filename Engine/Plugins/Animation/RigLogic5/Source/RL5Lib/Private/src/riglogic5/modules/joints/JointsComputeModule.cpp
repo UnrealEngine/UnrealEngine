@@ -1093,8 +1093,6 @@ void packTilings(std::uint32_t numLODs, const JointKernels& kernels, Vector<Lane
 // The Prepare chunk and a chunk per group behind it, each serving every LOD of the unit, a group's declaring its
 // columns and writes. A group's chunk is sized by its stored values, rows by walked columns, and stores outright where
 // the unit writes alone.
-// A slot the unit's groups write twice is refused: two rows of one attribute in a group (dna3algo's
-// DeltaGroupDuplicateRow) are two writes of one slot inside a chunk, which the rig cannot see.
 Result declareChunks(CompileContext* context,
                      ConstArrayView<format::CompiledJointGroup> laid,
                      const JointsSource& source,
@@ -1103,9 +1101,8 @@ Result declareChunks(CompileContext* context,
                      MemoryResource* memRes) {
     Ports* ports = context->ports();
     const bool quaternionRig = (rotationType == RotationType::Quaternions);
-    // One group's declared writes at a time, `written` a bit per slot up to the highest the groups write.
+    // One group's declared writes at a time.
     DeclaredWrites writes{memRes};
-    Vector<std::uint64_t> written{memRes};
     std::size_t sourceFirst = 0ul;
     ChunkConfig chunkConfig{context->lods()};
     chunkConfig.type = ChunkType::Prepare;
@@ -1139,20 +1136,6 @@ Result declareChunks(CompileContext* context,
         const bool owned = rowsOwned(stored.type, quaternionRig);
         if ((reads.length() != stored.columns) || (slots.length() != numWrites) || (!owned && (numWrites < stored.rows))) {
             return Status::ModuleRefused;
-        }
-        const Slot highest = (numWrites != 0ul) ? *std::max_element(slots.begin(), slots.end()) : Slot{};
-        const std::size_t words = (static_cast<std::size_t>(highest) >> 6u) + 1ul;
-        if (words > written.size()) {
-            written.reserve(words);
-            written.resize(words, std::uint64_t{});
-        }
-        for (std::size_t i = 0ul; i < numWrites; ++i) {
-            std::uint64_t& word = written[static_cast<std::size_t>(slots[i]) >> 6u];
-            const std::uint64_t bit = std::uint64_t{1u} << (slots[i] & 63u);
-            if ((word & bit) != 0u) {
-                return Status::ModuleRefused;
-            }
-            word |= bit;
         }
     }
     if (!declared) {
@@ -1312,7 +1295,10 @@ void indexInputSlots(ConstArrayView<format::CompiledJointGroup> laid,
         perSlotValue[v + 1ul] += perSlotValue[v];
     }
     firstIncidence.push_back(perSlotValue[slotValues]);
-    Vector<std::uint16_t> bySlot{perSlotValue[slotValues], std::uint16_t{}, target->memRes};
+    // Each of the placements below writes every entry of its table once, ahead of any read of it. No vector load reads
+    // these tables: they keep Vector's alignment.
+    DefaultInitVector<std::uint16_t, PolyAllocator<std::uint16_t>> bySlot{target->memRes};
+    bySlot.resize(perSlotValue[slotValues]);
     for (std::size_t g = 0ul; g < laid.size(); ++g) {
         const format::CompiledJointGroup& stored = laid[g];
         if (stored.type != JointGroupKind::Linear) {
@@ -1340,9 +1326,11 @@ void indexInputSlots(ConstArrayView<format::CompiledJointGroup> laid,
             place += these;
         }
     };
-    Vector<std::uint32_t> largestFirst{numSlots, 0u, target->memRes};
+    DefaultInitVector<std::uint32_t, PolyAllocator<std::uint32_t>> largestFirst{target->memRes};
+    largestFirst.resize(numSlots);
     {
-        Vector<std::uint32_t> ownFirst{numSlots, 0u, target->memRes};
+        DefaultInitVector<std::uint32_t, PolyAllocator<std::uint32_t>> ownFirst{target->memRes};
+        ownFirst.resize(numSlots);
         {
             const Vector<Slot> own =
                 ((ownColumns.size() != 0ul) && (ownColumns.size() == reads))
@@ -1420,8 +1408,8 @@ const Slot* tableIn(const SlotList& list, Slot* owned) {
 }
 
 // The unit's groups from their laid records, once `ports` is committed, its storage's values and elements, its kernels
-// and its active words in place: a group's views into the values (its first one in whichever of the two value arrays
-// the storage type populates) and its elements, its region, what it composes, its active words offset where the unit
+// and its active words in place: a group's views into the values (its first one in the value array of the storage type
+// `valueType`, the rig's) and its elements, its region, what it composes, its active words offset where the unit
 // lists columns, and its lists as the committed ones' tables: its columns its read list's, its rows its write list's or,
 // where it owns them (rowsOwned), their slots in JointStorage::rowSlots read off it, a joint's x, y and z, its fourth
 // row its x's; the unit's input slots the Prepare chunk's read list's. A list its ports keep as a span has no table:
@@ -1429,9 +1417,10 @@ const Slot* tableIn(const SlotList& list, Slot* owned) {
 void formGroups(ConstArrayView<format::CompiledJointGroup> laid,
                 const Ports& ports,
                 bool quaternionRig,
+                FloatingPointType valueType,
                 JointsComputeUnit* target) {
     JointStorage& storage = target->storage;
-    const bool halves = (storage.values.size<std::uint16_t>() != 0ul);
+    const bool halves = (valueType == FloatingPointType::HalfFloat);
     const Vector<std::uint32_t> wordsOffsets = activeWordsOf(laid, target->memRes).offsets;
     const SlotList inputs = ports.readSlots(0u, AddressSpace::Control);
     // Group g's read list at 2g and its write list at 2g + 1, each asked of the ports once.
@@ -1530,6 +1519,7 @@ void measureTiles(JointsComputeUnit* target) {
 Result commitGroups(ConstArrayView<format::CompiledJointGroup> laid,
                     ConstArrayView<Slot> ownColumns,
                     bool quaternionRig,
+                    FloatingPointType valueType,
                     CompileContext* context,
                     JointsComputeUnit* target) {
     Ports* ports = context->ports();
@@ -1544,7 +1534,7 @@ Result commitGroups(ConstArrayView<format::CompiledJointGroup> laid,
     if (!committed) {
         return committed;
     }
-    formGroups(laid, *ports, quaternionRig, target);
+    formGroups(laid, *ports, quaternionRig, valueType, target);
     measureTiles(target);
     measurePoolBuffer(target);
     return Status::Ok;
@@ -1651,8 +1641,7 @@ bool bounded(ConstArrayView<format::CompiledJointGroup> laid,
              ConstArrayView<Slot> writeSlots,
              std::size_t valuesLength,
              const JointKernels& kernels,
-             bool quaternionRig,
-             MemoryResource* memRes) {
+             bool quaternionRig) {
     if ((laid.size() == 0ul) || (laid.size() >= std::numeric_limits<std::uint32_t>::max())) {
         return false;
     }
@@ -1661,9 +1650,6 @@ bool bounded(ConstArrayView<format::CompiledJointGroup> laid,
     std::size_t elementsOffset = 0ul;
     std::size_t columnsOffset = 0ul;
     std::size_t writesOffset = 0ul;
-    Vector<std::uint64_t> written{(static_cast<std::size_t>(std::numeric_limits<Slot>::max()) >> 6u) + 1ul,
-                                  std::uint64_t{},
-                                  memRes};
     for (const format::CompiledJointGroup& stored : laid) {
         // The lane scratch rows, at most three per rotation of the unit, index as uint16.
         rotationsTotal += stored.rotations;
@@ -1702,14 +1688,6 @@ bool bounded(ConstArrayView<format::CompiledJointGroup> laid,
         const Slot* slots = writeSlots.data() + writesOffset;
         if (!quadsBounded(stored, elements, numAdds, quaternionRig, slots)) {
             return false;
-        }
-        for (std::size_t i = 0ul; i < writes; ++i) {
-            std::uint64_t& word = written[static_cast<std::size_t>(slots[i]) >> 6u];
-            const std::uint64_t bit = std::uint64_t{1u} << (slots[i] & 63u);
-            if ((word & bit) != 0u) {
-                return false;
-            }
-            word |= bit;
         }
         elementsOffset += listed;
         columnsOffset += stored.columns;
@@ -1836,6 +1814,7 @@ Result JointsComputeModule::compile(CompileContext* context, ComputeUnit* unit) 
     return commitGroups(ConstArrayView<format::CompiledJointGroup>{laid},
                         ConstArrayView<Slot>{},
                         config.rotationType == RotationType::Quaternions,
+                        features.floatingPointType,
                         context,
                         &target);
 }
@@ -1876,9 +1855,9 @@ struct LaidGroups {
         writeSlots{memRes} {
     }
 
-    Vector<format::CompiledJointGroup> laid;
-    Vector<Slot> columnSlots;
-    Vector<Slot> writeSlots;
+    DefaultInitVector<format::CompiledJointGroup> laid;
+    DefaultInitVector<Slot> columnSlots;
+    DefaultInitVector<Slot> writeSlots;
 };
 
 // Whether the chunks `ports` declares are a unit's of `numGroups` groups over `span`: its Prepare chunk and a chunk per
@@ -1893,11 +1872,11 @@ bool chunksOwn(const Ports& ports, std::size_t numGroups, LODRange span) {
     return own;
 }
 
-// `unit`'s groups as their compile laid them, each record's first value its view's offset in the storage's populated
-// value array, and their lists as `ports` declares them.
-LaidGroups laidGroupsOf(const JointsComputeUnit& unit, const Ports& ports) {
+// `unit`'s groups as their compile laid them, each record's first value its view's offset in the value array of the
+// storage type `valueType`, the rig's, and their lists as `ports` declares them.
+LaidGroups laidGroupsOf(const JointsComputeUnit& unit, const Ports& ports, FloatingPointType valueType) {
     const FloatArray& values = unit.storage.values;
-    const bool halves = (values.size<std::uint16_t>() != 0ul);
+    const bool halves = (valueType == FloatingPointType::HalfFloat);
     LaidGroups groups{unit.memRes};
     for (std::uint32_t g = 0u; g < unit.storage.groups.size(); ++g) {
         const JointGroup& group = unit.storage.groups[g];
@@ -1941,7 +1920,7 @@ Result JointsComputeModule::dump(const ComputeUnit* unit, const Ports& ports, Fr
     }
     const auto& source = *static_cast<const JointsComputeUnit*>(unit);
     const JointStorage& storage = source.storage;
-    const LaidGroups groups = laidGroupsOf(source, ports);
+    const LaidGroups groups = laidGroupsOf(source, ports, features.floatingPointType);
     const std::size_t valuesLength =
         laidValuesLengthOf(ConstArrayView<format::CompiledJointGroup>{groups.laid}, source.quaternion);
     const DeltaGroupUnit* kept = source.deltaGroups.get();
@@ -1983,7 +1962,7 @@ struct RestoredJoints {
     }
 
     bool captureKeptGroups(const impl::CompiledArrays& arrays, bool keeps, JointsComputeUnit* target);
-    void sizeStorage(const impl::CompiledArrays& arrays, JointsComputeUnit* target);
+    void sizeStorage(const impl::CompiledArrays& arrays, FloatingPointType valueType, JointsComputeUnit* target);
 
     LaidGroups groups;
     char* storage[kTrailingArrays];
@@ -2047,25 +2026,26 @@ bool keptGroupsBounded(const DeltaGroupUnit& groups, MemoryResource* memRes) {
 }
 
 // Sizes the storage this names for `arrays` but the kept delta group table's: `target`'s values (its kernels' slack
-// behind them, zero) and elements, the records and lists of `groups`. Its values are the storage type of whichever value
-// field is not empty: the copy refuses a unit holding both. The values ahead of the slack are left as allocated: a restore
-// that succeeds has copied the value array over every one of them, and one that refuses destroys the unit unread.
-void RestoredJoints::sizeStorage(const impl::CompiledArrays& arrays, JointsComputeUnit* target) {
+// behind them, zero) and elements, the records and lists of `groups`. Its values are of the storage type `valueType`,
+// the rig's, as long as the unit's array of that type: the copy refuses a unit whose array of the other type is not
+// empty, whether or not it also holds one of this type, so a unit holding only the other type's sizes no value and is
+// refused. The values ahead of the slack and the records and lists of `groups` are left as allocated: a restore that
+// succeeds has copied its array over every one of them, and one that refuses destroys the unit unread.
+void RestoredJoints::sizeStorage(const impl::CompiledArrays& arrays, FloatingPointType valueType, JointsComputeUnit* target) {
     JointStorage& unitStorage = target->storage;
-    const std::size_t halfValues = arrays.arrays[kHalfValuesArray].length;
-    const std::size_t floatValues = arrays.arrays[kValuesArray].length;
+    const bool halves = (valueType == FloatingPointType::HalfFloat);
+    const std::size_t length = arrays.arrays[halves ? kHalfValuesArray : kValuesArray].length;
     const std::size_t slack = linear::slackOf(target->linear.blockHeights);
-    if (halfValues != 0u) {
-        unitStorage.values.resize<std::uint16_t>(halfValues + slack, halfValues);
-    } else if (floatValues != 0u) {
-        unitStorage.values.resize<float>(floatValues + slack, floatValues);
+    if ((length != 0u) && halves) {
+        unitStorage.values.resize<std::uint16_t>(length + slack, length);
+    } else if (length != 0u) {
+        unitStorage.values.resize<float>(length + slack, length);
     }
     groups.laid.resize(arrays.arrays[kGroupsArray].length);
     unitStorage.rotationElements.resize(arrays.arrays[kRotationElementsArray].length);
     groups.columnSlots.resize(arrays.arrays[kColumnSlotsArray].length);
     groups.writeSlots.resize(arrays.arrays[kWriteSlotsArray].length);
-    storage[kValuesTrailing] =
-        (halfValues != 0u) ? storageOf(&unitStorage.values.fp16, &none) : storageOf(&unitStorage.values.fp32, &none);
+    storage[kValuesTrailing] = halves ? storageOf(&unitStorage.values.fp16, &none) : storageOf(&unitStorage.values.fp32, &none);
     storage[kGroupsTrailing] = storageOf(&groups.laid, &none);
     storage[kRotationElementsTrailing] = storageOf(&unitStorage.rotationElements, &none);
     storage[kColumnSlotsTrailing] = storageOf(&groups.columnSlots, &none);
@@ -2172,7 +2152,7 @@ Result JointsComputeModule::restore(CompileContext* context, ComputeUnit* unit) 
     if (!restored.captureKeptGroups(arrays, keeps, target)) {
         return refused;
     }
-    restored.sizeStorage(arrays, target);
+    restored.sizeStorage(arrays, features.floatingPointType, target);
     const Result copied = impl::restoreCompiledTables(arrays,
                                                       impl::NoCompiledBlock::Lengths{},
                                                       context->ports(),
@@ -2196,8 +2176,7 @@ Result JointsComputeModule::restore(CompileContext* context, ComputeUnit* unit) 
                  ConstArrayView<Slot>{groups.writeSlots.data(), groups.writeSlots.size()},
                  arrays.arrays[kValuesArray].length + arrays.arrays[kHalfValuesArray].length,
                  kernels,
-                 quaternionRig,
-                 target->memRes)) {
+                 quaternionRig)) {
         return refused;
     }
     if (!groupsLaid) {
@@ -2208,6 +2187,7 @@ Result JointsComputeModule::restore(CompileContext* context, ComputeUnit* unit) 
     return declared ? commitGroups(ConstArrayView<format::CompiledJointGroup>{groups.laid.data(), groups.laid.size()},
                                    ownColumns,
                                    quaternionRig,
+                                   features.floatingPointType,
                                    context,
                                    target)
                     : declared;

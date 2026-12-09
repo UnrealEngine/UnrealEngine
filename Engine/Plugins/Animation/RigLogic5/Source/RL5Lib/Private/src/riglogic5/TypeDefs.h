@@ -47,32 +47,32 @@ using AlignedVector = Vector<T, AlignedAllocator<T>>;
 template<typename T>
 using AlignedMatrix = Vector<AlignedVector<T>>;
 
-// The aligned allocator, but for the value-initialisation of an element a container adds without a value, which it
-// leaves undone: the element holds what its allocation held until its owner writes it.
-template<typename T>
-class DefaultInitAllocator : public AlignedAllocator<T> {
+// `TAllocator`, but for the value-initialisation of an element a container adds without a value, which it leaves
+// undone: the element holds what its allocation held until its owner writes it.
+template<typename T, class TAllocator = AlignedAllocator<T>>
+class DefaultInitAllocator : public TAllocator {
 public:
     template<typename U>
     struct rebind {
-        using other = DefaultInitAllocator<U>;
+        using other = DefaultInitAllocator<U, typename TAllocator::template rebind<U>::other>;
     };
 
     DefaultInitAllocator() = default;
 
     DefaultInitAllocator(MemoryResource* memRes) :
-        AlignedAllocator<T>{memRes} {
+        TAllocator{memRes} {
     }
 
-    template<typename U>
-    DefaultInitAllocator(const DefaultInitAllocator<U>& rhs) :
-        AlignedAllocator<T>{rhs} {
+    template<typename U, class UAllocator>
+    DefaultInitAllocator(const DefaultInitAllocator<U, UAllocator>& rhs) :
+        TAllocator{rhs} {
     }
 
     DefaultInitAllocator select_on_container_copy_construction() const {
         return *this;
     }
 
-    using AlignedAllocator<T>::construct;
+    using TAllocator::construct;
 
     template<typename U>
     void construct(U* ptr) {
@@ -80,8 +80,8 @@ public:
     }
 };
 
-template<typename T>
-using DefaultInitVector = Vector<T, DefaultInitAllocator<T>>;
+template<typename T, class TAllocator = AlignedAllocator<T>>
+using DefaultInitVector = Vector<T, DefaultInitAllocator<T, TAllocator>>;
 
 // The order the rig sorts and searches ids in: by their high word, then their low.
 inline bool precedes(PersistentId a, PersistentId b) {
@@ -178,7 +178,7 @@ public:
                 std::size_t header,
                 std::size_t blockLength_ = std::numeric_limits<std::size_t>::max(),
                 ArrayView<PlacedArray> placements_ = ArrayView<PlacedArray>{}) :
-        BlockLayout{base_, header, blockLength_, placements_, false} {
+        BlockLayout{base_, header, blockLength_, placements_, false, BlockFill::Zeroed} {
     }
 
     // The next array of the block, of `length` elements, filled as `fill` states.
@@ -198,7 +198,7 @@ public:
         if (base == nullptr) {
             return ArrayView<U>{};
         }
-        if (zeroing && (fill == BlockFill::Written)) {
+        if (zeroing && ((fill == BlockFill::Written) || (arraysFill == BlockFill::Written))) {
             zeroUpTo(offset);
             zeroedFrom = end;
         }
@@ -225,14 +225,20 @@ private:
 
     // Over a block its allocation hands out as they come, `zeroing_`: each run of bytes from the block's start or a
     // Written array's end to the next Written array, header, gaps and Zeroed arrays alike, is zeroed in one call as that
-    // array is placed; zeroUpTo(blockLength) zeroes the last run.
-    BlockLayout(char* base_, std::size_t header, std::size_t blockLength_, ArrayView<PlacedArray> placements_, bool zeroing_) :
+    // array is placed; zeroUpTo(blockLength) zeroes the last run. `arraysFill_` Written fills every array as Written.
+    BlockLayout(char* base_,
+                std::size_t header,
+                std::size_t blockLength_,
+                ArrayView<PlacedArray> placements_,
+                bool zeroing_,
+                BlockFill arraysFill_) :
         base{base_},
         end{header},
         blockLength{blockLength_},
         zeroedFrom{0ul},
         overran{header > blockLength_},
         zeroing{zeroing_},
+        arraysFill{arraysFill_},
         placements{placements_},
         numPlaced{} {
     }
@@ -249,6 +255,7 @@ private:
     std::size_t zeroedFrom;
     bool overran;
     bool zeroing;
+    BlockFill arraysFill;
     ArrayView<PlacedArray> placements;
     std::size_t numPlaced;
 };
@@ -299,17 +306,22 @@ public:
     }
 
     // A block of `header` bytes and the arrays of `lengths` T lays out behind them, as `laid` views them, zeroed but for
-    // the arrays T states Written; nothing is held. Lengths T lays out as no block, past what a size_t or T's own counts
-    // hold, are refused as ModuleRefused: nothing is allocated and `laid` is left as it is.
+    // the arrays T states Written, and every array where `arrays` is Written: its caller then writes each one T places
+    // on every path that keeps the block. Nothing is held. Lengths T lays out as no block, past what a size_t or T's own
+    // counts hold, are refused as ModuleRefused: nothing is allocated and `laid` is left as it is.
     template<typename T>
-    Result allocate(MemoryResource* memRes, std::size_t header, const typename T::Lengths& lengths, T* laid) {
+    Result allocate(MemoryResource* memRes,
+                    std::size_t header,
+                    const typename T::Lengths& lengths,
+                    T* laid,
+                    BlockFill arrays = BlockFill::Zeroed) {
         BlockLayout sizing{nullptr, header};
         T::layOut(lengths, &sizing);
         if (!sizing.fits()) {
             return Status::ModuleRefused;
         }
         char* bytes = allocate(memRes, sizing.bytes());
-        BlockLayout layout{bytes, header, length, ArrayView<PlacedArray>{}, true};
+        BlockLayout layout{bytes, header, length, ArrayView<PlacedArray>{}, true, arrays};
         *laid = T::layOut(lengths, &layout);
         layout.zeroUpTo(length);
         return Status::Ok;
@@ -402,8 +414,8 @@ public:
 
     // A block of `lengths` made of `memRes`, viewed; called while no block is held. Refused as the block refuses, with
     // no block held and nothing viewed.
-    Result allocate(MemoryResource* memRes, const Lengths& lengths) {
-        const Result allocated = block.allocate<T>(memRes, sizeof(Lengths), lengths, &views());
+    Result allocate(MemoryResource* memRes, const Lengths& lengths, BlockFill arrays = BlockFill::Zeroed) {
+        const Result allocated = block.allocate<T>(memRes, sizeof(Lengths), lengths, &views(), arrays);
         if (allocated) {
             std::memcpy(block.data(), &lengths, sizeof(Lengths));
         }

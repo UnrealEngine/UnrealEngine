@@ -321,9 +321,12 @@ public:
     // fragment; the run writes the fragments whose backing is Mutable and
     // reads the others where they stand. Transactional runs work on
     // `DNA::create` over the DNA - PipelineRefused where it gives none -
-    // and swap its copies back only on success; the swap-backs are not
-    // atomic as a set - a SwapFailed result means the set is inconsistent
-    // (discard the DNA). Aggregate MEMBERSHIP is not
+    // and publish only on success, all or none: each result a pass changed,
+    // as the file a Canonical save of it writes, is a giver ahead of the one
+    // DNA::load(DNA*) into the DNA, which writes no other fragment; a result
+    // that gives no file, or one that load refuses, refuses the run with
+    // PipelineRefused, every fragment of the DNA byte for byte as before the
+    // run and a handle over one the load restored stale. Aggregate MEMBERSHIP is not
     // publishable: the scratch DNA's fragments are checked as the passes
     // leave them, and another number of them than the originals, an
     // original whose (asset id, fragment id) none of them holds, one of

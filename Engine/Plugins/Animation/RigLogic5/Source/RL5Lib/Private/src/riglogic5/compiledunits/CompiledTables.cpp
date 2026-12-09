@@ -71,6 +71,10 @@ bool UnitSlotLayout::note(AddressSpace space, Slot slot, const CompileFrame& res
         }
         return true;
     }
+    return noteObject(space, slot, reserved, fragment);
+}
+
+bool UnitSlotLayout::noteObject(AddressSpace space, Slot slot, const CompileFrame& reserved, FragmentKey fragment) {
     const PersistentId object = reserved.slots->objectAt(space, slot);
     if ((object == PersistentId{}) || ((object.assetId() == fragment.assetId) && (object.fragmentId() == fragment.fragmentId))) {
         return false;

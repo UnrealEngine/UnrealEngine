@@ -7,10 +7,12 @@
 #include "DNA3AssetTestSeam.h"
 #include "DNA3Image.h"
 #include "DNA3ImageBulkData.h"
+#include "DNA3ImageExtension.h"
 #include "DNA3Module.h"
 #include "DNA3RigLODs.h"
 #include "RL5AuthoredRig.h"
 #include "RL5Configuration.h"
+#include "RL5ResidencyPairForms.h"
 #include "RL5RigLogic.h"
 #include "RL5Settings.h"
 #include "RL5SharedRig.h"
@@ -25,6 +27,9 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/DataValidation.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "UObject/Class.h"
 #include "UObject/Package.h"
 
 #include <dna3/DNA.h>
@@ -66,8 +71,8 @@ namespace UE::RL5Module::LODLimitTests
 		const FPerPlatformRL5FloatingPointType TypeWas;
 	};
 
-	// An asset of Rig's image, Eager, under FinestLOD and CoarsestLOD as their defaults.
-	UDNA3Asset* ImportEager(const FAuthoredRig& Rig, int32 Finest, int32 Coarsest)
+	// An asset of Rig's image, Eager, under MinLOD and MaxLOD as their defaults.
+	UDNA3Asset* ImportEager(const FAuthoredRig& Rig, int32 Min, int32 Max)
 	{
 		UDNA3Asset* Asset = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
 		if (!Asset->Import(Rig.Image.ToSharedRef()))
@@ -75,10 +80,100 @@ namespace UE::RL5Module::LODLimitTests
 			Asset->MarkAsGarbage();
 			return nullptr;
 		}
-		Asset->ResidencyPolicy = EDNA3ResidencyPolicy::Eager;
-		Asset->FinestLOD.Default = Finest;
-		Asset->CoarsestLOD.Default = Coarsest;
+		Asset->bOverrideResidency = true;
+		Asset->ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(EDNA3ResidencyPolicy::Eager);
+		Asset->bOverrideLODLimit = true;
+		Asset->MinLOD.Default = Min;
+		Asset->MaxLOD.Default = Max;
 		return Asset;
+	}
+
+	// An asset of Rig's image as an import leaves it: both switches off, its own values the class defaults.
+	UDNA3Asset* ImportUnderTheProject(const FAuthoredRig& Rig)
+	{
+		UDNA3Asset* Asset = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+		if (!Asset->Import(Rig.Image.ToSharedRef()))
+		{
+			Asset->MarkAsGarbage();
+			return nullptr;
+		}
+		return Asset;
+	}
+
+	// The project's LOD limit and residency pair as Project, its default for every platform, for the guard's life.
+	struct FProjectSettings
+	{
+		explicit FProjectSettings(const FDNA3AssetSettings& Project)
+			: MinWas(GetMutableDefault<URL5Settings>()->MinLOD)
+			, MaxWas(GetMutableDefault<URL5Settings>()->MaxLOD)
+			, ResidencyWas(GetMutableDefault<URL5Settings>()->ResidencyPolicy)
+			, EvictionWas(GetMutableDefault<URL5Settings>()->EvictionPolicy)
+		{
+			URL5Settings* Settings = GetMutableDefault<URL5Settings>();
+			Settings->MinLOD = FPerPlatformInt(Project.MinLOD);
+			Settings->MaxLOD = FPerPlatformInt(Project.MaxLOD);
+			Settings->ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(Project.ResidencyPolicy);
+			Settings->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(Project.EvictionPolicy);
+		}
+
+		~FProjectSettings()
+		{
+			URL5Settings* Settings = GetMutableDefault<URL5Settings>();
+			Settings->MinLOD = MinWas;
+			Settings->MaxLOD = MaxWas;
+			Settings->ResidencyPolicy = ResidencyWas;
+			Settings->EvictionPolicy = EvictionWas;
+		}
+
+		FProjectSettings(const FProjectSettings&) = delete;
+		FProjectSettings& operator=(const FProjectSettings&) = delete;
+
+		const FPerPlatformInt MinWas;
+		const FPerPlatformInt MaxWas;
+		const FPerPlatformDNA3ResidencyPolicy ResidencyWas;
+		const FPerPlatformDNA3EvictionPolicy EvictionWas;
+	};
+
+	// The project's values every test of the switches sets: the LOD limit and the residency policy not the class defaults
+	// (Eager keeps Never).
+	FDNA3AssetSettings ProjectPair()
+	{
+		FDNA3AssetSettings Project;
+		Project.MinLOD = 1;
+		Project.MaxLOD = 2;
+		Project.ResidencyPolicy = EDNA3ResidencyPolicy::Eager;
+		Project.EvictionPolicy = EDNA3EvictionPolicy::Never;
+		return Project;
+	}
+
+	bool IsLimit(const FDNA3LODLimit& Limit, uint32 Min, uint32 Max)
+	{
+		return Limit.Min == Min && Limit.Max == Max;
+	}
+
+	// The platform the editor runs, which a run-time read resolves for.
+	FName RunningPlatform()
+	{
+		return FName(FPlatformProperties::IniPlatformName());
+	}
+
+	// A platform no editor runs, whose group holds no entry of any test here.
+	FName OtherPlatform()
+	{
+		return FName(TEXT("Android"));
+	}
+
+	// Whether a residency pair resolves to Residency and Eviction on Platform.
+	bool IsPairOn(const FPerPlatformInt& ResidencyPolicy, const FPerPlatformInt& EvictionPolicy, FName Platform, EDNA3ResidencyPolicy Residency, EDNA3EvictionPolicy Eviction)
+	{
+		const FDNA3AssetSettings Resolved(FPerPlatformInt(), FPerPlatformInt(), ResidencyPolicy, EvictionPolicy, Platform);
+		return Resolved.ResidencyPolicy == Residency && Resolved.EvictionPolicy == Eviction;
+	}
+
+	// Whether Residency was made with Policy and Eviction.
+	bool HasPolicies(const TSharedPtr<FRL5Residency>& Residency, EDNA3ResidencyPolicy Policy, EDNA3EvictionPolicy Eviction)
+	{
+		return Residency.IsValid() && FRL5SharedRigsTestSeam::GetPolicy(*Residency) == Policy && FRL5SharedRigsTestSeam::GetEviction(*Residency) == Eviction;
 	}
 
 	// The details panel's rows under a group, "name: value", in order; a row whose group is not the limit's on Platform,
@@ -277,7 +372,7 @@ namespace UE::RL5Module::LODLimitTests
 	};
 }
 
-// A rig under FinestLOD 1 and CoarsestLOD 1 of three LODs evaluates every asked LOD, finer, in, or past the span, at LOD 1,
+// A rig under MinLOD 1 and MaxLOD 1 of three LODs evaluates every asked LOD, finer, in, or past the span, at LOD 1,
 // equal bit for bit, object by object, to its twin cooked with no limit evaluated at that LOD: a rig made from a window
 // holds slots of its window's objects alone. Eager makes it whole from LOD 1, and the first use's fetch, read ahead of the
 // take that unloads it, brings no unit outside the span, which the image holds.
@@ -325,10 +420,10 @@ bool FRL5LODLimitARigUnderALimitEvaluatesAsItsTwinAtTheLODTheLimitMapsTo::RunTes
 		}
 	});
 	if (TestTrue(TEXT("each cooked asset makes its rig in a game, the limited one carrying its limit"), TwinRig.IsValid() && LimitedRig.IsValid()
-		&& LimitedInAGame->GetLODLimit().Finest == 1u && LimitedInAGame->GetLODLimit().Coarsest == 1u))
+		&& LimitedInAGame->GetLODLimit().Min == 1u && LimitedInAGame->GetLODLimit().Max == 1u))
 	{
 		const FDNA3LODLimit& Held = LimitedRig->GetLODLimit();
-		TestTrue(TEXT("held to the rig, LODs 1 to 1, unmarked; Eager makes it whole from LOD 1"), Held.Finest == 1u && Held.Coarsest == 1u && !Held.bHeldToTheRig && LimitedRig->GetFirstLOD().Value == 1u);
+		TestTrue(TEXT("held to the rig, LODs 1 to 1, unmarked; Eager makes it whole from LOD 1"), Held.Min == 1u && Held.Max == 1u && !Held.bHeldToTheRig && LimitedRig->GetFirstLOD().Value == 1u);
 		for (int32 Asked = 0; Asked <= 3; ++Asked)
 		{
 			const FRL5RigLOD Evaluated = ToRigLOD(FRL5MeshLOD{Asked}, Held);
@@ -362,7 +457,7 @@ bool FRL5LODLimitARigUnderALimitEvaluatesAsItsTwinAtTheLODTheLimitMapsTo::RunTes
 }
 
 // A joint whose id table lies at the chunk that states no LOD (chunk 3 of three LODs in the standard sets) is held by the
-// rig a game makes of the cooked asset under FinestLOD 1 and CoarsestLOD 1, as by the rig of the whole image: the
+// rig a game makes of the cooked asset under MinLOD 1 and MaxLOD 1, as by the rig of the whole image: the
 // library's rig units filter keeps that table whatever LODs it selects, and the residency's window narrows LODs alone.
 // Every joint of the whole rig, that one among them, evaluates at LOD 1 bit for bit by object id as the whole rig's; every
 // unit Ready behind the first use's fetch, ahead of the take, is inline or one the library's filter keeps at LOD 1, the
@@ -462,51 +557,51 @@ bool FRL5LODLimitARigUnderALimitHoldsAnIdTableAtTheChunkThatStatesNoLOD::RunTest
 	return true;
 }
 
-// The one map, differential: on a rig of four LODs, every limit FinestLOD <= CoarsestLOD and every asked LOD 0 to 5
-// against the clamp spelled here; held to the rig, a CoarsestLOD past it is its last, marked, the default unmarked; a
-// FinestLOD coarser than the CoarsestLOD is held to it, marked.
+// The one map, differential: on a rig of four LODs, every limit MinLOD <= MaxLOD and every asked LOD 0 to 5
+// against the clamp spelled here; held to the rig, a MaxLOD past it is its last, marked, the default unmarked; a
+// MinLOD coarser than the MaxLOD is held to it, marked.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5LODLimitTheOneMapIsTheClampToTheLimit,
 	"RigLogic5.RL5.LODLimit.EveryAskedLODMapsToTheNearestLODOfTheLimitHeldToTheRig",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FRL5LODLimitTheOneMapIsTheClampToTheLimit::RunTest(const FString& Parameters)
 {
 	bool bEvery = true;
-	for (uint32 Finest = 0; Finest < 4u; ++Finest)
+	for (uint32 Min = 0; Min < 4u; ++Min)
 	{
-		for (uint32 Coarsest = Finest; Coarsest < 4u; ++Coarsest)
+		for (uint32 Max = Min; Max < 4u; ++Max)
 		{
 			FDNA3LODLimit Limit;
-			Limit.Finest = Finest;
-			Limit.Coarsest = Coarsest;
+			Limit.Min = Min;
+			Limit.Max = Max;
 			const FDNA3LODLimit Held = Limit.HeldTo(4u);
 			for (int32 Asked = -1; Asked <= 5; ++Asked)
 			{
-				const uint32 Expected = Asked <= static_cast<int32>(Finest) ? Finest : Asked >= static_cast<int32>(Coarsest) ? Coarsest : static_cast<uint32>(Asked);
+				const uint32 Expected = Asked <= static_cast<int32>(Min) ? Min : Asked >= static_cast<int32>(Max) ? Max : static_cast<uint32>(Asked);
 				bEvery = bEvery && !Held.bHeldToTheRig && ToRigLOD(FRL5MeshLOD{Asked}, Held).Value == Expected;
 			}
 		}
 	}
 	TestTrue(TEXT("every limit within the rig maps every asked LOD to the nearest of its span, unmarked"), bEvery);
 	const FDNA3LODLimit Every = FDNA3LODLimit().HeldTo(4u);
-	TestTrue(TEXT("the default is every LOD of the rig, unmarked"), Every.Finest == 0u && Every.Coarsest == 3u && !Every.bHeldToTheRig);
+	TestTrue(TEXT("the default is every LOD of the rig, unmarked"), Every.Min == 0u && Every.Max == 3u && !Every.bHeldToTheRig);
 	FDNA3LODLimit Past;
-	Past.Coarsest = 6u;
+	Past.Max = 6u;
 	const FDNA3LODLimit PastHeld = Past.HeldTo(4u);
-	TestTrue(TEXT("a CoarsestLOD past the rig is its last, marked"), PastHeld.Coarsest == 3u && PastHeld.bHeldToTheRig);
+	TestTrue(TEXT("a MaxLOD past the rig is its last, marked"), PastHeld.Max == 3u && PastHeld.bHeldToTheRig);
 	FDNA3LODLimit Crossed;
-	Crossed.Finest = 2u;
-	Crossed.Coarsest = 1u;
+	Crossed.Min = 2u;
+	Crossed.Max = 1u;
 	const FDNA3LODLimit CrossedHeld = Crossed.HeldTo(4u);
-	TestTrue(TEXT("a FinestLOD coarser than the CoarsestLOD is held to it, marked"), CrossedHeld.Finest == 1u && CrossedHeld.Coarsest == 1u && CrossedHeld.bHeldToTheRig);
+	TestTrue(TEXT("a MinLOD coarser than the MaxLOD is held to it, marked"), CrossedHeld.Min == 1u && CrossedHeld.Max == 1u && CrossedHeld.bHeldToTheRig);
 	return true;
 }
 
-// A FinestLOD coarser than the CoarsestLOD for the cook's target fails its cook in words naming the asset and the
+// A MinLOD coarser than the MaxLOD for the cook's target fails its cook in words naming the asset and the
 // platform; the editor's validation of the asset says the same of it.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5LODLimitAFinestLODCoarserThanTheCoarsestIsAnError,
-	"RigLogic5.RL5.LODLimit.AFinestLODCoarserThanTheCoarsestFailsTheCookAndTheValidationInWords",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5LODLimitAMinLODCoarserThanTheMaxLODIsAnError,
+	"RigLogic5.RL5.LODLimit.AMinLODCoarserThanTheMaxLODFailsTheCookAndTheValidationInWords",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FRL5LODLimitAFinestLODCoarserThanTheCoarsestIsAnError::RunTest(const FString& Parameters)
+bool FRL5LODLimitAMinLODCoarserThanTheMaxLODIsAnError::RunTest(const FString& Parameters)
 {
 	using namespace UE::RL5Module::LODLimitTests;
 
@@ -528,7 +623,7 @@ bool FRL5LODLimitAFinestLODCoarserThanTheCoarsestIsAnError::RunTest(const FStrin
 	return true;
 }
 
-// A CoarsestLOD past the rig's LODs is held to its last with one warning naming the asset and the platform, and the
+// A MaxLOD past the rig's LODs is held to its last with one warning naming the asset and the platform, and the
 // rig evaluates every LOD; the details panel's group of the limit on the running platform says which LOD each span of
 // asked ones evaluates at.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5LODLimitAValuePastTheRigIsHeldWithAWarning,
@@ -551,7 +646,7 @@ bool FRL5LODLimitAValuePastTheRigIsHeldWithAWarning::RunTest(const FString& Para
 	AddExpectedMessagePlain(FString::Printf(TEXT("%s: its Minimum LOD and Maximum LOD for %s name no LODs of its rig's 0 to 2 in order: LODs 1 to 2 are evaluated"), *Past->GetPathName(), *On),
 		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	const FRL5RigResult Taken = FRL5SharedRigsTestSeam::TakeRig(*Rigs, *Past);
-	TestTrue(TEXT("the rig evaluates LODs 1 to 2, marked held"), Taken.Rig.IsValid() && Taken.Rig->GetLODLimit().Finest == 1u && Taken.Rig->GetLODLimit().Coarsest == 2u && Taken.Rig->GetLODLimit().bHeldToTheRig);
+	TestTrue(TEXT("the rig evaluates LODs 1 to 2, marked held"), Taken.Rig.IsValid() && Taken.Rig->GetLODLimit().Min == 1u && Taken.Rig->GetLODLimit().Max == 2u && Taken.Rig->GetLODLimit().bHeldToTheRig);
 	Past->MarkAsGarbage();
 	return true;
 }
@@ -811,6 +906,376 @@ bool FRL5CookedContentTwoPlatformsAtTwoLevelsDifferByTheLeftOutRangesAlone::RunT
 	{
 		Each->MarkAsGarbage();
 	}
+	return true;
+}
+
+// An asset whose switches are off takes the project's LOD limit and residency pair, equal to a twin holding the same
+// values as its own with its switches on, whatever values of its own it holds.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsASwitchOffTakesTheProjects,
+	"RigLogic5.RL5.Settings.AnAssetWhoseSwitchesAreOffTakesTheProjectsLODLimitAndResidencyAsATwinHoldingThemAsItsOwn",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsASwitchOffTakesTheProjects::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	const FDNA3AssetSettings Project = ProjectPair();
+	const FProjectSettings Settings(Project);
+	const FAuthoredRig Rig = AuthorRig(*this, 3u);
+	UDNA3Asset* Off = Rig.Image.IsValid() ? ImportUnderTheProject(Rig) : nullptr;
+	UDNA3Asset* Twin = Rig.Image.IsValid() ? ImportUnderTheProject(Rig) : nullptr;
+	if (!TestNotNull(TEXT("an asset takes the image"), Off) || !TestNotNull(TEXT("its twin takes the image"), Twin))
+	{
+		return false;
+	}
+	Off->MinLOD.Default = 2;
+	Off->MaxLOD.Default = 2;
+	Off->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(EDNA3EvictionPolicy::WhenUnused);
+	Twin->bOverrideLODLimit = true;
+	Twin->MinLOD.Default = Project.MinLOD;
+	Twin->MaxLOD.Default = Project.MaxLOD;
+	Twin->bOverrideResidency = true;
+	Twin->ResidencyPolicy = FPerPlatformDNA3ResidencyPolicy(Project.ResidencyPolicy);
+	Twin->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(Project.EvictionPolicy);
+	TestTrue(TEXT("both switches are off by default"), !Off->bOverrideLODLimit && !Off->bOverrideResidency);
+	TestTrue(TEXT("the LOD limit is the project's, the twin's"), IsLimit(Off->GetLODLimit(), 1u, 2u) && IsLimit(Twin->GetLODLimit(), 1u, 2u));
+	TestTrue(TEXT("the residency pair is the project's, the twin's"), Off->GetResidencyPolicy() == EDNA3ResidencyPolicy::Eager
+		&& Off->GetEvictionPolicy() == EDNA3EvictionPolicy::Never && Twin->GetResidencyPolicy() == Off->GetResidencyPolicy()
+		&& Twin->GetEvictionPolicy() == Off->GetEvictionPolicy());
+	Off->MarkAsGarbage();
+	Twin->MarkAsGarbage();
+	return true;
+}
+
+// An asset whose switch is on takes its own pair, not the project's; the same asset with the switch turned off takes the
+// project's: each switch selects its own pair alone.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsASwitchOnTakesTheAssetsOwn,
+	"RigLogic5.RL5.Settings.AnAssetWhoseSwitchIsOnTakesItsOwnPairAndTheOtherSwitchsPairStaysTheProjects",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsASwitchOnTakesTheAssetsOwn::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	const FProjectSettings Settings(ProjectPair());
+	const FAuthoredRig Rig = AuthorRig(*this, 3u);
+	UDNA3Asset* Own = Rig.Image.IsValid() ? ImportUnderTheProject(Rig) : nullptr;
+	if (!TestNotNull(TEXT("an asset takes the image"), Own))
+	{
+		return false;
+	}
+	Own->MinLOD.Default = 2;
+	Own->MaxLOD.Default = 2;
+	Own->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(EDNA3EvictionPolicy::WhenUnused);
+	Own->bOverrideLODLimit = true;
+	TestTrue(TEXT("the LOD limit switch on: its own limit"), IsLimit(Own->GetLODLimit(), 2u, 2u));
+	TestTrue(TEXT("the residency switch off: the project's pair"), Own->GetResidencyPolicy() == EDNA3ResidencyPolicy::Eager
+		&& Own->GetEvictionPolicy() == EDNA3EvictionPolicy::Never);
+	Own->bOverrideLODLimit = false;
+	Own->bOverrideResidency = true;
+	TestTrue(TEXT("the LOD limit switch off: the project's limit"), IsLimit(Own->GetLODLimit(), 1u, 2u));
+	TestTrue(TEXT("the residency switch on: its own pair"), Own->GetResidencyPolicy() == EDNA3ResidencyPolicy::OnDemand
+		&& Own->GetEvictionPolicy() == EDNA3EvictionPolicy::WhenUnused);
+	Own->MarkAsGarbage();
+	return true;
+}
+
+// A cook writes the values it resolved for its target: an asset whose switches are off carries the project's, the
+// target's own Minimum LOD over the default's; one whose switches are on carries its own; a game loading either holds
+// them as its own, both switches on.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsACookCarriesTheResolvedValues,
+	"RigLogic5.RL5.Settings.ACookedPackageCarriesTheValuesResolvedForItsTargetAndAGameTakesThemAsTheAssetsOwn",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsACookCarriesTheResolvedValues::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	const FOneDumpOnEveryPlatform OneDump;
+	const FProjectSettings Settings(ProjectPair());
+	const FAuthoredRig Rig = AuthorRig(*this, 3u);
+	const ITargetPlatform* Running = GetRunningTargetPlatform();
+	UDNA3Asset* Off = Rig.Image.IsValid() ? ImportUnderTheProject(Rig) : nullptr;
+	UDNA3Asset* On = Rig.Image.IsValid() ? ImportEager(Rig, 0, 1) : nullptr;
+	if (!TestNotNull(TEXT("the running platform's target"), Running) || !TestNotNull(TEXT("an asset takes the image"), Off)
+		|| !TestNotNull(TEXT("a second takes the image"), On))
+	{
+		return false;
+	}
+	GetMutableDefault<URL5Settings>()->MinLOD.PerPlatform.Add(FName(*Running->IniPlatformName()), 2);
+	Off->MinLOD.Default = 0;
+	Off->MaxLOD.Default = 0;
+	TArray<uint8> OffCooked;
+	TArray<uint8> OnCooked;
+	if (!TestTrue(TEXT("both cooks save"), CookSave(*Off, OffCooked, Running) && CookSave(*On, OnCooked, Running)))
+	{
+		return false;
+	}
+	UDNA3Asset* OffInAGame = LoadFrom(OffCooked, true);
+	UDNA3Asset* OnInAGame = LoadFrom(OnCooked, true);
+	TestTrue(TEXT("a game holds the values as its own"), OffInAGame->bOverrideLODLimit && OffInAGame->bOverrideResidency
+		&& OnInAGame->bOverrideLODLimit && OnInAGame->bOverrideResidency);
+	TestTrue(TEXT("switches off: the project's limit for the target"), IsLimit(OffInAGame->GetLODLimit(), 2u, 2u));
+	TestTrue(TEXT("switches off: the project's residency pair"), OffInAGame->GetResidencyPolicy() == EDNA3ResidencyPolicy::Eager
+		&& OffInAGame->GetEvictionPolicy() == EDNA3EvictionPolicy::Never);
+	TestTrue(TEXT("switches on: its own limit"), IsLimit(OnInAGame->GetLODLimit(), 0u, 1u));
+	for (UDNA3Asset* Each : {Off, On, OffInAGame, OnInAGame})
+	{
+		Each->MarkAsGarbage();
+	}
+	return true;
+}
+
+// A project's Minimum LOD coarser than its Maximum LOD for the cook's target fails the cook of an asset whose LOD limit
+// switch is off, in the words an asset's own reversed pair gets; the editor's validation reads the asset's own pair
+// alone, and passes it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsAReversedProjectLimitFailsTheCook,
+	"RigLogic5.RL5.Settings.AProjectMinimumLODCoarserThanItsMaximumFailsTheCookOfAnAssetWhoseSwitchIsOff",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsAReversedProjectLimitFailsTheCook::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	const FOneDumpOnEveryPlatform OneDump;
+	FDNA3AssetSettings Reversed = ProjectPair();
+	Reversed.MinLOD = 2;
+	Reversed.MaxLOD = 1;
+	const FProjectSettings Settings(Reversed);
+	const FAuthoredRig Rig = AuthorRig(*this, 3u);
+	const ITargetPlatform* Running = GetRunningTargetPlatform();
+	UDNA3Asset* Off = Rig.Image.IsValid() ? ImportUnderTheProject(Rig) : nullptr;
+	if (!TestNotNull(TEXT("the running platform's target"), Running) || !TestNotNull(TEXT("an asset takes the image"), Off))
+	{
+		return false;
+	}
+	AddExpectedErrorPlain(FString::Printf(TEXT("%s: the image is not cooked: its Minimum LOD for %s, 2, is coarser than its Maximum LOD, 1"), *Off->GetPathName(), *Running->IniPlatformName()),
+		EAutomationExpectedErrorFlags::Contains, 1);
+	TArray<uint8> Cooked;
+	TestFalse(TEXT("the cook's save fails"), CookSave(*Off, Cooked, Running));
+	FDataValidationContext Context;
+	TestTrue(TEXT("the editor's validation passes the asset's own pair"), Off->IsDataValid(Context) != EDataValidationResult::Invalid && Context.GetNumErrors() == 0);
+	Off->MarkAsGarbage();
+	return true;
+}
+
+// The residency pair's default, as its structs and an asset just made hold it, resolves to On Demand and Never on the running
+// platform, on another and on the default's, with no platform entry.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsTheResidencyPairsDefaultHoldsOnEveryPlatform,
+	"RigLogic5.RL5.Settings.TheResidencyPairsDefaultIsOnDemandAndNeverOnEveryPlatform",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsTheResidencyPairsDefaultHoldsOnEveryPlatform::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	UDNA3Asset* Asset = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+	const FPerPlatformDNA3ResidencyPolicy& Residency = Asset->ResidencyPolicy;
+	const FPerPlatformDNA3EvictionPolicy& Eviction = Asset->EvictionPolicy;
+	TestTrue(TEXT("the structs' default is the asset's"), Residency.Default == FPerPlatformDNA3ResidencyPolicy().Default && Eviction.Default == FPerPlatformDNA3EvictionPolicy().Default);
+	TestTrue(TEXT("no platform entry"), Residency.PerPlatform.IsEmpty() && Eviction.PerPlatform.IsEmpty());
+	TestTrue(TEXT("the running platform: On Demand, Never"), IsPairOn(Residency, Eviction, RunningPlatform(), EDNA3ResidencyPolicy::OnDemand, EDNA3EvictionPolicy::Never));
+	TestTrue(TEXT("another platform: On Demand, Never"), IsPairOn(Residency, Eviction, OtherPlatform(), EDNA3ResidencyPolicy::OnDemand, EDNA3EvictionPolicy::Never));
+	TestTrue(TEXT("the default's: On Demand, Never"), IsPairOn(Residency, Eviction, NAME_None, EDNA3ResidencyPolicy::OnDemand, EDNA3EvictionPolicy::Never));
+	Asset->MarkAsGarbage();
+	return true;
+}
+
+// A project residency policy set for the running platform alone is what an asset whose switch is off reads there; another
+// platform reads the project's default.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsAProjectResidencyPolicyForOnePlatformIsReadThere,
+	"RigLogic5.RL5.Settings.AProjectResidencyPolicyForOnePlatformIsReadOnItAndAnotherPlatformReadsTheDefault",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsAProjectResidencyPolicyForOnePlatformIsReadThere::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	const FProjectSettings Settings{FDNA3AssetSettings()};
+	const IDNA3ImageExtension* Extension = FDNA3Module::Get().GetImageExtension();
+	if (!TestNotNull(TEXT("the image extension"), Extension))
+	{
+		return false;
+	}
+	GetMutableDefault<URL5Settings>()->ResidencyPolicy.PerPlatform.Add(RunningPlatform(), static_cast<int32>(EDNA3ResidencyPolicy::Eager));
+	UDNA3Asset* Asset = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+	TestTrue(TEXT("the running platform: the project's Eager for it"), Asset->GetResidencyPolicy() == EDNA3ResidencyPolicy::Eager);
+	TestTrue(TEXT("another platform: the project's default, On Demand"), Extension->GetProjectSettings(OtherPlatform()).ResidencyPolicy == EDNA3ResidencyPolicy::OnDemand);
+	Asset->MarkAsGarbage();
+	return true;
+}
+
+// An asset's own residency policy, Eager on the running platform alone beside When Unused on every platform, makes a
+// residency that is Eager and evicts Never, with no ensure.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsAnAssetsEagerPlatformEvictsNever,
+	"RigLogic5.RL5.Settings.AnAssetsOwnEagerForThePlatformBesideWhenUnusedMakesAResidencyThatEvictsNever",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsAnAssetsEagerPlatformEvictsNever::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	URL5SharedRigs* Rigs = GEngine != nullptr ? GEngine->GetEngineSubsystem<URL5SharedRigs>() : nullptr;
+	const FAuthoredRig Rig = AuthorRig(*this, 2u);
+	UDNA3Asset* Asset = Rig.Image.IsValid() ? ImportUnderTheProject(Rig) : nullptr;
+	if (!TestNotNull(TEXT("the shared rigs"), Rigs) || !TestNotNull(TEXT("an asset takes the image"), Asset))
+	{
+		return false;
+	}
+	Asset->bOverrideResidency = true;
+	Asset->ResidencyPolicy.PerPlatform.Add(RunningPlatform(), static_cast<int32>(EDNA3ResidencyPolicy::Eager));
+	Asset->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(EDNA3EvictionPolicy::WhenUnused);
+	TestTrue(TEXT("Eager, evicting Never"), HasPolicies(Rigs->GetResidency(*Asset), EDNA3ResidencyPolicy::Eager, EDNA3EvictionPolicy::Never));
+	Asset->MarkAsGarbage();
+	return true;
+}
+
+// The project's residency policy, Eager on the running platform alone beside When Unused on every platform, makes the
+// residency of an asset whose switch is off Eager and evicting Never, with no ensure.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsAProjectsEagerPlatformEvictsNever,
+	"RigLogic5.RL5.Settings.TheProjectsEagerForThePlatformBesideWhenUnusedMakesAResidencyThatEvictsNever",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsAProjectsEagerPlatformEvictsNever::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	const FProjectSettings Settings{FDNA3AssetSettings()};
+	URL5SharedRigs* Rigs = GEngine != nullptr ? GEngine->GetEngineSubsystem<URL5SharedRigs>() : nullptr;
+	const FAuthoredRig Rig = AuthorRig(*this, 2u);
+	UDNA3Asset* Asset = Rig.Image.IsValid() ? ImportUnderTheProject(Rig) : nullptr;
+	if (!TestNotNull(TEXT("the shared rigs"), Rigs) || !TestNotNull(TEXT("an asset takes the image"), Asset))
+	{
+		return false;
+	}
+	URL5Settings* Project = GetMutableDefault<URL5Settings>();
+	Project->ResidencyPolicy.PerPlatform.Add(RunningPlatform(), static_cast<int32>(EDNA3ResidencyPolicy::Eager));
+	Project->EvictionPolicy = FPerPlatformDNA3EvictionPolicy(EDNA3EvictionPolicy::WhenUnused);
+	TestTrue(TEXT("Eager, evicting Never"), HasPolicies(Rigs->GetResidency(*Asset), EDNA3ResidencyPolicy::Eager, EDNA3EvictionPolicy::Never));
+	Asset->MarkAsGarbage();
+	return true;
+}
+
+// An asset whose Override Residency is on reads its own residency policy for the running platform there, over the
+// project's On Demand, and its own default on another platform.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsAnAssetsOwnPerPlatformPolicyAppliesUnderItsSwitch,
+	"RigLogic5.RL5.Settings.AnAssetsOwnResidencyPolicyForOnePlatformAppliesThereUnderItsSwitchAndAnotherReadsItsDefault",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsAnAssetsOwnPerPlatformPolicyAppliesUnderItsSwitch::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	const FProjectSettings Settings{FDNA3AssetSettings()};
+	UDNA3Asset* Asset = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+	Asset->bOverrideResidency = true;
+	Asset->ResidencyPolicy.PerPlatform.Add(RunningPlatform(), static_cast<int32>(EDNA3ResidencyPolicy::Eager));
+	TestTrue(TEXT("the running platform: its own Eager"), Asset->GetResidencyPolicy() == EDNA3ResidencyPolicy::Eager);
+	TestTrue(TEXT("another platform: its own default, On Demand"),
+		IsPairOn(Asset->ResidencyPolicy, Asset->EvictionPolicy, OtherPlatform(), EDNA3ResidencyPolicy::OnDemand, EDNA3EvictionPolicy::Never));
+	Asset->MarkAsGarbage();
+	return true;
+}
+
+// An asset whose Override Residency is off reads the project's pair on the running platform, whatever per-platform pair
+// of its own it holds.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsAnAssetsOwnPerPlatformPolicyIsIgnoredWithItsSwitchOff,
+	"RigLogic5.RL5.Settings.AnAssetsOwnPerPlatformResidencyPairIsIgnoredWithItsSwitchOff",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsAnAssetsOwnPerPlatformPolicyIsIgnoredWithItsSwitchOff::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	const FProjectSettings Settings{FDNA3AssetSettings()};
+	UDNA3Asset* Asset = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+	Asset->ResidencyPolicy.PerPlatform.Add(RunningPlatform(), static_cast<int32>(EDNA3ResidencyPolicy::Eager));
+	Asset->EvictionPolicy.PerPlatform.Add(RunningPlatform(), static_cast<int32>(EDNA3EvictionPolicy::WhenUnused));
+	TestTrue(TEXT("the switch is off"), !Asset->bOverrideResidency);
+	TestTrue(TEXT("the project's On Demand, Never"), Asset->GetResidencyPolicy() == EDNA3ResidencyPolicy::OnDemand && Asset->GetEvictionPolicy() == EDNA3EvictionPolicy::Never);
+	Asset->MarkAsGarbage();
+	return true;
+}
+
+// A package whose tags hold the residency pair as enum properties and the LOD limit under the names FinestLOD and
+// CoarsestLOD loads: the engine's tagged property load skips each such tag by its size, a warning for each pair member,
+// and the asset hands out its image with its settings the class defaults, both switches off.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsTagsTheAssetHasNoPropertyForAreSkipped,
+	"RigLogic5.RL5.Settings.APackagesTagsOfThePairAsEnumsAndOfTheLimitUnderOtherNamesAreSkippedAndItsAssetLoadsWithTheDefaults",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsTagsTheAssetHasNoPropertyForAreSkipped::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	const FAuthoredRig Rig = AuthorRig(*this, 3u);
+	UDNA3Asset* Source = Rig.Image.IsValid() ? ImportUnderTheProject(Rig) : nullptr;
+	if (!TestNotNull(TEXT("an asset takes the image"), Source))
+	{
+		return false;
+	}
+	FRL5UnreadAssetSettings Unread;
+	Unread.FinestLOD = FPerPlatformInt(1);
+	Unread.CoarsestLOD = FPerPlatformInt(2);
+	Unread.ResidencyPolicy = EDNA3ResidencyPolicy::Eager;
+	Unread.EvictionPolicy = EDNA3EvictionPolicy::WhenUnused;
+	TArray<uint8> Tags;
+	TArray<uint8> End;
+	{
+		FMemoryWriter Writer(Tags, true);
+		FObjectAndNameAsStringProxyArchive Saving(Writer, false);
+		FRL5UnreadAssetSettings::StaticStruct()->SerializeTaggedProperties(Saving, reinterpret_cast<uint8*>(&Unread), FRL5UnreadAssetSettings::StaticStruct(), nullptr);
+		FMemoryWriter EndWriter(End, true);
+		FObjectAndNameAsStringProxyArchive EndSaving(EndWriter, false);
+		FName Terminator;
+		FArchive& EndArchive = EndSaving;
+		EndArchive << Terminator;
+	}
+	if (!TestTrue(TEXT("the tags end with the name that ends a tag list"), Tags.Num() > End.Num()
+		&& FMemory::Memcmp(Tags.GetData() + Tags.Num() - End.Num(), End.GetData(), End.Num()) == 0))
+	{
+		return false;
+	}
+	// A class's tag list opens with one byte of serialization control extensions, a struct's with its first tag: the
+	// tags go behind that byte, ahead of the asset's own.
+	TArray<uint8> Package = SerializedState(*Source);
+	if (!TestTrue(TEXT("the asset's state opens with no serialization control extension"), Package.Num() > 0 && Package[0] == 0))
+	{
+		return false;
+	}
+	Package.Insert(Tags.GetData(), Tags.Num() - End.Num(), 1);
+	AddExpectedMessagePlain(TEXT("Type mismatch in ResidencyPolicy of DNA3Asset - Previous (EnumProperty) Current(StructProperty)"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("Type mismatch in EvictionPolicy of DNA3Asset - Previous (EnumProperty) Current(StructProperty)"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	UDNA3Asset* Loaded = LoadFrom(Package, false);
+	const UDNA3Asset* Defaults = GetDefault<UDNA3Asset>();
+	TestTrue(TEXT("the asset hands out its image"), Loaded->GetImage().IsValid() && TArray<uint8>(Loaded->GetImage()->GetBytes()) == TArray<uint8>(Rig.Image->GetBytes()));
+	TestTrue(TEXT("both switches off"), !Loaded->bOverrideLODLimit && !Loaded->bOverrideResidency);
+	TestTrue(TEXT("the LOD limit is the class default"), Loaded->MinLOD.Default == Defaults->MinLOD.Default && Loaded->MaxLOD.Default == Defaults->MaxLOD.Default
+		&& Loaded->MinLOD.PerPlatform.IsEmpty() && Loaded->MaxLOD.PerPlatform.IsEmpty());
+	TestTrue(TEXT("the residency pair is the class default"), Loaded->ResidencyPolicy.Default == Defaults->ResidencyPolicy.Default && Loaded->EvictionPolicy.Default == Defaults->EvictionPolicy.Default
+		&& Loaded->ResidencyPolicy.PerPlatform.IsEmpty() && Loaded->EvictionPolicy.PerPlatform.IsEmpty());
+	Source->MarkAsGarbage();
+	Loaded->MarkAsGarbage();
+	return true;
+}
+
+// A cook writes the residency policy of its target platform: the project's value set for the target alone, not the
+// project's default.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsACookCarriesTheTargetsResidencyPolicy,
+	"RigLogic5.RL5.Settings.ACookCarriesTheProjectsResidencyPolicyForItsTargetPlatform",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsACookCarriesTheTargetsResidencyPolicy::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::LODLimitTests;
+
+	const FOneDumpOnEveryPlatform OneDump;
+	const FProjectSettings Settings{FDNA3AssetSettings()};
+	const FAuthoredRig Rig = AuthorRig(*this, 3u);
+	const ITargetPlatform* Running = GetRunningTargetPlatform();
+	UDNA3Asset* Asset = Rig.Image.IsValid() ? ImportUnderTheProject(Rig) : nullptr;
+	if (!TestNotNull(TEXT("the running platform's target"), Running) || !TestNotNull(TEXT("an asset takes the image"), Asset))
+	{
+		return false;
+	}
+	GetMutableDefault<URL5Settings>()->ResidencyPolicy.PerPlatform.Add(FName(*Running->IniPlatformName()), static_cast<int32>(EDNA3ResidencyPolicy::Eager));
+	TArray<uint8> Cooked;
+	if (!TestTrue(TEXT("the cook saves"), CookSave(*Asset, Cooked, Running)))
+	{
+		return false;
+	}
+	UDNA3Asset* InAGame = LoadFrom(Cooked, true);
+	TestTrue(TEXT("the game holds the target's Eager"), InAGame->GetResidencyPolicy() == EDNA3ResidencyPolicy::Eager);
+	Asset->MarkAsGarbage();
+	InAGame->MarkAsGarbage();
 	return true;
 }
 

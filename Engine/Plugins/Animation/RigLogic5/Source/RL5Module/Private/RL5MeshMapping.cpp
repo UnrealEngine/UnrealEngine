@@ -548,10 +548,6 @@ TSharedRef<const FRL5MeshMapping> FRL5MeshMapping::Create(const FRL5RigLogic& Ri
 
 	TArray<FRL5JointMapping> Joints;
 	{
-		static constexpr rl5::JointAttribute Attributes[FRL5JointMapping::NumAttributes] = {
-			rl5::JointAttribute::TranslationX, rl5::JointAttribute::TranslationY, rl5::JointAttribute::TranslationZ,
-			rl5::JointAttribute::QuaternionX, rl5::JointAttribute::QuaternionY, rl5::JointAttribute::QuaternionZ, rl5::JointAttribute::QuaternionW,
-			rl5::JointAttribute::ScaleX, rl5::JointAttribute::ScaleY, rl5::JointAttribute::ScaleZ};
 		const TConstArrayView<float> Neutral = Rig.GetValues(rl5::AddressSpace::Transform);
 		const FRL5RigNames::FObjects& Defined = RigNames.Joints;
 		Summary.Joints = Defined.Ids.Num();
@@ -567,7 +563,7 @@ TSharedRef<const FRL5MeshMapping> FRL5MeshMapping::Create(const FRL5RigLogic& Ri
 				continue;
 			}
 			++NumBinds;
-			if (!LibraryRig.bind(Binding.get(), rl5::AddressSpace::Transform, rl5::ConstArrayView<n2io::PersistentId>(Ids, FRL5JointMapping::NumAttributes), rl5::ConstArrayView<rl5::JointAttribute>(Attributes, FRL5JointMapping::NumAttributes))
+			if (!LibraryRig.bind(Binding.get(), rl5::AddressSpace::Transform, rl5::ConstArrayView<n2io::PersistentId>(Ids, FRL5JointMapping::NumAttributes), rl5::ConstArrayView<rl5::JointAttribute>(UE::RL5Module::JointAttributes, FRL5JointMapping::NumAttributes))
 				|| Binding->slots().size() != FRL5JointMapping::NumAttributes)
 			{
 				continue;

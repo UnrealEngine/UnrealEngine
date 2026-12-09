@@ -11,6 +11,12 @@
 #include "RL5Residency.h"
 #include "RL5Settings.h"
 #include "RL5SharedRig.h"
+#include "UObject/UObjectGlobals.h"
+
+#if WITH_EDITOR
+#include "AssetCompilingManager.h"
+#include "RL5CompilingManager.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogRL5);
 
@@ -22,6 +28,10 @@ void FRL5Module::StartupModule()
 {
 	ImageExtension = MakeUnique<FRL5ImageExtension>();
 	FDNA3Module::Get().RegisterImageExtension(ImageExtension.Get());
+#if WITH_EDITOR
+	CompilingManager = MakePimpl<UE::RL5Module::Private::FRigCompilingManager>();
+	FAssetCompilingManager::Get().RegisterManager(CompilingManager.Get());
+#endif
 	GetDefault<URL5Settings>()->SetConsoleVariableDefaults();
 	ListResidenciesCommand = IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("a.RigLogic5.ListResidencies"),
@@ -30,7 +40,7 @@ void FRL5Module::StartupModule()
 		{
 			if (URL5SharedRigs* Rigs = GEngine != nullptr ? GEngine->GetEngineSubsystem<URL5SharedRigs>() : nullptr)
 			{
-				Rigs->ListResidencies(Output);
+				Rigs->ListResidencies(&Output);
 			}
 		}),
 		ECVF_Default);
@@ -52,6 +62,10 @@ void FRL5Module::ShutdownModule()
 		DNA3Module->UnregisterImageExtension(ImageExtension.Get());
 	}
 	ImageExtension.Reset();
+#if WITH_EDITOR
+	FAssetCompilingManager::Get().UnregisterManager(CompilingManager.Get());
+	CompilingManager.Reset();
+#endif
 }
 
 bool FRL5Module::SupportsDynamicReloading()
@@ -64,5 +78,12 @@ UE::Tasks::FPipe& FRL5Module::GetReleasePipe()
 {
 	return FModuleManager::GetModuleChecked<FRL5Module>(UE_MODULE_NAME).ReleasePipe;
 }
+
+#if WITH_EDITOR
+UE::RL5Module::Private::FRigCompilingManager& FRL5Module::GetCompilingManager()
+{
+	return *FModuleManager::GetModuleChecked<FRL5Module>(UE_MODULE_NAME).CompilingManager;
+}
+#endif
 
 IMPLEMENT_MODULE(FRL5Module, RL5Module)

@@ -4,15 +4,20 @@
 
 #include "CoreMinimal.h"
 #include "Logging/LogVerbosity.h"
+#include "Misc/FeedbackContext.h"
 
 #include "DNA3AssetFactory.h"
 
-class FFeedbackContext;
+class UDNA3Asset;
 class UPackage;
+class USkeletalMesh;
 
-// The steps UDNA3AssetFactory and FDNA3LegacyDNAConverter share.
+// The steps UDNA3AssetFactory, FDNA3LegacyDNAConverter and the script subsystems share.
 namespace UE::DNA3Editor::Private
 {
+	// A UDNA3AssetUserData naming Asset on Mesh behind Mesh's Modify, in place of the one Mesh carries; the legacy
+	// user data is not touched.
+	DNA3EDITOR_API void AttachUserData(UDNA3Asset& Asset, USkeletalMesh& Mesh);
 	// One more name with how often it occurred, on a list that reads "A x2, B x1".
 	DNA3EDITOR_API void ListCounted(FString& List, const FString& Name, int32 Num);
 	// The package Name names beside Beside, transient where Beside is; one an abandoned conversion left
@@ -24,4 +29,25 @@ namespace UE::DNA3Editor::Private
 	DNA3EDITOR_API void Refuse(FDNA3ImportSource& Source, double ReadStart, const FString& Line, FFeedbackContext* Warn);
 	// FDNA3Image::Import of the bytes a source was read or converted to.
 	DNA3EDITOR_API void ImportAsRead(FDNA3ImportSource& Source, TArray<uint8>&& ImageBytes, double ReadStart, FFeedbackContext* Warn);
+
+	// Every Error and Warning line an entry says through its feedback context, passed on to GWarn as said.
+	class FCapturedLines : public FFeedbackContext
+	{
+	public:
+		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			GWarn->Serialize(V, Verbosity, Category);
+			if ((Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::Warning)
+			{
+				Lines += FString(Lines.IsEmpty() ? TEXT("") : TEXT("\n")) + V;
+			}
+		}
+
+		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time) override
+		{
+			Serialize(V, Verbosity, Category);
+		}
+
+		FString Lines;
+	};
 }

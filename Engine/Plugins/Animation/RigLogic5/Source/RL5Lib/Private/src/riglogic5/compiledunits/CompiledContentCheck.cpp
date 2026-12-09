@@ -3,6 +3,7 @@
 #include "riglogic5/compiledunits/CompiledContentCheck.h"
 
 #include "riglogic5/compiledunits/CompiledMetadataCheck.h"
+#include "riglogic5/compiledunits/CompiledUnitWriter.h"
 #include "riglogic5/riglogic/RigLogic.h"
 #include "riglogic5/sources/IdTables.h"
 #include "riglogic5/sources/ResidentUnits.h"
@@ -40,18 +41,15 @@ bool sourceUnitsReady(const Fragment& fragment, ConstArrayView<UnitType> sourceT
     return true;
 }
 
-// Whether `view` records the module `instance` dumped under the instruction set `features` names and at its own block
-// layout: a compile reads the set (its lane widths and kernel tables lay the units out) and never the floating point
-// model, which picks between kernels of one layout, so a unit recorded under another model is compared all the same.
+// Whether `view` records the module `instance` dumped under the instruction set `features` names, at its own block
+// layout and, where its compiled unit holds typed values, in the storage type `features` names: a compile reads the set
+// (its lane widths and kernel tables lay the units out) and never the floating point model, which picks between kernels
+// of one layout, so a unit recorded under another model is compared all the same.
 bool cookedAsRun(const CompiledMetadataView& view, const ModuleInstance& instance, const ActiveFeatures& features) {
     const ModuleMetadata stated = instance.computeModule->metadata();
-    for (const format::CompiledModule& listed : view.modules) {
-        if (listed.compiledUnitType == stated.compiledUnitType) {
-            return (listed.instructionSet == features.instructionSet) &&
-                   (listedModuleStatus(view, stated) == CompilationStatus::Ok);
-        }
-    }
-    return false;
+    const format::CompiledModule* listed = listedCompiledModule(view, stated);
+    return (listed != nullptr) && (listed->instructionSet == features.instructionSet) &&
+           (listedModuleStatus(view, stated, compiledBuildNeeds(features)) == CompilationStatus::Ok);
 }
 
 // The bytes the manifest entry `entry` of `image`, a Ready unit, names.

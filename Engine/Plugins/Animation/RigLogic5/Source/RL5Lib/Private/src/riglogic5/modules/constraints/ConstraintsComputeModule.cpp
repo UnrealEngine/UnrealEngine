@@ -30,6 +30,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 
 namespace rl5 {
@@ -242,8 +243,7 @@ void layInto(const Vector<T>& built, ArrayView<T> view) {
 }
 
 // The unit's block: `tables`, and the first `kept` joints of the jointIdTable unit at the unit's id; none where both
-// are empty. A table longer than a Lengths field holds is refused, before anything is allocated: a path's steps grow
-// as targets times depth, which no ceiling of the source bounds.
+// are empty. A table longer than a Lengths field holds is refused, before the block is allocated.
 Result layTables(const Fragment& fragment, std::uint32_t kept, const TablesBuild& tables, ConstraintsComputeUnit* unit) {
     ConstraintsCompiledTables::Lengths lengths{};
     lengths.hierarchy = kept;
@@ -274,49 +274,6 @@ Result layTables(const Fragment& fragment, std::uint32_t kept, const TablesBuild
     layInto(tables.groupEntries, unit->groupEntries);
     return Status::Ok;
 }
-
-// Appends the path from the frame of `frameChain` (the constrained joint's parent up to the root, empty for a root's
-// child) to `joint`: forward steps from the joint up to the deepest common ancestor, exclusive, then inverse steps
-// from the ancestor's child on the frame's side down to the frame joint.
-Status appendPath(const Fragment& fragment,
-                  Hierarchy* hierarchy,
-                  PersistentId joint,
-                  const Vector<std::uint32_t>& frameChain,
-                  Vector<std::uint32_t>* scratchChain,
-                  TablesBuild* tables,
-                  std::uint32_t* first,
-                  std::uint32_t* numSteps) {
-    const Status chained = hierarchy->chainOf(fragment, joint, scratchChain);
-    if (chained != Status::Ok) {
-        return chained;
-    }
-    const Vector<std::uint32_t>& targetChain = *scratchChain;
-    // Chains end at the root; the common tail's length is the ancestors both share.
-    std::size_t shared = 0ul;
-    while ((shared < targetChain.size()) && (shared < frameChain.size()) &&
-           (targetChain[targetChain.size() - 1ul - shared] == frameChain[frameChain.size() - 1ul - shared])) {
-        ++shared;
-    }
-    *first = static_cast<std::uint32_t>(tables->steps.size());
-    for (std::size_t k = 0ul; k + shared < targetChain.size(); ++k) {
-        tables->steps.push_back(ConstraintsPathStep{targetChain[k], 0u, {}});
-    }
-    for (std::size_t k = frameChain.size() - shared; k-- > 0ul;) {
-        tables->steps.push_back(ConstraintsPathStep{frameChain[k], 1u, {}});
-    }
-    *numSteps = static_cast<std::uint32_t>(tables->steps.size()) - *first;
-    return Status::Ok;
-}
-
-// One entry while the unit is built: its constrained joint in the hierarchy's numbering and the hierarchy joints
-// its paths read, the dependency edges' material.
-struct EntryBuild {
-    std::uint32_t constrainedJoint;  // 4: hierarchy index of the constrained joint
-    std::uint32_t readsFirst;        // 0: reads[0, 3) the hierarchy joints the entry's paths read
-    std::uint32_t numReads;          // 3
-    PersistentId constrained;        // the constrained joint's id
-    std::uint32_t source;            // 0: the Source entry
-};
 
 N2IO_IGNORE_USELESS_CAST_PUSH
 
@@ -356,41 +313,388 @@ Result formWrites(const TransformLayout& layout,
     return Status::Ok;
 }
 
+// What compile builds beside the tables, one element an entry or target in source order.
+struct EntriesBuild {
+    Vector<EntryBuild> builds;
+    Vector<PersistentId> weightControls;
+    Vector<dna3::OffsetSource> offsetSources;
+
+    explicit EntriesBuild(MemoryResource* memRes) :
+        builds{memRes},
+        weightControls{memRes},
+        offsetSources{memRes} {
+    }
+};
+
+// The one walk over the entries of `source`, their targets and their paths, in source order, the first refusal
+// returned; what it walks goes to a sink, CountSink or FormSink, so the steps counted are the steps built.
+struct EntriesWalk {
+    const Fragment* fragment;
+    const ConstraintsSource* source;
+    const TransformLayout* layout;
+    Hierarchy* hierarchy;
+    // The constrained joint's parent up to the root, empty for a root's child.
+    Vector<std::uint32_t> frameChain;
+    // The previous path's chain, complete: a joint repeated walks its chain once.
+    Vector<std::uint32_t> targetChain;
+};
+
+// The steps a walk takes, counted in 64 bits: a count a 32-bit step index may not hold.
+struct CountSink {
+    std::uint64_t numSteps;
+
+    std::uint64_t stepsOffset() const {
+        return numSteps;
+    }
+
+    std::uint32_t targetsOffset() const {
+        return 0u;
+    }
+
+    void addPath(const Vector<std::uint32_t>& targetChain, const Vector<std::uint32_t>& frameChain, std::size_t shared) {
+        numSteps += (targetChain.size() - shared) + (frameChain.size() - shared);
+    }
+
+    void addTarget(const ConstraintsTarget& /*unused*/, PersistentId /*unused*/) {
+    }
+
+    void addEntry(const ConstraintsEntry& /*unused*/, const EntryBuild& /*unused*/, dna3::OffsetSource /*unused*/) {
+    }
+};
+
+// What a walk takes, appended to `tables` and `built`.
+struct FormSink {
+    TablesBuild* tables;
+    EntriesBuild* built;
+
+    std::uint64_t stepsOffset() const {
+        return tables->steps.size();
+    }
+
+    std::uint32_t targetsOffset() const {
+        return static_cast<std::uint32_t>(tables->targets.size());
+    }
+
+    // Forward steps from the path's joint up to the deepest common ancestor, exclusive, then inverse steps from the
+    // ancestor's child on the frame's side down to the frame joint.
+    void addPath(const Vector<std::uint32_t>& targetChain, const Vector<std::uint32_t>& frameChain, std::size_t shared) {
+        // Held once a path: a push may alias the table pointer and the chains' storage, which would reload at every step.
+        Vector<ConstraintsPathStep>& steps = tables->steps;
+        const std::uint32_t* forward = targetChain.data();
+        const std::size_t numForward = targetChain.size() - shared;
+        for (std::size_t k = 0ul; k < numForward; ++k) {
+            steps.push_back(ConstraintsPathStep{forward[k], 0u, {}});
+        }
+        const std::uint32_t* inverse = frameChain.data();
+        for (std::size_t k = frameChain.size() - shared; k-- > 0ul;) {
+            steps.push_back(ConstraintsPathStep{inverse[k], 1u, {}});
+        }
+    }
+
+    void addTarget(const ConstraintsTarget& target, PersistentId weightControl) {
+        tables->targets.push_back(target);
+        built->weightControls.push_back(weightControl);
+    }
+
+    void addEntry(const ConstraintsEntry& entry, const EntryBuild& build, dna3::OffsetSource offsetSource) {
+        built->builds.push_back(build);
+        built->offsetSources.push_back(offsetSource);
+        tables->entries.push_back(entry);
+    }
+};
+
+// The path from the frame of `walk->frameChain` to `joint`, handed to `sink` with the ancestors its two chains share.
+// One path is shorter than the joints indexed, which a 32-bit index numbers.
+template<typename TSink>
+Status walkPath(EntriesWalk* walk, PersistentId joint, TSink* sink) {
+    Hierarchy* hierarchy = walk->hierarchy;
+    Vector<std::uint32_t>& targetChain = walk->targetChain;
+    const bool held = !targetChain.empty() && (hierarchy->ids[targetChain.front()] == joint);
+    const Status chained = held ? Status::Ok : hierarchy->chainOf(*walk->fragment, joint, &targetChain);
+    if (chained != Status::Ok) {
+        return chained;
+    }
+    const Vector<std::uint32_t>& frameChain = walk->frameChain;
+    // Chains end at the root; the common tail's length is the ancestors both share.
+    std::size_t shared = 0ul;
+    while ((shared < targetChain.size()) && (shared < frameChain.size()) &&
+           (targetChain[targetChain.size() - 1ul - shared] == frameChain[frameChain.size() - 1ul - shared])) {
+        ++shared;
+    }
+    sink->addPath(targetChain, frameChain, shared);
+    return Status::Ok;
+}
+
+template<typename TSink>
+Status walkTargets(EntriesWalk* walk, const ConstraintEntrySource& authored, TSink* sink) {
+    for (std::uint32_t i = 0u; i < authored.numTargets; ++i) {
+        const ConstraintTargetSource& authoredTarget = walk->source->targets[authored.targetsFirst + i];
+        ConstraintsTarget target{};
+        target.weight = authoredTarget.weight;
+        target.weightControl = kInvalidSlot;
+        target.offset = authored.aim ? identityTransform() : transformOf(authoredTarget.offset);
+        target.pathFirst = static_cast<std::uint32_t>(sink->stepsOffset());
+        const Status pathed = walkPath(walk, authoredTarget.joint, sink);
+        if (pathed != Status::Ok) {
+            return pathed;
+        }
+        target.numPathSteps = static_cast<std::uint32_t>(sink->stepsOffset()) - target.pathFirst;
+        sink->addTarget(target, authoredTarget.weightControl);
+    }
+    return Status::Ok;
+}
+
+// The entry's fields `authored` states alone; the walk sets its writes, its neutral and its paths.
+ConstraintsEntry entryOf(const ConstraintEntrySource& authored) {
+    ConstraintsEntry entry{};
+    entry.type = authored.aim ? ConstraintKind::Aim : ConstraintKind::Transform;
+    for (Slot& slot : entry.constrainedTranslation) {
+        slot = kInvalidSlot;
+    }
+    entry.interpolation = authored.interpolation;
+    entry.upMode = authored.upMode;
+    entry.constrained = kNoConstraintJoint;
+    entry.offset = transformOf(authored.offset);
+    if (!authored.aim) {
+        return entry;
+    }
+    const tdm::fvec3 aim = authored.aimVector / tdm::length(authored.aimVector);
+    tdm::fvec3 up = authored.upVector - aim * tdm::dot(authored.upVector, aim);
+    up = up / tdm::length(up);
+    store(aim, &entry.aimBasis[0]);
+    store(up, &entry.aimBasis[1]);
+    store(tdm::cross(aim, up), &entry.aimBasis[2]);
+    store(authored.worldUpVector, &entry.worldUp);
+    // The aim's translation is its own joint's, read as such and never a path.
+    store(tdm::fvec3{}, &entry.offset.translation);
+    return entry;
+}
+
+// The hierarchy index of `constrained`, `*joint`, and its parent frame's chain into `walk->frameChain`: the parent up
+// to the root; a root's parent is itself and its frame the root's.
+Status frameOf(EntriesWalk* walk, PersistentId constrained, std::uint32_t* joint) {
+    Hierarchy* hierarchy = walk->hierarchy;
+    *joint = hierarchy->index(*walk->fragment, constrained);
+    if (*joint == kNoConstraintJoint) {
+        return hierarchy->unknown();
+    }
+    const PersistentId parent = hierarchy->parents[*joint];
+    walk->frameChain.clear();
+    return (parent == constrained) ? Status::Ok : hierarchy->chainOf(*walk->fragment, parent, &walk->frameChain);
+}
+
+template<typename TSink>
+Result walkEntry(EntriesWalk* walk, std::uint32_t s, TSink* sink) {
+    const ConstraintEntrySource& authored = walk->source->entries[s];
+    ConstraintsEntry entry = entryOf(authored);
+    const Result writes = formWrites(*walk->layout, authored.attributes, s, &entry);
+    if (!writes) {
+        return writes;
+    }
+    EntryBuild build{};
+    build.source = s;
+    build.constrained = authored.constrained;
+    const Status framed = frameOf(walk, authored.constrained, &build.constrainedJoint);
+    if (framed != Status::Ok) {
+        return framed;
+    }
+    entry.neutral = walk->hierarchy->neutrals[build.constrainedJoint];
+    build.stepsOffset = static_cast<std::uint32_t>(sink->stepsOffset());
+    entry.targetsFirst = sink->targetsOffset();
+    entry.numTargets = authored.numTargets;
+    const Status targeted = walkTargets(walk, authored, sink);
+    if (targeted != Status::Ok) {
+        return targeted;
+    }
+    const bool upPath = authored.aim && ((authored.upMode == dna3::WorldUpMode::Object) ||
+                                         (authored.upMode == dna3::WorldUpMode::ObjectRotation));
+    if (upPath) {
+        entry.upPathFirst = static_cast<std::uint32_t>(sink->stepsOffset());
+        const Status pathed = walkPath(walk, authored.upObject, sink);
+        if (pathed != Status::Ok) {
+            return pathed;
+        }
+        entry.numUpPathSteps = static_cast<std::uint32_t>(sink->stepsOffset()) - entry.upPathFirst;
+    }
+    build.numSteps = static_cast<std::uint32_t>(sink->stepsOffset()) - build.stepsOffset;
+    sink->addEntry(entry, build, authored.offsetSource);
+    return Status::Ok;
+}
+
+template<typename TSink>
+Result walkEntries(EntriesWalk* walk, TSink* sink) {
+    const auto numEntries = static_cast<std::uint32_t>(walk->source->entries.size());
+    for (std::uint32_t s = 0u; s < numEntries; ++s) {
+        const Result walked = walkEntry(walk, s, sink);
+        if (!walked) {
+            return walked;
+        }
+    }
+    return Status::Ok;
+}
+
+// The steps of the walk's entries, `*numSteps`, nothing built.
+Result countSteps(EntriesWalk* walk, std::uint64_t* numSteps) {
+    CountSink sink{0u};
+    const Result walked = walkEntries(walk, &sink);
+    *numSteps = sink.numSteps;
+    return walked;
+}
+
+// The walk's entries with their targets and paths into `tables` and `built`.
+Result formEntries(EntriesWalk* walk, TablesBuild* tables, EntriesBuild* built) {
+    FormSink sink{tables, built};
+    return walkEntries(walk, &sink);
+}
+
 N2IO_IGNORE_USELESS_CAST_POP
 
-// The entries' evaluation order: Kahn's walk over the write-before-read edges, the lowest ordinal of the ready
-// entries first, so independent entries keep ordinal order whatever the table's row order; false on a cycle.
-bool orderEntries(ConstArrayView<std::uint32_t> edges,
-                  std::size_t numEntries,
+}  // namespace
+
+ConstraintsDependencies::ConstraintsDependencies(MemoryResource* memRes) :
+    writerOffsets{memRes},
+    writers{memRes},
+    readerOffsets{memRes},
+    readers{memRes},
+    readsOwn{memRes} {
+}
+
+namespace {
+
+// `offsets` of the lists `numOf` sizes, `numOf` cleared to count each list's fill.
+void layLists(Vector<std::uint32_t>* offsets, Vector<std::uint32_t>* numOf) {
+    std::uint32_t laid = 0u;
+    for (std::size_t j = 0ul; j < numOf->size(); ++j) {
+        (*offsets)[j] = laid;
+        laid += (*numOf)[j];
+        (*numOf)[j] = 0u;
+    }
+    offsets->back() = laid;
+}
+
+// Each joint's readers once: `visit(j, e)` at entry e's first step through j, entries in ordinal order.
+template<typename TVisit>
+void forEachRead(ConstArrayView<EntryBuild> builds,
+                 ConstArrayView<ConstraintsPathStep> steps,
+                 Vector<std::uint32_t>* lastReader,
+                 TVisit visit) {
+    std::fill(lastReader->begin(), lastReader->end(), kNoConstraintJoint);
+    for (std::uint32_t e = 0u; e < builds.size(); ++e) {
+        for (std::uint32_t k = 0u; k < builds[e].numSteps; ++k) {
+            const std::uint32_t j = steps[builds[e].stepsOffset + k].joint;
+            if ((*lastReader)[j] != e) {
+                (*lastReader)[j] = e;
+                visit(j, e);
+            }
+        }
+    }
+}
+
+}  // namespace
+
+ConstraintsDependencies dependenciesOf(ConstArrayView<EntryBuild> builds,
+                                       ConstArrayView<ConstraintsPathStep> steps,
+                                       std::size_t numJoints,
+                                       MemoryResource* memRes) {
+    ConstraintsDependencies dependencies{memRes};
+    dependencies.writerOffsets.resize(numJoints + 1ul);
+    dependencies.readerOffsets.resize(numJoints + 1ul);
+    dependencies.writers.resize(builds.size());
+    dependencies.readsOwn.resize(builds.size(), std::uint8_t{0u});
+    Vector<std::uint32_t> numOf{numJoints, 0u, memRes};
+    for (const EntryBuild& build : builds) {
+        ++numOf[build.constrainedJoint];
+    }
+    layLists(&dependencies.writerOffsets, &numOf);
+    for (std::uint32_t e = 0u; e < builds.size(); ++e) {
+        const std::uint32_t j = builds[e].constrainedJoint;
+        dependencies.writers[dependencies.writerOffsets[j] + numOf[j]++] = e;
+    }
+    std::fill(numOf.begin(), numOf.end(), 0u);
+    Vector<std::uint32_t> lastReader{numJoints, kNoConstraintJoint, memRes};
+    std::size_t numReaders = 0ul;
+    forEachRead(builds, steps, &lastReader, [&numOf, &numReaders](std::uint32_t j, std::uint32_t) {
+        ++numOf[j];
+        ++numReaders;
+    });
+    layLists(&dependencies.readerOffsets, &numOf);
+    dependencies.readers.resize(numReaders);
+    forEachRead(builds, steps, &lastReader, [&dependencies, &numOf, builds](std::uint32_t j, std::uint32_t e) {
+        dependencies.readers[dependencies.readerOffsets[j] + numOf[j]++] = e;
+        dependencies.readsOwn[e] = static_cast<std::uint8_t>(dependencies.readsOwn[e] | (j == builds[e].constrainedJoint));
+    });
+    return dependencies;
+}
+
+namespace {
+
+// Whether `writer` writes what aim `reader` reads of its own joint without a path through it: the translation of
+// the joint both constrain.
+bool writesAimsOwn(const ConstraintsDependencies& dependencies,
+                   ConstArrayView<ConstraintsEntry> entries,
+                   std::uint32_t writer,
+                   std::uint32_t reader) {
+    return (writer != reader) && (entries[reader].type == ConstraintKind::Aim) && (dependencies.readsOwn[reader] == 0u) &&
+           (entries[writer].writesTranslation != 0u);
+}
+
+// `visit(r)` for each entry r reading what `w` writes: each reader of w's joint once, then the aims of that joint
+// writesAimsOwn names.
+template<typename TVisit>
+void forEachReaderOf(const ConstraintsDependencies& dependencies,
+                     ConstArrayView<EntryBuild> builds,
+                     ConstArrayView<ConstraintsEntry> entries,
+                     std::uint32_t w,
+                     TVisit visit) {
+    const std::uint32_t j = builds[w].constrainedJoint;
+    for (std::uint32_t i = dependencies.readerOffsets[j]; i < dependencies.readerOffsets[j + 1ul]; ++i) {
+        visit(dependencies.readers[i]);
+    }
+    for (std::uint32_t i = dependencies.writerOffsets[j]; i < dependencies.writerOffsets[j + 1ul]; ++i) {
+        if (writesAimsOwn(dependencies, entries, w, dependencies.writers[i])) {
+            visit(dependencies.writers[i]);
+        }
+    }
+}
+
+}  // namespace
+
+bool orderEntries(const ConstraintsDependencies& dependencies,
+                  ConstArrayView<EntryBuild> builds,
+                  ConstArrayView<ConstraintsEntry> entries,
                   Vector<std::uint32_t>* order,
                   MemoryResource* memRes) {
+    const std::size_t numEntries = builds.size();
     Vector<std::uint32_t> pending{numEntries, 0u, memRes};
-    for (std::size_t e = 0ul; e < edges.size(); e += 2ul) {
-        ++pending[edges[e + 1ul]];
+    for (std::uint32_t w = 0u; w < numEntries; ++w) {
+        forEachReaderOf(dependencies, builds, entries, w, [&pending](std::uint32_t r) { ++pending[r]; });
     }
-    Vector<std::uint8_t> placed{numEntries, std::uint8_t{0u}, memRes};
+    // A min-heap of the ready entries.
+    Vector<std::uint32_t> ready{memRes};
+    const std::greater<std::uint32_t> later{};
+    for (std::uint32_t e = 0u; e < numEntries; ++e) {
+        if (pending[e] == 0u) {
+            ready.push_back(e);
+        }
+    }
     order->clear();
-    while (order->size() < numEntries) {
-        std::uint32_t next = kNoConstraintJoint;
-        for (std::uint32_t e = 0u; e < numEntries; ++e) {
-            if ((placed[e] == 0u) && (pending[e] == 0u)) {
-                next = e;
-                break;
-            }
-        }
-        if (next == kNoConstraintJoint) {
-            return false;
-        }
-        placed[next] = 1u;
+    order->reserve(numEntries);
+    while (!ready.empty()) {
+        std::pop_heap(ready.begin(), ready.end(), later);
+        const std::uint32_t next = ready.back();
+        ready.pop_back();
         order->push_back(next);
-        for (std::size_t e = 0ul; e < edges.size(); e += 2ul) {
-            if (edges[e] == next) {
-                --pending[edges[e + 1ul]];
+        forEachReaderOf(dependencies, builds, entries, next, [&pending, &ready, later](std::uint32_t r) {
+            if (--pending[r] == 0u) {
+                ready.push_back(r);
+                std::push_heap(ready.begin(), ready.end(), later);
             }
-        }
+        });
     }
-    return true;
+    return order->size() == numEntries;
 }
+
+namespace {
 
 // The offsets `offsetSources` asks the module to derive, written over that column's stored cells, which enter
 // neither derivation; the other column stays as stored:
@@ -436,8 +740,9 @@ void deriveOffsets(std::uint32_t e,
 N2IO_IGNORE_USELESS_CAST_PUSH
 
 // The unit's groups over `order`, the entries' evaluation order; `groupOf` each entry's group. `earliest[p]` leads,
-// through places an edge or a slot both write links the entry at place p to, to the earliest place of p's group.
-void formGroups(ConstArrayView<std::uint32_t> edges,
+// through places a dependency or a slot both write links the entry at place p to, to the earliest place of p's group:
+// the groups are the dependencies' and the shared slots' connected entries, whatever order the links are made in.
+void formGroups(const ConstraintsDependencies& dependencies,
                 ConstArrayView<EntryBuild> builds,
                 ConstArrayView<std::uint32_t> order,
                 TablesBuild* tables,
@@ -468,18 +773,20 @@ void formGroups(ConstArrayView<std::uint32_t> edges,
         const std::uint32_t other = firstPlace(placeOfEntry[b]);
         earliest[std::max(one, other)] = std::min(one, other);
     };
-    for (std::size_t e = 0ul; e < edges.size(); e += 2ul) {
-        linkEntries(edges[e], edges[e + 1ul]);
+    const ConstArrayView<ConstraintsEntry> entries{tables->entries};
+    for (std::uint32_t w = 0u; w < numEntries; ++w) {
+        forEachReaderOf(dependencies, builds, entries, w, [&linkEntries, w](std::uint32_t r) { linkEntries(w, r); });
     }
-    for (std::uint32_t a = 0u; a < numEntries; ++a) {
-        for (std::uint32_t b = a + 1u; b < numEntries; ++b) {
-            if (builds[a].constrainedJoint != builds[b].constrainedJoint) {
-                continue;
-            }
-            for (std::size_t c = 0ul; c < kWidestTransformStride; ++c) {
-                if ((tables->entries[a].writes[c] != kInvalidSlot) && (tables->entries[b].writes[c] != kInvalidSlot)) {
-                    linkEntries(a, b);
-                    break;
+    for (std::size_t j = 0ul; j + 1ul < dependencies.writerOffsets.size(); ++j) {
+        for (std::uint32_t i = dependencies.writerOffsets[j]; i < dependencies.writerOffsets[j + 1ul]; ++i) {
+            for (std::uint32_t k = i + 1u; k < dependencies.writerOffsets[j + 1ul]; ++k) {
+                const std::uint32_t a = dependencies.writers[i];
+                const std::uint32_t b = dependencies.writers[k];
+                for (std::size_t c = 0ul; c < kWidestTransformStride; ++c) {
+                    if ((entries[a].writes[c] != kInvalidSlot) && (entries[b].writes[c] != kInvalidSlot)) {
+                        linkEntries(a, b);
+                        break;
+                    }
                 }
             }
         }
@@ -824,156 +1131,64 @@ Result ConstraintsComputeModule::compile(CompileContext* context, ComputeUnit* c
     }
 
     Hierarchy hierarchy{fragment, resident, ports, published, unitId, unit.convention, angleScaleOf(unit.convention), memRes};
-    Vector<std::uint32_t> frameChain{memRes};
-    Vector<std::uint32_t> targetChain{memRes};
-    Vector<EntryBuild> builds{memRes};
-    Vector<std::uint32_t> reads{memRes};
-    Vector<PersistentId> weightControls{memRes};
-    Vector<dna3::OffsetSource> offsetSources{memRes};
+    EntriesWalk walk{&fragment,
+                     &source,
+                     &transformLayout,
+                     &hierarchy,
+                     Vector<std::uint32_t>{memRes},
+                     Vector<std::uint32_t>{memRes}};
+    EntriesBuild built{memRes};
+    // The steps counted ahead of any table growing: past a Lengths field's 32 bits the unit is refused with nothing
+    // built, else the steps are laid at their length.
+    std::uint64_t numSteps = 0u;
+    const Result counted = countSteps(&walk, &numSteps);
+    if (!counted) {
+        return counted;
+    }
+    if (numSteps > std::numeric_limits<std::uint32_t>::max()) {
+        return Status::ModuleRefused;
+    }
     const auto numEntries = static_cast<std::uint32_t>(source.entries.size());
     tables.entries.reserve(numEntries);
     tables.targets.reserve(source.targets.size());
-    for (std::uint32_t s = 0u; s < numEntries; ++s) {
-        const ConstraintEntrySource& authored = source.entries[s];
-        ConstraintsEntry entry{};
-        entry.type = authored.aim ? ConstraintKind::Aim : ConstraintKind::Transform;
-        for (Slot& slot : entry.constrainedTranslation) {
-            slot = kInvalidSlot;
-        }
-        entry.interpolation = authored.interpolation;
-        entry.upMode = authored.upMode;
-        entry.constrained = kNoConstraintJoint;
-        const Result writes = formWrites(transformLayout, authored.attributes, s, &entry);
-        if (!writes) {
-            return writes;
-        }
-        EntryBuild build{};
-        build.source = s;
-        build.constrained = authored.constrained;
-        build.constrainedJoint = hierarchy.index(fragment, authored.constrained);
-        if (build.constrainedJoint == kNoConstraintJoint) {
-            return hierarchy.unknown();
-        }
-        entry.neutral = hierarchy.neutrals[build.constrainedJoint];
-        // The parent frame's chain: the parent up to the root; a root's parent is itself and its frame the root's.
-        const PersistentId parent = hierarchy.parents[build.constrainedJoint];
-        frameChain.clear();
-        const Status framed = (parent == authored.constrained) ? Status::Ok : hierarchy.chainOf(fragment, parent, &frameChain);
-        if (framed != Status::Ok) {
-            return framed;
-        }
-        build.readsFirst = static_cast<std::uint32_t>(reads.size());
-        entry.targetsFirst = static_cast<std::uint32_t>(tables.targets.size());
-        entry.numTargets = authored.numTargets;
-        for (std::uint32_t i = 0u; i < authored.numTargets; ++i) {
-            const ConstraintTargetSource& authoredTarget = source.targets[authored.targetsFirst + i];
-            ConstraintsTarget target{};
-            target.weight = authoredTarget.weight;
-            target.weightControl = kInvalidSlot;
-            target.offset = authored.aim ? identityTransform() : transformOf(authoredTarget.offset);
-            const Status pathed = appendPath(fragment,
-                                             &hierarchy,
-                                             authoredTarget.joint,
-                                             frameChain,
-                                             &targetChain,
-                                             &tables,
-                                             &target.pathFirst,
-                                             &target.numPathSteps);
-            if (pathed != Status::Ok) {
-                return pathed;
-            }
-            for (std::uint32_t k = 0u; k < target.numPathSteps; ++k) {
-                reads.push_back(tables.steps[target.pathFirst + k].joint);
-            }
-            tables.targets.push_back(target);
-            weightControls.push_back(authoredTarget.weightControl);
-        }
-        entry.offset = transformOf(authored.offset);
-        entry.upPathFirst = 0u;
-        entry.numUpPathSteps = 0u;
-        if (authored.aim) {
-            const tdm::fvec3 aim = authored.aimVector / tdm::length(authored.aimVector);
-            tdm::fvec3 up = authored.upVector - aim * tdm::dot(authored.upVector, aim);
-            up = up / tdm::length(up);
-            store(aim, &entry.aimBasis[0]);
-            store(up, &entry.aimBasis[1]);
-            store(tdm::cross(aim, up), &entry.aimBasis[2]);
-            store(authored.worldUpVector, &entry.worldUp);
-            if ((authored.upMode == dna3::WorldUpMode::Object) || (authored.upMode == dna3::WorldUpMode::ObjectRotation)) {
-                const Status pathed = appendPath(fragment,
-                                                 &hierarchy,
-                                                 authored.upObject,
-                                                 frameChain,
-                                                 &targetChain,
-                                                 &tables,
-                                                 &entry.upPathFirst,
-                                                 &entry.numUpPathSteps);
-                if (pathed != Status::Ok) {
-                    return pathed;
-                }
-                for (std::uint32_t k = 0u; k < entry.numUpPathSteps; ++k) {
-                    reads.push_back(tables.steps[entry.upPathFirst + k].joint);
-                }
-            }
-            // The aim's translation is its own joint's, read as such and never a path.
-            store(tdm::fvec3{}, &entry.offset.translation);
-        }
-        build.numReads = static_cast<std::uint32_t>(reads.size()) - build.readsFirst;
-        builds.push_back(build);
-        offsetSources.push_back(authored.offsetSource);
-        tables.entries.push_back(entry);
+    tables.steps.reserve(static_cast<std::size_t>(numSteps));
+    built.builds.reserve(numEntries);
+    built.weightControls.reserve(source.targets.size());
+    built.offsetSources.reserve(numEntries);
+    const Result formed = formEntries(&walk, &tables, &built);
+    if (!formed) {
+        return formed;
     }
-
-    // Write-before-read edges (writer, reader): a reader's path through the writer's joint, or an aim's own
-    // translation written by another entry; a writer on its own path is an edge onto itself, a cycle of one.
-    Vector<std::uint32_t> edges{memRes};
-    for (std::uint32_t w = 0u; w < numEntries; ++w) {
-        const EntryBuild& writer = builds[w];
-        const ConstraintsEntry& written = tables.entries[w];
-        for (std::uint32_t r = 0u; r < numEntries; ++r) {
-            const EntryBuild& reader = builds[r];
-            bool depends = false;
-            for (std::uint32_t k = 0u; !depends && (k < reader.numReads); ++k) {
-                depends = (reads[reader.readsFirst + k] == writer.constrainedJoint);
-            }
-            if (!depends && (r != w) && (tables.entries[r].type == ConstraintKind::Aim) &&
-                (reader.constrainedJoint == writer.constrainedJoint) && written.writesTranslation) {
-                depends = true;
-            }
-            if (depends) {
-                edges.push_back(w);
-                edges.push_back(r);
-            }
-        }
-    }
-
-    // The unit's joints: the hierarchy joints a path reads, in first-use order; the steps numbered onto them and
-    // the constrained joints a path reads marked for the kernel to build behind their writes.
-    for (ConstraintsPathStep& step : tables.steps) {
-        std::uint32_t& index = hierarchy.unitIndex[step.joint];
-        if (index == kNoConstraintJoint) {
-            index = static_cast<std::uint32_t>(tables.joints.size());
-            ConstraintsJoint joint{};
-            joint.first = kInvalidSlot;
-            joint.neutral = hierarchy.neutrals[step.joint];
-            tables.joints.push_back(joint);
-        }
-        step.joint = index;
-    }
-    for (std::uint32_t e = 0u; e < numEntries; ++e) {
-        tables.entries[e].constrained = hierarchy.unitIndex[builds[e].constrainedJoint];
-    }
-    Vector<std::uint32_t> order{memRes};
-    if (!orderEntries(ConstArrayView<std::uint32_t>{edges}, numEntries, &order, memRes)) {
-        return Status::PortCycle;
-    }
+    const ConstArrayView<EntryBuild> builds{built.builds};
     Vector<std::uint32_t> groupOf{numEntries, 0u, memRes};
-    formGroups(ConstArrayView<std::uint32_t>{edges},
-               ConstArrayView<EntryBuild>{builds},
-               ConstArrayView<std::uint32_t>{order},
-               &tables,
-               &groupOf,
-               memRes);
+    // The dependencies and the order end with the groups, ahead of the block.
+    {
+        // Write-before-read by hierarchy joint, read before the steps are numbered onto the unit's joints.
+        const ConstraintsDependencies dependencies =
+            dependenciesOf(builds, ConstArrayView<ConstraintsPathStep>{tables.steps}, hierarchy.ids.size(), memRes);
+
+        // The unit's joints: the hierarchy joints a path reads, in first-use order; the steps numbered onto them and
+        // the constrained joints a path reads marked for the kernel to build behind their writes.
+        for (ConstraintsPathStep& step : tables.steps) {
+            std::uint32_t& index = hierarchy.unitIndex[step.joint];
+            if (index == kNoConstraintJoint) {
+                index = static_cast<std::uint32_t>(tables.joints.size());
+                ConstraintsJoint joint{};
+                joint.first = kInvalidSlot;
+                joint.neutral = hierarchy.neutrals[step.joint];
+                tables.joints.push_back(joint);
+            }
+            step.joint = index;
+        }
+        for (std::uint32_t e = 0u; e < numEntries; ++e) {
+            tables.entries[e].constrained = hierarchy.unitIndex[builds[e].constrainedJoint];
+        }
+        Vector<std::uint32_t> order{memRes};
+        if (!orderEntries(dependencies, builds, ConstArrayView<ConstraintsEntry>{tables.entries}, &order, memRes)) {
+            return Status::PortCycle;
+        }
+        formGroups(dependencies, builds, ConstArrayView<std::uint32_t>{order}, &tables, &groupOf, memRes);
+    }
     // The offsets and the slots below are written through the views, the block holding every table from here.
     const Result laid = layTables(fragment, kept, tables, &unit);
     tables.release();
@@ -983,7 +1198,7 @@ Result ConstraintsComputeModule::compile(CompileContext* context, ComputeUnit* c
     }
     AlignedVector<float> scratch{memRes};
     for (std::uint32_t e = 0u; e < numEntries; ++e) {
-        deriveOffsets(e, groupOf[e], offsetSources[e], &unit, &scratch, memRes);
+        deriveOffsets(e, groupOf[e], built.offsetSources[e], &unit, &scratch, memRes);
     }
     // The Prepare chunk and a chunk per group, each at every LOD the unit's chunk states, its entries being active at
     // each of them. A group's chunk declares its reads (its joints' whole spans, its aims' own translations, its weight
@@ -997,8 +1212,8 @@ Result ConstraintsComputeModule::compile(CompileContext* context, ComputeUnit* c
     }
     ObjectPorts objectPorts{ports,
                             &transformLayout,
-                            ConstArrayView<EntryBuild>{builds},
-                            ConstArrayView<PersistentId>{weightControls},
+                            builds,
+                            ConstArrayView<PersistentId>{built.weightControls},
                             ConstArrayView<PersistentId>{hierarchyIdOfUnitJoint},
                             &unit,
                             Vector<PersistentId>{memRes},

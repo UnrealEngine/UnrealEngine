@@ -49,6 +49,10 @@ Result resolve(const ObjectSlots* objectSlots,
     if (spaceIndex(addressSpace) >= kNumAddressSpaces) {
         return Status::UnknownObject;
     }
+    if ((addressSpace == AddressSpace::Transform) && (objects.size() != 0ul)) {
+        *unresolved = objects[0];
+        return Status::UnknownObject;
+    }
     slots->reserve(objects.size());
     const SlotPage* page = nullptr;
     for (const auto object : objects) {
@@ -252,8 +256,7 @@ Slot Ports::slotOf(AddressSpace addressSpace, PersistentId object) const {
     if (pImpl->objectSlots() == nullptr) {
         return kInvalidSlot;
     }
-    return (addressSpace == AddressSpace::Transform) ? pImpl->objectSlots()->jointBase(object)
-                                                     : pImpl->objectSlots()->slotOf(addressSpace, object);
+    return pImpl->objectSlots()->slotOf(addressSpace, object);
 }
 
 Slot Ports::slotBaseOf(AddressSpace addressSpace, ObjectType kind, n2io::UnitId unitId) const {

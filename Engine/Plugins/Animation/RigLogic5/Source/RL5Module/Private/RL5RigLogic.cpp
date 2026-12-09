@@ -13,6 +13,7 @@
 #include "RL5RigInstance.h"
 #include "RL5Settings.h"
 #include "UObject/Class.h"
+#include "UObject/UObjectGlobals.h"
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
@@ -233,8 +234,13 @@ FDNA3CookedImage FRL5RigLogic::DumpCompiledUnits(TConstArrayView<uint8> Image, c
 	{
 		Extensions.Add(rl5::CompiledUnits::create(Fragment, MemRes));
 	}
+	// The gates ahead of the cook ran with no extension attached: a compiled unit the image brought is bounded here
+	// alone, ahead of the create, the dump and the save's padding scan, which follow its offsets. The bytes are the load's
+	// above, so its Header and IndexTable gates stand for them.
+	const dna3::Result Gated = DNA->validate(dna3::ValidationTier::UnitLayout);
 	rl5::Result Result;
 	const TCHAR* Step = TEXT("the create");
+	if (Gated)
 	{
 		const pma::ScopedPtr<rl5::RigLogic> Rig{rl5::RigLogic::create(*DNA, *Modules, &LibraryConfiguration, MemRes)};
 		if (!Rig)
@@ -268,7 +274,12 @@ FDNA3CookedImage FRL5RigLogic::DumpCompiledUnits(TConstArrayView<uint8> Image, c
 			}
 		}
 	}
-	if (Result.status != rl5::Status::Ok)
+	if (!Gated)
+	{
+		Cooked.Status = EDNA3CookStatus::ImageRefused;
+		Cooked.Message = FString::Printf(TEXT("it fails the unit layout gate under the compiled units' declarations: %hs"), dna3::statusName(Gated.status));
+	}
+	else if (Result.status != rl5::Status::Ok)
 	{
 		Cooked.Status = EDNA3CookStatus::Refused;
 		Cooked.Message = FString::Printf(TEXT("%s refused: %s"), Step, *UE::RL5Module::Private::DescribeResult(Result));

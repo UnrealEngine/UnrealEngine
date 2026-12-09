@@ -366,6 +366,41 @@ class SchemaFingerprint;
 template<class TVisitor>
 struct SchemaUnitDispatcher;
 
+// Which facts of the walk a SchemaFingerprint writes. Declaration: the whole
+// stream it writes. UnitLayout: a fact is in where a build that differs in it
+// reads a unit's stored bytes at another place or to another meaning, and
+// out where it changes only what validation, a remove or a remap does.
+//   in   the unit's type, version, declared bits, size and alignment; the
+//        object type a table assigns; each field's name, leaf type,
+//        encoding, offset, size, leaf size, leaf alignment, semantic (one
+//        stored id read as the entry's own identity, a reference or a
+//        plain value), disposition and anchor names (an array read per
+//        entry, as one group's or as a pool; a matrix's cells by rows or
+//        transposed); an enum's byte width and every enumerator's name and
+//        value; the array and target frames. A field's, an anchor's and an
+//        enumerator's name is identity, not a label: two columns alike in
+//        shape exchanged, or two enumerators' names exchanged over their
+//        values, read the same bytes to another meaning and differ from two
+//        renames in nothing else, so a rename of any of them changes the
+//        value, as the declaration rule demands a step for it.
+//   out  the unit, table and enum names; the file version a unit enters
+//        at; the dependency edges; a field's reference tags, target object
+//        type, required, ownership scope, binding, display name, name
+//        uniqueness and descriptions; and, as under Declaration, the
+//        unit's schema status: it says how a kept declaration is read,
+//        never what it lays out, so the declaration a step keeps states
+//        its reading tag and keeps both of its values.
+// Units still sum, so one (type, version) declaration's value is a sink fed
+// that unit alone, and a sink fed several units in turn holds the sum of
+// their values.
+// HELD IN BYTES THAT MUST STAY READABLE: from the first package that holds
+// a UnitLayout value, what UnitLayout writes and its hash do not move
+// unless the holder's own layout number steps.
+enum class FingerprintScope : std::uint8_t {
+    Declaration,
+    UnitLayout,
+};
+
 template<class TUnit>
 inline UnitMetadata unitMetadataOf() {
     UnitMetadata metadata;
@@ -377,6 +412,9 @@ inline UnitMetadata unitMetadataOf() {
     metadata.alignment = static_cast<std::uint32_t>(alignof(TUnit));
     metadata.flags = (std::is_same<typename TUnit::Distribution, Partitioned>::value ? flags::Partitioned : flags::None) |
                      (TUnit::kRequired ? flags::Required : flags::None) | (TUnit::kDerived ? flags::Derived : flags::None);
+    metadata.schemaStatus = std::is_same<typename TUnit::Reading, Readable>::value       ? SchemaStatus::Readable
+                            : std::is_same<typename TUnit::Reading, NeedsConvert>::value ? SchemaStatus::NeedsConvert
+                                                                                         : SchemaStatus::Unstated;
     return metadata;
 }
 

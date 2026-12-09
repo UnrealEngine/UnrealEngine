@@ -6,6 +6,7 @@
 #include "Engine/DeveloperSettings.h"
 #include "UObject/PerPlatformProperties.h"
 
+#include "DNA3Asset.h"
 #include "RL5Configuration.h"
 
 #include "RL5Settings.generated.h"
@@ -149,6 +150,22 @@ public:
 	float ResidencyRetryDelay = 5.0f;
 
 	/**
+	 * Which LODs of a streamed rig are resident, by platform, of every DNA3 asset whose Override Residency is off: On
+	 * Demand, the LOD in use and every coarser one; Eager, every LOD. A cook writes its target's value into each such
+	 * asset. Overridden for every asset by the console variable a.RigLogic5.ResidencyPolicy.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Residency")
+	FPerPlatformDNA3ResidencyPolicy ResidencyPolicy;
+
+	/**
+	 * Under On Demand, by platform, whether finer LODs no character uses are evicted (When Unused) or stay (Never), of
+	 * every DNA3 asset whose Override Residency is off; a platform whose Residency Policy is Eager ignores it. Overridden
+	 * for every asset by the console variable a.RigLogic5.EvictionPolicy.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Residency")
+	FPerPlatformDNA3EvictionPolicy EvictionPolicy;
+
+	/**
 	 * Whether an editor hands out a DNA3 asset's image streamed, as a game does. Overridden by the console variable
 	 * a.RigLogic5.StreamInEditor.
 	 */
@@ -162,6 +179,20 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Rig")
 	FPerPlatformRL5InstructionSet InstructionSet;
+
+	/**
+	 * The minimum rig LOD a platform evaluates, of every DNA3 asset whose Override LOD Limit is off: LOD 0, the default, is
+	 * the finest. A cook writes its target's value into each such asset.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "LODs", meta = (DisplayName = "Minimum LOD"))
+	FPerPlatformInt MinLOD = FPerPlatformInt(FDNA3AssetSettings().MinLOD);
+
+	/**
+	 * The maximum rig LOD a platform evaluates, of every DNA3 asset whose Override LOD Limit is off: 255, the default, is
+	 * every rig's last LOD. A cook writes its target's value into each such asset, and refuses one coarser than Maximum.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "LODs", meta = (DisplayName = "Maximum LOD"))
+	FPerPlatformInt MaxLOD = FPerPlatformInt(FDNA3AssetSettings().MaxLOD);
 
 	/**
 	 * The kernels' floating point model, by platform: Precise, a fixed order without contraction; Fast, a * b + c

@@ -25,9 +25,9 @@ namespace rl5 {
 
 namespace impl {
 
-// The build toggles the units a rig under `config` dumps need: half floats where its active storage type is HalfFloat, and
-// no rotation order (a restore under an order the build lacks is refused by its module's own kernel check).
-std::uint32_t compiledBuildNeeds(const Configuration& config);
+// The flags the units a rig of the active features `features` dumps need: HalfFloats where its active storage type is
+// HalfFloat.
+format::CompiledMetadataFlags compiledBuildNeeds(const ActiveFeatures& features);
 
 // Whether the writers below may write `image`: a Mutable backing alone. A null `image` may not. A compiled unit the
 // image held before the writers' first call is trusted only as far as its manifest entry: one a Mutable load brought
@@ -79,7 +79,7 @@ bool assignCompiledArray(n2io::ResidentImage* image, n2io::UnitId id, ConstArray
     return true;
 }
 
-// Writes the compiled-metadata unit of the Mutable `image`: this build's toggles, the properties of `config` and the
+// Writes the compiled-metadata unit of the Mutable `image`: the flags its units need, the properties of `config` and the
 // four lists, replacing the one held. False where a writer above refuses.
 inline bool writeCompiledMetadata(n2io::ResidentImage* image,
                                   const Configuration& config,
@@ -98,11 +98,10 @@ inline bool writeCompiledMetadata(n2io::ResidentImage* image,
     if (unit == nullptr) {
         return false;
     }
-    unit->buildToggles = compiledBuildNeeds(config);
+    unit->flags = compiledBuildNeeds(getActiveFeatures(config.cpu));
     unit->translationPruningThreshold = config.translationPruningThreshold;
     unit->rotationPruningThreshold = config.rotationPruningThreshold;
     unit->scalePruningThreshold = config.scalePruningThreshold;
-    unit->floatingPointType = getActiveFeatures(config.cpu).floatingPointType;
     unit->rotationType = config.rotationType;
     std::memset(unit->padding, 0, sizeof(unit->padding));
     unit->guiMapping = config.guiMapping;

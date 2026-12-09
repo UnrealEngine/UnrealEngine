@@ -77,6 +77,26 @@ inline std::uint64_t captureUnitGeneration(const UnitGeneration* unitGenCell) {
     return unitGenCell != nullptr ? unitGenCell->generation : 0u;
 }
 
+// Whether the bytes [from, to) lie outside every edit of `cell` newer than
+// the generation `captured`. Every advance leaves an entry stamped with the
+// new generation (a push, a same-scope widening, a merge keeping the
+// younger stamp, a fold), so an advanced cell always holds an entry newer
+// than the capture; finding none would mean the frontier lost an edit, and
+// the answer is no rather than a range it does not have.
+inline bool outsideAdvances(const UnitGeneration& cell, std::uint64_t captured, AbsOffType from, AbsOffType to) {
+    AbsOffType missedFrom = std::numeric_limits<AbsOffType>::max();
+    AbsOffType missedTo = 0u;
+    bool missed = false;
+    for (std::uint32_t i = 0u; i < cell.numAdvances; ++i) {
+        if (cell.frontier[i].generation > captured) {
+            missed = true;
+            missedFrom = std::min(missedFrom, cell.frontier[i].from);
+            missedTo = std::max(missedTo, cell.frontier[i].to);
+        }
+    }
+    return missed && (to <= missedFrom || from >= missedTo);
+}
+
 // What a CacheGate decided at its first capture: that it did (Checked),
 // and for the image lifetime (Immutable).
 enum class CacheFlag : std::uint8_t {
@@ -373,16 +393,11 @@ private:
         return true;
     }
 
-    // Whether the bound bytes lie outside every edit of the unit newer than
-    // the captured generation. Every advance leaves an entry stamped with
-    // the new generation (a push, a same-scope widening, a merge keeping the
-    // younger stamp, a fold), so an advanced cell always holds an entry newer
-    // than the captured generation; finding none would mean the frontier
-    // lost an edit, and the gate REFUSES rather than trusting a range it
-    // does not have. Out of line so `valid` stays within the inliner's
-    // budget inside every keyed lookup; static over the gate's state by
-    // value because an out-of-line call on `this` holds the gate, and the
-    // handle around it, in memory across every access of the caller.
+    // The bound bytes, the slot map's header with them, checked against
+    // the frontier. Out of line so `valid` stays within the inliner's budget
+    // inside every keyed lookup; static over the gate's state by value
+    // because an out-of-line call on `this` holds the gate, and the handle
+    // around it, in memory across every access of the caller.
     N2IO_NO_INLINE static bool outsideAdvance(AbsOffType offset,
                                               SizeType extent,
                                               AbsOffType slotMapOffset,
@@ -395,17 +410,7 @@ private:
             from = std::min(from, slotMapOffset);
             to = std::max(to, slotMapOffset + slotMapExtent);
         }
-        AbsOffType missedFrom = std::numeric_limits<AbsOffType>::max();
-        AbsOffType missedTo = 0u;
-        bool missed = false;
-        for (std::uint32_t i = 0u; i < unitGenCell_.numAdvances; ++i) {
-            if (unitGenCell_.frontier[i].generation > unitGen_) {
-                missed = true;
-                missedFrom = std::min(missedFrom, unitGenCell_.frontier[i].from);
-                missedTo = std::max(missedTo, unitGenCell_.frontier[i].to);
-            }
-        }
-        return missed && (to <= missedFrom || from >= missedTo);
+        return impl::outsideAdvances(unitGenCell_, unitGen_, from, to);
     }
 
     std::uint64_t generation{0u};

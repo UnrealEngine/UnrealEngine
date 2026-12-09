@@ -24,7 +24,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <type_traits>
 
 namespace rl5 {
@@ -266,8 +265,10 @@ bool entriesOf(std::uint32_t value, GUIToRawComputeUnit::GUIEntries* entries) {
 }
 
 // The chunks of `target` over the LODs `firsts` and `lengths` state, one entry a chunk: each past the one before and
-// none outside `lods`, the span the unit's chunk states, each reading every input slot and writing the slots of its
-// outputSlots row that name one. False where a chunk covers no LOD or writes nothing, or a declaration is refused.
+// none outside `lods`, the span the unit's chunk states, each reading every input slot and writing its outputSlots row
+// whole, the table's output o at the row's o-th write, where the local Jacobian adds o's entries. A compile stores every
+// output at every chunk: an output of no slot, which the ports refuse, is damage. False where a chunk covers no LOD or
+// writes nothing, or a declaration is refused.
 Result declareRestoredChunks(Ports* ports,
                              const GUIToRawComputeUnit& target,
                              LODRange lods,
@@ -276,26 +277,20 @@ Result declareRestoredChunks(Ports* ports,
     const Result refused{Status::ModuleRefused, dna3::units::guiToRawMapping};
     const std::size_t numOutputs = target.table.getNumOutputs();
     const ConstArrayView<Slot> inputs{target.inputSlots.data(), target.inputSlots.size()};
-    Vector<Slot> writes{target.memRes};
     std::uint64_t lodEnd = lods.first;
     for (std::uint32_t chunk = 0u; chunk < firsts.size(); ++chunk) {
         const std::uint64_t end = std::uint64_t{firsts[chunk]} + lengths[chunk];
-        if ((lengths[chunk] == 0u) || (firsts[chunk] < lodEnd) || (end > lods.end)) {
+        if ((numOutputs == 0u) || (lengths[chunk] == 0u) || (firsts[chunk] < lodEnd) || (end > lods.end)) {
             return refused;
         }
         lodEnd = end;
-        writes.clear();
-        const Slot* row = target.outputSlots.data() + std::size_t{chunk} * numOutputs;
-        std::copy_if(row, row + numOutputs, std::back_inserter(writes), [](Slot slot) { return slot != kInvalidSlot; });
-        if (writes.empty()) {
-            return refused;
-        }
-        const Result declared = impl::declareChunk(ports,
-                                                   chunk,
-                                                   LODRange{firsts[chunk], static_cast<std::uint32_t>(end)},
-                                                   AddressSpace::Control,
-                                                   inputs,
-                                                   ConstArrayView<Slot>{writes.data(), writes.size()});
+        const Result declared =
+            impl::declareChunk(ports,
+                               chunk,
+                               LODRange{firsts[chunk], static_cast<std::uint32_t>(end)},
+                               AddressSpace::Control,
+                               inputs,
+                               ConstArrayView<Slot>{target.outputSlots.data() + std::size_t{chunk} * numOutputs, numOutputs});
         if (!declared) {
             return declared;
         }

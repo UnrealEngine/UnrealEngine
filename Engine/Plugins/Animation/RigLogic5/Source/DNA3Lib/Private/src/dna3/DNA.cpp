@@ -682,7 +682,7 @@ Result DNA::load(DNA* source) {
         }
     }
 
-    n2io::SizeType newer = 0u;
+    Result loaded{Status::Ok, pairs.size()};
     for (std::size_t i = 0u; i < pairs.size(); ++i) {
         const auto taken = pairs[i].receiver->pImpl->take(*pairs[i].giver->pImpl, pairs[i].checkpoint);
         if (!taken.supported()) {
@@ -691,9 +691,7 @@ Result DNA::load(DNA* source) {
             }
             return taken;
         }
-        if (taken.status == Status::NewerFileVersion && taken.data > newer) {
-            newer = taken.data;
-        }
+        loaded = foldLoadVerdict(loaded, taken);
     }
 
     // `pairs` lists the givers in `members`' order.
@@ -708,7 +706,7 @@ Result DNA::load(DNA* source) {
         }
     }
     members.resize(kept);
-    return newer != 0u ? Result{Status::NewerFileVersion, newer} : Result{Status::Ok, pairs.size()};
+    return loaded;
 }
 
 Result DNA::load(const char* manifest,

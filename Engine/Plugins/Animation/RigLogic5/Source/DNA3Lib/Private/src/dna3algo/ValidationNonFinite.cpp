@@ -53,6 +53,7 @@ N2IO_IGNORE_STDLIB_WARNINGS_PUSH
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 N2IO_IGNORE_STDLIB_WARNINGS_POP
 
 namespace dna3algo {
@@ -61,14 +62,24 @@ namespace validation {
 
 namespace {
 
-void reportNonFinite(Reporter& reporter,
-                     std::uint32_t chunk,
-                     const char* field,
-                     PersistentId object,
-                     LengthType index,
-                     LengthType subIndex,
-                     float value) {
-    Issue issue = makeIssue(IssueCode::NonFiniteValue, chunk, field);
+// Every finite magnitude lies below it: a scan bounded by it tests
+// std::isfinite to the bit.
+constexpr float kFiniteBound = std::numeric_limits<float>::infinity();
+
+// A value at or past its scan's bound: NonFiniteValue's when non-finite,
+// else ValueBeyondHalfFloat's.
+void reportOffender(Reporter& reporter,
+                    std::uint32_t chunk,
+                    const char* field,
+                    PersistentId object,
+                    LengthType index,
+                    LengthType subIndex,
+                    float value) {
+    const bool finite = std::isfinite(value);
+    Issue issue = makeIssue(finite ? IssueCode::ValueBeyondHalfFloat : IssueCode::NonFiniteValue, chunk, field);
+    if (finite) {
+        issue.severity = Severity::Warning;
+    }
     issue.object = object;
     issue.index = index;
     issue.subIndex = subIndex;
@@ -76,21 +87,39 @@ void reportNonFinite(Reporter& reporter,
     reporter.report(issue);
 }
 
-// First offender per column per entry; returns true when one was reported.
-bool scanFloats(Reporter& reporter,
+// `bound`: the magnitude a value stays below. A value below it is skipped;
+// report(i) is called for each value the search stops at. A non-finite one
+// ends the scan; after a finite one the bound becomes kFiniteBound, so only a
+// non-finite value is still looked for. The search holds nothing but the
+// index: one compare a value. `values` by reference: a copy of the view
+// costs its caller's every call (measured, callgrind of validate).
+template<class TReport>
+void scanBoundedFloats(const n2io::Buffer<const float>& values, float bound, TReport&& report) {
+    const auto length = values.length();
+    for (LengthType i = 0; i < length; ++i) {
+        while (i < length && std::fabs(values[i]) < bound) {
+            ++i;
+        }
+        if (i == length) {
+            return;
+        }
+        report(i);
+        if (!std::isfinite(values[i])) {
+            return;
+        }
+        bound = kFiniteBound;
+    }
+}
+
+// scanBoundedFloats, `subIndex` = the value's position.
+void scanFloats(Reporter& reporter,
                 n2io::Buffer<const float> values,
                 std::uint32_t chunk,
                 const char* field,
                 PersistentId object,
-                LengthType index) {
-    const auto length = values.length();
-    for (LengthType i = 0; i < length; ++i) {
-        if (!std::isfinite(values[i])) {
-            reportNonFinite(reporter, chunk, field, object, index, i, values[i]);
-            return true;
-        }
-    }
-    return false;
+                LengthType index,
+                float bound) {
+    scanBoundedFloats(values, bound, [&](LengthType i) { reportOffender(reporter, chunk, field, object, index, i, values[i]); });
 }
 
 // Record pool of one entry (`subIndex` = record); first offender per pool.
@@ -106,7 +135,7 @@ bool scanRecords(Reporter& reporter,
         const auto value = records[i];
         for (tdm::dim_t c = 0; c < TVec::dimensions(); ++c) {
             if (!std::isfinite(value[c])) {
-                reportNonFinite(reporter, chunk, field, object, index, i, value[c]);
+                reportOffender(reporter, chunk, field, object, index, i, value[c]);
                 return true;
             }
         }
@@ -156,7 +185,7 @@ void scanVecColumn(const Context& ctx,
         const auto value = column[i];
         for (tdm::dim_t c = 0; c < TVec::dimensions(); ++c) {
             if (!std::isfinite(value[c])) {
-                reportNonFinite(reporter, chunk, field, idAt(ids, i), i, c, value[c]);
+                reportOffender(reporter, chunk, field, idAt(ids, i), i, c, value[c]);
                 break;
             }
         }
@@ -172,7 +201,7 @@ void scanScalarColumn(const Context& ctx,
                       n2io::Buffer<const PersistentId> ids) {
     forEachAdmittedEntry(ctx, reporter, keyed, ids, column.length(), [&](LengthType i) {
         if (!std::isfinite(column[i])) {
-            reportNonFinite(reporter, chunk, field, idAt(ids, i), i, 0u, column[i]);
+            reportOffender(reporter, chunk, field, idAt(ids, i), i, 0u, column[i]);
         }
     });
 }
@@ -195,7 +224,7 @@ void scanRotationColumn(const Context& ctx,
                 continue;
             }
             if (!std::isfinite(value[c])) {
-                reportNonFinite(reporter, chunk, field, idAt(ids, i), i, c, value[c]);
+                reportOffender(reporter, chunk, field, idAt(ids, i), i, c, value[c]);
                 break;
             }
         }
@@ -209,7 +238,7 @@ void scanRowColumn(const Context& ctx,
                    const char* field,
                    n2io::Buffer<const PersistentId> ids) {
     forEachAdmittedSlot(ctx, reporter, ids, rows.length(), [&](LengthType r) {
-        scanFloats(reporter, rows[r], chunk, field, idAt(ids, r), r);
+        scanFloats(reporter, rows[r], chunk, field, idAt(ids, r), r, kFiniteBound);
     });
 }
 
@@ -235,7 +264,7 @@ bool scanOffset(Reporter& reporter,
                             offset.scale[2]};
     for (LengthType c = 0; c < 10u; ++c) {
         if (!std::isfinite(values[c])) {
-            reportNonFinite(reporter, chunk, field, object, index, flat ? c : position, values[c]);
+            reportOffender(reporter, chunk, field, object, index, flat ? c : position, values[c]);
             return true;
         }
     }
@@ -264,25 +293,23 @@ void scanMapping(Reporter& reporter,
     const char* const fields[] = {"fromValue", "toValue", "slope", "cut"};
     for (std::size_t k = 0; k < 4u; ++k) {
         if (!std::isfinite(values[k])) {
-            reportNonFinite(reporter, chunk, fields[k], object, index, subIndex, values[k]);
+            reportOffender(reporter, chunk, fields[k], object, index, subIndex, values[k]);
         }
     }
 }
 
+// scanBoundedFloats, `subIndex` = the layer.
 void scanLayerColumn(Reporter& reporter,
                      n2io::Buffer<const float> column,
                      std::uint32_t chunk,
                      const char* field,
                      PersistentId network,
                      LengthType slot,
-                     LengthType layer) {
-    const auto length = column.length();
-    for (LengthType i = 0; i < length; ++i) {
-        if (!std::isfinite(column[i])) {
-            reportNonFinite(reporter, chunk, field, network, slot, layer, column[i]);
-            return;
-        }
-    }
+                     LengthType layer,
+                     float bound) {
+    scanBoundedFloats(column, bound, [&](LengthType i) {
+        reportOffender(reporter, chunk, field, network, slot, layer, column[i]);
+    });
 }
 
 void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& frame) {
@@ -309,7 +336,7 @@ void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& fr
             const auto blocks = f.deltaBlocks(chunk).blocks();
             const auto length = blocks.length();
             for (LengthType b = 0; b < length && reporter.keepWalking(); ++b) {
-                scanFloats(reporter, blocks[b].deltas(), chunk, "deltas", PersistentId{}, b);
+                scanFloats(reporter, blocks[b].deltas(), chunk, "deltas", PersistentId{}, b, kHalfFloatInfinityFrom);
             }
         }
         if (admitted(dna3::units::rbfSolverIdTable, chunk)) {
@@ -317,7 +344,7 @@ void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& fr
             const auto ids = solvers.ids();
             const auto deltas = solvers.deltas();
             forEachAdmittedSlot(ctx, reporter, ids, deltas.length(), [&](LengthType s) {
-                scanFloats(reporter, deltas[s], chunk, "deltas", idAt(ids, s), s);
+                scanFloats(reporter, deltas[s], chunk, "deltas", idAt(ids, s), s, kFiniteBound);
             });
         }
         if (admitted(dna3::units::twistIdTable, chunk)) {
@@ -331,13 +358,13 @@ void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& fr
                 for (LengthType i = 0; i < numRows; ++i) {
                     const auto value = row[i];
                     if (!std::isfinite(value.positive) || !std::isfinite(value.negative)) {
-                        reportNonFinite(reporter,
-                                        chunk,
-                                        "blendWeights",
-                                        idAt(ids, t),
-                                        t,
-                                        i,
-                                        std::isfinite(value.positive) ? value.negative : value.positive);
+                        reportOffender(reporter,
+                                       chunk,
+                                       "blendWeights",
+                                       idAt(ids, t),
+                                       t,
+                                       i,
+                                       std::isfinite(value.positive) ? value.negative : value.positive);
                         break;
                     }
                 }
@@ -348,7 +375,7 @@ void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& fr
             const auto ids = swings.ids();
             const auto weights = swings.blendWeights();
             forEachAdmittedSlot(ctx, reporter, ids, weights.length(), [&](LengthType s) {
-                scanFloats(reporter, weights[s], chunk, "blendWeights", idAt(ids, s), s);
+                scanFloats(reporter, weights[s], chunk, "blendWeights", idAt(ids, s), s, kFiniteBound);
             });
         }
         if (admitted(dna3::units::transformConstraintIdTable, chunk)) {
@@ -465,9 +492,9 @@ void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& fr
                 const auto numLayers = layers.length();
                 for (LengthType l = 0; l < numLayers && reporter.keepWalking(); ++l) {
                     const auto layer = layers[l];
-                    scanLayerColumn(reporter, layer.activationParams(), chunk, "activationParams", op, s, l);
-                    scanLayerColumn(reporter, layer.biases(), chunk, "biases", op, s, l);
-                    scanLayerColumn(reporter, layer.weights(), chunk, "weights", op, s, l);
+                    scanLayerColumn(reporter, layer.activationParams(), chunk, "activationParams", op, s, l, kFiniteBound);
+                    scanLayerColumn(reporter, layer.biases(), chunk, "biases", op, s, l, kHalfFloatInfinityFrom);
+                    scanLayerColumn(reporter, layer.weights(), chunk, "weights", op, s, l, kHalfFloatInfinityFrom);
                 }
             }
         }
@@ -476,7 +503,7 @@ void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& fr
             const auto length = sums.length();
             for (LengthType s = 0; s < length && reporter.keepWalking(); ++s) {
                 if (objectAdmitted(ctx, sums[s].mlOperationId())) {
-                    scanFloats(reporter, sums[s].weights(), chunk, "weights", sums[s].mlOperationId(), s);
+                    scanFloats(reporter, sums[s].weights(), chunk, "weights", sums[s].mlOperationId(), s, kFiniteBound);
                 }
             }
         }
@@ -485,7 +512,13 @@ void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& fr
             const auto length = scatters.length();
             for (LengthType s = 0; s < length && reporter.keepWalking(); ++s) {
                 if (objectAdmitted(ctx, scatters[s].mlOperationId())) {
-                    scanFloats(reporter, scatters[s].defaultValues(), chunk, "defaultValues", scatters[s].mlOperationId(), s);
+                    scanFloats(reporter,
+                               scatters[s].defaultValues(),
+                               chunk,
+                               "defaultValues",
+                               scatters[s].mlOperationId(),
+                               s,
+                               kFiniteBound);
                 }
             }
         }
@@ -498,7 +531,7 @@ void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& fr
             const auto length = masks.length();
             for (LengthType m = 0; m < length && reporter.keepWalking(); ++m) {
                 if (objectAdmitted(ctx, masks[m].splitMapId())) {
-                    scanFloats(reporter, masks[m].weights(), chunk, "weights", masks[m].splitMapId(), m);
+                    scanFloats(reporter, masks[m].weights(), chunk, "weights", masks[m].splitMapId(), m, kFiniteBound);
                 }
             }
         }
@@ -526,7 +559,7 @@ void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& fr
             for (LengthType p = 0; p < numEntries; ++p) {
                 const float value = entries[p].value();
                 if (!std::isfinite(value)) {
-                    reportNonFinite(reporter, 0u, "value", idAt(ids, s), s, p, value);
+                    reportOffender(reporter, 0u, "value", idAt(ids, s), s, p, value);
                 }
             }
         });

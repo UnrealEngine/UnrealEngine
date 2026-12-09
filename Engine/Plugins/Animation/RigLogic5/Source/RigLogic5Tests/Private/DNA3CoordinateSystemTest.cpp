@@ -25,7 +25,6 @@
 #include "SharedRigRuntimeContext.h"
 
 #include "CoreMinimal.h"
-#include "AssetImportTask.h"
 #include "Containers/ArrayView.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
@@ -225,16 +224,6 @@ namespace UE::DNA3Editor::CoordinateSystemTests
 	{
 		Config.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 		return Config;
-	}
-
-	// A factory whose conversions ask nobody, in an attended run too.
-	static UDNA3AssetFactory* MakeFactoryAskingNobody()
-	{
-		UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
-		UAssetImportTask* Task = NewObject<UAssetImportTask>(GetTransientPackage());
-		Task->bAutomated = true;
-		Factory->AssetImportTask = Task;
-		return Factory;
 	}
 
 	static FDNA3CoordinateSystem MakeSystem(EDNA3AxisDirection X, EDNA3AxisDirection Y, EDNA3AxisDirection Z, EDNA3RotationDirection Rotations, EDNA3FaceWinding Winding)
@@ -446,7 +435,7 @@ bool FDNA3ConvertOffersTheLegacyAssetsConfiguration::RunTest(const FString& Para
 	}
 	const TArray<uint8> Asked = ImageBytes(Converted);
 
-	UDNA3Asset* Again = FDNA3LegacyDNAConverter().Convert(Legacy, *MakeFactoryAskingNobody()).Asset;
+	UDNA3Asset* Again = FDNA3LegacyDNAConverter().Convert(Legacy, *UE::DNA3Converter::MakeFactoryAskingNobody()).Asset;
 	TestTrue(TEXT("a conversion that asks nobody converts into the same asset"), Again != nullptr && Again == Converted);
 	TestTrue(TEXT("in the configured system"), Again != nullptr && Again->AssetImportData != nullptr && Again->AssetImportData->CoordinateSystem == CompatibleSystem());
 	TestTrue(TEXT("the same bytes"), Asked.Num() > 0 && SameBytes(ImageBytes(Again), Asked));
@@ -474,7 +463,7 @@ bool FDNA3ConvertOffersTheLegacyAssetsConfiguration::RunTest(const FString& Para
 		// This asset's reader holds the DNA in the configured system already, under the sequence the
 		// RigLogic plugin declares there: the image is stored as converted, sequence and all.
 		const tdm::rot_seq ReadersSequence = static_cast<tdm::rot_seq>(Engine->GetDNAReader()->GetRotationSequence());
-		UDNA3Asset* InTheEngines = FDNA3LegacyDNAConverter().Convert(Engine, *MakeFactoryAskingNobody()).Asset;
+		UDNA3Asset* InTheEngines = FDNA3LegacyDNAConverter().Convert(Engine, *UE::DNA3Converter::MakeFactoryAskingNobody()).Asset;
 		if (TestNotNull(TEXT("an asset under the engine's own configuration converts"), InTheEngines))
 		{
 			TestTrue(TEXT("into the engine's own system"), InTheEngines->AssetImportData != nullptr && InTheEngines->AssetImportData->CoordinateSystem == FDNA3CoordinateSystem());
@@ -601,7 +590,7 @@ bool FDNA3ConvertOffersTheDeclaredSystemWithoutAConfiguredOne::RunTest(const FSt
 		TestTrue(*FString::Printf(TEXT("%s: the stored image declares it"), What), Declares(Converted, SourceAxes, PositiveSigns, tdm::rot_seq::xyz, dna3::FaceWinding::CCW));
 		TestTrue(*FString::Printf(TEXT("%s: the joint authored at (1, 2, 3) is stored there"), What), StoresTheJointAt(Converted, 1.0f, 2.0f, 3.0f));
 		TestEqual(*FString::Printf(TEXT("%s: the conversion says so in one line"), What), NumNamingTheDefault(Log), 1);
-		TestTrue(*FString::Printf(TEXT("%s: converted again into the same asset"), What), FDNA3LegacyDNAConverter().Convert(LegacyObject, *MakeFactoryAskingNobody()).Asset == Converted);
+		TestTrue(*FString::Printf(TEXT("%s: converted again into the same asset"), What), FDNA3LegacyDNAConverter().Convert(LegacyObject, *UE::DNA3Converter::MakeFactoryAskingNobody()).Asset == Converted);
 		TestEqual(*FString::Printf(TEXT("%s: it says so again"), What), NumNamingTheDefault(Log), 2);
 		Release(Converted);
 	};
@@ -722,7 +711,7 @@ bool FDNA3ConvertRefusesAConfiguredSystemThatSpansNone::RunTest(const FString& P
 	TestFalse(TEXT("no package is left beside the legacy asset"), PackageStands(TEXT("/Temp/RigLogic5Tests/SystemSpansNone_DNA3")));
 
 	AddExpectedError(TEXT("the coordinate system conversion refused the image: InvalidTarget"), EAutomationExpectedErrorFlags::Contains, 1);
-	const FDNA3ImportResult Unasked = FDNA3LegacyDNAConverter().Convert(Legacy, *MakeFactoryAskingNobody());
+	const FDNA3ImportResult Unasked = FDNA3LegacyDNAConverter().Convert(Legacy, *UE::DNA3Converter::MakeFactoryAskingNobody());
 	TestNull(TEXT("a conversion that asks nobody is refused"), Unasked.Asset);
 	TestFalse(TEXT("which is no cancellation"), Unasked.bOperationCanceled);
 	TestFalse(TEXT("and leaves no package"), PackageStands(TEXT("/Temp/RigLogic5Tests/SystemSpansNone_DNA3")));

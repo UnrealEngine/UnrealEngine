@@ -8,11 +8,14 @@
 #include "riglogic5/types/Aliases.h"
 #include "riglogic5/types/TransformLayout.h"
 
+#include <cstddef>
 #include <cstdint>
 
 namespace rl5 {
 
 class ConstraintsComputeUnit;
+struct ConstraintsEntry;
+struct ConstraintsPathStep;
 
 // Joint constraints, Transform to Transform, over the `transformConstraints` and `directionConstraints` tables of one
 // DNA3 unit id: one ComputeUnit per id, compiled as the compilation (fragment, u) from unit u's entries alone and
@@ -63,5 +66,45 @@ private:
     TransformLayout transformLayout;
     ActiveFeatures features;
 };
+
+// One entry while the unit is built: its constrained joint in the hierarchy's numbering and the steps its paths
+// walk, hierarchy joints until compile numbers them onto the unit's.
+struct EntryBuild {
+    std::uint32_t constrainedJoint;  // 4: hierarchy index of the constrained joint
+    std::uint32_t stepsOffset;       // 0: steps[0, 3) the entry's paths, its targets' then its up object's
+    std::uint32_t numSteps;          // 3
+    PersistentId constrained;        // the constrained joint's id
+    std::uint32_t source;            // 0: the Source entry
+};
+
+// The entries' write-before-read relation by hierarchy joint: an entry r reads what w writes where a path of r steps
+// through w's constrained joint (w itself included: a cycle of one), or where r is an aim, w another entry of r's
+// joint writing its translation, read as the aim's own and never a path. `writers[writerOffsets[j], writerOffsets[j +
+// 1])` the entries constraining joint j and `readers[readerOffsets[j], readerOffsets[j + 1])` the entries a step of
+// which reads j, each once, both in ordinal order; `readsOwn[e]` whether a path of e steps through its own joint.
+struct ConstraintsDependencies {
+    Vector<std::uint32_t> writerOffsets;
+    Vector<std::uint32_t> writers;
+    Vector<std::uint32_t> readerOffsets;
+    Vector<std::uint32_t> readers;
+    Vector<std::uint8_t> readsOwn;
+
+    explicit ConstraintsDependencies(MemoryResource* memRes);
+};
+
+// `builds`' dependencies over `steps` (hierarchy joints below `numJoints`), in the steps plus the entries and joints.
+ConstraintsDependencies dependenciesOf(ConstArrayView<EntryBuild> builds,
+                                       ConstArrayView<ConstraintsPathStep> steps,
+                                       std::size_t numJoints,
+                                       MemoryResource* memRes);
+
+// The entries' evaluation order: Kahn's walk over `dependencies`, the lowest ordinal of the ready entries first, so
+// independent entries keep ordinal order whatever the table's entry order; false on a cycle. `entries` give each
+// one's type and translation write.
+bool orderEntries(const ConstraintsDependencies& dependencies,
+                  ConstArrayView<EntryBuild> builds,
+                  ConstArrayView<ConstraintsEntry> entries,
+                  Vector<std::uint32_t>* order,
+                  MemoryResource* memRes);
 
 }  // namespace rl5

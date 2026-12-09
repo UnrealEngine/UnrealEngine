@@ -15,7 +15,7 @@ class UDNA3Asset;
 
 // The CPU kernel variant, a ceiling: Any picks the widest set the build and the machine support,
 // a set either lacks runs the widest one below it that both support.
-UENUM()
+UENUM(BlueprintType)
 enum class ERL5InstructionSet : uint8
 {
 	Any,
@@ -26,6 +26,7 @@ enum class ERL5InstructionSet : uint8
 	NEON,
 };
 
+UENUM(BlueprintType)
 enum class ERL5FloatingPointType : uint8
 {
 	Float,
@@ -34,7 +35,7 @@ enum class ERL5FloatingPointType : uint8
 
 // Precise is the kernels' arithmetic in a fixed order without contraction; Fast fuses a * b + c
 // where the hardware fuses and relaxes nothing else. Default names no model and evaluates as Precise.
-UENUM()
+UENUM(BlueprintType)
 enum class ERL5FloatingPointModel : uint8
 {
 	Default UMETA(Hidden),
@@ -61,7 +62,7 @@ struct FRL5Configuration
 	};
 
 	// URL5Settings' project-wide values (the pruning thresholds) and Composition, each value URL5Settings sets by platform
-	// at its default. A compiled unit cooked under another floating point type is refused at load and compiled again.
+	// at its default. A joints or ML compiled unit cooked under another floating point type is refused at load and compiled again.
 	static RL5MODULE_API FRL5Configuration OfSettings(n2io::PersistentId Composition);
 #if WITH_EDITOR
 	// OfSettings with URL5Settings' values for Target, the platform the editor runs on where Target is null: the

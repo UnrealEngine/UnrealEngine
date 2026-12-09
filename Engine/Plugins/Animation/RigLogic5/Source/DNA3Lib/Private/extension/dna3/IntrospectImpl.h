@@ -17,10 +17,6 @@
     #error "<dna3/IntrospectImpl.h> is for extension AUTHORS only. Link the DNA3::extension_api CMake target to opt in."
 #endif
 
-// EnumReflect.h is load-bearing: the walks detect described enums by SFINAE,
-// so the n2io::EnumOf specializations must be visible in every instantiating
-// TU - an absent description silently degrades the field to Opaque with no
-// onFieldEnum.
 #include "dna3/Backing.h"
 #include "dna3/EnumReflect.h"
 #include "dna3/FiltersImpl.h"
@@ -578,10 +574,7 @@ inline Result introspect(Fragment* f, n2io::ReferenceEditor& sink, const n2io::I
 
 // Type-major over the schema: a resident unit the schema does not know is
 // never visited (the reference edit refuses it: a table edit is per table,
-// a null sweep is whole or nothing). A stopped walk - an event's false, or
-// the walk's own refusal of a diverged table - reports Cancelled: the
-// edits made through the handles stand, the units after the stop were
-// never offered.
+// a null sweep is whole or nothing).
 template<class TSchema>
 inline Result introspect(Fragment* f, n2io::TableEditor& sink, const n2io::ImageFilter* filter) {
     n2io::ResidentImage* image = nullptr;

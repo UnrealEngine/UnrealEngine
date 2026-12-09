@@ -192,13 +192,13 @@ TSharedRef<SWidget> SDNA3ImportDialog::MakeValidationSummary() const
 	];
 	for (const FDNA3IssueStats& Stats : Source.Report.IssueStats)
 	{
-		const bool bError = Stats.Severity == dna3algo::Severity::Error;
+		const bool bError = Stats.Severity == EDNA3IssueSeverity::Error;
 		Summary->AddSlot().AutoHeight()
 		[
 			MakeDetailRow(SNew(STextBlock)
 				.ColorAndOpacity(bError ? FSlateColor(FStyleColors::Error) : FSlateColor(FStyleColors::Warning))
 				.Text(FText::Format(bError ? LOCTEXT("ErrorFinding", "Error: {0} x {1}") : LOCTEXT("WarningFinding", "Warning: {0} x {1}"),
-					FText::FromString(UTF8_TO_TCHAR(dna3algo::issueCodeName(Stats.Code))), FText::AsNumber(Stats.NumIssues))), 12.0f)
+					FText::FromName(Stats.Code), FText::AsNumber(Stats.NumIssues))), 12.0f)
 		];
 	}
 	return Summary;

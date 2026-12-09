@@ -4,7 +4,7 @@ using System.IO;
 
 namespace UnrealBuildTool.Rules
 {
-	// DNA3Tools' library compiled from source at the revision Source/vendor-libraries.sh pins.
+	// DNA3Tools' library compiled from source at the revision DNA3VendoredRevisions.h records.
 	// Editor-only: conversion happens at import, never at runtime. RDF and RAF, which its converters and
 	// comparisons read, are the DNACalib2 and GeneSplicer plugins', compiled into their library modules.
 	public class DNA3ToolsLib : ModuleRules
@@ -33,7 +33,6 @@ namespace UnrealBuildTool.Rules
 			CppCompileWarningSettings.ModuleIncludePrivateWarningLevel = WarningLevel.Off;
 			PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "Private", "src"));
 			PrivateIncludePaths.Add(Path.Combine(DNA3LibPath, "Private", "extension"));
-			PrivateIncludePaths.Add(Path.Combine(DNA3LibPath, "Private", "n2io_internal"));
 			PrivateDefinitions.Add("DNA3_EXTENSION_AUTHOR=1");
 
 			if (Target.LinkType != TargetLinkType.Monolithic)

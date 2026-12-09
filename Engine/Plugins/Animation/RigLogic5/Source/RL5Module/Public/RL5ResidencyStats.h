@@ -3,20 +3,60 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DNA3Asset.h"
 #include "Misc/Optional.h"
+#include "UObject/ObjectMacros.h"
 
-class UDNA3Asset;
+#include "RL5ResidencyStats.generated.h"
+
+// rl5::UnitRepresentation, enumerator for enumerator: what the rigs of a residency are made from.
+UENUM(BlueprintType)
+enum class ERL5UnitRepresentation : uint8
+{
+	Compiled,
+	Source,
+};
 
 // What a DNA3 asset's rig holds now, as a.RigLogic5.ListResidencies prints it.
+USTRUCT(BlueprintType)
 struct FRL5ResidencyStats
 {
-	// The finest mesh LOD a node told in use within the eviction delay; INDEX_NONE where none is.
-	int32 FinestMeshLODInUse = INDEX_NONE;
+	GENERATED_BODY()
+
+	// The residency's name, the asset's path: a virtual path where a script reads it.
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
+	FString AssetPath;
+
+	// The policies the residency was made with, held for its life.
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
+	EDNA3ResidencyPolicy ResidencyPolicy = EDNA3ResidencyPolicy::OnDemand;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
+	EDNA3EvictionPolicy EvictionPolicy = EDNA3EvictionPolicy::Never;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
+	ERL5UnitRepresentation Representation = ERL5UnitRepresentation::Compiled;
+
+	// The minimum mesh LOD, the finest, a node told in use within the eviction delay; INDEX_NONE where none is.
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
+	int32 MinMeshLODInUse = INDEX_NONE;
+
 	// The finest rig LOD the rig evaluates; INDEX_NONE where no rig stands.
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
 	int32 FirstResidentRigLOD = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
 	int32 NumRigLODs = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
 	bool bTaskInFlight = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
 	bool bFetchInFlight = false;
+
+	// Taken out of the asset's place: the residency ends once nothing needs what it holds.
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
+	bool bPendingRelease = false;
 };
 
 namespace UE::RL5Module

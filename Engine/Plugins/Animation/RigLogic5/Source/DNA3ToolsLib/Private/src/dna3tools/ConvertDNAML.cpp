@@ -1798,44 +1798,78 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
                             std::uint16_t mlpSet = 0;
                             std::uint16_t mlpOp = 0;
                             const bool produced = firstMLPDependencyOf(reader, T, S, O, mlpSet, mlpOp);
-                            const bool written = produced && mlpSet < S;
-                            if (produced) {
-                                const auto depSets = ext.getMLOperationDependencyOperationSetIndices(T, S, O);
-                                const auto depOps = ext.getMLOperationDependencyOperationIndices(T, S, O);
-                                const std::size_t numDeps = std::min(depSets.size(), depOps.size());
-                                // Distinct MLP operations named, entries naming one
-                                // MLP repeatedly counted once.
-                                auto mlps = impl::makeVec<std::uint32_t>(alloc);
-                                for (std::size_t k = 0; k < numDeps; ++k) {
-                                    if (countsMLOperation(ext, T, depSets[k], depOps[k]) &&
-                                        ext.getMLOperationType(T, depSets[k], depOps[k]) ==
-                                            dna::MachineLearnedBehaviorOperationType::MLP) {
-                                        mlps.push_back((static_cast<std::uint32_t>(depSets[k]) << 16u) | depOps[k]);
-                                    }
-                                }
-                                std::sort(mlps.begin(), mlps.end());
-                                const std::uint32_t numMLPs =
-                                    static_cast<std::uint32_t>(std::unique(mlps.begin(), mlps.end()) - mlps.begin());
-                                if (numMLPs > 1u) {
-                                    char note[320];
-                                    std::snprintf(note,
-                                                  sizeof(note),
-                                                  "ML scatter %s: names %u MLP operations among its dependencies; DNA3 holds "
-                                                  "one producer per scatter, so the rows read the output vector of the first, "
-                                                  "operation (set %u, op %u), whose row prefix places them; what the other MLP "
-                                                  "operations write is dropped",
-                                                  nameBuf,
-                                                  static_cast<unsigned>(numMLPs),
-                                                  static_cast<unsigned>(mlpSet),
-                                                  static_cast<unsigned>(mlpOp));
-                                    addNote(report, Report::Code::MLScatterNamesSeveralNetworks, note);
-                                }
+                            // The distinct producers, entries naming one
+                            // repeatedly counted once, and the entries naming
+                            // an MLP op that is no producer: how many, and
+                            // the first.
+                            auto mlps = impl::makeVec<std::uint32_t>(alloc);
+                            std::uint32_t numNamingLater = 0;
+                            std::uint16_t laterSet = 0;
+                            std::uint16_t laterOp = 0;
+                            visitMLPDependencies(reader,
+                                                 T,
+                                                 S,
+                                                 O,
+                                                 [&](std::size_t, std::uint16_t depSet, std::uint16_t depOp, bool producer) {
+                                                     if (producer) {
+                                                         mlps.push_back((static_cast<std::uint32_t>(depSet) << 16u) | depOp);
+                                                     } else if (numNamingLater++ == 0u) {
+                                                         laterSet = depSet;
+                                                         laterOp = depOp;
+                                                     }
+                                                 });
+                            std::sort(mlps.begin(), mlps.end());
+                            const std::uint32_t numMLPs =
+                                static_cast<std::uint32_t>(std::unique(mlps.begin(), mlps.end()) - mlps.begin());
+                            if (produced && numNamingLater != 0u) {
+                                char note[352];
+                                std::snprintf(note,
+                                              sizeof(note),
+                                              "ML scatter %s: dependency entries naming an MLP operation in its own set "
+                                              "or later: %u, the first (set %u, op %u), beside its producer (set %u, op "
+                                              "%u); the evaluator has not run those operations when it writes the "
+                                              "scatter, so they feed nothing; the entries are left out of the stored "
+                                              "dependencies",
+                                              nameBuf,
+                                              static_cast<unsigned>(numNamingLater),
+                                              static_cast<unsigned>(laterSet),
+                                              static_cast<unsigned>(laterOp),
+                                              static_cast<unsigned>(mlpSet),
+                                              static_cast<unsigned>(mlpOp));
+                                addNote(report, Report::Code::MLScatterNamesLaterNetworks, note);
+                            }
+                            if (!produced && numNamingLater != 0u) {
+                                char note[320];
+                                std::snprintf(note,
+                                              sizeof(note),
+                                              "ML scatter %s: names MLP operations only in its own set or later, the "
+                                              "first (set %u, op %u); the evaluator has run none of them when it writes "
+                                              "the scatter, so no network writes its outputs; the rows read positions "
+                                              "from 0, every output at every LOD",
+                                              nameBuf,
+                                              static_cast<unsigned>(laterSet),
+                                              static_cast<unsigned>(laterOp));
+                                addNote(report, Report::Code::MLScatterNamesLaterNetworks, note);
+                            }
+                            if (numMLPs > 1u) {
+                                char note[320];
+                                std::snprintf(note,
+                                              sizeof(note),
+                                              "ML scatter %s: names %u MLP operations among its dependencies; DNA3 holds "
+                                              "one producer per scatter, so the rows read the output vector of the first, "
+                                              "operation (set %u, op %u), whose row prefix places them; what the other MLP "
+                                              "operations write is dropped",
+                                              nameBuf,
+                                              static_cast<unsigned>(numMLPs),
+                                              static_cast<unsigned>(mlpSet),
+                                              static_cast<unsigned>(mlpOp));
+                                addNote(report, Report::Code::MLScatterNamesSeveralNetworks, note);
                             }
                             // The evaluator writes an MLP's outputs up to its
                             // network's width; a scatter reaching past it has rows
                             // no LOD computes.
                             std::size_t networkOutputs = 0;
-                            if (written && numMLPOutputsOf(reader, T, mlpSet, mlpOp, networkOutputs) &&
+                            if (produced && numMLPOutputsOf(reader, T, mlpSet, mlpOp, networkOutputs) &&
                                 static_cast<std::size_t>(offset) + p.size() > networkOutputs) {
                                 char note[320];
                                 std::snprintf(note,
@@ -1869,7 +1903,7 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
                                 return false;
                             };
                             bool listingsDisagree = false;
-                            for (std::uint16_t L = 0; written && L < numLODs && !listingsDisagree; ++L) {
+                            for (std::uint16_t L = 0; produced && L < numLODs && !listingsDisagree; ++L) {
                                 const auto& scatterLods = extOpActive[T][S][O];
                                 const auto& mlpLods = extOpActive[T][mlpSet][mlpOp];
                                 const bool scatterListed = std::binary_search(scatterLods.begin(), scatterLods.end(), L);
@@ -1901,7 +1935,7 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
                             // copy does not reach there - a source no row can hold.
                             std::uint32_t entries = 0;
                             std::uint32_t firstOffset = 0;
-                            if (written) {
+                            if (produced) {
                                 visitConcatenatedScatters(reader,
                                                           T,
                                                           mlpSet,
@@ -1944,20 +1978,18 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
                         // output vector, are one scatter per network to the export
                         // once any pairs an output: the paired rows and the
                         // controls fold over the concatenated positions. A gap
-                        // starts a span anew. The list is the authored one: every
-                        // dependency naming no operation is the null id there,
-                        // whichever set and operation it states, and one edge
-                        // here.
+                        // starts a span anew. The list is the one the export
+                        // groups by: the stored entries naming an operation, a
+                        // null id none.
                         {
-                            const auto depSets = ext.getMLOperationDependencyOperationSetIndices(T, S, O);
-                            const auto depOps = ext.getMLOperationDependencyOperationIndices(T, S, O);
-                            const std::size_t numDeps = std::min(depSets.size(), depOps.size());
+                            std::size_t numDeps = 0;
                             auto edges = impl::makeVec<std::uint32_t>(alloc);
-                            for (std::size_t k = 0; k < numDeps; ++k) {
-                                edges.push_back(countsMLOperation(ext, T, depSets[k], depOps[k])
-                                                    ? (static_cast<std::uint32_t>(depSets[k]) << 16u) | depOps[k]
-                                                    : 0xFFFFFFFFu);
-                            }
+                            visitStoredMLDependencies(ext, T, S, O, [&](std::uint16_t depSet, std::uint16_t depOp) {
+                                ++numDeps;
+                                if (countsMLOperation(ext, T, depSet, depOp)) {
+                                    edges.push_back((static_cast<std::uint32_t>(depSet) << 16u) | depOp);
+                                }
+                            });
                             std::sort(edges.begin(), edges.end());
                             char graphBuf[16];
                             std::snprintf(graphBuf, sizeof(graphBuf), "%u:", static_cast<unsigned>(T));
@@ -2116,8 +2148,8 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
         }
         return true;
     };
-    // Ext: (T, S, O) -> the ops naming it among their dependencies, each
-    // once, as set << 16 | op.
+    // Ext: (T, S, O) -> the ops naming it among their stored dependencies,
+    // each once, as set << 16 | op.
     auto readersOfExtOp = impl::makeVec<pma::Vector<pma::Vector<pma::Vector<std::uint32_t>>>>(alloc);
     if (!isLegacyMode) {
         const std::uint16_t tc = ext.getMLTypeCount();
@@ -2130,19 +2162,16 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
             }
             for (std::uint16_t RS = 0; RS < numSets; ++RS) {
                 for (std::uint16_t RO = 0; RO < ext.getMLOperationCount(T, RS); ++RO) {
-                    const auto depSets = ext.getMLOperationDependencyOperationSetIndices(T, RS, RO);
-                    const auto depOps = ext.getMLOperationDependencyOperationIndices(T, RS, RO);
-                    const std::size_t numDeps = std::min(depSets.size(), depOps.size());
                     const std::uint32_t key = (static_cast<std::uint32_t>(RS) << 16u) | RO;
-                    for (std::size_t d = 0; d < numDeps; ++d) {
-                        if (depSets[d] >= numSets || depOps[d] >= readersOfExtOp[T][depSets[d]].size()) {
-                            continue;
+                    visitStoredMLDependencies(ext, T, RS, RO, [&](std::uint16_t depSet, std::uint16_t depOp) {
+                        if (depSet >= numSets || depOp >= readersOfExtOp[T][depSet].size()) {
+                            return;
                         }
-                        auto& readers = readersOfExtOp[T][depSets[d]][depOps[d]];
+                        auto& readers = readersOfExtOp[T][depSet][depOp];
                         if (readers.empty() || readers.back() != key) {
                             readers.push_back(key);
                         }
-                    }
+                    });
                 }
             }
         }
@@ -2192,9 +2221,9 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
                     for (const auto readerKey : readersOfExtOp[T][S][O]) {
                         const std::uint16_t RS = static_cast<std::uint16_t>(readerKey >> 16u);
                         const std::uint16_t RO = static_cast<std::uint16_t>(readerKey & 0xFFFFu);
-                        cut = groupByExtOp[T][RS][RO] != kNoGroup &&
-                              std::min(ext.getMLOperationDependencyOperationSetIndices(T, RS, RO).size(),
-                                       ext.getMLOperationDependencyOperationIndices(T, RS, RO).size()) == 1u;
+                        std::size_t numStored = 0;
+                        visitStoredMLDependencies(ext, T, RS, RO, [&numStored](std::uint16_t, std::uint16_t) { ++numStored; });
+                        cut = groupByExtOp[T][RS][RO] != kNoGroup && numStored == 1u;
                         if (!cut) {
                             break;
                         }
@@ -2620,11 +2649,6 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
             if (L == noLODChunk || L == meshUnit) {
                 continue;
             }
-            const char* kind = type == dna3::MLOperationType::Gather             ? "Gather"
-                               : type == dna3::MLOperationType::Network          ? "Network"
-                               : type == dna3::MLOperationType::ControlScatter   ? "ControlScatter"
-                               : type == dna3::MLOperationType::TransformScatter ? "TransformScatter"
-                                                                                 : "WeightedSum";
             char meshLod[24];
             if (meshUnit == noLODChunk) {
                 std::snprintf(meshLod, sizeof(meshLod), "no LOD");
@@ -2641,7 +2665,7 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
                          regionName.data() != nullptr ? regionName.data() : "",
                          static_cast<unsigned>(listed.mesh),
                          static_cast<unsigned>(g),
-                         kind,
+                         mlOperationTypeName(type),
                          static_cast<unsigned>(L),
                          meshLod);
             return false;
@@ -2953,22 +2977,20 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
         for (std::uint16_t T = 0; T < numMLTypesExt; ++T) {
             for (std::uint16_t S = 0; S < ext.getMLOperationSetCount(T); ++S) {
                 for (std::uint16_t O = 0; O < ext.getMLOperationCount(T, S); ++O) {
-                    const auto depSets = ext.getMLOperationDependencyOperationSetIndices(T, S, O);
-                    const auto depOps = ext.getMLOperationDependencyOperationIndices(T, S, O);
-                    const std::size_t numDeps = std::min(depSets.size(), depOps.size());
-                    if (numDeps == 0u)
+                    std::size_t numStored = 0;
+                    visitStoredMLDependencies(ext, T, S, O, [&numStored](std::uint16_t, std::uint16_t) { ++numStored; });
+                    if (numStored == 0u)
                         continue;
                     for (const auto authoredRow : rowsExt[T][S][O]) {
                         const auto& authored = authoredRows[authoredRow];
                         auto deps = fragment.mlOperations(authored.chunk).dependencyOperationIds();
                         auto row = deps[authored.slot];
-                        if (!row.resize(static_cast<n2io::LengthType>(numDeps))) {
+                        if (!row.resize(static_cast<n2io::LengthType>(numStored))) {
                             return passRefused("dnaMLBehaviorToDNA3", "shaping an ML operation's dependencies");
                         }
-                        for (std::size_t k = 0; k < numDeps; ++k) {
+                        std::uint32_t stored = 0;
+                        visitStoredMLDependencies(ext, T, S, O, [&](std::uint16_t dS, std::uint16_t dO) {
                             n2io::PersistentId pid{};
-                            const std::uint16_t dS = depSets[k];
-                            const std::uint16_t dO = depOps[k];
                             if (dS < opPidsExt[T].size() && dO < opPidsExt[T][dS].size() && !opPidsExt[T][dS][dO].empty()) {
                                 // A row reading an op behind the first is a
                                 // scatter's, whose one dependency is the cut
@@ -2976,8 +2998,8 @@ bool dnaMLBehaviorToDNA3(const dna::Reader& reader,
                                 assert(authored.producerOp < opPidsExt[T][dS][dO].size());
                                 pid = opPidsExt[T][dS][dO][authored.producerOp];
                             }
-                            row[static_cast<std::uint32_t>(k)] = pid;
-                        }
+                            row[stored++] = pid;
+                        });
                     }
                 }
             }

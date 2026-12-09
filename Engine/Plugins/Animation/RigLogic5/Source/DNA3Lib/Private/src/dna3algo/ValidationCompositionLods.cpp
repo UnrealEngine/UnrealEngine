@@ -83,7 +83,7 @@ Issue lodMapInvalid(const CompositionLodMap& map, const char* field, LengthType 
 // declared numLODs, 0 bounding no cell.
 struct LodEntry {
     LengthType position;
-    n2io::Buffer<const n2io::UnitId> cells;
+    n2io::Buffer<const std::uint32_t> cells;
     std::uint32_t memberLods;
 };
 

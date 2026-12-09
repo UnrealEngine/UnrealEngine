@@ -577,15 +577,11 @@ namespace UE::RL5Module::Tests
 				Outputs.Add(Of.IsValidIndex(At) ? Of[At] : 0.0f);
 			}
 		};
-		static constexpr rl5::JointAttribute Attributes[FRL5JointMapping::NumAttributes] = {
-			rl5::JointAttribute::TranslationX, rl5::JointAttribute::TranslationY, rl5::JointAttribute::TranslationZ,
-			rl5::JointAttribute::QuaternionX, rl5::JointAttribute::QuaternionY, rl5::JointAttribute::QuaternionZ, rl5::JointAttribute::QuaternionW,
-			rl5::JointAttribute::ScaleX, rl5::JointAttribute::ScaleY, rl5::JointAttribute::ScaleZ};
 		for (const n2io::PersistentId Joint : Authored.JointIds)
 		{
 			const n2io::PersistentId Ids[FRL5JointMapping::NumAttributes] = {Joint, Joint, Joint, Joint, Joint, Joint, Joint, Joint, Joint, Joint};
 			bBound &= static_cast<bool>(Library.bind(Binding.get(), rl5::AddressSpace::Transform, rl5::ConstArrayView<n2io::PersistentId>(Ids, FRL5JointMapping::NumAttributes),
-				rl5::ConstArrayView<rl5::JointAttribute>(Attributes, FRL5JointMapping::NumAttributes)));
+				rl5::ConstArrayView<rl5::JointAttribute>(UE::RL5Module::JointAttributes, FRL5JointMapping::NumAttributes)));
 			Append(rl5::AddressSpace::Transform, FRL5JointMapping::NumAttributes);
 		}
 		bBound &= static_cast<bool>(Library.bind(Binding.get(), rl5::AddressSpace::BlendShapeWeight, rl5::ConstArrayView<n2io::PersistentId>(Authored.ChannelIds, FAuthoredRig::NumControls)));

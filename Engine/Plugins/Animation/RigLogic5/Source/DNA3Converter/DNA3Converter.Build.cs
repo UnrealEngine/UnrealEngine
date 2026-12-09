@@ -15,6 +15,8 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"UnrealEd",
+					"EditorSubsystem",
+					"AsyncFunctionResult",
 					"DNA3Module",
 					"DNA3Editor"
 				}
@@ -24,10 +26,12 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"AssetRegistry",
+					"AssetTools",
 					"Slate",
 					"SlateCore",
 					"ToolMenus",
 					"ContentBrowser",
+					"SourceControl",
 					"RigLogicLib",
 					"RigLogicModule",
 					"DNA3Lib",

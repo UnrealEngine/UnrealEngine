@@ -21,11 +21,13 @@
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1721,4 +1723,360 @@ TEST_F(MalformedInputTest, ReaderRefusedForUnequalComponentsAnswersNoEntryPastTh
     const auto lastLayout = static_cast<std::uint32_t>(layouts->getVertexLayoutNormalIndices(0u).size());
     ASSERT_NE(layouts->getVertexLayoutPositionIndices(0u)[lastLayout], 0u);
     ASSERT_EQ(layouts->getVertexLayout(0u, lastLayout).position, 0u);
+}
+
+namespace {
+
+// Records the largest single request, so a test can hold every allocation of a read to the size of its stream
+class LargestRequestMemoryResource : public pma::MemoryResource {
+public:
+    void* allocate(std::size_t size, std::size_t alignment) override {
+        largest = (size > largest ? size : largest);
+        return upstream.allocate(size, alignment);
+    }
+
+    void deallocate(void* ptr, std::size_t size, std::size_t alignment) override {
+        upstream.deallocate(ptr, size, alignment);
+    }
+
+    std::size_t largestRequest() const {
+        return largest;
+    }
+
+private:
+    pma::AlignedMemoryResource upstream;
+    std::size_t largest = 0ul;
+};
+
+// The v28 fixture rewritten through the public writer by `mutate`, read back under the LOD window [1, 1] of its two LODs,
+// the LOD-filtered path. The window is closed so the constraint holds one LOD, not every LOD up to the 16-bit default
+template<typename TMutate>
+void readV28UnderLODConstraint(TMutate mutate, trio::MemoryStream* crafted, LargestRequestMemoryResource* memRes) {
+    const auto bytes = dna::RawV28::getBytes();
+    auto source = pma::makeScoped<trio::MemoryStream>();
+    source->write(bytes.data(), bytes.size());
+    source->seek(0);
+    auto sourceReader = dna::makeScoped<dna::BinaryStreamReader>(source.get());
+    sourceReader->read();
+    ASSERT_TRUE(dna::Status::isOk());
+
+    auto writer = dna::makeScoped<dna::BinaryStreamWriter>(crafted);
+    writer->setFrom(sourceReader.get());
+    mutate(sourceReader.get(), writer.get());
+    writer->write();
+    ASSERT_TRUE(dna::Status::isOk());
+
+    crafted->seek(0);
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    config.minLOD = 1u;
+    auto reader = dna::makeScoped<dna::BinaryStreamReader>(crafted, config, memRes);
+    reader->read();
+}
+
+template<typename TMutate>
+void expectRefusedWithinTheStream(TMutate mutate) {
+    LargestRequestMemoryResource memRes;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    readV28UnderLODConstraint(mutate, crafted.get(), &memRes);
+    ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+    ASSERT_LE(memRes.largestRequest(), crafted->size());
+}
+
+template<typename TMutate>
+void expectLoaded(TMutate mutate) {
+    LargestRequestMemoryResource memRes;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    readV28UnderLODConstraint(mutate, crafted.get(), &memRes);
+    ASSERT_TRUE(dna::Status::isOk());
+}
+
+constexpr std::uint16_t declaredRowsPastTheStream = 60000u;
+
+void setJointGroupRows(dna::BinaryStreamWriter* writer, std::uint16_t rows) {
+    const std::uint16_t lods[] = {rows, rows};
+    writer->setJointGroupLODs(0u, lods, 2u);
+}
+
+void setJointGroupColumns(const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer, std::size_t columns) {
+    const auto stored = source->getJointGroupInputIndices(0u);
+    std::vector<std::uint16_t> inputIndices(columns, stored[0]);
+    writer->setJointGroupInputIndices(0u, inputIndices.data(), static_cast<std::uint16_t>(columns));
+}
+
+void setBlendShapeChannelRows(dna::BinaryStreamWriter* writer, std::uint16_t rows) {
+    const std::uint16_t lods[] = {rows, rows};
+    writer->setBlendShapeChannelLODs(lods, 2u);
+}
+
+void setAnimatedMapRows(dna::BinaryStreamWriter* writer, std::uint16_t rows) {
+    const std::uint16_t lods[] = {rows, rows};
+    writer->setAnimatedMapLODs(lods, 2u);
+}
+
+std::uint16_t storedJointGroupRows(const dna::BinaryStreamReader* source) {
+    return static_cast<std::uint16_t>(source->getJointGroupOutputIndices(0u).size());
+}
+
+std::uint16_t storedBlendShapeChannelRows(const dna::BinaryStreamReader* source) {
+    return static_cast<std::uint16_t>(source->getBlendShapeChannelInputIndices().size());
+}
+
+std::uint16_t storedAnimatedMapRows(const dna::BinaryStreamReader* source) {
+    return static_cast<std::uint16_t>(source->getAnimatedMapInputIndices().size());
+}
+
+}  // namespace
+
+// The filtered reader reads a joint group's output indices and values as a prefix of their stored lists, sized by the
+// group's LOD row count and its input index count, which the file states apart from the lists
+TEST_F(MalformedInputTest, JointGroupRowsPastTheStoredRowsSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* /*unused*/, dna::BinaryStreamWriter* writer) {
+        setJointGroupRows(writer, declaredRowsPastTheStream);
+    });
+}
+
+TEST_F(MalformedInputTest, JointGroupColumnsPastTheStoredValuesSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        setJointGroupColumns(source, writer, 30000ul);
+    });
+}
+
+TEST_F(MalformedInputTest, JointGroupRowsAtTheStoredRowsLoadUnderLODConstraint) {
+    expectLoaded([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        setJointGroupRows(writer, storedJointGroupRows(source));
+    });
+}
+
+TEST_F(MalformedInputTest, JointGroupRowsOnePastTheStoredRowsSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        setJointGroupRows(writer, static_cast<std::uint16_t>(storedJointGroupRows(source) + 1u));
+    });
+}
+
+TEST_F(MalformedInputTest, JointGroupColumnsOnePastTheStoredValuesSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        setJointGroupColumns(source, writer, source->getJointGroupInputIndices(0u).size() + 1ul);
+    });
+}
+
+TEST_F(MalformedInputTest, BlendShapeChannelRowsPastTheStoredRowsSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* /*unused*/, dna::BinaryStreamWriter* writer) {
+        setBlendShapeChannelRows(writer, declaredRowsPastTheStream);
+    });
+}
+
+TEST_F(MalformedInputTest, BlendShapeChannelRowsAtTheStoredRowsLoadUnderLODConstraint) {
+    expectLoaded([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        setBlendShapeChannelRows(writer, storedBlendShapeChannelRows(source));
+    });
+}
+
+TEST_F(MalformedInputTest, BlendShapeChannelRowsOnePastTheStoredRowsSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        setBlendShapeChannelRows(writer, static_cast<std::uint16_t>(storedBlendShapeChannelRows(source) + 1u));
+    });
+}
+
+TEST_F(MalformedInputTest, AnimatedMapRowsPastTheStoredRowsSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* /*unused*/, dna::BinaryStreamWriter* writer) {
+        setAnimatedMapRows(writer, declaredRowsPastTheStream);
+    });
+}
+
+TEST_F(MalformedInputTest, AnimatedMapRowsAtTheStoredRowsLoadUnderLODConstraint) {
+    expectLoaded([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        setAnimatedMapRows(writer, storedAnimatedMapRows(source));
+    });
+}
+
+TEST_F(MalformedInputTest, AnimatedMapRowsOnePastTheStoredRowsSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        setAnimatedMapRows(writer, static_cast<std::uint16_t>(storedAnimatedMapRows(source) + 1u));
+    });
+}
+
+TEST_F(MalformedInputTest, JointGroupValuesOneShortOfRowsTimesColumnsSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        const auto rows = storedJointGroupRows(source);
+        setJointGroupRows(writer, rows);
+        const auto stored = source->getJointGroupValues(0u);
+        const auto columns = source->getJointGroupInputIndices(0u).size();
+        ASSERT_EQ(stored.size(), rows * columns);
+        writer->setJointGroupValues(0u, stored.data(), static_cast<std::uint32_t>(stored.size() - 1ul));
+    });
+}
+
+TEST_F(MalformedInputTest, BlendShapeChannelOutputIndicesShorterThanTheRowsSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        const auto rows = storedBlendShapeChannelRows(source);
+        setBlendShapeChannelRows(writer, rows);
+        writer->setBlendShapeChannelOutputIndices(source->getBlendShapeChannelOutputIndices().data(),
+                                                  static_cast<std::uint16_t>(rows - 1u));
+    });
+}
+
+TEST_F(MalformedInputTest, AnimatedMapFromValuesShorterThanTheRowsSetInvalidDataErrorUnderLODConstraint) {
+    expectRefusedWithinTheStream([](const dna::BinaryStreamReader* source, dna::BinaryStreamWriter* writer) {
+        const auto rows = storedAnimatedMapRows(source);
+        setAnimatedMapRows(writer, rows);
+        writer->setAnimatedMapFromValues(source->getAnimatedMapFromValues().data(), static_cast<std::uint16_t>(rows - 1u));
+    });
+}
+
+namespace {
+
+constexpr std::uint16_t craftedJointGroupRows = 60u;
+constexpr std::uint16_t craftedJointGroupColumns = 50u;
+constexpr std::uint32_t craftedJointGroupValues = static_cast<std::uint32_t>(craftedJointGroupRows * craftedJointGroupColumns);
+
+// The v28 fixture's descriptor and definition ahead of a joints section written field by field, so a list can state a
+// length its stream does not hold
+class CraftedJoints {
+public:
+    explicit CraftedJoints(pma::MemoryResource* memRes_) :
+        memRes{memRes_},
+        fixture{memRes_},
+        stream{pma::makeScoped<trio::MemoryStream>()},
+        output{stream.get()} {
+        const auto bytes = dna::RawV28::getBytes();
+        auto source = pma::makeScoped<trio::MemoryStream>();
+        source->write(bytes.data(), bytes.size());
+        source->seek(0);
+        trio::FailurePreservingStreamWrapper wrappedSource{source.get()};
+        dna::LODConstraint unconstrained{0u, static_cast<std::uint16_t>(dna::DecodedV28::lodCount[0] - 1u), memRes};
+        dna::FilteredBinaryInputArchive input{&wrappedSource, dna::DataLayer::All, std::move(unconstrained), memRes};
+        input >> fixture;
+        EXPECT_TRUE(input.isOk());
+        // The layers' own wrappers seek through an index table this stream does not hold
+        output << static_cast<dna::RawDescriptor&>(fixture.descriptor) << static_cast<dna::RawDefinition&>(fixture.definition);
+        std::uint16_t rowCount = craftedJointGroupRows;
+        std::uint16_t colCount = craftedJointGroupColumns;
+        output << rowCount << colCount;
+    }
+
+    template<typename T>
+    void write(T value) {
+        output << value;
+    }
+
+    // A joint group of `rows` rows of an output the window [1, 1] keeps and of the crafted columns, up to its values list,
+    // which states `statedValues` and holds `values`
+    void writeGroupUpToItsValues(std::uint16_t rows, std::uint32_t statedValues, const std::vector<float>& values) {
+        const auto& kept = fixture.behavior.joints.jointGroups[0];
+        EXPECT_GE(kept.lods[1], 1u);
+        dna::RawJointGroup group{memRes};
+        const std::uint16_t lods[] = {rows, rows};
+        group.lods.assign(lods, lods + 2ul);
+        group.inputIndices.resize(craftedJointGroupColumns);
+        group.outputIndices.resize(rows);
+        std::fill(group.outputIndices.begin(), group.outputIndices.end(), kept.outputIndices[0]);
+        output << group.lods << group.inputIndices << group.outputIndices << statedValues;
+        for (auto value : values) {
+            output << value;
+        }
+    }
+
+    std::uint64_t position() {
+        output.sync();
+        return stream->tell();
+    }
+
+    // The section read back through the filtered archive under the LOD window [1, 1]: whether the archive accepts it
+    bool read(dna::RawJoints* joints, pma::MemoryResource* readMemRes) {
+        output.sync();
+        stream->seek(0);
+        dna::RawDescriptor descriptor{readMemRes};
+        dna::RawDefinition definition{readMemRes};
+        trio::FailurePreservingStreamWrapper wrapped{stream.get()};
+        dna::FilteredBinaryInputArchive input{&wrapped, dna::DataLayer::All, dna::LODConstraint{1u, 1u, readMemRes}, readMemRes};
+        input >> descriptor;
+        input >> definition;
+        input >> *joints;
+        return input.isOk();
+    }
+
+    trio::MemoryStream* get() {
+        return stream.get();
+    }
+
+private:
+    pma::MemoryResource* memRes;
+    dna::DNA fixture;
+    pma::ScopedPtr<trio::MemoryStream> stream;
+    terse::BinaryOutputArchive<dna::BoundedIOStream> output;
+};
+
+std::vector<float> valuesFrom(float first, std::size_t length) {
+    std::vector<float> values(length);
+    for (std::size_t i = 0ul; i < length; ++i) {
+        values[i] = first + static_cast<float>(i);
+    }
+    return values;
+}
+
+}  // namespace
+
+// A values list states a length the bytes left in its stream do not hold, though the stream holds that many bytes: the
+// first group, of no rows, holds a values list its read passes over
+TEST_F(MalformedInputTest, JointGroupValuesStatedPastTheBytesLeftSetInvalidDataErrorWithinThemUnderLODConstraint) {
+    pma::AlignedMemoryResource amr;
+    CraftedJoints crafted{&amr};
+    crafted.write(std::uint32_t{2u});
+    crafted.writeGroupUpToItsValues(0u, craftedJointGroupValues, valuesFrom(1.0f, craftedJointGroupValues));
+    crafted.write(std::uint32_t{0u});
+    const std::size_t heldValues = 1000ul;
+    crafted.writeGroupUpToItsValues(craftedJointGroupRows, craftedJointGroupValues, valuesFrom(1.0f, heldValues));
+    ASSERT_LE(craftedJointGroupValues, crafted.get()->size());
+
+    LargestRequestMemoryResource memRes;
+    dna::RawJoints joints{&memRes};
+    ASSERT_FALSE(crafted.read(&joints, &memRes));
+    ASSERT_LE(memRes.largestRequest(), heldValues * sizeof(float));
+}
+
+TEST_F(MalformedInputTest, JointGroupValuesStatedOneElementPastTheBytesLeftSetInvalidDataErrorUnderLODConstraint) {
+    pma::AlignedMemoryResource amr;
+    CraftedJoints crafted{&amr};
+    crafted.write(std::uint32_t{1u});
+    const std::size_t heldValues = craftedJointGroupValues - 1ul;
+    crafted.writeGroupUpToItsValues(craftedJointGroupRows, craftedJointGroupValues, valuesFrom(1.0f, heldValues));
+
+    LargestRequestMemoryResource memRes;
+    dna::RawJoints joints{&memRes};
+    ASSERT_FALSE(crafted.read(&joints, &memRes));
+    ASSERT_LE(memRes.largestRequest(), heldValues * sizeof(float));
+    ASSERT_TRUE(joints.jointGroups.empty());
+}
+
+// The stream ends with the list: the list is read whole, and only the read of what follows it fails
+TEST_F(MalformedInputTest, JointGroupValuesEndingAtTheEndOfTheStreamAreReadUnderLODConstraint) {
+    pma::AlignedMemoryResource amr;
+    CraftedJoints crafted{&amr};
+    crafted.write(std::uint32_t{1u});
+    const auto values = valuesFrom(1.0f, craftedJointGroupValues);
+    crafted.writeGroupUpToItsValues(craftedJointGroupRows, craftedJointGroupValues, values);
+
+    dna::RawJoints joints{&amr};
+    crafted.read(&joints, &amr);
+    ASSERT_EQ(joints.jointGroups.size(), 1u);
+    const auto& read = joints.jointGroups[0].values;
+    ASSERT_EQ(std::vector<float>(read.begin(), read.end()), values);
+}
+
+// The joint index list of the first of two groups states a length past its stream: the stream stays after that length
+TEST_F(MalformedInputTest, JointGroupLoopReadsNothingAfterARefusedJointIndexListUnderLODConstraint) {
+    pma::AlignedMemoryResource amr;
+    CraftedJoints crafted{&amr};
+    crafted.write(std::uint32_t{2u});
+    crafted.writeGroupUpToItsValues(craftedJointGroupRows, craftedJointGroupValues, valuesFrom(1.0f, craftedJointGroupValues));
+    crafted.write(std::numeric_limits<std::uint32_t>::max());
+    const auto refusedAt = crafted.position();
+    crafted.writeGroupUpToItsValues(craftedJointGroupRows, craftedJointGroupValues, valuesFrom(1.0f, craftedJointGroupValues));
+    crafted.write(std::uint32_t{0u});
+
+    dna::RawJoints joints{&amr};
+    ASSERT_FALSE(crafted.read(&joints, &amr));
+    ASSERT_EQ(crafted.get()->tell(), refusedAt);
 }

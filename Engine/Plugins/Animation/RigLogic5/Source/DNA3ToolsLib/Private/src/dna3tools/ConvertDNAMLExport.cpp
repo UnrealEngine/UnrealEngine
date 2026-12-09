@@ -86,7 +86,49 @@ dna::MachineLearnedBehaviorOperationType mlOperationTypeToExt(dna3::MLOperationT
     }
 }
 
+const char* mlOperationTypeName(dna3::MLOperationType v) {
+    switch (v) {
+    case dna3::MLOperationType::Gather:
+        return "Gather";
+    case dna3::MLOperationType::Network:
+        return "Network";
+    case dna3::MLOperationType::WeightedSum:
+        return "WeightedSum";
+    case dna3::MLOperationType::ControlScatter:
+        return "ControlScatter";
+    case dna3::MLOperationType::TransformScatter:
+        return "TransformScatter";
+    case dna3::MLOperationType::Invalid:
+    default:
+        return "Invalid";
+    }
+}
+
 namespace {
+
+// The legacy file lists only the dependencies naming an operation of the
+// op's own graph; the entry for `op`, of `type`, leaving `numLeftOut` out. A
+// sum's term leaves with its weight.
+void noteDependenciesLeftOut(Report& report, dna3::MLOperationType type, n2io::PersistentId op, std::uint32_t numLeftOut) {
+    char note[192];
+    if (type == dna3::MLOperationType::WeightedSum) {
+        std::snprintf(note,
+                      sizeof(note),
+                      "machineLearnedBehavior/WeightedSum operation %u: %u term(s) name no operation of its graph; "
+                      "left out, with their weights where the sum holds them",
+                      op.ordinal(),
+                      numLeftOut);
+        addNote(report, Report::Code::MLWeightedSumTermsLeftOut, note);
+        return;
+    }
+    std::snprintf(note,
+                  sizeof(note),
+                  "machineLearnedBehavior/%s operation %u: %u dependenc(ies) name no operation of its graph; left out",
+                  mlOperationTypeName(type),
+                  op.ordinal(),
+                  numLeftOut);
+    addNote(report, Report::Code::MLOperationDependenciesLeftOut, note);
+}
 
 // A rotation sign as the legacy key value: negative is spelled 0.
 std::uint16_t rotationSignToLegacy(tdm::rot_dir sign) {
@@ -178,8 +220,8 @@ struct LegacyNetworks {
     };
 
     const dna3::Fragment* fragment;
-    pma::Vector<NetworkOp> ops;     // by ordinal
-    pma::Vector<Network> networks;  // by head ordinal: the legacy network index
+    pma::Vector<NetworkOp> ops;     // by id
+    pma::Vector<Network> networks;  // by head id: the legacy network index
     impl::PidIndexMap opIndexOf;
 
     LegacyNetworks(const dna3::Fragment& stored, const pma::PolyAllocator<char>& alloc) :
@@ -308,7 +350,7 @@ LegacyNetworks legacyNetworksOf(const dna3::Fragment& fragment,
         }
     }
     std::sort(ops.begin(), ops.end(), [](const NetworkOp& a, const NetworkOp& b) {
-        return a.operation.ordinal() < b.operation.ordinal();
+        return impl::pidBefore(a.operation, b.operation);
     });
     for (std::size_t i = 0; i < ops.size(); ++i) {
         const std::uint32_t index = static_cast<std::uint32_t>(i);
@@ -875,8 +917,8 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
     }
 
     // Network namespace: the legacy networks are numbered by their heads'
-    // ordinal rank (the import authors the mirror's Network ops in net
-    // order). The Gather and ControlScatter ops rank by ordinal the same
+    // rank by id (the import authors the mirror's Network ops in net
+    // order). The Gather and ControlScatter ops rank by id the same
     // way for the mirror's per-net chains.
     const auto dnaLODSets = readFormatLODSets(fragment, Format::DNA, alloc);
     const auto legacyNetworks = legacyNetworksOf(fragment, numLODs, dnaLODSets, alloc);
@@ -888,25 +930,22 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
         return false;
     }
     const std::uint16_t numNets = static_cast<std::uint16_t>(legacyNetworks.networks.size());
-    auto gatherOpsByOrdinal = impl::makeVec<n2io::PersistentId>(alloc);
-    auto controlScatterOpsByOrdinal = impl::makeVec<n2io::PersistentId>(alloc);
+    auto gatherOpsById = impl::makeVec<n2io::PersistentId>(alloc);
+    auto controlScatterOpsById = impl::makeVec<n2io::PersistentId>(alloc);
     for (std::uint32_t L = 0; L < numChunks; ++L) {
         const auto view = fragment.mlOperations(static_cast<std::uint32_t>(L));
         const auto ids = view.ids();
         const auto types = view.types();
         for (std::uint32_t i = 0; i < ids.length() && i < types.length(); ++i) {
             if (types[i] == dna3::MLOperationType::Gather) {
-                gatherOpsByOrdinal.push_back(ids[i]);
+                gatherOpsById.push_back(ids[i]);
             } else if (types[i] == dna3::MLOperationType::ControlScatter) {
-                controlScatterOpsByOrdinal.push_back(ids[i]);
+                controlScatterOpsById.push_back(ids[i]);
             }
         }
     }
-    {
-        const auto byOrdinal = [](const n2io::PersistentId& a, const n2io::PersistentId& b) { return a.ordinal() < b.ordinal(); };
-        std::sort(gatherOpsByOrdinal.begin(), gatherOpsByOrdinal.end(), byOrdinal);
-        std::sort(controlScatterOpsByOrdinal.begin(), controlScatterOpsByOrdinal.end(), byOrdinal);
-    }
+    std::sort(gatherOpsById.begin(), gatherOpsById.end(), impl::pidBefore);
+    std::sort(controlScatterOpsById.begin(), controlScatterOpsById.end(), impl::pidBefore);
     // ML-control-PID -> legacy slot.
     const auto mlCtrlPidToGlobal = pidToFormatIdx(mlOrder, alloc);
     // RBF controls occupy the tail of the runtime buffer; net I/O may
@@ -915,7 +954,7 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
     const auto rbfCtrlPidToGlobal = pidToFormatIdx(rbfControlOrderOf(fragment, Format::DNA, alloc), alloc);
 
     // Graph and op identity rows live at their owner LODs' chunks. Graphs have no
-    // owner: the chunk union sorted by ordinal gives graph rank ==
+    // owner: the chunk union sorted by id gives graph rank ==
     // mlTypeIndex; an op belongs to the graph its mlGraphIds cell names (null
     // or unknown = detached, skipped).
     //
@@ -943,7 +982,7 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
         std::uint16_t chunk;
         std::uint32_t slot;
     };
-    const auto byOrdinal = [](const MLRowRef& a, const MLRowRef& b) { return a.pid.ordinal() < b.pid.ordinal(); };
+    const auto byId = [](const MLRowRef& a, const MLRowRef& b) { return impl::pidBefore(a.pid, b.pid); };
     auto graphPidsByT = impl::makeVec<n2io::PersistentId>(alloc);
     auto graphTByPid = impl::makeHashed<impl::PidIndexMap>(alloc);
     {
@@ -958,9 +997,7 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
                      graphPidsByT.size());
         return false;
     }
-    std::sort(graphPidsByT.begin(), graphPidsByT.end(), [](const n2io::PersistentId& a, const n2io::PersistentId& b) {
-        return a.ordinal() < b.ordinal();
-    });
+    std::sort(graphPidsByT.begin(), graphPidsByT.end(), impl::pidBefore);
     for (std::size_t r = 0; r < graphPidsByT.size(); ++r) {
         const std::uint32_t index = static_cast<std::uint32_t>(r);
         graphTByPid.emplace(graphPidsByT[r], index);
@@ -2390,6 +2427,24 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
                       static_cast<unsigned>(inputs.leftOut.size()));
         addNote(report, Report::Code::MLGatherInputsNameNoDNAControl, note);
     };
+    // The one count of the dependencies the file leaves out, whichever sets
+    // it writes (derived, mirror, a folded scatter's representative).
+    auto numDependenciesLeftOut = [&](std::size_t T, const MLOpRec& rec) -> std::uint32_t {
+        const auto depRow = depRowOf(rec);
+        std::uint32_t numLeftOut = 0u;
+        for (std::uint32_t k = 0; k < depRow.length(); ++k) {
+            numLeftOut += listedDependencyOf(T, depRow[k]) == kNotListed ? 1u : 0u;
+        }
+        return numLeftOut;
+    };
+    for (std::size_t T = 0; T < graphOps.size(); ++T) {
+        for (const auto& rec : graphOps[T]) {
+            const std::uint32_t numLeftOut = numDependenciesLeftOut(T, rec);
+            if (numLeftOut != 0u) {
+                noteDependenciesLeftOut(report, rec.type, rec.pid, numLeftOut);
+            }
+        }
+    }
     for (std::size_t T = 0; anyInputLeftOut && T < graphOps.size(); ++T) {
         for (const auto& rec : graphOps[T]) {
             const n2io::LengthType leftOut = isScatterKind(rec.type) ? memberSourceRow(rec).leftOutEntries() : 0u;
@@ -2400,7 +2455,7 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
             std::snprintf(note,
                           sizeof(note),
                           "machineLearnedBehavior/%s operation %u: %u output(s) read an input a Gather leaves out; left out",
-                          rec.type == dna3::MLOperationType::ControlScatter ? "ControlScatter" : "TransformScatter",
+                          mlOperationTypeName(rec.type),
                           static_cast<unsigned>(rec.pid.ordinal()),
                           static_cast<unsigned>(leftOut));
             addNote(report, Report::Code::MLGatherInputsNameNoDNAControl, note);
@@ -2543,7 +2598,7 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
     // net (the derived order follows table order, not net order). Real Ext
     // skips the legacy per-net I/O indices; the per-LOD network list is
     // emitted either way. A net's scatter is one ungrouped ControlScatter
-    // row of its own ordinal rank, or one scatter group the mirror's reading
+    // row of its own rank by id, or one scatter group the mirror's reading
     // keeps whole.
     struct MLMirrorNet {
         const MLOpRec* g;
@@ -2552,8 +2607,7 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
     };
     auto mirrorNets = impl::makeVec<MLMirrorNet>(alloc);
     mirrorNets.resize(numNets, MLMirrorNet{nullptr, nullptr, nullptr});
-    bool isExtMode =
-        graphPidsByT.size() != 1u || numNets == 0u || gatherOpsByOrdinal.size() < numNets || numLogicalScatters < numNets;
+    bool isExtMode = graphPidsByT.size() != 1u || numNets == 0u || gatherOpsById.size() < numNets || numLogicalScatters < numNets;
     if (!isExtMode) {
         auto derivedOps = impl::makeVec<const MLOpRec*>(alloc);
         auto derivedOpIndexOf = impl::makeHashed<impl::PidIndexMap>(alloc);
@@ -2588,7 +2642,7 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
                 const MLOpRec& g = *gatherOp;
                 const std::uint16_t n = static_cast<std::uint16_t>(net);
                 isExtMode = g.type != dna3::MLOperationType::Gather || nextNonNull(depRowOf(g), 0u) != depRowOf(g).length() ||
-                            !(g.pid == gatherOpsByOrdinal[n]) || g.activeLods != rec.activeLods || mirrorNets[n].g != nullptr;
+                            !(g.pid == gatherOpsById[n]) || g.activeLods != rec.activeLods || mirrorNets[n].g != nullptr;
                 mirrorNets[n].g = &g;
                 mirrorNets[n].m = &rec;
             } else if (isScatterKind(rec.type)) {
@@ -2605,8 +2659,8 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
                 if (g != kNoGroup) {
                     isExtMode = !mirrorGroup(groups[g], *mlpOp);
                 } else {
-                    const bool rankable = controlScatterOpsByOrdinal.size() == numNets;
-                    isExtMode = (rankable && !(rec.pid == controlScatterOpsByOrdinal[n])) || rec.activeLods != mlpOp->activeLods;
+                    const bool rankable = controlScatterOpsById.size() == numNets;
+                    isExtMode = (rankable && !(rec.pid == controlScatterOpsById[n])) || rec.activeLods != mlpOp->activeLods;
                 }
                 mirrorNets[n].s = &rec;
             } else if (rec.type != dna3::MLOperationType::Gather) {
@@ -2666,9 +2720,9 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
     auto netOutputIndices = impl::makeVec<pma::Vector<std::uint16_t>>(alloc);
     netOutputIndices.resize(numNets);
     if (!isExtMode) {
-        for (std::size_t i = std::min(gatherOpsByOrdinal.size(), static_cast<std::size_t>(numNets)); i-- > 0;) {
-            const GatherInputs& inputs = gatherInputsOf(gatherOpsByOrdinal[i]);
-            noteGatherInputsLeftOut(gatherOpsByOrdinal[i], inputs);
+        for (std::size_t i = std::min(gatherOpsById.size(), static_cast<std::size_t>(numNets)); i-- > 0;) {
+            const GatherInputs& inputs = gatherInputsOf(gatherOpsById[i]);
+            noteGatherInputsLeftOut(gatherOpsById[i], inputs);
             legacy.setNeuralNetworkInputIndices(static_cast<std::uint16_t>(i),
                                                 inputs.indices.data(),
                                                 static_cast<std::uint16_t>(inputs.indices.size()));
@@ -2740,7 +2794,7 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
             for (std::uint32_t i = 0; i < ids.length(); ++i)
                 regionRefs.push_back({ids[i], static_cast<std::uint16_t>(chunk), i});
         }
-        std::sort(regionRefs.begin(), regionRefs.end(), byOrdinal);
+        std::sort(regionRefs.begin(), regionRefs.end(), byId);
 
         // Mesh numbering matches the DNA export (RDF-only slots skipped).
         const auto meshPidToGlobalAtLod0 = buildDNAMeshPidToGlobal(fragment, alloc);
@@ -3001,7 +3055,7 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
     // Ext layer emission: legacy-mirror = 1 ML type, 3 op sets sized numNets
     // with dep chain N->N->N; real Ext walks the derived sets.
     if (isExtMode) {
-        // T is the graph's ordinal rank, S / O the derived-set positions;
+        // T is the graph's rank by id, S / O the derived-set positions;
         // deps map PIDs back to (S, O) pairs. Per-LOD activation comes from
         // the op rows.
 
@@ -3277,7 +3331,7 @@ static bool mlBehaviorToDNA(const dna3::Fragment& fragment,
         for (std::uint16_t n = numNets; n-- > 0;) {
             // Gather op: params = the inputs the net's Gather lists.
             ext.setMLOperationType(0u, 0u, n, dna::MachineLearnedBehaviorOperationType::Gather);
-            const auto& inputIndices = gatherInputsOf(gatherOpsByOrdinal[n]).indices;
+            const auto& inputIndices = gatherInputsOf(gatherOpsById[n]).indices;
             pma::Vector<std::uint32_t> gParams(inputIndices.size(), std::uint32_t{}, alloc);
             for (std::size_t k = 0; k < inputIndices.size(); ++k)
                 gParams[k] = inputIndices[k];

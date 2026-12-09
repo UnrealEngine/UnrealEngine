@@ -16,16 +16,6 @@ namespace dna3algo {
 
 namespace {
 
-dna3::LODRange standardSpanOf(std::uint32_t numLODs, std::uint32_t chunk) {
-    if (chunk < numLODs) {
-        return dna3::LODRange{0u, chunk};
-    }
-    if (chunk == numLODs) {
-        return dna3::kNoLOD;
-    }
-    return dna3::LODRange{chunk - numLODs, chunk - numLODs};
-}
-
 // The gap columns emptied ahead of the spans: a resize of a later column
 // leaves the values written to an earlier one in place.
 bool writeStandardColumns(const dna3::Descriptor<dna3::ReadWrite>& descriptor, std::uint32_t numLODs) {

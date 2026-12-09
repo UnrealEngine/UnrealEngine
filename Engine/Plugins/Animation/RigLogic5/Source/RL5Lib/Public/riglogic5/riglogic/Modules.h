@@ -539,9 +539,8 @@ struct ModuleMetadata {
     ConstArrayView<UnitType> unitTypes;
     // The unit type the module dumps and restores; zero: none, and neither `dump` nor `restore` is called.
     UnitType compiledUnitType;
-    // Held at its first number until the first release, a changed record it dumps replacing its golden pin's value at that
-    // number, so that a unit dumped before the change restores through the record as changed; stepped from the first
-    // release on, on any change of the module's compile output or of a record it dumps.
+    // Stepped on any change of the module's compile output or of a record it dumps: a unit dumped at another number is
+    // refused and compiles from source, and a number once recorded is never declared again with another record.
     std::uint32_t compiledFormat;
     // The block layout the module lays its units' blocks for under its Configuration on this machine; zero: none. Its
     // low byte one bit a block height its walks take, the rest a layout no other word's walks take. A unit dumped under

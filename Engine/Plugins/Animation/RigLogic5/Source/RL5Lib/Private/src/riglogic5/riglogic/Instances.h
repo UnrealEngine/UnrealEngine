@@ -57,7 +57,7 @@ inline std::size_t poolBufferLengthOf(const PoolBufferSize& size, Lane numLanes,
     #endif
 #endif
 
-// Whether the dispatch guards the pool buffer: the one definition the library and its tests both read, the
+// Whether the dispatch guards the pool buffer: the one definition the library, its tests and rl5bytes read, the
 // RL5_POISON_STATE_BUFFERS it reads being a public definition of the library for that.
 #if !defined(NDEBUG) || defined(RL5_POISON_STATE_BUFFERS) || defined(RL5_ADDRESS_SANITIZER)
     #define RL5_POOL_BUFFER_GUARD
