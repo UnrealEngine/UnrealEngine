@@ -202,7 +202,7 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				builder.AppendPropertyText(this, UhtPropertyTextType.Construction);
+				builder.Append($"{this.TypeText.Construction}");
 				if (hasNoOpConstructor)
 				{
 					builder.Append("(ForceInit)");

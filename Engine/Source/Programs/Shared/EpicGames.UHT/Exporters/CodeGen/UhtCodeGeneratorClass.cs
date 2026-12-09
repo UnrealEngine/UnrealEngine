@@ -269,12 +269,12 @@ static class UhtCodeGeneratorClass
 						if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto))
 						{
 							string getterCallText = property.Getter ?? "Get" + property.SourceName;
-							builder.Append($"\t{api}").AppendPropertyText(property, UhtPropertyTextType.GetterRetVal).Append($"{getterCallText}() const; \\\r\n");
+							builder.Append($"\t{api}{property.TypeText.GetterRetValFullDecl}{getterCallText}() const; \\\r\n");
 						}
 						if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedAuto))
 						{
 							string setterCallText = property.Setter ?? "Set" + property.SourceName;
-							builder.Append($"\t{api}void {setterCallText}(").AppendPropertyText(property, UhtPropertyTextType.SetterParameterArgType).Append("InValue); \\\r\n");
+							builder.Append($"\t{api}void {setterCallText}({property.TypeText.SetterParameterArgTypeFullDecl}InValue); \\\r\n");
 						}
 					}
 				});
@@ -321,13 +321,13 @@ static class UhtCodeGeneratorClass
 
 						if (property.MetaData.ContainsKey(UhtNames.GetByRef))
 						{
-							builder.Append("const ").AppendSparse(property).Append($"& Get{cleanPropertyName}() const");
+							builder.Append($"const {property.TypeText.Sparse}& Get{cleanPropertyName}() const");
 						}
 						else
 						{
-							builder.AppendSparse(property).Append($" Get{cleanPropertyName}() const");
+							builder.Append($"{property.TypeText.Sparse} Get{cleanPropertyName}() const");
 						}
-						builder.Append(" { return Get").Append(property.Outer?.EngineName).Append($"(EGetSparseClassDataMethod::ArchetypeIfNull)->{propertyName}; }} \\\r\n");
+						builder.Append($" {{ return Get{property.Outer?.EngineName}(EGetSparseClassDataMethod::ArchetypeIfNull)->{propertyName}; }} \\\r\n");
 					}
 				});
 			return builder;
@@ -1138,7 +1138,7 @@ static class UhtCodeGeneratorClass
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto))
 					{
 						string getterCallText = property.Getter ?? "Get" + property.SourceName;
-						builder.AppendPropertyText(property, UhtPropertyTextType.GetterRetVal).Append($"{classObj.FullyQualifiedSourceName}::{getterCallText}() const\r\n");
+						builder.Append($"{property.TypeText.GetterRetValFullDecl}{classObj.FullyQualifiedSourceName}::{getterCallText}() const\r\n");
 						builder.Append("{\r\n");
 						builder.Append($"\treturn {property.SourceName};\r\n");
 						builder.Append("}\r\n");
@@ -1146,7 +1146,7 @@ static class UhtCodeGeneratorClass
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedAuto))
 					{
 						string setterCallText = property.Setter ?? "Set" + property.SourceName;
-						builder.Append($"void {classObj.FullyQualifiedSourceName}::{setterCallText}(").AppendPropertyText(property, UhtPropertyTextType.SetterParameterArgType).Append("InValue)\r\n");
+						builder.Append($"void {classObj.FullyQualifiedSourceName}::{setterCallText}({property.TypeText.SetterParameterArgTypeFullDecl}InValue)\r\n");
 						builder.Append("{\r\n");
 						// @todo: setter definition
 						builder.Append("}\r\n");

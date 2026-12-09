@@ -764,7 +764,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		private static void AppendVerseTupleElement(StringBuilder builder, UhtProperty property, ref UhtVerseWhereCollection wheres, string prefix)
 		{
-			builder.Append(prefix).AppendPropertyVerseMangledType(property);
+			builder.Append($"{prefix}{property.TypeText.VerseMangledType}");
 			if (property.DefaultValueTokens != null || property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseDefaultValue))
 			{
 				builder.Append(" = ...");
@@ -1272,8 +1272,7 @@ namespace EpicGames.UHT.Types
 			UhtProperty? returnType = ReturnProperty;
 			if (returnType != null)
 			{
-				builder.AppendPropertyText(returnType, UhtPropertyTextType.EventFunctionArgOrRetVal);
-				builder.Append(' ');
+				builder.Append($"{returnType.TypeText.EventFunctionArgOrRetVal} ");
 			}
 			else
 			{

@@ -1473,18 +1473,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Append the text of the property's type for the given text type
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="textType">Text type of where the property is being referenced</param>
-		/// <param name="isTemplateArgument">If true, this property is a template arguments</param>
-		/// <returns>Destination builder</returns>
-		public StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument = false)
-		{
-			return builder.Append($"{this.GetTypeText(textType, isTemplateArgument)}");
-		}
-
-		/// <summary>
 		/// Append the full declaration including such things as property name and const<amp/> requirements
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
@@ -1521,7 +1509,7 @@ namespace EpicGames.UHT.Types
 				builder.Append("const ");
 			}
 
-			AppendText(builder, textType);
+			builder.Append($"{this.GetTypeText(textType)}");
 
 			bool fromConstClass = false;
 			if (textType == UhtPropertyTextType.ExportMember && Outer != null)
@@ -2152,7 +2140,7 @@ namespace EpicGames.UHT.Types
 			builder.Append('(');
 			if (ArrayDimensions != null)
 			{
-				builder.AppendFunctionThunkParameterArrayType(this).Append(',');
+				builder.Append($"{this.TypeText.FunctionThunkParameterArgType},");
 			}
 			else
 			{
@@ -2166,7 +2154,7 @@ namespace EpicGames.UHT.Types
 						break;
 
 					case UhtPGetArgumentType.TypeText:
-						builder.AppendFunctionThunkParameterArgType(this).Append(',');
+						builder.Append($"{this.TypeText.FunctionThunkParameterArgType},");
 						break;
 				}
 			}
@@ -2201,7 +2189,7 @@ namespace EpicGames.UHT.Types
 				}
 				else if (isVerseVM && this is UhtOptionalProperty optionalProperty)
 				{
-					return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED(").AppendVerseFunctionThunkParameterArgType(optionalProperty.ValueProperty, true).Append("))");
+					return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED({optionalProperty.ValueProperty.TypeText.VerseFunctionThunkParameterArgType}))");
 				}
 			}
 			return AppendTypedVerseArgumentUnmarshal(builder);
@@ -2215,7 +2203,7 @@ namespace EpicGames.UHT.Types
 		/// <exception cref="UhtIceException"></exception>
 		protected virtual StringBuilder AppendTypedVerseArgumentUnmarshal(StringBuilder builder)
 		{
-			return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED(").AppendVerseFunctionThunkParameterArgType(this, true).Append("))");
+			return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED({this.TypeText.VerseFunctionThunkParameterArgType}))");
 		}
 
 		/// <summary>
@@ -2232,9 +2220,7 @@ namespace EpicGames.UHT.Types
 		/// <returns></returns>
 		public string GetUserFacingDecl()
 		{
-			StringBuilder builder = new();
-			AppendText(builder, UhtPropertyTextType.Generic);
-			return builder.ToString();
+			return this.TypeText.Generic.ToString();
 		}
 
 		/// <summary>
@@ -2243,9 +2229,7 @@ namespace EpicGames.UHT.Types
 		/// <returns></returns>
 		public string GetRigVMType()
 		{
-			using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
-			AppendText(borrower.StringBuilder, UhtPropertyTextType.RigVMType);
-			return borrower.StringBuilder.ToString();
+			return this.TypeText.RigVMType.ToString();
 		}
 
 		/// <summary>
@@ -2960,12 +2944,12 @@ namespace EpicGames.UHT.Types
 		/// <returns>Destination builder</returns>
 		public static StringBuilder AppendPropertyText(this StringBuilder builder, UhtProperty property, UhtPropertyTextType textType, bool isTemplateArgument = false)
 		{
-			if (textType == UhtPropertyTextType.GetterRetVal || textType == UhtPropertyTextType.SetterParameterArgType)
+			if (!isTemplateArgument && (textType == UhtPropertyTextType.GetterRetVal || textType == UhtPropertyTextType.SetterParameterArgType))
 			{
 				return builder.AppendFullDecl(property, textType, true);
 			}
 
-			return property.AppendText(builder, textType, isTemplateArgument);
+			return builder.Append($"{property.GetTypeText(textType, isTemplateArgument)}");
 		}
 
 		/// <summary>
@@ -3084,42 +3068,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Append the function thunk parameter array type
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <param name="isTemplateArgument">If true, this is a template argument instead of the top level property</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendFunctionThunkParameterArrayType(this StringBuilder builder, UhtProperty property, bool isTemplateArgument = false)
-		{
-			return property.AppendText(builder, UhtPropertyTextType.FunctionThunkParameterArrayType, isTemplateArgument);
-		}
-
-		/// <summary>
-		/// Append the function thunk parameter argument type
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <param name="isTemplateArgument">If true, this is a template argument instead of the top level property</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendFunctionThunkParameterArgType(this StringBuilder builder, UhtProperty property, bool isTemplateArgument = false)
-		{
-			return property.AppendText(builder, UhtPropertyTextType.FunctionThunkParameterArgType, isTemplateArgument);
-		}
-
-		/// <summary>
-		/// Append the verse function thunk parameter argument type
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <param name="isTemplateArgument">If true, this is a template argument instead of the top level property</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendVerseFunctionThunkParameterArgType(this StringBuilder builder, UhtProperty property, bool isTemplateArgument = false)
-		{
-			return property.AppendText(builder, UhtPropertyTextType.VerseFunctionThunkParameterArgType, isTemplateArgument);
-		}
-
-		/// <summary>
 		/// Append the function thunk parameter argument
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
@@ -3128,28 +3076,6 @@ namespace EpicGames.UHT.Types
 		public static StringBuilder AppendFunctionThunkParameterArg(this StringBuilder builder, UhtProperty property)
 		{
 			return property.AppendFunctionThunkParameterArg(builder);
-		}
-
-		/// <summary>
-		/// Append the function thunk return
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendFunctionThunkReturn(this StringBuilder builder, UhtProperty property)
-		{
-			return property.AppendText(builder, UhtPropertyTextType.FunctionThunkRetVal);
-		}
-
-		/// <summary>
-		/// Append the sparse type
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendSparse(this StringBuilder builder, UhtProperty property)
-		{
-			return property.AppendText(builder, UhtPropertyTextType.Sparse);
 		}
 
 		/// <summary>
@@ -3281,17 +3207,6 @@ namespace EpicGames.UHT.Types
 		{
 			property.AppendObjectHashes(builder, builder.Length, context);
 			return builder;
-		}
-
-		/// <summary>
-		/// Append the mangled type for function name mangling
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendPropertyVerseMangledType(this StringBuilder builder, UhtProperty property)
-		{
-			return property.AppendText(builder, UhtPropertyTextType.VerseMangledType, false);
 		}
 
 		/// <summary>

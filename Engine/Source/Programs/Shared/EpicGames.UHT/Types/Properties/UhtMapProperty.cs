@@ -158,10 +158,10 @@ namespace EpicGames.UHT.Types
 					return destination.TryWrite($"{KeyProperty.GetTypeText(UhtPropertyTextType.FunctionThunkParameterArrayType, true)},{ValueProperty.GetTypeText(UhtPropertyTextType.FunctionThunkParameterArrayType, true)}", out charsWritten);
 
 				case UhtPropertyTextType.VerseMangledType:
-					return destination.TryWrite($"[{KeyProperty.GetPropertyText(textType, true)}]{ValueProperty.GetPropertyText(textType, true)}", out charsWritten);
+					return destination.TryWrite($"[{KeyProperty.GetTypeText(textType, true)}]{ValueProperty.GetTypeText(textType, true)}", out charsWritten);
 
 				default:
-					return destination.TryWrite($"TMap<{KeyProperty.GetPropertyText(textType, true)},{ValueProperty.GetPropertyText(textType, true)}>", out charsWritten);
+					return destination.TryWrite($"TMap<{KeyProperty.GetTypeText(textType, true)},{ValueProperty.GetTypeText(textType, true)}>", out charsWritten);
 			}
 		}
 
@@ -185,10 +185,10 @@ namespace EpicGames.UHT.Types
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
 			base.AppendConstInitDefExtra(builder, context, identifier);
-			builder.Append("(int32)sizeof(").AppendPropertyText(KeyProperty, UhtPropertyTextType.Generic).Append("), ");
-			builder.Append("(int16)alignof(").AppendPropertyText(KeyProperty, UhtPropertyTextType.Generic).Append("), ");
-			builder.Append("(int32)sizeof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
-			builder.Append("(int16)alignof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
+			builder.Append($"(int32)sizeof({KeyProperty.TypeText.Generic}), ");
+			builder.Append($"(int16)alignof({KeyProperty.TypeText.Generic}), ");
+			builder.Append($"(int32)sizeof({ValueProperty.TypeText.Generic}), ");
+			builder.Append($"(int16)alignof({ValueProperty.TypeText.Generic}), ");
 			return builder;
 		}
 
@@ -202,8 +202,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
-			builder.AppendPropertyText(this, UhtPropertyTextType.Construction).Append("()");
-			return builder;
+			return builder.Append($"{this.TypeText.Construction}()");
 		}
 
 		/// <inheritdoc/>

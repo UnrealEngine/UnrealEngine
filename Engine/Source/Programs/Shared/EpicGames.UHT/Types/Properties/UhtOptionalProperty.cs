@@ -108,11 +108,11 @@ namespace EpicGames.UHT.Types
 
 				case UhtPropertyTextType.VerseMangledType:
 					return PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseNamed)
-						? destination.TryWrite($"?{VerseName}:{ValueProperty.GetTypeText(UhtPropertyTextType.VerseMangledType)}", out charsWritten)
-						: destination.TryWrite($"?{ValueProperty.GetTypeText(UhtPropertyTextType.VerseMangledType)}", out charsWritten);
+						? destination.TryWrite($"?{VerseName}:{ValueProperty.TypeText.VerseMangledType}", out charsWritten)
+						: destination.TryWrite($"?{ValueProperty.TypeText.VerseMangledType}", out charsWritten);
 
 				default:
-					return destination.TryWrite($"TOptional<{ValueProperty.GetPropertyText(textType, true)}>", out charsWritten);
+					return destination.TryWrite($"TOptional<{ValueProperty.GetTypeText(textType, true)}>", out charsWritten);
 			}
 		}
 
@@ -131,8 +131,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
-			builder.AppendPropertyText(this, UhtPropertyTextType.Construction).Append("()");
-			return builder;
+			return builder.Append($"{this.TypeText.Construction}()");
 		}
 
 		/// <inheritdoc/>

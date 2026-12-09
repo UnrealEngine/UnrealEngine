@@ -100,7 +100,7 @@ namespace EpicGames.UHT.Types
 		{
 			return textType == UhtPropertyTextType.FunctionThunkParameterArgType
 				? ValueProperty.TryFormat(destination, out charsWritten, UhtPropertyTextType.FunctionThunkParameterArrayType, true)
-				: destination.TryWrite($"TSet<{ValueProperty.GetPropertyText(textType, true)}>", out charsWritten);
+				: destination.TryWrite($"TSet<{ValueProperty.GetTypeText(textType, true)}>", out charsWritten);
 		}
 
 		/// <inheritdoc/>
@@ -128,8 +128,8 @@ namespace EpicGames.UHT.Types
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
 			base.AppendConstInitDefExtra(builder, context, identifier);
-			builder.Append("(int32)sizeof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
-			builder.Append("(int32)alignof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
+			builder.Append($"(int32)sizeof({ValueProperty.TypeText.Generic}), ");
+			builder.Append($"(int32)alignof({ValueProperty.TypeText.Generic}), ");
 			return builder;
 		}
 
@@ -142,8 +142,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
-			builder.AppendPropertyText(this, UhtPropertyTextType.Construction).Append("()");
-			return builder;
+			return builder.Append($"{this.TypeText.Construction}()");
 		}
 
 		/// <inheritdoc/>

@@ -618,7 +618,7 @@ static class UhtCodeGeneratorFunction
 			UhtProperty? returnProperty = function.ReturnProperty;
 			if (returnProperty != null)
 			{
-				builder.Append("*(").AppendFunctionThunkReturn(returnProperty).Append("*)Z_Param__Result=");
+				builder.Append($"*({returnProperty.TypeText.FunctionThunkRetVal}*)Z_Param__Result=");
 			}
 
 			// Export the call to the C++ version
@@ -774,7 +774,7 @@ static class UhtCodeGeneratorFunction
 				{
 					builder.Append("const ");
 				}
-				builder.AppendPropertyText(returnProperty, textType);
+				builder.Append($"{returnProperty.GetTypeText(textType)}");
 			}
 			else
 			{

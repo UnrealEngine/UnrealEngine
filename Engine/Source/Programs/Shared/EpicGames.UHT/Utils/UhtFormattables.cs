@@ -114,7 +114,8 @@ namespace EpicGames.UHT.Utils
 	/// <param name="Property">Property in question</param>
 	/// <param name="TextType">Text type of where the property is being referenced</param>
 	/// <param name="IsTemplateArgument">If true, the property is a template argument</param>
-	public readonly record struct UhtPropertyTypeText(UhtProperty Property, UhtPropertyTextType TextType, bool IsTemplateArgument) : ISpanFormattable
+	/// <param name="UseFullDecl">If true, then substitute the FullDecl.  This is used only by getter/setter type text</param>
+	public readonly record struct UhtPropertyTypeText(UhtProperty Property, UhtPropertyTextType TextType, bool IsTemplateArgument, bool UseFullDecl) : ISpanFormattable
 	{
 		/// <inheritdoc/>
 		public override string ToString() => $"{this}";
@@ -125,29 +126,7 @@ namespace EpicGames.UHT.Utils
 		/// <inheritdoc/>
 		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
 		{
-			return Property.TryFormat(destination, out charsWritten, TextType, IsTemplateArgument);
-		}
-	}
-
-	/// <summary>
-	/// Text of a property for the given text type the way AppendPropertyText generates it: the getter return value and setter
-	/// parameter text types are the full declaration (without the parameter name), the others are the type text
-	/// </summary>
-	/// <param name="Property">Property in question</param>
-	/// <param name="TextType">Text type of where the property is being referenced</param>
-	/// <param name="IsTemplateArgument">If true, the property is a template argument</param>
-	public readonly record struct UhtPropertyText(UhtProperty Property, UhtPropertyTextType TextType, bool IsTemplateArgument) : ISpanFormattable
-	{
-		/// <inheritdoc/>
-		public override string ToString() => $"{this}";
-
-		/// <inheritdoc/>
-		public string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
-
-		/// <inheritdoc/>
-		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
-		{
-			if (TextType == UhtPropertyTextType.GetterRetVal || TextType == UhtPropertyTextType.SetterParameterArgType)
+			if (!IsTemplateArgument && UseFullDecl)
 			{
 				UhtProperty property = Property;
 				UhtPropertyTextType textType = TextType;
@@ -155,6 +134,79 @@ namespace EpicGames.UHT.Utils
 			}
 			return Property.TryFormat(destination, out charsWritten, TextType, IsTemplateArgument);
 		}
+	}
+
+	/// <summary>
+	/// Collection of C# properties that creates the difference UhtPropertyTypeText ISpanFormattables
+	/// </summary>
+	/// <param name="Property">Property in question</param>
+	public readonly record struct UhtPropertyTypeTextCollection(UhtProperty Property)
+	{
+		/// <summary>Generic type</summary>
+		public UhtPropertyTypeText Generic => new(Property, UhtPropertyTextType.Generic, false, false);
+
+		/// <summary>Generic function argument or return value</summary>
+		public UhtPropertyTypeText GenericFunctionArgOrRetVal => new(Property, UhtPropertyTextType.GenericFunctionArgOrRetVal, false, false);
+
+		/// <summary>Generic function argument or return value implementation (specific to Booleans and will always return "bool")</summary>
+		public UhtPropertyTypeText GenericFunctionArgOrRetValImpl => new(Property, UhtPropertyTextType.GenericFunctionArgOrRetValImpl, false, false);
+
+		/// <summary>Class function argument or return value</summary>
+		public UhtPropertyTypeText ClassFunctionArgOrRetVal => new(Property, UhtPropertyTextType.ClassFunctionArgOrRetVal, false, false);
+
+		/// <summary>Event function argument or return value</summary>
+		public UhtPropertyTypeText EventFunctionArgOrRetVal => new(Property, UhtPropertyTextType.EventFunctionArgOrRetVal, false, false);
+
+		/// <summary>Interface function argument or return value</summary>
+		public UhtPropertyTypeText InterfaceFunctionArgOrRetVal => new(Property, UhtPropertyTextType.InterfaceFunctionArgOrRetVal, false, false);
+
+		/// <summary>Sparse property declaration</summary>
+		public UhtPropertyTypeText Sparse => new(Property, UhtPropertyTextType.Sparse, false, false);
+
+		/// <summary>Class or structure member</summary>
+		public UhtPropertyTypeText ExportMember => new(Property, UhtPropertyTextType.ExportMember, false, false);
+
+		/// <summary>Members of the event parameters structure used by code generation to invoke events</summary>
+		public UhtPropertyTypeText EventParameterMember => new(Property, UhtPropertyTextType.EventParameterMember, false, false);
+
+		/// <summary>Members of the event parameters structure used by code generation to invoke functions</summary>
+		public UhtPropertyTypeText EventParameterFunctionMember => new(Property, UhtPropertyTextType.EventParameterFunctionMember, false, false);
+
+		/// <summary>Instance of the property is being constructed</summary>
+		public UhtPropertyTypeText Construction => new(Property, UhtPropertyTextType.Construction, false, false);
+
+		/// <summary>Used to get the type argument for a function thunk.  This is used for P_GET_ARRAY_*</summary>
+		public UhtPropertyTypeText FunctionThunkParameterArrayType => new(Property, UhtPropertyTextType.FunctionThunkParameterArrayType, false, false);
+
+		/// <summary>If the P_GET macro requires an argument, this is used to fetch that argument</summary>
+		public UhtPropertyTypeText FunctionThunkParameterArgType => new(Property, UhtPropertyTextType.FunctionThunkParameterArgType, false, false);
+
+		/// <summary>Used to get the return type for function thunks</summary>
+		public UhtPropertyTypeText FunctionThunkRetVal => new(Property, UhtPropertyTextType.FunctionThunkRetVal, false, false);
+
+		/// <summary>Basic RigVM type</summary>
+		public UhtPropertyTypeText RigVMType => new(Property, UhtPropertyTextType.RigVMType, false, false);
+
+		/// <summary>Type expected in a getter/setter argument list</summary>
+		public UhtPropertyTypeText GetterSetterArg => new(Property, UhtPropertyTextType.GetterSetterArg, false, false);
+
+		/// <summary>Type expected from a getter</summary>
+		public UhtPropertyTypeText GetterRetVal => new(Property, UhtPropertyTextType.GetterRetVal, false, false);
+
+		/// <summary>Type expected from a getter</summary>
+		public UhtPropertyTypeText GetterRetValFullDecl => new(Property, UhtPropertyTextType.GetterRetVal, false, true);
+
+		/// <summary>Type expected as a setter argument</summary>
+		public UhtPropertyTypeText SetterParameterArgType => new(Property, UhtPropertyTextType.SetterParameterArgType, false, false);
+
+		/// <summary>Type expected as a setter argument</summary>
+		public UhtPropertyTypeText SetterParameterArgTypeFullDecl => new(Property, UhtPropertyTextType.SetterParameterArgType, false, true);
+
+		/// <summary>Used when mangling a function</summary>
+		public UhtPropertyTypeText VerseMangledType => new(Property, UhtPropertyTextType.VerseMangledType, false, false);
+
+		/// <summary>If the V_MARSHAL_PARAM_ macro requires an argument, this is used to fetch that argument</summary>
+		public UhtPropertyTypeText VerseFunctionThunkParameterArgType => new(Property, UhtPropertyTextType.VerseFunctionThunkParameterArgType, true, false);
 	}
 
 	/// <summary>
@@ -825,15 +877,12 @@ namespace EpicGames.UHT.Utils
 			/// <param name="textType">Text type of where the property is being referenced</param>
 			/// <param name="isTemplateArgument">If true, the property is a template argument</param>
 			/// <returns>Formattable of the text</returns>
-			public UhtPropertyTypeText GetTypeText(UhtPropertyTextType textType, bool isTemplateArgument = false) => new(property, textType, isTemplateArgument);
+			public UhtPropertyTypeText GetTypeText(UhtPropertyTextType textType, bool isTemplateArgument = false) => new(property, textType, isTemplateArgument, false);
 
 			/// <summary>
-			/// Text of the property for the given text type the way AppendPropertyText generates it
+			/// The property type text collection of properties
 			/// </summary>
-			/// <param name="textType">Text type of where the property is being referenced</param>
-			/// <param name="isTemplateArgument">If true, the property is a template argument</param>
-			/// <returns>Formattable of the text</returns>
-			public UhtPropertyText GetPropertyText(UhtPropertyTextType textType, bool isTemplateArgument = false) => new(property, textType, isTemplateArgument);
+			public UhtPropertyTypeTextCollection TypeText => new(property);
 
 			/// <summary>
 			/// Name of the variable holding the function thunk parameter

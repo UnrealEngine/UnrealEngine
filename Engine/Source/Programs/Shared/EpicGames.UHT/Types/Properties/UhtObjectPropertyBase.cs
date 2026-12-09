@@ -935,7 +935,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-
 		public override void CollectVerseWhereIdentifiers(ref UhtVerseWhereCollection collection, bool isTemplateArgument)
 		{
 			switch (CppForm)

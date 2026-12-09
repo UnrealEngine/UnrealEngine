@@ -133,7 +133,7 @@ namespace EpicGames.UHT.Types
 				UhtProperty? returnType = ReturnProperty;
 				if (returnType != null)
 				{
-					builder.AppendPropertyText(returnType, UhtPropertyTextType.EventFunctionArgOrRetVal);
+					builder.Append($"{returnType.TypeText.EventFunctionArgOrRetVal}");
 				}
 				else
 				{
@@ -217,7 +217,7 @@ namespace EpicGames.UHT.Types
 					{
 						if ((index != 0 && !UhtSpanWriter.TryAppend(ref remaining, ',')) ||
 							!UhtSpanWriter.TryAppend(ref remaining, ':') ||
-							!UhtSpanWriter.TryAppend(ref remaining, ((UhtProperty)parameterSpan[index]).GetPropertyText(textType, false)))
+							!UhtSpanWriter.TryAppend(ref remaining, ((UhtProperty)parameterSpan[index]).GetTypeText(textType, false)))
 						{
 							return false;
 						}
@@ -226,7 +226,7 @@ namespace EpicGames.UHT.Types
 						!UhtSpanWriter.TryAppend(ref remaining, builder => builder.AppendFunctionEffectSpecifiers(UhtVerseEffects.Decides)) ||
 						!UhtSpanWriter.TryAppend(ref remaining, ':') ||
 						!(returnProperty != null
-							? UhtSpanWriter.TryAppend(ref remaining, returnProperty.GetPropertyText(textType, false))
+							? UhtSpanWriter.TryAppend(ref remaining, returnProperty.GetTypeText(textType, false))
 							: UhtSpanWriter.TryAppend(ref remaining, "void")) ||
 						!UhtSpanWriter.TryAppend(ref remaining, '}'))
 					{
@@ -242,14 +242,14 @@ namespace EpicGames.UHT.Types
 					for (int index = 0; index < parameterSpan.Length; index++)
 					{
 						if ((index != 0 && !UhtSpanWriter.TryAppend(ref remaining, ',')) ||
-							!UhtSpanWriter.TryAppend(ref remaining, ((UhtProperty)parameterSpan[index]).GetPropertyText(textType, false)))
+							!UhtSpanWriter.TryAppend(ref remaining, ((UhtProperty)parameterSpan[index]).GetTypeText(textType, false)))
 						{
 							return false;
 						}
 					}
 					if (!UhtSpanWriter.TryAppend(ref remaining, ")->") ||
 						!(returnProperty != null
-							? UhtSpanWriter.TryAppend(ref remaining, returnProperty.GetPropertyText(textType, false))
+							? UhtSpanWriter.TryAppend(ref remaining, returnProperty.GetTypeText(textType, false))
 							: UhtSpanWriter.TryAppend(ref remaining, "void")))
 					{
 						return false;
@@ -259,7 +259,7 @@ namespace EpicGames.UHT.Types
 				default:
 					if (!UhtSpanWriter.TryAppend(ref remaining, "TVerseFunction<") ||
 						!(returnProperty != null
-							? UhtSpanWriter.TryAppend(ref remaining, returnProperty.GetPropertyText(textType, false))
+							? UhtSpanWriter.TryAppend(ref remaining, returnProperty.GetTypeText(textType, false))
 							: UhtSpanWriter.TryAppend(ref remaining, "void")) ||
 						!UhtSpanWriter.TryAppend(ref remaining, '(') ||
 						(IsDecides && !UhtSpanWriter.TryAppend(ref remaining, "FDecidesContext")))
@@ -269,7 +269,7 @@ namespace EpicGames.UHT.Types
 					for (int index = 0; index < parameterSpan.Length; index++)
 					{
 						if (((index != 0 || IsDecides) && !UhtSpanWriter.TryAppend(ref remaining, ',')) ||
-							!UhtSpanWriter.TryAppend(ref remaining, ((UhtProperty)parameterSpan[index]).GetPropertyText(textType, false)))
+							!UhtSpanWriter.TryAppend(ref remaining, ((UhtProperty)parameterSpan[index]).GetTypeText(textType, false)))
 						{
 							return false;
 						}
@@ -323,8 +323,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
-			builder.AppendPropertyText(this, UhtPropertyTextType.Construction).Append("()");
-			return builder;
+			return builder.Append($"{this.TypeText.Construction}()");
 		}
 
 		/// <inheritdoc/>

@@ -1780,7 +1780,7 @@ namespace EpicGames.UHT.Types
 			{
 				using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
 				StringBuilder builder = borrower.StringBuilder;
-				builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
+				builder.Append($"{property.TypeText.GetterSetterArg}");
 				if (property.IsStaticArray)
 				{
 					if (declaration.Function == null)
@@ -2486,7 +2486,7 @@ namespace EpicGames.UHT.Types
 				using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
 				StringBuilder builder = borrower.StringBuilder;
 				string expectedName = property.Getter ?? $"Get{property.SourceName}";
-				builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
+				builder.Append($"{property.TypeText.GetterSetterArg}");
 				if (property.IsStaticArray)
 				{
 					builder.Append($"*/[{property.ArrayDimensions}]");
@@ -2499,7 +2499,7 @@ namespace EpicGames.UHT.Types
 				using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
 				StringBuilder builder = borrower.StringBuilder;
 				string expectedName = property.Setter ?? $"Set{property.SourceName}";
-				builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
+				builder.Append($"{property.TypeText.GetterSetterArg}");
 				if (property.IsStaticArray)
 				{
 					builder.Append($"*/[{property.ArrayDimensions}]");

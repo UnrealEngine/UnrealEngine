@@ -250,10 +250,8 @@ static class UhtCodeGeneratorProperty
 						}
 						if (property.IsStaticArray)
 						{
-							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("* Source = (")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("*)Obj->").Append(property.Getter!).Append("();\r\n");
-							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("* Result = (")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("*)OutValue;\r\n");
+							builder.Append($"\t{property.TypeText.GetterSetterArg}* Source = ({property.TypeText.GetterSetterArg}*)Obj->{property.Getter!}();\r\n");
+							builder.Append($"\t{property.TypeText.GetterSetterArg}* Result = ({property.TypeText.GetterSetterArg}*)OutValue;\r\n");
 							builder.Append($"\tCopyAssignItems(Result, Source, {property.ArrayDimensions});\r\n");
 						}
 						else if (isEnumAsByte)
@@ -262,14 +260,12 @@ static class UhtCodeGeneratorProperty
 							// Since this is known to be a TEnumAsByte, we just fetch the first byte.  *HOWEVER* on MSB machines where 
 							// the actual enum value is passed in this will fail and return zero if the native size of the enum > 1 byte.
 							builder.Append("\tuint8& Result = *(uint8*)OutValue;\r\n");
-							builder.Append("\tResult = (uint8)Obj->").Append(property.Getter!).Append("();\r\n");
+							builder.Append($"\tResult = (uint8)Obj->{property.Getter!}();\r\n");
 						}
 						else
 						{
-							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("& Result = *(")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("*)OutValue;\r\n");
-							builder.Append("\tResult = (").AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append(")Obj->")
-								.Append(property.Getter!).Append("();\r\n");
+							builder.Append($"\t{property.TypeText.GetterSetterArg}& Result = *({property.TypeText.GetterSetterArg}*)OutValue;\r\n");
+							builder.Append($"\tResult = ({property.TypeText.GetterSetterArg})Obj->{property.Getter!}();\r\n");
 						}
 					}
 					builder.Append("}\r\n");
@@ -290,23 +286,20 @@ static class UhtCodeGeneratorProperty
 						}
 						if (property.IsStaticArray)
 						{
-							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("* Value = (")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("*)InValue;\r\n");
+							builder.Append($"\t{property.TypeText.GetterSetterArg}* Value = ({property.TypeText.GetterSetterArg}*)InValue;\r\n");
 						}
 						else if (isEnumAsByte)
 						{
 							// If someone passed in a TEnumAsByte instead of the actual enum value, the cast in the else clause would cause an issue.
 							// Since this is known to be a TEnumAsByte, we just fetch the first byte.  *HOWEVER* on MSB machines where 
 							// the actual enum value is passed in this will fail and return zero if the native size of the enum > 1 byte.
-							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append(" Value = (")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append(")*(uint8*)InValue;\r\n");
+							builder.Append($"\t{property.TypeText.GetterSetterArg} Value = ({property.TypeText.GetterSetterArg})*(uint8*)InValue;\r\n");
 						}
 						else
 						{
-							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("& Value = *(")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("*)InValue;\r\n");
+							builder.Append($"\t{property.TypeText.GetterSetterArg}& Value = *({property.TypeText.GetterSetterArg}*)InValue;\r\n");
 						}
-						builder.Append("\tObj->").Append(property.Setter!).Append("(Value);\r\n");
+						builder.Append($"\tObj->{property.Setter!}(Value);\r\n");
 					}
 					builder.Append("}\r\n");
 				}

@@ -227,8 +227,7 @@ namespace EpicGames.UHT.Types
 				}
 				else
 				{
-					builder.Append("(int32)sizeof(");
-					UnderlyingProperty.AppendText(builder, UhtPropertyTextType.Generic).Append("), ");
+					builder.Append($"(int32)sizeof({UnderlyingProperty.TypeText.Generic}), ");
 				}
 			}
 			builder.Append($"{context.ConstInitSingletonRef(Enum)}, ");

@@ -61,7 +61,7 @@ static class UhtCodeGeneratorStruct
 						nativeType.Append(", ");
 					}
 					first = false;
-					nativeType.AppendPropertyText(property, UhtPropertyTextType.ExportMember);
+					nativeType.Append($"{property.TypeText.ExportMember}");
 				}
 				nativeType.Append('>');
 				builder.Append($"{tabs.Tabs}static_assert(sizeof({noExportStruct.SourceName}) == sizeof({nativeType}), \"The layout of the tuple doesn't match Verse::TNativeTuple\");\r\n");

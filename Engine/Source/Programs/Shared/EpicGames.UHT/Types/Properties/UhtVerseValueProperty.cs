@@ -57,8 +57,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
-			builder.AppendPropertyText(this, UhtPropertyTextType.Construction).Append("()");
-			return builder;
+			return builder.Append($"{this.TypeText.Construction}()");
 		}
 
 		/// <inheritdoc/>

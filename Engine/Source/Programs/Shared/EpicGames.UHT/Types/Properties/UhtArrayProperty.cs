@@ -108,10 +108,10 @@ namespace EpicGames.UHT.Types
 					return ValueProperty.TryFormat(destination, out charsWritten, UhtPropertyTextType.FunctionThunkParameterArrayType, true);
 
 				case UhtPropertyTextType.VerseMangledType:
-					return destination.TryWrite($"[]{ValueProperty.GetPropertyText(textType, true)}", out charsWritten);
+					return destination.TryWrite($"[]{ValueProperty.GetTypeText(textType, true)}", out charsWritten);
 
 				default:
-					return destination.TryWrite($"TArray<{ValueProperty.GetPropertyText(textType, true)}>", out charsWritten);
+					return destination.TryWrite($"TArray<{ValueProperty.GetTypeText(textType, true)}>", out charsWritten);
 			}
 		}
 
@@ -130,8 +130,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
-			builder.AppendPropertyText(this, UhtPropertyTextType.Construction).Append("()");
-			return builder;
+			return builder.Append($"{this.TypeText.Construction}()");
 		}
 
 		/// <inheritdoc/>
