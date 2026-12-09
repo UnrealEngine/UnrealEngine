@@ -2867,6 +2867,24 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Gets the targets that the IntelliSense pass creates: those that support an IntelliSense platform, and only the SingleTargetName target when the pass creates no module compile environments
+		/// </summary>
+		/// <param name="targets">Targets to build for intellisense</param>
+		/// <returns>The targets to create, in the order of the input</returns>
+		internal List<(ProjectFile, ProjectTarget)> GetIntelliSenseTargets(List<(ProjectFile, ProjectTarget)> targets)
+		{
+			// Ignore projects for platforms we can't build for
+			List<(ProjectFile, ProjectTarget)> supportedTargets = [.. targets.Where(x => x.Item2.SupportedPlatforms.Any(x => GetIntelliSensePlatforms().Contains(x)))];
+
+			// Without module compile environments the targets only feed the TargetModel hooks, so the other targets that discovery keeps for SingleTargetName are not needed
+			if (SingleTargetName != null && !ShouldGenerateIntelliSenseCompileEnvironments())
+			{
+				supportedTargets.RemoveAll(x => !x.Item2.Name.Equals(SingleTargetName, StringComparison.OrdinalIgnoreCase));
+			}
+			return supportedTargets;
+		}
+
+		/// <summary>
 		/// Generates data for IntelliSense (compile definitions, include paths)
 		/// </summary>
 		/// <param name="arguments">Incoming command-line arguments to UBT</param>
@@ -2877,8 +2895,7 @@ namespace UnrealBuildTool
 		{
 			if (ShouldGenerateIntelliSenseData() && targets.Count != 0)
 			{
-				// Ignore projects for platforms we can't build for
-				List<(ProjectFile, ProjectTarget)> supportedTargets = [.. targets.Where(x => x.Item2.SupportedPlatforms.Any(x => GetIntelliSensePlatforms().Contains(x)))];
+				List<(ProjectFile, ProjectTarget)> supportedTargets = GetIntelliSenseTargets(targets);
 
 				using TelemetrySpan compileTimer = UbtTracer.StartActiveSpan("Compiling Rules Assemblies");
 				using (ProgressWriter progress = new("Compiling Rules Assemblies", true, logger))
@@ -4284,11 +4301,11 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Allows the generator to get additional info as needed, currently only used by Xcode projects for finding frameworks/dylibs/bundles
+		/// Allows the generator to get additional info about all targets before the IntelliSense pass
 		/// </summary>
-		/// <param name="platformProjectGenerators"></param>
-		/// <param name="targets"></param>
-		/// <param name="logger"></param>
+		/// <param name="platformProjectGenerators">The platform project generators</param>
+		/// <param name="targets">The project file and target of each target that the project files are generated for</param>
+		/// <param name="logger">Logger for output</param>
 		protected virtual void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection platformProjectGenerators, List<(ProjectFile, ProjectTarget)> targets, ILogger logger)
 		{
 		}

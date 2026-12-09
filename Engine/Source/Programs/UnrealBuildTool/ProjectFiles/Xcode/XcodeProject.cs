@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -1507,9 +1508,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				"rsync -au \\\"${SRC_EXE}\\\" \\\"${DEST_EXE}\\\"",
 			];
 
-			IEnumerable<ModuleRules.RuntimeDependency>? dylibs;
-			Tuple<ProjectFile, UnrealTargetPlatform> dylibKey = Tuple.Create((ProjectFile)projectFile, Platform);
-			if (XcodeProjectFileGenerator.s_targetRawDylibs.TryGetValue(dylibKey, out dylibs))
+			if (projectFile.GetNativeTargetInfo(Platform)?.Dylibs is IReadOnlyList<ModuleRules.RuntimeDependency> dylibs)
 			{
 				foreach (ModuleRules.RuntimeDependency dylib in dylibs)
 				{
@@ -1823,9 +1822,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		protected void ProcessFrameworks(XcodeResourcesBuildPhase resourcesBuildPhase, XcodeProject project, XcodeProjectFile projectFile, ILogger logger)
 		{
 			// look up to see if we had cached any Frameworks
-			Tuple<ProjectFile, UnrealTargetPlatform> frameworkKey = Tuple.Create((ProjectFile)projectFile, Platform);
-			IEnumerable<UEBuildBundleResource>? bundles;
-			if (XcodeProjectFileGenerator.s_targetBundles.TryGetValue(frameworkKey, out bundles))
+			XcodeNativeTargetInfo? nativeTargetInfo = projectFile.GetNativeTargetInfo(Platform);
+			if (nativeTargetInfo?.Bundles is IReadOnlyList<UEBuildBundleResource> bundles)
 			{
 				foreach (UEBuildBundleResource bundle in bundles)
 				{
@@ -1833,8 +1831,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 			}
 
-			IEnumerable<UEBuildFramework>? frameworks;
-			if (XcodeProjectFileGenerator.s_targetFrameworks.TryGetValue(frameworkKey, out frameworks))
+			if (nativeTargetInfo?.Frameworks is IReadOnlyList<UEBuildFramework> frameworks)
 			{
 				// Build settings can only be named with letters, digits and underscores, so fold anything else in the framework name.
 				static string MakeEmbedDirVariableName(string frameworkName)
@@ -2531,9 +2528,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		protected void ProcessFrameworks(XcodeResourcesBuildPhase resourcesBuildPhase, XcodeProject project, XcodeProjectFile projectFile, ILogger logger)
 		{
 			// look up to see if we had cached any Frameworks
-			Tuple<ProjectFile, UnrealTargetPlatform> frameworkKey = Tuple.Create((ProjectFile)projectFile, _platform);
-			IEnumerable<UEBuildBundleResource>? bundles;
-			if (XcodeProjectFileGenerator.s_targetBundles.TryGetValue(frameworkKey, out bundles))
+			XcodeNativeTargetInfo? nativeTargetInfo = projectFile.GetNativeTargetInfo(_platform);
+			if (nativeTargetInfo?.Bundles is IReadOnlyList<UEBuildBundleResource> bundles)
 			{
 				foreach (UEBuildBundleResource bundle in bundles)
 				{
@@ -2541,8 +2537,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 			}
 
-			IEnumerable<UEBuildFramework>? frameworks;
-			if (XcodeProjectFileGenerator.s_targetFrameworks.TryGetValue(frameworkKey, out frameworks))
+			if (nativeTargetInfo?.Frameworks is IReadOnlyList<UEBuildFramework> frameworks)
 			{
 				// filter frameworks that need to installed into the .app (either the framework or a bundle inside a .zip)
 				IEnumerable<UEBuildFramework> installedFrameworks = frameworks.Where(x => x.CopyFramework || !String.IsNullOrEmpty(x.CopyBundledAssets));
@@ -3159,6 +3154,14 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 	}
 
+	/// <summary>
+	/// The frameworks, bundle resources and dylibs that the modules of a target add to its .app
+	/// </summary>
+	/// <param name="Frameworks">The frameworks of the C++ modules, or null if there are none</param>
+	/// <param name="Bundles">The bundle resources of the modules, or null if there are none</param>
+	/// <param name="Dylibs">The dylibs that are copied next to the executable, or null if there are none</param>
+	internal sealed record XcodeNativeTargetInfo(IReadOnlyList<UEBuildFramework>? Frameworks, IReadOnlyList<UEBuildBundleResource>? Bundles, IReadOnlyList<ModuleRules.RuntimeDependency>? Dylibs);
+
 	class XcodeProjectFile : ProjectFile
 	{
 
@@ -3193,7 +3196,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		private XcodeProjectLegacy.XcodeProjectFile? _legacyProjectFile = null;
 		private bool _hasCheckedForLegacy = false;
+		private readonly Lock _legacyProjectLock = new();
 		public bool HasLegacyProject => _legacyProjectFile != null;
+
+		private readonly ConcurrentDictionary<UnrealTargetPlatform, XcodeNativeTargetInfo> _nativeTargetInfo = new();
 
 		/// <summary>
 		/// Gathers the files and generates project sections
@@ -3221,25 +3227,48 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public void ConditionalCreateLegacyProject()
 		{
-			if (!_hasCheckedForLegacy)
+			lock (_legacyProjectLock)
 			{
-				_hasCheckedForLegacy = true;
-				if (ProjectTargets.Count == 0)
+				if (!_hasCheckedForLegacy)
 				{
-					throw new BuildException("Expected to have a target before AddModuleForIntelliSense is called");
-				}
+					_hasCheckedForLegacy = true;
+					if (ProjectTargets.Count == 0)
+					{
+						throw new BuildException("Expected to have a target before AddModuleForIntelliSense is called");
+					}
 
-				UnrealData.InitializeUProjectFileLocation(this);
-				if (AppleExports.CreatingAppOnWindows(UnrealData.UProjectFileLocation))
-				{
-					_legacyProjectFile = new XcodeProjectLegacy.XcodeProjectFile(ProjectFilePath, BaseDir, UnrealData.ForDistribution, UnrealData.BundleIdentifier, UnrealData.AppName, UnrealData.MakeProjectPerTarget);
-					_legacyProjectFile.ProjectTargets.AddRange(ProjectTargets);
-					_legacyProjectFile.SourceFiles.AddRange(SourceFiles);
-					_legacyProjectFile.IsGeneratedProject = IsGeneratedProject;
-					_legacyProjectFile.IsStubProject = IsStubProject;
-					_legacyProjectFile.IsForeignProject = IsForeignProject;
+					UnrealData.InitializeUProjectFileLocation(this);
+					if (AppleExports.CreatingAppOnWindows(UnrealData.UProjectFileLocation))
+					{
+						_legacyProjectFile = new XcodeProjectLegacy.XcodeProjectFile(ProjectFilePath, BaseDir, UnrealData.ForDistribution, UnrealData.BundleIdentifier, UnrealData.AppName, UnrealData.MakeProjectPerTarget);
+						_legacyProjectFile.ProjectTargets.AddRange(ProjectTargets);
+						_legacyProjectFile.SourceFiles.AddRange(SourceFiles);
+						_legacyProjectFile.IsGeneratedProject = IsGeneratedProject;
+						_legacyProjectFile.IsStubProject = IsStubProject;
+						_legacyProjectFile.IsForeignProject = IsForeignProject;
+					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// Sets the native info of the target of this project for a platform, unless the platform has native info already
+		/// </summary>
+		/// <param name="platform">The platform of the target</param>
+		/// <param name="nativeTargetInfo">The native info</param>
+		public void AddNativeTargetInfo(UnrealTargetPlatform platform, XcodeNativeTargetInfo nativeTargetInfo)
+		{
+			_nativeTargetInfo.TryAdd(platform, nativeTargetInfo);
+		}
+
+		/// <summary>
+		/// Gets the native info of the target of this project for a platform
+		/// </summary>
+		/// <param name="platform">The platform of the target</param>
+		/// <returns>The native info, or null if the platform has none</returns>
+		public XcodeNativeTargetInfo? GetNativeTargetInfo(UnrealTargetPlatform platform)
+		{
+			return _nativeTargetInfo.TryGetValue(platform, out XcodeNativeTargetInfo? nativeTargetInfo) ? nativeTargetInfo : null;
 		}
 
 		public override void AddModuleForIntelliSense(UEBuildModuleCPP module, CppCompileEnvironment compileEnvironment)

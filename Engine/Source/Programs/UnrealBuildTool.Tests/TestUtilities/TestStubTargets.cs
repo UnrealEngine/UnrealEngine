@@ -28,8 +28,9 @@ internal static class TestStubTargets
 	/// <param name="rootDirectory">Directory for the project and its intermediates</param>
 	/// <param name="binaries">Type and module names of each binary; the first module is the primary module</param>
 	/// <param name="targetRules">Receives the rules of the target</param>
+	/// <param name="moduleRulesStatements">Statements to add to the rules constructor of each named module, or null to add none</param>
 	/// <returns>The target</returns>
-	internal static UEBuildTarget CreateStubTarget(DirectoryReference rootDirectory, (UEBuildBinaryType Type, string[] ModuleNames)[] binaries, out TargetRules targetRules)
+	internal static UEBuildTarget CreateStubTarget(DirectoryReference rootDirectory, (UEBuildBinaryType Type, string[] ModuleNames)[] binaries, out TargetRules targetRules, IReadOnlyDictionary<string, string[]>? moduleRulesStatements = null)
 	{
 		ILogger logger = new TestLogger();
 		DirectoryReference sourceDirectory = DirectoryReference.Combine(rootDirectory, "Source");
@@ -39,7 +40,7 @@ internal static class TestStubTargets
 		{
 			DirectoryReference moduleDirectory = DirectoryReference.Combine(sourceDirectory, moduleName);
 			DirectoryReference.CreateDirectory(moduleDirectory);
-			FileReference.WriteAllText(FileReference.Combine(moduleDirectory, $"{moduleName}.Build.cs"), GetModuleRulesSource(moduleName));
+			FileReference.WriteAllText(FileReference.Combine(moduleDirectory, $"{moduleName}.Build.cs"), GetModuleRulesSource(moduleName, moduleRulesStatements?.GetValueOrDefault(moduleName) ?? []));
 		}
 		FileReference projectFile = FileReference.Combine(rootDirectory, $"TestStub_{Guid.NewGuid():N}.uproject");
 		FileReference.Copy(FileReference.Combine(TestDirs.Stubs, "UprojectStubs", "TestStub.uproject.ubttest"), projectFile);
@@ -87,9 +88,10 @@ internal static class TestStubTargets
 	/// Creates the source of module rules without dependencies or PCHs
 	/// </summary>
 	/// <param name="moduleName">Name of the module</param>
+	/// <param name="statements">Statements to add to the rules constructor after the PCH usage</param>
 	/// <returns>The source of the .Build.cs file</returns>
-	private static string GetModuleRulesSource(string moduleName)
+	private static string GetModuleRulesSource(string moduleName, string[] statements)
 	{
-		return $"using UnrealBuildTool;\n\npublic class {moduleName} : ModuleRules\n{{\n\tpublic {moduleName}(ReadOnlyTargetRules target) : base(target)\n\t{{\n\t\tPCHUsage = PCHUsageMode.NoPCHs;\n\t}}\n}}\n";
+		return $"using UnrealBuildTool;\n\npublic class {moduleName} : ModuleRules\n{{\n\tpublic {moduleName}(ReadOnlyTargetRules target) : base(target)\n\t{{\n\t\tPCHUsage = PCHUsageMode.NoPCHs;\n{String.Concat(statements.Select(x => $"\t\t{x}\n"))}\t}}\n}}\n";
 	}
 }

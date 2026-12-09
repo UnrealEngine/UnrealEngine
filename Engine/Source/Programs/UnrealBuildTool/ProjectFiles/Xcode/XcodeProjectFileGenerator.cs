@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -78,14 +77,9 @@ namespace UnrealBuildTool
 		public static List<UnrealTargetPlatform?> RunTargetPlatforms = [];
 		public static List<UnrealTargetPlatform?> NullPlatformList = [null];
 		/// <summary>
-		/// The configuration GetNativeInfoForTargets creates each target for, and so the one the cached framework, bundle and dylib
-		/// paths below were resolved for. A path that depends on the configuration is only correct for this one.
+		/// The configuration of the IntelliSense targets (<see cref="IntelliSenseMergeConsumer.CreateKey"/>) that the native info of each project comes from, and so the one its framework, bundle and dylib paths were resolved for. A path that depends on the configuration is only correct for this one.
 		/// </summary>
 		internal const UnrealTargetConfiguration NativeInfoConfiguration = UnrealTargetConfiguration.Development;
-
-		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildFramework>> s_targetFrameworks = [];
-		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildBundleResource>> s_targetBundles = [];
-		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<ModuleRules.RuntimeDependency>> s_targetRawDylibs = [];
 
 		/// <summary>
 		/// Should we generate only a run project (no build/index targets)
@@ -100,7 +94,10 @@ namespace UnrealBuildTool
 			if (MakeProjectPerTarget)
 			{
 				// For now just allow indexing to work on Mac and IOS, enabling too many will make GPF and workspaces even slower
-				return [UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
+				List<UnrealTargetPlatform> platforms = [UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
+
+				// Without IntelliSense the targets only give native info, which only the run targets of XcodePlatforms read
+				return base.ShouldGenerateIntelliSenseData() ? platforms : [.. platforms.Intersect(XcodePlatforms)];
 			}
 			else
 			{
@@ -108,6 +105,26 @@ namespace UnrealBuildTool
 				// Choose Mac to be the platform for indexing
 				return [UnrealTargetPlatform.Mac];
 			}
+		}
+
+		/// <summary>
+		/// Whether the IntelliSense pass creates targets, which it does without IntelliSense too unless the app is created on Windows
+		/// </summary>
+		/// <returns>True if the pass creates targets</returns>
+		public override bool ShouldGenerateIntelliSenseData()
+		{
+			// The run-only project passes -NoIntellisense and still needs the native info of its target
+			return base.ShouldGenerateIntelliSenseData() || !AppleExports.CreatingAppOnWindows(OnlyGameProject);
+		}
+
+		/// <summary>
+		/// Whether the IntelliSense pass creates module compile environments, which only IntelliSense needs
+		/// </summary>
+		/// <returns>True unless -NoIntellisense turned IntelliSense off</returns>
+		public override bool ShouldGenerateIntelliSenseCompileEnvironments()
+		{
+			// The base method returns the value of the override above
+			return base.ShouldGenerateIntelliSenseData();
 		}
 
 		public XcodeProjectFileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache, CommandLineArguments commandLine)
@@ -523,9 +540,6 @@ namespace UnrealBuildTool
 			XcodeProjectFileGenerator.XcodePlatforms.Clear();
 			XcodeProjectFileGenerator.WorkspacePlatforms.Clear();
 			XcodeProjectFileGenerator.RunTargetPlatforms.Clear();
-			XcodeProjectFileGenerator.s_targetFrameworks.Clear();
-			XcodeProjectFileGenerator.s_targetBundles.Clear();
-			XcodeProjectFileGenerator.s_targetRawDylibs.Clear();
 			XcodeProjectFileGenerator.GenerateRunOnlyProject = false;
 
 			if (ProjectPlatforms.Count > 0)
@@ -580,110 +594,64 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection platformProjectGenerators, List<(ProjectFile, ProjectTarget)> targets, ILogger logger)
+		/// <summary>
+		/// Gives the project of a target the frameworks, bundles and dylibs that the modules of the target add to its .app
+		/// </summary>
+		/// <param name="model">The model of the created target</param>
+		/// <param name="modules">The module environments that map to the project file of the target, in binary then module order</param>
+		/// <param name="logger">Logger for output</param>
+		protected override void AddTargetForIntellisense(TargetModel model, IReadOnlyList<TargetModuleEnvironment> modules, ILogger logger)
 		{
-			using TelemetrySpan timer = UbtTracer.StartActiveSpan("Adding additional Xcode project info");
-			DateTime mainStart = DateTime.UtcNow;
+			base.AddTargetForIntellisense(model, modules, logger);
 
-			ParallelOptions options = new()
+			if (SingleTargetName != null && !model.Key.TargetName.Equals(SingleTargetName, StringComparison.OrdinalIgnoreCase))
 			{
-				//MaxDegreeOfParallelism=1,
-			};
-			Parallel.ForEach(targets, options, targetPair =>
+				return;
+			}
+
+			// a content only project shares the target of an engine project, and only the engine project gets the native info
+			XcodeProjectXcconfig.XcodeProjectFile? projectFile = GeneratedProjectFiles.OfType<XcodeProjectXcconfig.XcodeProjectFile>().FirstOrDefault(x => !x.IsContentOnlyProject && x.ProjectTargets.OfType<ProjectTarget>().Any(target => target.UnrealProjectFilePath == model.Key.ProjectFile && target.Name.Equals(model.Key.TargetName, StringComparison.Ordinal)));
+			if (projectFile == null)
 			{
-				// don't bother if we aren't interested in this target
-				if (SingleTargetName != null && !targetPair.Item2.Name.Equals(SingleTargetName, StringComparison.OrdinalIgnoreCase))
+				return;
+			}
+
+			projectFile.ConditionalCreateLegacyProject();
+			UnrealTargetPlatform platform = model.Target.Platform;
+			// legacy projects do not read the native info, and the request of a content only project calls this again with the same target
+			if (projectFile.HasLegacyProject || projectFile.GetNativeTargetInfo(platform) != null)
+			{
+				return;
+			}
+
+			try
+			{
+				List<UEBuildFramework> frameworks = [];
+				List<UEBuildBundleResource> bundles = [];
+				List<ModuleRules.RuntimeDependency> dylibs = [];
+				foreach (UEBuildBinary binary in model.Binaries)
 				{
-					return;
-				}
-
-				ProjectFile targetProjectFile = targetPair.Item1;
-				if (targetProjectFile.IsContentOnlyProject)
-				{
-					return;
-				}
-
-				// don't do this for legacy projects, for speed
-				((XcodeProjectXcconfig.XcodeProjectFile)targetProjectFile).ConditionalCreateLegacyProject();
-				if (((XcodeProjectXcconfig.XcodeProjectFile)targetProjectFile).HasLegacyProject)
-				{
-					return;
-				}
-
-				ProjectTarget curTarget = targetPair.Item2;
-
-				HashSet<UnrealTargetPlatform> platformsToGenerate = [UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
-				platformsToGenerate.IntersectWith(curTarget.SupportedPlatforms);
-
-				foreach (UnrealTargetPlatform platform in platformsToGenerate)
-				{
-					UnrealArch arch = UnrealArch.Arm64;
-					TargetDescriptor targetDesc = new(curTarget.UnrealProjectFilePath, curTarget.Name, platform, NativeInfoConfiguration,
-						new UnrealArchitectures(arch), null);
-					targetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
-					targetDesc.GenerationContext = GenerationContext;
-					DateTime start = DateTime.UtcNow;
-
-					try
+					CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(model.GlobalEnvironment);
+					foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
 					{
-						// Create the target
-						UEBuildTarget target = UEBuildTarget.Create(targetDesc, true, false, UsePrecompiled, logger);
-
-						List<UEBuildFramework> frameworks = [];
-						List<UEBuildBundleResource> bundles = [];
-						List<ModuleRules.RuntimeDependency> dylibs = [];
-						// Generate a compile environment for each module in the binary, and cache the one per Target, since that is the slowest one
-						CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger);
-						string cacheKey = MakeGlobalCompileEnvironmentCacheKey(curTarget.UnrealProjectFilePath, curTarget.Name, platform, NativeInfoConfiguration, new UnrealArchitectures(arch));
-						GlobalCompileEnvironmentCache.TryAdd(cacheKey, globalCompileEnvironment);
-
-						foreach (UEBuildBinary binary in target.Binaries)
-						{
-							CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
-							foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
-							{
-								CppCompileEnvironment compileEnvironment = module.CreateModuleCompileEnvironment(target.Rules, binaryCompileEnvironment, logger);
-								frameworks.AddRange(compileEnvironment.AdditionalFrameworks);
-							}
-							// walk over CPP and External modules looking for dylibs that need to be copied into the .app directly (not in a framework)
-							foreach (UEBuildModule module in binary.Modules)
-							{
-								dylibs.AddRange(module.Rules.RuntimeDependencies.Inner.Where(x => x.Path.StartsWith("$(BinaryOutputDir)", StringComparison.Ordinal) && Path.GetExtension(x.SourcePath) == ".dylib"));
-								bundles.AddRange(module.Rules.AdditionalBundleResources.Select(x => new UEBuildBundleResource(x)));
-							}
-						}
-
-						// track frameworks if we found any
-						if (frameworks.Count > 0)
-						{
-							lock (s_targetFrameworks)
-							{
-								s_targetFrameworks.Add(Tuple.Create(targetProjectFile, platform), frameworks.Distinct());
-							}
-						}
-						if (bundles.Count > 0)
-						{
-							lock (s_targetBundles)
-							{
-								s_targetBundles.Add(Tuple.Create(targetProjectFile, platform), bundles.Distinct());
-							}
-						}
-						if (dylibs.Count > 0)
-						{
-							lock (s_targetRawDylibs)
-							{
-								s_targetRawDylibs.Add(Tuple.Create(targetProjectFile, platform), dylibs);
-							}
-						}
+						CppCompileEnvironment compileEnvironment = module.CreateModuleCompileEnvironment(model.Target.Rules, binaryCompileEnvironment, logger);
+						frameworks.AddRange(compileEnvironment.AdditionalFrameworks);
 					}
-					catch (Exception ex)
+					// walk over CPP and External modules looking for dylibs that need to be copied into the .app directly (not in a framework)
+					foreach (UEBuildModule module in binary.Modules)
 					{
-						logger.LogDebug("Failed to build target {Target} for {Platform}. Skipping it for GettingNativeInfo. Exception:\n{Exception}", targetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), platform, ex.Message);
+						dylibs.AddRange(module.Rules.RuntimeDependencies.Inner.Where(x => x.Path.StartsWith("$(BinaryOutputDir)", StringComparison.Ordinal) && Path.GetExtension(x.SourcePath) == ".dylib"));
+						bundles.AddRange(module.Rules.AdditionalBundleResources.Select(x => new UEBuildBundleResource(x)));
 					}
-
-					logger.LogDebug("GettingNativeInfo [{Project} / {Platform}] {TimeMs}ms", targetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), platform, (DateTime.UtcNow - start).TotalMilliseconds);
 				}
-			});
+
+				projectFile.AddNativeTargetInfo(platform, new XcodeProjectXcconfig.XcodeNativeTargetInfo(frameworks.Count > 0 ? [.. frameworks.Distinct()] : null, bundles.Count > 0 ? [.. bundles.Distinct()] : null, dylibs.Count > 0 ? dylibs : null));
+			}
+			catch (Exception ex)
+			{
+				logger.LogDebug("Failed to build target {Target} for {Platform}. Skipping it for GettingNativeInfo. Exception:\n{Exception}", projectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), platform, ex.Message);
+				projectFile.AddNativeTargetInfo(platform, new XcodeProjectXcconfig.XcodeNativeTargetInfo(null, null, null));
+			}
 		}
 	}
 }
