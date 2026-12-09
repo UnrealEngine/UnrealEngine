@@ -26,7 +26,7 @@ namespace UE::Delegates::Private
 
 	// Constructed in place of a destroyed binding whose library unloaded; every binding derives from TCommonDelegateInstanceState, so it always fits.
 	// Holders only ever reach it through GetDelegateInstanceProtected(), which launders the storage pointer; they must not cache an instance pointer across an unload.
-	class FDeadDelegateInstance final : public TCommonDelegateInstanceState<void(), FDefaultDelegateUserPolicy>
+	class FDeadDelegateInstance final : public TCommonDelegateInstanceState<void()>
 	{
 	public:
 		explicit FDeadDelegateInstance(FDelegateHandle InHandle)
@@ -85,7 +85,7 @@ namespace UE::Delegates::Private
 			return false;
 		}
 	};
-	static_assert(sizeof(FDeadDelegateInstance) == sizeof(TCommonDelegateInstanceState<void(), FDefaultDelegateUserPolicy>));
+	static_assert(sizeof(FDeadDelegateInstance) == sizeof(TCommonDelegateInstanceState<void()>));
 	static_assert(alignof(FDeadDelegateInstance) <= alignof(FAlignedInlineDelegateType));
 
 	using UE::Core::Private::FTrackedBindingNode;
