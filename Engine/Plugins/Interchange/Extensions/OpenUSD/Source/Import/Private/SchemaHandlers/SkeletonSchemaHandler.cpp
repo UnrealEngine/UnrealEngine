@@ -12,6 +12,7 @@
 #include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "USDObjectUtils.h"
+#include "USDSetUtils.h"
 #include "USDSkeletalDataConversion.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/SdfPath.h"
@@ -30,6 +31,7 @@
 
 #include "InterchangeCommonAnimationPayload.h"
 
+#include "Animation/AnimTypes.h"
 #include "Async/ParallelFor.h"
 #include "InterchangeBoneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -41,9 +43,17 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 {
 	using namespace UE::Interchange::USD;
 
+	// SkeletonPrim must be the Skeleton prim we're traversing, and is deliberately not fetched from the skeleton query
+	// that produced AnimQuery: For an instance proxy USD resolves the skeleton *definition* on the prototype, so
+	// UsdSkelSkeletonQuery::GetSkeleton() would hand us the prototype prim (e.g. "/__Prototype_1/Model/Skel"), which is
+	// the same for every instance. We need the instance proxy prim instead, because that is what the scene nodes we must
+	// pair up with are keyed on: the bone nodes, the cached FTraversalInfo, and the skeleton scene node itself. Using the
+	// prototype would collapse every instance onto a single track node, and would leave the payload keys pointing at
+	// prims we never cached anything for.
 	const UInterchangeSkeletalAnimationTrackNode* AddSkeletalAnimationNode(
-		const UE::FUsdSkelSkeletonQuery& SkeletonQuery,
-		const TMap<FString, TPair<FString, int32>>& UsdBoneToUidAndBoneIndex,
+		const UE::FUsdPrim& SkeletonPrim,
+		const UE::FUsdSkelAnimQuery& AnimQuery,
+		const UsdUtils::TCaseSensitiveStringMap<TPair<FString, int32>>& UsdBoneToUidAndBoneIndex,
 		UInterchangeBoneNode& RootJointSceneNode,
 		FTraversalInfo& Info,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
@@ -56,8 +66,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			return nullptr;
 		}
 
-		UE::FUsdSkelAnimQuery AnimQuery = SkeletonQuery.GetAnimQuery();
-		if (!AnimQuery)
+		if (!SkeletonPrim || !AnimQuery)
 		{
 			return nullptr;
 		}
@@ -68,16 +77,10 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			return nullptr;
 		}
 
-		UE::FUsdPrim SkeletonPrim = SkeletonQuery.GetSkeleton();
-		if (!SkeletonPrim)
-		{
-			return nullptr;
-		}
-
 		UE::FUsdStage Stage = SkeletonPrim.GetStage();
 
 		const FString SkelAnimationName = SkelAnimationPrim.GetName().ToString();
-		const FString SkeletonPrimPath = SkeletonPrim.GetPrimPath().GetString(); // TODO: This won't work with skeletal instancing
+		const FString SkeletonPrimPath = SkeletonPrim.GetPrimPath().GetString();
 		const FString NodeUidSuffix = FString::Printf(TEXT("\\%s"), *SkeletonPrimPath);
 		const FString SkelAnimNodeUid = UsdContext.MakeAssetNodeUid(SkelAnimationPrim, AnimationTrackPrefix, NodeUidSuffix);
 		UInterchangeSkeletalAnimationTrackNode* SkelAnimNode = GetExistingNode<UInterchangeSkeletalAnimationTrackNode>(*NodeContainer, SkelAnimNodeUid);
@@ -255,6 +258,52 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		return SkelAnimNode;
 	}
 
+	// Returns a name for each bone of SkeletonData that is unique even when compared case insensitively, like bone names must be. USD only
+	// requires the joint paths to be unique: Joints can share a name with joints under other parents, or have names that only differ by case.
+	// Like the FBX SDK, we keep the first joint with each name as is, and append a number to the names of the others (e.g. "Index_01_L" and
+	// "index_01_l" become "Index_01_L" and "index_01_l1").
+	// If bHasTrueRootBone, the first bone is the root bone we added, which gets a unique name of its own.
+	// Note that UE::GeomGprimSchemaHandler::Private::GetUniqueJointNames must produce the same names for the joints
+	TArray<FString> GetUniqueJointNames(const UsdToUnreal::FUsdSkeletonData& SkeletonData, bool bHasTrueRootBone)
+	{
+		const int32 FirstJointIndex = bHasTrueRootBone ? 1 : 0;
+
+		// Joint names from the stage, which we don't want to append numbers onto. Note that TSet<FString> is case insensitive (it compares
+		// elements with FString's operator==, unlike FString::Equals), which is what we want for these sets
+		TSet<FString> UsdJointNames;
+		for (int32 BoneIndex = FirstJointIndex; BoneIndex < SkeletonData.Bones.Num(); ++BoneIndex)
+		{
+			UsdJointNames.Add(SkeletonData.Bones[BoneIndex].Name);
+		}
+
+		TArray<FString> UniqueJointNames;
+		UniqueJointNames.SetNum(SkeletonData.Bones.Num());
+
+		TSet<FString> UsedNames;
+		UsedNames.Reserve(SkeletonData.Bones.Num());
+		for (int32 BoneIndex = FirstJointIndex; BoneIndex < SkeletonData.Bones.Num(); ++BoneIndex)
+		{
+			const FString& UsdJointName = SkeletonData.Bones[BoneIndex].Name;
+
+			FString UniqueName = UsdJointName;
+			int32 Suffix = 1;
+			while (UsedNames.Contains(UniqueName) || (Suffix > 1 && UsdJointNames.Contains(UniqueName)))
+			{
+				UniqueName = FString::Printf(TEXT("%s%d"), *UsdJointName, Suffix++);
+			}
+
+			UsedNames.Add(UniqueName);
+			UniqueJointNames[BoneIndex] = MoveTemp(UniqueName);
+		}
+
+		if (bHasTrueRootBone)
+		{
+			UniqueJointNames[0] = UsdUnreal::ObjectUtils::GetUniqueName(SkeletonData.Bones[0].Name, UsedNames);
+		}
+
+		return UniqueJointNames;
+	}
+
 	void ConvertSkeletonPrim(
 		const UE::FUsdPrim& Prim,
 		UInterchangeSceneNode& SkeletonPrimNode,
@@ -336,11 +385,18 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			}
 		}
 
+		// These become the display labels of the bone nodes, which is what the skeleton, animations and skinned meshes use as bone names
+		const TArray<FString> UniqueJointNames = GetUniqueJointNames(ConvertedData, bHadMultipleRootBones);
+
 		// Maps from the USD-style full bone name (e.g. "shoulder/elbow/hand") to the Uid we used for
 		// the corresponding scene node, and the bone's index on the skeleton's joint order.
-		// We'll need this to parse skeletal animations, if any
-		TMap<FString, TPair<FString, int32>> UsdBoneToUidAndUsdBoneIndex;
+		// We'll need this to parse skeletal animations, if any. It's case sensitive like USD paths are,
+		// as the joint paths can differ only by case (a TMap<FString, ...> would be case insensitive)
+		UsdUtils::TCaseSensitiveStringMap<TPair<FString, int32>> UsdBoneToUidAndUsdBoneIndex;
 		UInterchangeBoneNode* RootBoneSceneNode = nullptr;
+
+		// Describes each joint whose bone we had to rename (e.g. "'shoulder/elbow/hand' to 'hand1'"), so that we can let the user know
+		TArray<FString> RenamedJoints;
 
 		// Recursively traverse ConvertedData spawning the joint translated nodes
 		TFunction<void(int32, const FString&, const FString&)> RecursiveTraverseBones = nullptr;
@@ -348,6 +404,8 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 								  &UsdBoneToUidAndUsdBoneIndex,
 								  &SkeletonPrimPath,
 								  &ConvertedData,
+								  &UniqueJointNames,
+								  &RenamedJoints,
 								  &NodeContainer,
 								  &RootBoneSceneNode,
 								  bHadMultipleRootBones,
@@ -364,6 +422,12 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			// Concatenate a full "bone path" here for uniqueness
 			// This now matches USD bone paths (e.g. "shoulder/elbow/hand")
 			const FString ConcatUsdBonePath = UsdBonePath.IsEmpty() ? UsdBoneName : UsdBonePath + TEXT("/") + UsdBoneName;
+
+			// Our "true root" doesn't exist in USD, so it's not one of the joints we renamed
+			if (!(bIsRootBone && bHadMultipleRootBones) && !UniqueJointNames[BoneIndex].Equals(Bone.Name, ESearchCase::CaseSensitive))
+			{
+				RenamedJoints.Add(FString::Printf(TEXT("'%s' to '%s'"), *ConcatUsdBonePath, *UniqueJointNames[BoneIndex]));
+			}
 
 			// Append our "true root" bone if we have one (e.g. shoulder/elbow/hand -> Root/shoulder/elbow/hand)
 			const FString FullConcatUsdBonePath = (bHadMultipleRootBones)
@@ -386,7 +450,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			if (!BoneNode)
 			{
 				BoneNode = NewObject<UInterchangeBoneNode>(NodeContainer);
-				NodeContainer->SetupNode(BoneNode, BoneNodeUid, Bone.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUid);
+				NodeContainer->SetupNode(BoneNode, BoneNodeUid, UniqueJointNames[BoneIndex], EInterchangeNodeContainerType::TranslatedScene, ParentNodeUid);
 			}
 
 			AccumulatedInfo.PrimSceneNodes.Add(BoneNode);
@@ -427,31 +491,22 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			return;
 		}
 
-		// Interchange will abort parsing skeletons that don't have unique names for each bone. If the user has that
-		// on their actual skeleton, then that's just invalid data and we can just let it fail and emit the error message.
-		// However, we don't want to end up with duplicate bone names and fail to parse when the duplicate bone is due to
-		// our extra true root bone... In this case, here we just change the display label of that node itself to be unique
-		// (which is used for the bone name)
-		if (bHadMultipleRootBones && RootBoneSceneNode)
+		if (RenamedJoints.Num() > 0)
 		{
-			TSet<FString> UsedBoneNames;
-			for (int32 BoneIndex = 1; BoneIndex < ConvertedData.Bones.Num(); ++BoneIndex)
-			{
-				const UsdToUnreal::FUsdSkeletonData::FBone& Bone = ConvertedData.Bones[BoneIndex];
-				UsedBoneNames.Add(Bone.Name);
-			}
-
-			FString NewSkeletonPrimName = UsdUnreal::ObjectUtils::GetUniqueName(UE::Interchange::USD::RootBoneUidSuffix, UsedBoneNames);
-			if (NewSkeletonPrimName != UE::Interchange::USD::RootBoneUidSuffix)
-			{
-				const FString RootBoneUid = MakeRootBoneNodeUid(SkeletonPrimPath);
-				RootBoneSceneNode->SetDisplayLabel(NewSkeletonPrimName);
-			}
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"RenamedJoints",
+					"Renamed some bones of skeleton '{0}' because bone names must be unique, even when ignoring case: {1}"
+				),
+				FText::FromString(SkeletonPrimPath),
+				FText::FromString(FString::Join(RenamedJoints, TEXT(", ")))
+			));
 		}
 
 		// Handle SkelAnimation prims, if we have any bound for this Skeleton
 		const UInterchangeSkeletalAnimationTrackNode* SkelAnimNode = AddSkeletalAnimationNode(
-			SkelQuery,
+			Prim,
+			SkelQuery.GetAnimQuery(),
 			UsdBoneToUidAndUsdBoneIndex,
 			*RootBoneSceneNode,
 			Info,
@@ -460,7 +515,8 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		);
 		//SetCustomAnimationAssetUidToPlay is now set via UE::Interchange::USDSetupMeshNodeAssetInstanceUid.
 
-		// Cache our joint names in order, as this is needed when generating skeletal mesh payloads
+		// Cache our joint names in order, as this is needed when generating skeletal mesh payloads. Those need the names of our bones
+		// though, so the Gprim schema handler gets the unique names from these again (c.f. UE::GeomGprimSchemaHandler::Private::GetUniqueJointNames)
 		Info.SkelJointUsdNames = MakeShared<TArray<FString>>();
 		Info.SkelJointUsdNames->Reserve(ConvertedData.Bones.Num());
 		for (const UsdToUnreal::FUsdSkeletonData::FBone& Bone : ConvertedData.Bones)
@@ -484,10 +540,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		// - https://github.com/usd-wg/assets/blob/main/test_assets/USDZ/CesiumMan/CesiumMan.usdz
 		// - https://openusd.org/release/api/_usd_skel__o_m.html
 		// - https://github.com/PixarAnimationStudios/OpenUSD/issues/3532
-		if (UE::FUsdPrim SkeletonPrim = SkelQuery.GetSkeleton())
-		{
-			Info.BoundSkeletonPrimPath = MakeShared<FString>(SkeletonPrim.GetPrimPath().GetString());
-		}
+		Info.BoundSkeletonPrimPath = MakeShared<FString>(SkeletonPrimPath);
 
 		{
 			// Cache the skeleton global transform, because if we need to bake our skeletal mesh later then we'll need to use this
@@ -563,9 +616,15 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		double BakeFrequency = FirstQuery->TimeDescription.BakeFrequency;
 		double RangeStartSeconds = FirstQuery->TimeDescription.RangeStartSecond;
 		double RangeStopSeconds = FirstQuery->TimeDescription.RangeStopSecond;
-		double SectionLengthSeconds = RangeStopSeconds - RangeStartSeconds;
 		double StartTimeCode = RangeStartSeconds * TimeCodesPerSecond;
-		const int32 NumBakedFrames = FMath::RoundToInt(FMath::Max(SectionLengthSeconds * TimeCodesPerSecond + 1.0, 1.0));
+
+		// This has to derive the transform count exactly the way UInterchangeAnimSequenceFactory will when it
+		// consumes this payload, or it discards all our bone tracks with an "unexpected number of Baked Transforms"
+		// warning. Two things matter: the count is driven by the bake frequency the factory asked us for (which is
+		// the pipeline's sample rate, and does not have to be the stage's timeCodesPerSecond), and lengths below
+		// MINIMUM_ANIMATION_LENGTH are rounded up to it, so even an empty range still yields two keys
+		const double SectionLengthSeconds = FMath::Max<double>(RangeStopSeconds - RangeStartSeconds, MINIMUM_ANIMATION_LENGTH);
+		const int32 NumBakedFrames = FMath::RoundToInt32(SectionLengthSeconds * BakeFrequency) + 1;
 		double TimeCodeIncrement = (1.0 / BakeFrequency) * TimeCodesPerSecond;
 
 		// Bake all joint transforms via USD into arrays for each separate joint (in whatever order SkelQuery gives us)
@@ -930,7 +989,20 @@ namespace UE::Interchange::USD
 			{
 				const TArray<const UE::Interchange::FAnimationPayloadQuery*>& Queries = BatchedBakedQueryPair.Value;
 				TArray<UE::Interchange::FAnimationPayloadData> Result;
-				GetJointAnimationCurvePayloadData(Queries, UsdContext, Result);
+				if (!GetJointAnimationCurvePayloadData(Queries, UsdContext, Result))
+				{
+					// Returning nothing here means Interchange ensures and then bakes an empty animation instead, so let
+					// the user know why their joints didn't animate rather than leaving them with just the ensure
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT(
+							"FailedToBakeJointTransforms",
+							"Failed to retrieve baked joint transforms for animation payload '{0}'. The joints bound to that skeleton will not be animated."
+						),
+						FText::FromString(Queries.IsEmpty() ? BatchedBakedQueryPair.Key : Queries[0]->PayloadKey.UniqueId)
+					));
+					continue;
+				}
+
 				BakeAnimationPayloads.Add(Result);
 			}
 
@@ -944,8 +1016,17 @@ namespace UE::Interchange::USD
 		// Import normal curves
 		if (CurveQueryIndexes.Num() > 0)
 		{
-			auto GetAnimPayloadLambda = [this, &PayloadQueries, &CurveAnimationPayloads, &UsdContext](int32 PayloadIndex)
+			// Note that CurveIndex indexes CurveQueryIndexes and CurveAnimationPayloads (which are parallel arrays), and
+			// never PayloadQueries directly: those two run out of step as soon as a single call mixes baked queries in
+			// with the curve ones, and writing a result at a PayloadQueries index would then land on the wrong slot, or
+			// past the end of CurveAnimationPayloads entirely
+			auto GetAnimPayloadLambda = [this, &PayloadQueries, &CurveQueryIndexes, &CurveAnimationPayloads, &UsdContext](int32 CurveIndex)
 			{
+				if (!CurveQueryIndexes.IsValidIndex(CurveIndex))
+				{
+					return;
+				}
+				const int32 PayloadIndex = CurveQueryIndexes[CurveIndex];
 				if (!PayloadQueries.IsValidIndex(PayloadIndex))
 				{
 					return;
@@ -958,7 +1039,7 @@ namespace UE::Interchange::USD
 					FAnimationPayloadData AnimationPayLoadData{PayloadQuery.SceneNodeUniqueID, PayloadQuery.PayloadKey};
 					if (GetMorphTargetAnimationCurvePayloadData(PayloadQuery.PayloadKey.UniqueId, UsdContext, AnimationPayLoadData))
 					{
-						CurveAnimationPayloads[PayloadIndex].Emplace(AnimationPayLoadData);
+						CurveAnimationPayloads[CurveIndex].Emplace(AnimationPayLoadData);
 					}
 				}
 			};
@@ -969,20 +1050,16 @@ namespace UE::Interchange::USD
 			const int32 BatchSize = 10;
 			if (CurvePayloadCount > BatchSize)
 			{
-				const int32 NumBatches = (CurvePayloadCount / BatchSize) + 1;
+				const int32 NumBatches = FMath::DivideAndRoundUp(CurvePayloadCount, BatchSize);
 				ParallelFor(
 					NumBatches,
-					[&CurveQueryIndexes, &GetAnimPayloadLambda](int32 BatchIndex)
+					[&GetAnimPayloadLambda](int32 BatchIndex)
 					{
-						int32 PayloadIndexOffset = BatchIndex * BatchSize;
-						for (int32 PayloadIndex = PayloadIndexOffset; PayloadIndex < PayloadIndexOffset + BatchSize; ++PayloadIndex)
+						const int32 CurveIndexOffset = BatchIndex * BatchSize;
+						for (int32 CurveIndex = CurveIndexOffset; CurveIndex < CurveIndexOffset + BatchSize; ++CurveIndex)
 						{
-							// The last batch can be incomplete
-							if (!CurveQueryIndexes.IsValidIndex(PayloadIndex))
-							{
-								break;
-							}
-							GetAnimPayloadLambda(CurveQueryIndexes[PayloadIndex]);
+							// The last batch can be incomplete, which the lambda's bounds check handles
+							GetAnimPayloadLambda(CurveIndex);
 						}
 					},
 					EParallelForFlags::BackgroundPriority	 // ParallelFor
@@ -990,13 +1067,9 @@ namespace UE::Interchange::USD
 			}
 			else
 			{
-				for (int32 PayloadIndex = 0; PayloadIndex < CurvePayloadCount; ++PayloadIndex)
+				for (int32 CurveIndex = 0; CurveIndex < CurvePayloadCount; ++CurveIndex)
 				{
-					int32 PayloadQueriesIndex = CurveQueryIndexes[PayloadIndex];
-					if (PayloadQueries.IsValidIndex(PayloadQueriesIndex))
-					{
-						GetAnimPayloadLambda(PayloadQueriesIndex);
-					}
+					GetAnimPayloadLambda(CurveIndex);
 				}
 			}
 

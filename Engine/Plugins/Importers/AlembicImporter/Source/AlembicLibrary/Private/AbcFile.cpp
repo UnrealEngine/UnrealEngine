@@ -4,6 +4,7 @@
 #include "AbcFile.h"
 #include "AbcImportSettings.h"
 #include "AssetRegistry/AssetData.h"
+#include "Async/EventCount.h"
 #include "Async/ParallelFor.h"
 #include "Materials/Material.h"
 #include "MeshUtilities.h"
@@ -566,7 +567,7 @@ bool FAbcFile::ProcessFrames(TFunctionRef<void(int32, FAbcFile*)> InCallback, co
 	const bool bSingleThreaded = ImportSettings->NumThreads == 1 ||
 								 EnumHasAnyFlags(InFlags, EFrameReadFlags::ForceSingleThreaded) || !FApp::ShouldUseThreadingForPerformance();
 
-	volatile bool bIsCancelled = false;
+	std::atomic<bool> bIsCancelled = false;
 
 	if (bSingleThreaded)
 	{
@@ -587,13 +588,10 @@ bool FAbcFile::ProcessFrames(TFunctionRef<void(int32, FAbcFile*)> InCallback, co
 		// Frame data can be read concurrently but will be processed sequentially.
 		std::atomic<int32> WriteFrameIndex = StartFrameIndex;
 		FCriticalSection Mutex;
-		FEvent* FrameWrittenEvent = FPlatformProcess::GetSynchEventFromPool();
-		if (!FrameWrittenEvent)
-		{
-			TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Error, LOCTEXT("NoSynchEvent", "Unable to get synchronization event for parallelized Alembic frame data import."));
-			FAbcImportLogger::AddImportMessage(Message);
-			return false;
-		}
+
+		// Each thread waits for a different frame, so a notification must wake up all of the waiting threads.
+		// Each thread then checks if it can write its frame, and if not it waits again
+		UE::FEventCount FrameWrittenEvent;
 
 		ParallelFor(NumWorkerThreads, [this, InFlags, InCallback, bSingleThreaded, NumWorkerThreads, &WriteFrameIndex, &Mutex, &FrameWrittenEvent, &bIsCancelled, SlowTask](int32 ThreadIndex)
 		{
@@ -604,6 +602,9 @@ bool FAbcFile::ProcessFrames(TFunctionRef<void(int32, FAbcFile*)> InCallback, co
 				if (IsInGameThread() && SlowTask && SlowTask->ShouldCancel())
 				{
 					bIsCancelled = true;
+
+					// The frame of this thread will not be written, so the other threads must not wait for it
+					FrameWrittenEvent.Notify();
 					break;
 				}
 
@@ -611,9 +612,19 @@ bool FAbcFile::ProcessFrames(TFunctionRef<void(int32, FAbcFile*)> InCallback, co
 				ReadFrame(FrameIndex, InFlags, ThreadIndex);
 
 				// Wait until it's our turn to process this frame.
-				while (WriteFrameIndex < FrameIndex)
+				while (WriteFrameIndex < FrameIndex && !bIsCancelled)
 				{
-					FrameWrittenEvent->Wait(100);
+					UE::FEventCountToken Token = FrameWrittenEvent.PrepareWait();
+					if (WriteFrameIndex < FrameIndex && !bIsCancelled)
+					{
+						FrameWrittenEvent.Wait(Token);
+					}
+				}
+
+				if (bIsCancelled)
+				{
+					CleanupFrameData(ThreadIndex);
+					break;
 				}
 
 				{
@@ -625,7 +636,7 @@ bool FAbcFile::ProcessFrames(TFunctionRef<void(int32, FAbcFile*)> InCallback, co
 					// Mark the next frame index as ready for processing.
 					++WriteFrameIndex;
 
-					FrameWrittenEvent->Trigger();
+					FrameWrittenEvent.Notify();
 				}
 
 				// Now cleanup the frame data
@@ -635,8 +646,6 @@ bool FAbcFile::ProcessFrames(TFunctionRef<void(int32, FAbcFile*)> InCallback, co
 				FrameIndex += NumWorkerThreads;
 			};
 		});
-
-		FPlatformProcess::ReturnSynchEventToPool(FrameWrittenEvent);
 	}
 
 	return !bIsCancelled;

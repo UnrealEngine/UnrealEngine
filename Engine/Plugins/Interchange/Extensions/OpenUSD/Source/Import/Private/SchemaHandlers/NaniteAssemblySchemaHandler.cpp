@@ -9,6 +9,7 @@
 #include "InterchangeUsdTranslator.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
+#include "SchemaHandlers/SchemaHandlerUtilsPrivate.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDErrorUtils.h"
 #include "USDNaniteAssemblyUtils.h"
@@ -182,7 +183,7 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 						SceneNode->SetCustomLocalTransform(NodeContainer, FTransform::Identity);
 					}
 
-					SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, MeshNode, TraversalInfo);
+					SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, MeshNode, TraversalInfo, Prim);
 				}
 			}
 

@@ -734,7 +734,10 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 		return ImportAssetResult;
 	}
 
-	GeometryCache->SetFrameStartEnd(FrameStart, FrameEnd);
+	// FrameEnd is exclusive on the translator nodes and pipeline options (it describes one frame past the last
+	// animated frame), but UGeometryCache stores an inclusive end frame instead: Its number of frames is
+	// computed as (EndFrame - StartFrame + 1), c.f. UGeometryCacheComponent::GetNumberOfFrames
+	GeometryCache->SetFrameStartEnd(FrameStart, FrameEnd - 1);
 
 	ImportAssetResult.ImportedObject = GeometryCache;
 	return ImportAssetResult;

@@ -48,6 +48,12 @@ public:
 	UE_API UE::FSdfPath UnwindToNonCollapsedPath(const UE::FSdfPath& Path) const;
 
 private:
+	friend class UInterchangeUsdContext;
+
+	// Returns the path to the prim that corresponds to Prim within the first instance (in path order) of its prototype, or Prim's own
+	// path if it isn't part of an instance. Unlike the prototype prim path, this doesn't change when the stage is reopened
+	UE::FSdfPath GetPrimPathInFirstInstance(const UE::FUsdPrim& Prim) const;
+
 	TPimplPtr<UE::UsdInfoCache::Private::FInterchangeUsdInfoCacheImpl> Impl;
 };
 

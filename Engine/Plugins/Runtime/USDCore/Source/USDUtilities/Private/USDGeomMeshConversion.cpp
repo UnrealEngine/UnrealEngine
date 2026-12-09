@@ -894,9 +894,24 @@ namespace UE::UsdGeomMeshConversion::Private
 		// It's important to emit the polygons exactly in the order that they are in MeshDescription.Polygons() here,
 		// because down below when emitting material assignment and UsdGeomSubsets, we'll fetch the indices of these
 		// polygons when iterating over the polygon groups, and they are also meant to match the polygon order within
-		// MeshDescription.Polygons()
+		// MeshDescription.Polygons().
+		//
+		// Note that we can't just use the FPolygonID values as the emitted USD face indices, because the polygon
+		// container can be sparse (e.g. the USD translator triangulates quads/ngons by creating new triangles and then
+		// deleting the original polygons, leaving a gap of stale IDs at the start of the container). We must map from
+		// FPolygonID to the index the face actually ends up at in the faceVertexCounts/faceVertexIndices arrays instead
+		TArray<int32> PolygonIDToFaceIndex;
+		PolygonIDToFaceIndex.SetNumUninitialized(MeshDescription.Polygons().GetArraySize());
+		for (int32& FaceIndex : PolygonIDToFaceIndex)
+		{
+			FaceIndex = INDEX_NONE;
+		}
+
+		int32 NextFaceIndex = 0;
 		for (FPolygonID PolygonID : MeshDescription.Polygons().GetElementIDs())
 		{
+			PolygonIDToFaceIndex[PolygonID.GetValue()] = NextFaceIndex++;
+
 			TArray<FVertexInstanceID> PolygonVertexInstances = MeshDescription.GetPolygonPerimeterVertexInstances(PolygonID);
 			FaceVertexCounts.push_back(static_cast<int>(PolygonVertexInstances.Num()));
 
@@ -1026,7 +1041,13 @@ namespace UE::UsdGeomMeshConversion::Private
 					pxr::VtArray<int> IndicesAttrValue;
 					for (const FPolygonID& PolygonID : MeshDescription.GetPolygonGroupPolygonIDs(PolygonGroupID))
 					{
-						IndicesAttrValue.push_back(static_cast<int>(PolygonID.GetValue()));
+						const int32 FaceIndex = PolygonIDToFaceIndex.IsValidIndex(PolygonID.GetValue())
+												 ? PolygonIDToFaceIndex[PolygonID.GetValue()]
+												 : INDEX_NONE;
+						if (ensure(FaceIndex != INDEX_NONE))
+						{
+							IndicesAttrValue.push_back(static_cast<int>(FaceIndex));
+						}
 					}
 
 					pxr::UsdAttribute IndicesAttr = GeomSubsetSchema.CreateIndicesAttr();
@@ -5009,20 +5030,23 @@ namespace UE::UsdGeometryCacheConversion::Private
 
 	struct FGeometryCacheExportContext
 	{
+		// Used by the exporters that write out a single mesh at a time (e.g. skeletal meshes baked into animated
+		// meshes), which drive the timeCodes themselves and so don't need the frame range or frame rate
+		FGeometryCacheExportContext() = default;
+
 		FGeometryCacheExportContext(const UGeometryCache& GeometryCache)
-			: SlotNames(GeometryCache.MaterialSlotNames)
 		{
-			// The GeometryCache's EndFrame is exclusive since it's there to allow frame interpolation past the real last frame
-			InclusiveEndFrame = FMath::Max(GeometryCache.GetEndFrame(), GeometryCache.GetStartFrame() + 1);
-			FrameRate = FMath::RoundToFloat((GeometryCache.GetEndFrame() - GeometryCache.GetStartFrame()) / GeometryCache.CalculateDuration());
+			// The GeometryCache's EndFrame is inclusive: Its frame count is (EndFrame - StartFrame + 1),
+			// c.f. UGeometryCacheComponent::GetNumberOfFrames
+			InclusiveEndFrame = FMath::Max(GeometryCache.GetEndFrame(), GeometryCache.GetStartFrame());
+
+			// Leave FrameRate at zero for single-frame caches: There is no interval to derive a frame rate from,
+			// and we'd end up authoring a NaN as the stage's timeCodesPerSecond
+			const int32 NumIntervals = InclusiveEndFrame - GeometryCache.GetStartFrame();
+			const float Duration = GeometryCache.CalculateDuration();
+			FrameRate = NumIntervals > 0 && Duration > 0.0f ? FMath::RoundToFloat(NumIntervals / Duration) : 0.0f;
 		}
 
-		FGeometryCacheExportContext(const TArray<FName>& InSlotNames)
-			: SlotNames(InSlotNames)
-		{
-		}
-
-		TArray<FName> SlotNames;
 		int32 InclusiveEndFrame;
 		float FrameRate;
 
@@ -5493,27 +5517,12 @@ namespace UE::UsdGeometryCacheConversion::Private
 			// Multiple material assignments to the same mesh. Need to create a GeomSubset for each UE mesh section
 			else if (MaterialAssignments.Num() > 1)
 			{
-				TSet<FString> UsedSectionNames;
 				// Need to fetch all triangles of a section, and add their indices
 				for (int32 SectionIndex = 0; SectionIndex < MeshData.GetNumSections(); ++SectionIndex)
 				{
 					// Note that we will continue authoring the GeomSubsets on even if we later find out we have no material assignment (just
 					// "") for this section, so as to satisfy the "partition" family condition (below)
-					FString SectionName;
-					if (ExportContext.SlotNames.IsValidIndex(SectionIndex))
-					{
-						SectionName = ExportContext.SlotNames[SectionIndex].ToString();
-						// Make sure the SectionName contains no invalid characters for a prim identifier, otherwise the prim creation will fail
-						SectionName = UsdUtils::SanitizeUsdIdentifier(*SectionName);
-						SectionName = UsdUnreal::ObjectUtils::GetUniqueName(SectionName, UsedSectionNames);
-						UsedSectionNames.Add(SectionName);
-					}
-					else
-					{
-						SectionName = FString::Printf(TEXT("Section%d"), SectionIndex);
-					}
-
-					FSdfPath PrimPath(*SectionName);
+					FSdfPath PrimPath(*FString::Printf(TEXT("Section%d"), SectionIndex));
 					pxr::UsdPrim GeomSubsetPrim = Stage->DefinePrim(
 						MeshPrim.GetPath().AppendPath(PrimPath),
 						UnrealToUsd::ConvertToken(TEXT("GeomSubset")).Get()
@@ -5637,7 +5646,7 @@ bool UnrealToUsd::ConvertGeometryCache(const UGeometryCache* GeometryCache, pxr:
 		FGeometryCacheMeshData MeshData = GetFlattenedGeometryCacheMeshData(GeometryCache, FrameIndex - StartFrame);
 		// First frame of the animation cannot be empty otherwise the geometry cache translator would not be able to detect the animation
 		// It is allowed to have empty frames during or at the end of the animation, eg. for fluid sim or FX that disappear
-		const bool bIsValidFrame = MeshData.Positions.Num() > 0 || ActualStartFrame > 0;
+		const bool bIsValidFrame = MeshData.Positions.Num() > 0 || ActualStartFrame != -1;
 		if (bIsValidFrame)
 		{
 			if (ActualStartFrame == -1)
@@ -5659,7 +5668,10 @@ bool UnrealToUsd::ConvertGeometryCache(const UGeometryCache* GeometryCache, pxr:
 	// Configure time metadata for the stage
 	UE::FUsdStage UsdStage(MaterialStage);
 	UsdUtils::AddTimeCodeRangeToLayer(UsdStage.GetRootLayer(), ActualStartFrame, EndFrame);
-	UsdStage.SetTimeCodesPerSecond(ExportContext.FrameRate);
+	if (ExportContext.FrameRate > 0.0f)
+	{
+		UsdStage.SetTimeCodesPerSecond(ExportContext.FrameRate);
+	}
 
 	return true;
 }
@@ -5697,14 +5709,12 @@ bool UnrealToUsd::ConvertSkeletalMeshToStaticMesh(
 	// Collect all material assignments, referenced by the sections' material indices
 	bool bHasMaterialAssignments = false;
 	TArray<FString> MaterialAssignments;
-	TArray<FName> SlotNames;
 	for (const FSkeletalMaterial& Material : SkeletalMesh->GetMaterials())
 	{
 		FString AssignedMaterialPathName;
 		if (Material.MaterialInterface->GetOutermost() != GetTransientPackage())
 		{
 			AssignedMaterialPathName = Material.MaterialInterface->GetPathName();
-			SlotNames.Add(Material.MaterialSlotName);
 			bHasMaterialAssignments = true;
 		}
 
@@ -5732,7 +5742,7 @@ bool UnrealToUsd::ConvertSkeletalMeshToStaticMesh(
 	const int32 LODLevel = 0;
 	const FSkeletalMeshLODRenderData& LODData = SkelMeshRenderData.LODRenderData[LODLevel];
 
-	FGeometryCacheExportContext ExportContext(SlotNames);
+	FGeometryCacheExportContext ExportContext;
 	pxr::UsdPrim MaterialPrim = MaterialStage->OverridePrim(UsdPrim.GetPath());
 	ConvertMeshData(
 		FSkeletalMeshDataWrapper(LODData, SkeletalMesh->GetHasVertexColors()),
@@ -5786,14 +5796,12 @@ bool UnrealToUsd::ConvertAnimSequenceToAnimatedMesh(
 	// Collect all material assignments, referenced by the sections' material indices
 	bool bHasMaterialAssignments = false;
 	TArray<FString> MaterialAssignments;
-	TArray<FName> SlotNames;
 	for (const FSkeletalMaterial& Material : SkeletalMesh->GetMaterials())
 	{
 		FString AssignedMaterialPathName;
 		if (Material.MaterialInterface->GetOutermost() != GetTransientPackage())
 		{
 			AssignedMaterialPathName = Material.MaterialInterface->GetPathName();
-			SlotNames.Add(Material.MaterialSlotName);
 			bHasMaterialAssignments = true;
 		}
 
@@ -5839,7 +5847,7 @@ bool UnrealToUsd::ConvertAnimSequenceToAnimatedMesh(
 	const int32 EndFrame = AnimSequence->GetNumberOfSampledKeys() - 1;
 	const double FPS = AnimSequence->GetSamplingFrameRate().AsDecimal();
 	const bool bHasVertexColors = SkeletalMesh->GetHasVertexColors();
-	FGeometryCacheExportContext ExportContext(SlotNames);
+	FGeometryCacheExportContext ExportContext;
 	for (int32 FrameIndex = StartFrame; FrameIndex <= EndFrame; ++FrameIndex)
 	{
 		double Time = FrameIndex / FPS;
@@ -5905,14 +5913,12 @@ bool UnrealToUsd::CreateSkeletalAnimationToMeshBaker(
 	// Collect all material assignments, referenced by the sections' material indices
 	bool bHasMaterialAssignments = false;
 	TArray<FString> MaterialAssignments;
-	TArray<FName> SlotNames;
 	for (const FSkeletalMaterial& Material : SkeletalMesh->GetMaterials())
 	{
 		FString AssignedMaterialPathName;
 		if (Material.MaterialInterface->GetOutermost() != GetTransientPackage())
 		{
 			AssignedMaterialPathName = Material.MaterialInterface->GetPathName();
-			SlotNames.Add(Material.MaterialSlotName);
 			bHasMaterialAssignments = true;
 		}
 
@@ -5941,7 +5947,7 @@ bool UnrealToUsd::CreateSkeletalAnimationToMeshBaker(
 							  MaterialAssignments,
 							  UsdPrim,
 							  bHasVertexColors,
-							  ExportContext = FGeometryCacheExportContext(SlotNames),
+							  ExportContext = FGeometryCacheExportContext(),
 							  LastValue = TOptional<TArray<FFinalSkinVertex>>(),
 							  LastTimeCode = -DBL_MAX,
 							  bSkipConstantValues](double UsdTimeCode) mutable

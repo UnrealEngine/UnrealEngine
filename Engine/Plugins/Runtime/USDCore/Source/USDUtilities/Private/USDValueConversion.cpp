@@ -1774,7 +1774,8 @@ namespace UsdUtils
 		{
 			// If the string contains a double quote, use a single quote as a delimiter, or else the string
 			// will be impossible to tokenize into the source string later when unstringifying
-			if (Element.Contains(&DoubleQuoteTCHAR))
+			const int32 SubStrLen = 1;
+			if (Element.Contains(&DoubleQuoteTCHAR, SubStrLen))
 			{
 				Result += FString::Printf(TEXT("'%s', "), *Element);
 			}
@@ -1828,7 +1829,8 @@ namespace UsdUtils
 		{
 			// If the string contains a double quote, use a single quote as a delimiter, or else the string
 			// will be impossible to tokenize into the source string later when unstringifying
-			if (Element.Contains(&DoubleQuoteTCHAR))
+			const int32 SubStrLen = 1;
+			if (Element.Contains(&DoubleQuoteTCHAR, SubStrLen))
 			{
 				Result += FString::Printf(TEXT("'%s', "), *Element);
 			}

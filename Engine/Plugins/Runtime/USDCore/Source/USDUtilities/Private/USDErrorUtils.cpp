@@ -42,7 +42,16 @@ namespace UE::USDErrorUtils::Private
 #if USE_USD_SDK
 	// We need an extra level of indirection because TfErrorMark is noncopyable
 	using MarkRef = TUsdStore<TSharedRef<pxr::TfErrorMark>>;
-	TArray<MarkRef> ErrorMarkStack;
+
+	// The outermost FScopedUsdMessageLog on each thread pushes an error mark there. USD tracks error marks per thread, so each mark must be popped
+	// on the thread that pushed it, even when the scopes of different threads overlap
+	struct FThreadErrorMark
+	{
+		int32 ScopeCount = 0;
+		TOptional<MarkRef> Mark;
+	};
+	TMap<uint32, FThreadErrorMark> ErrorMarkPerThread;
+
 	TUniquePtr<class FUsdDiagnosticDelegate> DiagnosticDelegate;
 	TUniquePtr<class FUsdCombinedMessages> CombinedMessages;
 	int32 CombinedMessagesRefCount;
@@ -121,24 +130,38 @@ namespace UE::USDErrorUtils::Private
 
 	void PushErrorMark()
 	{
-		FScopedUsdAllocs Allocs;
-
-		TSharedRef<pxr::TfErrorMark> Mark = MakeShared<pxr::TfErrorMark>();
-		Mark->SetMark();
-
-		ErrorMarkStack.Emplace(Mark);
-	}
-
-	void PopErrorMark()
-	{
-		if (ErrorMarkStack.Num() == 0)
+		FThreadErrorMark& ThreadErrorMark = ErrorMarkPerThread.FindOrAdd(FPlatformTLS::GetCurrentThreadId());
+		if (++ThreadErrorMark.ScopeCount > 1)
 		{
 			return;
 		}
 
 		FScopedUsdAllocs Allocs;
 
-		MarkRef Store = ErrorMarkStack.Pop();
+		TSharedRef<pxr::TfErrorMark> Mark = MakeShared<pxr::TfErrorMark>();
+		Mark->SetMark();
+
+		ThreadErrorMark.Mark.Emplace(Mark);
+	}
+
+	void PopErrorMark()
+	{
+		const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+		FThreadErrorMark* ThreadErrorMark = ErrorMarkPerThread.Find(ThreadId);
+		if (!ensureMsgf(ThreadErrorMark, TEXT("FScopedUsdMessageLog must be destroyed on the same thread that created it")))
+		{
+			return;
+		}
+
+		if (--ThreadErrorMark->ScopeCount > 0)
+		{
+			return;
+		}
+
+		FScopedUsdAllocs Allocs;
+
+		MarkRef Store = ThreadErrorMark->Mark.GetValue();
+		ErrorMarkPerThread.Remove(ThreadId);
 		pxr::TfErrorMark& Mark = Store.Get().Get();
 
 		if (Mark.IsClean())
@@ -244,7 +267,8 @@ namespace UE::USDErrorUtils::Private
 					TSharedPtr<FTokenizedMessage> Message = MessageInfo.Message;
 					if (MessageInfo.Count > 1)
 					{
-						Message->AddText(FText::Format(LOCTEXT("InstancesTextEditor", " (and {0} similar messages)"), MessageInfo.Count));
+						// The count includes this message itself
+						Message->AddText(FText::Format(LOCTEXT("InstancesTextEditor", " (and {0} similar messages)"), MessageInfo.Count - 1));
 					}
 
 					TokenizedMessages.Add(Message.ToSharedRef());
@@ -477,8 +501,9 @@ FScopedUsdMessageLog::FScopedUsdMessageLog(FUsdLogManager::FMessageDisplayCallba
 	if (++CombinedMessagesRefCount == 1)
 	{
 		CombinedMessages = MakeUnique<FUsdCombinedMessages>(InCallback);
-		PushErrorMark();
 	}
+
+	PushErrorMark();
 
 	check(CombinedMessagesRefCount < MAX_int32);
 #endif	  // USE_USD_SDK
@@ -491,9 +516,11 @@ FScopedUsdMessageLog::~FScopedUsdMessageLog()
 
 	FScopeLock Lock(&CombinedMessagesLock);
 
+	// Before we release CombinedMessages, as this adds the errors this thread's mark caught to it
+	PopErrorMark();
+
 	if (--CombinedMessagesRefCount == 0)
 	{
-		PopErrorMark();
 		CombinedMessages.Reset();
 	}
 #endif	  // USE_USD_SDK

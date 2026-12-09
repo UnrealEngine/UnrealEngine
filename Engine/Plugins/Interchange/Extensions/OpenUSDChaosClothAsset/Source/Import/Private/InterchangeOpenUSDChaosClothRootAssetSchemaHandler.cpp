@@ -1195,15 +1195,19 @@ namespace UE::Interchange::USD
 			// assumption here about the schema handlers being able to "get the node made for this prim" and yet they all must
 			// construct the NodeUid in the same way to get that effect
 			const FString NewNodeUid = UsdContext.MakeAssetNodeUid(ChildPrim, MeshPrefix);
-			const FString NewNodeName{Prim.GetName().ToString()};
-			UInterchangeMeshNode* MeshNode = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeMeshNode>(
-				*UsdContext.GetNodeContainer(),
-				NewNodeUid,
-				NewNodeName
-			);
-			if (!MeshNode)
+			const FString NewNodeName{ChildPrim.GetName().ToString()};
+
+			UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
+			if (!NodeContainer)
 			{
 				return false;
+			}
+			UInterchangeMeshNode* MeshNode = GetExistingNode<UInterchangeMeshNode>(*NodeContainer, NewNodeUid);
+			if (!MeshNode)
+			{
+				MeshNode = NewObject<UInterchangeMeshNode>(NodeContainer);
+				NodeContainer->SetupNode(MeshNode, NewNodeUid, NewNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+				AccumulatedInfo.PrimAssetNodes.Add(MeshNode);
 			}
 			UE::Interchange::USD::SetPrimPath(*MeshNode, ChildPrim.GetPrimPath().GetString());
 

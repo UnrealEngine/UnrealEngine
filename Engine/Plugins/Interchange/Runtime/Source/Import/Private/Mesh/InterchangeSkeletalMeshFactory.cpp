@@ -201,8 +201,10 @@ namespace UE
 						{
 							MorphTargetMeshPayload->MorphTargetName = MorphTargetPayloadKeyString;
 						}
-						//Add the morph target to the morph target map
-						MorphTargetMeshDescriptionsPerMorphTargetName.Add(MorphTargetPayloadKeyString, MorphTargetMeshPayload); //Note: this is adding a copy of MorphTargetMeshPayload to the TMap.
+						//Add the morph target to the morph target map. A mesh can be instanced more than once in the same LOD, and its instances share
+						//the morph target payload keys, so we also key them by the vertex offset of the instance to keep the morph targets of every instance
+						const FString MorphTargetKey = FString::Printf(TEXT("%s_%d"), *MorphTargetPayloadKeyString, VertexOffset);
+						MorphTargetMeshDescriptionsPerMorphTargetName.Add(MorphTargetKey, MorphTargetMeshPayload); //Note: this is adding a copy of MorphTargetMeshPayload to the TMap.
 					}
 				}
 			}
@@ -1034,6 +1036,11 @@ void UInterchangeSkeletalMeshFactory::CreatePayloadTasks(const FImportAssetObjec
 			//Count the morph target dependencies so we can reserve the right amount
 			if (bImportMorphTarget)
 			{
+				//The morph target payloads must be in the same space as the instance. When the mesh payload is fetched without the instance transform,
+				//the transform is applied when appending the mesh instead, so we always fetch the morph target payloads with it (each instance fetches
+				//its own morph target payloads anyway, as their keys include the instance transform)
+				PayloadAttributes.RegisterAttribute(UE::Interchange::FAttributeKey{ UE::Interchange::MeshPayload::Attributes::MeshGlobalTransform }, MeshNodeContext.SceneGlobalTransform);
+
 				TArray<FString> MorphTargetUids;
 				MeshNodeContext.MeshNode->GetMorphTargetDependencies(MorphTargetUids);
 				for (const FString& MorphTargetUid : MorphTargetUids)

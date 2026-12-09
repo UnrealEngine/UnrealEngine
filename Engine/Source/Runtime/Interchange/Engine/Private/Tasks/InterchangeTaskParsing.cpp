@@ -35,6 +35,7 @@ namespace UE::InterchangeTaskParsing::Private
 		int32 SourceIndex = INDEX_NONE;
 		FString OriginalName = FString();
 		FString NewName = FString();
+		uint32 NameIndex = 0;
 	};
 
 	struct FTaskData
@@ -111,6 +112,14 @@ namespace UE::InterchangeTaskParsing::Private
 			{
 				uint32 NameIndex = 0;
 				FString NewName = AssetFullPath;
+
+				// Every suffix up to the one used by the last rename of this name is already taken, as we never remove names from
+				// OutCreatedTasksAssetNames, so we can resume from the last NameIndex
+				if (const FTaskParsingRenameInfo* LastRenameInfo = OutRenameAssets.Find(AssetFullPath))
+				{
+					NameIndex = LastRenameInfo->NameIndex;
+				}
+
 				while (OutCreatedTasksAssetNames.Contains(NewName))
 				{
 					NewName = AssetFullPath + FString::FromInt(++NameIndex);
@@ -123,6 +132,7 @@ namespace UE::InterchangeTaskParsing::Private
 					RenameInfo.FactoryNode = FactoryNode;
 					RenameInfo.OriginalName = AssetFullPath;
 					RenameInfo.NewName = NewName;
+					RenameInfo.NameIndex = NameIndex;
 					RenameInfo.SourceIndex = SourceIndex;
 
 					const FString NameIndexString = FString::FromInt(NameIndex);

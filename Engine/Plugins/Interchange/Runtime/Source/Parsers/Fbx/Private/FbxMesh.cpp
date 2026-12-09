@@ -568,11 +568,11 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxShape(FbxShape* Shape, 
 		int32 VertexOffset = MeshDescription->Vertices().Num();
 		// The below code expects Num() to be equivalent to GetArraySize(), i.e. that all added elements are appended, not inserted into existing gaps
 		check(VertexOffset == MeshDescription->Vertices().GetArraySize());
-		//Fill the vertex array
-		auto GetFinalPosition = [&TotalMatrix](FbxVector4& FbxPosition)
+		//Fill the vertex array, without modifying the shape's control points: the same shape can be fetched more than once with different
+		//transforms (e.g. once for each instance of its mesh)
+		auto GetFinalPosition = [&TotalMatrix](const FbxVector4& FbxPosition)
 		{
-			FbxPosition = TotalMatrix.MultT(FbxPosition);
-			return FFbxConvert::ConvertPos<FVector3f>(FbxPosition);
+			return FFbxConvert::ConvertPos<FVector3f>(TotalMatrix.MultT(FbxPosition));
 		};
 
 		MeshDescription->ReserveNewVertices(VertexCount);

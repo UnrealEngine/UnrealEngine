@@ -32,7 +32,11 @@ UInterchangeUsdContext::UInterchangeUsdContext()
 FString UInterchangeUsdContext::MakeAssetNodeUid(const UE::FUsdPrim& Prim, const FString& Prefix, const FString& Suffix) const
 {
 #if USE_USD_SDK
-	return UE::Interchange::USD::MakeNodeUid(Prefix + UsdUtils::GetPrototypePrimPath(Prim).GetString() + Suffix);
+	// We can't use the prototype prim paths directly (e.g. "/__Prototype_1/Mesh"), as USD numbers the prototypes differently every
+	// time the stage is opened, and our reimports would then fail to match the assets they produced before. The path within the
+	// first instance is shared by all instances just the same, but only changes if the stage itself does
+	const UE::FSdfPath PrimPath = InfoCache ? InfoCache->GetPrimPathInFirstInstance(Prim) : UsdUtils::GetPrototypePrimPath(Prim);
+	return UE::Interchange::USD::MakeNodeUid(Prefix + PrimPath.GetString() + Suffix);
 #else
 	return FString();
 #endif

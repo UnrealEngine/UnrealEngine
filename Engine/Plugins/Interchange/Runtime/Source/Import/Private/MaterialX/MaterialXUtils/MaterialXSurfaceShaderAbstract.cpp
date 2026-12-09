@@ -1392,18 +1392,20 @@ void FMaterialXSurfaceShaderAbstract::ConnectSparseVolumeInputToOutput(const FCo
 		TextureShaderNode->AddStringAttribute(UE::Interchange::USD::Primvar::ShaderNodeSparseVolumeTextureSample, Connect.UpstreamNode->getAttribute(mx::Attributes::GeomPropName).c_str());
 	}
 	const std::string& OutputTypeA = Connect.UpstreamNode->getNodeDef()->getOutput("outA")->getType();
+	const std::string& OutputTypeB = Connect.UpstreamNode->getNodeDef()->getOutput("outB")->getType();
+	const std::string& OutputType = OutputIndex == 0 ? OutputTypeA : OutputTypeB;
 	
 	std::unordered_map<std::string, uint8> Masks{ 
 		{mx::Type::Vector2, 0b1100},
 		{mx::Type::Vector3, 0b1110},
-		{mx::Type::Color3, 0b1100},
+		{mx::Type::Color3, 0b1110},
 		{mx::Type::Float, 0b1000},
 	};
 
 	UInterchangeShaderNode* MaskNode = TextureShaderNode;
-	if (OutputTypeA != mx::Type::Color4 && OutputTypeA != mx::Type::Vector4)
+	if (OutputType != mx::Type::Color4 && OutputType != mx::Type::Vector4)
 	{
-		MaskNode = CreateMaskShaderNode(Masks[OutputTypeA], Connect.UpstreamNode, (Connect.UpstreamNode->getName() + "_Mask").c_str(), Connect.OutputName);
+		MaskNode = CreateMaskShaderNode(Masks[OutputType], Connect.UpstreamNode, (Connect.UpstreamNode->getName() + "_Mask").c_str(), Connect.OutputName);
 		UInterchangeShaderPortsAPI::ConnectOuputToInputByIndex(MaskNode, Mask::Inputs::Input.ToString(), TextureShaderNode->GetUniqueID(), OutputIndex);
 		OutputIndex = 0;
 	}
