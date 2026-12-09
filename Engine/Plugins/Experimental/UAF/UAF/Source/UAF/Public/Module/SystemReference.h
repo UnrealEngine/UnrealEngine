@@ -358,10 +358,9 @@ private:
 // bound to routinely outlives it - so an edge that is not explicitly removed passes the weak-object check and
 // dereferences freed memory on a later frame.
 //
-// RemoveAllExternalSubsequents() only unwinds edges recorded by FModuleEventTickFunction::AddSubsequent, which is
-// reached solely via ESystemDependency::Subsequent. Edges added as ESystemDependency::Prerequisite record nothing on the
-// prerequisite side, so nothing unwinds them if the prerequisite system is destroyed first. This reports that case at
-// the point of the leak, with the destroying call stack intact, rather than crashing later in QueueTickFunction.
+// FModuleEventTickFunction::AddSystemTickDependency records a tick dependency between two systems on both sides, so the release of either side removes it.
+// A tick dependency that another system adds with AddDependency and ESystemDependency::Prerequisite on one of these tick functions has no record on this side.
+// This reports that case at the point of the leak, with the destroying call stack intact, rather than crashing later in QueueTickFunction.
 //
 // O(live systems) per call, so gated behind UAF.ValidateInboundTickPrerequisites. Game thread only, and must not be
 // called while the system pool lock is held.

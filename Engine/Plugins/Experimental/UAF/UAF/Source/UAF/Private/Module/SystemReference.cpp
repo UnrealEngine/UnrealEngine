@@ -50,13 +50,14 @@ namespace UE::UAF::Private
 		{
 			using namespace UE::UAF;
 
+			// An action can release the last reference to a system, which enqueues to PendingDeletes, so the actions drain first.
 			TUniqueFunction<void()> PendingAction;
-			while (PendingDeletes.Dequeue(PendingAction))
+			while (PendingActions.Dequeue(PendingAction))
 			{
 				PendingAction();
 			}
 
-			while (PendingActions.Dequeue(PendingAction))
+			while (PendingDeletes.Dequeue(PendingAction))
 			{
 				PendingAction();
 			}
@@ -201,7 +202,17 @@ struct FCustomSystemDeleter
 	void operator()(FAnimNextModuleInstance* InInstance) const
 	{
 		using namespace UE::UAF;
-		check(IsInGameThread());
+		if (!IsInGameThread())
+		{
+			// A pin taken on a worker thread can be the last reference, and tick dependencies are game thread data.
+			Private::GetPool().PendingActions.Enqueue([Deleter = *this, InInstance]()
+			{
+				check(IsInGameThread());
+				Deleter(InInstance);
+			});
+			return;
+		}
+
 		if (InInstance)
 		{
 			check(InInstance == &Private::GetPool().SystemInstances.Get(Handle));
@@ -530,7 +541,7 @@ void FSystemReference::RemoveDependency(UObject* InObject, FTickFunction& InTick
 
 	if (InDependency == ESystemDependency::Prerequisite)
 	{
-		TickFunction->RemovePrerequisite(InObject, InTickFunction);
+		TickFunction->RemoveHostPrerequisite(InObject, InTickFunction);
 	}
 	else
 	{
@@ -561,14 +572,28 @@ void FSystemReference::AddSystemEventDependency(FName InSystemEventName, FUAFWea
 		return;
 	}
 
-	FModuleEventTickFunction* TickFunction = OtherInstance->FindTickFunctionByName(InOtherSystemEventName);
-	if (TickFunction == nullptr)
+	FModuleEventTickFunction* OtherTickFunction = OtherInstance->FindTickFunctionByName(InOtherSystemEventName);
+	if (OtherTickFunction == nullptr)
 	{
 		UE_LOGFMT(LogAnimation, Warning, "AddDependency: Could not find event '{EventName}' in module '{ModuleName}'", InOtherSystemEventName, OtherInstance->GetAssetName());
 		return;
 	}
 
-	AddDependency(OtherInstance->GetObject(), *TickFunction, InSystemEventName, InDependency);
+	FModuleEventTickFunction* TickFunction = Ptr->FindTickFunctionByName(InSystemEventName);
+	if (TickFunction == nullptr)
+	{
+		UE_LOGFMT(LogAnimation, Warning, "AddDependency: Could not find event '{EventName}' in module '{ModuleName}'", InSystemEventName, Ptr->GetAssetName());
+		return;
+	}
+
+	if (InDependency == ESystemDependency::Prerequisite)
+	{
+		FModuleEventTickFunction::AddSystemTickDependency(*OtherTickFunction, *TickFunction);
+	}
+	else
+	{
+		FModuleEventTickFunction::AddSystemTickDependency(*TickFunction, *OtherTickFunction);
+	}
 }
 
 void FSystemReference::RemoveSystemEventDependency(FName InSystemEventName, FUAFWeakSystemReference InOtherSystem, FName InOtherSystemEventName, UE::UAF::ESystemDependency InDependency) const
@@ -593,14 +618,28 @@ void FSystemReference::RemoveSystemEventDependency(FName InSystemEventName, FUAF
 		return;
 	}
 
-	FModuleEventTickFunction* TickFunction = OtherInstance->FindTickFunctionByName(InOtherSystemEventName);
-	if (TickFunction == nullptr)
+	FModuleEventTickFunction* OtherTickFunction = OtherInstance->FindTickFunctionByName(InOtherSystemEventName);
+	if (OtherTickFunction == nullptr)
 	{
 		UE_LOGFMT(LogAnimation, Warning, "RemoveDependency: Could not find event '{EventName}' in module '{ModuleName}'", InOtherSystemEventName, OtherInstance->GetAssetName());
 		return;
 	}
 
-	RemoveDependency(OtherInstance->GetObject(), *TickFunction, InSystemEventName, InDependency);
+	FModuleEventTickFunction* TickFunction = Ptr->FindTickFunctionByName(InSystemEventName);
+	if (TickFunction == nullptr)
+	{
+		UE_LOGFMT(LogAnimation, Warning, "RemoveDependency: Could not find event '{EventName}' in module '{ModuleName}'", InSystemEventName, Ptr->GetAssetName());
+		return;
+	}
+
+	if (InDependency == ESystemDependency::Prerequisite)
+	{
+		FModuleEventTickFunction::RemoveSystemTickDependency(*OtherTickFunction, *TickFunction);
+	}
+	else
+	{
+		FModuleEventTickFunction::RemoveSystemTickDependency(*TickFunction, *OtherTickFunction);
+	}
 }
 
 EPropertyBagResult FSystemReference::SetVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData) const
@@ -890,7 +929,8 @@ void UUAFEngineSubsystem::OnCompileJobFinished(UUAFRigVMAsset* InAsset)
 
 	for (FAnimNextModuleInstance& Instance : Private::GetPool().SystemInstances)
 	{
-		if (Instance.GetSystem() == InAsset && ensure(Instance.bHasBeenQueuedForRelease == false))
+		// A worker thread can end the last reference after the flush above, and its release then waits for the next flush.
+		if (Instance.GetSystem() == InAsset && ensure(Instance.bHasBeenQueuedForRelease == false) && Instance.DoesSharedInstanceExist())
 		{
 			Instance.OnCompileJobFinished();
 		}

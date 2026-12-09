@@ -57,7 +57,14 @@ struct FModuleEventTickFunction : public FTickFunction
 
 	void AddSubsequent(UObject* InObject, FTickFunction& InTickFunction);
 	void RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction);
+	void RemoveHostPrerequisite(UObject* InObject, FTickFunction& InTickFunction);
 	void RemoveAllExternalSubsequents();
+
+	// A tick dependency between two systems has a record on both sides, because the tick functions die with their instance and not with their object.
+	static void AddSystemTickDependency(FModuleEventTickFunction& InEarlier, FModuleEventTickFunction& InLater);
+	static void RemoveSystemTickDependency(FModuleEventTickFunction& InEarlier, FModuleEventTickFunction& InLater);
+	void RemoveAllSystemTickDependencies();
+	void ForEachSystemTickDependency(TFunctionRef<void(const FModuleEventTickFunction& InEarlier, const FModuleEventTickFunction& InLater)> InFunction) const;
 	void InitializeBatchedWork(class UWorld* World);
 
 	static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
@@ -98,6 +105,10 @@ struct FModuleEventTickFunction : public FTickFunction
 
 	// External dependencies that this tick function needs to unregister when it is destroyed
 	TArray<FTickPrerequisite> ExternalSubsequents;
+
+	// The two sides of each tick dependency to another system, so that the release of either side can remove its part from the other.
+	TArray<FModuleEventTickFunction*> SystemSubsequents;
+	TArray<FModuleEventTickFunction*> SystemPrerequisites;
 };
 
 }
