@@ -7,14 +7,19 @@
 #include "NessIndexUE.h"
 #include "NessTypes.h"
 #include "NessBindUECore.h"
+#include "Containers/Array.h"
+#include "Containers/BitArray.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Memory/MemoryView.h"
+#include "Misc/EnumClassFlags.h"
 #include "Templates/UniquePtr.h"
-#include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ScriptDelegateFwd.h"
 
 #define UE_API NESSUOBJECT_API
 
+class UScriptStruct;
 struct FFieldPath;
 
 namespace Ness::UE
