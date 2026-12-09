@@ -16,7 +16,7 @@ FTSTicker::FDelegateHandle FTSTicker::AddTicker(const FTickerDelegate& InDelegat
 	FElementPtr NewElement{ new FElement{ CurrentTime.load(std::memory_order_relaxed) + InDelay, InDelay, InDelegate } };
 	AutoRTFM::OnCommit([this, NewElement]
 	{
-		AddedElements.Enqueue(NewElement); 
+		AddedElements.Enqueue(NewElement);
 	});
 	return NewElement;
 }
@@ -26,7 +26,7 @@ FTSTicker::FDelegateHandle FTSTicker::AddTicker(const TCHAR* InName, float InDel
 	FElementPtr NewElement{ new FElement{ CurrentTime.load(std::memory_order_relaxed) + InDelay, InDelay, MoveTemp(InFunction) } };
 	AutoRTFM::OnCommit([this, NewElement]
 	{
-		AddedElements.Enqueue(NewElement); 
+		AddedElements.Enqueue(NewElement);
 	});
 	return NewElement;
 }
@@ -36,17 +36,17 @@ uint32 GetThreadId(uint64 State)
 	return (uint32)(State >> 32);
 }
 
-void FTSTicker::RemoveTicker(FDelegateHandle Handle)
+void FTSTicker::RemoveTicker(const FDelegateHandle& Handle)
 {
 	AutoRTFM::OnCommit([Handle]
 	{
 		if (FElementPtr Element = Handle.Pin())
 		{
 			// mark the element as removed and if it's being ticked atm, spin-wait until its execution is finished
-			uint64 PrevState = Element->State.fetch_or(FElement::RemovedState, std::memory_order_acquire); // "acquire" to prevent potential 
+			uint64 PrevState = Element->State.fetch_or(FElement::RemovedState, std::memory_order_acquire); // "acquire" to prevent potential
 			// resource release after RemoveTicker() to be reordered before it
 			uint32 ExecutingThreadId = GetThreadId(PrevState);
-			
+
 			while (ExecutingThreadId != 0 && // is being executed right now
 				FPlatformTLS::GetCurrentThreadId() != ExecutingThreadId) // and is not removed from inside its execution
 			{
@@ -97,6 +97,15 @@ void FTSTicker::Tick(float DeltaTime)
 		for (; ElementIdx < Elements.Num(); ++ElementIdx)
 		{
 			FElementPtr& Element = Elements[ElementIdx];
+			if (Element->FireTime > CurrentTime.load(std::memory_order_relaxed))
+			{
+				if (Element->State.load(std::memory_order_relaxed) != FElement::RemovedState)
+				{
+					TickedElements.Add(MoveTemp(Element));
+				}
+				continue;
+			}
+
 			// set the execution state
 			uint64 PrevState = Element->State.fetch_add(CurrentThreadId, std::memory_order_acquire); // "acquire" to prevent anything between this and `ClearExecutionFlag()` to be reordered outside of this scope, is coupled with "release" in `ClearExecutionFlag`
 			checkf(GetThreadId(PrevState) == 0, TEXT("Invalid state %" UINT64_FMT), PrevState);
@@ -108,13 +117,6 @@ void FTSTicker::Tick(float DeltaTime)
 			if (PrevState == FElement::RemovedState)
 			{
 				ClearExecutionFlag(Element);
-				continue;
-			}
-
-			if (Element->FireTime > CurrentTime.load(std::memory_order_relaxed))
-			{
-				ClearExecutionFlag(Element);
-				TickedElements.Add(MoveTemp(Element));
 				continue;
 			}
 

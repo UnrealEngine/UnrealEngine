@@ -111,6 +111,49 @@ TEST_CASE_NAMED(FTSTickerTest,"System::Core::Containers::TSTicker::Base", "[Appl
 		verify(RemoveTickerTask.Wait(FTimespan::FromSeconds(0.1)));
 	}
 
+	if (FPlatformProcess::SupportsMultithreading())
+	{	// removing a not-yet-due ticker concurrently with Tick() doesn't block and the delegate never fires
+		using namespace UE::Tasks;
+
+		FTSTicker Ticker;
+
+		std::atomic<bool> bFired{ false };
+		FTSTicker::FDelegateHandle DelegateHandle = Ticker.AddTicker(UE_SOURCE_LOCATION, 1000.0f,
+			[&bFired](float DeltaTime)
+			{
+				bFired = true;
+		return false;
+			}
+		);
+
+		std::atomic<bool> bQuit{ false };
+		FTask TickTask = Launch(UE_SOURCE_LOCATION,
+			[&Ticker, &bQuit]
+			{
+				while (!bQuit)
+				{
+					Ticker.Tick(0.0f);
+				}
+			}
+			);
+
+		FPlatformProcess::Sleep(0.05f); // let ticking start
+
+		FTask RemoveTickerTask = Launch(UE_SOURCE_LOCATION,
+			[&Ticker, &DelegateHandle]
+			{
+				Ticker.RemoveTicker(DelegateHandle);
+			}
+			);
+
+		verify(RemoveTickerTask.Wait(FTimespan::FromSeconds(1))); // removal must not block: the element is never actually executed
+
+		bQuit = true;
+		verify(TickTask.Wait(FTimespan::FromSeconds(1)));
+
+		check(!bFired);
+	}
+
 	{	// a delegate removal from inside the delegate execution (used to be a deadlock)
 		FTSTicker Ticker;
 		FTSTicker::FDelegateHandle DelegateHandle;
