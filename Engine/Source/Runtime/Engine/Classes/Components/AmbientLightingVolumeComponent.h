@@ -7,11 +7,11 @@
 #include "Components/SceneComponent.h"
 #include "Math/Color.h"
 #include "Rendering/AmbientLightingVolumeState.h"
+#include "StateStream/AmbientLightingVolumeStateStream.h"
 #include "Templates/RefCounting.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "AmbientLightingVolumeComponent.generated.h"
 
-class FAmbientLightingVolumeSceneProxy;
 class UTextureCube;
 
 UENUM()
@@ -237,9 +237,6 @@ public:
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
-	/** Callback to create the rendering thread mirror. */
-	ENGINE_API FAmbientLightingVolumeSceneProxy* CreateSceneProxy();
-
 	// Tint is not restricted to [0,1]  but a large finite is still enforced as a sanity bound.
 	static constexpr float MaxTint = 65504.0f; // Largest finite half float value.
 
@@ -252,20 +249,20 @@ protected:
 
 private:
 	/**
-	 * Pushes changed component transform to an existing scene proxy instead of recreating the render state, which would cost a
+	 * Writes the changed component transform to the existing entity instead of recreating the render state, which would cost a
 	 * full scene recapture.
 	 */
 	void SendRenderTransformCommand();
 
 	/**
-	 * Pushes changed component parameters to the existing scene proxy instead of recreating the render state, which would cost a
+	 * Writes the changed component parameters to the existing entity instead of recreating the render state, which would cost a
 	 * full scene recapture.
 	 */
 	void SendRenderDataCommand();
 
 	/**
-	 * Applies a bUseSkyLightingTint change, choosing between a live proxy update and a render state recreate depending
-	 * on whether a proxy currently exists.
+	 * Applies a bUseSkyLightingTint change, choosing between a live entity update and a render state recreate depending
+	 * on whether an entity currently exists.
 	 */
 	void ApplySkyLightingTintEnabledChange();
 
@@ -317,10 +314,7 @@ private:
 	 */
 	bool bRefreshInFlight = false;
 
-	/** The rendering thread's mirror of this ambient lighting volume. */
-	FAmbientLightingVolumeSceneProxy* SceneProxy;
-
-	/** What the game thread capture budget reads of the current render state, instead of the proxy. */
+	/** What the game thread capture budget reads of the current render state, as the renderer owns the proxy. */
 	struct FCaptureRecord
 	{
 		FAmbientLightingVolumeBuildSettings Settings;
@@ -335,7 +329,7 @@ private:
 
 	bool IsInRenderScene() const
 	{
-		return SceneProxy != nullptr;
+		return StateStreamHandle.IsHandleValid();
 	}
 
 	/** Game thread, with render state. See FAmbientLightingVolumeViewFeedback. */
@@ -376,4 +370,6 @@ private:
 	friend class FScene;
 	friend class FReflectionEnvironmentSceneData;
 	friend class FReflectionEnvironmentSceneExtension;
+
+	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::AmbientLightingVolume::FEntity)
 };

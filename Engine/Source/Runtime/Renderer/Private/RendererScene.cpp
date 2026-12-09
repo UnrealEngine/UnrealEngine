@@ -1465,34 +1465,19 @@ void FScene::UpdateBakedReflectionCaptureTransform(UReflectionCaptureComponent* 
 	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateBakedReflectionCaptureTransform(Component);
 }
 
-void FScene::UpdateAmbientLightingVolumeTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform)
-{
-	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateAmbientLightingVolumeTransform(VolumeProxy, Transform);
-}
-
-void FScene::UpdateAmbientLightingVolumeData(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FAmbientLightingVolumeRenderData& NewData)
-{
-	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateAmbientLightingVolumeData(VolumeProxy, NewData);
-}
-
 void FScene::ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent)
 {
 	GetExtension<FReflectionEnvironmentSceneExtension>().ReleaseReflectionCubemap(CaptureComponent);
 }
 
-void FScene::AddAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy)
+void FScene::RegisterAmbientLightingVolumeCapture(UAmbientLightingVolumeComponent& Component)
 {
-	GetExtension<FReflectionEnvironmentSceneExtension>().AddAmbientLightingVolume(VolumeProxy);
+	GetExtension<FReflectionEnvironmentSceneExtension>().RegisterAmbientLightingVolumeCaptureGT(Component);
 }
 
-void FScene::RemoveAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy)
+void FScene::UnregisterAmbientLightingVolumeCapture(UAmbientLightingVolumeComponent& Component)
 {
-	GetExtension<FReflectionEnvironmentSceneExtension>().RemoveAmbientLightingVolume(VolumeProxy);
-}
-
-bool FScene::HasAnyAmbientLightingVolume() const
-{
-	return GetExtension<FReflectionEnvironmentSceneExtension>().HasAnyAmbientLightingVolume();
+	GetExtension<FReflectionEnvironmentSceneExtension>().UnregisterAmbientLightingVolumeCaptureGT(Component);
 }
 
 void FScene::AddPrecomputedLightVolume(const FPrecomputedLightVolume* Volume)
@@ -2663,6 +2648,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		// Before SkyAtmosphereOnRenderBegin, which prepares the atmosphere lights from the scene's atmosphere.
 		GetExtension<FSkyAtmosphereSceneExtension>().UpdateSceneSkyAtmospheres();
 		GetExtension<FVolumetricCloudSceneExtension>().UpdateSceneVolumetricClouds();
+		// Before the reflection extension's PostSceneUpdate, which rebuilds the sorted captures from the registry.
+		GetExtension<FReflectionEnvironmentSceneExtension>().UpdateSceneAmbientLightingVolumes(GraphBuilder.RHICmdList);
 
 		// Give the renderer a chance to perform its last light proxy state updates that have to happen before the calls below, which launch async tasks reading light scene proxy data, GPU-Scene light data setup in particular.
 		if (Parameters.Callbacks.SkyAtmosphereOnRenderBegin)

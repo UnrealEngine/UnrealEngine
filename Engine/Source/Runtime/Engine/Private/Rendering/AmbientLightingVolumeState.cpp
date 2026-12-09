@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Rendering/AmbientLightingVolumeState.h"
-#include "AmbientLightingVolumeSceneProxy.h"
 #include "Components/AmbientLightingVolumeComponent.h"
 #include "CoreGlobals.h"
 #include "Engine/TextureCube.h"
@@ -48,4 +47,87 @@ bool FAmbientLightingVolumeViewFeedback::IsWithinCullDistanceOfAnyViewGT(float C
 	// The render thread trails the game thread by a frame or two, so allow a few frames before considering the volume culled, i.e. too far away from any views).
 	constexpr uint32 MaxFrameLatency = 3;
 	return (GFrameNumber - LastFrameWithinCullDistance.load(std::memory_order_relaxed)) <= MaxFrameLatency;
+}
+
+FLinearColor FAmbientLightingVolumeRenderData::SanitizeTint(const FLinearColor& In)
+{
+	auto SanitizeTintChannel = [](float Value)
+	{
+		return FMath::IsFinite(Value) ? FMath::Clamp(Value, 0.0f, UAmbientLightingVolumeComponent::MaxTint) : 1.0f;
+	};
+
+	return FLinearColor(SanitizeTintChannel(In.R), SanitizeTintChannel(In.G), SanitizeTintChannel(In.B), 1.0);
+}
+
+float FAmbientLightingVolumeRenderData::SanitizeSoftTransitionDistance(float In)
+{
+	return FMath::IsFinite(In) ? FMath::Max(MinSoftTransitionDistance, In) : MinSoftTransitionDistance;
+}
+
+float FAmbientLightingVolumeRenderData::SanitizeCullDistance(float In)
+{
+	return FMath::IsFinite(In) ? FMath::Max(0.0f, In) : 0.0f;
+}
+
+float FAmbientLightingVolumeRenderData::ComputeCullDistanceFade(float Distance, float CullDistance, float FadeRange)
+{
+	if (CullDistance <= 0.0f)
+	{
+		return 1.0f;
+	}
+	if (Distance >= CullDistance)
+	{
+		return 0.0f;
+	}
+	if (FadeRange <= 0.0f)
+	{
+		return 1.0f;
+	}
+	return FMath::Clamp((CullDistance - Distance) / FadeRange, 0.0f, 1.0f);
+}
+
+int32 FAmbientLightingVolumeRenderData::SanitizeVolumeSortPriority(int32 In)
+{
+	return FMath::Clamp(In, -MaxAbsVolumeSortPriority, MaxAbsVolumeSortPriority);
+}
+
+bool FAmbientLightingVolumeRenderData::IsValidVolumeShape(UAmbientLightingVolumeComponentShape In)
+{
+	return In == UAmbientLightingVolumeComponentShape::Box || In == UAmbientLightingVolumeComponentShape::Sphere;
+}
+
+bool FAmbientLightingVolumeRenderData::IsValidVolumeBlendMode(UAmbientLightingVolumeComponentBlendMode In)
+{
+	return In == UAmbientLightingVolumeComponentBlendMode::Multiply || In == UAmbientLightingVolumeComponentBlendMode::AlphaBlend;
+}
+
+FAmbientLightingVolumeRenderData FAmbientLightingVolumeRenderData::FromComponent(const UAmbientLightingVolumeComponent& Component)
+{
+	UAmbientLightingVolumeComponentShape ComponentShape = Component.VolumeShape;
+	if (!ensureMsgf(IsValidVolumeShape(ComponentShape),
+		TEXT("Ambient lighting volume '%s' has an out of range VolumeShape (%d); treating it as Box."),
+		*Component.GetPathName(), int32(ComponentShape)))
+	{
+		ComponentShape = UAmbientLightingVolumeComponentShape::Box;
+	}
+
+	UAmbientLightingVolumeComponentBlendMode ComponentBlendMode = Component.BlendMode;
+	if (!ensureMsgf(IsValidVolumeBlendMode(ComponentBlendMode),
+		TEXT("Ambient lighting volume '%s' has an out of range VolumeBlendMode (%d); treating it as Multiply."),
+		*Component.GetPathName(), int32(ComponentBlendMode)))
+	{
+		ComponentBlendMode = UAmbientLightingVolumeComponentBlendMode::Multiply;
+	}
+
+	FAmbientLightingVolumeRenderData Data;
+	Data.DiffuseTint					= SanitizeTint(Component.DiffuseTint);
+	Data.SpecularTint					= SanitizeTint(Component.SpecularTint);
+	Data.SoftTransitionDistance			= SanitizeSoftTransitionDistance(Component.SoftTransitionDistance);
+	Data.CullDistance					= SanitizeCullDistance(Component.CullDistance);
+	Data.CullDistanceFadeRange			= SanitizeCullDistance(Component.CullDistanceFadeRange);
+	Data.VolumeShape					= static_cast<EAmbientLightingVolumeShape>(ComponentShape);
+	Data.VolumeSortPriority				= int8(SanitizeVolumeSortPriority(Component.VolumeSortPriority));
+	Data.bTintEnabled					= Component.bUseSkyLightingTint;
+	Data.BlendMode						= static_cast<EAmbientLightingVolumeBlendMode>(ComponentBlendMode);
+	return Data;
 }

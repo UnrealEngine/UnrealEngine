@@ -3,6 +3,7 @@
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "ShowFlags/LightingShowFlags.h"
 
+#include "AmbientLightingVolumeRendering.h"
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "Components/AmbientLightingVolumeComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
@@ -16,6 +17,8 @@
 #include "ScenePrivate.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
+#include "StateStream/AmbientLightingVolumeStateStream.h"
+#include "StateStream/StateStreamSceneExtension.h"
 
 IMPLEMENT_SCENE_EXTENSION(FReflectionEnvironmentSceneExtension);
 
@@ -31,6 +34,15 @@ FReflectionEnvironmentSceneExtension::FReflectionEnvironmentSceneExtension(FScen
 FReflectionEnvironmentSceneExtension::~FReflectionEnvironmentSceneExtension()
 {
 	ReflectionSceneData.CubemapArray.ReleaseResource();
+}
+
+void FReflectionEnvironmentSceneExtension::InitExtension(FScene& InScene)
+{
+	FStateStreamSceneExtension* StateStreamExtension = InScene.GetExtensionPtr<FStateStreamSceneExtension>();
+	if (StateStreamExtension && ProjectSupportsAmbientLightingVolumes(InScene.GetShaderPlatform()))
+	{
+		StateStreamExtension->AddStateStreams<UE::StateStream::AmbientLightingVolume::FEntity>();
+	}
 }
 
 ISceneExtensionUpdater* FReflectionEnvironmentSceneExtension::CreateUpdater()

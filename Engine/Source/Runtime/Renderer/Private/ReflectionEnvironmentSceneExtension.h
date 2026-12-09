@@ -17,6 +17,8 @@
 #include "SceneUniformBuffer.h"
 #include "ScenePrivateBase.h"
 #include "ShaderParameterMacros.h"
+#include "StateStream/StateStreamTypes.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -46,6 +48,11 @@ class UTextureCube;
 class UPlanarReflectionComponent;
 class UReflectionCaptureComponent;
 struct FAmbientLightingVolumeRenderData;
+
+namespace UE::StateStream::AmbientLightingVolume { struct FEntity; }
+
+/** Each entity binds its index in FReflectionEnvironmentSceneExtension::StreamAmbientLightingVolumes. */
+DECLARE_STATE_STREAM_SCENE_DATA_ID(UE::StateStream::AmbientLightingVolume::FEntity, int32);
 
 namespace UE::Renderer::Private::SkyLightTests
 {
@@ -549,6 +556,7 @@ public:
 	virtual ~FReflectionEnvironmentSceneExtension() override;
 
 	//~ Begin ISceneExtension Interface.
+	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	//~ End ISceneExtension Interface.
@@ -617,16 +625,20 @@ public:
 	 * Promote/demote a runtime-enabled ambient lighting volume into or out of the runtime consume paths, driven by the runtime capture budget.
 	 * Activating a capture which is already activated or vice/versa is safe and has no effect. Game thread, with render state.
 	 */
-	void ActivateRuntimeReflectionCapture(UAmbientLightingVolumeComponent* Component);
-	void DeactivateRuntimeReflectionCapture(UAmbientLightingVolumeComponent* Component);
-	void AddAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy);
-	void RemoveAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy);
-	void UpdateAmbientLightingVolumeTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform);
-	void UpdateAmbientLightingVolumeData(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FAmbientLightingVolumeRenderData& NewData);
+	void ActivateRuntimeReflectionCaptureGT(UAmbientLightingVolumeComponent* Component);
+	void DeactivateRuntimeReflectionCaptureGT(UAmbientLightingVolumeComponent* Component);
+
+	/** Adds an ambient lighting volume with an entity to the runtime capture budget, or removes it before its entity is released. Game thread. */
+	void RegisterAmbientLightingVolumeCaptureGT(UAmbientLightingVolumeComponent& Component);
+	void UnregisterAmbientLightingVolumeCaptureGT(UAmbientLightingVolumeComponent& Component);
+
+	/** Builds, updates and deletes the ambient lighting volume proxies from their state stream entities. Render thread, in FScene::Update. */
+	void UpdateSceneAmbientLightingVolumes(FRHICommandListBase& RHICmdList);
 
 	/** Render thread. The ambient lighting volumes that apply their skylight tint to the scene. */
 	TConstArrayView<FAmbientLightingVolumeSceneProxy*> GetAmbientLightingVolumes() const { return AmbientLightingVolumes; }
 	bool HasAnyAmbientLightingVolume() const { return AmbientLightingVolumes.Num() > 0; }
+	int32 GetNumAmbientLightingVolumeProxies() const { return StreamAmbientLightingVolumes.Num(); }
 
 	//~ Planar reflections. Game thread: the proxy lists change on the render thread.
 	void AddPlanarReflection(UPlanarReflectionComponent* Component, FPlanarReflectionSceneProxy* SceneProxy);
@@ -776,6 +788,21 @@ private:
 
 	/** Map from light id to the cascades it has in the timesliced runtime capture shadow atlas. */
 	TMap<SceneData::FLightId, TArray<FReflectionEnvironmentCachedShadow>> RuntimeCaptureCachedShadows;
+
+	/** An ambient lighting volume entity's proxy, owned here; each entity binds its index in StreamAmbientLightingVolumes. */
+	struct FAmbientLightingVolume
+	{
+		TUniquePtr<FAmbientLightingVolumeSceneProxy> Proxy;
+		bool bTinted = false;
+	};
+	TSparseArray<FAmbientLightingVolume> StreamAmbientLightingVolumes;
+
+	/** CaptureId to Index in StreamAmbientLightingVolumes */
+	TMap<FAmbientLightingVolumeCaptureId, int32> CaptureIdToStreamIndex;
+	TSet<FAmbientLightingVolumeCaptureId> PendingCaptureActivations;
+
+	FAmbientLightingVolumeSceneProxy* FindAmbientLightingVolume(FAmbientLightingVolumeCaptureId Id) const;
+	void SetAmbientLightingVolumeTint(FAmbientLightingVolume& Volume, bool bTint);
 
 	TArray<FAmbientLightingVolumeSceneProxy*> AmbientLightingVolumes;
 	TArray<FPlanarReflectionSceneProxy*> PlanarReflections;

@@ -1666,7 +1666,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						// slot is freed up first.  If there are fast renders, budget slots will all be freed immediately.
 						if (NumFadingOut == 0 || !RuntimeFastRenderSet.IsEmpty())
 						{
-							ActivateRuntimeReflectionCapture(Comp);
+							ActivateRuntimeReflectionCaptureGT(Comp);
 						}
 					}
 
@@ -1703,7 +1703,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						{
 							// Pull it out of the runtime consume paths.  The proxy stays alive for tint; deactivate handles the
 							// timeslice-component reset and the game-thread set removal internally.
-							DeactivateRuntimeReflectionCapture(Comp);
+							DeactivateRuntimeReflectionCaptureGT(Comp);
 						}
 						else if (!Comp->IsRuntimeCaptureFadingOut())
 						{
@@ -1745,7 +1745,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 			{
 				if (IsValid(Candidate) && !ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Contains(Candidate))
 				{
-					ActivateRuntimeReflectionCapture(Candidate);
+					ActivateRuntimeReflectionCaptureGT(Candidate);
 				}
 			}
 		}

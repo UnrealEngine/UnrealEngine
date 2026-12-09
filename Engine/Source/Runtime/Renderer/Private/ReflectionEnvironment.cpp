@@ -622,12 +622,12 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 		}
 	}
 
-	// Runtime reflection proxies are component-owned since Ambient Lighting Volumes have functions other than runtime reflection capture,
+	// Runtime reflection proxies are owned by their stream entity since Ambient Lighting Volumes have functions other than runtime reflection capture,
 	// so we deactivate them (remove them from the reflection consume path) rather than deleting them entirely.
 	FReflectionEnvironmentSceneExtension& Extension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
 	for (UAmbientLightingVolumeComponent* Volume : TSet<UAmbientLightingVolumeComponent*>(AllocatedAmbientLightingVolumesGameThread))
 	{
-		Extension.DeactivateRuntimeReflectionCapture(Volume);
+		Extension.DeactivateRuntimeReflectionCaptureGT(Volume);
 	}
 
 	// Fields to reset in the game thread.

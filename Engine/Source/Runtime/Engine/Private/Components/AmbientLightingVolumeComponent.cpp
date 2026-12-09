@@ -2,7 +2,6 @@
 
 #include "Components/AmbientLightingVolumeComponent.h"
 #include "Engine/AmbientLightingVolume.h"
-#include "AmbientLightingVolumeSceneProxy.h"
 #include "Components/ArrowComponent.h"
 #include "Components/BillboardComponent.h"
 #include "MeshElementCollector.h"
@@ -70,7 +69,6 @@ static FAutoConsoleCommand RefreshAllAmbientLightingVolumeCapturesCmd(
 
 UAmbientLightingVolumeComponent::UAmbientLightingVolumeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, SceneProxy(nullptr)
 {
 	Mobility = EComponentMobility::Movable;
 
@@ -99,12 +97,30 @@ void UAmbientLightingVolumeComponent::CreateRenderState_Concurrent(FRegisterComp
 		&& IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)) 
 		&& (bUseSkyLightingTint || CaptureSource != EAmbientLightingVolumeCaptureSource::None))
 	{
+		UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::GetGameProducer(GetWorld());
+		if (!GameProducer)
+		{
+			return;
+		}
+
+		using namespace UE::StateStream::AmbientLightingVolume;
+		const uint64 Serial = UE::StateStream::MakeEntitySerial();
+		GameProducer->CreateEntityData(StateStreamHandle, FEntity{ .Serial = Serial }, UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
+		if (!StateStreamHandle.IsHandleValid())
+		{
+			return;
+		}
+
 		CaptureRecord.Settings = FAmbientLightingVolumeBuildSettings::FromComponent(*this);
 		CaptureRecord.SourceCubemap = CaptureRecord.Settings.bCopiesSourceCubemap ? Cubemap.Get() : nullptr;
 		CaptureRecord.ViewFeedback = new FAmbientLightingVolumeViewFeedback();
-		CaptureRecord.Id = { UE::StateStream::MakeEntitySerial() };
-		SceneProxy = CreateSceneProxy();
-		GetWorld()->Scene->AddAmbientLightingVolume(SceneProxy);
+		CaptureRecord.Id = { Serial };
+
+		// Every component is written with the entity, so all are valid when the renderer builds the proxy.
+		StateStreamHandle.SetComponentData(FBuildComponent{ CaptureRecord.Settings, CaptureRecord.ViewFeedback });
+		StateStreamHandle.SetComponentData(FTransformComponent{ GetComponentTransform() });
+		StateStreamHandle.SetComponentData(FDataComponent{ FAmbientLightingVolumeRenderData::FromComponent(*this) });
+		GetWorld()->Scene->RegisterAmbientLightingVolumeCapture(*this);
 	}
 }
 
@@ -130,20 +146,20 @@ void UAmbientLightingVolumeComponent::DestroyRenderState_Concurrent()
 {
 	Super::DestroyRenderState_Concurrent();
 
-	if (SceneProxy)
+	if (StateStreamHandle.IsHandleValid())
 	{
-		// RemoveAmbientLightingVolume will enqueue deletion of the SceneProxy on the render thread
-		GetWorld()->Scene->RemoveAmbientLightingVolume(SceneProxy);
-		SceneProxy = nullptr;
+		// Before the release: the capture budget drops the volume and frees its capture state by id.
+		GetWorld()->Scene->UnregisterAmbientLightingVolumeCapture(*this);
+		StateStreamHandle.ReleaseEntityData();
 		CaptureRecord = {};
 	}
 }
 
 void UAmbientLightingVolumeComponent::SendRenderTransformCommand()
 {
-	if (SceneProxy && GetWorld() && GetWorld()->Scene)
+	if (StateStreamHandle.IsHandleValid())
 	{
-		GetWorld()->Scene->UpdateAmbientLightingVolumeTransform(SceneProxy, GetComponentTransform().ToMatrixWithScale());
+		StateStreamHandle.SetComponentData(UE::StateStream::AmbientLightingVolume::FTransformComponent{ GetComponentTransform() });
 
 #if WITH_EDITOR
 		// Moving the volume changes what its runtime capture should see, and the proxy transform update alone won't re-render it.
@@ -154,9 +170,9 @@ void UAmbientLightingVolumeComponent::SendRenderTransformCommand()
 
 void UAmbientLightingVolumeComponent::SendRenderDataCommand()
 {
-	if (SceneProxy && GetWorld() && GetWorld()->Scene)
+	if (StateStreamHandle.IsHandleValid())
 	{
-		GetWorld()->Scene->UpdateAmbientLightingVolumeData(SceneProxy, FAmbientLightingVolumeRenderData::FromComponent(*this));
+		StateStreamHandle.SetComponentData(UE::StateStream::AmbientLightingVolume::FDataComponent{ FAmbientLightingVolumeRenderData::FromComponent(*this) });
 
 #if WITH_EDITOR
 		// Tint is applied while the capture's cube faces are rendered, so it feeds back into the captured content, as do
@@ -168,9 +184,11 @@ void UAmbientLightingVolumeComponent::SendRenderDataCommand()
 
 void UAmbientLightingVolumeComponent::ApplySkyLightingTintEnabledChange()
 {
-	const bool bHasProxy = (SceneProxy != nullptr);
-	const bool bNeedsProxy = bUseSkyLightingTint || CaptureSource != EAmbientLightingVolumeCaptureSource::None;
-	if (bHasProxy != bNeedsProxy)
+	const bool bHasEntity = StateStreamHandle.IsHandleValid();
+	const bool bNeedsEntity = bUseSkyLightingTint || CaptureSource != EAmbientLightingVolumeCaptureSource::None;
+	const bool bNeededEntity = !bUseSkyLightingTint || CaptureSource != EAmbientLightingVolumeCaptureSource::None;
+	// Needed before and still missing: no producer or no consumer, so a recreate would fail again.
+	if (bHasEntity != bNeedsEntity && (bHasEntity || !bNeededEntity))
 	{
 		MarkRenderStateDirty();
 	}
@@ -430,11 +448,6 @@ void UAmbientLightingVolumeComponent::RequestEditorRecapture()
 }
 
 #endif // WITH_EDITOR
-
-FAmbientLightingVolumeSceneProxy* UAmbientLightingVolumeComponent::CreateSceneProxy()
-{
-	return new FAmbientLightingVolumeSceneProxy(this, CaptureRecord.Settings, CaptureRecord.Id, CaptureRecord.ViewFeedback);
-}
 
 #if WITH_EDITOR
 #include "ObjectEditorUtils.h"

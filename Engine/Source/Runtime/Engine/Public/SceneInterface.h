@@ -355,37 +355,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	virtual bool HasAnyExponentialHeightFog() const = 0;
 
-	/**
-	 * Adds a new ambient lighting volume component to the scene
-	 *
-	 * @param VolumeProxy - ambient lighting volume proxy to add
-	 */
-	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) = 0;
-	/**
-	 * Removes a ambient lighting volume component from the scene
-	 *
-	 * @param VolumeProxy - ambient lighting volume proxy to remove
-	 */
-	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) = 0;
-	/**
-	 * Republishes an ambient lighting volume's transform-derived bounds and shader data after the owning component is moved.
-	 *
-	 * @param VolumeProxy - ambient lighting volume proxy to update
-	 * @param Transform - new component transform
-     */
-	virtual void UpdateAmbientLightingVolumeTransform(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform) = 0;
-	/**
-	 * Republishes an ambient lighting volume's render data onto its live scene proxy, and adjusts only the reflection
-	 * registry state that the fields which actually changed feed into.
-	 *
-	 * @param VolumeProxy - ambient lighting volume proxy to update
-	 * @param NewData - fully sanitized snapshot of the component's render-relevant state
-	 */
-	virtual void UpdateAmbientLightingVolumeData(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const struct FAmbientLightingVolumeRenderData& NewData) = 0;
-	/**
-	 * @return True if there are any ambient lighting volume potentially enabled in the scene
-	 */
-	virtual bool HasAnyAmbientLightingVolume() const = 0;
+	/** Adds an ambient lighting volume with a render state to the runtime capture budget, or removes it. Game thread. */
+	virtual void RegisterAmbientLightingVolumeCapture(class UAmbientLightingVolumeComponent& Component) = 0;
+	virtual void UnregisterAmbientLightingVolumeCapture(class UAmbientLightingVolumeComponent& Component) = 0;
 
 	/**
 	 * Returns the scene's unique info if it exists

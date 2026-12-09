@@ -5,19 +5,32 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AmbientLightingVolumeRendering.h"
+#include "AmbientLightingVolumeSceneProxy.h"
 #include "Components/AmbientLightingVolumeComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/AmbientLightingVolume.h"
 #include "Engine/SkyLight.h"
 #include "Engine/TextureCube.h"
 #include "Engine/World.h"
+#include "HAL/Event.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/DefinePrivateMemberPtr.h"
 #include "Misc/ScopedCVar.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/Timespan.h"
 #include "ReflectionEnvironmentSceneExtension.h"
+#include "RenderingThread.h"
 #include "RHI.h"
+#include "SceneData.h"
+#include "SceneProxies/ReflectionCaptureProxy.h"
 #include "ScenePrivate.h"
 #include "SceneSystemTestUtils.h"
+#include "StateStream/RenderStateStreamConsumer.h"
+#include "StateStream/StateStreamRenderInterface.h"
+#include "StateStream/StateStreamSubsystem.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -843,6 +856,675 @@ bool FAmbientLightingVolumeCaptureCubemapGarbageTest::RunTest(const FString& Par
 {
 	return AmbientLightingVolumeTests::RunCubemapLostBeforeFill(*this, AmbientLightingVolumeTests::ECubemapLoss::MarkedGarbage);
 }
+
+#define UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(TestClass, TestName) \
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TestClass, UE_AMBIENT_LIGHTING_VOLUME_TEST_ROOT ".StateStream." TestName, AmbientLightingVolumeTests::TestFlags)
+
+UE_DEFINE_PRIVATE_MEMBER_PTR(TSet<FAmbientLightingVolumeCaptureId>, GAmbientLightingVolumePendingCaptureActivations, FReflectionEnvironmentSceneExtension, PendingCaptureActivations);
+
+/** The renderer side of the stream: the extension owns each entity's proxy, which joins the tint list and, with a capture, the capture registry. */
+namespace AmbientLightingVolumeTests
+{
+
+/** What the renderer holds for one volume, by its capture id. */
+struct FStreamVolume
+{
+	const FAmbientLightingVolumeSceneProxy* Proxy = nullptr;
+	FTransform VolumeTransform;
+	FLinearColor DiffuseTint = FLinearColor::Black;
+	bool bTinted = false;
+	int32 PackedIndex = INDEX_NONE;
+	bool bHasCaptureState = false;
+};
+
+struct FStreamState
+{
+	int32 NumProxies = 0;
+	int32 NumRegisteredVolumes = 0;
+	int32 NumPending = 0;
+	int32 NumCaptureStates = 0;
+	TArray<FAmbientLightingVolumeCaptureId> TintIds;
+	TArray<FAmbientLightingVolumeCaptureId> RegisteredIds;
+
+	bool IsEmpty() const
+	{
+		return NumProxies == 0 && NumRegisteredVolumes == 0 && NumPending == 0 && NumCaptureStates == 0 && TintIds.IsEmpty();
+	}
+};
+
+/** Reads the renderer after the commands queued so far, without a scene update. */
+FStreamState ReadStream(const FSceneSystemTestWorld& World)
+{
+	FStreamState State;
+	int32 NumMisplacedCaptures = 0;
+	World.ReadRenderThread([&State, &NumMisplacedCaptures](FScene& Scene)
+	{
+		const FReflectionEnvironmentSceneExtension& Extension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
+		const FReflectionEnvironmentSceneData& Data = Extension.ReflectionSceneData;
+		State.NumProxies = Extension.GetNumAmbientLightingVolumeProxies();
+		State.NumPending = (Extension.*GAmbientLightingVolumePendingCaptureActivations).Num();
+		State.NumCaptureStates = Data.AllocatedAmbientLightingVolumeState.Num();
+		for (const FAmbientLightingVolumeSceneProxy* Proxy : Extension.GetAmbientLightingVolumes())
+		{
+			State.TintIds.Add(Proxy->Id);
+		}
+		for (int32 Index = 0; Index < Data.RegisteredReflectionCaptures.Num(); ++Index)
+		{
+			const FReflectionCaptureProxyBase* Proxy = Data.RegisteredReflectionCaptures[Index];
+			if (Proxy->IsAmbientLightingVolume())
+			{
+				NumMisplacedCaptures += Proxy->PackedIndex != Index ? 1 : 0;
+				++State.NumRegisteredVolumes;
+				State.RegisteredIds.Add(static_cast<const FAmbientLightingVolumeSceneProxy*>(Proxy)->Id);
+			}
+		}
+	});
+	if (NumMisplacedCaptures > 0)
+	{
+		FAutomationTestFramework::Get().GetCurrentTest()->AddError(FString::Printf(TEXT("%d registered volumes do not know their registry slot"), NumMisplacedCaptures));
+	}
+	return State;
+}
+
+FStreamState UpdateAndReadStream(const FSceneSystemTestWorld& World)
+{
+	World.UpdateScene();
+	return ReadStream(World);
+}
+
+/** The volume's proxy as the renderer holds it now; Proxy is null when neither store has it. Proxies with no tint and no capture are not found. */
+FStreamVolume ReadStreamVolume(const FSceneSystemTestWorld& World, FAmbientLightingVolumeCaptureId Id)
+{
+	FStreamVolume Volume;
+	World.ReadRenderThread([&Volume, Id](FScene& Scene)
+	{
+		const FReflectionEnvironmentSceneExtension& Extension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
+		const FReflectionEnvironmentSceneData& Data = Extension.ReflectionSceneData;
+		const FAmbientLightingVolumeSceneProxy* Found = nullptr;
+		for (const FAmbientLightingVolumeSceneProxy* TintProxy : Extension.GetAmbientLightingVolumes())
+		{
+			if (TintProxy->Id == Id)
+			{
+				Found = TintProxy;
+				Volume.bTinted = true;
+			}
+		}
+		if (!Found)
+		{
+			for (const FReflectionCaptureProxyBase* CaptureProxy : Data.RegisteredReflectionCaptures)
+			{
+				if (CaptureProxy->IsAmbientLightingVolume() && static_cast<const FAmbientLightingVolumeSceneProxy*>(CaptureProxy)->Id == Id)
+				{
+					Found = static_cast<const FAmbientLightingVolumeSceneProxy*>(CaptureProxy);
+					break;
+				}
+			}
+		}
+		if (Found)
+		{
+			Volume.Proxy = Found;
+			Volume.VolumeTransform = Found->VolumeTransform;
+			Volume.DiffuseTint = Found->DiffuseTint;
+			Volume.PackedIndex = Found->PackedIndex;
+		}
+		Volume.bHasCaptureState = Data.AllocatedAmbientLightingVolumeState.Contains(Id);
+	});
+	return Volume;
+}
+
+bool HasEntity(const UAmbientLightingVolumeComponent& Volume)
+{
+	return Volume.GetStateStreamHandle().IsHandleValid();
+}
+
+/** Closes the game tick without a scene update, so the renderer later consumes several ticks at once. */
+void CloseTick(const FSceneSystemTestWorld& World)
+{
+	if (UStateStreamSubsystem* Subsystem = World.GetWorld()->GetSubsystem<UStateStreamSubsystem>())
+	{
+		Subsystem->SubmitProducerTicks();
+	}
+}
+
+UAmbientLightingVolumeComponent* SpawnRuntimeCapture(const FSceneSystemTestWorld& World, const FVector& Location = FVector::ZeroVector)
+{
+	return SpawnVolume(World, Location, [](UAmbientLightingVolumeComponent& Volume) { Volume.CaptureSource = EAmbientLightingVolumeCaptureSource::RuntimeCapture; });
+}
+
+/** Holds the render thread at a gate while the game thread queues work behind it; Release lets it go. The waits are bounded, so a flush fails the test instead of hanging it. */
+class FRenderThreadGate
+{
+public:
+	explicit FRenderThreadGate(FAutomationTestBase& InTest)
+		: Test(InTest)
+		, Gate(FPlatformProcess::GetSynchEventFromPool(true))
+		, Blocked(FPlatformProcess::GetSynchEventFromPool(true))
+	{
+		ENQUEUE_RENDER_COMMAND(AmbientLightingVolumeTestGate)([Gate = Gate, Blocked = Blocked, &bTimedOut = bTimedOut](FRHICommandListImmediate&)
+		{
+			Blocked->Trigger();
+			bTimedOut = !Gate->Wait(FTimespan::FromSeconds(30.0));
+		});
+		Test.TestTrue(TEXT("The render thread is held at the gate"), Blocked->Wait(FTimespan::FromSeconds(30.0)));
+	}
+
+	void Release()
+	{
+		Gate->Trigger();
+	}
+
+	~FRenderThreadGate()
+	{
+		Gate->Trigger();
+		FlushRenderingCommands();
+		Test.TestFalse(TEXT("Nothing flushed the render commands while they were held back"), bTimedOut);
+		FPlatformProcess::ReturnSynchEventToPool(Gate);
+		FPlatformProcess::ReturnSynchEventToPool(Blocked);
+	}
+
+private:
+	FAutomationTestBase& Test;
+	FEvent* Gate;
+	FEvent* Blocked;
+	bool bTimedOut = false;
+};
+
+} // namespace AmbientLightingVolumeTests
+
+// The component writes an entity at registration; the renderer builds the proxy from it at the next scene update and deletes it with the entity.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamAddRemoveTest, "AddAndRemove")
+bool FAmbientLightingVolumeStreamAddRemoveTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	World.UpdateScene();
+
+	UAmbientLightingVolumeComponent* Volume = SpawnVolume(World, FVector(100.0, 200.0, 300.0), FRotator(0.0, 30.0, 0.0));
+	UTEST_NOT_NULL(TEXT("The volume actor spawns"), Volume);
+	World.GetWorld()->SendAllEndOfFrameUpdates();
+	TestTrue(TEXT("Registration creates the entity"), HasEntity(*Volume));
+	TestEqual(TEXT("No proxy before the renderer consumes the entity"), ReadStream(World).NumProxies, 0);
+
+	FStreamState State = UpdateAndReadStream(World);
+	TestEqual(TEXT("The scene update builds one proxy"), State.NumProxies, 1);
+	TestTrue(TEXT("The proxy tints under the record's id"), State.TintIds == TArray<FAmbientLightingVolumeCaptureId>{ GetCaptureId(*Volume) });
+	const FStreamVolume Built = ReadStreamVolume(World, GetCaptureId(*Volume));
+	TestTrue(TEXT("The proxy's transform is the component's, scale included"), Built.VolumeTransform.Equals(Volume->GetComponentTransform(), 1.e-3));
+	TestEqual(TEXT("A volume without a capture is not registered"), State.NumRegisteredVolumes, 0);
+
+	const FAmbientLightingVolumeCaptureId FirstId = GetCaptureId(*Volume);
+	Volume->UnregisterComponent();
+	TestFalse(TEXT("Unregistering releases the entity"), HasEntity(*Volume));
+	TestTrue(TEXT("Unregistering leaves nothing in the renderer"), UpdateAndReadStream(World).IsEmpty());
+
+	Volume->RegisterComponent();
+	State = UpdateAndReadStream(World);
+	TestNotEqual(TEXT("Registering again issues a new id"), GetCaptureId(*Volume).Value, FirstId.Value);
+	TestTrue(TEXT("Registering again builds a proxy under the new id"), State.NumProxies == 1 && State.TintIds == TArray<FAmbientLightingVolumeCaptureId>{ GetCaptureId(*Volume) });
+	World.GetWorld()->DestroyActor(Volume->GetOwner());
+	TestTrue(TEXT("Destroying the actor leaves nothing in the renderer"), UpdateAndReadStream(World).IsEmpty());
+	return true;
+}
+
+// Setters write the entity's components: the proxy is kept and updated in place.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamUpdatesTest, "UpdatesKeepTheProxy")
+bool FAmbientLightingVolumeStreamUpdatesTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	const FRuntimeCaptureTestScope CaptureScope(FRuntimeCaptureSettings{});
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	UAmbientLightingVolumeComponent* Volume = SpawnRuntimeCapture(World);
+	UTEST_NOT_NULL(TEXT("The volume actor spawns"), Volume);
+	World.UpdateScene();
+	const FAmbientLightingVolumeCaptureId Id = GetCaptureId(*Volume);
+	const FStreamVolume Before = ReadStreamVolume(World, Id);
+	UTEST_NOT_NULL(TEXT("The renderer has the volume"), Before.Proxy);
+	TestNotEqual(TEXT("The capture volume is registered"), Before.PackedIndex, int32(INDEX_NONE));
+
+	Volume->SetDiffuseTint(FLinearColor(0.25f, 0.5f, 0.75f));
+	World.UpdateScene();
+	FStreamVolume After = ReadStreamVolume(World, Id);
+	TestEqual(TEXT("A data change keeps the record's id"), GetCaptureId(*Volume), Id);
+	TestTrue(TEXT("A data change keeps the proxy"), After.Proxy == Before.Proxy);
+	TestTrue(TEXT("A data change reaches the proxy"), After.DiffuseTint.Equals(FLinearColor(0.25f, 0.5f, 0.75f), 1.e-4f));
+
+	Volume->SetWorldLocation(FVector(500.0, 0.0, 0.0));
+	World.UpdateScene();
+	After = ReadStreamVolume(World, Id);
+	TestEqual(TEXT("A move keeps the record's id"), GetCaptureId(*Volume), Id);
+	TestTrue(TEXT("A move keeps the proxy"), After.Proxy == Before.Proxy);
+	TestEqual(TEXT("A move reaches the proxy"), After.VolumeTransform.GetLocation(), FVector(500.0, 0.0, 0.0), 1.e-3f);
+	TestEqual(TEXT("A move keeps the registry slot"), After.PackedIndex, Before.PackedIndex);
+	return true;
+}
+
+// Several volumes tint together; a tint toggle leaves and rejoins the list without touching the others.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamMultipleTest, "MultipleVolumes")
+bool FAmbientLightingVolumeStreamMultipleTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	UAmbientLightingVolumeComponent* A = SpawnVolume(World, FVector(0.0));
+	UAmbientLightingVolumeComponent* B = SpawnVolume(World, FVector(2000.0, 0.0, 0.0));
+	UAmbientLightingVolumeComponent* C = SpawnVolume(World, FVector(4000.0, 0.0, 0.0));
+	UTEST_NOT_NULL(TEXT("Volume A spawns"), A);
+	UTEST_NOT_NULL(TEXT("Volume B spawns"), B);
+	UTEST_NOT_NULL(TEXT("Volume C spawns"), C);
+	auto Ids = [](TArray<FAmbientLightingVolumeCaptureId> In) { In.Sort([](FAmbientLightingVolumeCaptureId L, FAmbientLightingVolumeCaptureId R) { return L.Value < R.Value; }); return In; };
+	const TArray<FAmbientLightingVolumeCaptureId> All = Ids({ GetCaptureId(*A), GetCaptureId(*B), GetCaptureId(*C) });
+
+	FStreamState State = UpdateAndReadStream(World);
+	TestTrue(TEXT("Every volume tints"), State.NumProxies == 3 && Ids(State.TintIds) == All);
+
+	// A volume without a capture is rebuilt by a tint toggle, see UAmbientLightingVolumeComponent::ApplySkyLightingTintEnabledChange.
+	B->SetUseSkyLightingTint(false);
+	State = UpdateAndReadStream(World);
+	TestTrue(TEXT("The untinted volume leaves the list, the others stay"), Ids(State.TintIds) == Ids({ GetCaptureId(*A), GetCaptureId(*C) }));
+	B->SetUseSkyLightingTint(true);
+	State = UpdateAndReadStream(World);
+	TestTrue(TEXT("The volume rejoins the list"), State.NumProxies == 3 && Ids(State.TintIds) == Ids({ GetCaptureId(*A), GetCaptureId(*B), GetCaptureId(*C) }));
+	return true;
+}
+
+// Tints blend between ticks; the transform snaps to the newer one. Every render frame of a tick reads the stream, not the first only.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamInterpolationTest, "InterpolatedBetweenTicks")
+bool FAmbientLightingVolumeStreamInterpolationTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	UWorld* GameWorld = World.GetWorld();
+	const auto EndTick = [&World, GameWorld](double Time)
+	{
+		GameWorld->TimeSeconds = Time;
+		GameWorld->SendAllEndOfFrameUpdates();
+		CloseTick(World);
+	};
+	const auto RenderAt = [&World](TOptional<double> Time)
+	{
+		if (Time)
+		{
+			ENQUEUE_RENDER_COMMAND(AmbientLightingVolumeTestInterpolationTime)([RenderScene = &World.GetScene(), Value = *Time](FRHICommandListImmediate&)
+			{
+				if (UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(RenderScene))
+				{
+					Consumer->RequestInterpolationTime(Value);
+				}
+			});
+		}
+		World.UpdateSceneWithoutEndOfFrameUpdates();
+	};
+
+	UAmbientLightingVolumeComponent* Volume = SpawnVolume(World);
+	UTEST_NOT_NULL(TEXT("The volume actor spawns"), Volume);
+	Volume->SetDiffuseTint(FLinearColor(0.2f, 0.2f, 0.2f));
+	EndTick(1.0);
+	RenderAt({});
+	const FAmbientLightingVolumeCaptureId Id = GetCaptureId(*Volume);
+
+	Volume->SetDiffuseTint(FLinearColor(0.6f, 0.6f, 0.6f));
+	Volume->SetWorldLocation(FVector(1000.0, 0.0, 0.0));
+	EndTick(2.0);
+	RenderAt(1.5);
+	FStreamVolume State = ReadStreamVolume(World, Id);
+	UTEST_NOT_NULL(TEXT("The renderer has the volume"), State.Proxy);
+	TestEqual(TEXT("Halfway between two ticks the diffuse tint blends"), State.DiffuseTint.R, 0.4f, 1.e-4f);
+	TestEqual(TEXT("The transform snaps to the newer tick"), State.VolumeTransform.GetLocation(), FVector(1000.0, 0.0, 0.0), 1.e-3f);
+
+	RenderAt(1.75);
+	State = ReadStreamVolume(World, Id);
+	TestEqual(TEXT("A later render frame of the same tick blends further"), State.DiffuseTint.R, 0.5f, 1.e-4f);
+
+	RenderAt({});
+	State = ReadStreamVolume(World, Id);
+	TestEqual(TEXT("At the newer tick the tint is the tick's"), State.DiffuseTint.R, 0.6f);
+	return true;
+}
+
+// A capture volume activates before the renderer builds its proxy: the activation waits for the proxy and is not lost.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamActivationTest, "ActivatedBeforeProxyBuilt")
+bool FAmbientLightingVolumeStreamActivationTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	const FRuntimeCaptureTestScope CaptureScope(FRuntimeCaptureSettings{});
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	World.UpdateScene();
+
+	UAmbientLightingVolumeComponent* Volume = SpawnRuntimeCapture(World);
+	UTEST_NOT_NULL(TEXT("The volume actor spawns"), Volume);
+	World.GetWorld()->SendAllEndOfFrameUpdates();
+	FStreamState State = ReadStream(World);
+	TestTrue(TEXT("Before the scene update the activation waits for its proxy"), State.NumProxies == 0 && State.NumPending == 1 && State.NumRegisteredVolumes == 0);
+
+	State = UpdateAndReadStream(World);
+	TestTrue(TEXT("The scene update builds the proxy and registers it"), State.NumProxies == 1 && State.NumPending == 0
+		&& State.RegisteredIds == TArray<FAmbientLightingVolumeCaptureId>{ GetCaptureId(*Volume) });
+	return true;
+}
+
+// A scene update inside the game tick (a scene capture) runs before the tick that creates the entity is sealed: the waiting activation survives it.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamPendingSurvivesTest, "PendingSurvivesUnsealedUpdate")
+bool FAmbientLightingVolumeStreamPendingSurvivesTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	const FRuntimeCaptureTestScope CaptureScope(FRuntimeCaptureSettings{});
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	World.UpdateScene();
+
+	UAmbientLightingVolumeComponent* Volume = SpawnRuntimeCapture(World);
+	UTEST_NOT_NULL(TEXT("The volume actor spawns"), Volume);
+	World.GetWorld()->SendAllEndOfFrameUpdates();
+
+	// Unlike ENQUEUE_SCENE_UPDATE, a plain render command closes no tick; r.StateStream.EnsureEnqueueSceneUpdate flags exactly that.
+	{
+		const FScopedCVar<int32> AllowUnsealedUpdate(TEXT("r.StateStream.EnsureEnqueueSceneUpdate"), 0, TEXT("AmbientLightingVolumeTestUnsealed"));
+		const IConsoleVariable* EnsureEnqueueSceneUpdate = IConsoleManager::Get().FindConsoleVariable(TEXT("r.StateStream.EnsureEnqueueSceneUpdate"));
+		if (EnsureEnqueueSceneUpdate && EnsureEnqueueSceneUpdate->GetInt() != 0)
+		{
+			AddInfo(TEXT("Skipped: r.StateStream.EnsureEnqueueSceneUpdate is set above test priority (console)."));
+			return true;
+		}
+		UE::RenderCommandPipe::FSyncScope SyncScope;
+		ENQUEUE_RENDER_COMMAND(AmbientLightingVolumeTestUnsealedUpdate)([RenderScene = &World.GetScene()](FRHICommandListImmediate& RHICmdList)
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
+			RenderScene->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
+			GraphBuilder.Execute();
+		});
+		FlushRenderingCommands();
+	}
+	FStreamState State = ReadStream(World);
+	TestTrue(FString::Printf(TEXT("An update before the seal builds nothing and keeps the activation (proxies %d, pending %d)"), State.NumProxies, State.NumPending),
+		State.NumProxies == 0 && State.NumPending == 1);
+
+	State = UpdateAndReadStream(World);
+	TestTrue(TEXT("The update after the seal builds and registers the volume"), State.NumProxies == 1 && State.NumPending == 0
+		&& State.RegisteredIds == TArray<FAmbientLightingVolumeCaptureId>{ GetCaptureId(*Volume) });
+	return true;
+}
+
+// Reactivating an active volume keeps its shaded capture.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamReactivateTest, "ReactivateActiveIsNoop")
+bool FAmbientLightingVolumeStreamReactivateTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	if (!SupportsTextureCubeArray(GMaxRHIFeatureLevel))
+	{
+		AddInfo(TEXT("Skipped: volume captures need cubemap arrays."));
+		return true;
+	}
+	const FRuntimeCaptureTestScope CaptureScope(FRuntimeCaptureSettings{});
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	UAmbientLightingVolumeComponent* Volume = SpawnCoveringCapture(World, EAmbientLightingVolumeCaptureSource::SpecifiedCubemap);
+	UTEST_NOT_NULL(TEXT("The volume actor spawns"), Volume);
+	SettleCapture(*this, World, *Volume);
+
+	World.GetScene().GetExtension<FReflectionEnvironmentSceneExtension>().ActivateRuntimeReflectionCaptureGT(Volume);
+	TestTrue(TEXT("Reactivating an active volume keeps it shaded"), UpdateAndReadRenderedForShading(World, *Volume));
+	TestEqual(TEXT("Reactivating an active volume registers it once"), UpdateAndReadStream(World).NumRegisteredVolumes, 1);
+	return true;
+}
+
+// Entities the renderer never sees, or sees after their commands, leave nothing behind.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamCreatedAndReleasedTest, "CreatedAndReleasedBeforeConsumed")
+bool FAmbientLightingVolumeStreamCreatedAndReleasedTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	const FRuntimeCaptureTestScope CaptureScope(FRuntimeCaptureSettings{});
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	World.UpdateScene();
+
+	UAmbientLightingVolumeComponent* SameTick = SpawnRuntimeCapture(World);
+	UTEST_NOT_NULL(TEXT("The volume actor spawns"), SameTick);
+	World.GetWorld()->SendAllEndOfFrameUpdates();
+	World.GetWorld()->DestroyActor(SameTick->GetOwner());
+	TestTrue(TEXT("A capture volume created and destroyed within one tick leaves nothing"), UpdateAndReadStream(World).IsEmpty());
+
+	UAmbientLightingVolumeComponent* ThreeTicks = SpawnRuntimeCapture(World);
+	UTEST_NOT_NULL(TEXT("A second volume actor spawns"), ThreeTicks);
+	World.GetWorld()->SendAllEndOfFrameUpdates();
+	CloseTick(World);
+	ThreeTicks->SetDiffuseTint(FLinearColor::Red);
+	World.GetWorld()->SendAllEndOfFrameUpdates();
+	CloseTick(World);
+	World.GetWorld()->DestroyActor(ThreeTicks->GetOwner());
+	TestTrue(TEXT("A capture volume created and destroyed in ticks consumed together leaves nothing"), UpdateAndReadStream(World).IsEmpty());
+
+	// Recreated twice before the renderer consumes either: one proxy, registered under the last id.
+	UAmbientLightingVolumeComponent* Kept = SpawnRuntimeCapture(World);
+	UTEST_NOT_NULL(TEXT("A third volume actor spawns"), Kept);
+	World.UpdateScene();
+	Kept->ReregisterComponent();
+	CloseTick(World);
+	Kept->ReregisterComponent();
+	const FStreamState State = UpdateAndReadStream(World);
+	TestTrue(TEXT("Recreations consumed together leave one registered proxy under the last id"), State.NumProxies == 1 && State.NumPending == 0
+		&& State.RegisteredIds == TArray<FAmbientLightingVolumeCaptureId>{ GetCaptureId(*Kept) });
+	return true;
+}
+
+// A release sealed while a scene update is queued: the update misses it, the deactivation unregisters the live proxy, and the next update deletes it.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamReleaseBehindQueuedUpdateTest, "ReleasedBehindQueuedSceneUpdate")
+bool FAmbientLightingVolumeStreamReleaseBehindQueuedUpdateTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	if (!GIsThreadedRendering)
+	{
+		AddInfo(TEXT("Skipped: holding the render commands back needs a rendering thread."));
+		return true;
+	}
+	const FRuntimeCaptureTestScope CaptureScope(FRuntimeCaptureSettings{});
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	UAmbientLightingVolumeComponent* Volume = SpawnRuntimeCapture(World);
+	UTEST_NOT_NULL(TEXT("The volume actor spawns"), Volume);
+	UTEST_EQUAL(TEXT("The capture volume is registered"), UpdateAndReadStream(World).NumRegisteredVolumes, 1);
+	const FAmbientLightingVolumeCaptureId Id = GetCaptureId(*Volume);
+	SettleCapture(*this, World, *Volume);
+	UTEST_TRUE(TEXT("The settled capture owns its capture state"), ReadStreamVolume(World, Id).bHasCaptureState);
+
+	{
+		FRenderThreadGate Gate(*this);
+		ENQUEUE_SCENE_UPDATE(AmbientLightingVolumeTestQueuedUpdate, &World.GetScene())([RenderScene = &World.GetScene()](FRHICommandListImmediate& RHICmdList)
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
+			RenderScene->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
+			GraphBuilder.Execute();
+		});
+		World.GetWorld()->DestroyActor(Volume->GetOwner());
+		World.GetWorld()->SendAllEndOfFrameUpdates();
+		CloseTick(World);
+		Gate.Release();
+	}
+	// The release is published by a render command behind the deactivation: the queued scene update ran before both.
+	FStreamState State = ReadStream(World);
+	TestTrue(FString::Printf(TEXT("The deactivation unregistered the live proxy (proxies %d, registered %d, pending %d, capture states %d)"),
+		State.NumProxies, State.NumRegisteredVolumes, State.NumPending, State.NumCaptureStates),
+		State.NumProxies == 1 && State.NumRegisteredVolumes == 0 && State.NumPending == 0 && State.NumCaptureStates == 0);
+	State = UpdateAndReadStream(World);
+	TestTrue(FString::Printf(TEXT("The next scene update deletes the unregistered proxy (proxies %d, tints %d)"), State.NumProxies, State.TintIds.Num()), State.IsEmpty());
+	TestFalse(TEXT("No capture state remains"), ReadStreamVolume(World, Id).bHasCaptureState);
+	return true;
+}
+
+// The gating cvars hold at creation: the proxy is built, but without tint or registry entry.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamCVarsTest, "CVarsGateTintAndCapture")
+bool FAmbientLightingVolumeStreamCVarsTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	const FRuntimeCaptureTestScope CaptureScope(FRuntimeCaptureSettings{});
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	{
+		const FScopedCVar<int32> NoTint(TEXT("r.AmbientLightingVolume.AllowSkylightTint"), 0, TEXT("AmbientLightingVolumeTestNested"));
+		const FScopedCVar<int32> NoCapture(TEXT("r.AmbientLightingVolume.AllowSceneCapture"), 0, TEXT("AmbientLightingVolumeTestNested"));
+		UAmbientLightingVolumeComponent* Volume = SpawnRuntimeCapture(World);
+		UTEST_NOT_NULL(TEXT("The volume actor spawns"), Volume);
+		const FStreamState State = UpdateAndReadStream(World);
+		TestTrue(TEXT("With both cvars off the proxy is built, untinted and unregistered"), State.NumProxies == 1 && State.TintIds.IsEmpty() && State.NumRegisteredVolumes == 0 && State.NumPending == 0);
+		Volume->UnregisterComponent();
+		TestTrue(TEXT("Unregistering leaves nothing"), UpdateAndReadStream(World).IsEmpty());
+	}
+	return true;
+}
+
+// A capture reset deactivates every volume, waiting activations included.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamResetTest, "ResetReflectionCaptures")
+bool FAmbientLightingVolumeStreamResetTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	const FRuntimeCaptureTestScope CaptureScope(FRuntimeCaptureSettings{});
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	UAmbientLightingVolumeComponent* Active = SpawnRuntimeCapture(World);
+	UTEST_NOT_NULL(TEXT("The volume actor spawns"), Active);
+	UTEST_EQUAL(TEXT("The capture volume is registered"), UpdateAndReadStream(World).NumRegisteredVolumes, 1);
+
+	UAmbientLightingVolumeComponent* Waiting = SpawnRuntimeCapture(World, FVector(2000.0, 0.0, 0.0));
+	UTEST_NOT_NULL(TEXT("A second volume actor spawns"), Waiting);
+	World.GetWorld()->SendAllEndOfFrameUpdates();
+	UTEST_EQUAL(TEXT("The second activation waits for its proxy"), ReadStream(World).NumPending, 1);
+
+	World.GetScene().ResetReflectionCaptures(/*bOnlyIfOOM*/ false);
+	FStreamState State = UpdateAndReadStream(World);
+	TestTrue(TEXT("After the reset no volume is registered and none waits"), State.NumProxies == 2 && State.NumRegisteredVolumes == 0 && State.NumPending == 0);
+
+	// The reset forgets the budget candidates too: as before the stream, recreated render states register again.
+	Active->MarkRenderStateDirty();
+	Waiting->MarkRenderStateDirty();
+	TickCaptures(World);
+	State = ReadStream(World);
+	TestTrue(TEXT("Recreated render states register both volumes again"), State.RegisteredIds.Contains(GetCaptureId(*Active)) && State.RegisteredIds.Contains(GetCaptureId(*Waiting)));
+	return true;
+}
+
+// Each world's scene has its own consumer and volumes.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamTwoWorldsTest, "TwoWorlds")
+bool FAmbientLightingVolumeStreamTwoWorldsTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	const FRuntimeCaptureTestScope CaptureScope(FRuntimeCaptureSettings{});
+	FSceneSystemTestWorld First(*this);
+	FSceneSystemTestWorld Second(*this);
+	UTEST_TRUE(TEXT("The test worlds are valid"), First.IsValid() && Second.IsValid());
+	UAmbientLightingVolumeComponent* A = SpawnVolume(First);
+	UAmbientLightingVolumeComponent* B = SpawnRuntimeCapture(Second);
+	UTEST_NOT_NULL(TEXT("The first world's volume spawns"), A);
+	UTEST_NOT_NULL(TEXT("The second world's volume spawns"), B);
+	TestTrue(TEXT("The first world has its volume only"), UpdateAndReadStream(First).TintIds == TArray<FAmbientLightingVolumeCaptureId>{ GetCaptureId(*A) });
+	const FStreamState SecondState = UpdateAndReadStream(Second);
+	TestTrue(TEXT("The second world has its volume only, registered"), SecondState.TintIds == TArray<FAmbientLightingVolumeCaptureId>{ GetCaptureId(*B) }
+		&& SecondState.RegisteredIds == TArray<FAmbientLightingVolumeCaptureId>{ GetCaptureId(*B) });
+
+	// Teardown with a registered capture and one still waiting for its proxy.
+	UAmbientLightingVolumeComponent* Pending = SpawnRuntimeCapture(Second);
+	UTEST_NOT_NULL(TEXT("The pending volume actor spawns"), Pending);
+	Second.GetWorld()->SendAllEndOfFrameUpdates();
+	TestEqual(TEXT("The second volume waits for its proxy"), ReadStream(Second).NumPending, 1);
+	Second.Destroy();
+	TestTrue(TEXT("Tearing the second world down keeps the first world's volume"), UpdateAndReadStream(First).TintIds == TArray<FAmbientLightingVolumeCaptureId>{ GetCaptureId(*A) });
+	return true;
+}
+
+// Without a renderer scene a volume creates no entity and its setters write nothing.
+UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST(FAmbientLightingVolumeStreamNoRendererSceneTest, "NoRendererScene")
+bool FAmbientLightingVolumeStreamNoRendererSceneTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	// Its own package: in the editor CleanupWorld clears RF_Standalone on every object of the world's package.
+	UPackage* Package = NewObject<UPackage>(nullptr, MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/AmbientLightingVolumeNoSceneWorld")), RF_Transient);
+	UWorld* World = NewObject<UWorld>(Package, NAME_None, RF_Transient);
+	World->WorldType = EWorldType::EditorPreview;
+	World->InitializeNewWorld(UWorld::InitializationValues().InitializeScenes(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false));
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+	};
+	UTEST_NULL(TEXT("The world has no scene"), World->Scene);
+
+	UAmbientLightingVolumeComponent* Volume = NewObject<UAmbientLightingVolumeComponent>(World);
+	Volume->CaptureSource = EAmbientLightingVolumeCaptureSource::RuntimeCapture;
+	Volume->RegisterComponentWithWorld(World);
+	UTEST_TRUE(TEXT("The volume registers"), Volume->IsRegistered());
+	TestFalse(TEXT("Without a renderer scene the volume has no entity"), HasEntity(*Volume));
+	Volume->SetDiffuseTint(FLinearColor::Red);
+	Volume->SetWorldLocation(FVector(100.0));
+	World->SendAllEndOfFrameUpdates();
+	TestFalse(TEXT("Setters create no entity"), HasEntity(*Volume));
+	Volume->UnregisterComponent();
+	return true;
+}
+
+#undef UE_IMPLEMENT_AMBIENT_LIGHTING_VOLUME_STREAM_TEST
 
 #undef UE_AMBIENT_LIGHTING_VOLUME_TEST_ROOT
 

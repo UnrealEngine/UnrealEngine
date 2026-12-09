@@ -9,6 +9,10 @@
 #include "ScreenPass.h"
 #include "PixelShaderUtils.h"
 #include "AmbientLightingVolumeSceneProxy.h"
+#include "Components/AmbientLightingVolumeComponent.h"
+#include "StateStream/AmbientLightingVolumeStateStream.h"
+#include "StateStream/RenderStateStreamConsumer.h"
+#include "StateStream/StateStreamRenderInterface.h"
 #include "RenderUtils.h"
 #include "GlobalRenderResources.h"
 
@@ -137,7 +141,7 @@ bool PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(FStaticShaderPlatform
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
 	// Check bIsReflectionCapture rather than bIsSceneCapture to specifically exclude ALVs from their own scene captures
-	if (Scene && Scene->HasAnyAmbientLightingVolume()
+	if (Scene && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().HasAnyAmbientLightingVolume()
 		&& !SceneViewFamily.UseDebugViewPS()
 		&& SceneViewFamily.Views.Num()
 		&& !SceneViewFamily.Views[0]->bIsReflectionCapture)
@@ -257,88 +261,51 @@ static bool ShouldRegisterAmbientLightingVolumeTint(const FAmbientLightingVolume
 	return VolumeProxy->bTintEnabled && CVarSkylightTint && CVarSkylightTint->GetValueOnAnyThread() != 0;
 }
 
-void FReflectionEnvironmentSceneExtension::AddAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy)
+void FReflectionEnvironmentSceneExtension::RegisterAmbientLightingVolumeCaptureGT(UAmbientLightingVolumeComponent& Component)
 {
-	check(VolumeProxy);
 	const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
 	if (!ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
 	{
 		return; // Skip adding anything to skip later culling, rendering, etc.
 	}
 
-	// Tint registration is register-time and budget-independent: a volume contributes skylight tint whenever the tint
-	// feature is on and the proxy is present in AmbientLightingVolumes, whether or not runtime capture is enabled
-	// or currently within budget.
-	if (ShouldRegisterAmbientLightingVolumeTint(VolumeProxy))
-	{
-		ENQUEUE_RENDER_COMMAND(FAddAmbientLightingVolumeTintCommand)(
-			[this, VolumeProxy](FRHICommandListBase&)
-		{
-			check(!AmbientLightingVolumes.Contains(VolumeProxy));
-			AmbientLightingVolumes.Push(VolumeProxy);
-		});
-	}
-
 	// Every runtime captured volume is a budget candidate and starts active in the consume paths; the budget loop in
 	// AllocateReflectionCaptures deactivates the over-budget subset and reactivates when back in budget.
-	UAmbientLightingVolumeComponent* Component = VolumeProxy->ComponentGT;
-	const UAmbientLightingVolumeComponent::FCaptureRecord& Record = Component->CaptureRecord;
+	const UAmbientLightingVolumeComponent::FCaptureRecord& Record = Component.CaptureRecord;
 	if (ShouldRegisterAmbientLightingVolumeSceneCapture(Record.Settings, !Record.SourceCubemap.IsExplicitlyNull(), ShaderPlatform))
 	{
 		if (!Record.Settings.bCopiesSourceCubemap)
 		{
-			ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(Component);
+			ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(&Component);
 		}
 
-		ActivateRuntimeReflectionCapture(Component);
+		ActivateRuntimeReflectionCaptureGT(&Component);
 	}
 }
 
-void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform)
+void FReflectionEnvironmentSceneExtension::UnregisterAmbientLightingVolumeCaptureGT(UAmbientLightingVolumeComponent& Component)
 {
-	check(VolumeProxy);
 	if (!ProjectSupportsAmbientLightingVolumes(Scene.GetShaderPlatform()))
 	{
-		return; // Nothing was ever registered, so there is nothing to update.
+		return;
 	}
 
-	ENQUEUE_RENDER_COMMAND(FUpdateAmbientLightingVolumeTransformCommand)(
-		[this, VolumeProxy, Transform](FRHICommandListBase& RHICmdList)
+	// An inactive volume (no capture, over budget or reset) already released its capture state: no render command to queue.
+	if (ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Contains(&Component))
 	{
-		ApplyAmbientLightingVolumeTransform(VolumeProxy, Transform, RHICmdList);
-	});
-}
-
-void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeData(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FAmbientLightingVolumeRenderData& NewData)
-{
-	check(VolumeProxy);
-	if (!ProjectSupportsAmbientLightingVolumes(Scene.GetShaderPlatform()))
-	{
-		return; // Nothing was ever registered, so there is nothing to update.
+		DeactivateRuntimeReflectionCaptureGT(&Component);
 	}
-
-	ENQUEUE_RENDER_COMMAND(FUpdateAmbientLightingVolumeDataCommand)(
-		[this, VolumeProxy, NewData](FRHICommandListBase& RHICmdList)
+	else
 	{
-		ApplyAmbientLightingVolumeData(VolumeProxy, NewData, RHICmdList);
-
-		const bool bShouldRegisterTint = ShouldRegisterAmbientLightingVolumeTint(VolumeProxy);
-		const bool bIsRegisteredForTint = AmbientLightingVolumes.Contains(VolumeProxy);
-		if (bShouldRegisterTint && !bIsRegisteredForTint)
-		{
-			AmbientLightingVolumes.Push(VolumeProxy);
-		}
-		else if (!bShouldRegisterTint && bIsRegisteredForTint)
-		{
-			AmbientLightingVolumes.RemoveSingle(VolumeProxy);
-		}
-	});
+		// A refresh requested while inactive must not carry over to the next render state.
+		Component.RuntimeCaptureResetState();
+	}
+	ReflectionSceneData.RuntimeCaptureBudgetCandidates.Remove(&Component);
 }
 
-void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(UAmbientLightingVolumeComponent* Component)
+void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCaptureGT(UAmbientLightingVolumeComponent* Component)
 {
 	check(Component && Component->IsInRenderScene());
-	FAmbientLightingVolumeSceneProxy* VolumeProxy = Component->SceneProxy;
 
 	ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Add(Component);
 
@@ -350,30 +317,38 @@ void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(UAmb
 
 	// The extension is allocated for the lifetime of the scene, so capturing it is as safe as capturing the scene was.
 	ENQUEUE_RENDER_COMMAND(FActivateRuntimeReflectionCaptureCommand)(
-		[this, VolumeProxy](FRHICommandListBase& RHICmdList)
+		[this, Id = Component->CaptureRecord.Id](FRHICommandListBase& RHICmdList)
 	{
-		// Already in the consume paths -- reactivating an active volume is a no-op (register-time add then a budget re-activate).
-		if (VolumeProxy->PackedIndex != INDEX_NONE)
+		// Reactivating an active volume is a no-op (register-time add then a budget re-activate).
+		FAmbientLightingVolumeSceneProxy* VolumeProxy = FindAmbientLightingVolume(Id);
+		if (PendingCaptureActivations.Contains(Id) || (VolumeProxy && VolumeProxy->PackedIndex != INDEX_NONE))
 		{
 			return;
 		}
 
-		RegisterRuntimeReflectionCapture(VolumeProxy, RHICmdList);
-
 		// Suppress shading until the timesliced capture has produced a full cubemap. A reactivated volume
 		// re-allocates a slot and re-renders, so any prior bRenderedForShading state must not leak through the fade-in.
-		if (FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(VolumeProxy->Id))
+		if (FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(Id))
 		{
 			State->bRenderedForShading = false;
 			ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
 		}
+
+		// The stream builds the proxy at the next scene update, which registers it.
+		if (VolumeProxy)
+		{
+			RegisterRuntimeReflectionCapture(VolumeProxy, RHICmdList);
+		}
+		else
+		{
+			PendingCaptureActivations.Add(Id);
+		}
 	});
 }
 
-void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(UAmbientLightingVolumeComponent* Component)
+void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCaptureGT(UAmbientLightingVolumeComponent* Component)
 {
 	check(Component && Component->IsInRenderScene());
-	FAmbientLightingVolumeSceneProxy* VolumeProxy = Component->SceneProxy;
 
 	ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Remove(Component);
 
@@ -391,39 +366,132 @@ void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(UA
 	// Reset runtime capture related values to defaults, so it starts at a fresh state if it is reactivated
 	Component->RuntimeCaptureResetState();
 
+	// The proxy may not be built yet: the activation then waits in PendingCaptureActivations.
 	ENQUEUE_RENDER_COMMAND(FDeactivateRuntimeReflectionCaptureCommand)(
-		[this, VolumeProxy, Id = Component->CaptureRecord.Id](FRHICommandListBase&)
+		[this, Id = Component->CaptureRecord.Id](FRHICommandListBase&)
 	{
+		PendingCaptureActivations.Remove(Id);
 		ReleaseRuntimeCaptureState(Id);
-		UnregisterRuntimeReflectionCapture(VolumeProxy);
+
+		FAmbientLightingVolumeSceneProxy* VolumeProxy = FindAmbientLightingVolume(Id);
+		if (VolumeProxy && VolumeProxy->PackedIndex != INDEX_NONE)
+		{
+			UnregisterRuntimeReflectionCapture(VolumeProxy);
+		}
 	});
 }
 
-void FReflectionEnvironmentSceneExtension::RemoveAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy)
+using FAmbientLightingVolumeEntity = UE::StateStream::AmbientLightingVolume::FEntity;
+using FAmbientLightingVolumeContext = UE::StateStream::TRenderConsumerContext<FAmbientLightingVolumeEntity>;
+
+void FReflectionEnvironmentSceneExtension::UpdateSceneAmbientLightingVolumes(FRHICommandListBase& RHICmdList)
 {
-	check(VolumeProxy);
+	using namespace UE::StateStream::AmbientLightingVolume;
 
-	// If Ambient Lighting Volumes are unsupported, the proxy will not have been added to consume paths.
-	const bool bSupported = ProjectSupportsAmbientLightingVolumes(Scene.GetShaderPlatform());
-
-	if (bSupported)
+	// Without project support InitExtension subscribes no stream, so there is nothing to consume.
+	UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(&Scene);
+	if (!Consumer || !ProjectSupportsAmbientLightingVolumes(Scene.GetShaderPlatform()))
 	{
-		// Pull the volume out of the runtime consume paths first (enqueued before the delete below, so no registry entry is
-		// left pointing at a proxy about to be freed), then forget it as a budget candidate.
-		DeactivateRuntimeReflectionCapture(VolumeProxy->ComponentGT);
-		ReflectionSceneData.RuntimeCaptureBudgetCandidates.Remove(VolumeProxy->ComponentGT);
+		return;
 	}
 
-	ENQUEUE_RENDER_COMMAND(FRemoveAmbientLightingVolumeCommand)(
-		[this, VolumeProxy, bSupported](FRHICommandListBase&)
+	Consumer->ForeachDeletedEntities([this, Consumer](const FAmbientLightingVolumeEntity&, const FAmbientLightingVolumeContext& Context)
 	{
-		if (bSupported)
+		const int32 Id = Context.SceneDataId;
+		// Never added (created and deleted within one window).
+		if (Id == INDEX_NONE)
 		{
-			AmbientLightingVolumes.RemoveSingle(VolumeProxy);
+			return;
 		}
-
-		delete VolumeProxy;
+		FAmbientLightingVolume& Volume = StreamAmbientLightingVolumes[Id];
+		SetAmbientLightingVolumeTint(Volume, false);
+		if (Volume.Proxy->PackedIndex != INDEX_NONE)
+		{
+			UnregisterRuntimeReflectionCapture(Volume.Proxy.Get());
+		}
+		CaptureIdToStreamIndex.Remove(Volume.Proxy->Id);
+		StreamAmbientLightingVolumes.RemoveAt(Id);
+		// Its id is freed: a stale binding would hide a recreated entity from the created walk.
+		Consumer->RemoveRenderData<FAmbientLightingVolumeEntity>(Context.EntityIndex);
 	});
+
+	// Created walks only report unbound entities, so each volume is built once. One already deleted is skipped rather than filtered out:
+	// a !Deleted filter copies the whole valid set on every update.
+	Consumer->ForeachFilteredComponents(
+		UE::StateStream::Filter::Created && UE::StateStream::Filter::Valid<FBuildComponent> && UE::StateStream::Filter::Valid<FTransformComponent> && UE::StateStream::Filter::Valid<FDataComponent>,
+		[this, Consumer](const UE::StateStream::TComponentIterator<FAmbientLightingVolumeEntity>& ComponentIterator, const FAmbientLightingVolumeContext& Context)
+	{
+		if (Context.bIsDeleted)
+		{
+			return;
+		}
+		const FBuildComponent& Build = ComponentIterator.GetComponentData<FBuildComponent>();
+		const FMatrix Transform = ComponentIterator.GetComponentData<FTransformComponent>().Transform.ToMatrixWithScale();
+		const FAmbientLightingVolumeCaptureId CaptureId{ ComponentIterator.GetEntityData().Serial };
+
+		FAmbientLightingVolume Volume;
+		Volume.Proxy = MakeUnique<FAmbientLightingVolumeSceneProxy>(Build.Settings, ComponentIterator.GetComponentData<FDataComponent>().Data, Transform, CaptureId, Build.ViewFeedback);
+		const int32 Id = StreamAmbientLightingVolumes.Add(MoveTemp(Volume));
+		CaptureIdToStreamIndex.Add(CaptureId, Id);
+		Consumer->AddRenderData<FAmbientLightingVolumeEntity>(Context.EntityIndex, Id);
+
+		// Tint registration is budget-independent: a volume tints whenever the tint feature is on, whether or not its capture is in budget.
+		FAmbientLightingVolume& Added = StreamAmbientLightingVolumes[Id];
+		SetAmbientLightingVolumeTint(Added, ShouldRegisterAmbientLightingVolumeTint(Added.Proxy.Get()));
+	});
+
+	// Activations whose proxy the created walk just built; the others wait for theirs.
+	for (TSet<FAmbientLightingVolumeCaptureId>::TIterator It = PendingCaptureActivations.CreateIterator(); It; ++It)
+	{
+		if (FAmbientLightingVolumeSceneProxy* VolumeProxy = FindAmbientLightingVolume(*It))
+		{
+			RegisterRuntimeReflectionCapture(VolumeProxy, RHICmdList);
+			It.RemoveCurrent();
+		}
+	}
+
+	// Dirty walks only report bound entities. Those created this window were built from their latest writes, so the walks skip them.
+	// Transform first: a shape change in the same window rederives the radius from it.
+	Consumer->ForeachDirtyComponents([this, &RHICmdList](const FTransformComponent& ComponentData, const FAmbientLightingVolumeContext& Context)
+	{
+		if (!Context.bIsCreated)
+		{
+			ApplyAmbientLightingVolumeTransform(StreamAmbientLightingVolumes[Context.SceneDataId].Proxy.Get(), ComponentData.Transform.ToMatrixWithScale(), RHICmdList);
+		}
+	});
+	Consumer->ForeachDirtyComponents([this, &RHICmdList](const FDataComponent& ComponentData, const FAmbientLightingVolumeContext& Context)
+	{
+		if (Context.bIsCreated)
+		{
+			return;
+		}
+		FAmbientLightingVolume& Volume = StreamAmbientLightingVolumes[Context.SceneDataId];
+		ApplyAmbientLightingVolumeData(Volume.Proxy.Get(), ComponentData.Data, RHICmdList);
+		SetAmbientLightingVolumeTint(Volume, ShouldRegisterAmbientLightingVolumeTint(Volume.Proxy.Get()));
+	});
+}
+
+FAmbientLightingVolumeSceneProxy* FReflectionEnvironmentSceneExtension::FindAmbientLightingVolume(FAmbientLightingVolumeCaptureId Id) const
+{
+	const int32* Index = CaptureIdToStreamIndex.Find(Id);
+	return Index ? StreamAmbientLightingVolumes[*Index].Proxy.Get() : nullptr;
+}
+
+void FReflectionEnvironmentSceneExtension::SetAmbientLightingVolumeTint(FAmbientLightingVolume& Volume, bool bTint)
+{
+	if (Volume.bTinted != bTint)
+	{
+		Volume.bTinted = bTint;
+		if (bTint)
+		{
+			checkSlow(!AmbientLightingVolumes.Contains(Volume.Proxy.Get()));
+			AmbientLightingVolumes.Push(Volume.Proxy.Get());
+		}
+		else
+		{
+			AmbientLightingVolumes.RemoveSingle(Volume.Proxy.Get());
+		}
+	}
 }
 
 void FReflectionEnvironmentSceneExtension::RegisterRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy, FRHICommandListBase& RHICmdList)
