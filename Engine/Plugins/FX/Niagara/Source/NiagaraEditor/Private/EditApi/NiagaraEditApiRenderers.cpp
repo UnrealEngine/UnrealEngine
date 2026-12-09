@@ -6,6 +6,7 @@
 #include "AssetOperations/NiagaraRendererMaterialParameterAssetOperations.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
 #include "Materials/MaterialParameters.h"
+#include "NiagaraEditorSettings.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraRendererMaterialParameters.h"
 #include "NiagaraSystem.h"
@@ -57,6 +58,17 @@ namespace NiagaraEditApiRenderersPrivate
 		}
 		OutError = FString::Printf(TEXT("Renderer %s is no longer one of its emitter's renderers."), *DescribeRenderer(Renderer));
 		return nullptr;
+	}
+
+	/** Empty when Index is a valid insert position, -1 appending. */
+	FString ValidateInsertIndex(const FNiagaraEmitterHandle& Handle, int32 Index)
+	{
+		const int32 NumRenderers = UE::Niagara::AssetOperations::GetRenderers(Handle).Num();
+		if (Index != INDEX_NONE && (Index < 0 || Index > NumRenderers))
+		{
+			return FString::Printf(TEXT("Index %d is out of range; emitter '%s' has %s, so use 0 to %d, or -1 to append."), Index, *Handle.GetName().ToString(), *DescribeRendererCount(NumRenderers), NumRenderers);
+		}
+		return FString();
 	}
 
 	FString DescribeAddableClasses(const FNiagaraEmitterHandle& Handle)
@@ -143,15 +155,45 @@ UNiagaraRendererProperties* UNiagaraEditApiRenderers::AddRenderer(UNiagaraSystem
 	{
 		return RaiseError<UNiagaraRendererProperties*>(FString::Printf(TEXT("'%s' is not a renderer emitter '%s' can add; use one of: %s."), *GetNameSafe(RendererClass.Get()), *Handle->GetName().ToString(), *DescribeAddableClasses(*Handle)));
 	}
-	const int32 NumRenderers = UE::Niagara::AssetOperations::GetRenderers(*Handle).Num();
-	if (Index != INDEX_NONE && (Index < 0 || Index > NumRenderers))
+	Error = ValidateInsertIndex(*Handle, Index);
+	if (!Error.IsEmpty())
 	{
-		return RaiseError<UNiagaraRendererProperties*>(FString::Printf(TEXT("Index %d is out of range; emitter '%s' has %s, so use 0 to %d, or -1 to append."), Index, *Handle->GetName().ToString(), *DescribeRendererCount(NumRenderers), NumRenderers));
+		return RaiseError<UNiagaraRendererProperties*>(Error);
 	}
 	UNiagaraRendererProperties* Renderer = UE::Niagara::AssetOperations::AddRenderer(*Handle, RendererClass, Index, bShouldTransact);
 	if (!Renderer)
 	{
 		return RaiseError<UNiagaraRendererProperties*>(FString::Printf(TEXT("Could not add a renderer to emitter '%s'; it has no emitter data."), *Handle->GetName().ToString()));
+	}
+	return Renderer;
+}
+
+UNiagaraRendererProperties* UNiagaraEditApiRenderers::CopyRenderer(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraRendererProperties* Source, int32 Index, bool bShouldTransact)
+{
+	using namespace NiagaraEditApiRenderersPrivate;
+	FString Error;
+	const FNiagaraEmitterHandle* Handle = FindEmitterHandle(System, EmitterHandle, Error);
+	if (!Handle)
+	{
+		return RaiseError<UNiagaraRendererProperties*>(Error);
+	}
+	if (!Source)
+	{
+		return RaiseError<UNiagaraRendererProperties*>(TEXT("Source renderer is null."));
+	}
+	if (!UE::Niagara::AssetOperations::IsRendererClassSupported(*Handle, Source->GetClass()) || !GetDefault<UNiagaraEditorSettings>()->IsVisibleClass(Source->GetClass()))
+	{
+		return RaiseError<UNiagaraRendererProperties*>(FString::Printf(TEXT("Renderer %s cannot be copied to emitter '%s'; its class is not one it can add. Use one of: %s."), *DescribeRenderer(*Source), *Handle->GetName().ToString(), *DescribeAddableClasses(*Handle)));
+	}
+	Error = ValidateInsertIndex(*Handle, Index);
+	if (!Error.IsEmpty())
+	{
+		return RaiseError<UNiagaraRendererProperties*>(Error);
+	}
+	UNiagaraRendererProperties* Renderer = UE::Niagara::AssetOperations::AddRendererCopy(*Handle, *Source, Index, bShouldTransact);
+	if (!Renderer)
+	{
+		return RaiseError<UNiagaraRendererProperties*>(FString::Printf(TEXT("Could not copy renderer %s to emitter '%s'; it has no emitter data."), *DescribeRenderer(*Source), *Handle->GetName().ToString()));
 	}
 	return Renderer;
 }

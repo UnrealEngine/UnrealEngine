@@ -68,6 +68,15 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	UNiagaraRendererProperties* AddRenderer(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, TSubclassOf<UNiagaraRendererProperties> RendererClass, int32 Index = -1, bool bShouldTransact = true);
 
+	/**
+	 * Adds a copy of Source, a renderer of any emitter, at Index in stack order, -1 appending. The copy duplicates everything the source owns
+	 * and is never taken for the source or a parent's renderer. Its custom display name and note come with it unless the source belongs to
+	 * another lightweight emitter. Attributes it needs are added as add_renderer adds them. Raises for a class this emitter cannot run or this
+	 * editor hides.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UNiagaraRendererProperties* CopyRenderer(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, const UNiagaraRendererProperties* Source, int32 Index = -1, bool bShouldTransact = true);
+
 	/** Renderers inherited from the parent emitter can only be removed there. */
 	UFUNCTION(meta = (PythonCallable))
 	void RemoveRenderer(UNiagaraRendererProperties* Renderer, bool bShouldTransact = true);

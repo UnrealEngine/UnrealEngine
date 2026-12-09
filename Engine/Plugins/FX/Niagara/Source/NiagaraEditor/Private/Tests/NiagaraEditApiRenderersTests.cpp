@@ -391,6 +391,104 @@ void FNiagaraEditApiRenderersSpec::Define()
 		TestRaised(TEXT("Moving a removed renderer"), [Local]() { Api()->MoveRenderer(Local, 0); }, Local->GetName());
 	});
 
+	It("Copying a renderer adds an independent copy in place with its display name and note, in one undoable step", [this]()
+	{
+		UNiagaraRendererProperties* Sprite = Add(UNiagaraSpriteRendererProperties::StaticClass());
+		UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(Handle().GetEmitterData()->GetEditorData());
+		if (!TestNotNull(TEXT("A renderer is added"), Sprite) || !TestNotNull(TEXT("The emitter has editor data"), EditorData))
+		{
+			return;
+		}
+		const FText DisplayName = NSLOCTEXT("NiagaraEditApiRenderersTests", "Sparks", "Sparks");
+		FNiagaraStackNoteData Note;
+		Note.MessageHeader = NSLOCTEXT("NiagaraEditApiRenderersTests", "CopyNoteHeader", "Sparks note");
+		const FString SourceKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*Sprite);
+		EditorData->GetStackEditorData().SetStackEntryDisplayName(SourceKey, DisplayName);
+		EditorData->GetStackEditorData().AddOrReplaceStackNote(SourceKey, Note);
+		Sprite->SortOrderHint = 7;
+		Transactions->Reset(NSLOCTEXT("NiagaraEditApiRenderersTests", "CopyReady", "Copy ready"));
+
+		UNiagaraRendererProperties* Copy = Api()->CopyRenderer(System.Get(), EmitterHandle, Sprite, 0);
+		if (!TestNotNull(TEXT("The copy is added"), Copy))
+		{
+			return;
+		}
+		TestEqual(TEXT("The copy is inserted at the index"), Renderers(), TArray<UNiagaraRendererProperties*>({ Copy, InheritedRenderer, Sprite }));
+		TestTrue(TEXT("The copy is a new renderer of the source's class with a new merge id"), Copy != Sprite && Copy->GetClass() == Sprite->GetClass() && Copy->GetMergeId() != Sprite->GetMergeId());
+		TestEqual(TEXT("The copy takes the source's settings"), Copy->SortOrderHint, 7);
+		Copy->SortOrderHint = 3;
+		TestEqual(TEXT("Editing the copy leaves the source alone"), Sprite->SortOrderHint, 7);
+		TestEqual(TEXT("The copy is one undo entry"), Transactions->GetQueueLength(), 1);
+		TestTrue(FString::Printf(TEXT("The title '%s' names the copy"), *LastTransactionTitle()), LastTransactionTitle().Contains(TEXT("Copy renderer")));
+		const FString CopyKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*Copy);
+		const FText* CopyDisplayName = EditorData->GetStackEditorData().GetStackEntryDisplayName(CopyKey);
+		TestTrue(TEXT("The copy keeps the display name"), CopyDisplayName != nullptr && CopyDisplayName->EqualTo(DisplayName));
+		const TOptional<FNiagaraStackNoteData> CopyNote = EditorData->GetStackEditorData().GetStackNote(CopyKey);
+		TestTrue(TEXT("The copy keeps the note"), CopyNote.IsSet() && CopyNote->MessageHeader.EqualTo(Note.MessageHeader));
+		TestNotRaised(TEXT("Removing the copy of an inherited renderer"), [this]()
+		{
+			UNiagaraRendererProperties* InheritedCopy = Api()->CopyRenderer(System.Get(), EmitterHandle, InheritedRenderer);
+			Api()->RemoveRenderer(InheritedCopy);
+		});
+		Transactions->Reset(NSLOCTEXT("NiagaraEditApiRenderersTests", "UndoReady", "Undo ready"));
+		const TArray<UNiagaraRendererProperties*> BeforeCopy = Renderers();
+		UNiagaraRendererProperties* AppendedCopy = Api()->CopyRenderer(System.Get(), EmitterHandle, Sprite);
+		TestTrue(TEXT("The copy can be undone"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Undo removes the copy"), Renderers(), BeforeCopy);
+		TestTrue(TEXT("The copy can be redone"), GEditor->RedoTransaction());
+		TestTrue(TEXT("Redo restores the copy last"), Renderers().Num() == BeforeCopy.Num() + 1 && Renderers().Last() == AppendedCopy);
+	});
+
+	It("Renderers of other emitters copy in, lightweight emitters take only what they can run, and refusals change nothing", [this]()
+	{
+		UNiagaraRendererProperties* AssetRenderer = BaseEmitter->GetLatestEmitterData()->GetRenderers()[0];
+		UNiagaraRendererProperties* FromAsset = Api()->CopyRenderer(System.Get(), EmitterHandle, AssetRenderer);
+		TestTrue(TEXT("An emitter asset's renderer is copied into the system"), FromAsset != nullptr && FromAsset->GetTypedOuter<UNiagaraSystem>() == System.Get());
+		const FNiagaraEmitterHandle LightweightHandle = GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>()->Lightweight->AddLightweightEmitter(System.Get());
+		const TArray<UNiagaraRendererProperties*> LightweightBefore = Api()->GetRenderers(System.Get(), LightweightHandle);
+		UNiagaraRendererProperties* ToLightweight = Api()->CopyRenderer(System.Get(), LightweightHandle, InheritedRenderer);
+		TestTrue(TEXT("A sprite is copied to a lightweight emitter"), ToLightweight != nullptr && Api()->GetRenderers(System.Get(), LightweightHandle).Num() == LightweightBefore.Num() + 1);
+
+		UNiagaraRendererProperties* Component = NewObject<UNiagaraComponentRendererProperties>(GetTransientPackage());
+		const TArray<UNiagaraRendererProperties*> Before = Renderers();
+		const TArray<UNiagaraRendererProperties*> LightweightAfter = Api()->GetRenderers(System.Get(), LightweightHandle);
+		const int32 QueueLength = Transactions->GetQueueLength();
+		TestRaised(TEXT("Copying a component renderer to a lightweight emitter"), [this, &LightweightHandle, Component]() { Api()->CopyRenderer(System.Get(), LightweightHandle, Component); }, TEXT("cannot be copied"));
+		TestRaised(TEXT("A null source"), [this]() { Api()->CopyRenderer(System.Get(), EmitterHandle, nullptr); }, TEXT("null"));
+		TestRaised(TEXT("An index past the end"), [this]() { Api()->CopyRenderer(System.Get(), EmitterHandle, InheritedRenderer, 5); }, TEXT("out of range"));
+		TestRaised(TEXT("A negative index other than -1"), [this]() { Api()->CopyRenderer(System.Get(), EmitterHandle, InheritedRenderer, -2); }, TEXT("out of range"));
+		TestRaised(TEXT("A null system"), [this]() { Api()->CopyRenderer(nullptr, EmitterHandle, InheritedRenderer); }, TEXT("null"));
+		TestEqual(TEXT("Refusals record nothing"), Transactions->GetQueueLength(), QueueLength);
+		TestEqual(TEXT("Refusals change the standard emitter's renderers not at all"), Renderers(), Before);
+		TestEqual(TEXT("Refusals change the lightweight emitter's renderers not at all"), Api()->GetRenderers(System.Get(), LightweightHandle), LightweightAfter);
+
+		const FNiagaraEmitterHandle UnknownHandle(EmitterHandle.GetInstance());
+		TestRaised(TEXT("An unknown handle"), [this, &UnknownHandle]() { Api()->CopyRenderer(System.Get(), UnknownHandle, InheritedRenderer); }, UE::Niagara::EditApi::FormatId(UnknownHandle.GetId()));
+	});
+
+	It("A copy that opts out of transacting joins the caller's transaction", [this]()
+	{
+		const int32 QueueLength = Transactions->GetQueueLength();
+		UNiagaraRendererProperties* Copy = nullptr;
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("NiagaraEditApiRenderersTests", "CopyBatch", "Copy batch"));
+			Copy = Api()->CopyRenderer(System.Get(), EmitterHandle, InheritedRenderer, INDEX_NONE, false);
+			if (Copy)
+			{
+				Api()->MoveRenderer(Copy, 0, false);
+			}
+		}
+		TestNotNull(TEXT("The copy is added"), Copy);
+		TestEqual(TEXT("Both writes applied"), Renderers(), TArray<UNiagaraRendererProperties*>({ Copy, InheritedRenderer }));
+		TestEqual(TEXT("The batch is one undo entry"), Transactions->GetQueueLength(), QueueLength + 1);
+		TestTrue(TEXT("Undoing it reverts both"), GEditor->UndoTransaction() && Renderers() == TArray<UNiagaraRendererProperties*>({ InheritedRenderer }));
+
+		// A new transaction would replace the redo entry and keep the queue length, so start from an empty queue.
+		Transactions->Reset(NSLOCTEXT("NiagaraEditApiRenderersTests", "UntransactedCopy", "Untransacted copy ready"));
+		TestNotNull(TEXT("An untransacted copy still copies"), Api()->CopyRenderer(System.Get(), EmitterHandle, InheritedRenderer, INDEX_NONE, false));
+		TestEqual(TEXT("An untransacted copy outside a transaction records nothing"), Transactions->GetQueueLength(), 0);
+	});
+
 	It("Removing a renderer clears its custom display name, as deleting it in the stack does", [this]()
 	{
 		UNiagaraRendererProperties* Sprite = Add(UNiagaraSpriteRendererProperties::StaticClass());
@@ -733,7 +831,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 				TestNotNull(FString::Printf(TEXT("%s takes bShouldTransact"), *Function->GetName()), Function->FindPropertyByName(NAME_ShouldTransact));
 			}
 		}
-		TestEqual(TEXT("The area exposes its nine calls"), NumFunctions, 9);
+		TestEqual(TEXT("The area exposes its ten calls"), NumFunctions, 10);
 		TestTrue(TEXT("Ribbon shape vertices are Python types"), FNiagaraRibbonShapeCustomVertex::StaticStruct()->HasMetaData(NAME_PythonType));
 	});
 
