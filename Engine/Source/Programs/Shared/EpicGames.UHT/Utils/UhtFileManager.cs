@@ -4,11 +4,13 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using Microsoft.Win32.SafeHandles;
 using UnrealBuildBase;
 
 namespace EpicGames.UHT.Utils
@@ -126,18 +128,18 @@ namespace EpicGames.UHT.Utils
 		/// <inheritdoc/>
 		public bool ReadOutput(string filePath, out UhtPoolBuffer<char> output)
 		{
-			// Exceptions are very expensive.  Don't bother trying to open the file if it doesn't exist
-			if (!File.Exists(filePath))
-			{
-				output = default;
-				return false;
-			}
-
 			try
 			{
-				using FileStream fs = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
-				using UhtRentedPoolBuffer<byte> byteBuffer = new((int)fs.Length);
-				Span<byte> byteSpan = byteBuffer.Buffer.Memory.Span[..(int)fs.Length];
+				using FileStream? fs = TryOpenRead(filePath);
+				if (fs == null)
+				{
+					output = default;
+					return false;
+				}
+
+				int length = (int)fs.Length;
+				using UhtRentedPoolBuffer<byte> byteBuffer = new(length);
+				Span<byte> byteSpan = byteBuffer.Buffer.Memory.Span[..length];
 				fs.ReadExactly(byteSpan);
 
 				Encoding encoding = FileUtils.GetEncoding(byteSpan, out int skipBytes);
@@ -688,18 +690,18 @@ namespace EpicGames.UHT.Utils
 		/// <returns>True if the file was read, false if not</returns>
 		private static bool ReadFile(string filePath, out StringView contents)
 		{
-			// Exceptions are very expensive.  Don't bother trying to open the file if it doesn't exist
-			if (!File.Exists(filePath))
-			{
-				contents = new StringView();
-				return false;
-			}
-
 			try
 			{
-				using FileStream fs = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
-				using UhtRentedPoolBuffer<byte> byteBuffer = new((int)fs.Length);
-				Span<byte> byteSpan = byteBuffer.Buffer.Memory.Span[..(int)fs.Length];
+				using FileStream? fs = TryOpenRead(filePath);
+				if (fs == null)
+				{
+					contents = new StringView();
+					return false;
+				}
+
+				int length = (int)fs.Length;
+				using UhtRentedPoolBuffer<byte> byteBuffer = new(length);
+				Span<byte> byteSpan = byteBuffer.Buffer.Memory.Span[..length];
 				fs.ReadExactly(byteSpan);
 
 				Encoding encoding = FileUtils.GetEncoding(byteSpan, out int skipBytes);
@@ -717,5 +719,84 @@ namespace EpicGames.UHT.Utils
 				return false;
 			}
 		}
+
+		/// <summary>
+		/// Open a file for sequential reading without paying a separate File.Exists kernel round-trip
+		/// or throwing FileNotFoundException when the file is missing.
+		/// </summary>
+		private static FileStream? TryOpenRead(string filePath)
+		{
+			if (String.IsNullOrEmpty(filePath))
+			{
+				return null;
+			}
+
+			if (OperatingSystem.IsWindows())
+			{
+				string openPath = filePath;
+				if (openPath.Length >= 248 && !openPath.StartsWith(@"\\?\", StringComparison.Ordinal))
+				{
+					string fullPath = Path.GetFullPath(openPath);
+					openPath = fullPath.StartsWith(@"\\", StringComparison.Ordinal)
+						? @"\\?\UNC\" + fullPath[2..]
+						: @"\\?\" + fullPath;
+				}
+
+				SafeFileHandle? handle = null;
+				try
+				{
+					handle = CreateFileW(
+						openPath,
+						GenericRead,
+						FileShareRead,
+						IntPtr.Zero,
+						OpenExisting,
+						FileFlagSequentialScan,
+						IntPtr.Zero);
+
+					if (handle.IsInvalid)
+					{
+						int error = Marshal.GetLastWin32Error();
+						if (error == ErrorAccessDenied && File.Exists(filePath))
+						{
+							throw new UnauthorizedAccessException($"Access to the path '{filePath}' is denied.");
+						}
+						return null;
+					}
+
+					FileStream stream = new(handle, FileAccess.Read, 1);
+					handle = null;
+					return stream;
+				}
+				finally
+				{
+					handle?.Dispose();
+				}
+			}
+
+			// Exceptions are very expensive.  Don't bother trying to open the file if it doesn't exist
+			if (!File.Exists(filePath))
+			{
+				return null;
+			}
+
+			return new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
+		}
+
+		private const uint GenericRead = 0x80000000;
+		private const uint FileShareRead = 0x00000001;
+		private const uint OpenExisting = 3;
+		private const uint FileFlagSequentialScan = 0x08000000;
+		private const int ErrorAccessDenied = 5;
+
+		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+		private static extern SafeFileHandle CreateFileW(
+			string fileName,
+			uint desiredAccess,
+			uint shareMode,
+			IntPtr securityAttributes,
+			uint creationDisposition,
+			uint flagsAndAttributes,
+			IntPtr templateFile);
 	}
 }

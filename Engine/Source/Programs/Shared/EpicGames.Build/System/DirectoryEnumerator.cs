@@ -33,7 +33,7 @@ namespace UnrealBuildBase
 		/// <param name="directoryPath">Path to directory</param>
 		/// <param name="bufferSize">Buffer size used internally to reduce number of kernel calls</param>
 		/// <returns>List of files</returns>
-		public static unsafe List<Entry>? Enumerate(string directoryPath, int bufferSize = 128 * 1024)
+		public static unsafe List<Entry>? Enumerate(string directoryPath, int bufferSize = StackBufferSize)
 		{
 			if (OperatingSystem.IsWindows())
 			{
@@ -81,17 +81,28 @@ namespace UnrealBuildBase
 				{
 					List<Entry> entries = new(256);
 
-					if (bufferSize <= 128 * 1024)
+					if (bufferSize <= StackBufferSize)
 					{
 						byte* buf = stackalloc byte[bufferSize];
-						EnumerateWithBuffer(dirHandle, buf, bufferSize, entries);
+						if (QueryNextBatch(dirHandle, buf, bufferSize, restart: true, entries, out nuint bytesWritten))
+						{
+							bool filledBuffer = bufferSize > BufferFullThreshold && bytesWritten >= (nuint)(bufferSize - BufferFullThreshold);
+							if (filledBuffer || QueryNextBatch(dirHandle, buf, bufferSize, restart: false, entries, out _))
+							{
+								using ArrayPooled<byte> rented = ArrayPool<byte>.Shared.UsingRented(LargeBufferSize);
+								fixed (byte* largeBuf = rented.Value)
+								{
+									EnumerateRemaining(dirHandle, largeBuf, LargeBufferSize, restart: false, entries);
+								}
+							}
+						}
 					}
 					else
 					{
 						using ArrayPooled<byte> rented = ArrayPool<byte>.Shared.UsingRented(bufferSize);
 						fixed (byte* buf = rented.Value)
 						{
-							EnumerateWithBuffer(dirHandle, buf, bufferSize, entries);
+							EnumerateRemaining(dirHandle, buf, bufferSize, restart: true, entries);
 						}
 					}
 
@@ -186,49 +197,55 @@ namespace UnrealBuildBase
 			return true;
 		}
 
-		private static unsafe void EnumerateWithBuffer(IntPtr dirHandle, byte* buf, int bufferSize, List<Entry> entries)
+		private static unsafe void EnumerateRemaining(IntPtr dirHandle, byte* buf, int bufferSize, bool restart, List<Entry> entries)
 		{
-			bool restart = true;
+			while (QueryNextBatch(dirHandle, buf, bufferSize, restart, entries, out _))
+			{
+				restart = false;
+			}
+		}
 
+		private static unsafe bool QueryNextBatch(IntPtr dirHandle, byte* buf, int bufferSize, bool restart, List<Entry> entries, out nuint bytesWritten)
+		{
+			int status = NtQueryDirectoryFile(dirHandle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out IO_STATUS_BLOCK iosbLocal, buf, (uint)bufferSize, FILE_INFORMATION_CLASS.FileFullDirectoryInformation, false, null, restart);
+
+			if (status == STATUS_NO_MORE_FILES)
+			{
+				bytesWritten = 0;
+				return false;
+			}
+
+			if (status != STATUS_SUCCESS)
+			{
+				ThrowIo(status, "NtQueryDirectoryFile");
+			}
+
+			bytesWritten = iosbLocal.Information;
+
+			byte* cursor = buf;
 			while (true)
 			{
-				int status = NtQueryDirectoryFile(dirHandle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out IO_STATUS_BLOCK iosbLocal, buf, (uint)bufferSize, FILE_INFORMATION_CLASS.FileFullDirectoryInformation, false, null, restart);
+				FILE_FULL_DIR_INFORMATION* info = (FILE_FULL_DIR_INFORMATION*)cursor;
 
-				if (status == STATUS_NO_MORE_FILES)
+				int nameBytes = checked((int)info->FileNameLength);
+				char* namePtr = &info->FileName;
+				int nameChars = nameBytes / 2;
+
+				if (!(nameChars == 1 && namePtr[0] == '.') && !(nameChars == 2 && namePtr[0] == '.' && namePtr[1] == '.'))
+				{
+					string name = new(namePtr, 0, nameChars);
+					entries.Add(new Entry(name, info->EndOfFile, (FileAttributes)info->FileAttributes, DateTimeOffset.FromFileTime(info->CreationTime).UtcDateTime, DateTimeOffset.FromFileTime(info->LastWriteTime).UtcDateTime));
+				}
+
+				if (info->NextEntryOffset == 0)
 				{
 					break;
 				}
 
-				if (status != STATUS_SUCCESS)
-				{
-					ThrowIo(status, "NtQueryDirectoryFile");
-				}
-
-				byte* cursor = buf;
-				while (true)
-				{
-					FILE_FULL_DIR_INFORMATION* info = (FILE_FULL_DIR_INFORMATION*)cursor;
-
-					int nameBytes = checked((int)info->FileNameLength);
-					char* namePtr = &info->FileName;
-					int nameChars = nameBytes / 2;
-
-					if (!(nameChars == 1 && namePtr[0] == '.') && !(nameChars == 2 && namePtr[0] == '.' && namePtr[1] == '.'))
-					{
-						string name = new(namePtr, 0, nameChars);
-						entries.Add(new Entry(name, info->EndOfFile, (FileAttributes)info->FileAttributes, DateTimeOffset.FromFileTime(info->CreationTime).UtcDateTime, DateTimeOffset.FromFileTime(info->LastWriteTime).UtcDateTime));
-					}
-
-					if (info->NextEntryOffset == 0)
-					{
-						break;
-					}
-
-					cursor += info->NextEntryOffset;
-				}
-
-				restart = false;
+				cursor += info->NextEntryOffset;
 			}
+
+			return true;
 		}
 
 		private static void ThrowIo(int ntstatus, string op)
@@ -237,6 +254,10 @@ namespace UnrealBuildBase
 			Win32Exception ex = new(unchecked(win32));
 			throw new IOException($"{op} Failed: 0x{ntstatus:X8} ({ex.Message})", ex);
 		}
+
+		private const int StackBufferSize = 128 * 1024;
+		private const int LargeBufferSize = 2 * 1024 * 1024;
+		private const int BufferFullThreshold = 1024;
 
 		private const int STATUS_SUCCESS = 0x00000000;
 		private const int STATUS_NO_MORE_FILES = unchecked((int)0x80000006);
