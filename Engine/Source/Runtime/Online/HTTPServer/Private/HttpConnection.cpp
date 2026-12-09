@@ -28,6 +28,8 @@ FHttpConnection::FHttpConnection(FSocket* InSocket, TSharedPtr<FHttpRouter> InRo
 	,ConnectionLiveness(MakeShared<FHttpConnectionLiveness>())
 {
 	check(nullptr != Socket);
+	// Windows has no SIGPIPE, and Apple sockets use SO_NOSIGPIPE, so the send flag is optional on those platforms.
+	Socket->SetSendFlags(ESocketSendFlags::NoSignal);
 
 	Config = FHttpServerConfig::GetConnectionConfig();
 }

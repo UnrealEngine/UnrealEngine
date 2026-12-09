@@ -49,6 +49,17 @@ enum ESocketConnectionState
 };
 
 
+enum class ESocketSendFlags : uint8
+{
+	None = 0,
+	EndOfRecord = 1 << 0,
+	OutOfBand = 1 << 1,
+	NoSignal = 1 << 2,
+};
+
+ENUM_CLASS_FLAGS(ESocketSendFlags);
+
+
 namespace ESocketReceiveFlags
 {
 	/**

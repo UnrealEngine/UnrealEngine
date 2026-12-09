@@ -60,6 +60,7 @@ public class FoundationTests : TestModuleRules
 				"TelemetryUtils",
 				"AssetRegistry",
 				"Serialization",
+				"Sockets",
 				"FoundationTestsPartialOwner", // Classes with partials in this module
 				"FoundationTestsPartialOnly" // A module whose only reflected type is a partial
 			});

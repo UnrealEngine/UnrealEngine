@@ -622,6 +622,66 @@ bool FSocketBSD::SetLinger(bool bShouldLinger,int32 Timeout)
 	return setsockopt(Socket,SOL_SOCKET,SO_LINGER,(char*)&ling,sizeof(ling)) == 0;
 }
 
+bool FSocketBSD::SetSendFlags(ESocketSendFlags Flags)
+{
+	int NativeFlags = 0;
+	if (!TranslateSendFlags(Flags, NativeFlags))
+	{
+		return false;
+	}
+	SendFlags |= NativeFlags;
+	return true;
+}
+
+bool FSocketBSD::ClearSendFlags(ESocketSendFlags Flags)
+{
+	int NativeFlags = 0;
+	if (!TranslateSendFlags(Flags, NativeFlags))
+	{
+		return false;
+	}
+	SendFlags &= ~NativeFlags;
+	return true;
+}
+
+bool FSocketBSD::TranslateSendFlags(ESocketSendFlags Flags, int& NativeFlags)
+{
+	constexpr ESocketSendFlags KnownFlags = ESocketSendFlags::EndOfRecord | ESocketSendFlags::OutOfBand | ESocketSendFlags::NoSignal;
+	if (EnumHasAnyFlags(Flags, ~KnownFlags))
+	{
+		return false;
+	}
+
+	NativeFlags = 0;
+	if (EnumHasAnyFlags(Flags, ESocketSendFlags::EndOfRecord))
+	{
+#if defined(MSG_EOR)
+		NativeFlags |= MSG_EOR;
+#else
+		return false;
+#endif
+	}
+	if (EnumHasAnyFlags(Flags, ESocketSendFlags::OutOfBand))
+	{
+#if defined(MSG_OOB)
+		NativeFlags |= MSG_OOB;
+#else
+		return false;
+#endif
+	}
+	if (EnumHasAnyFlags(Flags, ESocketSendFlags::NoSignal))
+	{
+#if defined(MSG_NOSIGNAL)
+		// MSG_NOSIGNAL lets opted-in callers handle peer disconnects even with SIGPIPE's default termination action (POSIX send(), https://pubs.opengroup.org/onlinepubs/9799919799/functions/send.html).
+		NativeFlags |= MSG_NOSIGNAL;
+#else
+		return false;
+#endif
+	}
+
+	return true;
+}
+
 bool FSocketBSD::SetRecvErr(bool bUseErrorQueue)
 {
 	// Not supported, but return true to avoid spurious log messages

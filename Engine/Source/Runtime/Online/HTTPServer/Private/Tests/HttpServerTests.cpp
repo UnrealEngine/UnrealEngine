@@ -380,6 +380,8 @@ namespace HttpServerTestHelpers
 		virtual bool SetNonBlocking(bool bIsNonBlocking = true) override { return Socket->SetNonBlocking(bIsNonBlocking); }
 		virtual bool SetBroadcast(bool bAllowBroadcast = true) override { return Socket->SetBroadcast(bAllowBroadcast); }
 		virtual bool SetNoDelay(bool bIsNoDelay = true) override { return Socket->SetNoDelay(bIsNoDelay); }
+		virtual bool SetSendFlags(ESocketSendFlags Flags) override { return Socket->SetSendFlags(Flags); }
+		virtual bool ClearSendFlags(ESocketSendFlags Flags) override { return Socket->ClearSendFlags(Flags); }
 		virtual bool JoinMulticastGroup(const FInternetAddr& GroupAddress) override { return Socket->JoinMulticastGroup(GroupAddress); }
 		virtual bool JoinMulticastGroup(const FInternetAddr& GroupAddress, const FInternetAddr& InterfaceAddress) override { return Socket->JoinMulticastGroup(GroupAddress, InterfaceAddress); }
 		virtual bool LeaveMulticastGroup(const FInternetAddr& GroupAddress) override { return Socket->LeaveMulticastGroup(GroupAddress); }

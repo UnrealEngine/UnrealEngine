@@ -34,6 +34,7 @@ public class WebTests : TestModuleRules
 	{
 		// Regression tests need direct connection access to force socket backpressure before response callbacks.
 		PrivateIncludePaths.Add("Runtime/Online/HTTPServer/Private");
+		PrivateIncludePaths.Add("Runtime/Sockets/Private");
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

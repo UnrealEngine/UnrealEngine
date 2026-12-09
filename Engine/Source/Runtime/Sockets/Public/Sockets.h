@@ -286,6 +286,17 @@ public:
 	 */
 	virtual bool SetNoDelay(bool bIsNoDelay = true) = 0;
 
+	// Configure before concurrent socket use because implementations can update unsynchronized per-socket send flags.
+	virtual bool SetSendFlags(ESocketSendFlags Flags)
+	{
+		return false;
+	}
+
+	virtual bool ClearSendFlags(ESocketSendFlags Flags)
+	{
+		return false;
+	}
+
 	/**
 	 * Joins this socket to the specified multicast group.
 	 *

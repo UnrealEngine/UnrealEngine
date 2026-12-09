@@ -17,6 +17,7 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "HttpServerModule.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopedCVar.h"
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -26,8 +27,14 @@
 #include "WebTestFixtures.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
+#include "BSDSockets/SocketSubsystemBSDPrivate.h"
 #include "IPAddress.h"
 #include "catch2/generators/catch_generators.hpp"
+
+#if PLATFORM_LINUX
+#include <errno.h>
+#include <signal.h>
+#endif
 
 /**
  *  HTTP Local Server Tests
@@ -40,14 +47,12 @@
  */
 
 
-extern TAutoConsoleVariable<bool> CVarHttpServerDefaultReuseAddressAndPortEnabled;
-
 class FLocalHttpServerFixture : public FWaitUntilCompleteHttpFixture
 {
 public:
 	FLocalHttpServerFixture()
 	{
-		CVarHttpServerDefaultReuseAddressAndPortEnabled->Set(true);
+		FHttpServerConfig::OnConfigSectionsChanged(GEngineIni, { TEXT("HTTPServer.Listeners") });
 		HttpServerModule = new FHttpServerModule();
 		HttpServerModule->StartupModule();
 		HttpRouter = HttpServerModule->GetHttpRouter(LocalHttpServerPort);
@@ -102,8 +107,10 @@ public:
 
 		HttpServerModule->ShutdownModule();
 		delete HttpServerModule;
+		FHttpServerConfig::OnConfigSectionsChanged(GEngineIni, { TEXT("HTTPServer.Listeners") });
 	}
 
+	FScopedCVar<bool> ReuseAddressAndPort{ TEXT("HTTPServer.DefaultReuseAddressAndPortEnabled"), true };
 	TSharedPtr<IHttpRouter> HttpRouter;
 	FHttpRouteHandle HttpRouteHandle;
 	FHttpServerModule* HttpServerModule = nullptr;
@@ -124,20 +131,36 @@ namespace SseTestHelpers
 		TSharedRef<FInternetAddr> Addr = SocketSubsystem->CreateInternetAddr();
 		Addr->SetIp(0x7F000001); // 127.0.0.1
 		Addr->SetPort(Port);
-		if (!ClientSocket->Connect(*Addr))
+		if (!ClientSocket->Connect(*Addr) || !ClientSocket->SetNonBlocking(true))
 		{
 			SocketSubsystem->DestroySocket(ClientSocket);
 			return nullptr;
 		}
-		ClientSocket->SetNonBlocking(true);
 		return ClientSocket;
 	}
 
 	static void SendRequest(FSocket* Socket, const FString& Request)
 	{
 		FTCHARToUTF8 Utf8(*Request);
-		int32 BytesSent = 0;
-		Socket->Send(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length(), BytesSent);
+		const uint8* Data = reinterpret_cast<const uint8*>(Utf8.Get());
+		const double DeadlineSeconds = FPlatformTime::Seconds() + 5.0;
+		int32 TotalBytesSent = 0;
+		while (TotalBytesSent < Utf8.Length())
+		{
+			int32 BytesSent = 0;
+			if (!Socket->Send(Data + TotalBytesSent, Utf8.Length() - TotalBytesSent, BytesSent))
+			{
+				const ESocketErrors Error = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode();
+				REQUIRE((Error == SE_EWOULDBLOCK || Error == SE_TRY_AGAIN));
+				BytesSent = 0;
+			}
+			TotalBytesSent += BytesSent;
+			if (TotalBytesSent < Utf8.Length())
+			{
+				REQUIRE(FPlatformTime::Seconds() < DeadlineSeconds);
+				Socket->Wait(ESocketWaitConditions::WaitForWrite, FTimespan::FromMilliseconds(10));
+			}
+		}
 	}
 
 	static FString ReadAvailable(FSocket* Socket, float WaitSeconds)
@@ -633,15 +656,14 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server streams a response 
 	CHECK(Archive.GetSharedReferenceCount() == 1);
 }
 
-TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server reads a response body archive only as fast as the client receives it", HTTP_TAG)
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server bounds archive read-ahead for a non-reading client", HTTP_TAG)
 {
 	using namespace BodyStreamTestHelpers;
 	using namespace SseTestHelpers;
 
-	// Far larger than the socket buffers between the server and a client that reads nothing. The bytes
-	// are generated as they are read, so this costs nothing unless the server reads too far ahead.
+	// The archive generates bytes on demand so the stall check does not allocate the full body.
 	static constexpr int64 ArchiveSize = 1024LL * 1024 * 1024;
-	static constexpr int64 MaxBufferedBytes = 64 * 1024 * 1024;
+	static constexpr int32 StalledTicks = 30;
 
 	TSharedPtr<FPatternArchive, ESPMode::ThreadSafe> Archive;
 	StartServerWithHandler(FHttpPath(TEXT("/archive")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&Archive](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
@@ -653,12 +675,20 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server reads a response bo
 	FSocket* ClientSocket = ConnectTestClient();
 	SendRequest(ClientSocket, TEXT("GET /archive HTTP/1.1\r\nHost: localhost\r\n\r\n"));
 
-	// Two seconds of ticks: enough for the server to fill the socket buffers and stall, and far more than
-	// MaxBufferedBytes if it kept reading regardless. Well within the server's write timeout.
-	TickUntil(HttpServerModule, TickFrequency, 120, []() { return false; });
+	// The writer reads the next chunk only after the socket accepts the last one, so a cursor at rest across many ticks marks the stalled socket however large its buffers are.
+	int64 LastTell = 0;
+	int32 UnchangedTicks = 0;
+	TickUntil(HttpServerModule, TickFrequency, 3600, [&]() {
+		const int64 Tell = Archive.IsValid() ? Archive->Tell() : 0;
+		UnchangedTicks = (Tell > 0 && Tell == LastTell) ? UnchangedTicks + 1 : 0;
+		LastTell = Tell;
+		return UnchangedTicks >= StalledTicks || Tell == ArchiveSize;
+	});
 	REQUIRE(Archive.IsValid());
-	CHECK(Archive->Tell() > 0);
-	CHECK(Archive->Tell() <= MaxBufferedBytes);
+	CHECK(Archive->Tell() < ArchiveSize);
+	CHECK(Archive->LargestRead <= 64 * 1024);
+	REQUIRE(UnchangedTicks >= StalledTicks);
+	REQUIRE(Archive.GetSharedReferenceCount() > 1);
 
 	// Closing the client fails the write, and the server must release the archive along with the connection.
 	{
@@ -666,7 +696,6 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server reads a response bo
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnectionResponseWriteContext, ELogVerbosity::Fatal);
 		ClientSockets.Remove(ClientSocket);
 		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(ClientSocket);
-		// One second, well short of the write timeout, so only noticing the disconnect can release it in time.
 		TickUntil(HttpServerModule, TickFrequency, 60, [&Archive]() { return Archive.GetSharedReferenceCount() == 1; });
 	}
 	CHECK(Archive.GetSharedReferenceCount() == 1);
@@ -2181,48 +2210,6 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server reads request bytes
 	CHECK(!bServerClosed);
 }
 
-TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes a stalled response write in the frame its timeout expires", HTTP_TAG)
-{
-	using namespace SseTestHelpers;
-	using namespace ConnectionTimeoutTestHelpers;
-
-	bool bCompleteProducer = false;
-	SECTION("Open producer")
-	{
-		bCompleteProducer = false;
-	}
-	SECTION("Completed producer")
-	{
-		bCompleteProducer = true;
-	}
-
-	const FStreamingBody StreamingBody;
-	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
-	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
-	const FHttpRouteHandle StreamHandle = HttpRouter->BindRoute(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeStreamHandler(StreamingBody));
-	ON_SCOPE_EXIT{ HttpRouter->UnbindRoute(StreamHandle); };
-
-	FSocket* ClientSocket = ConnectTestClient();
-
-	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
-	REQUIRE(KeepAliveTimeout > 0.0f);
-
-	StallStreamInWriting(HttpServerModule, TickFrequency, ClientSocket, StreamingBody);
-	REQUIRE(!StreamingBody.StreamingBodyComplete->Load());
-	if (bCompleteProducer)
-	{
-		StreamingBody.StreamingBodyComplete->Store(true);
-	}
-	REQUIRE(Liveness->IsValid());
-	HttpServerModule->Tick(GetFramePastConnectionTimeout());
-	CHECK(!Liveness->IsValid());
-
-	// A connection kept past this frame is one whose client can still drain it, after which the next tick discards the write it made room for.
-	int64 BytesRead = 0;
-	CHECK(DrainUntilIdleOrClosed(ClientSocket, BytesRead));
-	CHECK(BytesRead < StreamChunkCount * StreamChunkSize);
-}
-
 TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server writes response bytes that drain in the frame its write timeout expires", HTTP_TAG)
 {
 	using namespace SseTestHelpers;
@@ -2328,89 +2315,6 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server keeps queued produc
 		return Output.Contains(TEXT("0\r\n\r\n"));
 	});
 	CHECK(Output.EndsWith(TEXT("0\r\n\r\n")));
-}
-
-TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server preserves half-closed queued responses and detects failed writes", HTTP_TAG)
-{
-	using namespace SseTestHelpers;
-	using namespace ConnectionTimeoutTestHelpers;
-
-	bool bDetectClientDisconnect = true;
-	bool bHalfCloseClient = false;
-	SECTION("Client closes with opt-in")
-	{
-		bDetectClientDisconnect = true;
-	}
-	SECTION("Client half-closes with opt-in")
-	{
-		bHalfCloseClient = true;
-	}
-	SECTION("Client closes without opt-in")
-	{
-		bDetectClientDisconnect = false;
-	}
-	SECTION("Client half-closes without opt-in")
-	{
-		bDetectClientDisconnect = false;
-		bHalfCloseClient = true;
-	}
-
-	const FStreamingBody StreamingBody;
-	FHttpRouteOptions RouteOptions;
-	RouteOptions.bDetectClientDisconnect = bDetectClientDisconnect;
-	StartServerWithHandler(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeStreamHandler(StreamingBody), RouteOptions);
-	FSocket* ClientSocket = ConnectTestClient();
-	StreamingBody.Queue->Enqueue(TArray<uint8>{ 'a' });
-	SendRequest(ClientSocket, StreamRequestText);
-	FString Output;
-	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
-		Output += ReadAvailable(ClientSocket, 0.01f);
-		return Output.Contains(TEXT("1\r\na\r\n"));
-	});
-	REQUIRE(Output.Contains(TEXT("1\r\na\r\n")));
-	REQUIRE(StreamingBody.CapturedLiveness->IsValid());
-	REQUIRE(!StreamingBody.StreamingBodyComplete->Load());
-	REQUIRE(StreamingBody.Queue->IsEmpty());
-	if (bHalfCloseClient)
-	{
-		REQUIRE(ClientSocket->Shutdown(ESocketShutdownMode::Write));
-	}
-	else
-	{
-		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-		REQUIRE(SocketSubsystem != nullptr);
-		ClientSockets.Remove(ClientSocket);
-		SocketSubsystem->DestroySocket(ClientSocket);
-	}
-
-	HttpServerModule->Tick(TickFrequency);
-	REQUIRE(StreamingBody.CapturedLiveness->IsValid());
-	if (bHalfCloseClient)
-	{
-		StreamingBody.Queue->Enqueue(TArray<uint8>{ 'b' });
-		StreamingBody.StreamingBodyComplete->Store(true);
-		TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
-			Output += ReadAvailable(ClientSocket, 0.01f);
-			return Output.EndsWith(TEXT("1\r\nb\r\n0\r\n\r\n"));
-		});
-		REQUIRE(Output.EndsWith(TEXT("1\r\na\r\n1\r\nb\r\n0\r\n\r\n"), ESearchCase::CaseSensitive));
-		const int32 HeaderEnd = Output.Find(TEXT("\r\n\r\n"));
-		REQUIRE(HeaderEnd != INDEX_NONE);
-		CHECK(Output.Mid(HeaderEnd + 4).Equals(TEXT("1\r\na\r\n1\r\nb\r\n0\r\n\r\n"), ESearchCase::CaseSensitive));
-	}
-	else
-	{
-		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
-		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnectionResponseWriteContext, ELogVerbosity::Fatal);
-		TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
-			if (StreamingBody.Queue->IsEmpty())
-			{
-				StreamingBody.Queue->Enqueue(TArray<uint8>{ 'b' });
-			}
-			return !StreamingBody.CapturedLiveness->IsValid();
-		});
-		CHECK(!StreamingBody.CapturedLiveness->IsValid());
-	}
 }
 
 TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server sends a queued response initial body before producer data", HTTP_TAG)
@@ -3503,6 +3407,16 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server bodyless status res
 	CHECK(!NextOutput.Contains(TEXT("queued")));
 }
 
+struct FHttpConnectionSendFailure
+{
+	int32 NativeError = 0;
+
+	ESocketErrors GetError() const
+	{
+		return ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->TranslateErrorCode(NativeError);
+	}
+};
+
 class FHttpConnectionTestSocket : public FSocket
 {
 public:
@@ -3520,7 +3434,20 @@ public:
 			BytesSent = 0;
 			return true;
 		}
-		return Socket->Send(Data, Count, BytesSent);
+		const bool bSent = Socket->Send(Data, Count, BytesSent);
+		if (!bSent)
+		{
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+			LastSendFailure->NativeError = WSAGetLastError();
+#else
+			LastSendFailure->NativeError = errno;
+#endif
+		}
+		else
+		{
+			TotalBytesSent += BytesSent;
+		}
+		return bSent;
 	}
 
 	virtual bool Shutdown(ESocketShutdownMode Mode) override { return Socket->Shutdown(Mode); }
@@ -3540,6 +3467,8 @@ public:
 	virtual bool SetNonBlocking(bool bIsNonBlocking = true) override { return Socket->SetNonBlocking(bIsNonBlocking); }
 	virtual bool SetBroadcast(bool bAllowBroadcast = true) override { return Socket->SetBroadcast(bAllowBroadcast); }
 	virtual bool SetNoDelay(bool bIsNoDelay = true) override { return Socket->SetNoDelay(bIsNoDelay); }
+	virtual bool SetSendFlags(ESocketSendFlags Flags) override { return Socket->SetSendFlags(Flags); }
+	virtual bool ClearSendFlags(ESocketSendFlags Flags) override { return Socket->ClearSendFlags(Flags); }
 	virtual bool JoinMulticastGroup(const FInternetAddr& GroupAddress) override { return Socket->JoinMulticastGroup(GroupAddress); }
 	virtual bool JoinMulticastGroup(const FInternetAddr& GroupAddress, const FInternetAddr& InterfaceAddress) override { return Socket->JoinMulticastGroup(GroupAddress, InterfaceAddress); }
 	virtual bool LeaveMulticastGroup(const FInternetAddr& GroupAddress) override { return Socket->LeaveMulticastGroup(GroupAddress); }
@@ -3555,6 +3484,9 @@ public:
 	virtual int32 GetPortNo() override { return Socket->GetPortNo(); }
 
 	bool bWritesBlocked = false;
+	int64 TotalBytesSent = 0;
+	// Shared because the connection destroys this socket on the terminal error that a test wants to inspect.
+	const TSharedRef<FHttpConnectionSendFailure> LastSendFailure = MakeShared<FHttpConnectionSendFailure>();
 
 private:
 	FUniqueSocket Socket;
@@ -3588,6 +3520,7 @@ public:
 		REQUIRE(ClientSocket->SetNonBlocking(true));
 		Router = MakeShared<FHttpRouter>();
 		ServerSocket = new FHttpConnectionTestSocket(MoveTemp(AcceptedSocket));
+		LastSendFailure = ServerSocket->LastSendFailure;
 		Connection = MakeShared<FHttpConnection>(ServerSocket, Router, 0, 0);
 	}
 
@@ -3623,11 +3556,350 @@ public:
 		}
 	}
 
+	static bool IsTerminalSendError(ESocketErrors Error)
+	{
+		return Error != SE_NO_ERROR && Error != SE_EWOULDBLOCK && Error != SE_TRY_AGAIN;
+	}
+
 	FUniqueSocket ClientSocket;
 	FHttpConnectionTestSocket* ServerSocket = nullptr;
+	TSharedPtr<FHttpConnectionSendFailure> LastSendFailure;
 	TSharedPtr<FHttpRouter> Router;
 	TSharedPtr<FHttpConnection> Connection;
 };
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server closes a stalled response write in the frame its timeout expires", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	bool bCompleteProducer = false;
+	SECTION("Open producer")
+	{
+		bCompleteProducer = false;
+	}
+	SECTION("Completed producer")
+	{
+		bCompleteProducer = true;
+	}
+
+	const FStreamingBody StreamingBody;
+	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	const FHttpRouteHandle KeepAliveHandle = Router->BindRoute(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
+	REQUIRE(KeepAliveHandle.IsValid());
+	const FHttpRouteHandle StreamHandle = Router->BindRoute(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeStreamHandler(StreamingBody));
+	REQUIRE(StreamHandle.IsValid());
+	ON_SCOPE_EXIT{ Router->UnbindRoute(StreamHandle); };
+
+	SendRequest(ClientSocket.Get(), KeepAliveRequestText);
+	FString Output;
+	TickUntil([&]() {
+		ReadResponse(Output);
+		return Output.Contains(TEXT("keep-alive-body"));
+	});
+	REQUIRE(Output.Contains(TEXT("keep-alive-body")));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::AwaitingRead);
+
+	StreamingBody.Queue->Enqueue(TArray<uint8>{ 'a' });
+	SendRequest(ClientSocket.Get(), StreamRequestText);
+	TickUntil([&]() {
+		ReadResponse(Output);
+		return Output.Contains(TEXT("\r\n1\r\na\r\n"));
+	});
+	REQUIRE(Output.Contains(TEXT("\r\n1\r\na\r\n")));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	REQUIRE(!StreamingBody.StreamingBodyComplete->Load());
+
+	// Native acknowledgements can reopen a full send buffer before the long frame, so the fixture holds this write stall.
+	BlockSocketWrites();
+	StreamingBody.Queue->Enqueue(TArray<uint8>{ 'b' });
+	Connection->Tick(0.0f);
+	REQUIRE(StreamingBody.Queue->IsEmpty());
+	if (bCompleteProducer)
+	{
+		StreamingBody.StreamingBodyComplete->Store(true);
+	}
+	REQUIRE(Liveness->IsValid());
+	Connection->Tick(GetFramePastConnectionTimeout());
+	CHECK(Connection->GetState() == EHttpConnectionState::Destroyed);
+	CHECK(!Liveness->IsValid());
+	CHECK(!IsTerminalSendError(LastSendFailure->GetError()));
+
+	// Checking client closure before another tick detects delayed socket cleanup.
+	int64 BytesRead = 0;
+	CHECK(DrainUntilIdleOrClosed(ClientSocket.Get(), BytesRead));
+	CHECK(BytesRead == 0);
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server holds archive reads while writes to a non-reading client stall", HTTP_TAG)
+{
+	using namespace BodyStreamTestHelpers;
+	using namespace SseTestHelpers;
+
+	static constexpr int64 ArchiveSize = 1024LL * 1024 * 1024;
+
+	TSharedPtr<FPatternArchive, ESPMode::ThreadSafe> Archive;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/archive")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&Archive](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Archive = MakeShared<FPatternArchive, ESPMode::ThreadSafe>(ArchiveSize);
+		OnComplete(FHttpServerResponse::Create(Archive.ToSharedRef(), TEXT("application/octet-stream")));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	SendRequest(ClientSocket.Get(), TEXT("GET /archive HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	TickUntil([&]() { return LastSendFailure->GetError() == SE_EWOULDBLOCK || LastSendFailure->GetError() == SE_TRY_AGAIN; });
+	REQUIRE((LastSendFailure->GetError() == SE_EWOULDBLOCK || LastSendFailure->GetError() == SE_TRY_AGAIN));
+	REQUIRE(Archive.IsValid());
+	CHECK(Archive->Tell() > 0);
+	CHECK(Archive->Tell() <= ServerSocket->TotalBytesSent + 64 * 1024);
+	CHECK(Archive->LargestRead <= 64 * 1024);
+
+	// Acknowledgements that arrive after a would-block can reopen the native buffers, so the test holds the stall itself.
+	BlockSocketWrites();
+	const int64 StalledTell = Archive->Tell();
+	for (int32 Index = 0; Index < 60; ++Index)
+	{
+		Connection->Tick(0.0f);
+	}
+	CHECK(Archive->Tell() == StalledTell);
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	REQUIRE(Archive.GetSharedReferenceCount() > 1);
+
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnectionResponseWriteContext, ELogVerbosity::Fatal);
+	ServerSocket->bWritesBlocked = false;
+	ClientSocket.Reset();
+	TickUntil([&]() { return Connection->GetState() == EHttpConnectionState::Destroyed; });
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Destroyed);
+	CHECK(IsTerminalSendError(LastSendFailure->GetError()));
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server preserves half-closed queued responses and detects failed writes", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	bool bDetectClientDisconnect = true;
+	bool bHalfCloseClient = false;
+	SECTION("Client closes with opt-in")
+	{
+		bDetectClientDisconnect = true;
+	}
+	SECTION("Client half-closes with opt-in")
+	{
+		bHalfCloseClient = true;
+	}
+	SECTION("Client closes without opt-in")
+	{
+		bDetectClientDisconnect = false;
+	}
+	SECTION("Client half-closes without opt-in")
+	{
+		bDetectClientDisconnect = false;
+		bHalfCloseClient = true;
+	}
+
+	const FStreamingBody StreamingBody;
+	FHttpRouteOptions RouteOptions;
+	RouteOptions.bDetectClientDisconnect = bDetectClientDisconnect;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeStreamHandler(StreamingBody), RouteOptions);
+	REQUIRE(Route.IsValid());
+	StreamingBody.Queue->Enqueue(TArray<uint8>{ 'a' });
+	SendRequest(ClientSocket.Get(), StreamRequestText);
+	FString Output;
+	TickUntil([&]() {
+		Output += ReadAvailable(ClientSocket.Get(), 0.01f);
+		return Output.Contains(TEXT("1\r\na\r\n"));
+	});
+	REQUIRE(Output.Contains(TEXT("1\r\na\r\n")));
+	REQUIRE(StreamingBody.CapturedLiveness->IsValid());
+	REQUIRE(!StreamingBody.StreamingBodyComplete->Load());
+	REQUIRE(StreamingBody.Queue->IsEmpty());
+	if (bHalfCloseClient)
+	{
+		REQUIRE(ClientSocket->Shutdown(ESocketShutdownMode::Write));
+	}
+	else
+	{
+		ClientSocket.Reset();
+	}
+
+	// Zero-length ticks keep timeout expiry out of this disconnect check.
+	Connection->Tick(0.0f);
+	REQUIRE(StreamingBody.CapturedLiveness->IsValid());
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	if (bHalfCloseClient)
+	{
+		StreamingBody.Queue->Enqueue(TArray<uint8>{ 'b' });
+		StreamingBody.StreamingBodyComplete->Store(true);
+		TickUntil([&]() {
+			Output += ReadAvailable(ClientSocket.Get(), 0.01f);
+			return Output.EndsWith(TEXT("1\r\nb\r\n0\r\n\r\n"));
+		});
+		REQUIRE(Output.EndsWith(TEXT("1\r\na\r\n1\r\nb\r\n0\r\n\r\n"), ESearchCase::CaseSensitive));
+		const int32 HeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+		REQUIRE(HeaderEnd != INDEX_NONE);
+		CHECK(Output.Mid(HeaderEnd + 4).Equals(TEXT("1\r\na\r\n1\r\nb\r\n0\r\n\r\n"), ESearchCase::CaseSensitive));
+		CHECK(!IsTerminalSendError(LastSendFailure->GetError()));
+	}
+	else
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnectionResponseWriteContext, ELogVerbosity::Fatal);
+		TickUntil([&]() {
+			if (StreamingBody.Queue->IsEmpty())
+			{
+				StreamingBody.Queue->Enqueue(TArray<uint8>{ 'b' });
+			}
+			return Connection->GetState() == EHttpConnectionState::Destroyed;
+		});
+		REQUIRE(Connection->GetState() == EHttpConnectionState::Destroyed);
+		CHECK(IsTerminalSendError(LastSendFailure->GetError()));
+		CHECK(!StreamingBody.CapturedLiveness->IsValid());
+	}
+}
+
+#if PLATFORM_LINUX
+namespace SigPipeTestHelpers
+{
+	static const TCHAR* const ChildParameter = TEXT("http_server_sigpipe_child=");
+	static const TCHAR* const ChildDoneMarker = TEXT("HttpServerSigPipeChildDone");
+	static constexpr double ChildTimeoutSeconds = 120.0;
+
+	static bool IsChildProcess()
+	{
+		bool bChild = false;
+		FParse::Bool(FCommandLine::Get(), ChildParameter, bChild);
+		return bChild;
+	}
+
+	static bool IsSigPipeDefaultAndUnblocked()
+	{
+		struct sigaction Action = {};
+		sigset_t Blocked;
+		sigemptyset(&Blocked);
+		return sigaction(SIGPIPE, nullptr, &Action) == 0 && (Action.sa_flags & SA_SIGINFO) == 0 && Action.sa_handler == SIG_DFL && pthread_sigmask(SIG_BLOCK, nullptr, &Blocked) == 0 && sigismember(&Blocked, SIGPIPE) == 0;
+	}
+
+	// An ignored disposition survives exec, so the child sets its own instead of inheriting one that would hide the signal.
+	static bool SetSigPipeDefaultAndUnblocked()
+	{
+		struct sigaction Action = {};
+		Action.sa_handler = SIG_DFL;
+		sigemptyset(&Action.sa_mask);
+		sigset_t SigPipe;
+		sigemptyset(&SigPipe);
+		sigaddset(&SigPipe, SIGPIPE);
+		return sigaction(SIGPIPE, &Action, nullptr) == 0 && pthread_sigmask(SIG_UNBLOCK, &SigPipe, nullptr) == 0 && IsSigPipeDefaultAndUnblocked();
+	}
+}
+
+TEST_CASE("Local http server survives sends to a closed connection with default SIGPIPE", HTTP_TAG "[SigPipe]")
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+	using namespace SigPipeTestHelpers;
+
+	if (!IsChildProcess())
+	{
+		// The child owns the signal policy change, and a signal death ends only the child.
+		void* ReadPipe = nullptr;
+		void* WritePipe = nullptr;
+		REQUIRE(FPlatformProcess::CreatePipe(ReadPipe, WritePipe));
+		ON_SCOPE_EXIT{ FPlatformProcess::ClosePipe(ReadPipe, WritePipe); };
+		const FString Parameters = FString::Printf(TEXT("[SigPipe] --extra-args -%strue"), ChildParameter);
+		uint32 ChildProcessId = 0;
+		FProcHandle Child = FPlatformProcess::CreateProc(FPlatformProcess::ExecutablePath(), *Parameters, false, true, true, &ChildProcessId, 0, nullptr, WritePipe);
+		REQUIRE(Child.IsValid());
+		FString ChildOutput;
+		bool bTimedOut = false;
+		const double StartSeconds = FPlatformTime::Seconds();
+		while (FPlatformProcess::IsProcRunning(Child))
+		{
+			ChildOutput += FPlatformProcess::ReadPipe(ReadPipe);
+			if (FPlatformTime::Seconds() - StartSeconds > ChildTimeoutSeconds)
+			{
+				bTimedOut = true;
+				// An inherited signal policy can block or ignore SIGTERM, so timeout cleanup uses SIGKILL.
+				CHECK((kill(static_cast<pid_t>(ChildProcessId), SIGKILL) == 0 || errno == ESRCH));
+				break;
+			}
+			FPlatformProcess::Sleep(0.01f);
+		}
+		FPlatformProcess::WaitForProc(Child);
+		FString RemainingOutput = FPlatformProcess::ReadPipe(ReadPipe);
+		while (!RemainingOutput.IsEmpty())
+		{
+			ChildOutput += RemainingOutput;
+			RemainingOutput = FPlatformProcess::ReadPipe(ReadPipe);
+		}
+		int32 ReturnCode = -1;
+		const bool bExited = FPlatformProcess::GetProcReturnCode(Child, &ReturnCode);
+		FPlatformProcess::CloseProc(Child);
+		INFO(ChildOutput);
+		CHECK(!bTimedOut);
+		CHECK(bExited);
+		CHECK(ReturnCode == 0);
+		CHECK(ChildOutput.Contains(FString::Printf(TEXT("%s peer "), ChildDoneMarker)));
+		CHECK(ChildOutput.Contains(FString::Printf(TEXT("%s local native=%d"), ChildDoneMarker, EPIPE)));
+		return;
+	}
+
+	bool bPeerCloses = true;
+	SECTION("Peer closes")
+	{
+		bPeerCloses = true;
+	}
+	SECTION("Server shuts down its write side")
+	{
+		bPeerCloses = false;
+	}
+
+	REQUIRE(SetSigPipeDefaultAndUnblocked());
+	FHttpConnectionFixture Fixture;
+	const FStreamingBody StreamingBody;
+	const FHttpRouteHandle Route = Fixture.Router->BindRoute(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeStreamHandler(StreamingBody));
+	REQUIRE(Route.IsValid());
+	StreamingBody.Queue->Enqueue(TArray<uint8>{ 'a' });
+	SendRequest(Fixture.ClientSocket.Get(), StreamRequestText);
+	FString Output;
+	Fixture.TickUntil([&]() {
+		Output += ReadAvailable(Fixture.ClientSocket.Get(), 0.01f);
+		return Output.Contains(TEXT("1\r\na\r\n"));
+	});
+	REQUIRE(Output.Contains(TEXT("1\r\na\r\n")));
+	REQUIRE(Fixture.Connection->GetState() == EHttpConnectionState::Writing);
+	if (bPeerCloses)
+	{
+		Fixture.ClientSocket.Reset();
+	}
+	else
+	{
+		// Sends after a local write shutdown fail with EPIPE at once, whereas a peer reset can surface as ECONNRESET instead.
+		REQUIRE(Fixture.ServerSocket->Shutdown(ESocketShutdownMode::Write));
+	}
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnectionResponseWriteContext, ELogVerbosity::Fatal);
+		Fixture.TickUntil([&]() {
+			if (StreamingBody.Queue->IsEmpty())
+			{
+				StreamingBody.Queue->Enqueue(TArray<uint8>{ 'b' });
+			}
+			return Fixture.Connection->GetState() == EHttpConnectionState::Destroyed;
+		});
+	}
+	REQUIRE(Fixture.Connection->GetState() == EHttpConnectionState::Destroyed);
+	CHECK(!StreamingBody.CapturedLiveness->IsValid());
+	CHECK(FHttpConnectionFixture::IsTerminalSendError(Fixture.LastSendFailure->GetError()));
+	if (!bPeerCloses)
+	{
+		CHECK(Fixture.LastSendFailure->NativeError == EPIPE);
+	}
+	CHECK(IsSigPipeDefaultAndUnblocked());
+	FPlatformMisc::LocalPrint(*FString::Printf(TEXT("%s %s native=%d\n"), ChildDoneMarker, bPeerCloses ? TEXT("peer") : TEXT("local"), Fixture.LastSendFailure->NativeError));
+}
+#endif
 
 TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server HEAD final responses survive blocked informational headers", HTTP_TAG)
 {

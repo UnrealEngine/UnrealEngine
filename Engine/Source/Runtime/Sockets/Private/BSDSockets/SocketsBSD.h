@@ -105,6 +105,8 @@ public:
 	virtual bool GetPeerAddress(FInternetAddr& OutAddr) override;
 	virtual bool SetNonBlocking(bool bIsNonBlocking = true) override;
 	virtual bool SetNoDelay(bool bIsNoDelay = true) override;
+	virtual bool SetSendFlags(ESocketSendFlags Flags) override;
+	virtual bool ClearSendFlags(ESocketSendFlags Flags) override;
 	virtual bool SetBroadcast(bool bAllowBroadcast = true) override;
 	virtual bool JoinMulticastGroup(const FInternetAddr& GroupAddress) override;
 	virtual bool JoinMulticastGroup(const FInternetAddr& GroupAddress, const FInternetAddr& InterfaceAddress) override;
@@ -128,6 +130,7 @@ public:
 	bool GetIPv6Only() const;
 
 protected:
+	static bool TranslateSendFlags(ESocketSendFlags Flags, int& NativeFlags);
 
 	/** This is generally select(), but makes it easier for platforms without select to replace it. */
 	virtual ESocketBSDReturn HasState(ESocketBSDParam State, FTimespan WaitTime = FTimespan::Zero());
