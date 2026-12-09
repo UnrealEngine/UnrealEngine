@@ -236,7 +236,9 @@ namespace UE::SceneGraph::PackedMesh::Private
 		TEXT("RenderCustomDepth"), TEXT("CustomDepthStencilValue"), TEXT("TranslucencySortPriority"),
 		TEXT("NeverDistanceCull"), TEXT("CastFarShadow"), TEXT("CastInsetShadow"), TEXT("CastContactShadow"),
 		TEXT("AffectedByLightingChannel0"), TEXT("AffectedByLightingChannel1"), TEXT("AffectedByLightingChannel2"),
-		TEXT("VisibleInReflections"), TEXT("VisibleInRayTracing"), TEXT("DetailMode"), TEXT("MaxDrawDistance"),
+		TEXT("VisibleInReflections"), TEXT("VisibleInRayTracing"), TEXT("EvaluateWorldPositionOffset"),
+		TEXT("WorldPositionOffsetDisableDistance"), TEXT("WorldPositionOffsetDisableDistanceInternal"),
+		TEXT("DetailMode"), TEXT("MaxDrawDistance"),
 	};
 }
 

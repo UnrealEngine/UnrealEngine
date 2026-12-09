@@ -66,6 +66,7 @@ void Read::ReadLiveMeshComponentValues(const verse::mesh_component& InComponent,
 	Out.VisibleInReflections = InComponent.GetVisibleInReflections();
 	Out.VisibleInRayTracing = InComponent.GetVisibleInRayTracing();
 	Out.EvaluateWorldPositionOffset = InComponent.GetEvaluateWorldPositionOffset();
+	Out.WorldPositionOffsetDisableDistanceInternal = InComponent.GetWorldPositionOffsetDisableDistance();
 	// By value: detail_mode's values equal EDetailMode's (pinned in MeshMassVisualization.h)
 	Out.DetailMode = static_cast<EDetailMode>(InComponent.GetDetailMode());
 	Out.VisibleInternal = InComponent.IsVisible();

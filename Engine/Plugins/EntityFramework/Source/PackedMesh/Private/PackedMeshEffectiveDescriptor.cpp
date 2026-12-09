@@ -133,6 +133,18 @@ namespace UE::SceneGraph::PackedMesh
 		{
 			OutInputs.VisibleInRayTracing = Component.GetVisibleInRayTracing();
 		}
+		if (!IsComponentPropertyAtClassDefault(Component, "EvaluateWorldPositionOffset"))
+		{
+			OutInputs.EvaluateWorldPositionOffset = Component.GetEvaluateWorldPositionOffset();
+		}
+		// Compare clamped values rather than raw backing int64 so a negative direct write (clamped to 0) matches the default.
+		const verse::mesh_component* ClassDefaults = Cast<verse::mesh_component>(Component.GetClass()->GetDefaultObject());
+		const int32 DefaultWpoDisableDistance = ClassDefaults != nullptr ? ClassDefaults->GetWorldPositionOffsetDisableDistance() : 0;
+		const int32 ComponentWpoDisableDistance = Component.GetWorldPositionOffsetDisableDistance();
+		if (ComponentWpoDisableDistance != DefaultWpoDisableDistance)
+		{
+			OutInputs.WorldPositionOffsetDisableDistance = ComponentWpoDisableDistance;
+		}
 
 		// The three channel flags act as one property.
 		const bool bChannelsAtDefault = IsComponentPropertyAtClassDefault(Component, "AffectedByLightingChannel0") && IsComponentPropertyAtClassDefault(Component, "AffectedByLightingChannel1") && IsComponentPropertyAtClassDefault(Component, "AffectedByLightingChannel2");
@@ -178,6 +190,8 @@ namespace UE::SceneGraph::PackedMesh
 		OutEffective.TranslucencySortPriority = ComponentInputs.TranslucencySortPriority.Get(BatchDescriptor.TranslucencySortPriority);
 		OutEffective.bVisibleInReflections = ComponentInputs.VisibleInReflections.Get(BatchDescriptor.bVisibleInReflections);
 		OutEffective.bVisibleInRayTracing = ComponentInputs.VisibleInRayTracing.Get(BatchDescriptor.bVisibleInRayTracing);
+		OutEffective.bEvaluateWorldPositionOffset = ComponentInputs.EvaluateWorldPositionOffset.Get(BatchDescriptor.bEvaluateWorldPositionOffset);
+		OutEffective.WorldPositionOffsetDisableDistance = ComponentInputs.WorldPositionOffsetDisableDistance.Get(BatchDescriptor.WorldPositionOffsetDisableDistance);
 
 		if (ComponentInputs.LightingChannels.IsSet())
 		{
@@ -229,6 +243,8 @@ namespace UE::SceneGraph::PackedMesh
 		InOutDescriptor.TranslucencySortPriority = static_cast<int32>(Component.GetTranslucencySortPriority());
 		InOutDescriptor.bVisibleInReflections = Component.GetVisibleInReflections();
 		InOutDescriptor.bVisibleInRayTracing = Component.GetVisibleInRayTracing();
+		InOutDescriptor.bEvaluateWorldPositionOffset = Component.GetEvaluateWorldPositionOffset();
+		InOutDescriptor.WorldPositionOffsetDisableDistance = Component.GetWorldPositionOffsetDisableDistance();
 		InOutDescriptor.LightingChannels = Component.GetLightingChannels();
 		InOutDescriptor.DetailMode = static_cast<EDetailMode>(static_cast<int32>(Component.GetDetailMode()));
 

@@ -41,6 +41,10 @@ struct FSkinnedMeshTestUtils
 
 	// Stands in for UpdateSkinning's pose read: the component space pose socket queries read, and which of its bones were written
 	ENTITYSKELETALANIMATION_API static void SetCachedPose(verse::mesh_component& InMesh, TConstArrayView<FTransform> InComponentSpacePose, const TBitArray<>& InValidBones);
+
+	// Populates the skinned implementation's dynamic FSkinnedMeshSceneProxyDesc fields and reads the resulting WPO settings.
+	// Returns false when InMesh is not backed by FMeshEntityComponentImpl_Skinned.
+	ENTITYSKELETALANIMATION_API static bool ReadWorldPositionOffsetProxyDesc(verse::mesh_component& InMesh, bool& bOutEvaluateWorldPositionOffset, int32& OutWorldPositionOffsetDisableDistance);
 };
 
 }

@@ -42,6 +42,12 @@ float FEntityMetaDataMeshComponentValues::GetMaxDrawDistance() const
 	return 0.0f;
 }
 
+int32 FEntityMetaDataMeshComponentValues::GetWorldPositionOffsetDisableDistance() const
+{
+	// Mirrors mesh_component::GetWorldPositionOffsetDisableDistance: negative values map to 0 (no limit), values above MAX_int32 saturate
+	return static_cast<int32>(FMath::Clamp<int64>(WorldPositionOffsetDisableDistanceInternal, 0, MAX_int32));
+}
+
 namespace verse
 {
 	/**
@@ -71,6 +77,8 @@ namespace verse
 		 */
 		static bool RegisterVisualization()
 		{
+			(void)GET_MEMBER_NAME_CHECKED(mesh_component, WorldPositionOffsetDisableDistanceInternal);
+
 			UE::EntityMetaData::Rules::FPayloadMapping Mapping;
 			Mapping.Name = UE::EntityMetaData::Rules::GetMeshVisualizationMappingName();
 			Mapping.GetSourceClass = []() -> const UClass* { return mesh_component::StaticClass(); };

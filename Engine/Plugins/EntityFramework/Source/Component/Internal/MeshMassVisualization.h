@@ -90,6 +90,8 @@ void BuildMassVisualization(const TMeshSource& InSource, FMassVisualizationMeshF
 	OutFragment.VisibleInReflections = InSource.GetVisibleInReflections();
 	OutFragment.VisibleInRayTracing = InSource.GetVisibleInRayTracing();
 	OutFragment.EvaluateWorldPositionOffset = InSource.GetEvaluateWorldPositionOffset();
+	// WPO disable distance has no effect while WPO evaluation is off, so zero it to avoid splitting Mass ISM groups
+	OutFragment.WorldPositionOffsetDisableDistance = InSource.GetEvaluateWorldPositionOffset() ? InSource.GetWorldPositionOffsetDisableDistance() : 0;
 }
 
 } // namespace UE::SceneGraph::MeshVisualization

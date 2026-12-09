@@ -416,6 +416,7 @@ bool FMassVisualizationTemplateTest::RunTest(const FString& Parameters)
 	Values.VisibleInReflections = false;
 	Values.VisibleInRayTracing = false;
 	Values.EvaluateWorldPositionOffset = false;
+	Values.WorldPositionOffsetDisableDistanceInternal = 1500;
 
 	const FMassVisualizationMeshFragment Default;
 	FMassVisualizationMeshFragment Fragment;
@@ -439,9 +440,10 @@ bool FMassVisualizationTemplateTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("VisibleInReflections"), Fragment.VisibleInReflections);
 	TestFalse(TEXT("VisibleInRayTracing"), Fragment.VisibleInRayTracing);
 	TestFalse(TEXT("EvaluateWorldPositionOffset"), Fragment.EvaluateWorldPositionOffset);
+	TestEqual(TEXT("WorldPositionOffsetDisableDistance is 0 when EvaluateWorldPositionOffset is false"), Fragment.WorldPositionOffsetDisableDistance, 0);
 
 	// Every other field keeps the default fragment's value
-	static const TSet<FName> SetByTheTemplate = { TEXT("HiddenInGame"), TEXT("CastShadow"), TEXT("CastShadowAsTwoSided"), TEXT("CastHiddenShadow"), TEXT("AffectDynamicIndirectLighting"), TEXT("AffectIndirectLightingWhileHidden"), TEXT("ReceivesDecals"), TEXT("TranslucencySortPriority"), TEXT("NeverDistanceCull"), TEXT("MaxDrawDistance"), TEXT("CastFarShadow"), TEXT("CastInsetShadow"), TEXT("CastContactShadow"), TEXT("RenderCustomDepth"), TEXT("CustomDepthStencilValue"), TEXT("LightingChannels"), TEXT("VisibleInReflections"), TEXT("VisibleInRayTracing"), TEXT("EvaluateWorldPositionOffset") };
+	static const TSet<FName> SetByTheTemplate = { TEXT("HiddenInGame"), TEXT("CastShadow"), TEXT("CastShadowAsTwoSided"), TEXT("CastHiddenShadow"), TEXT("AffectDynamicIndirectLighting"), TEXT("AffectIndirectLightingWhileHidden"), TEXT("ReceivesDecals"), TEXT("TranslucencySortPriority"), TEXT("NeverDistanceCull"), TEXT("MaxDrawDistance"), TEXT("CastFarShadow"), TEXT("CastInsetShadow"), TEXT("CastContactShadow"), TEXT("RenderCustomDepth"), TEXT("CustomDepthStencilValue"), TEXT("LightingChannels"), TEXT("VisibleInReflections"), TEXT("VisibleInRayTracing"), TEXT("EvaluateWorldPositionOffset"), TEXT("WorldPositionOffsetDisableDistance") };
 	for (TFieldIterator<FProperty> It(FMassVisualizationMeshFragment::StaticStruct()); It; ++It)
 	{
 		if (!SetByTheTemplate.Contains(It->GetFName()))
@@ -472,6 +474,21 @@ bool FMassVisualizationTemplateTest::RunTest(const FString& Parameters)
 	FMassVisualizationMeshFragment Negative;
 	UE::SceneGraph::MeshVisualization::BuildMassVisualization(Values, Negative);
 	TestEqual(TEXT("A negative MaxDrawDistance sets no limit"), Negative.MaxDrawDistance, 0.0f);
+
+	// With EvaluateWorldPositionOffset enabled, WorldPositionOffsetDisableDistance passes through and clamps to [0, MAX_int32]
+	Values.EvaluateWorldPositionOffset = true;
+	Values.WorldPositionOffsetDisableDistanceInternal = 1500;
+	FMassVisualizationMeshFragment EnabledWpoDist;
+	UE::SceneGraph::MeshVisualization::BuildMassVisualization(Values, EnabledWpoDist);
+	TestEqual(TEXT("WorldPositionOffsetDisableDistance when EvaluateWorldPositionOffset is true"), EnabledWpoDist.WorldPositionOffsetDisableDistance, 1500);
+	Values.WorldPositionOffsetDisableDistanceInternal = -250;
+	FMassVisualizationMeshFragment NegativeWpoDist;
+	UE::SceneGraph::MeshVisualization::BuildMassVisualization(Values, NegativeWpoDist);
+	TestEqual(TEXT("A negative WorldPositionOffsetDisableDistance sets no limit"), NegativeWpoDist.WorldPositionOffsetDisableDistance, 0);
+	Values.WorldPositionOffsetDisableDistanceInternal = int64(MAX_int32) + 100;
+	FMassVisualizationMeshFragment ClampedWpoDist;
+	UE::SceneGraph::MeshVisualization::BuildMassVisualization(Values, ClampedWpoDist);
+	TestEqual(TEXT("An oversized WorldPositionOffsetDisableDistance saturates to MAX_int32"), ClampedWpoDist.WorldPositionOffsetDisableDistance, MAX_int32);
 	return true;
 }
 
@@ -539,6 +556,7 @@ bool FMassVisualizationMatchesLivePathTest::RunTest(const FString& Parameters)
 			Mesh->SetVisibleInReflections(!Defaults.GetVisibleInReflections());
 			Mesh->SetVisibleInRayTracing(!Defaults.GetVisibleInRayTracing());
 			Mesh->SetEvaluateWorldPositionOffset(!Defaults.GetEvaluateWorldPositionOffset());
+			Mesh->SetWorldPositionOffsetDisableDistance(Defaults.GetWorldPositionOffsetDisableDistance() + 1500);
 		}
 		else if (Case == ECase::Invisible)
 		{
@@ -546,8 +564,9 @@ bool FMassVisualizationMatchesLivePathTest::RunTest(const FString& Parameters)
 		}
 		else if (Case == ECase::DrawDistance)
 		{
-			// NeverDistanceCull stays off, so the fragments hold the nonzero MaxDrawDistance
+			// NeverDistanceCull stays off and EvaluateWorldPositionOffset stays on, so the fragments hold the nonzero distances
 			Mesh->SetMaxDrawDistance(Defaults.GetMaxDrawDistance() + 2500.0);
+			Mesh->SetWorldPositionOffsetDisableDistance(Defaults.GetWorldPositionOffsetDisableDistance() + 1500);
 		}
 		TArray<TNotNull<verse::component*>, TInlineAllocator<2>> ComponentsToAdd;
 		ComponentsToAdd.Add(TransformComponent);

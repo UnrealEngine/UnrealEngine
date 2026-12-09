@@ -1168,6 +1168,8 @@ namespace FPackedMeshRenderTests
 				ExpectSameAsPlain(TEXT("TranslucencySortPriority"), Effective.TranslucencySortPriority, PlainComponent->GetTranslucencySortPriority());
 				ExpectSameAsPlain(TEXT("VisibleInReflections"), Effective.bVisibleInReflections, PlainComponent->GetVisibleInReflections());
 				ExpectSameAsPlain(TEXT("VisibleInRayTracing"), Effective.bVisibleInRayTracing, PlainComponent->GetVisibleInRayTracing());
+				ExpectSameAsPlain(TEXT("EvaluateWorldPositionOffset"), Effective.bEvaluateWorldPositionOffset, PlainComponent->GetEvaluateWorldPositionOffset());
+				ExpectSameAsPlain(TEXT("WorldPositionOffsetDisableDistance"), Effective.WorldPositionOffsetDisableDistance, PlainComponent->GetWorldPositionOffsetDisableDistance());
 				ExpectSameAsPlain(TEXT("LightingChannels"), GetLightingChannelMaskForStruct(Effective.LightingChannels), GetLightingChannelMaskForStruct(PlainComponent->GetLightingChannels()));
 				ExpectSameAsPlain(TEXT("DetailMode"), static_cast<int64>(Effective.DetailMode.GetValue()), static_cast<int64>(PlainComponent->GetDetailMode()));
 				ExpectSameAsPlain(TEXT("Visible"), Effective.bVisible, PlainComponent->IsVisible());
@@ -1197,6 +1199,8 @@ namespace FPackedMeshRenderTests
 				Part->SetCastShadow(false);
 				Part->SetTranslucencySortPriority(3);
 				Part->SetMaxDrawDistance(3000.0);
+				Part->SetEvaluateWorldPositionOffset(false);
+				Part->SetWorldPositionOffsetDisableDistance(1500);
 				FSoftISMComponentDescriptor PartDescriptor = FPackedMeshBuildInput::MakeDefaultDescriptor();
 				UE::SceneGraph::PackedMesh::CopyComponentValuesToDescriptor(*Part, PartDescriptor);
 
@@ -1211,7 +1215,37 @@ namespace FPackedMeshRenderTests
 				ENTITY_TEST_FALSE(TEXT("The shadow the part turned off stays off"), Effective.bCastShadow);
 				ENTITY_TEST_EQUAL(TEXT("The part's sort priority is kept"), 3, Effective.TranslucencySortPriority);
 				ENTITY_TEST_EQUAL(TEXT("The part's max draw distance is kept as the instance end cull distance"), 3000, Effective.InstanceEndCullDistance);
+				ENTITY_TEST_FALSE(TEXT("The part's disabled WPO is kept"), Effective.bEvaluateWorldPositionOffset);
+				ENTITY_TEST_EQUAL(TEXT("The part's WPO disable distance is kept"), 1500, Effective.WorldPositionOffsetDisableDistance);
 				ENTITY_TEST_EQUAL(TEXT("A value the part left alone keeps the mesh_component default"), Part->GetReceivesDecals(), static_cast<bool>(Effective.bReceivesDecals));
+
+				// Overriding WPO settings via the Verse setter updates the component and overrides the batch descriptor values.
+				MeshComponent->SetWorldPositionOffsetDisableDistanceInternal(Eaccessor{}, 2500);
+				ENTITY_TEST_EQUAL(TEXT("Verse getter returns the updated WPO disable distance"), int64(2500), MeshComponent->GetWorldPositionOffsetDisableDistanceInternal(Eaccessor{}));
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, PackedMesh->Batches[0].Descriptor, Effective);
+				ENTITY_TEST_EQUAL(TEXT("Component WPO disable distance overrides the batch value"), 2500, Effective.WorldPositionOffsetDisableDistance);
+
+				// Turning EvaluateWorldPositionOffset off on the carrying component overrides a batch whose WPO is enabled.
+				FSoftISMComponentDescriptor WpoEnabledBatch = FPackedMeshBuildInput::MakeDefaultDescriptor();
+				WpoEnabledBatch.bEvaluateWorldPositionOffset = true;
+				MeshComponent->SetEvaluateWorldPositionOffset(false);
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, WpoEnabledBatch, Effective);
+				ENTITY_TEST_FALSE(TEXT("Component EvaluateWorldPositionOffset=false overrides a WPO-enabled batch"), Effective.bEvaluateWorldPositionOffset);
+				MeshComponent->SetEvaluateWorldPositionOffset(true);
+
+				// A negative write via the Verse setter clamps to 0 (matching class default) and leaves the batch's distance intact.
+				MeshComponent->SetWorldPositionOffsetDisableDistanceInternal(Eaccessor{}, -10);
+				ENTITY_TEST_EQUAL(TEXT("Verse getter returns clamped 0 after negative write"), int64(0), MeshComponent->GetWorldPositionOffsetDisableDistanceInternal(Eaccessor{}));
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, PackedMesh->Batches[0].Descriptor, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A negative Verse WPO disable distance clamps to default and keeps the batch value"), 1500, Effective.WorldPositionOffsetDisableDistance);
+
+				// A negative raw backing value (e.g. from deserialization) also clamps to 0 and leaves the batch's distance intact.
+				const FName WpoDisableDistanceName = ::Verse::Names::VersePropToUEFName(TEXT("WorldPositionOffsetDisableDistanceInternal"));
+				FInt64Property* WpoDisableDistanceProperty = CastField<FInt64Property>(MeshComponent->GetClass()->FindPropertyByName(WpoDisableDistanceName));
+				ENTITY_TEST_NOT_NULL(TEXT("mesh_component has a WorldPositionOffsetDisableDistanceInternal int64 field"), WpoDisableDistanceProperty);
+				WpoDisableDistanceProperty->SetPropertyValue_InContainer(MeshComponent, static_cast<int64>(-10));
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, PackedMesh->Batches[0].Descriptor, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A negative raw WPO disable distance matches default and keeps the batch value"), 1500, Effective.WorldPositionOffsetDisableDistance);
 			});
 		});
 

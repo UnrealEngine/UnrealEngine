@@ -68,6 +68,18 @@ void FSkinnedMeshTestUtils::SetCachedPose(verse::mesh_component& InMesh, TConstA
 	}
 }
 
+bool FSkinnedMeshTestUtils::ReadWorldPositionOffsetProxyDesc(verse::mesh_component& InMesh, bool& bOutEvaluateWorldPositionOffset, int32& OutWorldPositionOffsetDisableDistance)
+{
+	if (FMeshEntityComponentImpl_Skinned* SkinnedImpl = InMesh.GetImplementationAs<FMeshEntityComponentImpl_Skinned>())
+	{
+		SkinnedImpl->InitializeSceneProxyDescDynamicProperties();
+		bOutEvaluateWorldPositionOffset = SkinnedImpl->SceneProxyDesc.bEvaluateWorldPositionOffset != 0;
+		OutWorldPositionOffsetDisableDistance = SkinnedImpl->SceneProxyDesc.WorldPositionOffsetDisableDistance;
+		return true;
+	}
+	return false;
+}
+
 // For play tests: Verse runs on the server, which never skins, so only the client's rendered pose is meaningful.
 static FAutoConsoleCommand GDumpSkinnedMeshPoseCommand(
 	TEXT("SceneGraph.Test.DumpSkinnedMeshPose"),

@@ -2102,6 +2102,38 @@ namespace verse {
 		}
 	}
 
+	int32 mesh_component::GetWorldPositionOffsetDisableDistance() const
+	{
+		// Negative values map to 0 (no limit), and values above MAX_int32 saturate.
+		return static_cast<int32>(FMath::Clamp<int64>(WorldPositionOffsetDisableDistanceInternal.Get(), 0, MAX_int32));
+	}
+
+	int64 mesh_component::GetWorldPositionOffsetDisableDistanceInternal(Eaccessor) const
+	{
+		return GetWorldPositionOffsetDisableDistance();
+	}
+
+	void mesh_component::SetWorldPositionOffsetDisableDistance(int64 InWorldPositionOffsetDisableDistance)
+	{
+		const int64 ClampedDistance = FMath::Clamp<int64>(InWorldPositionOffsetDisableDistance, 0, MAX_int32);
+		const int32 PreviousDistance = GetWorldPositionOffsetDisableDistance();
+		// WorldPositionOffsetDisableDistanceInternal stores the raw unclamped int64 (e.g. negative from deserialization),
+		// so check it first to normalize the backing value even when the effective clamped distance did not change.
+		if (WorldPositionOffsetDisableDistanceInternal.Get() != ClampedDistance)
+		{
+			WorldPositionOffsetDisableDistanceInternal.Set(ClampedDistance, this);
+			if (PreviousDistance != static_cast<int32>(ClampedDistance))
+			{
+				OnVisualPropertyChanged();
+			}
+		}
+	}
+
+	void mesh_component::SetWorldPositionOffsetDisableDistanceInternal(Eaccessor, int64 InWorldPositionOffsetDisableDistance)
+	{
+		SetWorldPositionOffsetDisableDistance(InWorldPositionOffsetDisableDistance);
+	}
+
 	void mesh_component::SetDetailMode(Edetail_mode InDetailMode)
 	{
 		if (DetailMode.Get() != InDetailMode)

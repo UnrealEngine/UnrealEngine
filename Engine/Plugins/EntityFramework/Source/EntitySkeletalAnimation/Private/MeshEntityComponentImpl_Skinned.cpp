@@ -360,6 +360,11 @@ void FMeshEntityComponentImpl_Skinned::InitializeSceneProxyDescDynamicProperties
 	SceneProxyDesc.SkinnedAsset = GetSkinnedAsset();
 	SceneProxyDesc.MinLODLevel = FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
 	SceneProxyDesc.bPerBoneMotionBlur = true;
+	if (const verse::mesh_component* MeshComponent = GetMeshComponent())
+	{
+		SceneProxyDesc.bEvaluateWorldPositionOffset = MeshComponent->GetEvaluateWorldPositionOffset();
+		SceneProxyDesc.WorldPositionOffsetDisableDistance = MeshComponent->GetWorldPositionOffsetDisableDistance();
+	}
 
 	// Process hidden materials
 	const bool bSkipHiddenMaterialProcessing = HiddenMaterialSlotNames.IsEmpty() && HideableComponentLODInfo.IsEmpty();

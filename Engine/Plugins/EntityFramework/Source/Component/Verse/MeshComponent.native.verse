@@ -330,6 +330,20 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     @category("Epic Internal")
     var EvaluateWorldPositionOffset<native><epic_internal>:logic = true
 
+    @doc("Distance in centimeters beyond which World Position Offset is no longer evaluated for this mesh. 0 sets no limit.")
+    var WorldPositionOffsetDisableDistance<epic_internal><getter(GetWorldPositionOffsetDisableDistanceInternal)><setter(SetWorldPositionOffsetDisableDistanceInternal)>:int = external{}
+
+    @editable_number(int):
+        EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
+        MinValue := option{0}
+    @display_name("WorldPositionOffsetDisableDistance")
+    @doc("Distance in centimeters beyond which World Position Offset is no longer evaluated for this mesh. 0 sets no limit.")
+    @category("Epic Internal")
+    var WorldPositionOffsetDisableDistanceInternal<private><native>:int = 0
+    GetWorldPositionOffsetDisableDistanceInternal<private><native>(:accessor)<transacts>:int
+    SetWorldPositionOffsetDisableDistanceInternal<private><native>(:accessor, NewWorldPositionOffsetDisableDistance:int)<transacts>:void
+
     @editable:
         EpicOnly := true
         EditorIgnoreAccessSpecifiers := true

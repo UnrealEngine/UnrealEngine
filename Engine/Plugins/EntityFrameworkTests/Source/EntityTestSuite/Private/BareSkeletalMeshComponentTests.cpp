@@ -427,6 +427,32 @@ namespace FBareSkeletalMeshComponentTests
 				ENTITY_TEST_TRUE(TEXT("The publisher is read over the empty stack"), FSkinnedMeshTestUtils::GetRenderOutputSystemToRead(*Mesh).IsValid());
 			});
 		});
+
+		Describe("WorldPositionOffset", [this]()
+		{
+			It("MirrorsWpoSettingsToSkinnedSceneProxyDesc", [this]()
+			{
+				ENTITY_TEST_NOT_NULL(TEXT("Skeletal cube loaded"), SkeletalMesh);
+				verse::mesh_component* Mesh = MakeBareMesh();
+				ENTITY_TEST_TRUE(TEXT("Skinned"), FSkinnedMeshTestUtils::IsSkinned(*Mesh));
+
+				bool bEvaluateWpo = false;
+				int32 WpoDisableDistance = -1;
+				ENTITY_TEST_TRUE(TEXT("Reads default skinned WPO desc"), FSkinnedMeshTestUtils::ReadWorldPositionOffsetProxyDesc(*Mesh, bEvaluateWpo, WpoDisableDistance));
+				ENTITY_TEST_TRUE(TEXT("EvaluateWorldPositionOffset defaults to true"), bEvaluateWpo);
+				ENTITY_TEST_EQUAL(TEXT("WorldPositionOffsetDisableDistance defaults to 0"), 0, WpoDisableDistance);
+
+				Mesh->SetEvaluateWorldPositionOffset(false);
+				Mesh->SetWorldPositionOffsetDisableDistanceInternal(Eaccessor{}, 1500);
+				ENTITY_TEST_TRUE(TEXT("Reads updated skinned WPO desc"), FSkinnedMeshTestUtils::ReadWorldPositionOffsetProxyDesc(*Mesh, bEvaluateWpo, WpoDisableDistance));
+				ENTITY_TEST_FALSE(TEXT("EvaluateWorldPositionOffset=false reaches skinned proxy desc"), bEvaluateWpo);
+				ENTITY_TEST_EQUAL(TEXT("WorldPositionOffsetDisableDistance=1500 reaches skinned proxy desc"), 1500, WpoDisableDistance);
+
+				Mesh->SetWorldPositionOffsetDisableDistanceInternal(Eaccessor{}, -25);
+				ENTITY_TEST_TRUE(TEXT("Reads clamped skinned WPO desc"), FSkinnedMeshTestUtils::ReadWorldPositionOffsetProxyDesc(*Mesh, bEvaluateWpo, WpoDisableDistance));
+				ENTITY_TEST_EQUAL(TEXT("Negative WPO disable distance clamps to 0 on skinned proxy desc"), 0, WpoDisableDistance);
+			});
+		});
 	}
 }
 

@@ -115,6 +115,10 @@ struct FEntityMetaDataMeshComponentValues
 	UPROPERTY()
 	bool EvaluateWorldPositionOffset = true;
 
+	/** Backing storage for mesh_component::WorldPositionOffsetDisableDistance (clamped via GetWorldPositionOffsetDisableDistance). */
+	UPROPERTY()
+	int64 WorldPositionOffsetDisableDistanceInternal = 0;
+
 	/**
 	 * The lowest world detail mode (r.DetailMode) the mesh is added to the world at (mesh_component's DetailMode, ShouldAddToWorld): DM_Low,
 	 * DM_Medium, DM_High or DM_Epic, as a scene component's.
@@ -169,6 +173,7 @@ struct FEntityMetaDataMeshComponentValues
 	bool GetVisibleInReflections() const { return VisibleInReflections; }
 	bool GetVisibleInRayTracing() const { return VisibleInRayTracing; }
 	bool GetEvaluateWorldPositionOffset() const { return EvaluateWorldPositionOffset; }
+	[[nodiscard]] COMPONENT_API int32 GetWorldPositionOffsetDisableDistance() const;
 	bool IsVisible() const { return VisibleInternal; }
 };
 

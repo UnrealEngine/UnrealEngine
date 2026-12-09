@@ -300,6 +300,8 @@ namespace verse {
 		bool GetVisibleInReflections() const { return VisibleInReflections.Get(); }
 		bool GetVisibleInRayTracing() const { return VisibleInRayTracing.Get(); }
 		bool GetEvaluateWorldPositionOffset() const { return EvaluateWorldPositionOffset.Get(); }
+		UE_API int32 GetWorldPositionOffsetDisableDistance() const;
+		UE_API int64 GetWorldPositionOffsetDisableDistanceInternal(Eaccessor) const;
 		Edetail_mode GetDetailMode() const { return DetailMode.Get(); }
 		/** The saved Enabled (Enable, Disable): whether the mesh may be added to the world (UE::SceneGraph::MeshVisualization::ShouldAddToWorld). */
 		bool GetEnabled() const { return Enabled.Get(); }
@@ -325,6 +327,8 @@ namespace verse {
 		UE_API void SetVisibleInReflections(bool InVisibleInReflections);
 		UE_API void SetVisibleInRayTracing(bool InVisibleInRayTracing);
 		UE_API void SetEvaluateWorldPositionOffset(bool InEvaluateWorldPositionOffset);
+		UE_API void SetWorldPositionOffsetDisableDistance(int64 InWorldPositionOffsetDisableDistance);
+		UE_API void SetWorldPositionOffsetDisableDistanceInternal(Eaccessor, int64 InWorldPositionOffsetDisableDistance);
 		UE_API void SetDetailMode(Edetail_mode InDetailMode);
 
 		// FN1 Internal Extensions END
@@ -563,6 +567,7 @@ namespace verse {
 		verse::TPtr<bool> VisibleInReflections;
 		verse::TPtr<bool> VisibleInRayTracing;
 		verse::TPtr<bool> EvaluateWorldPositionOffset;
+		verse::TPtr<int64> WorldPositionOffsetDisableDistanceInternal;
 		verse::TPtr<Edetail_mode> DetailMode;
 		static FDelegateHandle OnScalabilityChangedHandle;
 

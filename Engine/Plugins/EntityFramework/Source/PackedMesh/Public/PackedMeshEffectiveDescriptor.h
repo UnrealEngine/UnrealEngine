@@ -53,6 +53,8 @@ namespace UE::SceneGraph::PackedMesh
 		TOptional<int32> TranslucencySortPriority;
 		TOptional<bool> VisibleInReflections;
 		TOptional<bool> VisibleInRayTracing;
+		TOptional<bool> EvaluateWorldPositionOffset;
+		TOptional<int32> WorldPositionOffsetDisableDistance;
 		TOptional<FLightingChannels> LightingChannels;
 		TOptional<EDetailMode> DetailMode;
 		TOptional<int32> MaxInstanceEndCullDistance;

@@ -96,6 +96,26 @@ static void TestEvaluateWorldPositionOffsetMapping(FAutomationTestBase& Test,
 	Test.TestTrue(DescName + TEXT(": setting EvaluateWorldPositionOffset sets bEvaluateWorldPositionOffset on a reused desc"), Desc.bEvaluateWorldPositionOffset);
 }
 
+template <typename DescType>
+static void TestWorldPositionOffsetDisableDistanceMapping(FAutomationTestBase& Test,
+	const FString& DescName,
+	void (*Initialize)(const FMassStaticMeshFragment&, const FMassVisualizationMeshFragment&, const FTransformFragment&, DescType&))
+{
+	const FMassStaticMeshFragment StaticMeshFragment(UE::MeshComponentTestFixtures::CreateStaticMeshWithSlotNames({"SlotA"}));
+	const FTransformFragment TransformFragment;
+
+	FMassVisualizationMeshFragment MeshFragment;
+	DescType Desc;
+
+	MeshFragment.WorldPositionOffsetDisableDistance = 1500;
+	Initialize(StaticMeshFragment, MeshFragment, TransformFragment, Desc);
+	Test.TestEqual(DescName + TEXT(": setting WorldPositionOffsetDisableDistance reaches proxy desc"), Desc.WorldPositionOffsetDisableDistance, 1500);
+
+	MeshFragment.WorldPositionOffsetDisableDistance = 0;
+	Initialize(StaticMeshFragment, MeshFragment, TransformFragment, Desc);
+	Test.TestEqual(DescName + TEXT(": clearing WorldPositionOffsetDisableDistance clears proxy desc on a reused desc"), Desc.WorldPositionOffsetDisableDistance, 0);
+}
+
 static void TestStaticMeshMaxDrawDistanceMapping(FAutomationTestBase& Test)
 {
 	const FMassStaticMeshFragment StaticMeshFragment(UE::MeshComponentTestFixtures::CreateStaticMeshWithSlotNames({"SlotA"}));
@@ -195,6 +215,18 @@ bool FMeshVisibilityEvaluateWPODescTest::RunTest(const FString& Parameters)
 
 	TestEvaluateWorldPositionOffsetMapping(*this, TEXT("Static mesh desc"), &UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment);
 	TestEvaluateWorldPositionOffsetMapping(*this, TEXT("Instanced static mesh desc"), &UE::MassEngine::Mesh::InitializeInstanceStaticMeshSceneProxyDescFromFragment);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshVisibilityWPODisableDistanceDescTest, MESH_VISIBILITY_TEST_ROOT ".WorldPositionOffsetDisableDistanceReachesProxyDesc", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMeshVisibilityWPODisableDistanceDescTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshVisibilityFlagsTests;
+
+	TestWorldPositionOffsetDisableDistanceMapping(*this, TEXT("Static mesh desc"), &UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment);
+	TestWorldPositionOffsetDisableDistanceMapping(*this, TEXT("Instanced static mesh desc"), &UE::MassEngine::Mesh::InitializeInstanceStaticMeshSceneProxyDescFromFragment);
 
 	return true;
 }
