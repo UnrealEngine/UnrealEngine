@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/NewMenuDelegate.h"
 #include "Framework/SlateDelegates.h"
 #include "Internationalization/Text.h"
+#include "Layout/Visibility.h"
 #include "Math/Color.h"
 #include "Misc/Attribute.h"
 #include "Misc/Optional.h"
@@ -25,8 +26,9 @@ class SWidget;
  * column. The spin box rows of a menu section share the label column, as wide as their widest label, so their spin boxes
  * line up; the layout settings give the least widths. The control column stretches to the menu's width. Each row ends
  * with a reset button, shown while the value differs from its reset value; rows without a reset value keep the space so
- * the reset buttons still line up. Check-box rows highlight on hover and toggle when clicked anywhere. The menu's search
- * finds a row by the label it had when the menu was built.
+ * the reset buttons still line up. Check-box rows highlight on hover and toggle when clicked anywhere. Choice submenu rows
+ * open a submenu of options, and their reset button sits left of the submenu arrow. The menu's search finds a row by the
+ * label it had when the menu was built.
  *
  * Rows pad and style themselves from FCoreStyle's "Menu" styles, so they line up with the menu's own entries only in a
  * menu built with FCoreStyle and the "Menu" style name.
@@ -89,7 +91,7 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 		TAttribute<TOptional<bool>> ResetValue;
 	};
 
-	// Construction parameters for a row of segmented buttons, one per option, one of which is selected.
+	// Construction parameters for a choice of options, one of which is selected.
 	struct FAudioToolkitChoiceMenuEntryParams
 	{
 		FText Label;
@@ -121,6 +123,11 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 
 	// Adds a labelled row of segmented buttons, one per option.
 	UE_API void AddChoiceMenuEntry(const FAudioToolkitChoiceMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {});
+
+	// Adds a labelled row that opens a submenu listing the options with a check on the selected one, as the AudioWidgets analyzers show their Analyzer Settings.
+	// The submenu stays open after a pick when the menu does.
+	// The row is hidden while InVisibility is not Visible, for a choice that only applies in some states.
+	UE_API void AddChoiceSubMenuEntry(const FAudioToolkitChoiceMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {}, const TAttribute<EVisibility>& InVisibility = EVisibility::Visible);
 
 	// Adds an entry that opens InSubMenu, with its label lined up with the rows' labels. The submenu closes after a
 	// selection when the menu does.

@@ -12,6 +12,7 @@
 #include "Input/Events.h"
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
+#include "Layout/Children.h"
 #include "Layout/Geometry.h"
 #include "Layout/WidgetPath.h"
 #include "Math/NumericLimits.h"
@@ -164,27 +165,13 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 			return LabelColumn.ToSharedRef();
 		}
 
-		TSharedRef<SWidget> MakeRowColumns(const FRowContent& InContent, const TSharedRef<FSectionLabelColumn>& InLabelColumn, const FAudioToolkitContextMenuLayoutSettings& InLayout)
+		// Adds the label, control and reset button columns that follow the gutter.
+		void AddColumnsAfterGutter(SHorizontalBox& OutRow, const FRowContent& InContent, const TSharedRef<FSectionLabelColumn>& InLabelColumn, const FAudioToolkitContextMenuLayoutSettings& InLayout, const FMargin& InLabelPadding)
 		{
-			return SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
+			// Label
+			OutRow.AddSlot()
 				.AutoWidth()
-				.Padding(GutterPadding)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SBox)
-					.WidthOverride(GutterWidth)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					[
-						InContent.GutterWidget.IsValid() ? InContent.GutterWidget.ToSharedRef() : SNullWidget::NullWidget
-					]
-				]
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(LabelPadding)
+				.Padding(InLabelPadding)
 				.VAlign(VAlign_Center)
 				[
 					SNew(SBox)
@@ -197,10 +184,10 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 						.TextStyle(FCoreStyle::Get(), MenuLabelStyleName)
 						.Text(InContent.Label)
 					]
-				]
+				];
 
-				// Fills the rest of the row, so every row's reset button sits on the menu's right edge.
-				+ SHorizontalBox::Slot()
+			// Fills the rest of the row, so every row's reset button sits on the menu's right edge.
+			OutRow.AddSlot()
 				.FillWidth(1.0f)
 				.VAlign(VAlign_Center)
 				[
@@ -210,15 +197,40 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 					[
 						InContent.ValueWidget.IsValid() ? InContent.ValueWidget.ToSharedRef() : SNullWidget::NullWidget
 					]
-				]
+				];
 
-				+ SHorizontalBox::Slot()
+			// Reset button
+			OutRow.AddSlot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				.Padding(ResetButtonPadding, 0.0f, 0.0f, 0.0f)
 				[
 					MakeResetButton(InContent.CanReset, InContent.OnReset)
 				];
+		}
+
+		TSharedRef<SWidget> MakeRowColumns(const FRowContent& InContent, const TSharedRef<FSectionLabelColumn>& InLabelColumn, const FAudioToolkitContextMenuLayoutSettings& InLayout)
+		{
+			const TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+
+				// Gutter
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(GutterPadding)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+					.WidthOverride(GutterWidth)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						InContent.GutterWidget.IsValid() ? InContent.GutterWidget.ToSharedRef() : SNullWidget::NullWidget
+					]
+				];
+
+			AddColumnsAfterGutter(*Row, InContent, InLabelColumn, InLayout, LabelPadding);
+
+			return Row;
 		}
 
 		// Adds InRow to the menu, then fills it with InContent's columns.
@@ -368,6 +380,27 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 				{
 					return InIsChecked.Get() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				});
+		}
+
+		// The reset button of a choice row: shown while the selection differs from the reset index, which it selects.
+		void SetChoiceReset(FRowContent& OutContent, const TAttribute<int32>& InSelectedIndex, const TDelegate<void(int32)>& InOnSelected, const TAttribute<TOptional<int32>>& InResetIndex)
+		{
+			OutContent.CanReset = TAttribute<bool>::CreateLambda([InSelectedIndex, InResetIndex]()
+			{
+				const TOptional<int32> Reset = InResetIndex.Get();
+
+				return Reset.IsSet() && InSelectedIndex.Get() != Reset.GetValue();
+			});
+
+			OutContent.OnReset = FSimpleDelegate::CreateLambda([InOnSelected, InResetIndex]()
+			{
+				const TOptional<int32> Reset = InResetIndex.Get();
+
+				if (Reset.IsSet())
+				{
+					InOnSelected.ExecuteIfBound(Reset.GetValue());
+				}
+			});
 		}
 	}
 
@@ -621,8 +654,6 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 		TDelegate<void(int32)> OnSelected = InParams.OnSelected;
 		HoldUnboundValue(SelectedIndex, OnSelected);
 
-		const TAttribute<TOptional<int32>> ResetIndex = InParams.ResetIndex;
-
 		// The editor's segmented buttons, one per option, spread across the control column.
 		const TSharedRef<SSegmentedControl<int32>> OptionButtons = SNew(SSegmentedControl<int32>)
 			.UniformPadding(OptionButtonPadding)
@@ -645,25 +676,114 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 		FRowContent Content;
 		Content.Label = InParams.Label;
 		Content.ValueWidget = OptionButtons;
+		SetChoiceReset(Content, SelectedIndex, OnSelected, InParams.ResetIndex);
 
-		Content.CanReset = TAttribute<bool>::CreateLambda([SelectedIndex, ResetIndex]()
+		AddValueRow(Content, InParams.ToolTip, InLayout, OutMenuBuilder);
+	}
+
+	void AddChoiceSubMenuEntry(const FAudioToolkitChoiceMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout, const TAttribute<EVisibility>& InVisibility)
+	{
+		using namespace AudioToolkitMenuEntryHelpersPrivate;
+
+		TAttribute<int32> SelectedIndex = InParams.SelectedIndex;
+		TDelegate<void(int32)> OnSelected = InParams.OnSelected;
+		HoldUnboundValue(SelectedIndex, OnSelected);
+
+		const TArray<FText> Options = InParams.Options;
+
+		// One entry per option, checked while it is selected, as the AudioWidgets analyzers' submenus list them.
+		const FNewMenuDelegate BuildOptions = FNewMenuDelegate::CreateLambda([Options, SelectedIndex, OnSelected](FMenuBuilder& OutSubMenuBuilder)
 		{
-			const TOptional<int32> Reset = ResetIndex.Get();
-
-			return Reset.IsSet() && SelectedIndex.Get() != Reset.GetValue();
-		});
-
-		Content.OnReset = FSimpleDelegate::CreateLambda([OnSelected, ResetIndex]()
-		{
-			const TOptional<int32> Reset = ResetIndex.Get();
-
-			if (Reset.IsSet())
+			for (int32 Index = 0; Index < Options.Num(); ++Index)
 			{
-				OnSelected.ExecuteIfBound(Reset.GetValue());
+				const FUIAction SelectAction(
+					FExecuteAction::CreateLambda([OnSelected, Index]() { OnSelected.ExecuteIfBound(Index); }),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([SelectedIndex, Index]() { return SelectedIndex.Get() == Index; }));
+
+				OutSubMenuBuilder.AddMenuEntry(Options[Index], FText::GetEmpty(), FSlateIcon(), SelectAction, NAME_None, EUserInterfaceActionType::ToggleButton);
 			}
 		});
 
-		AddValueRow(Content, InParams.ToolTip, InLayout, OutMenuBuilder);
+		// The label alone, as the AudioWidgets analyzers show these rows; the options are in the submenu.
+		FRowContent Content;
+		Content.Label = InParams.Label;
+		SetChoiceReset(Content, SelectedIndex, OnSelected, InParams.ResetIndex);
+
+		// The menu's search finds the row by the first text block in its entry widget, which is the label.
+		FMenuEntryParams EntryParams;
+		EntryParams.LabelOverride = InParams.Label;
+		EntryParams.ToolTipOverride = InParams.ToolTip;
+		EntryParams.EntryBuilder = BuildOptions;
+		EntryParams.bIsSubMenu = true;
+		EntryParams.Visibility = InVisibility;
+		EntryParams.bShouldCloseWindowAfterMenuSelection = OutMenuBuilder.GetMultiBox()->ShouldCloseWindowAfterMenuSelection();
+
+		if (!bAlignContextMenuRows)
+		{
+			// The menu's default layout: its own submenu entry, with the label and the reset button as the entry's content.
+			EntryParams.EntryWidget = SNew(SHorizontalBox)
+
+				// Label
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.TextStyle(FCoreStyle::Get(), MenuLabelStyleName)
+					.Text(InParams.Label)
+				]
+
+				// Reset button
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(ResetButtonPadding, 0.0f, 0.0f, 0.0f)
+				[
+					MakeResetButton(Content.CanReset, Content.OnReset)
+				];
+
+			OutMenuBuilder.AddMenuEntry(EntryParams);
+
+			return;
+		}
+
+		// The menu puts its check box column, padded like the gutter and the label's left side, before the entry widget and the submenu arrow after it.
+		// The gutter fill makes up the rest of the gutter width, so the label lines up with the other rows' labels.
+		TSharedPtr<SBox> GutterFill;
+
+		const TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+
+			// Gutter fill
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SAssignNew(GutterFill, SBox)
+			];
+
+		const TSharedRef<FSectionLabelColumn> LabelColumn = MakeShared<FSectionLabelColumn>(FSectionLabelColumn{ .Width = InLayout.LabelWidth });
+		const FMargin LabelPaddingAfterMenuColumn(0.0f, LabelPadding.Top, LabelPadding.Right, LabelPadding.Bottom);
+
+		AddColumnsAfterGutter(*Row, Content, LabelColumn, InLayout, LabelPaddingAfterMenuColumn);
+
+		// The check box column is the first widget beside the entry widget, as wide as the widest check box the menu shows.
+		GutterFill->SetWidthOverride(TAttribute<FOptionalSize>::CreateLambda([WeakRow = TWeakPtr<SWidget>(Row)]() -> FOptionalSize
+		{
+			const TSharedPtr<SWidget> PinnedRow = WeakRow.Pin();
+			const TSharedPtr<SWidget> RowParent = PinnedRow.IsValid() ? PinnedRow->GetParentWidget() : nullptr;
+			FChildren* const Columns = RowParent.IsValid() ? RowParent->GetChildren() : nullptr;
+
+			if (Columns == nullptr || Columns->Num() < 2 || Columns->GetChildAt(0) == PinnedRow.ToSharedRef())
+			{
+				return GutterWidth;
+			}
+
+			return FMath::Max(0.0f, GutterWidth - Columns->GetChildAt(0)->GetDesiredSize().X);
+		}));
+
+		EntryParams.EntryWidget = Row;
+
+		OutMenuBuilder.AddMenuEntry(EntryParams);
 	}
 
 	void AddSubMenuEntry(const FText& InLabel, const FNewMenuDelegate& InSubMenu, FMenuBuilder& OutMenuBuilder)
