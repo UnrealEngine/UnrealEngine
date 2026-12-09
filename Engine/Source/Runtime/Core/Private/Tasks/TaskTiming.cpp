@@ -10,6 +10,7 @@
 #include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/CriticalSection.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/ThreadSingleton.h"
 #include "HAL/UnrealMemory.h"
@@ -92,6 +93,8 @@ namespace UE::Tasks::Timing
 				}
 			}
 
+			// Otherwise charged to whichever subsystem's scope happens to start or wait on a task.
+			LLM_SCOPE_BYNAME(TEXT("Trace/TaskTiming"));
 			FStreamBlock* Block = (FStreamBlock*)FMemory::Malloc(sizeof(FStreamBlock), alignof(FStreamBlock));
 			Block->Next = nullptr;
 			Block->NextRetired = nullptr;
@@ -336,6 +339,7 @@ namespace UE::Tasks::Timing
 		// Shared with FVirtualThread, which needs a genuine slot: two states on one slot would merge their node index spaces.
 		static void InitTls(FStreamTls& Tls)
 		{
+			LLM_SCOPE_BYNAME(TEXT("Trace/TaskTiming"));
 			Tls.TaskStack.Reserve(32);
 			Tls.WaitFloors.Reserve(8);
 
@@ -360,6 +364,7 @@ namespace UE::Tasks::Timing
 
 		FStreamTls& FTls::CreateSlow()
 		{
+			LLM_SCOPE_BYNAME(TEXT("Trace/TaskTiming"));
 			FStreamTlsOwner* Owner = new FStreamTlsOwner;
 			Owner->Register();
 
