@@ -37,7 +37,7 @@ struct TWidgetTypeTraits<SVersePathBuilderWidget>
  *
  * An empty string is treated as the no-selection state and produces no warning
  * empty-list policy is the caller's responsibility (see SVerseScopeGrantsList).
- * OnPathChanged fires only when a valid or empty path is committed; committing a path with a warning keeps the current row.
+ * OnPathChanged fires only when a valid or empty path is committed; committing a path with a warning keeps the current row and shows its path.
  *
  * The widget caches its Storage pointer at construction time and assumes Storage
  * outlives the widget.

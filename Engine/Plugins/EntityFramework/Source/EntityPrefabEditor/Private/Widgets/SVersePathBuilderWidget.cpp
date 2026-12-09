@@ -106,6 +106,13 @@ void SVersePathBuilderWidget::Validate(const FString& Text, bool bFireDelegateOn
 			OnPathChanged.ExecuteIfBound(CurrentLeafRow);
 		}
 	}
+	else if (bFireDelegateOnChange && CurrentLeafRow != InvalidRowHandle)
+	{
+		// Show the path still in use, not the refused one.
+		const FString CurrentPath = GetVersePathStringForRow(*Storage, CurrentLeafRow).GetValueOr(FString());
+		TextBox->SetText(FText::FromString(CurrentPath));
+		Validate(CurrentPath, /*bFireDelegateOnChange=*/false);
+	}
 }
 
 void SVersePathBuilderWidget::OnTextChanged(const FText& Text)
