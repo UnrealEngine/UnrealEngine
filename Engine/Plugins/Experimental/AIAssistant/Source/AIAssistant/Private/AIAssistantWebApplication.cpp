@@ -98,29 +98,6 @@ namespace UE::AIAssistant
 		}
 
 		/**
-		 * The result to report for a settled tool call, with what its staging scope rolled
-		 * back after the failure appended to the error.
-		 *
-		 * @param ToolResult The tool's own result.
-		 * @param RollbackNote What the scope's Abort() returned; empty when the scope was
-		 *        not aborted or recorded no changes for the call.
-		 * @return ToolResult, its error extended by RollbackNote when there is one.
-		 */
-		TValueOrError<FString, FString> AddRollbackNote(
-			const TValueOrError<FString, FString>& ToolResult, const FString& RollbackNote)
-		{
-			if (ToolResult.HasValue())
-			{
-				return MakeValue(ToolResult.GetValue());
-			}
-			if (RollbackNote.IsEmpty())
-			{
-				return MakeError(ToolResult.GetError());
-			}
-			return MakeError(ToolResult.GetError() + TEXT("\n\n") + RollbackNote);
-		}
-
-		/**
 		 * Parse the dev options JSON, warning once when a non-empty string is not valid JSON.
 		 *
 		 * @param DevOptionsRawJson The raw dev options string; may be empty.
@@ -1336,7 +1313,6 @@ namespace UE::AIAssistant
 			|| bAgentStopped
 			|| (SchedulerState.IsSet() && *SchedulerState == EToolCallState::Canceling);
 
-		FString RollbackNote;
 		if (Scope)
 		{
 			// A cancelled call keeps what it already changed. Stopping the agent asks it to
@@ -1348,7 +1324,7 @@ namespace UE::AIAssistant
 				!ToolResult.HasError() || bWasStopped || DispatchedCall.bReachedTimeLimit;
 			if (!bKeepChanges)
 			{
-				RollbackNote = Scope->Abort();
+				Scope->Abort();
 			}
 			else
 			{
@@ -1362,17 +1338,12 @@ namespace UE::AIAssistant
 
 		ProcessedToolCallIds.Add(ToolCallId);
 
-		// Reported in place of ToolResult from here on, so every answer the agent gets about
-		// this call says which of its changes are no longer in effect.
-		const TValueOrError<FString, FString> ReportedResult =
-			AddRollbackNote(ToolResult, RollbackNote);
-
 		// The toolset keeps results available after a page reconnect replaces this application.
 		const bool bResultCanBeFetched = CanFetchToolCallResults();
 		if ((bWasBackgrounded || bWasStopped) && bResultCanBeFetched)
 		{
 			ToolCallToolset->RecordOutcome(
-				ConversationId, ToolCallId, ToolName, ReportedResult);
+				ConversationId, ToolCallId, ToolName, ToolResult);
 		}
 
 		if (bWasBackgrounded)
@@ -1391,8 +1362,8 @@ namespace UE::AIAssistant
 				// behind it, which the scheduler only does for a call that settled with an error.
 				ToolCallScheduler.NotifyToolSettled(
 					FName(*ToolCallId),
-					ReportedResult.HasError()
-						? TValueOrError<FString, FString>(MakeError(ReportedResult.GetError()))
+					ToolResult.HasError()
+						? TValueOrError<FString, FString>(MakeError(ToolResult.GetError()))
 						: TValueOrError<FString, FString>(MakeValue(FString())));
 			}
 		}
@@ -1415,7 +1386,7 @@ namespace UE::AIAssistant
 		if (!bWasBackgrounded)
 		{
 			PostToolResponse(
-				CreateToolResponseMessage(ToolName, ToolCallId, ConversationId, ReportedResult));
+				CreateToolResponseMessage(ToolName, ToolCallId, ConversationId, ToolResult));
 			return;
 		}
 
@@ -1427,7 +1398,7 @@ namespace UE::AIAssistant
 		// stream and open tool calls finish. After a stop or failed turn, queued outcomes
 		// wait for the next prompt. Otherwise an idle conversation can start a turn at once.
 		FAddMessageToConversationOptions Outcome = CreateBackgroundedToolOutcomeMessage(
-			ToolName, ToolCallId, ConversationId, ReportedResult, CanFetchToolCallResults());
+			ToolName, ToolCallId, ConversationId, ToolResult, CanFetchToolCallResults());
 		if (!ToolCallToolset)
 		{
 			SendBackgroundedOutcomes(ConversationId, MoveTemp(Outcome.Message.MessageContent));

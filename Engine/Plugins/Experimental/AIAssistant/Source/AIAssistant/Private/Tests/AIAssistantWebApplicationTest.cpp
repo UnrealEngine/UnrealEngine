@@ -2949,12 +2949,10 @@ namespace UE::AIAssistant
 		FFakeToolCallScope(
 			int32& InCompleteCount,
 			int32& InAbortCount,
-			const FString& InAbortNote,
 			const TWeakObjectPtr<UTransactor>& InCaptureBuffer,
 			int32& InCaptureBufferQueryCount)
 			: CompleteCount(InCompleteCount)
 			, AbortCount(InAbortCount)
-			, AbortNote(InAbortNote)
 			, CaptureBuffer(InCaptureBuffer)
 			, CaptureBufferQueryCount(InCaptureBufferQueryCount)
 		{
@@ -2965,10 +2963,9 @@ namespace UE::AIAssistant
 			++CompleteCount;
 		}
 
-		virtual FString Abort() override
+		virtual void Abort() override
 		{
 			++AbortCount;
-			return AbortNote;
 		}
 
 		virtual TWeakObjectPtr<UTransactor> GetCaptureBuffer() const override
@@ -2980,7 +2977,6 @@ namespace UE::AIAssistant
 	private:
 		int32& CompleteCount;
 		int32& AbortCount;
-		const FString& AbortNote;
 		TWeakObjectPtr<UTransactor> CaptureBuffer;
 		int32& CaptureBufferQueryCount;
 	};
@@ -3008,8 +3004,7 @@ namespace UE::AIAssistant
 			}
 			return MakeValue(TUniquePtr<IToolCallScope>(
 				MakeUnique<FFakeToolCallScope>(
-					CompleteCount, AbortCount, AbortNote, CaptureBuffer,
-					CaptureBufferQueryCount)));
+					CompleteCount, AbortCount, CaptureBuffer, CaptureBufferQueryCount)));
 		}
 
 		virtual void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options) override
@@ -3035,8 +3030,6 @@ namespace UE::AIAssistant
 		int32 BeginCount = 0;
 		int32 CompleteCount = 0;
 		int32 AbortCount = 0;
-		// What this backend's scopes tell the agent when aborted.
-		FString AbortNote;
 		// What this backend's scopes report as the buffer their call is captured into,
 		// and how many times they were asked for it.
 		TWeakObjectPtr<UTransactor> CaptureBuffer;
@@ -3653,30 +3646,6 @@ namespace UE::AIAssistant
 
 			(void)TestEqual(TEXT("AbortCount"), Backend->AbortCount, 1);
 			(void)TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 0);
-		});
-
-		It(TEXT("tells the agent what the scope rolled back after the tool fails"), [this]
-		{
-			Backend->AbortNote = TEXT("The editor rolled back 1 of 1 change(s).");
-			WebApplication->ProcessToolCallContent(
-				MakeToolCallContent(
-					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
-				TEXT("conv-1"));
-
-			ToolCallPromise->SetValue(MakeError(TEXT("Sandwich caught fire, somehow")));
-
-			const FAddMessageToConversationOptions ExpectedResponse = CreateToolResponseMessage(
-				TEXT("Sandwich.SpreadPeanutButter"), MakeToolCallId(1, 1), TEXT("conv-1"),
-				MakeError(FString(TEXT(
-					"Sandwich caught fire, somehow\n\nThe editor rolled back 1 of 1 change(s)."))));
-			if (TestEqual(
-				TEXT("OneResponse"), WebApplication->AddUserMessageToConversationCalls.Num(), 1))
-			{
-				TestEqual(
-					TEXT("ResponseCarriesTheNote"),
-					WebApplication->AddUserMessageToConversationCalls[0].ToJson(true),
-					ExpectedResponse.ToJson(true));
-			}
 		});
 
 		It(TEXT("stops tracking a dispatched call as running when its staging scope fails"),
@@ -4588,64 +4557,6 @@ namespace UE::AIAssistant
 			TestEqual(TEXT("IncludesTheError"),
 				Arguments->GetStringField(TEXT("error")), Error);
 			TestTrue(TEXT("MarksTheErrorRetained"), Arguments->GetBoolField(TEXT("retained")));
-		});
-
-		It(TEXT("tells the agent what the scope rolled back after a backgrounded tool fails"),
-			[this]
-		{
-			BuildApplication(
-				TEXT(R"({"EnableToolCallBackgrounding": true})"), {TEXT("SpreadJelly")});
-			Backend->AbortNote = TEXT("The editor rolled back 1 of 1 change(s).");
-			const FString ExpectedError = TEXT(
-				"Sandwich caught fire, somehow\n\nThe editor rolled back 1 of 1 change(s).");
-			// Jelly is the call that reads Peanut Butter's kept result back, so it has to be
-			// running in the conversation when it asks.
-			ProcessSiblingToolCalls(2);
-			FTSTicker::GetCoreTicker().Tick(10.0f);
-			WebApplication->AddUserMessageToConversationCalls.Reset();
-
-			ToolCallPromise->SetValue(MakeError(TEXT("Sandwich caught fire, somehow")));
-
-			if (TestEqual(TEXT("OneOutcomeMessage"),
-				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
-			{
-				const TSharedPtr<FJsonObject> Arguments = ParseToolOutcomeArguments(
-					WebApplication->AddUserMessageToConversationCalls[0]
-						.Message.MessageContent[0]);
-				if (TestTrue(TEXT("IsAToolOutcomeEvent"), Arguments.IsValid()))
-				{
-					TestEqual(TEXT("OutcomeCarriesTheNote"),
-						Arguments->GetStringField(TEXT("error")), ExpectedError);
-				}
-			}
-
-			const TSharedPtr<FToolCallToolset> ToolCallToolset =
-				FAIAssistantWebApplicationAccessor::GetToolCallToolset(*WebApplication);
-			if (!TestTrue(TEXT("ToolsetRegistered"), ToolCallToolset.IsValid()))
-			{
-				return;
-			}
-			UE::ToolsetRegistry::FToolCallContext Context;
-			Context.ToolCallId = MakeToolCallId(1, 2);
-			TFuture<TValueOrError<FString, FString>> Future = ToolCallToolset->ExecuteTool(
-				TEXT("GetResult"),
-				FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
-				MoveTemp(Context));
-			if (!TestTrue(TEXT("AnsweredInline"), Future.IsReady())
-				|| !TestFalse(TEXT("GetResultSucceeded"), Future.Get().HasError()))
-			{
-				return;
-			}
-			TSharedPtr<FJsonObject> Answer;
-			const TSharedRef<TJsonReader<>> Reader =
-				TJsonReaderFactory<>::Create(Future.Get().GetValue());
-			if (!TestTrue(TEXT("AnswerIsJson"),
-				FJsonSerializer::Deserialize(Reader, Answer) && Answer.IsValid()))
-			{
-				return;
-			}
-			TestEqual(TEXT("RecordedResultCarriesTheNote"),
-				Answer->GetStringField(TEXT("result")), ExpectedError);
 		});
 
 		It(TEXT("completes staging when a backgrounded tool actually finishes"), [this]

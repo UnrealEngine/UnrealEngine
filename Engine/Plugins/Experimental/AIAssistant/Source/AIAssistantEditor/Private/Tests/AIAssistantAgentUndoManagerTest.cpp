@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Components/SceneComponent.h"
 #include "Containers/Array.h"
 #include "Editor.h"
@@ -23,7 +22,6 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
-#include "Misc/ScopeExit.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/TestAssetSandbox.h"
 #include "UObject/Package.h"
@@ -132,21 +130,6 @@ namespace UE::AIAssistant
 			{
 				CaptureBuffer->Reset(FText::FromString(TEXT("AgentUndoManagerSpec")));
 			}
-		}
-
-		// Replace Object as the Blueprint reinstancer does: the old instance is renamed out of
-		// the way, and the old-to-new map is broadcast while it is still alive.
-		void ReinstanceObject(UObject& Replacement)
-		{
-			Object->Rename(
-				*MakeUniqueObjectName(
-					GetTransientPackage(), Object->GetClass(), TEXT("TRASH_AgentUndoSpec"))
-					.ToString(),
-				nullptr,
-				REN_DontCreateRedirectors | REN_NonTransactional);
-			TMap<UObject*, UObject*> OldToNew;
-			OldToNew.Add(Object.Get(), &Replacement);
-			FAgentUndoManagerTestAccessor::ObjectsReinstanced(*Manager, OldToNew);
 		}
 
 		// Record one transaction in the editor's own buffer, outside any call, as a
@@ -425,67 +408,6 @@ namespace UE::AIAssistant
 			return Placed;
 		}
 
-		// A package of its own for each spec, so one that leaves its asset behind
-		// cannot fail the next for a different reason. Rolling back its asset
-		// leaves the asset registry listing the package as empty; the holder
-		// removes that entry, so a spec leaves no registry state behind.
-		class FScopedAssetPackage
-		{
-		public:
-			FScopedAssetPackage()
-				: Package(CreatePackage(*FString::Printf(
-					TEXT("/Temp/AgentUndoManagerSpecCreatedAsset_%s"),
-					*FGuid::NewGuid().ToString())))
-			{
-			}
-
-			~FScopedAssetPackage()
-			{
-				if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
-				{
-					AssetRegistry->RemoveEmptyPackage(Package->GetFName());
-				}
-			}
-
-			UPackage& operator*() const
-			{
-				return *Package;
-			}
-
-			UPackage* operator->() const
-			{
-				return Package.Get();
-			}
-
-		private:
-			TStrongObjectPtr<UPackage> Package;
-		};
-
-		static constexpr const TCHAR* CreatedAssetName = TEXT("CreatedAsset");
-
-		// Create an asset in Package with the flags an asset factory gives one.
-		// Call inside a span so the call's tracker records the creation.
-		static UAIAssistantAgentUndoTestObject* NewCreatedAsset(UPackage& Package)
-		{
-			return NewObject<UAIAssistantAgentUndoTestObject>(
-				&Package, CreatedAssetName, RF_Public | RF_Standalone | RF_Transactional);
-		}
-
-		// Expect a rolled-back asset to be gone in every way a later tool call
-		// looks: destroyed, no longer under its name in its package (where a
-		// lookup or a new asset of that name would find it), and no longer
-		// flagged as an asset.
-		void TestCreatedAssetReleased(UPackage& Package, UObject& Created)
-		{
-			TestFalse(TEXT("CreatedDestroyed"), IsValid(&Created));
-			TestNull(
-				TEXT("NameFree"), FindObject<UObject>(&Package, CreatedAssetName));
-			TestFalse(TEXT("OutOfItsPackage"), Created.IsIn(&Package));
-			TestFalse(
-				TEXT("NoLongerFlaggedAsAsset"),
-				Created.HasAnyFlags(RF_Public | RF_Standalone));
-		}
-
 	// The editor's own transaction buffer, so a spec can tell whether a capture
 	// window's redirect is installed and whether it was put back.
 	UTransactor* OriginalTransBuffer = nullptr;
@@ -525,8 +447,7 @@ namespace UE::AIAssistant
 					MutateState();
 				});
 
-				TArray<FAgentRecordRestoreReport> Reports =
-					Manager->AbortToolCall(TEXT("conv-1-call")).Reports;
+				TArray<FAgentRecordRestoreReport> Reports = Manager->AbortToolCall(TEXT("conv-1-call"));
 
 				(void)TestEqual(TEXT("ReportCount"), Reports.Num(), 1);
 				ExpectInitialState();
@@ -582,165 +503,6 @@ namespace UE::AIAssistant
 				(void)Manager->AbortToolCall(TEXT("conv-1-call"));
 
 				ExpectMutatedState();
-			});
-
-			It(TEXT("reports what the call recorded before the editor reset its buffer as kept"),
-				[this]
-			{
-				AddExpectedError(
-					TEXT("cancelled the transaction this span opened"),
-					EAutomationExpectedErrorFlags::Contains,
-					1);
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				EditInSpan(TEXT("conv-1-call"), [this]
-				{
-					Object->Modify();
-					MutateState();
-					ResetCaptureBuffer(TEXT("conv-1-call"));
-				});
-
-				const TArray<FAgentRecordRestoreReport> Reports =
-					Manager->AbortToolCall(TEXT("conv-1-call")).Reports;
-
-				if (!TestEqual(TEXT("ReportCount"), Reports.Num(), 1) || Reports.Num() != 1)
-				{
-					return;
-				}
-				TestEqual(
-					TEXT("Outcome"),
-					Reports[0].Outcome,
-					EAgentRecordRestoreOutcome::SkippedKeptByEditorReset);
-				TestEqual(TEXT("ObjectPath"), Reports[0].ObjectPath, Object->GetPathName());
-			});
-
-			It(TEXT("reports a mid-span editor reset even when the call recorded nothing"),
-				[this]
-			{
-				// The reset cancels the span's transaction, so the edit after it
-				// never reaches the call's records.
-				AddExpectedError(
-					TEXT("cancelled the transaction this span opened"),
-					EAutomationExpectedErrorFlags::Contains,
-					1);
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				EditInSpan(TEXT("conv-1-call"), [this]
-				{
-					ResetCaptureBuffer(TEXT("conv-1-call"));
-					Object->Modify();
-					MutateState();
-				});
-
-				const FAgentToolCallRollback Rollback = Manager->AbortToolCall(TEXT("conv-1-call"));
-
-				TestTrue(TEXT("ResetReported"), Rollback.bEditorResetDuringCall);
-				TestTrue(TEXT("NothingRecorded"), Rollback.Reports.IsEmpty());
-				ExpectMutatedState();
-			});
-
-			It(TEXT("names what the editor reset kept by the path it has when the call is aborted"),
-				[this]
-			{
-				AddExpectedError(
-					TEXT("cancelled the transaction this span opened"),
-					EAutomationExpectedErrorFlags::Contains,
-					1);
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				EditInSpan(TEXT("conv-1-call"), [this]
-				{
-					Object->Modify();
-					MutateState();
-					ResetCaptureBuffer(TEXT("conv-1-call"));
-				});
-				Object->Rename(
-					TEXT("RenamedAfterTheReset"),
-					nullptr,
-					REN_DontCreateRedirectors | REN_NonTransactional);
-
-				const FAgentToolCallRollback Rollback = Manager->AbortToolCall(TEXT("conv-1-call"));
-
-				if (!TestEqual(TEXT("ReportCount"), Rollback.Reports.Num(), 1)
-					|| Rollback.Reports.Num() != 1)
-				{
-					return;
-				}
-				TestEqual(
-					TEXT("ObjectPath"),
-					Rollback.Reports[0].ObjectPath,
-					Object->GetPathName());
-			});
-
-			It(TEXT("reports what a call recorded before the editor discarded its capture"), [this]
-			{
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				EditInSpan(TEXT("conv-1-call"), [this]
-				{
-					Object->Modify();
-					MutateState();
-				});
-				Manager->DropAll(TEXT("the map is changing"));
-
-				const FAgentToolCallRollback Rollback = Manager->AbortToolCall(TEXT("conv-1-call"));
-
-				TestEqual(
-					TEXT("Reason"),
-					Rollback.CaptureDiscardedReason,
-					TEXT("the map is changing"));
-				if (!TestEqual(TEXT("ReportCount"), Rollback.Reports.Num(), 1)
-					|| Rollback.Reports.Num() != 1)
-				{
-					return;
-				}
-				TestEqual(
-					TEXT("Outcome"),
-					Rollback.Reports[0].Outcome,
-					EAgentRecordRestoreOutcome::SkippedCaptureDiscarded);
-				TestEqual(
-					TEXT("ObjectPath"),
-					Rollback.Reports[0].ObjectPath,
-					Object->GetPathName());
-				ExpectMutatedState();
-			});
-
-			It(TEXT("forgets a discarded capture once its call is discarded"), [this]
-			{
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				EditInSpan(TEXT("conv-1-call"), [this]
-				{
-					Object->Modify();
-					MutateState();
-				});
-				Manager->DropAll(TEXT("the map is changing"));
-				Manager->DiscardToolCall(TEXT("conv-1-call"));
-
-				const FAgentToolCallRollback Rollback = Manager->AbortToolCall(TEXT("conv-1-call"));
-
-				TestTrue(TEXT("NoReports"), Rollback.Reports.IsEmpty());
-				TestTrue(TEXT("NoReason"), Rollback.CaptureDiscardedReason.IsEmpty());
 			});
 
 			It(TEXT("rolls back what the call records after the editor reset its buffer when aborted"), [this]
@@ -952,113 +714,6 @@ namespace UE::AIAssistant
 				(void)TestFalse(TEXT("CreatedDestroyed"), IsValid(Created));
 			});
 
-			It(TEXT("frees the name of an asset created in the window when aborted"), [this]
-			{
-				const FScopedAssetPackage AssetPackage;
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				UAIAssistantAgentUndoTestObject* Created = nullptr;
-				EditInSpan(TEXT("conv-1-call"), [&Created, &AssetPackage]
-				{
-					Created = NewCreatedAsset(*AssetPackage);
-				});
-				if (!TestTrue(TEXT("CreatedIsAsset"), Created && Created->IsAsset()))
-				{
-					return;
-				}
-				// As an asset tool leaves the package it made to hold a new asset.
-				AssetPackage->SetPackageFlags(PKG_NewlyCreated);
-				AssetPackage->SetDirtyFlag(true);
-
-				Manager->AbortToolCall(TEXT("conv-1-call"));
-
-				TestCreatedAssetReleased(*AssetPackage, *Created);
-				TestFalse(TEXT("EmptiedPackageNotDirty"), AssetPackage->IsDirty());
-			});
-
-			It(TEXT("leaves a package created in the window usable by a retry when aborted"),
-				[this]
-			{
-				// An asset tool asked to create the asset again creates its package by
-				// the same name, and so builds the new asset in whatever package
-				// still holds that name.
-				const FString PackageName = FString::Printf(
-					TEXT("/Temp/AgentUndoManagerSpecCreatedPackage_%s"),
-					*FGuid::NewGuid().ToString());
-				ON_SCOPE_EXIT
-				{
-					if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
-					{
-						AssetRegistry->RemoveEmptyPackage(FName(*PackageName));
-					}
-				};
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				UPackage* CreatedPackage = nullptr;
-				UAIAssistantAgentUndoTestObject* Created = nullptr;
-				EditInSpan(TEXT("conv-1-call"), [&PackageName, &CreatedPackage, &Created]
-				{
-					CreatedPackage = CreatePackage(*PackageName);
-					// As dirtying it inside a transaction does, which is what makes the
-					// call record a package it created.
-					CreatedPackage->SetFlags(RF_Transactional);
-					CreatedPackage->SetPackageFlags(PKG_NewlyCreated);
-					Created = NewCreatedAsset(*CreatedPackage);
-				});
-				if (!TestTrue(TEXT("CreatedIsAsset"), Created && Created->IsAsset()))
-				{
-					return;
-				}
-				CreatedPackage->SetDirtyFlag(true);
-
-				const FAgentToolCallRollback Rollback = Manager->AbortToolCall(TEXT("conv-1-call"));
-
-				TestTrue(TEXT("PackageCreationRolledBack"), Rollback.Reports.ContainsByPredicate(
-					[&PackageName](const FAgentRecordRestoreReport& Report)
-					{
-						return Report.ObjectPath == PackageName
-							&& Report.Outcome == EAgentRecordRestoreOutcome::DestroyedCreated
-							&& Report.bNameReleased;
-					}));
-				TestCreatedAssetReleased(*CreatedPackage, *Created);
-				TestTrue(TEXT("PackageUsable"), IsValid(CreatedPackage));
-				TestFalse(TEXT("EmptiedPackageNotDirty"), CreatedPackage->IsDirty());
-				TestEqual(
-					TEXT("RetryGetsThePackage"), CreatePackage(*PackageName), CreatedPackage);
-			});
-
-			It(TEXT("frees the name of a subobject created in the window when aborted"), [this]
-			{
-				// A widget added to an existing widget tree is one of these: a retry
-				// that adds it again by name must not find the destroyed one there.
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				UAIAssistantAgentUndoTestObject* Created = nullptr;
-				EditInSpan(TEXT("conv-1-call"), [this, &Created]
-				{
-					Created = NewObject<UAIAssistantAgentUndoTestObject>(
-						Object.Get(), TEXT("CreatedChild"), RF_Transactional);
-				});
-
-				Manager->AbortToolCall(TEXT("conv-1-call"));
-
-				TestFalse(TEXT("CreatedDestroyed"), IsValid(Created));
-				TestNull(
-					TEXT("NameFree"), FindObject<UObject>(Object.Get(), TEXT("CreatedChild")));
-			});
-
 			It(TEXT("keeps an object created between its own spans when aborted"), [this]
 			{
 				// Only work done with the call's buffer installed is the call's.
@@ -1130,7 +785,7 @@ namespace UE::AIAssistant
 				Manager->FinalizeToolCall(TEXT("second-call"));
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("first-call")).Reports,
+					Manager->AbortToolCall(TEXT("first-call")),
 					EAgentRecordRestoreOutcome::SkippedSuperseded);
 				TestEqual(TEXT("CommittedEditKept"), Object->IntValue, 20);
 			});
@@ -1153,7 +808,7 @@ namespace UE::AIAssistant
 				Manager->FinalizeToolCall(TEXT("first-call"));
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("second-call")).Reports,
+					Manager->AbortToolCall(TEXT("second-call")),
 					EAgentRecordRestoreOutcome::Restored);
 				TestEqual(TEXT("CommittedEditKept"), Object->IntValue, 10);
 			});
@@ -1179,7 +834,7 @@ namespace UE::AIAssistant
 				Manager->FinalizeToolCall(TEXT("other-call"));
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("aborted-call")).Reports,
+					Manager->AbortToolCall(TEXT("aborted-call")),
 					EAgentRecordRestoreOutcome::SkippedSuperseded);
 				TestEqual(TEXT("OtherCallsSecondEditKept"), Object->IntValue, 30);
 			});
@@ -1198,7 +853,7 @@ namespace UE::AIAssistant
 				}
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("first-call")).Reports,
+					Manager->AbortToolCall(TEXT("first-call")),
 					EAgentRecordRestoreOutcome::SkippedSuperseded);
 				TestEqual(TEXT("InFlightEditKept"), Object->IntValue, 20);
 				Manager->DiscardToolCall(TEXT("second-call"));
@@ -1224,7 +879,7 @@ namespace UE::AIAssistant
 				Manager->FinalizeToolCall(TEXT("second-call"));
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("first-call")).Reports,
+					Manager->AbortToolCall(TEXT("first-call")),
 					EAgentRecordRestoreOutcome::SkippedSuperseded);
 				TestTrue(TEXT("CreatedKept"), IsValid(Created));
 			});
@@ -1254,7 +909,7 @@ namespace UE::AIAssistant
 				});
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("first-call")).Reports,
+					Manager->AbortToolCall(TEXT("first-call")),
 					EAgentRecordRestoreOutcome::SkippedSuperseded);
 				TestTrue(TEXT("CreatedKept"), IsValid(Created));
 			});
@@ -1286,7 +941,7 @@ namespace UE::AIAssistant
 				});
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("first-call")).Reports,
+					Manager->AbortToolCall(TEXT("first-call")),
 					EAgentRecordRestoreOutcome::SkippedSuperseded);
 				TestTrue(TEXT("CreatedOuterAlive"), IsValid(CreatedOuter));
 				TestTrue(TEXT("CapturingCallsInnerAlive"), IsValid(CapturingCallsInner));
@@ -1627,33 +1282,6 @@ namespace UE::AIAssistant
 
 		Describe(TEXT("UndoAllEntries"), [this]
 		{
-			It(TEXT("frees the name of an asset a committed entry created"), [this]
-			{
-				// Rejecting the conversation runs this; an agent that rebuilds the
-				// rejected work has to be able to create the asset again by name.
-				const FScopedAssetPackage AssetPackage;
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				UAIAssistantAgentUndoTestObject* Created = nullptr;
-				EditInSpan(TEXT("conv-1-call"), [&Created, &AssetPackage]
-				{
-					Created = NewCreatedAsset(*AssetPackage);
-				});
-				Manager->FinalizeToolCall(TEXT("conv-1-call"));
-				if (!TestTrue(TEXT("CreatedKeptByCommit"), IsValid(Created)))
-				{
-					return;
-				}
-
-				Manager->UndoAllEntries(TEXT("conv-1"));
-
-				TestCreatedAssetReleased(*AssetPackage, *Created);
-			});
-
 			It(TEXT("skips a record a later conversation's entry still holds"), [this]
 			{
 				// The production reject path. Restoring conv-1 here would put back
@@ -2004,37 +1632,6 @@ namespace UE::AIAssistant
 				TestEqual(TEXT("EditKept"), Sublevel.ObjectInLevel->IntValue, 7);
 			});
 
-			It(TEXT("reports what a call recorded before a sublevel cleanse discarded its capture"),
-				[this]
-			{
-				const FCleansedSublevel Sublevel = MakeSublevel();
-				if (!TestTrue(TEXT("Opened"),
-					BeginCallEditing(
-						TEXT("conv-1-call"), TEXT("conv-1"), *Sublevel.ObjectInLevel, 7)))
-				{
-					return;
-				}
-				FAgentUndoManagerTestAccessor::PrepareToCleanse(*Manager, Sublevel.Level.Get());
-
-				const FAgentToolCallRollback Rollback = Manager->AbortToolCall(TEXT("conv-1-call"));
-
-				TestFalse(TEXT("ReasonGiven"), Rollback.CaptureDiscardedReason.IsEmpty());
-				const FString EditedPath = Sublevel.ObjectInLevel->GetPathName();
-				TestTrue(TEXT("ReportsTheEdit"), Rollback.Reports.ContainsByPredicate(
-					[&EditedPath](const FAgentRecordRestoreReport& Report)
-					{
-						return Report.ObjectPath == EditedPath;
-					}));
-				for (const FAgentRecordRestoreReport& Report : Rollback.Reports)
-				{
-					TestEqual(
-						TEXT("Outcome"),
-						Report.Outcome,
-						EAgentRecordRestoreOutcome::SkippedCaptureDiscarded);
-				}
-				TestEqual(TEXT("EditKept"), Sublevel.ObjectInLevel->IntValue, 7);
-			});
-
 			It(TEXT("discards an open window whose creation lives in a cleansed sublevel"), [this]
 			{
 				const FCleansedSublevel Sublevel = MakeSublevel();
@@ -2369,7 +1966,7 @@ namespace UE::AIAssistant
 				Manager->DiscardToolCall(TEXT("discarded-call"));
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("capturing-call")).Reports,
+					Manager->AbortToolCall(TEXT("capturing-call")),
 					EAgentRecordRestoreOutcome::SkippedSuperseded);
 				TestEqual(TEXT("DiscardedCallsValueKept"), Object->IntValue, 20);
 			});
@@ -2394,7 +1991,7 @@ namespace UE::AIAssistant
 				Manager->DiscardToolCall(TEXT("discarded-call"));
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("capturing-call")).Reports,
+					Manager->AbortToolCall(TEXT("capturing-call")),
 					EAgentRecordRestoreOutcome::SkippedSuperseded);
 				if (TestTrue(TEXT("CreatedKept"), IsValid(Created)))
 				{
@@ -2471,7 +2068,7 @@ namespace UE::AIAssistant
 				Manager->DropConversation(TEXT("conv-2"));
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("capturing-call")).Reports,
+					Manager->AbortToolCall(TEXT("capturing-call")),
 					EAgentRecordRestoreOutcome::SkippedSuperseded);
 				TestEqual(TEXT("AcceptedValueKept"), Object->IntValue, 20);
 			});
@@ -2495,7 +2092,7 @@ namespace UE::AIAssistant
 				Manager->DropConversation(TEXT("conv-2"));
 
 				ExpectSingleOutcome(
-					Manager->AbortToolCall(TEXT("capturing-call")).Reports,
+					Manager->AbortToolCall(TEXT("capturing-call")),
 					EAgentRecordRestoreOutcome::SkippedSuperseded);
 				if (TestTrue(TEXT("CreatedKept"), IsValid(Created)))
 				{
@@ -2642,70 +2239,6 @@ namespace UE::AIAssistant
 				(void)TestEqual(TEXT("ReplacementArrayNum"), Replacement->IntArray.Num(), 3);
 			});
 
-			It(TEXT("names a change an editor reset kept by the instance that replaced its object"),
-				[this]
-			{
-				AddExpectedError(
-					TEXT("cancelled the transaction this span opened"),
-					EAutomationExpectedErrorFlags::Contains,
-					1);
-				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> Replacement(
-					NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				EditInSpan(TEXT("conv-1-call"), [this]
-				{
-					Object->Modify();
-					MutateState();
-					ResetCaptureBuffer(TEXT("conv-1-call"));
-				});
-				ReinstanceObject(*Replacement);
-
-				const FAgentToolCallRollback Rollback = Manager->AbortToolCall(TEXT("conv-1-call"));
-
-				if (!TestEqual(TEXT("ReportCount"), Rollback.Reports.Num(), 1)
-					|| Rollback.Reports.Num() != 1)
-				{
-					return;
-				}
-				TestEqual(TEXT("ObjectPath"), Rollback.Reports[0].ObjectPath,
-					Replacement->GetPathName());
-			});
-
-			It(TEXT("names a change a discarded capture kept by the instance that replaced its "
-				"object"), [this]
-			{
-				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> Replacement(
-					NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
-				if (!TestTrue(TEXT("Opened"),
-					Manager->BeginToolCall(
-						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				EditInSpan(TEXT("conv-1-call"), [this]
-				{
-					Object->Modify();
-					MutateState();
-				});
-				Manager->DropAll(TEXT("the map is changing"));
-				ReinstanceObject(*Replacement);
-
-				const FAgentToolCallRollback Rollback = Manager->AbortToolCall(TEXT("conv-1-call"));
-
-				if (!TestEqual(TEXT("ReportCount"), Rollback.Reports.Num(), 1)
-					|| Rollback.Reports.Num() != 1)
-				{
-					return;
-				}
-				TestEqual(TEXT("ObjectPath"), Rollback.Reports[0].ObjectPath,
-					Replacement->GetPathName());
-			});
-
 			It(TEXT("survives a Blueprint reinstance inside the window"),
 				[this]
 			{
@@ -2759,8 +2292,7 @@ namespace UE::AIAssistant
 				});
 
 				// The line that crashed the old design.
-				TArray<FAgentRecordRestoreReport> Reports =
-					Manager->AbortToolCall(TEXT("conv-bp-call")).Reports;
+				TArray<FAgentRecordRestoreReport> Reports = Manager->AbortToolCall(TEXT("conv-bp-call"));
 
 				(void)TestTrue(TEXT("RollbackRan"), Reports.Num() > 0);
 

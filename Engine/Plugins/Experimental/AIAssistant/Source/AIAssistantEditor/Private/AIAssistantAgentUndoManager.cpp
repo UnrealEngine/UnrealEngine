@@ -52,44 +52,6 @@ namespace UE::AIAssistant
 			}
 			UE::ToolsetRegistry::NotifyUndoCaptureRolledBack(RestoredAssets);
 		}
-
-		// Report records dropped without restore, each named by where its object
-		// is now, since it may have moved since the records were dropped.
-		static void AppendUnrestoredReports(
-			TConstArrayView<FAgentUnrestoredRecord> Unrestored,
-			EAgentRecordRestoreOutcome Outcome,
-			TArray<FAgentRecordRestoreReport>& OutReports)
-		{
-			for (const FAgentUnrestoredRecord& Record : Unrestored)
-			{
-				FAgentRecordRestoreReport& Report = OutReports.AddDefaulted_GetRef();
-				const UObject* Object = Record.Object.Get();
-				Report.ObjectPath = Object ? Object->GetPathName() : Record.ObjectPathWhenDropped;
-				Report.Outcome = Outcome;
-			}
-		}
-
-		// Point dropped records at the instances that replaced their objects, so a later
-		// rollback names each object where it is rather than where the reinstancer moved the
-		// old instance it is about to destroy.
-		static int32 RemapReinstancedUnrestoredRecords(
-			TArray<FAgentUnrestoredRecord>& Unrestored,
-			const TMap<UObject*, UObject*>& OldToNewInstances)
-		{
-			int32 NumRemapped = 0;
-			for (FAgentUnrestoredRecord& Record : Unrestored)
-			{
-				UObject* const OldInstance = Record.Object.Get(/*bEvenIfGarbage=*/true);
-				UObject* const* NewInstance =
-					OldInstance ? OldToNewInstances.Find(OldInstance) : nullptr;
-				if (NewInstance && *NewInstance)
-				{
-					Record.Object = *NewInstance;
-					++NumRemapped;
-				}
-			}
-			return NumRemapped;
-		}
 	}
 
 	FAgentUndoManager::FAgentUndoManager()
@@ -155,7 +117,6 @@ namespace UE::AIAssistant
 			return MakeError(FString(
 				TEXT("Cannot capture while another transaction is active")));
 		}
-		DiscardedToolCalls.Remove(ToolCallId);
 
 		// Stale assets resolved by the tool would otherwise compile-on-load and
 		// reinstance inside this call; drain that work first. Whichever buffer
@@ -192,7 +153,6 @@ namespace UE::AIAssistant
 	void FAgentUndoManager::FinalizeToolCall(const FString& ToolCallId)
 	{
 		check(IsInGameThread());
-		DiscardedToolCalls.Remove(ToolCallId);
 		const TUniquePtr<FToolCallCapture>* Capture = ToolCallCaptures.Find(ToolCallId);
 		if (!Capture)
 		{
@@ -215,51 +175,23 @@ namespace UE::AIAssistant
 		NotifyEntriesChanged({ConversationId});
 	}
 
-	FAgentToolCallRollback FAgentUndoManager::AbortToolCall(const FString& ToolCallId)
+	TArray<FAgentRecordRestoreReport> FAgentUndoManager::AbortToolCall(const FString& ToolCallId)
 	{
 		check(IsInGameThread());
-		FAgentToolCallRollback Rollback;
-		FDiscardedToolCall DiscardedCall;
-		if (DiscardedToolCalls.RemoveAndCopyValue(ToolCallId, DiscardedCall))
-		{
-			Rollback.CaptureDiscardedReason = MoveTemp(DiscardedCall.Reason);
-			Rollback.bEditorResetDuringCall = DiscardedCall.bEditorResetDuringCall;
-			AgentUndoManager::AppendUnrestoredReports(
-				DiscardedCall.KeptByEditorReset,
-				EAgentRecordRestoreOutcome::SkippedKeptByEditorReset,
-				Rollback.Reports);
-			AgentUndoManager::AppendUnrestoredReports(
-				DiscardedCall.Discarded,
-				EAgentRecordRestoreOutcome::SkippedCaptureDiscarded,
-				Rollback.Reports);
-			return Rollback;
-		}
-
-		const TUniquePtr<FToolCallCapture>* Capture = ToolCallCaptures.Find(ToolCallId);
-		if (!Capture)
-		{
-			return Rollback;
-		}
-		Rollback.bEditorResetDuringCall = (*Capture)->bEditorResetDuringCall;
-		AgentUndoManager::AppendUnrestoredReports(
-			(*Capture)->KeptByEditorReset,
-			EAgentRecordRestoreOutcome::SkippedKeptByEditorReset,
-			Rollback.Reports);
 		TSharedPtr<FAgentUndoRecordStore> Store = CloseToolCall(ToolCallId);
 		if (!Store)
 		{
-			return Rollback;
+			return {};
 		}
 		Store->BlockSupersededRestores(CollectHeldCaptures());
-		Rollback.Reports.Append(Store->RestoreAll());
+		TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
 		AgentUndoManager::NotifyRolledBack({Store.Get()});
-		return Rollback;
+		return Reports;
 	}
 
 	void FAgentUndoManager::DiscardToolCall(const FString& ToolCallId)
 	{
 		check(IsInGameThread());
-		DiscardedToolCalls.Remove(ToolCallId);
 		const TUniquePtr<FToolCallCapture>* Capture = ToolCallCaptures.Find(ToolCallId);
 		if (!Capture)
 		{
@@ -444,8 +376,13 @@ namespace UE::AIAssistant
 		ToolCallCaptures.GetKeys(CapturingIds);
 		for (const FString& CapturingId : CapturingIds)
 		{
-			// Never restore into a world that is changing underneath us.
-			DiscardRunningCapture(CapturingId, Reason);
+			UE_LOGF(LogAIAssistant, Warning,
+				"Agent undo: discarding the capture for tool call '%ls' (%ls); "
+				"its changes can no longer be rolled back",
+				*ToolCallCaptures[CapturingId]->ToolCallName, *Reason);
+			// Never restore into a world that is changing underneath us; just
+			// close the capture machinery and discard the records.
+			(void)CloseToolCall(CapturingId);
 		}
 		if (!Entries.IsEmpty())
 		{
@@ -460,33 +397,6 @@ namespace UE::AIAssistant
 			Entries.Reset();
 			NotifyEntriesChanged(AffectedConversations);
 		}
-	}
-
-	TSharedPtr<FAgentUndoRecordStore> FAgentUndoManager::DiscardRunningCapture(
-		const FString& ToolCallId,
-		const FString& Reason)
-	{
-		const TUniquePtr<FToolCallCapture>* Found = ToolCallCaptures.Find(ToolCallId);
-		if (!Found)
-		{
-			return nullptr;
-		}
-		FToolCallCapture& Capture = **Found;
-		UE_LOGF(LogAIAssistant, Warning,
-			"Agent undo: discarding the capture for tool call '%ls' (%ls); "
-			"its changes can no longer be rolled back",
-			*Capture.ToolCallName, *Reason);
-		FDiscardedToolCall DiscardedCall;
-		DiscardedCall.Reason = Reason;
-		DiscardedCall.KeptByEditorReset = MoveTemp(Capture.KeptByEditorReset);
-		DiscardedCall.bEditorResetDuringCall = Capture.bEditorResetDuringCall;
-		TSharedPtr<FAgentUndoRecordStore> Store = CloseToolCall(ToolCallId);
-		if (Store)
-		{
-			DiscardedCall.Discarded = Store->CollectUnrestoredRecords();
-		}
-		DiscardedToolCalls.Add(ToolCallId, MoveTemp(DiscardedCall));
-		return Store;
 	}
 
 	TSharedPtr<FAgentUndoRecordStore> FAgentUndoManager::CloseToolCall(const FString& ToolCallId)
@@ -645,7 +555,11 @@ namespace UE::AIAssistant
 		}
 		for (const FString& CallId : HoldingCallIds)
 		{
-			const TSharedPtr<FAgentUndoRecordStore> Store = DiscardRunningCapture(CallId, Reason);
+			UE_LOGF(LogAIAssistant, Warning,
+				"Agent undo: discarding the capture for tool call '%ls' (%ls); "
+				"its changes can no longer be rolled back",
+				*ToolCallCaptures[CallId]->ToolCallName, *Reason);
+			const TSharedPtr<FAgentUndoRecordStore> Store = CloseToolCall(CallId);
 			if (Store)
 			{
 				BlockRestoresOverKeptWork(*Store);
@@ -700,12 +614,6 @@ namespace UE::AIAssistant
 			return;
 		}
 		FToolCallCapture& Capture = **Found;
-		// A reset inside a span cancels the span's transaction, so nothing the
-		// span modifies from here on reaches the store.
-		if (GEditor && GEditor->Trans == Capture.Buffer.Get())
-		{
-			Capture.bEditorResetDuringCall = true;
-		}
 		if (Capture.Tracker)
 		{
 			Capture.Tracker->FlushTo(*Capture.Store);
@@ -716,7 +624,6 @@ namespace UE::AIAssistant
 		}
 		UE_LOGF(LogAIAssistant, Warning, "Agent undo: the editor reset undo during tool call '%ls', so its changes so far can no longer be rolled back", *Capture.ToolCallName);
 		BlockRestoresOverKeptWork(*Capture.Store);
-		Capture.KeptByEditorReset.Append(Capture.Store->CollectUnrestoredRecords());
 		Capture.Store->Reset();
 	}
 
@@ -750,15 +657,6 @@ namespace UE::AIAssistant
 			{
 				Capture->Tracker->HandleObjectsReinstanced(OldToNewInstances);
 			}
-			NumRemapped += AgentUndoManager::RemapReinstancedUnrestoredRecords(
-				Capture->KeptByEditorReset, OldToNewInstances);
-		}
-		for (TPair<FString, FDiscardedToolCall>& Pair : DiscardedToolCalls)
-		{
-			NumRemapped += AgentUndoManager::RemapReinstancedUnrestoredRecords(
-				Pair.Value.KeptByEditorReset, OldToNewInstances);
-			NumRemapped += AgentUndoManager::RemapReinstancedUnrestoredRecords(
-				Pair.Value.Discarded, OldToNewInstances);
 		}
 		for (const TUniquePtr<FAgentUndoEntry>& Entry : Entries)
 		{

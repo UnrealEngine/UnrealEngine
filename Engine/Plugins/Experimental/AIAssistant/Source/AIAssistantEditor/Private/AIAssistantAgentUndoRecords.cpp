@@ -2,16 +2,12 @@
 
 #include "AIAssistantAgentUndoRecords.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/ActorComponent.h"
-#include "Editor.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Math/UnrealMathUtility.h"
 #include "Model.h"
-#include "Selection.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolsetRegistry/UndoCaptureParticipant.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
@@ -90,61 +86,17 @@ namespace UE::AIAssistant
 			return PackageName;
 		}
 
-		// Withdraw an asset from the editor as deleting one does: deselected, its
-		// editors closed, the asset registry told, and no longer flagged as an
-		// asset, so neither the registry nor GC keeps treating it as one.
-		static void UnregisterAssetForRollback(UObject& Asset)
-		{
-			if (GEditor)
-			{
-				GEditor->GetSelectedObjects()->Deselect(&Asset);
-				if (UAssetEditorSubsystem* AssetEditors =
-						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-				{
-					AssetEditors->CloseAllEditorsForAsset(&Asset);
-				}
-			}
-			// Before the flags change: the registry ignores a non-asset's deletion.
-			FAssetRegistryModule::AssetDeleted(&Asset);
-			Asset.ClearFlags(RF_Public | RF_Standalone);
-		}
-
-		// A package made to hold an asset the rollback destroyed holds none now,
-		// and saving it would write an empty package file under the asset's name.
-		static void ClearDirtyIfEmptiedNewPackage(UPackage& Package)
-		{
-			if (Package.HasAnyPackageFlags(PKG_NewlyCreated) && !Package.FindAssetInPackage())
-			{
-				Package.SetDirtyFlag(false);
-			}
-		}
-
 		// Destroy an object to roll back its existence. Actors and components
 		// need lifecycle-aware teardown - a bare MarkAsGarbage leaves them in
 		// the level and registered with the render/physics scenes (a live
 		// zombie until the next GC); route them through the editor teardown
-		// that unregisters and removes them.
-		//
-		// A package is left alive; the objects the call created in it are rolled
-		// back by their own records. A package is top-level, so marked garbage it
-		// would keep its name until GC all the same, and an asset tool creating
-		// the asset again finds a package by that name and builds the new asset in
-		// it, where it could never be saved.
-		//
-		// Any other object is marked garbage and moved into the transient
-		// package. Marked garbage alone, it keeps its name in its outer until GC
-		// frees it, which anything still referencing it can put off
-		// indefinitely; meanwhile FindObject still finds it, and an object made
-		// with that name for the agent's next attempt, such as a new asset or a
-		// widget in the same tree, fails or collides with it.
-		//
-		// Returns true when a new object can take the name at once: false for
-		// actors and components, which keep it until GC.
-		static bool DestroyObjectForRollback(UObject& Object)
+		// that unregisters and removes them. A plain object has no existence
+		// beyond its property block, so the flag suffices.
+		static void DestroyObjectForRollback(UObject& Object)
 		{
 			if (!IsValid(&Object))
 			{
-				return false;
+				return;
 			}
 			if (AActor* Actor = Cast<AActor>(&Object))
 			{
@@ -156,33 +108,15 @@ namespace UE::AIAssistant
 				{
 					Actor->MarkAsGarbage();
 				}
-				return false;
 			}
-			if (UActorComponent* Component = Cast<UActorComponent>(&Object))
+			else if (UActorComponent* Component = Cast<UActorComponent>(&Object))
 			{
 				Component->DestroyComponent();
-				return false;
 			}
-			if (UPackage* CreatedPackage = Cast<UPackage>(&Object))
+			else
 			{
-				ClearDirtyIfEmptiedNewPackage(*CreatedPackage);
-				return true;
+				Object.MarkAsGarbage();
 			}
-
-			const bool bWasAsset = Object.IsAsset();
-			UPackage* Package = Object.GetPackage();
-			if (bWasAsset)
-			{
-				UnregisterAssetForRollback(Object);
-			}
-			Object.Rename(nullptr, GetTransientPackage(),
-				REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-			Object.MarkAsGarbage();
-			if (bWasAsset && Package)
-			{
-				ClearDirtyIfEmptiedNewPackage(*Package);
-			}
-			return true;
 		}
 
 		// True when one of the objects lives inside Outer, and so would be torn
@@ -407,10 +341,6 @@ namespace UE::AIAssistant
 			Report.Outcome = EAgentRecordRestoreOutcome::SkippedInvalid;
 			return Report;
 		}
-		// The object may have been renamed or moved since its capture; the agent
-		// knows it by where the call left it.
-		Report.ObjectPath = Object->GetPathName();
-		Report.bAddressableByAgent = IsAddressableByAgent(*Object);
 
 		// Exclusion wins over every other disposition - including creation in
 		// the window. Destroying a live world-structure object (e.g. a level a
@@ -447,10 +377,7 @@ namespace UE::AIAssistant
 			UE_LOGF(LogAIAssistant, Log,
 				"Agent undo: destroying '%ls', created during the tool call",
 				*Record.ObjectPathAtCapture);
-			// A package the call created is named by its asset.
-			Report.bAddressableByAgent =
-				Report.bAddressableByAgent && !Object->IsA<UPackage>();
-			Report.bNameReleased = AgentUndoRecords::DestroyObjectForRollback(*Object);
+			AgentUndoRecords::DestroyObjectForRollback(*Object);
 			Report.Outcome = EAgentRecordRestoreOutcome::DestroyedCreated;
 			return Report;
 		}
@@ -586,21 +513,6 @@ namespace UE::AIAssistant
 		RecordIndexByObject.Reset();
 	}
 
-	TArray<FAgentUnrestoredRecord> FAgentUndoRecordStore::CollectUnrestoredRecords() const
-	{
-		TArray<FAgentUnrestoredRecord> Unrestored;
-		Unrestored.Reserve(Records.Num());
-		for (const TUniquePtr<FAgentObjectRecord>& Record : Records)
-		{
-			FAgentUnrestoredRecord& Entry = Unrestored.AddDefaulted_GetRef();
-			UObject* Object = Record->ObjectRef.Get();
-			Entry.Object = Object;
-			Entry.ObjectPathWhenDropped =
-				Object ? Object->GetPathName() : Record->ObjectPathAtCapture;
-		}
-		return Unrestored;
-	}
-
 	bool FAgentUndoRecordStore::IsClassExcluded(const UClass* Class) const
 	{
 		if (!Class)
@@ -729,27 +641,6 @@ namespace UE::AIAssistant
 	{
 		const int32* Index = RecordIndexByObject.Find(FObjectKey(Object));
 		return Index ? Records[*Index].Get() : nullptr;
-	}
-
-	bool FAgentUndoRecordStore::IsAddressableByAgent(const UObject& Object) const
-	{
-		if (Object.IsIn(GetTransientPackage()))
-		{
-			return false;
-		}
-		// Stops at the package: a package the call created holds its asset
-		// without hiding it, since the asset is what the agent names.
-		for (const UObject* Outer = Object.GetOuter();
-			Outer && !Outer->IsA<UPackage>();
-			Outer = Outer->GetOuter())
-		{
-			const int32* Index = RecordIndexByObject.Find(FObjectKey(Outer));
-			if (Index && Records[*Index]->bCreatedInWindow)
-			{
-				return false;
-			}
-		}
-		return true;
 	}
 
 } // namespace UE::AIAssistant
