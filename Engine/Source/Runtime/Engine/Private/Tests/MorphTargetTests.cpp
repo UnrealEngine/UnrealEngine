@@ -21,6 +21,7 @@
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "RHIShaderPlatform.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "SkeletalRenderGPUSkin.h"
@@ -290,12 +291,20 @@ bool FMorphTargetCodecGpuCpuRoundTripTest::RunTest(const FString& Parameters)
 	const FMorphTargetLODModel* MorphPtrs[3] = { &DenseMorph, &EmptyMorph, &SparseNegativeMorph };
 
 	FMorphTargetVertexInfoBuffers GpuBuffers;
-	GpuBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
-	GpuBuffers.InitMorphResourcesStreaming(SP_PCD3D_SM5, RenderSections, MorphPtrs, NumVertices, ErrorTolerance);
+	const bool bSupportsGpuMorphs = FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(GMaxRHIShaderPlatform);
+	if (bSupportsGpuMorphs)
+	{
+		GpuBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
+		GpuBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, RenderSections, MorphPtrs, NumVertices, ErrorTolerance);
 
-	TestTrue(TEXT("GPU morph buffer CPU data is valid"), GpuBuffers.IsMorphCPUDataValid());
-	TestEqual(TEXT("GPU morph buffer tracks 3 morph slots"), GpuBuffers.GetNumMorphs(), 3u);
-	TestEqual(TEXT("Empty morph slot has 0 batches"), GpuBuffers.GetNumBatches(1), 0u);
+		TestTrue(TEXT("GPU morph buffer CPU data is valid"), GpuBuffers.IsMorphCPUDataValid());
+		TestEqual(TEXT("GPU morph buffer tracks 3 morph slots"), GpuBuffers.GetNumMorphs(), 3u);
+		TestEqual(TEXT("Empty morph slot has 0 batches"), GpuBuffers.GetNumBatches(1), 0u);
+	}
+	else
+	{
+		AddInfo(TEXT("Skipped FMorphTargetVertexInfoBuffers container check: GMaxRHIShaderPlatform does not support SM5 GPU morph targets."));
+	}
 
 	for (int32 MorphIndex = 0; MorphIndex < 3; ++MorphIndex)
 	{
@@ -314,27 +323,34 @@ bool FMorphTargetCodecGpuCpuRoundTripTest::RunTest(const FString& Parameters)
 			}
 		}
 
-		TArray<FMorphTargetDelta> GpuDecoded;
-		DecodeFromGpuMorphBuffer(GpuBuffers, static_cast<uint32>(MorphIndex), GpuDecoded);
-
-		if (!TestEqual(TEXT("Decoded delta count matches source morph vertex count"), GpuDecoded.Num(), MorphPtrs[MorphIndex]->Vertices.Num()) ||
-			!TestEqual(TEXT("Decoded delta count matches between GPU and CPU containers"), GpuDecoded.Num(), CpuDecoded.Num()))
+		if (!TestEqual(TEXT("CPU decoded delta count matches source morph vertex count"), CpuDecoded.Num(), MorphPtrs[MorphIndex]->Vertices.Num()))
 		{
 			return false;
 		}
 
-		bool bAllDeltasMatch = true;
-		for (int32 DeltaIndex = 0; DeltaIndex < CpuDecoded.Num(); ++DeltaIndex)
+		if (bSupportsGpuMorphs)
 		{
-			if (GpuDecoded[DeltaIndex].SourceIdx != CpuDecoded[DeltaIndex].SourceIdx ||
-				GpuDecoded[DeltaIndex].PositionDelta != CpuDecoded[DeltaIndex].PositionDelta ||
-				GpuDecoded[DeltaIndex].TangentZDelta != CpuDecoded[DeltaIndex].TangentZDelta)
+			TArray<FMorphTargetDelta> GpuDecoded;
+			DecodeFromGpuMorphBuffer(GpuBuffers, static_cast<uint32>(MorphIndex), GpuDecoded);
+
+			if (!TestEqual(TEXT("Decoded delta count matches between GPU and CPU containers"), GpuDecoded.Num(), CpuDecoded.Num()))
 			{
-				bAllDeltasMatch = false;
-				break;
+				return false;
 			}
+
+			bool bAllDeltasMatch = true;
+			for (int32 DeltaIndex = 0; DeltaIndex < CpuDecoded.Num(); ++DeltaIndex)
+			{
+				if (GpuDecoded[DeltaIndex].SourceIdx != CpuDecoded[DeltaIndex].SourceIdx ||
+					GpuDecoded[DeltaIndex].PositionDelta != CpuDecoded[DeltaIndex].PositionDelta ||
+					GpuDecoded[DeltaIndex].TangentZDelta != CpuDecoded[DeltaIndex].TangentZDelta)
+				{
+					bAllDeltasMatch = false;
+					break;
+				}
+			}
+			TestTrue(TEXT("All decoded deltas match bit-for-bit between GPU and CPU containers"), bAllDeltasMatch);
 		}
-		TestTrue(TEXT("All decoded deltas match bit-for-bit between GPU and CPU containers"), bAllDeltasMatch);
 	}
 
 	// Encode calls BitWriter.Flush() after every batch, padding short (< 64 element) batches to 32-bit dwords.
@@ -408,6 +424,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMorphTargetNegativeWeightBoundsTest::RunTest(const FString& Parameters)
 {
+	if (!FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(GMaxRHIShaderPlatform))
+	{
+		AddInfo(TEXT("Skipped: GPU morph delta bounds require an SM5-capable shader platform."));
+		return true;
+	}
+
 	TArray<FSkelMeshRenderSection> Sections;
 	FSkelMeshRenderSection& Section = Sections.AddDefaulted_GetRef();
 	Section.BaseVertexIndex = 0;
@@ -426,7 +448,7 @@ bool FMorphTargetNegativeWeightBoundsTest::RunTest(const FString& Parameters)
 	const FMorphTargetLODModel* MorphPtrs[2] = { &PositiveMorph, &NegativeMorph };
 	FMorphTargetVertexInfoBuffers Buffers;
 	Buffers.SetEmptyMorphCPUDataOnInitRHI(false);
-	Buffers.InitMorphResourcesStreaming(SP_PCD3D_SM5, Sections, MorphPtrs, 4, 20.0f);
+	Buffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, Sections, MorphPtrs, 4, 20.0f);
 
 	const float Weights[] = { 2.0f, -2.0f };
 	const FExternalMorphSets NoExternalSets;
