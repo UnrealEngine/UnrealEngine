@@ -15,15 +15,19 @@ and RPCs, and trace_net_waste's type and property poll stats; a GPU queue withou
 -nullrhi run traces it, also with an end without its begin, and one with GPU work only in GPU frame 0 (which the
 GPU tools leave out), before the first frame boundary and after one that ends the engine's frame 0, in trace_open
 and the trace-gpu tools; GPU scopes before their queue's QueueSpec, on a queue without one (also next to work only in GPU frame 0) and in a
-trace without any, in trace_open and the trace-gpu tools. No trace file needed. Any platform."""
+trace without any, in trace_open and the trace-gpu tools; the trace-verse tools on Verse sampling as the current runtime
+traces it (functions that share a name, a native, native samples with and without a line, offsets and lines of more
+than one byte, a declaration after its samples; sort orders and time windows; the call tree's file and
+definition_line, ranking, tie-break, candidates and errors) and as an older runtime traced it (no definition file or
+line, no RunningSince). No trace file needed. Any platform."""
 import itertools
 import os
 import struct
 
 from common import (EXE, Proxy, check, env_for, fresh_state, info, json_lines, need, report, require_exe, run_exe,
                     section, tool_json)
-from trace_writer import (ANSI_STRING, BOOL, INT32, INT64, THREAD_TID, UINT16, UINT32, UINT64, UINT8, UINT8_ARRAY,
-                          WIDE_STRING, TraceWriter, varint, zigzag)
+from trace_writer import (ANSI_STRING, BOOL, INT32, INT64, THREAD_TID, UINT16, UINT32, UINT32_ARRAY, UINT64, UINT8,
+                          UINT8_ARRAY, WIDE_STRING, TraceWriter, varint, zigzag)
 
 require_exe()
 
@@ -58,6 +62,53 @@ WORKER_TID, RENDER_TID, RHI_TID, UNNAMED_TID = 4, 5, 6, 7
 
 # The Id of a Counters.Spec event is 16-bit: a trace's Counters channel has ids 1-65535.
 TRACE_COUNTER_IDS = 65536
+
+# Verse sampling events as the runtime declares them (VVMSamplingProfiler.cpp); Callstack holds DeclareString ids,
+# innermost first.
+VERSE_DECLARE_STRING = [("Id", UINT32), ("Name", WIDE_STRING), ("FilePath", WIDE_STRING), ("Line", UINT32)]
+VERSE_SAMPLE = [("Cycles", UINT64), ("BytecodeOffset", UINT32), ("Line", UINT32), ("RunningSince", UINT64),
+                ("SleepGap", UINT32), ("Callstack", UINT32_ARRAY)]
+VERSE_LEGACY_DECLARE_STRING = [("Id", UINT32), ("Name", WIDE_STRING)]
+VERSE_LEGACY_SAMPLE = [("Cycles", UINT64), ("BytecodeOffset", UINT32), ("Line", UINT32), ("Callstack", UINT32_ARRAY)]
+# The functions of the synthetic Verse trace, (name, file, definition line). OnBegin is a function, a closure in its file
+# (same name, its own line), and a function in Sub/synth.verse, a file whose name contains synth.verse. NativeCall is a
+# native: no file and line 0, as the runtime traces natives. WorkLoop's lines take two bytes in the samples' metadata.
+ON_BEGIN_10, ON_BEGIN_12 = ("OnBegin", "synth.verse", 10), ("OnBegin", "synth.verse", 12)
+ON_BEGIN_5 = ("OnBegin", "Sub/synth.verse", 5)
+WORK, NATIVE, HELPER = ("Work", "synth.verse", 20), ("(/Verse.org/Synth:)NativeCall", "", 0), ("Helper", "other.verse", 3)
+LATE, WORK_LOOP = ("LateDeclared", "synth.verse", 30), ("WorkLoop", "synth.verse", 299)
+# The functions declared before the samples, in this order: timer ids follow the declarations, so OnBegin@12 comes
+# before OnBegin@10 and only the call tree's lowest-line rule puts @10 first when the two have the same time.
+VERSE_DECLARED = (ON_BEGIN_12, ON_BEGIN_10, ON_BEGIN_5, WORK, NATIVE, HELPER, WORK_LOOP)
+VERSE_IDS = {function: index + 1 for index, function in enumerate(VERSE_DECLARED + (LATE,))}
+# The most functions a call tree compares (MaxCallTreeCandidates).
+MAX_CALL_TREE_CANDIDATES = 256
+# A sample spans the time since the previous sample of its run; the time between runs counts for no function. A run's
+# first sample starts at the earlier of RunningSince and its time minus SleepGap: shorter than the 1 ms from a
+# RunningSince to its run's first sample, the gap starts every run here at its RunningSince.
+VERSE_SLEEP_GAP_SECONDS = 0.0005
+# The samples: (RunningSince, [(kind, time, stack outermost first, line, bytecode offset)]), with the span of each. A
+# native sample's line is the line of its call; the one at 1.304 has none. Offsets of 300 and 70000 take two and four
+# bytes in the metadata, before the line. The tools rank and sort by the unrounded times, so the times this script
+# compares are 1 ms or more apart, or exactly 0.
+VERSE_RUNS = ((1.000, [("B", 1.001, (ON_BEGIN_10,), 11, 0),                # 1.000-1.001
+                       ("B", 1.003, (ON_BEGIN_10, WORK), 21, 300),         # 1.001-1.003
+                       ("N", 1.006, (ON_BEGIN_10, WORK, NATIVE), 22, 300), # 1.003-1.006
+                       ("B", 1.007, (ON_BEGIN_10, WORK), 23, 0)]),         # 1.006-1.007
+              (1.100, [("B", 1.104, (ON_BEGIN_12,), 13, 0),                # 1.100-1.104
+                       ("B", 1.110, (ON_BEGIN_12, HELPER), 4, 70000)]),    # 1.104-1.110
+              (1.200, [("B", 1.206, (ON_BEGIN_5,), 6, 0),                  # 1.200-1.206
+                       ("N", 1.208, (ON_BEGIN_5, NATIVE), 7, 0)]),         # 1.206-1.208
+              (1.300, [("B", 1.303, (LATE,), 31, 0),                       # 1.300-1.303
+                       ("N", 1.304, (LATE, NATIVE), 0, 0)]),               # 1.303-1.304
+              (1.380, [("B", 1.381, (WORK_LOOP,), 300, 0)]))               # 1.380-1.381
+VERSE_SAMPLES = [sample for _, samples in VERSE_RUNS for sample in samples]
+VERSE_BYTECODE_SAMPLES = sum(kind == "B" for kind, *_ in VERSE_SAMPLES)
+VERSE_NATIVE_SAMPLES_WITH_LINE = sum(kind == "N" and line != 0 for kind, _, _, line, _ in VERSE_SAMPLES)
+# The older runtime's samples, at these times, with these lines: 1 ms either side of each, split at the midpoint with a
+# neighbour less than 2 ms away, so 0.999-1.0005, 1.0005-1.002 and 1.0025-1.0045, with 0.5 ms of Legacy between the last
+# two that no sample covers.
+VERSE_LEGACY_SAMPLES = ((1.000, 2), (1.001, 3), (1.0035, 4))
 
 
 def declare_counters(trace):
@@ -493,6 +544,47 @@ def write_gpu_queue_spec_trace(path, spec):
             trace.event("GpuProfiler", "EventFrameBoundary", QueueId=0, FrameNumber=frame)
 
 
+def write_verse_trace(path):
+    """Verse sampling as the current runtime traces it. LateDeclared is declared after its samples, as declarations
+    re-sent on connection can be; the events are declared without important=True, like the runtime's, since the
+    important events of a read reach the analyzer first and would declare it before its samples."""
+    with TraceWriter(path) as trace:
+        trace.declare("Verse", "DeclareString", VERSE_DECLARE_STRING)
+        trace.declare("Verse", "BytecodeSample", VERSE_SAMPLE)
+        trace.declare("Verse", "NativeSample", VERSE_SAMPLE)
+
+        def declare(function):
+            name, file, line = function
+            trace.event("Verse", "DeclareString", Id=VERSE_IDS[function], Name=name, FilePath=file, Line=line)
+
+        for function in VERSE_DECLARED:
+            declare(function)
+        # Their lines run opposite their declarations, so only the lowest-line rule shows the last one in many.verse.
+        for index in range(MAX_CALL_TREE_CANDIDATES + 1):
+            file = "many.verse" if index < MAX_CALL_TREE_CANDIDATES else "many_other.verse"
+            trace.event("Verse", "DeclareString", Id=100 + index, Name=f"SynthMany{index:03}", FilePath=file,
+                        Line=MAX_CALL_TREE_CANDIDATES + 1 - index)
+        for running_since, samples in VERSE_RUNS:
+            for kind, seconds, stack, line, offset in samples:
+                trace.event("Verse", "BytecodeSample" if kind == "B" else "NativeSample", Cycles=trace.cycle(seconds),
+                            BytecodeOffset=offset, Line=line, RunningSince=trace.cycle(running_since),
+                            SleepGap=trace.cycle(VERSE_SLEEP_GAP_SECONDS),
+                            Callstack=struct.pack(f"<{len(stack)}I", *(VERSE_IDS[f] for f in reversed(stack))))
+        declare(LATE)
+
+
+def write_legacy_verse_trace(path):
+    """Verse sampling as a runtime before VI-57 and CL 60891051 traced it: Legacy, declared with only an id and a name,
+    and the bytecode samples of VERSE_LEGACY_SAMPLES, without RunningSince or SleepGap."""
+    with TraceWriter(path) as trace:
+        trace.declare("Verse", "DeclareString", VERSE_LEGACY_DECLARE_STRING)
+        trace.declare("Verse", "BytecodeSample", VERSE_LEGACY_SAMPLE)
+        trace.event("Verse", "DeclareString", Id=1, Name="Legacy")
+        for seconds, line in VERSE_LEGACY_SAMPLES:
+            trace.event("Verse", "BytecodeSample", Cycles=trace.cycle(seconds), Line=line,
+                        Callstack=struct.pack("<I", 1))
+
+
 def open_trace(proxy, rid, path, **options):
     """trace_open path: its answer for a status ok, else None."""
     opened = proxy.tool_result(rid, "trace_open", {"file_path": path, **options}, timeout=300)
@@ -543,6 +635,8 @@ csv_frames_trace = os.path.join(state, "synthetic_csv_frames.utrace")
 threads_trace = os.path.join(state, "synthetic_threads.utrace")
 net_trace = os.path.join(state, "synthetic_net.utrace")
 ops_trace = os.path.join(state, "synthetic_ops.utrace")
+verse_trace = os.path.join(state, "synthetic_verse.utrace")
+legacy_verse_trace = os.path.join(state, "synthetic_verse_legacy.utrace")
 net_replication_trace = os.path.join(state, "synthetic_net_replication.utrace")
 # The same GPU data, from a -nullrhi run, from a run without it, and with an end without its begin: (trace, its run,
 # its command line, -nullrhi, an orphan end).
@@ -573,6 +667,8 @@ write_csv_frames_trace(csv_frames_trace)
 write_threads_trace(threads_trace)
 write_net_trace(net_trace)
 write_ops_trace(ops_trace)
+write_verse_trace(verse_trace)
+write_legacy_verse_trace(legacy_verse_trace)
 write_net_replication_trace(net_replication_trace)
 for gpu_trace, _, command_line, _, orphan_end in gpu_traces:
     write_gpu_queue_trace(gpu_trace, command_line, orphan_end=orphan_end)
@@ -582,7 +678,7 @@ for gpu_trace, _, _, spec in gpu_queue_spec_traces:
 info(f"traces written: {os.path.getsize(main_trace)}, {os.path.getsize(many_trace)}, "
      f"{os.path.getsize(snapshot_trace)}, {os.path.getsize(csv_frames_trace)}, {os.path.getsize(threads_trace)}, "
      f"{os.path.getsize(net_trace)}, "
-     f"{os.path.getsize(ops_trace)}, "
+     f"{os.path.getsize(ops_trace)}, {os.path.getsize(verse_trace)}, {os.path.getsize(legacy_verse_trace)}, "
      f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_traces)}, {os.path.getsize(gpu_frame_zero_trace)}, "
      f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_queue_spec_traces)} bytes")
 
@@ -951,7 +1047,9 @@ callers, callees, answer = calltree("SynthBeta")
 check(callers == ["SynthAlpha"] and callees == [], f"SynthBeta: called from SynthAlpha, not from the root ({answer})")
 callers, callees, answer = calltree("SynthGamma")
 check(callers == ["<root>"] and callees == [], f"SynthGamma: called from the root ({answer})")
-p.close()
+
+
+section("csv frames, CLI: -logger=CsvFrames writes one record per frame, also from -timeA, and ignores -timers")
 for extra, expected, what in (
         ([], [(1.0, 7), (2.0, 8), (3.0, 9), (4.0, 7), (5.0, 8)], "the same five records, in time order"),
         (["-timeA=2.1"], [(3.0, 9), (4.0, 7), (5.0, 8)], "-timeA=2.1: the same three records as trace_csv_frames"),
@@ -962,5 +1060,255 @@ for extra, expected, what in (
                if o.get("type") == "csv_frame_number"]
     check(result.returncode == 0 and records == expected,
           f"-logger=CsvFrames, {what} (exit {result.returncode}, {records})")
+
+
+def verse(tool, arguments):
+    return call(p, next(rids), "trace-verse", tool, arguments)
+
+
+def shown(tree):
+    """The function a trace_verse_calltree answer shows: (name, file, definition line)."""
+    return (tree.get("function"), tree.get("file"), tree.get("definition_line")) if isinstance(tree, dict) else tree
+
+
+def entries(rows):
+    """Call-tree entries (callers, callees, candidates) as (name, file, definition line, inclusive ms)."""
+    if not isinstance(rows, list):
+        return rows
+    return [(r.get("name"), r.get("file"), r.get("definition_line"), r.get("inclusive_ms")) for r in rows]
+
+
+def check_order(keys, groups, what):
+    """keys come in the order of groups, a list of sets of rows with the same value, in any order within a set."""
+    got, start = [], 0
+    for group in groups:
+        got.append(set(keys[start:start + len(group)]))
+        start += len(group)
+    check(len(keys) == start and got == groups, f"{what} ({keys})")
+
+
+def summary_rows(arguments):
+    """trace_verse_summary: (the answer, its rows' keys in order, {(name, file, definition line): (count, inclusive,
+    exclusive, max and average inclusive ms, bytecode samples, native samples)})."""
+    answer = verse("trace_verse_summary", arguments)
+    functions = answer.get("functions") if isinstance(answer, dict) else None
+    if not isinstance(functions, list):
+        return answer, [], {}
+    keys = [(f.get("name"), f.get("file"), f.get("definition_line")) for f in functions]
+    return answer, keys, {key: (f.get("count"), f.get("total_inclusive_ms"), f.get("total_exclusive_ms"),
+                                f.get("max_inclusive_ms"), f.get("avg_inclusive_ms"), f.get("bytecode_samples"),
+                                f.get("native_samples")) for key, f in zip(keys, functions)}
+
+
+def line_rows(arguments):
+    """trace_verse_lines: (the answer, its lines' keys in order, {(function, file, definition line, line): (samples,
+    time ms)})."""
+    answer = verse("trace_verse_lines", arguments)
+    lines = answer.get("lines") if isinstance(answer, dict) else None
+    if not isinstance(lines, list):
+        return answer, [], {}
+    keys = [(r.get("function"), r.get("file"), r.get("definition_line"), r.get("line")) for r in lines]
+    return answer, keys, {key: (r.get("samples"), r.get("time_ms")) for key, r in zip(keys, lines)}
+
+
+section("verse: trace_open without include_verse points out the Verse samples, which the trace-verse tools need "
+        "include_verse for; a trace without Verse samples, opened with include_verse, has no Verse data")
+opened = need(open_trace(p, next(rids), verse_trace), "the synthetic Verse trace loads")
+check(opened.get("verse_samples_present") == len(VERSE_SAMPLES)
+      and "include_verse=true" in str(opened.get("verse_hint")),
+      f"trace_open: verse_samples_present {len(VERSE_SAMPLES)} and a verse_hint "
+      f"({opened.get('verse_samples_present')}, {opened.get('verse_hint')})")
+answer = verse("trace_verse_summary", {})
+check("opened without Verse analysis" in str(answer.get("error")), f"trace_verse_summary: the error to open the trace "
+      f"with include_verse ({str(answer)[:200]})")
+opened = need(open_trace(p, next(rids), net_trace, include_verse=True), "the net trace loads with include_verse")
+check(opened.get("include_verse") is True and opened.get("has_verse_data") is False
+      and opened.get("verse_sample_count") == 0,
+      f"trace_open: include_verse true, has_verse_data false, verse_sample_count 0 ({opened.get('has_verse_data')}, "
+      f"{opened.get('verse_sample_count')})")
+answer = verse("trace_verse_summary", {})
+check("contains no Verse samples" in str(answer.get("error")),
+      f"trace_verse_summary: the no-Verse-samples error ({str(answer)[:200]})")
+
+section("verse summary: a row per name, file and definition line, so OnBegin has three; a native has no file and line "
+        "0; a function declared after its samples has its name; times from the samples' spans; sort_by, top_n, filter "
+        "and a time window")
+opened = need(open_trace(p, next(rids), verse_trace, include_verse=True), "the synthetic Verse trace loads with include_verse")
+check(opened.get("has_verse_data") is True and opened.get("verse_sample_count") == len(VERSE_SAMPLES),
+      f"trace_open: has_verse_data true, verse_sample_count {len(VERSE_SAMPLES)} ({opened.get('has_verse_data')}, "
+      f"{opened.get('verse_sample_count')})")
+# The tools round times to 0.001 ms and seconds, and the synthetic times are whole steps of that: they compare exactly.
+# (count, inclusive, exclusive, max inclusive and average inclusive ms, bytecode samples, native samples). NativeCall has
+# three calls of 3, 2 and 1 ms. Each sort order's groups differ from the default order's: NativeCall ties Work and
+# Helper on total (6 ms) but comes below LateDeclared on max (3 against 4 ms).
+EXPECTED_SUMMARY = {ON_BEGIN_12: (1, 10, 4, 10, 10, 1, 0), ON_BEGIN_5: (1, 8, 6, 8, 8, 1, 0),
+                    ON_BEGIN_10: (1, 7, 1, 7, 7, 1, 0), WORK: (1, 6, 3, 6, 6, 2, 0), NATIVE: (3, 6, 6, 3, 2, 0, 3),
+                    HELPER: (1, 6, 6, 6, 6, 1, 0), LATE: (1, 4, 3, 4, 4, 1, 0), WORK_LOOP: (1, 1, 1, 1, 1, 1, 0)}
+summary, keys, rows = summary_rows({"top_n": 100})
+counts = [summary.get(k) for k in ("sample_count", "bytecode_samples", "native_samples", "function_count", "returned")]
+check(counts == [len(VERSE_SAMPLES), VERSE_BYTECODE_SAMPLES, len(VERSE_SAMPLES) - VERSE_BYTECODE_SAMPLES,
+                 len(VERSE_IDS), len(VERSE_IDS)],
+      f"the samples, bytecode and native, and one row per function, the SynthMany ones without samples left out "
+      f"({str(summary)[:300]})")
+check(rows == EXPECTED_SUMMARY, f"every row's count, times and sample counts ({rows})")
+check_order(keys, [{ON_BEGIN_12}, {ON_BEGIN_5}, {ON_BEGIN_10}, {WORK, NATIVE, HELPER}, {LATE}, {WORK_LOOP}],
+            "by inclusive time, most first")
+for sort_by, groups in (("count", [{NATIVE}, set(EXPECTED_SUMMARY) - {NATIVE}]),
+                        ("max_inclusive", [{ON_BEGIN_12}, {ON_BEGIN_5}, {ON_BEGIN_10}, {WORK, HELPER}, {LATE}, {NATIVE},
+                                           {WORK_LOOP}]),
+                        ("total_exclusive", [{ON_BEGIN_5, NATIVE, HELPER}, {ON_BEGIN_12}, {WORK, LATE},
+                                             {ON_BEGIN_10, WORK_LOOP}])):
+    _, keys, _ = summary_rows({"top_n": 100, "sort_by": sort_by})
+    check_order(keys, groups, f"sort_by {sort_by}")
+_, keys, _ = summary_rows({"top_n": 3})
+check(keys == [ON_BEGIN_12, ON_BEGIN_5, ON_BEGIN_10], f"top_n 3: the three OnBegin rows ({keys})")
+_, keys, _ = summary_rows({"top_n": 6})
+check(len(keys) == 6 and set(keys) == {ON_BEGIN_12, ON_BEGIN_5, ON_BEGIN_10, WORK, NATIVE, HELPER},
+      f"top_n 6: the OnBegin rows, Work, NativeCall and Helper ({keys})")
+_, keys, _ = summary_rows({"top_n": 100, "filter": "onbegin"})
+check(keys == [ON_BEGIN_12, ON_BEGIN_5, ON_BEGIN_10], f"filter onbegin: the three OnBegin rows ({keys})")
+# 1.002-1.005 cuts OnBegin@10 (1.000-1.007), Work (1.001-1.007) and NativeCall's first call (1.003-1.006). The answer's
+# counts are of the samples taken in the window, only Work's at 1.003; the rows' are of the samples whose spans reach
+# into it, so NativeCall's row has the native sample taken at 1.006.
+summary, _, rows = summary_rows({"top_n": 100, "start_time": 1.002, "end_time": 1.005})
+in_window = {key: (inclusive, exclusive, bytecode, native)
+             for key, (_, inclusive, exclusive, _, _, bytecode, native) in rows.items()}
+check(in_window == {ON_BEGIN_10: (3, 0, 0, 0), WORK: (3, 1, 1, 0), NATIVE: (2, 2, 0, 1)}
+      and [summary.get(k) for k in ("sample_count", "bytecode_samples", "native_samples")] == [1, 1, 0],
+      f"1.002-1.005 s: the times inside the window, the rows' samples whose spans reach into it, one sample taken in "
+      f"it ({str(summary)[:200]}, {rows})")
+
+section("verse call tree: file (an exact file, in any case, before files that contain it) and definition_line narrow "
+        "the functions that share a name; the one with the most time is shown, the lowest line on a tie; candidates, "
+        "callers and callees carry file and definition_line; top_n; the errors")
+tree = verse("trace_verse_calltree", {"function_name": "OnBegin"})
+check(shown(tree) == ON_BEGIN_12 and tree.get("candidate_count") == 3
+      and entries(tree.get("candidates")) == [ON_BEGIN_12 + (10,), ON_BEGIN_5 + (8,), ON_BEGIN_10 + (7,)],
+      f"OnBegin: 3 candidates by time (@12, @5, @10), @12 shown ({str(tree)[:400]})")
+check(tree.get("inclusive_ms") == 10 and tree.get("exclusive_ms") == 4 and tree.get("count") == 1
+      and tree.get("bytecode_samples") == 1 and tree.get("native_samples") == 0 and tree.get("callers") == []
+      and entries(tree.get("callees")) == [HELPER + (6,)],
+      f"OnBegin@12: 10 ms, 4 ms of its own, no caller, calls Helper (other.verse:3) ({str(tree)[:400]})")
+tree = verse("trace_verse_calltree", {"function_name": "OnBegin", "definition_line": 10})
+check(shown(tree) == ON_BEGIN_10 and tree.get("candidate_count") == 1 and tree.get("exclusive_ms") == 1
+      and entries(tree.get("callees")) == [WORK + (6,)],
+      f"definition_line 10: OnBegin@10 alone, 1 ms of its own, calls Work (synth.verse:20) ({str(tree)[:400]})")
+tree = verse("trace_verse_calltree", {"function_name": "OnBegin", "file": "synth.verse"})
+check(tree.get("candidate_count") == 2 and entries(tree.get("candidates")) == [ON_BEGIN_12 + (10,), ON_BEGIN_10 + (7,)],
+      f"file synth.verse: the exact file, not Sub/synth.verse, which contains it ({str(tree)[:400]})")
+tree = verse("trace_verse_calltree", {"function_name": "OnBegin", "file": "SYNTH.VERSE"})
+check(tree.get("candidate_count") == 2 and entries(tree.get("candidates")) == [ON_BEGIN_12 + (10,), ON_BEGIN_10 + (7,)],
+      f"file SYNTH.VERSE: the exact file in any case, not Sub/synth.verse ({str(tree)[:400]})")
+tree = verse("trace_verse_calltree", {"function_name": "OnBegin", "file": "Sub/"})
+check(tree.get("candidate_count") == 1 and entries(tree.get("candidates")) == [ON_BEGIN_5 + (8,)],
+      f"file Sub/: no exact file, so the files that contain it ({str(tree)[:400]})")
+tree = verse("trace_verse_calltree", {"function_name": "OnBegin", "top_n": 1})
+check(tree.get("candidate_count") == 3 and entries(tree.get("candidates")) == [ON_BEGIN_12 + (10,)],
+      f"top_n 1: one candidate, candidate_count still 3 ({str(tree)[:300]})")
+# @10 and @12 have no time in the window, and @12's timer comes first: only the lowest-line rule puts @10 before it.
+tree = verse("trace_verse_calltree", {"function_name": "OnBegin", "start_time": 1.15, "end_time": 1.31})
+check(shown(tree) == ON_BEGIN_5
+      and entries(tree.get("candidates")) == [ON_BEGIN_5 + (8,), ON_BEGIN_10 + (0,), ON_BEGIN_12 + (0,)],
+      f"window 1.15-1.31 s: @5 shown, then the two without time, the lower line first ({str(tree)[:400]})")
+tree = verse("trace_verse_calltree", {"function_name": "Work"})
+check(shown(tree) == WORK and tree.get("candidate_count") == 1 and tree.get("exclusive_ms") == 3
+      and tree.get("bytecode_samples") == 2 and entries(tree.get("callers")) == [ON_BEGIN_10 + (6,)]
+      and entries(tree.get("callees")) == [NATIVE + (3,)],
+      f"Work: the exact name, not WorkLoop; called from OnBegin@10, calls NativeCall ({str(tree)[:400]})")
+tree = verse("trace_verse_calltree", {"function_name": "ORK"})
+check(tree.get("candidate_count") == 2 and entries(tree.get("candidates")) == [WORK + (6,), WORK_LOOP + (1,)],
+      f"ORK: no exact name, so Work and WorkLoop, which contain it in any case ({str(tree)[:300]})")
+tree = verse("trace_verse_calltree", {"function_name": "NativeCall"})
+check(shown(tree) == NATIVE and tree.get("count") == 3 and tree.get("exclusive_ms") == 6
+      and tree.get("native_samples") == 3 and tree.get("callees") == []
+      and entries(tree.get("callers")) == [WORK + (3,), ON_BEGIN_5 + (2,), LATE + (1,)],
+      f"NativeCall: a native, no file and line 0, 3 calls, from Work, OnBegin@5 and LateDeclared ({str(tree)[:400]})")
+tree = verse("trace_verse_calltree", {"function_name": "NativeCall", "top_n": 1})
+check(tree.get("candidate_count") == 1 and entries(tree.get("callers")) == [WORK + (3,)],
+      f"NativeCall, top_n 1: only the caller with the most time, Work ({str(tree)[:300]})")
+tree = verse("trace_verse_calltree", {"function_name": "SynthMany", "file": "many.verse"})
+check(tree.get("candidate_count") == MAX_CALL_TREE_CANDIDATES
+      and shown(tree) == (f"SynthMany{MAX_CALL_TREE_CANDIDATES - 1:03}", "many.verse", 2),
+      f"SynthMany in many.verse: {MAX_CALL_TREE_CANDIDATES} functions without samples, as many as a call tree compares; "
+      f"the lowest line shown, the last declared ({str(tree)[:300]})")
+for arguments, start in (({"function_name": "Nope"}, "No Verse function matches 'Nope'."),
+                         ({"function_name": "OnBegin", "file": "nope.verse"},
+                          "3 Verse functions match 'OnBegin', none with file 'nope.verse'."),
+                         ({"function_name": "OnBegin", "definition_line": 99},
+                          "3 Verse functions match 'OnBegin', none with definition line 99."),
+                         ({"function_name": "OnBegin", "file": "synth.verse", "definition_line": 5},
+                          "3 Verse functions match 'OnBegin', none with file 'synth.verse' and definition line 5."),
+                         ({"function_name": "SynthMany"},
+                          f"{MAX_CALL_TREE_CANDIDATES + 1} Verse functions match 'SynthMany', more than the "
+                          f"{MAX_CALL_TREE_CANDIDATES} a call tree compares.")):
+    error = str(verse("trace_verse_calltree", arguments).get("error"))
+    check(error.startswith(start) and "trace_verse_summary" in error,
+          f"{arguments}: the error {start!r}, pointing to trace_verse_summary ({error[:300]})")
+for name in ("", "   "):
+    error = verse("trace_verse_calltree", {"function_name": name}).get("error")
+    check(isinstance(error, dict) and error.get("code") == -32602
+          and error.get("message") == "Invalid params: missing function_name",
+          f"function_name {name!r}: a protocol error, -32602 Invalid params: missing function_name ({str(error)[:200]})")
+
+section("verse lines: time per function and line, most first, cut at top_n; a native sample's line, the line of its "
+        "call, goes to the function that made the call, and one without a line is left out")
+EXPECTED_LINES = {ON_BEGIN_10 + (11,): (1, 1), WORK + (21,): (1, 2), WORK + (22,): (1, 3), WORK + (23,): (1, 1),
+                  ON_BEGIN_12 + (13,): (1, 4), HELPER + (4,): (1, 6), ON_BEGIN_5 + (6,): (1, 6),
+                  ON_BEGIN_5 + (7,): (1, 2), LATE + (31,): (1, 3), WORK_LOOP + (300,): (1, 1)}
+answer, keys, lines = line_rows({"top_n": 100})
+check([answer.get(k) for k in ("bytecode_samples", "native_samples", "line_count")]
+      == [VERSE_BYTECODE_SAMPLES, VERSE_NATIVE_SAMPLES_WITH_LINE, len(EXPECTED_LINES)],
+      f"the bytecode samples, the native samples with a line, one row per line ({str(answer)[:200]})")
+check(lines == EXPECTED_LINES, f"every line's samples and time ({lines})")
+check_order(keys, [{HELPER + (4,), ON_BEGIN_5 + (6,)}, {ON_BEGIN_12 + (13,)}, {WORK + (22,), LATE + (31,)},
+                   {WORK + (21,), ON_BEGIN_5 + (7,)}, {ON_BEGIN_10 + (11,), WORK + (23,), WORK_LOOP + (300,)}],
+            "by time, most first")
+answer, keys, _ = line_rows({"top_n": 2})
+check(set(keys) == {HELPER + (4,), ON_BEGIN_5 + (6,)} and answer.get("returned") == 2
+      and answer.get("line_count") == len(EXPECTED_LINES),
+      f"top_n 2: the two 6 ms lines, line_count still {len(EXPECTED_LINES)} ({str(answer)[:300]})")
+_, _, lines = line_rows({"top_n": 100, "function_name": "Work"})
+check(set(lines) == {WORK + (21,), WORK + (22,), WORK + (23,), WORK_LOOP + (300,)},
+      f"function_name Work: the lines of the functions whose names contain it ({sorted(lines)})")
+_, _, lines = line_rows({"top_n": 100, "start_time": 1.002, "end_time": 1.005})
+check(lines == {WORK + (21,): (1, 1), WORK + (22,): (1, 2)},
+      f"1.002-1.005 s: the time of each line inside the window ({lines})")
+
+section("verse timeline: sample counts per window, from the first sample or from start_time; a window without samples "
+        "is an error")
+# (samples, bytecode, native) per 0.1 s window.
+BIN_COUNTS = [(4, 3, 1), (2, 2, 0), (2, 1, 1), (3, 2, 1)]
+for arguments, starts in (({"bin_seconds": 0.1}, [1.001, 1.101, 1.201, 1.301]),
+                          ({"bin_seconds": 0.1, "start_time": 1.0}, [1.0, 1.1, 1.2, 1.3])):
+    timeline = verse("trace_verse_timeline", arguments)
+    bins = timeline.get("bins")
+    got = ([(b.get("start"), b.get("samples"), b.get("bytecode"), b.get("native")) for b in bins]
+           if isinstance(bins, list) else bins)
+    expected = [(start, *counts) for start, counts in zip(starts, BIN_COUNTS)]
+    check(timeline.get("sample_count") == len(VERSE_SAMPLES) and timeline.get("start_time") == starts[0]
+          and got == expected, f"{arguments}: 4 windows of 0.1 s from {starts[0]} s ({str(timeline)[:400]})")
+# Windows that would number more than 2000 (MaxTimelineBins) are widened to the span over 2000. That makes 2001 windows,
+# the last one holding the last sample, though MaxTimelineBins and the bin_seconds description say at most 2000.
+first, last = VERSE_SAMPLES[0][1], VERSE_SAMPLES[-1][1]
+timeline = verse("trace_verse_timeline", {"bin_seconds": 0.0001})
+bins = timeline.get("bins") if isinstance(timeline.get("bins"), list) else []
+check(abs(timeline.get("bin_seconds", 0) - (last - first) / 2000) < 1e-9 and timeline.get("end_time") == last
+      and len(bins) == 2001 and sum(b.get("samples", 0) for b in bins) == len(VERSE_SAMPLES),
+      f"bin_seconds 0.0001: 2001 windows of ({last} - {first}) / 2000 s, to the last sample, with every sample "
+      f"({str({k: v for k, v in timeline.items() if k != 'bins'})[:200]}, {len(bins)} windows)")
+timeline = verse("trace_verse_timeline", {"start_time": 5.0, "end_time": 6.0})
+check(timeline.get("error") == "No Verse samples in the requested window.",
+      f"5-6 s: no samples, an error ({str(timeline)[:200]})")
+
+section("verse, older runtime: no file and line 0; samples without RunningSince span 1 ms either side, split at the "
+        "midpoint, and time between two samples of the same stack that no sample covers is the function's own")
+need(open_trace(p, next(rids), legacy_verse_trace, include_verse=True), "the older Verse trace loads with include_verse")
+_, _, rows = summary_rows({"top_n": 100})
+check(rows == {("Legacy", "", 0): (1, 5.5, 5.5, 5.5, 5.5, 3, 0)},
+      f"Legacy: no file, line 0, one call of 5.5 ms, all its own: 5 ms of samples and the 0.5 ms between ({rows})")
+_, _, lines = line_rows({"top_n": 100})
+check(lines == {("Legacy", "", 0, 2): (1, 1.5), ("Legacy", "", 0, 3): (1, 1.5), ("Legacy", "", 0, 4): (1, 2)},
+      f"lines 2 and 3 split at the midpoint, 1.5 ms each; line 4 the 1 ms either side of it after the gap ({lines})")
+p.close()
 
 report()

@@ -54,6 +54,9 @@ LIVE_TARGET = os.environ.get("UIMCP_TEST_LIVE_TARGET", "").strip()
 GPU_TRACE = _path_setting("UIMCP_TEST_GPU_TRACE")
 # A UEFN memory snapshot, ideally with its metrics collection, for the metrics checks; they are skipped without it.
 OBJECTS_TRACE = _path_setting("UIMCP_TEST_OBJECTS_TRACE")
+# A server trace captured with the verse channel, for the capture sections of test_verse_tools.py; they are skipped
+# without it.
+VERSE_TRACE = _path_setting("UIMCP_TEST_VERSE_TRACE")
 # Every test uses its own state directory under this root, so it never meets a daemon of a real MCP client. The temp
 # directory is shared on Linux and Mac, so the root there is a directory of the user's own (see ensure_state_root).
 STATE_ROOT = Path(_path_setting("UIMCP_TEST_STATE_ROOT")

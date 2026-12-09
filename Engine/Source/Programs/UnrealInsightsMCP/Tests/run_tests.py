@@ -21,8 +21,8 @@ HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 from common import (ASSET_MEMORY_TRACE, EXE, GPU_TRACE, IS_WINDOWS, LIVE_TARGET, LOADTIME_TRACE, MEMORY_TRACE,  # noqa: E402
-                    OBJECTS_TRACE, PLATFORM, SKIPPED_EXIT_CODE, SMALL_TRACE, STATE_ROOT, delete_file, ensure_state_root,
-                    kill_server, process_start_time, stop_daemons, wait_until)
+                    OBJECTS_TRACE, PLATFORM, SKIPPED_EXIT_CODE, SMALL_TRACE, STATE_ROOT, VERSE_TRACE, delete_file,
+                    ensure_state_root, kill_server, process_start_time, stop_daemons, wait_until)
 
 TIERS = ["quick", "standard", "full"]
 # A backstop for a script that hangs: the longest script normally takes about 3 minutes. Each wait of a script allows
@@ -61,6 +61,7 @@ TESTS = [
     ("test_gpu_data.py", "standard", "UIMCP_TEST_GPU_TRACE for the sections with GPU data"),
     ("test_gpu_tools.py", "standard", "UIMCP_TEST_GPU_TRACE for the sections with GPU data, UIMCP_TEST_TRACE (no GPU events) for one section"),
     ("test_object_metrics.py", "standard", "UIMCP_TEST_OBJECTS_TRACE for the sections with a snapshot, UIMCP_TEST_TRACE (no UObject snapshot) for one section"),
+    ("test_verse_tools.py", "standard", "UIMCP_TEST_VERSE_TRACE for the sections with a capture"),
     ("test_unread_cap.py", "full", "about 1.5 GB of free memory"),
     ("test_cancel.py", "full", "UIMCP_TEST_MEMORY_TRACE"),
     ("test_cancel.py --single-process", "full", "UIMCP_TEST_MEMORY_TRACE"),
@@ -302,6 +303,7 @@ def main():
     print(f"live:       {LIVE_TARGET or '(UIMCP_TEST_LIVE_TARGET not set)'}")
     print(f"gpu:        {GPU_TRACE or '(UIMCP_TEST_GPU_TRACE not set)'}")
     print(f"objects:    {OBJECTS_TRACE or '(UIMCP_TEST_OBJECTS_TRACE not set)'}")
+    print(f"verse:      {VERSE_TRACE or '(UIMCP_TEST_VERSE_TRACE not set)'}")
     ensure_state_root()
     logs = STATE_ROOT / "logs"
     logs.mkdir(mode=0o700, exist_ok=True)
@@ -318,7 +320,7 @@ def main():
     env.update(UIMCP_TEST_EXE=EXE, UIMCP_TEST_TRACE=SMALL_TRACE, UIMCP_TEST_MEMORY_TRACE=MEMORY_TRACE,
                UIMCP_TEST_LOADTIME_TRACE=LOADTIME_TRACE, UIMCP_TEST_ASSET_MEMORY_TRACE=ASSET_MEMORY_TRACE,
                UIMCP_TEST_LIVE_TARGET=LIVE_TARGET, UIMCP_TEST_GPU_TRACE=GPU_TRACE, UIMCP_TEST_OBJECTS_TRACE=OBJECTS_TRACE,
-               UIMCP_TEST_STATE_ROOT=str(STATE_ROOT))
+               UIMCP_TEST_VERSE_TRACE=VERSE_TRACE, UIMCP_TEST_STATE_ROOT=str(STATE_ROOT))
     # A script cleans up after itself and exits once this process is gone (see common._watch_runner): a SIGKILL cannot
     # be caught here.
     env["UIMCP_TEST_RUNNER"] = f"{os.getpid()} {process_start_time(os.getpid())!r}"
