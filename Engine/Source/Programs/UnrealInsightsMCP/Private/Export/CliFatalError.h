@@ -17,7 +17,8 @@ namespace UE::InsightsMCP::CliFatalError
 
 	/**
 	 * For the tests: UNREAL_INSIGHTS_MCP_TEST_FATAL=fatal (a fatal error, as a failed check gives) or crash (a null pointer
-	 * write on an engine thread, as the analysis runs on one) ends the CLI that way, once its export is done.
+	 * write on an engine thread, as the analysis runs on one) ends the CLI that way, once its export is done. Never
+	 * inlined: the test looks for this function in the fatal error's callstack.
 	 */
-	void TriggerTestFatalError();
+	FORCENOINLINE void TriggerTestFatalError();
 }
