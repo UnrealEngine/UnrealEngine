@@ -34,6 +34,7 @@
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditor.h"
+#include "MetasoundEditorGraph.h"
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphCommentNode.h"
 #include "MetasoundEditorGraphLayout.h"
@@ -3349,7 +3350,10 @@ void UMetaSoundEditorSubsystem::ConnectNodes(UObject* MetaSound, FName PageName,
 
 	FMetasoundFrontendEdge Edge { From->NodeID, Output->VertexID, To->NodeID, Input->VertexID };
 	const Metasound::Frontend::EInvalidEdgeReason InvalidReason = DocBuilder.IsValidEdge(Edge, &Page.PageID);
-	if (InvalidReason != Metasound::Frontend::EInvalidEdgeReason::None)
+	TArray<Metasound::Frontend::FInferredVertexInfo> InferredVertexDataTypes;
+	if (InvalidReason != Metasound::Frontend::EInvalidEdgeReason::None
+		&& (DocBuilder.GetConnectability(Edge, &Page.PageID, &InferredVertexDataTypes).Connectable != Metasound::Frontend::FConnectability::EConnectable::Yes
+			|| InferredVertexDataTypes.IsEmpty()))
 	{
 		RaiseError(FunctionName, FString::Printf(TEXT("Can't connect '%s' output '%s' (%s) to '%s' input '%s' (%s): %s"),
 			*From->Ref, *Output->Name.ToString(), *Output->TypeName.ToString(), *To->Ref, *Input->Name.ToString(), *Input->TypeName.ToString(),
@@ -3367,7 +3371,8 @@ void UMetaSoundEditorSubsystem::ConnectNodes(UObject* MetaSound, FName PageName,
 		return;
 	}
 
-	const FScopedTransaction Transaction(FText::Format(LOCTEXT("ConnectNodes", "Connect MetaSound Nodes '{0}' and '{1}'"), FText::FromString(From->Ref), FText::FromString(To->Ref)));
+	const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
+	FScopedTransaction Transaction(FText::Format(LOCTEXT("ConnectNodes", "Connect MetaSound Nodes '{0}' and '{1}'"), FText::FromString(From->Ref), FText::FromString(To->Ref)));
 	MetaSound->Modify();
 	TSet<FGuid> ModifiedNodeIDs = { From->NodeID, To->NodeID };
 	const FMetasoundFrontendNode* ReplacedFromNode = nullptr;
@@ -3375,8 +3380,68 @@ void UMetaSoundEditorSubsystem::ConnectNodes(UObject* MetaSound, FName PageName,
 	{
 		ModifiedNodeIDs.Add(ReplacedFromNode->GetID());
 	}
-	DocBuilder.RemoveEdgeToNodeInput(To->NodeID, Input->VertexID, &Page.PageID);
-	DocBuilder.AddEdge(MoveTemp(Edge), &Page.PageID);
+
+	if (InferredVertexDataTypes.IsEmpty())
+	{
+		DocBuilder.RemoveEdgeToNodeInput(To->NodeID, Input->VertexID, &Page.PageID);
+		DocBuilder.AddEdge(MoveTemp(Edge), &Page.PageID);
+	}
+	else
+	{
+		const FName OutputName = Output->Name;
+		const FName InputName = Input->Name;
+		TSet<FGuid> RetypedNodeIDs;
+		Algo::Transform(InferredVertexDataTypes, RetypedNodeIDs, &Metasound::Frontend::FInferredVertexInfo::NodeID);
+		TSet<FGuid> RelinkedNodeIDs = RetypedNodeIDs;
+		AddNeighbourNodeIDs(DocBuilder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(Page.PageID), RelinkedNodeIDs);
+		RelinkedNodeIDs.Append(ModifiedNodeIDs);
+
+		UMetasoundEditorGraph* EditorGraph = Page.PageID == DocBuilder.GetBuildPageID()
+			? Cast<UMetasoundEditorGraph>(DocBuilder.GetMetasoundAsset().GetGraph())
+			: nullptr;
+		TArray<UMetasoundEditorGraphNode*> EditorNodes;
+		if (EditorGraph)
+		{
+			EditorGraph->Modify();
+			EditorGraph->GetNodesOfClass(EditorNodes);
+			EditorNodes.RemoveAllSwap([&RelinkedNodeIDs](const UMetasoundEditorGraphNode* EditorNode) { return !RelinkedNodeIDs.Contains(EditorNode->GetNodeID()); });
+			for (UMetasoundEditorGraphNode* EditorNode : EditorNodes)
+			{
+				EditorNode->Modify();
+			}
+		}
+
+		constexpr bool bReplaceExisting = true;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const bool bAdded = DocBuilder.TryAddEdgeWithDataTypeInference(MoveTemp(Edge), bReplaceExisting, nullptr, &Page.PageID);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		if (!bAdded)
+		{
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			RaiseError(FunctionName, FString::Printf(TEXT("Can't set the data types that connect '%s' output '%s' to '%s' input '%s'. The output log has the reason"),
+				*From->Ref, *OutputName.ToString(), *To->Ref, *InputName.ToString()));
+			return;
+		}
+
+		if (EditorGraph)
+		{
+			for (UMetasoundEditorGraphNode* EditorNode : EditorNodes)
+			{
+				const FMetasoundFrontendNode* FrontendNode = RetypedNodeIDs.Contains(EditorNode->GetNodeID()) ? DocBuilder.FindNode(EditorNode->GetNodeID(), &Page.PageID) : nullptr;
+				const FMetasoundFrontendClass* FrontendClass = FrontendNode ? DocBuilder.FindDependency(FrontendNode->ClassID) : nullptr;
+				if (FrontendClass)
+				{
+					constexpr bool bRemoveUnusedPins = true;
+					Metasound::Editor::FGraphBuilder::SynchronizeNodePins(DocBuilder, *EditorNode, *FrontendNode, *FrontendClass, bRemoveUnusedPins);
+				}
+			}
+			Metasound::Editor::FGraphBuilder::SynchronizeConnections(DocBuilder, *EditorGraph);
+		}
+		ModifiedNodeIDs.Append(MoveTemp(RelinkedNodeIDs));
+	}
 	FinishNodeEdit(*MetaSound, ModifiedNodeIDs);
 }
 

@@ -5,6 +5,7 @@
 #include "CQTest.h"
 
 #include "Algo/Count.h"
+#include "Blueprint/ScriptExceptionCapture.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
@@ -22,6 +23,7 @@
 #include "MetaSoundEditorTestUtils.h"
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorGraphSchema.h"
+#include "MetasoundEditorSubsystem.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
@@ -383,6 +385,43 @@ namespace Metasound::Test::EditorInferenceUI
 		OutNodes.SourceID = InferenceFixtures::AddFixtureNode(InBuilder, DataTypeApiFixtures::ETestNode::UnsetVariant, InSourceDataType);
 		OutNodes.TargetID = InferenceFixtures::AddFixtureNode(InBuilder, DataTypeApiFixtures::ETestNode::UnsetVariant, NAME_None);
 		return OutNodes.SourceID.IsValid() && OutNodes.TargetID.IsValid();
+	}
+
+	static int32 GetUndoableCount()
+	{
+		return GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount();
+	}
+
+	static FString CallAsScript(TFunction<void()>&& InCall)
+	{
+		FScopedScriptExceptionCapture Capture;
+		FScopedScriptExceptionCapture::CallWithinScriptContext(MoveTemp(InCall));
+		return Capture.GetCapturedMessage();
+	}
+
+	static FString FindNodeRef(const FTestContext& InContext, const FGuid& InNodeID)
+	{
+		TArray<FMetaSoundNodeInstance> Instances;
+		CallAsScript([&InContext, &Instances]()
+		{
+			Instances = UMetaSoundEditorSubsystem::GetNodes(InContext.Patch, Frontend::DefaultPageName);
+		});
+		const FMetaSoundNodeInstance* Instance = Instances.FindByPredicate([&InNodeID](const FMetaSoundNodeInstance& InInstance)
+		{
+			return InInstance.NodeID == InNodeID;
+		});
+		return Instance ? Instance->Ref : FString();
+	}
+
+	static FString ConnectNodesAsScript(const FTestContext& InContext, const FGuid& InFromNodeID, FName InFromPin, const FGuid& InToNodeID,
+		FName InToPin)
+	{
+		const FString FromRef = FindNodeRef(InContext, InFromNodeID);
+		const FString ToRef = FindNodeRef(InContext, InToNodeID);
+		return CallAsScript([&InContext, &FromRef, InFromPin, &ToRef, InToPin]()
+		{
+			UMetaSoundEditorSubsystem::ConnectNodes(InContext.Patch, Frontend::DefaultPageName, FromRef, InFromPin, ToRef, InToPin);
+		});
 	}
 } // namespace Metasound::Test::EditorInferenceUI
 
@@ -1406,6 +1445,147 @@ TEST_CLASS_WITH_FLAGS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.I
 				ASSERT_THAT(IsNotNull(NewIn, TEXT("The editor shows both pins")));
 				ASSERT_THAT(IsTrue(SourceOutAfter->PinType == NewIn->PinType, TEXT("The dragged pin shows the new data type")));
 				ASSERT_THAT(IsTrue(NewIn->LinkedTo.Contains(SourceOutAfter), TEXT("The editor pins are linked")));
+			});
+	}
+
+	TEST_METHOD(ConnectNodesScript_InfersTheDataType_AndUndoRestoresEverything)
+	{
+		using namespace Metasound::Test::EditorInferenceUI;
+
+		TestCommandBuilder
+			.Do(TEXT("Build the patch and open the editor"), [this]()
+			{
+				ASSERT_THAT(IsTrue(TestNodes->IsRegistered(), TEXT("The fixture nodes are registered")));
+				ASSERT_THAT(IsNotNull(GEditor));
+				ASSERT_THAT(IsNotNull(GEditor->Trans.Get()));
+				Context = CreateTestContext(TEXT("EditorInferenceScriptConnect"), [this](FMetaSoundFrontendDocumentBuilder& InBuilder)
+				{
+					return AddSourceAndTarget(InBuilder, GetFloatDataTypeName(), Nodes);
+				});
+				ASSERT_THAT(IsTrue(Context.IsValid(), TEXT("The patch and the editor are valid")));
+			})
+			.Until(TEXT("The editor is ready"), [this]()
+			{
+				return IsEditorReady(Context);
+			})
+			.Then(TEXT("Connect through the script function"), [this]()
+			{
+				namespace DataTypeApi = Metasound::Test::NodeConfigDataTypeApiFixtures;
+
+				FMetaSoundFrontendDocumentBuilder& Builder = GetAssetBuilder(Context);
+				UnsetSnapshot = InferenceFixtures::TakeNodeSnapshot(Builder, Nodes.TargetID);
+				UnsetEdges = InferenceFixtures::GetSortedEdges(Builder);
+				ASSERT_THAT(AreEqual(GetInputDataType(Builder, Nodes.TargetID, DataTypeApi::GetInputName()), FName(),
+					TEXT("The target starts unset")));
+				const int32 UndoableCount = GetUndoableCount();
+				static_cast<FMetasoundAssetBase*>(Context.Patch)->GetModifyContext().Reset();
+
+				const FString Raised = ConnectNodesAsScript(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), Nodes.TargetID,
+					DataTypeApi::GetInputName());
+				ASSERT_THAT(IsTrue(Raised.IsEmpty(), FString::Printf(TEXT("ConnectNodes raises nothing (raised '%s')"), *Raised)));
+
+				FMetaSoundFrontendDocumentBuilder& TypedBuilder = GetAssetBuilder(Context);
+				ASSERT_THAT(AreEqual(GetInputDataType(TypedBuilder, Nodes.TargetID, DataTypeApi::GetInputName()), GetFloatDataTypeName(),
+					TEXT("The target's input is float")));
+				ASSERT_THAT(AreEqual(GetOutputDataType(TypedBuilder, Nodes.TargetID, DataTypeApi::GetOutputName()), GetFloatDataTypeName(),
+					TEXT("The output that shares the variant follows")));
+				const FMetasoundFrontendEdge Edge = InferenceFixtures::MakeEdge(TypedBuilder, Nodes.SourceID, DataTypeApi::GetOutputName(),
+					Nodes.TargetID, DataTypeApi::GetInputName());
+				ASSERT_THAT(IsTrue(TypedBuilder.ContainsEdge(Edge), TEXT("The builder added the edge")));
+				ASSERT_THAT(AreEqual(GetUndoableCount(), UndoableCount + 1, TEXT("The connection is one undo step")));
+				ASSERT_THAT(IsTrue(static_cast<FMetasoundAssetBase*>(Context.Patch)->GetConstModifyContext().GetNodeIDsModified().Contains(Nodes.TargetID),
+					TEXT("The retyped node is marked modified")));
+				TypedSnapshot = InferenceFixtures::TakeNodeSnapshot(TypedBuilder, Nodes.TargetID);
+			})
+			.Until(TEXT("The editor graph shows the typed, linked pins"), [this]()
+			{
+				namespace DataTypeApi = Metasound::Test::NodeConfigDataTypeApiFixtures;
+
+				const UEdGraphPin* SourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
+				const UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
+				const UEdGraphPin* TargetOut = FindPin(Context, Nodes.TargetID, DataTypeApi::GetOutputName(), EGPD_Output);
+				return SourceOut && TargetIn && TargetOut && TargetIn->LinkedTo.Contains(SourceOut)
+					&& TargetIn->PinType == SourceOut->PinType && TargetOut->PinType == SourceOut->PinType;
+			}, FTimespan::FromSeconds(EditorSyncTimeoutSeconds))
+			.Then(TEXT("Undo"), [this]()
+			{
+				ASSERT_THAT(IsTrue(GEditor->UndoTransaction(), TEXT("Undo runs")));
+			})
+			.Until(TEXT("The editor graph shows the undone state"), [this]()
+			{
+				namespace DataTypeApi = Metasound::Test::NodeConfigDataTypeApiFixtures;
+
+				const UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
+				return TargetIn && TargetIn->LinkedTo.IsEmpty() && TargetIn->PinType.PinCategory == FName("unset");
+			}, FTimespan::FromSeconds(EditorSyncTimeoutSeconds))
+			.Then(TEXT("Undo restored the configuration, interface and edges"), [this]()
+			{
+				FMetaSoundFrontendDocumentBuilder& Builder = GetAssetBuilder(Context);
+				const TArray<FString> Differences = InferenceFixtures::DiffNodeSnapshot(Builder, Nodes.TargetID, UnsetSnapshot);
+				ASSERT_THAT(IsTrue(Differences.IsEmpty(), FString::Printf(TEXT("The target is as before the connection: %s"),
+					*JoinLines(Differences))));
+				ASSERT_THAT(IsTrue(InferenceFixtures::GetSortedEdges(Builder) == UnsetEdges, TEXT("The edges are as before the connection")));
+			});
+	}
+
+	TEST_METHOD(ConnectNodesScript_RefusedByTheBuilder_RaisesAndLeavesEverythingAsItWas)
+	{
+		using namespace Metasound::Test::EditorInferenceUI;
+
+		TestCommandBuilder
+			.Do(TEXT("Build the patch and open the editor"), [this]()
+			{
+				ASSERT_THAT(IsTrue(TestNodes->IsRegistered(), TEXT("The fixture nodes are registered")));
+				ProbeNode = MakeUnique<Metasound::Test::NodeConfigInferenceFixtures::FScopedInferenceProbeNode>();
+				ASSERT_THAT(IsTrue(ProbeNode->IsRegistered(), TEXT("The probe node is registered")));
+				ASSERT_THAT(IsNotNull(GEditor));
+				ASSERT_THAT(IsNotNull(GEditor->Trans.Get()));
+				Context = CreateTestContext(TEXT("EditorInferenceScriptRefused"), [this](FMetaSoundFrontendDocumentBuilder& InBuilder)
+				{
+					Nodes.SourceID = InferenceFixtures::AddFixtureNode(InBuilder, DataTypeApiFixtures::ETestNode::UnsetVariant,
+						GetFloatDataTypeName());
+					Nodes.TargetID = InferenceFixtures::AddProbeNode(InBuilder);
+					return Nodes.SourceID.IsValid() && Nodes.TargetID.IsValid();
+				});
+				ASSERT_THAT(IsTrue(Context.IsValid(), TEXT("The patch and the editor are valid")));
+			})
+			.Until(TEXT("The editor is ready"), [this]()
+			{
+				return IsEditorReady(Context);
+			})
+			.Then(TEXT("The builder refuses the connection, ConnectNodes raises, and nothing changes"), [this]()
+			{
+				namespace DataTypeApi = Metasound::Test::NodeConfigDataTypeApiFixtures;
+
+				FMetaSoundFrontendDocumentBuilder& Builder = GetAssetBuilder(Context);
+				UnsetSnapshot = InferenceFixtures::TakeNodeSnapshot(Builder, Nodes.TargetID);
+				UnsetEdges = InferenceFixtures::GetSortedEdges(Builder);
+				const int32 UndoableCount = GetUndoableCount();
+
+				const FMetasoundFrontendEdge Edge = InferenceFixtures::MakeEdge(Builder, Nodes.SourceID, DataTypeApi::GetOutputName(), Nodes.TargetID,
+					InferenceFixtures::GetProbeInputName());
+				InferenceFixtures::ResetProbeState();
+				ASSERT_THAT(IsTrue(InferenceFixtures::GetConnectabilityWithInference(Builder, Edge).ConnectsByInference(),
+					TEXT("The edge connects once the probe takes float")));
+				const int32 NumInferenceCalls = InferenceFixtures::GetProbeState().NumCanSetCalls;
+				InferenceFixtures::ResetProbeState();
+				InferenceFixtures::GetProbeState().ResolveDataTypeAfterNumCanSetCalls = 2 * NumInferenceCalls;
+				InferenceFixtures::GetProbeState().ResolvedDataType = GetInt32DataTypeName();
+
+				const FString ExpectedRaise = TEXT("Can't set the data types that connect");
+				TestRunner->AddExpectedErrorPlain(TEXT("the edge is not valid once the inferred data types are set"),
+					EAutomationExpectedErrorFlags::Contains, 1);
+				TestRunner->AddExpectedMessagePlain(ExpectedRaise, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+				const FString Raised = ConnectNodesAsScript(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), Nodes.TargetID,
+					InferenceFixtures::GetProbeInputName());
+				ASSERT_THAT(IsTrue(Raised.Contains(ExpectedRaise), FString::Printf(TEXT("ConnectNodes raises (raised '%s')"), *Raised)));
+				ASSERT_THAT(AreEqual(1, InferenceFixtures::GetProbeState().NumTrySetCalls, TEXT("The builder set the data type before it refused")));
+
+				FMetaSoundFrontendDocumentBuilder& BuilderAfter = GetAssetBuilder(Context);
+				const TArray<FString> Differences = InferenceFixtures::DiffNodeSnapshot(BuilderAfter, Nodes.TargetID, UnsetSnapshot);
+				ASSERT_THAT(IsTrue(Differences.IsEmpty(), FString::Printf(TEXT("The target is unchanged: %s"), *JoinLines(Differences))));
+				ASSERT_THAT(IsTrue(InferenceFixtures::GetSortedEdges(BuilderAfter) == UnsetEdges, TEXT("The edges are unchanged")));
+				ASSERT_THAT(AreEqual(GetUndoableCount(), UndoableCount, TEXT("The refused connection left no undo entry")));
 			});
 	}
 };
