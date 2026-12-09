@@ -36,6 +36,10 @@ struct FDataflowNodeDelegates
 	/** Called when the node is being invalidated */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNodeInvalidated, FDataflowNode&);
 	static DATAFLOWCORE_API FOnNodeInvalidated OnNodeInvalidated;
+
+	/** Called when the node active state changes */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNodeActiveChanged, FDataflowNode&);
+	static DATAFLOWCORE_API FOnNodeActiveChanged OnNodeActiveChanged;
 #endif
 };
 
@@ -428,6 +432,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * If bCheckFlagOnly is true, this function returns true if the bActive property is true
 	 */
 	DATAFLOWCORE_API bool IsActive(bool bCheckFlagOnly = false) const;
+
+	/**
+	 * Sets the active state of this node.
+	 * When the state changes, the change is notified and the node is invalidated.
+	 */
+	DATAFLOWCORE_API void SetActive(bool bInActive);
 
 	/**
 	*   GetValue(...)

@@ -875,9 +875,9 @@ void SDataflowGraphEditor::DistributeVertically()
 
 void SDataflowGraphEditor::ToggleEnabledState()
 {
-	if (UDataflow* DataflowAsset = GetDataflowAsset())
+	if (UDataflow* const DataflowAsset = GetDataflowAsset())
 	{
-		FDataflowEditorCommands::ToggleEnabledState(DataflowAsset);
+		FDataflowEditorCommands::ToggleEnabledState(DataflowAsset, GetSelectedNodes());
 	}
 }
 

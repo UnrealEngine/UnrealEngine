@@ -854,7 +854,7 @@ namespace UE::Chaos::ClothAsset
 							RadiusMap ? RadiusMap->Values.Num() : 0, Map.Values.Num());
 						if (const TSharedPtr<FDataflowNode> BackstopNode = FindNodeByType<FChaosClothAssetSimulationBackstopConfigNode>(Dataflow))
 						{
-							WritePlain<bool>(BackstopNode.Get(), TEXT("bActive"), false);
+							BackstopNode->SetActive(false);
 						}
 						continue;
 					}
@@ -968,7 +968,7 @@ namespace UE::Chaos::ClothAsset
 
 			if (!PerCloth->NeedsTethers())
 			{
-				WritePlain<bool>(LraNode.Get(), TEXT("bActive"), false);
+				LraNode->SetActive(false);
 				return;
 			}
 
@@ -1171,7 +1171,7 @@ namespace UE::Chaos::ClothAsset
 			{
 				if (const TSharedPtr<FDataflowNode> N = FindNodeByType<FChaosClothAssetSimulationMaxDistanceConfigNode>(Ctx.Dataflow))
 				{
-					WritePlain<bool>(N.Get(), TEXT("bActive"), false);
+					N->SetActive(false);
 				}
 			}
 			// Backstop is meaningless without both masks (legacy runtime no-ops the same way).
@@ -1179,7 +1179,7 @@ namespace UE::Chaos::ClothAsset
 			{
 				if (const TSharedPtr<FDataflowNode> N = FindNodeByType<FChaosClothAssetSimulationBackstopConfigNode>(Ctx.Dataflow))
 				{
-					WritePlain<bool>(N.Get(), TEXT("bActive"), false);
+					N->SetActive(false);
 				}
 			}
 
@@ -1198,7 +1198,7 @@ namespace UE::Chaos::ClothAsset
 				{
 					if (bEdgeOff && bAreaOff)
 					{
-						WritePlain<bool>(StretchNode.Get(), TEXT("bActive"), false);
+						StretchNode->SetActive(false);
 					}
 					else if (!bEdgeOff && bAreaOff)
 					{
@@ -1218,7 +1218,7 @@ namespace UE::Chaos::ClothAsset
 				{
 					if (const TSharedPtr<FDataflowNode> N = FindNodeByType<FChaosClothAssetSimulationBendingConfigNode>(Ctx.Dataflow))
 					{
-						WritePlain<bool>(N.Get(), TEXT("bActive"), false);
+						N->SetActive(false);
 					}
 				}
 
@@ -1226,7 +1226,7 @@ namespace UE::Chaos::ClothAsset
 				{
 					if (const TSharedPtr<FDataflowNode> N = FindNodeByType<FChaosClothAssetSimulationAnimDriveConfigNode>(Ctx.Dataflow))
 					{
-						WritePlain<bool>(N.Get(), TEXT("bActive"), false);
+						N->SetActive(false);
 					}
 				}
 			}
@@ -1235,7 +1235,7 @@ namespace UE::Chaos::ClothAsset
 				// PerCloth absent -- zero-stiffness branch is unreachable, but missing-mask still applies.
 				if (const TSharedPtr<FDataflowNode> N = FindNodeByType<FChaosClothAssetSimulationAnimDriveConfigNode>(Ctx.Dataflow))
 				{
-					WritePlain<bool>(N.Get(), TEXT("bActive"), false);
+					N->SetActive(false);
 				}
 			}
 		}

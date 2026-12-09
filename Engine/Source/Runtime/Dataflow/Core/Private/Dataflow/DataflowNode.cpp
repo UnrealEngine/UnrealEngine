@@ -26,6 +26,7 @@ const FName FDataflowAnyType::TypeName = TEXT("FDataflowAnyType");
 
 #if WITH_EDITOR
 FDataflowNodeDelegates::FOnNodeInvalidated FDataflowNodeDelegates::OnNodeInvalidated;
+FDataflowNodeDelegates::FOnNodeActiveChanged FDataflowNodeDelegates::OnNodeActiveChanged;
 #endif
 
 bool bDataflowEnableGraphEval = true;
@@ -685,6 +686,21 @@ void FDataflowNode::Unfreeze(UE::Dataflow::FContext& Context)
 bool FDataflowNode::IsActive(bool bCheckFlagOnly) const
 {
 	return bActive && (bCheckFlagOnly || bDataflowEnableGraphEval);
+}
+
+void FDataflowNode::SetActive(bool bInActive)
+{
+	if (bActive != bInActive)
+	{
+		bActive = bInActive;
+#if WITH_EDITOR
+		if (ensureMsgf(IsInGameThread() || IsInSlateThread(), TEXT("Node %s changed its active state outside of the game and Slate threads, its graph node will not reflect the change."), *GetName().ToString()))
+		{
+			FDataflowNodeDelegates::OnNodeActiveChanged.Broadcast(*this);
+		}
+#endif
+		Invalidate();
+	}
 }
 
 // Deprecated 6.0 @see FDataflowNodePauseInvalidationScope

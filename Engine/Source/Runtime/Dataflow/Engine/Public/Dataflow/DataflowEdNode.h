@@ -132,11 +132,15 @@ public:
 
 private:
 
+	friend class UDataflow;  // Resyncs the enabled state after undo
+
 #if WITH_EDITOR
 	UEdGraphPin* CreateEdPin(const UE::Dataflow::FPin& Pin);
 #endif
 
 	void ScheduleNodeInvalidation();
+	/** Syncs the enabled state with the Dataflow node's active state. Returns true when the enabled state changed. */
+	bool UpdateEnabledStateFromDataflowNode();
 
 	/** used to avoid update loops setting and editing the editable pins */
 	bool bEditablePinReentranceGuard = false;
@@ -156,5 +160,6 @@ private:
 	void RemoveSpacesInAllPinTypes();
 
 	FDelegateHandle OnNodeInvalidatedDelegateHandle;
+	FDelegateHandle OnNodeActiveChangedDelegateHandle;
 };
 

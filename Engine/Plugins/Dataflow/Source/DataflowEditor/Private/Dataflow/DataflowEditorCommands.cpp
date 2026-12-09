@@ -443,12 +443,8 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 					// Active state update
 					if (PropertyName == FDataflowNode::GetActivePropertyName())
 					{
-						// Reflect the active state on the drawing of the node
-						constexpr bool bCheckIsActiveFlagOnly = true;
-						if (DataflowNode->IsActive(bCheckIsActiveFlagOnly) != SelectedNode->IsNodeEnabled())
-						{
-							SelectedNode->SetEnabledState(DataflowNode->IsActive(bCheckIsActiveFlagOnly) ? ENodeEnabledState::Enabled : ENodeEnabledState::Disabled);
-						}
+						// Notify the change here because property edits bypass the setter
+						FDataflowNodeDelegates::OnNodeActiveChanged.Broadcast(*DataflowNode);
 					}
 					else
 					{
@@ -648,8 +644,31 @@ void FDataflowEditorCommands::OnSelectedNodesChanged(TSharedPtr<IStructureDetail
 	}
 }
 
-void FDataflowEditorCommands::ToggleEnabledState(UDataflow* Graph)
+void FDataflowEditorCommands::ToggleEnabledState(UDataflow* Graph, const FGraphPanelSelectionSet& SelectedNodes)
 {
+	TArray<TSharedPtr<FDataflowNode>> DataflowNodes;
+	for (UObject* const SelectedNode : SelectedNodes)
+	{
+		if (UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(SelectedNode))  // Filter comment boxes out of the selection
+		{
+			if (TSharedPtr<FDataflowNode> DataflowNode = EdNode->GetDataflowNode())
+			{
+				DataflowNodes.Add(MoveTemp(DataflowNode));
+			}
+		}
+	}
+
+	if (Graph && !DataflowNodes.IsEmpty())
+	{
+		const FScopedTransaction Transaction(LOCTEXT("ToggleEnabledStateTransaction", "Toggle Enabled State"));
+		Graph->Modify();
+
+		constexpr bool bCheckIsActiveFlagOnly = true;
+		for (const TSharedPtr<FDataflowNode>& DataflowNode : DataflowNodes)
+		{
+			DataflowNode->SetActive(!DataflowNode->IsActive(bCheckIsActiveFlagOnly));
+		}
+	}
 }
 
 static UEdGraphPin* GetPin(const UDataflowEdNode* Node, const EEdGraphPinDirection Direction, const FName Name)

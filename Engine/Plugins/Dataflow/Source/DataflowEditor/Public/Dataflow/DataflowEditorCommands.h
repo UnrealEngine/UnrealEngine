@@ -196,7 +196,7 @@ public:
 	/*
 	*  ToggleEnabledState
 	*/
-	static UE_API void ToggleEnabledState(UDataflow* Graph);
+	static UE_API void ToggleEnabledState(UDataflow* Graph, const FGraphPanelSelectionSet& SelectedNodes = {});
 
 	/*
 	*  DuplicateNodes

@@ -187,6 +187,21 @@ void UDataflow::PostEditUndo()
 {
 	Super::PostEditUndo();
 
+	// Resync the graph nodes' enabled state because the transaction only restores the active state.
+	// Invalidating a changed node refreshes its widget in its own graph and drops stale cached results.
+	UE::Dataflow::Private::ForEachEdGraphNodeInDataflowAsset(this,
+		[](UEdGraph& EdGraph, UEdGraphNode& EdNode)
+		{
+			if (UDataflowEdNode* const DataflowEdNode = Cast<UDataflowEdNode>(&EdNode))
+			{
+				if (DataflowEdNode->UpdateEnabledStateFromDataflowNode())
+				{
+					DataflowEdNode->GetDataflowNode()->Invalidate();
+				}
+			}
+			return true;  // Visit all nodes
+		});
+
 	// Refresh the graph panel so widgets for nodes restored by the transaction
 	// system (e.g. comment nodes whose own PostEditUndo doesn't notify) get rebuilt.
 	if (Schema)

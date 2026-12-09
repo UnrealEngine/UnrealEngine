@@ -1359,6 +1359,15 @@ void UDataflowEdNode::RegisterDelegateHandle()
 				}
 			}
 		});
+
+	ensure(!OnNodeActiveChangedDelegateHandle.IsValid());
+	OnNodeActiveChangedDelegateHandle = FDataflowNodeDelegates::OnNodeActiveChanged.AddWeakLambda(this, [this](FDataflowNode& InDataflowNode)
+		{
+			if (InDataflowNode.GetGuid() == GetDataflowNodeGuid())
+			{
+				UpdateEnabledStateFromDataflowNode();
+			}
+		});
 #endif
 }
 
@@ -1370,6 +1379,11 @@ void UDataflowEdNode::UnRegisterDelegateHandle()
 		FDataflowNodeDelegates::OnNodeInvalidated.Remove(OnNodeInvalidatedDelegateHandle);
 		OnNodeInvalidatedDelegateHandle.Reset();
 	}
+	if (OnNodeActiveChangedDelegateHandle.IsValid())
+	{
+		FDataflowNodeDelegates::OnNodeActiveChanged.Remove(OnNodeActiveChangedDelegateHandle);
+		OnNodeActiveChangedDelegateHandle.Reset();
+	}
 #endif
 }
 
@@ -1380,6 +1394,23 @@ void UDataflowEdNode::SetDataflowNodeGuid(FGuid InGuid)
 	DataflowNodeGuid = InGuid;
 
 	RegisterDelegateHandle();
+
+	UpdateEnabledStateFromDataflowNode();
+}
+
+bool UDataflowEdNode::UpdateEnabledStateFromDataflowNode()
+{
+	if (const TSharedPtr<const FDataflowNode> DataflowNode = GetDataflowNode())
+	{
+		constexpr bool bCheckIsActiveFlagOnly = true;
+		const bool bIsActive = DataflowNode->IsActive(bCheckIsActiveFlagOnly);
+		if (bIsActive != IsNodeEnabled())
+		{
+			SetEnabledState(bIsActive ? ENodeEnabledState::Enabled : ENodeEnabledState::Disabled);
+			return true;
+		}
+	}
+	return false;
 }
 
 TSharedPtr<FDataflowNode> UDataflowEdNode::GetDataflowNodeFromEdNode(UEdGraphNode* EdNode)
