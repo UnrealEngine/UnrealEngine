@@ -12,6 +12,8 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionTextureBase.generated.h"
 
+#define UE_API ENGINE_API
+
 class UTexture;
 struct FAssetData;
 struct FPropertyChangedEvent;
@@ -37,51 +39,53 @@ public:
 	
 	//~ Begin UObject Interface
 #if WITH_EDITOR
-	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	ENGINE_API virtual FString GetDescription() const override;
-	ENGINE_API virtual bool MatchesSearchQuery(const TCHAR* SearchQuery) override;
-	ENGINE_API virtual FText GetPreviewOverlayText() const override;
+	UE_API virtual FString GetDescription() const override;
+	UE_API virtual bool MatchesSearchQuery(const TCHAR* SearchQuery) override;
+	UE_API virtual FText GetPreviewOverlayText() const override;
 #endif
 	//~ End UMaterialExpression Interface
 
+#if WITH_EDITOR
 	/** 
 	 * Callback to get any texture reference this expression emits.
 	 * This is used to link the compiled uniform expressions with their default texture values. 
 	 * Any UMaterialExpression whose compilation creates a texture uniform expression (eg Compiler->Texture, Compiler->TextureParameter) must implement this.
 	 */
-	ENGINE_API virtual UObject* GetReferencedTexture() const override;
+	UE_API virtual UObject* GetReferencedTexture() const override;
 	virtual bool CanReferenceTexture() const override { return true; }
 
-#if WITH_EDITOR
 	/** Reports the sampled texture so programmatic texture changes (load-time fixups, reimports) recompile loaded materials using it. */
-	ENGINE_API virtual void GetTexturesForceMaterialRecompile(TArray<UTexture*>& Textures) const override;
+	UE_API virtual void GetTexturesForceMaterialRecompile(TArray<UTexture*>& Textures) const override;
 
 	/** Returns a hash of the texture's compile-relevant state. */
-	ENGINE_API virtual uint64 GetTexturesForceMaterialRecompileHash() const override;
+	UE_API virtual uint64 GetTexturesForceMaterialRecompileHash() const override;
 
 	/**
 	 * Return true for any texture that should appear in the asset picker.
 	 * Default will accept any UTexture derived asset.
 	 */
-	ENGINE_API virtual bool IsAllowedTextureAsset(const FAssetData& AssetData) const;
+	UE_API virtual bool IsAllowedTextureAsset(const FAssetData& AssetData) const;
 
 	/**
 	 * Automatically determines and set the sampler type for the current texture.
 	 */
-	ENGINE_API void AutoSetSampleType();
+	UE_API void AutoSetSampleType();
 
 	UE_DEPRECATED(5.8, "Use MaterialExpressionUtils::GetSamplerTypeForTexture instead.")
-	static ENGINE_API EMaterialSamplerType GetSamplerTypeForTexture(const UTexture* Texture, bool ForceNoVT = false);
+	static UE_API EMaterialSamplerType GetSamplerTypeForTexture(const UTexture* Texture, bool ForceNoVT = false);
 
 	UE_DEPRECATED(5.8, "Use MaterialExpressionUtils::VerifySamplerType instead.")
-	static ENGINE_API bool VerifySamplerType(const FString& TexturePathName, EMaterialSamplerType CorrectSamplerType, bool bSRGB, EMaterialSamplerType SamplerType, FString& OutErrorMessage);
+	static UE_API bool VerifySamplerType(const FString& TexturePathName, EMaterialSamplerType CorrectSamplerType, bool bSRGB, EMaterialSamplerType SamplerType, FString& OutErrorMessage);
 
 	UE_DEPRECATED(5.8, "Use MaterialExpressionUtils::VerifySamplerType instead.")
-	static ENGINE_API bool VerifySamplerType(EShaderPlatform ShaderPlatform,const ITargetPlatform* TargetPlatform,const UTexture* Texture,EMaterialSamplerType SamplerType,FString& OutErrorMessage);
+	static UE_API bool VerifySamplerType(EShaderPlatform ShaderPlatform,const ITargetPlatform* TargetPlatform,const UTexture* Texture,EMaterialSamplerType SamplerType,FString& OutErrorMessage);
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

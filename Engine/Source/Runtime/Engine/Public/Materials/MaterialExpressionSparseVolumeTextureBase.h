@@ -9,6 +9,8 @@
 
 #include "MaterialExpressionSparseVolumeTextureBase.generated.h"
 
+#define UE_API ENGINE_API
+
 class USparseVolumeTexture;
 struct FMaterialParameterMetadata;
 
@@ -24,7 +26,11 @@ public:
 	TObjectPtr<USparseVolumeTexture> SparseVolumeTexture;
 
 	//~ Begin UMaterialExpression Interface
-	ENGINE_API virtual UObject* GetReferencedTexture() const override;
+#if WITH_EDITOR
+	UE_API virtual UObject* GetReferencedTexture() const override;
 	virtual bool CanReferenceTexture() const override { return true; }
+#endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };
+
+#undef UE_API

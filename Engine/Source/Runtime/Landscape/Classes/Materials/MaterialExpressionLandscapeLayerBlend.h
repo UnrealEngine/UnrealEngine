@@ -11,6 +11,8 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionLandscapeLayerBlend.generated.h"
 
+#define UE_API LANDSCAPE_API
+
 class UTexture;
 struct FPropertyChangedEvent;
 struct FMaterialParameterInfo;
@@ -98,42 +100,41 @@ class UMaterialExpressionLandscapeLayerBlend : public UMaterialExpression
 	ELandscapeLayerBlendLegacyBehavior LegacyBlendBehavior = ELandscapeLayerBlendLegacyBehavior::Unset;
 
 	//~ Begin UObject Interface
-	LANDSCAPE_API virtual void Serialize(FStructuredArchive::FRecord Record) override;
-	LANDSCAPE_API virtual void PostLoad() override;
-	LANDSCAPE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void Serialize(FStructuredArchive::FRecord Record) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #if WITH_EDITOR
-	LANDSCAPE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 
 	//~ Begin UMaterialExpression Interface
-	LANDSCAPE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+	UE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	virtual EMaterialValueType GetOutputValueType(int32 InputIndex) override { return MCT_Unknown; }
-	LANDSCAPE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
-	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	LANDSCAPE_API virtual void Build(FMaterialEmitter& Emitter) override;
-	LANDSCAPE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	UE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
+	UE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	UE_API virtual void Build(FMaterialEmitter& Emitter) override;
+	UE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
-	LANDSCAPE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
-	LANDSCAPE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
-	LANDSCAPE_API virtual FName GetInputName(int32 InputIndex) const override;
+	UE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
+	UE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
+	UE_API virtual FName GetInputName(int32 InputIndex) const override;
 
 
 	/**
 	 * Gets the landscape layer names
 	 */
-	LANDSCAPE_API virtual void GetLandscapeLayerNames(TArray<FName>& OutLayers) const override;
-#endif
-	LANDSCAPE_API virtual UObject* GetReferencedTexture() const override;
-	LANDSCAPE_API virtual ReferencedTextureArray GetReferencedTextures() const override;
+	UE_API virtual void GetLandscapeLayerNames(TArray<FName>& OutLayers) const override;
+	UE_API virtual UObject* GetReferencedTexture() const override;
+	UE_API virtual ReferencedTextureArray GetReferencedTextures() const override;
 	virtual bool CanReferenceTexture() const override { return true; }
+#endif
 	//~ End UMaterialExpression Interface
 
 	/** Returns true if the legacy behavior can be individually overridden on each material expression (i.e. landscape.UseLegacyLayerBlendMaterialExpressionBehavior == 1) */
-	static LANDSCAPE_API bool IsLegacyBlendBehaviorUserOverridable();
+	static UE_API bool IsLegacyBlendBehaviorUserOverridable();
 
-	LANDSCAPE_API bool UseLegacyBlendBehavior() const;
+	UE_API bool UseLegacyBlendBehavior() const;
 	
 };
 
-
-
+#undef UE_API

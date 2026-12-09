@@ -9,6 +9,8 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionLandscapeVisibilityMask.generated.h"
 
+#define UE_API LANDSCAPE_API
+
 class UTexture;
 struct FMaterialParameterInfo;
 
@@ -19,25 +21,24 @@ class UMaterialExpressionLandscapeVisibilityMask : public UMaterialExpression
 
 public:
 
-	static LANDSCAPE_API FName ParameterName;
+	static UE_API FName ParameterName;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	LANDSCAPE_API virtual void Build(FMaterialEmitter& Em) override;
-	LANDSCAPE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	UE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	UE_API virtual void Build(FMaterialEmitter& Em) override;
+	UE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 
 
 	/**
 	 * Gets the landscape layer names
 	 */
-	LANDSCAPE_API virtual void GetLandscapeLayerNames(TArray<FName>& OutLayers) const override;
-#endif
-	LANDSCAPE_API virtual UObject* GetReferencedTexture() const override;
-	LANDSCAPE_API virtual ReferencedTextureArray GetReferencedTextures() const override;
+	UE_API virtual void GetLandscapeLayerNames(TArray<FName>& OutLayers) const override;
+	UE_API virtual UObject* GetReferencedTexture() const override;
+	UE_API virtual ReferencedTextureArray GetReferencedTextures() const override;
 	virtual bool CanReferenceTexture() const override { return true; }
+#endif
 	//~ End UMaterialExpression Interface
 };
 
-
-
+#undef UE_API

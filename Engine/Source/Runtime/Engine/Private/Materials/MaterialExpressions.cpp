@@ -397,8 +397,6 @@ static void ThrowSubstrateUnsupportedSwitchNodeError(struct FSubstrateTranslator
 	SubstrateTranslatorData.Errorf(FString::Printf(TEXT("%s nodes do not support flowing Substrate data.\nThis is because the Substrate tree representing material topology must be known at translation time.\nBut this node uses branching with usage known at compilation time using #define or at runtime using dynamic branching."), *NodeClassName));
 }
 
-#endif // #if WITH_EDITOR
-
 /** Returns whether the given expression class is allowed. */
 bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction)
 {
@@ -406,8 +404,6 @@ bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction)
 	UObject* MaterialOrFunction = bMaterialFunction ? UMaterialFunction::StaticClass()->GetDefaultObject() : UMaterial::StaticClass()->GetDefaultObject() ;
 	return DefaultExpression->IsAllowedIn(MaterialOrFunction);
 }
-
-#if WITH_EDITOR
 
 
 void ValidateParameterNameInternal(class UMaterialExpression* ExpressionToValidate, class UMaterial* OwningMaterial, const bool bAllowDuplicateName)
@@ -842,12 +838,11 @@ EMaterialSamplerType UMaterialExpressionTextureBase::GetSamplerTypeForTexture(co
 	return MaterialExpressionUtils::GetSamplerTypeForTexture(Texture, ForceNoVT);
 }
 
-#endif // WITH_EDITOR
-
 UObject* UMaterialExpressionTextureBase::GetReferencedTexture() const
 {
 	return Texture;
 }
+#endif // WITH_EDITOR
 
 UMaterialExpressionTextureSample::UMaterialExpressionTextureSample(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -1475,12 +1470,11 @@ void UMaterialExpressionRuntimeVirtualTextureSample::InitOutputs()
 #endif // WITH_EDITORONLY_DATA
 }
 
+#if WITH_EDITOR
 UObject* UMaterialExpressionRuntimeVirtualTextureSample::GetReferencedTexture() const
 {
 	return VirtualTexture; 
 }
-
-#if WITH_EDITOR
 
 FExpressionInput* UMaterialExpressionRuntimeVirtualTextureSample::GetInput(int32 InputIndex)
 {
@@ -2738,7 +2732,6 @@ bool UMaterialExpressionTextureSampleParameter2DArray::IsAllowedTextureAsset(con
 {
 	return AssetData.IsInstanceOf(UTexture2DArray::StaticClass()) || AssetData.IsInstanceOf(UTextureRenderTarget2DArray::StaticClass());
 }
-#endif // WITH_EDITOR
 
 bool UMaterialExpressionTextureSampleParameter2DArray::IsAllowedIn(const UObject* MaterialOrFunction) const
 {
@@ -2750,6 +2743,7 @@ bool UMaterialExpressionTextureSampleParameter2DArray::IsAllowedIn(const UObject
 
 	return Super::IsAllowedIn(MaterialOrFunction);
 }
+#endif // WITH_EDITOR
 
 const TCHAR* UMaterialExpressionTextureSampleParameter2DArray::GetRequirements()
 {
@@ -10761,7 +10755,6 @@ bool UMaterialExpressionFontSample::MatchesSearchQuery( const TCHAR* SearchQuery
 
 	return Super::MatchesSearchQuery(SearchQuery);
 }
-#endif // WITH_EDITOR
 
 UObject* UMaterialExpressionFontSample::GetReferencedTexture() const
 {
@@ -10773,6 +10766,7 @@ UObject* UMaterialExpressionFontSample::GetReferencedTexture() const
 
 	return nullptr;
 }
+#endif // WITH_EDITOR
 
 /*-----------------------------------------------------------------------------
 UMaterialExpressionFontSampleParameter
@@ -14883,12 +14877,12 @@ EMaterialValueType UMaterialExpressionFunctionInput::GetOutputValueType(int32 Ou
 {
 	return GetInputValueType(0);
 }
-#endif // WITH_EDITOR
 
 bool UMaterialExpressionFunctionInput::IsAllowedIn(const UObject* MaterialOrFunction) const
 {
 	return MaterialOrFunction && MaterialOrFunction->IsA<UMaterialFunction>() && Super::IsAllowedIn(MaterialOrFunction);
 }
+#endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionFunctionOutput
@@ -15148,12 +15142,12 @@ FSubstrateOperator* UMaterialExpressionFunctionOutput::SubstrateGenerateMaterial
 	}
 	return nullptr;
 }
-#endif // WITH_EDITOR
 
 bool UMaterialExpressionFunctionOutput::IsAllowedIn(const UObject* MaterialOrFunction) const
 {
 	return MaterialOrFunction && MaterialOrFunction->IsA<UMaterialFunction>() && Super::IsAllowedIn(MaterialOrFunction);
 }
+#endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionMaterialLayerOutput
@@ -16596,12 +16590,12 @@ UMaterialExpressionMaterialCache::UMaterialExpressionMaterialCache(const FObject
 #endif // WITH_EDITOR
 }
 
+#if WITH_EDITOR
 bool UMaterialExpressionMaterialCache::IsAllowedIn(const UObject* MaterialOrFunction) const
 {
 	return IsMaterialCacheSupported(GMaxRHIShaderPlatform) && Super::IsAllowedIn(MaterialOrFunction);
 }
 
-#if WITH_EDITOR
 int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	if (!Outputs.IsValidIndex(OutputIndex))
@@ -19230,12 +19224,11 @@ UMaterialExpressionCurveAtlasRowParameter::UMaterialExpressionCurveAtlasRowParam
 
 }
 
+#if WITH_EDITOR
 UObject* UMaterialExpressionCurveAtlasRowParameter::GetReferencedTexture() const
 {
 	return Atlas;
 };
-
-#if WITH_EDITOR
 
 void UMaterialExpressionCurveAtlasRowParameter::GetTexturesForceMaterialRecompile(TArray<UTexture *> &Textures) const
 {	
@@ -20561,7 +20554,6 @@ void UMaterialExpressionSkyLightEnvMapSample::GetCaption(TArray<FString>& OutCap
 {
 	OutCaptions.Add(TEXT("Sky Light Env Map Sample"));
 }
-#endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionSparseVolumeTextureBase
@@ -20570,6 +20562,7 @@ UObject* UMaterialExpressionSparseVolumeTextureBase::GetReferencedTexture() cons
 {
 	return SparseVolumeTexture;
 }
+#endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionSparseVolumeTextureObject

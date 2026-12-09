@@ -63,8 +63,6 @@ void UMaterialExpressionLandscapeVisibilityMask::Build(FMaterialEmitter& Em)
 	Em.Output(0, ReturnRef);
 }
 
-#endif // WITH_EDITOR
-
 UObject* UMaterialExpressionLandscapeVisibilityMask::GetReferencedTexture() const
 {
 	return GEngine->WeightMapPlaceholderTexture;
@@ -75,7 +73,6 @@ UMaterialExpression::ReferencedTextureArray UMaterialExpressionLandscapeVisibili
 	return { GEngine->WeightMapPlaceholderTexture, GEngine->WeightMapArrayPlaceholderTexture };
 }
 
-#if WITH_EDITOR
 void UMaterialExpressionLandscapeVisibilityMask::GetLandscapeLayerNames(TArray<FName>& OutLayers) const
 {
 	OutLayers.AddUnique(ParameterName);

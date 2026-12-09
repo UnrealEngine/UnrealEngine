@@ -23,10 +23,10 @@ class UMaterialExpressionCurveAtlasRowParameter : public UMaterialExpressionScal
 	FExpressionInput InputTime;
 
 	virtual bool IsUsedAsAtlasPosition() const override { return true; }
+#if WITH_EDITOR
 	virtual UObject* GetReferencedTexture() const override;
 	virtual bool CanReferenceTexture() const override { return true; }
 
-#if WITH_EDITOR
 	virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const override;
 	virtual bool SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags) override;
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionCollection.h"
 #include "Materials/MaterialFunctionInterface.h"
 
 #include "MaterialFunctionEditorOnlyData.generated.h"

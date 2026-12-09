@@ -131,33 +131,6 @@ enum class EMaterialExpressionPrecision : uint8
 	Half UMETA(DisplayName = "Half precision")
 };
 
-USTRUCT()
-struct FMaterialExpressionCollection
-{
-	GENERATED_BODY()
-
-	UE_API void AddExpression(UMaterialExpression* InExpression);
-	UE_API void RemoveExpression(UMaterialExpression* InExpression);
-	UE_API void AddComment(UMaterialExpressionComment* InExpression);
-	UE_API void RemoveComment(UMaterialExpressionComment* InExpression);
-	UE_API void Empty();
-
-	/** Array of material expressions, excluding Comments.  Used by the material editor. */
-	UPROPERTY()
-	TArray<TObjectPtr<UMaterialExpression>> Expressions;
-	
-	/** Array of comments associated with this material; viewed in the material editor. */
-	UPROPERTY()
-	TArray<TObjectPtr<UMaterialExpressionComment>> EditorComments;
-
-	/** The execution begin expression, if material is using an exec wire */
-	UPROPERTY()
-	TObjectPtr<UMaterialExpression> ExpressionExecBegin = nullptr;
-
-	UPROPERTY()
-	TObjectPtr<UMaterialExpression> ExpressionExecEnd = nullptr;
-};
-
 UCLASS(abstract, Optional, BlueprintType, Config=MaterialExpressions, hidecategories=Object, MinimalAPI)
 class UMaterialExpression : public UObject
 {
@@ -328,7 +301,6 @@ class UMaterialExpression : public UObject
 	/** Unregister a custom graph-node widget factory (call on MaterialEditor shutdown so its lambdas don't outlive the module). */
 	static UE_API void UnregisterCustomGraphNodeWidgetFactory(class UClass* ExpressionClass);
 	UE_API virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget();
-#endif // WITH_EDITOR
 
 	/**
 	* Returns whether the creation of this expression is allowed in a given material or material function
@@ -365,8 +337,6 @@ class UMaterialExpression : public UObject
 	virtual bool CanReferenceTexture() const { return false; }
 
 	virtual UTextureCollection* GetReferencedTextureCollection() const { return nullptr; }
-
-#if WITH_EDITOR
 
 	/** Counts the number of inputs this expression has. Default implementation has O(n) complexity. */
 	UE_API virtual int32 CountInputs() const;
@@ -848,8 +818,10 @@ UE_DEPRECATED(5.8, "Use the CanConnectMaterialValueTypes(EMaterialValueType, EMa
 extern UE_API bool CanConnectMaterialValueTypes(const uint32 InputType, const uint32 OutputType);
 extern UE_API bool CanConnectMaterialValueTypes(const EMaterialValueType InputType, const EMaterialValueType OutputType);
 
+#if WITH_EDITOR
 /** Returns whether the given expression class is allowed. */
 UE_DEPRECATED(5.8, "Should call UMaterialExpression::IsAllowedIn on the Class' DefaultObject")
 extern UE_API bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction);
+#endif // WITH_EDITOR
 
 #undef UE_API

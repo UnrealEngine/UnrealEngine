@@ -11,6 +11,8 @@
 #include "MaterialCache/MaterialCacheVirtualTextureTag.h"
 #include "MaterialExpressionMaterialCache.generated.h"
 
+#define UE_API ENGINE_API
+
 enum ETextureMipValueMode : int;
 
 UENUM()
@@ -146,7 +148,9 @@ public:
 
 	virtual FString GetFunctionName() const override { return TEXT("GetMaterialCache"); }
 	virtual FString GetDisplayName() const override { return TEXT("MaterialCache"); }
+#if WITH_EDITOR
 	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override;
+#endif // WITH_EDITOR
 
 	bool IsSample() const
 	{
@@ -160,7 +164,7 @@ public:
 	void ConstructLayout();
 	void ConstructOutputs();
 
-	ENGINE_API void RefreshFromTag();
+	UE_API void RefreshFromTag();
 
 	virtual void Build(FMaterialEmitter& Em) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
@@ -208,3 +212,5 @@ private:
 	FMaterialCacheTagLayout TagLayout;
 #endif
 };
+
+#undef UE_API

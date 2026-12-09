@@ -4,6 +4,7 @@
 
 #include "Materials/MaterialDefinitions.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionCollection.h"
 #include "Materials/MaterialFunction.h"
 #include "Misc/Optional.h"
 

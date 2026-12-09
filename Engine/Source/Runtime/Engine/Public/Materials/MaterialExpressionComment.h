@@ -61,8 +61,8 @@ public:
 #if WITH_EDITOR
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual bool MatchesSearchQuery( const TCHAR* SearchQuery ) override;
-#endif // WITH_EDITOR
 	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override { return false; }
+#endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };
 

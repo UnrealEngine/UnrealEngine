@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionCollection.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
 #include "Shader/ShaderTypes.h"
 #include "StaticParameterSet.h"

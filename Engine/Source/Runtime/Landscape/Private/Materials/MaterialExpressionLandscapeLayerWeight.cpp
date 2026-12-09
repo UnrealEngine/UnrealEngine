@@ -219,7 +219,6 @@ void UMaterialExpressionLandscapeLayerWeight::Build(FMaterialEmitter& Em)
 
 	Em.Output(0, ReturnRef);
 }
-#endif // WITH_EDITOR
 
 UObject* UMaterialExpressionLandscapeLayerWeight::GetReferencedTexture() const
 {
@@ -231,7 +230,6 @@ UMaterialExpression::ReferencedTextureArray UMaterialExpressionLandscapeLayerWei
 	return { GEngine->WeightMapPlaceholderTexture, GEngine->WeightMapArrayPlaceholderTexture };
 }
 
-#if WITH_EDITOR
 FString UMaterialExpressionLandscapeLayerWeight::GetEditableName() const
 {
 	return ParameterName.ToString();

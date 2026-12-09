@@ -1059,8 +1059,6 @@ void UMaterialExpressionLandscapeLayerBlend::Build(FMaterialEmitter& Em)
 	Em.Output(0, OutputRef);
 }
 
-#endif // WITH_EDITOR
-
 UObject* UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture() const
 {
 	return GEngine->WeightMapPlaceholderTexture;
@@ -1070,6 +1068,7 @@ UMaterialExpression::ReferencedTextureArray UMaterialExpressionLandscapeLayerBle
 {
 	return { GEngine->WeightMapPlaceholderTexture, GEngine->WeightMapArrayPlaceholderTexture };
 }
+#endif // WITH_EDITOR
 
 bool UMaterialExpressionLandscapeLayerBlend::IsLegacyBlendBehaviorUserOverridable()
 {

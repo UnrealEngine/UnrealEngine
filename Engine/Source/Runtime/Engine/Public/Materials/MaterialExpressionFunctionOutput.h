@@ -10,6 +10,8 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionFunctionOutput.generated.h"
 
+#define UE_API ENGINE_API
+
 class UMaterialAggregate;
 struct FPropertyChangedEvent;
 
@@ -75,17 +77,17 @@ class UMaterialExpressionFunctionOutput : public UMaterialExpression
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex) override;
-#endif // WITH_EDITOR
 	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override;
+#endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 
 
 	/** Generate the Id for this input. */
-	ENGINE_API void ConditionallyGenerateId(bool bForce);
+	UE_API void ConditionallyGenerateId(bool bForce);
 
 #if WITH_EDITOR
 	/** Validate OutputName.  Must be called after OutputName is changed to prevent duplicate outputs. */
-	ENGINE_API void ValidateName();
+	UE_API void ValidateName();
 #endif // WITH_EDITOR
 
 private:
@@ -95,5 +97,4 @@ private:
 #endif // WITH_EDITOR
 };
 
-
-
+#undef UE_API

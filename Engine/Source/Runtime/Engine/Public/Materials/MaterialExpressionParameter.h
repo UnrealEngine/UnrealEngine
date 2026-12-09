@@ -58,12 +58,12 @@ class UMaterialExpressionParameter : public UMaterialExpression
 		return true;
 	}
 
-#endif
 	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override
 	{
 		// UMaterialExpressionParameter is not allowed, but subclasses of UMaterialExpressionParameter are allowed.
 		return GetClass() != UMaterialExpressionParameter::StaticClass();
 	}
+#endif
 	//~ End UMaterialExpression Interface
 
 	virtual FGuid& GetParameterExpressionId() override

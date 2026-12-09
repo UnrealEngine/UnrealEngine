@@ -9,6 +9,8 @@
 
 #include "MaterialExpressionLandscapeLayerSample.generated.h"
 
+#define UE_API LANDSCAPE_API
+
 class UTexture;
 struct FMaterialParameterInfo;
 
@@ -29,23 +31,22 @@ public:
 #if WITH_EDITOR
 	virtual void Build(FMaterialEmitter& Emitter) override;
 	virtual bool CanRenameNode() const override { return true; }
-	LANDSCAPE_API virtual FString GetEditableName() const override;
-	LANDSCAPE_API virtual void SetEditableName(const FString& NewName) override;
-	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	LANDSCAPE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	LANDSCAPE_API virtual bool MatchesSearchQuery(const TCHAR* SearchQuery) override;
+	UE_API virtual FString GetEditableName() const override;
+	UE_API virtual void SetEditableName(const FString& NewName) override;
+	UE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	UE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	UE_API virtual bool MatchesSearchQuery(const TCHAR* SearchQuery) override;
 
 
 	/**
 	 * Gets the landscape layer names
 	 */
-	LANDSCAPE_API virtual void GetLandscapeLayerNames(TArray<FName>& OutLayers) const override;
-#endif
-	LANDSCAPE_API virtual UObject* GetReferencedTexture() const override;
-	LANDSCAPE_API virtual ReferencedTextureArray GetReferencedTextures() const override;
+	UE_API virtual void GetLandscapeLayerNames(TArray<FName>& OutLayers) const override;
+	UE_API virtual UObject* GetReferencedTexture() const override;
+	UE_API virtual ReferencedTextureArray GetReferencedTextures() const override;
 	virtual bool CanReferenceTexture() const override { return true; }
+#endif
 	//~ End UMaterialExpression Interface
 };
 
-
-
+#undef UE_API

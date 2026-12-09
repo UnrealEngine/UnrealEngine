@@ -204,32 +204,6 @@ bool CanConnectMaterialValueTypes(const EMaterialValueType InputType, const EMat
 	return false;
 }
 
-void FMaterialExpressionCollection::AddExpression(UMaterialExpression* InExpression)
-{
-	Expressions.AddUnique(InExpression);
-}
-
-void FMaterialExpressionCollection::RemoveExpression(UMaterialExpression* InExpression)
-{
-	Expressions.Remove(InExpression);
-}
-
-void FMaterialExpressionCollection::AddComment(UMaterialExpressionComment* InExpression)
-{
-	EditorComments.AddUnique(InExpression);
-}
-
-void FMaterialExpressionCollection::RemoveComment(UMaterialExpressionComment* InExpression)
-{
-	EditorComments.Remove(InExpression);
-}
-
-void FMaterialExpressionCollection::Empty()
-{
-	Expressions.Empty();
-	EditorComments.Empty();
-}
-
 UMaterialExpression::UMaterialExpression(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 #if WITH_EDITORONLY_DATA
@@ -1728,12 +1702,11 @@ FSubstrateOperator* UMaterialExpression::SubstrateGenerateMaterialTopologyTree(s
 	return nullptr;
 }
 
-#endif // WITH_EDITOR
-
 bool UMaterialExpression::IsAllowedIn(const UObject* MaterialOrFunction) const
 {
 	// Custom HLSL expressions are not allowed for client generated materials in certain UE editor configuration
 	return IsExpressionClassPermitted(GetClass());
 }
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

@@ -10,6 +10,8 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionFunctionInput.generated.h"
 
+#define UE_API ENGINE_API
+
 class FMaterialCompiler;
 class UMaterialAggregate;
 struct FPropertyChangedEvent;
@@ -141,22 +143,22 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 	virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
-#endif // WITH_EDITOR
 	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override;
+#endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 
 	/** Generate the Id for this input. */
-	ENGINE_API void ConditionallyGenerateId(bool bForce);
+	UE_API void ConditionallyGenerateId(bool bForce);
 
 	/** Returns the user aggregate this input carries, or null when InputType is not Aggregate or no aggregate is set. */
-	ENGINE_API UMaterialAggregate* GetInputAggregate() const;
+	UE_API UMaterialAggregate* GetInputAggregate() const;
 
-	ENGINE_API static FString GetInputTypeDisplayName(EFunctionInputType InputType);
-	ENGINE_API static EMaterialValueType GetMaterialTypeFromInputType(EFunctionInputType InputType);
-	ENGINE_API static EFunctionInputType GetInputTypeFromMaterialType(EMaterialValueType MaterialType);
+	UE_API static FString GetInputTypeDisplayName(EFunctionInputType InputType);
+	UE_API static EMaterialValueType GetMaterialTypeFromInputType(EFunctionInputType InputType);
+	UE_API static EFunctionInputType GetInputTypeFromMaterialType(EMaterialValueType MaterialType);
 #if WITH_EDITOR
 	/** Validate InputName.  Must be called after InputName is changed to prevent duplicate inputs. */
-	ENGINE_API void ValidateName();
+	UE_API void ValidateName();
 #endif // WITH_EDITOR
 
 private:
@@ -176,5 +178,4 @@ private:
 #endif // WITH_EDITOR
 };
 
-
-
+#undef UE_API

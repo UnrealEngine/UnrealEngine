@@ -45,7 +45,6 @@ class UMaterialExpressionFontSample : public UMaterialExpression
 	virtual bool MatchesSearchQuery(const TCHAR* SearchQuery) override;
 	virtual int32 GetWidth() const override;
 	virtual int32 GetLabelPadding() override { return 8; }
-#endif
 
 	/** 
 	 * Callback to get any texture reference this expression emits.
@@ -55,6 +54,7 @@ class UMaterialExpressionFontSample : public UMaterialExpression
 	virtual UObject* GetReferencedTexture() const override;
 
 	virtual bool CanReferenceTexture() const override { return true; }
+#endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 
 protected:

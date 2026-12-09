@@ -133,8 +133,6 @@ void UMaterialExpressionLandscapeLayerSwitch::Build(FMaterialEmitter& Em)
 	Em.Output(0, WeightRef.IsValid() ? Em.Cast(LayerUsedRef, CommonType) : Em.Cast(LayerNotUsedRef, CommonType));
 }
 
-#endif // WITH_EDITOR
-
 UObject* UMaterialExpressionLandscapeLayerSwitch::GetReferencedTexture() const
 {
 	return GEngine->WeightMapPlaceholderTexture;
@@ -145,7 +143,6 @@ UMaterialExpression::ReferencedTextureArray UMaterialExpressionLandscapeLayerSwi
 	return { GEngine->WeightMapPlaceholderTexture, GEngine->WeightMapArrayPlaceholderTexture };
 }
 
-#if WITH_EDITOR
 FString UMaterialExpressionLandscapeLayerSwitch::GetEditableName() const
 {
 	return ParameterName.ToString();

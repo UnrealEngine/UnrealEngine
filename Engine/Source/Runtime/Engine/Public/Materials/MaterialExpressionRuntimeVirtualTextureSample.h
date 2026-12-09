@@ -10,6 +10,8 @@
 #include "VT/RuntimeVirtualTexture.h"
 #include "MaterialExpressionRuntimeVirtualTextureSample.generated.h"
 
+#define UE_API ENGINE_API
+
 /**
  * Set how Mip levels are calculated.
  * Internally we will convert to ETextureMipValueMode which is used by internal APIs.
@@ -132,27 +134,27 @@ class UMaterialExpressionRuntimeVirtualTextureSample : public UMaterialExpressio
 	bool bEnableFeedback = true;
 
 	/** Init settings that affect shader compilation and need to match the current VirtualTexture */
-	ENGINE_API bool InitVirtualTextureDependentSettings();
+	UE_API bool InitVirtualTextureDependentSettings();
 
 	/** Returns the sampler source mode for the respective TextureAddressMode value. */
 	ESamplerSourceMode GetSamplerSourceMode() const;
 
 protected:
 	/** Initialize the output pins. */
-	ENGINE_API void InitOutputs();
+	UE_API void InitOutputs();
 
 	//~ Begin UMaterialExpression Interface
-	ENGINE_API virtual UObject* GetReferencedTexture() const override;
+#if WITH_EDITOR
+	UE_API virtual UObject* GetReferencedTexture() const override;
 	virtual bool CanReferenceTexture() const override { return true; }
 
-#if WITH_EDITOR
-	ENGINE_API virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	FExpressionInput* GetInput(int32 InputIndex) override;
-	ENGINE_API virtual FName GetInputName(int32 InputIndex) const override;
-	ENGINE_API virtual void Build(FMaterialEmitter& Emitter) override;
-	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual FName GetInputName(int32 InputIndex) const override;
+	UE_API virtual void Build(FMaterialEmitter& Emitter) override;
+	UE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	UE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 
 	/** Returns true if this material expression has a valid virtual texture object that matches the parameters of this expression. */
 	bool ValidateVirtualTextureParameters(FString& OutError, bool& bOutIsVirtualTextureValid) const;
@@ -163,8 +165,10 @@ protected:
 	bool GetRVTUnpackProperties(int32 OutputIndex, bool bIsVirtualTextureValid, FRuntimeVirtualTextureUnpackProperties& Output) const;
 
 public:
-	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 #endif
 	//~ End UMaterialExpression Interface
 };
+
+#undef UE_API
