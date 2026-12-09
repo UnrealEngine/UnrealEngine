@@ -19,7 +19,6 @@
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
-#include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -505,125 +504,6 @@ static TArray<FLiveCodingVfsEntry> BuildVfsEntries()
 		AddVfsEntry(Result, MoveTemp(Entry), false);
 	}
 	return Result;
-}
-
-// Adds the system libraries (bare .lib names such as kernel32.lib) listed in a UBT link response file.
-static void AddSystemLibrariesFromLinkResponseFile(const FString& ResponseFilePath, TSet<FString>& OutSystemLibraries)
-{
-	FString ResponseFile;
-	if (!FFileHelper::LoadFileToString(ResponseFile, *ResponseFilePath))
-	{
-		return;
-	}
-
-	const TCHAR* Stream = *ResponseFile;
-	FString Token;
-	while (FParse::Token(Stream, Token, false))
-	{
-		const bool bHasPath = Token.Contains(TEXT("/")) || Token.Contains(TEXT("\\"));
-		if (!bHasPath && Token.EndsWith(TEXT(".lib"), ESearchCase::IgnoreCase))
-		{
-			OutSystemLibraries.Add(Token);
-		}
-	}
-}
-
-static FString BuildRadLinkerCommandLine(const TArray<FLiveCodingVfsEntry>& VfsEntries)
-{
-	FString CommandLine;
-	const FLiveCodingVfsEntry* CompilerEntry = FindVfsEntryByRole(VfsEntries, TEXT("Compiler"));
-	const FLiveCodingVfsEntry* WinSdkEntry = FindVfsEntryByRole(VfsEntries, TEXT("WinSDK"));
-	const FString MsvcRoot = CompilerEntry ? CompilerEntry->LocalPath : FString();
-	const FString WinSdkRoot = WinSdkEntry ? WinSdkEntry->LocalPath : FString();
-
-	const FString MsvcLibraryPath = MsvcRoot / TEXT("lib/x64");
-	if (IFileManager::Get().DirectoryExists(*MsvcLibraryPath))
-	{
-		CommandLine += FString::Printf(TEXT("/LIBPATH:\"%s\" "), *MsvcLibraryPath);
-	}
-
-	TArray<FString> WinSdkVersions;
-	IFileManager::Get().FindFiles(WinSdkVersions, *(WinSdkRoot / TEXT("Lib/*")), false, true);
-	WinSdkVersions.Sort([](const FString& Left, const FString& Right) { return Left > Right; });
-	for (const FString& Version : WinSdkVersions)
-	{
-		const FString UmLibraryPath = WinSdkRoot / TEXT("Lib") / Version / TEXT("um/x64");
-		const FString UcrtLibraryPath = WinSdkRoot / TEXT("Lib") / Version / TEXT("ucrt/x64");
-		if (IFileManager::Get().DirectoryExists(*UmLibraryPath) && IFileManager::Get().DirectoryExists(*UcrtLibraryPath))
-		{
-			CommandLine += FString::Printf(TEXT("/LIBPATH:\"%s\" /LIBPATH:\"%s\" "), *UmLibraryPath, *UcrtLibraryPath);
-			break;
-		}
-	}
-
-	// RAD Linker's PDB does not retain the original link command line. A patch which
-	// introduces a new imported symbol therefore needs the import libraries belonging
-	// to the DLLs loaded by this process. Resolve them from Unreal's standard per-module
-	// intermediate layout at activation time. This is target-specific without adding
-	// target metadata to UBT or enumerating unrelated platform binaries.
-	const FString Platform = FPlatformMisc::GetUBTPlatform();
-	const FString Architecture = FPlatformMisc::GetUBTArchitecture();
-
-	// Binaries built in the target's configuration carry a -<Platform>-<Configuration> suffix; Development ones
-	// (e.g. engine modules of a DebugGame target) don't. The executable's base name is UBT's intermediate app name.
-	const FString TargetConfiguration = FModuleManager::GetUBTConfiguration();
-	const FString TargetBinarySuffix = FString::Printf(TEXT("-%s-%s"), *Platform, *TargetConfiguration);
-	FString Target = FPlatformProcess::ExecutableName();
-	Target.RemoveFromEnd(TargetBinarySuffix, ESearchCase::IgnoreCase);
-
-	// Live++ links patches with /NODEFAULTLIB and RAD Linker records imports as "Import:<dll>" modules rather than
-	// import library paths, so the system libraries must be supplied here. Take them from each loaded module's UBT
-	// link response file. The CRT libraries are never listed there: cl.exe requests them via /DEFAULTLIB directives.
-	TSet<FString> SystemLibraries = { TEXT("ucrt.lib"), TEXT("vcruntime.lib"), TEXT("msvcrt.lib") };
-	FString ImportLibraries;
-
-	TArray<FModuleStatus> ModuleStatuses;
-	FModuleManager::Get().QueryModules(ModuleStatuses);
-	int32 ImportLibraryCount = 0;
-	for (const FModuleStatus& ModuleStatus : ModuleStatuses)
-	{
-		if (!ModuleStatus.bIsLoaded || ModuleStatus.FilePath.IsEmpty())
-		{
-			continue;
-		}
-
-		FString ModulePath = FPaths::ConvertRelativePathToFull(ModuleStatus.FilePath);
-		FPaths::NormalizeFilename(ModulePath);
-		const int32 BinariesIndex = ModulePath.Find(TEXT("/Binaries/"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
-		if (BinariesIndex == INDEX_NONE)
-		{
-			continue;
-		}
-
-		const FString ModuleBaseName = FPaths::GetBaseFilename(ModulePath);
-		const FString ModuleConfiguration = ModuleBaseName.EndsWith(TargetBinarySuffix, ESearchCase::IgnoreCase)
-			? TargetConfiguration
-			: FString(LexToString(EBuildConfiguration::Development));
-		const FString ModuleIntermediateDir = ModulePath.Left(BinariesIndex) / TEXT("Intermediate/Build") / Platform / Architecture /
-			Target / ModuleConfiguration / ModuleStatus.Name;
-
-		AddSystemLibrariesFromLinkResponseFile(ModuleIntermediateDir / (FPaths::GetCleanFilename(ModulePath) + TEXT(".rsp")), SystemLibraries);
-
-		const FString ImportLibrary = ModuleIntermediateDir / (ModuleBaseName + TEXT(".lib"));
-		if (IFileManager::Get().FileExists(*ImportLibrary))
-		{
-			ImportLibraries += FString::Printf(TEXT("\"%s\" "), *ImportLibrary);
-			++ImportLibraryCount;
-		}
-	}
-	UE_LOGF(LogLiveCoding, Display, "Live++ resolved %d system and %d loaded-module import libraries for RAD Linker.", SystemLibraries.Num(), ImportLibraryCount);
-
-	for (const FString& SystemLibrary : SystemLibraries)
-	{
-		CommandLine += SystemLibrary + TEXT(" ");
-	}
-
-	// vcruntime.lib(softmemtag.obj) references memcpy only from its .00cfg data, which RAD Linker does not
-	// resolve to the import thunk unless something else already pulled memcpy in.
-	CommandLine += TEXT("/INCLUDE:memcpy ");
-	CommandLine += ImportLibraries;
-
-	return CommandLine;
 }
 
 static bool ShouldEnableLiveCodingModule(void*, const wchar_t* ModulePath)
@@ -1725,21 +1605,7 @@ bool FLiveCodingModule::CreateAgent()
 	// Do not let the Bridge also try the product's default ../../Broker layout.
 	ProjectPreferences.general.spawnBrokerForLocalConnection = false;
 
-	// Unreal Windows targets use RAD Linker. Unlike link.exe, RAD Linker's PDB does not contain
-	// the synthetic "* Linker *" module from which Live++ normally recovers the linker path.
-	// Supply the same linker explicitly so both the main module and generated patches use it.
-	FString RadLinkerPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Extras/rad/Binaries/Win64/radlink.exe"));
-	FString RadLinkerWorkingDirectory = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
-	FString RadLinkerCommandLine = BuildRadLinkerCommandLine(VfsEntries);
-	FTCHARToUTF8 RadLinkerCommandLineUtf8(*RadLinkerCommandLine);
-	if (FPaths::FileExists(RadLinkerPath))
-	{
-		ProjectPreferences.linker.overrideLocation = *RadLinkerPath;
-		ProjectPreferences.linker.workingDirectory = *RadLinkerWorkingDirectory;
-		ProjectPreferences.linker.commandLineOptions = RadLinkerCommandLineUtf8.Get();
-		ProjectPreferences.linker.isOverridden = true;
-		ProjectPreferences.linker.useOverrideAsFallback = false;
-	}
+	// Keep VFS translation enabled for their recorded build-machine paths.
 	ProjectPreferences.exceptionHandler.isEnabled = false;
 	ProjectPreferences.vfs.entries = *VfsPathsWithExtras;
 
