@@ -7,7 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
+using System.Threading;
 
 namespace EpicGames.Core
 {
@@ -58,26 +58,38 @@ namespace EpicGames.Core
 			public DateTimeOffset? FinishTime { get; private set; }
 			public Dictionary<string, string> Metadata { get; } = [];
 
-			public TraceSpanImpl(string name, string? resource, string? service)
+			public TraceSpanImpl(string name, string? resource, string? service, Lock sinkLock)
 			{
 				Name = name;
 				Resource = resource;
 				Service = service;
 				StartTime = DateTimeOffset.Now;
+				_sinkLock = sinkLock;
 			}
 
 			public void AddMetadata(string name, string value)
 			{
-				Metadata[name] = value;
+				lock (_sinkLock)
+				{
+					Metadata[name] = value;
+				}
 			}
 
 			public void Dispose()
 			{
-				if (FinishTime == null)
+				lock (_sinkLock)
 				{
-					FinishTime = DateTimeOffset.Now;
+					if (FinishTime == null)
+					{
+						FinishTime = DateTimeOffset.Now;
+					}
 				}
 			}
+
+			/// <summary>
+			/// The owning sink's lock, which guards this span's finish time and metadata
+			/// </summary>
+			private readonly Lock _sinkLock;
 		}
 
 		/// <summary>
@@ -89,6 +101,11 @@ namespace EpicGames.Core
 		/// The current scope provider
 		/// </summary>
 		readonly List<TraceSpanImpl> _spans = [];
+
+		/// <summary>
+		/// Guards the span list and the finish time and metadata of each span, which any thread can change
+		/// </summary>
+		private readonly Lock _lock = new();
 
 		/// <summary>
 		/// Constructor
@@ -104,8 +121,11 @@ namespace EpicGames.Core
 		/// </summary>
 		public ITraceSpan Create(string name, string? resource = null, string? service = null)
 		{
-			TraceSpanImpl span = new(name, resource, service);
-			_spans.Add(span);
+			TraceSpanImpl span = new(name, resource, service, _lock);
+			lock (_lock)
+			{
+				_spans.Add(span);
+			}
 			return span;
 		}
 
@@ -113,22 +133,6 @@ namespace EpicGames.Core
 		/// Saves all the scope information to a file
 		/// </summary>
 		public void Flush()
-		{
-			// We've seen this method fail on Horde when running on Mac due to a NullReferenceException.
-			// We've been unable to find out what's causing the NRE, so try and catch the whole function
-			// if it NREs because not failing the job is more critical than getting the trace file written.
-			// We shouldn't broadly catch other exception types as they have not been observed so far.
-			try
-			{
-				FlushImpl();
-			}
-			catch (NullReferenceException ex)
-			{
-				Log.Logger.LogInformation(ex, "Caught NullReferenceException when flushing JsonTraceSink: {Exception}", ex);
-			}
-		}
-
-		private void FlushImpl()
 		{
 			FileReference file;
 			using (Process process = Process.GetCurrentProcess())
@@ -143,29 +147,32 @@ namespace EpicGames.Core
 			using Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = true });
 			writer.WriteStartObject();
 			writer.WriteStartArray("Spans");
-			foreach (TraceSpanImpl span in _spans)
+			lock (_lock)
 			{
-				if (span.FinishTime != null)
+				foreach (TraceSpanImpl span in _spans)
 				{
-					writer.WriteStartObject();
-					writer.WriteString("Name", span.Name);
-					if (span.Resource != null)
+					if (span.FinishTime != null)
 					{
-						writer.WriteString("Resource", span.Resource);
+						writer.WriteStartObject();
+						writer.WriteString("Name", span.Name);
+						if (span.Resource != null)
+						{
+							writer.WriteString("Resource", span.Resource);
+						}
+						if (span.Service != null)
+						{
+							writer.WriteString("Service", span.Service);
+						}
+						writer.WriteString("StartTime", span.StartTime.ToString("o", CultureInfo.InvariantCulture));
+						writer.WriteString("FinishTime", span.FinishTime.Value.ToString("o", CultureInfo.InvariantCulture));
+						writer.WriteStartObject("Metadata");
+						foreach (KeyValuePair<string, string> pair in span.Metadata)
+						{
+							writer.WriteString(pair.Key, pair.Value);
+						}
+						writer.WriteEndObject();
+						writer.WriteEndObject();
 					}
-					if (span.Service != null)
-					{
-						writer.WriteString("Service", span.Service);
-					}
-					writer.WriteString("StartTime", span.StartTime.ToString("o", CultureInfo.InvariantCulture));
-					writer.WriteString("FinishTime", span.FinishTime.Value.ToString("o", CultureInfo.InvariantCulture));
-					writer.WriteStartObject("Metadata");
-					foreach (KeyValuePair<string, string> pair in span.Metadata)
-					{
-						writer.WriteString(pair.Key, pair.Value);
-					}
-					writer.WriteEndObject();
-					writer.WriteEndObject();
 				}
 			}
 			writer.WriteEndArray();
