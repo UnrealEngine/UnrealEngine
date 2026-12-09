@@ -85,6 +85,12 @@ DEFINE_FUNCTION(UPythonScriptLibrary::execExecutePythonScript)
 	};
 	using FParamInfoArray = TArray<FParamInfo, TInlineAllocator<16>>;
 
+#if WITH_PYTHON
+	// So an object from a module that loaded during a PostLoad converts to its own type. Before the params are read: generating
+	// can run Python module code, which must not see the addresses read below change under it.
+	FPythonScriptPlugin::Get()->GeneratePendingWrappedTypes();
+#endif
+
 	// Read the function params
 	// We must always do this, regardless of whether Python is available/enabled, so that we step the bytecode correctly
 	P_GET_PROPERTY_REF(FStrProperty, PythonScript);

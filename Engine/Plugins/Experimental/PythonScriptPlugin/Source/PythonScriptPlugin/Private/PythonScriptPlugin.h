@@ -227,6 +227,9 @@ public:
 	PyObject* EvalString(const TCHAR* InStr, const TCHAR* InContext, const int InMode);
 	PyObject* EvalString(const TCHAR* InStr, const TCHAR* InContext, const int InMode, PyObject* InGlobalDict, PyObject* InLocalDict);
 
+	/** Generates the wrapped types of modules that loaded during a PostLoad; call before running script that may see their types */
+	void GeneratePendingWrappedTypes();
+
 	/** Run literal Python script */
 	bool RunString(FPythonCommandEx& InOutPythonCommand);
 
@@ -543,6 +546,8 @@ private:
 	FTSTicker::FDelegateHandle TickHandle;
 	FTSTicker::FDelegateHandle TickOnceHandle;
 	FTSTicker::FDelegateHandle ModuleDelayedHandle;
+	/** Modules that loaded while PostLoad was routing, whose wrapped types are not generated yet */
+	TArray<FName> ModulesPendingWrappedTypes;
 	bool bForceNextStubCodeGeneration = false;
 	/** A stub left on disk by a previous session (possibly a different build) never counts as current. Atomic since Python may query it off the game thread. */
 	std::atomic<bool> bIsStubFileCurrent = false;

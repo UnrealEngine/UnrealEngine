@@ -942,6 +942,9 @@ bool FPythonScriptPlugin::ExecPythonCommandEx(FPythonCommandEx& InOutPythonComma
 	// Keep the script exception handler bound for the whole command, rather than per function call
 	UE::Python::Private::FScriptExceptionScope ScriptExceptionScope(UE::Python::Private::FScriptExceptionScope::EMode::Bind);
 
+	// A command run before the next tick still sees the types of a module that loaded during a PostLoad
+	GeneratePendingWrappedTypes();
+
 	if (InOutPythonCommand.ExecutionMode == EPythonCommandExecutionMode::ExecuteFile)
 	{
 		// The EPythonCommandExecutionMode::ExecuteFile name is misleading as it is used to run literal code or a .py file. Detect
@@ -2027,6 +2030,7 @@ void FPythonScriptPlugin::ShutdownPython()
 	{
 		FTSTicker::RemoveTicker(ModuleDelayedHandle);
 	}
+	ModulesPendingWrappedTypes.Reset();
 
 	FPyWrapperTypeRegistry::Get().OnModuleDirtied().RemoveAll(this);
 	FModuleManager::Get().OnModulesChanged().RemoveAll(this);
@@ -2467,6 +2471,7 @@ void FPythonScriptPlugin::Tick(const float InDeltaTime)
 	// Keep the script exception handler bound for the whole tick, rather than per function call
 	UE::Python::Private::FScriptExceptionScope ScriptExceptionScope(UE::Python::Private::FScriptExceptionScope::EMode::Bind);
 
+	GeneratePendingWrappedTypes();
 	RunStartupScripts();
 	if (bPendingContentModulePermissionReconciliation)
 	{
@@ -2787,6 +2792,8 @@ void FPythonScriptPlugin::OnLoadingPhaseComplete(ELoadingPhase::Type InLoadingPh
 	// The last phase boot loads: a make/break function whose module loads by then was resolved as it loaded
 	if (InLoadingPhase == ELoadingPhase::PostEngineInit)
 	{
+		// Generating a module's types resolves the make/break functions it holds
+		GeneratePendingWrappedTypes();
 		ReportUnresolvedMakeBreakFunctions();
 	}
 }
@@ -2799,7 +2806,15 @@ void FPythonScriptPlugin::OnModulesChanged(FName InModuleName, EModuleChangeReas
 	switch (InModuleChangeReason)
 	{
 	case EModuleChangeReason::ModuleLoaded:
-		FPyWrapperTypeRegistry::Get().GenerateWrappedTypesForModule(InModuleName);
+		// Generating calls make/break functions to pythonize default values, and script can't run during PostLoad
+		if (FUObjectThreadContext::Get().IsRoutingPostLoad)
+		{
+			ModulesPendingWrappedTypes.AddUnique(InModuleName);
+		}
+		else
+		{
+			FPyWrapperTypeRegistry::Get().GenerateWrappedTypesForModule(InModuleName);
+		}
 #if WITH_EDITOR
 		// Register to generate stub code after a short delay
 		RequestStubCodeGeneration();
@@ -2807,6 +2822,7 @@ void FPythonScriptPlugin::OnModulesChanged(FName InModuleName, EModuleChangeReas
 		break;
 
 	case EModuleChangeReason::ModuleUnloaded:
+		ModulesPendingWrappedTypes.Remove(InModuleName);
 		FPyWrapperTypeRegistry::Get().OrphanWrappedTypesForModule(InModuleName);
 #if WITH_EDITOR
 		// Register to generate stub code after a short delay
@@ -2816,6 +2832,22 @@ void FPythonScriptPlugin::OnModulesChanged(FName InModuleName, EModuleChangeReas
 
 	default:
 		break;
+	}
+}
+
+void FPythonScriptPlugin::GeneratePendingWrappedTypes()
+{
+	if (ModulesPendingWrappedTypes.IsEmpty() || !bIsInterpreterInitialized || FUObjectThreadContext::Get().IsRoutingPostLoad)
+	{
+		return;
+	}
+
+	// Generating can load modules, which can add to the list
+	while (!ModulesPendingWrappedTypes.IsEmpty())
+	{
+		const FName ModuleName = ModulesPendingWrappedTypes[0];
+		ModulesPendingWrappedTypes.RemoveAt(0);
+		FPyWrapperTypeRegistry::Get().GenerateWrappedTypesForModule(ModuleName);
 	}
 }
 
