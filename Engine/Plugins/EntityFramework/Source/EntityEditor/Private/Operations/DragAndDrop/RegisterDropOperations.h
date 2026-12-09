@@ -18,6 +18,7 @@ namespace UE::Editor::DataStorage::Operations
 	UE_API void RegisterPlacePrefabAsset(ICoreProvider& Storage);
 	UE_API void RegisterPlaceClassAsset(ICoreProvider& Storage);
 	UE_API void RegisterPlaceComponentAsset(ICoreProvider& Storage);
+	UE_API void RegisterPlaceComponentClass(ICoreProvider& Storage);
 
 	inline void RegisterDropOperations(ICoreProvider& Storage)
 	{
@@ -26,6 +27,7 @@ namespace UE::Editor::DataStorage::Operations
 		RegisterPlacePrefabAsset(Storage);
 		RegisterPlaceClassAsset(Storage);
 		RegisterPlaceComponentAsset(Storage);
+		RegisterPlaceComponentClass(Storage);
 	}
 }
 
