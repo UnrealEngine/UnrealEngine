@@ -926,4 +926,78 @@ bool FSymbolBuildIdMatchTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonotonicTimelinePageGapTest, GetTraceServicesUnitTestBaseName() + TEXT("MonotonicTimelinePageGap"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FMonotonicTimelinePageGapTest::RunTest(const FString& Parameters)
+{
+	using namespace TraceServices;
+	using FEventTimeline = TMonotonicTimeline<FTimingProfilerEvent>;
+
+	constexpr uint32 OuterTimer = 1;
+	constexpr uint32 MidTimer = 2;
+	constexpr uint32 WorkTimer = 3;
+	constexpr int32 FirstWorkOnSecondPage = FMonotonicTimelineDefaultSettings::ScopeEntriesPageSize / 2 - 1;
+	constexpr int32 NumWork = FirstWorkOnSecondPage + 100;
+	const auto WorkStart = [](int32 InIndex) { return 1.0 + InIndex * 0.001; };
+
+	FSlabAllocator Allocator(32 << 20);
+	FEventTimeline Timeline(Allocator);
+	FTimingProfilerEvent Event;
+	Event.TimerIndex = OuterTimer;
+	Timeline.AppendBeginEvent(0.0001, Event);
+	Event.TimerIndex = MidTimer;
+	Timeline.AppendBeginEvent(0.0002, Event);
+	Event.TimerIndex = WorkTimer;
+	for (int32 Index = 0; Index < NumWork; ++Index)
+	{
+		Timeline.AppendBeginEvent(WorkStart(Index), Event);
+		Timeline.AppendEndEvent(WorkStart(Index) + 0.0005);
+	}
+	Timeline.AppendEndEvent(WorkStart(NumWork));
+	Timeline.AppendEndEvent(WorkStart(NumWork) + 0.001);
+
+	const double GapStart = WorkStart(FirstWorkOnSecondPage - 1) + 0.0005;
+	const double GapEnd = WorkStart(FirstWorkOnSecondPage);
+	const double InGap = 0.5 * (GapStart + GapEnd);
+
+	struct FReported
+	{
+		TMap<uint32, int32> Begins;
+		int32 Depth = 0;
+		bool bBalanced = true;
+	};
+	const auto Enumerate = [&Timeline](double InStart, double InEnd)
+	{
+		FReported Reported;
+		Timeline.EnumerateEvents(InStart, InEnd, [&Reported](bool bInBegin, double, const FTimingProfilerEvent& InEvent)
+		{
+			if (bInBegin)
+			{
+				++Reported.Begins.FindOrAdd(InEvent.TimerIndex);
+				++Reported.Depth;
+			}
+			else
+			{
+				Reported.bBalanced &= Reported.Depth > 0;
+				--Reported.Depth;
+			}
+			return EEventEnumerate::Continue;
+		});
+		return Reported;
+	};
+
+	const FReported Across = Enumerate(InGap, WorkStart(FirstWorkOnSecondPage + 9) + 0.0001);
+	TestEqual(TEXT("An interval that starts between two pages reports the outer scope open at its start"), Across.Begins.FindRef(OuterTimer), 1);
+	TestEqual(TEXT("An interval that starts between two pages reports the middle scope open at its start"), Across.Begins.FindRef(MidTimer), 1);
+	TestEqual(TEXT("An interval that starts between two pages reports each scope that begins inside it"), Across.Begins.FindRef(WorkTimer), 10);
+	TestTrue(TEXT("An interval that starts between two pages ends what it begins"), Across.bBalanced && Across.Depth == 0);
+
+	const FReported Inside = Enumerate(InGap, InGap + 0.25 * (GapEnd - GapStart));
+	TestEqual(TEXT("An interval inside the gap between two pages reports the scopes open across it"), Inside.Begins.FindRef(OuterTimer) + Inside.Begins.FindRef(MidTimer), 2);
+	TestEqual(TEXT("An interval inside the gap between two pages reports no scope that begins after it"), Inside.Begins.FindRef(WorkTimer), 0);
+	TestTrue(TEXT("An interval inside the gap between two pages ends what it begins"), Inside.bBalanced && Inside.Depth == 0);
+
+	return !HasAnyErrors();
+}
+
 } // namespace UE::Insights::Automation

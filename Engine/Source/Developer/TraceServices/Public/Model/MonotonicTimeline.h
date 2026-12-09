@@ -267,7 +267,12 @@ public:
 		}
 		if (ScopePage->EndTime < IntervalStart)
 		{
-			return;
+			// The interval starts between two pages; the next page's initial stack holds the scopes open at IntervalStart.
+			if (FirstScopePageIndex + 1 >= DetailLevel.ScopeEntries.NumPages())
+			{
+				return;
+			}
+			ScopePage = DetailLevel.ScopeEntries.GetPage(++FirstScopePageIndex);
 		}
 
 		struct FEnumerationStackEntry
