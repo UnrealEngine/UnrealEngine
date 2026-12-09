@@ -16,23 +16,9 @@
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialBuildEngineFixups.h"
 #include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialEditorOnlyData.h"
-#include "Materials/MaterialExpressionCollectionParameter.h"
-#include "Materials/MaterialExpressionDoubleVectorParameter.h"
-#include "Materials/MaterialExpressionFontSampleParameter.h"
-#include "Materials/MaterialExpressionMaterialAttributeLayers.h"
-#include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
-#include "Materials/MaterialExpressionRuntimeVirtualTextureSampleParameter.h"
-#include "Materials/MaterialExpressionScalarParameter.h"
-#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
-#include "Materials/MaterialExpressionStaticBoolParameter.h"
-#include "Materials/MaterialExpressionStaticComponentMaskParameter.h"
-#include "Materials/MaterialExpressionSubstrate.h"
-#include "Materials/MaterialExpressionTextureCollectionParameter.h"
-#include "Materials/MaterialExpressionTextureSampleParameter.h"
-#include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialHost.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -590,46 +576,7 @@ struct FMaterialInstanceBuildAccess
 
 			if (ParentMaterial)
 			{
-				FMaterialInstanceEngineProperties& EngineProps = Instance.GetPartial<FMaterialInstanceEngineProperties>();
-
-				// Scalar parameters
-				bDirty = UpdateParameterSet<FScalarParameterValue, UMaterialExpressionScalarParameter>(Instance.ScalarParameterValues, ParentMaterial) || bDirty;
-
-				// Vector parameters
-				bDirty = UpdateParameterSet<FVectorParameterValue, UMaterialExpressionVectorParameter>(Instance.VectorParameterValues, ParentMaterial) || bDirty;
-
-				// Double Vector parameters
-				bDirty = UpdateParameterSet<FDoubleVectorParameterValue, UMaterialExpressionDoubleVectorParameter>(Instance.DoubleVectorParameterValues, ParentMaterial) || bDirty;
-
-				// Texture parameters
-				bDirty = UpdateParameterSet<FTextureParameterValue, UMaterialExpressionTextureSampleParameter>(Instance.TextureParameterValues, ParentMaterial) || bDirty;
-
-				// Texture Collection parameters
-				bDirty = UpdateParameterSet<FTextureCollectionParameterValue, UMaterialExpressionTextureCollectionParameter>(EngineProps.TextureCollectionParameterValues, ParentMaterial) || bDirty;
-
-				// Parameter Collection parameters
-				bDirty = UpdateParameterSet<FParameterCollectionParameterValue, UMaterialExpressionCollectionParameter>(EngineProps.ParameterCollectionParameterValues, ParentMaterial) || bDirty;
-
-				// Runtime Virtual Texture parameters
-				bDirty = UpdateParameterSet<FRuntimeVirtualTextureParameterValue, UMaterialExpressionRuntimeVirtualTextureSampleParameter>(EngineProps.RuntimeVirtualTextureParameterValues, ParentMaterial) || bDirty;
-
-				// Sparse Volume Texture parameters
-				bDirty = UpdateParameterSet<FSparseVolumeTextureParameterValue, UMaterialExpressionSparseVolumeTextureSampleParameter>(EngineProps.SparseVolumeTextureParameterValues, ParentMaterial) || bDirty;
-
-				// Toon Profile parameters
-				bDirty = UpdateParameterSet<FToonProfileParameterValue, UMaterialExpressionSubstrateToonProfileParameter>(EngineProps.ToonProfileParameterValues, ParentMaterial) || bDirty;
-
-				// Material cache field parameters
-				bDirty = UpdateParameterSet<FMaterialCacheFieldParameterValue, UMaterialExpressionMaterialCacheFieldParameter>(EngineProps.MaterialCacheFieldParameterValues, ParentMaterial) || bDirty;
-
-				// Font parameters
-				bDirty = UpdateParameterSet<FFontParameterValue, UMaterialExpressionFontSampleParameter>(EngineProps.FontParameterValues, ParentMaterial) || bDirty;
-
-				// Static switch parameters
-				bDirty = UpdateParameterSet<FStaticSwitchParameter, UMaterialExpressionStaticBoolParameter>(Instance.StaticParametersRuntime.StaticSwitchParameters, ParentMaterial) || bDirty;
-
-				// Static component mask parameters
-				bDirty = UpdateParameterSet<FStaticComponentMaskParameter, UMaterialExpressionStaticComponentMaskParameter>(EditorOnly->StaticParameters.StaticComponentMaskParameters, ParentMaterial) || bDirty;
+				bDirty = FMaterialBuildEngineFixups::UpdateParameterSets(Instance, ParentMaterial);
 			}
 
 			if (Instance.StaticParametersRuntime.bHasMaterialLayers && Instance.Parent)

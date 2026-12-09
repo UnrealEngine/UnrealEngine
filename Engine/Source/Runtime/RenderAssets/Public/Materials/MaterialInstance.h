@@ -35,6 +35,7 @@ class FSHAHash;
 namespace UE::Materials::Private
 {
 	struct FMaterialInstanceBuildAccess;
+	struct FMaterialBuildEngineFixups;
 	struct FMaterialInstanceCookAccess;
 	struct FMaterialInstanceEngineAccess;
 }
@@ -1175,6 +1176,7 @@ protected:
 	friend struct FMaterialInstanceEngineProperties;
 	friend struct FMaterialInstanceDynamicEngineData;
 	friend struct UE::Materials::Private::FMaterialInstanceBuildAccess;
+	friend struct UE::Materials::Private::FMaterialBuildEngineFixups;
 	friend struct UE::Materials::Private::FMaterialInstanceCookAccess;
 	friend struct UE::Materials::Private::FMaterialInstanceEngineAccess;
 };

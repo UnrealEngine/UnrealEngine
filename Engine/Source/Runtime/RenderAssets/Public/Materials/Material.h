@@ -41,6 +41,7 @@ namespace UE::Materials::Private
 {
 	struct FMaterialCookAccess;
 	struct FMaterialBuildAccess;
+	struct FMaterialBuildEngineFixups;
 }
 
 #if WITH_EDITOR
@@ -1366,6 +1367,7 @@ private:
 	friend struct FMaterialEngineData;
 	friend struct UE::Materials::Private::FMaterialCookAccess;
 	friend struct UE::Materials::Private::FMaterialBuildAccess;
+	friend struct UE::Materials::Private::FMaterialBuildEngineFixups;
 #if WITH_EDITOR
 	/** Renews the state id of a material whose pending shader cache an edit cancelled, see FMaterialAsyncCacheTracker::RecacheCancelledOwners. */
 	friend class FMaterialAsyncCacheTracker;

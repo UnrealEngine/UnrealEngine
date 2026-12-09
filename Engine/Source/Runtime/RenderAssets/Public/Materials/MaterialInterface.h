@@ -79,6 +79,7 @@ class UMaterialExpressionCustomOutput;
 namespace UE::Materials::Private
 {
 	struct FMaterialBuildAccess;
+	struct FMaterialBuildEngineFixups;
 }
 
 typedef TArray<FMaterialResource*> FMaterialResourceDeferredDeletionArray;
@@ -1638,6 +1639,7 @@ private:
 #endif
 
 	friend struct UE::Materials::Private::FMaterialBuildAccess;
+	friend struct UE::Materials::Private::FMaterialBuildEngineFixups;
 };
 
 namespace UE::MaterialInterface::Private
