@@ -560,6 +560,16 @@ private:
 	int32 DrainCount = 0;
 
 	/**
+	 * Whether a shared-values group may hold more than one partially filled chunk, i.e. whether CompactEntities has
+	 * anything to do. Cleared by a CompactEntities pass that runs to completion. Raised by the only two events that can
+	 * add a partial chunk to a group: a removal that takes a full chunk to partial (InvalidateChunkSpaceHint), and
+	 * placement opening a chunk by recycling or appending (AcquireChunkForPlacement), since batch placement can recycle
+	 * an empty chunk below the group's existing partial chunk. Placement raises it on every open, a conservative superset
+	 * of that case. Same access rules as FirstChunkWithSpaceHint.
+	 */
+	bool bMayHaveCompactableChunks = true;
+
+	/**
 	 * Set by the module-unload sweep, whose dying element types stay in this archetype's composition.
 	 * Query matching and archetype memory reclaim skip a retired archetype.
 	 * Queries that cached it earlier keep it until they re-cache.
@@ -581,8 +591,8 @@ private:
 
 	/**
 	 * Guards the structure of the Chunks array: resizing (which can reallocate) vs iterating over it.
-	 * Also covers FirstChunkWithSpaceHint and FirstChunkWithSpaceHintByHash, which are mutated only under
-	 * it (CompactEntities excepted, see the members' comment).
+	 * Also covers FirstChunkWithSpaceHint, FirstChunkWithSpaceHintByHash and bMayHaveCompactableChunks, which are
+	 * mutated only under it (CompactEntities excepted, see the members' comment).
 	 * Every resize site claims write access; readers claim it where practical - query-execution hot paths
 	 * iterate Chunks unguarded since per-chunk detector traffic there is a perf trade-off left unmade.
 	 */
@@ -899,10 +909,36 @@ public:
 	}
 
 	/**
-	 * Compacts entities to fill up chunks as much as possible
+	 * Compacts entities to fill up chunks as much as possible. Returns immediately while no shared-values group can
+	 * hold more than one partially filled chunk (see bMayHaveCompactableChunks).
+	 * Mutates chunk populations, EntityMap and the chunk-space hints while claiming ChunkIterationDetector write access only
+	 * around the final trim of trailing empty chunks, so the caller must serialize compaction against all chunk access by
+	 * other means and must not hold ChunkIterationDetector across the call.
 	 * @return number of entities moved around
 	 */
-	int32 CompactEntities(const double TimeAllowed);
+	UE_API int32 CompactEntities(const double TimeAllowed);
+
+	/** @return whether CompactEntities may have anything to do: false only while every shared-values group holds at most one partial chunk */
+	bool MayHaveCompactableChunks() const
+	{
+		return bMayHaveCompactableChunks;
+	}
+
+	/**
+	 * With mass.ValidateSkippedCompaction set, ensures that an archetype whose compaction is being skipped holds at most
+	 * one partially filled chunk per shared-values group. Called from both skip points: DoEntityCompaction's and
+	 * CompactEntities' own early return. Compiled out without WITH_MASSENTITY_DEBUG.
+	 */
+#if WITH_MASSENTITY_DEBUG
+	void DebugValidateSkippedCompaction() const;
+
+	/** @return The largest number of partially filled chunks one shared-values group holds, grouped by hash as CompactEntities groups them. */
+	UE_API int32 DebugGetMaxPartialChunksPerGroup() const;
+#else
+	void DebugValidateSkippedCompaction() const
+	{
+	}
+#endif // WITH_MASSENTITY_DEBUG
 
 	/**
 	 * Moves the entity from this archetype to another, will only copy all matching fragment types.
@@ -1347,16 +1383,21 @@ protected:
 
 	/**
 	 * Pulls FirstChunkWithSpaceHint and the relevant FirstChunkWithSpaceHintByHash entry down to ChunkIndex.
-	 * Every code path that reduces Chunks[ChunkIndex]'s instance count must call this, or GetOrAddChunk and
-	 * PrepareNextEntitiesSpanInternal can start skipping a chunk that has space. Callers hold
+	 * Every code path that reduces Chunks[ChunkIndex]'s instance count must call this, after the decrement, or GetOrAddChunk
+	 * and PrepareNextEntitiesSpanInternal can start skipping a chunk that has space, and compaction can skip an archetype
+	 * whose shared-values group holds several partial chunks. Callers hold
 	 * ChunkIterationDetector write access (CompactEntities excepted, see the hint members' comment).
 	 * ChunkSharedFragmentValues may be read either side of the decrement: a chunk's values only change via
 	 * Recycle(), which requires NumInstances == 0.
 	 *
 	 * @param bChunkIsNowEmpty whether Chunks[ChunkIndex] has zero instances *after* the decrement; when true,
 	 *   every per-hash entry gets pulled down, since an empty chunk can be recycled by any group.
+	 * @param NumInstancesRemoved how many instances the decrement removed from Chunks[ChunkIndex]; added to the chunk's
+	 *   current count to tell whether it was full before the decrement. A chunk that was full before it and is partial
+	 *   after it adds a partial chunk to its group, which raises bMayHaveCompactableChunks.
 	 */
-	void InvalidateChunkSpaceHint(int32 ChunkIndex, const FMassArchetypeSharedFragmentValues& ChunkSharedFragmentValues, bool bChunkIsNowEmpty);
+	void InvalidateChunkSpaceHint(int32 ChunkIndex, const FMassArchetypeSharedFragmentValues& ChunkSharedFragmentValues, bool bChunkIsNowEmpty
+		, int32 NumInstancesRemoved);
 
 	/**
 	 * Removes the empty chunks at the end of Chunks. Only trailing chunks can go, since removing any other would shift

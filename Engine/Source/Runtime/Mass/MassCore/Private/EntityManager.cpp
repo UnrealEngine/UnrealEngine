@@ -832,6 +832,13 @@ void FMassEntityManager::DoEntityCompaction(const double TimeAllowed)
 	{
 		for (const TSharedPtr<FMassArchetypeData>& ArchetypePtr : KVP.Value)
 		{
+			// settled archetypes are skipped before the clock read, since the pass visits every archetype every tick
+			if (!ArchetypePtr->MayHaveCompactableChunks())
+			{
+				ArchetypePtr->DebugValidateSkippedCompaction();
+				continue;
+			}
+
 			const double TimeAllowedLeft = TimeAllowedEnd - FPlatformTime::Seconds();
 			bReachedTimeLimit = TimeAllowedLeft <= 0.0;
 			if (bReachedTimeLimit)

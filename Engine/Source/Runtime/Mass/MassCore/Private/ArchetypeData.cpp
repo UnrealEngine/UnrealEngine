@@ -15,6 +15,7 @@
 #include "Mass/TestableEnsures.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformTLS.h"
+#include "HAL/IConsoleManager.h"
 #include "Hash/xxhash.h"
 #include "Misc/ScopeLock.h"
 #include "Containers/Set.h"
@@ -31,6 +32,11 @@ namespace UE::Mass
 		constexpr uint32 MaxChunkMemorySize = 512 * 1024;
 
 #if WITH_MASSENTITY_DEBUG
+		bool bValidateSkippedCompaction = false;
+		FAutoConsoleVariableRef CVarValidateSkippedCompaction(TEXT("mass.ValidateSkippedCompaction"), bValidateSkippedCompaction
+			, TEXT("Ensure that every archetype skipped by entity compaction holds at most one partially filled chunk per ")
+			TEXT("shared-values group. Costs a full chunk scan per skipped archetype."));
+
 		/** Once-per-unique-callstack throttle for mode-1 reports; reset whenever the detector mode changes. */
 		static FCriticalSection GReportedAccessStacksLock;
 		static TSet<uint64> GReportedAccessStacks;
@@ -747,7 +753,11 @@ int32 FMassArchetypeData::AcquireChunkForPlacement(const FMassArchetypeSharedFra
 		}
 	}
 
-	// No partial chunk of this group, so recycle the lowest empty chunk regardless of its stale values.
+	// opening a chunk can give its group a second partial chunk: bStopAtMatchingEmptyChunk ends the scan at an empty chunk below the partial one
+	// raised on every open, not only after that early stop, as the conservative choice
+	bMayHaveCompactableChunks = true;
+
+	// No partial chunk of this group up to where the scan ended, so recycle the lowest empty chunk regardless of its stale values.
 	if (EmptyChunkIndex != INDEX_NONE)
 	{
 		Chunks[EmptyChunkIndex].Recycle(ChunkFragmentsTemplate, SharedFragmentValues);
@@ -771,8 +781,10 @@ int32 FMassArchetypeData::GetCheckedFirstChunkWithSpaceHint()
 }
 
 void FMassArchetypeData::InvalidateChunkSpaceHint(int32 ChunkIndex
-	, const FMassArchetypeSharedFragmentValues& ChunkSharedFragmentValues, bool bChunkIsNowEmpty)
+	, const FMassArchetypeSharedFragmentValues& ChunkSharedFragmentValues, bool bChunkIsNowEmpty, int32 NumInstancesRemoved)
 {
+	const bool bChunkWasFull = ((Chunks[ChunkIndex].GetNumInstances() + NumInstancesRemoved) == NumEntitiesPerChunk);
+	bMayHaveCompactableChunks = bMayHaveCompactableChunks || (bChunkWasFull && !bChunkIsNowEmpty);
 	FirstChunkWithSpaceHint = FMath::Min(FirstChunkWithSpaceHint, ChunkIndex);
 	if (bChunkIsNowEmpty)
 	{
@@ -868,7 +880,7 @@ void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 	}
 
 	Chunk.RemoveInstance();
-	InvalidateChunkSpaceHint(ChunkIndex, Chunk.GetSharedFragmentValues(), Chunk.GetNumInstances() == 0);
+	InvalidateChunkSpaceHint(ChunkIndex, Chunk.GetSharedFragmentValues(), Chunk.GetNumInstances() == 0, /*NumInstancesRemoved=*/1);
 
 	// If the chunk itself is empty now, see if we can remove it entirely
 	TrimTrailingEmptyChunks();
@@ -1400,7 +1412,14 @@ int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 {
 	// Documented exception on FirstChunkWithSpaceHint: mutates chunk populations, EntityMap, and the hints
 	// without claiming ChunkIterationDetector; caller must serialize compaction against all chunk access.
+	if (!bMayHaveCompactableChunks)
+	{
+		DebugValidateSkippedCompaction();
+		return 0;
+	}
+
 	int32 TotalEntitiesMoved = 0;
+	bool bReachedTimeLimit = false;
 	const double TimeAllowedEnd = FPlatformTime::Seconds() + TimeAllowed;
 
 	TMap<uint32, TArray<FMassArchetypeChunk*>> SortedChunksBySharedValues;
@@ -1478,7 +1497,9 @@ int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 			// <= Chunks.Num() once a later trailing removal drops this chunk.
 			const int32 ChunkToEmptyIdx = UE_PTRDIFF_TO_INT32(ChunkToEmpty - &Chunks[0]);
 			check(ChunkToEmptyIdx >= 0 && ChunkToEmptyIdx < Chunks.Num());
-			InvalidateChunkSpaceHint(ChunkToEmptyIdx, ChunkToEmpty->GetSharedFragmentValues(), ChunkToEmpty->GetNumInstances() == 0);
+			// only partial chunks enter the sort and the emptied one stays above the fill index, so this never raises the flag
+			InvalidateChunkSpaceHint(ChunkToEmptyIdx, ChunkToEmpty->GetSharedFragmentValues(), ChunkToEmpty->GetNumInstances() == 0
+				, NumberOfEntitiesToMove);
 
 			const int32 ChunkToFillIdx = UE_PTRDIFF_TO_INT32(ChunkToFill - &Chunks[0]);
 			check(ChunkToFillIdx >= 0 && ChunkToFillIdx < Chunks.Num());
@@ -1491,6 +1512,10 @@ int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 
 			TotalEntitiesMoved += NumberOfEntitiesToMove;
 		}
+
+		// uncrossed indices mean the time ran out, possibly right after the settling move, which costs one extra pass
+		const bool bGroupUnsettled = ChunkToFillSortedIdx < ChunkToEmptySortedIdx;
+		bReachedTimeLimit = bReachedTimeLimit || bGroupUnsettled;
 	}
 
 	// Batch operations over whole-archetype collections rely on the archetype never ending in an empty chunk.
@@ -1506,8 +1531,41 @@ int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 		++ArchetypeVersion;
 	}
 
+	bMayHaveCompactableChunks = bReachedTimeLimit;
+
 	return TotalEntitiesMoved;
 }
+
+#if WITH_MASSENTITY_DEBUG
+void FMassArchetypeData::DebugValidateSkippedCompaction() const
+{
+	if (!UE::Mass::Private::bValidateSkippedCompaction)
+	{
+		return;
+	}
+
+	ensureMsgf(DebugGetMaxPartialChunksPerGroup() < 2
+		, TEXT("Entity compaction skipped an archetype holding several partially filled chunks of one shared-values group: ")
+		TEXT("some path changed chunk populations without raising bMayHaveCompactableChunks"));
+}
+
+int32 FMassArchetypeData::DebugGetMaxPartialChunksPerGroup() const
+{
+	// keyed by hash to match the grouping of CompactEntities
+	TMap<uint32, int32> PartialChunksBySharedValues;
+	int32 MaxPartialChunks = 0;
+	for (const FMassArchetypeChunk& Chunk : Chunks)
+	{
+		const int32 NumInstances = Chunk.GetNumInstances();
+		if (NumInstances > 0 && NumInstances < NumEntitiesPerChunk)
+		{
+			const int32 NumPartial = ++PartialChunksBySharedValues.FindOrAdd(GetTypeHash(Chunk.GetSharedFragmentValues()));
+			MaxPartialChunks = FMath::Max(MaxPartialChunks, NumPartial);
+		}
+	}
+	return MaxPartialChunks;
+}
+#endif // WITH_MASSENTITY_DEBUG
 
 void FMassArchetypeData::GetRequirementsFragmentMapping(TConstArrayView<FMassFragmentRequirementDescription> Requirements, FMassFragmentIndicesMapping& OutFragmentIndices) const
 {
@@ -2432,7 +2490,7 @@ void FMassArchetypeData::BatchRemoveEntitiesInternal(const int32 ChunkIndex, con
 	}
 
 	Chunk.RemoveMultipleInstances(NumberToRemove);
-	InvalidateChunkSpaceHint(ChunkIndex, Chunk.GetSharedFragmentValues(), Chunk.GetNumInstances() == 0);
+	InvalidateChunkSpaceHint(ChunkIndex, Chunk.GetSharedFragmentValues(), Chunk.GetNumInstances() == 0, NumberToRemove);
 
 	// If the chunk itself is empty now, see if we can remove it entirely
 	TrimTrailingEmptyChunks();
