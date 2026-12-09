@@ -58,6 +58,7 @@ class UK2Node_FunctionEntry : public UK2Node_FunctionTerminator
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void PostLoad() override;
+	virtual bool IsPostLoadThreadSafe() const override;
 	//~ End UObject Interface
 
 	//~ Begin UEdGraphNode Interface

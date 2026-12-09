@@ -264,6 +264,13 @@ void UK2Node_FunctionEntry::PostLoad()
 	}
 }
 
+bool UK2Node_FunctionEntry::IsPostLoadThreadSafe() const
+{
+	// Without deprecated pins PostLoad writes only this node and reads its blueprint. The deprecated pin fixup writes
+	// outside this node, so it is left to the game thread.
+	return DeprecatedPins.IsEmpty();
+}
+
 void UK2Node_FunctionEntry::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);

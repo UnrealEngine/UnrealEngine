@@ -27,6 +27,7 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
 #include "Templates/Casts.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
@@ -34,6 +35,7 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectMarks.h"
+#include "UObject/UObjectThreadContext.h"
 #include "UnrealExporter.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -282,6 +284,21 @@ UEdGraph* FEdGraphUtilities::CloneGraph(UEdGraph* InSource, UObject* NewOuter, F
 	}
 
 	UEdGraph* ClonedGraph = CastChecked<UEdGraph>(StaticDuplicateObjectEx(Parameters));
+
+	// On the async loading thread StaticDuplicateObjectEx leaves PostLoad of the duplicates to the loader, which runs after the
+	// compiler has read these clones. Post-load here the ones that allow it off the game thread; the loader does the rest.
+	if (bCloningForCompile && !IsInGameThread())
+	{
+		TGuardValue<bool> GuardIsRoutingPostLoad(FUObjectThreadContext::Get().IsRoutingPostLoad, true);
+		for (const TPair<UObject*, UObject*>& Duplicated : DuplicatedObjectList)
+		{
+			UObject* Clone = Duplicated.Value;
+			if (Clone->IsPostLoadThreadSafe() && !Clone->IsTemplate())
+			{
+				Clone->ConditionalPostLoad();
+			}
+		}
+	}
 
 	// During compilation, do not clone disabled (e.g. ghost) nodes from non-transient source graphs.
 	const bool bExcludeDisabledNodes = bCloningForCompile && InSource && !InSource->HasAnyFlags(RF_Transient);
