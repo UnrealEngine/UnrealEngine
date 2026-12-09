@@ -724,6 +724,7 @@ FSubstrateBSDF GetInitialisedSubstrateBSDF()
 #define VOLUMETRIC6AXIS_ENVNORMAL(X)	X.VGPRs[9].xyz		// Local space, only valid when VOLUMETRIC6AXIS_HASENVNORMAL is true.
 #define VOLUMETRIC6AXIS_HASENVNORMAL(X)	X.VGPRs[9].w		// Compile time constant set from the material graph: 1 when EnvLightingNormalOverride is connected.
 #define VOLUMETRIC6AXIS_ENVMSFACTOR(X)	X.VGPRs[10].xyz
+#define VOLUMETRIC6AXIS_ENVSHARPNESS(X)	X.VGPRs[10].w
 #endif // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2134,6 +2135,7 @@ FSubstrateData GetSubstrateVolumetric6AxisBSDF(
 	float3 EnvLightingNormalOverride,		// Local space, like the axes.
 	bool bHasEnvLightingNormalOverride,		// Expected to be a compile time constant.
 	float3 EnvLightingMultipleScatteringFactor,
+	float EnvLightingSharpness,
 	float3 Emissive,
 	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
 {
@@ -2159,6 +2161,7 @@ FSubstrateData GetSubstrateVolumetric6AxisBSDF(
 	VOLUMETRIC6AXIS_ENVNORMAL		(SubstrateData.InlinedBSDF) = EnvLightingNormalOverride;
 	VOLUMETRIC6AXIS_HASENVNORMAL	(SubstrateData.InlinedBSDF) = bHasEnvLightingNormalOverride ? 1.0f : 0.0f;
 	VOLUMETRIC6AXIS_ENVMSFACTOR		(SubstrateData.InlinedBSDF) = max(0.0f, EnvLightingMultipleScatteringFactor);
+	VOLUMETRIC6AXIS_ENVSHARPNESS	(SubstrateData.InlinedBSDF) = clamp(EnvLightingSharpness, 0.0f, 10.0f);
 
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;

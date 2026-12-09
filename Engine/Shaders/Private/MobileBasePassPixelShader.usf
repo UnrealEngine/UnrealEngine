@@ -275,6 +275,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 	VTPageTableResult LightmapVTPageTableResult,
 	bool bEvaluateBackface,
 	half3 DiffuseDir,
+	half3 DiffuseSHScaledTransferDirection,
 	float3 VolumetricLightmapBrickTextureUVs,
 	float3 ALVDiffuseTint,
 	out half3 OutDiffuseLighting,
@@ -310,7 +311,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 		PointIndirectLighting.B.V1 = IndirectLightingCache.IndirectLightingSHCoefficients1[2];
 		PointIndirectLighting.B.V2 = IndirectLightingCache.IndirectLightingSHCoefficients2[2];
 
-		FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(DiffuseDir, 1);
+		FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(DiffuseSHScaledTransferDirection, 1);
 
 		// Compute diffuse lighting which takes the normal into account
 		OutDiffuseLighting += max(half3(0, 0, 0), DotSH3(PointIndirectLighting, DiffuseTransferSH));
@@ -318,7 +319,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 		#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 		if (bEvaluateBackface)
 		{
-			FThreeBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH3(-DiffuseDir, 1);
+			FThreeBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH3(-DiffuseSHScaledTransferDirection, 1);
 			OutSubsurfaceLighting += max(half3(0, 0, 0), DotSH3(PointIndirectLighting, SubsurfaceTransferSH));
 		}
 		#endif
@@ -343,7 +344,8 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 
 	half3 SkyDiffuseLighting;
 	half3 SkySubsurfaceLighting;
-	GetSkyLighting(View.SkyLightColor.rgb * ALVDiffuseTint, DiffuseDir, bEvaluateBackface, SkyDiffuseLighting, SkySubsurfaceLighting, OutWaterDiffuseIndirectLuminance);
+	// The mobile sky lighting is only an SH lookup, so it only needs the SH transfer direction.
+	GetSkyLighting(View.SkyLightColor.rgb * ALVDiffuseTint, DiffuseSHScaledTransferDirection, bEvaluateBackface, SkyDiffuseLighting, SkySubsurfaceLighting, OutWaterDiffuseIndirectLuminance);
 
 	OutDiffuseLighting += SkyDiffuseLighting;
 	OutSubsurfaceLighting += SkySubsurfaceLighting;
@@ -950,8 +952,8 @@ void Main(
 		//half NoL = max(0, dot(GBuffer.WorldNormal, MobileDirectionalLight.DirectionalLightDirectionAndShadowTransition.xyz));
 
 		const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
-
-		GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, /*VolumetricLightmapBrickTextureUVs*/ 0.0f.xxx, /*ALVDiffuseTint*/ 1.0f.xxx, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, WaterDiffuseIndirectLuminance);
+		const half3 DiffuseSHScaledTransferDirection = DiffuseDir;			// Default as this is not used by Volumetric 6-axis BSDF.
+		GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, DiffuseSHScaledTransferDirection, /*VolumetricLightmapBrickTextureUVs*/ 0.0f.xxx, /*ALVDiffuseTint*/ 1.0f.xxx, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, WaterDiffuseIndirectLuminance);
 
 		// Apply MaterialAO since we don't have the DiffuseIndirectComposite pass on mobile deferred.
 		IndirectIrradiance *= GBuffer.GBufferAO;
@@ -1149,8 +1151,8 @@ void Main(
 	half NoL = max(0, dot(GBuffer.WorldNormal, MobileDirectionalLight.DirectionalLightDirectionAndShadowTransition.xyz));
 
 	const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
-
-	GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, /*VolumetricLightmapBrickTextureUVs*/ 0.0f.xxx, ALVDiffuseTint, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, WaterDiffuseIndirectLuminance);
+	const half3 DiffuseSHScaledTransferDirection = DiffuseDir;			// Default as this is not used by Volumetric 6-axis BSDF.
+	GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, DiffuseSHScaledTransferDirection, /*VolumetricLightmapBrickTextureUVs*/ 0.0f.xxx, ALVDiffuseTint, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, WaterDiffuseIndirectLuminance);
 
 	// Apply MaterialAO since we don't have the DiffuseIndirectComposite pass on mobile deferred.
 	IndirectIrradiance *= GBuffer.GBufferAO;

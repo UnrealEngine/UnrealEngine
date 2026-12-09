@@ -1806,6 +1806,12 @@ struct FSubstrateEnvLightResult
 	// This can vary depending if the simple clear coat is used.
 	float3 SSRSpecularWeight;
 
+#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+	// Scales DiffuseNormal before building the diffuse transfer SH of the environment lighting (sky light, precomputed indirect lighting, Lumen GI).
+	// Like the material Directional Lighting Intensity, it scales the directional SH band: <1 is more ambient, >1 is more directional.
+	float Volumetric6AxisEnvLightingSharpness;
+#endif
+
 #if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 	float ToonProfileID;
 	FToonProfileGISettings ToonProfileGISettings;
@@ -1828,6 +1834,7 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 		float3 DiffuseColor = VOLUMETRIC6AXIS_ALBEDO(BSDFContext.BSDF);
 
 		SubstrateEnvLightResult.DiffuseNormal = SubstrateGetVolumetric6AxisEnvLightingNormal(BSDFContext.BSDF, BSDFContext.TangentBasis, BSDFContext.TangentBasis[2]);
+		SubstrateEnvLightResult.Volumetric6AxisEnvLightingSharpness = VOLUMETRIC6AXIS_ENVSHARPNESS(BSDFContext.BSDF);
 		SubstrateEnvLightResult.bPostProcessSubsurface = false;
 
 		SubstrateEnvLightResult.DiffuseColor = DiffuseColor;

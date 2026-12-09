@@ -782,6 +782,7 @@ public:
 		int32 PhaseG,
 		int32 EnvLightingNormalOverride, bool bHasEnvLightingNormalOverride,
 		int32 EnvLightingMultipleScatteringFactor,
+		int32 EnvLightingSharpness,
 		int32 EmissiveColor,
 		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) = 0;
 	virtual int32 SubstrateHorizontalMixing(int32 Background, int32 Foreground, int32 Mix, int OperatorIndex, uint32 MaxDistanceFromLeaves) = 0;
@@ -1638,6 +1639,7 @@ public:
 		int32 PhaseG,
 		int32 EnvLightingNormalOverride, bool bHasEnvLightingNormalOverride,
 		int32 EnvLightingMultipleScatteringFactor,
+		int32 EnvLightingSharpness,
 		int32 EmissiveColor,
 		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) override
 	{
@@ -1648,6 +1650,7 @@ public:
 			PhaseG,
 			EnvLightingNormalOverride, bHasEnvLightingNormalOverride,
 			EnvLightingMultipleScatteringFactor,
+			EnvLightingSharpness,
 			EmissiveColor,
 			SharedLocalBasisIndexMacro, PromoteToOperator);
 	}

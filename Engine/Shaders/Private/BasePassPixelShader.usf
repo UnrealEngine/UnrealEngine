@@ -448,7 +448,7 @@ void GetTranslucencyVolumeLighting(
 #endif // !FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 
 /** Computes sky diffuse lighting, including precomputed shadowing. ALVDiffuseTint is the ambient lighting volume diffuse tint applied to the sky light. */
-void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResult LightmapVTPageTableResult, bool bEvaluateBackface, float3 WorldNormal, LightmapUVType LightmapUV, uint LightmapDataIndex, float3 SkyOcclusionUV3D, float3 ALVDiffuseTint, out float3 OutDiffuseLighting, out float3 OutSubsurfaceLighting)
+void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResult LightmapVTPageTableResult, bool bEvaluateBackface, float3 WorldNormal, float3 DiffuseSHScaledTransferDirection, LightmapUVType LightmapUV, uint LightmapDataIndex, float3 SkyOcclusionUV3D, float3 ALVDiffuseTint, out float3 OutDiffuseLighting, out float3 OutSubsurfaceLighting)
 {
 	OutDiffuseLighting = 0;
 	OutSubsurfaceLighting = 0;
@@ -481,13 +481,13 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 
 		#else
 			// Diffuse convolution
-			FTwoBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH(WorldNormal, 1);
+			FTwoBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH(DiffuseSHScaledTransferDirection, 1);
 			DiffuseLighting = max(half3(0,0,0), DotSH(TranslucencyGISH, DiffuseTransferSH)) / PI;
 
 			#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 			if (bEvaluateBackface)
 			{
-				FTwoBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH(-WorldNormal, 1);
+				FTwoBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH(-DiffuseSHScaledTransferDirection, 1);
 				SubsurfaceLighting = max(half3(0,0,0), DotSH(TranslucencyGISH, SubsurfaceTransferSH)) / PI;
 			}
 			#endif
@@ -496,11 +496,11 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 		
 		if (FadeAmount < 1.0)
 		{
-			DiffuseLighting = lerp(GetEffectiveSkySHDiffuse(WorldNormal) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint, DiffuseLighting, FadeAmount);
+			DiffuseLighting = lerp(GetEffectiveSkySHDiffuse(DiffuseSHScaledTransferDirection) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint, DiffuseLighting, FadeAmount);
 			#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 			if (bEvaluateBackface)
 			{
-				SubsurfaceLighting = lerp(GetEffectiveSkySHDiffuse(-WorldNormal) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint, SubsurfaceLighting, FadeAmount);
+				SubsurfaceLighting = lerp(GetEffectiveSkySHDiffuse(-DiffuseSHScaledTransferDirection) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint, SubsurfaceLighting, FadeAmount);
 			}
 			#endif
 		}
@@ -516,13 +516,13 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 	
 		float SkyVisibility = 1;
 		float GeometryTerm = 1;
-		float3 SkyLightingNormal = WorldNormal;
+		float3 SkyLightingSHDirection = DiffuseSHScaledTransferDirection;
 	
 		#if HQ_TEXTURE_LIGHTMAP || CACHED_POINT_INDIRECT_LIGHTING || CACHED_VOLUME_INDIRECT_LIGHTING || PRECOMPUTED_IRRADIANCE_VOLUME_LIGHTING
 			BRANCH
 			if (ShouldSkyLightApplyPrecomputedBentNormalShadowing())
 			{
-				float3 NormalizedBentNormal = SkyLightingNormal;
+				float3 NormalizedBentNormal = WorldNormal;
 
 				#if PRECOMPUTED_IRRADIANCE_VOLUME_LIGHTING
 			
@@ -551,7 +551,7 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 
 				#if (MATERIALBLENDING_TRANSLUCENT || MATERIALBLENDING_ADDITIVE) && (TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL)
 					// NonDirectional lighting can't depend on the normal
-					SkyLightingNormal = NormalizedBentNormal;
+					SkyLightingSHDirection = NormalizedBentNormal;
 				#else
 				
 					// Weight toward the material normal to increase directionality
@@ -561,7 +561,9 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 					// In the mostly unoccluded case, evaluate sky lighting with the material normal, because it has higher detail
 					// In the mostly occluded case, evaluate sky lighting with the bent normal, because it is a better representation of the incoming lighting
 					// Then treat the lighting evaluated along the bent normal as an area light, so we must apply the lambert term
-					SkyLightingNormal = lerp(NormalizedBentNormal, WorldNormal, BentNormalWeightFactor);
+					// The bent normal is intentionally not scaled like DiffuseSHScaledTransferDirection (e.g. by the Substrate 6-axis EnvLightingSharpness): the sharpness applies fully when unoccluded and fades out with occlusion.
+					// That is because the bent normal then represents the visible sky cone rather than a material property. And scaling it would require passing the scale itself and deriving it from DiffuseSHScaledTransferDirection which would cost instructions.
+					SkyLightingSHDirection = lerp(NormalizedBentNormal, DiffuseSHScaledTransferDirection, BentNormalWeightFactor);
 
 					float DotProductFactor = lerp(saturate(dot(NormalizedBentNormal, WorldNormal)), 1, BentNormalWeightFactor);
 					// Account for darkening due to the geometry term
@@ -571,7 +573,7 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 		#endif
 			
 		// Compute the preconvolved incoming lighting with the bent normal direction.
-		float3 DiffuseLookup = GetEffectiveSkySHDiffuse(SkyLightingNormal) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint;
+		float3 DiffuseLookup = GetEffectiveSkySHDiffuse(SkyLightingSHDirection) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint;
 
 		// Apply AO to the sky diffuse
 		OutDiffuseLighting += DiffuseLookup * (SkyVisibility * GeometryTerm);
@@ -579,7 +581,7 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 		#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 		if (bEvaluateBackface)
 		{
-			float3 BackfaceDiffuseLookup = GetEffectiveSkySHDiffuse(-WorldNormal) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint;
+			float3 BackfaceDiffuseLookup = GetEffectiveSkySHDiffuse(-DiffuseSHScaledTransferDirection) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint;
 			OutSubsurfaceLighting += BackfaceDiffuseLookup * SkyVisibility;
 		}
 		#endif
@@ -603,6 +605,10 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
  * Calculates indirect lighting contribution on this object from precomputed data. ALVDiffuseTint only applies to the sky light part.
  * The signature is shared with the mobile base pass (MobileBasePassPixelShader.usf) so that the Substrate forward lighting can call it on both paths.
  * OutWaterDiffuseIndirectLuminance is the sky diffuse part alone; it is used by the mobile single layer water path.
+ * DiffuseDir is used for the non SH parts (lightmaps, sky bent normal occlusion). 
+ * DiffuseSHScaledTransferDirection is only used to build the diffuse transfer SH when sampling volumetric lightmap, indirect lighting cache, sky light. Its length scales the directional SH bands (e.g. the Substrate 6-axis BSDF EnvLightingSharpness) to control directionaliy or make a volumetric effect look more hazy. 
+ *   - With 2-band SH, a length of k scales band 1 by k exactly. With 3-band SH (full sky SH, 3-band volumetric lightmap, indirect lighting cache point), band 2 scales by k^2 but its constant part (from the 3z^2-1 basis) does not, so a length of 0 is not fully ambient just yet.
+ *   - Pass DiffuseDir for both to get the regular behavior.
  */
 void GetPrecomputedIndirectLightingAndSkyLight(
 	FMaterialPixelParameters MaterialParameters,
@@ -611,6 +617,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 	VTPageTableResult LightmapVTPageTableResult,
 	bool bEvaluateBackface,
 	half3 DiffuseDir,
+	half3 DiffuseSHScaledTransferDirection,
 	float3 VolumetricLightmapBrickTextureUVs,
 	float3 ALVDiffuseTint,
 	out half3 OutDiffuseLighting,
@@ -660,13 +667,13 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 			#endif
 
 			// Diffuse convolution
-			FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(DiffuseDir, 1);
+			FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(DiffuseSHScaledTransferDirection, 1);
 			OutDiffuseLighting = max(float3(0,0,0), DotSH3(IrradianceSH, DiffuseTransferSH)) / PI;
 
 			#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 			if (bEvaluateBackface)
 			{
-				FThreeBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH3(-DiffuseDir, 1);
+				FThreeBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH3(-DiffuseSHScaledTransferDirection, 1);
 				OutSubsurfaceLighting += max(float3(0,0,0), DotSH3(IrradianceSH, SubsurfaceTransferSH)) / PI;
 			}
 			#endif
@@ -704,13 +711,13 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 				CachedSH.B.V = float4(Vector0.z, Vector1.z, Vector2.z, Vector2.w);
 
 				// Diffuse convolution
-				FTwoBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH(DiffuseDir, 1);
+				FTwoBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH(DiffuseSHScaledTransferDirection, 1);
 				OutDiffuseLighting = max(half3(0,0,0), DotSH(CachedSH, DiffuseTransferSH)) / PI;
 
 				#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 				if (bEvaluateBackface)
 				{
-					FTwoBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH(-DiffuseDir, 1);
+					FTwoBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH(-DiffuseSHScaledTransferDirection, 1);
 					OutSubsurfaceLighting += max(half3(0,0,0), DotSH(CachedSH, SubsurfaceTransferSH)) / PI;
 				}
 				#endif
@@ -755,14 +762,14 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 			PointIndirectLighting.B.V1 = IndirectLightingCache.IndirectLightingSHCoefficients1[2];
 			PointIndirectLighting.B.V2 = IndirectLightingCache.IndirectLightingSHCoefficients2[2];
 
-			FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(DiffuseDir, 1);
+			FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(DiffuseSHScaledTransferDirection, 1);
 			// Compute diffuse lighting which takes the normal into account
 			OutDiffuseLighting = max(half3(0,0,0), DotSH3(PointIndirectLighting, DiffuseTransferSH));
 
 			#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 			if (bEvaluateBackface)
 			{
-				FThreeBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH3(-DiffuseDir, 1);
+				FThreeBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH3(-DiffuseSHScaledTransferDirection, 1);
 				OutSubsurfaceLighting += max(half3(0, 0, 0), DotSH3(PointIndirectLighting, SubsurfaceTransferSH));
 			}
 			#endif
@@ -794,7 +801,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 
 	float3 SkyDiffuseLighting;
 	float3 SkySubsurfaceLighting;
-	GetSkyLighting(MaterialParameters, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, SkyOcclusionUV, SkyOcclusionDataIndex, VolumetricLightmapBrickTextureUVs, ALVDiffuseTint, SkyDiffuseLighting, SkySubsurfaceLighting);
+	GetSkyLighting(MaterialParameters, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, DiffuseSHScaledTransferDirection, SkyOcclusionUV, SkyOcclusionDataIndex, VolumetricLightmapBrickTextureUVs, ALVDiffuseTint, SkyDiffuseLighting, SkySubsurfaceLighting);
 
 	OutSubsurfaceLighting += SkySubsurfaceLighting;
 	OutWaterDiffuseIndirectLuminance = SkyDiffuseLighting;
@@ -1425,7 +1432,8 @@ void FPixelShaderInOut_MainPS(
 
 		const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
 		half3 UnusedWaterDiffuseIndirectLuminance = 0.0f;
-		GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, VolumetricLightmapBrickTextureUVs, ALVDiffuseTint, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, UnusedWaterDiffuseIndirectLuminance);
+		const half3 DiffuseSHScaledTransferDirection = DiffuseDir;			// Default as this is not used by Volumetric 6-axis BSDF.
+		GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, DiffuseSHScaledTransferDirection, VolumetricLightmapBrickTextureUVs, ALVDiffuseTint, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, UnusedWaterDiffuseIndirectLuminance);
 
 		float IndirectOcclusion = 1.0f;
 		float2 NearestResolvedDepthScreenUV = 0;
@@ -2130,7 +2138,8 @@ void FPixelShaderInOut_MainPS(
 
 			const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
 			half3 UnusedWaterDiffuseIndirectLuminance = 0.0f;
-			GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, VolumetricLightmapBrickTextureUVs, /*ALVDiffuseTint*/ 1.0f.xxx, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, UnusedWaterDiffuseIndirectLuminance);
+			const half3 DiffuseSHScaledTransferDirection = DiffuseDir;			// Default as this is not used by Volumetric 6-axis BSDF.
+			GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, DiffuseSHScaledTransferDirection, VolumetricLightmapBrickTextureUVs, /*ALVDiffuseTint*/ 1.0f.xxx, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, UnusedWaterDiffuseIndirectLuminance);
 
 			float IndirectOcclusion = 1.0f;
 			float2 NearestResolvedDepthScreenUV = 0;

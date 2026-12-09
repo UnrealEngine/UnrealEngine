@@ -34,6 +34,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 	VTPageTableResult LightmapVTPageTableResult,
 	bool bEvaluateBackface,
 	half3 DiffuseDir,
+	half3 DiffuseSHScaledTransferDirection,
 	float3 VolumetricLightmapBrickTextureUVs,
 	float3 ALVDiffuseTint,
 	out half3 OutDiffuseLighting,
@@ -84,7 +85,8 @@ float3 SubstrateGetBSDFPrecomputedLighting(
 	float  IndirectIrradiance = 0.0f;
 	half3  UnusedWaterDiffuseIndirectLuminance = 0.0f;
 	const bool bEvaluateBackface = any(SubstrateEnvLight.DiffuseBackFaceWeight > 0.0);	// With Substrate we have no other way to know if backface lighting will be needed
-	GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, SubstrateEnvLight.DiffuseNormal, VolumetricLightmapBrickTextureUVs,
+	const half3 DiffuseSHScaledTransferDirection = SubstrateEnvLight.DiffuseNormal;			// Default as this is not used by Volumetric 6-axis BSDF (only opaque that are calls PackSubstrateOut)
+	GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, SubstrateEnvLight.DiffuseNormal, DiffuseSHScaledTransferDirection, VolumetricLightmapBrickTextureUVs,
 		/*ALVDiffuseTint*/ 1.0f.xxx, DiffuseLighting, SubsurfaceLighting, IndirectIrradiance, UnusedWaterDiffuseIndirectLuminance);
 
 	const float3 DiffMultiBounceAO = AOMultiBounce(SubstrateEnvLight.DiffuseColor, ShadingOcclusion.DiffOcclusion);

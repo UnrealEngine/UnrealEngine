@@ -1005,11 +1005,19 @@ class UMaterialExpressionSubstrateVolumetric6AxisBSDF : public UMaterialExpressi
 	FExpressionInput EnvLightingNormalOverride;
 
 	/**
-	 * Scales the diffuse environment lighting (sky light, Lumen GI) to simulate multiple scattering. This is because environment lighting does not use the pre baked scattering for each direction. It can be greater than 1. 
+	 * Scales the diffuse environment lighting (sky light, precomputed indirect lighting, Lumen GI) to simulate multiple scattering. This is because environment lighting does not use the pre baked scattering for each direction. It can be greater than 1. 
 	 * It does not affect the translucent lighting volume direct lighting. (type = float3, unit = unitless, defaults to 1.0)
 	 */
 	UPROPERTY()
 	FExpressionInput EnvLightingMultipleScatteringFactor;
+
+	/**
+	 * Controls the sharpness (directionality) of the diffuse environment lighting (sky light, precomputed indirect lighting, Lumen GI), similarly to the material Directional Lighting Intensity but only for the environment lighting.
+	 * Values in [0, 1] make the lighting softer and more ambient (0 is ambient), values greater than 1 make it sharper and more directional. It does not affect the translucent lighting volume, nor ray traced lighting.
+	 * With the full sky light SH and 3-band precomputed lighting, 0 is not fully ambient because only part of the second order SH band is scaled. (type = float, unit = unitless, defaults to 1.0, range is [0,10])
+	 */
+	UPROPERTY()
+	FExpressionInput EnvLightingSharpness;
 
 	/**
 	 * Emissive color on top of the surface (type = float3, unit = luminance, defaults to black)

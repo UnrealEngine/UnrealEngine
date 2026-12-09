@@ -54,6 +54,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 	VTPageTableResult LightmapVTPageTableResult,
 	bool bEvaluateBackface,
 	half3 DiffuseDir,
+	half3 DiffuseSHScaledTransferDirection,
 	float3 VolumetricLightmapBrickTextureUVs,
 	float3 ALVDiffuseTint,
 	out half3 OutDiffuseLighting,
@@ -231,6 +232,12 @@ float3 SubstrateForwardLighting(
 					// And evaluate diffuse parameters
 					FSubstrateEnvLightResult SubstrateEnvLight = SubstrateEvaluateForEnvLight(EnvBSDFContext, false/*bEnableSpecular*/, Settings);
 					float3 DiffuseNormal = SubstrateEnvLight.DiffuseNormal;
+				#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+					// Not normalised: its length controls the directionality of the diffuse transfer SH (EnvLightingSharpness).
+					const float3 DiffuseSHScaledTransferDirection = DiffuseNormal * SubstrateEnvLight.Volumetric6AxisEnvLightingSharpness;
+				#else
+					const float3 DiffuseSHScaledTransferDirection = DiffuseNormal;
+				#endif
 					float3 DiffuseColorForIndirect = SubstrateEnvLight.DiffuseWeight;
 					float3 SubsurfaceColorForIndirect = SubstrateEnvLight.DiffuseBackFaceWeight;
 
@@ -262,13 +269,13 @@ float3 SubstrateForwardLighting(
 
 							#else
 								// Diffuse convolution
-								FTwoBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH(DiffuseNormal, 1);
+								FTwoBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH(DiffuseSHScaledTransferDirection, 1);
 								DiffuseIndirectLighting += max(half3(0,0,0), DotSH(TranslucencyGISH, DiffuseTransferSH)) / PI;
 
 								#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 								if (bEvaluateBackface)
 								{
-									FTwoBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH(-DiffuseNormal, 1);
+									FTwoBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH(-DiffuseSHScaledTransferDirection, 1);
 									SubsurfaceIndirectLighting += max(half3(0,0,0), DotSH(TranslucencyGISH, SubsurfaceTransferSH)) / PI;
 								}
 								#endif
@@ -286,6 +293,7 @@ float3 SubstrateForwardLighting(
 								LightmapVTPageTableResult,
 								bEvaluateBackface,
 								DiffuseNormal,
+								DiffuseSHScaledTransferDirection,
 								VolumetricLightmapBrickTextureUVs,
 								ALVDiffuseTint,
 								DiffuseIndirectLighting,
