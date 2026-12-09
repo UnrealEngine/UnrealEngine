@@ -147,15 +147,17 @@ class ListMenuSimpleItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const double arrowSize = 24;
+    const double disabledOpacity = 0.4;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
+    final Widget item = MouseRegion(
+      cursor: bIsEnabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: Semantics(
         selected: bIsSelected,
+        enabled: bIsEnabled,
         button: true,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: onTap,
+          onTap: bIsEnabled ? onTap : null,
           child: SizedBox(
             height: 56,
             child: Stack(
@@ -215,6 +217,10 @@ class ListMenuSimpleItem extends StatelessWidget {
         ),
       ),
     );
+
+    // Always wrap in Opacity so toggling the enabled state updates the item in place instead of replacing its subtree,
+    // which would move a screen reader's focus.
+    return Opacity(opacity: bIsEnabled ? 1.0 : disabledOpacity, child: item);
   }
 }
 

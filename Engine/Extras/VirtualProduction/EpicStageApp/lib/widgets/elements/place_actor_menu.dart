@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 
 import '../../models/settings/recent_actor_settings.dart';
+import '../../models/settings/stage_map_settings.dart';
 import '../../models/unreal_actor_creator.dart';
 import '../../models/unreal_types.dart';
 import 'template_menu.dart';
@@ -105,7 +106,8 @@ class PlaceActorDropDownMenu extends StatelessWidget {
         bRoundBottom: bIsFromLongPress && !bIsOnTop,
       ),
       children: [
-        ListMenuSimpleItem(
+        _PlaceActorMenuItem(
+          actorType: RecentlyPlacedActorType.lightCard,
           title: AppLocalizations.of(context)!.actorNameLightCard,
           iconPath: 'packages/epic_common/assets/icons/light_card.svg',
           onTap: () {
@@ -113,7 +115,8 @@ class PlaceActorDropDownMenu extends StatelessWidget {
             _closeMenu(context);
           },
         ),
-        ListMenuSimpleItem(
+        _PlaceActorMenuItem(
+          actorType: RecentlyPlacedActorType.flag,
           title: AppLocalizations.of(context)!.actorNameFlag,
           iconPath: 'packages/epic_common/assets/icons/light_card_flag.svg',
           onTap: () {
@@ -121,7 +124,8 @@ class PlaceActorDropDownMenu extends StatelessWidget {
             _closeMenu(context);
           },
         ),
-        ListMenuSimpleItem(
+        _PlaceActorMenuItem(
+          actorType: RecentlyPlacedActorType.chromakeyCard,
           title: AppLocalizations.of(context)!.actorNameChromakeyCard,
           iconPath: 'packages/epic_common/assets/icons/chromakey_card.svg',
           onTap: () {
@@ -129,7 +133,8 @@ class PlaceActorDropDownMenu extends StatelessWidget {
             _closeMenu(context);
           },
         ),
-        ListMenuSimpleItem(
+        _PlaceActorMenuItem(
+          actorType: RecentlyPlacedActorType.colorCorrectWindow,
           title: AppLocalizations.of(context)!.actorNameColorCorrectWindow,
           iconPath: 'packages/epic_common/assets/icons/color_correct_window.svg',
           onTap: () {
@@ -137,7 +142,8 @@ class PlaceActorDropDownMenu extends StatelessWidget {
             _closeMenu(context);
           },
         ),
-        ListMenuSimpleItem(
+        _PlaceActorMenuItem(
+          actorType: RecentlyPlacedActorType.colorCorrectRegion,
           title: AppLocalizations.of(context)!.actorNameColorCorrectRegion,
           iconPath: 'packages/epic_common/assets/icons/color_correct_region.svg',
           onTap: () {
@@ -182,6 +188,42 @@ class PlaceActorDropDownMenu extends StatelessWidget {
   }
 }
 
+/// A menu item that places an actor of [actorType]. It is disabled while the stage map's projection mode can't place
+/// that type of actor.
+class _PlaceActorMenuItem extends StatelessWidget {
+  const _PlaceActorMenuItem({
+    required this.actorType,
+    required this.title,
+    required this.onTap,
+    this.iconPath,
+  });
+
+  /// The type of actor this item places.
+  final RecentlyPlacedActorType actorType;
+
+  /// The text to show on the item.
+  final String title;
+
+  /// The path of the icon to show on the item.
+  final String? iconPath;
+
+  /// Function to call when the item is tapped.
+  final void Function() onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<ProjectionMode>(
+      valueListenable: Provider.of<StageMapSettings>(context, listen: false).projectionMode,
+      builder: (context, projectionMode, _) => ListMenuSimpleItem(
+        title: title,
+        iconPath: iconPath,
+        bIsEnabled: actorType.canPlaceInProjectionMode(projectionMode),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
 /// An item in the menu representing a recently placed actor type.
 class _RecentlyPlacedMenuItem extends StatelessWidget {
   const _RecentlyPlacedMenuItem(this.actorData, {Key? key, this.actorMapPosition}) : super(key: key);
@@ -221,7 +263,8 @@ class _RecentlyPlacedMenuItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListMenuSimpleItem(
+    return _PlaceActorMenuItem(
+      actorType: actorData.type,
       title: _getActorName(context),
       iconPath: _iconPath,
       onTap: () => _createActor(context),

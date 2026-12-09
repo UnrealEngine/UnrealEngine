@@ -5,13 +5,26 @@ import 'package:epic_common/utilities/json.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 
 import '../../utilities/streaming_preferences_extensions.dart';
+import 'stage_map_settings.dart';
 
 enum RecentlyPlacedActorType {
-  lightCard,
-  chromakeyCard,
-  flag,
-  colorCorrectWindow,
-  colorCorrectRegion,
+  lightCard(bCanPlaceInUVMode: true),
+  chromakeyCard(bCanPlaceInUVMode: false),
+  flag(bCanPlaceInUVMode: true),
+  colorCorrectWindow(bCanPlaceInUVMode: false),
+  colorCorrectRegion(bCanPlaceInUVMode: false);
+
+  const RecentlyPlacedActorType({required this.bCanPlaceInUVMode});
+
+  /// Whether this type of actor can be placed while the stage map is in UV projection mode.
+  /// Only light cards and flags can be placed in UV space. The engine leaves any other actor at the stage's default
+  /// view point instead of where the user placed it, and UV mode doesn't show it. The engine's Light Card Editor also
+  /// blocks chromakey cards in UV mode.
+  final bool bCanPlaceInUVMode;
+
+  /// Whether this type of actor can be placed while the stage map uses the given [projectionMode].
+  bool canPlaceInProjectionMode(ProjectionMode projectionMode) =>
+      projectionMode != ProjectionMode.uv || bCanPlaceInUVMode;
 }
 
 /// Data about an actor the user recently placed.
