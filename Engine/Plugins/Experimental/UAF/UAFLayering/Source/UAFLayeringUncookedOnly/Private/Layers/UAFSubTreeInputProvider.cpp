@@ -54,16 +54,7 @@ void FUAFSubTreeInputProvider::PostSerialize(const FArchive& Ar)
 
 bool FUAFSubTreeInputProvider::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
 {
-	// The default import with native overrides off, because this function is the native override.
-	const TCHAR* Result = StaticStruct()->ImportText(Buffer, this, Parent, PortFlags, ErrorText, StaticStruct()->GetName(), /*bAllowNativeOverride*/ false);
-	if (Result == nullptr)
-	{
-		return false;
-	}
-
-	Buffer = Result;
-	UE::UAF::UpgradeModifierList(ModifierNodes);
-	return true;
+	return ImportTextAndUpgradeModifiers(StaticStruct(), ModifierNodes, Buffer, PortFlags, Parent, ErrorText);
 }
 #endif
 

@@ -6,8 +6,11 @@
 #include "CoreMinimal.h"
 #include "Widgets/SNullWidget.h"
 #include "LayeringUncookedOnlyTypes.h"
+#include "Misc/NotNull.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 
 #include "UAFLayerContentProviderBase.generated.h"
 
@@ -44,6 +47,13 @@ public:
 #if WITH_EDITOR
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const {};
 #endif
-	
+
+protected:
+#if WITH_EDITORONLY_DATA
+	// The default text import of InStruct, which must be the type of this provider, followed by the conversion of old modifiers in InOutModifiers.
+	// A provider that keeps modifiers outside any FUAFAnimNodeDescEx calls this from its own ImportTextItem, enabled with WithImportTextItem in its struct ops.
+	bool ImportTextAndUpgradeModifiers(TNotNull<const UScriptStruct*> InStruct, TArray<TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>>& InOutModifiers,
+		const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
+#endif
 };
 

@@ -8,6 +8,7 @@
 #include "AnimNodes/UAFReadCachedLayerInputNode.h"
 #include "UAFLayeringStyle.h"
 #include "Layers/UAFLayer.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescUpgrade.h"
 #include "UAF/AnimNodes/UAFReadPoseFromCacheNode.h"
 #include "Widgets/SLayerMemberView.h"
 #include "Widgets/SBoxPanel.h"
@@ -40,9 +41,14 @@ bool FUAFLayerContentProviderWithInput::CreateLayerContentAnimNodeDesc(const UE:
 		return false;
 	}
 
+	for (const TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>& Modifier : ModifierNodes)
+	{
+		OutAnimNodeData.AddModifier(Modifier);
+	}
+
 	if (bReadsLayerInput)
 	{
-		// Must be the only node of the layer content whose PreAnimOp uses the evaluation stack, so that it runs while the layer input is still on top.
+		// The cache node must wrap the authored modifiers too, so that its PreAnimOp runs first, while the layer input is still on top of the evaluation stack.
 		// The modifiers UUAFLayer::CreateLayerContentAnimNodeDesc wraps around it afterwards only use PostAnimOps.
 		UE::UAF::Layering::FUAFCacheLayerInputNodeDesc CacheDesc;
 		CacheDesc.LayerIndex = LayerCreationContext.LayerIndex;
@@ -51,6 +57,21 @@ bool FUAFLayerContentProviderWithInput::CreateLayerContentAnimNodeDesc(const UE:
 
 	return true;
 }
+
+#if WITH_EDITORONLY_DATA
+void FUAFLayerContentProviderWithInput::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		UE::UAF::UpgradeModifierList(ModifierNodes);
+	}
+}
+
+bool FUAFLayerContentProviderWithInput::ImportTextAndUpgradeModifiers(TNotNull<const UScriptStruct*> InStruct, const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	return FUAFLayerContentProviderBase::ImportTextAndUpgradeModifiers(InStruct, ModifierNodes, Buffer, PortFlags, Parent, ErrorText);
+}
+#endif
 
 bool FUAFLayerContentProviderWithInput::CreateInputPoseAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutInputPoseNodeDesc) const
 {

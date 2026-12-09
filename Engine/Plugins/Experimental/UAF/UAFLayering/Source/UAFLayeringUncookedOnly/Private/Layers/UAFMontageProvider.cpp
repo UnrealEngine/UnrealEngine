@@ -103,6 +103,13 @@ bool FUAFMontageProvider::SetSlotName(TNotNull<UUAFLayer*> InLayer, const FName 
 	return true;
 }
 
+#if WITH_EDITORONLY_DATA
+bool FUAFMontageProvider::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	return ImportTextAndUpgradeModifiers(StaticStruct(), Buffer, PortFlags, Parent, ErrorText);
+}
+#endif
+
 TSharedRef<SWidget> FUAFMontageProvider::CreateContentBodyWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator)
 {
 	return SNew(SHorizontalBox)

@@ -28,6 +28,10 @@ public:
 	// Returns false, without dirtying the asset, when the layer uses another content provider or the name is unchanged.
 	static UAFLAYERINGUNCOOKEDONLY_API bool SetSlotName(TNotNull<UUAFLayer*> InLayer, FName InSlotName);
 
+#if WITH_EDITORONLY_DATA
+	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
+#endif
+
 protected:
 	virtual bool CreateContentAnimNodeDescWithInput(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, const UE::UAF::FUAFAnimNodeDescEx& InputPoseNodeDesc, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) override;
 	virtual TSharedRef<SWidget> CreateContentBodyWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
@@ -48,4 +52,15 @@ private:
 	bool bDisableSynchronization = false;
 };
 
+template<>
+struct TStructOpsTypeTraits<FUAFMontageProvider> : public TStructOpsTypeTraitsBase2<FUAFMontageProvider>
+{
+#if WITH_EDITORONLY_DATA
+	enum
+	{
+		WithPostSerialize = true,
+		WithImportTextItem = true,
+	};
+#endif
+};
 

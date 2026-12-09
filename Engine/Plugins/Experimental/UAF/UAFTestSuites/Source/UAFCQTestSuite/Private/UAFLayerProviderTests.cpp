@@ -6,11 +6,14 @@
 
 #include "CQTest.h"
 
+#include "Animation/AnimSequence.h"
 #include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "AnimNodes/UAFCacheLayerInputNode.h"
 #include "AnimNodes/UAFLayerAnimNode.h"
+#include "AnimNodes/UAFNestedLayerInputNode.h"
 #include "AnimNodes/UAFReadCachedLayerInputNode.h"
 #include "AssetRegistry/AssetData.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "Layers/UAFBaseLayer.h"
 #include "Layers/UAFExternalPoseProvider.h"
 #include "Layers/UAFLayer.h"
@@ -18,10 +21,13 @@
 #include "Layers/UAFLayerContentProviderBase.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Layers/UAFMontageProvider.h"
+#include "Layers/UAFNestedInputProvider.h"
+#include "Layers/UAFOverrideAssetSlotProvider.h"
 #include "Layers/UAFSubTreeInputProvider.h"
 #include "LayeringUncookedOnlyTypes.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/StringOutputDevice.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
@@ -31,6 +37,8 @@
 #include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
 #include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
 #include "UAF/AnimNodes/UAFMakeDynamicAdditiveNode.h"
+#include "UAF/AnimNodes/UAFOverrideAssetRequest.h"
+#include "UAF/AnimNodes/UAFOverrideAssetSlotNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFSubTreeInputNode.h"
 #include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
@@ -67,7 +75,7 @@ namespace ExternalPoseProviderHelpers
 	template<typename MemberType>
 	MemberType& GetProviderMember(TInstancedStruct<FUAFLayerContentProviderBase>& InProvider, FName InMemberName)
 	{
-		const FProperty* Property = FUAFExternalPoseProvider::StaticStruct()->FindPropertyByName(InMemberName);
+		const FProperty* Property = InProvider.GetScriptStruct()->FindPropertyByName(InMemberName);
 		check(Property != nullptr);
 		return *Property->ContainerPtrToValuePtr<MemberType>(InProvider.GetMutableMemory());
 	}
@@ -337,6 +345,147 @@ TEST_CLASS(FUAFLayerContentProviderWithInputTests, "Animation.UAF.Layering")
 		const Layering::FUAFReadCachedLayerInputNodeDesc* ReadDesc = SlotDesc->Input.Get().GetPtr<Layering::FUAFReadCachedLayerInputNodeDesc>();
 		ASSERT_THAT(IsNotNull(ReadDesc, TEXT("The base layer must read the cached pose instead of copying the top of the stack")));
 		ASSERT_THAT(AreEqual(0, ReadDesc->LayerIndex, TEXT("The reader and the cache node must derive the same key")));
+		ASSERT_THAT(AreEqual(0, Reports.Errors.Num()));
+	}
+
+	// Authored modifiers wrap the content in authored order, and the layer input cache stays outermost.
+	// The cache must run its PreAnimOp first, while the layer input is still on top of the evaluation stack.
+	TEST_METHOD(AnimNodeDesc_ModifiersWrapTheContentInsideTheLayerInputCache)
+	{
+		TStrongObjectPtr<UUAFLayer> Layer(NewObject<UUAFLayer>(GetTransientPackage()));
+		Layer->RenameLayer("MontageLayer");
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider = MakeMontageProvider();
+
+		TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& Modifiers =
+			ExternalPoseProviderHelpers::GetProviderMember<TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>>(Provider, "ModifierNodes");
+		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFWritePoseToCacheNodeDesc::StaticStruct()));
+		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFMakeAndCacheAdditivePoseNodeDesc::StaticStruct()));
+
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = Layer.Get();
+		Context.LayerIndex = TestLayerIndex;
+
+		FUAFAnimNodeDescEx AnimNodeData;
+		ASSERT_THAT(IsTrue(Provider.GetMutable().CreateLayerContentAnimNodeDesc(Context, AnimNodeData)));
+
+		const Layering::FUAFCacheLayerInputNodeDesc* CacheDesc = AnimNodeData.Get().GetPtr<Layering::FUAFCacheLayerInputNodeDesc>();
+		ASSERT_THAT(IsNotNull(CacheDesc, TEXT("The layer input cache must stay outermost, around the authored modifiers")));
+
+		const FUAFMakeAndCacheAdditivePoseNodeDesc* OuterModifier = CacheDesc->Input.GetPtr<FUAFMakeAndCacheAdditivePoseNodeDesc>();
+		ASSERT_THAT(IsNotNull(OuterModifier, TEXT("The last authored modifier must sit directly inside the cache node")));
+
+		const FUAFWritePoseToCacheNodeDesc* InnerModifier = OuterModifier->Input.GetPtr<FUAFWritePoseToCacheNodeDesc>();
+		ASSERT_THAT(IsNotNull(InnerModifier, TEXT("The first authored modifier must sit between the outer modifier and the montage slot")));
+
+		ASSERT_THAT(IsNotNull(InnerModifier->Input.GetPtr<FUAFMontageSlotNodeDesc>(),
+			TEXT("The montage slot must remain the innermost node of the chain")));
+		ASSERT_THAT(AreEqual(0, Reports.Errors.Num()));
+	}
+
+	// Pasting a layer imports its provider through the native override.
+	// It must import the fields of the derived provider, not only those of the base with the modifiers.
+	TEST_METHOD(ImportText_KeepsDerivedFieldsAndModifiers)
+	{
+		TInstancedStruct<FUAFLayerContentProviderBase> Source = MakeMontageProvider();
+		ExternalPoseProviderHelpers::GetProviderMember<FName>(Source, "SlotName") = "UpperBody";
+		ExternalPoseProviderHelpers::GetProviderMember<TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>>(Source, "ModifierNodes")
+			.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFWritePoseToCacheNodeDesc::StaticStruct()));
+
+		const UScriptStruct* MontageStruct = FUAFMontageProvider::StaticStruct();
+		FString Text;
+		MontageStruct->ExportText(Text, Source.GetMemory(), nullptr, nullptr, PPF_None, nullptr);
+
+		TInstancedStruct<FUAFLayerContentProviderBase> Target = MakeMontageProvider();
+		FStringOutputDevice ImportErrors;
+		const TCHAR* Result = MontageStruct->ImportText(*Text, Target.GetMutableMemory(), nullptr, PPF_None, &ImportErrors, MontageStruct->GetName());
+		ASSERT_THAT(IsNotNull(Result, TEXT("The exported montage provider must import again")));
+		ASSERT_THAT(IsTrue(*Result == TCHAR('\0'), TEXT("The import must consume the whole text, so a paste of several items keeps its place")));
+		ASSERT_THAT(IsTrue(ImportErrors.IsEmpty(), TEXT("The exported montage provider must import without error")));
+
+		ASSERT_THAT(IsTrue(ExternalPoseProviderHelpers::GetProviderMember<FName>(Target, "SlotName") == FName("UpperBody"),
+			TEXT("The import must cover the fields of the montage provider")));
+
+		const TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& Modifiers =
+			ExternalPoseProviderHelpers::GetProviderMember<TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>>(Target, "ModifierNodes");
+		ASSERT_THAT(AreEqual(1, Modifiers.Num(), TEXT("The import must keep the authored modifier")));
+		ASSERT_THAT(IsTrue(Modifiers[0].GetScriptStruct() == FUAFWritePoseToCacheNodeDesc::StaticStruct()));
+	}
+};
+
+// An override slot that the layer fades does not read its layer input, so the layer builds no layer input cache.
+TEST_CLASS(FUAFOverrideAssetSlotProviderTests, "Animation.UAF.Layering")
+{
+	// Without a layer input cache, the authored modifiers are the outermost nodes of the layer content.
+	TEST_METHOD(AnimNodeDesc_LayerDrivenModifiersWrapTheSlotWithoutLayerInputCache)
+	{
+		TStrongObjectPtr<UUAFLayer> Layer(NewObject<UUAFLayer>(GetTransientPackage()));
+		Layer->RenameLayer("OverrideLayer");
+		TStrongObjectPtr<UAnimSequence> Sequence(NewObject<UAnimSequence>(GetTransientPackage()));
+
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider;
+		Provider.InitializeAsScriptStruct(FUAFOverrideAssetSlotProvider::StaticStruct());
+
+		// The slot refuses to compile without a request asset, because it could never play anything.
+		FUAFOverrideAssetRequest Request;
+		Request.Asset = Sequence.Get();
+		ExternalPoseProviderHelpers::GetProviderMember<FBindableStruct>(Provider, "Request").SetConstantValue(FInstancedStruct::Make(Request));
+
+		TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& Modifiers =
+			ExternalPoseProviderHelpers::GetProviderMember<TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>>(Provider, "ModifierNodes");
+		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFWritePoseToCacheNodeDesc::StaticStruct()));
+		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFMakeAndCacheAdditivePoseNodeDesc::StaticStruct()));
+
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = Layer.Get();
+		Context.LayerIndex = 1;
+
+		FUAFAnimNodeDescEx AnimNodeData;
+		ASSERT_THAT(IsTrue(Provider.GetMutable().CreateLayerContentAnimNodeDesc(Context, AnimNodeData)));
+
+		const FUAFMakeAndCacheAdditivePoseNodeDesc* OuterModifier = AnimNodeData.Get().GetPtr<FUAFMakeAndCacheAdditivePoseNodeDesc>();
+		ASSERT_THAT(IsNotNull(OuterModifier, TEXT("The last authored modifier must end up outermost when the layer builds no layer input cache")));
+
+		const FUAFWritePoseToCacheNodeDesc* InnerModifier = OuterModifier->Input.GetPtr<FUAFWritePoseToCacheNodeDesc>();
+		ASSERT_THAT(IsNotNull(InnerModifier, TEXT("The first authored modifier must sit between the outer modifier and the override slot")));
+
+		ASSERT_THAT(IsNotNull(InnerModifier->Input.GetPtr<FUAFOverrideAssetSlotNodeDesc>(),
+			TEXT("The override slot must remain the innermost node of the chain")));
+		ASSERT_THAT(AreEqual(0, Reports.Errors.Num()));
+	}
+};
+
+// The nested input layer plays the pose handed to the layer stack, and its modifiers wrap that pose.
+TEST_CLASS(FUAFNestedInputProviderTests, "Animation.UAF.Layering")
+{
+	TEST_METHOD(AnimNodeDesc_ModifiersWrapTheNestedInputInAuthoredOrder)
+	{
+		TStrongObjectPtr<UUAFBaseLayer> BaseLayer(NewObject<UUAFBaseLayer>(GetTransientPackage()));
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider;
+		Provider.InitializeAsScriptStruct(FUAFNestedInputProvider::StaticStruct());
+
+		TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& Modifiers =
+			ExternalPoseProviderHelpers::GetProviderMember<TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>>(Provider, "ModifierNodes");
+		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFWritePoseToCacheNodeDesc::StaticStruct()));
+		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFMakeAndCacheAdditivePoseNodeDesc::StaticStruct()));
+
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = BaseLayer.Get();
+		Context.LayerIndex = 0;
+
+		FUAFAnimNodeDescEx AnimNodeData;
+		ASSERT_THAT(IsTrue(Provider.GetMutable().CreateLayerContentAnimNodeDesc(Context, AnimNodeData)));
+
+		const FUAFMakeAndCacheAdditivePoseNodeDesc* OuterModifier = AnimNodeData.Get().GetPtr<FUAFMakeAndCacheAdditivePoseNodeDesc>();
+		ASSERT_THAT(IsNotNull(OuterModifier, TEXT("The last authored modifier must end up outermost")));
+
+		const FUAFWritePoseToCacheNodeDesc* InnerModifier = OuterModifier->Input.GetPtr<FUAFWritePoseToCacheNodeDesc>();
+		ASSERT_THAT(IsNotNull(InnerModifier, TEXT("The first authored modifier must sit between the outer modifier and the nested input")));
+
+		ASSERT_THAT(IsNotNull(InnerModifier->Input.GetPtr<Layering::FUAFNestedLayerInputNodeDesc>(),
+			TEXT("The nested layer input node must remain the innermost node of the chain")));
 		ASSERT_THAT(AreEqual(0, Reports.Errors.Num()));
 	}
 };
