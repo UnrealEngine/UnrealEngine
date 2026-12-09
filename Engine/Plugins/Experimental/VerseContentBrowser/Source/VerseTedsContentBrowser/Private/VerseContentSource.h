@@ -14,6 +14,12 @@
 
 namespace UE::Editor::DataStorage { class ICoreProvider; }
 
+namespace VerseContentBrowser::Private
+{
+	/** Returns the class of a class row once it is loaded, else null */
+	UClass* FindRowClass(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row);
+}
+
 /** Content source that shows the Verse program in the Content Browser, with Verse modules as folders */
 class FVerseContentSource : public UE::Editor::ContentBrowser::IContentSource
 {
@@ -34,8 +40,8 @@ public:
 	virtual bool OnItemDoubleClicked(UE::Editor::DataStorage::RowHandle Row) override;
 	virtual bool FillItemContextMenu(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) override;
 	/**
-	 * Returns the keys kind, type, <access> and <specifier>, as in "kind:module", "type:mesh", "<access>:public" and
-	 * "<specifier>:abstract", or the values of Key
+	 * Returns the keys kind, type, component, path, <access> and <specifier>, as in "kind:module", "type:mesh",
+	 * "component:light_component", "path:/Verse.org/SceneGraph", "<access>:public" and "<specifier>:abstract", or the values of Key
 	 */
 	virtual TArray<FString> GetQuerySuggestions(FStringView Key) const override;
 	/** Returns a menu with a submenu for each query key, with an entry for each of its values */

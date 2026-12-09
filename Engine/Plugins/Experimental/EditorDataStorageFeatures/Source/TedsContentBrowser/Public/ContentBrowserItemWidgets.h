@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "DataStorage/CommonTypes.h"
 #include "DataStorage/Handles.h"
 #include "Delegates/Delegate.h"
 #include "Elements/Framework/TypedElementSorter.h"
@@ -14,6 +15,7 @@
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
 #include "Styling/SlateColor.h"
+#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
 #include "ContentBrowserItemWidgets.generated.h"
@@ -32,6 +34,18 @@ struct UE_INTERNAL FContentBrowserSortScratch
 
 	/** The text the row sorts by, or empty for a row without a text */
 	FString Text;
+};
+
+/**
+ * Added by a thumbnail constructor to its widget row. While IsGeneric returns true, the thumbnail shows an icon rather than a rendered
+ * image, so a Tiny tile shows the name on it, as on a tiny folder
+ */
+USTRUCT(MinimalAPI)
+struct UE_INTERNAL FItemGenericThumbnailColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TFunction<bool()> IsGeneric;
 };
 
 /**

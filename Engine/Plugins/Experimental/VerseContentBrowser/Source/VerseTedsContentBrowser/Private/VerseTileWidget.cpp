@@ -4,6 +4,7 @@
 
 #include "VerseAssetUtils.h"
 #include "VerseContentBrowserStyle.h"
+#include "VerseContentSource.h"
 #include "VersePathKinds.h"
 #include "VerseSyntax.h"
 
@@ -18,6 +19,7 @@
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateIconFinder.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetThumbnail.h"
 #include "ContentBrowserItemWidgets.h"
@@ -37,6 +39,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerseTileWidget)
 
@@ -112,10 +115,28 @@ namespace VerseContentBrowser::Private
 		return ThumbnailConfig;
 	}
 
-	/** Returns the real thumbnail of the Verse asset, or the Verse class icon when the row has no Verse asset */
+	/**
+	 * Returns the class icon of a class row: the ClassIcon.<name> of its class or of its nearest Verse super, such as the ones of
+	 * FVerseContentBrowserStyle, else the Verse class icon. Not up to UObject, whose icon would hide that the class is Verse
+	 */
+	static const FSlateBrush* FindRowIcon(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
+	{
+		for (const UClass* Class = FindRowClass(Storage, Row); Cast<UVerseClass>(Class); Class = Class->GetSuperClass())
+		{
+			if (const FSlateBrush* ClassIcon = FSlateIconFinder::FindIcon(FName(TEXT("ClassIcon.") + Class->GetName())).GetOptionalIcon())
+			{
+				return ClassIcon;
+			}
+		}
+		const ISlateStyle* VerseStyle = FSlateStyleRegistry::FindSlateStyle(FVerseContentBrowserStyle::GetVerseContentBrowserStyleSetName());
+		return VerseStyle ? VerseStyle->GetBrush(FVerseContentBrowserStyle::VerseClassThumbnail) : FAppStyle::GetNoBrush();
+	}
+
+	/** Returns the real thumbnail of the Verse asset, or the icon of the row when it has no Verse asset */
 	static TSharedRef<SWidget> MakeThumbnail(
 		const FAssetData& VerseAssetData,
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const TAttribute<FOptionalSize>& ThumbnailSize,
 		const FAssetThumbnailConfig& TileThumbnailConfig)
@@ -169,8 +190,7 @@ namespace VerseContentBrowser::Private
 				];
 		}
 
-		const ISlateStyle* VerseStyle = FSlateStyleRegistry::FindSlateStyle(FVerseContentBrowserStyle::GetVerseContentBrowserStyleSetName());
-		const FSlateBrush* IconBrush = VerseStyle ? VerseStyle->GetBrush(FVerseContentBrowserStyle::VerseClassThumbnail) : FAppStyle::GetNoBrush();
+		const FSlateBrush* IconBrush = FindRowIcon(*DataStorage, TargetRow);
 
 		// The icon fills the tile, so a vector brush is drawn at the tile size. The padding keeps it off the border
 		const TAttribute<FMargin> IconPadding = TAttribute<FMargin>::CreateLambda(
@@ -555,14 +575,20 @@ TSharedPtr<SWidget> FVerseAssetThumbnailWidgetConstructor::CreateWidget(
 	const TAttribute<FOptionalSize> ThumbnailSize = MakeThumbnailSizeAttribute(DataStorage, WidgetRow, Arguments);
 	const FAssetThumbnailConfig TileThumbnailConfig = MakeThumbnailConfig(DataStorage, WidgetRow, Arguments);
 
+	// A row with no Verse asset shows the class icon, so a tiny tile shows its name
+	DataStorage->AddColumn(WidgetRow, FItemGenericThumbnailColumn{ .IsGeneric = [DataStorage, TargetRow]()
+	{
+		return !VerseContentBrowser::FindVerseAssetData(*DataStorage, TargetRow).IsValid();
+	} });
+
 	return SNew(SVerseAssetThumbnail)
 		.VerseAssetData_Lambda([DataStorage, TargetRow]()
 		{
 			return VerseContentBrowser::FindVerseAssetData(*DataStorage, TargetRow);
 		})
-		.OnMakeThumbnail_Lambda([DataStorage, WidgetRow, ThumbnailSize, TileThumbnailConfig](const FAssetData& VerseAssetData)
+		.OnMakeThumbnail_Lambda([DataStorage, TargetRow, WidgetRow, ThumbnailSize, TileThumbnailConfig](const FAssetData& VerseAssetData)
 		{
-			return MakeThumbnail(VerseAssetData, DataStorage, WidgetRow, ThumbnailSize, TileThumbnailConfig);
+			return MakeThumbnail(VerseAssetData, DataStorage, TargetRow, WidgetRow, ThumbnailSize, TileThumbnailConfig);
 		});
 }
 

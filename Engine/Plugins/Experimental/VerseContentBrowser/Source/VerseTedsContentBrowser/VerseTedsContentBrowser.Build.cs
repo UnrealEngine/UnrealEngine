@@ -24,6 +24,7 @@ public class VerseTedsContentBrowser : ModuleRules
 			"ContentBrowserAssetDataSource",
 			"ContentBrowserData",
 			"Engine",
+			"Entity",
 			"Projects",
 			"Slate",
 			"SlateCore",

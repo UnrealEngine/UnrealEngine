@@ -17,6 +17,7 @@
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "ContentBrowserItemWidgetFactory.h"
+#include "ContentBrowserItemWidgets.h"
 #include "NavigableContentViewPanels.h"
 #include "SNavigableContentView.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
@@ -171,8 +172,32 @@ TSharedRef<SWidget> FContentBrowserTileViewWidgetConstructor::MakeTileContent(
 						.bIsAsset = bIsAsset,
 						.TileItem = WeakTileItem });
 				}) });
-	// An asset tile never shows the overlay of a tiny folder
-	const TSharedPtr<SWidget> TinyFolderLabel = bIsAsset
+
+	// Create the thumbnail widget through teds
+	FTedsTileViewCommonArguments TedsTileViewCommonArguments
+	{
+		.DataStorage = DataStorage,
+		.DataStorageUi = DataStorageUi,
+		.TargetRow = TargetRow,
+		.WidgetRow = WidgetRow,
+		.ParentWidgetRowHandle = ParentWidgetRowHandle,
+		.bIsAsset = bIsAsset,
+		.ThumbnailWidget = SNullWidget::NullWidget,
+		.TileItem = TileItem
+	};
+	RowHandle OutThumbnailWidgetRowHandle = InvalidRowHandle;
+	TSharedPtr<SWidget> ThumbnailWidget = CreateThumbnailWidget(TedsTileViewCommonArguments, OutThumbnailWidgetRowHandle);
+	if (!ThumbnailWidget.IsValid())
+	{
+		ThumbnailWidget = SNullWidget::NullWidget;
+	}
+
+	// A tiny folder shows its name on its icon, and so does a tiny asset whose thumbnail has no rendered image
+	const FItemGenericThumbnailColumn* GenericThumbnailColumn = OutThumbnailWidgetRowHandle != InvalidRowHandle
+		? DataStorage->GetColumn<FItemGenericThumbnailColumn>(OutThumbnailWidgetRowHandle)
+		: nullptr;
+	TFunction<bool()> IsThumbnailGeneric = GenericThumbnailColumn ? GenericThumbnailColumn->IsGeneric : TFunction<bool()>();
+	const TSharedPtr<SWidget> TinyFolderLabel = bIsAsset && !IsThumbnailGeneric
 		? TSharedPtr<SWidget>()
 		: TedsContentBrowser::Private::ConstructItemLabelWidget(
 			*DataStorage,
@@ -185,26 +210,6 @@ TSharedRef<SWidget> FContentBrowserTileViewWidgetConstructor::MakeTileContent(
 				{
 					return FSlateColor(FStyleColors::White);
 				}) });
-
-	FTedsTileViewCommonArguments TedsTileViewCommonArguments
-	{
-		.DataStorage = DataStorage,
-		.DataStorageUi = DataStorageUi,
-		.TargetRow = TargetRow,
-		.WidgetRow = WidgetRow,
-		.ParentWidgetRowHandle = ParentWidgetRowHandle,
-		.bIsAsset = bIsAsset,
-		.ThumbnailWidget = SNullWidget::NullWidget,
-		.TileItem = TileItem
-	};
-
-	// Create the thumbnail widget through teds
-	RowHandle OutThumbnailWidgetRowHandle = InvalidRowHandle;
-	TSharedPtr<SWidget> ThumbnailWidget = CreateThumbnailWidget(TedsTileViewCommonArguments, OutThumbnailWidgetRowHandle);
-	if (!ThumbnailWidget.IsValid())
-	{
-		ThumbnailWidget = SNullWidget::NullWidget;
-	}
 
 	// Create the item type widget through teds
 	RowHandle OutItemTypeWidgetRowHandle = InvalidRowHandle;
@@ -310,9 +315,11 @@ TSharedRef<SWidget> FContentBrowserTileViewWidgetConstructor::MakeTileContent(
 						SNew(SBorder)
 						.Padding(4.f, 2.f)
 						.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.TinyFolderTextBorder"))
-						.Visibility(ParentWidgetRowBinder.BindData(&FThumbnailSizeColumn_Experimental::ThumbnailSize, [bIsAsset] (EThumbnailSize InThumbnailSize)
+						.Visibility(ParentWidgetRowBinder.BindData(&FThumbnailSizeColumn_Experimental::ThumbnailSize, [bIsAsset, IsThumbnailGeneric] (EThumbnailSize InThumbnailSize)
 						{
-							return !bIsAsset && InThumbnailSize == EThumbnailSize::Tiny ? EVisibility::Visible : EVisibility::Collapsed;
+							// The size first, as IsThumbnailGeneric looks up the asset of the row
+							const bool bShowsName = InThumbnailSize == EThumbnailSize::Tiny && (!bIsAsset || (IsThumbnailGeneric && IsThumbnailGeneric()));
+							return bShowsName ? EVisibility::Visible : EVisibility::Collapsed;
 						}))
 						[
 							TinyFolderLabel ? TinyFolderLabel.ToSharedRef() : SNullWidget::NullWidget

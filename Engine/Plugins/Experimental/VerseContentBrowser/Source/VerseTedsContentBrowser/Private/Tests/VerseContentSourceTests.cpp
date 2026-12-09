@@ -27,9 +27,12 @@
 #include "TedsAssetDataColumns.h"
 #include "TedsVersePathAccess.h"
 #include "TedsVersePathRegistry.h"
+#include "Styling/SlateIconFinder.h"
+#include "UObject/UObjectIterator.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VerseTileWidget.h"
 #include "VerseTooltipWidget.h"
+#include "VerseVM/VVMVerseClass.h"
 
 /**
  * Checks the Verse content source on Verse path rows staged under a domain of their own. AfterEach removes the rows
@@ -277,12 +280,74 @@ void FVerseContentSourceSpec::Define()
 	{
 		It("GivesTheQueryKeysOfTheVerseKindsTypesAccessAndSpecifiers", [this]()
 		{
-			TestEqual(TEXT("The query keys"), ContentSource->GetQuerySuggestions({}), TArray<FString>({ TEXT("kind"), TEXT("type"), TEXT("<access>"), TEXT("<specifier>") }));
+			TestEqual(TEXT("The query keys"), ContentSource->GetQuerySuggestions({}), TArray<FString>({ TEXT("kind"), TEXT("type"), TEXT("component"), TEXT("path"), TEXT("<access>"), TEXT("<specifier>") }));
 			TestEqual(TEXT("The kinds"), GetQueryValues(TEXT("kind")), TArray<FString>({ TEXT("module"), TEXT("class"), TEXT("interface"), TEXT("constant"), TEXT("variable") }));
 			TestEqual(TEXT("Every access level of Verse"), GetQueryValues(TEXT("<access>")),
 				TArray<FString>({ TEXT("public"), TEXT("internal"), TEXT("protected"), TEXT("private"), TEXT("scoped"), TEXT("epic_internal") }));
 			TestEqual(TEXT("The specifiers of the registry flags, then of the loaded class, then the access levels"), GetQueryValues(TEXT("<specifier>")),
 				TArray<FString>({ TEXT("abstract"), TEXT("final"), TEXT("concrete"), TEXT("castable"), TEXT("native"), TEXT("final_super"), TEXT("public"), TEXT("internal"), TEXT("protected"), TEXT("private"), TEXT("scoped"), TEXT("epic_internal") }));
+		});
+
+		It("ListsOnlyThePublicFinalSuperComponents", [this]()
+		{
+			using namespace UE::Editor::DataStorage;
+			TMap<FString, EVerseAccessLevel> Levels;
+			for (TObjectIterator<UVerseClass> It; It; ++It)
+			{
+				const RowHandle ClassRow = It->IsFinalSuper() ? ResolveClassVersePathRow(*Storage, **It).GetValueOr(FTedsRowHandle{}) : InvalidRowHandle;
+				if (!Storage->IsRowAvailable(ClassRow))
+				{
+					continue;
+				}
+				const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> Access = GetVersePathAccess(*Storage, ClassRow, EVersePathAccessSetting::Read);
+				if (Access.HasValue())
+				{
+					// A name of a public class and of an internal one stays public
+					EVerseAccessLevel& Level = Levels.FindOrAdd(GetVersePathName(*Storage, ClassRow).GetValueOr(NAME_None).ToString(), Access.GetValue());
+					Level = Access.GetValue() == EVerseAccessLevel::Public ? EVerseAccessLevel::Public : Level;
+				}
+			}
+			for (const FString& Value : GetQueryValues(TEXT("component")))
+			{
+				const EVerseAccessLevel* Level = Levels.Find(Value);
+				TestTrue(FString::Printf(TEXT("The final_super %s is public"), *Value), Level && *Level == EVerseAccessLevel::Public);
+			}
+		});
+
+		It("MatchesTheComponentAndThePathOfAClass", [this]()
+		{
+			using namespace UE::Editor::DataStorage;
+			auto FindRow = [this](const TCHAR* VersePath)
+			{
+				const RowHandle Row = Storage->LookupMappedRow(GetVersePathRootMapping().Key, FMapKey(NormalizeVersePathForLookup(VersePath)));
+				return Storage->IsRowAvailable(Row) ? Row : InvalidRowHandle;
+			};
+			const RowHandle SpotLight = FindRow(TEXT("/Verse.org/SceneGraph/spot_light_component"));
+			const RowHandle Mesh = FindRow(TEXT("/Verse.org/SceneGraph/mesh_component"));
+			if (SpotLight == InvalidRowHandle || Mesh == InvalidRowHandle)
+			{
+				AddInfo(TEXT("SKIPPED: needs the Scene Graph Verse classes."));
+				return;
+			}
+			TestTrue(TEXT("A spot light is a light"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("component"), TEXT("light_component")), SpotLight));
+			TestTrue(TEXT("A component class which is no final_super matches"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("component"), TEXT("spot_light_component")), SpotLight));
+			TestTrue(TEXT("A mesh is no light"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("component"), TEXT("light_component")), Mesh));
+			TestTrue(TEXT("The component values list the light"), GetQueryValues(TEXT("component")).Contains(TEXT("light_component")));
+			TestFalse(TEXT("The component values list only the final_supers"), GetQueryValues(TEXT("component")).Contains(TEXT("spot_light_component")));
+			if (const RowHandle Perspective = FindRow(TEXT("/Verse.org/SceneGraph/perspective_camera_component")); Perspective != InvalidRowHandle)
+			{
+				TestTrue(TEXT("A subclass matches its super"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("component"), TEXT("camera_component")), Perspective));
+			}
+			TestTrue(TEXT("Under its module"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("path"), TEXT("/Verse.org/SceneGraph")), SpotLight));
+			TestTrue(TEXT("Not under a module of the same start"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("path"), TEXT("/Verse.org/Scene")), SpotLight));
+			TestTrue(TEXT("Under the root"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("path"), TEXT("/")), SpotLight));
+			TestTrue(TEXT("Not in another domain of the same start"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("path"), TEXT("/Verse")), SpotLight));
+			TestTrue(TEXT("Every component class is a component"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("component"), TEXT("component")), SpotLight));
+			// The class icons of FVerseContentBrowserStyle are named by the Verse names of the classes
+			const UClass* SpotLightClass = VerseContentBrowser::Private::FindRowClass(*Storage, SpotLight);
+			const FSlateIcon SpotLightIcon = FSlateIconFinder::FindIcon(TEXT("ClassIcon.spot_light_component"));
+			TestTrue(TEXT("The spot light has its icon"), SpotLightClass && SpotLightIcon.IsSet()
+				&& FSlateIconFinder::FindIconForClass(SpotLightClass).GetIcon() == SpotLightIcon.GetIcon());
 		});
 
 		It("MakesTheFilterOfEachQuery", [this]()
@@ -312,6 +377,11 @@ void FVerseContentSourceSpec::Define()
 			TestTrue(TEXT("The private filter matches a private class"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("<access>"), TEXT("private")), ClassRow));
 			TestTrue(TEXT("The public filter does not match a private class"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("<access>"), TEXT("public")), ClassRow));
 			TestTrue(TEXT("The private specifier matches a private class"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("<specifier>"), TEXT("private")), ClassRow));
+
+			const RowHandle MemberRow = AddRow(EVersePathKind::Field, TEXT("/Mod/my_class.my_field"), ClassRow);
+			TestTrue(TEXT("A member is under its class"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("path"), Domain + TEXT("/Mod/my_class")), MemberRow));
+			TestTrue(TEXT("A member is under its module"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("path"), Domain + TEXT("/Mod")), MemberRow));
+			TestTrue(TEXT("A member is not under a domain of the same start"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("path"), Domain.LeftChop(4)), MemberRow));
 
 			TestFalse(TEXT("No filter for an unknown kind"), ContentSource->MakeSearchBadge(TEXT("kind"), TEXT("struct")).IsSet());
 			TestFalse(TEXT("No filter for an unknown access level"), ContentSource->MakeSearchBadge(TEXT("<access>"), TEXT("open")).IsSet());

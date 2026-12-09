@@ -14,6 +14,9 @@
 #include "Async/ParallelFor.h"
 #include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Entity.h"
+#include "UObject/UObjectIterator.h"
+#include "VerseVM/VVMVerseClass.h"
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
 
@@ -397,9 +400,54 @@ namespace VerseContentBrowser::Private
 {
 	const FStringView KindQueryKey = TEXTVIEW("kind");
 	const FStringView TypeQueryKey = TEXTVIEW("type");
+	const FStringView ComponentQueryKey = TEXTVIEW("component");
+	const FStringView PathQueryKey = TEXTVIEW("path");
 	const FStringView AccessQueryKey = TEXTVIEW("<access>");
 	const FStringView SpecifierQueryKey = TEXTVIEW("<specifier>");
-	const FStringView QueryKeys[] = { KindQueryKey, TypeQueryKey, AccessQueryKey, SpecifierQueryKey };
+	const FStringView QueryKeys[] = { KindQueryKey, TypeQueryKey, ComponentQueryKey, PathQueryKey, AccessQueryKey, SpecifierQueryKey };
+
+	/** Returns the class of a class row once it is loaded, else null */
+	UClass* FindRowClass(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
+	{
+		using namespace UE::Editor::DataStorage;
+		if (GetVersePathKind(Storage, Row).GetValueOr(EVersePathKind::Undetermined) != EVersePathKind::Class)
+		{
+			return nullptr;
+		}
+		const RowHandle TypeInfoRow = GetVersePathTypeInfoRow(Storage, Row).GetValueOr(FTedsRowHandle{});
+		const FTypedElementClassTypeInfoColumn* TypeInfo = Storage.IsRowAvailable(TypeInfoRow) ? Storage.GetColumn<FTypedElementClassTypeInfoColumn>(TypeInfoRow) : nullptr;
+		return TypeInfo ? const_cast<UClass*>(TypeInfo->TypeInfo.Get()) : nullptr;
+	}
+
+	/** The Verse name of a class, as the queries name it */
+	FName GetVerseClassName(UE::Editor::DataStorage::ICoreProvider& Storage, const UClass& Class)
+	{
+		using namespace UE::Editor::DataStorage;
+		const RowHandle ClassRow = ResolveClassVersePathRow(Storage, Class).GetValueOr(FTedsRowHandle{});
+		const FName Name = Storage.IsRowAvailable(ClassRow) ? GetVersePathName(Storage, ClassRow).GetValueOr(NAME_None) : NAME_None;
+		return Name.IsNone() ? Class.GetFName() : Name;
+	}
+
+	/** Whether Class is a component class whose Verse name, or the one of a super up to component included, is Name */
+	bool IsComponentClassOf(UE::Editor::DataStorage::ICoreProvider& Storage, const UClass* Class, FStringView Name)
+	{
+		if (!Class || !Class->IsChildOf(verse::component::StaticClass()))
+		{
+			return false;
+		}
+		for (; Class; Class = Class->GetSuperClass())
+		{
+			if (Name.Equals(GetVerseClassName(Storage, *Class).ToString(), ESearchCase::IgnoreCase))
+			{
+				return true;
+			}
+			if (Class == verse::component::StaticClass())
+			{
+				break;
+			}
+		}
+		return false;
+	}
 
 	constexpr Syntax::EShownKind QueryKinds[] = {
 		Syntax::EShownKind::Module,
@@ -511,6 +559,40 @@ TArray<FVerseContentSource::FVerseQueryKey> FVerseContentSource::MakeQueryKeys(F
 			KindKey.Values.Add({
 				.Value = KindWord,
 				.ToolTip = FText::Format(LOCTEXT("VerseKindFilterToolTip", "Show the {0} definitions"), FText::FromString(KindWord)) });
+		}
+	}
+
+	// One value for each public <final_super> component class, such as light_component: the slots of the components. Any other
+	// component class can be typed. Most of the loaded ones are internal or epic_internal, such as the classes of the test suites
+	if (ShouldMakeKey(Private::ComponentQueryKey))
+	{
+		FVerseQueryKey& ComponentKey = QueryKeys.Add_GetRef({
+			.Key = FString(Private::ComponentQueryKey),
+			.ToolTip = LOCTEXT("VerseComponentFilterCategoryToolTip", "The component classes and their subclasses") });
+		TSet<FName> Names;
+		for (TObjectIterator<UVerseClass> It; It; ++It)
+		{
+			if (!It->IsFinalSuper() || !It->IsChildOf(verse::component::StaticClass()) || It->HasAnyClassFlags(CLASS_NewerVersionExists))
+			{
+				continue;
+			}
+			const UE::Editor::DataStorage::RowHandle ClassRow = UE::Editor::DataStorage::ResolveClassVersePathRow(*Storage, **It).GetValueOr(FTedsRowHandle{});
+			if (!Storage->IsRowAvailable(ClassRow))
+			{
+				continue;
+			}
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> Access =
+				UE::Editor::DataStorage::GetVersePathAccess(*Storage, ClassRow, UE::Editor::DataStorage::EVersePathAccessSetting::Read);
+			if (Access.HasValue() && Access.GetValue() == EVerseAccessLevel::Public)
+			{
+				Names.Add(UE::Editor::DataStorage::GetVersePathName(*Storage, ClassRow).GetValueOr(It->GetFName()));
+			}
+		}
+		for (const FName Name : Names)
+		{
+			ComponentKey.Values.Add({
+				.Value = Name.ToString(),
+				.ToolTip = FText::Format(LOCTEXT("VerseComponentFilterToolTip", "Show {0} and its subclasses"), FText::FromName(Name)) });
 		}
 	}
 
@@ -740,6 +822,30 @@ TFunction<bool(UE::Editor::DataStorage::RowHandle Row)> FVerseContentSource::Mak
 			return TypeName.IsNone()
 				? GetVersePathNameString(*Storage, TypeRow).Equals(TypeNameText, ESearchCase::IgnoreCase)
 				: GetVersePathName(*Storage, TypeRow).GetValueOr(NAME_None) == TypeName;
+		};
+	}
+	if (Key.Equals(VerseContentBrowser::Private::ComponentQueryKey, ESearchCase::IgnoreCase) && !Value.IsEmpty())
+	{
+		// Component classes only, not the prefabs which have one, as a building with lamps is no light. The test loads nothing: a class
+		// which is not loaded is not matched yet
+		return [Storage = Storage, Wanted = FString(Value)](RowHandle Row)
+		{
+			return VerseContentBrowser::Private::IsComponentClassOf(*Storage, VerseContentBrowser::Private::FindRowClass(*Storage, Row), Wanted);
+		};
+	}
+	if (Key.Equals(VerseContentBrowser::Private::PathQueryKey, ESearchCase::IgnoreCase) && Value.StartsWith(TEXT('/')))
+	{
+		// The row at the Verse path, or below it: in a module after a '/', or in a class after a '.', as /Mod/my_class.my_field. A
+		// domain, as Verse.org, has dots of its own, so a '.' only follows a class, past the first '/'
+		FString Prefix = FString(Value).TrimChar(TEXT('/'), nullptr);
+		const bool bMayHaveMembers = Prefix.Contains(TEXT("/"));
+		return [Storage = Storage, Prefix = MoveTemp(Prefix), bMayHaveMembers](RowHandle Row)
+		{
+			const FString VersePath = GetVersePathStringForRow(*Storage, Row).GetValueOr(FString()).TrimChar(TEXT('/'), nullptr);
+			return Prefix.IsEmpty()
+				|| (VersePath.StartsWith(Prefix, ESearchCase::IgnoreCase)
+					&& (VersePath.Len() == Prefix.Len() || VersePath[Prefix.Len()] == TEXT('/')
+						|| (bMayHaveMembers && VersePath[Prefix.Len()] == TEXT('.'))));
 		};
 	}
 	if (Key.Equals(VerseContentBrowser::Private::AccessQueryKey, ESearchCase::IgnoreCase))
