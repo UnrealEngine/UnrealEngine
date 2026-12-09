@@ -4,6 +4,7 @@
 
 #include "Utils/ASDD3D12Utils.h"
 #include "D3D12ShaderUtils.h"
+#include "Hash/xxhash.h"
 #include "ShaderCodeArchive.h"
 
 namespace ASDCore
@@ -51,6 +52,16 @@ inline EShaderFrequency GetPartialProgramFrequency(ESODBPartialProgramType Type)
 inline bool IsPreRasterPartialProgram(ESODBPartialProgramType Type)
 {
 	return Type != ESODBPartialProgramType::Pixel;
+}
+
+/**
+ * Group key hash of a partial program: the source shader hash salted with the partial type and variant, so entries
+ * derived from the same shader (e.g. VS and VS ExcludePS) never collide on the 8-byte key.
+ */
+inline FShaderHash MakePartialKeyHash(const FShaderHash& Hash, ESODBPartialProgramType PartialType, EShaderPipelineUsageFlags Variant)
+{
+	const uint64 KeySource[3] = { Hash.Hash, static_cast<uint64>(PartialType), static_cast<uint64>(Variant) };
+	return FXxHash64::HashBuffer(KeySource, sizeof(KeySource));
 }
 
 /** Lowercase name of the partial program type for logs and labels. */

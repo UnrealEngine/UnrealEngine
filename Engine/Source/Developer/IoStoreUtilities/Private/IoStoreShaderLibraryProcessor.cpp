@@ -66,7 +66,8 @@ static TAutoConsoleVariable<bool> CVarShaderLibraryWriteLibraryAssignment(
 	TEXT("Can also be enabled with command line argument `-WriteShaderLibraryAssignment`.")
 );
 
-static constexpr int32 ShaderLibraryAssignmentVersion = 1;
+// 2: adds the shader groups of each library
+static constexpr int32 ShaderLibraryAssignmentVersion = 2;
 
 static TAutoConsoleVariable<float> CVarShaderLibraryFrozenCanonicalTableStaleRatio(
 	TEXT("r.ShaderCodeLibrary.FrozenCanonicalTableStaleRatio"),
@@ -1774,6 +1775,17 @@ void FIoStoreShaderLibraryProcessor::RecordShaderLibraryAssignment(const FContai
 		Assignment.bIsEncrypted = EnumHasAnyFlags(ContainerTarget->ContainerFlags, EIoContainerFlags::Encrypted);
 		Assignment.EncryptionKeyGuid = ContainerTarget->EncryptionKeyGuid;
 	}
+	// Group chunk ids are final here (library-scoped when scoping is on), so they are the ids the runtime installs
+	Assignment.ShaderGroups.Reserve(IoStoreLibraryHeader.ShaderGroupIoHashes.Num());
+	for (int32 GroupIndex = 0; GroupIndex < IoStoreLibraryHeader.ShaderGroupIoHashes.Num(); ++GroupIndex)
+	{
+		FShaderLibraryAssignment::FShaderGroup& Group = Assignment.ShaderGroups.AddDefaulted_GetRef();
+		Group.ChunkId = IoStoreLibraryHeader.ShaderGroupIoHashes[GroupIndex];
+		IoStoreLibraryHeader.ForEachShaderInGroup(GroupIndex, [&Group](int32 ShaderIndex)
+		{
+			Group.ShaderIndices.Add(ShaderIndex);
+		});
+	}
 	// The header is what ships and is no longer needed once the library is converted
 	Assignment.ShaderMapHashes = MoveTemp(IoStoreLibraryHeader.ShaderMapHashes);
 	Assignment.ShaderHashes = MoveTemp(IoStoreLibraryHeader.ShaderHashes);
@@ -1804,7 +1816,8 @@ void FIoStoreShaderLibraryProcessor::WriteShaderLibraryAssignment() const
 			if (FirstAssignment != Assignment)
 			{
 				// A library staged into several containers (Global goes into pakChunkEarly and pakchunk0) is the same library
-				if (FirstAssignment->ShaderMapHashes == Assignment->ShaderMapHashes && FirstAssignment->ShaderHashes == Assignment->ShaderHashes)
+				if (FirstAssignment->ShaderMapHashes == Assignment->ShaderMapHashes && FirstAssignment->ShaderHashes == Assignment->ShaderHashes
+					&& FirstAssignment->ShaderGroups == Assignment->ShaderGroups)
 				{
 					UE_LOGF(LogIoStore, Display, "Shader library '%ls' (%ls) is staged in '%ls' and '%ls' with the same shaders; recording it once", *Assignment->LibraryName, *Pair.Key, *FirstAssignment->CodeContainerName.ToString(), *Assignment->CodeContainerName.ToString());
 					continue;
@@ -1835,6 +1848,21 @@ void FIoStoreShaderLibraryProcessor::WriteShaderLibraryAssignment() const
 			for (const FShaderHash& Hash : Assignment->ShaderHashes)
 			{
 				Writer->WriteValue(Hash.ToString());
+			}
+			Writer->WriteArrayEnd();
+			// Shaders are indices into the library's Shaders, which keeps the file small
+			Writer->WriteArrayStart(TEXT("Groups"));
+			for (const FShaderLibraryAssignment::FShaderGroup& Group : Assignment->ShaderGroups)
+			{
+				Writer->WriteObjectStart();
+				Writer->WriteValue(TEXT("ChunkId"), LexToString(Group.ChunkId));
+				Writer->WriteArrayStart(TEXT("Shaders"));
+				for (const int32 ShaderIndex : Group.ShaderIndices)
+				{
+					Writer->WriteValue(ShaderIndex);
+				}
+				Writer->WriteArrayEnd();
+				Writer->WriteObjectEnd();
 			}
 			Writer->WriteArrayEnd();
 			Writer->WriteObjectEnd();

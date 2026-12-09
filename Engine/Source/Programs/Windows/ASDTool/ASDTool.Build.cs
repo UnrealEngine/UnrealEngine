@@ -32,8 +32,12 @@ public class ASDTool : ModuleRules
 			"UbaController",
 			"S3Client",
 			"SSL",
-			"BuildPatchServices"
+			"BuildPatchServices",
+			"IoStoreOnDemandCore"
 		});
+
+		// Headers only: zstd itself is compiled into Core, which this monolithic program links
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "zstd157");
 
 		bEnableExceptions = true;
 

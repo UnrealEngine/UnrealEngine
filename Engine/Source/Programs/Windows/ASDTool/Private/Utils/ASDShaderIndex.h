@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Hash/ShaderHash.h"
+#include "IO/IoChunkId.h"
 
 //--------------------------------------------------------------------------------------------------
 // Shader library assignment reader for generatesodb -LibraryAssignment.
@@ -22,8 +23,11 @@ namespace ASDTool::ShaderIndex
  *  base path. */
 inline const TCHAR* const DefaultGroupName = TEXT("default");
 
-/** ShaderLibraryAssignment version this reader understands. */
-inline constexpr int32 LibraryAssignmentVersion = 1;
+/** Newest ShaderLibraryAssignment version this reader understands. Version 1 has no shader groups. */
+inline constexpr int32 LibraryAssignmentVersion = 2;
+inline constexpr int32 MinLibraryAssignmentVersion = 1;
+/** First ShaderLibraryAssignment version with shader groups. */
+inline constexpr int32 LibraryAssignmentGroupsVersion = 2;
 
 /**
  * Publish directory of a group, relative to the output root and the CDN base path: empty for DefaultGroupName,
@@ -37,6 +41,15 @@ FString GetPublishDirPath(const FString& Root, const FString& Dir);
 /** Parses one 16-character hex hash. Returns false on any other length or a non-hex character. */
 bool TryParseShaderHash(FStringView Text, FShaderHash& OutHash);
 
+/** One IoStore shader group of a library: the chunk the runtime installs and the shaders it holds. */
+struct FShaderGroupAssignment
+{
+	/** Runtime chunk id of the group, as the library header ships it (library-scoped when scoping is on). */
+	FIoChunkId ChunkId;
+	/** Indices into FLibraryAssignment::Shaders. */
+	TArray<int32> ShaderIndices;
+};
+
 /** One converted shader library from a library assignment file. */
 struct FLibraryAssignment
 {
@@ -48,6 +61,8 @@ struct FLibraryAssignment
 	bool bIsEncrypted = false;
 	int32 NumShaderMaps = 0;
 	TArray<FShaderHash> Shaders;
+	/** Empty for a version 1 file. */
+	TArray<FShaderGroupAssignment> Groups;
 };
 
 /**
@@ -60,10 +75,10 @@ bool IsDefaultGroupLibrary(const FLibraryAssignment& Library);
  * Parses a library assignment. Fails on a version mismatch, a missing field, a malformed hash, an invalid
  * library name (ASDCore::IsValidPSDBLibraryName, or the reserved DefaultGroupName) or two names differing only in case.
  */
-bool ParseLibraryAssignment(const FString& JsonText, FString& OutFormatAndPlatform, TArray<FLibraryAssignment>& OutLibraries, FString& OutError);
+bool ParseLibraryAssignment(const FString& JsonText, FString& OutFormatAndPlatform, TArray<FLibraryAssignment>& OutLibraries, FString& OutError, int32* OutVersion = nullptr);
 
 /** Reads and parses a library assignment file. */
-bool LoadLibraryAssignment(const FString& Path, FString& OutFormatAndPlatform, TArray<FLibraryAssignment>& OutLibraries, FString& OutError);
+bool LoadLibraryAssignment(const FString& Path, FString& OutFormatAndPlatform, TArray<FLibraryAssignment>& OutLibraries, FString& OutError, int32* OutVersion = nullptr);
 
 /**
  * Turns libraries into SODB group hash sets: one per library that is not in the default group, plus

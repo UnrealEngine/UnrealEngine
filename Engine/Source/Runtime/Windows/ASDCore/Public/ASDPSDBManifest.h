@@ -16,9 +16,9 @@ namespace ASDCore
 // Optional fields may use defaults; incompatible changes require a manifest-version bump.
 //--------------------------------------------------------------------------------------------------
 
-inline constexpr int32 ASDPSDBManifestVersion = 3;
+inline constexpr int32 ASDPSDBManifestVersion = 4;
 
-/** How one entry's PSDB is fetched. Serialized as "psdb" or "bpt". Set per entry. */
+/** How one entry's PSDB is fetched. Serialized as "psdb", "bpt" or "ondemand". Set per entry. */
 enum class EASDPSDBArtifactKind : uint8
 {
 	// Path is the (optionally compressed) PSDB file itself.
@@ -26,6 +26,11 @@ enum class EASDPSDBArtifactKind : uint8
 	// Path is a BuildPatchServices manifest ('<name>.psdb.manifest') whose single file is the
 	// published PSDB file (optionally compressed, as for Psdb); its chunks live next to it.
 	Bpt,
+	// Path is the TOC of an install-on-demand container ('<name>.psdb.uondemandtoc') whose chunks are the
+	// on-demand PSDB blobs of the library's shader groups (ASDOnDemandBlob.h); its partitions live in the
+	// chunks folder next to it. The entries are installed per shader group, there is no PSDB file to fetch:
+	// PSDBId and PSDBSize describe the PSDB the same entries serialize to.
+	OnDemand,
 };
 
 /** One published PSDB. Two identities because published and installed bytes can differ: ArtifactId
@@ -60,8 +65,8 @@ struct FASDPSDBManifest
 /** Return true only for a normalized relative artifact path. */
 ASDCORE_API bool IsSafePSDBManifestPath(const FString& Path);
 
-/** Installed PSDB filename for an entry, e.g. "default.psdb" for both "x/default.psdb" and
- *  "x/default.psdb.manifest". Selection and duplicate checks key on this, not on Path. */
+/** Installed PSDB filename for an entry, e.g. "default.psdb" for "x/default.psdb", "x/default.psdb.manifest"
+ *  and "x/default.psdb.uondemandtoc". Selection and duplicate checks key on this, not on Path. */
 ASDCORE_API FString GetASDPSDBLogicalFilename(const FASDPSDBManifestEntry& Entry);
 
 /** All of the below return true on success and populate OutError on failure. */

@@ -643,6 +643,7 @@ static bool BuildCompileGroups(
 	TArray<FASDCompileJobItem>& Jobs,
 	const FApplicationDesc& AppDesc,
 	const FIoHash& SODBId,
+	const TMap<FString, FIoHash>& OnDemandInputsIds,
 	FCompileIdentityCache& Cache,
 	TArray<FASDPublishPlanGroup>& OutGroups,
 	FString& OutError)
@@ -650,14 +651,12 @@ static bool BuildCompileGroups(
 	int64 FileSize = 0;
 	if (!Cache.CompilerDllHash.IsSet())
 	{
-		const FString CompilerDll = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
-		FIoHash CompilerDllHash;
-		if (CompilerDll.IsEmpty() || !ASDCore::HashFileContents(CompilerDll, CompilerDllHash, FileSize))
+		FToolCompileIdentity ToolIdentity;
+		if (!GetToolCompileIdentity(ToolIdentity, OutError))
 		{
-			OutError = FString::Printf(TEXT("Could not find or hash D3D12StateObjectCompiler.dll ('%s')."), *CompilerDll);
 			return false;
 		}
-		Cache.CompilerDllHash = CompilerDllHash;
+		Cache.CompilerDllHash = ToolIdentity.CompilerDllHash;
 	}
 
 	TMap<FString, FIoHash>& PluginDllHashes = Cache.PluginDllHashes;
@@ -718,7 +717,7 @@ static bool BuildCompileGroups(
 		Desc.Identity = AppDesc;
 
 		TSet<FString> OutputNames;
-		auto AddOutput = [&Desc, &OutputNames, &OutError, &First](const FString& Name, const FString& SODBName, const FIoHash& OutputSODBId)
+		auto AddOutput = [&Desc, &OutputNames, &OutError, &First, &OnDemandInputsIds](const FString& Name, const FString& SODBName, const FIoHash& OutputSODBId)
 		{
 			bool bAlreadyPresent = false;
 			OutputNames.Add(Name.ToLower(), &bAlreadyPresent);
@@ -728,7 +727,7 @@ static bool BuildCompileGroups(
 					*First.AdapterFamily, First.ABI, *Name);
 				return false;
 			}
-			Desc.Outputs.Add({ Name, SODBName, OutputSODBId });
+			Desc.Outputs.Add({ Name, SODBName, OutputSODBId, OnDemandInputsIds.FindRef(SODBName) });
 			return true;
 		};
 
@@ -824,7 +823,11 @@ bool ValidateBaselineDelivery(
 	int32 NumOther = 0;
 	for (const ASDCore::FASDPSDBManifestEntry& Entry : Baseline.Files)
 	{
-		++(Entry.Kind == RequestedKind ? NumMatching : NumOther);
+		// An on-demand library publishes its container whatever the delivery
+		if (Entry.Kind != ASDCore::EASDPSDBArtifactKind::OnDemand)
+		{
+			++(Entry.Kind == RequestedKind ? NumMatching : NumOther);
+		}
 	}
 	if (NumOther == 0)
 	{
@@ -1116,7 +1119,7 @@ static bool PlanSODBJobs(
 	}
 
 	TArray<FASDPublishPlanGroup> Groups;
-	if (!BuildCompileGroups(Jobs, OutResult.AppDesc, SODBId, Cache, Groups, OutError))
+	if (!BuildCompileGroups(Jobs, OutResult.AppDesc, SODBId, Setup.OnDemandInputsIds, Cache, Groups, OutError))
 	{
 		return false;
 	}
@@ -1255,6 +1258,7 @@ bool BuildPerLibraryCompileJobList(const FBuildCompileJobListParams& Params, FAS
 		ASDCore::FASDCompileJobLibrary& Library = Libraries.AddDefaulted_GetRef();
 		Library.Name = FPaths::GetBaseFilename(SODBFile);
 		Library.Dir = ShaderIndex::GetLibraryPublishDir(Library.Name);
+		Library.OnDemandInputsId = Params.OnDemandInputsIds.FindRef(Library.Name);
 		// Library folders sit beside the default group's root files (manifest.json, publish_plan.json, ...), the
 		// compile temp root and PSDBData/.
 		if (!ASDCore::IsValidPSDBLibraryName(Library.Name)

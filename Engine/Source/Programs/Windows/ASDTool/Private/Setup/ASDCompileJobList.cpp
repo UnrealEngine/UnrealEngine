@@ -27,6 +27,7 @@ namespace JsonFields
 	static const TCHAR* Libraries = TEXT("Libraries");
 	static const TCHAR* LibraryName = TEXT("Name");
 	static const TCHAR* LibraryDir  = TEXT("Dir");
+	static const TCHAR* LibraryOnDemandInputsId = TEXT("OnDemandInputsId");
 
 	// Common (application identity -- ASDCore::FApplicationDesc)
 	static const TCHAR* AppName       = TEXT("AppName");
@@ -106,6 +107,10 @@ bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& L
 			const TSharedRef<FJsonObject> LibraryObj = MakeShared<FJsonObject>();
 			LibraryObj->SetStringField(JsonFields::LibraryName, Library.Name);
 			LibraryObj->SetStringField(JsonFields::LibraryDir, Library.Dir);
+			if (!Library.OnDemandInputsId.IsZero())
+			{
+				LibraryObj->SetStringField(JsonFields::LibraryOnDemandInputsId, LexToString(Library.OnDemandInputsId));
+			}
 			LibraryValues.Add(MakeShared<FJsonValueObject>(LibraryObj));
 		}
 		Root->SetArrayField(JsonFields::Libraries, LibraryValues);
@@ -223,6 +228,13 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 				|| !(*LibraryObj)->TryGetStringField(JsonFields::LibraryDir, Library.Dir))
 			{
 				OutError = FString::Printf(TEXT("Compile job list '%s': '%s' holds an entry without Name and Dir"), *FilePath, JsonFields::Libraries);
+				return false;
+			}
+			if ((*LibraryObj)->HasField(JsonFields::LibraryOnDemandInputsId)
+				&& (!ASDTool::TryReadJsonHash(*LibraryObj, JsonFields::LibraryOnDemandInputsId, Library.OnDemandInputsId) || Library.OnDemandInputsId.IsZero()))
+			{
+				OutError = FString::Printf(TEXT("Compile job list '%s': library '%s' has a malformed or zero '%s' field"),
+					*FilePath, *Library.Name, JsonFields::LibraryOnDemandInputsId);
 				return false;
 			}
 			if (!ASDCore::IsValidPSDBLibraryName(Library.Name) || !Library.Dir.Equals(ASDTool::ShaderIndex::GetLibraryPublishDir(Library.Name), ESearchCase::CaseSensitive))

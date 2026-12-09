@@ -12,11 +12,21 @@ namespace ASDCore
 
 static const TCHAR* const BptManifestSuffix = TEXT(".manifest");
 static const TCHAR* const BptPathSuffix = TEXT(".psdb.manifest");
+static const TCHAR* const OnDemandTocSuffix = TEXT(".uondemandtoc");
+static const TCHAR* const OnDemandPathSuffix = TEXT(".psdb.uondemandtoc");
 
 /** JSON value for a kind. Not named LexToString: an overload in this namespace would hide the global ones. */
 static const TCHAR* GetArtifactKindName(EASDPSDBArtifactKind Kind)
 {
-	return Kind == EASDPSDBArtifactKind::Bpt ? TEXT("bpt") : TEXT("psdb");
+	switch (Kind)
+	{
+	case EASDPSDBArtifactKind::Bpt:
+		return TEXT("bpt");
+	case EASDPSDBArtifactKind::OnDemand:
+		return TEXT("ondemand");
+	default:
+		return TEXT("psdb");
+	}
 }
 
 static bool TryParseArtifactKind(const FString& Value, EASDPSDBArtifactKind& OutKind)
@@ -31,16 +41,26 @@ static bool TryParseArtifactKind(const FString& Value, EASDPSDBArtifactKind& Out
 		OutKind = EASDPSDBArtifactKind::Bpt;
 		return true;
 	}
+	if (Value.Equals(TEXT("ondemand"), ESearchCase::CaseSensitive))
+	{
+		OutKind = EASDPSDBArtifactKind::OnDemand;
+		return true;
+	}
 	return false;
 }
 
-/** A bpt entry's path must name '<name>.psdb.manifest'. Shared by the writer and the parser so the
- *  rule cannot drift between them. */
+/** A bpt entry's path must name '<name>.psdb.manifest', an ondemand entry's '<name>.psdb.uondemandtoc'. Shared by
+ *  the writer and the parser so the rule cannot drift between them. */
 static bool HasValidKindPath(const FASDPSDBManifestEntry& Entry, FString& OutError)
 {
 	if (Entry.Kind == EASDPSDBArtifactKind::Bpt && !Entry.Path.EndsWith(BptPathSuffix, ESearchCase::IgnoreCase))
 	{
 		OutError = FString::Printf(TEXT("Manifest entry '%s' of kind bpt must end in '%s'"), *Entry.Path, BptPathSuffix);
+		return false;
+	}
+	if (Entry.Kind == EASDPSDBArtifactKind::OnDemand && !Entry.Path.EndsWith(OnDemandPathSuffix, ESearchCase::IgnoreCase))
+	{
+		OutError = FString::Printf(TEXT("Manifest entry '%s' of kind ondemand must end in '%s'"), *Entry.Path, OnDemandPathSuffix);
 		return false;
 	}
 	return true;
@@ -63,6 +83,10 @@ FString GetASDPSDBLogicalFilename(const FASDPSDBManifestEntry& Entry)
 	if (Entry.Kind == EASDPSDBArtifactKind::Bpt)
 	{
 		Filename.RemoveFromEnd(BptManifestSuffix, ESearchCase::IgnoreCase);
+	}
+	else if (Entry.Kind == EASDPSDBArtifactKind::OnDemand)
+	{
+		Filename.RemoveFromEnd(OnDemandTocSuffix, ESearchCase::IgnoreCase);
 	}
 	return Filename;
 }
@@ -324,7 +348,7 @@ bool ApplyASDPSDBManifestDelta(
 		Final = Delta;
 	}
 
-	// Key by installed filename, so a psdb and a bpt entry for the same file collide; FString keys
+	// Key by installed filename, so entries of different kinds for the same file collide; FString keys
 	// also reject case-only collisions.
 	TSet<TTuple<FString, uint64, FString>> CoveredArtifacts;
 	TSet<FString> Paths;

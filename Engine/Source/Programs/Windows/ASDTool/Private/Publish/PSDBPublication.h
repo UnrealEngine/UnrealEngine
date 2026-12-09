@@ -59,13 +59,16 @@ struct FPSDBPublishJob
 	uint64  ABI = 0;
 	FIoHash CompileInputsId;
 	FString CompilerVersion;
-	FString OutputPath;        // Written PSDB, before staging
+	FString OutputPath;        // Written PSDB, before staging; no file is written there for an on-demand job
+	FString OnDemandTocPath;   // On-demand job: written TOC with its chunks folder next to it, before staging; empty
+	                           // when the job has no entries and publishes nothing
 	FIoHash SODBId;
 	FIoHash PSDBId;
 	int64   PSDBSize = 0;
 	FIoHash ArtifactId;
 	int64   ArtifactSize = 0;
 	bool    bPublishable = false;
+	bool    bOnDemand = false; // Job of an install-on-demand library: publishes OnDemandTocPath, never a PSDB file
 };
 
 struct FPSDBPublishConfig
@@ -88,7 +91,8 @@ struct FPSDBPublishResult
 };
 
 /** Publishes every group whose jobs are all publishable: packages BPT payloads in scratch, moves
- *  whole files and packages into PSDBData and writes the delta manifest. A group whose package fails
+ *  whole files, packages and on-demand containers (an on-demand job, whatever the delivery)
+ *  into PSDBData and writes the delta manifest. A group whose package fails
  *  is withheld entirely. An existing whole file with the expected hash is reused; any other existing
  *  destination fails before anything moves. Fails on mixed CompileInputsIds within a group, when no
  *  group is publishable, when Bpt lacks a manifest path or scratch root, or when staging or the

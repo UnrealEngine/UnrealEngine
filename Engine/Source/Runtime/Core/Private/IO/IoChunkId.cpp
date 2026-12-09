@@ -29,6 +29,7 @@ FString LexToString(const EIoChunkType Type)
 		TEXT("DerivedData"),
 		TEXT("EditorDerivedData"),
 		TEXT("PackageResource"),
+		TEXT("PrecompiledShaderCache"),
 	};
 	static_assert(UE_ARRAY_COUNT(Strings) == (SIZE_T)EIoChunkType::MAX);
 	

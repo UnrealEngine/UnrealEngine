@@ -9,6 +9,7 @@
 #include "Compile/CompileProtocol.h"
 #include "Setup/ASDCompileJobList.h"
 #include "Tasks/Task.h"
+#include "Utils/ASDShaderIndex.h"
 
 class IDistributedBuildController;
 namespace ASDCore
@@ -73,6 +74,11 @@ struct FCompilePSDBPipelineConfig
 	bool  bSerialMergeAndCompression = false;
 	// Allow concurrent disk writes instead of using the serial WritePipe.
 	bool  bParallelDiskWrite = false;
+
+	// Install-on-demand libraries by name (the SODB name), from -LibraryAssignment=. Their jobs publish the merged
+	// entries as one blob per shader group in an install-on-demand container (kind ondemand in the library's
+	// manifest) instead of a PSDB file. Empty: every library publishes a PSDB file.
+	TMap<FString, ShaderIndex::FLibraryAssignment> OnDemandLibraries;
 };
 
 /** Result of one job's compile dispatch.

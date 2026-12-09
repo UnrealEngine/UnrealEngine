@@ -692,6 +692,12 @@ FASDPSDBFinalizeResult VerifyPSDBDownload(
 		// used it; BPS hash-checked each chunk. The input is the reconstructed PSDB file, so the PSDBId
 		// check below closes the chain.
 		break;
+	case EASDPSDBArtifactKind::OnDemand:
+	{
+		FString Error = FString::Printf(TEXT("'%s' is delivered on demand per shader group; there is no PSDB file to verify"), *Entry.Path);
+		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *Error);
+		return { EASDPSDBFinalizeStatus::ArtifactIntegrityFailed, MoveTemp(Error) };
+	}
 	}
 
 	if (!DecompressFileInPlace(DownloadedArtifactPath, PSDBCompressedMagic))
@@ -791,6 +797,12 @@ bool DownloadPSDBForLocalAdapter(
 	{
 		if (!Artifact.bUpdateRequired)
 		{
+			continue;
+		}
+		// Installed per shader group by the on-demand installer, not as a file
+		if (Artifact.Entry.Kind == EASDPSDBArtifactKind::OnDemand)
+		{
+			UE_LOGF(LogASDCore, Display, "ASD download: skipping '%ls': delivered on demand", *Artifact.Entry.Path);
 			continue;
 		}
 		// Reconstructing a bpt package needs BuildPatchServices, which ASDCore does not link.

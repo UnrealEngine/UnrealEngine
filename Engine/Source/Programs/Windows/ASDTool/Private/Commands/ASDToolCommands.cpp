@@ -3,6 +3,7 @@
 #include "Commands/ASDToolCommands.h"
 
 #include "Compile/CompilePipeline.h"  
+#include "Publish/OnDemandExport.h"
 #include "Publish/PSDBUpload.h"
 #include "Setup/ASDPublishPlan.h"
 #include "Setup/CompileJobBuilder.h"  
@@ -11,6 +12,7 @@
 #include "ASDUtils.h"
 
 #include "Setup/ASDCompileJobList.h"
+#include "Utils/ASDShaderIndex.h"
 #include "Utils/ASDToolUtil.h"        
 #include "ASDFiles/SODBFile.h"  
 #include "ASDFiles/PSDBFile.h"  
@@ -48,6 +50,60 @@ bool ValidateBptManifestPathArg(bool bBptDelivery, bool bHasManifestPathArg, FSt
 		OutError = TEXT("BPT delivery requires an explicit -ManifestPath=");
 		return false;
 	}
+	return true;
+}
+
+/** Reads the install-on-demand libraries of a version 2 library assignment, by name. A version 1 assignment has no
+ *  shader groups, so it returns true with an empty map and libraries fall back to file/BPT delivery. False (logged)
+ *  when the file does not read, a library is Global or has no shader groups, or two libraries share a code container. */
+static bool LoadOnDemandLibraries(const FString& Path, const TCHAR* CommandLabel, TMap<FString, ShaderIndex::FLibraryAssignment>& OutLibraries)
+{
+	OutLibraries.Reset();
+	FString FormatAndPlatform;
+	TArray<ShaderIndex::FLibraryAssignment> AssignedLibraries;
+	FString AssignmentError;
+	int32 AssignmentVersion = 0;
+	if (!ShaderIndex::LoadLibraryAssignment(Path, FormatAndPlatform, AssignedLibraries, AssignmentError, &AssignmentVersion))
+	{
+		UE_LOGF(LogASDTool, Error, "%ls: -LibraryAssignment: %ls", CommandLabel, *AssignmentError);
+		return false;
+	}
+	if (AssignmentVersion < ShaderIndex::LibraryAssignmentGroupsVersion)
+	{
+		UE_LOGF(LogASDTool, Display, "%ls: -LibraryAssignment is version %d (no shader groups); falling back to standard PSDB/BPT delivery",
+			CommandLabel, AssignmentVersion);
+		return true;
+	}
+	// The ASD container is named after the library's code container (GetOnDemandContainerName)
+	TMap<FString, FString> LibraryByCodeContainer;
+	for (ShaderIndex::FLibraryAssignment& Library : AssignedLibraries)
+	{
+		if (!Library.bIsIAD)
+		{
+			continue;
+		}
+		if (Library.bIsGlobal)
+		{
+			// Global shaders compile into the default group, so they would be in no container
+			UE_LOGF(LogASDTool, Error, "%ls: -LibraryAssignment: install-on-demand library '%ls' is Global", CommandLabel, *Library.Name);
+			return false;
+		}
+		if (Library.Groups.IsEmpty() && !Library.Shaders.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "%ls: -LibraryAssignment: install-on-demand library '%ls' has no shader groups (version 1 assignment?)", CommandLabel, *Library.Name);
+			return false;
+		}
+		if (const FString* Other = LibraryByCodeContainer.Find(Library.CodeContainer))
+		{
+			UE_LOGF(LogASDTool, Error, "%ls: -LibraryAssignment: install-on-demand libraries '%ls' and '%ls' share code container '%ls', so their ASD containers would have the same name",
+				CommandLabel, **Other, *Library.Name, *Library.CodeContainer);
+			return false;
+		}
+		LibraryByCodeContainer.Add(Library.CodeContainer, Library.Name);
+		const FString Name = Library.Name;
+		OutLibraries.Add(Name, MoveTemp(Library));
+	}
+	UE_LOGF(LogASDTool, Display, "%ls: %d install-on-demand libraries (%ls)", CommandLabel, OutLibraries.Num(), *FormatAndPlatform);
 	return true;
 }
 
@@ -110,6 +166,25 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 	{
 		UE_LOGF(LogASDTool, Error, "%ls: -PerLibrary takes baselines from -ExistingManifestDir=; without it use -ExistingManifest=", CommandLabel);
 		return false;
+	}
+
+	FString LibraryAssignmentPath;
+	if (FParse::Value(CmdLine, TEXT("-LibraryAssignment="), LibraryAssignmentPath, /*bShouldStopOnSeparator*/ false) && !LibraryAssignmentPath.IsEmpty())
+	{
+		if (!OutParams.bPerLibrary)
+		{
+			UE_LOGF(LogASDTool, Error, "%ls: -LibraryAssignment= needs -PerLibrary", CommandLabel);
+			return false;
+		}
+		TMap<FString, ShaderIndex::FLibraryAssignment> OnDemandLibraries;
+		if (!LoadOnDemandLibraries(LibraryAssignmentPath, CommandLabel, OnDemandLibraries))
+		{
+			return false;
+		}
+		for (const TPair<FString, ShaderIndex::FLibraryAssignment>& Library : OnDemandLibraries)
+		{
+			OutParams.OnDemandInputsIds.Add(Library.Key, OnDemandExport::ComputeOnDemandInputsId(Library.Value));
+		}
 	}
 	return true;
 }
@@ -269,7 +344,10 @@ int32 DownloadManifest()
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
 //          [-ExistingManifest=<path>] [-RequireSameSODB] [-AllowCoverageLoss]
 //          [-PSDBDelivery=File|BPT]  (default: the baseline's delivery, else File; must match a same-SODB baseline, a new SODB may switch)
-//          [-PerLibrary [-ExistingManifestDir=<dir>]]
+//          [-PerLibrary [-ExistingManifestDir=<dir>] [-LibraryAssignment=<ShaderLibraryAssignment json, version 2>]]
+//
+// -LibraryAssignment: the assignment compilepsdbs exports the install-on-demand libraries with. Their shader groups
+// and the export's settings go into their CompileInputsId, so a baseline is current only for the same ones.
 //
 // -PerLibrary: every SODB in -SODBPath is a library with its own PSDB and manifest, in the published
 // layout: default.sodb (the default group, if it has shaders) publishes the default manifest at the
@@ -384,6 +462,9 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 //         Published groups' report folders are deleted (-KeepReports keeps the reports); failed or
 //         withheld groups keep theirs. Empty Temp/ folders are removed. A failed publish keeps every
 //         report folder.
+//         [-LibraryAssignment=<ShaderLibraryAssignment json, version 2>] (per-library job lists): also
+//          publishes each install-on-demand library job as an install-on-demand container with one blob
+//          per shader group, in place of its PSDB file (manifest kind ondemand).
 // ================================================================================================
 int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 {
@@ -513,6 +594,34 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 	if (Config.SourceBuild.IsEmpty())
 	{
 		Config.SourceBuild = LexToString(JobList.AppDesc.AppVersion);
+	}
+
+	// Install-on-demand export: the libraries' shader groups come from the build's library assignment (version 2)
+	FString LibraryAssignmentPath;
+	if (FParse::Value(CmdLine, TEXT("-LibraryAssignment="), LibraryAssignmentPath, /*bShouldStopOnSeparator*/ false) && !LibraryAssignmentPath.IsEmpty())
+	{
+		if (!Config.bPerLibrary)
+		{
+			UE_LOGF(LogASDTool, Error, "compilepsdbs: -LibraryAssignment= needs a per-library job list (setupcompilejobs -PerLibrary)");
+			return 1;
+		}
+		if (!LoadOnDemandLibraries(LibraryAssignmentPath, TEXT("compilepsdbs"), Config.OnDemandLibraries))
+		{
+			return 1;
+		}
+	}
+	// The libraries' CompileInputsIds hold the assignment setupcompilejobs planned with; exporting with another would
+	// publish containers those ids and the baseline decisions do not describe
+	for (const ASDCore::FASDCompileJobLibrary& Library : JobList.Libraries)
+	{
+		const ShaderIndex::FLibraryAssignment* OnDemandLibrary = Config.OnDemandLibraries.Find(Library.Name);
+		const FIoHash OnDemandInputsId = OnDemandLibrary ? OnDemandExport::ComputeOnDemandInputsId(*OnDemandLibrary) : FIoHash::Zero;
+		if (OnDemandInputsId != Library.OnDemandInputsId)
+		{
+			UE_LOGF(LogASDTool, Error, "compilepsdbs: library '%ls': the install-on-demand inputs of -LibraryAssignment= (%ls) are not those setupcompilejobs planned with (%ls); pass the same assignment to both",
+				*Library.Name, *LexToString(OnDemandInputsId), *LexToString(Library.OnDemandInputsId));
+			return 1;
+		}
 	}
 
 	// Dispatch mode: where the workers run (-UBA = other machines, else this machine).

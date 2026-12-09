@@ -68,6 +68,14 @@ namespace AutomationTool.Tasks
 		public string PsdbDelivery { get; set; }
 
 		/// <summary>
+		/// Shader library assignment the pak (IoStore staging, -WriteShaderLibraryAssignment) writes: the file the SODBs were
+		/// generated with. Only for a per-library build: the install-on-demand libraries it lists then publish their PSDB
+		/// entries as an install-on-demand container (one blob per shader group) instead of a PSDB file.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string LibraryAssignmentFile { get; set; }
+
+		/// <summary>
 		/// Write an Insights trace of the compile.
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -120,7 +128,8 @@ namespace AutomationTool.Tasks
 				string.IsNullOrEmpty(_parameters.PluginDir) ? null : ResolveDirectory(_parameters.PluginDir),
 				projectProfileFile: string.IsNullOrEmpty(_parameters.ProjectProfileFile) ? null : ResolveFile(_parameters.ProjectProfileFile),
 				ddcFetchOnly: _parameters.DdcFetchOnly,
-				psdbDelivery: _parameters.PsdbDelivery);
+				psdbDelivery: _parameters.PsdbDelivery,
+				libraryAssignmentFile: string.IsNullOrEmpty(_parameters.LibraryAssignmentFile) ? null : ResolveFile(_parameters.LibraryAssignmentFile));
 
 			return Task.CompletedTask;
 		}

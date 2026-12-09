@@ -233,6 +233,15 @@ namespace AutomationTool
 		}
 
 		/// <summary>
+		/// Per library: the copy of the shader library assignment GenerateSodbAsync keeps beside the SODBs, so it travels
+		/// with them to a compile from the SODB artifact.
+		/// </summary>
+		public static FileReference GetSodbLibraryAssignmentFile(DirectoryReference sodbDir)
+		{
+			return FileReference.Combine(sodbDir, "ShaderLibraryAssignment.json");
+		}
+
+		/// <summary>
 		/// Directory the compiled PSDBs and their manifest are written to for a project.
 		/// </summary>
 		public static DirectoryReference GetPsdbDir(FileReference projectFile)
@@ -602,6 +611,16 @@ namespace AutomationTool
 			await buildInfo.WriteAsync(buildInfoFile);
 			result.OutputFiles.Add(buildInfoFile);
 
+			if (libraryAssignmentFile != null)
+			{
+				FileReference sodbAssignmentFile = GetSodbLibraryAssignmentFile(outputDir);
+				if (sodbAssignmentFile != libraryAssignmentFile)
+				{
+					FileReference.Copy(libraryAssignmentFile, sodbAssignmentFile, true);
+				}
+				result.OutputFiles.Add(sodbAssignmentFile);
+			}
+
 			return result;
 		}
 
@@ -624,6 +643,9 @@ namespace AutomationTool
 		/// <param name="psdbDelivery">PSDB payload delivery (File or BPT), or null to use the baseline manifest's delivery, else File.</param>
 		/// <param name="existingManifestDir">Per library: baselines in the published layout (the default manifest at the root,
 		/// a library's in &lt;library&gt;/), each library planned against its own. See DownloadLibraryManifests.</param>
+		/// <param name="libraryAssignmentFile">Per library: the shader library assignment the SODBs were generated with. The
+		/// install-on-demand libraries it lists publish an install-on-demand container instead of a PSDB file. Null uses the
+		/// copy in the SODB directory (GetSodbLibraryAssignmentFile), if there is one.</param>
 		/// <remarks>The mode comes from the SODB directory's ASDBuild.json (AsdBuildInfo.PerLibrary): per library, every
 		/// SODB is a library with its own manifest, the default group's at &lt;output&gt;/ and every other library's under
 		/// &lt;output&gt;/&lt;library&gt;/.</remarks>
@@ -641,7 +663,8 @@ namespace AutomationTool
 			FileReference existingManifest = null,
 			bool ddcFetchOnly = false,
 			string psdbDelivery = null,
-			DirectoryReference existingManifestDir = null)
+			DirectoryReference existingManifestDir = null,
+			FileReference libraryAssignmentFile = null)
 		{
 			if (projectFile == null)
 			{
@@ -659,6 +682,14 @@ namespace AutomationTool
 			// of the other form.
 			DirectoryReference sodbDir = sodbDirOverride ?? GetSodbDir(projectFile);
 			bool perLibrary = AsdBuildInfo.Read(AsdBuildInfo.GetFile(sodbDir)).PerLibrary;
+			if (!perLibrary && libraryAssignmentFile != null)
+			{
+				throw new AutomationException("CompilePsdbs: a library assignment is only valid for a per-library build.");
+			}
+			if (perLibrary && libraryAssignmentFile == null && FileReference.Exists(GetSodbLibraryAssignmentFile(sodbDir)))
+			{
+				libraryAssignmentFile = GetSodbLibraryAssignmentFile(sodbDir);
+			}
 			DirectoryReference outputDir = outputDirOverride ?? GetPsdbDir(projectFile);
 			DirectoryReference pluginDir = pluginDirOverride ?? GetDefaultPluginDir();
 
@@ -691,6 +722,11 @@ namespace AutomationTool
 			if (perLibrary)
 			{
 				setupArgs.Add("-PerLibrary");
+				// The same assignment compilepsdbs exports with; its groups go into the libraries' compile inputs
+				if (libraryAssignmentFile != null)
+				{
+					setupArgs.Add($"-LibraryAssignment=\"{libraryAssignmentFile}\"");
+				}
 			}
 
 			RunAsdTool(setupArgs);
@@ -708,6 +744,10 @@ namespace AutomationTool
 			{
 				// The default group publishes <output>/manifest.json, every other library <output>/<library>/manifest.json.
 				compileArgs.Add($"-OutputDir=\"{outputDir}\"");
+				if (libraryAssignmentFile != null)
+				{
+					compileArgs.Add($"-LibraryAssignment=\"{libraryAssignmentFile}\"");
+				}
 			}
 			else
 			{

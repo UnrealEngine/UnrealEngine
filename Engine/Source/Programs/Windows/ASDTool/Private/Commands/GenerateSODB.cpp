@@ -525,7 +525,7 @@ static bool PreloadShaderCache(
 		for (int32 Index = 0; Index < Hashes.Num(); ++Index)
 		{
 			SelectedIndices.Add(Index);
-		}
+	}
 		Algo::Sort(SelectedIndices, [Hashes](int32 A, int32 B)
 		{
 			return Hashes[A] < Hashes[B];
@@ -535,12 +535,12 @@ static bool PreloadShaderCache(
 			return Hashes[Index];
 		}), EAllowShrinking::No);
 		SelectedIndices.RemoveAll([&](int32 Index)
-		{
+	{
 			FCachedShaderEntry* ExistingEntry = OutCache.Find(Hashes[Index]);
 			if (ExistingEntry == nullptr)
-			{
-				return false;
-			}
+		{
+			return false;
+		}
 			EnumAddFlags(ExistingEntry->PipelineUsage, Entries[Index].GetPipelineUsage());
 			return true;
 		});
@@ -586,24 +586,24 @@ static bool PreloadShaderCache(
 				UE_LOGF(LogASDTool, Error, "Malformed SRT in %ls", *SourceName);
 				bValid.store(false, std::memory_order_relaxed);
 				return;
-			}
+		}
 			Cached.DXBCData.Append(ShaderCode.GetData(), static_cast<int32>(ShaderCode.Num()));
 			FShaderCodeReader CodeReader(Cached.FullBlob);
 			if (const FShaderCodeFeatures* Features = CodeReader.FindOptionalData<FShaderCodeFeatures>())
 			{
 				Cached.CodeFeatures = Features->CodeFeatures;
-			}
-			int32 NameSize = 0;
-			const uint8* NameData = CodeReader.FindOptionalDataAndSize(EShaderOptionalDataKey::EntryPoint, NameSize);
-			if (NameData && NameSize > 0)
-			{
+					}
+					int32 NameSize = 0;
+					const uint8* NameData = CodeReader.FindOptionalDataAndSize(EShaderOptionalDataKey::EntryPoint, NameSize);
+					if (NameData && NameSize > 0)
+					{
 				FBufferReader NameReader((void*)NameData, NameSize, false);
 				NameReader << Cached.EntryPointName;
-			}
+					}
 			{
 				FScopeLock Lock(&CacheLock);
 				OutCache.Emplace(Hashes[SelectedIndices[JobIndex]], MoveTemp(Cached));
-			}
+				}
 			++TotalCached;
 		}, Args.bSingleThreaded);
 		++ViewsProcessed;
@@ -613,19 +613,19 @@ static bool PreloadShaderCache(
 	if (ZenInputs)
 	{
 		for (int32 SourceIndex = ZenInputs->Num() - 1; SourceIndex >= 0; --SourceIndex)
-		{
+				{
 			const auto& Pair = (*ZenInputs)[SourceIndex];
 			if (Pair.Key.Contains(TEXT("SM6")) && Pair.Key.Contains(TEXT("PCD3D")))
-			{
+					{
 				if (!ProcessInput(Pair.Key, *Pair.Value))
-				{
+						{
 					return false;
 				}
 			}
-		}
-	}
-	else
-	{
+						}
+					}
+					else
+					{
 		TArray<FString> AllFiles;
 		IFileManager::Get().FindFiles(AllFiles, *Args.ShaderCodeDir, TEXT(".ushaderbytecode"));
 		for (int32 SourceIndex = AllFiles.Num() - 1; SourceIndex >= 0; --SourceIndex)
@@ -642,10 +642,10 @@ static bool PreloadShaderCache(
 					return false;
 				}
 				if (!ProcessInput(FilePath, *Input))
-				{
-					return false;
-				}
-			}
+		{
+			return false;
+		}
+	}
 		}
 	}
 
@@ -1107,14 +1107,6 @@ static int32 CollectPartialPrograms(
 		FallbackGroup = DefaultGroup.Get();
 	}
 	FTargetGroups Targets;
-
-	// Salt the shader hash with the partial type and variant so entries cannot collide on the 8-byte
-	// group key, even when derived from the same shader (for example VS and VS ExcludePS).
-	auto MakePartialKeyHash = [](const FShaderHash& Hash, ESODBPartialProgramType PartialType, EShaderPipelineUsageFlags Variant) -> FShaderHash
-	{
-		const uint64 KeySource[3] = { Hash.Hash, static_cast<uint64>(PartialType), static_cast<uint64>(Variant) };
-		return FXxHash64::HashBuffer(KeySource, sizeof(KeySource));
-	};
 
 	auto AddPartialEntry = [&](FSODBGroup* Group, const FShaderHash& Hash, const FCachedShaderEntry& Cached, ESODBPartialProgramType PartialType, EShaderPipelineUsageFlags Variant) -> bool
 	{

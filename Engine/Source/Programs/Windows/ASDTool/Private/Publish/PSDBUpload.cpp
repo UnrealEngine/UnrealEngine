@@ -9,6 +9,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Publish/OnDemandExport.h"
 #include "Publish/PSDBChunking.h"
 #include "S3/S3Client.h"
 #include "Setup/ASDPublishPlan.h"
@@ -244,8 +245,21 @@ bool BuildPSDBUploadPlan(const FPSDBUploadConfig& Args, FPSDBUploadPlan& OutPlan
 	}
 	if (CompleteGroups.IsEmpty())
 	{
-		UE_LOGF(LogASDTool, Error, "uploadpsdbs: no planned group is complete; nothing published");
-		return false;
+		if (Delta.Files.IsEmpty())
+		{
+			// An install-on-demand library whose jobs had no entries: publish an empty manifest so any previous
+			// public manifest is replaced rather than left pointing to stale TOCs.
+			UE_LOGF(LogASDTool, Display, "uploadpsdbs: the delta publishes no files; publishing an empty manifest");
+			for (const FASDPublishPlanGroup& Group : PublishPlan.Groups)
+			{
+				CompleteGroups.Add(ASDCore::FASDPSDBGroupKey(Group.AdapterFamily, Group.ABI));
+			}
+		}
+		else
+		{
+			UE_LOGF(LogASDTool, Error, "uploadpsdbs: no planned group is complete; nothing published");
+			return false;
+		}
 	}
 
 	// Replace starts from the delta alone: the baseline was compiled against a different SODB.
@@ -285,6 +299,36 @@ bool BuildPSDBUploadPlan(const FPSDBUploadConfig& Args, FPSDBUploadPlan& OutPlan
 		{
 			return false;
 		}
+		if (Entry.Kind == ASDCore::EASDPSDBArtifactKind::OnDemand)
+		{
+			// Partition keys mirror the chunks folder next to the TOC, where the client resolves them. The
+			// manifest.json uploaded last is what makes the TOC and its partitions reachable.
+			TArray<OnDemandExport::FContainerPartition> Partitions;
+			if (!OnDemandExport::ListContainerPartitions(Item.LocalPath, Partitions))
+			{
+				return false;
+			}
+			for (const OnDemandExport::FContainerPartition& Partition : Partitions)
+			{
+				// Keys are content hashes put with IfNoneMatch, so a damaged partition uploaded once would stay
+				FIoHash PartitionHash;
+				int64 PartitionSize = 0;
+				if (!ASDCore::HashFileContents(Partition.Path, PartitionHash, PartitionSize)
+					|| PartitionHash != Partition.Hash || PartitionSize != Partition.Size)
+				{
+					UE_LOGF(LogASDTool, Error, "uploadpsdbs: partition '%ls' does not match the TOC that names it", *Partition.Path);
+					return false;
+				}
+				if (!MakeUploadItem(Args, Partition.Path, OutPlan.PSDBs.AddDefaulted_GetRef()))
+				{
+					return false;
+				}
+				++OutPlan.NumOnDemandPartitions;
+			}
+			OutPlan.PSDBs.Add(MoveTemp(Item));
+			++OutPlan.NumOnDemandTocs;
+			continue;
+		}
 		if (Entry.Kind != ASDCore::EASDPSDBArtifactKind::Bpt)
 		{
 			OutPlan.PSDBs.Add(MoveTemp(Item));
@@ -310,8 +354,8 @@ bool BuildPSDBUploadPlan(const FPSDBUploadConfig& Args, FPSDBUploadPlan& OutPlan
 			++OutPlan.NumBptChunks;
 		}
 	}
-	UE_LOGF(LogASDTool, Display, "uploadpsdbs: %d whole-file PSDB(s), %d bpt package(s) with %d chunk(s) to upload",
-		OutPlan.NumWholeFiles, OutPlan.NumBptManifests, OutPlan.NumBptChunks);
+	UE_LOGF(LogASDTool, Display, "uploadpsdbs: %d whole-file PSDB(s), %d bpt package(s) with %d chunk(s), %d on-demand container(s) with %d partition(s) to upload",
+		OutPlan.NumWholeFiles, OutPlan.NumBptManifests, OutPlan.NumBptChunks, OutPlan.NumOnDemandTocs, OutPlan.NumOnDemandPartitions);
 	return true;
 }
 
@@ -513,7 +557,7 @@ int32 RunPSDBUpload(const FPSDBUploadConfig& Args)
 
 	if (Plan.bNothingToPublish)
 	{
-		UE_LOGF(LogASDTool, Display, "uploadpsdbs: publish plan is NoOp; nothing to publish");
+		UE_LOGF(LogASDTool, Display, "uploadpsdbs: nothing to publish");
 		return 0;
 	}
 
@@ -542,7 +586,7 @@ int32 RunPSDBUpload(const FPSDBUploadConfig& Args)
 		return 1;
 	}
 
-	if (!UploadItems(Client, Args, Plan.PSDBs))
+	if (!Plan.PSDBs.IsEmpty() && !UploadItems(Client, Args, Plan.PSDBs))
 	{
 		return 1;
 	}

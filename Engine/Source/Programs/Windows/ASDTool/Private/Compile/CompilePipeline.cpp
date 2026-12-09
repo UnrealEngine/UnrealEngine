@@ -6,6 +6,7 @@
 #include <atomic>
 #include "Commands/ASDToolCommands.h"
 
+#include "Publish/OnDemandExport.h"
 #include "Publish/PSDBPublication.h"
 #include "Setup/ASDCompileJobList.h"
 #include "Setup/ASDPublishPlan.h"
@@ -228,6 +229,22 @@ struct FJobState
 	UE::Tasks::FTask CompressTask;
 	UE::Tasks::FTask WriteTask;
 
+	// Install-on-demand export: the job's library when it is one (points into the config), the merged entries
+	// until the blob task takes them, the blobs and the compressor until the export task writes them, then the TOC
+	// of the container written next to the job. Such a job writes no PSDB file: ArtifactId and ArtifactSize are the TOC's.
+	const ShaderIndex::FLibraryAssignment* OnDemandLibrary = nullptr;
+	TArray<FPSDBEntry> OnDemandEntries;
+	OnDemandExport::FContainerExport OnDemandContainer;
+	TUniquePtr<OnDemandExport::IBlobCompressor> OnDemandCompressor;
+	double OnDemandExportStart = 0.0;
+	bool   bOnDemandBlobsOk = false;
+	bool   bOnDemandTrainOk = false;
+	FString OnDemandTocPath;
+	UE::Tasks::FTask ExportBlobsTask;
+	UE::Tasks::FTask TrainTask;
+	UE::Tasks::FTask ExportTask;
+	bool   bExportOk = false;
+
 	// Results / stats for the end-of-run summary.
 	FDDCPutStats PutStats;
 	bool   bProfileOk   = false;
@@ -254,9 +271,9 @@ struct FJobState
 	double FetchSeconds   = 0.0;   // LaunchFetch kick -> fetch complete (wall)
 	double CompileSeconds = 0.0;   // primary dispatch -> compile complete (wall, includes dispatcher queue time)
 	double RecoverySeconds = 0.0;  // recovery dispatch -> compile complete (wall, may overlap primary)
-	double MergeSeconds    = 0.0;  // in-memory SQLite serialize
-	double CompressSeconds = 0.0;  // Kraken only; 0 when -NoCompress
-	double WriteSeconds    = 0.0;  // disk write + hash of the published file
+	double MergeSeconds    = 0.0;  // in-memory SQLite serialize, plus the on-demand blob payloads
+	double CompressSeconds = 0.0;  // Kraken only, 0 when -NoCompress; on demand: dictionary training and blob compression
+	double WriteSeconds    = 0.0;  // disk write + hash of the published file; on demand: the container
 };
 
 // ================================================================================================
@@ -321,16 +338,16 @@ static bool VerifyCompileJobInputs(
 	OutVerifiedInputs.AppProfileVersions.SetNum(JobList.Jobs.Num());
 	OutVerifiedInputs.CompilerVersions.SetNum(JobList.Jobs.Num());
 
-	const FString CompilerDll = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
-	FIoHash CompilerDllHash;
-	int64 CompilerDllSize = 0;
-	if (CompilerDll.IsEmpty() || !ASDCore::HashFileContents(CompilerDll, CompilerDllHash, CompilerDllSize))
+	FToolCompileIdentity ToolIdentity;
+	FString ToolIdentityError;
+	if (!GetToolCompileIdentity(ToolIdentity, ToolIdentityError))
 	{
-		UE_LOGF(LogASDTool, Error,
-			"CompilePSDBs: could not resolve or hash D3D12StateObjectCompiler.dll at '%ls'",
-			*CompilerDll);
+		UE_LOGF(LogASDTool, Error, "CompilePSDBs: %ls", *ToolIdentityError);
 		return false;
 	}
+	const FIoHash& CompilerDllHash = ToolIdentity.CompilerDllHash;
+	// Only for the mismatch message below.
+	const FString CompilerDll = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
 
 	TMap<FString, FIoHash> PluginDllHashes;
 	TMap<FString, uint64> ProfileVersions;
@@ -1258,6 +1275,12 @@ static void MergeAndSerializeJob(
 		}
 	}
 
+	// The export task splits the same entries into shader group blobs, next to compression. A partial job is never published.
+	if (S.OnDemandLibrary && S.bSerializeOk && !S.bPartial)
+	{
+		S.OnDemandEntries = MoveTemp(AllEntries);
+	}
+
 	// Release job-local scratch. The shared input cache still retains the SODB for the run.
 	S.SODBEntries.Reset();
 	S.Plan.CachedKeys.Empty();
@@ -1431,8 +1454,107 @@ static bool PlanAndDispatchJob(
 	return true;
 }
 
+/** Folder next to a job's output that receives its on-demand container until publication stages it. */
+static FString GetOnDemandJobDir(const ASDCore::FASDCompileJobItem& Job)
+{
+	return FPaths::GetPath(Job.OutputPath) / TEXT("OnDemand");
+}
+
+/** First step of a job's on-demand export: its merged entries as one blob payload per shader group. */
+static void BuildOnDemandBlobs(FJobState& S)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(BuildOnDemandBlobs);
+	const TArray<FPSDBEntry> Entries = MoveTemp(S.OnDemandEntries);
+	if (!S.bSerializeOk || S.bPartial)
+	{
+		return;
+	}
+	S.OnDemandExportStart = FPlatformTime::Seconds();
+	S.bOnDemandBlobsOk = OnDemandExport::BuildContainerBlobs(*S.OnDemandLibrary, Entries, S.OnDemandContainer);
+}
+
+/** Second step, on the dictionary pipe: trains the dictionary of the job's container. */
+static void TrainOnDemandDictionary(FJobState& S)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(TrainOnDemandDictionary);
+	if (!S.bOnDemandBlobsOk || S.OnDemandContainer.Blobs.IsEmpty())
+	{
+		return;
+	}
+	S.OnDemandCompressor = OnDemandExport::MakeZstdBlobCompressor();
+	S.bOnDemandTrainOk = OnDemandExport::TrainContainerDictionary(*S.OnDemandCompressor, S.OnDemandContainer);
+}
+
+/** Last step: compresses the blobs and writes them as the on-demand container of the job's library. */
+static void ExportOnDemandJob(FJobState& S, const FString& SourceBuild)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ExportOnDemand);
+	ON_SCOPE_EXIT
+	{
+		// The PSDB compress and write stages do nothing for this job, and the merge stage finished before the export started
+		const OnDemandExport::FLibraryExportStats& Stats = S.OnDemandContainer.Stats;
+		S.MergeSeconds += Stats.BlobsSeconds;
+		S.CompressSeconds = Stats.DictionarySeconds + Stats.CompressSeconds;
+		S.WriteSeconds = Stats.WriteSeconds;
+		S.OnDemandContainer = OnDemandExport::FContainerExport();
+		S.OnDemandCompressor.Reset();
+	};
+	if (!S.bOnDemandBlobsOk)
+	{
+		return;
+	}
+	if (S.OnDemandContainer.Blobs.IsEmpty())
+	{
+		S.bExportOk = true;
+		UE_LOGF(LogASDTool, Display, "  On-demand export: no entries; the job publishes no artifact: %ls", *S.Job->OutputPath);
+		return;
+	}
+	if (!S.bOnDemandTrainOk)
+	{
+		UE_LOGF(LogASDTool, Error, "  On-demand export: the dictionary does not train: %ls", *S.Job->OutputPath);
+		return;
+	}
+
+	OnDemandExport::FContainerConfig ContainerConfig;
+	ContainerConfig.OutputDir = GetOnDemandJobDir(*S.Job);
+	ContainerConfig.TocFileName = OnDemandExport::GetOnDemandTocFileName(FPaths::GetCleanFilename(S.Job->OutputPath));
+	ContainerConfig.ContainerName = OnDemandExport::GetOnDemandContainerName(S.OnDemandLibrary->CodeContainer, S.Job->AdapterFamily, S.Job->ABI);
+	ContainerConfig.BuildVersion = SourceBuild;
+	ContainerConfig.TargetPlatform = TEXT("Windows");
+
+	// Partitions are content-addressed, so a rerun must not leave those of an earlier result next to the new TOC
+	if (!IFileManager::Get().DeleteDirectory(*ContainerConfig.OutputDir, /*RequireExists=*/false, /*Tree=*/true))
+	{
+		UE_LOGF(LogASDTool, Error, "  On-demand export: cannot clear '%ls'", *ContainerConfig.OutputDir);
+		return;
+	}
+
+	OnDemandExport::FContainerResult Result;
+	if (!OnDemandExport::WriteContainerExport(*S.OnDemandLibrary, S.OnDemandContainer, S.Job->AdapterFamily, S.Job->ABI, *S.OnDemandCompressor, ContainerConfig, Result))
+	{
+		UE_LOGF(LogASDTool, Error, "  On-demand export failed: %ls", *ContainerConfig.OutputDir);
+		return;
+	}
+	S.bExportOk = true;
+	S.OnDemandTocPath = Result.TocPath;
+	S.ArtifactId = Result.TocId;
+	S.ArtifactSize = Result.TocSize;
+
+	// Unmapped entries are graphics PSOs and keys of shaders that are not in the library's groups. The time not in a
+	// step is spent queued, mostly for the dictionary pipe.
+	const OnDemandExport::FLibraryExportStats& Stats = S.OnDemandContainer.Stats;
+	const double TotalSeconds = FPlatformTime::Seconds() - S.OnDemandExportStart;
+	const double StepSeconds = Stats.BlobsSeconds + Stats.DictionarySeconds + Stats.CompressSeconds + Stats.WriteSeconds;
+	UE_LOGF(LogASDTool, Display, "  On-demand export: %d entries (%d compute, %d partial, %d unmapped) -> %d blobs of %d groups, %lld -> %lld bytes (%.1f%%) + %d byte dictionary, %d partitions, TOC %lld bytes, in %.1fs (blobs %.1fs, queued %.1fs, dictionary %.1fs, compress %.1fs, write %.1fs): %ls",
+		Stats.NumEntries, Stats.NumComputeEntries, Stats.NumPartialEntries, Stats.NumUnmappedEntries, Stats.NumBlobs, Stats.NumGroups,
+		Stats.PayloadBytes, Stats.BlobBytes, 100.0 * Stats.BlobBytes / FMath::Max<int64>(Stats.PayloadBytes, 1), Stats.DictionaryBytes,
+		Result.NumPartitions, Result.TocSize, TotalSeconds,
+		Stats.BlobsSeconds, FMath::Max(TotalSeconds - StepSeconds, 0.0), Stats.DictionarySeconds, Stats.CompressSeconds, Stats.WriteSeconds, *Result.TocPath);
+}
+
 // ================================================================================================
-// Phase B -- fetch -> merge -> compress -> write. Call after all existence queries finish
+// Phase B -- fetch -> merge -> compress -> write, plus the on-demand export of install-on-demand
+// libraries after merge. Call after all existence queries finish
 // (or after this job's query in sequential mode). Merge also waits for compilation.
 // Miss-only jobs receive an empty completed FetchTask. Hits that were not fetched or decoded
 // are compiled in a recovery pass that merge also waits for.
@@ -1451,6 +1573,9 @@ static void ScheduleJobFinalization(
 	using namespace UE::Tasks;
 
 	check(S.CompileTask.IsValid() && S.CompileTimed.IsValid());
+
+	// Per library, the SODB name is the library name
+	S.OnDemandLibrary = Config.bPerLibrary ? Config.OnDemandLibraries.Find(S.Job->SODBName) : nullptr;
 
 	S.FetchTask = LaunchFetch(S.Plan);
 
@@ -1515,6 +1640,13 @@ static void ScheduleJobFinalization(
 		{
 			return;
 		}
+		// An on-demand library publishes its container, not the PSDB file; the serialized PSDB only gave its identity
+		if (S.OnDemandLibrary)
+		{
+			S.SerializedPSDB.Empty();
+			S.bCompressOk = true;
+			return;
+		}
 		if (!Config.bCompress)
 		{
 			S.bCompressOk = true;
@@ -1552,6 +1684,12 @@ static void ScheduleJobFinalization(
 		{
 			S.SerializedPSDB.Empty();
 			S.CompressedPSDB.Empty();
+			return;
+		}
+		// The export task writes the container and sets the artifact identity
+		if (S.OnDemandLibrary)
+		{
+			S.bWriteOk = true;
 			return;
 		}
 
@@ -1594,6 +1732,25 @@ static void ScheduleJobFinalization(
 		S.WriteTask = WritePipe.Launch(UE_SOURCE_LOCATION, MoveTemp(WriteBody), Prerequisites(S.CompressTask));
 	}
 
+	if (S.OnDemandLibrary)
+	{
+		// zstd's dictionary trainer is single-threaded and not thread-safe, so trainings queue on one pipe rather than
+		// each export holding a worker while another trains. Container writes follow the same disk-write setting as PSDB files.
+		static UE::Tasks::FPipe DictionaryPipe{ TEXT("ASDOnDemandDictionary") };
+		S.ExportBlobsTask = Launch(UE_SOURCE_LOCATION, [&S] { BuildOnDemandBlobs(S); }, Prerequisites(S.MergeTask));
+		S.TrainTask = DictionaryPipe.Launch(UE_SOURCE_LOCATION, [&S] { TrainOnDemandDictionary(S); }, Prerequisites(S.ExportBlobsTask));
+		auto ExportBody = [&S, &Config] { ExportOnDemandJob(S, Config.SourceBuild); };
+		if (Config.bParallelDiskWrite)
+		{
+			S.ExportTask = Launch(UE_SOURCE_LOCATION, MoveTemp(ExportBody), Prerequisites(S.TrainTask));
+		}
+		else
+		{
+			S.ExportTask = WritePipe.Launch(UE_SOURCE_LOCATION, MoveTemp(ExportBody), Prerequisites(S.TrainTask));
+		}
+		S.Complete.AddPrerequisites(S.ExportTask);
+	}
+
 	S.Complete.AddPrerequisites(S.WriteTask);
 	S.Complete.Trigger();
 }
@@ -1604,11 +1761,13 @@ static void ScheduleJobFinalization(
 // Partial outputs remain on disk for diagnosis but are never published to the manifest.
 static bool IsJobPublishable(const FJobState& S)
 {
-	return S.bPlanOk && !S.Report.bFatal && S.bSerializeOk && S.bCompressOk && S.bWriteOk && S.bIdentityOk && !S.bPartial;
+	return S.bPlanOk && !S.Report.bFatal && S.bSerializeOk && S.bCompressOk && S.bWriteOk && S.bIdentityOk && !S.bPartial
+		&& (!S.OnDemandLibrary || S.bExportOk);
 }
 
 static void LogRunSummary(
 	const TArray<TUniquePtr<FJobState>>& States,
+	ASDCore::EPSDBDelivery               Delivery,
 	int32                                NumBptPackageFailures,
 	bool                                 bDDCEnabled,
 	bool                                 bDDCFetchOnly,
@@ -1637,8 +1796,8 @@ static void LogRunSummary(
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "=== CompilePSDBs Summary ===");
 	UE_LOGF(LogASDTool, Display,
-		"  %-4ls %-28ls %-14ls %-20ls %7ls %7ls %7ls %9ls %9ls %8ls %6ls %8ls %8ls %8ls %7ls %8ls %7ls",
-		TEXT("Job"), TEXT("Family"), TEXT("ABI"), TEXT("SODB"),
+		"  %-4ls %-28ls %-17ls %-32ls %-8ls %7ls %7ls %7ls %9ls %9ls %8ls %6ls %8ls %8ls %8ls %7ls %8ls %7ls",
+		TEXT("Job"), TEXT("Family"), TEXT("ABI"), TEXT("SODB"), TEXT("Type"),
 		TEXT("PSOs"), TEXT("Hits"), TEXT("Recov"), TEXT("Compiled"), TEXT("Skipped"), TEXT("Written"),
 		TEXT("OK"), TEXT("Fetch"), TEXT("Compile"), TEXT("Recovery"), TEXT("Merge"), TEXT("Compress"), TEXT("Write"));
 	for (int32 i = 0; i < States.Num(); ++i)
@@ -1660,8 +1819,9 @@ static void LogRunSummary(
 		}
 		const TCHAR* Status = S.bPartial ? TEXT("PART") : !bJobOk ? TEXT("FAIL") : TEXT("OK");
 		UE_LOGF(LogASDTool, Display,
-			"  %-4d %-28ls %-14llu %-20ls %7d %7d %7d %9d %9d %8d %6ls %7.1fs %7.1fs %7.1fs %6.1fs %7.1fs %6.1fs",
+			"  %-4d %-28ls %-17llu %-32ls %-8ls %7d %7d %7d %9d %9d %8d %6ls %7.1fs %7.1fs %7.1fs %6.1fs %7.1fs %6.1fs",
 			i, *S.Job->AdapterFamily, S.Job->ABI, *S.Job->SODBName,
+			S.OnDemandLibrary ? TEXT("OnDemand") : ASDCore::GetPSDBDeliveryName(Delivery),
 			S.Plan.NumTotalPSOs, S.Plan.NumHits, S.NumRecovered, S.NumCompiled, S.Report.NumSkippedUnsupported, S.NumWritten,
 			Status,
 			S.FetchSeconds, S.CompileSeconds, S.RecoverySeconds, S.MergeSeconds, S.CompressSeconds, S.WriteSeconds);
@@ -2348,6 +2508,8 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 			PublishJob.CompileInputsId = S.Job->CompileInputsId;
 			PublishJob.CompilerVersion = S.Job->CompilerVersion;
 			PublishJob.OutputPath = S.Job->OutputPath;
+			PublishJob.OnDemandTocPath = S.OnDemandTocPath;
+			PublishJob.bOnDemand = S.OnDemandLibrary != nullptr;
 			PublishJob.SODBId = S.SODBId;
 			PublishJob.PSDBId = S.PSDBId;
 			PublishJob.PSDBSize = S.PSDBSize;
@@ -2393,7 +2555,7 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	}
 
 	CleanupHostTemps(SharedSplits, States);
-	LogRunSummary(States, NumBptPackageFailures, Config.bUseDDCCache, Config.bDDCFetchOnly, PutWaitSeconds,
+	LogRunSummary(States, Config.Delivery, NumBptPackageFailures, Config.bUseDDCCache, Config.bDDCFetchOnly, PutWaitSeconds,
 		FPlatformTime::Seconds() - RunStart);
 
 	// Published groups lose their job folders; failed and withheld groups keep their reports for -FailFile

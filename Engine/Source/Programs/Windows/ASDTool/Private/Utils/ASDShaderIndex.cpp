@@ -2,6 +2,8 @@
 
 #include "Utils/ASDShaderIndex.h"
 #include "ASDUtils.h"
+#include "Algo/AllOf.h"
+#include "Containers/Set.h"
 
 #include "Dom/JsonObject.h"
 #include "Hash/xxhash.h"
@@ -71,7 +73,65 @@ static bool ParseHashArray(const FJsonObject& Object, const TCHAR* Field, const 
 	return true;
 }
 
-bool ParseLibraryAssignment(const FString& JsonText, FString& OutFormatAndPlatform, TArray<FLibraryAssignment>& OutLibraries, FString& OutError)
+static bool ParseGroups(const FJsonObject& Object, FLibraryAssignment& Library, FString& OutError)
+{
+	const TArray<TSharedPtr<FJsonValue>>* GroupValues = nullptr;
+	if (!Object.TryGetArrayField(TEXT("Groups"), GroupValues))
+	{
+		OutError = FString::Printf(TEXT("library '%s' has no 'Groups' array"), *Library.Name);
+		return false;
+	}
+	Library.Groups.Reserve(GroupValues->Num());
+	TSet<FIoChunkId> SeenChunkIds;
+	SeenChunkIds.Reserve(GroupValues->Num());
+	for (int32 GroupIndex = 0; GroupIndex < GroupValues->Num(); ++GroupIndex)
+	{
+		const TSharedPtr<FJsonObject>* GroupObject = nullptr;
+		FString ChunkIdText;
+		const TArray<TSharedPtr<FJsonValue>>* ShaderValues = nullptr;
+		// HasTypedField: TryGetStringField would also take a number, whose rounded digits parse as another id
+		if (!(*GroupValues)[GroupIndex].IsValid() || !(*GroupValues)[GroupIndex]->TryGetObject(GroupObject) || !GroupObject->IsValid()
+			|| !(*GroupObject)->HasTypedField<EJson::String>(TEXT("ChunkId")) || !(*GroupObject)->TryGetStringField(TEXT("ChunkId"), ChunkIdText)
+			|| !(*GroupObject)->TryGetArrayField(TEXT("Shaders"), ShaderValues))
+		{
+			OutError = FString::Printf(TEXT("library '%s' Groups[%d] is not an object with a ChunkId string and Shaders"), *Library.Name, GroupIndex);
+			return false;
+		}
+
+		// FromHex only checks the length
+		const bool bIsHex = ChunkIdText.Len() == sizeof(FIoChunkId) * 2
+			&& Algo::AllOf(ChunkIdText, [](TCHAR Char) { return FChar::IsHexDigit(Char); });
+		FShaderGroupAssignment& Group = Library.Groups.AddDefaulted_GetRef();
+		Group.ChunkId = bIsHex ? FIoChunkId::FromHex(ChunkIdText) : FIoChunkId();
+		if (!Group.ChunkId.IsValid() || Group.ChunkId.GetChunkType() != EIoChunkType::ShaderCode)
+		{
+			OutError = FString::Printf(TEXT("library '%s' Groups[%d] has an invalid ShaderCode ChunkId '%s'"), *Library.Name, GroupIndex, *ChunkIdText);
+			return false;
+		}
+		bool bAlreadySeen = false;
+		SeenChunkIds.Add(Group.ChunkId, &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			OutError = FString::Printf(TEXT("library '%s' lists ChunkId '%s' twice"), *Library.Name, *ChunkIdText);
+			return false;
+		}
+		Group.ShaderIndices.Reserve(ShaderValues->Num());
+		for (const TSharedPtr<FJsonValue>& Value : *ShaderValues)
+		{
+			double Number = -1.0;
+			if (!Value.IsValid() || Value->Type != EJson::Number || !Value->TryGetNumber(Number)
+				|| Number != FMath::FloorToDouble(Number) || Number < 0.0 || Number >= static_cast<double>(Library.Shaders.Num()))
+			{
+				OutError = FString::Printf(TEXT("library '%s' Groups[%d] has a shader index outside its %d shaders"), *Library.Name, GroupIndex, Library.Shaders.Num());
+				return false;
+			}
+			Group.ShaderIndices.Add(static_cast<int32>(Number));
+		}
+	}
+	return true;
+}
+
+bool ParseLibraryAssignment(const FString& JsonText, FString& OutFormatAndPlatform, TArray<FLibraryAssignment>& OutLibraries, FString& OutError, int32* OutVersion)
 {
 	TSharedPtr<FJsonObject> Root;
 	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonText);
@@ -84,11 +144,16 @@ bool ParseLibraryAssignment(const FString& JsonText, FString& OutFormatAndPlatfo
 	// Typed and exact: TryGetNumberField alone would round 1.4 and accept the string "1"
 	double Version = 0.0;
 	if (!Root->HasTypedField<EJson::Number>(TEXT("Version")) || !Root->TryGetNumberField(TEXT("Version"), Version)
-		|| Version != static_cast<double>(LibraryAssignmentVersion))
+		|| Version != FMath::FloorToDouble(Version) || Version < MinLibraryAssignmentVersion || Version > LibraryAssignmentVersion)
 	{
-		OutError = FString::Printf(TEXT("unsupported Version %g (expected %d)"), Version, LibraryAssignmentVersion);
+		OutError = FString::Printf(TEXT("unsupported Version %g (expected %d to %d)"), Version, MinLibraryAssignmentVersion, LibraryAssignmentVersion);
 		return false;
 	}
+	if (OutVersion)
+	{
+		*OutVersion = static_cast<int32>(Version);
+	}
+	const bool bHasGroups = Version >= LibraryAssignmentGroupsVersion;
 	if (!Root->TryGetStringField(TEXT("FormatAndPlatform"), OutFormatAndPlatform) || OutFormatAndPlatform.IsEmpty())
 	{
 		OutError = TEXT("missing FormatAndPlatform");
@@ -147,11 +212,16 @@ bool ParseLibraryAssignment(const FString& JsonText, FString& OutFormatAndPlatfo
 			return false;
 		}
 		Library.NumShaderMaps = ShaderMaps.Num();
+
+		if (bHasGroups && !ParseGroups(Fields, Library, OutError))
+		{
+			return false;
+		}
 	}
 	return true;
 }
 
-bool LoadLibraryAssignment(const FString& Path, FString& OutFormatAndPlatform, TArray<FLibraryAssignment>& OutLibraries, FString& OutError)
+bool LoadLibraryAssignment(const FString& Path, FString& OutFormatAndPlatform, TArray<FLibraryAssignment>& OutLibraries, FString& OutError, int32* OutVersion)
 {
 	FString Text;
 	if (!FFileHelper::LoadFileToString(Text, *Path))
@@ -159,7 +229,7 @@ bool LoadLibraryAssignment(const FString& Path, FString& OutFormatAndPlatform, T
 		OutError = FString::Printf(TEXT("cannot read library assignment '%s'"), *Path);
 		return false;
 	}
-	if (!ParseLibraryAssignment(Text, OutFormatAndPlatform, OutLibraries, OutError))
+	if (!ParseLibraryAssignment(Text, OutFormatAndPlatform, OutLibraries, OutError, OutVersion))
 	{
 		OutError = FString::Printf(TEXT("'%s': %s"), *Path, *OutError);
 		return false;

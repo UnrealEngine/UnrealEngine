@@ -146,7 +146,7 @@ static void AddWholeFilePayloads(TConstArrayView<FPSDBPublishJob> Jobs, FPublish
 {
 	for (const FPSDBPublishJob& Job : Jobs)
 	{
-		if (!InOutSet.Groups.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI)))
+		if (!InOutSet.Groups.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI)) || Job.bOnDemand)
 		{
 			continue;
 		}
@@ -160,7 +160,28 @@ static void AddWholeFilePayloads(TConstArrayView<FPSDBPublishJob> Jobs, FPublish
 	}
 }
 
-/** Root/PSDBData/<PublishFolderId>/: the folder of a BPT package, in scratch and once published. */
+/** On-demand libraries: the container the compile wrote is published as it is; staging moves its folder. */
+static void AddOnDemandPayloads(TConstArrayView<FPSDBPublishJob> Jobs, FPublishSet& InOutSet)
+{
+	for (const FPSDBPublishJob& Job : Jobs)
+	{
+		// A job without entries has no container: the group publishes nothing for it
+		if (!InOutSet.Groups.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI)) || !Job.bOnDemand || Job.OnDemandTocPath.IsEmpty())
+		{
+			continue;
+		}
+		ASDCore::FASDPSDBManifestEntry& Entry = InOutSet.Entries.Add_GetRef(MakeGroupEntry(Job));
+		Entry.Kind         = ASDCore::EASDPSDBArtifactKind::OnDemand;
+		Entry.Path         = FPaths::ConvertRelativePathToFull(Job.OnDemandTocPath);
+		Entry.ArtifactSize = Job.ArtifactSize;
+		Entry.ArtifactId   = Job.ArtifactId;
+		// The PSDB the same entries serialize to; nothing fetches it
+		Entry.PSDBSize     = Job.PSDBSize;
+		Entry.PSDBId       = Job.PSDBId;
+	}
+}
+
+/** Root/PSDBData/<PublishFolderId>/: the folder of a BPT package or an on-demand container, in scratch and once published. */
 static FString MakePackageFolder(const FString& Root, const FIoHash& CompileInputsId, const FIoHash& ManifestId, const FString& ManifestName)
 {
 	return Root / FPaths::GetPath(MakePublishedPSDBPath(CompileInputsId, ManifestId, ManifestName));
@@ -182,7 +203,7 @@ static bool PackagePayloadsForBpt(
 	for (const FPSDBPublishJob& Job : Jobs)
 	{
 		const FString GroupKey = MakePSDBGroupKey(Job.AdapterFamily, Job.ABI);
-		if (!InOutSet.Groups.Contains(GroupKey) || FailedGroups.Contains(GroupKey))
+		if (!InOutSet.Groups.Contains(GroupKey) || FailedGroups.Contains(GroupKey) || Job.bOnDemand)
 		{
 			continue;
 		}
@@ -237,7 +258,9 @@ static void DeletePackagedInputs(TConstArrayView<FPSDBPublishJob> Jobs, const TS
 {
 	for (const FPSDBPublishJob& Job : Jobs)
 	{
-		if (Groups.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI)) && !IFileManager::Get().Delete(*Job.OutputPath, /*RequireExists=*/true))
+		// An on-demand job wrote no PSDB file
+		if (Groups.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI)) && !Job.bOnDemand
+			&& !IFileManager::Get().Delete(*Job.OutputPath, /*RequireExists=*/true))
 		{
 			UE_LOGF(LogASDTool, Warning, "Failed to remove packaged PSDB input: %ls", *Job.OutputPath);
 		}
@@ -260,12 +283,15 @@ static void DeletePackagedInputs(TConstArrayView<FPSDBPublishJob> Jobs, const TS
 // An existing whole file with the expected hash is reused, so a rerun after a failed publish
 // recovers; the compile output is then deleted, since PSDBData already holds the same bytes. An existing package directory stays an error: chunk GUIDs are random, so a rerun never
 // produces the same package, and only a stale or foreign directory can be there.
+// On-demand containers move as directories too (the TOC and its chunks folder); their ArtifactId is the
+// TOC hash. The TOC records its write time, so a rerun gets a new folder, and an existing one is an error as
+// for a package.
 //--------------------------------------------------------------------------------------------------
 
 struct FStagedMove
 {
 	int32   EntryIndex = INDEX_NONE;
-	FString Source;               // File (whole files) or package directory (Bpt)
+	FString Source;               // File (whole files) or directory (Bpt package, on-demand container)
 	FString Destination;
 	FIoHash ExpectedId;           // ArtifactId; an existing whole file must match it to be reused
 	int64   ExpectedSize = 0;
@@ -284,7 +310,7 @@ static TArray<FStagedMove> PlanMoves(const FString& PublishRoot, const FPublishS
 		Move.EntryIndex = EntryIndex;
 		Move.ExpectedId = Entry.ArtifactId;
 		Move.ExpectedSize = Entry.ArtifactSize;
-		Move.bDirectory = Entry.Kind == ASDCore::EASDPSDBArtifactKind::Bpt;
+		Move.bDirectory = Entry.Kind != ASDCore::EASDPSDBArtifactKind::Psdb;
 		Move.Source = Move.bDirectory ? FPaths::GetPath(Entry.Path) : Entry.Path;
 		Move.Destination = Move.bDirectory
 			? MakePackageFolder(PublishRoot, Entry.CompileInputsId, Entry.ArtifactId, Filename)
@@ -325,7 +351,7 @@ static bool PreflightMoves(TArrayView<FStagedMove> Moves)
 			Move.bReuseDestination = true;
 			continue;
 		}
-		// A package directory, or a directory where a file belongs, is never reused; see above.
+		// A package or container directory, or a directory where a file belongs, is never reused; see above.
 		if (FPaths::DirectoryExists(Move.Destination) || (Move.bDirectory && FPaths::FileExists(Move.Destination)))
 		{
 			UE_LOGF(LogASDTool, Error, "Staged PSDB already exists (output directory not clean): %ls", *Move.Destination);
@@ -420,8 +446,8 @@ static bool WriteDeltaManifest(const FPSDBPublishConfig& Config, const FIoHash& 
 	}
 	if (Manifest.Files.IsEmpty())
 	{
-		UE_LOGF(LogASDTool, Error, "No PSDBs available to publish; not writing manifest: %ls", *Config.ManifestPath);
-		return false;
+		// Only install-on-demand jobs without entries publish no file, and the library still needs its manifest
+		UE_LOGF(LogASDTool, Display, "Every published group is empty; writing a manifest without files: %ls", *Config.ManifestPath);
 	}
 	FString Error;
 	if (!ASDCore::WriteASDPSDBManifest(Config.ManifestPath, Manifest, Error))
@@ -505,6 +531,7 @@ FPSDBPublishResult PublishCompletedJobs(TConstArrayView<FPSDBPublishJob> Jobs, c
 	{
 		AddWholeFilePayloads(Jobs, Set);
 	}
+	AddOnDemandPayloads(Jobs, Set);
 
 	// Resolved after the last withhold, so only published groups count.
 	FIoHash SODBId;

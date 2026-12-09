@@ -56,6 +56,7 @@ enum class EIoChunkType : uint8
 	DerivedData = 11,
 	EditorDerivedData = 12,
 	PackageResource = 13,
+	PrecompiledShaderCache = 14,
 	MAX
 };
 

@@ -56,8 +56,11 @@ namespace EpicGames.IoStore
 		/// <summary>A package resource.</summary>
 		PackageResource			= 13,
 
+		/// <summary>Precompiled shader cache data.</summary>
+		PrecompiledShaderCache	= 14,
+
 		/// <summary>The highest valid chunk type value for use when iterating</summary>
-		MAX						= PackageResource
+		MAX						= PrecompiledShaderCache
 	};
 
 	/// <summary>

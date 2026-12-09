@@ -146,6 +146,17 @@ class FIoStoreShaderLibraryProcessor
 	// Final content of one converted shader library, written out by WriteShaderLibraryAssignment()
 	struct FShaderLibraryAssignment
 	{
+		struct FShaderGroup
+		{
+			FIoChunkId ChunkId;
+			TArray<int32> ShaderIndices; // Into ShaderHashes
+
+			bool operator==(const FShaderGroup& Other) const
+			{
+				return ChunkId == Other.ChunkId && ShaderIndices == Other.ShaderIndices;
+			}
+		};
+
 		FString LibraryName;
 		FString FormatAndPlatformName;
 		FName CodeContainerName; // Container holding the shader code; an IAD library's TOC later moves to an installed container
@@ -156,6 +167,7 @@ class FIoStoreShaderLibraryProcessor
 		bool bIsGlobal = false;
 		TArray<FShaderHash> ShaderMapHashes;
 		TArray<FShaderHash> ShaderHashes;
+		TArray<FShaderGroup> ShaderGroups;
 	};
 
 	// Input arguments

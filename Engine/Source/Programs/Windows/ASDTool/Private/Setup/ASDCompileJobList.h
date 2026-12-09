@@ -11,7 +11,7 @@ namespace ASDCore
 
 // Setup-to-compile contract; only the current schema is accepted.
 // Compile verifies SODB/DLL hashes and profile version. Upload checks CompileInputsId against the plan.
-inline constexpr int32 ASDCompileJobListVersion = 6;
+inline constexpr int32 ASDCompileJobListVersion = 7;
 
 /** How a run publishes its payloads; one value per job list. Maps onto the manifest's per-entry
  *  ASDCore::EASDPSDBArtifactKind. */
@@ -53,6 +53,9 @@ struct FASDCompileJobLibrary
 	// Publish directory relative to the output root and the CDN base path (ShaderIndex::GetLibraryPublishDir): empty
 	// for the default group, otherwise the name. Stored so UAT uploads without knowing the default group.
 	FString Dir;
+	// Install-on-demand library: the OnDemandInputsId of the assignment setup planned with, which compilepsdbs must
+	// export with. Zero otherwise.
+	FIoHash OnDemandInputsId;
 };
 
 /** Top-level job list. */

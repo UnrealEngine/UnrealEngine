@@ -45,6 +45,9 @@ struct FBuildCompileJobListParams
 	// False: a baseline published with a single delivery overrides Delivery, so incremental runs
 	// keep the publishing build's delivery without being told it.
 	bool    bDeliveryGiven = false;
+	// bPerLibrary: OnDemandExport::ComputeOnDemandInputsId of each install-on-demand library, by library (SODB) name.
+	// Goes into the library's CompileInputsId, so the baseline is current only for the same groups and export.
+	TMap<FString, FIoHash> OnDemandInputsIds;
 };
 
 /** Discover and filter jobs, stamp compile identities, and plan publication.
