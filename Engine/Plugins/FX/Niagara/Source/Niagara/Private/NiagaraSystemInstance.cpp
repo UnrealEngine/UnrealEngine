@@ -947,6 +947,12 @@ void FNiagaraSystemInstance::Reset(EResetMode Mode)
 			ResetParameters();
 			BindParameters();
 		}
+		else if (Mode == EResetMode::ResetSystem)
+		{
+			// The previous frame's parameters hold the transform from before the reset, which interpolated spawning would read
+			ParametersValid = false;
+			ParametersWrittenSinceInvalidate = false;
+		}
 
 		SetActualExecutionState(ENiagaraExecutionState::Active);
 
@@ -1218,6 +1224,7 @@ void FNiagaraSystemInstance::ResetParameters()
 
 	CurrentFrameIndex = 1;
 	ParametersValid = false;
+	ParametersWrittenSinceInvalidate = false;
 
 	GlobalParameters[0] = FNiagaraGlobalParameters();
 	GlobalParameters[1] = FNiagaraGlobalParameters();

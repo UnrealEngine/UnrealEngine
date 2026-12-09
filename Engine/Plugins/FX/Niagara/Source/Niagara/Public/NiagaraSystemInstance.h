@@ -186,12 +186,10 @@ public:
 	inline void FlipParameterBuffers()
 	{
 		CurrentFrameIndex = ~CurrentFrameIndex;
-		
-		// when we've hit both buffers, we'll mark the parameters as being valid
-		if (CurrentFrameIndex == 1)
-		{
-			ParametersValid = true;
-		}
+
+		// Previous frame values are valid once a tick has written the other buffer since they were invalidated
+		ParametersValid = ParametersWrittenSinceInvalidate;
+		ParametersWrittenSinceInvalidate = true;
 	}
 
 	inline const FNiagaraGlobalParameters& GetGlobalParameters(bool PreviousFrame = false) const { return GlobalParameters[GetParameterIndex(PreviousFrame)]; }
@@ -741,6 +739,7 @@ private:
 	/** Used for double buffered global/system/emitter parameters */
 	uint8 CurrentFrameIndex : 1 = 1;
 	uint8 ParametersValid : 1 = 0;
+	uint8 ParametersWrittenSinceInvalidate : 1 = 0;
 
 	/** Indicates whether this instance must update itself rather than being batched up as most instances are. */
 	uint8 bSolo : 1 = 0;
