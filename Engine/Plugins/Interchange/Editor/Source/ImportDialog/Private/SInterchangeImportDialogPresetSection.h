@@ -3,41 +3,15 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
-#include "Containers/Set.h"
 #include "InterchangeManager.h"
 #include "SInterchangeImportDialogSectionBase.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FMenuBuilder;
-class SEditableTextBox;
 class UInterchangeTranslatorBase;
 
 namespace UE::Interchange::ImportDialog
 {
-	class SPresetSaveAsWidget : public SCompoundWidget
-	{
-	public:
-		SLATE_BEGIN_ARGS(SPresetSaveAsWidget) {}
-		SLATE_END_ARGS()
-
-		FString AssetName;
-		FString DisplayName;
-
-		/** @param InUsedDisplayNames Display names of the existing presets, which the new one may not reuse. */
-		void Construct(const FArguments& InArgs, const FString& InContentPath, const FString& InOriginalDisplayName, TSet<FString> InUsedDisplayNames);
-
-	private:
-		bool ValidateAssetName(const FText& NewAssetName, FText& OutErrorMessage);
-		bool ValidateDisplayName(const FText& NewDisplayName, FText& OutErrorMessage);
-
-		FString ContentPath;
-		FString OriginalDisplayName;
-		TSet<FString> UsedDisplayNames;
-
-		TSharedPtr<SEditableTextBox> AssetNameWidget;
-		TSharedPtr<SEditableTextBox> DisplayNameWidget;
-	};
-
 	class SInterchangeImportDialogPresetSection : public SImportDialogSectionBase
 	{
 	public:

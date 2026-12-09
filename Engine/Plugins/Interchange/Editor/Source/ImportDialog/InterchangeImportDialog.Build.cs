@@ -21,7 +21,10 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"AssetTools",
+					"ContentBrowser",
+					"ContentBrowserData",
 					"EditorFramework",
+					"InputCore",
 					"InterchangeEditor",
 					"InterchangeEditorPipelines",
 					"InterchangeFactoryNodes",

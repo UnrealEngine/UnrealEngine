@@ -13,10 +13,9 @@
 #include "InterchangePipelineBase.h"
 #include "InterchangePipelineUtilities.h"
 #include "SInterchangeImportDialogWithPreset.h"
+#include "SInterchangeImportPresetSaveAsDialog.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
-#include "Dialog/SCustomDialog.h"
-#include "Dialogs/DlgPickPath.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/StaticMesh.h"
@@ -27,7 +26,6 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -769,169 +767,6 @@ namespace UE::Interchange::ImportDialog
 		return FReply::Handled();
 	}
 
-	void SPresetSaveAsWidget::Construct(const FArguments& InArgs, const FString& InContentPath, const FString& InOriginalDisplayName, TSet<FString> InUsedDisplayNames)
-	{
-		ContentPath = InContentPath;
-		OriginalDisplayName = InOriginalDisplayName;
-		UsedDisplayNames = MoveTemp(InUsedDisplayNames);
-		DisplayName = OriginalDisplayName + TEXT("_New");
-		AssetName = TEXT("NewPresetAsset");
-
-		ChildSlot
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.FillHeight(1.f)
-			.HAlign(HAlign_Left)
-			.Padding(0.f, 0.f, 0.f, 0.f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew(STextBlock).Text(NSLOCTEXT("ImportDialogPresetSection", "AssetNameLabel", "Preset Asset Name: "))
-				]
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.HAlign(HAlign_Fill)
-				[
-					SAssignNew(AssetNameWidget, SEditableTextBox)
-					.MinDesiredWidth(64.0f)
-					.MaximumLength(64)
-					.Text(FText::FromString(AssetName))
-					.OnTextChanged_Lambda([this](const FText& /*NewText*/)
-						{
-							AssetName.Reset();
-						})
-					.OnVerifyTextChanged(this, &SPresetSaveAsWidget::ValidateAssetName)
-				]
-			]
-			+ SVerticalBox::Slot()
-			.FillHeight(1.f)
-			.HAlign(HAlign_Left)
-			.Padding(0.f, 0.f, 0.f, 0.f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew(STextBlock).Text(NSLOCTEXT("ImportDialogPresetSection", "PresetDisplayNameLabel", "Preset Display Name: "))
-				]
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.HAlign(HAlign_Fill)
-				[
-					SAssignNew(DisplayNameWidget, SEditableTextBox)
-					.MinDesiredWidth(64.0f)
-					.MaximumLength(64)
-					.Text(FText::FromString(DisplayName))
-					.HintText(NSLOCTEXT("ImportDialogPresetSection", "DisplayNameHint", "Put a name not already used"))
-					.OnTextChanged_Lambda([this](const FText& /*NewText*/)
-						{
-							DisplayName.Reset();
-						})
-					.OnVerifyTextChanged(this, &SPresetSaveAsWidget::ValidateDisplayName)
-				]
-			]
-		];
-
-		FText ErrorMessage;
-		ValidateAssetName(FText::FromString(AssetName), ErrorMessage);
-		AssetNameWidget->SetError(ErrorMessage);
-
-		ErrorMessage = FText::GetEmpty();
-		ValidateDisplayName(FText::FromString(DisplayName), ErrorMessage);
-		DisplayNameWidget->SetError(ErrorMessage);
-	}
-
-	bool SPresetSaveAsWidget::ValidateAssetName(const FText& NewAssetNameText, FText& OutErrorMessage)
-	{
-		static FString InvalidCharacters = INVALID_OBJECTNAME_CHARACTERS;
-		FString CurrentInvalidCharacter;
-		FString FoundInvalidCharacters;
-		FString NewAssetName = NewAssetNameText.ToString().TrimStartAndEnd();
-
-		// Check whether the new name is valid.
-		for (int32 StringIndex = 0; StringIndex < InvalidCharacters.Len(); ++StringIndex)
-		{
-			CurrentInvalidCharacter = InvalidCharacters.Mid(StringIndex, 1);
-
-			if (NewAssetName.Contains(CurrentInvalidCharacter))
-			{
-				FoundInvalidCharacters += CurrentInvalidCharacter;
-			}
-		}
-
-		if (!FoundInvalidCharacters.IsEmpty())
-		{
-			static const FText ErrorFormat = NSLOCTEXT("ImportDialogPresetSection", "NameContainsInvalidCharacters", "The object name may not contain the following characters:  {0}");
-			OutErrorMessage = FText::Format(ErrorFormat, FText::FromString(FoundInvalidCharacters));
-			AssetName.Reset();
-			return false;
-		}
-
-		// Check whether an asset already exists, whatever its class is
-		// 'Save As' always creates the preset, so a name already taken would have it built over an existing asset.
-		FSoftObjectPath AssetPath = FSoftObjectPath(FTopLevelAssetPath(*FPaths::Combine(ContentPath, NewAssetName), *NewAssetName));
-
-		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-		FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(AssetPath);
-
-		if (AssetData.IsValid())
-		{
-			static const FText ErrorFormat = NSLOCTEXT("ImportDialogPresetSection", "AssetAlreadyExist", "An asset {0} already exists");
-			OutErrorMessage = FText::Format(ErrorFormat, FText::FromString(AssetPath.ToString()));
-			AssetName.Reset();
-			return false;
-		}
-
-		AssetName = MoveTemp(NewAssetName);
-		return true;
-	}
-
-	bool SPresetSaveAsWidget::ValidateDisplayName(const FText& NewDisplayNameText, FText& OutErrorMessage)
-	{
-		// #import_ui : We may want to restrict what a DisplayName should be
-		FString NewDisplayName = NewDisplayNameText.ToString().TrimStartAndEnd();
-
-		if (NewDisplayName.IsEmpty())
-		{
-			OutErrorMessage = NSLOCTEXT("ImportDialogPresetSection", "DisplayNameEmpty", "The display name cannot be empty");
-			DisplayName.Reset();
-			return false;
-		}
-
-		static const FString InvalidCharacters = FString(INVALID_OBJECTNAME_CHARACTERS).Replace(TEXT(" "), TEXT(""));
-		FString FoundInvalidCharacters;
-		for (const TCHAR InvalidCharacter : InvalidCharacters)
-		{
-			int32 FoundIndex = INDEX_NONE;
-			if (NewDisplayName.FindChar(InvalidCharacter, FoundIndex))
-			{
-				FoundInvalidCharacters.AppendChar(InvalidCharacter);
-			}
-		}
-
-		if (!FoundInvalidCharacters.IsEmpty())
-		{
-			static const FText ErrorFormat = NSLOCTEXT("ImportDialogPresetSection", "DisplayNameContainsInvalidCharacters", "The display name may not contain the following characters:  {0}");
-			OutErrorMessage = FText::Format(ErrorFormat, FText::FromString(FoundInvalidCharacters));
-			DisplayName.Reset();
-			return false;
-		}
-
-		if (UsedDisplayNames.Contains(NewDisplayName))
-		{
-			static const FText ErrorFormat = NSLOCTEXT("ImportDialogPresetSection", "DisplayNameAlreadyUsed", "A preset named {0} already exists");
-			OutErrorMessage = FText::Format(ErrorFormat, FText::FromString(NewDisplayName));
-			DisplayName.Reset();
-			return false;
-		}
-
-		DisplayName = MoveTemp(NewDisplayName);
-		return true;
-	}
-
 	FReply SInterchangeImportDialogPresetSection::OnSavePresetAs()
 	{
 		using namespace UE::Interchange::PresetAsset;
@@ -946,22 +781,6 @@ namespace UE::Interchange::ImportDialog
 		{
 			if (UInterchangeEditorUtilitiesBase* EditorUtilities = UInterchangeManager::GetInterchangeManager().GetEditorUtilities())
 			{
-				// Ask the user for the root path where they want to save the preset
-				FString ContentPath("/Game");
-				{
-					TSharedRef<SDlgPickPath> PickContentPathDlg =
-						SNew(SDlgPickPath)
-						.Title(NSLOCTEXT("ImportDialogPresetSection", "ChooseImportRootContentPath", "Choose Location for saving the preset asset"))
-						.DefaultPath(FText::FromString(ContentPath));
-
-					if (PickContentPathDlg->ShowModal() == EAppReturnType::Cancel)
-					{
-						return FReply::Handled();
-					}
-
-					ContentPath = PickContentPathDlg->GetPath().ToString();
-				}
-
 				// Presets are picked by display name when the dialog opens, see InitializeFromTranslator
 				TSet<FString> UsedDisplayNames;
 				for (const TArray<FAssetData>* AssetDataArray : { &DefaultPresets, &EditablePresets })
@@ -976,56 +795,19 @@ namespace UE::Interchange::ImportDialog
 					}
 				}
 
-				TSharedPtr<SPresetSaveAsWidget> SaveAsWidget = SNew(SPresetSaveAsWidget, ContentPath, PresetAsset->DisplayName.ToString(), MoveTemp(UsedDisplayNames));
-
-				bool bSaveConfirmed = false;
-
-				TSharedRef<SCustomDialog> PresetSaveDialog = SNew(SCustomDialog)
-				.WindowArguments(
-					SWindow::FArguments()
-					.SizingRule(ESizingRule::UserSized)
-				)
-				.Title(FText(NSLOCTEXT("ImportDialogPresetSection", "PresetSaveDialog", "Save New Preset")))
-				.ContentAreaPadding(FMargin{ 10.0f })
-				.Content()
-				[
-					SaveAsWidget.ToSharedRef()
-				]
-				.Buttons({
-					SCustomDialog::FButton(
-					NSLOCTEXT("ImportDialogPresetSection", "PresetSaveDialog_Save", "Save"),
-					FSimpleDelegate::CreateLambda([&bSaveConfirmed]()
-					{
-						bSaveConfirmed = true;
-					}),
-					SCustomDialog::EButtonRole::Confirm)
-					.SetIsEnabled(TAttribute<bool>::CreateLambda([&SaveAsWidget]()
-					{
-						return !SaveAsWidget->AssetName.IsEmpty() && !SaveAsWidget->DisplayName.IsEmpty();
-					})),
-					SCustomDialog::FButton(
-					NSLOCTEXT("ImportDialogPresetSection", "PresetSaveDialog_Cancel", "Cancel"),
-					FSimpleDelegate::CreateLambda([&SaveAsWidget]()
-					{
-						SaveAsWidget->AssetName = FString();
-					}),
-					SCustomDialog::EButtonRole::Cancel)
-				});
-
-				PresetSaveDialog->ShowModal();
-
-				if (bSaveConfirmed && !SaveAsWidget->AssetName.IsEmpty() && !SaveAsWidget->DisplayName.IsEmpty())
+				const TOptional<FPresetSaveAsResult> SaveAsResult = SInterchangeImportPresetSaveAsDialog::ShowModal(AsShared(), PresetAsset->DisplayName.ToString(), MoveTemp(UsedDisplayNames));
+				if (SaveAsResult.IsSet())
 				{
 					if (!OwnerWidget->ApplyPipelinesToPresetAsset())
 					{
 						return FReply::Handled();
 					}
 
-					if (UPackage* Package = CreatePackage(*FPaths::Combine(ContentPath, SaveAsWidget->AssetName)))
+					if (UPackage* Package = CreatePackage(*SaveAsResult->PackageName))
 					{
 						Package->FullyLoad();
 
-						UInterchangeImportPresetAsset* NewPresetAsset = NewObject<UInterchangeImportPresetAsset>(Package, *(SaveAsWidget->AssetName), RF_Standalone | RF_Public | RF_Transactional);
+						UInterchangeImportPresetAsset* NewPresetAsset = NewObject<UInterchangeImportPresetAsset>(Package, *SaveAsResult->AssetName, RF_Standalone | RF_Public | RF_Transactional);
 
 						// Standalone keeps it alive, and it would stay at that path for the next Save As to run into
 						auto DiscardNewPresetAsset = [NewPresetAsset]()
@@ -1040,7 +822,7 @@ namespace UE::Interchange::ImportDialog
 							return FReply::Handled();
 						}
 
-						NewPresetAsset->DisplayName = *SaveAsWidget->DisplayName;
+						NewPresetAsset->DisplayName = *SaveAsResult->DisplayName;
 
 						if (EditorUtilities->SaveAsset(NewPresetAsset))
 						{

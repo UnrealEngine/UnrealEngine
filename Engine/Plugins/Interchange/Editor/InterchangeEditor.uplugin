@@ -65,6 +65,13 @@
 				"Editor",
 				"Program"
 			]
+		},
+		{
+			"Name": "EditorScriptingUtilities",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
 		}
 	],
 	"IsExperimentalVersion": false
