@@ -67,6 +67,16 @@ namespace UE::AsyncFunctionResult::Private
 	}
 }
 
+void UAsyncFunctionResult::CaptureExecutionContext()
+{
+	ExecutionContext.CaptureInheritedContext();
+}
+
+UE::FInheritedContextScope UAsyncFunctionResult::RestoreExecutionContext()
+{
+	return ExecutionContext.RestoreInheritedContext();
+}
+
 bool UAsyncFunctionResult::SetError(const FString& InError)
 {
 	if (InError.Len() == 0)

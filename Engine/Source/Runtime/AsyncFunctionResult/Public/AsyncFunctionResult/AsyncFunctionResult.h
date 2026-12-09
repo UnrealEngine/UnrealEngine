@@ -4,6 +4,7 @@
 
 #include <atomic>
 
+#include "Async/InheritedContext.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Dom/JsonObject.h"
@@ -49,6 +50,15 @@ class UAsyncFunctionResult : public UObject
 	GENERATED_BODY()
 
 public:
+	/** Capture the current native context before scheduling this operation's work.
+	 * Call before RestoreExecutionContext(), with no concurrent restoration or recapture. */
+	UE_API void CaptureExecutionContext();
+
+	/** Restore the explicitly captured native context for one execution step.
+	 * Keep the returned scope alive around deferred work, including worker or ticker callbacks.
+	 * It restores the previous context on exit; it does not open an undo transaction or wait for work. */
+	[[nodiscard]] UE_API UE::FInheritedContextScope RestoreExecutionContext();
+
 	/// Whether the associated call is complete and the result via Value (if the subclass adds
 	/// one) or Error is available to read.
 	///
@@ -218,6 +228,8 @@ private:
 	void BroadcastOnCompleted();
 
 private:
+	UE::FInheritedContextBase ExecutionContext;
+
 	// Lifecycle of this result's one completion. Claimed by the first completer from any thread;
 	// promoted to Published by the game thread once the final state has been written. The two
 	// states are distinct because a claimed result has neither Error nor Value set yet, so

@@ -3,6 +3,7 @@
 #include "Tests/AsyncFunctionResultTest.h"
 
 #include "Async/Async.h"
+#include "Async/InheritedContext.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Tasks/Task.h"
 #include "Dom/JsonObject.h"
@@ -547,6 +548,65 @@ namespace
 		Context.CancellationToken = MoveTemp(Token);
 		return Context;
 	}
+}
+
+BEGIN_DEFINE_SPEC(
+	FAsyncFunctionResultTestExecutionContext,
+	"System.AsyncFunctionResult.AsyncFunctionResult.ExecutionContext",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+END_DEFINE_SPEC(FAsyncFunctionResultTestExecutionContext)
+
+AUTORTFM_DISABLE
+void FAsyncFunctionResultTestExecutionContext::Define()
+{
+	It(TEXT("captures at explicit operation start and restores the callback's previous context"), [this]
+	{
+		const auto CurrentValue = []() -> int32&
+		{
+			static thread_local int32 Value = 0;
+			return Value;
+		};
+
+		TStrongObjectPtr<UAsyncFunctionResult> Result;
+		TWeakPtr<UE::FInheritedContextExtension::FInterface> ConstructionContext;
+		{
+			UE::FInheritedContextExtension Extension = UE::MakeInheritedContextExtension(CurrentValue);
+			ConstructionContext = Extension.Impl;
+			UE::FInheritedContextExtensionScope Scope(Extension);
+			CurrentValue() = 1;
+			Result.Reset(NewObject<UAsyncFunctionResult>());
+		}
+
+		TestFalse(TEXT("allocation does not retain the construction context"), ConstructionContext.IsValid());
+		{
+			UE::FInheritedContextExtension Extension = UE::MakeInheritedContextExtension(CurrentValue);
+			UE::FInheritedContextExtensionScope Scope(Extension);
+			CurrentValue() = 2;
+			Result->CaptureExecutionContext();
+		}
+
+		CurrentValue() = 3;
+		{
+			UE::FInheritedContextScope Scope = Result->RestoreExecutionContext();
+			TestEqual(TEXT("callback uses the operation's captured context"), CurrentValue(), 2);
+		}
+
+		TestEqual(TEXT("callback restores the previous context on exit"), CurrentValue(), 3);
+		{
+			UE::FInheritedContextExtension Extension = UE::MakeInheritedContextExtension(CurrentValue);
+			UE::FInheritedContextExtensionScope Scope(Extension);
+			CurrentValue() = 4;
+			Result->CaptureExecutionContext();
+		}
+
+		CurrentValue() = 5;
+		{
+			UE::FInheritedContextScope Scope = Result->RestoreExecutionContext();
+			TestEqual(TEXT("recapture replaces the previous operation context"), CurrentValue(), 4);
+		}
+
+		TestEqual(TEXT("recaptured scope restores the previous context on exit"), CurrentValue(), 5);
+	});
 }
 
 BEGIN_DEFINE_SPEC(
