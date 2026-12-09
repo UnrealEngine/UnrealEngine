@@ -85,6 +85,10 @@
 #include "DrawDebugHelpers.h"
 #endif // !UE_BUILD_SHIPPING
 
+#if WITH_EDITOR
+#include "Editor/IEditorMaterialGraphProvider.h"
+#endif // WITH_EDITOR
+
 #define LOCTEXT_NAMESPACE "Landscape"
 
 DEFINE_LOG_CATEGORY(LogGrass);
@@ -1526,7 +1530,7 @@ void UMaterialExpressionLandscapeGrassOutput::PostEditChangeProperty(FPropertyCh
 
 			if (GraphNode)
 			{
-				GraphNode->ReconstructNode();
+				GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
 			}
 		}
 	}

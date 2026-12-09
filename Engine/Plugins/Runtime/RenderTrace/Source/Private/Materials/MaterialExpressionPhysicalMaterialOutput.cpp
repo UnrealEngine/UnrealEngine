@@ -10,6 +10,10 @@
 #include "Materials/Translation/MaterialEmitter.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
+#if WITH_EDITOR
+#include "Editor/IEditorMaterialGraphProvider.h"
+#endif // WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionPhysicalMaterialOutput)
 
 #define LOCTEXT_NAMESPACE "RenderTrace"
@@ -171,7 +175,7 @@ void UMaterialExpressionPhysicalMaterialOutput::PostEditChangeProperty(FProperty
 
 			if (GraphNode)
 			{
-				GraphNode->ReconstructNode();
+				GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
 			}
 		}
 	}

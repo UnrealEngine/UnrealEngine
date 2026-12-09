@@ -12,6 +12,10 @@
 #endif
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
+#if WITH_EDITOR
+#include "Editor/IEditorMaterialGraphProvider.h"
+#endif // WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapePhysicalMaterialOutput)
 
 #define LOCTEXT_NAMESPACE "Landscape"
@@ -126,7 +130,7 @@ void UMaterialExpressionLandscapePhysicalMaterialOutput::PostEditChangeProperty(
 		{
 			if (GraphNode)
 			{
-				GraphNode->ReconstructNode();
+				GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
 			}
 		}
 	}
