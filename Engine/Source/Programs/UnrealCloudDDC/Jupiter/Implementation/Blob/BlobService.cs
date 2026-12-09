@@ -1027,9 +1027,20 @@ public class BlobService : IBlobService
 		return request;
 	}
 
-	public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, bool ignoreRemoteBlobs = false, CancellationToken cancellationToken = default)
+	public Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, bool ignoreRemoteBlobs = false, CancellationToken cancellationToken = default)
 	{
-		bool exists = await ExistsInStoresAsync(ns, blob, storageLayers, cancellationToken);
+		return ExistsInternalAsync(ns, blob, storageLayers, ignoreRemoteBlobs, bypassBackendIndex: false, cancellationToken);
+	}
+
+	// Keep this service's index authority without allowing storage backends to substitute their own index.
+	internal Task<bool> ExistsWithBackendIndexBypassAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken)
+	{
+		return ExistsInternalAsync(ns, blob, storageLayers: null, ignoreRemoteBlobs: false, bypassBackendIndex: true, cancellationToken);
+	}
+
+	private async Task<bool> ExistsInternalAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers, bool ignoreRemoteBlobs, bool bypassBackendIndex, CancellationToken cancellationToken)
+	{
+		bool exists = await ExistsInStoresAsync(ns, blob, storageLayers, bypassBackendIndex, cancellationToken);
 		if (exists)
 		{
 			return exists;
@@ -1038,7 +1049,7 @@ public class BlobService : IBlobService
 		NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
 		if (policy.FallbackNamespace != null)
 		{
-			return await ExistsInStoresAsync(policy.FallbackNamespace.Value, blob, storageLayers, cancellationToken);
+			return await ExistsInStoresAsync(policy.FallbackNamespace.Value, blob, storageLayers, bypassBackendIndex, cancellationToken);
 		}
 
 		if (ShouldFetchBlobOnDemand(ns) && !ignoreRemoteBlobs)
@@ -1049,7 +1060,7 @@ public class BlobService : IBlobService
 		return false;
 	}
 
-	private async Task<bool> ExistsInStoresAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, CancellationToken cancellationToken = default)
+	private async Task<bool> ExistsInStoresAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers, bool bypassBackendIndex, CancellationToken cancellationToken)
 	{
 		bool useBlobIndex = _namespacePolicyResolver.GetPoliciesForNs(ns).UseBlobIndexForExists;
 		if (useBlobIndex)
@@ -1069,45 +1080,52 @@ public class BlobService : IBlobService
 			scope.SetAttribute("ObjectFound", false.ToString());
 			return false;
 		}
-		else
+		return await ExistsInStorageInternalAsync(ns, blob, storageLayers, bypassBackendIndex, cancellationToken);
+	}
+
+	public Task<bool> ExistsInStorageAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, CancellationToken cancellationToken = default)
+	{
+		return ExistsInStorageInternalAsync(ns, blob, storageLayers, bypassBackendIndex: true, cancellationToken);
+	}
+
+	private async Task<bool> ExistsInStorageInternalAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers, bool bypassBackendIndex, CancellationToken cancellationToken)
+	{
+		foreach (IBlobStore store in _blobStores)
 		{
-			foreach (IBlobStore store in _blobStores)
+			string blobStoreName = store.GetType().Name;
+			// check which storage layers to skip if we have an explicit list of storage layers to use
+			if (storageLayers != null && storageLayers.Count != 0)
 			{
-				string blobStoreName = store.GetType().Name;
-				// check which storage layers to skip if we have an explicit list of storage layers to use
-				if (storageLayers != null && storageLayers.Count != 0)
+				bool found = false;
+				foreach (string storageLayer in storageLayers)
 				{
-					bool found = false;
-					foreach (string storageLayer in storageLayers)
+					if (string.Equals(storageLayer, blobStoreName, StringComparison.OrdinalIgnoreCase))
 					{
-						if (string.Equals(storageLayer, blobStoreName, StringComparison.OrdinalIgnoreCase))
-						{
-							found = true;
-							break;
-						}
-					}
-
-					if (!found)
-					{
-						continue;
+						found = true;
+						break;
 					}
 				}
 
-				using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.ObjectExists")
-					.SetAttribute("operation.name", "HierarchicalStore.ObjectExists")
-					.SetAttribute("resource.name", blob.ToString())
-					.SetAttribute("BlobStore", blobStoreName)
-					;
-				if (await store.ExistsAsync(ns, blob, cancellationToken: cancellationToken))
+				if (!found)
 				{
-					scope.SetAttribute("ObjectFound", true.ToString());
-					return true;
+					continue;
 				}
-				scope.SetAttribute("ObjectFound", false.ToString());
 			}
 
-			return false;
+			using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.ObjectExists")
+				.SetAttribute("operation.name", "HierarchicalStore.ObjectExists")
+				.SetAttribute("resource.name", blob.ToString())
+				.SetAttribute("BlobStore", blobStoreName)
+				;
+			if (await store.ExistsAsync(ns, blob, forceCheck: bypassBackendIndex, cancellationToken: cancellationToken))
+			{
+				scope.SetAttribute("ObjectFound", true.ToString());
+				return true;
+			}
+			scope.SetAttribute("ObjectFound", false.ToString());
 		}
+
+		return false;
 	}
 
 	public async Task<bool> ExistsInRemoteAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken)
@@ -1157,7 +1175,7 @@ public class BlobService : IBlobService
 			.SetAttribute("resource.name", blob.ToString())
 			.SetAttribute("BlobStore", store.GetType().Name)
 			;
-		if (await store.ExistsAsync(ns, blob, cancellationToken: cancellationToken))
+		if (await store.ExistsAsync(ns, blob, forceCheck: true, cancellationToken: cancellationToken))
 		{
 			scope.SetAttribute("ObjectFound", true.ToString());
 			return true;

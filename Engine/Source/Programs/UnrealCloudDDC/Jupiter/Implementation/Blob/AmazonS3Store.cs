@@ -1230,7 +1230,7 @@ namespace Jupiter.Implementation
 					return false;
 				}
 
-				// something else happened, lets just process it as usual
+				throw new RemoteServiceException("Unable to check blob presence in S3.", e);
 			}
 
 			return true;

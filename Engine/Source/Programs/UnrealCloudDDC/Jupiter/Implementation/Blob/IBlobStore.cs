@@ -22,6 +22,7 @@ namespace Jupiter.Implementation
 		Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId identifier, CancellationToken cancellationToken = default);
 
 		Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, LastAccessTrackingFlags flags = LastAccessTrackingFlags.DoTracking, bool supportsRedirectUri = false, CancellationToken cancellationToken = default);
+		/// <summary>When forceCheck is true, confirms storage presence without index shortcuts; an inconclusive check throws.</summary>
 		Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, bool forceCheck = false, CancellationToken cancellationToken = default);
 
 		// Delete a object

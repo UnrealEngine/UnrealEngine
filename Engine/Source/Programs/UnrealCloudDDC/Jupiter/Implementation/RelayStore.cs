@@ -2,6 +2,7 @@
 
 using System;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 
@@ -24,9 +25,9 @@ namespace Jupiter.Implementation
 			_httpClient.BaseAddress = new Uri(_settings.CurrentValue.ConnectionString);
 		}
 
-		protected async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod method, Uri uri)
+		protected async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod method, Uri uri, CancellationToken cancellationToken = default)
 		{
-			string? token = await _serviceCredentials.GetTokenAsync();
+			string? token = await _serviceCredentials.GetTokenAsync(cancellationToken);
 			HttpRequestMessage request = new HttpRequestMessage(method, uri);
 			if (!string.IsNullOrEmpty(token))
 			{

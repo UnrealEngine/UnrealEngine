@@ -158,7 +158,7 @@ namespace Jupiter.Implementation
 
 		public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
 		{
-			using HttpRequestMessage getObjectRequest = await BuildHttpRequestAsync(HttpMethod.Get, new Uri($"api/v1/refs/{ns}/{bucket}/{key}/metadata", UriKind.Relative));
+			using HttpRequestMessage getObjectRequest = await BuildHttpRequestAsync(HttpMethod.Get, new Uri($"api/v1/refs/{ns}/{bucket}/{key}/metadata", UriKind.Relative), cancellationToken);
 			getObjectRequest.Headers.Add("Accept", MediaTypeNames.Application.Json);
 			using HttpResponseMessage response = await HttpClient.SendAsync(getObjectRequest, cancellationToken);
 			if (response.StatusCode == HttpStatusCode.NotFound)
@@ -178,7 +178,7 @@ namespace Jupiter.Implementation
 
 		public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
 		{
-			using HttpRequestMessage putObjectRequest = await BuildHttpRequestAsync(HttpMethod.Put, new Uri($"api/v1/refs/{ns}/{bucket}/{key}", UriKind.Relative));
+			using HttpRequestMessage putObjectRequest = await BuildHttpRequestAsync(HttpMethod.Put, new Uri($"api/v1/refs/{ns}/{bucket}/{key}", UriKind.Relative), cancellationToken);
 			putObjectRequest.Headers.Add("Accept", MediaTypeNames.Application.Json);
 			putObjectRequest.Headers.Add(CommonHeaders.HashHeaderName, blobHash.ToString());
 			putObjectRequest.Content = new ByteArrayContent(blob);
@@ -202,7 +202,7 @@ namespace Jupiter.Implementation
 
 		public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
 		{
-			using HttpRequestMessage putObjectRequest = await BuildHttpRequestAsync(HttpMethod.Post, new Uri($"api/v1/refs/{ns}/{bucket}/{key}/finalize/{blobIdentifier}", UriKind.Relative));
+			using HttpRequestMessage putObjectRequest = await BuildHttpRequestAsync(HttpMethod.Post, new Uri($"api/v1/refs/{ns}/{bucket}/{key}/finalize/{blobIdentifier}", UriKind.Relative), cancellationToken);
 			putObjectRequest.Headers.Add("Accept", MediaTypeNames.Application.Json);
 
 			using HttpResponseMessage response = await HttpClient.SendAsync(putObjectRequest, cancellationToken);

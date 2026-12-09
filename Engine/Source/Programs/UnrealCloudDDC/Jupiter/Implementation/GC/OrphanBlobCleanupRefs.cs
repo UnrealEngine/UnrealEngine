@@ -26,12 +26,13 @@ namespace Jupiter.Implementation
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly Tracer _tracer;
 		private readonly ILogger _logger;
+		private readonly Func<NamespaceId, BlobId, CancellationToken, Task<bool>> _blobExists;
 
 		private readonly Counter<long> _consideredBlobCounter;
 		private readonly Counter<long> _deletedBlobCounter;
 
 		// ReSharper disable once UnusedMember.Global
-		public OrphanBlobCleanupRefs(IOptionsMonitor<GCSettings> gcSettings, IBlobService blobService, IRefService refService, IBlobIndex blobIndex, IBlockStore blockStore, ILeaderElection leaderElection, INamespacePolicyResolver namespacePolicyResolver, Tracer tracer, ILogger<OrphanBlobCleanupRefs> logger, Meter meter)
+		public OrphanBlobCleanupRefs(IOptionsMonitor<GCSettings> gcSettings, IBlobService blobService, IRefService refService, IBlobIndex blobIndex, IBlockStore blockStore, ILeaderElection leaderElection, INamespacePolicyResolver namespacePolicyResolver, Tracer tracer, ILogger<OrphanBlobCleanupRefs> logger, Meter meter, Func<NamespaceId, BlobId, CancellationToken, Task<bool>>? blobExists = null)
 		{
 			_gcSettings = gcSettings;
 			_blobService = blobService;
@@ -42,6 +43,7 @@ namespace Jupiter.Implementation
 			_namespacePolicyResolver = namespacePolicyResolver;
 			_tracer = tracer;
 			_logger = logger;
+			_blobExists = blobExists ?? ((ns, blob, token) => blobService.ExistsAsync(ns, blob, cancellationToken: token));
 			_consideredBlobCounter = meter.CreateCounter<long>("gc.blob.considered");
 			_deletedBlobCounter = meter.CreateCounter<long>("gc.blob.deleted");
 		}
@@ -195,7 +197,7 @@ namespace Jupiter.Implementation
 								removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
 
 								BlobId referringBlob = blobReference.Blob;
-								bool blobFound = await _blobService.ExistsAsync(blobNamespace, referringBlob, cancellationToken: cancellationToken);
+								bool blobFound = await _blobExists(blobNamespace, referringBlob, cancellationToken);
 								if (blobFound)
 								{
 									found = true;

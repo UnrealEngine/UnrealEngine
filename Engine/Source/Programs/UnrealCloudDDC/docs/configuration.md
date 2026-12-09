@@ -562,7 +562,8 @@ Tiered metadata storage on top of Scylla and a data store. Bound from the `Galil
 
 | Key | Default | Purpose |
 |---|---|---|
-| `WriteOnly` | `false` | Write to the data store but never read from it (reads rely on Scylla). |
+| `WriteOnly` | `false` | Write to the data store but read only Scylla, unless `ReadFromDataStore` is enabled. |
+| `ReadFromDataStore` | `false` | Return DataStore point-read results, including misses and errors, while retaining blocking Scylla comparisons and Scylla-to-DataStore repairs; overrides `WriteOnly`. Garbage collection uses Scylla liveness and ordinary ref deletes reach both stores. |
 | `Repair` | `true` | Repair inconsistencies, treating Scylla as authoritative. |
 
 ### Redis / Event

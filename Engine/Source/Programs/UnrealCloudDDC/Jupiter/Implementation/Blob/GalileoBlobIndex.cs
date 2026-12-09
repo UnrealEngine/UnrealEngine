@@ -24,6 +24,8 @@ public class GalileoBlobIndex : IBlobIndex
 	private readonly IBlobIndex _scyllaBlobIndex;
 	private readonly IBlobIndex _datastoreBlobIndex;
 
+	internal IBlobIndex ScyllaStore => _scyllaBlobIndex;
+
 	public GalileoBlobIndex(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoBlobIndex> logger)
 		: this(ActivatorUtilities.CreateInstance<ScyllaBlobIndex>(provider), ActivatorUtilities.CreateInstance<DataStoreBlobIndex>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>(), requestPolicy: provider.GetRequiredService<DataStoreRequestPolicy>())
 	{
@@ -113,57 +115,84 @@ public class GalileoBlobIndex : IBlobIndex
 			return await _datastoreBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, cancellationToken);
 		}
 
-		Task<bool> datastoreExists = Task.FromResult(false);
-		if (!_settings.CurrentValue.WriteOnly)
+		GalileoSettings settings = _settings.CurrentValue;
+		if (settings.WriteOnly && !settings.ReadFromDataStore)
 		{
-			datastoreExists = _datastoreBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, cancellationToken);
+			return await _scyllaBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, cancellationToken);
 		}
 
-		bool exists = await _scyllaBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, cancellationToken);
+		using CancellationTokenSource pending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		Task<(bool Value, bool Succeeded)> comparison = ReadComparisonAsync();
+		bool exists;
+		try
+		{
+			exists = settings.ReadFromDataStore
+				? await _datastoreBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, pending.Token)
+				: await _scyllaBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, pending.Token);
+		}
+		catch
+		{
+			await pending.CancelAsync();
+			await comparison;
+			throw;
+		}
+		(bool comparisonExists, bool compared) = await comparison;
+		if (settings.ReadFromDataStore)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+		}
+		bool scyllaExists = settings.ReadFromDataStore ? comparisonExists : exists;
+		bool datastoreExists = settings.ReadFromDataStore ? exists : comparisonExists;
+		if (compared && scyllaExists != datastoreExists)
+		{
+			_telemetry.RecordMismatch("blob", ns);
+			if (settings.Repair && scyllaExists)
+			{
+				RepairInBackground(ns, blobIdentifier, region);
+			}
+		}
+		return exists;
 
-		if (!_settings.CurrentValue.WriteOnly)
+		async Task<(bool Value, bool Succeeded)> ReadComparisonAsync()
 		{
 			try
 			{
-				bool existedInDataStore = await datastoreExists;
-
-				if (exists != existedInDataStore)
-				{
-					_telemetry.RecordMismatch("blob", ns);
-
-					if (_settings.CurrentValue.Repair && !existedInDataStore)
-					{
-						// Repair writes must outlive the request and must not delay the Scylla response.
-						_ = _runBackgroundTask("galileo.repair.blob", async () =>
-						{
-							try
-							{
-								ulong rawSize = 0; // we are unable to determine rawsize as the Scylla tables do not store it
-								_telemetry.RecordAttempt("blob", ns);
-								await _datastoreBlobIndex.AddBlobToIndexAsync(ns, blobIdentifier, rawSize, region, CancellationToken.None);
-								_telemetry.RecordCompleted("blob", ns, success: true);
-							}
-							catch (Exception e)
-							{
-								_telemetry.RecordCompleted("blob", ns, success: false);
-								_logger.LogError(e, "Unhandled exception from datastore blob index while repairing {Blob} in {Namespace}, this blob will be ignored.", blobIdentifier, ns);
-							}
-						});
-					}
-				}
+				bool value = settings.ReadFromDataStore
+					? await _scyllaBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, pending.Token)
+					: await _datastoreBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, pending.Token);
+				return (value, true);
 			}
-			catch (OperationCanceledException)
+			catch (OperationCanceledException) when (pending.IsCancellationRequested)
 			{
-				// Cancellation is expected and can be ignored for the datastore operation.
+				return (false, false);
+			}
+			catch (Exception exception)
+			{
+				_logger.LogError(exception, "Unable to read {Store} for Galileo comparison, skipping comparison and repair.", settings.ReadFromDataStore ? "Scylla" : "DataStore");
+				return (false, false);
+			}
+		}
+	}
+
+	private void RepairInBackground(NamespaceId ns, BlobId blobIdentifier, string? region)
+	{
+		_ = _runBackgroundTask("galileo.repair.blob", async () =>
+		{
+			try
+			{
+				ulong rawSize = 0; // Scylla does not store raw size.
+				_telemetry.RecordAttempt("blob", ns);
+				await _datastoreBlobIndex.AddBlobToIndexAsync(ns, blobIdentifier, rawSize, region, CancellationToken.None);
+				_telemetry.RecordCompleted("blob", ns, success: true);
 			}
 			catch (Exception e)
 			{
-				_logger.LogError(e, "Unhandled exception from datastore blob index, this will be ignored.");
+				_telemetry.RecordCompleted("blob", ns, success: false);
+				_logger.LogError(e, "Unhandled exception from datastore blob index while repairing {Blob} in {Namespace}, this blob will be ignored.", blobIdentifier, ns);
 			}
-		}
-
-		return exists;
+		});
 	}
+
 	public async Task<List<string>> GetBlobRegionsAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken = default)
 	{
 		if (_requestPolicy?.UseDataStore == true)
@@ -171,24 +200,57 @@ public class GalileoBlobIndex : IBlobIndex
 			return await _datastoreBlobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);
 		}
 
-		Task datastoreRegions = _settings.CurrentValue.WriteOnly ? Task.CompletedTask : _datastoreBlobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);
+		GalileoSettings settings = _settings.CurrentValue;
+		if (settings.WriteOnly && !settings.ReadFromDataStore)
+		{
+			return await _scyllaBlobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);
+		}
 
-		List<string> regions = await _scyllaBlobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);
-
+		using CancellationTokenSource pending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		Task comparison = ReadComparisonAsync();
+		List<string> regions;
 		try
 		{
-			await datastoreRegions;
+			regions = settings.ReadFromDataStore
+				? await _datastoreBlobIndex.GetBlobRegionsAsync(ns, blob, pending.Token)
+				: await _scyllaBlobIndex.GetBlobRegionsAsync(ns, blob, pending.Token);
 		}
-		catch (OperationCanceledException)
+		catch
 		{
-			// Cancellation is expected and can be ignored for the datastore operation.
+			await pending.CancelAsync();
+			await comparison;
+			throw;
 		}
-		catch (Exception e)
+		await comparison;
+		if (settings.ReadFromDataStore)
 		{
-			_logger.LogError(e, "Unhandled exception from datastore blob index, this will be ignored.");
+			cancellationToken.ThrowIfCancellationRequested();
 		}
-
 		return regions;
+
+		async Task ReadComparisonAsync()
+		{
+			try
+			{
+				// DataStore reports local presence only, so remote Scylla regions are not comparable.
+				if (settings.ReadFromDataStore)
+				{
+					await _scyllaBlobIndex.GetBlobRegionsAsync(ns, blob, pending.Token);
+				}
+				else
+				{
+					await _datastoreBlobIndex.GetBlobRegionsAsync(ns, blob, pending.Token);
+				}
+			}
+			catch (OperationCanceledException) when (pending.IsCancellationRequested)
+			{
+				// The comparison must be observed before completing the selected read.
+			}
+			catch (Exception exception)
+			{
+				_logger.LogError(exception, "Unable to read {Store} for Galileo comparison, skipping comparison and repair.", settings.ReadFromDataStore ? "Scylla" : "DataStore");
+			}
+		}
 	}
 
 	public IAsyncEnumerable<(NamespaceId, BlobId)> GetAllBlobsAsync(CancellationToken cancellationToken = default)

@@ -19,6 +19,7 @@ namespace Jupiter.Implementation
 		public const string AllowOverwrite = "X-Jupiter-Allow-Overwrite";
 		public const string ForceDataStore = "X-Jupiter-Force-DataStore";
 		public const string ForceConsistentRead = "X-Jupiter-Force-Consistent-Read";
+		public const string StorageChecked = "X-Jupiter-Storage-Checked";
 	}
 
 	/// <summary>Reads the current request's best-effort DataStore selection without retaining its HttpContext.</summary>

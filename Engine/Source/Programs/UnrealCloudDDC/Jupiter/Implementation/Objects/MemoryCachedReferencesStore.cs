@@ -51,7 +51,7 @@ namespace Jupiter.Implementation.Objects
 
 		public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
 		{
-			if (_requestPolicy?.UseDataStore == true)
+			if (_requestPolicy?.UseDataStore == true || _actualStore is GalileoReferencesStore)
 			{
 				return await _actualStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
 			}

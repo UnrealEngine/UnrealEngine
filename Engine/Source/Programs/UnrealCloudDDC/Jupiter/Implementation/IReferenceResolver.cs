@@ -123,6 +123,17 @@ namespace Jupiter.Implementation
 				}
 				throw;
 			}
+			ContentIdMapping? selected = await SelectMappingAsync(candidates, blobExists, cancellationToken);
+			if (selected != null)
+			{
+				selected.OnResolved?.Invoke();
+				return selected.ReferencedBlobs;
+			}
+			return !mustBeContentId && await blobExists(raw, cancellationToken) ? [raw] : null;
+		}
+
+		internal static async Task<ContentIdMapping?> SelectMappingAsync(IEnumerable<ContentIdMapping> candidates, Func<BlobId, CancellationToken, Task<bool>> blobExists, CancellationToken cancellationToken)
+		{
 			foreach (ContentIdMapping candidate in candidates.OrderBy(mapping => mapping.Weight))
 			{
 				cancellationToken.ThrowIfCancellationRequested();
@@ -137,11 +148,10 @@ namespace Jupiter.Implementation
 				}
 				if (available)
 				{
-					candidate.OnResolved?.Invoke();
-					return candidate.ReferencedBlobs;
+					return candidate;
 				}
 			}
-			return !mustBeContentId && await blobExists(raw, cancellationToken) ? [raw] : null;
+			return null;
 		}
 	}
 

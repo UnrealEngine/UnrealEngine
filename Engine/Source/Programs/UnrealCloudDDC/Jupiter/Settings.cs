@@ -402,9 +402,15 @@ namespace Jupiter
 	public class GalileoSettings
 	{
 		/// <summary>
-		/// When set Galileo will only write data to data store but never read from it, meaning that all read operations rely exclusively on Scylla
+		/// When set Galileo reads only Scylla unless ReadFromDataStore is enabled.
 		/// </summary>
 		public bool WriteOnly { get; set; } = false;
+
+		/// <summary>
+		/// Return DataStore read results while comparing against Scylla and repairing DataStore from Scylla.
+		/// Overrides WriteOnly; garbage collection uses Scylla and ordinary ref deletes reach both stores.
+		/// </summary>
+		public bool ReadFromDataStore { get; set; } = false;
 
 		/// <summary>
 		/// When enabled Galileo will attempt to repair any inconsistencies found between Scylla and Data Store assuming that the Scylla state is authoritative 

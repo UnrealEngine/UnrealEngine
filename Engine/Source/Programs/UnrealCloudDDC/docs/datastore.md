@@ -43,7 +43,17 @@ Segment replay and recent-value reads do not provide a distributed transaction o
 
 ## Deploying Galileo Alongside Scylla
 
-Galileo wraps the Scylla and DataStore implementations for refs, content IDs, and the blob index. Scylla remains authoritative for returned results. Galileo writes to both stores and, with `WriteOnly: false`, waits for comparison reads against DataStore. `Repair: true` repairs supported missing or differing records from Scylla.
+Galileo wraps the Scylla and DataStore implementations for refs, content IDs, and the blob index. Scylla is the default source for returned results. Galileo writes to both stores and, with `WriteOnly: false`, waits for comparison reads against DataStore. `Repair: true` repairs supported missing or differing records from Scylla.
+
+`Galileo.ReadFromDataStore: true` returns DataStore Ref records, content-ID candidates, blob existence and region lookup results, including misses and errors, while still awaiting Scylla comparisons. Scylla comparison failures are logged without replacing a DataStore result. The toggle overrides `WriteOnly`. Ref comparisons and repairs bypass the Scylla memory cache; the cache only serves Scylla-only reads that skip comparison.
+
+Writes and finalization keep their existing routing. Ordinary ref, bucket and namespace deletes await both stores and propagate deletion failures. Garbage collection uses Scylla for ref and blob-index liveness, independent of the read toggle; storage probes bypass backend index shortcuts, and deletions still update the configured stores. `X-Jupiter-Force-DataStore` retains its separate routing. 
+
+Repairs remain asynchronous and copy Scylla state into DataStore when `Repair` is enabled, so a repairing read can still return the original DataStore miss or differing value. Ref repair fetches inline payloads when the comparison read requested only metadata. Content-ID repair validates single-blob Scylla candidates against physical presence in the root blob store, bypassing index shortcuts, including when the retained DataStore representation matches Scylla but is unavailable. Local deletes drain queued repairs and prevent overlapping reads from scheduling stale repairs for the same ref, bucket or namespace; unrelated refs can still repair. This is not a cross-process transaction.
+
+Forced Relay and Peer checks ask the upstream to check physical storage, bypassing indexes, fallback namespaces and remote-region lookups. Peer checks remain restricted to the filesystem layer. The upstream acknowledges definitive HEAD results with `X-Jupiter-Storage-Checked: true`; an older upstream without this acknowledgement is treated as an inconclusive check. Upgrade upstreams before relying on forced validation through them. S3 errors other than 404 and inconclusive remote checks skip content-ID repair and defer the affected orphan GC decision.
+
+DataStore region lookup reports local presence only; it does not supply Scylla's remote-region directory. Differences without a Scylla source are counted but do not delete DataStore records.
 
 Comparison reads can hydrate partitions and refresh their records, so their latency and memory costs are part of the serving workload. This is useful when evaluating whether DataStore can handle that workload. `WriteOnly: true` selects a write-only evaluation stage; it does not validate DataStore reads or repair old data through those reads.
 
@@ -596,7 +606,7 @@ In Helm this entry belongs under `global.auth.acls`. Retain the normal namespace
 
 ## Migration and Rollback
 
-Galileo is a migration and comparison mechanism, not proof that two complete datasets are identical. New writes are mirrored, and supported comparison reads can repair older records. Records that are never read may remain absent. Ref deletion, bucket/namespace deletion, TTL updates, and last-access updates currently go only to Scylla through Galileo. A cutover must account for stale DataStore records as well as missing ones.
+Galileo is a migration and comparison mechanism, not proof that two complete datasets are identical. New writes are mirrored, and supported comparison reads can repair older records. Records that are never read may remain absent. Ordinary ref and bucket/namespace deletions reach both stores; TTL and last-access updates still go only to Scylla through Galileo. A cutover must account for stale DataStore records as well as missing ones.
 
 The planned migration has two paths. For a warm cutover, run Galileo for a full window of live data—typically a few weeks—so new writes and read repairs populate DataStore as older cache entries age out. Alternatively, switch directly to an empty DataStore and accept losing the existing cache; clients regenerate the data. Neither path requires a historical backfill tool.
 

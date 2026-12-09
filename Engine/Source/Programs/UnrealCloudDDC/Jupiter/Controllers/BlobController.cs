@@ -94,7 +94,8 @@ namespace Jupiter.Controllers
 		public async Task<IActionResult> HeadAsync(
 			[Required] NamespaceId ns,
 			[Required] BlobId id,
-			[FromQuery] List<string>? storageLayers = null)
+			[FromQuery] List<string>? storageLayers = null,
+			[FromQuery] bool forceCheck = false)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
@@ -104,7 +105,14 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				bool exists = await _storage.ExistsAsync(ns, id, storageLayers);
+				bool exists = forceCheck
+					? await _storage.ExistsInStorageAsync(ns, id, storageLayers, HttpContext.RequestAborted)
+					: await _storage.ExistsAsync(ns, id, storageLayers, cancellationToken: HttpContext.RequestAborted);
+				if (forceCheck)
+				{
+					// Acknowledge negative checks too; older upstreams may ignore the query parameter.
+					Response.Headers[CommonHeaders.StorageChecked] = "true";
+				}
 
 				if (!exists)
 				{

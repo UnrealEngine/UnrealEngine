@@ -288,10 +288,10 @@ public class ForcedDataStoreTests : FunctionalTestBase
 				services.AddSingleton<DataStoreReferencesStore>();
 				services.AddSingleton<DataStoreContentIdStore>();
 				services.AddSingleton<DataStoreBlobIndex>();
-				services.AddSingleton<IReferencesStore>(p => new MemoryCachedReferencesStore(
-					new GalileoReferencesStore(_scyllaRefs.Object, p.GetRequiredService<DataStoreReferencesStore>(), p.GetRequiredService<IOptionsMonitor<GalileoSettings>>(),
-						p.GetRequiredService<ILogger<GalileoReferencesStore>>(), p.GetRequiredService<GalileoRepairTelemetry>(), requestPolicy: p.GetRequiredService<DataStoreRequestPolicy>()),
-					p.GetRequiredService<IOptionsMonitor<MemoryCacheReferencesSettings>>(), p.GetRequiredService<Tracer>(), p.GetRequiredService<DataStoreRequestPolicy>()));
+				services.AddSingleton<IReferencesStore>(p => new GalileoReferencesStore(
+					new MemoryCachedReferencesStore(_scyllaRefs.Object, p.GetRequiredService<IOptionsMonitor<MemoryCacheReferencesSettings>>(), p.GetRequiredService<Tracer>(), p.GetRequiredService<DataStoreRequestPolicy>()),
+					p.GetRequiredService<DataStoreReferencesStore>(), p.GetRequiredService<IOptionsMonitor<GalileoSettings>>(),
+					p.GetRequiredService<ILogger<GalileoReferencesStore>>(), p.GetRequiredService<GalileoRepairTelemetry>(), requestPolicy: p.GetRequiredService<DataStoreRequestPolicy>()));
 				services.AddSingleton<IContentIdStore>(p => new GalileoContentIdStore(
 					new MemoryCachedContentIdStore(_scyllaCids.Object, p.GetRequiredService<IOptionsMonitor<MemoryCacheContentIdSettings>>(), p.GetRequiredService<DataStoreRequestPolicy>()),
 					p.GetRequiredService<DataStoreContentIdStore>(), p.GetRequiredService<IOptionsMonitor<GalileoSettings>>(),

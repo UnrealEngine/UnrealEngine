@@ -11,6 +11,7 @@ using System.Net.Security;
 using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Threading;
+using System.Threading.Tasks;
 using Amazon;
 using Amazon.Extensions.NETCore.Setup;
 using Amazon.Runtime;
@@ -18,6 +19,7 @@ using Amazon.S3;
 using Amazon.SecretsManager;
 using Cassandra;
 using Cassandra.Metrics;
+using Jupiter.Common;
 using Jupiter.Common.Implementation;
 using Jupiter.Controllers;
 using Jupiter.DataStore;
@@ -226,7 +228,7 @@ namespace Jupiter
 			services.AddSingleton<MemoryBlobStore>();
 			services.AddSingleton<RelayBlobStore>();
 
-			services.AddSingleton<OrphanBlobCleanupRefs>();
+			services.AddSingleton<OrphanBlobCleanupRefs>(CreateOrphanBlobCleanup);
 
 			services.AddSingleton(typeof(IBlobService), typeof(BlobService));
 			services.AddSingleton(serviceType: typeof(IScyllaSessionManager), ScyllaFactory);
@@ -690,6 +692,32 @@ namespace Jupiter
 			}
 		}
 
+		internal static OrphanBlobCleanupRefs CreateOrphanBlobCleanup(IServiceProvider provider)
+		{
+			IReferencesStore references = provider.GetRequiredService<IReferencesStore>();
+			if (references is MemoryCachedReferencesStore cached)
+			{
+				references = cached.GetUnderlyingStore();
+			}
+			IRefService refs = references is GalileoReferencesStore galileoReferences
+				? ActivatorUtilities.CreateInstance<ObjectService>(provider, galileoReferences.ScyllaStore)
+				: provider.GetRequiredService<IRefService>();
+
+			// Only liveness probes use Scylla; deletion still updates the configured stores and indexes.
+			Func<NamespaceId, BlobId, CancellationToken, Task<bool>> blobExists;
+			if (provider.GetRequiredService<IBlobIndex>() is GalileoBlobIndex galileoIndex)
+			{
+				BlobService blobs = ActivatorUtilities.CreateInstance<BlobService>(provider, galileoIndex.ScyllaStore);
+				blobExists = blobs.ExistsWithBackendIndexBypassAsync;
+			}
+			else
+			{
+				IBlobService blobs = provider.GetRequiredService<IBlobService>();
+				blobExists = (ns, blob, token) => blobs.ExistsAsync(ns, blob, cancellationToken: token);
+			}
+			return ActivatorUtilities.CreateInstance<OrphanBlobCleanupRefs>(provider, refs, blobExists);
+		}
+
 		private IReferencesStore ObjectStoreFactory(IServiceProvider provider)
 		{
 			UnrealCloudDDCSettings settings = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
@@ -707,8 +735,8 @@ namespace Jupiter
 
 			MemoryCacheReferencesSettings memoryCacheSettings = provider.GetService<IOptionsMonitor<MemoryCacheReferencesSettings>>()!.CurrentValue;
 
-			// Memory cache can not be enabled when using data store as it in turn has an in memory cache
-			bool useMemoryCache = settings.ReferencesDbImplementation != UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore;
+			// DataStore owns its cache; Galileo caches only its Scylla backend.
+			bool useMemoryCache = settings.ReferencesDbImplementation is not (UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore or UnrealCloudDDCSettings.ReferencesDbImplementations.Galileo);
 			if (useMemoryCache && memoryCacheSettings.Enabled)
 			{
 				store = ActivatorUtilities.CreateInstance<MemoryCachedReferencesStore>(provider, store);

@@ -105,13 +105,19 @@ namespace Jupiter.Implementation
 			throw new BlobNotFoundException(ns, blob);
 		}
 
-		private async Task<bool?> DoExistsAsync(string instance, NamespaceId ns, BlobId blob, CancellationToken cancellationToken = default)
+		private async Task<bool?> DoExistsAsync(string instance, NamespaceId ns, BlobId blob, bool forceCheck, CancellationToken cancellationToken)
 		{
 			try
 			{
 				string filesystemLayerName = nameof(FileSystemStore);
-				using HttpRequestMessage headObjectRequest = await BuildHttpRequestAsync(HttpMethod.Head, new Uri($"api/v1/blobs/{ns}/{blob}?storageLayers={filesystemLayerName}", UriKind.Relative), cancellationToken);
-				HttpResponseMessage response = await GetHttpClient(instance).SendAsync(headObjectRequest, cancellationToken);
+				string forceQuery = forceCheck ? "&forceCheck=true" : "";
+				using HttpRequestMessage headObjectRequest = await BuildHttpRequestAsync(HttpMethod.Head, new Uri($"api/v1/blobs/{ns}/{blob}?storageLayers={filesystemLayerName}{forceQuery}", UriKind.Relative), cancellationToken);
+				using HttpClient client = GetHttpClient(instance);
+				using HttpResponseMessage response = await client.SendAsync(headObjectRequest, cancellationToken);
+				if (forceCheck && (!response.Headers.TryGetValues(CommonHeaders.StorageChecked, out IEnumerable<string>? checkedValues) || !checkedValues.SequenceEqual(new[] { "true" })))
+				{
+					throw new RemoteServiceException("Peer did not confirm a physical storage check.");
+				}
 				if (response.StatusCode == HttpStatusCode.NotFound)
 				{
 					return false;
@@ -120,6 +126,10 @@ namespace Jupiter.Implementation
 				response.EnsureSuccessStatusCode();
 
 				return true;
+			}
+			catch (OperationCanceledException) when (forceCheck && cancellationToken.IsCancellationRequested)
+			{
+				throw;
 			}
 			catch (Exception e)
 			{
@@ -133,12 +143,35 @@ namespace Jupiter.Implementation
 
 		public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, bool forceCheck = false, CancellationToken cancellationToken = default)
 		{
-			List<Task<bool?>> tasks = new();
+			if (forceCheck)
+			{
+				// Finish discovery before starting requests so a discovery failure cannot leave requests running.
+				string[] instances;
+				try
+				{
+					instances = await _serviceDiscovery.FindOtherInstances(cancellationToken).ToArrayAsync(cancellationToken);
+				}
+				catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+				{
+					throw new RemoteServiceException("Unable to discover peers for a storage check.", e);
+				}
+				bool?[] results = await Task.WhenAll(instances.Select(instance => DoExistsAsync(instance, ns, blob, forceCheck: true, cancellationToken)));
+				cancellationToken.ThrowIfCancellationRequested();
+				if (results.Any(result => result == true))
+				{
+					return true;
+				}
+				if (results.Any(result => result == null))
+				{
+					throw new RemoteServiceException("Unable to confirm blob absence on all peers.");
+				}
+				return false;
+			}
 
+			List<Task<bool?>> tasks = new();
 			await foreach (string instance in _serviceDiscovery.FindOtherInstances(cancellationToken))
 			{
-				Task<bool?> task = DoExistsAsync(instance, ns, blob, cancellationToken);
-				tasks.Add(task);
+				tasks.Add(DoExistsAsync(instance, ns, blob, forceCheck: false, cancellationToken));
 			}
 
 			while (tasks.Count != 0)

@@ -33,8 +33,12 @@ public interface IBlobService
 
 	Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, bool ignoreRemoteBlobs = false, CancellationToken cancellationToken = default);
 
+	/// <summary>Checks physical presence in the selected storage layers, without index, fallback-namespace or remote-region lookups.</summary>
+	Task<bool> ExistsInStorageAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, CancellationToken cancellationToken = default);
+
 	/// <summary>
-	/// Checks that the blob exists in the root store, the store which is last in the list and thus is intended to have every blob in it
+	/// Checks physical presence in the root store, bypassing blob-index shortcuts.
+	/// The root store is last in the list and is intended to have every blob in it.
 	/// </summary>
 	/// <param name="ns">The namespace</param>
 	/// <param name="blob">The identifier of the blob</param>

@@ -2,10 +2,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common;
-using Jupiter.DataStore;
+using Jupiter.Implementation.Objects;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -22,11 +23,17 @@ namespace Jupiter.Implementation
 		private readonly ILogger<GalileoReferencesStore> _logger;
 		private readonly GalileoRepairTelemetry _telemetry;
 		private readonly IReferencesStore _scyllaReferenceStore;
+		private readonly IReferencesStore _scyllaComparisonStore;
 		private readonly IReferencesStore _datastoreReferenceStore;
 		private readonly Func<string, Func<Task>, Task> _runBackgroundTask;
+		// Guards pending repairs, repair candidates (including Invalidated), and active deletes.
+		private readonly object _repairLock = new();
+		private readonly Dictionary<Task, (NamespaceId Namespace, BucketId Bucket, RefId Key)> _pendingRepairs = new();
+		private readonly HashSet<RepairCandidate> _repairCandidates = new();
+		private readonly List<DeleteScope> _activeDeletes = new();
 
 		public GalileoReferencesStore(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger)
-			: this(ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider), ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>(), requestPolicy: provider.GetRequiredService<DataStoreRequestPolicy>())
+			: this(CreateScyllaStore(provider), ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>(), requestPolicy: provider.GetRequiredService<DataStoreRequestPolicy>())
 		{
 		}
 
@@ -37,8 +44,19 @@ namespace Jupiter.Implementation
 			_logger = logger;
 			_telemetry = telemetry;
 			_scyllaReferenceStore = scyllaReferenceStore;
+			// A process-local cache must not supply the authoritative comparison or repair state.
+			_scyllaComparisonStore = scyllaReferenceStore is MemoryCachedReferencesStore cached ? cached.GetUnderlyingStore() : scyllaReferenceStore;
 			_datastoreReferenceStore = datastoreReferenceStore;
 			_runBackgroundTask = runBackgroundTask ?? BackgroundTask.Run;
+		}
+
+		internal IReferencesStore ScyllaStore => _scyllaComparisonStore;
+
+		private static IReferencesStore CreateScyllaStore(IServiceProvider provider)
+		{
+			IReferencesStore store = ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider);
+			MemoryCacheReferencesSettings settings = provider.GetRequiredService<IOptionsMonitor<MemoryCacheReferencesSettings>>().CurrentValue;
+			return settings.Enabled ? ActivatorUtilities.CreateInstance<MemoryCachedReferencesStore>(provider, store) : store;
 		}
 
 		public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
@@ -48,67 +66,101 @@ namespace Jupiter.Implementation
 				return await _datastoreReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
 			}
 
-			Task<RefRecord?>? datastoreGet = _settings.CurrentValue.WriteOnly ? null : _datastoreReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
-			RefRecord? refRecord = null;
+			GalileoSettings settings = _settings.CurrentValue;
+			if (settings.WriteOnly && !settings.ReadFromDataStore)
+			{
+				return await _scyllaReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
+			}
+
+			using RepairCandidate candidate = BeginRepairCandidate(ns, bucket, key);
+			using CancellationTokenSource pending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			Task<(RefRecord? Value, bool Succeeded)> comparison = ReadComparisonAsync();
+			RefRecord? result;
 			try
 			{
-				refRecord = await _scyllaReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
+				result = settings.ReadFromDataStore
+					? await _datastoreReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, pending.Token)
+					: await _scyllaComparisonStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, pending.Token);
 			}
-			finally
+			catch
 			{
-				// Observe every started comparison, including when Scylla is missing or unavailable.
-				if (datastoreGet != null)
+				await pending.CancelAsync();
+				await comparison;
+				throw;
+			}
+			(RefRecord? comparisonRecord, bool compared) = await comparison;
+			if (settings.ReadFromDataStore)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+			}
+			RefRecord? scyllaRecord = settings.ReadFromDataStore ? comparisonRecord : result;
+			RefRecord? datastoreRecord = settings.ReadFromDataStore ? result : comparisonRecord;
+
+			if (compared && scyllaRecord != null)
+			{
+				if (datastoreRecord == null || !scyllaRecord.BlobIdentifier.Equals(datastoreRecord.BlobIdentifier))
 				{
-					await CompareAsync(datastoreGet, refRecord);
+					_telemetry.RecordMismatch("ref", ns);
+					if (settings.Repair)
+					{
+						if (fieldFlags.HasFlag(IReferencesStore.FieldFlags.IncludePayload))
+						{
+							RepairInBackground(ns, bucket, key, scyllaRecord, candidate);
+						}
+						else
+						{
+							RepairFromScyllaInBackground(ns, bucket, key, candidate);
+						}
+					}
+				}
+				else if (scyllaRecord.IsFinalized != datastoreRecord.IsFinalized)
+				{
+					if (settings.ReadFromDataStore)
+					{
+						_telemetry.RecordMismatch("ref", ns);
+					}
+					if (scyllaRecord.IsFinalized && settings.Repair)
+					{
+						RepairInBackground(ns, bucket, key, scyllaRecord, candidate, finalizeOnly: true);
+					}
 				}
 			}
-			return refRecord;
+			else if (compared && settings.ReadFromDataStore && datastoreRecord != null)
+			{
+				// Scylla has no source record to copy; do not turn a comparison read into a deletion.
+				_telemetry.RecordMismatch("ref", ns);
+			}
+			return result;
 
-			async Task CompareAsync(Task<RefRecord?> read, RefRecord? authoritativeRecord)
+			async Task<(RefRecord? Value, bool Succeeded)> ReadComparisonAsync()
 			{
 				try
 				{
-					RefRecord? datastoreRecord = await read;
-					if (authoritativeRecord == null)
-					{
-						return;
-					}
-					if (datastoreRecord == null || !authoritativeRecord.BlobIdentifier.Equals(datastoreRecord.BlobIdentifier))
-					{
-						_telemetry.RecordMismatch("ref", ns);
-						if (_settings.CurrentValue.Repair)
-						{
-							RepairInBackground(ns, bucket, key, authoritativeRecord);
-						}
-					}
-					else if (authoritativeRecord.IsFinalized && !datastoreRecord.IsFinalized && _settings.CurrentValue.Repair)
-					{
-						RepairInBackground(ns, bucket, key, authoritativeRecord, finalizeOnly: true);
-					}
+					RefRecord? value = settings.ReadFromDataStore
+						? await _scyllaComparisonStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, pending.Token)
+						: await _datastoreReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, pending.Token);
+					return (value, true);
 				}
-				catch (PartitionStateIncompleteException e)
+				catch (OperationCanceledException) when (pending.IsCancellationRequested)
 				{
-					_logger.LogWarning(e, "Datastore state was incomplete when reading {Ref} in {Namespace} and {Bucket}, skipping the comparison against scylla", key, ns, bucket);
+					return (null, false);
 				}
-				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+				catch (Exception exception)
 				{
-					// Cancellation is expected and can be ignored for the datastore comparison.
-				}
-				catch (Exception e)
-				{
-					_logger.LogError(e, "Unhandled exception from datastore reference store, this will be ignored.");
+					_logger.LogError(exception, "Unable to read {Store} for Galileo comparison, skipping comparison and repair.", settings.ReadFromDataStore ? "Scylla" : "DataStore");
+					return (null, false);
 				}
 			}
 		}
 
-		private void RepairInBackground(NamespaceId ns, BucketId bucket, RefId key, RefRecord refRecord, bool finalizeOnly = false)
+		private void RepairInBackground(NamespaceId ns, BucketId bucket, RefId key, RefRecord refRecord, RepairCandidate candidate, bool finalizeOnly = false)
 		{
 			// Capture the Scylla state before returning the mutable record to the caller.
 			// Retain inline payloads; blob stores are responsible for migrating external payloads.
 			byte[] payload = !finalizeOnly && refRecord.InlinePayload is byte[] inlinePayload ? inlinePayload.AsSpan().ToArray() : Array.Empty<byte>();
 			BlobId blobIdentifier = refRecord.BlobIdentifier;
 			bool isFinalized = refRecord.IsFinalized;
-			RunRepairInBackground(ns, bucket, key, async () =>
+			RunRepairInBackground(ns, bucket, key, candidate, async () =>
 			{
 				if (finalizeOnly)
 				{
@@ -122,12 +174,12 @@ namespace Jupiter.Implementation
 			});
 		}
 
-		private void RepairFromScyllaInBackground(NamespaceId ns, BucketId bucket, RefId key)
+		private void RepairFromScyllaInBackground(NamespaceId ns, BucketId bucket, RefId key, RepairCandidate candidate)
 		{
-			RunRepairInBackground(ns, bucket, key, async () =>
+			RunRepairInBackground(ns, bucket, key, candidate, async () =>
 			{
-				// A finalize request contains only a hash; repair from the current authoritative payload and state.
-				RefRecord? refRecord = await _scyllaReferenceStore.TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.BypassCache, CancellationToken.None);
+				// Metadata-only reads do not contain the inline bytes needed for a replacement.
+				RefRecord? refRecord = await _scyllaComparisonStore.TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.BypassCache, CancellationToken.None);
 				if (refRecord != null)
 				{
 					await _datastoreReferenceStore.PutAsync(ns, bucket, key, refRecord.BlobIdentifier, refRecord.InlinePayload ?? Array.Empty<byte>(), refRecord.IsFinalized, allowOverwrite: true, cancellationToken: CancellationToken.None);
@@ -135,23 +187,52 @@ namespace Jupiter.Implementation
 			});
 		}
 
-		private void RunRepairInBackground(NamespaceId ns, BucketId bucket, RefId key, Func<Task> repair)
+		private void RunRepairInBackground(NamespaceId ns, BucketId bucket, RefId key, RepairCandidate candidate, Func<Task> repair)
 		{
-			_ = _runBackgroundTask("galileo.repair.ref", async () =>
+			TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			lock (_repairLock)
+			{
+				if (candidate.Invalidated)
+				{
+					return;
+				}
+				_pendingRepairs.Add(completed.Task, (ns, bucket, key));
+			}
+			_ = RunAsync();
+
+			async Task RunAsync()
 			{
 				try
 				{
-					// The repair must not be cancelled when the request completes or disconnects.
-					_telemetry.RecordAttempt("ref", ns);
-					await repair();
-					_telemetry.RecordCompleted("ref", ns, success: true);
+					await _runBackgroundTask("galileo.repair.ref", async () =>
+					{
+						try
+						{
+							// The repair must not be cancelled when the request completes or disconnects.
+							_telemetry.RecordAttempt("ref", ns);
+							await repair();
+							_telemetry.RecordCompleted("ref", ns, success: true);
+						}
+						catch (Exception e)
+						{
+							_telemetry.RecordCompleted("ref", ns, success: false);
+							_logger.LogError(e, "Unhandled exception from datastore reference store while repairing {Ref} in {Namespace} and {Bucket}, this ref will be ignored.", key, ns, bucket);
+						}
+					});
 				}
 				catch (Exception e)
 				{
-					_telemetry.RecordCompleted("ref", ns, success: false);
-					_logger.LogError(e, "Unhandled exception from datastore reference store while repairing {Ref} in {Namespace} and {Bucket}, this ref will be ignored.", key, ns, bucket);
+					_logger.LogError(e, "Unable to schedule datastore reference repair for {Ref} in {Namespace} and {Bucket}.", key, ns, bucket);
 				}
-			});
+				finally
+				{
+					lock (_repairLock)
+					{
+						_pendingRepairs.Remove(completed.Task);
+						completed.SetResult();
+					}
+				}
+			}
 		}
 
 		public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
@@ -191,6 +272,7 @@ namespace Jupiter.Implementation
 				return await _datastoreReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
 			}
 
+			using RepairCandidate candidate = BeginRepairCandidate(ns, bucket, key);
 			Task<RefWriteResult> datastoreFinalize = _datastoreReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
 			bool scyllaFinalized = false;
 			try
@@ -215,7 +297,7 @@ namespace Jupiter.Implementation
 					_telemetry.RecordMismatch("ref", ns);
 					if (scyllaFinalized && _settings.CurrentValue.Repair)
 					{
-						RepairFromScyllaInBackground(ns, bucket, key);
+						RepairFromScyllaInBackground(ns, bucket, key, candidate);
 					}
 				}
 				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -259,19 +341,127 @@ namespace Jupiter.Implementation
 			return _scyllaReferenceStore.GetBucketsAsync(ns, cancellationToken);
 		}
 
-		public Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken = default)
+		public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken = default)
 		{
-			return (_requestPolicy?.UseDataStore == true ? _datastoreReferenceStore : _scyllaReferenceStore).DeleteAsync(ns, bucket, key, cancellationToken);
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				return await _datastoreReferenceStore.DeleteAsync(ns, bucket, key, cancellationToken);
+			}
+
+			(DeleteScope scope, Task repairs) = BeginDelete(ns, bucket, key);
+			try
+			{
+				await repairs.WaitAsync(cancellationToken);
+				bool deleted = await _scyllaReferenceStore.DeleteAsync(ns, bucket, key, cancellationToken);
+				await _datastoreReferenceStore.DeleteAsync(ns, bucket, key, cancellationToken);
+				return deleted;
+			}
+			finally
+			{
+				EndDelete(scope);
+			}
 		}
 
-		public Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default)
+		public async Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default)
 		{
-			return _scyllaReferenceStore.DropNamespaceAsync(ns, cancellationToken);
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				return await _scyllaReferenceStore.DropNamespaceAsync(ns, cancellationToken);
+			}
+
+			(DeleteScope scope, Task repairs) = BeginDelete(ns);
+			try
+			{
+				await repairs.WaitAsync(cancellationToken);
+				long deleted = await _scyllaReferenceStore.DropNamespaceAsync(ns, cancellationToken);
+				await _datastoreReferenceStore.DropNamespaceAsync(ns, cancellationToken);
+				return deleted;
+			}
+			finally
+			{
+				EndDelete(scope);
+			}
 		}
 
-		public Task<long> DeleteBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default)
+		public async Task<long> DeleteBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default)
 		{
-			return _scyllaReferenceStore.DeleteBucketAsync(ns, bucket, cancellationToken);
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				return await _scyllaReferenceStore.DeleteBucketAsync(ns, bucket, cancellationToken);
+			}
+
+			(DeleteScope scope, Task repairs) = BeginDelete(ns, bucket);
+			try
+			{
+				await repairs.WaitAsync(cancellationToken);
+				long deleted = await _scyllaReferenceStore.DeleteBucketAsync(ns, bucket, cancellationToken);
+				await _datastoreReferenceStore.DeleteBucketAsync(ns, bucket, cancellationToken);
+				return deleted;
+			}
+			finally
+			{
+				EndDelete(scope);
+			}
+		}
+
+		private RepairCandidate BeginRepairCandidate(NamespaceId ns, BucketId bucket, RefId key)
+		{
+			lock (_repairLock)
+			{
+				RepairCandidate candidate = new(this, ns, bucket, key);
+				candidate.Invalidated = _activeDeletes.Any(scope => scope.Contains(ns, bucket, key));
+				_repairCandidates.Add(candidate);
+				return candidate;
+			}
+		}
+
+		private (DeleteScope Scope, Task Repairs) BeginDelete(NamespaceId ns, BucketId? bucket = null, RefId? key = null)
+		{
+			lock (_repairLock)
+			{
+				DeleteScope scope = new(ns, bucket, key);
+				_activeDeletes.Add(scope);
+				foreach (RepairCandidate candidate in _repairCandidates)
+				{
+					if (scope.Contains(candidate.Namespace, candidate.Bucket, candidate.Key))
+					{
+						candidate.Invalidated = true;
+					}
+				}
+				Task repairs = Task.WhenAll(_pendingRepairs.Where(repair => scope.Contains(repair.Value.Namespace, repair.Value.Bucket, repair.Value.Key)).Select(repair => repair.Key));
+				return (scope, repairs);
+			}
+		}
+
+		private void EndDelete(DeleteScope scope)
+		{
+			lock (_repairLock)
+			{
+				_activeDeletes.Remove(scope);
+			}
+		}
+
+		private sealed record DeleteScope(NamespaceId Namespace, BucketId? Bucket, RefId? Key)
+		{
+			public bool Contains(NamespaceId ns, BucketId bucket, RefId key) => Namespace.Equals(ns)
+				&& (Bucket == null || Bucket.Value.Equals(bucket)) && (Key == null || Key.Value.Equals(key));
+		}
+
+		// Lives only for the read/finalize operation; Invalidated and membership are guarded by _repairLock.
+		private sealed class RepairCandidate(GalileoReferencesStore owner, NamespaceId ns, BucketId bucket, RefId key) : IDisposable
+		{
+			public NamespaceId Namespace { get; } = ns;
+			public BucketId Bucket { get; } = bucket;
+			public RefId Key { get; } = key;
+			public bool Invalidated { get; set; }
+
+			public void Dispose()
+			{
+				lock (owner._repairLock)
+				{
+					owner._repairCandidates.Remove(this);
+				}
+			}
 		}
 
 		public Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default)

@@ -25,7 +25,7 @@ namespace Jupiter.Implementation
 		{
 			foreach (BlobId blobIdentifier in blobIdentifiers)
 			{
-				using HttpRequestMessage putContentIdRequest = await BuildHttpRequestAsync(HttpMethod.Put, new Uri($"api/v1/content-id/{ns}/{contentId}/update/{blobIdentifier}/{compressedSize}/{rawSize}", UriKind.Relative));
+				using HttpRequestMessage putContentIdRequest = await BuildHttpRequestAsync(HttpMethod.Put, new Uri($"api/v1/content-id/{ns}/{contentId}/update/{blobIdentifier}/{compressedSize}/{rawSize}", UriKind.Relative), cancellationToken);
 				using HttpResponseMessage response = await HttpClient.SendAsync(putContentIdRequest, cancellationToken);
 
 				response.EnsureSuccessStatusCode();
@@ -34,7 +34,7 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId identifier, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			using HttpRequestMessage request = await BuildHttpRequestAsync(HttpMethod.Get, new Uri($"api/v1/content-id/{ns}/{identifier}", UriKind.Relative));
+			using HttpRequestMessage request = await BuildHttpRequestAsync(HttpMethod.Get, new Uri($"api/v1/content-id/{ns}/{identifier}", UriKind.Relative), cancellationToken);
 			using HttpResponseMessage response = await HttpClient.SendAsync(request, cancellationToken);
 			if (response.StatusCode == HttpStatusCode.NotFound)
 			{
