@@ -232,6 +232,7 @@ void FPQVectorIndex::Search(
 		const int32 PQ_M = static_cast<int32>(PQ.M);
 		const int32 PQ_ksub = static_cast<int32>(PQ.ksub);
 		const int32 CodeSize = static_cast<int32>(PQ.code_size);
+		const int32 PQ_NBits = static_cast<int32>(PQ.nbits);
 
 		// Per-query LUT: DisTable[m * ksub + c] = distance(query subvec m, centroid c).
 		TArray<float> DisTable;
@@ -260,7 +261,7 @@ void FPQVectorIndex::Search(
 			TaskContexts,
 			ScanCount,
 			ScanMinBatchSize,
-			[State, &DisTable, Codes, &RevMap, IDMap, PQ_M, PQ_ksub, CodeSize]
+			[State, &DisTable, Codes, &RevMap, IDMap, PQ_M, PQ_ksub, PQ_NBits, CodeSize]
 			(FScanTaskContext& Ctx, int32 Idx)
 			{
 				int64 UserID;
@@ -283,9 +284,21 @@ void FPQVectorIndex::Search(
 
 				const uint8_t* Code = Codes + Pos * CodeSize;
 				float Dist = 0.0f;
-				for (int32 M = 0; M < PQ_M; ++M)
+				if (PQ_NBits == 8)
 				{
-					Dist += DisTable[M * PQ_ksub + Code[M]];
+					for (int32 M = 0; M < PQ_M; ++M)
+					{
+						Dist += DisTable[M * PQ_ksub + Code[M]];
+					}
+				}
+				else
+				{
+					// Other widths are bit-packed across byte boundaries.
+					faiss::PQDecoderGeneric Decoder(Code, PQ_NBits);
+					for (int32 M = 0; M < PQ_M; ++M)
+					{
+						Dist += DisTable[M * PQ_ksub + static_cast<int32>(Decoder.decode())];
+					}
 				}
 
 				if (Dist >= State->DistanceCutoff)
