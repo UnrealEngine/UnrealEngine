@@ -2,9 +2,9 @@
 
 #include "OnlineAsyncTaskManager.h"
 #include "HAL/Event.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeLock.h"
-#include "HAL/IConsoleManager.h"
 #include "OnlineSubsystem.h"
 #include "Stats/StatsTrace.h"
 
@@ -26,6 +26,53 @@ namespace OSSConsoleVariables
 /** The default value for the polling interval when not set by config */
 #define POLLING_INTERVAL_MS 20
 
+FOnlineAsyncTaskSerialQueueBase::FOnlineAsyncTaskSerialQueueBase(FString&& InQueueName)
+	: QueueName(MoveTemp(InQueueName))
+{
+	GConfig->GetBool(TEXT("OnlineSubsystem"), TEXT("bEnableReportBreach"), bEnableReportBreach, GEngineIni);
+	GConfig->GetFloat(TEXT("OnlineSubsystem"), TEXT("BreachTimeSeconds"), BreachTimeSeconds, GEngineIni);
+}
+
+FOnlineAsyncTaskSerialQueueBase::~FOnlineAsyncTaskSerialQueueBase()
+{
+	for (FOnlineAsyncTask* Task : QueuedTasks)
+	{
+		delete Task;
+	}
+}
+
+void FOnlineAsyncTaskSerialQueueBase::OnTaskStarted(double StartTimeSeconds)
+{
+	ActiveTaskStartTime = StartTimeSeconds;
+	bActiveTaskBreachClaimed = false;
+}
+
+void FOnlineAsyncTaskSerialQueueBase::OnTaskCompleted(const FOnlineAsyncTask& Task)
+{
+	if (bActiveTaskBreachClaimed.exchange(true))
+	{
+		UE_LOG_ONLINE(Warning, TEXT("The breached serial task eventually completed, Task=[%s]"), *Task.ToString());
+	}
+}
+
+bool FOnlineAsyncTaskSerialQueueBase::ShouldReportBreach(double NowSeconds)
+{
+	if (!bEnableReportBreach || bActiveTaskBreachClaimed || NowSeconds <= ActiveTaskStartTime + BreachTimeSeconds)
+	{
+		return false;
+	}
+	return !bActiveTaskBreachClaimed.exchange(true);
+}
+
+void FOnlineAsyncTaskSerialQueueBase::ReportBreach(const FOnlineAsyncTask& ActiveTask, TConstArrayView<FOnlineAsyncTask*> BlockedTasks) const
+{
+	UE_LOG_ONLINE(Warning, TEXT("%s serial task breached, Task=[%s]"), *QueueName, *ActiveTask.ToString());
+	for (const FOnlineAsyncTask* Task : BlockedTasks)
+	{
+		UE_LOG_ONLINE(Warning, TEXT("	blocked task [%s]"), *Task->ToString());
+	}
+}
+
 FOnlineAsyncTaskManager::FOnlineAsyncTaskManager() :
 	ActiveSerialTask(nullptr),
 	MaxParallelTasks(8),
@@ -42,8 +89,6 @@ FOnlineAsyncTaskManager::FOnlineAsyncTaskManager() :
 	}
 
 	GConfig->GetInt(TEXT("OnlineSubsystem"), TEXT("MaxParallelTasks"), MaxParallelTasks, GEngineIni);
-	GConfig->GetBool(TEXT("OnlineSubsystem"), TEXT("bEnableReportBreach"), bEnableReportBreach, GEngineIni);
-	GConfig->GetFloat(TEXT("OnlineSubsystem"), TEXT("BreachTimeSeconds"), ConfigBreachTimeSeconds, GEngineIni);
 }
 
 FOnlineAsyncTaskManager::~FOnlineAsyncTaskManager()
@@ -51,13 +96,6 @@ FOnlineAsyncTaskManager::~FOnlineAsyncTaskManager()
 	// Clean up the active serial task
 	delete ActiveSerialTask;
 	ActiveSerialTask = nullptr;
-
-	// Clean up queued serial tasks
-	for (FOnlineAsyncTask* Task : QueuedSerialTasks)
-	{
-		delete Task;
-	}
-	QueuedSerialTasks.Reset();
 
 	// Clean up queued parallel tasks (TQueue)
 	{
@@ -115,11 +153,7 @@ uint32 FOnlineAsyncTaskManager::Run(void)
 
 void FOnlineAsyncTaskManager::Stop(void)
 {
-	int32 NumInTasks = 0;
-	{
-		UE::TScopeLock Lock(QueuedSerialTasksLock);
-		NumInTasks = QueuedSerialTasks.Num();
-	}
+	const int32 NumInTasks = QueuedSerialTasks.Num();
 
 	int32 NumOutTasks = 0;
 	{
@@ -148,8 +182,7 @@ void FOnlineAsyncTaskManager::AddToInQueue(FOnlineAsyncTask* NewTask)
 {
 	UE_LOG_ONLINE(VeryVerbose, TEXT("FOnlineAsyncTaskManager::AddToInQueue [%s]"), *NewTask->ToString());
 
-	UE::TScopeLock Lock(QueuedSerialTasksLock);
-	QueuedSerialTasks.Add(NewTask);
+	QueuedSerialTasks.Enqueue(NewTask);
 }
 
 void FOnlineAsyncTaskManager::AddToOutQueue(FOnlineAsyncItem* CompletedItem)
@@ -263,13 +296,13 @@ void FOnlineAsyncTaskManager::GameTick()
 	const double TimeNowSeconds = FPlatformTime::Seconds();
 
 	// Detect hung online thread tick
-	if(bEnableReportBreach)
+	if (QueuedSerialTasks.IsBreachReportEnabled())
 	{
 		FOnlineAsyncTask* HungTask = nullptr;
 		bool bReportHungTick = false;
 		{
 			FScopeLock Lock(&OnlineThreadTickInfoLock);
-			const double BreachTimeSeconds = OnlineThreadTickInfo.TickStartTime + ConfigBreachTimeSeconds;
+			const double BreachTimeSeconds = OnlineThreadTickInfo.TickStartTime + QueuedSerialTasks.GetBreachTimeSeconds();
 			bReportHungTick = OnlineThreadTickInfo.bIsTicking && !OnlineThreadTickInfo.bBreachReported && TimeNowSeconds > BreachTimeSeconds;
 			if (bReportHungTick)
 			{
@@ -283,11 +316,7 @@ void FOnlineAsyncTaskManager::GameTick()
 		}
 	}
 
-	int32 QueueSize = 0;
-	{
-		UE::TScopeLock LockInQueue(QueuedSerialTasksLock);
-		QueueSize = QueuedSerialTasks.Num();
-	}
+	int32 QueueSize = QueuedSerialTasks.Num();
 	FOnlineAsyncTask* ActiveTask = nullptr;
 	{
 		FScopeLock Lock(&ActiveSerialTaskLock);
@@ -296,47 +325,20 @@ void FOnlineAsyncTaskManager::GameTick()
 	if (ActiveTask)
 	{
 		++QueueSize;
-		if (bEnableReportBreach)
-		{
-			const double BreachTimeSeconds = ActiveSerialTaskStartTime + ConfigBreachTimeSeconds;
-			const bool bReportBreach = !bActiveSerialTaskBreachReported && TimeNowSeconds > BreachTimeSeconds;
-			if (bReportBreach)
-			{
-				bActiveSerialTaskBreachReported = true;
-
-				UE_LOG_ONLINE(Warning, TEXT("OnlineAsyncTaskManager::GameTick serial task breached, Task=[%s]"), *ActiveTask->ToString());
-				TArray<FOnlineAsyncTask*> SerialTaskQueue;
-				{
-					UE::TScopeLock LockInQueue(QueuedSerialTasksLock);
-					SerialTaskQueue = QueuedSerialTasks;
-				}
-				for (const FOnlineAsyncTask* Task : SerialTaskQueue)
-				{
-					UE_LOG_ONLINE(Warning, TEXT("	blocked task [%s]"), *Task->ToString());
-				}
-			}
-		}
+		QueuedSerialTasks.CheckForBreach(TimeNowSeconds, *ActiveTask);
 	}
-	else if (QueueSize > 0)
+	else if (FOnlineAsyncTask* Task = QueuedSerialTasks.Dequeue())
 	{
-		// Grab the current task from the queue
-		FOnlineAsyncTask* Task = nullptr;
-		{
-			UE::TScopeLock LockInQueue(QueuedSerialTasksLock);
-			Task = QueuedSerialTasks[0];
-			QueuedSerialTasks.RemoveAt(0);
-		}
-
 		UE_LOG_ONLINE(VeryVerbose, TEXT("FOnlineAsyncTaskManager::GameTick Starting serial task [%s]"), *Task->ToString());
 
 		// Initialize the task before giving it away to the online thread
 		Task->Initialize();
+		// Before publishing the task, which the online thread may then complete straight away
+		QueuedSerialTasks.OnTaskStarted(TimeNowSeconds);
 		{
 			FScopeLock LockActiveTask(&ActiveSerialTaskLock);
 			ActiveSerialTask = Task;
 		}
-		ActiveSerialTaskStartTime = TimeNowSeconds;
-		bActiveSerialTaskBreachReported = false;
 
 		// Wake up the online thread
 		WorkEvent->Trigger();
@@ -348,7 +350,7 @@ void FOnlineAsyncTaskManager::GameTick()
 void FOnlineAsyncTaskManager::Tick()
 {
 	SCOPE_CYCLE_COUNTER(STAT_Online_Async);
-	if (bEnableReportBreach)
+	if (QueuedSerialTasks.IsBreachReportEnabled())
 	{
 		FScopeLock Lock(&OnlineThreadTickInfoLock);
 		OnlineThreadTickInfo.bIsTicking = true;
@@ -375,7 +377,7 @@ void FOnlineAsyncTaskManager::Tick()
 		{
 			Task = *It;
 
-			if (bEnableReportBreach)
+			if (QueuedSerialTasks.IsBreachReportEnabled())
 			{
 				FScopeLock Lock(&OnlineThreadTickInfoLock);
 				OnlineThreadTickInfo.CurrentTask = Task;
@@ -404,7 +406,7 @@ void FOnlineAsyncTaskManager::Tick()
 				AddToOutQueue(Task);
 			}
 		}
-		if (bEnableReportBreach)
+		if (QueuedSerialTasks.IsBreachReportEnabled())
 		{
 			FScopeLock Lock(&OnlineThreadTickInfoLock);
 			OnlineThreadTickInfo.CurrentTask = nullptr;
@@ -421,7 +423,7 @@ void FOnlineAsyncTaskManager::Tick()
 
 		if (Task)
 		{
-			if (bEnableReportBreach)
+			if (QueuedSerialTasks.IsBreachReportEnabled())
 			{
 				FScopeLock Lock(&OnlineThreadTickInfoLock);
 				OnlineThreadTickInfo.CurrentTask = Task;
@@ -444,13 +446,11 @@ void FOnlineAsyncTaskManager::Tick()
 						Task->GetElapsedTime());
 				}
 
+				// Before AddToOutQueue, after which the game thread may finalize and delete the task
+				QueuedSerialTasks.OnTaskCompleted(*Task);
+
 				// Task is done, add to the outgoing queue
 				AddToOutQueue(Task);
-
-				if (bActiveSerialTaskBreachReported)
-				{
-					UE_LOG_ONLINE(Warning, TEXT("The breached serial task eventually completed, Task=[%s]"), *Task->ToString());
-				}
 
 				{
 					FScopeLock Lock(&ActiveSerialTaskLock);
@@ -459,7 +459,7 @@ void FOnlineAsyncTaskManager::Tick()
 			}
 		}
 	}
-	if (bEnableReportBreach)
+	if (QueuedSerialTasks.IsBreachReportEnabled())
 	{
 		FScopeLock Lock(&OnlineThreadTickInfoLock);
 		OnlineThreadTickInfo.bIsTicking = false;

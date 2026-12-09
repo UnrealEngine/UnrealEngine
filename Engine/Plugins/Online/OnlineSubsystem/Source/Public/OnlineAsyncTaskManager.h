@@ -2,15 +2,23 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Queue.h"
+#include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
-#include "HAL/PlatformTime.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "HAL/PlatformTLS.h"
 #include "HAL/Runnable.h"
 #include "HAL/ThreadSafeBool.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/SingleThreadRunnable.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "OnlineSubsystemPackage.h"
-#include "Containers/Queue.h"
+
+#include <atomic>
+#include <type_traits>
 
 #define UE_API ONLINESUBSYSTEM_API
 
@@ -285,6 +293,163 @@ public:
 	}
 };
 
+/** Breach reporting and storage shared by every TOnlineAsyncTaskSerialQueue mode */
+class FOnlineAsyncTaskSerialQueueBase
+{
+public:
+	/** Is [OnlineSubsystem] bEnableReportBreach set */
+	bool IsBreachReportEnabled() const
+	{
+		return bEnableReportBreach;
+	}
+
+	/** [OnlineSubsystem] BreachTimeSeconds */
+	float GetBreachTimeSeconds() const
+	{
+		return BreachTimeSeconds;
+	}
+
+	/**
+	 * Call when a dequeued task becomes active, on the consumer thread
+	 * @param StartTimeSeconds - FPlatformTime::Seconds() when the task became active
+	 */
+	UE_API void OnTaskStarted(double StartTimeSeconds);
+
+	/** Call when the active task completes. Safe from any thread */
+	UE_API void OnTaskCompleted(const FOnlineAsyncTask& Task);
+
+protected:
+	/** @param InQueueName - start of the breach log line, identifying the queue */
+	UE_API explicit FOnlineAsyncTaskSerialQueueBase(FString&& InQueueName);
+	UE_API ~FOnlineAsyncTaskSerialQueueBase();
+
+	/** True once per active task, the first time it has run longer than BreachTimeSeconds */
+	UE_API bool ShouldReportBreach(double NowSeconds);
+	UE_API void ReportBreach(const FOnlineAsyncTask& ActiveTask, TConstArrayView<FOnlineAsyncTask*> BlockedTasks) const;
+
+	TArray<FOnlineAsyncTask*> QueuedTasks;
+
+private:
+	FString QueueName;
+	bool bEnableReportBreach = false;
+	float BreachTimeSeconds = 60.0f;
+	double ActiveTaskStartTime = 0.0;
+	/** Claimed once per active task by whichever comes first, its breach report or its completion */
+	std::atomic<bool> bActiveTaskBreachClaimed = false;
+};
+
+/**
+ * Tasks waiting to run one at a time, in the order they were queued, with breach reporting for the active task.
+ * The owner decides how the active task runs: it dequeues the next task when it has none active, then calls
+ * OnTaskStarted, CheckForBreach while the task runs, and OnTaskCompleted when it finishes.
+ *
+ * Mpsc: any thread may enqueue, one thread dequeues.
+ * SingleThreaded: the constructing thread does everything.
+ */
+template <EQueueMode Mode>
+class TOnlineAsyncTaskSerialQueue : public FOnlineAsyncTaskSerialQueueBase
+{
+	static_assert(Mode == EQueueMode::Mpsc || Mode == EQueueMode::SingleThreaded, "TOnlineAsyncTaskSerialQueue only implements Mpsc and SingleThreaded");
+
+public:
+	explicit TOnlineAsyncTaskSerialQueue(FString&& InQueueName)
+		: FOnlineAsyncTaskSerialQueueBase(MoveTemp(InQueueName))
+	{
+	}
+
+	/** @param Task - new heap allocated task; the queue owns it until Dequeue returns it */
+	void Enqueue(FOnlineAsyncTask* Task)
+	{
+		if constexpr (Mode == EQueueMode::Mpsc)
+		{
+			UE::TScopeLock Lock(QueuedTasksLock);
+			QueuedTasks.Add(Task);
+		}
+		else
+		{
+			CheckOwnerThread();
+			QueuedTasks.Add(Task);
+		}
+	}
+
+	/** @return the oldest queued task, now owned by the caller, or nullptr when the queue is empty */
+	FOnlineAsyncTask* Dequeue()
+	{
+		if constexpr (Mode == EQueueMode::Mpsc)
+		{
+			UE::TScopeLock Lock(QueuedTasksLock);
+			return DequeueUnlocked();
+		}
+		else
+		{
+			CheckOwnerThread();
+			return DequeueUnlocked();
+		}
+	}
+
+	int32 Num() const
+	{
+		if constexpr (Mode == EQueueMode::Mpsc)
+		{
+			UE::TScopeLock Lock(QueuedTasksLock);
+			return QueuedTasks.Num();
+		}
+		else
+		{
+			CheckOwnerThread();
+			return QueuedTasks.Num();
+		}
+	}
+
+	/** Call on the consumer thread while ActiveTask runs; logs once if it runs longer than BreachTimeSeconds */
+	void CheckForBreach(double NowSeconds, const FOnlineAsyncTask& ActiveTask)
+	{
+		if (!ShouldReportBreach(NowSeconds))
+		{
+			return;
+		}
+
+		if constexpr (Mode == EQueueMode::Mpsc)
+		{
+			TArray<FOnlineAsyncTask*> BlockedTasks;
+			{
+				UE::TScopeLock Lock(QueuedTasksLock);
+				BlockedTasks = QueuedTasks;
+			}
+			ReportBreach(ActiveTask, BlockedTasks);
+		}
+		else
+		{
+			CheckOwnerThread();
+			ReportBreach(ActiveTask, QueuedTasks);
+		}
+	}
+
+private:
+	struct FNoLock
+	{
+	};
+
+	FOnlineAsyncTask* DequeueUnlocked()
+	{
+		if (QueuedTasks.IsEmpty())
+		{
+			return nullptr;
+		}
+		FOnlineAsyncTask* Task = QueuedTasks[0];
+		QueuedTasks.RemoveAt(0);
+		return Task;
+	}
+
+	void CheckOwnerThread() const
+	{
+		check(FPlatformTLS::GetCurrentThreadId() == OwnerThreadId);
+	}
+
+	mutable std::conditional_t<Mode == EQueueMode::Mpsc, FTransactionallySafeCriticalSection, FNoLock> QueuedTasksLock;
+	const uint32 OwnerThreadId = FPlatformTLS::GetCurrentThreadId();
+};
+
 /**
  *	The foundation of all async operations in every online subsystem
  *
@@ -309,10 +474,6 @@ private:
 	FOnlineAsyncTask* ActiveSerialTask = nullptr;
 	/** Critical section for modifying the active serial task */
 	FCriticalSection ActiveSerialTaskLock;
-	/** When the active serial task was started on the game thread */
-	double ActiveSerialTaskStartTime = 0.0;
-	/** Has a breach been reported for the active task */
-	std::atomic<bool> bActiveSerialTaskBreachReported = false;
 
 	struct FOnlineThreadTickInfo
 	{
@@ -330,17 +491,10 @@ private:
 	/** Critical section for modifying this tick info */
 	FCriticalSection OnlineThreadTickInfoLock;
 
-	/** Should we report a breach or not */
-	bool bEnableReportBreach = false;
-	/** Time to allow a serial task / the online thread tick to run before reporting */
-	float ConfigBreachTimeSeconds = 60.0;
-
 protected:
 
-	/** Game thread async tasks are queued up here for processing on the online thread */
-	TArray<FOnlineAsyncTask*> QueuedSerialTasks;
-	/** Critical section for thread safe operation of the event in queue */
-	FTransactionallySafeCriticalSection QueuedSerialTasksLock;
+	/** Game thread async tasks are queued up here for processing on the online thread; also owns the breach config */
+	TOnlineAsyncTaskSerialQueue<EQueueMode::Mpsc> QueuedSerialTasks{ TEXT("OnlineAsyncTaskManager::GameTick") };
 
 	/** Number of tasks that can run in parallel */
 	int32 MaxParallelTasks;
