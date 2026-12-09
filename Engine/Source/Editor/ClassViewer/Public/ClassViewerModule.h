@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
@@ -11,6 +12,7 @@
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 
 class FClassViewerFilterFuncs;
 class IClassViewerFilter;
@@ -219,14 +221,48 @@ public:
 	/** Registers a global filter that affects all class viewer instances (gets combined any local filter)*/
 	virtual void RegisterGlobalClassViewerFilter(const TSharedRef<IClassViewerFilter>& Filter);
 
-	/** Returns the global filter that affects all class viewer instances */
+	/**
+	 * Returns the global filter that affects all class viewer instances. While owned filters are added, this is a filter
+	 * that combines the registered one with them, so it is not the object passed to RegisterGlobalClassViewerFilter.
+	 */
 	virtual const TSharedPtr<IClassViewerFilter>& GetGlobalClassViewerFilter();
+
+	/** The filter passed to RegisterGlobalClassViewerFilter, without the owned filters. */
+	const TSharedPtr<IClassViewerFilter>& GetRegisteredGlobalClassViewerFilter() const
+	{
+		return GlobalClassViewerFilter;
+	}
+
+	/**
+	 * Adds a filter that affects all class viewer instances on top of the registered global filter: a class must pass every one.
+	 * One filter per owner, a second call with the same owner replaces its filter.
+	 */
+	virtual void AddOwnedGlobalClassViewerFilter(FName Owner, const TSharedRef<IClassViewerFilter>& Filter);
+
+	/** Removes the filter added for Owner, if any. */
+	virtual void RemoveOwnedGlobalClassViewerFilter(FName Owner);
+
+	/** Filters added with AddOwnedGlobalClassViewerFilter, by owner. */
+	const TMap<FName, TSharedRef<IClassViewerFilter>>& GetOwnedGlobalClassViewerFilters() const
+	{
+		return OwnedGlobalClassViewerFilters;
+	}
 
 	FSimpleMulticastDelegate& GetOnGlobalClassViewerFilterModified() { return OnGlobalClassViewerFilterModified; }
 
 private:
 
+	void UpdateCombinedGlobalClassViewerFilter();
+
 	TSharedPtr<IClassViewerFilter> GlobalClassViewerFilter;
+
+	TMap<FName, TSharedRef<IClassViewerFilter>> OwnedGlobalClassViewerFilters;
+
+	/** Set while there are owned filters: what GetGlobalClassViewerFilter returns. */
+	TSharedPtr<IClassViewerFilter> CombinedGlobalClassViewerFilter;
+
+	/** Combined filters handed out, to recognize one that a caller registers back. */
+	TArray<TWeakPtr<IClassViewerFilter>> IssuedCombinedGlobalClassViewerFilters;
 
 	FSimpleMulticastDelegate OnGlobalClassViewerFilterModified;
 };

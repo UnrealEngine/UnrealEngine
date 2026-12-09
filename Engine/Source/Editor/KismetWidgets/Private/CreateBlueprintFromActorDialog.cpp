@@ -18,6 +18,7 @@
 #include "Delegates/Delegate.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorFeatures.h"
 #include "Engine/Blueprint.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -180,6 +181,11 @@ public:
 
 ECreateBlueprintFromActorMode FCreateBlueprintFromActorDialog::GetValidCreationMethods()
 {
+	if (!UE::Editor::Features::IsBlueprintAuthoringEnabled())
+	{
+		return ECreateBlueprintFromActorMode::None;
+	}
+
 	int32 NumSelectedActors = 0;
 
 	bool bCanHarvestComponents = false;
@@ -876,6 +882,12 @@ FReply SSCreateBlueprintPicker::OnKeyDown(const FGeometry& MyGeometry, const FKe
 
 void FCreateBlueprintFromActorDialog::OpenDialog(ECreateBlueprintFromActorMode CreateMode, AActor* InActorOverride, bool bInReplaceActors)
 {
+	// Covers every caller (toolbar, hotkey, viewport menu, details panel buttons).
+	if (!UE::Editor::Features::IsBlueprintAuthoringEnabled())
+	{
+		return;
+	}
+
 	TWeakObjectPtr<AActor> ActorOverride(InActorOverride);
 
 	// Create the window to pick the class

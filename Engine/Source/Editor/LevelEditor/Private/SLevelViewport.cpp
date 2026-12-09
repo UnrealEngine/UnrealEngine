@@ -102,6 +102,7 @@
 #include "ToolMenus.h"
 #include "Bookmarks/IBookmarkTypeTools.h"
 #include "Editor/EditorPerformanceSettings.h"
+#include "Editor/EditorFeatures.h"
 #include "Editor/ObjectPositioning.h"
 #include "EditorModeManager.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -3558,6 +3559,12 @@ void SLevelViewport::FindSelectedInLevelScript()
 
 bool SLevelViewport::CanFindSelectedInLevelScript() const
 {
+	// Level Blueprint tools are Blueprint authoring, so the Ctrl+K hotkey is off too.
+	if (!UE::Editor::Features::IsBlueprintAuthoringEnabled())
+	{
+		return false;
+	}
+
 	AActor* Actor = GEditor->GetSelectedActors()->GetTop<AActor>();
 	return (Actor != nullptr);
 }

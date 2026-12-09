@@ -10,6 +10,7 @@
 #include "SBlueprintHeaderView.h"
 #include "ContentBrowserModule.h"
 #include "Engine/Blueprint.h"
+#include "Misc/NamePermissionList.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
@@ -87,6 +88,11 @@ bool FBlueprintHeaderViewModule::IsClassHeaderViewSupported(const UClass* InClas
 	return InClass == UBlueprint::StaticClass() || InClass == UUserDefinedStruct::StaticClass();
 }
 
+static bool IsHeaderViewTabAllowed()
+{
+	return FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(BlueprintHeaderViewModule::HeaderViewTabName);
+}
+
 void FBlueprintHeaderViewModule::OpenHeaderViewForAsset(FAssetData InAssetData)
 {
 	TSharedPtr<SDockTab> HeaderViewTab = FGlobalTabmanager::Get()->TryInvokeTab(BlueprintHeaderViewModule::HeaderViewTabName);
@@ -105,7 +111,7 @@ void FBlueprintHeaderViewModule::SetupAssetEditorMenuExtender()
 	FToolMenuEntry& Entry = Section.AddDynamicEntry("BlueprintHeaderViewCommands", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 		{
 			UAssetEditorToolkitMenuContext* MenuContext = InSection.FindContext<UAssetEditorToolkitMenuContext>();
-			if (MenuContext && MenuContext->Toolkit.IsValid())
+			if (MenuContext && MenuContext->Toolkit.IsValid() && IsHeaderViewTabAllowed())
 			{
 				TSharedPtr<FAssetEditorToolkit> Toolkit = MenuContext->Toolkit.Pin();
 				if (Toolkit->IsActuallyAnAsset() && Toolkit->GetObjectsCurrentlyBeingEdited()->Num() == 1)
@@ -144,7 +150,7 @@ TSharedRef<FExtender> FBlueprintHeaderViewModule::OnExtendContentBrowserAssetSel
 
 	if (SelectedAssets.Num() == 1)
 	{
-		if (IsClassHeaderViewSupported(SelectedAssets[0].GetClass()))
+		if (IsClassHeaderViewSupported(SelectedAssets[0].GetClass()) && IsHeaderViewTabAllowed())
 		{
 			Extender->AddMenuExtension("GetAssetActions", EExtensionHook::After, nullptr, FMenuExtensionDelegate::CreateLambda(
 				[SelectedAssets](FMenuBuilder& MenuBuilder) {

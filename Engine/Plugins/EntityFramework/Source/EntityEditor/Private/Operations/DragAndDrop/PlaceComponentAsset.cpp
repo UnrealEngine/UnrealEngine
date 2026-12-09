@@ -7,6 +7,8 @@
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
 #include "Entity.h"
+#include "Editor.h"
+#include "Subsystems/PlacementSubsystem.h"
 #include "EntityTypedElementSupport.h"
 #include "Operations/DragAndDrop/EntityUtilities.h"
 #include "SceneGraphEditorUtil.h"
@@ -47,6 +49,12 @@ static TOptional<FResult> PlaceComponentAsset(ICoreProvider& Storage, RowHandle 
 	TSubclassOf<verse::component> ComponentClass = LoadComponentClassFromAssetData(AssetData);
 	if (!ComponentClass)
 	{
+		// No entity path for this asset here (e.g. a mount without Scene Graph): let a placement restriction explain why.
+		const UPlacementSubsystem* PlacementSubsystem = GEditor ? GEditor->GetEditorSubsystem<UPlacementSubsystem>() : nullptr;
+		if (OutDescription && AssetData && PlacementSubsystem)
+		{
+			PlacementSubsystem->PassesPlacementRestrictions(*AssetData, nullptr, OutDescription);
+		}
 		return {};
 	}
 

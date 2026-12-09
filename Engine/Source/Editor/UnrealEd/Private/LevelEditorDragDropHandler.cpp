@@ -9,6 +9,13 @@
 #include "GameFramework/Actor.h"
 #include "AssetSelection.h"
 #include "Materials/MaterialInterface.h"
+#include "Components/DecalComponent.h"
+#include "Components/MeshComponent.h"
+#include "Engine/Texture.h"
+#include "EngineUtils.h"
+#include "HModel.h"
+#include "Subsystems/PlacementSubsystem.h"
+#include "UnrealClient.h"
 #include "UnrealEdGlobals.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Editor.h"
@@ -18,6 +25,43 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelEditorDragDropHandler)
 
 #define LOCTEXT_NAMESPACE "UnrealEd"
+
+namespace LevelEditorDragDropHandlerLocals
+{
+	// True if dropping AssetData on HitProxy applies it to that mesh or surface and spawns nothing. Placement restrictions skip these drops.
+	bool AppliesToHitProxy(const HHitProxy* HitProxy, const FAssetData& AssetData)
+	{
+		const UClass* AssetClass = HitProxy ? AssetData.GetClass() : nullptr;
+		if (!AssetClass || !(AssetClass->IsChildOf<UMaterialInterface>() || AssetClass->IsChildOf<UTexture>()))
+		{
+			return false;
+		}
+
+		// Same targets FLevelEditorViewportClient applies materials to: BSP surfaces, mesh and decal components.
+		if (HitProxy->IsA(HModel::StaticGetType()))
+		{
+			return true;
+		}
+		if (HitProxy->IsA(HActor::StaticGetType()))
+		{
+			// The viewport doesn't apply to construction-script components and places the asset instead.
+			const UPrimitiveComponent* Component = static_cast<const HActor*>(HitProxy)->PrimComponent;
+			return Component && !Component->IsCreatedByConstructionScript() && (Component->IsA<UMeshComponent>() || Component->IsA<UDecalComponent>());
+		}
+		return false;
+	}
+
+	bool AppliesToExistingTarget(FViewport* Viewport, int32 MouseX, int32 MouseY, const FAssetData& AssetData)
+	{
+		return Viewport && AppliesToHitProxy(Viewport->GetHitProxy(MouseX, MouseY), AssetData);
+	}
+
+	bool PassesPlacementRestrictions(const FAssetData& AssetData, FText* OutHint = nullptr)
+	{
+		const UPlacementSubsystem* PlacementSubsystem = GEditor ? GEditor->GetEditorSubsystem<UPlacementSubsystem>() : nullptr;
+		return !PlacementSubsystem || PlacementSubsystem->PassesPlacementRestrictions(AssetData, nullptr, OutHint);
+	}
+}
 
 ULevelEditorDragDropHandler::ULevelEditorDragDropHandler()
 {
@@ -81,12 +125,31 @@ bool ULevelEditorDragDropHandler::PreviewDropObjectsAtCoordinates(int32 MouseX, 
 		return false;
 	}
 
+	FText RestrictionHint;
+	if (!LevelEditorDragDropHandlerLocals::PassesPlacementRestrictions(AssetData, &RestrictionHint) && !LevelEditorDragDropHandlerLocals::AppliesToExistingTarget(Viewport, MouseX, MouseY, AssetData))
+	{
+		bCanDrop = false;
+		HintText = MoveTemp(RestrictionHint);
+		return false;
+	}
+
 	return PassesFilter(World, AssetData);
 }
 
 bool ULevelEditorDragDropHandler::PreDropObjectsAtCoordinates(int32 MouseX, int32 MouseY, UWorld* World, FViewport* Viewport, const TArray<UObject*>& DroppedObjects, TArray<AActor*>& OutNewActors)
 {
 	WorldSurrogateReferencingObject.Reset();
+
+	// Runs even when bRunAssetFilter is off (subclasses turn it off and call Super).
+	for (const UObject* DroppedObject : DroppedObjects)
+	{
+		const FAssetData AssetData(DroppedObject, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering);
+		if (!LevelEditorDragDropHandlerLocals::PassesPlacementRestrictions(AssetData) && !LevelEditorDragDropHandlerLocals::AppliesToExistingTarget(Viewport, MouseX, MouseY, AssetData))
+		{
+			return false;
+		}
+	}
+
 	if (World && bRunAssetFilter)
 	{
 		if (DroppedObjects.IsEmpty() ||

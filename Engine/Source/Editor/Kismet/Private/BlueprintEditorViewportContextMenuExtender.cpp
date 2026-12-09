@@ -8,6 +8,7 @@
 #include "Delegates/Delegate.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorFeatures.h"
 #include "Engine/Blueprint.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -211,7 +212,8 @@ void FillBlueprintOptions(FMenuBuilder& MenuBuilder, TArray<AActor*> SelectedAct
 			}
 		}
 
-		const bool bCanHarvestComponentsForBlueprint = (!IsBlueprintBased && (NumBlueprintableActors > 0));
+		// Creating a Blueprint from actors is Blueprint authoring. The entries for Blueprint-based actors are not gated.
+		const bool bCanHarvestComponentsForBlueprint = (!IsBlueprintBased && (NumBlueprintableActors > 0)) && UE::Editor::Features::IsBlueprintAuthoringEnabled();
 
 		if(bCanHarvestComponentsForBlueprint)
 		{

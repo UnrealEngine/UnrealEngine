@@ -67,13 +67,11 @@ bool FPathPermissionList::PassesFilter(const FStringView Item) const
 			// at least one wants to keep it on.
 			for (FName Owner : *Owners)
 			{
-				if (const FDelegateEnablePathFilter* Filter = EnablePathFilterDelegates.Find(Owner))
+				// An owner without a delegate has nothing that could disable its entries.
+				const FDelegateEnablePathFilter* Filter = EnablePathFilterDelegates.Find(Owner);
+				if (!Filter || (Filter->IsBound() && Filter->Execute()))
 				{
-					// If the filter is enabled that excludes this item, then it doesn't pass the filter.
-					if (Filter->IsBound() && Filter->Execute())
-					{
-						return false;
-					}
+					return false;
 				}
 			}
 

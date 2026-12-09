@@ -105,6 +105,10 @@ public:
 
 	virtual void UnregisterPlaceableItemFilter(FName OwnerName) override;
 
+	virtual bool RegisterPlaceableItemRestriction(TPlaceableItemPredicate Predicate, FName OwnerName) override;
+
+	virtual void UnregisterPlaceableItemRestriction(FName OwnerName) override;
+
 	virtual void GetItemsForCategory(FName CategoryName, TArray<TSharedPtr<FPlaceableItem>>& OutItems) const override;
 
 	virtual void GetFilteredItemsForCategory(FName CategoryName, TArray<TSharedPtr<FPlaceableItem>>& OutItems, TFunctionRef<bool(const TSharedPtr<FPlaceableItem>&)> Filter) const override;
@@ -142,6 +146,10 @@ private:
 
 	bool PassesFilters(const TSharedPtr<FPlaceableItem>& Item) const;
 
+	bool PassesPlaceableItemRestrictions(const TSharedPtr<FPlaceableItem>& Item) const;
+
+	bool HasItemsPassingRestrictions(FName CategoryName) const;
+
 	void OnCategoryPermissionListChanged();
 
 private:
@@ -151,6 +159,8 @@ private:
 	TSharedRef<FNamePermissionList> CategoryPermissionList;
 
 	TMap<FName, TPlaceableItemPredicate> PlaceableItemPredicates;
+
+	TMap<FName, TPlaceableItemPredicate> PlaceableItemRestrictions;
 
 	TArray< FActorPlacementInfo > RecentlyPlaced;
 	FOnRecentlyPlacedChanged RecentlyPlacedChanged;

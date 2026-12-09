@@ -64,6 +64,7 @@
 #include "TransformEntityComponent.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "NoActorsPlacementRestriction.h"
 #include "PropertyEditorModule.h"
 #include "PropertyEditorToolkitModule.h"
 #include "Overrides/OverridesUtil.h" // InitializeDetailPanelOverrideButton
@@ -1278,6 +1279,8 @@ void FEntityEditorModule::ShutdownModule()
 
 	FWorldTreeItem::UnregisterContextMenuProvider(TEXT("FEntityEditorModule"));
 
+	UE::EntityEditor::UnregisterNoActorsPlacementRestriction();
+
 	FDetailCustomizationsModule& DetailCustomizationsModule = FModuleManager::LoadModuleChecked<FDetailCustomizationsModule>(TEXT("DetailCustomizations"));
 	for (FName ClassName : SuppressedDevelopmentStatusClasses)
 	{
@@ -1617,6 +1620,8 @@ bool FEntityEditorModule::IsClassExemptFromInternalFilters(const UClass* InClass
 
 void FEntityEditorModule::OnPostEngineInit()
 {
+	UE::EntityEditor::RegisterNoActorsPlacementRestriction();
+
 	UE::EntityMetaData::Editor::Viewer::FEntityMetaDataViewerTab::Register();
 
 	USolEditorUserSettings::AddNativeScriptTemplateDirectory(FPaths::Combine(FPaths::EngineDir(), TEXT("Plugins/EntityFramework/Source/Component/ScriptTemplates")));

@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "Factories/AssetFactoryInterface.h"
 #include "HAL/PlatformCrt.h"
+#include "Internationalization/Text.h"
 #include "Math/Vector2D.h"
 #include "Misc/CoreDelegates.h"
 #include "PixelFormat.h"
@@ -30,6 +31,7 @@ void UPlacementSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UPlacementSubsystem::Deinitialize()
 {
+	PlacementRestrictions.Reset();
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
@@ -109,6 +111,33 @@ bool UPlacementSubsystem::IsCreatingPreviewElements() const
 FSimpleMulticastDelegate& UPlacementSubsystem::OnPlacementFactoriesRegistered()
 {
 	return PlacementFactoriesRegistered;
+}
+
+void UPlacementSubsystem::RegisterPlacementRestriction(FName Owner, FPlacementRestriction Restriction)
+{
+	PlacementRestrictions.Add(Owner, MoveTemp(Restriction));
+}
+
+void UPlacementSubsystem::UnregisterPlacementRestriction(FName Owner)
+{
+	PlacementRestrictions.Remove(Owner);
+}
+
+bool UPlacementSubsystem::PassesPlacementRestrictions(const FAssetData& AssetData, const UObject* Factory, FText* OutReason) const
+{
+	for (const TPair<FName, FPlacementRestriction>& Pair : PlacementRestrictions)
+	{
+		FText Reason;
+		if (Pair.Value.IsBound() && !Pair.Value.Execute(AssetData, Factory, Reason))
+		{
+			if (OutReason)
+			{
+				*OutReason = MoveTemp(Reason);
+			}
+			return false;
+		}
+	}
+	return true;
 }
 
 void UPlacementSubsystem::RegisterPlacementFactories()

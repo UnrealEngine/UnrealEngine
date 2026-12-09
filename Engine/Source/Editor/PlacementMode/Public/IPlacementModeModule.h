@@ -465,6 +465,17 @@ public:
 	virtual void UnregisterPlaceableItemFilter(FName OwnerName) = 0;
 
 	/**
+	 * Registers a restriction for placeable items. Unlike filters, an item is displayed only if every restriction returns true.
+	 * Applied by GetItemsForCategory and GetFilteredItemsForCategory.
+	 * @param Predicate Function that returns false if the passed item must not be available
+	 * @param OwnerName Name of the restriction owner
+	 * @return False on failure to register the restriction because one already exists under the specified owner name or Predicate is unset
+	 */
+	virtual bool RegisterPlaceableItemRestriction(TPlaceableItemPredicate Predicate, FName OwnerName) = 0;
+
+	virtual void UnregisterPlaceableItemRestriction(FName OwnerName) = 0;
+
+	/**
 	 * Get all items in a given category, system filtered, unsorted
 	 *
 	 * @param Category		The unique handle of the category to get items for

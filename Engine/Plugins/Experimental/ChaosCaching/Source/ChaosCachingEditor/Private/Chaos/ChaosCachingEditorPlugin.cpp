@@ -10,6 +10,7 @@
 #include "Chaos/CacheCollectionFactory.h"
 #include "Chaos/CacheCollection.h"
 #include "Components/PrimitiveComponent.h"
+#include "Editor/EditorFeatures.h"
 #include "Features/IModularFeatures.h"
 #include "ISceneOutliner.h"
 #include "Sequencer/TakeRecorderChaosCacheSource.h"
@@ -241,6 +242,12 @@ bool IsSetAllPlayVisible();
 TSharedRef<FExtender> IChaosCachingEditorPlugin::ExtendLevelViewportContextMenu(const TSharedRef<FUICommandList> InCommandList, const TArray<AActor*> SelectedActors)
 {
 	TSharedRef<FExtender> Extender(new FExtender());
+
+	// Cache managers are actors. The entry is unnamed, so menu deny lists can't remove it.
+	if (!UE::Editor::Features::IsActorAuthoringEnabled())
+	{
+		return Extender;
+	}
 
 	Extender->AddMenuExtension("ActorUETools", EExtensionHook::After, InCommandList, FMenuExtensionDelegate::CreateLambda(
 		[this, SelectedActors](FMenuBuilder& MenuBuilder)

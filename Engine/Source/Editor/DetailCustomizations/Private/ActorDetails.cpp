@@ -50,6 +50,7 @@
 #include "Engine/BrushShape.h"
 #include "ActorDetailsDelegates.h"
 #include "EditorCategoryUtils.h"
+#include "Editor/EditorFeatures.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "ObjectEditorUtils.h"
 #include "Misc/MessageDialog.h"
@@ -733,7 +734,7 @@ void FActorDetails::AddActorCategory( IDetailLayoutBuilder& DetailBuilder, const
 
 	// Convert Actor Menu
 	// WorldSettings should never convert to another class type
-	if( SelectedActorInfo.SelectionClass != AWorldSettings::StaticClass() && SelectedActorInfo.HasConvertableAsset() )
+	if( UE::Editor::Features::IsActorAuthoringEnabled() && SelectedActorInfo.SelectionClass != AWorldSettings::StaticClass() && SelectedActorInfo.HasConvertableAsset() )
 	{
 		ActorCategory.AddCustomRow( LOCTEXT("ConvertMenu", "Convert") )
 		.NameContent()

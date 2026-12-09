@@ -5,10 +5,12 @@
 #include "AssetRegistry/AssetData.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Delegates/Delegate.h"
 #include "EditorSubsystem.h"
 #include "Elements/Framework/TypedElementHandle.h"
+#include "Internationalization/Text.h"
 #include "Math/IntPoint.h"
 #include "Math/Rotator.h"
 #include "Math/Transform.h"
@@ -196,6 +198,23 @@ public:
 
 	UE_API void UnregisterAssetFactory(TScriptInterface<IAssetFactoryInterface> AssetFactory);
 
+	/**
+	 * Returns false to reject placing AssetData in a level; OutReason is shown to the user.
+	 * Factory is the factory that will place it, or null if it is not known yet.
+	 */
+	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FPlacementRestriction, const FAssetData& /*AssetData*/, const UObject* /*Factory*/, FText& /*OutReason*/);
+
+	/**
+	 * Replaces any restriction already registered for Owner.
+	 * PlaceAssets does not ask the restrictions: the paths that let a user place an asset do, before they place it.
+	 */
+	UE_API void RegisterPlacementRestriction(FName Owner, FPlacementRestriction Restriction);
+
+	UE_API void UnregisterPlacementRestriction(FName Owner);
+
+	/** False if any registered restriction rejects the placement. OutReason is only written then. */
+	UE_API bool PassesPlacementRestrictions(const FAssetData& AssetData, const UObject* Factory = nullptr, FText* OutReason = nullptr) const;
+
 	struct UE_EXPERIMENTAL(6.0, "This may change or be removed") FDepthCaptureParams
 	{
 		TWeakObjectPtr<UWorld> World;
@@ -228,6 +247,8 @@ private:
 	TArray<TScriptInterface<IAssetFactoryInterface>> AssetFactories;
 
 	FSimpleMulticastDelegate PlacementFactoriesRegistered;
+
+	TMap<FName, FPlacementRestriction> PlacementRestrictions;
 
 	bool bIsCreatingPreviewElements = false;
 

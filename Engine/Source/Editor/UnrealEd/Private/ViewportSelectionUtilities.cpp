@@ -21,6 +21,7 @@
 #include "LevelEditorViewport.h"
 #include "LightMap.h"
 #include "Logging/MessageLog.h"
+#include "Subsystems/PlacementSubsystem.h"
 #include "Materials/MaterialInterface.h"
 #include "Model.h"
 #include "SEditorViewport.h"
@@ -62,6 +63,12 @@ static UTypedElementSelectionSet* GetElementSelectionSet(const FEditorViewportCl
  */
 static AActor* PrivateAddActor(UClass* ActorClass)
 {
+	// Restrictions don't read asset registry tags, which are costly to gather for a Blueprint.
+	const UPlacementSubsystem* PlacementSubsystem = GEditor ? GEditor->GetEditorSubsystem<UPlacementSubsystem>() : nullptr;
+	if (PlacementSubsystem && !PlacementSubsystem->PassesPlacementRestrictions(FAssetData(ActorClass, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering)))
+	{
+		return nullptr;
+	}
 	return FActorFactoryAssetProxy::AddActorForAsset(ActorClass);
 }
 
@@ -89,12 +96,13 @@ void PickColorAndAddLight(FViewport* Viewport, const FViewportClick& Click)
 	{
 		const FColor PixelColor = OutputBuffer[PixelIdx];
 
-		AActor* NewActor = PrivateAddActor(APointLight::StaticClass());
-
-		APointLight* Light = CastChecked<APointLight>(NewActor);
-		Light->SetMobility(EComponentMobility::Stationary);
-		UPointLightComponent* PointLightComponent = Cast<UPointLightComponent>(Light->GetLightComponent());
-		PointLightComponent->LightColor = PixelColor;
+		// Null when a placement restriction rejects the light.
+		if (APointLight* Light = Cast<APointLight>(PrivateAddActor(APointLight::StaticClass())))
+		{
+			Light->SetMobility(EComponentMobility::Stationary);
+			UPointLightComponent* PointLightComponent = Cast<UPointLightComponent>(Light->GetLightComponent());
+			PointLightComponent->LightColor = PixelColor;
+		}
 	}
 }
 

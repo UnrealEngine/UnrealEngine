@@ -18,6 +18,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityPlacementFactory.h"
+#include "Factories/AssetFactoryInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Operations/DragAndDrop/AssetUtilities.h"
 #include "Selection.h"
@@ -45,7 +46,8 @@ static bool Probe(const ICoreProvider& Storage, RowHandle InputRow)
 	{
 		if (const FAssetData* AssetData = Utilities::GetSourceAssetData(Storage, InputRow))
 		{
-			return IsValidFactory(Subsystem->FindAssetFactoryFromAssetData(*AssetData));
+			const TScriptInterface<IAssetFactoryInterface> Factory = Subsystem->FindAssetFactoryFromAssetData(*AssetData);
+			return IsValidFactory(Factory) && Subsystem->PassesPlacementRestrictions(*AssetData, Factory.GetObject());
 		}
 	}
 	return false;

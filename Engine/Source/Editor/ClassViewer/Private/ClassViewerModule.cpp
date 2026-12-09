@@ -26,6 +26,57 @@ IMPLEMENT_MODULE( FClassViewerModule, ClassViewer );
 
 DEFINE_LOG_CATEGORY(LogEditorClassViewer);
 
+namespace UE::ClassViewer::Private
+{
+	/** The registered global filter and the owned ones: a class must pass all of them. */
+	class FCombinedGlobalClassViewerFilter : public IClassViewerFilter
+	{
+	public:
+		FCombinedGlobalClassViewerFilter(const TSharedPtr<IClassViewerFilter>& InRegisteredFilter, const TMap<FName, TSharedRef<IClassViewerFilter>>& InOwnedFilters)
+			: RegisteredFilter(InRegisteredFilter)
+		{
+			InOwnedFilters.GenerateValueArray(OwnedFilters);
+		}
+
+		virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
+		{
+			if (RegisteredFilter.IsValid() && !RegisteredFilter->IsClassAllowed(InInitOptions, InClass, InFilterFuncs))
+			{
+				return false;
+			}
+			for (const TSharedRef<IClassViewerFilter>& OwnedFilter : OwnedFilters)
+			{
+				if (!OwnedFilter->IsClassAllowed(InInitOptions, InClass, InFilterFuncs))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef<const IUnloadedBlueprintData> InUnloadedClassData, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
+		{
+			if (RegisteredFilter.IsValid() && !RegisteredFilter->IsUnloadedClassAllowed(InInitOptions, InUnloadedClassData, InFilterFuncs))
+			{
+				return false;
+			}
+			for (const TSharedRef<IClassViewerFilter>& OwnedFilter : OwnedFilters)
+			{
+				if (!OwnedFilter->IsUnloadedClassAllowed(InInitOptions, InUnloadedClassData, InFilterFuncs))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		const TSharedPtr<IClassViewerFilter> RegisteredFilter;
+
+	private:
+		TArray<TSharedRef<IClassViewerFilter>> OwnedFilters;
+	};
+}
+
 namespace ClassViewerModule
 {
 	static const FName ClassViewerApp = FName("ClassViewerApp");
@@ -116,12 +167,55 @@ TSharedRef<FClassViewerFilterFuncs> FClassViewerModule::CreateFilterFuncs()
 void FClassViewerModule::RegisterGlobalClassViewerFilter(const TSharedRef<IClassViewerFilter>& Filter)
 {
 	GlobalClassViewerFilter = Filter;
+
+	// Callers that save GetGlobalClassViewerFilter and register it back later hand in a combined filter:
+	// keep only the filter that was registered when they read it, or the owned filters would apply twice and never go away.
+	for (const TWeakPtr<IClassViewerFilter>& IssuedFilter : IssuedCombinedGlobalClassViewerFilters)
+	{
+		if (IssuedFilter.Pin() == Filter)
+		{
+			GlobalClassViewerFilter = StaticCastSharedRef<UE::ClassViewer::Private::FCombinedGlobalClassViewerFilter>(Filter)->RegisteredFilter;
+			break;
+		}
+	}
+
+	UpdateCombinedGlobalClassViewerFilter();
 	OnGlobalClassViewerFilterModified.Broadcast();
 }
 
 const TSharedPtr<IClassViewerFilter>& FClassViewerModule::GetGlobalClassViewerFilter()
 {
-	return GlobalClassViewerFilter;
+	return CombinedGlobalClassViewerFilter.IsValid() ? CombinedGlobalClassViewerFilter : GlobalClassViewerFilter;
+}
+
+void FClassViewerModule::AddOwnedGlobalClassViewerFilter(FName Owner, const TSharedRef<IClassViewerFilter>& Filter)
+{
+	OwnedGlobalClassViewerFilters.Add(Owner, Filter);
+	UpdateCombinedGlobalClassViewerFilter();
+	OnGlobalClassViewerFilterModified.Broadcast();
+}
+
+void FClassViewerModule::RemoveOwnedGlobalClassViewerFilter(FName Owner)
+{
+	if (OwnedGlobalClassViewerFilters.Remove(Owner) > 0)
+	{
+		UpdateCombinedGlobalClassViewerFilter();
+		OnGlobalClassViewerFilterModified.Broadcast();
+	}
+}
+
+void FClassViewerModule::UpdateCombinedGlobalClassViewerFilter()
+{
+	IssuedCombinedGlobalClassViewerFilters.RemoveAll([](const TWeakPtr<IClassViewerFilter>& IssuedFilter) { return !IssuedFilter.IsValid(); });
+
+	if (OwnedGlobalClassViewerFilters.IsEmpty())
+	{
+		CombinedGlobalClassViewerFilter.Reset();
+		return;
+	}
+
+	CombinedGlobalClassViewerFilter = MakeShared<UE::ClassViewer::Private::FCombinedGlobalClassViewerFilter>(GlobalClassViewerFilter, OwnedGlobalClassViewerFilters);
+	IssuedCombinedGlobalClassViewerFilters.Add(CombinedGlobalClassViewerFilter);
 }
 
 #undef LOCTEXT_NAMESPACE

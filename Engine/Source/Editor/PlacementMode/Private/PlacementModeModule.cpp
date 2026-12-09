@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "PlacementModeModule.h"
+#include "Editor/EditorFeatures.h"
 
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
@@ -41,7 +42,9 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Volume.h"
 #include "Engine/PostProcessVolume.h"
+#include "LevelEditor.h"
 #include "LevelEditorActions.h"
+#include "Framework/Docking/TabManager.h"
 #include "AssetRegistry/AssetData.h"
 #include "EditorModeRegistry.h"
 #include "EditorModes.h"
@@ -311,6 +314,11 @@ void FPlacementModeModule::StartupModule()
 			int count = 1;
 			for (auto& Pair : Category->Items)
 			{
+				if (!PassesPlaceableItemRestrictions(Pair.Value))
+				{
+					continue;
+				}
+
 				TSharedPtr<const FPlaceableItem> Item = Pair.Value;
 
 				// Use NativeName instead of AssetName to allow for multiple item to be registered otherwise can't have different item sharing same FAssetData
@@ -323,11 +331,39 @@ void FPlacementModeModule::StartupModule()
 			}
 		};
 
-		auto GenerateCategorySubMenu = [this](UToolMenu* InMenu, const FName& InSectionName, const FText& InSectionDisplayName, const FName& PlacementCategory)
+		auto AddCategorySubMenu = [this](FToolMenuSection& InSection, const FName& PlacementCategory)
+		{
+			FPlacementCategory* Category = Categories.Find(PlacementCategory);
+			FToolMenuEntry& AllSubMenu = InSection.AddSubMenu(PlacementCategory,
+				Category->DisplayName,
+				FText::GetEmpty(),
+				FNewToolMenuDelegate::CreateLambda([this, PlacementCategory](UToolMenu* InMenu)
+				{
+					FToolMenuSection& Section = InMenu->AddSection(PlacementCategory);
+					RegenerateItemsForCategoryInternal(PlacementCategory);
+					FPlacementCategory* Category = Categories.Find(PlacementCategory);
+					for (auto& Pair : Category->Items)
+					{
+						if (!PassesPlaceableItemRestrictions(Pair.Value))
+						{
+							continue;
+						}
+
+						TSharedPtr<const FPlaceableItem> Item = Pair.Value;
+						// Use NativeName instead of AssetName to allow for multiple item to be registered otherwise can't have different item sharing same FAssetData
+						FToolMenuEntry& NewEntry = Section.AddEntry(
+							FToolMenuEntry::InitWidget(FName(Item->NativeName), SNew(SPlacementAssetMenuEntry, Item), FText(), true, true)
+						);
+					}
+				})
+			);
+			AllSubMenu.Icon = Category->DisplayIcon;
+		};
+
+		auto GenerateCategorySubMenu = [this, AddCategorySubMenu](UToolMenu* InMenu, const FName& InSectionName, const TAttribute<FText>& InSectionDisplayName, const FName& PlacementCategory)
 		{
 			RegenerateItemsForCategoryInternal(PlacementCategory);
-			FPlacementCategory* Category = Categories.Find(PlacementCategory);
-			if (!Category->Items.IsEmpty())
+			if (HasItemsPassingRestrictions(PlacementCategory))
 			{
 				FToolMenuSection* InSection = InMenu->FindSection(InSectionName);	
 				if (InSection == nullptr)
@@ -335,34 +371,33 @@ void FPlacementModeModule::StartupModule()
 					InSection = &(InMenu->AddSection(InSectionName, InSectionDisplayName));
 				}
 
-				FToolMenuEntry& AllSubMenu = InSection->AddSubMenu(PlacementCategory,
-					Category->DisplayName,
-					FText::GetEmpty(),
-					FNewToolMenuDelegate::CreateLambda([this, PlacementCategory](UToolMenu* InMenu)
-					{
-						FToolMenuSection& Section = InMenu->AddSection(PlacementCategory);
-						RegenerateItemsForCategoryInternal(PlacementCategory);
-						FPlacementCategory* Category = Categories.Find(PlacementCategory);
-						for (auto& Pair : Category->Items)
-						{
-							TSharedPtr<const FPlaceableItem> Item = Pair.Value;
-							// Use NativeName instead of AssetName to allow for multiple item to be registered otherwise can't have different item sharing same FAssetData
-							FToolMenuEntry& NewEntry = Section.AddEntry(
-								FToolMenuEntry::InitWidget(FName(Item->NativeName), SNew(SPlacementAssetMenuEntry, Item), FText(), true, true)
-							);
-						}
-					})
-				);
-				AllSubMenu.Icon = Category->DisplayIcon;
+				AddCategorySubMenu(*InSection, PlacementCategory);
 			}
 		};
 
 		
 		UToolMenu* ContentMenu = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.AddQuickMenu");
 		FName CreateSectionName = TEXT("PMQCreateMenu");
-		FText CreateSectionDisplayName = LOCTEXT("PMQCreateMenu", "Place Actors");
+		// Without actor authoring this menu places only entities.
+		const TAttribute<FText> CreateSectionDisplayName = TAttribute<FText>::CreateLambda([]()
+		{
+			return UE::Editor::Features::IsActorAuthoringEnabled() ? LOCTEXT("PMQCreateMenu", "Place Actors") : LOCTEXT("PMQCreateMenuEntities", "Place");
+		});
 
-		GenerateCategorySubMenu(ContentMenu, CreateSectionName, CreateSectionDisplayName, FBuiltInPlacementCategories::Basic());
+		// Basic is a dynamic entry so that category denies and item restrictions registered after startup still apply to it
+		const FName BasicName = FBuiltInPlacementCategories::Basic();
+		RegenerateItemsForCategoryInternal(BasicName);
+		if (!Categories.FindChecked(BasicName).Items.IsEmpty())
+		{
+			ContentMenu->AddSection(CreateSectionName, CreateSectionDisplayName).AddDynamicEntry(BasicName,
+				FNewToolMenuSectionDelegate::CreateLambda([this, AddCategorySubMenu, BasicName](FToolMenuSection& InSection)
+				{
+					if (CategoryPermissionList->PassesFilter(BasicName) && HasItemsPassingRestrictions(BasicName))
+					{
+						AddCategorySubMenu(InSection, BasicName);
+					}
+				}));
+		}
 
 		// All Subcategories as submenus
 		FName CategoriesSectionName = TEXT("CreateAllCategories");
@@ -397,10 +432,19 @@ void FPlacementModeModule::StartupModule()
 			}
 		));
 
-		// Open Placement Browser Panel
+		// Open Placement Browser Panel, offered only while the level editor allows its tab
 		FToolMenuSection& BrowserSection = ContentMenu->AddSection(TEXT("PlacementBrowserMenuSection"), FText::GetEmpty(), FToolMenuInsert(RecentName, EToolMenuInsertType::Before));
 
-		BrowserSection.AddMenuEntry(FLevelEditorCommands::Get().OpenPlaceActors);
+		BrowserSection.AddDynamicEntry(FLevelEditorCommands::Get().OpenPlaceActors->GetCommandName(),
+			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+			{
+				const FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+				const TSharedPtr<FTabManager> TabManager = LevelEditorModule ? LevelEditorModule->GetLevelEditorTabManager() : nullptr;
+				if (!TabManager.IsValid() || TabManager->GetTabPermissionList()->PassesFilter(LevelEditorTabIds::PlacementBrowser))
+				{
+					InSection.AddMenuEntry(FLevelEditorCommands::Get().OpenPlaceActors);
+				}
+			}));
 
 	} // end FSlateApplication::IsInitialized()
 
@@ -651,6 +695,56 @@ void FPlacementModeModule::UnregisterPlaceableItemFilter(FName OwnerName)
 	{
 		PlaceableItemFilteringChanged.Broadcast();
 	}
+}
+
+bool FPlacementModeModule::RegisterPlaceableItemRestriction(TPlaceableItemPredicate Predicate, FName OwnerName)
+{
+	if (!Predicate || PlaceableItemRestrictions.Contains(OwnerName))
+	{
+		return false;
+	}
+
+	PlaceableItemRestrictions.Add(OwnerName, MoveTemp(Predicate));
+	PlaceableItemFilteringChanged.Broadcast();
+	return true;
+}
+
+void FPlacementModeModule::UnregisterPlaceableItemRestriction(FName OwnerName)
+{
+	if (PlaceableItemRestrictions.Remove(OwnerName))
+	{
+		PlaceableItemFilteringChanged.Broadcast();
+	}
+}
+
+bool FPlacementModeModule::PassesPlaceableItemRestrictions(const TSharedPtr<FPlaceableItem>& Item) const
+{
+	for (const TPair<FName, TPlaceableItemPredicate>& RestrictionPair : PlaceableItemRestrictions)
+	{
+		if (!RestrictionPair.Value(Item))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FPlacementModeModule::HasItemsPassingRestrictions(FName CategoryName) const
+{
+	const FPlacementCategory* Category = Categories.Find(CategoryName);
+	if (!Category)
+	{
+		return false;
+	}
+
+	for (const TPair<FGuid, TSharedPtr<FPlaceableItem>>& Pair : Category->Items)
+	{
+		if (PassesPlaceableItemRestrictions(Pair.Value))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void FPlacementModeModule::GetItemsForCategory(FName CategoryName, TArray<TSharedPtr<FPlaceableItem>>& OutItems) const
@@ -1031,6 +1125,11 @@ FPlacementModeID FPlacementModeModule::CreateID(FName InCategory)
 
 bool FPlacementModeModule::PassesFilters(const TSharedPtr<FPlaceableItem>& Item) const
 {
+	if (!PassesPlaceableItemRestrictions(Item))
+	{
+		return false;
+	}
+
 	if (PlaceableItemPredicates.Num() == 0)
 	{
 		return true;

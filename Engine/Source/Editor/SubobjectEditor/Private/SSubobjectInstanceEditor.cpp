@@ -4,6 +4,7 @@
 
 #include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorFeatures.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EditorClassUtils.h"
 #include "Framework/Application/SlateApplication.h"
@@ -65,8 +66,6 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 		.HintText(!bInlineSearchBarWithButtons ? LOCTEXT("SearchComponentsHint", "Search Components") : LOCTEXT("SearchHint", "Search"))
 		.OnTextChanged(this, &SSubobjectInstanceEditor::OnFilterTextChanged)
 		.Visibility(this, &SSubobjectInstanceEditor::GetComponentsFilterBoxVisibility);
-
-	FMenuBuilder EditBlueprintMenuBuilder = CreateMenuBuilder();
 
 	// Extension context for new boi
 	USubobjectEditorExtensionContext* ExtensionContext = NewObject<USubobjectEditorExtensionContext>();
@@ -138,10 +137,7 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 			SNew(SImage)
 			.Image(FAppStyle::Get().GetBrush("Icons.Blueprints"))
 		]
-		.MenuContent()
-		[
-			EditBlueprintMenuBuilder.MakeWidget()
-		]
+		.OnGetMenuContent_Lambda([this]() { return CreateMenuBuilder().MakeWidget(); })
 	]
 	+ SHorizontalBox::Slot()
 	.VAlign(VAlign_Center)
@@ -597,6 +593,12 @@ FMenuBuilder SSubobjectInstanceEditor::CreateMenuBuilder()
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &SSubobjectInstanceEditor::OnResetToBlueprintDefaults))
 	);
+
+	// Only creation is Blueprint authoring; editing the existing Blueprint stays.
+	if (!UE::Editor::Features::IsBlueprintAuthoringEnabled())
+	{
+		return EditBlueprintMenuBuilder;
+	}
 
 	EditBlueprintMenuBuilder.BeginSection(NAME_None, LOCTEXT("EditBlueprintMenu_NewHeader", "Create New"));
 	//EditBlueprintMenuBuilder.AddMenuSeparator();
