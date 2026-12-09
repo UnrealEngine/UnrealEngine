@@ -73,12 +73,14 @@ void FOnDemandDebugCommands::BindConsoleCommands()
 			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FOnDemandDebugCommands::RunBandwidthTest),
 			ECVF_Default));
 
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 	DynamicConsoleCommands.Emplace(
 		IConsoleManager::Get().RegisterConsoleCommand(
 			TEXT("iad.RecordReplayStop"),
-			TEXT(""),
-			FConsoleCommandDelegate::CreateRaw(this, &FOnDemandDebugCommands::RecordReplayStop),
+			TEXT("[optional Filename] Stops recording the install replay and saves it to disk"),
+			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FOnDemandDebugCommands::RecordReplayStop),
 			ECVF_Default));
+#endif
 
 	DynamicConsoleCommands.Emplace(
 		IConsoleManager::Get().RegisterConsoleCommand(
@@ -455,25 +457,12 @@ void FOnDemandDebugCommands::RunBandwidthTest(const TArray<FString>& Args) const
 	});
 }
 
-void FOnDemandDebugCommands::RecordReplayStop()
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+void FOnDemandDebugCommands::RecordReplayStop(const TArray<FString>& Args)
 {
-	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
-	{
-		TValueOrError<FOnDemandContentInstallReplay, void> Result = Recorder->StopRecording();
-		if (Result.HasError())
-		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Internal Error occurred while recording replay!");
-			return;
-		}
-
-		FOnDemandContentInstallReplay Replay = Result.StealValue();
-
-		// TODO: save replay to disk
-
-		int a= 0;
-		++a;
-	}
+	FOnDemandContentInstallReplayRecorder::StopAndSave(Args.Num() > 0 ? Args[0] : FString());
 }
+#endif
 
 void FOnDemandDebugCommands::DumpMountedContainersToLog()
 {

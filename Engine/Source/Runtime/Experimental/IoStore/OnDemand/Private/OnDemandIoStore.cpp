@@ -523,6 +523,44 @@ static FIoStatus LoadAttachedChunks(
 	return FIoStatus::Ok;
 }
 
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+/** Copy of the container fields the install replay records, taken while the container can't change. */
+struct FReplayMountedContainer
+{
+	FString					MountId;
+	FString					ContainerName;
+	EOnDemandContainerFlags	Flags = EOnDemandContainerFlags::None;
+	int32					EntryCount = 0;
+};
+
+static void AddReplayMountedContainer(TArray<FReplayMountedContainer>& Out, const FOnDemandContainer& Container)
+{
+	if (FOnDemandContentInstallReplayRecorder::Get() == nullptr)
+	{
+		return;
+	}
+
+	Out.Add(FReplayMountedContainer
+	{
+		.MountId		= Container.MountId,
+		.ContainerName	= Container.Name(),
+		.Flags			= Container.Flags,
+		.EntryCount		= Container.ChunkEntries.Num()
+	});
+}
+
+static void RecordReplayMountedContainers(TArray<FReplayMountedContainer>& Containers)
+{
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	{
+		for (FReplayMountedContainer& Container : Containers)
+		{
+			Recorder->RecordContainerMounted(Container.MountId, MoveTemp(Container.ContainerName), Container.Flags, Container.EntryCount);
+		}
+	}
+}
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+
 } // namespace UE::IoStore::Private
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -702,11 +740,42 @@ FOnDemandIoStore::~FOnDemandIoStore()
 				*Status.ToString());
 		}
 	}
+
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	if (bSaveReplayOnExit)
+	{
+		FOnDemandContentInstallReplayRecorder::StopAndSave(ReplayOnExitFilename);
+	}
+#endif
 }
 
 FIoStatus FOnDemandIoStore::Initialize()
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	if (FParse::Param(FCommandLine::Get(), TEXT("Iad.RecordReplay")))
+	{
+		// Start before the installer exists and before anything can be mounted, otherwise early content handles
+		// and mounts are missed (e.g. containers mounted between Initialize and InitializePostHotfix).
+		// Recording should only be started via command line; however, it should be possible to stop recording at any time.
+		static FOnDemandContentInstallReplayRecorder Recorder;
+		FOnDemandContentInstallReplayRecorder::StartRecording(&Recorder);
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("Iad.SaveReplayOnExit")) ||
+		FParse::Value(FCommandLine::Get(), TEXT("-Iad.SaveReplayOnExit="), ReplayOnExitFilename))
+	{
+		if (FOnDemandContentInstallReplayRecorder::Get() == nullptr)
+		{
+			UE_LOGF(LogIoStoreOnDemand, Warning, "Command line param Iad.SaveReplayOnExit ignored because Iad.RecordReplay is false");
+		}
+		else
+		{
+			bSaveReplayOnExit = true;
+		}
+	}
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 #if !UE_BUILD_SHIPPING
 	// pull the game-registered dev extension; handle either registration order
@@ -969,16 +1038,6 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 		}
 	}
 
-#if !UE_BUILD_SHIPPING
-	if (FParse::Param(FCommandLine::Get(), TEXT("Iad.RecordReplay")))
-	{
-		// If we don't start recording at startup, then we can miss content handles being created.
-		// Recording should only be started via command line; however, it should be possible to stop recording at any time.
-		static FOnDemandContentInstallReplayRecorder Recorder;
-		FOnDemandContentInstallReplayRecorder::StartRecording(&Recorder);
-	}
-#endif
-
 	for (FOnDemandMountArgs& MountArgs : Config.StartupMountArgs)
 	{
 		EnqueueMountRequest(MoveTemp(MountArgs), [](FOnDemandMountResult MountResult)
@@ -1150,14 +1209,22 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 
 	if (bPendingMount)
 	{
-		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Mount requests pending for MountId");
+		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Mount requests pending for MountId");
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+		if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+		{
+			Recorder->RecordUnmount(MountId, Status, 0);
+		}
+#endif
+		return Status;
 	}
 
+	int32 UnmountedContainerCount = 0;
 	{
 		TUniqueLock Lock(ContainerMutex);
 
 		bool bRemoved = false;
-		Containers.SetNum(Algo::StableRemoveIf(Containers, [this, &MountId, &bRemoved](const FSharedOnDemandContainer& Container)
+		Containers.SetNum(Algo::StableRemoveIf(Containers, [this, &MountId, &bRemoved, &UnmountedContainerCount](const FSharedOnDemandContainer& Container)
 		{
 			if (Container->MountId == MountId)
 			{
@@ -1181,6 +1248,7 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 				// Content and pin handles may still reference its chunks
 				UnmountedContainers.Emplace(Container);
 				bRemoved = true;
+				++UnmountedContainerCount;
 				return true;
 			}
 
@@ -1194,6 +1262,13 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 			PackageStoreBackend->NeedsUpdate();
 		}
 	}
+
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	{
+		Recorder->RecordUnmount(MountId, FIoStatus::Ok, UnmountedContainerCount);
+	}
+#endif
 
 	return EIoErrorCode::Ok;
 }
@@ -1919,6 +1994,13 @@ bool FOnDemandIoStore::Tick()
 	{
 		FIoStatus MountStatus = ProcessMountRequest(*Request);
 
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+		if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+		{
+			Recorder->RecordMountRequest(Request->Args, MountStatus, Request->DurationInSeconds);
+		}
+#endif
+
 		{
 			UE::TUniqueLock Lock(RequestMutex);
 			MountRequests.Remove(Request);
@@ -2181,7 +2263,19 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 
 		Private::LogMounted(Container);
 		EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
+
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+		// Not yet visible to other threads, so it's safe to record without holding ContainerMutex
+		if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+		{
+			Recorder->RecordContainerMounted(Container->MountId, Container->Name(), Container->Flags, Container->ChunkEntries.Num());
+		}
+#endif
 	}
+
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	TArray<Private::FReplayMountedContainer> ReplayMountedContainers;
+#endif
 
 	{
 		UE::TUniqueLock Lock(ContainerMutex);
@@ -2207,7 +2301,12 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 		// A host group registered after SetupHostGroup but before the insert would have missed these containers
 		for (const FSharedOnDemandContainer& Container : RequestedContainers)
 		{
-			TryResolvePendingHostGroup(Container);
+			if (TryResolvePendingHostGroup(Container))
+			{
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+				Private::AddReplayMountedContainer(ReplayMountedContainers, *Container);
+#endif
+			}
 		}
 
 		// The re-check may have mounted every container this mount was waiting on
@@ -2230,6 +2329,10 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 			}
 		}
 	}
+
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	Private::RecordReplayMountedContainers(ReplayMountedContainers);
+#endif
 
 	if (bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
 	{
@@ -2266,49 +2369,63 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::OnEncryptionKeyAdded);
 
-	TUniqueLock Lock(ContainerMutex);
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	TArray<Private::FReplayMountedContainer> ReplayMountedContainers;
+#endif
 
-	bool bAddedContainerHeaders = false;
-
-	for (FSharedOnDemandContainer& Container : Containers)
 	{
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey) == false)
+		TUniqueLock Lock(ContainerMutex);
+
+		bool bAddedContainerHeaders = false;
+
+		for (FSharedOnDemandContainer& Container : Containers)
 		{
-			continue;
+			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey) == false)
+			{
+				continue;
+			}
+
+			if (FEncryptionKeyManager::Get().TryGetKey(Container->EncryptionKeyGuid(), Container->EncryptionKey) == false)
+			{
+				continue;
+			}
+
+			EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey);
+
+			FIoBuffer ContainerHeaderChunk = MoveTemp(Container->ContainerHeaderChunk);
+			if (const FIoStatus Status = Private::DeserializeContainerHeader(Container, ContainerHeaderChunk); Status.IsOk() == false)
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to deserialize header when mounting container '%ls', Entries=%d, Flags='%ls'",
+					*Container->Name(), Container->ChunkEntries.Num(), *LexToString(Container->Flags));
+				continue;
+			}
+
+			bAddedContainerHeaders = true;
+
+			/** TryResolvePendingHostGroup mounts the container once its host group is registered */
+			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup))
+			{
+				continue;
+			}
+
+			Private::LogMounted(Container);
+			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+			Private::AddReplayMountedContainer(ReplayMountedContainers, *Container);
+#endif
 		}
 
-		if (FEncryptionKeyManager::Get().TryGetKey(Container->EncryptionKeyGuid(), Container->EncryptionKey) == false)
+		if (bAddedContainerHeaders && bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
 		{
-			continue;
+			PackageStoreBackend->NeedsUpdate();
 		}
-
-		EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey);
-
-		FIoBuffer ContainerHeaderChunk = MoveTemp(Container->ContainerHeaderChunk);
-		if (const FIoStatus Status = Private::DeserializeContainerHeader(Container, ContainerHeaderChunk); Status.IsOk() == false)
-		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to deserialize header when mounting container '%ls', Entries=%d, Flags='%ls'",
-				*Container->Name(), Container->ChunkEntries.Num(), *LexToString(Container->Flags));
-			continue;
-		}
-
-		bAddedContainerHeaders = true;
-
-		/** TryResolvePendingHostGroup mounts the container once its host group is registered */
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup))
-		{
-			continue;
-		}
-
-		Private::LogMounted(Container);
-		EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
 	}
 
-	if (bAddedContainerHeaders && bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
-	{
-		PackageStoreBackend->NeedsUpdate();
-	}
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	Private::RecordReplayMountedContainers(ReplayMountedContainers);
+#endif
 }
+
 
 FOnDemandRegisterHostGroupResult FOnDemandIoStore::RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args)
 {
@@ -2330,24 +2447,38 @@ bool FOnDemandIoStore::IsHostGroupRegistered(FName HostGroupName) const
 
 void FOnDemandIoStore::OnHostGroupRegistered(const FName& HostGroup)
 {
-	TUniqueLock Lock(ContainerMutex);
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	TArray<Private::FReplayMountedContainer> ReplayMountedContainers;
+#endif
 
-	bool bMountedContainers = false;
-
-	for (FSharedOnDemandContainer& Container : Containers)
 	{
-		if (Container->HostGroupName == HostGroup)
+		TUniqueLock Lock(ContainerMutex);
+
+		bool bMountedContainers = false;
+
+		for (FSharedOnDemandContainer& Container : Containers)
 		{
-			bMountedContainers |= TryResolvePendingHostGroup(Container);
+			if (Container->HostGroupName == HostGroup && TryResolvePendingHostGroup(Container))
+			{
+				bMountedContainers = true;
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+				Private::AddReplayMountedContainer(ReplayMountedContainers, *Container);
+#endif
+			}
+		}
+
+		// The package store only picks up newly mounted containers when told to update
+		if (bMountedContainers && bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
+		{
+			PackageStoreBackend->NeedsUpdate();
 		}
 	}
 
-	// The package store only picks up newly mounted containers when told to update
-	if (bMountedContainers && bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
-	{
-		PackageStoreBackend->NeedsUpdate();
-	}
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	Private::RecordReplayMountedContainers(ReplayMountedContainers);
+#endif
 }
+
 
 bool FOnDemandIoStore::TryResolvePendingHostGroup(const FSharedOnDemandContainer& Container)
 {
@@ -3045,12 +3176,12 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "Releasing content handle, %ls", *LexToString(ContentHandle));
 
-#if !UE_BUILD_SHIPPING
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
 	{
 		Recorder->RecordContentHandleDestroyed(ContentHandle.HandleId());
 	}
-#endif // !UE_BUILD_SHIPPING
+#endif
 
 	if (Installer.IsValid())
 	{

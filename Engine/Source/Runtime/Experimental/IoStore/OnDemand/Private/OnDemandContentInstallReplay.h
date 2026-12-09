@@ -10,26 +10,35 @@
 #include "IO/OnDemandError.h"
 #include "IO/PackageId.h"
 
+#ifndef UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+#define UE_ONDEMAND_INSTALL_REPLAY_ENABLED !UE_BUILD_SHIPPING
+#endif
+
 namespace UE::IoStore
 {
 
-#if !UE_BUILD_SHIPPING
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	enum class EOnDemandContainerFlags : uint8;
 
 	struct FOnDemandContentInstallReplay
 	{
-		// TODO: record mounting/unmounting containers
-
-		// TODO: Record when installs are processed and exectuted ?
-
 		// TODO: Record an event for file last access
 
 		enum class EVersion : int32
 		{
 			Invalid = 0,
 			Initial,
+			InstallLifecycle,
 
 			LatestPlusOne,
 			Latest = LatestPlusOne - 1
+		};
+
+		enum class EResult : int8
+		{
+			Ok,
+			Cancelled,
+			Error
 		};
 
 		static const FGuid CustomVersionGuid;
@@ -106,6 +115,70 @@ namespace UE::IoStore
 			bool operator==(const FInstallDestroyedEventData& Other) const = default;
 		};
 
+		struct FInstallProcessedEventData
+		{
+			int64 InstallEventId = -1;
+
+			bool operator==(const FInstallProcessedEventData& Other) const = default;
+		};
+
+		struct FInstallExecutedEventData
+		{
+			int64 InstallEventId = -1;
+
+			bool operator==(const FInstallExecutedEventData& Other) const = default;
+		};
+
+		struct FInstallCompletedEventData
+		{
+			int64 InstallEventId = -1;
+			EResult Result = EResult::Ok;
+			FString ErrorMessage;			// empty unless Result == Error
+			uint64 ResolvedChunkCount = 0;	// chunks the install covered
+			uint64 TotalContentSize = 0;	// bytes requested
+			uint64 TotalInstallSize = 0;	// bytes not already cached
+			uint64 DownloadedSize = 0;		// install progress; a chunk shared by several entries counts once per entry
+			uint64 ChunksToDownload = 0;	// per chunk entry, like DownloadedSize
+			uint64 ChunksDownloaded = 0;	// per chunk entry, like DownloadedSize
+			int64 DurationMicroseconds = 0;	// includes time queued
+
+			bool operator==(const FInstallCompletedEventData& Other) const = default;
+		};
+
+		struct FMountRequestEventData
+		{
+			FString MountId;
+			FString FilePath;
+			FString TocRelativeUrl;
+			FString HostGroupName;
+			EOnDemandMountOptions Options = EOnDemandMountOptions::None;
+			int32 Order = 0;
+			EIoErrorCode Status = EIoErrorCode::Ok;
+			int64 DurationMicroseconds = 0;
+
+			bool operator==(const FMountRequestEventData& Other) const = default;
+		};
+
+		struct FContainerMountedEventData
+		{
+			FString MountId;
+			FString ContainerName;
+			EOnDemandContainerFlags Flags = static_cast<EOnDemandContainerFlags>(0);
+			int32 EntryCount = 0;
+
+			bool operator==(const FContainerMountedEventData& Other) const = default;
+		};
+
+		struct FUnmountEventData
+		{
+			FString MountId;
+			EIoErrorCode Status = EIoErrorCode::Ok;
+			int32 UnmountedContainerCount = 0;
+
+			bool operator==(const FUnmountEventData& Other) const = default;
+		};
+
+		// New event types must be appended, the variant index is serialized
 		using FEventVariant = TVariant<
 			FEmptyVariantState,
 			FContentHandleEventData,
@@ -113,11 +186,17 @@ namespace UE::IoStore
 			FInstallEventData,
 			FCancelInstallEventData,
 			FUpdatePriorityEventData,
-			FInstallDestroyedEventData>;
+			FInstallDestroyedEventData,
+			FInstallProcessedEventData,
+			FInstallExecutedEventData,
+			FInstallCompletedEventData,
+			FMountRequestEventData,
+			FContainerMountedEventData,
+			FUnmountEventData>;
 
 		struct FEvent
 		{
-			int64 TimeOffset = 0; // Time since start of replay
+			int64 TimeOffset = 0; // Time since start of replay, in FTimespan ticks (100 ns)
 			FEventVariant EventData;
 		};
 
@@ -141,8 +220,16 @@ namespace UE::IoStore
 
 		static void StartRecording(FOnDemandContentInstallReplayRecorder* InInstance);
 
+		static bool StopAndSave(const FString& Filename);
+
+		enum class EStopRecordingError : uint8
+		{
+			NotRecording,	// Never started or already stopped
+			Invalid			// An internal error invalidated the recording
+		};
+
 		// TODO: return TResult
-		TValueOrError<FOnDemandContentInstallReplay, void> StopRecording();
+		TValueOrError<FOnDemandContentInstallReplay, EStopRecordingError> StopRecording();
 
 		// Records the public content handle, no the internal implementation
 		void RecordContentHandle(UPTRINT HandleId, FString&& DebugName);
@@ -169,9 +256,27 @@ namespace UE::IoStore
 
 		void RecordCancel(UPTRINT RequestId);
 
+		void RecordInstallProcessed(UPTRINT RequestId);
+
+		void RecordInstallExecuted(UPTRINT RequestId);
+
 		void RecordUpdatePriority(UPTRINT RequestId, int32 NewPriority);
 
+		void RecordInstallCompleted(
+			UPTRINT RequestId,
+			const FOnDemandInstallResult& Result,
+			bool bCancelled,
+			uint64 ResolvedChunkCount,
+			uint64 ChunksToDownload,
+			uint64 ChunksDownloaded);
+
 		void RecordInstallDestroyed(UPTRINT RequestId);
+
+		void RecordMountRequest(const FOnDemandMountArgs& Args, const FIoStatus& Status, double DurationInSeconds);
+
+		void RecordContainerMounted(const FString& MountId, FString&& ContainerName, EOnDemandContainerFlags Flags, int32 EntryCount);
+
+		void RecordUnmount(FStringView MountId, const FIoStatus& Status, int32 UnmountedContainerCount);
 
 		bool IsValid() const { return bValid; }
 
@@ -202,10 +307,11 @@ namespace UE::IoStore
 		TMap<UPTRINT, int64> ContentHandleEventToIndex;
 		TMap<UPTRINT, int64> InstallEventToIndex;
 		TPagedArray<FOnDemandContentInstallReplay::FEvent, 16384, FDefaultAllocator64> Events;
-		FDateTime StartTime;
+		uint64 StartTimeCycles = 0;
 		bool bValid = true;
+		bool bRecording = false;
 	};
 
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 } // namespace UE::IoStore

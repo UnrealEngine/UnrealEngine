@@ -4,9 +4,13 @@
 
 #include "Async/UniqueLock.h"
 #include "HAL/FileManager.h"
+#include "Misc/DateTime.h"
+#include "Misc/Paths.h"
+#include "Misc/Timespan.h"
 
 #if WITH_IOSTORE_ONDEMAND_TESTS
 #include "Misc/ScopedTemporaryDirectory.h"
+#include "OnDemandIoStore.h" // EOnDemandContainerFlags, only forward declared in the replay header
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 #include <catch2/generators/catch_generators.hpp>
@@ -16,7 +20,7 @@ namespace UE::IoStore
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-#if !UE_BUILD_SHIPPING
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 const FGuid FOnDemandContentInstallReplay::CustomVersionGuid(0x945E86CB, 0x453E4132, 0x9F036DF2, 0x0D9A930E);
 
 const uint8 FOnDemandContentInstallReplay::FHeader::MagicSequence[16] = { 'R', 'E', 'P', 'L', 'A', 'Y', 'I', 'N', 'S', 'T', 'A', 'L', 'L', 'H', 'D' };
@@ -88,7 +92,63 @@ FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FEvent& Event)
 {
 	Ar << Event.TimeOffset;
 	Ar << Event.EventData;
+	return Ar;
+}
 
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FInstallCompletedEventData& Event)
+{
+	Ar << Event.InstallEventId;
+	Ar << Event.Result;
+	Ar << Event.ErrorMessage;
+	Ar << Event.ResolvedChunkCount;
+	Ar << Event.TotalContentSize;
+	Ar << Event.TotalInstallSize;
+	Ar << Event.DownloadedSize;
+	Ar << Event.ChunksToDownload;
+	Ar << Event.ChunksDownloaded;
+	Ar << Event.DurationMicroseconds;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FInstallProcessedEventData& EventData)
+{
+	Ar << EventData.InstallEventId;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FInstallExecutedEventData& EventData)
+{
+	Ar << EventData.InstallEventId;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FMountRequestEventData& EventData)
+{
+	Ar << EventData.MountId;
+	Ar << EventData.FilePath;
+	Ar << EventData.TocRelativeUrl;
+	Ar << EventData.HostGroupName;
+	Ar << EventData.Options;
+	Ar << EventData.Order;
+	Ar << EventData.Status;
+	Ar << EventData.DurationMicroseconds;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FContainerMountedEventData& EventData)
+{
+	Ar << EventData.MountId;
+	Ar << EventData.ContainerName;
+	Ar << EventData.Flags;
+	Ar << EventData.EntryCount;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FUnmountEventData& EventData)
+{
+	Ar << EventData.MountId;
+	Ar << EventData.Status;
+	Ar << EventData.UnmountedContainerCount;
 	return Ar;
 }
 
@@ -259,23 +319,73 @@ void FOnDemandContentInstallReplayRecorder::StartRecording(FOnDemandContentInsta
 	Instance->StartRecordingInternal();
 }
 
+bool FOnDemandContentInstallReplayRecorder::StopAndSave(const FString& InFilename)
+{
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	{
+		TValueOrError<FOnDemandContentInstallReplay, EStopRecordingError> Result = Recorder->StopRecording();
+		if (Result.HasError())
+		{
+			// Stopping a recorder that was already stopped is not an error, e.g. iad.RecordReplayStop followed by -Iad.SaveReplayOnExit
+			if (Result.GetError() == EStopRecordingError::Invalid)
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Internal Error occurred while recording replay!");
+			}
+		}
+		else
+		{
+			FOnDemandContentInstallReplay Replay = Result.StealValue();
+
+			FString Filename = InFilename;
+			if (Filename.IsEmpty())
+			{
+				Filename = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("IoStoreOnDemand"),
+					FString::Printf(TEXT("InstallReplay_%s.bin"), *FDateTime::Now().ToString()));
+			}
+
+			Filename = FPaths::ConvertRelativePathToFull(Filename);
+
+			TResult<int64> SaveResult = FOnDemandContentInstallReplay::Save(Replay, Filename);
+			if (SaveResult.HasError())
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to save install replay to '%ls' (%ls)",
+					*Filename, *SaveResult.GetError().GetErrorMessage(true).ToString());
+			}
+			else
+			{
+				UE_LOGF(LogIoStoreOnDemand, Display, "Saved install replay (%lld events, %lld bytes) to '%ls'",
+					Replay.Events.Num(), SaveResult.GetValue(), *Filename);
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 void FOnDemandContentInstallReplayRecorder::StartRecordingInternal()
 {
 	TUniqueLock Lock(Mutex);
 
 	constexpr bool bRecorderValid = true;
 	Reset(bRecorderValid);
-	StartTime = FDateTime::UtcNow();
+	StartTimeCycles = FPlatformTime::Cycles64();
+	bRecording = true;
 }
 
-TValueOrError<FOnDemandContentInstallReplay, void> FOnDemandContentInstallReplayRecorder::StopRecording()
+TValueOrError<FOnDemandContentInstallReplay, FOnDemandContentInstallReplayRecorder::EStopRecordingError> FOnDemandContentInstallReplayRecorder::StopRecording()
 {
 	TUniqueLock Lock(Mutex);
+
+	if (!bRecording)
+	{
+		return MakeError(EStopRecordingError::NotRecording);
+	}
 
 	if (!IsValid())
 	{
 		Reset();
-		return MakeError();
+		return MakeError(EStopRecordingError::Invalid);
 	}
 
 	FOnDemandContentInstallReplay Replay;
@@ -429,6 +539,77 @@ void FOnDemandContentInstallReplayRecorder::RecordUpdatePriority(UPTRINT Request
 		});
 }
 
+void FOnDemandContentInstallReplayRecorder::RecordInstallProcessed(UPTRINT RequestId)
+{
+	TUniqueLock Lock(Mutex);
+
+	if (!IsValid())
+	{
+		return;
+	}
+
+	const int64 InstallEventIndex = InstallEventToIndex.FindRef(RequestId, -1);
+	if (ensure(InstallEventIndex >= 0) == false)
+	{
+		bValid = false;
+		return;
+	}
+
+	AddEvent(FOnDemandContentInstallReplay::FInstallProcessedEventData{ InstallEventIndex });
+}
+
+void FOnDemandContentInstallReplayRecorder::RecordInstallExecuted(UPTRINT RequestId)
+{
+	TUniqueLock Lock(Mutex);
+
+	if (!IsValid())
+	{
+		return;
+	}
+
+	const int64 InstallEventIndex = InstallEventToIndex.FindRef(RequestId, -1);
+	if (ensure(InstallEventIndex >= 0) == false)
+	{
+		bValid = false;
+		return;
+	}
+
+	AddEvent(FOnDemandContentInstallReplay::FInstallExecutedEventData{ InstallEventIndex });
+}
+
+void FOnDemandContentInstallReplayRecorder::RecordInstallCompleted(UPTRINT RequestId, const FOnDemandInstallResult& Result, bool bCancelled,
+	uint64 ResolvedChunkCount, uint64 ChunksToDownload, uint64 ChunksDownloaded)
+{
+	TUniqueLock Lock(Mutex);
+
+	if (!IsValid())
+	{
+		return;
+	}
+
+	const int64 InstallEventIndex = InstallEventToIndex.FindRef(RequestId, -1);
+	if (ensure(InstallEventIndex >= 0) == false)
+	{
+		bValid = false;
+		return;
+	}
+
+	AddEvent(FOnDemandContentInstallReplay::FInstallCompletedEventData
+		{
+			.InstallEventId = InstallEventIndex,
+			.Result = bCancelled ? FOnDemandContentInstallReplay::EResult::Cancelled :
+						(Result.IsOk() ? FOnDemandContentInstallReplay::EResult::Ok : FOnDemandContentInstallReplay::EResult::Error),
+			.ErrorMessage = (!bCancelled && Result.Error.IsSet()) ? Result.Error->GetErrorMessage(true).ToString() : FString(),
+			.ResolvedChunkCount = ResolvedChunkCount,
+			.TotalContentSize = Result.Progress.TotalContentSize,
+			.TotalInstallSize = Result.Progress.TotalInstallSize,
+			.DownloadedSize = Result.Progress.CurrentInstallSize,
+			.ChunksToDownload = ChunksToDownload,
+			.ChunksDownloaded = ChunksDownloaded,
+			.DurationMicroseconds = static_cast<int64>(Result.DurationInSeconds * 1'000'000.0)
+		});
+}
+
 void FOnDemandContentInstallReplayRecorder::RecordInstallDestroyed(UPTRINT RequestId)
 {
 	TUniqueLock Lock(Mutex);
@@ -448,27 +629,94 @@ void FOnDemandContentInstallReplayRecorder::RecordInstallDestroyed(UPTRINT Reque
 	AddEvent(FOnDemandContentInstallReplay::FInstallDestroyedEventData{ InstallEventIndex });
 }
 
+void FOnDemandContentInstallReplayRecorder::RecordMountRequest(const FOnDemandMountArgs& Args, const FIoStatus& Status, double DurationInSeconds)
+{
+	// Mount events are referenced by MountId rather than event index, so the event can be built before taking the lock
+	FOnDemandContentInstallReplay::FMountRequestEventData EventData
+	{
+		.MountId				= Args.MountId,
+		.FilePath				= Args.FilePath,
+		.TocRelativeUrl			= Args.TocRelativeUrl,
+		.HostGroupName			= Args.HostGroupName.IsNone() ? FString() : Args.HostGroupName.ToString(),
+		.Options				= Args.Options,
+		.Order					= Args.Order,
+		.Status					= Status.GetErrorCode(),
+		.DurationMicroseconds	= static_cast<int64>(DurationInSeconds * 1'000'000.0)
+	};
+
+	TUniqueLock Lock(Mutex);
+
+	if (!IsValid())
+	{
+		return;
+	}
+
+	AddEvent(MoveTemp(EventData));
+}
+
+void FOnDemandContentInstallReplayRecorder::RecordContainerMounted(const FString& MountId, FString&& ContainerName, EOnDemandContainerFlags Flags, int32 EntryCount)
+{
+	FOnDemandContentInstallReplay::FContainerMountedEventData EventData
+	{
+		.MountId		= MountId,
+		.ContainerName	= MoveTemp(ContainerName),
+		.Flags			= Flags,
+		.EntryCount		= EntryCount
+	};
+
+	TUniqueLock Lock(Mutex);
+
+	if (!IsValid())
+	{
+		return;
+	}
+
+	AddEvent(MoveTemp(EventData));
+}
+
+void FOnDemandContentInstallReplayRecorder::RecordUnmount(FStringView MountId, const FIoStatus& Status, int32 UnmountedContainerCount)
+{
+	FOnDemandContentInstallReplay::FUnmountEventData EventData
+	{
+		.MountId					= FString(MountId),
+		.Status						= Status.GetErrorCode(),
+		.UnmountedContainerCount	= UnmountedContainerCount
+	};
+
+	TUniqueLock Lock(Mutex);
+
+	if (!IsValid())
+	{
+		return;
+	}
+
+	AddEvent(MoveTemp(EventData));
+}
+
 void FOnDemandContentInstallReplayRecorder::Reset(bool bInValid /*= false*/)
 {
 	ContentHandleEventToIndex.Empty();
 	InstallEventToIndex.Empty();
 	Events.Empty();
-	StartTime = FDateTime();
+	StartTimeCycles = 0;
 	bValid = bInValid;
+	bRecording = false;
 }
 
 int64 FOnDemandContentInstallReplayRecorder::GetTimeOffset() const
 {
-	const int64 TimeOffset = (FDateTime::UtcNow() - StartTime).GetTicks();
-	return TimeOffset;
+	// FDateTime::UtcNow() only has millisecond resolution on some platforms, so use the high resolution
+	// monotonic clock and store the result as FTimespan ticks (100 ns)
+	const double Seconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTimeCycles);
+	return static_cast<int64>(Seconds * static_cast<double>(ETimespan::TicksPerSecond));
 }
 
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 } // namespace UE::IoStore
 
 ////////////////////////////////////////////////////////////////////////////////
-#if WITH_IOSTORE_ONDEMAND_TESTS && !UE_BUILD_SHIPPING
+#if WITH_IOSTORE_ONDEMAND_TESTS && UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 TEST_CASE("IoStore::OnDemand::InstallReplay", "[IoStoreOnDemand][InstallReplay]")
 {
@@ -523,10 +771,52 @@ TEST_CASE("IoStore::OnDemand::InstallReplay", "[IoStoreOnDemand][InstallReplay]"
 			{
 				.TimeOffset = 4,
 				.EventData{
+					TInPlaceType<FOnDemandContentInstallReplay::FInstallProcessedEventData>(),
+					FOnDemandContentInstallReplay::FInstallProcessedEventData
+					{
+						.InstallEventId = 1
+					}
+				}
+			});
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+			{
+				.TimeOffset = 4,
+				.EventData{
+					TInPlaceType<FOnDemandContentInstallReplay::FInstallExecutedEventData>(),
+					FOnDemandContentInstallReplay::FInstallExecutedEventData
+					{
+						.InstallEventId = 1
+					}
+				}
+			});
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+			{
+				.TimeOffset = 4,
+				.EventData{
 					TInPlaceType<FOnDemandContentInstallReplay::FCancelInstallEventData>(),
 					FOnDemandContentInstallReplay::FCancelInstallEventData
 					{
 						.InstallEventId = 1
+					}
+				}
+			});
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+			{
+				.TimeOffset = 4,
+				.EventData{
+					TInPlaceType<FOnDemandContentInstallReplay::FInstallCompletedEventData>(),
+					FOnDemandContentInstallReplay::FInstallCompletedEventData
+					{
+						.InstallEventId = 1,
+						.Result = FOnDemandContentInstallReplay::EResult::Error,
+						.ErrorMessage = TEXT("Error"),
+						.ResolvedChunkCount = 10,
+						.TotalContentSize = 1000,
+						.TotalInstallSize = 600,
+						.DownloadedSize = 300,
+						.ChunksToDownload = 6,
+						.ChunksDownloaded = 3,
+						.DurationMicroseconds = 12345
 					}
 				}
 			});
@@ -552,6 +842,52 @@ TEST_CASE("IoStore::OnDemand::InstallReplay", "[IoStoreOnDemand][InstallReplay]"
 					}
 				}
 			});
+		// Non-default values in every field, so a missing or misordered field in a serializer fails the comparison
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+			{
+				.TimeOffset = 7,
+				.EventData{
+					TInPlaceType<FOnDemandContentInstallReplay::FMountRequestEventData>(),
+					FOnDemandContentInstallReplay::FMountRequestEventData
+					{
+						.MountId = TEXT("MountId"),
+						.FilePath = TEXT("Path/To/container.uondemandtoc"),
+						.TocRelativeUrl = TEXT("Toc/Relative/Url"),
+						.HostGroupName = TEXT("HostGroup"),
+						.Options = EOnDemandMountOptions::WithSoftReferences,
+						.Order = 42,
+						.Status = EIoErrorCode::PendingHostGroup,
+						.DurationMicroseconds = 1234
+					}
+				}
+			});
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+			{
+				.TimeOffset = 8,
+				.EventData{
+					TInPlaceType<FOnDemandContentInstallReplay::FContainerMountedEventData>(),
+					FOnDemandContentInstallReplay::FContainerMountedEventData
+					{
+						.MountId = TEXT("MountId"),
+						.ContainerName = TEXT("ContainerName"),
+						.Flags = EOnDemandContainerFlags::InstallOnDemand | EOnDemandContainerFlags::Mounted,
+						.EntryCount = 17
+					}
+				}
+			});
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+			{
+				.TimeOffset = 9,
+				.EventData{
+					TInPlaceType<FOnDemandContentInstallReplay::FUnmountEventData>(),
+					FOnDemandContentInstallReplay::FUnmountEventData
+					{
+						.MountId = TEXT("MountId"),
+						.Status = EIoErrorCode::InvalidParameter,
+						.UnmountedContainerCount = 3
+					}
+				}
+			});
 
 		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString Filename = TestBaseDir / TEXT("test.installreplay");
@@ -569,4 +905,4 @@ TEST_CASE("IoStore::OnDemand::InstallReplay", "[IoStoreOnDemand][InstallReplay]"
 	}
 }
 
-#endif // WITH_IOSTORE_ONDEMAND_TESTS && !UE_BUILD_SHIPPING
+#endif // WITH_IOSTORE_ONDEMAND_TESTS && UE_ONDEMAND_INSTALL_REPLAY_ENABLED

@@ -32,7 +32,7 @@ private:
 	void RunLatencyTests() const;
 	void RunBandwidthTest(const TArray<FString>& Args) const;
 
-	void RecordReplayStop();
+	void RecordReplayStop(const TArray<FString>& Args);
 
 	void DumpMountedContainersToLog();
 

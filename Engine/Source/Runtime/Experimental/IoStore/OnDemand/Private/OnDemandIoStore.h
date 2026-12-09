@@ -26,6 +26,7 @@
 #include "IO/OnDemandDevelopmentExtension.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "OnDemandContentFilter.h"
+#include "OnDemandContentInstallReplay.h"
 #include "OnDemandHostGroupRegistry.h"
 #include "OnDemandPackageLookup.h"
 #include "Misc/AES.h"
@@ -1092,7 +1093,11 @@ private:
 
 #if !UE_BUILD_SHIPPING
 	TUniquePtr<FOnDemandDebugCommands>		DebugCommands;
-#endif // !UE_BUILD_SHIPPING
+#endif
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	FString									ReplayOnExitFilename;
+	bool									bSaveReplayOnExit = false;
+#endif
 
 	TUniquePtr<FOnDemandContentInstaller>	Installer;
 	/** Set once the install cache is known to be unavailable for the rest of the session. */

@@ -1757,13 +1757,13 @@ bool FOnDemandContentInstaller::TryAcquireChunkPins(TConstArrayView<FIoChunkId> 
 	ContentHandle.Handle->ResolvedChunkEntries = MakeShared<FOnDemandResolvedChunkEntries>(MoveTemp(ResolvedChunks));
 	ContentHandle.Handle->IoStore = IoStore.AsWeak();
 
-#if !UE_BUILD_SHIPPING
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
 	{
 		const FSharedString& DebugName = ContentHandle.Handle->DebugName;
 		Recorder->RecordContentHandle(ContentHandle.Handle->HandleId(), FString::ConstructFromPtrSize(*DebugName, DebugName.Len()));
 	}
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 	OutPins = MoveTemp(ContentHandle.Handle);
 	return true;
@@ -1794,12 +1794,12 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 						return;
 					}
 
-#if !UE_BUILD_SHIPPING
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 					if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
 					{
 						Recorder->RecordCancel(InstallRequest->InstallerRequest);
 					}
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 					UE_LOGF(LogIoStoreOnDemand, Verbose, "Cancelling install request, ContentHandle=(%ls)",
 						*LexToString(Install.Args.ContentHandle));
@@ -1815,12 +1815,12 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 						return;
 					}
 
-#if !UE_BUILD_SHIPPING
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 					if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
 					{
 						Recorder->RecordCancel(InstallRequest->InstallerRequest);
 					}
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 					UE_LOGF(LogIoStoreOnDemand, Verbose, "Cancelling install request, ContentHandle=(%ls)",
 						*LexToString(Install.Args.ContentHandle));
@@ -1855,12 +1855,12 @@ void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInst
 				return;
 			}
 
-#if !UE_BUILD_SHIPPING
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 			if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
 			{
 				Recorder->RecordUpdatePriority(InstallRequest->InstallerRequest, NewPriority);
 			}
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 			FRequest&			Request	= *reinterpret_cast<FRequest*>(InstallRequest->InstallerRequest);
 			FRequest::FInstall& Install	= Request.AsInstall();
@@ -2197,16 +2197,16 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		// in the destructor.
 		ContentHandle->IoStore = IoStore.AsWeak();
 
-#if !UE_BUILD_SHIPPING		
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 		if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
 		{
 			const FSharedString& DebugName = ContentHandle->DebugName;
 			Recorder->RecordContentHandle(ContentHandle->HandleId(), FString::ConstructFromPtrSize(*DebugName, DebugName.Len()));
 		}
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 	}
 
-#if !UE_BUILD_SHIPPING	
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get(); Recorder && InstallRequest.IsDryRun() == false)
 	{
 		const FOnDemandInstallArgs& Args = InstallRequest.Args;
@@ -2219,7 +2219,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 			Args.Priority,
 			Args.Options);
 	}
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 	TSet<FSharedOnDemandContainer> ContainersForInstallation;
 	TSet<FPackageId> PackageIdsToInstall;
@@ -2285,6 +2285,13 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		ResolveOptions,
 		InstallRequest.ResolvedChunks,
 		Missing);
+
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get(); Recorder && InstallRequest.IsDryRun() == false)
+	{
+		Recorder->RecordInstallProcessed(InstallRequest.AsDownload().Request->InstallerRequest);
+	}
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 	if (UE::IoStore::CVars::bLogInstallRequests)
 	{
@@ -2448,6 +2455,13 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	FRequest::FInstall& InstallRequest = Request.AsInstall();
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "Executing install request%ls, SeqNo=%u, Priority=%d, ContentHandle=(%ls)",
 		InstallRequest.IsDryRun() ? TEXT(" (dry run)") : TEXT(""), Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
+
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get(); Recorder && InstallRequest.IsDryRun() == false)
+	{
+		Recorder->RecordInstallExecuted(InstallRequest.AsDownload().Request->InstallerRequest);
+	}
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 	if (Request.IsCancelled())
 	{
@@ -3140,6 +3154,8 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 			InstallRequest.Progress.CurrentInstallSize += ChunkEntry.GetDiskSize();
 		}
 
+		++InstallRequest.AsDownload().SucceededChunkCount;
+
 		UE_LOGF(LogIoStoreOnDemand, Verbose, LogFmt,
 			double(InstallRequest.Progress.CurrentInstallSize) / 1024.0 / 1024.0, double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0,
 			Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), *LexToString(ChunkId), double(ChunkEntry.GetDiskSize()) / 1024.0,
@@ -3399,12 +3415,22 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	InstallResult.DurationInSeconds	= DurationInSeconds;
 	InstallResult.Error				= Request.ConsumeError();
 
-#if !UE_BUILD_SHIPPING	
+#if UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get(); Recorder && InstallRequest.IsDryRun() == false)
 	{
-		Recorder->RecordInstallDestroyed(InstallRequest.AsDownload().Request->InstallerRequest);
+		const FRequest::FInstall::FDownload& Download = InstallRequest.AsDownload();
+
+		Recorder->RecordInstallCompleted(
+			Download.Request->InstallerRequest,
+			InstallResult,
+			bCancelled,
+			ResolvedChunkCount,
+			static_cast<uint64>(Download.HttpRequestHandles.Num()),
+			Download.SucceededChunkCount);
+
+		Recorder->RecordInstallDestroyed(Download.Request->InstallerRequest);
 	}
-#endif // !UE_BUILD_SHIPPING
+#endif // UE_ONDEMAND_INSTALL_REPLAY_ENABLED
 
 	{
 		TUniqueLock Lock(Mutex);

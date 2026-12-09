@@ -136,6 +136,7 @@ class FOnDemandContentInstaller
 				FSharedInternalInstallRequest				Request;
 				TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
 				uint64										DownloadedChunkCount = 0;
+				uint64										SucceededChunkCount = 0;
 				uint64										LastProgressCycles = 0;
 				bool										bHttpRequestsIssued = false;
 			};
