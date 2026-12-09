@@ -3809,15 +3809,10 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FNaniteVertexFactory, "/Engine/Private/Nanite/Nani
 	| EVertexFactoryFlags::SupportsPSOPrecaching
 );
 
-void ClearNaniteResources(Nanite::FResources& InResources)
-{
-	InResources = {};
-}
-
 void ClearNaniteResources(TPimplPtr<Nanite::FResources>& InResources)
 {
 	InitNaniteResources(InResources, false /* recreate */);
-	ClearNaniteResources(*InResources);
+	*InResources = {};
 }
 
 void InitNaniteResources(TPimplPtr<Nanite::FResources>& InResources, bool bRecreate)
@@ -3832,7 +3827,7 @@ uint64 GetNaniteResourcesSize(const TPimplPtr<Nanite::FResources>& InResources)
 {
 	if (InResources.IsValid())
 	{
-		GetNaniteResourcesSize(*InResources);
+		return GetNaniteResourcesSize(*InResources);
 	}
 
 	return 0;
