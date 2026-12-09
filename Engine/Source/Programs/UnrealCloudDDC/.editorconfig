@@ -116,7 +116,7 @@ dotnet_naming_style.pascal_case_style.capitalization = pascal_case
 
 # IDE0073: File header
 dotnet_diagnostic.IDE0073.severity = warning
-file_header_template = Copyright Epic Games, Inc. All Rights Reserved.
+file_header_template = Copyright Epic Games, Inc. All Rights Reserved.\nUse of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # IDE0035: Remove unreachable code
 dotnet_diagnostic.IDE0035.severity = warning
