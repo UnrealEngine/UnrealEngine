@@ -16,6 +16,7 @@ enum class EDiffuseIndirectMethod;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheCommonParameters, )
 	SHADER_PARAMETER(uint32, LumenWorldCacheMaxEntries)
+	SHADER_PARAMETER(uint32, LumenWorldCacheMaxDataEntries)
 	SHADER_PARAMETER(uint32, LumenWorldCacheHashToIndexShift)
 	SHADER_PARAMETER(uint32, LumenWorldCacheFilterLookup)
 	SHADER_PARAMETER(float, LumenWorldCacheFirstClipmapCellSize)
@@ -30,7 +31,7 @@ END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheSamplingParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheCommonParameters, CommonParameters)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenWorldCacheHashKeys)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LumenWorldCacheHashTable)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, LumenWorldCacheLighting)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, LumenWorldCacheIndirectLighting)
 END_SHADER_PARAMETER_STRUCT()
@@ -41,7 +42,7 @@ class FLumenWorldCacheViewContext
 public:
 	const FViewInfo* View = nullptr;
 
-	FRDGBufferRef HashKeys = nullptr;
+	FRDGBufferRef HashTable = nullptr;
 	FRDGBufferRef EntryState = nullptr;
 	FRDGBufferRef Lighting = nullptr;
 	FRDGBufferRef Accumulation = nullptr;
@@ -50,7 +51,13 @@ public:
 	FRDGBufferRef IndirectLighting = nullptr;
 	FRDGBufferRef IndirectAccumulation = nullptr;
 
+	// Data slot allocation
+	FRDGBufferRef EntryInfo = nullptr;
+	FRDGBufferRef FreeList = nullptr;
+	FRDGBufferRef Allocator = nullptr;
+
 	uint32 MaxEntries = 0;
+	uint32 MaxDataEntries = 0;
 	uint32 MaxEntriesLog2 = 0;
 	float FirstClipmapRadius = 1.0f;
 	uint32 ClipmapResolution = 2;

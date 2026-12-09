@@ -198,16 +198,21 @@ float3 GetMaterialVertexAlbedo(uint2 VertexCoord, uint PathIndex, FRayDesc Ray, 
 
 void StoreMaterialVertex(uint2 VertexCoord, uint PathIndex, FRayDesc Ray, FPackedMaterialClosestHitPayload Payload, FDebugContext DebugContext)
 {
-	uint EntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+	uint EntryOrDataIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
 
 	if (IsValidHit(Payload))
 	{
 		const float3 HitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
 		const float3 HitGeometryNormal = Payload.GetGeometryNormal();
 
-		EntryIndex = FindOrInsertWorldCacheEntry(HitTranslatedWorldPosition, HitGeometryNormal);
+		uint2 Indices = FindOrInsertWorldCacheEntry(HitTranslatedWorldPosition, HitGeometryNormal);
+		uint EntryIndex = Indices.x;
+		uint DataIndex = Indices.y;
 
 		AddDebugVertex(DebugContext, HitTranslatedWorldPosition, HitGeometryNormal, EntryIndex);
+
+		// If data index isn't ready, store entry index which will be resolved to data index later in the direct lighting shader
+		EntryOrDataIndex = DataIndex == LUMEN_WORLD_CACHE_INVALID_DATA_INDEX ? (EntryIndex | LUMEN_WORLD_CACHE_IS_HASH_TABLE_INDEX_BIT) : DataIndex;
 
 		if (EntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
 		{
@@ -217,7 +222,7 @@ void StoreMaterialVertex(uint2 VertexCoord, uint PathIndex, FRayDesc Ray, FPacke
 		}
 	}
 
-	RWPathVertexEntry[VertexCoord] = EntryIndex;
+	RWPathVertexEntry[VertexCoord] = EntryOrDataIndex;
 }
 
 #endif // SHADE_MATERIAL_HIT

@@ -20,25 +20,28 @@
 
 #define LUMEN_WORLD_CACHE_INVALID_HASH_KEY			0
 #define LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX		0xFFFFFFFF
+#define LUMEN_WORLD_CACHE_INVALID_DATA_INDEX		LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX
 #define LUMEN_WORLD_CACHE_MAX_LINEAR_PROBING_STEPS	4
 
 // Small bias in order to avoid issues with flat planes placed exactly at 0
 #define LUMEN_WORLD_CACHE_POSITION_BIAS				0.01
 
 #if LUMEN_WORLD_CACHE_RW
-RWStructuredBuffer<uint> RWLumenWorldCacheHashKeys;
+// uint2(HashKey, DataIndex + 1)
+RWStructuredBuffer<uint2> RWLumenWorldCacheHashTable;
 // float4 instead of float3 to work around a console shader compiler bug (11/17/2026)
 RWBuffer<float4> RWLumenWorldCacheLighting;
 	#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
 		RWBuffer<float4> RWLumenWorldCacheIndirectLighting;
 	#endif
 #else
-StructuredBuffer<uint> LumenWorldCacheHashKeys;
+StructuredBuffer<uint2> LumenWorldCacheHashTable;
 Buffer<float4> LumenWorldCacheLighting;
 Buffer<float4> LumenWorldCacheIndirectLighting;
 #endif
 
 uint LumenWorldCacheMaxEntries;
+uint LumenWorldCacheMaxDataEntries;
 uint LumenWorldCacheHashToIndexShift;
 float LumenWorldCacheFirstClipmapCellSize;
 float LumenWorldCacheClipmapDistanceScaleSq;
@@ -140,13 +143,27 @@ uint WrapWorldCacheEntryIndex(uint EntryIndex)
 	return EntryIndex < LumenWorldCacheMaxEntries ? EntryIndex : 0;
 }
 
-uint LoadWorldCacheEntryHashKey(uint EntryIndex)
+uint EncodeWorldCacheDataIndex(uint Decoded)
 {
+	return Decoded + 1;
+}
+
+uint DecodeWorldCacheDataIndex(uint Encoded)
+{
+	return Encoded - 1;
+}
+
+uint2 LoadWorldCacheHashTableEntry(uint EntryIndex)
+{
+	uint2 HashKeyAndDataIndex;
+
 #if LUMEN_WORLD_CACHE_RW
-	return RWLumenWorldCacheHashKeys[EntryIndex];
+	HashKeyAndDataIndex = RWLumenWorldCacheHashTable[EntryIndex];
 #else
-	return LumenWorldCacheHashKeys[EntryIndex];
+	HashKeyAndDataIndex = LumenWorldCacheHashTable[EntryIndex];
 #endif
+	
+	return uint2(HashKeyAndDataIndex.x, DecodeWorldCacheDataIndex(HashKeyAndDataIndex.y));
 }
 
 float3 UnpackWorldCacheLighting(float3 PackedLighting)
@@ -154,47 +171,49 @@ float3 UnpackWorldCacheLighting(float3 PackedLighting)
 	return PackedLighting * LumenWorldCacheOneOverPreExposure;
 }
 
-float3 LoadWorldCacheLighting(uint EntryIndex)
+float3 LoadWorldCacheLighting(uint DataIndex)
 {
 #if LUMEN_WORLD_CACHE_RW
-	return UnpackWorldCacheLighting(RWLumenWorldCacheLighting[EntryIndex].xyz);
+	return UnpackWorldCacheLighting(RWLumenWorldCacheLighting[DataIndex].xyz);
 #else
-	return UnpackWorldCacheLighting(LumenWorldCacheLighting[EntryIndex].xyz);
+	return UnpackWorldCacheLighting(LumenWorldCacheLighting[DataIndex].xyz);
 #endif
 }
 
-float3 LoadWorldCacheIndirectLighting(uint EntryIndex)
+float3 LoadWorldCacheIndirectLighting(uint DataIndex)
 {
 #if LUMEN_WORLD_CACHE_RW
 	#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
-		return UnpackWorldCacheLighting(RWLumenWorldCacheIndirectLighting[EntryIndex].xyz);
+		return UnpackWorldCacheLighting(RWLumenWorldCacheIndirectLighting[DataIndex].xyz);
 	#else
 		return 0.0;
 	#endif
 #else
-	return UnpackWorldCacheLighting(LumenWorldCacheIndirectLighting[EntryIndex].xyz);
+	return UnpackWorldCacheLighting(LumenWorldCacheIndirectLighting[DataIndex].xyz);
 #endif
 }
 
-uint FindWorldCacheEntry(uint HashKey, out bool bOutCollision)
+uint2 FindWorldCacheEntry(uint HashKey, out bool bOutCollision)
 {
 	uint EntryIndex = GetWorldCacheEntryIndexFromHashKey(HashKey);
 
 	bool bKeyFound = false;
+	uint DataIndex = LUMEN_WORLD_CACHE_INVALID_DATA_INDEX;
 
 	bOutCollision = true;
 	for (uint LinearProbingStep = 0; LinearProbingStep < LUMEN_WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
 	{
-		const uint KeyLookup = LoadWorldCacheEntryHashKey(EntryIndex);
+		const uint2 Lookup = LoadWorldCacheHashTableEntry(EntryIndex);
 
-		if (KeyLookup == HashKey)
+		if (Lookup.x == HashKey)
 		{
 			bKeyFound = true;
 			bOutCollision = false;
+			DataIndex = Lookup.y;
 			break;
 		}
 
-		if (KeyLookup == LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
+		if (Lookup.x == LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
 		{
 			bOutCollision = false;
 		}
@@ -202,7 +221,7 @@ uint FindWorldCacheEntry(uint HashKey, out bool bOutCollision)
 		EntryIndex = WrapWorldCacheEntryIndex(EntryIndex + 1);
 	}
 
-	return bKeyFound ? EntryIndex : LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+	return uint2(bKeyFound ? EntryIndex : LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX, DataIndex);
 }
 
 struct FWorldCacheSample
@@ -210,6 +229,7 @@ struct FWorldCacheSample
 	bool bValid;
 	bool bCollision;
 	uint EntryIndex;
+	uint DataIndex;
 	float3 Lighting;
 	float3 IndirectLighting; // Average incoming radiance without albedo
 };
@@ -220,6 +240,7 @@ FWorldCacheSample InitWorldCacheSample()
 	Sample.bValid = false;
 	Sample.bCollision = false;
 	Sample.EntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+	Sample.DataIndex = LUMEN_WORLD_CACHE_INVALID_DATA_INDEX;
 	Sample.Lighting = 0.0;
 	Sample.IndirectLighting = 0.0;
 	return Sample;
@@ -235,17 +256,20 @@ FWorldCacheSample SampleWorldCacheEntry(float3 TranslatedWorldPosition, float3 W
 	}
 
 	const uint HashKey = GetWorldCacheHashKey(TranslatedWorldPosition, WorldNormal);
-	const uint EntryIndex = FindWorldCacheEntry(HashKey, Sample.bCollision);
+	const uint2 Indices = FindWorldCacheEntry(HashKey, Sample.bCollision);
+	const uint EntryIndex = Indices.x;
+	const uint DataIndex = Indices.y;
 
-	if (EntryIndex == LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+	if (DataIndex == LUMEN_WORLD_CACHE_INVALID_DATA_INDEX)
 	{
 		return Sample;
 	}
 
 	Sample.bValid = true;
 	Sample.EntryIndex = EntryIndex;
-	Sample.Lighting = LoadWorldCacheLighting(EntryIndex);
-	Sample.IndirectLighting = LoadWorldCacheIndirectLighting(EntryIndex);
+	Sample.DataIndex = DataIndex;
+	Sample.Lighting = LoadWorldCacheLighting(DataIndex);
+	Sample.IndirectLighting = LoadWorldCacheIndirectLighting(DataIndex);
 
 	return Sample;
 }

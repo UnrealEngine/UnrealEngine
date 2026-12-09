@@ -351,14 +351,18 @@ public:
 class FLumenWorldCacheState
 {
 public:
-	TRefCountPtr<FRDGPooledBuffer> HashKeys;
+	TRefCountPtr<FRDGPooledBuffer> HashTable;
 	TRefCountPtr<FRDGPooledBuffer> EntryState;
 	TRefCountPtr<FRDGPooledBuffer> Lighting;
 	TRefCountPtr<FRDGPooledBuffer> Accumulation;
 	TRefCountPtr<FRDGPooledBuffer> IndirectLighting;
 	TRefCountPtr<FRDGPooledBuffer> IndirectAccumulation;
+	TRefCountPtr<FRDGPooledBuffer> EntryInfo;
+	TRefCountPtr<FRDGPooledBuffer> FreeList;
+	TRefCountPtr<FRDGPooledBuffer> Allocator;
 
 	uint32 MaxEntries = 0;
+	uint32 MaxDataEntries = 0;
 	EPixelFormat LightingFormat = PF_Unknown;
 	float FirstClipmapRadius = 0.0f;
 	uint32 ClipmapResolution = 0;

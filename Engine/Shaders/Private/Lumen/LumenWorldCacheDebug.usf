@@ -18,6 +18,8 @@
 #define LUMEN_WORLD_CACHE_MATERIAL_SORT_STATS_VERTEX_LIST		0
 #define LUMEN_WORLD_CACHE_MATERIAL_SORT_STATS_TILES			LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_NUM
 
+StructuredBuffer<uint> LumenWorldCacheAllocator;
+
 #ifdef LumenWorldCacheDebugStatsCS
 
 StructuredBuffer<uint> DebugStats;
@@ -61,14 +63,33 @@ void PrintAverage(inout FShaderPrintContext Context, FShaderPrintText Label, flo
 	Newline(Context);
 }
 
-void PrintPercent(inout FShaderPrintContext Context, FShaderPrintText Label, uint Value, uint Total, float WarningPercent)
+uint GetDigitCount(uint In)
+{
+	uint DigitCount = 0;
+	while (In > 0)
+	{
+		++DigitCount;
+		In /= 10;
+	}
+	return max(DigitCount, 1);
+}
+
+void PrintPercent(inout FShaderPrintContext Context, FShaderPrintText Label, uint Value, uint Total, float WarningPercent, bool bShowValueAndTotal = false)
 {
 	const float Percent = Total > 0 ? Value * 100.0f / Total : 0.0f;
 	const FFontColor Color = InitFontColor(Percent > WarningPercent ? FontRed.Color : FontWhite.Color);
 
 	PrintLabel(Context, Label);
-	Print(Context, Percent, Color, MAX_DIGIT_COUNT, 1);
+	Print(Context, Percent, Color, GetDigitCount(uint(Percent)) + 2, 1);
 	Print(Context, TEXT("%"), Color);
+	if (bShowValueAndTotal)
+	{
+		Print(Context, TEXT(" ("), Color);
+		Print(Context, Value, Color, GetDigitCount(Value));
+		Print(Context, TEXT("/"), Color);
+		Print(Context, Total, Color, GetDigitCount(Total));
+		Print(Context, TEXT(")"), Color);
+	}
 	Newline(Context);
 }
 
@@ -89,12 +110,17 @@ void LumenWorldCacheDebugStatsCS()
 	const uint NumEntries = DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_ENTRIES];
 	const uint NumUsed = DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_USED];
 	const uint NumSamples = DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES];
+	const uint NumFreeSlots = DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_FREE_DATA_SLOTS];
+
+	const uint NumAllocatedSlots = LumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_ALLOCATED];
 
 	// Entry hash table
 	BeginSection(Context, TEXT("World Cache Entries"));
 	PrintCount(Context, TEXT("Capacity"), LumenWorldCacheMaxEntries);
 	PrintCount(Context, TEXT("Allocated"), NumEntries);
 	PrintPercent(Context, TEXT("Occupancy"), NumEntries, LumenWorldCacheMaxEntries, /*WarningPercent*/ 25.0f);
+	PrintPercent(Context, TEXT("Data Occupancy"), NumAllocatedSlots, LumenWorldCacheMaxDataEntries, /*WarningPercent*/ 50.0f, /*bShowValueAndTotal*/ true);
+	PrintPercent(Context, TEXT("Fragmentation"), NumFreeSlots, NumAllocatedSlots, /*WarningPercent*/ 25.0f, /*bShowValueAndTotal*/ true);
 	PrintCount(Context, TEXT("Used"), NumUsed);
 	PrintCount(Context, TEXT("New"), DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW]);
 	PrintCount(Context, TEXT("Evicted"), DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED]);
@@ -132,6 +158,37 @@ void LumenWorldCacheDebugStatsCS()
 }
 
 #endif // LumenWorldCacheDebugStatsCS
+
+#ifdef LumenWorldCacheFragmentationStatsCS
+
+StructuredBuffer<uint2> LumenWorldCacheEntryInfo;
+RWStructuredBuffer<uint> RWDebugStats;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void LumenWorldCacheFragmentationStatsCS(
+	uint3 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex)
+{
+	uint DataIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
+
+	if (DataIndex < LumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_ALLOCATED])
+	{
+		uint2 EntryInfo = LumenWorldCacheEntryInfo[DataIndex];
+		uint HashKey = EntryInfo.x;
+
+		if (HashKey == LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
+		{
+			uint WaveFreeSlots = WaveActiveCountBits(true);
+
+			if (WaveIsFirstLane() && WaveFreeSlots > 0)
+			{
+				InterlockedAdd(RWDebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_FREE_DATA_SLOTS], WaveFreeSlots);
+			}
+		}
+	}
+}
+
+#endif // LumenWorldCacheFragmentationStatsCS
 
 #ifdef LumenWorldCacheMaterialSortStatsCS
 
