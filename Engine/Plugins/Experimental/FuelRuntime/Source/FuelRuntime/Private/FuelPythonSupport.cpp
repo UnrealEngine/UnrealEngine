@@ -4,6 +4,7 @@
 
 #include "Fuel.h"
 #include "IPythonScriptPlugin.h"
+#include "MCP/FuelToolsetCatalog.h"
 #include "NativeClassIndex.h"
 #include "OnDemandModules.h"
 
@@ -232,8 +233,8 @@ static TSet<FString> GDeferredContentModules;
 static TSet<FString> GContentModulesReleasedByImport;
 
 // A plugin's start-up script is written against its modules, and the types it names would start them and everything
-// they depend on. Hold it back until one of the plugin's modules starts. A plugin with toolsets runs its script now:
-// toolsets register there, and an agent can only find a toolset that is already registered.
+// they depend on. Hold it back until one of the plugin's modules starts. A plugin with toolsets registers them there,
+// and an agent can only find a registered toolset, so its script waits only when the toolset catalog stands in for them.
 static bool ShouldDeferContentModuleStartup(const FPythonContentModuleInfo& ContentModule)
 {
 	// This host mounts plugin content itself, so the plugin manager reports these plugins neither enabled nor mounted.
@@ -243,17 +244,21 @@ static bool ShouldDeferContentModuleStartup(const FPythonContentModuleInfo& Cont
 	{
 		return false;
 	}
-	if (GContentModulesReleasedByImport.Contains(ContentModule.Name))
-	{
-		return false;
-	}
+	const bool bReleasedByImport = GContentModulesReleasedByImport.Contains(ContentModule.Name);
 
 	const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
-	if (Descriptor.Modules.IsEmpty())
+	if (Descriptor.Plugins.ContainsByPredicate([](const FPluginReferenceDescriptor& Reference) { return Reference.Name == TEXT("ToolsetRegistry"); }))
 	{
+		if (!bReleasedByImport && UE::Fuel::ToolsetCatalog::ShouldDeferToolsetStartupScript(*Plugin))
+		{
+			GDeferredContentModules.Add(ContentModule.Name);
+			return true;
+		}
+		GDeferredContentModules.Remove(ContentModule.Name);
+		UE::Fuel::ToolsetCatalog::OnStartupScriptStarting(*Plugin);
 		return false;
 	}
-	if (Descriptor.Plugins.ContainsByPredicate([](const FPluginReferenceDescriptor& Reference) { return Reference.Name == TEXT("ToolsetRegistry"); }))
+	if (bReleasedByImport || Descriptor.Modules.IsEmpty())
 	{
 		return false;
 	}
@@ -480,6 +485,10 @@ void UE::Fuel::PythonSupport::BindResolvers()
 	if (ensureMsgf(!DeferStartup.IsBound(), TEXT("Another host already owns OnShouldDeferContentModuleStartup")))
 	{
 		DeferStartup.BindStatic(&ShouldDeferContentModuleStartup);
+		const FDelegateHandle ContentModuleLoadedHandle = Python->OnPythonContentModuleLoaded().AddLambda([](const FPythonContentModuleInfo& ContentModule)
+		{
+			UE::Fuel::ToolsetCatalog::OnStartupScriptFinished(ContentModule.Name);
+		});
 		const FDelegateHandle ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddLambda([](FName Module, EModuleChangeReason Reason)
 		{
 			if (Reason == EModuleChangeReason::ModuleLoaded && !GDeferredContentModules.IsEmpty())
@@ -487,11 +496,12 @@ void UE::Fuel::PythonSupport::BindResolvers()
 				OnModuleLoadedForDeferredStartup(Module);
 			}
 		});
-		UE::Fuel::AddShutdownCleanup(TEXT("Python deferred start-up scripts"), [ModulesChangedHandle]()
+		UE::Fuel::AddShutdownCleanup(TEXT("Python deferred start-up scripts"), [ModulesChangedHandle, ContentModuleLoadedHandle]()
 		{
 			FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
 			if (IPythonScriptPlugin* PythonAtShutdown = IPythonScriptPlugin::Get())
 			{
+				PythonAtShutdown->OnPythonContentModuleLoaded().Remove(ContentModuleLoadedHandle);
 				PythonAtShutdown->OnShouldDeferContentModuleStartup().Unbind();
 			}
 			GDeferredContentModules.Empty();

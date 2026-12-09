@@ -3,7 +3,12 @@
 #include "FuelMcpIntegration.h"
 
 #include "Fuel.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
+#include "UObject/Class.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 
 namespace UE::Fuel::MCP
 {
@@ -42,5 +47,42 @@ namespace UE::Fuel::MCP
 			UE_LOGF(LogFuel, Display, "Fuel MCP: registered toolset '%ls'", *ToolsetClass->GetName());
 		}
 		return bRegistered;
+	}
+
+	void RegisterToolsetClasses(TFunctionRef<bool(const UClass&)> Filter)
+	{
+		for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+		{
+			UClass* ToolsetClass = *ClassIt;
+			if (ToolsetClass->HasAnyClassFlags(CLASS_Abstract))
+			{
+				continue;
+			}
+			if (ToolsetClass == UToolsetDefinition::StaticClass()
+				|| !ToolsetClass->ImplementsInterface(UToolsetProvider::StaticClass()))
+			{
+				continue;
+			}
+			// Skip the registry's automation fixtures, which must never reach a live registry.
+			const FString PackageName = ToolsetClass->GetOutermost()->GetName();
+			if (PackageName == TEXT("/Script/ToolsetRegistryEditor")
+				|| PackageName == TEXT("/Script/ToolsetCore"))
+			{
+				continue;
+			}
+			if (PackageName == TEXT("/Script/ToolsetRegistry"))
+			{
+				const FString ClassName = ToolsetClass->GetName();
+				if (ClassName.Contains(TEXT("Test"), ESearchCase::CaseSensitive) ||
+					ClassName.Contains(TEXT("Fake"), ESearchCase::CaseSensitive))
+				{
+					continue;
+				}
+			}
+			if (Filter(*ToolsetClass))
+			{
+				RegisterToolsetClass(ToolsetClass);
+			}
+		}
 	}
 }

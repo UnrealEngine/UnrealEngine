@@ -63,6 +63,7 @@
 #include "IModelContextProtocolModule.h"
 #include "MCP/FuelHostToolset.h"
 #include "MCP/FuelMcpIntegration.h"
+#include "MCP/FuelToolsetCatalog.h"
 #include "FuelMinimalEngine.h"
 #include "FuelNullEngineLoop.h"
 #include "Serialization/DerivedData.h"
@@ -70,14 +71,11 @@
 #include "ShaderCore.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "Subsystems/SubsystemCollection.h"
-#include "ToolsetCore/ToolsetProvider.h"
 #include "Virtualization/VirtualizationSystem.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/Package.h"
 #include "UObject/PackageResourceManager.h"
 #include "UObject/UObjectBase.h"
-#include "UObject/UObjectIterator.h"
 #include "UObject/UObjectGlobals.h"
 
 DEFINE_LOG_CATEGORY(LogFuel);
@@ -558,6 +556,8 @@ void FFuel::Startup(const FString& InCmdLine, UE::Fuel::EFuelBootMode Mode)
 		// Gate each load on ModuleExists (the module is built/known) rather than IPlugin::IsEnabled(): the
 		// curated boot skips the normal plugin-enable configuration, so IsEnabled() is unreliable here. When
 		// AllToolsets wasn't built into this binary, ModuleExists is false for its modules and we skip silently.
+		// A toolset plugin the catalog covers registers stand-ins for its toolsets instead of loading
+		UE::Fuel::ToolsetCatalog::Initialize();
 		if (const TSharedPtr<IPlugin> AllToolsets = IPluginManager::Get().FindPlugin(TEXT("AllToolsets")); AllToolsets.IsValid())
 		{
 			int32 NumToolsetModules = 0;
@@ -572,59 +572,15 @@ void FFuel::Startup(const FString& InCmdLine, UE::Fuel::EFuelBootMode Mode)
 				{
 					continue;
 				}
-				for (const FModuleDescriptor& ModuleDesc : ToolsetPlugin->GetDescriptor().Modules)
-				{
-					if (FModuleManager::Get().ModuleExists(*ModuleDesc.Name.ToString())
-						&& !FModuleManager::Get().IsModuleLoaded(ModuleDesc.Name))
-					{
-						FModuleManager::Get().LoadModule(ModuleDesc.Name);
-						if (FModuleManager::Get().IsModuleLoaded(ModuleDesc.Name))
-						{
-							++NumToolsetModules;
-						}
-					}
-				}
+				NumToolsetModules += UE::Fuel::ToolsetCatalog::LoadToolsetPlugin(*ToolsetPlugin);
 			}
-			// Belt-and-suspenders flush before the scan below. The auto-register gate is already on (enabled
-			// above), so freshly-loaded toolset UClasses should already be constructed; this pass just
-			// guarantees it before the TObjectIterator scan.
-			ProcessNewlyLoadedUObjects();
 			UE_LOGF(LogFuel, Display, "Loaded %d toolset module(s) via AllToolsets", NumToolsetModules);
 		}
 
 		// Register Fuel's own toolset classes (and any AllToolsets class whose module didn't
 		// self-register) into the ToolsetRegistry. The ModelContextProtocolEditor adapter loaded above
 		// exposes whatever ends up in the registry over MCP — no Fuel-side adapter needed.
-		for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
-		{
-			UClass* ToolsetClass = *ClassIt;
-			if (ToolsetClass->HasAnyClassFlags(CLASS_Abstract))
-			{
-				continue;
-			}
-			if (ToolsetClass == UToolsetDefinition::StaticClass()
-				|| !ToolsetClass->ImplementsInterface(UToolsetProvider::StaticClass()))
-			{
-				continue;
-			}
-			// Skip the registry's automation fixtures, which must never reach a live registry.
-			const FString PackageName = ToolsetClass->GetOutermost()->GetName();
-			if (PackageName == TEXT("/Script/ToolsetRegistryEditor")
-				|| PackageName == TEXT("/Script/ToolsetCore"))
-			{
-				continue;
-			}
-			if (PackageName == TEXT("/Script/ToolsetRegistry"))
-			{
-				const FString ClassName = ToolsetClass->GetName();
-				if (ClassName.Contains(TEXT("Test"), ESearchCase::CaseSensitive) ||
-					ClassName.Contains(TEXT("Fake"), ESearchCase::CaseSensitive))
-				{
-					continue;
-				}
-			}
-			UE::Fuel::MCP::RegisterToolsetClass(ToolsetClass);
-		}
+		UE::Fuel::MCP::RegisterToolsetClasses([](const UClass&) { return true; });
 	}
 	LOG_TIME("mcp setup");
 

@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "Templates/Function.h"
+
 class UClass;
 
 namespace UE::Fuel::MCP
@@ -15,4 +17,7 @@ namespace UE::Fuel::MCP
 	// UToolsetRegistry API. Idempotent: skips classes already registered by their owning module.
 	// Returns true if the class is registered on return.
 	bool RegisterToolsetClass(UClass* ToolsetClass);
+
+	// Registers every loaded toolset class Filter accepts, leaving out the registry's own test fixtures
+	void RegisterToolsetClasses(TFunctionRef<bool(const UClass&)> Filter);
 }
