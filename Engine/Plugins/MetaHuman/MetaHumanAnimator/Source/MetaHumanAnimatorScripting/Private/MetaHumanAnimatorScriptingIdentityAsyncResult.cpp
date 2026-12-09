@@ -5,7 +5,6 @@
 #include "MetaHumanAnimatorScriptingIdentityInternal.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
-#include "MetaHumanJawSolverType.h"
 #include "MetaHumanPredictiveSolversTask.h"
 #include "MetaHumanConfig.h"
 #include "MetaHumanFaceAnimationSolver.h"
@@ -199,7 +198,7 @@ void UMetaHumanIdentityPreparationAsyncResult::Start(UMetaHumanIdentityFace* InF
 	{
 		TSharedPtr<FPreparationState> Rejected = MoveTemp(State);
 		FailPreparation(*Rejected, TEXT("Unsupported:PredictiveSolver"),
-			TEXT("Predictive solver training is unavailable in this editor. It needs multithreading and the Depth Processing plugin."),
+			TEXT("Jaw predictor training is unavailable in this editor. It needs multithreading and the Depth Processing plugin."),
 			TEXT("Enable the Depth Processing plugin, restart the editor, then retry."));
 		return;
 	}
@@ -224,7 +223,7 @@ void UMetaHumanIdentityPreparationAsyncResult::Start(UMetaHumanIdentityFace* InF
 	if (!InFace->RunAsyncPredictiveSolverTraining(MoveTemp(OnProgress), MoveTemp(OnPreparingCompleted)))
 	{
 		TSharedPtr<FPreparationState> Rejected = MoveTemp(State);
-		FailPreparation(*Rejected, TEXT("TrainingFailed"), TEXT("Predictive solver training could not be started."),
+		FailPreparation(*Rejected, TEXT("TrainingFailed"), TEXT("Jaw predictor training could not be started."),
 			TEXT("Wait for any existing preparation to finish, check the editor log, and regenerate the rig with GenerateIdentityRig if it reports missing DNA, then retry."));
 		return;
 	}
@@ -349,7 +348,7 @@ void UMetaHumanIdentityPreparationAsyncResult::ReceiveTrainingResult(const FPred
 	const FPredictiveSolversResult& Trained = InResult;
 	if (!Trained.bSuccess)
 	{
-		FailPreparation(Op, TEXT("TrainingFailed"), TEXT("Predictive solver training did not produce the required solver data."),
+		FailPreparation(Op, TEXT("TrainingFailed"), TEXT("Jaw predictor training did not produce the required jaw model."),
 			TEXT("Check the editor log and the identity's rig and solver configuration, then retry."));
 		return;
 	}

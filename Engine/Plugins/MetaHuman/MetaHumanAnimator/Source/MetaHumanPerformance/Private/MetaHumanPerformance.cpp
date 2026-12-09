@@ -6,7 +6,6 @@
 #include "MetaHumanPerformanceViewportSettings.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
-#include "MetaHumanJawSolverType.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanConformer.h"
 #include "MetaHumanFaceContourTrackerAsset.h"
@@ -143,6 +142,37 @@ namespace UE::Private::CaptureDataUtils
 		}
 
 		return {};
+	}
+
+	// Focal length, in pixels of the footage, of the calibrated camera with the given name. Returns -1 if there is no
+	// usable calibration for that camera. The average of the horizontal and vertical focal lengths is returned as the
+	// realtime solver takes a single value and the calibration's orientation may swap the two axes.
+	float GetCalibratedFocalLength(const UFootageCaptureData* InFootageCaptureData, const FString& InCameraName)
+	{
+		if (!InFootageCaptureData || InFootageCaptureData->CameraCalibrations.IsEmpty() || !InFootageCaptureData->CameraCalibrations[0])
+		{
+			return -1;
+		}
+
+		TArray<FCameraCalibration> CameraCalibrations;
+		TArray<TPair<FString, FString>> StereoReconstructionPairs;
+
+		if (!InFootageCaptureData->CameraCalibrations[0]->ConvertToTrackerNodeCameraModels(CameraCalibrations, StereoReconstructionPairs))
+		{
+			return -1;
+		}
+
+		const FCameraCalibration* Found = CameraCalibrations.FindByPredicate([&InCameraName](const FCameraCalibration& InCameraCalibration)
+		{
+			return InCameraCalibration.CameraId == InCameraName;
+		});
+
+		if (!Found || Found->FocalLength.X <= 0 || Found->FocalLength.Y <= 0)
+		{
+			return -1;
+		}
+
+		return static_cast<float>(0.5 * (Found->FocalLength.X + Found->FocalLength.Y));
 	}
 }
 
@@ -1389,16 +1419,49 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	}
 
 	// Setup realtime mono solver node here since, like the above, it does a LoadObject
-	if (InputType == EDataInputType::MonoFootage && bFaceTracking)
+	// (it also supplies the preview animation curves for depth footage, which the depth solver no longer produces itself)
+	// Clear any solver left in the member by an earlier run or by EstimateFocalLength, so the pipeline only ever uses a
+	// solver created for this run.
+	RealtimeMonoSolver.Reset();
+
+	// bFaceTracking, the head stabilization and the head rotation limits are only exposed for mono footage, so depth
+	// footage must not pick up whatever value they were last left at.
+	const bool bMonoFaceTracking = InputType == EDataInputType::MonoFootage && bFaceTracking;
+	const bool bDepthPreviewCurves = InputType == EDataInputType::DepthFootage && (SolveType == ESolveType::Preview || !bSkipPreview);
+	if (bMonoFaceTracking || bDepthPreviewCurves)
 	{
 		RealtimeMonoSolver = MakeShared<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
 		RealtimeMonoSolver->SetModels(MonocularAnimationPipelineModels);
 		// we just let the pipeline fail when it starts, not fail here
 		(void)RealtimeMonoSolver->LoadModels();
-		RealtimeMonoSolver->SetHeadStabilization(bHeadStabilization);
-		RealtimeMonoSolver->SetFocalLength(FocalLength);
-		RealtimeMonoSolver->SetHeadAllowedRotation(true, HeadAllowedRotationLeftRight, HeadAllowedRotationUpDown);
-		RealtimeMonoSolver->SetHeadRotationErrorHandler(HeadRotationHandler);
+		// Depth footage takes its head pose from the depth solver, so the realtime solver is only used for its curves
+		RealtimeMonoSolver->SetHeadStabilization(bMonoFaceTracking && bHeadStabilization);
+		// Depth footage comes with a camera calibration, so use its focal length rather than estimating one from the image
+		float RealtimeMonoSolverFocalLength = FocalLength;
+		if (InputType == EDataInputType::DepthFootage)
+		{
+			RealtimeMonoSolverFocalLength = -1;
+			const float CalibratedFocalLength = UE::Private::CaptureDataUtils::GetCalibratedFocalLength(FootageCaptureData, Camera);
+			if (CalibratedFocalLength > 0)
+			{
+				RealtimeMonoSolverFocalLength = CalibratedFocalLength;
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanPerformance, Warning, "No calibrated focal length found for camera '%ls', the focal length will be estimated", *Camera);
+			}
+		}
+		RealtimeMonoSolver->SetFocalLength(RealtimeMonoSolverFocalLength);
+		if (bMonoFaceTracking)
+		{
+			RealtimeMonoSolver->SetHeadAllowedRotation(true, HeadAllowedRotationLeftRight, HeadAllowedRotationUpDown);
+			RealtimeMonoSolver->SetHeadRotationErrorHandler(HeadRotationHandler);
+		}
+		else
+		{
+			// No rotation limits for depth footage, they are mono settings that can't be configured here
+			RealtimeMonoSolver->SetHeadAllowedRotation(false, HeadAllowedRotationLeftRight, HeadAllowedRotationUpDown);
+		}
 	}
 
 	CurrentlyProcessedPerformance = this;
@@ -1847,7 +1910,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Solver->NumberOfFrames = PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame - PipelineFrameRanges[PipelineFrameRangesIndex].StartFrame; // Could be an overestimate
 		Solver->SolverTemplateData = SolverTemplateData;
 		Solver->SolverConfigData = SolverConfigData;
-		Solver->bSkipPredictiveSolver = SolveType != ESolveType::Preview && bSkipPreview;
 		Solver->bSkipDiagnostics = bSkipDiagnostics;
 
 		if (SolveType == ESolveType::Preview)
@@ -1887,38 +1949,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Solver->BrowJSONData = Face->GetBrowsBuffer();
 				Solver->PCARigMemoryBuffer = Face->GetPCARig();
 
-				// The Identity's single stored global teeth solver is authoritative: the runtime solve uses the jaw solver type
-				// the Identity was trained with (the mh.Identity.JawSolverTrainingType CVar only selects the type at train time).
-				const EJawSolverType TrainedJawSolverType = Face->GetTrainedJawSolverType();
-				const TCHAR* JawSolverTypeName = TrainedJawSolverType == EJawSolverType::DirectPredictor ? TEXT("DirectJawPredictor") : TEXT("PredictiveSolver");
-				UE_LOGF(LogMetaHumanPerformance, Display, "Jaw solver type (trained): %ls (global teeth solver available: %ls)",
-					JawSolverTypeName,
-					Face->HasGlobalTeethSolver() ? TEXT("yes") : TEXT("no"));
+				// An Identity prepared with the removed pose-based predictive solver holds a model the direct jaw predictor
+				// cannot use, so tell the user to prepare it again rather than reporting it as simply untrained.
+				const bool bIsLegacyIdentity = Face->HasLegacyJawSolver();
+				const bool bJawPredictorReady = Face->HasJawPredictor();
 
-				// Direct-predictor Identities never train the preview solvers (see FPredictiveSolverProvider), so whether the
-				// predictive solve can be skipped follows from the Identity's stored jaw type rather than the bSkipPreview
-				// setting. Otherwise the default (bSkipPreview == false) would reject a correctly trained direct Identity as untrained.
-				// A Preview-type solve still needs the preview solvers, which a direct-predictor Identity does not have, so it fails (below).
-				if (TrainedJawSolverType == EJawSolverType::DirectPredictor && SolveType != ESolveType::Preview)
+				UE_LOGF(LogMetaHumanPerformance, Display, "Jaw predictor available: %ls", bJawPredictorReady ? TEXT("yes") : TEXT("no"));
+
+				if (!bJawPredictorReady)
 				{
-					Solver->bSkipPredictiveSolver = true;
-				}
-
-				// Require the global teeth solver to be present (preserves the existing fail-if-untrained behavior).
-				const bool bTeethSolverReady = Face->HasGlobalTeethSolver();
-
-				// This only changes which error is reported, not when a solve is rejected: a Preview solve already failed here for a
-				// direct-predictor Identity without preview solvers. The Identity is correctly trained in that case, so say that Preview
-				// is unavailable rather than the misleading "not trained". An Identity that does hold preview solvers (for example one
-				// whose jaw model was swapped through SetGlobalTeethSolver) still runs Preview, matching the PerformanceReady gate.
-				const bool bPreviewUnsupportedByJawSolver = bTeethSolverReady && SolveType == ESolveType::Preview && TrainedJawSolverType == EJawSolverType::DirectPredictor && !Face->HasPredictiveSolvers();
-
-				if (bPreviewUnsupportedByJawSolver || (!Face->HasPredictiveSolvers() && !Solver->bSkipPredictiveSolver) || !bTeethSolverReady)
-				{
-					const char* FailureMessage = bPreviewUnsupportedByJawSolver ? "Preview solve is not supported by the Direct Predictor jaw solver" : "Predictive solvers are not trained";
-					const UE::MetaHuman::Pipeline::FFaceTrackerIPhoneManagedNode::ErrorCode FailureCode = bPreviewUnsupportedByJawSolver
-						? UE::MetaHuman::Pipeline::FFaceTrackerIPhoneManagedNode::ErrorCode::PreviewNotSupportedByJawSolver
-						: UE::MetaHuman::Pipeline::FFaceTrackerIPhoneManagedNode::ErrorCode::UntrainedSolvers;
+					const char* FailureMessage = bIsLegacyIdentity
+						? "The Identity was prepared with a jaw solver that is no longer supported. Run Prepare for Performance again"
+						: "The jaw predictor is not trained";
 
 					UE_LOGF(LogMetaHumanPerformance, Warning, "%hs", FailureMessage);
 
@@ -1927,21 +1969,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
 					FailPipelineData->SetErrorMessage(FailureMessage);
 					FailPipelineData->SetErrorNodeName(Solver->Name);
-					FailPipelineData->SetErrorNodeCode(FailureCode);
+					FailPipelineData->SetErrorNodeCode(UE::MetaHuman::Pipeline::FFaceTrackerIPhoneManagedNode::ErrorCode::UntrainedSolvers);
 					CurrentlyProcessedPerformance.Reset();
 					OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
-
-					// Mark predictive solver to be skipped.
-					Solver->bSkipPredictiveSolver = true;
 
 					return;
 				}
 
-				// Predictive solvers are already trained in the Identity parts (if enabled).
-				Solver->PredictiveSolvers = Face->GetPredictiveSolvers();
-				// Hand the single global teeth solver and its type to the pipeline node; the node sets and enables it in Start().
+				// Hand the global teeth (base-jaw) direct predictor model to the pipeline node; the node sets it in Start().
 				Solver->GlobalTeethSolver = Face->GetGlobalTeethSolverModel();
-				Solver->JawSolverType = Face->GetTrainedJawSolverType();
 			}
 		}
 
@@ -1994,10 +2030,42 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		AnimationResultsPinName = Solver->Name + ".Animation Out";
 		ScaleDiagnosticsResultsPinName = Solver->Name + ".Scale Diagnostics Out";
 
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode = Solver;
+
+		if (RealtimeMonoSolver.IsValid())
+		{
+			// The preview (the whole result of a Preview solve, and the animation shown while the first stage of any other
+			// solve runs) takes the rigid head pose from the tracker, and the animation curves from the realtime solver,
+			// which are smoothed but have no tongue added to them.
+			TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FNeutralFrameNode>("Neutral Frame");
+			Pipeline.MakeConnection(Color, NeutralFrame);
+
+			Pipeline.AddNode(RealtimeMonoSolver);
+			Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
+
+			TSharedPtr<UE::MetaHuman::Pipeline::FNode> CurvesNode = RealtimeMonoSolver;
+
+			if (MonoSmoothingParams)
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode> Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
+				Smoothing->Parameters = MonoSmoothingParams->Parameters;
+				Smoothing->DeltaTime = GetFrameRate().AsInterval();
+
+				Pipeline.MakeConnection(RealtimeMonoSolver, Smoothing);
+				CurvesNode = Smoothing;
+			}
+
+			TSharedPtr<UE::MetaHuman::Pipeline::FHeadPoseAndCurvesMergeNode> HeadPoseAndCurves = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHeadPoseAndCurvesMergeNode>("HeadPoseAndCurves");
+			Pipeline.MakeConnection(Solver, HeadPoseAndCurves, 0, 0);
+			Pipeline.MakeConnection(CurvesNode, HeadPoseAndCurves, 0, 1);
+
+			AnimationResultsNode = HeadPoseAndCurves;
+			AnimationResultsPinName = HeadPoseAndCurves->Name + ".Animation Out";
+		}
+
 		if (SolveType == ESolveType::Preview && bSkipFiltering) // No more stages so do tongue here
 		{
-			TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode;
-			AddTongueSolveToPipeline(Pipeline, TongueSolver, Solver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
+			AddTongueSolveToPipeline(Pipeline, TongueSolver, AnimationResultsNode, DropFrame, AnimationResultsNode, AnimationResultsPinName);
 		}
 	}
 	else if (PipelineStage > 0 && InputType == EDataInputType::MonoFootage) // Further body anim processing passes
@@ -2117,9 +2185,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					PostProcessing->DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
 				}
 
-				// The Identity's single stored global teeth solver is authoritative; use the type it was trained with.
+				// The direct jaw predictor model stored in the Identity
 				PostProcessing->GlobalTeethSolver = Face->GetGlobalTeethSolverModel();
-				PostProcessing->JawSolverType = Face->GetTrainedJawSolverType();
 
 				for (int32 Frame = PipelineFrameRanges[PipelineFrameRangesIndex].StartFrame; Frame < PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame; ++Frame)
 				{

@@ -9,7 +9,6 @@
 #include "FrameTrackingContourData.h"
 #include "FrameAnimationData.h"
 #include "MeshSolverDefinitionsType.h"
-#include "MetaHumanJawSolverType.h"
 
 #define UE_API METAHUMANPIPELINE_API
 
@@ -40,8 +39,7 @@ public:
 	TSharedPtr<IDNAReader> DNAReader;
 	TArray<FCameraCalibration> Calibrations;
 	FString Camera;
-	TArray<uint8> GlobalTeethSolver;            // model for the global teeth (base-jaw) solve, of type JawSolverType
-	EJawSolverType JawSolverType = EJawSolverType::PoseBased; // which global teeth (base-jaw) solver GlobalTeethSolver holds / is used
+	TArray<uint8> GlobalTeethSolver;            // direct jaw predictor model for the global teeth (base-jaw) solve
 	TArray<FFrameTrackingContourData> TrackingData;
 	TArray<FFrameAnimationData> FrameData;
 	FString DebuggingFolder;

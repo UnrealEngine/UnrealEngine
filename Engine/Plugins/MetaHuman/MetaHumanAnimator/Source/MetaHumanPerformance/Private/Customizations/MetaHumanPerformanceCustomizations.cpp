@@ -5,8 +5,6 @@
 #include "MetaHumanPerformanceLog.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
-#include "MetaHumanJawSolverType.h"
-#include "MetaHumanJawSolverDetailRows.h"
 #include "Widgets/Text/STextBlock.h"
 #include "SMetaHumanCameraCombo.h"
 #include "FrameRangeArrayBuilder.h"
@@ -447,51 +445,6 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	ProcessingCategory.SetSortOrder(1002);
 	ExcludedFramesCategory.SetSortOrder(1003);
 	DiagnosticsCategory.SetSortOrder(1004);
-
-	// When the associated Identity was trained with a non-pose-based jaw solver, no preview solvers were trained.
-	// Surface a read-only field showing the jaw solver type used, plus a warning. Both rows are always added but
-	// their visibility/text are bound to attributes that read the Identity live, so they appear and update as soon
-	// as Prepare for Performance stores a jaw solver - no details-panel refresh needed. Pose-based keeps them hidden.
-	{
-		const TWeakObjectPtr<UMetaHumanPerformance> WeakPerformance = Performance;
-
-		auto GetTrainedType = [WeakPerformance]()
-		{
-			const TStrongObjectPtr<UMetaHumanPerformance> Perf = WeakPerformance.Pin();
-			if (Perf.IsValid() && Perf->Identity)
-			{
-				if (const UMetaHumanIdentityFace* Face = Perf->Identity->FindPartOfClass<UMetaHumanIdentityFace>())
-				{
-					return Face->GetTrainedJawSolverType();
-				}
-			}
-			return EJawSolverType::PoseBased;
-		};
-
-		auto NonPoseBasedVisibility = TAttribute<EVisibility>::CreateLambda(
-			[GetTrainedType]()
-			{
-				return GetTrainedType() != EJawSolverType::PoseBased ? EVisibility::Visible : EVisibility::Collapsed;
-			});
-
-		// The warning is about missing preview solvers, not the jaw type: a direct-predictor Identity that also holds
-		// preview solvers can still run Preview.
-		auto NoPreviewSolversVisibility = TAttribute<EVisibility>::CreateLambda(
-			[WeakPerformance, GetTrainedType]()
-			{
-				const TStrongObjectPtr<UMetaHumanPerformance> Perf = WeakPerformance.Pin();
-				const UMetaHumanIdentityFace* Face = (Perf.IsValid() && Perf->Identity) ? Perf->Identity->FindPartOfClass<UMetaHumanIdentityFace>() : nullptr;
-				const bool bHasPreviewSolvers = Face != nullptr && Face->HasPredictiveSolvers();
-				return GetTrainedType() != EJawSolverType::PoseBased && !bHasPreviewSolvers ? EVisibility::Visible : EVisibility::Collapsed;
-			});
-
-		UE::MetaHuman::AddJawSolverTypeRows(ProcessingCategory, NonPoseBasedVisibility, NoPreviewSolversVisibility,
-			TAttribute<FText>::CreateLambda(
-				[GetTrainedType]()
-				{
-					return UMetaHumanIdentityFace::GetJawSolverTypeDisplayText(GetTrainedType());
-				}));
-	}
 
 	TSharedRef<IPropertyHandle> AutoChooseReferenceFrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoChooseHeadMovementReferenceFrame));
 	TSharedRef<IPropertyHandle> HeadMovementReferenceFrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, HeadMovementReferenceFrame));

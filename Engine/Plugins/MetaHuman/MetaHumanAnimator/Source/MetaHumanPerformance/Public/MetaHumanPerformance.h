@@ -301,7 +301,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbEasyToEditControlCurves", Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bEasyToEditControlCurves = false;
 
-	/* Flag indicating if performance predictive solver preview should be ran */
+	/* Flag indicating if the preview pass should be run. For depth footage this adds the realtime solver curves to the preview shown while the first stage runs */
 	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbSkipPreview", DisplayName = "Run Preview Pass", Category = "Processing Parameters",
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage || (InputType == EDataInputType::MonoFootage && bBodyTracking)", EditConditionHides))
 	bool bSkipPreview = false;

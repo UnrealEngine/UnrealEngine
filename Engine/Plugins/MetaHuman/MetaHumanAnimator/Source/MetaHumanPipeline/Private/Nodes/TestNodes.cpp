@@ -406,6 +406,10 @@ bool FAnimSrcNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 
 	FFrameAnimationData Output;
 	Output.AnimationData = FrameNumber < AnimationDataPerFrame.Num() ? AnimationDataPerFrame[FrameNumber] : AnimationData;
+	Output.RawAnimationData = RawAnimationData;
+	Output.MeshData = MeshData;
+	Output.Pose = Pose;
+	Output.RawPoseData = RawPoseData;
 	Output.AnimationQuality = EFrameAnimationQuality::PostFiltered;
 
 	InPipelineData->SetData<FFrameAnimationData>(Pins[0], Output);

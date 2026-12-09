@@ -139,7 +139,7 @@ bool FFaceTrackerStereoNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 	{
 		int32 FrameNumber = InPipelineData->GetFrameNumber();
 
-		if (Tracker->Track(FrameNumber, {}, false, {}, bSkipPredictiveSolver, bSkipPerVertexSolve))
+		if (Tracker->Track(FrameNumber, {}, false, {}, bSkipPerVertexSolve))
 		{
 			FTransform HeadPose;
 			TMap<FString, float> Controls;
@@ -292,92 +292,32 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return false;
 	}
 
-	// The pose-based global teeth predictive solver is only the base-jaw source for the pose-based path; for teeth
-	// the direct jaw predictor it is deliberately absent, so (as everywhere else) gate on the selected
-	// jaw type rather than treating its absence as "needs training".
-	const bool bUsePoseBasedJaw = (JawSolverType == EJawSolverType::PoseBased);
-
-	// train the predictive solvers if needed; note that this is code path is currently only used by the pipeline tests and is not in general use
-	if ((bUsePoseBasedJaw && GlobalTeethSolver.IsEmpty()) || (PredictiveSolvers.IsEmpty() && !bSkipPredictiveSolver))
+	// Train the direct jaw predictor if a model has not been supplied; note that this code path is currently only used by
+	// the pipeline tests and is not in general use
+	if (GlobalTeethSolver.IsEmpty())
 	{
-		// load and/or train the predictive solvers. 
-		// The predictive solver files below are the predictive solver training data 
-		// The predictive solver data files below are training data, from which any other predictive solver can be trained.
-
 		// use the synchronous version of the training as we are already in a thread
-		bool bTrainedPredictiveSolver = Tracker->TrainSolverModelsSync(PredictiveSolverGlobalTeethTrainingData, PredictiveSolverTrainingData);
-		if (!bTrainedPredictiveSolver)
+		if (!Tracker->TrainSolverModelsSync(PredictiveSolverGlobalTeethTrainingData))
 		{
 			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-			InPipelineData->SetErrorNodeMessage("Failed to train predictive solvers");
+			InPipelineData->SetErrorNodeMessage("Failed to train the jaw predictor");
 			return false;
 		}
-		// set the solver models in the original node
-		if (!bSkipPredictiveSolver)
-		{
-			bool bGotPredictiveSolvers = Tracker->GetPredictiveSolvers(PredictiveSolvers);
-			if (!bGotPredictiveSolvers)
-			{
-				InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-				InPipelineData->SetErrorNodeMessage("Failed to train predictive solvers");
-				return false;
-			}
-		}
 
-		// Training above only produces the pose-based global teeth solver. Only hand it back for the pose-based path:
-		// for a direct jaw type GlobalTeethSolver already holds the direct model, and overwriting it with pose-based
-		// bytes would later be loaded as a direct model.
-		if (bUsePoseBasedJaw)
+		// set the solver model in the original node
+		if (!Tracker->GetGlobalTeethSolver(GlobalTeethSolver))
 		{
-			bool bGotGlobalTeethSolver = Tracker->GetGlobalTeethSolver(EJawSolverType::PoseBased, GlobalTeethSolver);
-			if (!bGotGlobalTeethSolver)
-			{
-				InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-				InPipelineData->SetErrorNodeMessage("Failed to train global teeth predictive solver");
-				return false;
-			}
+			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
+			InPipelineData->SetErrorNodeMessage("Failed to get the trained jaw predictor");
+			return false;
 		}
 	}
 
-	if (!bSkipPredictiveSolver && !Tracker->SetPredictiveSolvers(PredictiveSolvers))
+	if (!Tracker->SetGlobalTeethSolver(GlobalTeethSolver))
 	{
 		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-		InPipelineData->SetErrorNodeMessage("Failed to set preview solve predictive solvers");
+		InPipelineData->SetErrorNodeMessage("Failed to set the jaw predictor");
 		return false;
-	}
-
-	// The pose-based global teeth predictive solver is the base-jaw source for the pose-based path only. When
-	// the direct jaw predictor is selected it is unused, so don't set it or require it to be present —
-	// the selected solver (loaded below) supplies the base jaw instead.
-	if (bUsePoseBasedJaw)
-	{
-		if (!Tracker->SetGlobalTeethSolver(EJawSolverType::PoseBased, GlobalTeethSolver))
-		{
-			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-			InPipelineData->SetErrorNodeMessage("Failed to set global teeth predictive solver");
-			return false;
-		}
-	}
-
-	// If a non-pose-based jaw solver (the direct jaw predictor) is selected, load its model into the tracker. Setting the
-	// model also selects it as the jaw source in the TeethTracking config. The pose-based solver was deliberately not set
-	// above, so a missing model would leave the tracker with no global teeth solver of any type; fail rather than assume
-	// it falls back to pose-based.
-	if (JawSolverType != EJawSolverType::PoseBased)
-	{
-		if (GlobalTeethSolver.IsEmpty())
-		{
-			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-			InPipelineData->SetErrorNodeMessage("A non-pose-based jaw solver is selected but its model is empty");
-			return false;
-		}
-
-		if (!Tracker->SetGlobalTeethSolver(JawSolverType, GlobalTeethSolver))
-		{
-			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-			InPipelineData->SetErrorNodeMessage("Failed to set global teeth solver");
-			return false;
-		}
 	}
 
 	FrameNumber = 0;
@@ -508,7 +448,7 @@ bool FFaceTrackerIPhoneNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		FlowResults = { FlowDataAndConfidence, FlowCamera };
 		FlowInfo.Add(Camera, { FlowImages, FlowResults });
 
-		if (Tracker->Track(FrameNumber, FlowInfo, false, DebuggingFolder, bSkipPredictiveSolver, bSkipPerVertexSolve))
+		if (Tracker->Track(FrameNumber, FlowInfo, false, DebuggingFolder, bSkipPerVertexSolve))
 		{
 			FTransform HeadPose;
 			TArray<float> HeadPoseRaw;

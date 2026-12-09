@@ -3,6 +3,9 @@
 #include "GuiToRawControlsUtils.h"
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "Algo/AllOf.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 
 namespace 
 {
@@ -1100,6 +1103,178 @@ TMap<FString, float> ConvertRawControlsToMap(const RawControlsArray& InRawContro
 
 }
 
+namespace
+{
+
+// The indices into GuiToRawMappings of each gui control, i.e. the mappings to the raw controls that the gui control drives.
+// Every raw control is driven by exactly one gui control.
+const TArray<TArray<int32>>& GetMappingIndicesPerGuiControl()
+{
+	static const TArray<TArray<int32>> MappingIndicesPerGuiControl = []()
+	{
+		TArray<TArray<int32>> MappingIndices;
+		MappingIndices.SetNum(NumGuiControls);
+
+		for (int32 MappingIndex = 0; MappingIndex < GuiToRawMappings.Num(); ++MappingIndex)
+		{
+			MappingIndices[GuiToRawMappings[MappingIndex].InputIndex].Add(MappingIndex);
+		}
+
+		return MappingIndices;
+	}();
+
+	return MappingIndicesPerGuiControl;
+}
+
+const TMap<FString, int32>& GetRawControlIndices()
+{
+	static const TMap<FString, int32> RawControlIndices = []()
+	{
+		TMap<FString, int32> Indices;
+		Indices.Reserve(NumRawControls);
+
+		for (int32 RawNameIndex = 0; RawNameIndex < NumRawControls; ++RawNameIndex)
+		{
+			Indices.Add(DefaultRawControlNames[RawNameIndex], RawNameIndex);
+		}
+
+		return Indices;
+	}();
+
+	return RawControlIndices;
+}
+
+// A mapping that passes the gui value straight through to the raw control (raw = +gui over [0, 1] or raw = -gui over [-1, 0]).
+// A gui control whose mappings are all unit ramps is a "split" control: its positive half drives one raw control and its
+// negative half drives another.
+bool IsUnitRamp(const GuiToRawControlInfo& InMapping)
+{
+	return FMath::IsNearlyEqual(FMath::Abs(InMapping.Slope), 1.0f) && FMath::IsNearlyZero(InMapping.Cut);
+}
+
+// The value of a split gui control given its raw controls. The positive half measures the gui value when it is positive
+// and the negative half measures it when it is negative, so the gui value is the net of the two (positive - negative).
+// Taking the net, rather than whichever half is larger or the average of the two, is continuous as the value crosses
+// zero and is exact if both halves were modified linearly and independently of each other (e.g. smoothed).
+float ConvertSplitRawControlsToGuiControl(const TArray<int32>& InMappingIndices, const RawControlsArray& InRawControls)
+{
+	float GuiValue = 0.0f;
+
+	for (const int32 MappingIndex : InMappingIndices)
+	{
+		const GuiToRawControlInfo& Mapping = GuiToRawMappings[MappingIndex];
+		GuiValue += InRawControls[Mapping.OutputIndex] / Mapping.Slope;
+	}
+
+	return GuiValue;
+}
+
+// The raw control value a gui control produces over part of its range: a straight line in the gui value.
+struct FRawControlLine
+{
+	float Slope = 0.0f;
+	float Cut = 0.0f;
+};
+
+// The value of a gui control that blends several raw controls (triangular blend shapes, e.g. the multi-phase sticky lips and
+// swallow controls) given its raw controls: the gui value whose raw controls are closest, in the least squares sense, to the
+// given raw controls. The raw controls are piecewise linear in the gui value, so the minimum is found exactly on each linear
+// piece and the best piece is kept. Where several values fit equally well (e.g. the swallow control produces all zeros at both
+// ends of its range) the lowest is used.
+float FitGuiControlToRawControls(const TArray<int32>& InMappingIndices, float InRangeStart, float InRangeEnd, const RawControlsArray& InRawControls)
+{
+	TArray<int32, TInlineAllocator<8>> OutputIndices;
+	TArray<float, TInlineAllocator<16>> Breakpoints;
+	Breakpoints.Add(InRangeStart);
+	Breakpoints.Add(InRangeEnd);
+
+	for (const int32 MappingIndex : InMappingIndices)
+	{
+		const GuiToRawControlInfo& Mapping = GuiToRawMappings[MappingIndex];
+		OutputIndices.AddUnique(Mapping.OutputIndex);
+		Breakpoints.Add(FMath::Clamp(Mapping.From, InRangeStart, InRangeEnd));
+		Breakpoints.Add(FMath::Clamp(Mapping.To, InRangeStart, InRangeEnd));
+	}
+
+	Breakpoints.Sort();
+
+	float BestGuiValue = InRangeStart;
+	float BestError = TNumericLimits<float>::Max();
+
+	for (int32 BreakpointIndex = 0; BreakpointIndex + 1 < Breakpoints.Num(); ++BreakpointIndex)
+	{
+		const float PieceStart = Breakpoints[BreakpointIndex];
+		const float PieceEnd = Breakpoints[BreakpointIndex + 1];
+
+		if (PieceEnd - PieceStart <= UE_SMALL_NUMBER)
+		{
+			continue;
+		}
+
+		// Within this piece each raw control is either on one of its segments (a line) or is zero
+		TArray<FRawControlLine, TInlineAllocator<8>> Lines;
+		Lines.SetNum(OutputIndices.Num());
+
+		for (const int32 MappingIndex : InMappingIndices)
+		{
+			const GuiToRawControlInfo& Mapping = GuiToRawMappings[MappingIndex];
+
+			if (Mapping.From <= PieceStart && PieceEnd <= Mapping.To)
+			{
+				FRawControlLine& Line = Lines[OutputIndices.IndexOfByKey(Mapping.OutputIndex)];
+				Line.Slope = Mapping.Slope;
+				Line.Cut = Mapping.Cut;
+			}
+		}
+
+		// Minimize the sum over raw controls of (raw - (slope * gui + cut))^2 for gui
+		float SumSlopeSquared = 0.0f;
+		float SumSlopeResidual = 0.0f;
+
+		for (int32 OutputIndex = 0; OutputIndex < OutputIndices.Num(); ++OutputIndex)
+		{
+			SumSlopeSquared += Lines[OutputIndex].Slope * Lines[OutputIndex].Slope;
+			SumSlopeResidual += Lines[OutputIndex].Slope * (InRawControls[OutputIndices[OutputIndex]] - Lines[OutputIndex].Cut);
+		}
+
+		const float GuiValue = (SumSlopeSquared > UE_SMALL_NUMBER) ? FMath::Clamp(SumSlopeResidual / SumSlopeSquared, PieceStart, PieceEnd) : PieceStart;
+
+		float Error = 0.0f;
+
+		for (int32 OutputIndex = 0; OutputIndex < OutputIndices.Num(); ++OutputIndex)
+		{
+			const float Residual = InRawControls[OutputIndices[OutputIndex]] - (Lines[OutputIndex].Slope * GuiValue + Lines[OutputIndex].Cut);
+			Error += Residual * Residual;
+		}
+
+		if (Error < BestError)
+		{
+			BestError = Error;
+			BestGuiValue = GuiValue;
+		}
+	}
+
+	return BestGuiValue;
+}
+
+float ConvertRawControlsToGuiControl(int32 InGuiIndex, const RawControlsArray& InRawControls)
+{
+	const TArray<int32>& MappingIndices = GetMappingIndicesPerGuiControl()[InGuiIndex];
+	const float RangeStart = GuiControlRanges[InGuiIndex].Key;
+	const float RangeEnd = GuiControlRanges[InGuiIndex].Value;
+
+	const bool bIsSplitControl = Algo::AllOf(MappingIndices, [](const int32 InMappingIndex)
+	{
+		return IsUnitRamp(GuiToRawMappings[InMappingIndex]);
+	});
+
+	const float GuiValue = bIsSplitControl ? ConvertSplitRawControlsToGuiControl(MappingIndices, InRawControls) : FitGuiControlToRawControls(MappingIndices, RangeStart, RangeEnd, InRawControls);
+
+	return FMath::Clamp(GuiValue, RangeStart, RangeEnd);
+}
+
+}
+
 namespace GuiToRawControlsUtils
 {
 
@@ -1136,6 +1311,51 @@ TMap<FString, float> ConvertGuiToRawControls(const TMap<FString, float>& InGuiCo
 	}
 
 	TMap<FString, float> OutRawControls = ConvertRawControlsToMap(RawControlsArray);
+	return OutRawControls;
+}
+
+TMap<FString, float> ConvertRawToGuiControls(const TMap<FString, float>& InRawControls)
+{
+	// Raw controls that are missing from the input are zero
+	RawControlsArray RawControls;
+	RawControls.Init(0.0f, NumRawControls);
+
+	const TMap<FString, int32>& RawControlIndices = GetRawControlIndices();
+
+	for (const TPair<FString, float>& RawControl : InRawControls)
+	{
+		if (const int32* RawControlIndex = RawControlIndices.Find(RawControl.Key))
+		{
+			RawControls[*RawControlIndex] = RawControl.Value;
+		}
+	}
+
+	TMap<FString, float> OutGuiControls;
+	OutGuiControls.Reserve(NumGuiControls);
+
+	for (int32 GuiIndex = 0; GuiIndex < NumGuiControls; ++GuiIndex)
+	{
+		OutGuiControls.Add(DefaultGuiNames[GuiIndex], ConvertRawControlsToGuiControl(GuiIndex, RawControls));
+	}
+
+	return OutGuiControls;
+}
+
+TMap<FString, float> ProjectRawControlsOntoRig(const TMap<FString, float>& InRawControls)
+{
+	const TMap<FString, float> ProjectedRawControls = ConvertGuiToRawControls(ConvertRawToGuiControls(InRawControls));
+
+	// Keep the key set of the input: only overwrite the values of controls that are part of the rig
+	TMap<FString, float> OutRawControls = InRawControls;
+
+	for (TPair<FString, float>& OutRawControl : OutRawControls)
+	{
+		if (const float* ProjectedValue = ProjectedRawControls.Find(OutRawControl.Key))
+		{
+			OutRawControl.Value = *ProjectedValue;
+		}
+	}
+
 	return OutRawControls;
 }
 }

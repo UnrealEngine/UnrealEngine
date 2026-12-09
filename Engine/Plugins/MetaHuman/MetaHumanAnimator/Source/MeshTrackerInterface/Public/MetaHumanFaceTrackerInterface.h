@@ -5,17 +5,6 @@
 #include "Templates/SharedPointer.h"
 #include "Features/IModularFeature.h"
 #include "Containers/Array.h"
-#include "MetaHumanJawSolverType.h"
-
-
-/** Which solver(s) to train in a Prepare-for-Performance pass. Pass the subset you want; the rest are not trained
- *  and come back empty, so the Identity can clear any stale model of that type. */
-enum class ESolverToTrain : uint8
-{
-	PreviewSolvers,
-	PoseBasedJaw,
-	DirectJaw
-};
 
 
 class IMetaHumanFaceTrackerInterface
@@ -71,7 +60,7 @@ public:
 		const TMap<FString, const float*>& InDepthmapDataPerCamera = TMap<FString, const float*>(), int32 InLevel = 0) = 0;
 
 	virtual bool Track(int32 InFrameNumber, const TMap<FString, TPair<TPair<const float*, const float*>, TPair<TPair<const float*, const float*>, TPair<const float*, const float*>>>>& InFlowInfo = {},
-				bool bUseFastSolver = false, const FString& InDebuggingDataFolder = {}, bool bSkipPredictiveSolver = false, bool bInSkipPerVertexSolve = true) = 0;
+				bool bUseFastSolver = false, const FString& InDebuggingDataFolder = {}, bool bInSkipPerVertexSolve = true) = 0;
 
 	virtual bool GetTrackingState(int32 InFrameNumber, FTransform& OutHeadPose, TArray<float>& OutHeadPoseRaw, 
 				TMap<FString, float>& OutControls, TMap<FString, float>& OutRawControls, TArray<float>& OutFaceMeshVertices,
@@ -81,13 +70,8 @@ public:
 
 	virtual bool AddBrowMeshLandmarks(const FString& InBrowMeshJson) = 0;
 
-	virtual bool TrainSolverModelsSync(const TArray<uint8>& InGlobalTeethPredictiveSolverTrainingDataMemoryBuffer,
-		const TArray<uint8>& InPredictiveSolversTrainingDataMemoryBuffer,
-		const TArray<ESolverToTrain>& InSolversToTrain = { ESolverToTrain::PreviewSolvers, ESolverToTrain::PoseBasedJaw }) = 0;
-
-	virtual bool GetPredictiveSolvers(TArray<uint8>& OutMemoryBufferPredictiveSolvers) = 0;
-
-	virtual bool SetPredictiveSolvers(const TArray<uint8>& InMemoryBufferPredictiveSolvers) = 0;
+	/** Trains the direct-predictor jaw solver from the global teeth training data. */
+	virtual bool TrainSolverModelsSync(const TArray<uint8>& InGlobalTeethPredictiveSolverTrainingDataMemoryBuffer) = 0;
 
 	virtual bool EstimateScale(int32_t InFrameNumber, float& OutScale) = 0;
 
@@ -97,16 +81,16 @@ public:
 				TArray<uint8> & OutGlobalTeethPredictiveSolverTrainingDataMemoryBuffer, TArray<uint8> & OutPredictiveSolversTrainingDataMemoryBuffer) = 0;
 
 	/**
-	 * Set the global teeth (base-jaw) solver of the given type from a memory buffer (this allows the data to be set from within a UE asset).
-	 * This also selects that solver type for the teeth solve. For DirectPredictor the DNA must have been loaded first.
+	 * Set the global teeth (base-jaw) direct-predictor solver from a memory buffer (this allows the data to be set from within a UE asset).
+	 * The DNA must have been loaded first.
 	 */
-	virtual bool SetGlobalTeethSolver(EJawSolverType InType, const TArray<uint8>& InModel) = 0;
+	virtual bool SetGlobalTeethSolver(const TArray<uint8>& InModel) = 0;
 
-	/** Get the global teeth (base-jaw) solver of the given type as a memory buffer. The solver of that type must be set. */
-	virtual bool GetGlobalTeethSolver(EJawSolverType InType, TArray<uint8>& OutModel) = 0;
+	/** Get the global teeth (base-jaw) direct-predictor solver as a memory buffer. The solver must be set. */
+	virtual bool GetGlobalTeethSolver(TArray<uint8>& OutModel) = 0;
 
-	/** Returns (via OutIsSet) whether the global teeth (base-jaw) solver of the given type has been set. */
-	virtual bool GlobalTeethSolverIsSet(EJawSolverType InType, bool& bOutIsSet) const = 0;
+	/** Returns (via OutIsSet) whether the global teeth (base-jaw) direct-predictor solver has been set. */
+	virtual bool GlobalTeethSolverIsSet(bool& bOutIsSet) const = 0;
 };
 
 class IDepthGeneratorInterface
@@ -219,13 +203,12 @@ public:
 	virtual bool LoadDNA(TSharedPtr<IDNAReader> InDNAReader, const FString& InSolverDefinitionsJson) = 0;
 
 	/*
-	 * Set the global teeth (base-jaw) solver of the given type from a memory buffer (this allows the data to be set from within a UE asset)
+	 * Set the global teeth (base-jaw) direct-predictor solver from a memory buffer (this allows the data to be set from within a UE asset)
 	 *
-	 * @param[in] InType the jaw solver type the model is for
 	 * @param[in] InModel the buffer of the solver for the global teeth solve
 	 * @returns True if successful
 	 */
-	virtual bool SetGlobalTeethSolver(EJawSolverType InType, const TArray<uint8>& InModel) = 0;
+	virtual bool SetGlobalTeethSolver(const TArray<uint8>& InModel) = 0;
 
 	/**
 	 * Set up the cameras for tracking.

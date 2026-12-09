@@ -250,6 +250,8 @@ void FPipelineTestBasicNodes::GetTests(TArray<FString>& OutBeautifiedNames, TArr
 	Tests.Add("Async");
 	Tests.Add("AnimMergeOK");
 	Tests.Add("AnimMergeError");
+	Tests.Add("HeadPoseAndCurvesMerge");
+	Tests.Add("HeadPoseAndCurvesMergeRawSupplied");
 	Tests.Add("DepthQuantize");
 	Tests.Add("DepthResize");
 	Tests.Add("Cancel");
@@ -788,6 +790,50 @@ bool FPipelineTestBasicNodes::RunTest(const FString& InTestCommand)
 					TestHelper->Pipeline.MakeConnection(Src1, Merge, 0, 0);
 					TestHelper->Pipeline.MakeConnection(Src2, Merge, 0, 1);
 				}
+				else if (Test == "HeadPoseAndCurvesMerge")
+				{
+					TSharedPtr<FAnimSrcNode> HeadPose = TestHelper->Pipeline.MakeNode<FAnimSrcNode>("HeadPose");
+					TSharedPtr<FAnimSrcNode> Curves = TestHelper->Pipeline.MakeNode<FAnimSrcNode>("Curves");
+					TSharedPtr<FHeadPoseAndCurvesMergeNode> Merge = TestHelper->Pipeline.MakeNode<FHeadPoseAndCurvesMergeNode>("Merge");
+
+					HeadPose->AnimationData.Add("CTRL_expressions_jawOpen", 0.0f);
+					Curves->AnimationData.Add("CTRL_expressions_jawOpen", 0.5f);
+					Curves->AnimationData.Add("CTRL_expressions_browDownL", 0.25f);
+
+					// Both halves of a split control are non-zero, as left by smoothing each half independently as the control crosses zero.
+					// The merge projects the curves onto the rig, which nets the halves (positive - negative = 0.0123698 - 0.0032552)
+					Curves->AnimationData.Add("CTRL_expressions_mouthLipsThinInwardDL", 0.012369792f);
+					Curves->AnimationData.Add("CTRL_expressions_mouthLipsThickInwardDL", 0.00325520826f);
+
+					// The mesh data must come from the head pose input (the tracked meshes), never from the curves input
+					HeadPose->MeshData.FaceMeshVertData = { 1.0f, 2.0f, 3.0f };
+					Curves->MeshData.FaceMeshVertData = { 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f };
+
+					// Likewise the head pose must come from the head pose input, never from the curves input
+					HeadPose->Pose = FTransform(FQuat(FVector::UpVector, 0.5), FVector(1.0, 2.0, 3.0), FVector(1.0, 1.0, 1.0));
+					HeadPose->RawPoseData = { 10.0f, 11.0f };
+					Curves->Pose = FTransform(FQuat(FVector::RightVector, 0.25), FVector(-4.0, -5.0, -6.0), FVector(2.0, 2.0, 2.0));
+					Curves->RawPoseData = { 20.0f, 21.0f, 22.0f };
+
+					TestHelper->Pipeline.MakeConnection(HeadPose, Merge, 0, 0);
+					TestHelper->Pipeline.MakeConnection(Curves, Merge, 0, 1);
+				}
+				else if (Test == "HeadPoseAndCurvesMergeRawSupplied")
+				{
+					TSharedPtr<FAnimSrcNode> HeadPose = TestHelper->Pipeline.MakeNode<FAnimSrcNode>("HeadPose");
+					TSharedPtr<FAnimSrcNode> Curves = TestHelper->Pipeline.MakeNode<FAnimSrcNode>("Curves");
+					TSharedPtr<FHeadPoseAndCurvesMergeNode> Merge = TestHelper->Pipeline.MakeNode<FHeadPoseAndCurvesMergeNode>("Merge");
+
+					HeadPose->AnimationData.Add("CTRL_expressions_jawOpen", 0.0f);
+
+					// Curves that are not consistent with the rig, but which come with their own raw controls
+					Curves->AnimationData.Add("CTRL_expressions_mouthLipsThinInwardDL", 0.012369792f);
+					Curves->AnimationData.Add("CTRL_expressions_mouthLipsThickInwardDL", 0.00325520826f);
+					Curves->RawAnimationData.Add("CTRL_expressions.mouthLipsThinInwardDL", 0.5f);
+
+					TestHelper->Pipeline.MakeConnection(HeadPose, Merge, 0, 0);
+					TestHelper->Pipeline.MakeConnection(Curves, Merge, 0, 1);
+				}
 				else if (Test == "DepthQuantize")
 				{
 					TSharedPtr<FDepthSrcNode> Src = TestHelper->Pipeline.MakeNode<FDepthSrcNode>("Src");
@@ -1245,6 +1291,62 @@ bool FPipelineTestBasicNodes::RunTest(const FString& InTestCommand)
 						}
 					}
 				}
+				else if (Test == "HeadPoseAndCurvesMerge")
+				{
+					bIsOK &= TestEqual(TEXT("Frame completed count"), TestHelper->FrameCompleteCount, 1);
+
+					for (int32 Frame = 0; Frame < TestHelper->FrameCompleteCount; ++Frame)
+					{
+						bIsOK &= TestTrue(TEXT("Data present"), TestHelper->PipelineData[Frame]->HasData<FFrameAnimationData>("Merge.Animation Out"));
+
+						if (bIsOK)
+						{
+							const FFrameAnimationData FrameAnimationData = TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("Merge.Animation Out");
+
+							bIsOK &= TestEqual(TEXT("Curve count"), FrameAnimationData.AnimationData.Num(), 4);
+							bIsOK &= TestEqual(TEXT("Curve value"), FrameAnimationData.AnimationData.FindRef("CTRL_expressions_jawOpen"), 0.5f);
+
+							// Curves that are consistent with the rig are unchanged, the two halves of a split control are netted into the positive half
+							bIsOK &= TestEqual(TEXT("Consistent curve value"), FrameAnimationData.AnimationData.FindRef("CTRL_expressions_browDownL"), 0.25f);
+							bIsOK &= TestEqual(TEXT("Net of split control halves"), FrameAnimationData.AnimationData.FindRef("CTRL_expressions_mouthLipsThinInwardDL"), 0.012369792f - 0.00325520826f);
+							bIsOK &= TestEqual(TEXT("Other half of split control is zero"), FrameAnimationData.AnimationData.FindRef("CTRL_expressions_mouthLipsThickInwardDL"), 0.0f);
+
+							bIsOK &= TestEqual(TEXT("Mesh data is the tracked mesh"), FrameAnimationData.MeshData.FaceMeshVertData, TArray<float>({ 1.0f, 2.0f, 3.0f }));
+
+							const FTransform ExpectedPose(FQuat(FVector::UpVector, 0.5), FVector(1.0, 2.0, 3.0), FVector(1.0, 1.0, 1.0));
+							bIsOK &= TestTrue(TEXT("Head pose is the tracked head pose"), FrameAnimationData.Pose.Equals(ExpectedPose, 1e-4f));
+							bIsOK &= TestEqual(TEXT("Raw pose data is the tracked raw pose data"), FrameAnimationData.RawPoseData, TArray<float>({ 10.0f, 11.0f }));
+
+							// The offline filter reads the raw controls, which use the dotted rig names
+							bIsOK &= TestEqual(TEXT("Raw curve count"), FrameAnimationData.RawAnimationData.Num(), 4);
+							bIsOK &= TestTrue(TEXT("Raw curve name is dotted"), FrameAnimationData.RawAnimationData.Contains("CTRL_expressions.jawOpen"));
+							bIsOK &= TestEqual(TEXT("Raw curve value"), FrameAnimationData.RawAnimationData.FindRef("CTRL_expressions.browDownL"), 0.25f);
+							bIsOK &= TestEqual(TEXT("Raw curves are projected onto the rig"), FrameAnimationData.RawAnimationData.FindRef("CTRL_expressions.mouthLipsThinInwardDL"), 0.012369792f - 0.00325520826f);
+						}
+					}
+				}
+				else if (Test == "HeadPoseAndCurvesMergeRawSupplied")
+				{
+					bIsOK &= TestEqual(TEXT("Frame completed count"), TestHelper->FrameCompleteCount, 1);
+
+					for (int32 Frame = 0; Frame < TestHelper->FrameCompleteCount; ++Frame)
+					{
+						bIsOK &= TestTrue(TEXT("Data present"), TestHelper->PipelineData[Frame]->HasData<FFrameAnimationData>("Merge.Animation Out"));
+
+						if (bIsOK)
+						{
+							const FFrameAnimationData FrameAnimationData = TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("Merge.Animation Out");
+
+							// When the curves input supplies its own raw controls the curves are passed on as they are, not projected onto the rig
+							bIsOK &= TestEqual(TEXT("Curve count"), FrameAnimationData.AnimationData.Num(), 2);
+							bIsOK &= TestEqual(TEXT("Positive half is unchanged"), FrameAnimationData.AnimationData.FindRef("CTRL_expressions_mouthLipsThinInwardDL"), 0.012369792f);
+							bIsOK &= TestEqual(TEXT("Negative half is unchanged"), FrameAnimationData.AnimationData.FindRef("CTRL_expressions_mouthLipsThickInwardDL"), 0.00325520826f);
+
+							bIsOK &= TestEqual(TEXT("Raw curve count"), FrameAnimationData.RawAnimationData.Num(), 1);
+							bIsOK &= TestEqual(TEXT("Raw curve value is the supplied value"), FrameAnimationData.RawAnimationData.FindRef("CTRL_expressions.mouthLipsThinInwardDL"), 0.5f);
+						}
+					}
+				}
 				else if (Test == "AnimMergeError")
 				{
 					bIsOK &= TestEqual(TEXT("Exit status"), TestHelper->ExitStatus, EPipelineExitStatus::ProcessError);
@@ -1658,7 +1760,6 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					TestHelper->NLS->SolverConfigData = Flow->SolverConfigData;
 					TestHelper->NLS->SolverPCAFromDNAData = DeviceConfig->GetSolverPCAFromDNAData();
 					TestHelper->NLS->PredictiveSolverGlobalTeethTrainingData = PredictiveSolverConfig->GetPredictiveGlobalTeethTrainingData();
-					TestHelper->NLS->PredictiveSolverTrainingData = PredictiveSolverConfig->GetPredictiveTrainingData();	
 
 					TestHelper->NLS->Calibrations.SetNum(2);
 
@@ -1680,7 +1781,6 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					TestHelper->NLS->Camera = TestHelper->NLS->Calibrations[0].CameraId;
 
 					TestHelper->NLS->NumberOfFrames = 10;
-					TestHelper->NLS->bSkipPredictiveSolver = true;
 
 					Flow->Calibrations = TestHelper->NLS->Calibrations;
 					Flow->Camera = TestHelper->NLS->Camera;
@@ -1706,7 +1806,6 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					PostProcessing->HierarchicalDefinitionsPlusChinCompressData = DeviceConfig->GetSolverHierarchicalDefinitionsPlusChinCompressData();
 
 					PostProcessing->GlobalTeethSolver = PredictiveWithoutTeethSolver;
-					PostProcessing->JawSolverType = EJawSolverType::PoseBased;
 					PostProcessing->TrackingData = TrackingData;
 					PostProcessing->FrameData = FrameData;
 

@@ -1865,7 +1865,7 @@ UMetaHumanIdentityPreparationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::
 	if (!Face->bIsAutoRigged || Face->RigComponent == nullptr)
 	{
 		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:NotAutoRigged"),
-			TEXT("Predictive solver training needs a generated rig, and this identity has none."),
+			TEXT("Jaw predictor training needs a generated rig, and this identity has none."),
 			TEXT("Call GenerateIdentityRig first, then retry.")));
 		return Result;
 	}
@@ -1875,7 +1875,7 @@ UMetaHumanIdentityPreparationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::
 	if (Face->IsAsyncPredictiveSolverTrainingActive() || Face->IsAsyncPredictiveSolverTrainingCancelling())
 	{
 		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:TrainingAlreadyRunning"),
-			TEXT("Predictive solver training is already running or cancelling for this identity."),
+			TEXT("Jaw predictor training is already running or cancelling for this identity."),
 			TEXT("Wait for the in-flight training to finish, then retry.")));
 		return Result;
 	}

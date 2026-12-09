@@ -244,6 +244,10 @@ public:
 	int32 NumberOfFrames = 1;
 	TMap<FString, float> AnimationData;
 	TArray<TMap<FString, float>> AnimationDataPerFrame;
+	TMap<FString, float> RawAnimationData;
+	FMetaHumanMeshData MeshData;
+	FTransform Pose = FTransform(FQuat(ForceInitToZero), FVector(ForceInitToZero), FVector(ForceInitToZero));
+	TArray<float> RawPoseData;
 };
 
 

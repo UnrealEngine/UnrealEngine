@@ -109,9 +109,9 @@ private:
 /**
  * Async result envelope for PrepareIdentityForPerformance.
  *
- * Predictive solver training runs in the background. This result settles after the trained solvers are applied on the
+ * Jaw predictor training runs in the background. This result settles after the trained jaw model is applied on the
  * game thread, or with a classified error when training fails or is cancelled. Edits to the identity's rig during
- * training are not detected; the solvers trained from the starting rig are applied.
+ * training are not detected; the model trained from the starting rig is applied.
  */
 UCLASS(BlueprintType, MinimalAPI)
 class UMetaHumanIdentityPreparationAsyncResult : public UMetaHumanIdentityMutationAsyncResult

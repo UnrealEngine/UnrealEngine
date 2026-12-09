@@ -16,7 +16,7 @@ class UMetaHumanIdentity;
  * The pipeline is a linear chain as far as AutoRigged: Components, then TrackedNeutral, then ConformedFace, then
  * AutoRigged. TeethReady then depends only on AutoRigged, and teeth are optional.
  *
- * PerformanceReady is not a sibling of TeethReady but the last stage of all, because the predictive solvers are trained
+ * PerformanceReady is not a sibling of TeethReady but the last stage of all, because the jaw predictor is trained
  * against the rig's current DNA and any verb that rewrites that DNA discards them. Both GenerateIdentityRig and
  * FitIdentityTeeth rewrite it, so either one clears an already-satisfied PerformanceReady and leaves
  * PrepareIdentityForPerformance to be called again. Fit teeth before preparing performance, never after.
@@ -40,9 +40,9 @@ enum class EMetaHumanIdentityGateStage : uint8
 	AutoRigged,
 
 	/**
-	 * Predictive solver data required by MetaHuman Performance exists. Produced by PrepareIdentityForPerformance, and
-	 * discarded again by any later GenerateIdentityRig or FitIdentityTeeth call, because those rewrite the DNA the solvers
-	 * were trained against.
+	 * The direct jaw predictor model required by MetaHuman Performance exists. Produced by PrepareIdentityForPerformance, and
+	 * discarded again by any later GenerateIdentityRig or FitIdentityTeeth call, because those rewrite the DNA the model
+	 * was trained against.
 	 */
 	PerformanceReady,
 
@@ -87,8 +87,7 @@ struct FMetaHumanIdentityGate
 	/**
 	 * Empty on an unqualified gate. When bSatisfied is true and this is set, the stage is complete enough to proceed but
 	 * carries a non-fatal caveat the caller should surface: a satisfied-with-warning result, not a block. Report it and
-	 * continue the pipeline; never treat it as a failure. (Example: a direct-predictor Identity is performance-ready but
-	 * has no preview solvers, so live Preview is unavailable even though Performance processing can proceed.) It is only
+	 * continue the pipeline; never treat it as a failure. It is only
 	 * ever paired with bSatisfied true; a blocked gate carries its text in BlockingReason instead.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")

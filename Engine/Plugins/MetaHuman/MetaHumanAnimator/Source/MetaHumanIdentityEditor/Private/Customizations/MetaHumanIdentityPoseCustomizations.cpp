@@ -6,8 +6,6 @@
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityStyle.h"
-#include "MetaHumanJawSolverType.h"
-#include "MetaHumanJawSolverDetailRows.h"
 #include "Widgets/Text/STextBlock.h"
 #include "SMetaHumanCameraCombo.h"
 #include "CaptureData.h"
@@ -829,59 +827,7 @@ TSharedRef<IDetailCustomization> FMetaHumanIdentityCustomization::MakeInstance()
 
 void FMetaHumanIdentityCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
-	IDetailCategoryBuilder& IdentityCategory = InDetailBuilder.EditCategory(TEXT("MetaHuman Identity"), LOCTEXT("MetaHumanIdentity", "MetaHuman Identity")); // prevents it appearing as "Meta SPACE Human"
-
-	// When this Identity was trained with a non-pose-based jaw solver, no preview solvers were trained.
-	// Surface a read-only field showing the jaw solver type used, plus a warning. Both rows are always added but
-	// their visibility/text are bound to attributes that read the Identity live, so they appear and update as soon
-	// as Prepare for Performance stores a jaw solver - no details-panel refresh needed. Pose-based keeps them hidden.
-	UMetaHumanIdentity* Identity = nullptr;
-	if (!InDetailBuilder.GetSelectedObjects().IsEmpty())
-	{
-		Identity = Cast<UMetaHumanIdentity>(InDetailBuilder.GetSelectedObjects()[0].Get());
-	}
-
-	if (Identity)
-	{
-		const TWeakObjectPtr<UMetaHumanIdentity> WeakIdentity = Identity;
-
-		auto GetTrainedType = [WeakIdentity]()
-		{
-			const TStrongObjectPtr<UMetaHumanIdentity> IdentityPinned = WeakIdentity.Pin();
-			if (IdentityPinned.IsValid())
-			{
-				if (const UMetaHumanIdentityFace* Face = IdentityPinned->FindPartOfClass<UMetaHumanIdentityFace>())
-				{
-					return Face->GetTrainedJawSolverType();
-				}
-			}
-			return EJawSolverType::PoseBased;
-		};
-
-		auto NonPoseBasedVisibility = TAttribute<EVisibility>::CreateLambda(
-			[GetTrainedType]()
-			{
-				return GetTrainedType() != EJawSolverType::PoseBased ? EVisibility::Visible : EVisibility::Collapsed;
-			});
-
-		// The warning is about missing preview solvers, not the jaw type: a direct-predictor Identity that also holds
-		// preview solvers can still run Preview.
-		auto NoPreviewSolversVisibility = TAttribute<EVisibility>::CreateLambda(
-			[WeakIdentity, GetTrainedType]()
-			{
-				const TStrongObjectPtr<UMetaHumanIdentity> IdentityPinned = WeakIdentity.Pin();
-				const UMetaHumanIdentityFace* Face = IdentityPinned.IsValid() ? IdentityPinned->FindPartOfClass<UMetaHumanIdentityFace>() : nullptr;
-				const bool bHasPreviewSolvers = Face != nullptr && Face->HasPredictiveSolvers();
-				return GetTrainedType() != EJawSolverType::PoseBased && !bHasPreviewSolvers ? EVisibility::Visible : EVisibility::Collapsed;
-			});
-
-		UE::MetaHuman::AddJawSolverTypeRows(IdentityCategory, NonPoseBasedVisibility, NoPreviewSolversVisibility,
-			TAttribute<FText>::CreateLambda(
-				[GetTrainedType]()
-				{
-					return UMetaHumanIdentityFace::GetJawSolverTypeDisplayText(GetTrainedType());
-				}));
-	}
+	InDetailBuilder.EditCategory(TEXT("MetaHuman Identity"), LOCTEXT("MetaHumanIdentity", "MetaHuman Identity")); // prevents it appearing as "Meta SPACE Human"
 }
 
 /////////////////////////////////////////////////////

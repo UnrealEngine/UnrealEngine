@@ -10,7 +10,6 @@
 #include "MetaHumanIdentityErrorCode.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
-#include "MetaHumanJawSolverType.h"
 #include "MetaHumanIdentityPromotedFrames.h"
 
 namespace UE::MetaHumanAnimatorScripting::Private
@@ -27,15 +26,6 @@ static void AddSatisfiedGate(TArray<FMetaHumanIdentityGate>& OutLedger, EMetaHum
 	FMetaHumanIdentityGate& Gate = OutLedger.AddDefaulted_GetRef();
 	Gate.Stage = InStage;
 	Gate.bSatisfied = true;
-}
-
-/** Adds a gate row describing a stage that is satisfied but carries a non-fatal caveat the caller should surface. */
-static void AddSatisfiedGateWithWarning(TArray<FMetaHumanIdentityGate>& OutLedger, EMetaHumanIdentityGateStage InStage, const FString& InWarning)
-{
-	FMetaHumanIdentityGate& Gate = OutLedger.AddDefaulted_GetRef();
-	Gate.Stage = InStage;
-	Gate.bSatisfied = true;
-	Gate.Warning = InWarning;
 }
 
 /** Adds a gate row describing a stage that is not yet satisfied. */
@@ -173,44 +163,30 @@ TArray<FMetaHumanIdentityGate> BuildGateLedger(UMetaHumanIdentity* InIdentity)
 			TEXT("The face is conformed but the neutral pose's source data is no longer valid, so the rig cannot be submitted. See the Components gate, then re-create the identity with valid source data."), true);
 	}
 
-	// What "performance ready" requires depends on which jaw/teeth solver the Identity was actually TRAINED with -- not on
-	// the mutable mh.Identity.JawSolverTrainingType CVar (which only selects the type at train time). The runtime solve is
-	// stored-type-wins: it uses whichever jaw solver type the Identity was trained with and requires that Identity's single
-	// stored global teeth solver to be present (see MetaHumanPerformance.cpp, "The Identity's single stored global teeth
-	// solver is authoritative ..."). So this gate reads the stored trained type, mirroring that runtime readiness, and must
-	// NOT consult the CVar: keying on the CVar wrongly reads a fully-ready direct-predictor Identity as BLOCKED whenever the
-	// CVar is not currently set to direct-predictor (e.g. at its default). The direct-predictor path never trains preview
-	// (predictive) solvers; it produces only the direct jaw solver. The pose-based path trains the preview solvers, so
-	// HasPredictiveSolvers is the right test for it, but the runtime also requires the stored global teeth solver on that
-	// path, so preview solvers alone are not enough.
-	const bool bHasPreviewSolvers = FacePart != nullptr && FacePart->HasPredictiveSolvers();
-	const bool bHasGlobalTeethSolver = FacePart != nullptr && FacePart->HasGlobalTeethSolver();
-	const bool bHasDirectJawSolver = bHasGlobalTeethSolver && FacePart->GetTrainedJawSolverType() == EJawSolverType::DirectPredictor;
+	// Performance readiness is the presence of the direct jaw predictor that Prepare for Performance trains and stores in
+	// the Identity. An Identity prepared with the removed pose-based predictive solver stores a model the direct predictor
+	// cannot use, so it has to be prepared again.
+	const bool bHasJawPredictor = FacePart != nullptr && FacePart->HasJawPredictor();
+	const bool bHasLegacyJawSolver = FacePart != nullptr && FacePart->HasLegacyJawSolver();
 
-	if (bHasDirectJawSolver && !bHasPreviewSolvers)
+	if (bHasJawPredictor)
 	{
-		// Direct-predictor was trained: the direct jaw solver is stored and (as expected for this path) no preview solvers
-		// exist, so the runtime block will accept it. Ready to process, but only Performance processing is available: without
-		// preview solvers there is no live Preview. That is a caveat, not a block, so the stage is satisfied and the caveat
-		// rides along as a warning.
-		AddSatisfiedGateWithWarning(Ledger, EMetaHumanIdentityGateStage::PerformanceReady,
-			TEXT("Direct-predictor jaw solver trained; no preview solvers were trained, so live Preview is unavailable, but the Identity can be processed."));
-	}
-	else if (bHasPreviewSolvers && bHasGlobalTeethSolver)
-	{
-		// Pose-based: preview (predictive) solvers and the stored global teeth solver are both present, which is what the
-		// runtime requires, so nothing is missing and this is an unqualified satisfied gate.
 		AddSatisfiedGate(Ledger, EMetaHumanIdentityGateStage::PerformanceReady);
+	}
+	else if (bIsAutoRigged && bHasLegacyJawSolver)
+	{
+		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::PerformanceReady, true,
+			TEXT("The Identity was prepared with a jaw solver that is no longer supported. Call PrepareIdentityForPerformance again."));
 	}
 	else if (bIsAutoRigged)
 	{
 		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::PerformanceReady, true,
-			TEXT("The rig exists but the jaw/teeth solver data is missing or incomplete. Call PrepareIdentityForPerformance."));
+			TEXT("The rig exists but the jaw predictor is missing. Call PrepareIdentityForPerformance."));
 	}
 	else
 	{
 		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::PerformanceReady, true,
-			TEXT("Blocked by AutoRigged. Jaw/teeth solver data requires a generated rig. Call GenerateIdentityRig."));
+			TEXT("Blocked by AutoRigged. The jaw predictor requires a generated rig. Call GenerateIdentityRig."));
 	}
 
 	// What this gate actually proves is uncertain, and saying so is deliberate rather than an oversight. The DNA buffer is

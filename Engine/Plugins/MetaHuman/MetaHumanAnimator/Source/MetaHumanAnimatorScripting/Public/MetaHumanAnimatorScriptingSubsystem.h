@@ -192,7 +192,7 @@ public:
 	 * the rig was generated without a teeth pose that was added afterwards. Calling it again is safe and simply recomputes
 	 * the final DNA.
 	 *
-	 * This rewrites the identity's DNA, which discards any predictive solvers already trained against the previous DNA. If
+	 * This rewrites the identity's DNA, which discards the jaw predictor already trained against the previous DNA. If
 	 * the identity was already prepared for performance, this undoes that and PrepareIdentityForPerformance must be run
 	 * again; the returned GateLedger will show PerformanceReady no longer satisfied.
 	 *
@@ -204,13 +204,13 @@ public:
 	UE_API UMetaHumanIdentityMutationAsyncResult* FitIdentityTeeth(UMetaHumanIdentity* Identity);
 
 	/**
-	 * Train the predictive solvers a rigged MetaHuman Identity needs before it can drive a MetaHuman Performance. WORKFLOW:
-	 * this is the last stage. Run it after the rig and after any teeth fitting, both of which discard trained solvers.
+	 * Train the jaw predictor a rigged MetaHuman Identity needs before it can drive a MetaHuman Performance. WORKFLOW:
+	 * this is the last stage. Run it after the rig and after any teeth fitting, both of which discard the trained jaw predictor.
 	 *
-	 * Training runs locally in the background and can take several minutes. The editor remains usable and shows a
+	 * Training runs locally in the background. The editor remains usable and shows a
 	 * progress notification with a Cancel button. Success is returned only after training finishes and its results are
 	 * applied. GetProgress() reports the training and Cancel() stops it; cancellation returns [Canceled] without applying
-	 * the trained results.
+	 * the trained results. An Identity prepared with the removed pose-based jaw solver must be prepared again.
 	 *
 	 * @param Identity REQUIRED. The identity to prepare. It must already have a generated rig, otherwise the call is
 	 * rejected with [InvalidState:NotAutoRigged].

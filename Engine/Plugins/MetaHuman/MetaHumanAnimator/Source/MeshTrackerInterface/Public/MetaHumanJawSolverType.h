@@ -5,18 +5,18 @@
 #include "CoreMinimal.h"
 
 /**
- * Selects which jaw/teeth global solver an Identity is trained with and which one the Performance pipeline uses at
- * solve time. The value stored on an Identity governs the runtime solve (stored-type-wins); the
- * mh.Identity.JawSolverTrainingType console variable only selects which type to train at Prepare for Performance.
+ * Identifies the kind of jaw/teeth global solver stored in an Identity's solver envelope.
+ *
+ * The Performance pipeline always uses the direct jaw predictor, so DirectPredictor is the only value that is ever
+ * written. The enum remains only so that the persisted envelope byte keeps its meaning; a stored model that does not
+ * carry a DirectPredictor envelope was produced by the removed pose-based predictive solver and must be re-trained
+ * by running Prepare for Performance again.
  *
  * This is deliberately a plain (non-reflected) enum living in the lightweight tracker interface module, so that
- * module does not need to depend on MetaHumanCore. The numeric values are persisted in the Identity's stored solver
- * envelope, so they must never be renumbered.
+ * module does not need to depend on MetaHumanCore. The numeric values are persisted, so they must never be renumbered.
  */
 enum class EJawSolverType : uint8
 {
-	/** Pose-based neural predictive solver; the only type that also trains the preview solvers (default). */
-	PoseBased = 0,
-	/** Direct jaw predictor solver; no preview solvers trained. */
+	/** Direct jaw predictor solver. */
 	DirectPredictor = 1,
 };

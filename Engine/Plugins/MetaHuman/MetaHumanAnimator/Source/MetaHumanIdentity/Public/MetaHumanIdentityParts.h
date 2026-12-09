@@ -252,7 +252,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Data")
 	UE_API bool HasDNABuffer() const;
 
+	/** True if the Identity has been prepared for Performance, i.e. a direct jaw predictor has been trained for it. */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Data")
+	UE_API bool HasJawPredictor() const;
+
+	/**
+	 * Deprecated: the pose-based predictive solvers (and the mh.Identity.TrainPreviewSolvers option that controlled the
+	 * preview solver) have been removed, and this is now only an alias of HasJawPredictor.
+	 *
+	 * Behavior change for existing callers: this used to return true for an Identity prepared with the old pose-based
+	 * solvers. It now returns true only if the Identity holds a trained direct jaw predictor, so an Identity prepared
+	 * before this change returns false until Prepare for Performance is run on it again. A false result therefore means
+	 * either "never prepared" or "prepared by an earlier release", and in both cases the fix is to run Prepare for
+	 * Performance. Blueprint and Python callers cannot tell the two apart, and do not need to: in both cases they should
+	 * treat false as "this Identity needs Prepare for Performance". C++ callers that want to report which case it is can
+	 * use HasLegacyJawSolver, which is deliberately not exposed to Blueprint or Python.
+	 *
+	 * @return The same value as HasJawPredictor.
+	 */
+	UE_DEPRECATED(6.0, "The predictive solvers have been removed; use HasJawPredictor.")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Data", meta = (DeprecatedFunction, DeprecationMessage = "The predictive solvers have been removed; use HasJawPredictor."))
 	UE_API bool HasPredictiveSolvers() const;
 
 	/** Set the head mesh for the given pose type to be the active head mesh in the template mesh component */
@@ -324,53 +343,35 @@ public:
 	UE_API bool HasBrowsBuffer() const;
 	UE_API void ClearBrowsBuffer();
 
-	UE_API void SetPredictiveSolvers(TConstArrayView<uint8> InPredictiveSolvers);
-	UE_API TArray<uint8> GetPredictiveSolvers() const;
-	UE_API void ClearPredictiveSolvers();
-
 	/**
-	 * Stores the global teeth/jaw solver model in the single bulk-data slot. PoseBased models are stored raw;
-	 * DirectPredictor models are stored behind a small type envelope so the type can be derived on load.
+	 * Stores the direct jaw predictor model in the global teeth/jaw solver bulk-data slot, behind a small type
+	 * envelope so that models left by the removed pose-based solver can be recognized and rejected.
 	 */
-	UE_API void SetGlobalTeethSolver(EJawSolverType Type, TConstArrayView<uint8> Model);
-	/** Returns the raw model bytes (envelope stripped) of the stored global teeth/jaw solver. */
+	UE_API void SetGlobalTeethSolver(TConstArrayView<uint8> Model);
+	/** Returns the raw model bytes (envelope stripped) of the stored direct jaw predictor. */
 	UE_API TArray<uint8> GetGlobalTeethSolverModel() const;
-	/** True only if a non-empty model is stored; a typed envelope around an empty DirectPredictor model does not count. */
+	/** True only if a non-empty direct jaw predictor model is stored; a typed envelope around an empty model does not count. */
 	UE_API bool HasGlobalTeethSolver() const;
 	UE_API void ClearGlobalTeethSolver();
 
 	/**
-	 * The jaw/teeth solver type this Identity was trained with, derived from the type envelope of the single
-	 * stored global teeth solver blob (PoseBased when the blob is empty or carries no envelope).
+	 * Stores a global teeth solver blob verbatim, without adding the type envelope. This is how assets saved before the
+	 * envelope existed are loaded, and it lets tests recreate a legacy (pose-based) Identity. Such a blob is reported by
+	 * HasLegacyJawSolver and is never usable by HasGlobalTeethSolver.
 	 */
-	UE_API EJawSolverType GetTrainedJawSolverType() const;
+	UE_API void SetRawGlobalTeethSolverBlob(TConstArrayView<uint8> InBlob);
 
 	/**
-	 * Stores the result of a successful solver training pass: the preview solvers, and the global teeth/jaw solver
-	 * tagged with the jaw solver type it was trained as (InResult.JawSolverType). This is the single place trained
+	 * True if the Identity was prepared with the removed pose-based predictive solver, i.e. it stores a model that is
+	 * not a direct jaw predictor. Such an Identity must run Prepare for Performance again.
+	 */
+	UE_API bool HasLegacyJawSolver() const;
+
+	/**
+	 * Stores the result of a successful jaw predictor training pass. This is the single place trained
 	 * results are applied, so the editor, scripting and Face::TrainSolvers paths cannot drift apart.
 	 */
 	UE_API void SetTrainedSolvers(const FPredictiveSolversResult& InResult);
-
-	/** The jaw solver type currently selected for training by the mh.Identity.JawSolverTrainingType console variable. */
-	UE_API static EJawSolverType GetConfiguredJawSolverType();
-
-	/** Localized display name of a jaw solver type, for editor panels. */
-	UE_API static FText GetJawSolverTypeDisplayText(EJawSolverType InType);
-
-	UE_DEPRECATED(6.0, "Use SetGlobalTeethSolver, which also takes the jaw solver type.")
-	UE_API void SetPredictiveWithoutTeethSolver(TConstArrayView<uint8> InPredictiveWithoutTeethSolver);
-
-	/** Returns the stored model only if it is a pose-based one, which is all this function ever held. */
-	UE_DEPRECATED(6.0, "Use GetGlobalTeethSolverModel, which also covers the direct predictor.")
-	UE_API TArray<uint8> GetPredictiveWithoutTeethSolver() const;
-
-	/** True only for a stored pose-based model, which is all this function ever reported. */
-	UE_DEPRECATED(6.0, "Use HasGlobalTeethSolver, which also covers the direct predictor.")
-	UE_API bool HasPredictiveWithoutTeethSolver() const;
-
-	UE_DEPRECATED(6.0, "Use ClearGlobalTeethSolver.")
-	UE_API void ClearPredictiveWithoutTeethSolver();
 
 	/** Get the camera calibrations associated with the provided pose and frame index, and also return the full camera name for that pose and frame*/
 	UE_API TArray<FCameraCalibration> GetCalibrationsForPoseAndFrame(UMetaHumanIdentityPose* InPose, class UMetaHumanIdentityPromotedFrame* InPromotedFrame) const;
@@ -462,11 +463,11 @@ private:
 	/** Holds the brows.json data produced by conforming and needed in animation generation */
 	UE::Serialization::FEditorBulkData BrowsBufferBulkData;
 
-	/** Holds the trained predictive solvers, which are used for the preview solve */
+	/** Legacy: held the preview solve predictive solvers, which have been removed. Still serialized so existing assets load, but always emptied. */
 	UE::Serialization::FEditorBulkData PredictiveSolversBulkData;
 
-	/** Holds the trained global teeth/jaw solver (pose-based or direct predictor) used for the global teeth solve.
-	 *  PoseBased models are stored raw; other types are wrapped in a small envelope (see MetaHumanIdentityParts.cpp). */
+	/** Holds the trained global teeth/jaw solver (direct predictor) used for the global teeth solve, wrapped in a small
+	 *  envelope (see MetaHumanIdentityParts.cpp). A blob without the envelope was left by the removed pose-based solver. */
 	UE::Serialization::FEditorBulkData PredictiveWithoutTeethSolverBulkData;
 
 private:
@@ -477,8 +478,10 @@ private:
 	 */
 	struct FGlobalTeethSolverInfo
 	{
-		EJawSolverType Type = EJawSolverType::PoseBased;
+		/** A direct jaw predictor model is stored */
 		bool bHasModel = false;
+		/** A model is stored that is not a direct jaw predictor (left by the removed pose-based solver) */
+		bool bIsLegacy = false;
 	};
 
 	/** Reads the cached info, deriving it from the stored blob on first use. */
