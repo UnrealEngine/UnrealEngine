@@ -247,6 +247,10 @@ export interface ChangeInfo extends TargetInfo {
 	// targets a changelistFilter dropped from a reconsider, as 'target: reason', to tell the requester
 	filterRefusals?: string[]
 	authorTag?: string
+	// blockages this change resolves (#ROBOMERGE-RESOLVES), by the blocked CL
+	resolvesCls?: number[]
+	// who the description says submitted it (#ROBOMERGE-SUBMITTED-BY)
+	submittedBy?: string
 	source: string
 	description: string
 

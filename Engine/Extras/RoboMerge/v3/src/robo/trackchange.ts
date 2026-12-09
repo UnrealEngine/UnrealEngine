@@ -95,7 +95,7 @@ export async function addPendingMerges(data: TrackChangeResults, args: PendingMe
             return
         }
         const describeFiles = args.describeFiles || (async (cl: number, serverId: string | undefined, maxFiles: number) =>
-            ((await PerforceContext.getServerContext(args.logger, serverId).describe(cl, {summaryOnly: true, maxFiles})).entries || [])
+            ((await PerforceContext.getServerContext(args.logger, serverId).describe(cl, {maxFiles})).entries || [])
                 .map(entry => entry.depotFile))
         // one more than kept, to tell a list that was cut short
         const reached: ReachedChange[] = await Promise.all(args.reached.map(async change => {
@@ -200,6 +200,42 @@ export function isSameRootIntegration(record: {toFile: string, fromFile: string}
 function sameTwoComponentStream(a: string, b: string) {
     const sa = getStreamFromPath(a), sb = getStreamFromPath(b)
     return !!sa && !!sb && sa.toLowerCase() === sb.toLowerCase()
+}
+
+// Adds more of a change's files to desc.entries, which holds the first one
+export async function getMoreDescEntries(p4: Pick<PerforceContext, 'describe' | 'dirs' | 'files'>, cl: number, desc: DescribeResult) {
+    // If the path is a root directory try and get a sampling
+    // of files, otherwise just get an additional block to evaluate
+    if (desc.path.endsWith("/...")) {
+        const rootDir = `${desc.path.slice(0,-3)}*@=${cl}`
+        const FILES_PER_DIR = 5
+        const DIRS_PER_SLICE = 5
+        const filesPromises = [p4.files(rootDir, FILES_PER_DIR).catch(() => { return []})]
+        const dirs = await p4.dirs(rootDir)
+        let fpIndex = 0
+        let dirSliceBegin = 0
+        while (true) {
+            filesPromises.push(...dirs.slice(dirSliceBegin, dirSliceBegin+DIRS_PER_SLICE).map(dir => {
+                const files = p4.files(`${dir}/...@=${cl}`, FILES_PER_DIR)
+                // The await below still throws the first failure. This only quiets the
+                // ones behind it, which nothing awaits once that throw has left the loop.
+                files.catch(() => {})
+                return files
+            }))
+            while (fpIndex < filesPromises.length) {
+                desc.entries.push(...(await filesPromises[fpIndex]))
+                fpIndex++
+            }
+            desc.entries = desc.entries.filter(e => e.action != 'move/delete')
+            dirSliceBegin += DIRS_PER_SLICE
+            if (desc.entries.length > 1 || dirSliceBegin >= dirs.length) {
+                break
+            }
+        }
+    }
+    else {
+        desc.entries = (await p4.describe(cl, { maxFiles: 100 })).entries
+    }
 }
 
 function isBotVisibleToUser(botName: string, graph: Graph, userTags: Set<string>, logger: ContextualLogger) {
@@ -356,41 +392,6 @@ export async function trackChange(source: TrackSource, logger: ContextualLogger,
         }
     }
 
-    const getMoreDescEntries = async (p4: PerforceContext, clToConsider: TrackedCL, desc: DescribeResult) => {
-        // If the path is a root directory try and get a sampling 
-        // of files, otherwise just get an additional block to evaluate
-        if (desc.path.endsWith("/...")) {
-            const rootDir = `${desc.path.slice(0,-3)}*@=${clToConsider.cl}`
-            const FILES_PER_DIR = 5
-            const DIRS_PER_SLICE = 5
-            const filesPromises = [p4.files(rootDir, FILES_PER_DIR).catch(() => { return []})]
-            const dirs = await p4.dirs(rootDir)
-            let fpIndex = 0
-            let dirSliceBegin = 0
-            while (true) {
-                filesPromises.push(...dirs.slice(dirSliceBegin, dirSliceBegin+DIRS_PER_SLICE).map(dir => {
-                    const files = p4.files(`${dir}/...@=${clToConsider.cl}`, FILES_PER_DIR)
-                    // The await below still throws the first failure. This only quiets the
-                    // ones behind it, which nothing awaits once that throw has left the loop.
-                    files.catch(() => {})
-                    return files
-                }))
-                while (fpIndex < filesPromises.length) {
-                    desc.entries.push(...(await filesPromises[fpIndex]))
-                    fpIndex++
-                }
-                desc.entries = desc.entries.filter(e => e.action != 'move/delete')
-                dirSliceBegin += DIRS_PER_SLICE
-                if (desc.entries.length > 1 || dirSliceBegin >= dirs.length) {
-                    break
-                }
-            }
-        }
-        else {
-            desc.entries = (await p4.describe(clToConsider.cl, { maxFiles: 100 })).entries
-        }
-    }
-
     class Changes {
         private changes = new Map<string, TrackedChange>()
 
@@ -522,7 +523,7 @@ export async function trackChange(source: TrackSource, logger: ContextualLogger,
                         // more files to check. Populates touch the whole stream — fanning into
                         // hundreds of files isn't going to find a source that entry 0 didn't.
                         if (desc.entries.length == 1 && !descIsPopulate) {
-                            await getMoreDescEntries(p4, cl, desc)
+                            await getMoreDescEntries(p4, cl.cl, desc)
                         }
 
                         const remainingEntries = desc.entries.slice(1)
@@ -810,7 +811,7 @@ export async function trackChange(source: TrackSource, logger: ContextualLogger,
                         (RobomergeMethodStrings as readonly string[]).includes(changeToConsider.mergeMethod)) {
                 // Only one entry and the graph predicts more — fetch more files,
                 // then batch the integrated lookups for the newly-revealed entries.
-                await getMoreDescEntries(p4, clToConsider, changeToConsider.desc)
+                await getMoreDescEntries(p4, clToConsider.cl, changeToConsider.desc)
                 await batchIntegratedFor(changeToConsider.desc.entries.slice(1))
             }
         }

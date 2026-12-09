@@ -37,6 +37,7 @@ import { runTests as logRedact_runTests } from './log-redact-tests';
 import { runTests as stompVerify_runTests } from './stomp-verify-tests';
 import { runTests as p4ConnectionPool_runTests } from '../common/p4-connection-pool-tests';
 import { runTests as resolveOwnCl_runTests } from './resolve-own-cl-tests';
+import { runTests as resolvingChange_runTests } from './resolving-change-tests';
 import { runTests as copyBinaries_runTests } from './copy-binaries-tests';
 import { runTests as queryProcess_runTests } from './query-process-tests';
 import { runTests as projection_runTests } from './projection-tests';
@@ -79,6 +80,7 @@ const tests = [
 	stompVerify_runTests,
 	p4ConnectionPool_runTests,
 	resolveOwnCl_runTests,
+	resolvingChange_runTests,
 	copyBinaries_runTests,
 	queryProcess_runTests,
 	projection_runTests

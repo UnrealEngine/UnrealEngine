@@ -34,6 +34,7 @@ import { ScheduledShelf, ScheduledShelfOutcome, ScheduledShelfRequest, ScheduleS
 import { Status } from './status';
 import { GraphAPI } from './graph';
 import { isPopulate } from './trackchange';
+import { findResolvingChange } from './resolving-change';
 import { implicitCommandsDescription } from './merge-description';
 
 /**********************************
@@ -1898,7 +1899,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		let shelf: DescribeResult | null = null
 		try {
-			shelf = await this.p4.describe(shelfCl, { summaryOnly: true, includeShelved: true })
+			shelf = await this.p4.describe(shelfCl, { includeShelved: true })
 		}
 		catch (err) {
 			if (!/unknown|no such changelist/i.test(String(err))) {
@@ -2001,7 +2002,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 			let shelf: DescribeResult | null = null
 			try {
-				shelf = await this.p4.describe(request.shelfCl, { summaryOnly: true, includeShelved: true })
+				shelf = await this.p4.describe(request.shelfCl, { includeShelved: true })
 			}
 			catch (err) {
 				if (!/unknown|no such changelist/i.test(String(err))) {
@@ -2635,7 +2636,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	}
 
 	onAlreadyIntegrated(event: AlreadyIntegrated) {
-		this.conflicts.onAlreadyIntegrated(event)
+		const targetBranch = event.action.branch
+		// integration records only exist when the target is on the source's server
+		const sameServer = PerforceContext.sameServerID(targetBranch.config.streamServer, this.branch.config.streamServer)
+		this.conflicts.onAlreadyIntegrated(event, sameServer ? conflict => findResolvingChange(this.p4, conflict,
+			targetBranch.rootPath, this.nodeBotLogger) : undefined)
 
 		if (event.change.userRequest && event.change.owner) {
 			const clName = `Change ${event.change.cl}`

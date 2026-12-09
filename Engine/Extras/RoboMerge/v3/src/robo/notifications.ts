@@ -8,7 +8,7 @@ import { ContextualLogger, sanitizeError } from '../common/logger';
 import { ExclusiveFileDetails, PerforceContext } from '../common/perforce';
 import { Blockage, Branch, BranchArg, BranchGraphInterface, EditableBranch, ExclusiveLockInfo, Failure, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, TemporaryGateEvent, resolveBranchArg, getDisplayNameFromBranchArg } from './branch-interfaces';
 import { PersistentConflict, Resolution } from './conflict-interfaces';
-import { BlockageStatusChangedEvent, BotEventHandler, BotEvents, UserNotificationEvent } from './events';
+import { BlockageStatusChangedEvent, BotEventHandler, BotEvents, BotEventTriggers, UserNotificationEvent } from './events';
 import { NodeBot } from './nodebot';
 import { PersistedSlackMessage, PersistedSlackMessages } from './persistedmessages';
 import { RoboArgs } from './roboargs';
@@ -149,6 +149,10 @@ function formatResolution(info: PersistentConflict) {
 	const shelf = info.shelfSubmit
 	if (shelf && shelf.state === 'submitted' && shelf.submittedCl === info.resolvingCl && info.resolution === Resolution.RESOLVED) {
 		bits.push(info.author + "'s", 'change was', info.resolution!, 'by', shelf.by)
+	}
+	// a change submitted outside RoboMerge that names its resolver (#ROBOMERGE-SUBMITTED-BY), credited the same way
+	else if (info.resolvedBy && info.resolvingCl && info.resolution === Resolution.RESOLVED) {
+		bits.push(info.author + "'s", 'change was', info.resolution!, 'by', info.resolvedBy)
 	}
 	else if (resolver === info.author) {
 		bits.push(info.resolvingAuthor!, info.resolution!, 'own change')
@@ -1278,29 +1282,59 @@ export class BotNotifications implements BotEventHandler {
 	/** On change (case A above) - update message if we see that a conflict has been resolved */
 	onBranchUnblocked(info: PersistentConflict) {
 		if (this.slackMessages) {
-			let newClDesc: string | undefined, messageStyle: SlackMessageStyles
-			if (info.resolution === Resolution.RESOLVED) {
-				if (info.resolvingCl) {
-					newClDesc = `${makeSwarmLink(info.cl, this.swarmURLForBranchName(info.blockedBranchName))} -> ${makeClLink(info.resolvingCl, this.swarmURLForBranchName(info.targetBranchName))}`
-				}
-				messageStyle = SlackMessageStyles.GOOD
-			}
-			else {
-				messageStyle = SlackMessageStyles.WARNING
-			}
-
+			const messageStyle = info.resolution === Resolution.RESOLVED ? SlackMessageStyles.GOOD : SlackMessageStyles.WARNING
 			const messageText = formatResolution(info)
 			const targetKey = info.targetBranchName || info.kind
-			this.updateMessagesAfterUnblock(info.cl, targetKey, '', messageStyle, messageText, newClDesc, this.swarmURLForBranchName(info.blockedBranchName))
+			const editing = this.updateMessagesAfterUnblock(info.cl, targetKey, '', messageStyle, messageText, this.resolvedClDesc(info), this.swarmURLForBranchName(info.blockedBranchName))
 			.then(success => {
 				if (!success) {
 					this.botNotificationsLogger.error(`Conflict message not found to update (${info.blockedBranchName} -> ${targetKey} CL#${info.sourceCl})`)
 					const message = this.makeSlackChannelMessage('', messageText, messageStyle, makeClLink(info.cl, this.swarmURLForBranchName(info.blockedBranchName)), info.blockedBranchName, info.targetBranchName, info.author)
-					this.slackMessages!.postOrUpdate(info.cl, targetKey, message)
+					return this.slackMessages!.postOrUpdate(info.cl, targetKey, message)
 				}
+				return undefined
 			})
-			this.slackMessages.clearButtonReplies(info.cl, targetKey)
+			.catch(err => this.botNotificationsLogger.printException(err, `Updating the resolved message for CL ${info.cl} failed`))
+			// a later credit edit waits for both
+			this.trackUnblockEdit(`${info.cl}:${targetKey}`, Promise.all([editing, this.slackMessages.clearButtonReplies(info.cl, targetKey)
+				.catch(err => this.botNotificationsLogger.printException(err, `Clearing button replies for CL ${info.cl} failed`))]))
 		}
+	}
+
+	/** The change that resolved a blockage was found after its resolved post went out: edit the post to credit it */
+	onResolvingChangeFound(info: PersistentConflict) {
+		if (!this.slackMessages || info.resolution !== Resolution.RESOLVED || !info.resolvingCl) {
+			return
+		}
+		const targetKey = info.targetBranchName || info.kind
+		const key = `${info.cl}:${targetKey}`
+		// after the resolved edit, so it doesn't overwrite the credit
+		const editing = (this.unblockEdits.get(key) || Promise.resolve()).catch(() => {})
+		.then(() => this.updateMessagesAfterUnblock(info.cl, targetKey, '', SlackMessageStyles.GOOD, formatResolution(info),
+			this.resolvedClDesc(info), this.swarmURLForBranchName(info.blockedBranchName), SlackMessageStyles.GOOD))
+		.then(found => {
+			if (!found) {
+				this.botNotificationsLogger.warn(`Resolved message not found to credit CL ${info.resolvingCl} (${info.blockedBranchName} -> ${targetKey} CL#${info.sourceCl})`)
+			}
+		})
+		.catch(err => this.botNotificationsLogger.printException(err, `Crediting CL ${info.resolvingCl} in the resolved message for CL ${info.cl} failed`))
+		this.trackUnblockEdit(key, editing)
+	}
+
+	private resolvedClDesc(info: PersistentConflict) {
+		return info.resolution === Resolution.RESOLVED && info.resolvingCl
+			? `${makeSwarmLink(info.cl, this.swarmURLForBranchName(info.blockedBranchName))} -> ${makeClLink(info.resolvingCl, this.swarmURLForBranchName(info.targetBranchName))}`
+			: undefined
+	}
+
+	// the latest edit of each blockage's resolved message, by 'cl:target'
+	private trackUnblockEdit(key: string, editing: Promise<unknown>) {
+		this.unblockEdits.set(key, editing)
+		editing.catch(() => {}).then(() => {
+			if (this.unblockEdits.get(key) === editing) {
+				this.unblockEdits.delete(key)
+			}
+		})
 	}
 
 	onNonSkipLastClChange(details: ForcedCl) {
@@ -1642,7 +1676,7 @@ export class BotNotifications implements BotEventHandler {
 
 	/** Pre-condition: this.slackMessages must be valid */
 	private async updateMessagesAfterUnblock(cl: number, targetBranch: BranchArg, newTitle: string,
-										newStyle: SlackMessageStyles, newText: string, newClDesc?: string, swarmURL?: string) {
+										newStyle: SlackMessageStyles, newText: string, newClDesc?: string, swarmURL?: string, onlyStyle?: SlackMessageStyles) {
 		// Find all messages relating to CL and branch
 		const messages = await this.slackMessages!.findAll(cl, targetBranch)
 
@@ -1650,8 +1684,13 @@ export class BotNotifications implements BotEventHandler {
 			return false
 		}
 
+		const updates: Promise<void>[] = []
 		for (const messageRecord of messages) {
 			const message = messageRecord.messageOpts
+			if (onlyStyle && message.style !== onlyStyle) {
+				// e.g. posted as blocked again since
+				continue
+			}
 			if (newTitle) {
 				message.title = newTitle
 			}
@@ -1683,13 +1722,18 @@ export class BotNotifications implements BotEventHandler {
 			}
 
 			// Delete button attachments and blocks sent via Robomerge Slack App
+			const linkedText = `change (${makeClLink(cl, swarmURL)})`
 			if (message.attachments) {
 				delete message.attachments
 				message.blocks = []
 
 				// Hacky: If we remove attachments, we'll no longer have a link to the CL in the message.
 				// UE-72320 - Add in a link to the original changelist
-				message.text = newText.replace('change', `change (${makeClLink(cl, swarmURL)})`)
+				message.text = newText.replace('change', linkedText)
+			}
+			else if (message.text && message.text.includes(linkedText)) {
+				// an earlier edit removed the attachments: keep the link it added
+				message.text = newText.replace('change', linkedText)
 			}
 			else {
 				message.text = newText
@@ -1702,9 +1746,11 @@ export class BotNotifications implements BotEventHandler {
 				delete message.footer
 			}
 
-			this.slackMessages!.update(messageRecord)
+			updates.push(this.slackMessages!.update(messageRecord))
 		}
-		
+
+		// settle once Slack has the edits, so a later edit lands after them
+		await Promise.all(updates)
 		return true
 	}
 
@@ -1753,6 +1799,7 @@ export class BotNotifications implements BotEventHandler {
 	}
 
 	private readonly slackMessages?: SlackMessages
+	private readonly unblockEdits = new Map<string, Promise<unknown>>()
 	private readonly additionalBlockChannelIds = new Map<string, [string, boolean]>()
 }
 
@@ -1880,6 +1927,124 @@ async function testBlockageDetailsFile(unitTestLogger: ContextualLogger) {
 	return failed
 }
 
+// A resolving change found after the resolved post went out edits every message for the blockage again
+async function testResolvingChangeEdit(unitTestLogger: ContextualLogger) {
+	let checks = 0
+	let failed = 0
+	const check = (cond: boolean, msg: string) => {
+		++checks
+		if (!cond) {
+			++failed
+			unitTestLogger.error(`Resolving change edit: FAILED: ${msg}`)
+		}
+	}
+	const savedArgs = RoboArgs.args
+	RoboArgs.Init({ vault: '/nonexistent-vault-for-tests', externalUrl: 'http://x' } as any)
+	try {
+		const record = (channel: string, buttons: boolean, blocks?: boolean) => ({ timestamp: channel, messageOpts: { channel, text: 'blocked',
+			style: SlackMessageStyles.DANGER, fields: [{title: 'Change', short: true, value: 'cl'}, {title: 'Author', short: true, value: 'x'}],
+			...(buttons ? { attachments: [{ text: 'buttons' }] } : {}), ...(blocks ? { blocks: [{ type: 'actions', elements: [] }] } : {}) } as SlackMessage,
+			update: () => {} })
+		// channel message with buttons, additional channel message, DM with interactive buttons
+		let records = [record('main', true), record('extra', false), record('dm', true, true)]
+		const edits: [string, SlackMessage][] = []
+		let posts = 0
+		let finds = 0
+		let finding: Promise<void> = Promise.resolve()
+		let updating: Promise<void> = Promise.resolve()
+		let clearing: Promise<void> = Promise.resolve()
+		const fakeSlack = {
+			// the first look-up is slow, so an edit that didn't wait for it would land first
+			findAll: async () => { if (finds++ === 0) { await finding } return records },
+			update: async (r: any) => { edits.push([r.timestamp, JSON.parse(JSON.stringify(r.messageOpts))]); await updating },
+			clearButtonReplies: async () => { await clearing },
+			postOrUpdate: async () => { ++posts }
+		} as unknown as SlackMessages
+		const notifications = new BotNotifications('bot', 'chan', 'http://x', {} as any, unitTestLogger, fakeSlack)
+		const triggers = new BotEventTriggers('TEST', {} as any)
+		triggers.registerHandler(notifications)
+		const settle = () => new Promise(done => setTimeout(done, 0))
+
+		const info: PersistentConflict = { blockedBranchName: 'FROM', targetBranchName: 'TO', cl: 300, sourceCl: 300, author: 'x', owner: 'x',
+			kind: 'Merge conflict', time: new Date, nagCount: 0, ugsIssue: -1, resolution: Resolution.RESOLVED }
+		let release: () => void = () => {}
+		let releaseUpdates: () => void = () => {}
+		let releaseClearing: () => void = () => {}
+		finding = new Promise(done => release = done)
+		updating = new Promise(done => releaseUpdates = done)
+		clearing = new Promise(done => releaseClearing = done)
+		triggers.reportBranchUnblocked(info)
+		triggers.reportResolvingChangeFound({ ...info, resolvingCl: 900, resolvingAuthor: 'jane.doe' })
+		await settle()
+		check(edits.length === 0, 'the credit waits for the resolved edit')
+		release()
+		await settle()
+		check(edits.length === 3, `the resolved post edits every message first (${edits.length} edits)`)
+		releaseUpdates()
+		await settle()
+		check(edits.length === 3, `the credit waits until the buttons are cleared (${edits.length} edits)`)
+		releaseClearing()
+		await settle()
+		await settle()
+		check(edits.length === 6, `the resolved post and then the credit edit each message (${edits.length} edits)`)
+		const [first, credit] = [edits.slice(0, 3), edits.slice(3)]
+		check(first.every(([, m]) => !/jane\.doe/.test(m.text!)), 'the resolved post goes out first, without the credit')
+		check(edits.filter(([ts]) => ts === 'dm').every(([, m]) => !m.blocks || m.blocks.length === 0), 'the DM loses its buttons in both edits')
+		check(credit.length === 3 && credit.every(([, m]) => /resolved by jane\.doe/.test(m.text!)
+			&& m.fields!.some(f => f.title === 'Change' && String(f.value).includes('900'))),
+			'then each message credits the change, in its text and Change field')
+		for (const ts of ['main', 'dm']) {
+			const edited = credit.find(([t]) => t === ts)
+			check(!!edited && edited[1].text!.includes('change (') && !edited[1].attachments, `the ${ts} message that lost its buttons keeps its link to the change`)
+		}
+		const extra = credit.find(([ts]) => ts === 'extra')
+		check(!!extra && !extra[1].text!.includes('change ('), 'the additional channel message is edited the same way')
+		check(posts === 0, 'nothing new is posted')
+
+		edits.length = 0
+		triggers.reportResolvingChangeFound({ ...info, resolution: Resolution.SKIPPED, resolvingCl: 902 })
+		await settle()
+		check(edits.length === 0 && posts === 0, 'a skipped blockage is not credited')
+
+		// posted as blocked again since the resolved edit
+		records[0].messageOpts.style = SlackMessageStyles.DANGER
+		triggers.reportResolvingChangeFound({ ...info, resolvingCl: 903, resolvingAuthor: 'jane.doe' })
+		await settle()
+		await settle()
+		check(edits.length === 2 && !edits.some(([ts]) => ts === 'main'), 'a message showing a blockage again is not credited')
+
+		edits.length = 0
+		records = []
+		triggers.reportResolvingChangeFound({ ...info, resolvingCl: 901, resolvingAuthor: 'jane.doe' })
+		await settle()
+		check(edits.length === 0 && posts === 0, 'no message to edit: nothing is posted')
+
+		// buttons cleared at once, Slack slow to take the resolved edits
+		records = [record('main', true), record('extra', false), record('dm', true, true)]
+		finds = 0
+		finding = new Promise(done => release = done)
+		updating = new Promise(done => releaseUpdates = done)
+		clearing = Promise.resolve()
+		const next = { ...info, cl: 301, sourceCl: 301 }
+		triggers.reportBranchUnblocked(next)
+		triggers.reportResolvingChangeFound({ ...next, resolvingCl: 904, resolvingAuthor: 'jane.doe' })
+		release()
+		await settle()
+		check(edits.length === 3, `the credit waits until Slack has the resolved edits (${edits.length} edits)`)
+		releaseUpdates()
+		await settle()
+		await settle()
+		check(edits.length === 6 && edits.slice(3).every(([, m]) => /resolved by jane\.doe/.test(m.text!)), `then it edits every message (${edits.length} edits)`)
+	}
+	finally {
+		if (savedArgs) {
+			RoboArgs.Init(savedArgs)
+		}
+	}
+	unitTestLogger.info(`Resolving change edit: ${checks - failed} out of ${checks} correct`)
+	return failed
+}
+
 export async function runTests(parentLogger: ContextualLogger) {
 	const unitTestLogger = parentLogger.createChild('Notifications')
 	const conf: PersistentConflict = {
@@ -1951,10 +2116,32 @@ export async function runTests(parentLogger: ContextualLogger) {
 		}
 	}
 
-	const total = tests.length + shelfTests.length
+	// resolved outside RoboMerge: [expected, owner, resolvingAuthor, resolvedBy, resolution]
+	const outsideTests: [string, string, string, string | undefined, Resolution][] = [
+		["x's change was resolved by ART.",					'robomergeart', 'ART', 'ART', Resolution.RESOLVED],
+		["x's change was resolved by <@U1|Some Bot>.",		'x', 'Some Bot', '<@U1|Some Bot>', Resolution.RESOLVED],
+		["@x's change was resolved by jane.doe.",			'x', 'jane.doe', undefined, Resolution.RESOLVED],
+		["x's change was resolved by jane.doe on behalf of @y.",	'y', 'jane.doe', undefined, Resolution.RESOLVED],
+		["x's change was skipped by y on behalf of @z.",	'z', 'y', 'ART', Resolution.SKIPPED],
+		// the resolving change could not be described: no one is named
+		["x's change was resolved.",						'x', '', undefined, Resolution.RESOLVED],
+	]
+	for (const [expected, owner, resolvingAuthor, resolvedBy, resolution] of outsideTests) {
+		const formatted = formatResolution({ ...conf, owner, resolvingAuthor, resolvingCl: 500, resolution, ...(resolvedBy ? { resolvedBy } : {}) })
+		if (expected === formatted) {
+			++passed
+		}
+		else {
+			unitTestLogger.error('Mismatch!\n' +
+				`\tExpected:   ${expected}\n` +
+				`\tResult:     ${formatted}\n\n`)
+		}
+	}
+
+	const total = tests.length + shelfTests.length + outsideTests.length
 	unitTestLogger.info(`Resolution format: ${passed} out of ${total} correct`)
 	return total - passed + await testUserNotificationRouting(unitTestLogger) + testSilentEvents(unitTestLogger)
-		+ await testBlockageDetailsFile(unitTestLogger) + testDashboardUrls(unitTestLogger)
+		+ await testBlockageDetailsFile(unitTestLogger) + await testResolvingChangeEdit(unitTestLogger) + testDashboardUrls(unitTestLogger)
 }
 
 // Dashboard links name the bot, then the node and edge rows, each part escaped

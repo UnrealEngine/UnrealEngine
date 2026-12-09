@@ -19,6 +19,7 @@ type OnPause = (arg: PauseEvent) => void
 type OnUnpause = (arg: PauseEvent) => void
 type OnTemporaryGate = (arg: TemporaryGateEvent) => void
 type OnBranchUnblocked = (arg: PersistentConflict) => void
+type OnResolvingChangeFound = (arg: PersistentConflict) => void
 type OnConflictStatus = (arg: boolean) => void
 type OnBeginIntegratingToGate = (arg: BeginIntegratingToGateEvent) => void
 type OnEndIntegratingToGate = (arg: EndIntegratingToGateEvent) => void
@@ -61,6 +62,7 @@ export interface BotEventHandler {
 	onUnpause?: OnUnpause
 	onTemporaryGate?: OnTemporaryGate
 	onBranchUnblocked?: OnBranchUnblocked
+	onResolvingChangeFound?: OnResolvingChangeFound
 	onConflictStatus?: OnConflictStatus
 
 	onBeginIntegratingToGate?: OnBeginIntegratingToGate
@@ -130,6 +132,11 @@ export class BotEvents {
 		this.branchUnblockedListeners.push(listener)
 	}
 
+	// Fired when the change that resolved a blockage is found after it was reported unblocked
+	onResolvingChangeFound(listener: OnResolvingChangeFound) {
+		this.resolvingChangeFoundListeners.push(listener)
+	}
+
 	// Fired if a bot becomes conflict free or loses that status
 	onConflictStatus(listener: OnConflictStatus) {
 		this.conflictStatusListeners.push(listener)
@@ -170,6 +177,7 @@ export class BotEvents {
 				case 'onUnpause': this.unpauseListeners.push(arg => prop.call(handler, arg)); break
 				case 'onTemporaryGate': this.temporaryGateListeners.push(arg => prop.call(handler, arg)); break
 				case 'onBranchUnblocked': this.branchUnblockedListeners.push(arg => prop.call(handler, arg)); break
+				case 'onResolvingChangeFound': this.resolvingChangeFoundListeners.push(arg => prop.call(handler, arg)); break
 				case 'onConflictStatus': this.conflictStatusListeners.push(arg => prop.call(handler, arg)); break
 				case 'onBeginIntegratingToGate': this.beginIntegratingToGateListeners.push(arg => prop.call(handler, arg)); break
 				case 'onEndIntegratingToGate': this.endIntegratingToGateListeners.push(arg => prop.call(handler, arg)); break
@@ -191,6 +199,7 @@ export class BotEvents {
 	protected readonly unpauseListeners: OnUnpause[] = []
 	protected readonly temporaryGateListeners: OnTemporaryGate[] = []
 	protected readonly branchUnblockedListeners: OnBranchUnblocked[] = []
+	protected readonly resolvingChangeFoundListeners: OnResolvingChangeFound[] = []
 	protected readonly conflictStatusListeners: OnConflictStatus[] = []
 	protected readonly beginIntegratingToGateListeners: OnBeginIntegratingToGate[] = []
 	protected readonly endIntegratingToGateListeners: OnEndIntegratingToGate[] = []
@@ -268,6 +277,12 @@ export class BotEventTriggers extends BotEvents {
 
 	reportBranchUnblocked(arg: PersistentConflict) {
 		for (const listener of this.branchUnblockedListeners) {
+			listener(arg)
+		}
+	}
+
+	reportResolvingChangeFound(arg: PersistentConflict) {
+		for (const listener of this.resolvingChangeFoundListeners) {
 			listener(arg)
 		}
 	}

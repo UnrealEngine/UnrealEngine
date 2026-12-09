@@ -79,6 +79,7 @@ const ROBO_TAGS = [
 	'ROBOMERGE-EDIGRATE',
 	'ROBOMERGE-FIXED',
 	'ROBOMERGE-OWNER',
+	'ROBOMERGE-RESOLVES',
 	'ROBOMERGE-SOURCE',
 	'ROBOMERGE-SUBMITTED-BY',
 	'ROBOMERGE-TRACK-IGNORE',	// read by trackchange; not copied into merges
@@ -489,6 +490,10 @@ export class DescriptionParser {
 	owner: string | null = null
 	authorTag: string | null = null
 
+	// #ROBOMERGE-RESOLVES: CL <n>, and who #ROBOMERGE-SUBMITTED-BY names
+	resolvesCls: number[] = []
+	submittedBy: string | null = null
+
 	descFinal: string[] = []
 
 	propagatingNullMerge = false
@@ -555,6 +560,18 @@ export class DescriptionParser {
 				}
 				else if (token.tag === 'ROBOMERGE-SOURCE') {
 					this.source = `${token.rest} via CL ${this.cl}`
+				}
+				else if (token.tag === 'ROBOMERGE-RESOLVES') {
+					// only numbers introduced by 'CL'; anything else is ignored, not an error
+					for (const m of token.rest.matchAll(/\bCL[ \t]*#?[ \t]*(\d+)/gi)) {
+						const cl = parseInt(m[1], 10)
+						if (cl > 0 && !this.resolvesCls.includes(cl)) {
+							this.resolvesCls.push(cl)
+						}
+					}
+				}
+				else if (token.tag === 'ROBOMERGE-SUBMITTED-BY') {
+					this.submittedBy = token.rest || null
 				}
 			}
 			else {
@@ -1581,6 +1598,14 @@ export async function parseChangeTargets(ctx: ChangeTargetsContext, change: Chan
 		info.authorTag = parsedLines.authorTag
 	}
 
+	if (parsedLines.resolvesCls.length > 0) {
+		info.resolvesCls = parsedLines.resolvesCls
+	}
+
+	if (parsedLines.submittedBy) {
+		info.submittedBy = parsedLines.submittedBy
+	}
+
 	if (parsedLines.owner) {
 		info.owner = parsedLines.owner
 	}
@@ -1840,6 +1865,21 @@ export async function runTests(parentLogger: ContextualLogger) {
 		testName = 'track-ignore tag is not an error and is not carried into merges'
 		const parser = parseDescription('Some fix\n#ROBOMERGE-TRACK-IGNORE\n#robomerge-track-ignore: bad merge', defaultArgs)
 		parserAssert(parser, 1, 0, 0, 0, 0, parser.descFinal[0] === 'Some fix')
+	})();
+
+	(() => {
+		testName = 'resolves tag names the blocked CLs and is not carried into merges'
+		const parser = parseDescription('Update from Main\n\n#ROBOMERGE-RESOLVES: CL 1234\n#ROBOMERGE-SUBMITTED-BY: ART\n#robomerge-resolves CL#55, cl 1234',
+			defaultArgs)
+		parserAssert(parser, 2, 0, 0, 0, 0, parser.descFinal.join('|') === 'Update from Main|')
+		assert(parser.resolvesCls.join() === '1234,55', `resolved CLs: ${parser.resolvesCls.join()}`)
+		assert(parser.submittedBy === 'ART', `submitted by: ${parser.submittedBy}`)
+	})();
+
+	(() => {
+		testName = 'resolves tag without a CL is ignored, not an error'
+		const parser = parseDescription('Fix\n#ROBOMERGE-RESOLVES: the blockage', defaultArgs)
+		parserAssert(parser, 1, 0, 0, 0, 0, parser.resolvesCls.length === 0 && parser.submittedBy === null)
 	})();
 
 	(() => {

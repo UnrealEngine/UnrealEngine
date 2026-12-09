@@ -11,6 +11,15 @@ import { BotEventHandler, BotEventTriggers } from './events';
 import { Context } from './settings';
 import { UGS } from './ugs';
 import { SlackMessages } from './notifications';
+import { checkResolvedBy, resolvedByName } from './shelf-submit';
+
+/** A target change that took a blocked change in, and who to credit for it */
+export interface ResolvingChange {
+	cl: number
+	author: string
+	resolvedBy?: string
+}
+export type ResolvingChangeLookup = (conflict: PersistentConflict) => Promise<ResolvingChange | null>
 
 function conflictMatches(conflict: PersistentConflict, sourceCl: number, branchArg?: BranchArg | null) {
 	const targetBranchName = branchArg && resolveBranchArg(branchArg, true)
@@ -456,13 +465,63 @@ export class Conflicts {
 		}
 	}
 
-	/** This is where we actually confirm that a conflict has been resolved */
-	onAlreadyIntegrated(change: AlreadyIntegrated) {
+	/** This is where we actually confirm that a conflict has been resolved. Returns the look-up of its resolving change, if one started */
+	onAlreadyIntegrated(change: AlreadyIntegrated, findResolvingChange?: ResolvingChangeLookup): Promise<void> | undefined {
 		this.eventTriggers.reportAlreadyIntegrated(change)
 
 		const conflict = this.find(change.action.branch, change.change.source_cl)
-		if (conflict) {
-			conflict.resolution = Resolution.RESOLVED
+		if (!conflict) {
+			return undefined
+		}
+		conflict.resolution = Resolution.RESOLVED
+
+		// brought in outside RoboMerge with no resolving change seen: look up which target change took it
+		if (change.reason === 'already_integrated' && findResolvingChange && !conflict.resolvingCl) {
+			return this.lookUpResolvingChange(conflict, findResolvingChange)
+		}
+		return undefined
+	}
+
+	// Runs beside the edge; if the resolved post has already gone out, it is edited to credit the change found
+	private async lookUpResolvingChange(conflict: PersistentConflict, findResolvingChange: ResolvingChangeLookup) {
+		let found: ResolvingChange | null
+		try {
+			found = await findResolvingChange(conflict)
+		}
+		catch (err) {
+			this.conflictLogger.printException(err, `Looking up the change that resolved ${PersistentConflictToString(conflict)} failed`)
+			return
+		}
+		if (!found) {
+			this.conflictLogger.info(`Found no change that resolved ${PersistentConflictToString(conflict)}`)
+			return
+		}
+		// already credited, or skipped or cancelled meanwhile
+		if (conflict.resolvingCl || conflict.resolution !== Resolution.RESOLVED) {
+			return
+		}
+		const stillListed = this.conflicts.includes(conflict)
+		if (!stillListed && this.conflicts.some(c => c.cl === conflict.cl && c.targetBranchName === conflict.targetBranchName)) {
+			// blocked again since: its post is about the new blockage
+			return
+		}
+		conflict.resolvingCl = found.cl
+		conflict.resolvingAuthor = found.author
+		if (found.resolvedBy) {
+			conflict.resolvedBy = found.resolvedBy
+		}
+		this.conflictLogger.info(`${PersistentConflictToString(conflict)} was resolved in CL ${found.cl}` + (found.author ? ` by ${found.author}` : ''))
+		try {
+			if (stillListed) {
+				// not reported yet: the resolved post will credit it
+				this.persist()
+			}
+			else {
+				this.eventTriggers.reportResolvingChangeFound(conflict)
+			}
+		}
+		catch (err) {
+			this.conflictLogger.printException(err, `Recording CL ${found.cl} as the change that resolved ${PersistentConflictToString(conflict)} failed`)
 		}
 	}
 
@@ -479,6 +538,9 @@ export class Conflicts {
 	// called for changes relating to all *other* bots
 	onGlobalChange(change: ChangeInfo) {
 		this.recordResolvingChange(change.branch, change.source_cl, change.cl, change.author)
+		for (const resolvedCl of change.resolvesCls || []) {
+			this.recordTaggedResolvingChange(change.branch, resolvedCl, change.cl, change.author, change.submittedBy)
+		}
 	}
 
 	// Also called when a request merges a blockage, as the conflict can resolve before the target branch parses the merge
@@ -487,7 +549,35 @@ export class Conflicts {
 		if (existing) {
 			existing.resolvingCl = resolvingCl
 			existing.resolvingAuthor = resolvingAuthor
+			delete existing.resolvedBy
 			setResolvedTimeAsNow(existing)
+		}
+	}
+
+	// A target change whose description says it resolves the blockage on blockedCl (#ROBOMERGE-RESOLVES).
+	// Of several such changes (an update submitted in parts), the highest is the one that finished it.
+	recordTaggedResolvingChange(targetBranch: Branch, blockedCl: number, resolvingCl: number, author: string, submittedBy?: string) {
+		const resolvedBy = submittedBy && !checkResolvedBy(submittedBy) ? submittedBy : undefined
+		let recorded = false
+		for (const conflict of this.conflicts) {
+			if (conflict.targetBranchName !== targetBranch.upperName || conflict.cl !== blockedCl
+				|| (conflict.resolvingCl && conflict.resolvingCl > resolvingCl)) {
+				continue
+			}
+			conflict.resolvingCl = resolvingCl
+			conflict.resolvingAuthor = resolvedBy ? resolvedByName(resolvedBy) : author
+			if (resolvedBy) {
+				conflict.resolvedBy = resolvedBy
+			}
+			else {
+				delete conflict.resolvedBy
+			}
+			setResolvedTimeAsNow(conflict)
+			this.conflictLogger.info(`CL ${resolvingCl} says it resolves ${PersistentConflictToString(conflict)}`)
+			recorded = true
+		}
+		if (recorded) {
+			this.persist()
 		}
 	}
 
