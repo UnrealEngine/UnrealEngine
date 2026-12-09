@@ -354,13 +354,10 @@ protected:
 	/** Fence used to track progress of releasing resources on the rendering thread. */
 	FRenderCommandFence ReleaseResourcesFence;
 
-	/** A sky light entity exists on SkyLightStateStreamHandle. The renderer owns its proxy. */
-	bool bHasSceneProxy = false;
-
-	// Named: ULightComponentBase declares StateStreamHandle for the light stream.
+	// Named: ULightComponentBase declares StateStreamHandle for the light stream. Valid while the entity exists; the renderer owns its proxy.
 	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::SkyLight::FEntity, SkyLightStateStreamHandle)
 
-	/** SkyLight::FEntity::Serial of its entity while bHasSceneProxy. */
+	/** SkyLight::FEntity::Serial of its entity while SkyLightStateStreamHandle is valid. */
 	uint64 RegisteredSerial = 0;
 
 #if WITH_EDITOR

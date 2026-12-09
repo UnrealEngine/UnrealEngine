@@ -524,11 +524,11 @@ void USkyLightComponent::CreateRenderState_Concurrent(FRegisterComponentContext*
 
 		const uint64 Serial = UE::StateStream::MakeEntitySerial();
 
-		bHasSceneProxy = UE::StateStream::BuildSceneProxy<UE::StateStream::SkyLight::FProxyComponent>(World, SkyLightStateStreamHandle,
+		UE::StateStream::BuildSceneProxy<UE::StateStream::SkyLight::FProxyComponent>(World, SkyLightStateStreamHandle,
 			UE::StateStream::SkyLight::FEntity{ .Serial = Serial }, [this]() { return CreateSceneProxy(); },
-			UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility)) != nullptr;
+			UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
 
-		if (bHasSceneProxy)
+		if (SkyLightStateStreamHandle.IsHandleValid())
 		{
 			RegisteredSerial = Serial;
 			// Recorded as it registers, as the lights are counted: the renderer adds it at a later scene update.
@@ -582,7 +582,7 @@ void USkyLightComponent::PostLoad()
  */
 void USkyLightComponent::UpdateLimitedRenderingStateFast()
 {
-	if (bHasSceneProxy)
+	if (SkyLightStateStreamHandle.IsHandleValid())
 	{
 		UE::StateStream::SkyLight::FColorComponent Color;
 		Color.LightColor = FLinearColor(LightColor) * Intensity;
@@ -595,7 +595,7 @@ void USkyLightComponent::UpdateLimitedRenderingStateFast()
 
 void USkyLightComponent::UpdateOcclusionRenderingStateFast()
 {
-	if (bHasSceneProxy && IsOcclusionSupported())
+	if (SkyLightStateStreamHandle.IsHandleValid() && IsOcclusionSupported())
 	{
 		UE::StateStream::SkyLight::FOcclusionComponent Occlusion;
 		Occlusion.Contrast = Contrast;
@@ -610,7 +610,7 @@ void USkyLightComponent::DestroyRenderState_Concurrent()
 {
 	Super::DestroyRenderState_Concurrent();
 
-	if (bHasSceneProxy)
+	if (SkyLightStateStreamHandle.IsHandleValid())
 	{
 		// The world and scene are the ones CreateRenderState_Concurrent counted it in.
 		AutoRTFM::OnCommit([World = GetWorld(), Scene = GetWorld()->Scene, Serial = RegisteredSerial]()
@@ -620,7 +620,6 @@ void USkyLightComponent::DestroyRenderState_Concurrent()
 		});
 
 		SkyLightStateStreamHandle.ReleaseEntityData();
-		bHasSceneProxy = false;
 	}
 
 #if WITH_EDITOR
@@ -634,7 +633,7 @@ void USkyLightComponent::DestroyRenderState_Concurrent()
 
 void USkyLightComponent::SendRenderTransform_Concurrent()
 {
-	if (bHasSceneProxy)
+	if (SkyLightStateStreamHandle.IsHandleValid())
 	{
 		SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FTransformComponent{ .CapturePosition = GetComponentTransform().GetLocation() });
 	}
@@ -977,7 +976,7 @@ void USkyLightComponent::UpdateSkyCaptureContentsArray(UWorld* WorldToUpdate, TA
 		EditorStatus.bCubemapSkyLightWaitingForCubeMapTexture = bCubemapSkyLightWaitingForCubemapAsset;
 		EditorStatus.bCaptureSkyLightWaitingForShaders = bCaptureSkyLightWaitingCompiledShader;
 		EditorStatus.bCaptureSkyLightWaitingForMeshesOrTextures = bCaptureSkyLightWaitingForMeshOrTexAssets;
-		if (CaptureComponent->bHasSceneProxy && !CaptureComponent->IsRenderStateDirty())
+		if (CaptureComponent->SkyLightStateStreamHandle.IsHandleValid() && !CaptureComponent->IsRenderStateDirty())
 		{
 			CaptureComponent->SkyLightStateStreamHandle.SetComponentData(MoveTemp(EditorStatus));
 		}
@@ -1171,7 +1170,7 @@ void USkyLightComponent::SetCubemapBlend(UTextureCube* SourceCubemap, UTextureCu
 		{
 			BlendFraction = InBlendFraction;
 
-			if (bHasSceneProxy)
+			if (SkyLightStateStreamHandle.IsHandleValid())
 			{
 				SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FBlendComponent{ .BlendFraction = InBlendFraction });
 			}
