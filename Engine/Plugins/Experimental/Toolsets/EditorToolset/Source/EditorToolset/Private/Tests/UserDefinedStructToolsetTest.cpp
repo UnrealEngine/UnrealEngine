@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/UserDefinedEnum.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 
@@ -8,6 +10,7 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UserDefinedEnumToolset.h"
 #include "UserDefinedStructToolset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -387,6 +390,32 @@ void FUserDefinedStructToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("AddEnumVariable"), [this]()
+	{
+		It(TEXT("appends a variable of a user-defined enum type"), [this]()
+		{
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
+			UUserDefinedEnum* Enum = UUserDefinedEnumToolset::Create(
+				Sandbox->Folder(), FStructAssetSandbox::UniqueName(TEXT("Enum")));
+			if (!TestNotNull(TEXT("Enum created"), Enum)) { return; }
+			// An enum with no entries has no valid default for the struct to compile with.
+			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Casual"));
+			UUserDefinedStructToolset::AddEnumVariable(Struct, Enum, SpecNamed(TEXT("Look")));
+			const FUserDefinedStructVariableInfo Info = FindVariable(Struct, TEXT("Look"));
+			TestTrue(TEXT("Look element type names the enum"), Info.ElementType.Contains(Enum->GetName()));
+		});
+
+		It(TEXT("raises when the enum is null"), [this]()
+		{
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
+			const FString Error = CaptureError([&]()
+			{
+				UUserDefinedStructToolset::AddEnumVariable(Struct, nullptr, SpecNamed(TEXT("Foo")));
+			});
+			TestTrue(TEXT("Null enum raises"), Error.Contains(TEXT("must not be null")));
+		});
+	});
+
 	Describe(TEXT("AddObjectVariable"), [this]()
 	{
 		It(TEXT("appends a UObject-reference variable"), [this]()
@@ -717,6 +746,11 @@ void FUserDefinedStructToolsetSpec::Define()
 			{
 				UUserDefinedStructToolset::AddStructVariable(
 					nullptr, TBaseStructure<FVector>::Get(), {});
+			});
+			Expect(TEXT("AddEnumVariable"), []()
+			{
+				UUserDefinedStructToolset::AddEnumVariable(
+					nullptr, StaticEnum<EEndPlayReason::Type>(), {});
 			});
 			Expect(TEXT("AddObjectVariable"), []()
 			{

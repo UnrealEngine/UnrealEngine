@@ -125,6 +125,25 @@ void UUserDefinedStructToolset::AddStructVariable(
 	AddVariableWithSpec(Struct, ApplyContainer(PinType, Spec.ContainerType), Spec);
 }
 
+void UUserDefinedStructToolset::AddEnumVariable(
+	UUserDefinedStruct* Struct,
+	UEnum* EnumType,
+	const FUserDefinedStructVariableInfo& Spec)
+{
+	if (!Struct)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Struct must not be null."));
+		return;
+	}
+	if (!EnumType)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("EnumType must not be null."));
+		return;
+	}
+	const FEdGraphPinType PinType = UBlueprintEditorLibrary::GetEnumType(EnumType);
+	AddVariableWithSpec(Struct, ApplyContainer(PinType, Spec.ContainerType), Spec);
+}
+
 void UUserDefinedStructToolset::AddObjectVariable(
 	UUserDefinedStruct* Struct,
 	UClass* ObjectClass,

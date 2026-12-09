@@ -130,6 +130,18 @@ public:
 		const FUserDefinedStructVariableInfo& Spec);
 
 	/**
+	 * Adds a variable of an enum type, applying all fields of Spec atomically.
+	 * @param Struct The struct to modify.
+	 * @param EnumType The enum type for the new variable.
+	 * @param Spec Variable spec. Name must be non-empty and unique. ElementType is ignored.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
+	static void AddEnumVariable(
+		UUserDefinedStruct* Struct,
+		UEnum* EnumType,
+		const FUserDefinedStructVariableInfo& Spec);
+
+	/**
 	 * Adds a UObject-reference variable, applying all fields of Spec atomically.
 	 * @param Struct The struct to modify.
 	 * @param ObjectClass The class of object this variable will reference.
