@@ -196,7 +196,7 @@ void SWindowTitleBar::MakeTitleBarContentWidgets( TSharedPtr< SWidget >& OutLeft
 			[
 				// This leaves spaces for the macOS "traffic light" close/minimize/maximize buttons. Without this space, the traffic lights would render on top of the main menu on the Mac.
 				SNew(SSpacer)
-				.Size(FVector2D(64, 10))
+				.Size(FVector2D(72, 10))
 			]
 #else
 			+ SHorizontalBox::Slot()

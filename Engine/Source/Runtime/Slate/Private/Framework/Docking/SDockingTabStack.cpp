@@ -1076,7 +1076,7 @@ void SDockingTabStack::ReserveSpaceForWindowChrome(EChromeElement Element, bool 
 	else
 	{
 		// Without a main menu bar in the title bar, we just need to pad on the left to avoid overlapping with the "traffic light" buttons (close, minimize, and maximize).
-		ControlsPadding = FMargin(67.0f, 0, 0, 0);
+		ControlsPadding = FMargin(75.0f, 0, 0, 0);
 	}
 #else
 	static const float TopPaddingForMenuBar = 25.0f;
@@ -1195,7 +1195,7 @@ FMargin SDockingTabStack::GetWindowMarginForChromes(bool bIncludePaddingForMenuB
 	else
 	{
 		// Without a main menu bar in the title bar, we just need to pad on the left to avoid overlapping with the "traffic light" buttons (close, minimize, and maximize).
-		ChromesMargin = FMargin(67.0f, 0, 0, 0);
+		ChromesMargin = FMargin(75.0f, 0, 0, 0);
 	}
 #else
 	static const float TopPaddingForMenuBar = 25.0f;
