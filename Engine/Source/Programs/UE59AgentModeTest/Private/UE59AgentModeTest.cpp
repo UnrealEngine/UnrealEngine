@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // UE 5.9 fixture: asks for every MessageBoxExt type and an FMessageDialog, then optionally ensures, fails a check or
 // returns a code, so a harness can check that nothing modal appears, each dialog is logged and recorded, and the result file

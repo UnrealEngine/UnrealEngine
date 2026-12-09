@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Included inside namespace uba after PipeReader. One outstanding read per
 // stream; Windows' shared I/O thread pool runs only on completion, never on a timer.

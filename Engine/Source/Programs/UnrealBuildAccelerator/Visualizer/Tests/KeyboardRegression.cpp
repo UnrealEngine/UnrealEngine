@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Run the actual Win32 key/character handlers without a window, parent or clipboard changes.
 #include "Windows/UbaVisualizerWin.h"
 #include "UbaLogger.h"

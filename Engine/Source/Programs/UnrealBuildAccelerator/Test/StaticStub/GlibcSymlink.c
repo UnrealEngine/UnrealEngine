@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Statically linked glibc probe for symlink creation, readback and output publication.
 #if defined(UBA_TEST_GLIBC_SYMLINK)
 #define _GNU_SOURCE

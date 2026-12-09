@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Verify static Go clone PIDFD ownership, exit signals and raw errors.
 
 Requires a Linux amd64 host allowing user/PID/UTS namespaces, clone3/PIDFD, and Go with these stdlib
