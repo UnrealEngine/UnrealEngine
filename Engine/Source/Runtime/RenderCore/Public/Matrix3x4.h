@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "ShaderParameterMacros.h"
 
+#define UE_API RENDERCORE_API
+
 /**
 * 3x4 matrix of floating point values.
 */
@@ -121,4 +123,6 @@ FORCEINLINE void TransposeTransform(FMatrix3x4& DstTransform, const FMatrix44f& 
 #endif
 }
 
-ENGINE_API void TransposeTransforms(FMatrix3x4* DstTransforms, const FMatrix44f* SrcTransforms, int64 Count);
+UE_API void TransposeTransforms(FMatrix3x4* DstTransforms, const FMatrix44f* SrcTransforms, int64 Count);
+
+#undef UE_API
