@@ -30,13 +30,13 @@
  *  PURPOSE:
  *
  *	Integration tests for TLS certificate validation in the Http and WebSockets clients, against the
- *  TLS ports of WebTestsServerCpp. The server generates a test root CA and one port per scenario
+ *  TLS ports of WebTestsServer. The server generates a test root CA and one port per scenario
  *  (valid chain, wrong host, expired, self-signed, ...). WebTestsSslBootstrap installs that root as
  *  trusted before the SSL module loads, so peer verification stays on in every test: no test uses
  *  wss+insecure, -lws-insecure, n.VerifyPeer=false or VerifyPeerSslCertificate(false).
  *
- *  Cases which need the server info skip when it is unavailable, e.g. against WebTestsServerPy or
- *  a server started with -ssl_disable. Refer to WebTests/README.md for how to run them.
+ *  Cases which need the server info skip when it is unavailable, e.g. against a server started
+ *  with -ssl_disable. Refer to WebTests/README.md for how to run them.
  *
  *  -----------------------------------------------------------------------------------------------
  */

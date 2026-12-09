@@ -16,20 +16,27 @@ namespace LowLevelTests
 {
 	public class WebTestsLowLevelTestsExtension : ILowLevelTestsExtension
 	{
-		// Set to true to use the C++ server (WebTestsServerCpp), false to use the Python server (WebTestsServerPy).
-		private static readonly bool bUseCppServer = true;
-
 		private Process ServerProcess;
 		private StreamWriter ServerLogWriter;
 
 		private static readonly int[] WebServerPorts = { 8000, 8001 };
 
-		// The TLS test ports of the C++ server: one per scenario from its default -ssl_base_port=8443, see
-		// WebTestsServerCpp/Private/WebTestsTlsProxy.h. A device that reaches the server on its own loopback needs them
+		// The TLS test ports of the server: one per scenario from its default -ssl_base_port=8443, see
+		// WebTestsServer/Private/WebTestsTlsProxy.h. A device that reaches the server on its own loopback needs them
 		// forwarded too.
 		private static readonly int[] TlsTestPorts = { 8443, 8444, 8445, 8446, 8447, 8448, 8449, 8450, 8451, 8452 };
 
-		private static IEnumerable<int> PortsToForward => bUseCppServer ? WebServerPorts.Concat(TlsTestPorts) : WebServerPorts;
+		private static IEnumerable<int> PortsToForward => WebServerPorts.Concat(TlsTestPorts);
+
+		// Passed to the server so the tests are given the path it actually listens on. Kept in the temp dir because Unix
+		// socket paths are limited to about 100 bytes, and named per user because the temp dir can be shared (/tmp) and a
+		// socket file left by another user's run cannot be removed there.
+		private static readonly string UnixSocketPath = Path.Combine(Path.GetTempPath(), $"WebTestsServer-{Environment.UserName}.sock");
+		private const int MaxUnixSocketPathBytes = 107;
+
+		// Decided with the test command line, which is built before the server starts. The server is only given the path
+		// when the tests are, since it exits when it cannot serve a path it was given.
+		private bool bUseUnixSocket = false;
 
 		// Set once the test command line points an Android device at its own loopback, so the forwards it relies on are
 		// set up again for every later pass: the command line is built once, but the forwards are removed after each pass.
@@ -51,10 +58,45 @@ namespace LowLevelTests
 				bForwardPortsToAndroidDevices = true;
 				HostIp = "127.0.0.1";
 			}
-			Console.WriteLine($"[WebTests] ExtraCommandLine: web_server_ip={HostIp} platform={InPlatform} bUseCppServer={bUseCppServer}");
+			Console.WriteLine($"[WebTests] ExtraCommandLine: web_server_ip={HostIp} platform={InPlatform}");
 
 			// Also disable LogInit which is spamming for each test case, we are only interested in LogHttp channel
-			return string.Format("--web_server_ip={0} -LogCmds=\"LogInit off\"", HostIp);
+			string CommandLine = string.Format("--web_server_ip={0} -LogCmds=\"LogInit off\"", HostIp);
+			bUseUnixSocket = CanUseUnixSocket(InPlatform);
+			if (bUseUnixSocket)
+			{
+				CommandLine += $" --web_server_unix_socket=\"{UnixSocketPath}\"";
+			}
+			return CommandLine;
+		}
+
+		// A Unix socket is only reachable from the machine that created it, and the Http module only supports them on
+		// Windows and Linux.
+		private static bool CanUseUnixSocket(UnrealTargetPlatform InPlatform)
+		{
+			bool bTestsRunOnThisHost = (InPlatform == UnrealTargetPlatform.Win64 && OperatingSystem.IsWindows())
+				|| (InPlatform == UnrealTargetPlatform.Linux && OperatingSystem.IsLinux());
+			if (!bTestsRunOnThisHost)
+			{
+				return false;
+			}
+			// A containerized test cannot reach a socket file on the host.
+			if (Globals.Params != null && Globals.Params.ParseParam("containerized"))
+			{
+				return false;
+			}
+			if (System.Text.Encoding.UTF8.GetByteCount(UnixSocketPath) > MaxUnixSocketPathBytes)
+			{
+				Console.WriteLine($"[WebTests] Unix socket path is too long, the Unix socket test will be skipped: {UnixSocketPath}");
+				return false;
+			}
+			// The Http module hands the path to libcurl as ANSI, so other characters would point it at another path.
+			if (UnixSocketPath.Any(Char => Char > 127))
+			{
+				Console.WriteLine($"[WebTests] Unix socket path is not ASCII, the Unix socket test will be skipped: {UnixSocketPath}");
+				return false;
+			}
+			return true;
 		}
 
 		public void PreRunTests()
@@ -64,16 +106,9 @@ namespace LowLevelTests
 			// run against that stale server and fail with connection errors as soon as it goes away.
 			EnsureWebServerPortsFree();
 
-			if (bUseCppServer)
-			{
-				BuildWebTestsServerCpp();
-				AsyncLaunchCppServerProcess();
-			}
-			else
-			{
-				InstallPythonServer();
-				AsyncLaunchPythonServerProcess();
-			}
+			BuildWebTestsServer();
+			AsyncLaunchServerProcess();
+
 			// If start WebTests right after launching web server process without waiting, it could get refused to connect, especially on Linux
 			WaitUntilWebServerPortOpen();
 
@@ -162,29 +197,25 @@ namespace LowLevelTests
 			return OperatingSystem.IsWindows() ? "Win64" : (OperatingSystem.IsMacOS() ? "Mac" : "Linux");
 		}
 
-		// -----------------------------------------------------------------------
-		// C++ server
-		// -----------------------------------------------------------------------
-
-		private string WebTestsServerCppBinary()
+		private string WebTestsServerBinary()
 		{
-			string ExeName = OperatingSystem.IsWindows() ? "WebTestsServerCpp.exe" : "WebTestsServerCpp";
+			string ExeName = OperatingSystem.IsWindows() ? "WebTestsServer.exe" : "WebTestsServer";
 			return Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", PlatformName(), ExeName);
 		}
 
-		private void BuildWebTestsServerCpp()
+		private void BuildWebTestsServer()
 		{
 			string BuildScript = OperatingSystem.IsWindows()
 				? Path.Combine(Unreal.EngineDirectory.FullName, "Build", "BatchFiles", "Build.bat")
 				: Path.Combine(Unreal.EngineDirectory.FullName, "Build", "BatchFiles", "RunUBT.sh");
 
-			Console.WriteLine($"Building WebTestsServerCpp: {BuildScript} WebTestsServerCpp {PlatformName()} Development");
+			Console.WriteLine($"Building WebTestsServer: {BuildScript} WebTestsServer {PlatformName()} Development");
 
 			ProcessStartInfo StartInfo = new ProcessStartInfo();
 			StartInfo.FileName = OperatingSystem.IsWindows() ? BuildScript : "/bin/sh";
 			StartInfo.Arguments = OperatingSystem.IsWindows()
-				? $"WebTestsServerCpp {PlatformName()} Development"
-				: $"{BuildScript} WebTestsServerCpp {PlatformName()} Development";
+				? $"WebTestsServer {PlatformName()} Development"
+				: $"{BuildScript} WebTestsServer {PlatformName()} Development";
 			StartInfo.UseShellExecute = false;
 			StartInfo.CreateNoWindow = true;
 			StartInfo.RedirectStandardOutput = true;
@@ -203,18 +234,18 @@ namespace LowLevelTests
 
 			if (BuildProcess.ExitCode != 0)
 			{
-				throw new Exception($"Failed to build WebTestsServerCpp (exit code {BuildProcess.ExitCode}).");
+				throw new Exception($"Failed to build WebTestsServer (exit code {BuildProcess.ExitCode}).");
 			}
 
-			Console.WriteLine($"WebTestsServerCpp built successfully. Binary: {WebTestsServerCppBinary()}");
+			Console.WriteLine($"WebTestsServer built successfully. Binary: {WebTestsServerBinary()}");
 		}
 
-		private void AsyncLaunchCppServerProcess()
+		private void AsyncLaunchServerProcess()
 		{
-			string Binary = WebTestsServerCppBinary();
+			string Binary = WebTestsServerBinary();
 			if (!File.Exists(Binary))
 			{
-				throw new FileNotFoundException($"WebTestsServerCpp binary not found at: {Binary}");
+				throw new FileNotFoundException($"WebTestsServer binary not found at: {Binary}");
 			}
 
 			Console.WriteLine($"Launching web server: {Binary} (platform: {PlatformName()}, exists: {File.Exists(Binary)})");
@@ -223,12 +254,13 @@ namespace LowLevelTests
 			// would be reported as errors of the test step if they went to its log, so it writes its log to the
 			// saved logs instead (flushed on a crash, unlike its console output), and its console output is kept
 			// out of the step log too. -unattended keeps a crash from waiting on a dialog.
-			string ServerLogFile = WebTestsServerCppLogFile();
+			string ServerLogFile = WebTestsServerLogFile();
 			Directory.CreateDirectory(Path.GetDirectoryName(ServerLogFile));
 
 			ProcessStartInfo StartInfo = new ProcessStartInfo();
 			StartInfo.FileName = Binary;
-			StartInfo.Arguments = $"-abslog=\"{ServerLogFile}\" -unattended";
+			string UnixSocketArg = bUseUnixSocket ? $"-unix_socket_path=\"{UnixSocketPath}\"" : "-unix_socket_disable";
+			StartInfo.Arguments = $"-abslog=\"{ServerLogFile}\" {UnixSocketArg} -unattended";
 			StartInfo.UseShellExecute = false;
 			StartInfo.CreateNoWindow = true;
 
@@ -260,77 +292,10 @@ namespace LowLevelTests
 			Console.WriteLine($"Web server process started (PID {ServerProcess.Id}), logging to {ServerLogFile}.");
 		}
 
-		private string WebTestsServerCppLogFile()
+		private string WebTestsServerLogFile()
 		{
-			return Path.Combine(Unreal.EngineDirectory.FullName, "Programs", "AutomationTool", "Saved", "Logs", "WebTestsServerCpp.log");
+			return Path.Combine(Unreal.EngineDirectory.FullName, "Programs", "AutomationTool", "Saved", "Logs", "WebTestsServer.log");
 		}
-
-		// -----------------------------------------------------------------------
-		// Python server
-		// -----------------------------------------------------------------------
-
-		private string WebTestsServerPyDir()
-		{
-			return Path.Combine(Unreal.EngineDirectory.FullName, "Source", "Programs", "WebTestsServerPy");
-		}
-
-		private void InstallPythonServer()
-		{
-			string ScriptFile = Path.Combine(WebTestsServerPyDir(), OperatingSystem.IsWindows() ? "createenv.bat" : "createenv.sh");
-			if (!File.Exists(ScriptFile))
-			{
-				throw new FileNotFoundException($"WebTestsServerPy environment script not found at: {ScriptFile}");
-			}
-
-			ProcessStartInfo StartInfo = new ProcessStartInfo();
-			StartInfo.WorkingDirectory = WebTestsServerPyDir();
-			StartInfo.FileName = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
-			// Invoke the script by full path: cmd.exe does not search the working directory when
-			// NoDefaultCurrentDirectoryInExePath is set, so "createenv.bat" alone can fail to resolve.
-			StartInfo.Arguments = OperatingSystem.IsWindows() ? $"/c \"\"{ScriptFile}\"\"" : $"-c '{ScriptFile}'";
-			StartInfo.UseShellExecute = false;
-			StartInfo.CreateNoWindow = true;
-
-			Process InstallProcess = new Process();
-			InstallProcess.StartInfo = StartInfo;
-			InstallProcess.Start();
-			InstallProcess.WaitForExit();
-
-			if (InstallProcess.ExitCode != 0)
-			{
-				throw new Exception($"Failed to create the WebTestsServerPy Python environment using {ScriptFile} (exit code {InstallProcess.ExitCode}).");
-			}
-
-			Console.WriteLine("Requirements installed.");
-		}
-
-		private void AsyncLaunchPythonServerProcess()
-		{
-			string WorkingDir = WebTestsServerPyDir();
-			string PythonFile = Path.Combine(WorkingDir, "env", OperatingSystem.IsWindows() ? "Scripts" : "bin", OperatingSystem.IsWindows() ? "python.exe" : "python");
-			if (!File.Exists(PythonFile))
-			{
-				throw new FileNotFoundException($"WebTestsServerPy Python environment not found at: {PythonFile}. Run createenv from {WorkingDir} to create it.");
-			}
-
-			ProcessStartInfo StartInfo = new ProcessStartInfo();
-			StartInfo.WorkingDirectory = WorkingDir;
-			StartInfo.FileName = PythonFile;
-			StartInfo.WindowStyle = ProcessWindowStyle.Normal;
-			StartInfo.Arguments = "-m daphne -e tcp:port=8000:interface=0.0.0.0 -e tcp:port=8001:interface=0.0.0.0 webtests.asgi:application";
-			StartInfo.UseShellExecute = true;
-			StartInfo.CreateNoWindow = false;
-
-			ServerProcess = new Process();
-			ServerProcess.StartInfo = StartInfo;
-			ServerProcess.Start();
-
-			Console.WriteLine("Web server process is now running.");
-		}
-
-		// -----------------------------------------------------------------------
-		// Shared
-		// -----------------------------------------------------------------------
 
 		private void EnsureWebServerPortsFree()
 		{
@@ -411,8 +376,7 @@ namespace LowLevelTests
 		{
 			if (ServerProcess != null)
 			{
-				// Kill the whole tree: the Python launcher spawns a child process that owns the listening
-				// sockets, so CloseMainWindow() left both running and kept 8000/8001 bound after the run.
+				// The whole tree, in case the server ever starts helper processes that inherit its sockets.
 				if (ServerProcess.HasExited)
 				{
 					Console.WriteLine($"Web server had already exited with code {ServerProcess.ExitCode} before the tests finished.");

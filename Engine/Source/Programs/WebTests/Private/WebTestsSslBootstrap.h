@@ -8,7 +8,7 @@
  *  SSL test environment bootstrap
  *  -----------------------------------------------------------------------------------------------
  *
- *  The TLS test server (WebTestsServerCpp) generates its own test root CA and publishes it, together
+ *  The TLS test server (WebTestsServer) generates its own test root CA and publishes it, together
  *  with the public key pins and the port of every TLS scenario, at
  *  http://<web_server_ip>:<web_server_http_port>/webtests/ssltests/info
  *

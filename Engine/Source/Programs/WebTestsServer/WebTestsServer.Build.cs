@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class WebTestsServerCpp : ModuleRules
+public class WebTestsServer : ModuleRules
 {
-	public WebTestsServerCpp(ReadOnlyTargetRules Target) : base(Target)
+	public WebTestsServer(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bUseUnity = false;
 

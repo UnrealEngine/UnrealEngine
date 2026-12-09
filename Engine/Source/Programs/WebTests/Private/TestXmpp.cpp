@@ -30,7 +30,7 @@
  *  Integration Tests to make sure XMPP client features in C++ work well on different platforms, including but not limited
  *  to login and logout, messaging, and detecting and recovering from lost connections.
  *
- *  The tests need the XMPP endpoint of the web tests server (WebTestsServerCpp or WebTestsServerPy), served from the root
+ *  The tests need the XMPP endpoint of the web tests server (WebTestsServer), served from the root
  *  path of the websockets port. The server picks its behavior from the user name the test logs in with.
  *
  *  -----------------------------------------------------------------------------------------------

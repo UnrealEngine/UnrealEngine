@@ -425,7 +425,7 @@ TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets can connect over TLS
 	// talks to a public third-party echo service. That needs internet access, and the
 	// service is outside our control: if this starts failing or proves unstable for
 	// reasons unrelated to the engine, replace it with an echo endpoint of our own
-	// (ideally by teaching WebTestsServerCpp to serve wss://) rather than disabling
+	// (ideally by teaching WebTestsServer to serve wss://) rather than disabling
 	// the test.
 	FString Url = TEXT("wss://ws.postman-echo.com/raw");
 

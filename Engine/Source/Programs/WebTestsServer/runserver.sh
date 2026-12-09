@@ -9,12 +9,12 @@ else
     PLATFORM="Linux"
 fi
 
-echo "Building WebTestsServerCpp..."
-"$UE_ROOT/Engine/Build/BatchFiles/RunUBT.sh" WebTestsServerCpp "$PLATFORM" Development
+echo "Building WebTestsServer..."
+"$UE_ROOT/Engine/Build/BatchFiles/RunUBT.sh" WebTestsServer "$PLATFORM" Development
 if [ $? -ne 0 ]; then
     echo "Build failed."
     exit 1
 fi
 
-echo "Starting WebTestsServerCpp..."
-"$UE_ROOT/Engine/Binaries/$PLATFORM/WebTestsServerCpp" -log -NOLOGTIMES
+echo "Starting WebTestsServer..."
+"$UE_ROOT/Engine/Binaries/$PLATFORM/WebTestsServer" -log -NOLOGTIMES

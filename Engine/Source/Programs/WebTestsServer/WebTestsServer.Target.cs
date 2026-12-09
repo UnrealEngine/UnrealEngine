@@ -3,14 +3,14 @@
 using UnrealBuildTool;
 
 [SupportedPlatforms(UnrealPlatformClass.Desktop)]
-public class WebTestsServerCppTarget : TargetRules
+public class WebTestsServerTarget : TargetRules
 {
-	public WebTestsServerCppTarget(TargetInfo Target) : base(Target)
+	public WebTestsServerTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Program;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
-		LaunchModuleName = "WebTestsServerCpp";
+		LaunchModuleName = "WebTestsServer";
 
 		bBuildDeveloperTools = false;
 		bCompileAgainstEngine = false;

@@ -1069,7 +1069,7 @@ bool StartTlsProxies(const FWebTestsTlsSettings& Settings, uint32 HttpBackendPor
 	}
 
 	const FString CaDirectory = Settings.CaDirectory.IsEmpty()
-		? FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("WebTestsServerCpp"), TEXT("Certs"))
+		? FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("WebTestsServer"), TEXT("Certs"))
 		: Settings.CaDirectory;
 
 	FWebTestsTlsPki Pki;

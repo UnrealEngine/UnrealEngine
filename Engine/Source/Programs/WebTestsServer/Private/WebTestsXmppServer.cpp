@@ -11,7 +11,7 @@
 #include "WebSocketServerModule.h"
 
 /**
- * Minimal XMPP over WebSocket (RFC 7395) server for the XMPP client tests, same behavior as WebTestsServerPy/xmpptests:
+ * Minimal XMPP over WebSocket (RFC 7395) server for the XMPP client tests:
  * SASL PLAIN, resource binding, empty results for any IQ get/set (which includes XMPP pings) and echoing messages back.
  *
  * Each websocket message holds a single element. Only stanzas written by the engine's XMPP client need to be understood,

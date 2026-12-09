@@ -4579,6 +4579,78 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http Methods over Unix Domain S
 	HttpRequest->ProcessRequest();
 }
 
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http methods with payloads over Unix Domain Socket", HTTP_TAG)
+{
+	if (WebServerUnixSocket.Len() == 0)
+	{
+		return;
+	}
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+
+	const int Number = FPlatformTime::Cycles();
+
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/{1}"), { *UrlUnixSocketHttpTests(), Number }));
+	HttpRequest->SetOption(HttpRequestOptions::UnixSocketPath, WebServerUnixSocket);
+
+	SECTION("POST")
+	{
+		HttpRequest->SetVerb(TEXT("POST"));
+	}
+	SECTION("PUT")
+	{
+		HttpRequest->SetVerb(TEXT("PUT"));
+	}
+
+	// Larger than one socket read, so the server has to keep reading the body before it answers.
+	const uint32 ContentSize = 64 * 1024;
+	TArray<uint8> Content;
+	Content.SetNum(ContentSize);
+	FMemory::Memset(Content.GetData(), 'd', ContentSize);
+	HttpRequest->SetContent(MoveTemp(Content));
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([Number, ContentSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+		CHECK(FCString::Atoi(*HttpResponse->GetContentAsString()) == Number);
+		CHECK(FCString::Atoi(*HttpResponse->GetHeader(TEXT("X-Request-Body-Length"))) == static_cast<int32>(ContentSize));
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http requests not matching a route over Unix Domain Socket get 404", HTTP_TAG)
+{
+	if (WebServerUnixSocket.Len() == 0)
+	{
+		return;
+	}
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetOption(HttpRequestOptions::UnixSocketPath, WebServerUnixSocket);
+
+	SECTION("Path with an extra segment")
+	{
+		HttpRequest->SetURL(FString::Format(TEXT("{0}/a/b"), { *UrlUnixSocketHttpTests() }));
+	}
+	SECTION("Unknown path")
+	{
+		HttpRequest->SetURL(TEXT("http://localhost/webtests/other"));
+	}
+	SECTION("Unsupported method")
+	{
+		HttpRequest->SetURL(FString::Format(TEXT("{0}/1"), { *UrlUnixSocketHttpTests() }));
+		HttpRequest->SetVerb(TEXT("PATCH"));
+	}
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 404);
+	});
+	HttpRequest->ProcessRequest();
+}
+
 #endif //UE_HTTP_SUPPORT_UNIX_SOCKET
 
 /**

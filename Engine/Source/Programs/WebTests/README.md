@@ -7,26 +7,14 @@ This is a collection of tests for web features like http, websocket, ssl etc.
 
 ## Start the test server (NOTE: for TEST PURPOSE ONLY, not production ready)
 
-Two server options are available. Both listen on HTTP port 8000 and WebSocket port 8001.
-
-### Option A: C++ server (recommended — no Python required)
+The server listens on HTTP port 8000 and WebSocket port 8001.
 
 Windows:
-	In ../WebTestsServerCpp folder:
+	In ../WebTestsServer folder:
 		> runserver.bat
 
 Mac/Linux:
-	In ../WebTestsServerCpp folder:
-		> sh runserver.sh
-
-### Option B: Python server (Django Channels / Daphne)
-
-Windows:
-	In ../WebTestsServerPy folder:
-		> runserver.bat
-
-Mac/Linux:
-	In ../WebTestsServerPy folder:
+	In ../WebTestsServer folder:
 		> sh runserver.sh
 
 ## Run the tests from VS:
@@ -47,10 +35,10 @@ It uses Catch2 test framework, so in order to run with specific case or tag, pas
 
 # SSL tests
 
-The `[SSL]` cases in Private/TestSsl.cpp check TLS certificate validation of the Http and WebSockets clients with peer verification on. They need the C++ server (Option A); against the Python server they skip.
+The `[SSL]` cases in Private/TestSsl.cpp check TLS certificate validation of the Http and WebSockets clients with peer verification on. They need the WebTestsServer TLS ports.
 
 ## Server side
-WebTestsServerCpp generates a test root CA on first start and keeps it under its Saved dir (Saved/WebTestsServerCpp/Certs/, or -ssl_ca_dir=<dir>); it is never checked in. Intermediate and leaf certificates are generated on every start, with IP and DNS subject alternative names for every local adapter address, 127.0.0.1, ::1 and localhost.
+WebTestsServer generates a test root CA on first start and keeps it under its Saved dir (Saved/WebTestsServer/Certs/, or -ssl_ca_dir=<dir>); it is never checked in. Intermediate and leaf certificates are generated on every start, with IP and DNS subject alternative names for every local adapter address, 127.0.0.1, ::1 and localhost.
 Each scenario has its own TLS port, starting at -ssl_base_port= (default 8443): valid, wrong_host, expired, not_yet_valid, self_signed, untrusted_ca, missing_intermediate, tls12_only, tls13_only, legacy_tls. Each port serves both https:// and wss://.
 	-ssl_san=<a,b,...>   Extra subject alternative names; pass the address the device uses, e.g. the --web_server_ip value, when it is not a local adapter address (NAT, VPN)
 	-ssl_disable         Do not start the TLS ports
@@ -70,8 +58,8 @@ These backends ignore the roots of the SSL module, so the https cases which need
 	Mac:            sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ca.pem
 	iOS simulator:  xcrun simctl keychain booted add-root-cert ca.pem
 	iOS device:     install ca.pem as a profile, then enable it in Settings > General > About > Certificate Trust Settings
-where ca.pem is downloaded from http://<ip>:8000/webtests/ssltests/ca.pem. The root persists across server restarts, so this is needed once per device.
-The root is a TEST ONLY CA that can sign any name, and its key (root.key under the server's Saved/WebTestsServerCpp/Certs) is readable by whoever can read that directory. Install it only on test devices, and remove it when done (Mac: sudo security delete-certificate -c "UE WebTests Root CA (TEST ONLY)" /Library/Keychains/System.keychain; iOS: delete the profile). Deleting the Certs directory makes the server generate a new root.
+where ca.pem is downloaded from http://<ip>:8000/webtests/ssltests/ca.pem. The root persists across server restarts, so this is needed once per device. Renaming the server from WebTestsServerCpp moved its Saved dir, so it generated a new root: a device that installed the old "UE WebTests Root CA (TEST ONLY)" has to remove it and install the new one.
+The root is a TEST ONLY CA that can sign any name, and its key (root.key under the server's Saved/WebTestsServer/Certs) is readable by whoever can read that directory. Install it only on test devices, and remove it when done (Mac: sudo security delete-certificate -c "UE WebTests Root CA (TEST ONLY)" /Library/Keychains/System.keychain; iOS: delete the profile). Deleting the Certs directory makes the server generate a new root.
 
 ## Platform capabilities
 TestSsl.cpp gates cases on WEBTESTS_SSL_* macros (HTTP_TRUSTS_TEST_ROOT, HTTP_SUPPORTS_PINNING, HTTP_SUPPORTS_TLS13, WSS_TRUSTS_TEST_ROOT, WSS_SUPPORTS_PINNING, WSS_DATE_CHECK_RELIABLE, WSS_REJECTS_LEGACY_TLS). Their defaults follow the backends the Http and WebSockets modules were built with:
@@ -83,15 +71,23 @@ A platform whose own TLS layer under libwebsockets logs more LogWebSockets warni
 WEBTESTS_SSL_TEST_ROOT_NEEDS_READABLE_BUNDLE=1 is for a platform whose certificate manager uses fallback roots only when the certificate files gave none: the test root is then installed only next to a readable bundle, and the cases which need it skip otherwise.
 Two hidden cases show how the libwebsockets backend handles a failed handshake (it can stall until the deadline instead of reporting an error): run them with "[SslDiagnostics]".
 
-# Adding new test cases in WebTestsServerPy (Python):
-	Add/change the code in ./WebTestsServerPy, most likely in httptests/urls.py and httptests/views.py, and save. Code will be reloaded if the web server is running.
-	For more info about how to code in Django, see https://docs.djangoproject.com/en/
+# Unix domain socket test
 
-# Adding new test cases in WebTestsServerCpp (C++):
+"Http Methods over Unix Domain Socket" sends Http requests through a Unix domain socket instead of a TCP port. It is only built where the Http module supports Unix sockets (UE_HTTP_SUPPORT_UNIX_SOCKET: Windows and Linux), only reaches a server on the same machine, and skips unless the socket path is passed in.
+WebTestsServer listens on <user temp dir>/WebTestsServer-<user name>.sock and logs the path on start. Socket paths are limited to about 100 bytes.
+	-unix_socket_path=<path>   Listen on another path
+	-unix_socket_disable       Do not listen on a Unix socket
 
-After editing either file below, rebuild WebTestsServerCpp and restart the server.
+Run the test with the path the server logged:
+	.\Engine\Binaries\Win64\WebTests\WebTests.exe "Http Methods over Unix Domain Socket" --extra-args -web_server_unix_socket="C:\Users\<user>\AppData\Local\Temp\WebTestsServer-<user>.sock"
 
-## New WebSocket route (WebTestsServerCpp/Private/WebTestsWebSocketServer.cpp)
+When run through Gauntlet on Win64 or Linux, the low level tests extension passes the same path to the server and the tests.
+
+# Adding new test cases in WebTestsServer:
+
+After editing either file below, rebuild WebTestsServer and restart the server.
+
+## New WebSocket route (WebTestsServer/Private/WebTestsWebSocketServer.cpp)
 
 Add a new `else if` branch in the `OnMessage` handler inside `StartWebSocketServer()`:
 
@@ -105,7 +101,7 @@ Add a new `else if` branch in the `OnMessage` handler inside `StartWebSocketServ
 
 The path matches the URL the client connects to, e.g. ws://localhost:8001/webtests/websocketstests/your_route/
 
-## New HTTP route (WebTestsServerCpp/Private/WebTestsHttpServer.cpp)
+## New HTTP route (WebTestsServer/Private/WebTestsHttpServer.cpp)
 
 1. Write a handler function above StartHttpServer():
 

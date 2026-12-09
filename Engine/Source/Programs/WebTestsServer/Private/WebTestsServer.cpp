@@ -2,6 +2,7 @@
 
 #include "WebTestsServer.h"
 #include "WebTestsTlsProxy.h"
+#include "WebTestsUnixSocketServer.h"
 #include "Containers/Ticker.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
@@ -10,6 +11,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "HttpServerModule.h"
@@ -18,7 +20,9 @@
 
 #include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
 
-IMPLEMENT_PROGRAM_MODULE(WebTestsServerCpp, "WebTestsServerCpp");
+IMPLEMENT_PROGRAM_MODULE(WebTestsServer, "WebTestsServer");
+
+DEFINE_LOG_CATEGORY_STATIC(LogWebTestsServer, Log, All);
 
 // ---------------------------------------------------------------------------
 // Deferred response queue implementation (shared with WebTestsHttpServer.cpp)
@@ -93,6 +97,22 @@ int32 RunWebTestsServer(int32 ArgC, TCHAR** ArgV)
 		StartTlsProxies(TlsSettings, HttpPort, WebSocketPort);
 	}
 
+	// Also before the plain ports, so it is ready by the time launchers start the tests. The default is a short path
+	// in the temp dir, as Unix socket paths are limited to about 100 bytes, named per user as the temp dir can be shared.
+	if (!FParse::Param(FCommandLine::Get(), TEXT("unix_socket_disable")))
+	{
+		FString UnixSocketPath = FPaths::Combine(FPlatformProcess::UserTempDir(), FString::Printf(TEXT("WebTestsServer-%s.sock"), FPlatformProcess::UserName()));
+		const bool bUnixSocketPathPassed = FParse::Value(FCommandLine::Get(), TEXT("unix_socket_path="), UnixSocketPath, /*bShouldStopOnSeparator=*/false);
+		if (!StartUnixSocketServer(UnixSocketPath) && bUnixSocketPathPassed)
+		{
+			// A launcher that passes the path also passes it to the tests, which would then fail with no hint of the
+			// cause. Exiting fails the launcher's startup wait instead, with the reason in this log.
+			UE_LOGF(LogWebTestsServer, Error, "Exiting: could not serve the Unix socket passed with -unix_socket_path=");
+			StopTlsProxies();
+			return 1;
+		}
+	}
+
 	StartHttpServer(HttpPort);
 	StartWebSocketServer(WebSocketPort);
 
@@ -110,6 +130,7 @@ int32 RunWebTestsServer(int32 ArgC, TCHAR** ArgV)
 
 	// Before the servers it forwards to, so no new connection reaches them while they shut down.
 	StopTlsProxies();
+	StopUnixSocketServer();
 	FHttpServerModule::Get().StopAllListeners();
 	FWebSocketServerModule::Get().StopAllServers();
 
