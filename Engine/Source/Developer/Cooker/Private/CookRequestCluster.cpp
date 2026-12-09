@@ -3016,7 +3016,14 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::DecideWhetherToSkip(in
 			// and will require care to avoid causing a softlock in the presence of a transitive build dependency
 			// cycle.
 		}
-		if (!QueryPlatformData.CookAttachments.Artifacts.HasSaveResults() && Cluster.TraversalMarkCookable())
+		const FPackageArtifacts& Artifacts = QueryPlatformData.CookAttachments.Artifacts;
+		// Some packages are successfully committed without save results: BuildDependencies, generator packages
+		// with bCookSaveGeneratorPackage=false. The BuildDependency packages are incomplete if we now want them as a
+		// staged package. Use HasUsedInGameReferences to distinguish between BuildDependency commits and other commits
+		// without save results.
+		const bool bCommittedOnlyAsBuildDependency =
+			!Artifacts.HasSaveResults() && !Artifacts.HasUsedInGameReferences();
+		if (bCommittedOnlyAsBuildDependency && Cluster.TraversalMarkCookable())
 		{
 			// The package was previously committed only as a build dependency, with no attempt made to save its data
 			// because it was not marked reachable in the previous cook. But during this cook, it is marked reachable

@@ -5135,7 +5135,17 @@ void FCookDirector::PumpRuntimeSaves(FTickStackData& StackData, uint32 DesiredQu
 			}
 		}
 
-		if (bAllowMultithreadedSave)
+		if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.GetGenerationHelper();
+			GenerationHelper && !GenerationHelper->IsSaveGenerator())
+		{
+			// The CookPackageSplitter requested that no package be saved for the generator. But we still need to
+			// commit it without a save to record its dependencies in the oplog.
+			FSaveCookedPackageContext Context(*this, PackageData, PlatformsForPackage, StackData, EReachability::TargetAll);
+			Context.LogRejectedSave(TEXTVIEW("!bCookSaveGeneratorPackage"));
+			CommitUncookedPackage(Context);
+			FinishPackage(Context);
+		}
+		else if (bAllowMultithreadedSave)
 		{
 			SaveTasks.Add(
 				SaveCookedPackageAsync(MakeShared<FSaveCookedPackageContext>(*this, PackageData, PlatformsForPackage, StackData, EReachability::TargetAll))

@@ -1263,6 +1263,7 @@ private:
 
 	/** Cook (save) a package and process the results */
 	void SaveCookedPackage(FSaveCookedPackageContext& Context);
+	/** Commit the data that the cook records about a package, without saving a cooked package for it. */
 	void CommitUncookedPackage(FSaveCookedPackageContext& Context);
 	/** Helper for package saves using ExternalActors: record ExternalActors for incremental builds. */
 	void RecordExternalActorDependencies(TConstArrayView<FName> ExternalActorDependencies);

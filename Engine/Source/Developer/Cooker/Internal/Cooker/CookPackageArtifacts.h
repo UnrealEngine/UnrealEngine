@@ -250,8 +250,9 @@ public:
 
 	bool HasSaveResults() const;
 	/**
-	 * Whether the save found nothing to cook, but the package has objects that declare their references as used in
-	 * game. The runtime dependencies then record those references.
+	 * Whether no cooked package was saved, but the package still has runtime dependencies to follow: the save found
+	 * nothing to cook but the package has objects that declare their references as used in game, or the package is a
+	 * generator that does not save a package. The runtime dependencies then record those references.
 	 */
 	bool HasUsedInGameReferences() const;
 	void SetHasUsedInGameReferences(bool bValue);

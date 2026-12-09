@@ -477,6 +477,7 @@ void FCookDirector::CommitUncookedPackage(FSaveCookedPackageContext& Context)
 		{
 			Package->SetPackageFlagsTo(OriginalPackageFlags);
 		});
+	Context.bSavesPackage = false;
 	Context.SetupPackage();
 
 	for (int32 PlatformIndex = 0; PlatformIndex < Context.PlatformsForPackage.Num(); ++PlatformIndex)
@@ -566,6 +567,7 @@ FSaveCookedPackageContext::FSaveCookedPackageContext(FCookDirector& InCooker, FP
 	, Filename(PackageData.GetFileName().ToString())
 	, CommitType(InCommitType)
 {
+	bSavesPackage = EnumHasAnyFlags(CommitType, EReachability::TargetAll);
 	PlatformDependencies.SetNum(InPlatformsForPackage.Num());
 	// CommitType is a discriminator for the cook phase, not a reachability set: it is TargetAll for
 	// ECookPhase::Cook and Build for ECookPhase::BuildDependencies.
@@ -620,8 +622,7 @@ void FSaveCookedPackageContext::ArtifactsEndPackageSave()
 void FSaveCookedPackageContext::ArtifactsValidatePackageSave()
 {
 	if (PlatformSetupResult != IPackageWriter::ECommitStatus::Success
-		|| !EnumHasAnyFlags(CommitType, EReachability::TargetAll)
-		|| !HasSavePackageResult() || !SavePackageResult.IsSuccessful())
+		|| !IsSavingPackage() || !SavePackageResult.IsSuccessful())
 	{
 		return;
 	}
@@ -669,76 +670,26 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 	if (Package->HasAnyPackageFlags(PKG_Cooked))
 	{
 		PlatformSetupResult = IPackageWriter::ECommitStatus::NothingToCook;
-		const TCHAR* RejectedReason = TEXT("LoadedFromCooked");
-		const bool bCommitTypeCook = EnumHasAnyFlags(CommitType, EReachability::TargetAll);
-		const TCHAR* CommitTypeVerb = bCommitTypeCook ? TEXT("Cooking") : TEXT("Committing BuildDependencies for");
-		if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
-		{
-			UE_LOGF(LogCook, Display, "%ls %ls, Instigator: { %ls } -> Rejected (%ls)", CommitTypeVerb, *PackageName,
-				*(PackageData.GetInstigatorAny(bCommitTypeCook ? EReachability::TargetAll : EReachability::Build).ToString()),
-				RejectedReason);
-		}
-		// Suppress for build-dependency saves unless per-package display was requested; this fires for many basegame
-		// build dependencies.
-		else if (bCommitTypeCook || (GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames))
-		{
-			UE_LOGF(LogCook, Display, "%ls %ls -> Rejected (%ls)", CommitTypeVerb, *PackageName, RejectedReason);
-		}
+		LogRejectedSave(TEXTVIEW("LoadedFromCooked"));
 		return;
 	}
 
-	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
+	if (IsSavingPackage())
 	{
-		// Skip saving the Package, and mark it as a benign savefail result, if it is a generator that the
-		// CookPackageSplitter requested not to save.
-		TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.GetGenerationHelper();
-		if (GenerationHelper && !GenerationHelper->IsSaveGenerator())
-		{
-			PlatformSetupResult = IPackageWriter::ECommitStatus::NothingToCook;
-			const TCHAR* RejectedReason = TEXT("!bCookSaveGeneratorPackage");
-			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
-			{
-				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected (%ls)", *PackageName,
-					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
-			}
-			else
-			{
-				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected (%ls)", *PackageName, RejectedReason);
-			}
-			return;
-		}
 		// Don't save Editor resources from the Engine if the target doesn't have editoronly data.
-		else if (Cooker.IsCookFlagSet(ECookInitializationFlags::SkipEditorContent) &&
+		if (Cooker.IsCookFlagSet(ECookInitializationFlags::SkipEditorContent) &&
 			(PackageName.StartsWith(TEXT("/Engine/Editor")) || PackageName.StartsWith(TEXT("/Engine/VREditor"))) &&
 			!TargetPlatform->HasEditorOnlyData())
 		{
 			PlatformSetupResult = IPackageWriter::ECommitStatus::NothingToCook;
-			const TCHAR* RejectedReason = TEXT("EngineEditorContent");
-			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
-			{
-				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected (%ls)", *PackageName,
-					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
-			}
-			else
-			{
-				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected (%ls)", *PackageName, RejectedReason);
-			}
+			LogRejectedSave(TEXTVIEW("EngineEditorContent"));
 			return;
 		}
 		// Check whether or not game-specific behaviour should prevent this package from being cooked for the target platform
 		else if (!Cooker.Host.ShouldCookForPlatform(Package, TargetPlatform))
 		{
 			PlatformSetupResult = IPackageWriter::ECommitStatus::NothingToCook;
-			const TCHAR* RejectedReason = TEXT("NotAssetManagerShouldCookForPlatform");
-			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
-			{
-				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected (%ls)", *PackageName,
-					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
-			}
-			else
-			{
-				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected (%ls)", *PackageName, RejectedReason);
-			}
+			LogRejectedSave(TEXTVIEW("NotAssetManagerShouldCookForPlatform"));
 			return;
 		}
 		// check if this package is unsupported for the target platform (typically plugin content)
@@ -753,16 +704,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 					(ParentGenerationHelper && NeverCookPackages->Find(ParentGenerationHelper->GetOwner().GetPackageName())))
 				{
 					PlatformSetupResult = IPackageWriter::ECommitStatus::NothingToCook;
-					const TCHAR* RejectedReason = TEXT("PlatformSpecificNeverCook");
-					if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
-					{
-						UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected (%ls)", *PackageName,
-							*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
-					}
-					else
-					{
-						UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected (%ls)", *PackageName, RejectedReason);
-					}
+					LogRejectedSave(TEXTVIEW("PlatformSpecificNeverCook"));
 					return;
 				}
 			}
@@ -782,15 +724,6 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 
 		bEndianSwap = (!TargetPlatform->IsLittleEndian()) ^ (!PLATFORM_LITTLE_ENDIAN);
 
-		if (!TargetPlatform->HasEditorOnlyData())
-		{
-			Package->SetPackageFlags(PKG_FilterEditorOnly);
-		}
-		else
-		{
-			Package->ClearPackageFlags(PKG_FilterEditorOnly);
-		}
-
 		// Set platform-specific save flags
 		FPackagePlatformData& PlatformData = PackageData.FindOrAddPlatformData(TargetPlatform);
 		uint32 PlatformSaveFlagsMask = SAVE_AllowTimeout;
@@ -799,6 +732,19 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 		{
 			// If we timedout before, do not allow another timeout, otherwise do allow it
 			SaveFlags |= SAVE_AllowTimeout;
+		}
+	}
+
+	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
+	{
+		// Read by SavePackage, and by the dependency harvest of a generator that does not save a package.
+		if (!TargetPlatform->HasEditorOnlyData())
+		{
+			Package->SetPackageFlags(PKG_FilterEditorOnly);
+		}
+		else
+		{
+			Package->ClearPackageFlags(PKG_FilterEditorOnly);
 		}
 	}
 
@@ -814,7 +760,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 		bHasDelayLoaded = true;
 	}
 
-	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
+	if (IsSavingPackage())
 	{
 		UE_CLOGF((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
 			LogCook, Display, "Cooking %ls, Instigator: { %ls }",
@@ -822,7 +768,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 		UE_CLOGF(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
 			"Cooking %ls", *PackageName);
 	}
-	else
+	else if (CommitType == EReachability::Build)
 	{
 		UE_CLOGF((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && PlatformIndex == 0,
 			LogCook, Display, "Committing BuildDependencies for %ls, Instigator: { %ls }",
@@ -830,6 +776,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 		UE_CLOGF(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
 			"Committing BuildDependencies for %ls", *PackageName);
 	}
+	// else the caller is responsible for calling LogRejectedSave
 
 	ICookedPackageWriter::FBeginPackageInfo Info;
 	Info.PackageName = Package->GetFName();
@@ -852,7 +799,7 @@ void FSaveCookedPackageContext::SetupWorldForPlatform()
 	// (-DiffOnly, -IncrementalValidate) would repeat that before each save; re-registration respawns child actors and
 	// re-runs registration-time fixups after PreSave has already run, so the later saves would serialize different
 	// objects than the first. Synthesizing the scene here, once per platform, lets every save find it already present.
-	if (!Map || !EnumHasAnyFlags(CommitType, EReachability::TargetAll) || Cooker.bSkipSave)
+	if (!Map || !IsSavingPackage() || Cooker.bSkipSave)
 	{
 		return;
 	}
@@ -894,14 +841,14 @@ void FSaveCookedPackageContext::FinishPlatform()
 	check(PlatformIndex >= 0 && PlatformDependencies.IsValidIndex(PlatformIndex));
 
 	ArtifactsValidatePackageSave();
-	bool bSuccessful = bSetupSuccessful && HasSavePackageResult() && SavePackageResult.IsSuccessful();
+	bool bSuccessful = bSetupSuccessful && IsSavingPackage() && SavePackageResult.IsSuccessful();
 	ECookResult CookResult;
 
 	// A save that finds nothing to save for the platform can still report packages that its objects declare as
 	// used in game. TargetPlatform reachability follows them; the other modes get them from the AssetRegistry
 	// dependencies instead, so keep only the result code from the save.
 	bool bReportEditorOnlySaveReferences = false;
-	if (bSetupSuccessful && HasSavePackageResult()
+	if (bSetupSuccessful && IsSavingPackage()
 		&& SavePackageResult.Result == ESavePackageResult::ContainsEditorOnlyDataButUsedInGameReferences)
 	{
 		if (Cooker.RequiredReachability == ERequiredReachability::TargetPlatform)
@@ -954,8 +901,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 		CookResult = ECookResult::NotAttempted;
 	}
 
-	// Calculate dependencies of the save if successful, or if we otherwise will need them.
-	if (bSetupSuccessful || (GenerationHelper && !GenerationHelper->IsSaveGenerator()))
+	if (bSetupSuccessful)
 	{
 		// ProcessUnsolicitedPackages so that we record discovereddependencies for any hidden dependency
 		// packages loaded during Save,BeginCacheForCookedPlatformData, or Generator functions. These dependencies
@@ -976,14 +922,12 @@ void FSaveCookedPackageContext::FinishPlatform()
 			ExtraPackageBuildResultDependencies.GetPtrOrNull() /** non-const, function sets it to empty */);
 		RecordPlatformBuildDependencies();
 		RecordCookImportsCheckerData();
-	}
-	// Commit the saved bytes and the incremental cook data to the PackageWriter.
-	if (bSetupSuccessful)
-	{
+
+		// Commit the saved bytes and the incremental cook data to the PackageWriter.
 		ArtifactsCommitPackageSave(bSuccessful);
 		ICookedPackageWriter::FCommitPackageInfo Info;
 		Info.Attachments = GetCommitAttachments();
-		Info.Status = HasSavePackageResult() ? PackageResultToCommitStatus(SavePackageResult.Result)
+		Info.Status = IsSavingPackage() ? PackageResultToCommitStatus(SavePackageResult.Result)
 			: IPackageWriter::ECommitStatus::NothingToCook;
 		Info.PackageName = Package->GetFName();
 		Info.PackageHash = AssetPackageData ? AssetPackageData->GetPackageSavedHash() : FIoHash();
@@ -992,9 +936,8 @@ void FSaveCookedPackageContext::FinishPlatform()
 		PackageWriter->CommitPackage(MoveTemp(Info));
 		// Report the runtime references this save produced for this platform, both to queue them for
 		// discovery/reachability and to store them in the RuntimeDependencyCache.
-		const bool bGenerationSkippedSave = GenerationHelper && !GenerationHelper->IsSaveGenerator();
 		const bool bHasRuntimeReferences = EnumHasAnyFlags(CommitType, EReachability::TargetAll)
-			&& (bSuccessful || bGenerationSkippedSave);
+			&& (bSuccessful || !IsSavingPackage());
 		if ((bHasRuntimeReferences || bReportEditorOnlySaveReferences)
 			&& !Cooker.CookByTheBookOptions->bSkipSoftReferences)
 		{
@@ -1078,9 +1021,9 @@ void FSaveCookedPackageContext::FinishPlatform()
 
 void FSaveCookedPackageContext::FinishPackage()
 {
-	// If any save succeeded, add all build dependencies from all platforms to the cook for the platform.
-	// Runtime references were reported in FinishPlatform.
-	bool bAddBuildReferences = CommitType == EReachability::Build || bAnySaveSucceeded;
+	// If any save succeeded, or the commit records the package without saving it, add all build dependencies from
+	// all platforms to the cook for the platform. Runtime references were reported in FinishPlatform.
+	bool bAddBuildReferences = bAnySaveSucceeded || !IsSavingPackage();
 	if (bAddBuildReferences)
 	{
 		FName PackageFName = Package->GetFName();
@@ -1123,7 +1066,7 @@ void FSaveCookedPackageContext::FinishPackage()
 
 void FSaveCookedPackageContext::CalculateImportsCheckerData()
 {
-	if (HasSavePackageResult())
+	if (IsSavingPackage())
 	{
 		ImportsCheckerData = FImportsCheckerData::FromObjectLists(SavePackageResult.Exports,
 			SavePackageResult.AllImports, Package->GetFName());
@@ -1190,7 +1133,7 @@ void FSaveCookedPackageContext::CalculatePlatformRuntimeDependencies()
 
 	// Add imports and softobjectpaths from the save to the SaveDependencies for the current Platform and for all Platforms
 	FName PackageFName = Package->GetFName();
-	if (HasSavePackageResult())
+	if (IsSavingPackage())
 	{
 		TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
 		for (const TArray<FName>* DependencyNames : { &SavePackageResult.ImportPackages, &SavePackageResult.SoftPackageReferences })
@@ -1256,7 +1199,8 @@ public:
 	// Archive.GetSavePackageData()->SavePackageContext.
 
 private:
-	FObjectSaveContextData ObjectSaveContextData;
+	/** The caller's data, which receives what the serialized objects report. */
+	FObjectSaveContextData& ObjectSaveContextData;
 	FObjectSavePackageSerializeContext ObjectSavePackageSerializeContext;
 	FArchiveSavePackageData ArchiveSavePackageData;
 };
@@ -1308,14 +1252,14 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 	{
 		BuildResultDependencies.Append(MoveTemp(*ExtraBuildResultDependencies));
 	}
-	bool bHasSavePackageResult = HasSavePackageResult();
-	FSavePackageResultStruct* LocalSavePackageResult = bHasSavePackageResult ? &SavePackageResult : nullptr;
+	bool bIsSavingPackage = IsSavingPackage();
+	FSavePackageResultStruct* LocalSavePackageResult = bIsSavingPackage ? &SavePackageResult : nullptr;
+	const bool bUnsavedGenerator = !bIsSavingPackage && EnumHasAnyFlags(CommitType, EReachability::TargetAll);
 
-	if (!bHasSavePackageResult)
+	if (!bIsSavingPackage)
 	{
 		// During cook saves of a Package, SavePackage is responsible for collecting BuildResultDependencies from
-		// objects, but if this SaveCookedPackage call is instead for the recording of a BuildDependency package,
-		// we need to collect them here.
+		// objects, but if this commit does not save the package, we need to collect them here.
 		// Call OnCookEvent(ECookEvent::LoadDependencies) on every UObject in the package, and to support UStructs,
 		// also serialize each object into an FArchive that identifies as a SavePackage archive and contains an
 		// FArchiveCookContext.
@@ -1341,18 +1285,23 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 			}
 		}
 
-		BuildResultDependencies = MoveTemp(ObjectSaveContextData.BuildResultDependencies);
-		for (FSoftObjectPath& RuntimeDependency : ObjectSaveContextData.CookRuntimeDependencies)
+		BuildResultDependencies.Append(MoveTemp(ObjectSaveContextData.BuildResultDependencies));
+		// The stored runtime dependencies of an unsaved generator are followed by later cooks, so they have to be the
+		// ones that this cook follows. The ones its objects declare are not among those: the objects are not saved.
+		if (!bUnsavedGenerator)
 		{
-			FName PackageDependency = RuntimeDependency.GetLongPackageFName();
-			if (!PackageDependency.IsNone())
+			for (FSoftObjectPath& RuntimeDependency : ObjectSaveContextData.CookRuntimeDependencies)
 			{
-				PlatformRuntimeDependencies.Add(PackageDependency);
+				FName PackageDependency = RuntimeDependency.GetLongPackageFName();
+				if (!PackageDependency.IsNone())
+				{
+					PlatformRuntimeDependencies.Add(PackageDependency);
+				}
 			}
 		}
 	}
 
-	if (bHasSavePackageResult)
+	if (bIsSavingPackage)
 	{
 		BuildResultDependencies.Append(MoveTemp(LocalSavePackageResult->BuildResultDependencies));
 		PlatformRuntimeDependencies.Append(MoveTemp(LocalSavePackageResult->SoftPackageReferences));
@@ -1392,11 +1341,13 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 
 	auto AdditionalAttachments = MoveTemp(PlatformCookAttachments.AdditionalAttachments);
 	PlatformCookAttachments = FIncrementalCookAttachments::Collect(Cooker.Host, Package, TargetPlatform,
-		MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
+		MoveTemp(BuildResultDependencies), bIsSavingPackage, UntrackedSoftPackageReferences, GenerationHelper,
 		bGenerated, MoveTemp(PlatformRuntimeDependencies), bOnlyReportedRuntimeDependencies, ImportsCheckerData,
 		PreloadDependencies, PackageData.GetLogMessages());
-	PlatformCookAttachments.Artifacts.SetHasUsedInGameReferences(bHasSavePackageResult
-		&& SavePackageResult.Result == ESavePackageResult::ContainsEditorOnlyDataButUsedInGameReferences);
+	// A generator that does not save a package still has runtime dependencies: the ones reported by its
+	// CookPackageSplitter and discovered while it generated.
+	PlatformCookAttachments.Artifacts.SetHasUsedInGameReferences(bUnsavedGenerator || (bIsSavingPackage
+		&& SavePackageResult.Result == ESavePackageResult::ContainsEditorOnlyDataButUsedInGameReferences));
 	PlatformCookAttachments.AdditionalAttachments = MoveTemp(AdditionalAttachments);
 }
 
@@ -1433,7 +1384,7 @@ void FSaveCookedPackageContext::RecordPlatformBuildDependencies()
 
 void FSaveCookedPackageContext::RecordCookImportsCheckerData()
 {
-	if (HasSavePackageResult())
+	if (IsSavingPackage())
 	{
 		// This is the last reader of ImportsCheckerData, so we can MoveTemp instead of copying it.
 		FCookImportsCheckerThreadState::Get().AddSavedPackage(TargetPlatform, Package->GetFName(),
@@ -1503,8 +1454,27 @@ void FSaveCookedPackageContext::AddDependency(TMap<FPackageData*, EInstigator>& 
 	}
 }
 
-bool FSaveCookedPackageContext::HasSavePackageResult() const
+bool FSaveCookedPackageContext::IsSavingPackage() const
 {
-	return EnumHasAnyFlags(CommitType, EReachability::TargetAll);
+	return bSavesPackage;
+}
+
+void FSaveCookedPackageContext::LogRejectedSave(FStringView RejectionReason) const
+{
+	const bool bCommitTypeCook = EnumHasAnyFlags(CommitType, EReachability::TargetAll);
+	const TCHAR* CommitTypeVerb = bCommitTypeCook ? TEXT("Cooking") : TEXT("Committing BuildDependencies for");
+	if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
+	{
+		UE_LOGF(LogCook, Display, "%ls %ls, Instigator: { %ls } -> Rejected (%.*ls)", CommitTypeVerb, *PackageName,
+			*(PackageData.GetInstigatorAny(bCommitTypeCook ? EReachability::TargetAll : EReachability::Build).ToString()),
+			RejectionReason.Len(), RejectionReason.GetData());
+	}
+	// Suppress for build-dependency commits unless per-package display was requested; this fires for many basegame
+	// build dependencies.
+	else if (bCommitTypeCook || (GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames))
+	{
+		UE_LOGF(LogCook, Display, "%ls %ls -> Rejected (%.*ls)", CommitTypeVerb, *PackageName,
+			RejectionReason.Len(), RejectionReason.GetData());
+	}
 }
 } // namespace UE::Cook

@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookPackageArtifacts.h"
@@ -70,7 +71,10 @@ private:
 		const TArray<FAssetDependency>* ExtraARDependencies, FBuildResultDependenciesMap* ExtraBuildResultDependencies);
 	void RecordPlatformBuildDependencies();
 	void RecordCookImportsCheckerData();
-	bool HasSavePackageResult() const;
+	/** Whether this commit saves a package. Still true if the save is then skipped or fails. */
+	bool IsSavingPackage() const;
+	/** Log that the package is not being saved, and why. */
+	void LogRejectedSave(FStringView RejectionReason) const;
 
 	TArray<IPackageWriter::FCommitAttachmentInfo> GetCommitAttachments();
 	IPackageWriter::EWriteOptions GetCommitWriteOptions() const;
@@ -108,6 +112,11 @@ private:
 	bool bHasRetryErrorCode = false;
 	bool bPlatformAgnosticDependenciesCalculated = false;
 	bool bAnySaveSucceeded = false;
+	/**
+	 * Whether SavePackage is called for the package and SavePackageResult holds what it returned. False for commits
+	 * that only record data about the package: build dependencies, and generators that do not save a package.
+	 */
+	bool bSavesPackage = false;
 
 	// Variable Section: General Package Data that is delay-loaded the first time we save a platform
 	UObject* Map = nullptr;
