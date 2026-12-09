@@ -3,9 +3,11 @@
 #include "PropertyInterfaceDetails.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "Editor.h"
 #include "PropertyInterfaceBlueprint.h"
 #include "PropertyInterfaceEditor.h"
 #include "PropertyInterfaceLayout.h"
+#include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "PropertyInterfaceDetails"
 
@@ -24,6 +26,10 @@ FPropertyInterfaceDetails::FPropertyInterfaceDetails(TWeakPtr<FPropertyInterface
 
 FPropertyInterfaceDetails::~FPropertyInterfaceDetails()
 {
+	if (UPropertyInterfaceBlueprint* PropertyInterfacePtr = PropertyInterface.Get())
+	{
+		PropertyInterfacePtr->OnChanged().Remove(BlueprintChangedHandle);
+	}
 }
 
 
@@ -43,7 +49,16 @@ void FPropertyInterfaceDetails::CustomizeDetails(class IDetailLayoutBuilder& Det
 
 	if (Objects.Num() == 1)
 	{
+		if (UPropertyInterfaceBlueprint* PreviousPropertyInterface = PropertyInterface.Get())
+		{
+			PreviousPropertyInterface->OnChanged().Remove(BlueprintChangedHandle);
+		}
+
 		PropertyInterface = CastChecked<UPropertyInterfaceBlueprint>(Objects[0].Get());
+
+		// Every variable add, remove, rename or retype marks the blueprint as structurally modified, which broadcasts OnChanged,
+		// whether the edit comes from this panel, the toolbar or a script.
+		BlueprintChangedHandle = PropertyInterface->OnChanged().AddSP(this, &FPropertyInterfaceDetails::OnBlueprintChanged);
 
 		//Hide all categories, but the one we want.
 		TArray<FName> CategoryNames;
@@ -75,21 +90,28 @@ void FPropertyInterfaceDetails::PostRedo(bool bSuccess)
 	}
 }
 
-/** FStructureEditorUtils::INotifyOnStructChanged */
-/* TODOYO
-void FPropertyInterfaceDetails::PostChange(const class UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info)
+void FPropertyInterfaceDetails::OnBlueprintChanged(UBlueprint* InBlueprint)
 {
-	if (Struct && (GetUserDefinedStruct() == Struct))
+	if (bRegenerateLayoutPending || !GEditor)
 	{
-		if (Layout.IsValid())
-		{
-			Layout->OnChanged();
-		}
+		return;
 	}
+
+	// Deferred: the broadcast fires before Add Variable has set the new variable's metadata,
+	// and from the Remove button of a row that the regeneration destroys.
+	// Rows also compile when they fix up pin flags, which must not nest inside the compile that broadcast this.
+	bRegenerateLayoutPending = true;
+	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &FPropertyInterfaceDetails::RegenerateLayout));
 }
 
-WidgetTemplatesView->SetItemExpansion(ViewModel, true);
-*/
+void FPropertyInterfaceDetails::RegenerateLayout()
+{
+	bRegenerateLayoutPending = false;
+	if (Layout.IsValid() && PropertyInterface.IsValid())
+	{
+		Layout->OnChanged();
+	}
+}
 
 }
 

@@ -13,7 +13,7 @@ class FPropertyInterfaceEditor;
 namespace UE::PropertyInterface::Private
 {
 
-class FPropertyInterfaceDetails : public IDetailCustomization, FSelfRegisteringEditorUndoClient//TODOYO, FStructureEditorUtils::INotifyOnStructChanged
+class FPropertyInterfaceDetails : public IDetailCustomization, FSelfRegisteringEditorUndoClient
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
@@ -42,14 +42,15 @@ public:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 
-	/** FStructureEditorUtils::INotifyOnStructChanged */
-//TODOYO	virtual void PreChange(const class UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override {}
-//TODOYO	virtual void PostChange(const class UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
-
 private:
+	void OnBlueprintChanged(UBlueprint* InBlueprint);
+	void RegenerateLayout();
+
 	TWeakObjectPtr<UPropertyInterfaceBlueprint> PropertyInterface;
 	TSharedPtr<class FPropertyInterfaceLayout> Layout;
 	TWeakPtr<FPropertyInterfaceEditor> Editor;
+	FDelegateHandle BlueprintChangedHandle;
+	bool bRegenerateLayoutPending = false;
 };
 
 }
