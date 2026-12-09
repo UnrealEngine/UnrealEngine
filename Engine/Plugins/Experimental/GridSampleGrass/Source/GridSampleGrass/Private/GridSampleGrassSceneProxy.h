@@ -323,6 +323,8 @@ namespace GridSampleGrassCVars
 {
 	bool IsEnabled();
 	int32 GetQualityAnyThread();
+	/** The console cap on a field's triangles per blade, already clamped to the valid range. The largest blade size when no cap is set. */
+	int32 GetMaxBladeTrianglesAnyThread();
 	float GetDensityScale();
 	bool IsDeformationEnabled();
 	float GetDeformationScale();

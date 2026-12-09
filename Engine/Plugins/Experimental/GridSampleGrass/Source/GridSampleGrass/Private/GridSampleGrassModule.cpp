@@ -24,6 +24,7 @@
 #include "GridSampleGrassPreset.h"
 #include "GridSampleGrassRenderer.h"
 #include "GridSampleGrassSceneProxy.h"
+#include "GridSampleGrassSettings.h"
 #include "ShaderCore.h"
 
 #if WITH_EDITOR
@@ -71,6 +72,12 @@ static TAutoConsoleVariable<int32> CVarGridSampleGrassQuality(
 	TEXT("r.GridSampleGrass.Quality"),
 	3,
 	TEXT("Quality level for grid sample grass (0=lowest .. 3=highest). Scales grid resolution, ring distances, bin capacities and impostor atlas resolution, and demotes every clump ring one blade-detail step on the lower tiers. Applied live: grass components re-register when it changes."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGridSampleGrassMaxTrianglesPerBlade(
+	TEXT("r.GridSampleGrass.MaxTrianglesPerBlade"),
+	0,
+	TEXT("Caps each field's Max Triangles Per Blade. The quality level then scales the capped value, so a cap of 8 gives 8 at full quality and 4 where the level halves triangles. 0 adds no cap. Clamped to 1 to 32. Applied live: grass components re-register when it changes."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarGridSampleGrassDensityScale(
@@ -201,6 +208,12 @@ namespace GridSampleGrassCVars
 	int32 GetQualityAnyThread()
 	{
 		return CVarGridSampleGrassQuality.GetValueOnAnyThread();
+	}
+
+	int32 GetMaxBladeTrianglesAnyThread()
+	{
+		const int32 Cap = CVarGridSampleGrassMaxTrianglesPerBlade.GetValueOnAnyThread();
+		return Cap > 0 ? FMath::Min(Cap, GridSampleGrassBladeTopology::MaxTrianglesPerBlade) : GridSampleGrassBladeTopology::MaxTrianglesPerBlade;
 	}
 
 	float GetDensityScale()
@@ -1042,6 +1055,8 @@ public:
 		}
 		AppliedQuality = CVarGridSampleGrassQuality.GetValueOnAnyThread();
 		CVarGridSampleGrassQuality.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FGridSampleGrassModule::OnQualityChanged));
+		AppliedMaxBladeTriangles = GridSampleGrassCVars::GetMaxBladeTrianglesAnyThread();
+		CVarGridSampleGrassMaxTrianglesPerBlade.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FGridSampleGrassModule::OnMaxBladeTrianglesChanged));
 #if !UE_BUILD_SHIPPING
 		AppliedForceRing = CVarGridSampleGrassForceRing.GetValueOnAnyThread();
 		CVarGridSampleGrassForceRing.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FGridSampleGrassModule::OnForceRingChanged));
@@ -1143,6 +1158,23 @@ private:
 			return;
 		}
 		AppliedQuality = NewQuality;
+		ReregisterGrassComponents();
+	}
+
+	/** The triangle cap is baked into each proxy too, so it rebuilds them the same way. */
+	void OnMaxBladeTrianglesChanged(IConsoleVariable* Variable)
+	{
+		const int32 NewCap = GridSampleGrassCVars::GetMaxBladeTrianglesAnyThread();
+		if (NewCap == AppliedMaxBladeTriangles)
+		{
+			return;
+		}
+		AppliedMaxBladeTriangles = NewCap;
+		ReregisterGrassComponents();
+	}
+
+	void ReregisterGrassComponents()
+	{
 		for (UGridSampleGrassComponent* Component : TObjectRange<UGridSampleGrassComponent>())
 		{
 			if (Component->IsRegistered())
@@ -1153,6 +1185,7 @@ private:
 	}
 
 	int32 AppliedQuality = 3;
+	int32 AppliedMaxBladeTriangles = GridSampleGrassBladeTopology::MaxTrianglesPerBlade;
 
 #if !UE_BUILD_SHIPPING
 	/** A forced ring funnels the whole field into one ring's bins, so capacities must be re-derived. */

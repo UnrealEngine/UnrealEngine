@@ -422,7 +422,8 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 			ForcedRingReachCm = FMath::Max(ForcedRingReachCm, Config.RingEndsCm[RingIndex] + Config.RingBoundaryJitterCm[RingIndex]);
 		}
 		const bool bDemoteRings = QualityLevel.bDemoteRings;
-		const int32 AuthoredMaxTris = GridSampleGrassBladeTopology::SnapToPowerOfTwo(Tuning.Lod.MaxBladeTriangles);
+		// The console cap stands in for the field's own limit, so the quality level scales the capped value.
+		const int32 AuthoredMaxTris = FMath::Min(GridSampleGrassBladeTopology::SnapToPowerOfTwo(Tuning.Lod.MaxBladeTriangles), GridSampleGrassCVars::GetMaxBladeTrianglesAnyThread());
 		const int32 EffectiveMaxTris = FMath::Max(1, FMath::FloorToInt32((float)AuthoredMaxTris * QualityLevel.BladeTriangleScale));
 		const int32 SimplifyRate = (AuthoredMaxTris > 1) ? FMath::Min(GridSampleGrassBladeTopology::SnapToPowerOfTwo(FMath::Clamp(Tuning.Lod.LodSimplifyRate, 2, GridSampleGrassBladeTopology::MaxTrianglesPerBlade)), AuthoredMaxTris) : 2;
 		// Full-detail capture can keep curved blades when the quality tier simplifies them.
