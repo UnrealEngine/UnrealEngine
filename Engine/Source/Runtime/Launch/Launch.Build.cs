@@ -22,6 +22,9 @@ public class Launch : ModuleRules
 	
 	protected virtual bool bAllowSwiftMain => Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) && Target.Type != TargetType.Editor;
 	
+	// Whether the platform's RHI modules build without Engine
+	protected virtual bool bAllowRenderStepsWithoutEngine => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Linux);
+
 	public Launch(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bRequiresPlatformSDK = true;
@@ -79,9 +82,9 @@ public class Launch : ModuleRules
 		}
 
 		// A game without Engine gets its window, RHI and shaders from MainLoopRenderSteps.inl and
-		// MainLoopShaderSteps.inl. Windows and Linux only until the other platforms' RHI drivers build without Engine.
+		// MainLoopShaderSteps.inl.
 		bool bWithRenderSteps = !bWithEngine && Target.Type != TargetType.Program && Target.Type != TargetType.Server
-			&& (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Linux));
+			&& bAllowRenderStepsWithoutEngine;
 		if (bWithRenderSteps)
 		{
 			PrivateDefinitions.Add("UE_LAUNCH_RENDER_STEPS=1");
