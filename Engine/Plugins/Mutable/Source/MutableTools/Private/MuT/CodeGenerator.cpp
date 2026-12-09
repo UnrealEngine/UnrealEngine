@@ -13,6 +13,7 @@
 #include "Logging/LogMacros.h"
 #include "Math/IntPoint.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/Timespan.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/Layout.h"
 #include "MuR/MutableTrace.h"
@@ -103,16 +104,25 @@ namespace UE::Mutable::Private
 	
 	CodeGenerator::~CodeGenerator()
 	{
-		if (LocalPipe.HasWork())
+		// FTaskBase::Close releases a piped task's waiters before removing it from its pipe; drain before destroying the pipes.
+		WaitUntilPipeIsEmpty(LocalPipe);
+		WaitUntilPipeIsEmpty(GenerateMeshConstantPipe);
+	}
+
+
+	void CodeGenerator::WaitUntilPipeIsEmpty(UE::Tasks::FPipe& Pipe)
+	{
+		if (IsInGameThread())
 		{
-			const FString LocalPipeWithWorkLog = FString::Printf(TEXT("The '%s' pipe still has work to do on CodeGenerator destruction."), LocalPipe.GetDebugName());
-			ErrorLog->Add(LocalPipeWithWorkLog, ELMT_ERROR, nullptr);
+			const FTimespan NoWait = FTimespan::Zero();
+			while (!Pipe.WaitUntilEmpty(NoWait))
+			{
+				WaitCallback();
+			}
 		}
-		
-		if (GenerateMeshConstantPipe.HasWork())
+		else
 		{
-			const FString MeshConstantGenerationPipeWithWorkLog = FString::Printf(TEXT("The '%s' pipe still has work to do on CodeGenerator destruction."), GenerateMeshConstantPipe.GetDebugName());
-			ErrorLog->Add(MeshConstantGenerationPipeWithWorkLog, ELMT_ERROR, nullptr);
+			Pipe.WaitUntilEmpty();
 		}
 	}
 

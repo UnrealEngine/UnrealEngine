@@ -459,6 +459,11 @@ namespace UE::Mutable::Private
 
     private:
 
+		/** Blocks until Pipe holds no task, including a completed task that has not yet left it.
+		 * Pumps WaitCallback while waiting on the game thread, like WaitTask.
+		 */
+		void WaitUntilPipeIsEmpty(UE::Tasks::FPipe& Pipe);
+
 		/** Any task accessing generic CodeGenerator members or "serial" data should run in this pipe. */
 		UE::Tasks::FPipe LocalPipe;
 
