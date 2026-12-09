@@ -192,15 +192,6 @@ struct FBuiltPayload
 static FBuiltPayload SaveValuePayload(const FRuntimeType& Type, const void* Data, const FVerseValueWrapperIds& WrapperIds, const FSaveContext& Ctx);
 static void LoadValuePayload(FRuntimeType& Type, void* Data, FStructLoadView Src);
 
-// Fetches the declaration a wrapper struct saves with from the custom bindings registry, where
-// FVerseRuntimeTypeBindingScope registered it.
-static const FStructDeclaration& GetWrapperDeclaration(FBindId Id)
-{
-	const FStructDeclaration* Declaration = GUE.Customs.FindDeclaration(Id);
-	check(Declaration);
-	return *Declaration;
-}
-
 static FScriptMapLayout MakeMapLayout(const FRuntimeTypeMap& Type)
 {
 	return FScriptMap::GetScriptLayout(
@@ -244,7 +235,7 @@ static FTypedRange SaveMapPairs(const FRuntimeTypeMap& Type, const void* Data, c
 	FTypedRange Out{ RangeMember, nullptr };
 	if (const int32 Num = Map->Num())
 	{
-		const FStructDeclaration& PairDeclaration = GetWrapperDeclaration(WrapperIds.MapPair);
+		const FStructDeclaration& PairDeclaration = Ctx.GetDeclaration(WrapperIds.MapPair);
 		FStructRangeSaver Saver(Ctx.Scratch, static_cast<uint64>(Num));
 		FMemberBuilder Pair;
 		for (int32 Idx = 0, MaxIdx = Map->GetMaxIndex(); Idx != MaxIdx; ++Idx)
@@ -276,13 +267,13 @@ static FBuiltPayload SaveValuePayload(const FRuntimeType& Type, const void* Data
 	{
 		FMemberBuilder Elements;
 		Elements.AddRange(GIds.Members.Items, SaveArrayElements(static_cast<const FRuntimeTypeArray&>(Type), Data, WrapperIds, Ctx));
-		return { Id, Elements.BuildAndReset(Ctx.Scratch, GetWrapperDeclaration(Id), GIds.Debug) };
+		return { Id, Elements.BuildAndReset(Ctx.Scratch, Ctx.GetDeclaration(Id), GIds.Debug) };
 	}
 	case EKind::Map:
 	{
 		FMemberBuilder Pairs;
 		Pairs.AddRange(GIds.Members.Items, SaveMapPairs(static_cast<const FRuntimeTypeMap&>(Type), Data, WrapperIds, Ctx));
-		return { Id, Pairs.BuildAndReset(Ctx.Scratch, GetWrapperDeclaration(Id), GIds.Debug) };
+		return { Id, Pairs.BuildAndReset(Ctx.Scratch, Ctx.GetDeclaration(Id), GIds.Debug) };
 	}
 	default:
 		// Irreducible kinds and script structs save through their bound struct schema.
@@ -458,26 +449,28 @@ FVerseRuntimeTypeBindingScope::FVerseRuntimeTypeBindingScope(const FVerseRuntime
 : TypeIds(InTypeIds)
 , WrapperIds(InWrapperIds)
 {
+	FCustomBindings& Customs = FDefaultRuntime::GetCustoms();
+
 	for (FRuntimeTypeKindBinding& KindBinding : KindBindings)
 	{
 		const FDualStructId Id = TypeIds.DescriptorId(KindBinding.Kind);
-		GUE.Customs.BindStruct(Id, KindBinding, DeclareDescriptorStruct(KindBinding.Kind, Id), {});
+		Customs.BindStruct(Id, KindBinding, DeclareDescriptorStruct(KindBinding.Kind, Id), {});
 	}
 
 	// Array and map payloads share one item range wrapper, declared type-erased; each saved
 	// instance's range schema carries the actual item id - the element payload id for arrays and
 	// MapPair for maps. Loading never dispatches on the wrapper id, only on the descriptor's kind.
-	GUE.Customs.BindStruct(WrapperIds.Items, WrapperBinding,
+	Customs.BindStruct(WrapperIds.Items, WrapperBinding,
 		Declare(FSoleMemberSpec(WrapperIds.Items, GIds.Members.Items, DefaultRangeOf(FMemberSpec(SpecDynamicStruct)))), {});
 
-	GUE.Customs.BindStruct(WrapperIds.MapPair, WrapperBinding,
+	Customs.BindStruct(WrapperIds.MapPair, WrapperBinding,
 		Declare({ WrapperIds.MapPair, NoId, 0, EMemberPresence::RequireAll,
 				  { GIds.Members.Key, GIds.Members.Value },
 				  { FMemberSpec(SpecDynamicStruct), FMemberSpec(SpecDynamicStruct) } }), {});
 
 	// Finally bind FDynamicallyTypedValue itself.
 	const FDualStructId DynamicId = GIds.VersePrimitiveIds.Dynamic;
-	GUE.Customs.BindStruct(DynamicId, DynamicallyTypedValueBinding,
+	Customs.BindStruct(DynamicId, DynamicallyTypedValueBinding,
 		Declare({ DynamicId, NoId, 0, EMemberPresence::AllowSparse,
 				  { GIds.Members.Type, GIds.Members.Value },
 				  { FMemberSpec(SpecDynamicStruct),				// Runtime type descriptor.
@@ -486,12 +479,14 @@ FVerseRuntimeTypeBindingScope::FVerseRuntimeTypeBindingScope(const FVerseRuntime
 
 FVerseRuntimeTypeBindingScope::~FVerseRuntimeTypeBindingScope()
 {
-	GUE.Customs.DropStruct(GIds.VersePrimitiveIds.Dynamic);
-	GUE.Customs.DropStruct(WrapperIds.MapPair);
-	GUE.Customs.DropStruct(WrapperIds.Items);
+	FCustomBindings& Customs = FDefaultRuntime::GetCustoms();
+
+	Customs.DropStruct(GIds.VersePrimitiveIds.Dynamic);
+	Customs.DropStruct(WrapperIds.MapPair);
+	Customs.DropStruct(WrapperIds.Items);
 	for (const FRuntimeTypeKindBinding& KindBinding : KindBindings)
 	{
-		GUE.Customs.DropStruct(TypeIds.DescriptorId(KindBinding.Kind));
+		Customs.DropStruct(TypeIds.DescriptorId(KindBinding.Kind));
 	}
 }
 

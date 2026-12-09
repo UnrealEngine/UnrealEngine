@@ -153,15 +153,15 @@ static void RehashMap(FDynamicallyTypedValue& V)
 // Performs a full Save -> WriteSchemas/Members -> ValidateSchemas -> CreateLoadPlans -> LoadStruct
 static bool RoundtripDynValue(const FDynamicallyTypedValue& Src)
 {
-	FObjectPtrBindings PtrBindings(GUE.Customs);
+	FObjectPtrBindings PtrBindings(FDefaultRuntime::GetCustoms());
 
 	FDualStructId Id = GIds.VersePrimitiveIds.Dynamic;
 	FScratchAllocator Scratch;
-	FBindings Bindings{GUE.Schemas, PtrBindings.Overlay};
+	FBindings Bindings{FDefaultRuntime::GetSchemas(), PtrBindings.Overlay};
 	FSaveContext SaveCtx{{Bindings, GNoDynamicIds}, Scratch};
 	FBuiltStruct* Built = SaveStruct(&Src, Id, SaveCtx);
 
-	FBindDeclarations Decls(GUE.Enums, Bindings);
+	FBindDeclarations Decls(FDefaultRuntime::GetEnums(), Bindings);
 	FSchemasBuilder SchemaBuilders(GIds.Indexer, Decls, Scratch, ESchemaFormat::InMemoryNames);
 	SchemaBuilders.NoteStructAndMembers(Id, *Built);
 	FBuiltSchemas BuiltSchemas = SchemaBuilders.Build();
@@ -174,7 +174,7 @@ static bool RoundtripDynValue(const FDynamicallyTypedValue& Src)
 	TArray64<uint8> MemberBytes;
 	FStructSchemaId WriteId = Writer.WriteMembers(MemberBytes, Id, *Built);
 
-	// Mount the saved schemas and build load plans that map to runtime GUE IDs.
+	// Mount the saved schemas and build load plans that map to runtime IDs.
 	const FSchemaBatch* SavedSchemas = ValidateSchemas(FMemoryView(SchemaBytes.GetData(), (uint64)SchemaBytes.Num()));
 	check(SavedSchemas);
 
@@ -192,7 +192,7 @@ static bool RoundtripDynValue(const FDynamicallyTypedValue& Src)
 
 static FBindContext MakeTestDiffContext()
 {
-	return {{GUE.Schemas, GUE.Customs}, GNoDynamicIds};
+	return {{FDefaultRuntime::GetSchemas(), FDefaultRuntime::GetCustoms()}, GNoDynamicIds};
 }
 
 TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
