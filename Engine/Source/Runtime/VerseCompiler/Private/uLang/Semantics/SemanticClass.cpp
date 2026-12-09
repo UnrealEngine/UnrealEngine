@@ -740,6 +740,13 @@ bool CClass::CanBePredictsVarDataType(const CDataDefinition& DataDefinition) con
         return true;
     }
 
+    // A struct that contains itself is rejected with ErrSemantic_StructContainsItself. Stop here, rather than recursing forever.
+    if (_bPredictsVarDataTypeInProgress)
+    {
+        return true;
+    }
+    TGuardValue<bool> InProgressGuard(_bPredictsVarDataTypeInProgress, true);
+
     // Only the <predicts> members of a struct are replicated, so only their types matter.
     for (const CDataDefinition* DataMember : GetDefinitionsOfKind<CDataDefinition>())
     {
@@ -785,6 +792,13 @@ EComparability CClass::GetComparability(CVisitSet& VisitSet) const
         case EImportAsMode::NA:
             break;
         }
+
+        // A struct that contains itself is rejected with ErrSemantic_StructContainsItself. Stop here, rather than recursing forever.
+        if (_bComparabilityInProgress)
+        {
+            return EComparability::ComparableAndHashable;
+        }
+        TGuardValue<bool> InProgressGuard(_bComparabilityInProgress, true);
 
         // Otherwise, if a struct has only comparable fields, it is considered to be comparable.
         bool bAllDataMembersAreHashable = true;

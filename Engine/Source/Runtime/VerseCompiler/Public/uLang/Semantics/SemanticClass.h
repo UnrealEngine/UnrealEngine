@@ -409,6 +409,12 @@ private:
 
     mutable bool _bPersistenceCompatConstraint{false};
     mutable bool _bEntitlementCompatConstraint{false};
+
+    // Set while GetComparability or CanBePredictsVarDataType visits the data members of this struct, so that a
+    // struct that contains itself, such as `s := struct{ A:[]s }`, is visited once. Such a struct is rejected, but these
+    // can be called before the error is reported.
+    mutable bool _bComparabilityInProgress{false};
+    mutable bool _bPredictsVarDataTypeInProgress{false};
 };
 
 class CInstantiatedClass : public CInstantiatedType
