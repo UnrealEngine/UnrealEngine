@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -18,6 +19,9 @@ class FUserAnnotationsTimingViewExtender;
 class STimingView;
 struct FUserAnnotation;
 
+/** Returns the timing view that the window hosting the panel has at this time; null if the window has none. */
+DECLARE_DELEGATE_RetVal(TSharedPtr<STimingView>, FOnGetHostTimingView);
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
  * SUserAnnotationsPanel
@@ -29,9 +33,11 @@ class SUserAnnotationsPanel : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SUserAnnotationsPanel) {}
-		/** The hosting window's STimingView — navigate() drives this one, not the first
-		 *  STimingView found globally. Leave unset to fall back to Timing Insights. */
-		SLATE_ARGUMENT(TWeakPtr<STimingView>, HostTimingView)
+		/** Returns the hosting window's STimingView — navigate() drives this one, not the first
+		 *  STimingView found globally. The panel calls it every tick, because the window destroys
+		 *  its timing view when the tab is closed and creates a new one when the tab is re-opened.
+		 *  Leave unset to fall back to Timing Insights. */
+		SLATE_EVENT(FOnGetHostTimingView, OnGetHostTimingView)
 	SLATE_END_ARGS()
 
 	/** Constructs this widget. */
@@ -58,6 +64,9 @@ private:
 
 	/** Applies the current search filter to the annotation list. */
 	void ApplyFilter();
+
+	/** Follows the hosting window's timing view: updates WeakHostTimingView and the track visibility subscription when the window has another one. */
+	void UpdateHostTimingView();
 
 	/** Navigates the timing view to the given annotation. */
 	void NavigateToAnnotation(const FUserAnnotation& Annotation);
@@ -109,7 +118,10 @@ private:
 	/** Cached aggregation mode to detect changes and refresh frame display. */
 	ETimerAggregationMode CachedAggregationMode = ETimerAggregationMode::Instance;
 
-	/** Timing view in the same window as this panel. NavigateToAnnotation targets this. */
+	/** Returns the timing view that the hosting window has at this time. */
+	FOnGetHostTimingView OnGetHostTimingView;
+
+	/** Timing view in the same window as this panel. NavigateToAnnotation targets this. Kept up to date by UpdateHostTimingView. */
 	TWeakPtr<STimingView> WeakHostTimingView;
 
 	/** Subscription to host timing view's track visibility change; rebuilds rows so the

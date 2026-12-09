@@ -452,24 +452,8 @@ private:
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SUserAnnotationsPanel::Construct(const FArguments& InArgs)
 {
-	WeakHostTimingView = InArgs._HostTimingView;
-
-	// STextBlock.Text_Lambda on a listview row does not re-evaluate when a track is toggled
-	// elsewhere — the row's invalidation chain is independent of the timing view. Rebuild rows
-	// on visibility change so the "(hidden) TrackName" indicator flips immediately.
-	if (TSharedPtr<STimingView> Host = WeakHostTimingView.Pin())
-	{
-		TrackVisibilityChangedHandle = Host->OnTrackVisibilityChanged().AddLambda([WeakThis = TWeakPtr<SUserAnnotationsPanel>(SharedThis(this))]()
-		{
-			if (TSharedPtr<SUserAnnotationsPanel> Pinned = WeakThis.Pin())
-			{
-				if (Pinned->ListView.IsValid())
-				{
-					Pinned->ListView->RebuildList();
-				}
-			}
-		});
-	}
+	OnGetHostTimingView = InArgs._OnGetHostTimingView;
+	UpdateHostTimingView();
 
 	ChildSlot
 	[
@@ -686,9 +670,56 @@ SUserAnnotationsPanel::~SUserAnnotationsPanel()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SUserAnnotationsPanel::UpdateHostTimingView()
+{
+	// The hosting window destroys its timing view when the Timing View tab is closed and creates a new one
+	// when the tab is re-opened. So the timing view is asked for again, instead of being kept from Construct.
+	TSharedPtr<STimingView> NewHost = OnGetHostTimingView.IsBound() ? OnGetHostTimingView.Execute() : nullptr;
+	TSharedPtr<STimingView> OldHost = WeakHostTimingView.Pin();
+	if (NewHost == OldHost)
+	{
+		return;
+	}
+
+	if (OldHost.IsValid() && TrackVisibilityChangedHandle.IsValid())
+	{
+		OldHost->OnTrackVisibilityChanged().Remove(TrackVisibilityChangedHandle);
+	}
+	TrackVisibilityChangedHandle.Reset();
+
+	WeakHostTimingView = NewHost;
+
+	// STextBlock.Text_Lambda on a listview row does not re-evaluate when a track is toggled
+	// elsewhere — the row's invalidation chain is independent of the timing view. Rebuild rows
+	// on visibility change so the "(hidden) TrackName" indicator flips immediately.
+	if (NewHost.IsValid())
+	{
+		TrackVisibilityChangedHandle = NewHost->OnTrackVisibilityChanged().AddLambda([WeakThis = TWeakPtr<SUserAnnotationsPanel>(SharedThis(this))]()
+		{
+			if (TSharedPtr<SUserAnnotationsPanel> Pinned = WeakThis.Pin())
+			{
+				if (Pinned->ListView.IsValid())
+				{
+					Pinned->ListView->RebuildList();
+				}
+			}
+		});
+	}
+
+	// The rows keep the timing view they were made with, so make them again.
+	if (ListView.IsValid())
+	{
+		ListView->RebuildList();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SUserAnnotationsPanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	UpdateHostTimingView();
 
 	// Cache the extender once — module is process-lifetime and the extender lives as a member of it.
 	if (!CachedExtender)
@@ -916,8 +947,9 @@ EColumnSortMode::Type SUserAnnotationsPanel::GetSortModeForColumn(FName ColumnId
 
 void SUserAnnotationsPanel::NavigateToAnnotation(const FUserAnnotation& Annotation)
 {
-	// Prefer the hosting window's timing view (passed via HostTimingView at construction).
-	// Fall back to the Timing Insights window for legacy call sites that don't pass one.
+	// Prefer the hosting window's timing view (see UpdateHostTimingView).
+	// Fall back to the Timing Insights window when the hosting window has no timing view at this time,
+	// and for legacy call sites that don't pass the OnGetHostTimingView delegate.
 	TSharedPtr<STimingView> TimingView = WeakHostTimingView.Pin();
 	if (!TimingView.IsValid())
 	{

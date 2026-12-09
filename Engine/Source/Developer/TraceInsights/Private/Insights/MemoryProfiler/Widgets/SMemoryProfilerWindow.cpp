@@ -428,7 +428,7 @@ TSharedRef<SDockTab> SMemoryProfilerWindow::SpawnTab_UserAnnotations(const FSpaw
 		.TabRole(ETabRole::PanelTab)
 		[
 			SAssignNew(UserAnnotationsPanel, TimingProfiler::SUserAnnotationsPanel)
-			.HostTimingView(TimingView)
+			.OnGetHostTimingView(this, &SMemoryProfilerWindow::GetTimingView)
 		];
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &SMemoryProfilerWindow::OnUserAnnotationsTabClosed));
