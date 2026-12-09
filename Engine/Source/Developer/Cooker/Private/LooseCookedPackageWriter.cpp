@@ -473,6 +473,18 @@ TFuture<FCbObject> FLooseCookedPackageWriter::WriteMPCookMessageForPackage(FName
 	}
 }
 
+void FLooseCookedPackageWriter::DiscardMPCookMessageForPackage(FName PackageName)
+{
+	{
+		FScopeLock Lock(&OplogLock);
+		Oplog.Remove(PackageName);
+	}
+	{
+		FScopeLock PackageHashesScopeLock(&PackageHashesLock);
+		AllPackageHashes.Remove(PackageName);
+	}
+}
+
 bool FLooseCookedPackageWriter::TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message)
 {
 	FOplogPackageInfo PackageInfo;

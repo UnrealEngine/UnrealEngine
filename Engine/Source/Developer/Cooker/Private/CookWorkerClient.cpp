@@ -193,9 +193,14 @@ void FCookWorkerClient::ReportDemotion(const FPackageData& PackageData, ESuppres
 	PackageRuntimeDependencies.Remove(PackageData.GetPackageName());
 	if (Reason == ESuppressCookReason::RetractedByCoordinator)
 	{
-		// No package message is sent for a retraction, so the collector does not get to remove the record that a
-		// timed-out save left behind.
+		// No package message is sent for a retraction, so the collectors do not get to remove the data that a
+		// timed-out or partially committed save left behind.
 		FCookImportsChecker::DiscardPackageRecord(PackageData.GetPackageName());
+		for (const ITargetPlatform* TargetPlatform : OrderedSessionPlatforms)
+		{
+			Cooker.FindOrCreatePackageWriter(TargetPlatform).DiscardMPCookMessageForPackage(
+				PackageData.GetPackageName());
+		}
 		return;
 	}
 	TUniquePtr<FPackageRemoteResult> ResultOwner(new FPackageRemoteResult());

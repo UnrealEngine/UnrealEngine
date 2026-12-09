@@ -175,6 +175,10 @@ public:
 	{
 		return Inner->WriteMPCookMessageForPackage(PackageName);
 	}
+	virtual void DiscardMPCookMessageForPackage(FName PackageName) override
+	{
+		Inner->DiscardMPCookMessageForPackage(PackageName);
+	}
 	virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) override
 	{
 		return Inner->TryReadMPCookMessageForPackage(PackageName, Message);

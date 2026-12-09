@@ -624,6 +624,14 @@ public:
 	 */
 	virtual TFuture<FCbObject> WriteMPCookMessageForPackage(FName PackageName) = 0;
 
+	/**
+	 * Release the data held for WriteMPCookMessageForPackage(PackageName) without sending it. Called only on
+	 * CookWorkers, when no message will be sent for the package's commits.
+	 */
+	virtual void DiscardMPCookMessageForPackage(FName PackageName)
+	{
+	}
+
 	/** Read PackageData written by WriteMPCookMessageForPackage on a CookWorker. Called only on CookCoordinator. */
 	virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) = 0;
 

@@ -2136,6 +2136,11 @@ TFuture<FCbObject> FZenStoreWriter::WriteMPCookMessageForPackage(FName PackageNa
 		});
 }
 
+void FZenStoreWriter::DiscardMPCookMessageForPackage(FName PackageName)
+{
+	PackageCommitResults.Remove(PackageName);
+}
+
 bool FZenStoreWriter::TryParseMPCookMessage(FCbObjectView Message, FCommitResult& OutCommitResult)
 {
 	OutCommitResult = FCommitResult();

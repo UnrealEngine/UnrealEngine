@@ -79,6 +79,7 @@ public:
 	UE_API virtual void RemoveCookedPackages(TArrayView<const FName> PackageNamesToRemove) override;
 	UE_API virtual void RemoveCookedPackages() override;
 	UE_API virtual TFuture<FCbObject> WriteMPCookMessageForPackage(FName PackageName) override;
+	UE_API virtual void DiscardMPCookMessageForPackage(FName PackageName) override;
 	UE_API virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) override;
 	UE_API virtual bool GetPreviousCookedBytes(const FPackageInfo& Info, FPreviousCookedBytesData& OutData) override;
 	UE_API virtual void CompleteExportsArchiveForDiff(FPackageInfo& Info, FLargeMemoryWriter& ExportsArchive) override;

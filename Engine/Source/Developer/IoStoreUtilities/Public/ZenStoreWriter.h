@@ -190,6 +190,7 @@ public:
 	IOSTOREUTILITIES_API void CompleteExportsArchiveForDiff(FPackageInfo& Info, FLargeMemoryWriter& ExportsArchive) override;
 	IOSTOREUTILITIES_API virtual EPackageWriterResult BeginCacheForCookedPlatformData(FBeginCacheForCookedPlatformDataInfo& Info) override;
 	IOSTOREUTILITIES_API virtual TFuture<FCbObject> WriteMPCookMessageForPackage(FName PackageName) override;
+	IOSTOREUTILITIES_API virtual void DiscardMPCookMessageForPackage(FName PackageName) override;
 	IOSTOREUTILITIES_API virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) override;
 	IOSTOREUTILITIES_API virtual void AppendOp(FName KeyName, FCbObject Payload) override;
 	IOSTOREUTILITIES_API virtual EIoErrorCode TryGetOplogEntry(FUtf8StringView KeyName, FCbObject& OutEntry) override;
@@ -334,9 +335,9 @@ private:
 	FString								MetadataDirectoryPath;
 	TMap<FName, TRefCountPtr<FPackageHashes>> AllPackageHashes;
 	/**
-	 * Result of each package's most recent commit, held until WriteMPCookMessageForPackage collects it. Only populated
-	 * when bProvidePerPackageResults. Not locked; CommitPackage and WriteMPCookMessageForPackage must be called from
-	 * the same thread.
+	 * Result of each package's most recent commit, held until WriteMPCookMessageForPackage collects it or
+	 * DiscardMPCookMessageForPackage releases it. Only populated when bProvidePerPackageResults. Not locked;
+	 * CommitPackage and those two functions must be called from the same thread.
 	 */
 	TMap<FName, TFuture<FCommitResult>> PackageCommitResults;
 
