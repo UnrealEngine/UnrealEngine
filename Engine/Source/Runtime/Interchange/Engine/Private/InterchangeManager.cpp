@@ -1161,8 +1161,11 @@ UInterchangeManager& UInterchangeManager::GetInterchangeManager()
 
 		FDelegateHandle OnTaskSystemTickDelegateHandle = UE::Interchange::FInterchangeTaskSystem::Get().OnTaskSystemTickDelegate().AddLambda([]()
 			{
-				//Tick task graph game thread tasks
-				FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+				FTaskGraphInterface& TaskGraph = FTaskGraphInterface::Get();
+				if (!TaskGraph.IsThreadProcessingTasks(ENamedThreads::GameThread))
+				{
+					TaskGraph.ProcessThreadUntilIdle(ENamedThreads::GameThread);
+				}
 				//Tick the all compiling manager
 				FAssetCompilingManager::Get().ProcessAsyncTasks(true);
 			});
