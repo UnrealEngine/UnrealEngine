@@ -4,6 +4,7 @@
 
 #include "PCGEntityManagedResource.h"
 #include "Helpers/PCGEntityChangeOrigin.h"
+#include "Helpers/PCGEntityHelpers.h"
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
@@ -101,6 +102,8 @@ bool FPCGCreateVerseEntityElement::ExecuteInternal(FPCGContext* Context) const
 		// @todo_pcg: log error
 		return true;
 	}
+
+	PCGEntityHelpers::ApplyReplicationSetting(Context->ExecutionSource.Get(), *World, *Entity);
 
 	// Assign transform component
 	{

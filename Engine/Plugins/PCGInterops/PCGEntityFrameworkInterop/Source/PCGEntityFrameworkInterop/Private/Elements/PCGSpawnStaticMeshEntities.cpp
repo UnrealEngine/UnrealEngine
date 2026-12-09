@@ -450,7 +450,7 @@ bool FPCGSpawnStaticMeshEntitiesElement::ExecuteInternal(FPCGContext* InContext)
 						}
 					}
 
-					AddedEntities = PCGEntityHelpers::AddConstructedEntitiesForWorld(*World, TargetEntity, ConstructedEntities);
+					AddedEntities = PCGEntityHelpers::AddConstructedEntitiesForWorld(Context->ExecutionSource.Get(), *World, TargetEntity, ConstructedEntities);
 					ensure(AddedEntities.Num() == ConstructedEntities.Num());
 				}
 

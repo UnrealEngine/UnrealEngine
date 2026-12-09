@@ -250,10 +250,10 @@ namespace PCGAddVersePackedMesh
 	 * Adds the packed mesh entity to its parent. The entity is complete by then, so this one add puts it in the scene
 	 * with its packed mesh and is the only change its parent sees. Returns false when the parent refuses the entity.
 	 */
-	static bool AttachPackedMeshEntity(const UWorld& World, TNotNull<verse::entity*> ParentEntity, TNotNull<verse::entity*> PackedMeshEntity)
+	static bool AttachPackedMeshEntity(const FPCGContext& Context, const UWorld& World, TNotNull<verse::entity*> ParentEntity, TNotNull<verse::entity*> PackedMeshEntity)
 	{
 		const TArray<TNonNullPtr<verse::entity>> ConstructedEntities = { PackedMeshEntity };
-		return !PCGEntityHelpers::AddConstructedEntitiesForWorld(World, ParentEntity, ConstructedEntities).IsEmpty();
+		return !PCGEntityHelpers::AddConstructedEntitiesForWorld(Context.ExecutionSource.Get(), World, ParentEntity, ConstructedEntities).IsEmpty();
 	}
 }
 
@@ -405,7 +405,7 @@ bool FPCGAddVersePackedMeshElement::ExecuteInternal(FPCGContext* InContext) cons
 		return true;
 	}
 
-	const bool bAttached = AttachPackedMeshEntity(*Site->World, ParentEntity, PackedMeshEntity);
+	const bool bAttached = AttachPackedMeshEntity(*Context, *Site->World, ParentEntity, PackedMeshEntity);
 	if (!ensure(bAttached))
 	{
 		return true;

@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Entity.h"
+#include "ReplicationEntityComponent.h"
 #include "MeshEntityComponent.h"
 #include "SimulationEntity.h"
 #include "EntityTagFunctions.h"
@@ -131,8 +132,13 @@ namespace PCGEntityHelpers
 		return nullptr;
 	}
 
-	TArray<TNonNullPtr<verse::entity>> AddConstructedEntitiesForWorld(const UWorld& World, TNotNull<verse::entity*> ParentEntity, TConstArrayView<TNonNullPtr<verse::entity>> Entities)
+	TArray<TNonNullPtr<verse::entity>> AddConstructedEntitiesForWorld(const IPCGGraphExecutionSource* InExecutionSource, const UWorld& World, TNotNull<verse::entity*> ParentEntity, TConstArrayView<TNonNullPtr<verse::entity>> Entities)
 	{
+		for (const TNonNullPtr<verse::entity>& Entity : Entities)
+		{
+			ApplyReplicationSetting(InExecutionSource, World, *Entity);
+		}
+
 #if WITH_EDITOR
 		if (!World.IsGameWorld())
 		{
@@ -150,5 +156,24 @@ namespace PCGEntityHelpers
 			}
 		}
 		return AddedEntities;
+	}
+
+	void ApplyReplicationSetting(const IPCGGraphExecutionSource* InExecutionSource, const UWorld& World, verse::entity& InEntity)
+	{
+		if (!World.IsGameWorld())
+		{
+			return;
+		}
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const bool bShouldReplicate = !World.IsNetMode(NM_Client) && (!InExecutionSource || InExecutionSource->GetExecutionState().ShouldGeneratedOutputBeReplicated());
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		if (!bShouldReplicate)
+		{
+			if (verse::replication_component* ReplicationComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(&InEntity))
+			{
+				ReplicationComponent->SetReplicationEnabled(false);
+			}
+		}
 	}
 }

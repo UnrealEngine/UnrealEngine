@@ -145,6 +145,8 @@ bool FPCGAddVerseStaticMeshComponentElement::ExecuteInternal(FPCGContext* Contex
 				// Create an empty verse entity
 				if (verse::entity* Entity = UE::SceneGraphAPI::ConstructEntity(TargetEntity, verse::entity::StaticClass()))
 				{
+					PCGEntityHelpers::ApplyReplicationSetting(Context->ExecutionSource.Get(), *World, *Entity);
+
 					if (ManagedEntities)
 					{
 						ManagedEntities->GeneratedEntities.Emplace(Entity);

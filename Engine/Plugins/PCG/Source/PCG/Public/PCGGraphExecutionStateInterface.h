@@ -128,6 +128,10 @@ public:
 	/** Notify ExecutionState that its execution is being aborted. */
 	virtual void OnGraphExecutionAborted(bool bQuiet = false, bool bCleanupUnusedResources = true) = 0;
 
+	/** Returns false when the output this source generates in a game world must not replicate, for example because every machine generates it itself. */
+	UE_EXPERIMENTAL(6.0, "Whether generated output replicates is a placeholder until its design is settled.")
+	virtual bool ShouldGeneratedOutputBeReplicated() const { return true; }
+
 	/** Indicates if the current source is generating. */
 	virtual bool IsGenerating() const = 0;
 
