@@ -34,9 +34,10 @@ namespace LowLevelTests
 		private static readonly string UnixSocketPath = Path.Combine(Path.GetTempPath(), $"WebTestsServer-{Environment.UserName}.sock");
 		private const int MaxUnixSocketPathBytes = 107;
 
-		// Decided with the test command line, which is built before the server starts. The server is only given the path
-		// when the tests are, since it exits when it cannot serve a path it was given.
-		private bool bUseUnixSocket = false;
+		// Decided from this host alone, as PreRunTests, which starts the server, is not given the test platform. The server
+		// exits when it cannot serve a path it was given, so this also gates runs whose tests never use the socket. The
+		// tests are only given the path when the server was.
+		private static readonly Lazy<bool> ShouldServeUnixSocket = new Lazy<bool>(CanServeUnixSocket);
 
 		// Set once the test command line points an Android device at its own loopback, so the forwards it relies on are
 		// set up again for every later pass: the command line is built once, but the forwards are removed after each pass.
@@ -62,21 +63,20 @@ namespace LowLevelTests
 
 			// Also disable LogInit which is spamming for each test case, we are only interested in LogHttp channel
 			string CommandLine = string.Format("--web_server_ip={0} -LogCmds=\"LogInit off\"", HostIp);
-			bUseUnixSocket = CanUseUnixSocket(InPlatform);
-			if (bUseUnixSocket)
+			// A Unix socket is only reachable from the machine that created it.
+			bool bTestsRunOnThisHost = (InPlatform == UnrealTargetPlatform.Win64 && OperatingSystem.IsWindows())
+				|| (InPlatform == UnrealTargetPlatform.Linux && OperatingSystem.IsLinux());
+			if (bTestsRunOnThisHost && ShouldServeUnixSocket.Value)
 			{
 				CommandLine += $" --web_server_unix_socket=\"{UnixSocketPath}\"";
 			}
 			return CommandLine;
 		}
 
-		// A Unix socket is only reachable from the machine that created it, and the Http module only supports them on
-		// Windows and Linux.
-		private static bool CanUseUnixSocket(UnrealTargetPlatform InPlatform)
+		// The Http module only supports Unix sockets on Windows and Linux, so only tests run on those hosts can use one.
+		private static bool CanServeUnixSocket()
 		{
-			bool bTestsRunOnThisHost = (InPlatform == UnrealTargetPlatform.Win64 && OperatingSystem.IsWindows())
-				|| (InPlatform == UnrealTargetPlatform.Linux && OperatingSystem.IsLinux());
-			if (!bTestsRunOnThisHost)
+			if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
 			{
 				return false;
 			}
@@ -259,7 +259,7 @@ namespace LowLevelTests
 
 			ProcessStartInfo StartInfo = new ProcessStartInfo();
 			StartInfo.FileName = Binary;
-			string UnixSocketArg = bUseUnixSocket ? $"-unix_socket_path=\"{UnixSocketPath}\"" : "-unix_socket_disable";
+			string UnixSocketArg = ShouldServeUnixSocket.Value ? $"-unix_socket_path=\"{UnixSocketPath}\"" : "-unix_socket_disable";
 			StartInfo.Arguments = $"-abslog=\"{ServerLogFile}\" {UnixSocketArg} -unattended";
 			StartInfo.UseShellExecute = false;
 			StartInfo.CreateNoWindow = true;
