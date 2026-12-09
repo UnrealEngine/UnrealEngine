@@ -25,9 +25,8 @@ namespace rl5 {
 
 namespace impl {
 
-// The flags the units a rig of the active features `features` dumps need: HalfFloats where its active storage type is
-// HalfFloat.
-format::CompiledMetadataFlags compiledBuildNeeds(const ActiveFeatures& features);
+// The flags the units a rig dumps in the storage type `floatingPointType` need: HalfFloats where it is HalfFloat.
+format::CompiledMetadataFlags compiledBuildNeeds(FloatingPointType floatingPointType);
 
 // Whether the writers below may write `image`: a Mutable backing alone. A null `image` may not. A compiled unit the
 // image held before the writers' first call is trusted only as far as its manifest entry: one a Mutable load brought
@@ -98,7 +97,7 @@ inline bool writeCompiledMetadata(n2io::ResidentImage* image,
     if (unit == nullptr) {
         return false;
     }
-    unit->flags = compiledBuildNeeds(getActiveFeatures(config.cpu));
+    unit->flags = compiledBuildNeeds(getActiveFeatures(config.cpu).floatingPointType);
     unit->translationPruningThreshold = config.translationPruningThreshold;
     unit->rotationPruningThreshold = config.rotationPruningThreshold;
     unit->scalePruningThreshold = config.scalePruningThreshold;

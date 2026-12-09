@@ -342,9 +342,9 @@ format::CompiledMetadataFlags compiledMetadataFlags() {
 #endif
 }
 
-format::CompiledMetadataFlags compiledBuildNeeds(const ActiveFeatures& features) {
-    return (features.floatingPointType == FloatingPointType::HalfFloat) ? format::CompiledMetadataFlags::HalfFloats
-                                                                        : format::CompiledMetadataFlags::None;
+format::CompiledMetadataFlags compiledBuildNeeds(FloatingPointType floatingPointType) {
+    return (floatingPointType == FloatingPointType::HalfFloat) ? format::CompiledMetadataFlags::HalfFloats
+                                                               : format::CompiledMetadataFlags::None;
 }
 
 CompiledUnitResidence compiledMetadataOf(const Fragment& fragment, ConstArrayView<char>* bytes) {
@@ -386,7 +386,9 @@ CheckedCompiledMetadata checkCompiledMetadata(const Fragment& fragment,
                                               ConstArrayView<ModuleInstance> modules,
                                               const CompiledSources& sources,
                                               const Configuration& config) {
-    CheckedCompiledMetadata checked{Result{}, CompiledMetadataView{}, compiledBuildNeeds(getActiveFeatures(config.cpu))};
+    CheckedCompiledMetadata checked{Result{},
+                                    CompiledMetadataView{},
+                                    compiledBuildNeeds(getActiveFeatures(config.cpu).floatingPointType)};
     const CompiledMetadataView& view = checked.view;
     if (!readCompiledMetadata(bytes, &checked.view)) {
         checked.result = compiledUnitRefused(CompilationStatus::Damaged);

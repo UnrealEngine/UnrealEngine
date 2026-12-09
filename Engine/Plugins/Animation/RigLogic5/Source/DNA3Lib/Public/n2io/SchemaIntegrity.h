@@ -76,8 +76,8 @@ template<class... TUnits>
 struct HasBidirectionalConverters<TypeList<TUnits...>>
     : impl::ChainStepsConvertBothWays<TypeList<TUnits...>, typename impl::MakeIndexSequence<sizeof...(TUnits)>::type> {};
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasBidirectionalConverters<ImageSchema<Sig, Ver, TUnits...>> : HasBidirectionalConverters<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasBidirectionalConverters : HasBidirectionalConverters<typename TSchemaOrList::Units> {};
 
 // `TypeList<ConverterPair<TSrc, TDst>, ...>` of ONLY the (TSrc, TDst) pairs
 // from the pack whose `UnitConverter::exists()` holds - usually zero or a
@@ -164,25 +164,18 @@ public:
 
 }  // namespace impl
 
-template<class TSchema>
-struct ConverterPairs;
+// A schema's own `Units`: a `DeltaSchema`'s are its delta units alone, so the
+// convert dispatcher called through an extension's wrapper fires on no
+// base-unit pair. Delta x delta only: a step against a base version is
+// converted by neither layer.
+template<class TSchemaOrList>
+struct ConverterPairs : ConverterPairs<typename TSchemaOrList::Units> {};
 
 template<class... TUnits>
 struct ConverterPairs<TypeList<TUnits...>> {
     using type =
         typename impl::Selected<TypeList<TUnits...>, impl::ConverterVerdictsOf<TypeList<TUnits...>>, impl::ConverterPairAt>::type;
 };
-
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct ConverterPairs<ImageSchema<Sig, Ver, TUnits...>> : ConverterPairs<TypeList<TUnits...>> {};
-
-// Delta units only: without this specialization the convert dispatcher
-// would fire on base-unit pairs when called through an extension's wrapper.
-// Delta x delta only: a step against a base version is converted by neither
-// layer.
-template<class TFullSchema, class TBaseSchema>
-struct ConverterPairs<DeltaSchema<TFullSchema, TBaseSchema>>
-    : ConverterPairs<typename DeltaSchema<TFullSchema, TBaseSchema>::Units> {};
 
 // No two UnitDefs share a (UnitType, UnitVersion) coordinate: linear
 // `forUnit` would silently fire only the first match. Distinct C++ types
@@ -211,8 +204,8 @@ struct HasUniqueUnits<TypeList<TUnits...>> {
                                                                            sizeof...(TUnits));
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasUniqueUnits<ImageSchema<Sig, Ver, TUnits...>> : HasUniqueUnits<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasUniqueUnits : HasUniqueUnits<typename TSchemaOrList::Units> {};
 
 // No extra UnitDef shares a UnitType with any base UnitDef - on UnitType
 // ALONE, so same type at a different version counts as a collision here
@@ -234,7 +227,7 @@ struct SharedType {
 }  // namespace impl
 
 template<class TBaseSchemaOrList, class... TExtraUnits>
-struct HasNoSharedUnitTypes;
+struct HasNoSharedUnitTypes : HasNoSharedUnitTypes<typename TBaseSchemaOrList::Units, TExtraUnits...> {};
 
 template<class... TBaseUnits, class... TExtraUnits>
 struct HasNoSharedUnitTypes<TypeList<TBaseUnits...>, TExtraUnits...> {
@@ -249,10 +242,6 @@ struct HasNoSharedUnitTypes<TypeList<TBaseUnits...>, TExtraUnits...> {
 // The extras as a list: a `DeltaSchema`'s `Units`.
 template<class... TBaseUnits, class... TExtraUnits>
 struct HasNoSharedUnitTypes<TypeList<TBaseUnits...>, TypeList<TExtraUnits...>>
-    : HasNoSharedUnitTypes<TypeList<TBaseUnits...>, TExtraUnits...> {};
-
-template<SignatureType Sig, VersionType Ver, class... TBaseUnits, class... TExtraUnits>
-struct HasNoSharedUnitTypes<ImageSchema<Sig, Ver, TBaseUnits...>, TExtraUnits...>
     : HasNoSharedUnitTypes<TypeList<TBaseUnits...>, TExtraUnits...> {};
 
 // The unit pack is strictly ascending lex on (UnitType, VersionType).
@@ -277,8 +266,8 @@ struct HasSortedUnits<TypeList<TUnits...>> {
                                                                           impl::unitCoordsOf<TUnits...>());
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasSortedUnits<ImageSchema<Sig, Ver, TUnits...>> : HasSortedUnits<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasSortedUnits : HasSortedUnits<typename TSchemaOrList::Units> {};
 
 // Every Required UnitDef's UnitType lies below every UnitDef's not
 // Required: unit bytes lie in UnitType order, so an image's Required units
@@ -309,8 +298,8 @@ struct HasRequiredUnitsFirst<TypeList<TUnits...>> {
                                                      sizeof...(TUnits));
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasRequiredUnitsFirst<ImageSchema<Sig, Ver, TUnits...>> : HasRequiredUnitsFirst<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasRequiredUnitsFirst : HasRequiredUnitsFirst<typename TSchemaOrList::Units> {};
 
 // Along a type's version chain the file versions ascend strictly with the
 // unit versions: no declaration enters the file format at or below the
@@ -339,8 +328,8 @@ struct HasSortedFileVersions<TypeList<TUnits...>> {
                                                       sizeof...(TUnits));
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasSortedFileVersions<ImageSchema<Sig, Ver, TUnits...>> : HasSortedFileVersions<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasSortedFileVersions : HasSortedFileVersions<typename TSchemaOrList::Units> {};
 
 // Every kept declaration states its Reading. Every same-type pair is
 // judged, whatever the pack order.
@@ -366,8 +355,8 @@ struct HasStatedKeptUnits<TypeList<TUnits...>> {
                                                    sizeof...(TUnits));
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasStatedKeptUnits<ImageSchema<Sig, Ver, TUnits...>> : HasStatedKeptUnits<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasStatedKeptUnits : HasStatedKeptUnits<typename TSchemaOrList::Units> {};
 
 // Whether the versions of each unit type share TTrait's verdict. Every
 // same-type pair is judged, whatever the pack order.
@@ -400,15 +389,15 @@ template<class... TUnits>
 struct HasOneDistributionPerUnitType<TypeList<TUnits...>>
     : impl::OneVerdictPerUnitType<impl::HasSingletonUnit, TypeList<TUnits...>> {};
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasOneDistributionPerUnitType<ImageSchema<Sig, Ver, TUnits...>> : HasOneDistributionPerUnitType<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasOneDistributionPerUnitType : HasOneDistributionPerUnitType<typename TSchemaOrList::Units> {};
 
 template<class... TUnits>
 struct HasOneRequiredPerUnitType<TypeList<TUnits...>> : impl::OneVerdictPerUnitType<impl::HasRequiredUnit, TypeList<TUnits...>> {
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasOneRequiredPerUnitType<ImageSchema<Sig, Ver, TUnits...>> : HasOneRequiredPerUnitType<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasOneRequiredPerUnitType : HasOneRequiredPerUnitType<typename TSchemaOrList::Units> {};
 
 // The DependsOn graph has no cycle through distinct UnitDef types.
 // Self-edges are excluded: the walk holds the ids it has visited, so a self
@@ -488,8 +477,8 @@ struct HasAcyclicDependencies<TypeList<TUnits...>> {
     static constexpr bool value = impl::AllOf<!impl::HasCycleStartingAt<TUnits>::value...>::value;
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasAcyclicDependencies<ImageSchema<Sig, Ver, TUnits...>> : HasAcyclicDependencies<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasAcyclicDependencies : HasAcyclicDependencies<typename TSchemaOrList::Units> {};
 
 // Every SlotMap is a DIRECT unit member. Ordinal-directory maintenance,
 // copy identity and paired comparison serve only that shape; a SlotMap
@@ -641,8 +630,8 @@ struct HasNoNestedSlotMaps<TypeList<TUnits...>> {
     static constexpr bool value = impl::AllOf<impl::UnitSlotMapsDirect<TUnits>::value...>::value;
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasNoNestedSlotMaps<ImageSchema<Sig, Ver, TUnits...>> : HasNoNestedSlotMaps<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasNoNestedSlotMaps : HasNoNestedSlotMaps<typename TSchemaOrList::Units> {};
 
 template<class TSchemaOrList>
 struct HasNoNestedUnits;
@@ -652,8 +641,8 @@ struct HasNoNestedUnits<TypeList<TUnits...>> {
     static constexpr bool value = impl::AllOf<impl::UnitHoldsNoUnit<TUnits>::value...>::value;
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasNoNestedUnits<ImageSchema<Sig, Ver, TUnits...>> : HasNoNestedUnits<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasNoNestedUnits : HasNoNestedUnits<typename TSchemaOrList::Units> {};
 
 namespace impl {
 
@@ -719,15 +708,15 @@ struct HasNoKeyedDerivedUnits<TypeList<TUnits...>> {
     static constexpr bool value = impl::AllOf<impl::UnitAssignsNoIdIfDerived<TUnits>::value...>::value;
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasNoKeyedDerivedUnits<ImageSchema<Sig, Ver, TUnits...>> : HasNoKeyedDerivedUnits<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasNoKeyedDerivedUnits : HasNoKeyedDerivedUnits<typename TSchemaOrList::Units> {};
 
 template<class... TUnits>
 struct HasNoDependenciesOnDerived<TypeList<TUnits...>>
     : impl::NoDependenciesOnDerived<TypeList<TUnits...>, impl::AnyOf<TUnits::kDerived...>::value> {};
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasNoDependenciesOnDerived<ImageSchema<Sig, Ver, TUnits...>> : HasNoDependenciesOnDerived<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasNoDependenciesOnDerived : HasNoDependenciesOnDerived<typename TSchemaOrList::Units> {};
 
 // A declared shape the edit engine cannot lay out fails here, at the
 // declaration, never at its first resize. Two native-array shapes are
@@ -868,7 +857,7 @@ struct HasServableNativeArrays<TypeList<TUnits...>> {
     static constexpr bool value = impl::AllOf<impl::UnitServesNativeArrays<TUnits>::value...>::value;
 };
 
-template<SignatureType Sig, VersionType Ver, class... TUnits>
-struct HasServableNativeArrays<ImageSchema<Sig, Ver, TUnits...>> : HasServableNativeArrays<TypeList<TUnits...>> {};
+template<class TSchemaOrList>
+struct HasServableNativeArrays : HasServableNativeArrays<typename TSchemaOrList::Units> {};
 
 }  // namespace n2io

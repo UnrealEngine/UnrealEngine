@@ -985,8 +985,18 @@ struct ExtendedSchemaImpl<ImageSchema<Sig, Ver, TBaseUnits...>, TExtraUnits...> 
     using type = ImageSchema<Sig, Ver, TBaseUnits..., TExtraUnits...>;
 };
 
+namespace impl {
+
+// The ImageSchema a schema type is or derives from, by derived-to-base
+// deduction: declared only, read under decltype.
+template<SignatureType Sig, VersionType Ver, class... TUnits>
+ImageSchema<Sig, Ver, TUnits...> schemaOf(const ImageSchema<Sig, Ver, TUnits...>*);
+
+}  // namespace impl
+
 template<class TBaseSchema, class... TExtraUnits>
-using ExtendedSchema = typename ExtendedSchemaImpl<TBaseSchema, TExtraUnits...>::type;
+using ExtendedSchema =
+    typename ExtendedSchemaImpl<decltype(impl::schemaOf(static_cast<const TBaseSchema*>(nullptr))), TExtraUnits...>::type;
 
 // No-op callback for `TSchema::forUnit(type, version, detector)` used purely
 // for its bool return: would the schema dispatch this pair?

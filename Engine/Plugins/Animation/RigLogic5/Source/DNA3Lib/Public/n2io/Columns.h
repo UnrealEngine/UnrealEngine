@@ -1119,49 +1119,110 @@ struct IsNestedArrayBare<Array<Array<U>>> : std::true_type {};
 template<class T>
 struct IsNestedArray : IsNestedArrayBare<typename std::remove_cv<T>::type> {};
 
-// The structural rules over one owner's whole pack.
-template<class TOwner, bool HasKey, class TAll, class... TColumns>
-struct DispositionConformance;
-
-template<class TOwner, bool HasKey, class TAll>
-struct DispositionConformance<TOwner, HasKey, TAll> {
-    static const bool kKeyedDispositionsNested = true;
-    static const bool kKeylessArraysDisposed = true;
-    static const bool kAnchorsLocal = true;
-    static const bool kAnchorsAreAnchors = true;
-    static const bool kMatrixAxesDistinct = true;
-    static const bool kMatrixCells = true;
-    static const bool kOwnerRefOnAnchors = true;
-    static const bool kErasedWithTargetOnEntries = true;
-};
-
-template<class TOwner, bool HasKey, class... TAll, class THead, class... TTail>
-struct DispositionConformance<TOwner, HasKey, TypeList<TAll...>, THead, TTail...> {
-    typedef DispositionConformance<TOwner, HasKey, TypeList<TAll...>, TTail...> Rest;
-    typedef ColumnMetadata<TOwner, HasKey, THead> Head;
-    static const bool kGrouped = Head::kAnchor || Head::kParallelTo || Head::kMatrix;
-    static const bool kKeyedDispositionsNested =
-        (!HasKey || !kGrouped || IsNestedArray<typename THead::Field::Value>::value) && Rest::kKeyedDispositionsNested;
-    static const bool kKeylessArraysDisposed =
-        (HasKey || !Head::kClassifiedArray || !Head::kDispositionFree) && Rest::kKeylessArraysDisposed;
-    static const bool kAnchorsLocal = Head::kLocalAnchor && Rest::kAnchorsLocal;
-    static const bool kAnchorsAreAnchors =
-        (!(Head::kParallelTo || Head::kMatrix) || OffsetIsAnchor<TOwner, Head::kAnchorOffset, TAll...>::value) &&
-        (!Head::kMatrix || OffsetIsAnchor<TOwner, Head::kColumnAnchorOffset, TAll...>::value) && Rest::kAnchorsAreAnchors;
-    static const bool kMatrixAxesDistinct =
-        (!Head::kMatrix || Head::kAnchorOffset != Head::kColumnAnchorOffset) && Rest::kMatrixAxesDistinct;
+// The structural rules over one owner's whole pack, one bit a rule; a set
+// bit is a rule every column keeps.
+enum class DispositionRules : std::uint32_t {
+    None = 0u,
+    KeyedDispositionsNested = 1u << 0,
+    KeylessArraysDisposed = 1u << 1,
+    AnchorsLocal = 1u << 2,
+    AnchorsAreAnchors = 1u << 3,
+    MatrixAxesDistinct = 1u << 4,
     // A matrix cell is a scalar: the column edit compacts a column out of
     // every row.
-    static const bool kMatrixCells =
-        (!Head::kMatrix || IsScalarList<typename GroupListOf<typename THead::Field::Value, HasKey>::type>::value) &&
-        Rest::kMatrixCells;
-    static const bool kOwnerRefOnAnchors =
-        (!anyOf(RefFlagsOf<THead>::value, RefFlags::OwnerRef) || !(Head::kParallelTo || Head::kPool || Head::kMatrix)) &&
-        Rest::kOwnerRefOnAnchors;
-    static const bool kErasedWithTargetOnEntries =
-        (!anyOf(RefFlagsOf<THead>::value, RefFlags::ErasedWithTarget) ||
-         (!Head::kPool && (!HasKey || IsNestedArray<typename THead::Field::Value>::value))) &&
-        Rest::kErasedWithTargetOnEntries;
+    MatrixCells = 1u << 5,
+    OwnerRefOnAnchors = 1u << 6,
+    ErasedWithTargetOnEntries = 1u << 7,
+    All = (1u << 8) - 1u,
+};
+
+constexpr DispositionRules operator|(DispositionRules a, DispositionRules b) {
+    return static_cast<DispositionRules>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+
+constexpr DispositionRules operator&(DispositionRules a, DispositionRules b) {
+    return static_cast<DispositionRules>(static_cast<std::uint32_t>(a) & static_cast<std::uint32_t>(b));
+}
+
+constexpr bool anyOf(DispositionRules rules, DispositionRules query) {
+    return (static_cast<std::uint32_t>(rules) & static_cast<std::uint32_t>(query)) != 0u;
+}
+
+// Constexpr functions, not class templates: a function evaluated only in
+// constant expressions leaves no debug record of its arguments. A list
+// travels as a null pointer to it: the v140 front end cannot value-initialize
+// an empty class inside a constant expression.
+template<class TOwner, bool HasKey, class THead, class... TAll>
+constexpr DispositionRules columnDispositionRules(const TypeList<TAll...>*) {
+    typedef ColumnMetadata<TOwner, HasKey, THead> Head;
+    return ((!HasKey || !(Head::kAnchor || Head::kParallelTo || Head::kMatrix) ||
+             IsNestedArray<typename THead::Field::Value>::value)
+                ? DispositionRules::KeyedDispositionsNested
+                : DispositionRules::None) |
+           ((HasKey || !Head::kClassifiedArray || !Head::kDispositionFree) ? DispositionRules::KeylessArraysDisposed
+                                                                           : DispositionRules::None) |
+           (Head::kLocalAnchor ? DispositionRules::AnchorsLocal : DispositionRules::None) |
+           (((!(Head::kParallelTo || Head::kMatrix) || OffsetIsAnchor<TOwner, Head::kAnchorOffset, TAll...>::value) &&
+             (!Head::kMatrix || OffsetIsAnchor<TOwner, Head::kColumnAnchorOffset, TAll...>::value))
+                ? DispositionRules::AnchorsAreAnchors
+                : DispositionRules::None) |
+           ((!Head::kMatrix || Head::kAnchorOffset != Head::kColumnAnchorOffset) ? DispositionRules::MatrixAxesDistinct
+                                                                                 : DispositionRules::None) |
+           ((!Head::kMatrix || IsScalarList<typename GroupListOf<typename THead::Field::Value, HasKey>::type>::value)
+                ? DispositionRules::MatrixCells
+                : DispositionRules::None) |
+           ((!anyOf(RefFlagsOf<THead>::value, RefFlags::OwnerRef) || !(Head::kParallelTo || Head::kPool || Head::kMatrix))
+                ? DispositionRules::OwnerRefOnAnchors
+                : DispositionRules::None) |
+           ((!anyOf(RefFlagsOf<THead>::value, RefFlags::ErasedWithTarget) ||
+             (!Head::kPool && (!HasKey || IsNestedArray<typename THead::Field::Value>::value)))
+                ? DispositionRules::ErasedWithTargetOnEntries
+                : DispositionRules::None);
+}
+
+template<class TOwner, bool HasKey, class... TAll>
+constexpr DispositionRules dispositionRulesOf(const TypeList<TAll...>*, const TypeList<>*) {
+    return DispositionRules::All;
+}
+
+template<class TOwner, bool HasKey, class... TAll, class THead, class... TTail>
+constexpr DispositionRules dispositionRulesOf(const TypeList<TAll...>* all, const TypeList<THead, TTail...>*) {
+    return columnDispositionRules<TOwner, HasKey, THead>(all) &
+           dispositionRulesOf<TOwner, HasKey>(all, static_cast<const TypeList<TTail...>*>(nullptr));
+}
+
+template<class TOwner, bool HasKey, class... TColumns>
+constexpr DispositionRules dispositionRulesOf(const TypeList<TColumns...>* columns) {
+    return dispositionRulesOf<TOwner, HasKey>(columns, columns);
+}
+
+// Judges the rules when Columns completes it: v140 evaluates a static_assert's
+// call with dependent template arguments in the uninstantiated template and
+// defers one over a member of the current instantiation. Named by no member of
+// an emitted class, it leaves one constant record and no class record.
+template<class TOwner, bool HasKey, class TColumnList>
+struct DispositionRulesOf {
+    static const DispositionRules kRules = dispositionRulesOf<TOwner, HasKey>(static_cast<const TColumnList*>(nullptr));
+    static_assert(anyOf(kRules, DispositionRules::KeyedDispositionsNested),
+                  "beside a key Anchor, ParallelTo and Matrix sit on an Array<Array<U>> column and speak of the entry's inner "
+                  "lists - a keyed table's own anchor is its key, Pool opts out");
+    static_assert(anyOf(kRules, DispositionRules::KeylessArraysDisposed),
+                  "on a keyless owner every Array column declares its group: ParallelTo<anchor column>, Matrix<rows anchor, "
+                  "columns anchor>, Anchor or Pool");
+    static_assert(anyOf(kRules, DispositionRules::AnchorsLocal),
+                  "ParallelTo and Matrix name local Anchor columns - a foreign field anchors no group here");
+    static_assert(anyOf(kRules, DispositionRules::AnchorsAreAnchors),
+                  "ParallelTo and Matrix name Anchor columns - a dependent, a matrix or a plain field heads no group");
+    static_assert(anyOf(kRules, DispositionRules::MatrixAxesDistinct),
+                  "a Matrix names two distinct anchors - one column cannot be both axes");
+    static_assert(anyOf(kRules, DispositionRules::MatrixCells),
+                  "a Matrix holds scalar cells (arithmetic or enum) in one flat list - the column edit moves them byte-wise");
+    static_assert(anyOf(kRules, DispositionRules::OwnerRefOnAnchors),
+                  "an OwnerRef names what its entry belongs to: a key-parallel or scalar column or the group's Anchor carries "
+                  "it - a dependent, a matrix or a pool does not");
+    static_assert(anyOf(kRules, DispositionRules::ErasedWithTargetOnEntries),
+                  "ErasedWithTarget erases an entry: a record's scalar cell, a keyless group's row or list element, a keyed "
+                  "entry's inner list element - never a keyed row through its own column, never a pool");
 };
 
 // The KeyColumn's descriptor, or void on keyless owners: the typed key
@@ -1748,51 +1809,111 @@ struct FieldDeclarationMetadata {
     static const std::size_t kOffset = ColumnOffsetOf<TField>::value;
 };
 
+// The declaration rules over a unit's fields, one bit a rule; a set bit is
+// a rule every field keeps.
+enum class FieldsRules : std::uint32_t {
+    None = 0u,
+    ReferenceOnRefColumn = 1u << 0,
+    DisplayNameAdmissible = 1u << 1,
+    DistinctOwners = 1u << 2,
+    ForeignDeclared = 1u << 3,
+    DirectionKnown = 1u << 4,
+    Reference = 1u << 5,
+    EdgeShape = 1u << 6,
+    EndpointOwner = 1u << 7,
+    ReverseAtKey = 1u << 8,
+    TargetAgrees = 1u << 9,
+    ScopesKnown = 1u << 10,
+    Selects = 1u << 11,
+    Sequences = 1u << 12,
+    IndexSequence = 1u << 13,
+    All = (1u << 14) - 1u,
+};
+
+constexpr FieldsRules operator|(FieldsRules a, FieldsRules b) {
+    return static_cast<FieldsRules>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+
+constexpr FieldsRules operator&(FieldsRules a, FieldsRules b) {
+    return static_cast<FieldsRules>(static_cast<std::uint32_t>(a) & static_cast<std::uint32_t>(b));
+}
+
+constexpr bool anyOf(FieldsRules rules, FieldsRules query) {
+    return (static_cast<std::uint32_t>(rules) & static_cast<std::uint32_t>(query)) != 0u;
+}
+
+template<class TField>
+constexpr FieldsRules fieldRules() {
+    typedef FieldDeclarationMetadata<TField> Head;
+    typedef typename Head::Descriptions Descriptions;
+    return (Head::kReferenceOnRefColumn ? FieldsRules::ReferenceOnRefColumn : FieldsRules::None) |
+           (Head::kDisplayNameAdmissible ? FieldsRules::DisplayNameAdmissible : FieldsRules::None) |
+           (Descriptions::kDistinctOwners ? FieldsRules::DistinctOwners : FieldsRules::None) |
+           (Descriptions::kForeignDeclared ? FieldsRules::ForeignDeclared : FieldsRules::None) |
+           (Descriptions::kDirectionKnown ? FieldsRules::DirectionKnown : FieldsRules::None) |
+           (Descriptions::kReference ? FieldsRules::Reference : FieldsRules::None) |
+           (Descriptions::kEdgeShape ? FieldsRules::EdgeShape : FieldsRules::None) |
+           (Descriptions::kEndpointOwner ? FieldsRules::EndpointOwner : FieldsRules::None) |
+           (Descriptions::kReverseAtKey ? FieldsRules::ReverseAtKey : FieldsRules::None) |
+           (Descriptions::kTargetAgrees ? FieldsRules::TargetAgrees : FieldsRules::None) |
+           (Descriptions::kScopesKnown ? FieldsRules::ScopesKnown : FieldsRules::None) |
+           (Descriptions::kSelects ? FieldsRules::Selects : FieldsRules::None) |
+           (Descriptions::kSequences ? FieldsRules::Sequences : FieldsRules::None) |
+           (Descriptions::kIndexSequence ? FieldsRules::IndexSequence : FieldsRules::None);
+}
+
 // Head / tail recursion, not a pack expansion over the metadata: the v140
 // front end fails internally expanding a dependent nested member across a
 // pack.
-template<class TList>
-struct FieldsConformance;
-
-template<>
-struct FieldsConformance<TypeList<>> {
-    static const bool kReferenceOnRefColumn = true;
-    static const bool kDisplayNameAdmissible = true;
-    static const std::size_t kDisplayNames = 0;
-    static const bool kDistinctOwners = true;
-    static const bool kForeignDeclared = true;
-    static const bool kDirectionKnown = true;
-    static const bool kReference = true;
-    static const bool kEdgeShape = true;
-    static const bool kEndpointOwner = true;
-    static const bool kReverseAtKey = true;
-    static const bool kTargetAgrees = true;
-    static const bool kScopesKnown = true;
-    static const bool kSelects = true;
-    static const bool kSequences = true;
-    static const bool kIndexSequence = true;
-};
+constexpr FieldsRules fieldsRulesOf(const TypeList<>*) {
+    return FieldsRules::All;
+}
 
 template<class THead, class... TTail>
-struct FieldsConformance<TypeList<THead, TTail...>> {
-    typedef FieldDeclarationMetadata<THead> Head;
-    typedef typename Head::Descriptions HeadDescriptions;
-    typedef FieldsConformance<TypeList<TTail...>> Tail;
-    static const bool kReferenceOnRefColumn = Head::kReferenceOnRefColumn && Tail::kReferenceOnRefColumn;
-    static const bool kDisplayNameAdmissible = Head::kDisplayNameAdmissible && Tail::kDisplayNameAdmissible;
-    static const std::size_t kDisplayNames = (Head::kDisplayName ? 1u : 0u) + Tail::kDisplayNames;
-    static const bool kDistinctOwners = HeadDescriptions::kDistinctOwners && Tail::kDistinctOwners;
-    static const bool kForeignDeclared = HeadDescriptions::kForeignDeclared && Tail::kForeignDeclared;
-    static const bool kDirectionKnown = HeadDescriptions::kDirectionKnown && Tail::kDirectionKnown;
-    static const bool kReference = HeadDescriptions::kReference && Tail::kReference;
-    static const bool kEdgeShape = HeadDescriptions::kEdgeShape && Tail::kEdgeShape;
-    static const bool kEndpointOwner = HeadDescriptions::kEndpointOwner && Tail::kEndpointOwner;
-    static const bool kReverseAtKey = HeadDescriptions::kReverseAtKey && Tail::kReverseAtKey;
-    static const bool kTargetAgrees = HeadDescriptions::kTargetAgrees && Tail::kTargetAgrees;
-    static const bool kScopesKnown = HeadDescriptions::kScopesKnown && Tail::kScopesKnown;
-    static const bool kSelects = HeadDescriptions::kSelects && Tail::kSelects;
-    static const bool kSequences = HeadDescriptions::kSequences && Tail::kSequences;
-    static const bool kIndexSequence = HeadDescriptions::kIndexSequence && Tail::kIndexSequence;
+constexpr FieldsRules fieldsRulesOf(const TypeList<THead, TTail...>*) {
+    return fieldRules<THead>() & fieldsRulesOf(static_cast<const TypeList<TTail...>*>(nullptr));
+}
+
+constexpr std::size_t numDisplayNamesOf(const TypeList<>*) {
+    return 0u;
+}
+
+template<class THead, class... TTail>
+constexpr std::size_t numDisplayNamesOf(const TypeList<THead, TTail...>*) {
+    return (FieldDeclarationMetadata<THead>::kDisplayName ? 1u : 0u) +
+           numDisplayNamesOf(static_cast<const TypeList<TTail...>*>(nullptr));
+}
+
+template<class TFieldList>
+struct FieldsRulesOf {
+    static const FieldsRules kRules = fieldsRulesOf(static_cast<const TFieldList*>(nullptr));
+    static const std::size_t kNumDisplayNames = numDisplayNamesOf(static_cast<const TFieldList*>(nullptr));
+    static_assert(anyOf(kRules, FieldsRules::ReferenceOnRefColumn),
+                  "Reference belongs on a RefColumn descriptor - a data or key column has no reference tags");
+    static_assert(anyOf(kRules, FieldsRules::DisplayNameAdmissible),
+                  "DisplayName selects a keyed table's key-parallel Array<String> DataColumn");
+    static_assert(kNumDisplayNames <= 1, "a table designates at most one DisplayName column");
+    static_assert(anyOf(kRules, FieldsRules::DistinctOwners),
+                  "a description relates two owners - same-table correlation is not expressible");
+    static_assert(anyOf(kRules, FieldsRules::ForeignDeclared),
+                  "a description's foreign endpoint is one of the foreign owner's declared Fields - a stray descriptor names "
+                  "no delivered field");
+    static_assert(anyOf(kRules, FieldsRules::DirectionKnown), "Via names a direction, Forward or Reverse");
+    static_assert(anyOf(kRules, FieldsRules::Reference), "Via names a declared RefColumn - a plain field is no edge");
+    static_assert(anyOf(kRules, FieldsRules::EdgeShape),
+                  "a Via edge holds one id per entry - a PersistentId or a flat Array<PersistentId> following its owner's key "
+                  "or anchor, never a nested list or a Pool");
+    static_assert(anyOf(kRules, FieldsRules::EndpointOwner),
+                  "a Forward Via edge is this owner's reference column, a Reverse Via edge the foreign owner's");
+    static_assert(anyOf(kRules, FieldsRules::ReverseAtKey),
+                  "a Reverse Via edge points at this owner's key - a keyless owner has none");
+    static_assert(anyOf(kRules, FieldsRules::TargetAgrees), "the Via edge's Target domain names the other endpoint's owner");
+    static_assert(anyOf(kRules, FieldsRules::ScopesKnown), "a description scope is WholeField or EntryValue");
+    static_assert(anyOf(kRules, FieldsRules::Selects),
+                  "EntryValue selects a key-parallel Array column's element at a table slot");
+    static_assert(anyOf(kRules, FieldsRules::Sequences), "a description relates sequences - the selected operand is an Array");
+    static_assert(anyOf(kRules, FieldsRules::IndexSequence),
+                  "IndicesInto stores unsigned integers denoting elements of the foreign sequence");
 };
 
 // The DisplayName column's offset and declared policy.
@@ -1977,26 +2098,8 @@ struct Columns {
     static const bool kErasesRecord = impl::CountOf<impl::IsScalarErasingColumn<TColumns>::value...>::value != 0;
     static const bool kErasedWithTarget = impl::CountOf<impl::IsScalarErasedWithTargetColumn<TColumns>::value...>::value != 0;
 
-    typedef impl::DispositionConformance<TOwner, Info::kNumKeys == 1, TypeList<TColumns...>, TColumns...> Conformance;
-    static_assert(Conformance::kKeyedDispositionsNested,
-                  "beside a key Anchor, ParallelTo and Matrix sit on an Array<Array<U>> column and speak of the entry's inner "
-                  "lists - a keyed table's own anchor is its key, Pool opts out");
-    static_assert(Conformance::kKeylessArraysDisposed,
-                  "on a keyless owner every Array column declares its group: ParallelTo<anchor column>, Matrix<rows anchor, "
-                  "columns anchor>, Anchor or Pool");
-    static_assert(Conformance::kAnchorsLocal,
-                  "ParallelTo and Matrix name local Anchor columns - a foreign field anchors no group here");
-    static_assert(Conformance::kAnchorsAreAnchors,
-                  "ParallelTo and Matrix name Anchor columns - a dependent, a matrix or a plain field heads no group");
-    static_assert(Conformance::kMatrixAxesDistinct, "a Matrix names two distinct anchors - one column cannot be both axes");
-    static_assert(Conformance::kMatrixCells,
-                  "a Matrix holds scalar cells (arithmetic or enum) in one flat list - the column edit moves them byte-wise");
-    static_assert(Conformance::kOwnerRefOnAnchors,
-                  "an OwnerRef names what its entry belongs to: a key-parallel or scalar column or the group's Anchor carries "
-                  "it - a dependent, a matrix or a pool does not");
-    static_assert(Conformance::kErasedWithTargetOnEntries,
-                  "ErasedWithTarget erases an entry: a record's scalar cell, a keyless group's row or list element, a keyed "
-                  "entry's inner list element - never a keyed row through its own column, never a pool");
+    static_assert(sizeof(impl::DispositionRulesOf<TOwner, kHasKey, TypeList<TColumns...>>) != 0,
+                  "completing the reading class judges the disposition rules");
     typedef impl::BindingsConformance<TOwner, TFields, typename impl::BindingsOf<TOwner>::List> Bindings;
     static_assert(Bindings::kOwnFields,
                   "a binding's members are declared fields of its owner - a foreign field has no cell here");
@@ -2016,28 +2119,7 @@ struct Columns {
                   "a record declares at most one scalar OwnerRef column - a second would make attribution depend on "
                   "declaration order");
 
-    typedef impl::FieldsConformance<TFields> Fields;
-    static_assert(Fields::kReferenceOnRefColumn,
-                  "Reference belongs on a RefColumn descriptor - a data or key column has no reference tags");
-    static_assert(Fields::kDisplayNameAdmissible, "DisplayName selects a keyed table's key-parallel Array<String> DataColumn");
-    static_assert(Fields::kDisplayNames <= 1, "a table designates at most one DisplayName column");
-    static_assert(Fields::kDistinctOwners, "a description relates two owners - same-table correlation is not expressible");
-    static_assert(Fields::kForeignDeclared,
-                  "a description's foreign endpoint is one of the foreign owner's declared Fields - a stray descriptor names "
-                  "no delivered field");
-    static_assert(Fields::kDirectionKnown, "Via names a direction, Forward or Reverse");
-    static_assert(Fields::kReference, "Via names a declared RefColumn - a plain field is no edge");
-    static_assert(Fields::kEdgeShape,
-                  "a Via edge holds one id per entry - a PersistentId or a flat Array<PersistentId> following its owner's key "
-                  "or anchor, never a nested list or a Pool");
-    static_assert(Fields::kEndpointOwner,
-                  "a Forward Via edge is this owner's reference column, a Reverse Via edge the foreign owner's");
-    static_assert(Fields::kReverseAtKey, "a Reverse Via edge points at this owner's key - a keyless owner has none");
-    static_assert(Fields::kTargetAgrees, "the Via edge's Target domain names the other endpoint's owner");
-    static_assert(Fields::kScopesKnown, "a description scope is WholeField or EntryValue");
-    static_assert(Fields::kSelects, "EntryValue selects a key-parallel Array column's element at a table slot");
-    static_assert(Fields::kSequences, "a description relates sequences - the selected operand is an Array");
-    static_assert(Fields::kIndexSequence, "IndicesInto stores unsigned integers denoting elements of the foreign sequence");
+    static_assert(sizeof(impl::FieldsRulesOf<TFields>) != 0, "completing the reading class judges the field declaration rules");
 
     typedef impl::DisplayNameOf<TFields> DisplayNameInfo;
 

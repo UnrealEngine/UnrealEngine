@@ -22,8 +22,8 @@ struct FDNA3CookedImage;
 
 namespace UE::RL5Module::Private
 {
-	// rl5::CompiledUnits::validate (Metadata) of Locked's compiled units against a rig under Configuration on this machine.
-	RL5MODULE_API rl5::Result ValidateCompiledUnits(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration);
+	// rl5::CompiledUnits::validate (Check) of Locked's compiled units against a rig under Configuration on this machine.
+	RL5MODULE_API rl5::Result ValidateCompiledUnits(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration, rl5::CompiledUnitCheck Check);
 }
 
 // The compiled rig of one DNA3 image, every resident (fragment, LOD) of it, on the library's built-in modules: shared

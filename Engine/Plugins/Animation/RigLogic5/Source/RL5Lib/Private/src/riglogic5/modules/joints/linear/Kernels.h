@@ -6,6 +6,8 @@
 #include "riglogic5/modules/joints/Composition.h"
 #include "riglogic5/modules/joints/JointStorage.h"
 #include "riglogic5/modules/joints/linear/LaneTileKernel.h"
+#include "riglogic5/modules/joints/linear/Layout.h"
+#include "riglogic5/modules/joints/linear/OneLaneActiveKernel.h"
 #include "riglogic5/modules/joints/linear/OneLaneKernel.h"
 #include "riglogic5/modules/joints/linear/RotationAdapter.h"
 #include "riglogic5/riglogic/Configuration.h"
@@ -164,8 +166,10 @@ void sumPairs(const JointGroup& group,
 // The block layout writer at the group's block height over the instruction set's vectors, widest first.
 template<typename T, typename TFVec>
 void layOut(ConstArrayView<float> rowMajor, Extent dimensions, std::uint32_t /*unused*/, void* dest) {
-    using Writer = Optimizer<TFVec, 2u * static_cast<std::uint32_t>(TFVec::size()), kLinearPadTo, 1u>;
+    constexpr std::uint32_t blockHeight = 2u * static_cast<std::uint32_t>(TFVec::size());
+    using Writer = Optimizer<TFVec, blockHeight, kLinearPadTo, 1u>;
     Writer::optimize(static_cast<T*>(dest), rowMajor.data(), dimensions, dimensions.cols);
+    interleaveHalfBlock(static_cast<T*>(dest), dimensions, blockHeight);
 }
 
 template<typename T, typename TFVec, typename TFNext, typename... TFRest>

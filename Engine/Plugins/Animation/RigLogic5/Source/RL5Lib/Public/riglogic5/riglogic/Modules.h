@@ -162,7 +162,7 @@ public:
     // as a joint group does under `after<Twist>` alone on a rig without a twist. So is a place the
     // writers' own order contradicts: a read never reorders writers. The types a rig has are those of its
     // published units: while the rig lists a unit of a named type that is not published and holds none, a unit whose
-    // read's place is undecided is held back and no plan is refused (`RigLogic::schedule`), and it is placed once
+    // read's place is undecided is held back (`RigLogic::schedule`), and it is placed once
     // one is published, in whichever order the two were amended.
     RL5API_MEMBER Result read(std::uint32_t chunk,
                               AddressSpace addressSpace,

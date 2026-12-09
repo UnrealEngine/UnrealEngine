@@ -151,6 +151,7 @@ private:
     NextNeed nextNeedOfInputs(Frame* frame);
     NextNeed nextNeedOfSplit(Frame* frame);
     Step needOfComplex(n2io::LengthType slot, n2io::LengthType complex);
+    Step needOf(n2io::LengthType needer, n2io::LengthType phase);
     void absorb(Frame* frame, n2io::LengthType need);
     void finish();
     const IdSet& partJoints(n2io::LengthType part);
@@ -174,8 +175,10 @@ private:
     pma::Vector<IdSet> partSets;
     pma::Vector<std::uint8_t> splitJointSettled;
     pma::Vector<IdSet> splitJointSets;
-    // By complex phase slot: the phase whose needs last took its inputs
-    // node.
+    // By phase slot: the node whose needs last took the phase (an inputs
+    // node's needs) or its inputs node (a phase's needs). The needers of the
+    // two are apart, a phase against an inputs node, so a mark one wrote
+    // never passes the other by.
     pma::Vector<n2io::LengthType> neededBy;
     pma::Vector<Frame> path;
     IdSet scratch;
@@ -351,22 +354,26 @@ AffectedJointsWalk::NextNeed AffectedJointsWalk::nextNeedOfDefinitions(Frame* fr
     return NextNeed{Step::Done, 0u};
 }
 
-// Need when the phase at `slot` takes the inputs node of `complex` now,
-// Done when its needs gave that node last, Refused for kInvalidSlot.
+// needOf the phase at `slot` for the inputs node of `complex`; Refused for
+// kInvalidSlot.
 AffectedJointsWalk::Step AffectedJointsWalk::needOfComplex(n2io::LengthType slot, n2io::LengthType complex) {
-    if (complex == n2io::kInvalidSlot) {
-        return Step::Refused;
-    }
-    n2io::LengthType& by = neededBy[static_cast<std::size_t>(complex)];
-    if (by == slot) {
+    return complex == n2io::kInvalidSlot ? Step::Refused : needOf(slot, complex);
+}
+
+// Need when `needer` takes the node of `phase` now, Done when its needs gave
+// that node last: its set is in `needer`'s already.
+AffectedJointsWalk::Step AffectedJointsWalk::needOf(n2io::LengthType needer, n2io::LengthType phase) {
+    n2io::LengthType& by = neededBy[static_cast<std::size_t>(phase)];
+    if (by == needer) {
         return Step::Done;
     }
-    by = slot;
+    by = needer;
     return Step::Need;
 }
 
 // The inputs of the complex phase that are no corrective - whose Split
-// chain ends in no definition's corrective.
+// chain ends in no definition's corrective; an input its needs gave last
+// is passed by.
 AffectedJointsWalk::NextNeed AffectedJointsWalk::nextNeedOfInputs(Frame* frame) {
     const IdColumn inputs = graph.inputsOf(frame->node - numPhases);
     while (frame->next < inputs.length()) {
@@ -375,7 +382,8 @@ AffectedJointsWalk::NextNeed AffectedJointsWalk::nextNeedOfInputs(Frame* frame) 
         if (input == n2io::kInvalidSlot && !impl::isNull(id)) {
             return NextNeed{Step::Refused, 0u};
         }
-        if (input != n2io::kInvalidSlot && graph.definitionThrough(input).definition == n2io::kInvalidSlot) {
+        if (input != n2io::kInvalidSlot && graph.definitionThrough(input).definition == n2io::kInvalidSlot &&
+            needOf(frame->node, input) == Step::Need) {
             return NextNeed{Step::Need, input};
         }
     }

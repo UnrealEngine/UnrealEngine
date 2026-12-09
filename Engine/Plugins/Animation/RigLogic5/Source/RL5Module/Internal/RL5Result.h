@@ -3,7 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DNA3CoordinateSystem.h"
+#include "UObject/Class.h"
 
+#include <dna3/DNA.h>
+#include <dna3/Fragment.h>
+#include <dna3/views/Descriptor.h>
 #include <riglogic5/riglogic/Compilation.h>
 #include <riglogic5/types/Status.h>
 
@@ -36,13 +41,21 @@ namespace UE::RL5Module::Private
 	}
 
 	// The status by the library's name and the one number it carries; a refused compiled unit by its compilation status
-	// in words.
-	inline FString DescribeResult(const rl5::Result& Result)
+	// in words. Rig is the image the refused create was asked over, null where none is at hand: a module refuses a rotation
+	// sequence the build compiled no kernels for, among its other refusals, and the library names no sequence and lists none
+	// it compiled, so a ModuleRefused over Rig states the sequence its first fragment stores (the Required descriptor's).
+	inline FString DescribeResult(const rl5::Result& Result, const dna3::DNA* Rig = nullptr)
 	{
 		if (Result.status == rl5::Status::CompiledUnitRefused && Result.data <= MAX_uint8)
 		{
 			return FString::Printf(TEXT("%hs: %s"), rl5::statusName(Result.status).data(), *DescribeCompilationStatus(static_cast<rl5::CompilationStatus>(static_cast<uint8>(Result.data))));
 		}
-		return FString::Printf(TEXT("%hs, data %llu"), rl5::statusName(Result.status).data(), static_cast<uint64>(Result.data));
+		const FString Described = FString::Printf(TEXT("%hs, data %llu"), rl5::statusName(Result.status).data(), static_cast<uint64>(Result.data));
+		if (Result.status != rl5::Status::ModuleRefused || Rig == nullptr || Rig->fragments().size() == 0u)
+		{
+			return Described;
+		}
+		const int64 Sequence = static_cast<int64>(Rig->fragments()[0]->descriptor().rotationSequence());
+		return FString::Printf(TEXT("%s: the rig is stored in rotation sequence %s, which this build may not compile"), *Described, *StaticEnum<EDNA3RotationSequence>()->GetNameStringByValue(Sequence));
 	}
 }

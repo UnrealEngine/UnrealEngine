@@ -39,7 +39,8 @@ enum class FloatingPointType : std::uint8_t {
 // instruction set has a lane tile, a lane vector crowded enough to run it sums a Joints linear row's and an ML
 // network row's columns in storage order where one lane sums the residue classes of its unrolling, the two within
 // 2 (n + 2) 2^-23 (sum |w x| + |b|) for a row of n columns, a later ML layer adding sum |w| times its inputs'
-// difference (every activation is 1-Lipschitz); from two lanes, under every instruction set, Twist takes tdm's
+// difference, a LeakyReLU of parameter a multiplying a row's difference by at most max(1, |a|) and every other
+// activation by at most 1; from two lanes, under every instruction set, Twist takes tdm's
 // atan2 polynomial and rotation about its axis where one lane takes libm's atan2, sin and cos, an output within
 // 1.6e-6 rad of rotation (3.6e-6 on a quaternion component); from two lanes, under every instruction set, Swing's
 // power takes libm's sine and cosine of one angle one value at a time where one lane evaluates and element by element

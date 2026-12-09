@@ -29,7 +29,8 @@ public:
 #if WITH_EDITOR
 	// The dump of the compiled units under Target's Configuration; NothingToAdd under Source.
 	RL5MODULE_API virtual FDNA3CookedImage CookImage(const FDNA3Image& SourceImage, n2io::PersistentId Composition, const ITargetPlatform* Target) const override;
-	// rl5::CompiledUnits::validate (Metadata) of Cooked under GetDumpConfiguration(Composition, Target). Game thread.
+	// rl5::CompiledUnits::validate (StorageType) of Cooked under GetDumpConfiguration(Composition, Target) at the storage
+	// type this machine resolves it to, the one its dump states; a refused rig is a refusal. Game thread.
 	RL5MODULE_API virtual FString ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const override;
 	// The RigLogic 5 revision, the form of the configuration a cooked package carries, the representation policy and the
 	// Configuration a cook for Target dumps by. Game thread.

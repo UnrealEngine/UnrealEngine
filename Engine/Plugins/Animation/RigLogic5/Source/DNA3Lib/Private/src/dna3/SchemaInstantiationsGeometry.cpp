@@ -2,7 +2,7 @@
 
 #include "dna3/Defs.h"
 #include "dna3/Schema.h"
-#include "dna3/SchemaTypeList.h"
+#include "dna3/SchemaDeclaration.h"
 
 #include "n2io/Resize.h"
 

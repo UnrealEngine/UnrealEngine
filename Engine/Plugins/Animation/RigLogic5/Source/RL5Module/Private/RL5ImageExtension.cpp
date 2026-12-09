@@ -91,8 +91,19 @@ FDNA3CookedImage FRL5ImageExtension::CookImage(const FDNA3Image& SourceImage, n2
 FString FRL5ImageExtension::ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const
 {
 	check(IsInGameThread());
-	const rl5::Result Result = UE::RL5Module::Private::ValidateCompiledUnits(Cooked.TryLock(), GetDumpConfiguration(Composition, Target));
-	return Result.status == rl5::Status::Ok ? FString() : FString::Printf(TEXT("the Metadata check refused: %s"), *UE::RL5Module::Private::DescribeResult(Result));
+	const FDNA3LockedImage Locked = Cooked.TryLock();
+	FRL5Configuration Configuration = GetDumpConfiguration(Composition, Target);
+	// The storage type this machine's rig runs Configuration under is the one its dump states; a rig's Stats is the library's
+	// one reading of it, so each check makes one rig of Cooked. The asked type, not the resolved one, would refuse every dump
+	// of a machine that resolves it to the other.
+	const TValueOrError<TSharedRef<FRL5RigLogic>, rl5::Result> Rig = FRL5RigLogic::Create(Locked, Configuration);
+	if (Rig.HasError())
+	{
+		return FString::Printf(TEXT("the create refused: %s"), *UE::RL5Module::Private::DescribeResult(Rig.GetError(), &Locked.GetDNA()));
+	}
+	Configuration.FloatingPointType = static_cast<ERL5FloatingPointType>(Rig.GetValue()->GetStats(nullptr).floatingPointType);
+	const rl5::Result Result = UE::RL5Module::Private::ValidateCompiledUnits(Locked, Configuration, rl5::CompiledUnitCheck::StorageType);
+	return Result.status == rl5::Status::Ok ? FString() : FString::Printf(TEXT("the StorageType check refused: %s"), *UE::RL5Module::Private::DescribeResult(Result));
 }
 
 FRL5Configuration FRL5ImageExtension::GetDumpConfiguration(n2io::PersistentId Composition, const ITargetPlatform* Target) const

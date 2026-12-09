@@ -4,6 +4,7 @@
 
 #include "riglogic5/compiledunits/CompiledContentCheck.h"
 #include "riglogic5/compiledunits/CompiledMetadataCheck.h"
+#include "riglogic5/compiledunits/CompiledUnitWriter.h"
 #include "riglogic5/compiledunits/CompiledUnitsInstantiations.h"
 #include "riglogic5/compiledunits/CompiledUnitsSchema.h"
 
@@ -63,14 +64,20 @@ Result CompiledUnits::validate(const DNA& dna,
             return Status::NotResident;
         }
         if (residence == impl::CompiledUnitResidence::Ready) {
-            const Result result = impl::checkCompiledMetadata(*fragment, bytes, set.instances(), sources, configuration).result;
-            if (result.status != Status::Ok) {
-                return result;
+            const impl::CheckedCompiledMetadata checked =
+                impl::checkCompiledMetadata(*fragment, bytes, set.instances(), sources, configuration);
+            if (checked.result.status != Status::Ok) {
+                return checked.result;
+            }
+            // The check refused every flag but the storage type's.
+            if ((check == CompiledUnitCheck::StorageType) &&
+                (checked.view.unit->flags != impl::compiledBuildNeeds(configuration.cpu.floatingPointType))) {
+                return impl::compiledUnitRefused(CompilationStatus::Configuration);
             }
             ++accepted;
         }
     }
-    if (check == CompiledUnitCheck::Metadata) {
+    if (check != CompiledUnitCheck::Content) {
         return Result{Status::Ok, accepted};
     }
     return impl::checkCompiledContent(dna, modules, configuration, set.instances(), sources, memRes);

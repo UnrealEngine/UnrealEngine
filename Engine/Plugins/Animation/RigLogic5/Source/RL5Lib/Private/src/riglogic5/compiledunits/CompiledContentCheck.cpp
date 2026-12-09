@@ -49,7 +49,7 @@ bool cookedAsRun(const CompiledMetadataView& view, const ModuleInstance& instanc
     const ModuleMetadata stated = instance.computeModule->metadata();
     const format::CompiledModule* listed = listedCompiledModule(view, stated);
     return (listed != nullptr) && (listed->instructionSet == features.instructionSet) &&
-           (listedModuleStatus(view, stated, compiledBuildNeeds(features)) == CompilationStatus::Ok);
+           (listedModuleStatus(view, stated, compiledBuildNeeds(features.floatingPointType)) == CompilationStatus::Ok);
 }
 
 // The bytes the manifest entry `entry` of `image`, a Ready unit, names.

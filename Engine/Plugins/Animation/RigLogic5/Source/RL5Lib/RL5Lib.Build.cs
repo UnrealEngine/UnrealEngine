@@ -81,12 +81,10 @@ namespace UnrealBuildTool.Rules
 			// the engine builds with has. Without it one kernel set compiles as the module's flags set and
 			// neither model is the library's.
 			PrivateDefinitions.Add("RL5_BUILD_WITH_FP_REGIONS");
+			// Two rotation sequences: the import stores a rig authored XYZ as XZY in the engine's coordinate system, and
+			// as XYZ where it keeps the rig's axes.
 			PrivateDefinitions.Add("RL5_BUILD_WITH_XYZ_ROTATION_ORDER");
 			PrivateDefinitions.Add("RL5_BUILD_WITH_XZY_ROTATION_ORDER");
-			PrivateDefinitions.Add("RL5_BUILD_WITH_YXZ_ROTATION_ORDER");
-			PrivateDefinitions.Add("RL5_BUILD_WITH_YZX_ROTATION_ORDER");
-			PrivateDefinitions.Add("RL5_BUILD_WITH_ZXY_ROTATION_ORDER");
-			PrivateDefinitions.Add("RL5_BUILD_WITH_ZYX_ROTATION_ORDER");
 		}
 	}
 }

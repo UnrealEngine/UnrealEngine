@@ -2884,7 +2884,7 @@ inline PropagationResult propagateMoveWithin(ResidentImage* image,
         }
         // A present matrix stays in the length domain by its shape, so the
         // row scaling cannot fail; its cells are scalar by declaration
-        // (kMatrixCells), so the move is the leaf rotation and no region
+        // (DispositionRules::MatrixCells), so the move is the leaf rotation and no region
         // measure is handed down.
         LengthType fromCell = 0u;
         LengthType toCell = 0u;

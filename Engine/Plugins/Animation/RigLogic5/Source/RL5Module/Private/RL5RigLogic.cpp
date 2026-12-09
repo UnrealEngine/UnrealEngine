@@ -188,12 +188,12 @@ rl5::Result FRL5RigLogic::Validate(const FDNA3LockedImage& Locked, const FRL5Con
 	return rl5::RigLogic::validate(Locked.GetDNA(), *Modules, &LibraryConfiguration, Locked.GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch));
 }
 
-rl5::Result UE::RL5Module::Private::ValidateCompiledUnits(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration)
+rl5::Result UE::RL5Module::Private::ValidateCompiledUnits(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration, rl5::CompiledUnitCheck Check)
 {
 	pma::MemoryResource* const Scratch = Locked.GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch);
 	const rl5::Configuration LibraryConfiguration = ToLibrary(Configuration);
 	const pma::ScopedPtr<rl5::Modules> Modules = MakeModules(LibraryConfiguration, Scratch);
-	return rl5::CompiledUnits::validate(Locked.GetDNA(), *Modules, &LibraryConfiguration, rl5::CompiledUnitCheck::Metadata, Scratch);
+	return rl5::CompiledUnits::validate(Locked.GetDNA(), *Modules, &LibraryConfiguration, Check, Scratch);
 }
 
 TValueOrError<TSharedRef<FRL5RigLogic>, rl5::Result> FRL5RigLogic::Create(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration)
@@ -240,12 +240,14 @@ FDNA3CookedImage FRL5RigLogic::DumpCompiledUnits(TConstArrayView<uint8> Image, c
 	const dna3::Result Gated = DNA->validate(dna3::ValidationTier::UnitLayout);
 	rl5::Result Result;
 	const TCHAR* Step = TEXT("the create");
+	const dna3::DNA* RefusedRig = nullptr;
 	if (Gated)
 	{
 		const pma::ScopedPtr<rl5::RigLogic> Rig{rl5::RigLogic::create(*DNA, *Modules, &LibraryConfiguration, MemRes)};
 		if (!Rig)
 		{
 			Result = rl5::RigLogic::validate(*DNA, *Modules, &LibraryConfiguration, MemRes);
+			RefusedRig = DNA.get();
 		}
 		else
 		{
@@ -282,7 +284,7 @@ FDNA3CookedImage FRL5RigLogic::DumpCompiledUnits(TConstArrayView<uint8> Image, c
 	else if (Result.status != rl5::Status::Ok)
 	{
 		Cooked.Status = EDNA3CookStatus::Refused;
-		Cooked.Message = FString::Printf(TEXT("%s refused: %s"), Step, *UE::RL5Module::Private::DescribeResult(Result));
+		Cooked.Message = FString::Printf(TEXT("%s refused: %s"), Step, *UE::RL5Module::Private::DescribeResult(Result, RefusedRig));
 	}
 	else
 	{

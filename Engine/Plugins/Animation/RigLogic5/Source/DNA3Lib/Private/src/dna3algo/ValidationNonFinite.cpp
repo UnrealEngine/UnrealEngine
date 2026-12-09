@@ -4,6 +4,7 @@
 
 #include "dna3algo/Common.h"
 #include "dna3algo/DeltaRows.h"
+#include "dna3algo/ValidationNonFinite.h"
 
 #include <dna3/Fragment.h>
 #include <dna3/Types.h>
@@ -53,7 +54,6 @@ N2IO_IGNORE_STDLIB_WARNINGS_PUSH
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 N2IO_IGNORE_STDLIB_WARNINGS_POP
 
 namespace dna3algo {
@@ -61,10 +61,6 @@ namespace dna3algo {
 namespace validation {
 
 namespace {
-
-// Every finite magnitude lies below it: a scan bounded by it tests
-// std::isfinite to the bit.
-constexpr float kFiniteBound = std::numeric_limits<float>::infinity();
 
 // A value at or past its scan's bound: NonFiniteValue's when non-finite,
 // else ValueBeyondHalfFloat's.
@@ -87,30 +83,6 @@ void reportOffender(Reporter& reporter,
     reporter.report(issue);
 }
 
-// `bound`: the magnitude a value stays below. A value below it is skipped;
-// report(i) is called for each value the search stops at. A non-finite one
-// ends the scan; after a finite one the bound becomes kFiniteBound, so only a
-// non-finite value is still looked for. The search holds nothing but the
-// index: one compare a value. `values` by reference: a copy of the view
-// costs its caller's every call (measured, callgrind of validate).
-template<class TReport>
-void scanBoundedFloats(const n2io::Buffer<const float>& values, float bound, TReport&& report) {
-    const auto length = values.length();
-    for (LengthType i = 0; i < length; ++i) {
-        while (i < length && std::fabs(values[i]) < bound) {
-            ++i;
-        }
-        if (i == length) {
-            return;
-        }
-        report(i);
-        if (!std::isfinite(values[i])) {
-            return;
-        }
-        bound = kFiniteBound;
-    }
-}
-
 // scanBoundedFloats, `subIndex` = the value's position.
 void scanFloats(Reporter& reporter,
                 n2io::Buffer<const float> values,
@@ -119,7 +91,10 @@ void scanFloats(Reporter& reporter,
                 PersistentId object,
                 LengthType index,
                 float bound) {
-    scanBoundedFloats(values, bound, [&](LengthType i) { reportOffender(reporter, chunk, field, object, index, i, values[i]); });
+    scanBoundedFloats(values, bound, [&](LengthType i) {
+        reportOffender(reporter, chunk, field, object, index, i, values[i]);
+        return reporter.keepWalking();
+    });
 }
 
 // Record pool of one entry (`subIndex` = record); first offender per pool.
@@ -296,20 +271,6 @@ void scanMapping(Reporter& reporter,
             reportOffender(reporter, chunk, fields[k], object, index, subIndex, values[k]);
         }
     }
-}
-
-// scanBoundedFloats, `subIndex` = the layer.
-void scanLayerColumn(Reporter& reporter,
-                     n2io::Buffer<const float> column,
-                     std::uint32_t chunk,
-                     const char* field,
-                     PersistentId network,
-                     LengthType slot,
-                     LengthType layer,
-                     float bound) {
-    scanBoundedFloats(column, bound, [&](LengthType i) {
-        reportOffender(reporter, chunk, field, network, slot, layer, column[i]);
-    });
 }
 
 void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& frame) {
@@ -491,10 +452,11 @@ void checkNonFiniteFrame(const Context& ctx, Reporter& reporter, const Frame& fr
                 const auto layers = entries[s].layers();
                 const auto numLayers = layers.length();
                 for (LengthType l = 0; l < numLayers && reporter.keepWalking(); ++l) {
-                    const auto layer = layers[l];
-                    scanLayerColumn(reporter, layer.activationParams(), chunk, "activationParams", op, s, l, kFiniteBound);
-                    scanLayerColumn(reporter, layer.biases(), chunk, "biases", op, s, l, kHalfFloatInfinityFrom);
-                    scanLayerColumn(reporter, layer.weights(), chunk, "weights", op, s, l, kHalfFloatInfinityFrom);
+                    // `subIndex` = the layer.
+                    scanLayerColumns(layers[l], [&](const char* field, const n2io::Buffer<const float>& column, LengthType i) {
+                        reportOffender(reporter, chunk, field, op, s, l, column[i]);
+                        return reporter.keepWalking();
+                    });
                 }
             }
         }

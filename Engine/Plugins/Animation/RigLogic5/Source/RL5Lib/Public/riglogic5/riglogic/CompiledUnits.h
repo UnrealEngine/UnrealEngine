@@ -20,7 +20,8 @@ namespace rl5 {
 
 enum class CompiledUnitCheck : std::uint8_t {
     Metadata,
-    Content
+    Content,
+    StorageType
 };
 
 // The RigLogic 5 extension over a fragment: alive, it is attached, and the fragment's own verbs (save, load, remap,
@@ -47,7 +48,10 @@ public:
     // modules' compiled unit types' schema DependsOn closures hold listed, a recorded one of a type no such closure holds
     // passed over). Reads that
     // unit by offset under its own bounds; fetches nothing; a unit at another unit version, or a padding member not zero, is
-    // Damaged. Ok: `data` = units accepted. Content: Metadata, then each compiled unit Ready in `dna` of a registered module, of
+    // Damaged. Ok: `data` = units accepted. StorageType: Metadata, each unit it accepts, in fragment order, then holding the
+    // storage type its `flags` state to the one `config` asks for (`CPUOptions::floatingPointType`, not the one this build
+    // and machine run: what a dump states is held to what its cook asked; another is Configuration); Ok as Metadata.
+    // Content: Metadata, then each compiled unit Ready in `dna` of a registered module, of
     // a fragment whose compiled-metadata unit is Ready (a fragment with none is not compared, nor a module whose instruction set
     // the unit records otherwise than this rig runs it, whose block layout it records otherwise than the module's own, or
     // whose compiled unit holds typed values the unit's flags state in another storage type than the rig's active one: a

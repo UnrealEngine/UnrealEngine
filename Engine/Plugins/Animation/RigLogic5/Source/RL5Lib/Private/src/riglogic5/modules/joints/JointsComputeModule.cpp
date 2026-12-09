@@ -291,7 +291,7 @@ FORCE_INLINE void evaluateLane(const JointsComputeUnit& unit,
 }
 
 // The share of a unit's Linear columns up to which a one-lane step walks its groups over their nonzero
-// columns alone (the active-columns walk of OneLaneKernel.h) and above which it streams every block: the
+// columns alone (the active-columns walk of OneLaneActiveKernel.h) and above which it streams every block: the
 // listing costs one read per input slot of the unit and one bit set and taken per nonzero column,
 // the walk one indexed load pair per nonzero column per block against the dense walk's streamed line.
 // Measured (riglogic5-k9j8, Zen 4, two face rigs, recorded face clips at one lane, Joints step, ceilings
@@ -1732,7 +1732,7 @@ void JointsComputeModule::destroyState(ComputeState* state, MemoryResource* memR
 constexpr UnitType kJointsUnitTypes[] = {dna3::units::deltaBlock};
 
 ModuleMetadata JointsComputeModule::metadata() const {
-    return ModuleMetadata{ConstArrayView<UnitType>{kJointsUnitTypes, 1ul}, units::compiledJoints, 1u, blockLayout};
+    return ModuleMetadata{ConstArrayView<UnitType>{kJointsUnitTypes, 1ul}, units::compiledJoints, 2u, blockLayout};
 }
 
 Result JointsComputeModule::compile(CompileContext* context, ComputeUnit* unit) const {

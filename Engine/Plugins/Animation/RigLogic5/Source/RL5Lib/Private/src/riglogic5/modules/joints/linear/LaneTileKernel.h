@@ -4,6 +4,7 @@
 
 #include "riglogic5/TypeDefs.h"
 #include "riglogic5/modules/joints/JointStorage.h"
+#include "riglogic5/modules/joints/linear/InterleavedBlock.h"
 #include "riglogic5/system/simd/LaneWidths.h"
 #include "riglogic5/system/simd/SIMD.h"
 #include "riglogic5/system/simd/StoredWeights.h"
@@ -11,6 +12,7 @@
 #include "riglogic5/types/Aliases.h"
 #include "riglogic5/utils/Macros.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -86,10 +88,20 @@ struct ColumnReads {
     std::uint32_t numMergedPairs;
 };
 
+// Where a tile's rows land: `transforms`, or `scratch` for a staged row, under `mask` where the lanes are masked, at
+// `laneOffset` within `laneStride` lanes a slot.
+struct LaneTarget {
+    float* transforms;
+    float* scratch;
+    const float* mask;
+    std::size_t laneStride;
+    std::size_t laneOffset;
+};
+
 template<bool Table, bool Panel>
-static FORCE_INLINE const float* columnLanes(const ColumnReads& reads, std::uint32_t col, std::size_t laneOffset) {
+static FORCE_INLINE const float* columnLanes(const ColumnReads& reads, std::size_t col, std::size_t laneOffset) {
     if (Panel) {
-        return reads.panel + static_cast<std::size_t>(col) * reads.panelStride;
+        return reads.panel + col * reads.panelStride;
     }
     if (Table) {
         return reads.pointers[col] + laneOffset;
@@ -151,6 +163,70 @@ static FORCE_INLINE void accumulate(TFVec& acc, const TFVec& w, const TFVec& in)
     accumulate(acc, w, in, ModelTag<TFVec::model()>{});
 }
 
+// One block of a group as the tile reads its columns: `walkColumns` hands each column in order, with the address
+// of its row `rowOffset`. A block laid whole (`Chunked` false, `block.halfStride` 0) is walked as a pointer stepping
+// the block's rows; the interleaved block a chunk of four columns at a time, its full rows or, where `halfRows`, its
+// half rows.
+template<typename T, bool Chunked>
+struct TileColumns;
+
+template<typename T>
+struct TileColumns<T, false> {
+    InterleavedBlock<T, std::size_t> block;
+
+    FORCE_INLINE std::size_t stride() const {
+        return block.fullHeight;
+    }
+
+    template<bool Table, typename TColumn>
+    FORCE_INLINE void walkColumns(std::uint32_t rowOffset, TColumn&& column) const {
+        const T* w = block.values + rowOffset;
+        for (std::uint32_t col = 0u; col < block.numColumns; ++col, w += block.fullHeight) {
+            column(col, w);
+        }
+    }
+};
+
+template<typename T>
+struct TileColumns<T, true> {
+    InterleavedBlock<T, std::size_t> block;
+    bool halfRows;
+
+    FORCE_INLINE std::size_t stride() const {
+        return halfRows ? block.halfStride : block.fullHeight;
+    }
+
+    // A chunk a turn, its columns `stride()` apart, the chunks `chunkStride()`, the last chunk's half rows past its
+    // full rows of fewer than four columns. The chunk's columns are an inner loop of one column a turn, its trip count
+    // not a constant: a chunk's four columns unrolled hold their broadcasts and lanes at once, and the sums beside
+    // them spill to the stack (the sixteen-lane AVX tile, gcc 11: 2,822 vector stores to the stack over its
+    // instantiations against 180, none of them a sum, with one column a turn).
+    template<bool Table, typename TColumn>
+    FORCE_INLINE void walkColumns(std::uint32_t rowOffset, TColumn&& column) const {
+        const std::size_t columnStride = stride();
+        const std::size_t chunk = block.chunkStride();
+        const std::size_t columns = 4ul * columnStride;
+        const T* w = (halfRows ? block.halfRowsOf(block.values, 4ul) : block.values) + rowOffset;
+        const std::size_t numColumns = block.numColumns;
+        const std::size_t wholeChunks = numColumns & ~3ul;
+        std::size_t col = 0ul;
+        for (; col != wholeChunks; w += chunk) {
+            const T* c = w;
+            const T* const end = w + columns;
+            do {
+                column(col, c);
+                ++col;
+                c += columnStride;
+            } while (c != end);
+        }
+        const auto first = static_cast<std::uint32_t>(col);
+        const T* tail = (halfRows ? block.half(first) : block.full(first)) + rowOffset;
+        for (; col < numColumns; ++col, tail += columnStride) {
+            column(col, tail);
+        }
+    }
+};
+
 /*
  * Register tile of 4 rows x 2 lane vectors over the slot-major stores: the row's weight is the
  * broadcast, the lanes fill the vector, so every weight load serves 2 * TFVec::size() lanes. The
@@ -159,11 +235,9 @@ static FORCE_INLINE void accumulate(TFVec& acc, const TFVec& w, const TFVec& in)
  * declares for Transform, not to the bit. The three column reads load the same values in the same order, so their
  * sums are bit-identical.
  */
-template<class TWeights, typename TFVec, bool TwoVectors, bool Table, bool Panel>
-static FORCE_INLINE void accumulate4x2(const typename TWeights::value_type* block,
-                                       std::size_t blockRows,
+template<class TWeights, typename TFVec, bool TwoVectors, bool Table, bool Panel, typename TColumns>
+static FORCE_INLINE void accumulate4x2(const TColumns& columns,
                                        std::uint32_t rowOffset,
-                                       std::uint32_t numCols,
                                        const ColumnReads& reads,
                                        std::size_t laneOffset,
                                        TFVec& a0,
@@ -174,8 +248,7 @@ static FORCE_INLINE void accumulate4x2(const typename TWeights::value_type* bloc
                                        TFVec& b1,
                                        TFVec& b2,
                                        TFVec& b3) {
-    const typename TWeights::value_type* w = block + rowOffset;
-    for (std::uint32_t col = 0u; col < numCols; ++col, w += blockRows) {
+    columns.template walkColumns<Table>(rowOffset, [&](std::size_t col, const typename TWeights::value_type* w) {
         const float* in = columnLanes<Table, Panel>(reads, col, laneOffset);
         const TFVec inA = TFVec::fromAlignedSource(in);
         const typename TWeights::Rows weights{w};
@@ -194,15 +267,13 @@ static FORCE_INLINE void accumulate4x2(const typename TWeights::value_type* bloc
             accumulate(b2, w2, inB);
             accumulate(b3, w3, inB);
         }
-    }
+    });
 }
 
 // The 8-row tile's accumulation: each row sums its columns in the 4-row tile's order, so the two agree to the bit.
-template<class TWeights, typename TFVec, bool TwoVectors, bool Table, bool Panel>
-static FORCE_INLINE void accumulate8x2(const typename TWeights::value_type* block,
-                                       std::size_t blockRows,
+template<class TWeights, typename TFVec, bool TwoVectors, bool Table, bool Panel, typename TColumns>
+static FORCE_INLINE void accumulate8x2(const TColumns& columns,
                                        std::uint32_t rowOffset,
-                                       std::uint32_t numCols,
                                        const ColumnReads& reads,
                                        std::size_t laneOffset,
                                        TFVec& a0,
@@ -221,8 +292,7 @@ static FORCE_INLINE void accumulate8x2(const typename TWeights::value_type* bloc
                                        TFVec& b5,
                                        TFVec& b6,
                                        TFVec& b7) {
-    const typename TWeights::value_type* w = block + rowOffset;
-    for (std::uint32_t col = 0u; col < numCols; ++col, w += blockRows) {
+    columns.template walkColumns<Table>(rowOffset, [&](std::size_t col, const typename TWeights::value_type* w) {
         const float* in = columnLanes<Table, Panel>(reads, col, laneOffset);
         const TFVec inA = TFVec::fromAlignedSource(in);
         const typename TWeights::Rows lower{w};
@@ -254,7 +324,7 @@ static FORCE_INLINE void accumulate8x2(const typename TWeights::value_type* bloc
             accumulate(b6, w6, inB);
             accumulate(b7, w7, inB);
         }
-    }
+    });
 }
 
 // `Participating` is the Masked store form, a vector holding a foreign lane; `Masked` without it the Blended form.
@@ -387,27 +457,20 @@ template<class TWeights,
          bool Table,
          bool Panel,
          bool Masked,
-         bool Participating>
-static FORCE_INLINE void processQuad(const typename TWeights::value_type* block,
-                                     std::size_t blockRows,
+         bool Participating,
+         typename TColumns>
+static FORCE_INLINE void processQuad(const TColumns& columns,
                                      std::uint32_t rowOffset,
-                                     std::uint32_t numCols,
                                      const ColumnReads& reads,
                                      const LaneRows& rows,
                                      std::uint32_t row,
                                      std::uint32_t numRows,
-                                     float* transforms,
-                                     float* scratch,
-                                     const float* mask,
-                                     std::size_t laneStride,
-                                     std::size_t laneOffset) {
+                                     const LaneTarget& target) {
     TFVec a0{}, a1{}, a2{}, a3{}, b0{}, b1{}, b2{}, b3{};
-    accumulate4x2<TWeights, TFVec, TwoVectors, Table, Panel>(block,
-                                                             blockRows,
+    accumulate4x2<TWeights, TFVec, TwoVectors, Table, Panel>(columns,
                                                              rowOffset,
-                                                             numCols,
                                                              reads,
-                                                             laneOffset,
+                                                             target.laneOffset,
                                                              a0,
                                                              a1,
                                                              a2,
@@ -419,18 +482,18 @@ static FORCE_INLINE void processQuad(const typename TWeights::value_type* block,
     TFVec maskA{};
     TFVec maskB{};
     if (Masked) {
-        maskA = TFVec::fromAlignedSource(mask + laneOffset);
+        maskA = TFVec::fromAlignedSource(target.mask + target.laneOffset);
         if (TwoVectors) {
-            maskB = TFVec::fromAlignedSource(mask + laneOffset + TFVec::size());
+            maskB = TFVec::fromAlignedSource(target.mask + target.laneOffset + TFVec::size());
         }
     }
     store4x2<TFVec, TwoVectors, Exclusive, Stages, Masked, Participating>(rows,
                                                                           row,
                                                                           numRows,
-                                                                          transforms,
-                                                                          scratch,
-                                                                          laneStride,
-                                                                          laneOffset,
+                                                                          target.transforms,
+                                                                          target.scratch,
+                                                                          target.laneStride,
+                                                                          target.laneOffset,
                                                                           a0,
                                                                           a1,
                                                                           a2,
@@ -452,28 +515,21 @@ template<class TWeights,
          bool Table,
          bool Panel,
          bool Masked,
-         bool Participating>
-static FORCE_INLINE void processOctet(const typename TWeights::value_type* block,
-                                      std::size_t blockRows,
+         bool Participating,
+         typename TColumns>
+static FORCE_INLINE void processOctet(const TColumns& columns,
                                       std::uint32_t rowOffset,
-                                      std::uint32_t numCols,
                                       const ColumnReads& reads,
                                       const LaneRows& rows,
                                       std::uint32_t row,
                                       std::uint32_t numRows,
-                                      float* transforms,
-                                      float* scratch,
-                                      const float* mask,
-                                      std::size_t laneStride,
-                                      std::size_t laneOffset) {
+                                      const LaneTarget& target) {
     TFVec a0{}, a1{}, a2{}, a3{}, a4{}, a5{}, a6{}, a7{};
     TFVec b0{}, b1{}, b2{}, b3{}, b4{}, b5{}, b6{}, b7{};
-    accumulate8x2<TWeights, TFVec, TwoVectors, Table, Panel>(block,
-                                                             blockRows,
+    accumulate8x2<TWeights, TFVec, TwoVectors, Table, Panel>(columns,
                                                              rowOffset,
-                                                             numCols,
                                                              reads,
-                                                             laneOffset,
+                                                             target.laneOffset,
                                                              a0,
                                                              a1,
                                                              a2,
@@ -493,18 +549,18 @@ static FORCE_INLINE void processOctet(const typename TWeights::value_type* block
     TFVec maskA{};
     TFVec maskB{};
     if (Masked) {
-        maskA = TFVec::fromAlignedSource(mask + laneOffset);
+        maskA = TFVec::fromAlignedSource(target.mask + target.laneOffset);
         if (TwoVectors) {
-            maskB = TFVec::fromAlignedSource(mask + laneOffset + TFVec::size());
+            maskB = TFVec::fromAlignedSource(target.mask + target.laneOffset + TFVec::size());
         }
     }
     store4x2<TFVec, TwoVectors, Exclusive, Stages, Masked, Participating>(rows,
                                                                           row,
                                                                           numRows,
-                                                                          transforms,
-                                                                          scratch,
-                                                                          laneStride,
-                                                                          laneOffset,
+                                                                          target.transforms,
+                                                                          target.scratch,
+                                                                          target.laneStride,
+                                                                          target.laneOffset,
                                                                           a0,
                                                                           a1,
                                                                           a2,
@@ -519,10 +575,10 @@ static FORCE_INLINE void processOctet(const typename TWeights::value_type* block
         store4x2<TFVec, TwoVectors, Exclusive, Stages, Masked, Participating>(rows,
                                                                               row + 4u,
                                                                               numRows,
-                                                                              transforms,
-                                                                              scratch,
-                                                                              laneStride,
-                                                                              laneOffset,
+                                                                              target.transforms,
+                                                                              target.scratch,
+                                                                              target.laneStride,
+                                                                              target.laneOffset,
                                                                               a4,
                                                                               a5,
                                                                               a6,
@@ -536,15 +592,79 @@ static FORCE_INLINE void processOctet(const typename TWeights::value_type* block
     }
 }
 
+// The row past a group's blocks laid whole: its rows, or the start of its interleaved block.
+static FORCE_INLINE std::uint32_t interleavedStartOf(const GroupView& jointGroup) {
+    const Region& region = jointGroup.region;
+    return static_cast<std::uint32_t>(
+        laysInterleavedBlock(region) ? (region.rows.sizePaddedToLastFullBlock - jointGroup.blockHeight) : region.rows.size);
+}
+
+// The interleaved block of a group whose last block is a half block behind a full block (laysInterleavedBlock).
+template<typename T>
+static FORCE_INLINE InterleavedBlock<T, std::size_t> interleavedBlockOf(const GroupView& jointGroup) {
+    const Region& region = jointGroup.region;
+    return InterleavedBlock<T, std::size_t>{static_cast<const T*>(jointGroup.values) +
+                                                static_cast<std::size_t>(interleavedStartOf(jointGroup)) * region.columns.size,
+                                            jointGroup.blockHeight,
+                                            lastBlockStrideOf(region.rows.size, jointGroup.blockHeight, kLinearPadTo),
+                                            region.columns.size};
+}
+
+// The rows of one block from row `blockStart` of the group, `columns.stride()` rows a column: octets where the tile has
+// eight rows and the block holds them, quads otherwise, a last quad reading on past its block's column, its rows past
+// the group's never stored. `EightRows` is a bool because MSVC's C4127 exempts a bare template parameter in an `if`,
+// not `Rows == 8u`.
+template<class TWeights,
+         typename TFVec,
+         bool EightRows,
+         bool TwoVectors,
+         bool Exclusive,
+         bool Stages,
+         bool Table,
+         bool Panel,
+         bool Masked,
+         bool Participating,
+         typename TColumns>
+static FORCE_INLINE void processBlock(const TColumns& columns,
+                                      std::uint32_t blockStart,
+                                      const ColumnReads& reads,
+                                      const LaneRows& rows,
+                                      std::uint32_t numRows,
+                                      const LaneTarget& target) {
+    const std::uint32_t blockRows = static_cast<std::uint32_t>(columns.stride());
+    const std::uint32_t end = std::min(blockStart + blockRows, numRows);
+    for (std::uint32_t row = blockStart; row < end;) {
+        const std::uint32_t rowOffset = row - blockStart;
+        const bool octet = EightRows && ((blockRows - rowOffset) >= 8u);
+        if (octet) {
+            processOctet<TWeights, TFVec, TwoVectors, Exclusive, Stages, Table, Panel, Masked, Participating>(columns,
+                                                                                                              rowOffset,
+                                                                                                              reads,
+                                                                                                              rows,
+                                                                                                              row,
+                                                                                                              numRows,
+                                                                                                              target);
+            row += 8u;
+        } else {
+            processQuad<TWeights, TFVec, TwoVectors, Exclusive, Stages, Table, Panel, Masked, Participating>(columns,
+                                                                                                             rowOffset,
+                                                                                                             reads,
+                                                                                                             rows,
+                                                                                                             row,
+                                                                                                             numRows,
+                                                                                                             target);
+            row += 4u;
+        }
+    }
+}
+
 /*
  * The group's blocks over one vector or two adjacent ones: full blocks of blockHeight rows, then the
- * last block's rows a column; every block holds numCols x its rows a column, so block b starts at
- * firstRow(b) * numCols. Octets where the tile has eight rows and the block holds them, quads otherwise,
- * a last quad reading on past its block's column, its rows past the group's never stored.
- * `EightRows` is a bool because MSVC's C4127 exempts a bare template parameter in an `if`, not
- * `Rows == 8u`.
+ * last block's rows a column; a block laid whole holds numCols x its rows a column, so block b starts
+ * at firstRow(b) * numCols; a half block laid behind the last full block is read with that block as
+ * one interleaved block, the two blocks alone reading a chunk of columns at a time.
  *
- * A group of 19 rows x 5 columns at block height 16 (block 0 rows 0-15, block 1 rows 16-18),
+ * A group of 26 rows x 5 columns at block height 16 (block 0 rows 0-15, block 1 rows 16-25, padded to 12),
  * its columns at Control slots 2 3 5 7 8 and row 0 at Transform slot 40, over the tiled 8-lane vector
  * at lane 0 of a 16-lane stride with lane 5 masked out, read through the slot:
  *
@@ -554,7 +674,7 @@ static FORCE_INLINE void processOctet(const typename TWeights::value_type* block
  *   store    transforms[40 * 16 + 0 .. 7] (+)= a_0                 row 0's slot, lanes 0-7; lane 5 keeps its value
  *            rows 1-3 likewise from a_1 .. a_3
  *   quads rows 4-7, 8-11, 12-15 of block 0 likewise (rowOffset 4, 8, 12)
- *   quad rows 16-19 of block 1 (rowOffset 0; w steps 3): a_0 .. a_2 stored, a_3 the next column's row 16
+ *   quads rows 16-19, 20-23, 24-27 of block 1 (rowOffset 0, 4, 8; w steps 12): rows 26-27 never stored
  *
  * With lanes 8-15 tiled too, the pair runs as one tile: in_B is the next 8 lanes of the same slot row,
  * b_r accumulates beside a_r, and one column's four weights serve 16 lanes.
@@ -579,54 +699,48 @@ static RL5_NOINLINE void processRows(const GroupView& jointGroup,
                                      const float* mask,
                                      std::size_t laneStride,
                                      std::size_t laneOffset) {
-    const auto* values = static_cast<const typename TWeights::value_type*>(jointGroup.values);
+    using T = typename TWeights::value_type;
     const Region& region = jointGroup.region;
+    const auto* values = static_cast<const T*>(jointGroup.values);
     const std::uint32_t numCols = region.columns.size;
     const std::uint32_t blockHeight = jointGroup.blockHeight;
     const std::uint32_t numRows = region.rows.size;
-    // A block height is twice a vector's lanes, a power of two.
-    const std::uint32_t blockMask = ~(blockHeight - 1u);
-    const std::uint32_t lastStart = numRows & blockMask;
     const std::uint32_t lastRows = lastBlockStrideOf(numRows, blockHeight, kLinearPadTo);
-    for (std::uint32_t row = 0u; row < numRows;) {
-        const bool fullBlock = (row < lastStart);
-        const std::uint32_t blockRows = fullBlock ? blockHeight : lastRows;
-        const std::uint32_t blockStart = fullBlock ? (row & blockMask) : lastStart;
-        const typename TWeights::value_type* block =
-            values + static_cast<std::size_t>(blockStart) * jointGroup.region.columns.size;
-        const std::uint32_t rowOffset = row - blockStart;
-        const bool octet = EightRows && ((blockRows - rowOffset) >= 8u);
-        if (octet) {
-            processOctet<TWeights, TFVec, TwoVectors, Exclusive, Stages, Table, Panel, Masked, Participating>(block,
-                                                                                                              blockRows,
-                                                                                                              rowOffset,
-                                                                                                              numCols,
-                                                                                                              reads,
-                                                                                                              rows,
-                                                                                                              row,
-                                                                                                              numRows,
-                                                                                                              transforms,
-                                                                                                              scratch,
-                                                                                                              mask,
-                                                                                                              laneStride,
-                                                                                                              laneOffset);
-            row += 8u;
-        } else {
-            processQuad<TWeights, TFVec, TwoVectors, Exclusive, Stages, Table, Panel, Masked, Participating>(block,
-                                                                                                             blockRows,
-                                                                                                             rowOffset,
-                                                                                                             numCols,
-                                                                                                             reads,
-                                                                                                             rows,
-                                                                                                             row,
-                                                                                                             numRows,
-                                                                                                             transforms,
-                                                                                                             scratch,
-                                                                                                             mask,
-                                                                                                             laneStride,
-                                                                                                             laneOffset);
-            row += 4u;
-        }
+    const bool interleaved = laysInterleavedBlock(region);
+    const LaneTarget target{transforms, scratch, mask, laneStride, laneOffset};
+    const std::uint32_t wholeEnd = interleavedStartOf(jointGroup);
+    // A block height is twice a vector's lanes, a power of two.
+    const std::uint32_t lastStart = numRows & ~(blockHeight - 1u);
+    for (std::uint32_t blockStart = 0u; blockStart < wholeEnd; blockStart += blockHeight) {
+        const std::uint32_t blockRows = (blockStart < lastStart) ? blockHeight : lastRows;
+        const InterleavedBlock<T, std::size_t> laidWhole{values + static_cast<std::size_t>(blockStart) * numCols,
+                                                         blockRows,
+                                                         0ul,
+                                                         numCols};
+        processBlock<TWeights, TFVec, EightRows, TwoVectors, Exclusive, Stages, Table, Panel, Masked, Participating>(
+            TileColumns<T, false>{laidWhole},
+            blockStart,
+            reads,
+            rows,
+            numRows,
+            target);
+    }
+    if (interleaved) {
+        const InterleavedBlock<T, std::size_t> block = interleavedBlockOf<T>(jointGroup);
+        processBlock<TWeights, TFVec, EightRows, TwoVectors, Exclusive, Stages, Table, Panel, Masked, Participating>(
+            TileColumns<T, true>{block, false},
+            wholeEnd,
+            reads,
+            rows,
+            numRows,
+            target);
+        processBlock<TWeights, TFVec, EightRows, TwoVectors, Exclusive, Stages, Table, Panel, Masked, Participating>(
+            TileColumns<T, true>{block, true},
+            wholeEnd + blockHeight,
+            reads,
+            rows,
+            numRows,
+            target);
     }
 }
 

@@ -334,7 +334,9 @@ public:
     // refuses the whole run (PipelineRefused) with nothing published - use
     // RunPolicy::InPlace for membership edits; the pairs alone are checked,
     // so fragments whose pairs the passes exchanged publish each into the
-    // other's original.
+    // other's original, and refuse the run (PipelineRefused, nothing
+    // published) where one carries an extension declaring a unit none
+    // attached to that original declares.
     // A scratch fragment standing, under the identity of a fragment the run
     // does not write, for other bytes than that fragment's refuses the run
     // with ImmutableBacking, nothing published.

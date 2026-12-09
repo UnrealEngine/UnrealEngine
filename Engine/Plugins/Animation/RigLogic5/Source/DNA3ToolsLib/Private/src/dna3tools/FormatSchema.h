@@ -23,25 +23,25 @@
 
 namespace dna3tools {
 
-using FormatSchema = n2io::ExtendedSchema<dna3::format::DNASchema,
-                                          format::FormatSourceUnit,
-                                          format::FormatOrderUnit,
-                                          format::FormatNameUnit,
-                                          format::FormatLODSetUnit,
-                                          format::RDFMeshUnit>;
+struct FormatSchema : n2io::ExtendedSchema<dna3::format::DNASchema,
+                                           format::FormatSourceUnit,
+                                           format::FormatOrderUnit,
+                                           format::FormatNameUnit,
+                                           format::FormatLODSetUnit,
+                                           format::RDFMeshUnit> {};
 using FormatDeltaSchema = n2io::DeltaSchema<FormatSchema, dna3::format::DNASchema>;
 // The extension's units alone, spelled under the base's signature and
 // version: what an operation names when it reaches only the units the base
 // does not declare (the byte-order swap's undeclared-unit hand-off, which
 // reads neither). The delta would not do: it derives from the full schema
 // and instantiates every base unit's descriptor with it.
-using FormatUnitsSchema = n2io::ImageSchema<n2io::sid4("DNA "),
-                                            n2io::rev(3, 0),
-                                            format::FormatSourceUnit,
-                                            format::FormatOrderUnit,
-                                            format::FormatNameUnit,
-                                            format::FormatLODSetUnit,
-                                            format::RDFMeshUnit>;
+struct FormatUnitsSchema : n2io::ImageSchema<n2io::sid4("DNA "),
+                                             n2io::rev(3, 0),
+                                             format::FormatSourceUnit,
+                                             format::FormatOrderUnit,
+                                             format::FormatNameUnit,
+                                             format::FormatLODSetUnit,
+                                             format::RDFMeshUnit> {};
 
 // A column of TUnit, the conversion's Singleton unit of the image. The
 // read-write handle is unbound over a backing that is not Mutable and

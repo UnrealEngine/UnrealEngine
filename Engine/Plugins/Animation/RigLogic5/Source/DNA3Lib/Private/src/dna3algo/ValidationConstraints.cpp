@@ -229,10 +229,11 @@ void reportAttributesInvalid(Reporter& reporter,
 }
 
 // One slot claimed for `writer`; a slot another writer holds reports, the
-// refused writer recorded as the joint's all the same.
+// refused writer recorded as the joint's all the same into `writers`, null
+// where no selected type reads them.
 void claimConstraintSlot(Reporter& reporter,
                          ConstraintClaims& claims,
-                         JointWriters& writers,
+                         JointWriters* writers,
                          PersistentId joint,
                          dna3::JointAttribute attribute,
                          const ConstraintWriter& writer,
@@ -240,7 +241,9 @@ void claimConstraintSlot(Reporter& reporter,
     if (isNull(joint)) {
         return;
     }
-    recordWriter(writers, joint, writer.constraint, attribute);
+    if (writers != nullptr) {
+        recordWriter(*writers, joint, writer.constraint, attribute);
+    }
     auto& claimed = claims[joint];
     const ConstraintWriter* holder = claimedWriter(claimed, attribute);
     if (holder != nullptr) {
@@ -268,7 +271,7 @@ void claimConstraintAttributes(Reporter& reporter,
                                const TView& view,
                                bool checked,
                                ConstraintClaims& claims,
-                               JointWriters& writers) {
+                               JointWriters* writers) {
     const auto ids = view.ids();
     const auto constrained = view.constrainedJointIds();
     const auto attributes = view.attributes();
@@ -425,10 +428,12 @@ struct ParentFrame {
 
 // The joints a read of `joint` composes through into `frame`, handed to
 // `onJoint` until it returns false, the walk's verdict, the read joint's
-// side first; nothing when the read joint's chain reaches no root.
+// side first; nothing when the read joint's chain reaches no root. A read of
+// the frame's own joint takes the frame's depth: the parent read climbs
+// nothing it does not emit.
 template<class TOnJoint>
 bool forEachPathJoint(const PidToPid& parentOf, PersistentId joint, const ParentFrame& frame, TOnJoint&& onJoint) {
-    const auto jointDepth = chainDepth(parentOf, joint);
+    const auto jointDepth = joint == frame.joint ? frame.depth : chainDepth(parentOf, joint);
     if (jointDepth == kNoDepth) {
         return true;
     }
@@ -801,14 +806,14 @@ void checkConstraints(const Context& ctx, Reporter& reporter) {
                                       f.transformConstraints(chunk),
                                       values && unitAdmitted(ctx, frame, kTransformConstraints.type, chunk),
                                       claims,
-                                      writers);
+                                      graphs ? &writers : nullptr);
             claimConstraintAttributes(reporter,
                                       kDirectionConstraints,
                                       chunk,
                                       f.directionConstraints(chunk),
                                       values && unitAdmitted(ctx, frame, kDirectionConstraints.type, chunk),
                                       claims,
-                                      writers);
+                                      graphs ? &writers : nullptr);
         }
     }
     auto seeds = impl::makeVec<PersistentId>(ctx.alloc);

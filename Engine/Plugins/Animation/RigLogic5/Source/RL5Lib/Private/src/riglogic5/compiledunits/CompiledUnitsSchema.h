@@ -23,18 +23,18 @@ namespace rl5 {
 namespace format {
 
 // A module's compiled unit is one line here.
-using CompiledUnitsSchema = n2io::ExtendedSchema<dna3::format::DNASchema,
-                                                 CompiledMetadataUnit,
-                                                 CompiledPSDUnit,
-                                                 CompiledAnimatedMapsUnit,
-                                                 CompiledBlendShapeChannelsUnit,
-                                                 CompiledGUIToRawUnit,
-                                                 CompiledJointsUnit,
-                                                 CompiledTwistUnit,
-                                                 CompiledSwingUnit,
-                                                 CompiledConstraintsUnit,
-                                                 CompiledMLUnit,
-                                                 CompiledRBFUnit>;
+struct CompiledUnitsSchema : n2io::ExtendedSchema<dna3::format::DNASchema,
+                                                  CompiledMetadataUnit,
+                                                  CompiledPSDUnit,
+                                                  CompiledAnimatedMapsUnit,
+                                                  CompiledBlendShapeChannelsUnit,
+                                                  CompiledGUIToRawUnit,
+                                                  CompiledJointsUnit,
+                                                  CompiledTwistUnit,
+                                                  CompiledSwingUnit,
+                                                  CompiledConstraintsUnit,
+                                                  CompiledMLUnit,
+                                                  CompiledRBFUnit> {};
 
 }  // namespace format
 

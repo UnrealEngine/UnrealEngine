@@ -110,25 +110,33 @@ struct CompiledArraysOf<n2io::TypeList<TFields...>, false> {
 template<class TUnit>
 struct CompiledArraysOf<TUnit, true> : CompiledArraysOf<typename n2io::Reflect<TUnit>::Fields::List> {};
 
-template<class TList, class TField>
-struct CompiledArrayIndex {
-    static constexpr bool kFound = false;
-    static constexpr std::size_t value = 0u;
-};
+// What compiledArrayIndexIn returns for a field its list does not hold.
+constexpr std::size_t kNoCompiledArray = ~static_cast<std::size_t>(0u);
 
+// Functions, not a class template: a class template's static members leave a constant record, named with every
+// argument, in each instantiation's debug information; a constexpr function read in constant expressions leaves none.
+template<class TField>
+constexpr std::size_t compiledArrayIndexIn(const n2io::TypeList<>* /*unused*/, std::size_t /*unused*/) {
+    return kNoCompiledArray;
+}
+
+// The place of `TField` in the compiled arrays of the fields `TFirst, TRest...`, past `arraysAhead` arrays.
 template<class TField, class TFirst, class... TRest>
-struct CompiledArrayIndex<n2io::TypeList<TFirst, TRest...>, TField> {
-    using Rest = CompiledArrayIndex<n2io::TypeList<TRest...>, TField>;
-    static constexpr bool kFound = std::is_same<TFirst, TField>::value || Rest::kFound;
-    static constexpr std::size_t value =
-        std::is_same<TFirst, TField>::value ? 0u : CompiledArrayField<TFirst>::kArrays + Rest::value;
-};
+constexpr std::size_t compiledArrayIndexIn(const n2io::TypeList<TFirst, TRest...>* /*unused*/, std::size_t arraysAhead) {
+    return std::is_same<TFirst, TField>::value
+               ? arraysAhead
+               : compiledArrayIndexIn<TField>(static_cast<const n2io::TypeList<TRest...>*>(nullptr),
+                                              arraysAhead + CompiledArrayField<TFirst>::kArrays);
+}
 
 // The place of `TUnit`'s Reflect field `TField` in the unit's compiled arrays: the arrays its fields ahead of it add.
 template<class TUnit, class TField>
 constexpr std::size_t arrayIndexOf() {
-    using Index = CompiledArrayIndex<typename n2io::Reflect<TUnit>::Fields::List, TField>;
-    static_assert(Index::kFound && (CompiledArrayField<TField>::kArrays == 1u), "a compiled array of the unit");
+    using Fields = typename n2io::Reflect<TUnit>::Fields::List;
+    // A template argument, so that the scan runs at compile time only, where a caller reads the place at run time.
+    using Index = std::integral_constant<std::size_t, compiledArrayIndexIn<TField>(static_cast<const Fields*>(nullptr), 0u)>;
+    static_assert((Index::value != kNoCompiledArray) && (CompiledArrayField<TField>::kArrays == 1u),
+                  "a compiled array of the unit");
     return Index::value;
 }
 

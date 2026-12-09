@@ -4,6 +4,7 @@
 
 #include "riglogic5/modules/joints/JointStorage.h"
 #include "riglogic5/types/Aliases.h"
+#include "riglogic5/types/Extent.h"
 
 #include <cstdint>
 
@@ -23,6 +24,15 @@ std::uint32_t blockHeightOf(std::uint32_t rows, ConstArrayView<std::uint32_t> he
 // fewest, so the narrowest of the lightest bounds it at half its height less one (reached a row past a block), and a
 // heavier height wins only where it reads fewer still; the tile reads at most three past. None without heights.
 std::uint32_t slackOf(ConstArrayView<std::uint32_t> heights);
+
+// A group whose last block is a half block behind a full block (laysInterleavedBlock) holds those two blocks four
+// columns at a time: a chunk's full rows, column after column, then its half rows (the last chunk's columns % 4 alike),
+// relaid in place from the block order. A function of the block height alone, so every instruction set and storage that
+// walks the height reads one order; the number of values does not change. Instantiated in Layout.cpp alone, for float
+// and std::uint16_t: a body a set's kernel TU instantiated would be one symbol over TUs of different instruction sets,
+// the linker keeping any set's copy for every caller.
+template<typename T>
+void interleaveHalfBlock(T* values, Extent dimensions, std::uint32_t blockHeight);
 
 }  // namespace linear
 

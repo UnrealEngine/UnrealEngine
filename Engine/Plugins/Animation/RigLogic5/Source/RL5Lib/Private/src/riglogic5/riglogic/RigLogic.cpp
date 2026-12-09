@@ -532,6 +532,9 @@ struct CompiledForm {
     const Fragment* fragment = nullptr;
     bool read = false;
     impl::CheckedCompiledMetadata checked{Result{}, impl::CompiledMetadataView{}, format::CompiledMetadataFlags::None};
+    // What boot's link refusals named (`BootState::refused`): the compiles over the form refuse the restore of the one unit
+    // it holds and, once it holds two or the null id, every restore.
+    ConstArrayView<CompilationId> refused{};
 };
 
 }  // namespace
@@ -1232,7 +1235,7 @@ struct RigLogic::Impl {
             (moduleMetadata.compiledUnitType == UnitType{})
                 ? impl::CompiledUnitResidence::NotReady
                 : impl::compiledUnitOf(fragment, moduleMetadata.compiledUnitType, unitId);
-        const RestoreAsk restore = (!unevaluated && restores) ? restorable(fragment, moduleMetadata, unitId, form)
+        const RestoreAsk restore = (!unevaluated && restores) ? restorable(fragment, moduleMetadata, reservation.ids[entry], form)
                                                               : RestoreAsk{false, false, CompilationStatus::Ok};
         CompilationStatus refused = restore.asked ? CompilationStatus::Ok : restore.status;
         if (restore.asked && restore.unitless) {
@@ -1280,22 +1283,29 @@ struct RigLogic::Impl {
     }
 
     // Whether the fragment's compiled form stands in for `stated`'s module (`asked`): impl::listedModule states Compiled
-    // under the rig, and the rig refuses no restore of the module's compiled unit type; `unitless` where it lists
-    // `unitId` among the module's unitless ids. `status`: Damaged where the form stands and the rig refuses that type,
-    // else what listedModule states.
-    RestoreAsk restorable(const Fragment& fragment, const ModuleMetadata& stated, n2io::UnitId unitId, CompiledForm* form) const {
+    // under the rig, the rig refuses no restore of the module's compiled unit type and `form` not `identity`'s; `unitless`
+    // where it lists `identity`'s id among the module's unitless ids. `status`: Damaged where the form stands and the rig refuses
+    // that restore, else what listedModule states.
+    RestoreAsk restorable(const Fragment& fragment,
+                          const ModuleMetadata& stated,
+                          CompilationId identity,
+                          CompiledForm* form) const {
         if (stated.compiledUnitType == UnitType{}) {
             return RestoreAsk{false, false, CompilationStatus::Ok};
         }
         const bool stands = formStands(fragment, form);
-        if (stands && (stated.compiledUnitType == refusedUnitType())) {
+        const ConstArrayView<CompilationId> linkRefused = form->refused;
+        const bool refused = (stated.compiledUnitType == refusedUnitType()) ||
+                             ((linkRefused.size() != 0ul) && ((linkRefused.size() > 1ul) || (linkRefused[0] == CompilationId{}) ||
+                                                              (linkRefused[0] == identity)));
+        if (stands && refused) {
             return RestoreAsk{false, false, CompilationStatus::Damaged};
         }
         const impl::ListedForm listed = impl::listedModule(fragment, form->read, form->checked, stated);
         if (listed.representation != UnitRepresentation::Compiled) {
             return RestoreAsk{false, false, listed.status};
         }
-        return RestoreAsk{true, impl::listsUnitless(form->checked.view, stated.compiledUnitType, unitId), listed.status};
+        return RestoreAsk{true, impl::listsUnitless(form->checked.view, stated.compiledUnitType, identity.unitId), listed.status};
     }
 
     // One ask of the module of the reservation's entry `entry`, a restore where `restore`, else a compile from source,
@@ -1639,6 +1649,20 @@ struct RigLogic::Impl {
         return compiled;
     }
 
+    // A link's verdict and, where it refuses naming a unit restored from its compiled unit, that unit's id; the null id
+    // where it names none or one compiled from source.
+    struct Linked {
+        Result result;
+        CompilationId restored;
+    };
+
+    // Whether a unit amended into `built` was restored from its compiled unit.
+    static bool holdsRestored(const EvaluationPlan::Impl& built) {
+        return std::any_of(built.amended.begin(), built.amended.end(), [](const AmendedUnit& amended) {
+            return amended.unit.representation == UnitRepresentation::Compiled;
+        });
+    }
+
     // What one compile of every attached fragment found: `result`, Ok or the first refusal; whether a unit holds the
     // configured mapping, one was left uncompiled or a fragment unread, and a GUIToRaw unit was restored.
     struct AttachedCompiles {
@@ -1649,24 +1673,32 @@ struct RigLogic::Impl {
     };
 
     // What boot's compiles write: the compiled form, the reservation of each fragment's units, the compilation each
-    // compiles into, the plan they are amended into, and each table's widths in turn.
+    // compiles into, the plan they are amended into, and each table's widths in turn; `restores`: whether the compiles ask
+    // a restore first; `uncompiled`: whether a reserve left a unit uncompiled; `refused`: what each of boot's link
+    // refusals named (`Linked::restored`), which `form` holds.
     struct BootState {
         CompiledForm form;
         Reservation::Impl reservation;
         Compilation::Impl compilation;
         EvaluationPlan built;
         Vector<std::uint32_t> widths;
+        bool restores;
+        bool uncompiled;
+        Vector<CompilationId> refused;
 
-        explicit BootState(MemoryResource* memRes_) :
+        BootState(MemoryResource* memRes_, bool restores_) :
             form{},
             reservation{memRes_},
             compilation{memRes_},
             built{memRes_},
-            widths{memRes_} {
+            widths{memRes_},
+            restores{restores_},
+            uncompiled{false},
+            refused{memRes_} {
         }
 
         // The form a reserve sizes a table by: none where the compiles ask no restore.
-        CompiledForm* listing(bool restores) {
+        CompiledForm* listing() {
             return restores ? &form : nullptr;
         }
     };
@@ -1674,10 +1706,11 @@ struct RigLogic::Impl {
     // Boot's compile of every unit of the fragments `attached`, `residents` their loaded units, into `state`'s plan.
     AttachedCompiles compileAttached(const Vector<const Fragment*>& attached,
                                      const Vector<ResidentUnits>& residents,
-                                     bool restores,
                                      BootState* state) {
         Reservation::Impl* reservation = &state->reservation;
         Compilation::Impl* compilation = &state->compilation;
+        const bool restores = state->restores;
+        CompiledForm* listing = state->listing();
         AttachedCompiles found{Status::Ok, false, false, false};
         for (std::size_t f = 0ul; f < attached.size(); ++f) {
             const std::uint32_t fragmentIndex = fragmentIndexOf(FragmentKey{attached[f]->assetId(), attached[f]->fragmentId()});
@@ -1714,7 +1747,7 @@ struct RigLogic::Impl {
                                      PublishedUnits{},
                                      id,
                                      *instance.computeModule,
-                                     state->listing(restores),
+                                     listing,
                                      &state->widths)) {
                         found.uncompiled = true;
                     } else {
@@ -1746,6 +1779,48 @@ struct RigLogic::Impl {
         return found;
     }
 
+    // Boot's compiles of every unit of the fragments `attached` into `state`'s plan, then its link. A registered GUIToRaw
+    // checks the configured mapping at every (fragment, LOD) it compiles: one it found in no fragment is its refusal, unless a
+    // unit was left uncompiled, or a fragment unread, and the mapping may be held once that is compiled. A restored unit stands
+    // for its compile from source in that finding too: where one was restored, the GUIToRaw restores are refused as Damaged and
+    // every fragment compiles again into an empty plan, GUIToRaw's units from source. A link refusal while the plan holds a
+    // restored id refuses restores, as Damaged, and every fragment compiles again so: the first, where it names a restored
+    // unit, that unit's alone, else every restore; any later one every restore. A refusal of a plan holding no restored id
+    // is the create's. Each retry restores fewer units, one fewer and then none, so a create compiles every fragment at most
+    // four times, three where it refuses no GUIToRaw restore, however many units the cook holds.
+    Result compileLinked(const Vector<const Fragment*>& attached, const Vector<ResidentUnits>& residents, BootState* state) {
+        const bool guiToRaw = std::any_of(modules.begin(), modules.end(), [](const ModuleInstance& instance) {
+            return instance.unitType == rl5::modules::GUIToRaw::unitType();
+        });
+        const auto mappingRefused = [&](const AttachedCompiles& found) {
+            return (config.guiMapping != PersistentId{}) && guiToRaw && !found.mappingHeld && !found.uncompiled &&
+                   !state->uncompiled;
+        };
+        const auto compiledAgain = [&]() {
+            EvaluationPlan emptied{memRes};
+            state->built.pImpl.swap(emptied.pImpl);
+            return compileAttached(attached, residents, state);
+        };
+        AttachedCompiles found = compileAttached(attached, residents, state);
+        if (found.result && mappingRefused(found) && found.restoredGUIToRaw) {
+            guiToRawRestoresRefused = true;
+            found = compiledAgain();
+        }
+        while (found.result) {
+            if (mappingRefused(found)) {
+                return Result{Status::ModuleRefused, rl5::modules::GUIToRaw::unitType()};
+            }
+            const Linked linked = link(state->built.pImpl.get());
+            if (linked.result || !holdsRestored(*state->built.pImpl)) {
+                return linked.result;
+            }
+            state->refused.push_back(linked.restored);
+            state->form.refused = ConstArrayView<CompilationId>{state->refused.data(), state->refused.size()};
+            found = compiledAgain();
+        }
+        return found.result;
+    }
+
     // Over a DNA the Configuration is valid over (`ConfigurationValidator`): its composition, where it names one, is
     // held, and a fragment on its axis declares the LOD count. `restores`: whether its compiles ask a restore first.
     Result boot(const DNA& dna, bool restores) {
@@ -1764,7 +1839,7 @@ struct RigLogic::Impl {
             }
         }
         databaseId = attached[0]->databaseId();
-        BootState state{memRes};
+        BootState state{memRes, restores};
         Vector<ResidentUnits> residents{memRes};
         residents.reserve(attached.size());
         for (std::size_t f = 0ul; f < attached.size(); ++f) {
@@ -1791,7 +1866,6 @@ struct RigLogic::Impl {
         // no share of what the module reads included. A table whose widths wait is left to a reserve.
         Vector<std::uint32_t> unitIds{memRes};
         std::uint64_t needed[kNumAddressSpaces] = {};
-        bool uncompiled = false;
         for (std::size_t f = 0ul; f < attached.size(); ++f) {
             if (waits(f)) {
                 continue;
@@ -1802,14 +1876,14 @@ struct RigLogic::Impl {
                                         residents[f],
                                         PublishedUnits{},
                                         ConstArrayView<std::uint32_t>{unitIds},
-                                        state.listing(restores),
+                                        state.listing(),
                                         &state.widths,
                                         needed,
                                         &counted);
             if (!fit) {
                 return fit;
             }
-            uncompiled = !counted || uncompiled;
+            state.uncompiled = !counted || state.uncompiled;
         }
         tables.preallocate(needed);
         // At each rig LOD, the Ready chunks of each fragment `layoutLodOf` lays out there, the highest first; UINT32_MAX
@@ -1844,7 +1918,7 @@ struct RigLogic::Impl {
                              residents[f],
                              PublishedUnits{},
                              ConstArrayView<std::uint32_t>{unitIds},
-                             state.listing(restores),
+                             state.listing(),
                              &state.widths);
             }
         }
@@ -1852,31 +1926,7 @@ struct RigLogic::Impl {
             fragments[fragmentIndexOf(FragmentKey{attached[f]->assetId(), attached[f]->fragmentId()})].pending =
                 objectsPending(*attached[f], residents[f]);
         }
-        // A registered GUIToRaw judges the configured mapping at every (fragment, LOD) it compiles: one
-        // it found in no fragment is its refusal, unless a unit was left uncompiled, or a fragment unread,
-        // and the mapping may be held once that is compiled. A restored unit stands for its compile from source in that
-        // finding too: where one was restored, the GUIToRaw restores are refused as Damaged and every fragment compiles
-        // again into an empty plan, GUIToRaw's units from source.
-        const bool guiToRaw = std::any_of(modules.begin(), modules.end(), [](const ModuleInstance& instance) {
-            return instance.unitType == rl5::modules::GUIToRaw::unitType();
-        });
-        const auto mappingRefused = [&](const AttachedCompiles& found) {
-            return (config.guiMapping != PersistentId{}) && guiToRaw && !found.mappingHeld && !found.uncompiled && !uncompiled;
-        };
-        AttachedCompiles found = compileAttached(attached, residents, restores, &state);
-        if (found.result && mappingRefused(found) && found.restoredGUIToRaw) {
-            guiToRawRestoresRefused = true;
-            EvaluationPlan emptied{memRes};
-            state.built.pImpl.swap(emptied.pImpl);
-            found = compileAttached(attached, residents, restores, &state);
-        }
-        if (!found.result) {
-            return found.result;
-        }
-        if (mappingRefused(found)) {
-            return Result{Status::ModuleRefused, rl5::modules::GUIToRaw::unitType()};
-        }
-        const Result linked = link(state.built.pImpl.get());
+        const Result linked = compileLinked(attached, residents, &state);
         if (!linked) {
             return linked;
         }
@@ -2091,23 +2141,25 @@ struct RigLogic::Impl {
     // finer units of its module of the fragment with it, and what is reached is read again without it. `planning`
     // answers whether a plan is reached, a rig unit left out or a LOD comes to have a plan or loses it; where none
     // is, no plan is ordered.
-    Result planAround(EvaluationPlan::Impl* built, ConstArrayView<std::uint32_t> keptAt) const {
+    Linked planAround(EvaluationPlan::Impl* built, ConstArrayView<std::uint32_t> keptAt) const {
         release(built);
         const bool dropping = (built->kept.size() != evaluationPlan.pImpl->units.size());
-        std::uint32_t undecided = kNoUnit;
+        std::uint32_t refusedUnit = kNoUnit;
         Result planned{};
         do {
-            if (undecided != kNoUnit) {
-                stand(built, undecided, UnitStanding::Staged);
-                undecided = kNoUnit;
+            if (refusedUnit != kNoUnit) {
+                stand(built, refusedUnit, UnitStanding::Staged);
+                refusedUnit = kNoUnit;
             }
             const LODRange reach = reached(*built, keptAt);
             const bool restaged = restages(*built);
             built->planning = (reach.first < reach.end) || dropping || restaged || residenceMoves(*built);
-            planned = built->planning ? plan(built, reach, restaged, &undecided) : Result{};
-        } while ((planned.status == Status::PortCycle) && (undecided != kNoUnit) &&
-                 readsWaitingStage(*built, built->units[undecided]));
-        return planned;
+            planned = built->planning ? plan(built, reach, restaged, &refusedUnit) : Result{};
+        } while ((planned.status == Status::PortCycle) && (refusedUnit != kNoUnit) &&
+                 readsWaitingStage(*built, built->units[refusedUnit]));
+        const bool restored =
+            !planned && (refusedUnit != kNoUnit) && (built->units[refusedUnit].representation == UnitRepresentation::Compiled);
+        return Linked{planned, restored ? built->units[refusedUnit].compilation : CompilationId{}};
     }
 
     // The rig's place of the fragment `key` in `held`, `held.size()` where it holds none.
@@ -2142,7 +2194,7 @@ struct RigLogic::Impl {
     // Builds in `built` the plans over the rig's units less the retiring and those an amended id replaces, the
     // amended units behind them in amend order, and the standings its schedule leaves; destroys first what a
     // schedule left in it. A refusal leaves `built` its amended units and no link. Reads the rig, writes none of it.
-    Result link(EvaluationPlan::Impl* built) const {
+    Linked link(EvaluationPlan::Impl* built) const {
         built->clear();
         built->tables = &tables;
         // From here `units` holds records of units the rig and `amended` own.
@@ -2167,7 +2219,7 @@ struct RigLogic::Impl {
         for (AmendedUnit& amended : built->amended) {
             if (!placeAmended(built->fragments, &amended)) {
                 built->clear();
-                return Status::StalePlan;
+                return Linked{Status::StalePlan, CompilationId{}};
             }
             PublishedUnit& unit = amended.unit;
             const std::uint32_t former = unitIndexOf(unit.compilation);
@@ -2218,15 +2270,15 @@ struct RigLogic::Impl {
         built->numPlanned = rig.numPlanned;
         built->moduleWritten = rig.moduleWritten;
         if (moved(*built) || residenceMoves(*built)) {
-            const Result planned = planAround(built, ConstArrayView<std::uint32_t>{keptAt});
-            if (!planned) {
+            const Linked planned = planAround(built, ConstArrayView<std::uint32_t>{keptAt});
+            if (!planned.result) {
                 built->clear();
                 return planned;
             }
         }
         derive(built);
         built->revision = revision;
-        return Status::Ok;
+        return Linked{Status::Ok, CompilationId{}};
     }
 
     // Publishes what the link `plan` holds and, where it swaps, puts its plans in place and advances the generation:
@@ -2303,8 +2355,9 @@ struct RigLogic::Impl {
     // Orders into `built` the plan of each rig LOD that has one and comes to have it, is in `lods`, lists a unit the
     // link left out or, where the stages moved (`restaged`), lists a step reading at a stage, the one read of them
     // `orderSteps` makes; empties the plans of the LODs that have none, keeps the others' and sizes its tables to
-    // the LODs its units reach. `undecided` is `orderSteps'`. A refusal leaves `built`'s plans as they were.
-    Result plan(EvaluationPlan::Impl* built, LODRange lods, bool restaged, std::uint32_t* undecided) const {
+    // the LODs its units reach. A refusal naming a unit hands its index out through `refusedUnit`, and leaves `built`'s plans as
+    // they were.
+    Result plan(EvaluationPlan::Impl* built, LODRange lods, bool restaged, std::uint32_t* refusedUnit) const {
         std::uint32_t numPlannedLODs = 0u;
         for (const PublishedUnit& unit : built->units) {
             if (unit.ports->chunks.empty()) {
@@ -2339,7 +2392,7 @@ struct RigLogic::Impl {
         Vector<ClearRange> ordering{built->memRes};
         Vector<PlanIndex> following{built->memRes};
         const LinkedChunks linkedChunks =
-            (numOrdered != 0u) ? linkedChunksOf(*built, orders) : LinkedChunks{&built->units, built->memRes};
+            (numOrdered != 0u) ? linkedChunksOf(*built, orders, refusedUnit) : LinkedChunks{&built->units, built->memRes};
         if (!linkedChunks.status) {
             return linkedChunks.status;
         }
@@ -2348,7 +2401,7 @@ struct RigLogic::Impl {
                 records.emplace_back();
                 ordering.clear();
                 following.clear();
-                const Result result = orderSteps(*built, linkedChunks, lod, &records.back(), &ordering, &following, undecided);
+                const Result result = orderSteps(*built, linkedChunks, lod, &records.back(), &ordering, &following, refusedUnit);
                 if (!result) {
                     return result;
                 }
@@ -2779,8 +2832,11 @@ struct RigLogic::Impl {
         return own;
     }
 
-    // What `orderSteps` reads of each chunk that is a candidate at a LOD `orders` marks.
-    LinkedChunks linkedChunksOf(const EvaluationPlan::Impl& built, const Vector<std::uint8_t>& orders) const {
+    // What `orderSteps` reads of each chunk that is a candidate at a LOD `orders` marks; a refusal hands the unit it names
+    // out through `refusedUnit`.
+    LinkedChunks linkedChunksOf(const EvaluationPlan::Impl& built,
+                                const Vector<std::uint8_t>& orders,
+                                std::uint32_t* refusedUnit) const {
         const Vector<PublishedUnit>& units = built.units;
         LinkedChunks found{&units, built.memRes};
         found.chunkBase.resize(units.size() + 1ul);
@@ -2859,7 +2915,7 @@ struct RigLogic::Impl {
         Vector<std::uint32_t> sharedSlots{built.memRes};
         // The refusal of two units writing one slot of a space that does not compose, at the lowest LOD it is met: the
         // link of a rig it refuses lists no more writers.
-        CoWritten coWritten{UINT32_MAX, Status::Ok};
+        CoWritten coWritten{UINT32_MAX, Status::Ok, kNoUnit};
         for (std::size_t s = 0ul; s < kNumAddressSpaces; ++s) {
             const std::size_t written = writtenLengths[s];
             // A space no chunk writes has no spans: orderSteps orders none of its reads.
@@ -2868,8 +2924,10 @@ struct RigLogic::Impl {
             }
             sharedSlots.clear();
             slotWriters.invert(written, SpaceWrites<LinkedWriters>{found, LinkedWriters{found}, s}, &sharedSlots);
-            found.status = siblingWritten(built, orders, found, slotWriters, sharedSlots);
-            if (!found.status) {
+            const std::uint32_t sibling = siblingWritten(built, orders, found, slotWriters, sharedSlots);
+            if (sibling != kNoUnit) {
+                *refusedUnit = sibling;
+                found.status = Result{Status::ModuleRefused, built.units[sibling].compilation.unitType};
                 return found;
             }
             const bool composing = composes(static_cast<AddressSpace>(s));
@@ -2920,13 +2978,17 @@ struct RigLogic::Impl {
             }
         }
         found.status = coWritten.status;
+        if (!coWritten.status) {
+            *refusedUnit = coWritten.unitIndex;
+        }
         return found;
     }
 
-    // The refusal two units writing one slot answer, and the LOD it is met at.
+    // The refusal two units writing one slot answer, the LOD it is met at and the index of the unit it names.
     struct CoWritten {
         std::uint32_t lod;
         Result status;
+        std::uint32_t unitIndex;
     };
 
     // The SlotWrittenByModule two units writing one slot of a space that does not compose answer, for the slots
@@ -2971,22 +3033,24 @@ struct RigLogic::Impl {
                 }
             }
             if (met) {
-                return CoWritten{lod, Result{Status::SlotWrittenByModule, units[named.unitIndex].compilation.unitType}};
+                return CoWritten{lod,
+                                 Result{Status::SlotWrittenByModule, units[named.unitIndex].compilation.unitType},
+                                 named.unitIndex};
             }
         }
-        return CoWritten{UINT32_MAX, Status::Ok};
+        return CoWritten{UINT32_MAX, Status::Ok, kNoUnit};
     }
 
-    // ModuleRefused naming the unit two of whose chunks `slotWriters` lists on one slot, where a LOD `orders` marks has both
-    // as candidates; Ok where none does. Found while the plan is linked, ahead of every LOD's ordering: a rig that also
-    // carries a refusal an ordering meets is refused naming the unit that writes in siblings. `slotWriters` lists each
-    // slot's writers in descending order, a unit's chunks consecutive; `sharedSlots` holds, ascending, every slot it lists
-    // two or more writers on, the only slots a sibling write can stand on.
-    Result siblingWritten(const EvaluationPlan::Impl& built,
-                          const Vector<std::uint8_t>& orders,
-                          const LinkedChunks& found,
-                          const StepLists<std::uint32_t>& slotWriters,
-                          const Vector<std::uint32_t>& sharedSlots) const {
+    // The index of the unit two of whose chunks `slotWriters` lists on one slot, where a LOD `orders` marks has both as
+    // candidates, which the link refuses as ModuleRefused; kNoUnit where none does. Found while the plan is linked, ahead
+    // of every LOD's ordering: a rig that also carries a refusal an ordering meets is refused naming the unit that writes in
+    // siblings. `slotWriters` lists each slot's writers in descending order, a unit's chunks consecutive; `sharedSlots`
+    // holds, ascending, every slot it lists two or more writers on, the only slots a sibling write can stand on.
+    std::uint32_t siblingWritten(const EvaluationPlan::Impl& built,
+                                 const Vector<std::uint8_t>& orders,
+                                 const LinkedChunks& found,
+                                 const StepLists<std::uint32_t>& slotWriters,
+                                 const Vector<std::uint32_t>& sharedSlots) const {
         for (const std::uint32_t slot : sharedSlots) {
             const ConstArrayView<std::uint32_t> writers = slotWriters.of(slot);
             for (std::size_t w = 1ul; w < writers.size();) {
@@ -2997,12 +3061,12 @@ struct RigLogic::Impl {
                 }
                 const ConstArrayView<std::uint32_t> siblings{writers.data() + (w - 1ul), end - (w - 1ul)};
                 if ((siblings.size() > 1ul) && sharedByLOD(built, orders, u, found.chunkBase[u], siblings)) {
-                    return Result{Status::ModuleRefused, built.units[u].compilation.unitType};
+                    return static_cast<std::uint32_t>(u);
                 }
                 w = end + 1ul;
             }
         }
-        return Status::Ok;
+        return kNoUnit;
     }
 
     // Whether a LOD `orders` marks has two of `siblings`, chunks of the unit `u` numbered from `chunkBase`, as candidates.
@@ -3035,16 +3099,16 @@ struct RigLogic::Impl {
     // follows, so threaded dispatch accumulates in plan order; of the steps reading one slot ahead of every writer of it the
     // first in plan order clears it and the others follow that one. Steps of one unit are independent: two of its chunks in one
     // plan sharing a written slot, or one reading a sibling's write, refuse the unit; its chunks serving
-    // no LOD in common never share a plan and may write the same slots. A PortCycle for a read no stated order
-    // places hands its unit out through `undecided`. `linkedChunks` holds what linkedChunksOf found for a set of LODs
-    // holding `lod`.
+    // no LOD in common never share a plan and may write the same slots. A refusal naming a unit, a PortCycle for a read no
+    // stated order places among them, hands its index out through `refusedUnit`. `linkedChunks` holds what linkedChunksOf found
+    // for a set of LODs holding `lod`.
     Result orderSteps(const EvaluationPlan::Impl& built,
                       const LinkedChunks& linkedChunks,
                       std::uint32_t lod,
                       Vector<PlanStep>* records,
                       Vector<ClearRange>* clears,
                       Vector<PlanIndex>* dependencies,
-                      std::uint32_t* undecided) const {
+                      std::uint32_t* refusedUnit) const {
         const Vector<PublishedUnit>& units = built.units;
         Vector<Candidate> candidates{built.memRes};
         // A written slot is below its space's length, so the length its writes reach is a Slot.
@@ -3170,6 +3234,7 @@ struct RigLogic::Impl {
                             continue;
                         }
                         if (candidates[writer].unitIndex == candidates[i].unitIndex) {
+                            *refusedUnit = candidates[i].unitIndex;
                             return Result{Status::ModuleRefused, published.compilation.unitType};
                         }
                         if (marked[writer] == 0u) {
@@ -3190,6 +3255,7 @@ struct RigLogic::Impl {
                         for (const std::uint32_t writer : writers.of(slot)) {
                             if (candidates[writer].unitIndex == candidates[i].unitIndex) {
                                 if (writer != i) {
+                                    *refusedUnit = candidates[i].unitIndex;
                                     return Result{Status::ModuleRefused, published.compilation.unitType};
                                 }
                             } else if (stages.decided &&
@@ -3207,7 +3273,7 @@ struct RigLogic::Impl {
                                     before.push(writer, i);
                                 }
                             } else {
-                                *undecided = candidates[i].unitIndex;
+                                *refusedUnit = candidates[i].unitIndex;
                                 return Result{Status::PortCycle, published.compilation.unitType};
                             }
                         }
@@ -3360,6 +3426,7 @@ struct RigLogic::Impl {
             }
             if (declared.type == ChunkType::Prepare) {
                 if (declared.writePorts != 0u) {
+                    *refusedUnit = candidates[i].unitIndex;
                     return Result{Status::ModuleRefused, units[candidates[i].unitIndex].compilation.unitType};
                 }
                 prepareStep = i;
@@ -3972,7 +4039,7 @@ Result RigLogic::link(EvaluationPlan* plan) const {
     if ((target.tables != nullptr) && (target.tables != &pImpl->tables)) {
         return Status::StalePlan;
     }
-    return pImpl->link(&target);
+    return pImpl->link(&target).result;
 }
 
 Result RigLogic::retire(CompilationId id) {
@@ -4117,9 +4184,10 @@ Result RigLogic::dump(Fragment* fragment) const {
         if ((keys.size() != before) || (unitless.size() != unitlessBefore)) {
             // Units restored at a narrower block layout are dumped only where every unit the module wrote is one.
             const bool narrower = (numNarrower != 0u);
-            const format::CompiledModule* listed = (narrower && (numNarrower == keys.size() - before))
-                                                       ? narrowerRecordOf(*fragment, metadata, impl::compiledBuildNeeds(features))
-                                                       : nullptr;
+            const format::CompiledModule* listed =
+                (narrower && (numNarrower == keys.size() - before))
+                    ? narrowerRecordOf(*fragment, metadata, impl::compiledBuildNeeds(features.floatingPointType))
+                    : nullptr;
             if (narrower && (listed == nullptr)) {
                 return Result{Status::ModuleRefused, 0u};
             }

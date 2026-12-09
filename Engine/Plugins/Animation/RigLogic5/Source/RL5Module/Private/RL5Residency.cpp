@@ -769,7 +769,7 @@ void FRL5Residency::OnTaskCompleted(FTaskResult& Result)
 	}
 	else if (!Rig.IsValid())
 	{
-		UE_LOGF(LogRL5, Error, "%ls: the rig was refused: %ls", *Name, *UE::RL5Module::Private::DescribeResult(RigResult));
+		UE_LOGF(LogRL5, Error, "%ls: the rig was refused: %ls", *Name, *UE::RL5Module::Private::DescribeResult(RigResult, Result.Locked.IsValid() ? &Result.Locked.GetDNA() : nullptr));
 	}
 	const FFirstUse& FirstUse = Result.FirstUse.GetValue();
 	// A rig asked under Compiled that stands short of its window found a unit of the window not resident: the LODs it
@@ -786,7 +786,7 @@ void FRL5Residency::OnTaskCompleted(FTaskResult& Result)
 	{
 		bCompiledUnitsChecked = true;
 		const rl5::Stats Units = Rig->GetRigLogic().GetStats(nullptr);
-		const rl5::Result Accepted = UE::RL5Module::Private::ValidateCompiledUnits(Result.Locked, Configuration);
+		const rl5::Result Accepted = UE::RL5Module::Private::ValidateCompiledUnits(Result.Locked, Configuration, rl5::CompiledUnitCheck::Metadata);
 		const uint32 NumFromSource = Units.numUnits - Units.numRestoredUnits;
 		const FString RunsUnder = StaticEnum<ERL5InstructionSet>()->GetNameStringByValue(static_cast<int64>(Units.instructionSet));
 		if (NumFromSource > 0u && (Accepted.status != rl5::Status::Ok || Accepted.data > 0u))

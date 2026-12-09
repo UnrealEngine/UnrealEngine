@@ -11,6 +11,7 @@
 #include "RL5AuthoredRig.h"
 #include "RL5Configuration.h"
 #include "RL5ImageExtension.h"
+#include "RL5Result.h"
 #include "RL5RigLogic.h"
 #include "RL5Settings.h"
 #include "RL5SharedRig.h"
@@ -36,11 +37,16 @@
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
 #include <dna3/DNA.h>
+#include <dna3/Fragment.h>
 #include <dna3/Introspect.h>
+#include <dna3/views/Descriptor.h>
 #include <pma/ScopedPtr.h>
+#include <riglogic5/types/Status.h>
+#include <tdm/Types.h>
 
 namespace UE::RL5Module::CookTests
 {
@@ -339,6 +345,61 @@ bool FDNA3CookACookedImageNamesItsStatus::RunTest(const FString& Parameters)
 	const uint8 NotAnImage[] = {1, 2, 3, 4, 5, 6, 7, 8};
 	const FDNA3CookedImage Refused = FRL5RigLogic::DumpCompiledUnits(NotAnImage, FRL5Configuration::OfPlatform(n2io::PersistentId(), Running), FDNA3ImageTestSeam::GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch));
 	TestTrue(TEXT("Refused: an error, no bytes"), Refused.Status == EDNA3CookStatus::Refused && Refused.Bytes.IsEmpty() && !Refused.Message.IsEmpty());
+	return true;
+}
+
+// A rig stored in rotation sequence YZX, which the engine build compiles no kernels for, is refused at its create, by
+// the cook and by the shared rig, each line naming the sequence; the same rig stored XZY cooks and makes its rig. Under
+// any other status, or with no rig at hand, the result reads as the library names it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5CompiledUnitsARigInASequenceTheBuildLeftOutIsRefusedNamingIt,
+	"RigLogic5.RL5.CompiledUnits.ARigStoredInARotationSequenceTheBuildLeftOutIsRefusedNamingTheSequence",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5CompiledUnitsARigInASequenceTheBuildLeftOutIsRefusedNamingIt::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::CookTests;
+
+	const TCHAR* const Named = TEXT(": the rig is stored in rotation sequence YZX, which this build may not compile");
+	const auto StoredIn = [](tdm::rot_seq Sequence)
+	{
+		return [Sequence](dna3::Fragment& Fragment) { Fragment.descriptor().setRotationSequence(Sequence); };
+	};
+	const FAuthoredRig Dropped = AuthorRig(*this, 1u, StoredIn(tdm::rot_seq::yzx));
+	const FAuthoredRig Kept = AuthorRig(*this, 1u, StoredIn(tdm::rot_seq::xzy));
+	URL5SharedRigs* Rigs = GEngine->GetEngineSubsystem<URL5SharedRigs>();
+	if (!Dropped.Image.IsValid() || !Kept.Image.IsValid() || !TestNotNull(TEXT("the shared rigs subsystem"), Rigs))
+	{
+		return false;
+	}
+	pma::MemoryResource* Scratch = FDNA3ImageTestSeam::GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch);
+
+	rl5::Result Refusal;
+	{
+		// Ended ahead of the shared rig's take, which locks the same image.
+		const FDNA3LockedImage Locked = Dropped.Image->TryLock();
+		Refusal = FRL5RigLogic::Validate(Locked, FRL5Configuration());
+		TestTrue(TEXT("the library refuses the rig: no kernel converts its sequence"), Refusal.status == rl5::Status::ModuleRefused);
+		TestEqual(TEXT("over the rig the refusal names the sequence"), UE::RL5Module::Private::DescribeResult(Refusal, &Locked.GetDNA()), UE::RL5Module::Private::DescribeResult(Refusal) + Named);
+		TestEqual(TEXT("with no rig at hand it reads as the library names it"), UE::RL5Module::Private::DescribeResult(Refusal), FString::Printf(TEXT("ModuleRefused, data %llu"), static_cast<uint64>(Refusal.data)));
+		const rl5::Result Other(rl5::Status::InvalidConfiguration, 3u);
+		TestEqual(TEXT("and another status over the rig reads as the library names it"), UE::RL5Module::Private::DescribeResult(Other, &Locked.GetDNA()), UE::RL5Module::Private::DescribeResult(Other));
+	}
+
+	const FDNA3CookedImage Cooked = FRL5RigLogic::DumpCompiledUnits(Dropped.Image->GetBytes(), FRL5Configuration(), Scratch);
+	TestTrue(TEXT("the cook refuses the rig, its line naming the sequence"), Cooked.Status == EDNA3CookStatus::Refused && Cooked.Bytes.IsEmpty() &&
+		Cooked.Message == TEXT("the create refused: ") + UE::RL5Module::Private::DescribeResult(Refusal) + Named);
+	const FDNA3CookedImage KeptCooked = FRL5RigLogic::DumpCompiledUnits(Kept.Image->GetBytes(), FRL5Configuration(), Scratch);
+	TestTrue(TEXT("the same rig stored XZY cooks"), KeptCooked.Status == EDNA3CookStatus::Cooked && KeptCooked.Bytes.Num() > 0);
+
+	const TStrongObjectPtr<UDNA3Asset> DroppedAsset(NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient));
+	const TStrongObjectPtr<UDNA3Asset> KeptAsset(NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient));
+	if (!TestTrue(TEXT("the assets take the images"), DroppedAsset->Import(Dropped.Image.ToSharedRef()) && KeptAsset->Import(Kept.Image.ToSharedRef())))
+	{
+		return false;
+	}
+	AddExpectedErrorPlain(DroppedAsset->GetPathName() + TEXT(": the rig was refused: ") + UE::RL5Module::Private::DescribeResult(Refusal) + Named, EAutomationExpectedErrorFlags::Contains, 1);
+	const FRL5RigResult Taken = FRL5SharedRigsTestSeam::TakeRig(*Rigs, *DroppedAsset);
+	TestTrue(TEXT("the shared rig is refused as the library refuses it"), !Taken.Rig.IsValid() && Taken.Result == Refusal);
+	TestTrue(TEXT("and the rig stored XZY is made"), FRL5SharedRigsTestSeam::TakeRig(*Rigs, *KeptAsset).Rig.IsValid());
 	return true;
 }
 
