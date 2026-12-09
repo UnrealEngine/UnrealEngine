@@ -900,6 +900,22 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// Gets the script and flag arguments of a native build or clean task
+		/// </summary>
+		/// <param name="hostPlatform">The host platform</param>
+		/// <param name="clean">Whether the task cleans the target</param>
+		/// <returns>The clean script of the host with no flag arguments if the host has one, else the build script of the host with the flag arguments of the task</returns>
+		/// <exception cref="ArgumentException">The host has no build script</exception>
+		internal static (FileReference Script, IReadOnlyList<string> FlagArguments) GetNativeTaskCommand(UnrealTargetPlatform hostPlatform, bool clean)
+		{
+			if (clean && BuildScriptResolver.TryGetScript(BuildScriptKind.Clean, hostPlatform, out FileReference? cleanScript))
+			{
+				return (cleanScript, []);
+			}
+			return (BuildScriptResolver.GetScript(BuildScriptKind.Build, hostPlatform), BuildScriptArguments.GetFlagArgumentList(clean ? BuildScriptFlags.Clean : BuildScriptFlags.None));
+		}
+
 		private void WriteNativeTask(ProjectData.Project inProject, JsonFile outFile)
 		{
 			string[] commands = ["Build", "Rebuild", "Clean"];
@@ -919,23 +935,8 @@ namespace UnrealBuildTool
 							outFile.AddField("label", taskName);
 							outFile.AddField("group", "build");
 
-							string? cleanParam = command == "Clean" ? "-clean" : null;
-
-							if (_hostPlatform == UnrealTargetPlatform.Win64)
-							{
-								BuildScriptKind scriptKind = command == "Clean" ? BuildScriptKind.Clean : BuildScriptKind.Build;
-								outFile.AddField("command", MakePathString(BuildScriptResolver.GetScript(scriptKind, _hostPlatform)));
-								cleanParam = null;
-							}
-							else
-							{
-								outFile.AddField("command", MakePathString(BuildScriptResolver.GetScript(BuildScriptKind.Build, _hostPlatform)));
-
-								if (command == "Clean")
-								{
-									cleanParam = "-clean";
-								}
-							}
+							(FileReference script, IReadOnlyList<string> flagArguments) = GetNativeTaskCommand(_hostPlatform, command == "Clean");
+							outFile.AddField("command", MakePathString(script));
 
 							outFile.BeginArray("args");
 							{
@@ -948,9 +949,9 @@ namespace UnrealBuildTool
 								}
 								outFile.AddUnnamedField("-waitmutex");
 
-								if (!String.IsNullOrEmpty(cleanParam))
+								foreach (string flagArgument in flagArguments)
 								{
-									outFile.AddUnnamedField(cleanParam);
+									outFile.AddUnnamedField(flagArgument);
 								}
 							}
 							outFile.EndArray();
@@ -1647,14 +1648,7 @@ namespace UnrealBuildTool
 
 				if (_useVSCodeExtension)
 				{
-					if (_hostPlatform == UnrealTargetPlatform.Win64)
-					{
-						workspaceFile.AddField("UE.UBTScriptPath", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", "RunUBT.bat"), true));
-					}
-					else
-					{
-						workspaceFile.AddField("UE.UBTScriptPath", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", _hostPlatform.ToString(), "RunUBT.sh"), true));
-					}
+					workspaceFile.AddField("UE.UBTScriptPath", MakePathString(BuildScriptResolver.GetScript(BuildScriptKind.RunUBT, _hostPlatform), true));
 
 					// Exclude some large directories/filetypes by default
 					workspaceFile.BeginObject("files.exclude");
