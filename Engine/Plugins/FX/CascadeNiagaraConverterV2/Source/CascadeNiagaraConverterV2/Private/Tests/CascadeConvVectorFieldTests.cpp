@@ -222,9 +222,15 @@ bool FCascadeConvVectorFieldTightnessTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("%s: %d Embers, fastest %.2f, Cascade %.2f to %.2f"), Case.Name, Velocities.Num(), MaxSpeed, LowestExpected, HighestExpected));
 		TestTrue(FString::Printf(TEXT("%s: Embers simulated"), Case.Name), Velocities.Num() > 10 && FieldSpeed > 1.0);
 		TestTrue(FString::Printf(TEXT("%s: the fastest Ember (%.2f) is as fast as Cascade's (%.2f to %.2f)"), Case.Name, MaxSpeed, LowestExpected, HighestExpected), MaxSpeed > LowestExpected * 0.95 && MaxSpeed < HighestExpected * 1.05);
+		// Only the Ember spawned at the very end of the frame has had no update yet, as on Cascade.
+		int32 NumUnmoved = 0;
 		for (const FVector& Velocity : Velocities)
 		{
 			const double Speed = Velocity.Size();
+			if (Speed == 0.0 && NumUnmoved++ == 0)
+			{
+				continue;
+			}
 			const double Alignment = Speed > UE_KINDA_SMALL_NUMBER ? FVector::DotProduct(Velocity / Speed, Case.ExpectedDirection) : 0.0;
 			TestTrue(FString::Printf(TEXT("%s: velocity %s follows the field"), Case.Name, *Velocity.ToString()), Speed > UE_KINDA_SMALL_NUMBER && Speed < HighestExpected * 1.05 && Alignment > 0.98);
 		}

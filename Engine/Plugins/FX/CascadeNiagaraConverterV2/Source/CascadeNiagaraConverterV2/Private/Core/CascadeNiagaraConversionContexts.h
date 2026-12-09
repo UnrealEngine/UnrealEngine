@@ -187,6 +187,7 @@ public:
 	UNiagaraEmitter* GetEmitter() { return Emitter.Emitter; }
 	// Target the version the rest of the conversion edits (Emitter.GetEmitterData()), consistent with SetDetailBitMask.
 	void SetSimTarget(ENiagaraSimTarget InTarget) { if (FVersionedNiagaraEmitterData* Data = Emitter.GetEmitterData()) { Data->SimTarget = InTarget; } }
+	void SetInterpolatedSpawnMode(ENiagaraInterpolatedSpawnMode InMode) { if (FVersionedNiagaraEmitterData* Data = Emitter.GetEmitterData()) { Data->InterpolatedSpawnMode = InMode; } }
 	void SetLocalSpace(bool bLocalSpace) { if (FVersionedNiagaraEmitterData* Data = Emitter.GetEmitterData()) { Data->bLocalSpace = bLocalSpace; } }
 	bool GetLocalSpace() const { const FVersionedNiagaraEmitterData* Data = Emitter.GetEmitterData(); return Data ? Data->bLocalSpace : false; }
 

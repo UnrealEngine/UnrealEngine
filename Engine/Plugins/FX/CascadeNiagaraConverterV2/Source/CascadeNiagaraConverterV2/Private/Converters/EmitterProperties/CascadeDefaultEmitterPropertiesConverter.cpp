@@ -69,6 +69,17 @@ namespace CascadeDefaultEmitterPropertiesConverterPrivate
 		return HasEnabledModule(Lod, UParticleModuleSpawnPerUnit::StaticClass());
 	}
 
+	bool SpawnsOnlyInBursts(const UParticleLODLevel* Lod)
+	{
+		const UParticleModuleSpawn* SpawnModule = Lod != nullptr ? Lod->SpawnModule.Get() : nullptr;
+		if (SpawnModule == nullptr || !SpawnModule->bProcessBurstList || !SpawnModule->BurstList.ContainsByPredicate([](const FParticleBurst& Burst) { return Burst.Count > 0; }))
+		{
+			return false;
+		}
+		const bool bSpawnsAtRate = SpawnModule->bProcessSpawnRate && CanBeNonZero(SpawnModule->Rate) && CanBeNonZero(SpawnModule->RateScale);
+		return !bSpawnsAtRate && !HasEnabledModule(Lod, UParticleModuleSpawnPerUnit::StaticClass());
+	}
+
 	bool IsEventOnlyReceiver(const UParticleLODLevel* Lod)
 	{
 		return HasEnabledModule(Lod, UParticleModuleEventReceiverSpawn::StaticClass()) && !SpawnsOnItsOwn(Lod);
@@ -362,9 +373,52 @@ public:
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
 		ApplyCascadeParticleDefaults(CascadeEmitter, Required, NumEmitterLoops, Emitter, InitializeScript, ParticleStateScript);
+		ApplyCascadeSpawnAndDeathFrames(CascadeEmitter->GetLODLevel(0), Emitter, ParticleStateScript);
 	}
 
 private:
+	// Applies to CPU sprite and mesh emitters; trails, beams and GPU particles spawn and die through their own Cascade paths.
+	void ApplyCascadeSpawnAndDeathFrames(const UParticleLODLevel* Lod, UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ParticleStateScript)
+	{
+		using namespace CascadeConv;
+		using namespace CascadeDefaultEmitterPropertiesConverterPrivate;
+
+		const UParticleModuleTypeDataBase* TypeData = Lod != nullptr ? Lod->TypeDataModule.Get() : nullptr;
+		if (Lod == nullptr || (TypeData != nullptr && !TypeData->IsA<UParticleModuleTypeDataMesh>()))
+		{
+			return;
+		}
+
+		// Cascade burst particles start at their burst's age with no update in their spawn frame.
+		if (SpawnsOnlyInBursts(Lod))
+		{
+			Emitter->SetInterpolatedSpawnMode(ENiagaraInterpolatedSpawnMode::RunUpdateScript);
+		}
+
+		if (!HasEnabledModule(Lod, UParticleModuleLifetime::StaticClass()))
+		{
+			return;
+		}
+
+		// Cascade kills at the start of its tick, before ageing, so a particle is drawn for one frame past its lifetime.
+		ParticleStateScript->SetParameter(TEXT("Kill Particles When Lifetime Has Elapsed"), CreateScriptInputBool(false));
+
+		UCascadeConvScriptContext* LifetimePlusFrameScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddFloats)));
+		LifetimePlusFrameScript->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(TEXT("Particles.Lifetime"), ECascadeConvScriptInputType::Float));
+		LifetimePlusFrameScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(TEXT("Engine.DeltaTime"), ECascadeConvScriptInputType::Float));
+
+		UCascadeConvScriptContext* CompareScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SetBoolByFloatComparison)));
+		CompareScript->SetParameter(TEXT("ComparisonType"), CreateScriptInputEnum(CascadeConvPaths::Enum_BooleanLogicOps, TEXT("Greater Than")));
+		CompareScript->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(TEXT("Particles.Age"), ECascadeConvScriptInputType::Float));
+		CompareScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(LifetimePlusFrameScript, ECascadeConvScriptInputType::Float));
+
+		UCascadeConvScriptContext* KillScript = Emitter->FindOrAddModuleScript(
+			TEXT("CascadeLifetimeKill"),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_KillParticles)),
+			ECascadeConvScriptExecutionCategory::ParticleUpdate);
+		KillScript->SetParameter(TEXT("Kill Particles"), CreateScriptInputDynamic(CompareScript, ECascadeConvScriptInputType::Bool));
+	}
+
 	// Cascade zero-initialises particles (FParticleEmitterInstance::PreSpawn), so attributes no module sets start at zero.
 	void ApplyCascadeParticleDefaults(UParticleEmitter* CascadeEmitter, UParticleModuleRequired* Required, int32 NumEmitterLoops, UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* InitializeScript, UCascadeConvScriptContext* ParticleStateScript)
 	{

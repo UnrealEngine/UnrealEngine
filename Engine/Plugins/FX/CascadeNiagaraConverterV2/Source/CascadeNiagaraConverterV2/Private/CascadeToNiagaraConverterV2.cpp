@@ -272,14 +272,21 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 	SystemCtx->SetRandomParameterMode(Options.RandomParameterMode);
 	SystemCtx->SetOwnerScaleMode(Options.OwnerScaleMode);
 
-	// Warmup time (fractional round-up at an assumed 30fps tick).
+	// Cascade emitters advance by the full frame delta on their first tick.
+	NewSystem->SetUseFullDeltaTimeOnSpawn(true);
+
+	// Cascade ticks its warmup in fixed steps until the elapsed time reaches it; Niagara rounds its warmup down to whole ticks.
 	const float WarmupTime = CascadeSystem->WarmupTime;
 	if (WarmupTime > 0.0f)
 	{
-		const float TickDelta = 1.0f / 30.0f;
-		const float AdjustedWarmup = TickDelta * (FMath::FloorToFloat(WarmupTime / TickDelta) + 1.001f);
+		const float TickDelta = CascadeSystem->WarmupTickRate > 0.0f ? FMath::Min(CascadeSystem->WarmupTickRate, WarmupTime) : 0.032f;
+		int32 NumTicks = 0;
+		for (float Elapsed = 0.0f; Elapsed < WarmupTime; Elapsed += TickDelta)
+		{
+			++NumTicks;
+		}
 		SystemCtx->SetWarmupTickDelta(TickDelta);
-		SystemCtx->SetWarmupTime(AdjustedWarmup);
+		SystemCtx->SetWarmupTime(TickDelta * (float(NumTicks) + 0.001f));
 	}
 
 	// Both are relative to the component, so the box carries over as is.

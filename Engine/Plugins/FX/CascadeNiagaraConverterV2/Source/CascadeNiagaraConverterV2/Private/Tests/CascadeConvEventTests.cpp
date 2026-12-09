@@ -460,10 +460,11 @@ bool FCascadeConvGpuDeathEventTest::RunTest(const FString& Parameters)
 				Bounds += Position;
 			}
 			AddInfo(FString::Printf(TEXT("%s: component %d has %d Sparkle particles in %s"), TargetName, OriginIndex, Sparkles.Num(), *Bounds.ToString()));
-			// Streaks spawn at 30/s and die after 3 frames, so 25 have died by the last frame, each spawning one Sparkle the frame after.
-			TestTrue(FString::Printf(TEXT("%s: component %d spawned one Sparkle per Streaks death (%d particles)"), TargetName, OriginIndex, Sparkles.Num()), Sparkles.Num() == 25);
+			// Streaks spawn at 30/s and, as on Cascade, are drawn up to a frame past their 0.1s lifetime, so 24 have died by the last frame.
+			TestTrue(FString::Printf(TEXT("%s: component %d spawned one Sparkle per Streaks death (%d particles)"), TargetName, OriginIndex, Sparkles.Num()), Sparkles.Num() == 24);
 
-			// Each dies 10 units along X and moves on at its 100 units/s; X steps by 100/30 between Sparkles of consecutive deaths.
+			// The death event takes the position after the Streak's final move, 16.67 units along X where Cascade takes its last drawn
+			// 13.33, and the Sparkle moves on at its 100 units/s; X steps by 100/30 between Sparkles of consecutive deaths.
 			TArray<double> OffsetsX;
 			for (const FVector& Position : Sparkles)
 			{
@@ -471,7 +472,7 @@ bool FCascadeConvGpuDeathEventTest::RunTest(const FString& Parameters)
 				OffsetsX.Add(Position.X - OriginX);
 			}
 			OffsetsX.Sort();
-			TestTrue(FString::Printf(TEXT("%s: component %d Sparkle spawns at its own death positions and inherits velocity (bounds %s)"), TargetName, OriginIndex, *Bounds.ToString()), OffsetsX.Num() > 0 && FMath::IsNearlyEqual(OffsetsX[0], 10.0 + 100.0 / 30.0, 0.1));
+			TestTrue(FString::Printf(TEXT("%s: component %d Sparkle spawns at its own death positions and inherits velocity (bounds %s)"), TargetName, OriginIndex, *Bounds.ToString()), OffsetsX.Num() > 0 && FMath::IsNearlyEqual(OffsetsX[0], 500.0 / 30.0 + 100.0 / 30.0, 0.1));
 			for (int32 Index = 1; Index < OffsetsX.Num(); ++Index)
 			{
 				TestTrue(FString::Printf(TEXT("%s: component %d Sparkle %d is one frame of travel past the previous"), TargetName, OriginIndex, Index), FMath::IsNearlyEqual(OffsetsX[Index] - OffsetsX[Index - 1], 100.0 / 30.0, 0.1));
