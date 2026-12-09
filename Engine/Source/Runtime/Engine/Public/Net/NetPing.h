@@ -369,17 +369,17 @@ private:
 	/**
 	 * Returns the cached IP address of the remote connection (server, as this is clientside only), initializing the cached value if necessary.
 	 *
-	 * @return	The address of the remote connection.
+	 * @return	The address of the remote connection, or an empty string when the connection has not selected an address yet.
 	 */
-	const TCHAR* GetRemoteAddr();
+	const FString& GetRemoteAddr();
 
 	/**
-	 * Returns the address that ICMP pings should use
+	 * Returns the address that ICMP pings should use, or an empty string when there is none
 	 */
 	FString GetICMPAddr();
 
 	/**
-	 * Returns the address that UDP pings should use
+	 * Returns the address and port that UDP pings should use, or an empty string when there is no host to ping
 	 */
 	FString GetUDPQoSAddr();
 

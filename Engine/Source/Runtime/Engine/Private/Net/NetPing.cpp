@@ -824,7 +824,7 @@ void FNetPing::TickRealtime(double CurTimeSeconds)
 		{
 			FPingValues CurPingValues = GetPingValues(EPingType::ICMP);
 			const FAverageStorageBase& CurStorageBase = GetPingStorageBase(EPingType::ICMP);
-			const double TimeoutPercent =
+			const double TimeoutPercent = CurStorageBase.PingCount == 0 ? 0.0 :
 				(static_cast<double>(CurStorageBase.PingTimeouts) / static_cast<double>(CurStorageBase.PingCount)) * 100.0;
 
 			UE_LOGF(LogNet, Log, " - ICMP: Min: %f, Max: %f, Current: %f, Timeouts: %i, Timeout Percent: %f",
@@ -836,7 +836,7 @@ void FNetPing::TickRealtime(double CurTimeSeconds)
 		{
 			FPingValues CurPingValues = GetPingValues(EPingType::UDPQoS);
 			const FAverageStorageBase& CurStorageBase = GetPingStorageBase(EPingType::UDPQoS);
-			const double TimeoutPercent =
+			const double TimeoutPercent = CurStorageBase.PingCount == 0 ? 0.0 :
 				(static_cast<double>(CurStorageBase.PingTimeouts) / static_cast<double>(CurStorageBase.PingCount)) * 100.0;
 
 			UE_LOGF(LogNet, Log, " - UDP: Min: %f, Max: %f, Current: %f, Timeouts: %i, Timeout Percent: %f",
@@ -847,16 +847,14 @@ void FNetPing::TickRealtime(double CurTimeSeconds)
 #endif
 }
 
-const TCHAR* FNetPing::GetRemoteAddr()
+const FString& FNetPing::GetRemoteAddr()
 {
-	if (LIKELY(CachedRemoteAddr.Len() > 0))
+	if (UNLIKELY(CachedRemoteAddr.IsEmpty()))
 	{
-		return *CachedRemoteAddr;
+		UpdateRemoteAddr(FPlatformTime::Seconds());
 	}
 
-	UpdateRemoteAddr(FPlatformTime::Seconds());
-
-	return CachedRemoteAddr.Len() > 0 ? *CachedRemoteAddr : TEXT("");
+	return CachedRemoteAddr;
 }
 
 FString FNetPing::GetICMPAddr()
@@ -867,10 +865,16 @@ FString FNetPing::GetICMPAddr()
 FString FNetPing::GetUDPQoSAddr()
 {
 	TStringBuilder<256> PingIPStr;
-	const TCHAR* Host = OverridePingUDPQoSAddress.Len() > 0 ? *OverridePingUDPQoSAddress : GetRemoteAddr();
+	const FString& Host = OverridePingUDPQoSAddress.IsEmpty() ? GetRemoteAddr() : OverridePingUDPQoSAddress;
+
+	// A connection that is resolving the server's name or racing its addresses has not selected an address yet.
+	if (Host.IsEmpty())
+	{
+		return FString();
+	}
 
 	// Bracketed, so the port can be told from an IPv6 address when the target is split again.
-	if (FCString::Strchr(Host, TEXT(':')) != nullptr)
+	if (Host.Contains(TEXT(":")))
 	{
 		PingIPStr.AppendChar(TEXT('['));
 		PingIPStr.Append(Host);
@@ -895,7 +899,7 @@ void FNetPing::UpdateRemoteAddr(double CurTimeSeconds)
 	{
 		TSharedPtr<const FInternetAddr> CurRemoteAddr = ServerConn->GetRemoteAddr();
 
-		if (WeakRemoteAddr != CurRemoteAddr)
+		if (WeakRemoteAddr != CurRemoteAddr || CachedRemoteAddr.IsEmpty())
 		{
 			WeakRemoteAddr = CurRemoteAddr;
 			// With the zone, which the plain text drops: a link-local server is pinged through the interface the connection uses.
@@ -908,11 +912,18 @@ void FNetPing::PingTimerICMP(double CurTimeSeconds)
 {
 	if (EnumHasAnyFlags(PingTypes, EPingType::ICMP) && NetPingICMP.IsValid() && Owner && Owner->Driver && Owner->Driver->ServerConnection)
 	{
+		FString PingAddress = GetICMPAddr();
+
+		if (PingAddress.IsEmpty())
+		{
+			return;
+		}
+
 		FAverageStorageBase& CurStorageBase = GetPingStorageBase(EPingType::ICMP);
 
 		CurStorageBase.PingCount++;
 
-		NetPingICMP->Ping(CurTimeSeconds, GetICMPAddr());
+		NetPingICMP->Ping(CurTimeSeconds, MoveTemp(PingAddress));
 	}
 }
 
@@ -920,11 +931,18 @@ void FNetPing::PingTimerUDP(double CurTimeSeconds)
 {
 	if (EnumHasAnyFlags(PingTypes, EPingType::UDPQoS) && NetPingUDPQoS.IsValid() && Owner && Owner->Driver && Owner->Driver->ServerConnection)
 	{
+		FString PingAddress = GetUDPQoSAddr();
+
+		if (PingAddress.IsEmpty())
+		{
+			return;
+		}
+
 		FAverageStorageBase& CurStorageBase = GetPingStorageBase(EPingType::UDPQoS);
 
 		CurStorageBase.PingCount++;
 
-		NetPingUDPQoS->Ping(CurTimeSeconds, GetUDPQoSAddr());
+		NetPingUDPQoS->Ping(CurTimeSeconds, MoveTemp(PingAddress));
 	}
 }
 
