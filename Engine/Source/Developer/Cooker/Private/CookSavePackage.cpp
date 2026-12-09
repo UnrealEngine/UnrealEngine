@@ -1275,8 +1275,28 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 	TConstArrayView<FName> UntrackedSoftPackageReferences;
 	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies;
 
+	// At TargetPlatform reachability the stored RuntimeDependencies are contractually only the dependencies used
+	// by SavePackage. This is relied upon by the TargetStaged search in the cooker and post-cook code such as the
+	// ChunkAssignerCommandlet.
+	const bool bOnlyReportedRuntimeDependencies =
+		Cooker.RequiredReachability == ERequiredReachability::TargetPlatform;
+
 	PlatformRuntimeDependencies = GetPlatformRuntimeDependencies();
-	if (ExtraArDependencies)
+	if (bOnlyReportedRuntimeDependencies)
+	{
+		const bool bGenerator = GenerationHelper && !bGenerated;
+		if (bGenerator)
+		{
+			// Generated packages are staged with their generator even when its saved package does not reference them.
+			TArrayView<FCookGenerationInfo> PackagesToGenerate = GenerationHelper->GetPackagesToGenerate();
+			PlatformRuntimeDependencies.Reserve(PlatformRuntimeDependencies.Num() + PackagesToGenerate.Num());
+			for (const FCookGenerationInfo& GeneratedInfo : PackagesToGenerate)
+			{
+				PlatformRuntimeDependencies.Add(GeneratedInfo.PackageData->GetPackageName());
+			}
+		}
+	}
+	else if (ExtraArDependencies)
 	{
 		PlatformRuntimeDependencies.Reserve(PlatformRuntimeDependencies.Num() + ExtraArDependencies->Num());
 		for (const FAssetDependency& Dependency : *ExtraArDependencies)
@@ -1344,12 +1364,6 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 		TEXT("LoadDependencies not found during save of package %s. LoadDependencies are supposted to be created by LoadPackageInQueue before entering the Save state."),
 		*PackageData.GetPackageName().ToString());
 	BuildResultDependencies.Append(*LoadDependencies);
-
-	// At TargetPlatform reachability the stored RuntimeDependencies are contractually only the dependencies used
-	// by SavePackage. This is relied upon by the TargetStaged search in the cooker and post-cook code such as the
-	// ChunkAssignerCommandlet.
-	const bool bOnlyReportedRuntimeDependencies =
-		Cooker.RequiredReachability == ERequiredReachability::TargetPlatform;
 
 	if (Cooker.RequiredReachability == ERequiredReachability::Editor)
 	{
