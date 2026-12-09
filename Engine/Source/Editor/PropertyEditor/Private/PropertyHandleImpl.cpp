@@ -4739,6 +4739,11 @@ FPropertyAccess::Result FPropertyHandleObject::SetValueFromFormattedString(const
 					if (!FPackageName::IsShortPackageName(ClassName))
 					{
 						AllowedClass = FindObject<UClass>(nullptr, *ClassName);
+						if (!AllowedClass)
+						{
+							// Follow CoreRedirects (e.g., classes moved to another module like /Script/Engine.Texture2D -> /Script/RenderAssets.Texture2D)
+							AllowedClass = LoadObject<UClass>(nullptr, *ClassName, nullptr, LOAD_NoWarn | LOAD_Quiet);
+						}
 					}
 					else
 					{ 
@@ -4830,6 +4835,10 @@ FPropertyAccess::Result FPropertyHandleObject::SetValueFromFormattedString(const
 				for (const FString& DisallowedClassName : DisallowedClassNames)
 				{
 					const UClass* DisallowedClass = UClass::TryFindTypeSlow<UClass>(DisallowedClassName);
+					if (!DisallowedClass && !FPackageName::IsShortPackageName(DisallowedClassName))
+					{
+						DisallowedClass = LoadObject<UClass>(nullptr, *DisallowedClassName, nullptr, LOAD_NoWarn | LOAD_Quiet);
+					}
 					const bool bIsInterface = DisallowedClass && DisallowedClass->HasAnyClassFlags(CLASS_Interface);
 
 					if ((DisallowedClass && QualifiedClass->IsChildOf(DisallowedClass)) || (bIsInterface && QualifiedObject->GetClass()->ImplementsInterface(DisallowedClass)))

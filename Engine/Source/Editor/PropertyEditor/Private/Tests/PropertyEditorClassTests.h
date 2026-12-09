@@ -74,4 +74,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Test", meta = (MustImplement = "/Script/PropertyEditor.PropertyEditorClassTestInterface", AllowAbstract))
 	TOptional<TSubclassOf<UObject>> OptionalClassAllowAbstract;
+
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (AllowedClasses = "/Script/Engine.Texture2D"))
+	TObjectPtr<UObject> ObjectWithRedirectedAllowedClass;
+
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (DisallowedClasses = "/Script/Engine.Texture2D"))
+	TObjectPtr<UObject> ObjectWithRedirectedDisallowedClass;
 };

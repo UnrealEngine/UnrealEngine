@@ -7,6 +7,7 @@
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Engine/Texture2D.h"
 #include "Factories/TedsPropertyNodeFactory.h"
 #include "ISinglePropertyView.h"
 #include "Misc/AutomationTest.h"
@@ -338,6 +339,44 @@ bool FPropertyEditorTests_VerseClassConstraints::RunTest(const FString& Paramete
 
 	VerseClass->SolClassFlags = VCLASS_Castable;
 	TestTrue(TEXT("A castable requirement accepts a castable Verse class"), PropertyEditorHelpers::SatisfiesVerseClassConstraints(*VerseClass, *VerseClassProperty));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPropertyEditorTests_RedirectedAllowedClasses, "PropertyEditor.ObjectProperty.RedirectedAllowedClasses", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPropertyEditorTests_RedirectedAllowedClasses::RunTest(const FString& Parameters)
+{
+	using namespace UE::PropertyEditor::Private::ClassTests;
+
+	UPropertyEditorClassTestOwner* const Owner = NewObject<UPropertyEditorClassTestOwner>();
+	UTexture2D* const TestTexture = NewObject<UTexture2D>(GetTransientPackage());
+	UPropertyEditorClassTestUnrelated* const UnrelatedObject = NewObject<UPropertyEditorClassTestUnrelated>(GetTransientPackage());
+
+	const FTestPropertyHandle AllowedHandle = MakePropertyHandle(Owner, GET_MEMBER_NAME_CHECKED(UPropertyEditorClassTestOwner, ObjectWithRedirectedAllowedClass));
+	const FTestPropertyHandle DisallowedHandle = MakePropertyHandle(Owner, GET_MEMBER_NAME_CHECKED(UPropertyEditorClassTestOwner, ObjectWithRedirectedDisallowedClass));
+	if (!TestTrue(TEXT("Property handles were created"), AllowedHandle.Handle.IsValid() && DisallowedHandle.Handle.IsValid()))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("AllowedClasses follows CoreRedirects when setting an object value"),
+		AllowedHandle.Handle->SetValue(FAssetData(TestTexture)), FPropertyAccess::Success);
+	TestEqual(TEXT("AllowedClasses stores the assigned redirected class object"),
+		Owner->ObjectWithRedirectedAllowedClass.Get(), static_cast<UObject*>(TestTexture));
+
+	TestEqual(TEXT("AllowedClasses still rejects unrelated objects"),
+		AllowedHandle.Handle->SetValue(FAssetData(UnrelatedObject)), FPropertyAccess::Fail);
+
+	TestEqual(TEXT("DisallowedClasses follows CoreRedirects and rejects redirected class objects"),
+		DisallowedHandle.Handle->SetValue(FAssetData(TestTexture)), FPropertyAccess::Fail);
+	TestNull(TEXT("DisallowedClasses leaves property unset on rejected object"),
+		Owner->ObjectWithRedirectedDisallowedClass.Get());
+
+	TestEqual(TEXT("DisallowedClasses accepts unrelated objects"),
+		DisallowedHandle.Handle->SetValue(FAssetData(UnrelatedObject)), FPropertyAccess::Success);
+	TestEqual(TEXT("DisallowedClasses stores unrelated object"),
+		Owner->ObjectWithRedirectedDisallowedClass.Get(), static_cast<UObject*>(UnrelatedObject));
 
 	return true;
 }
