@@ -1262,7 +1262,13 @@ namespace UnrealBuildTool
 				// Set the primary project name from the folder name
 				if (Environment.GetEnvironmentVariable("UE_NAME_PROJECT_AFTER_FOLDER") == "1")
 				{
-					PrimaryProjectName += "_" + Path.GetFileName(PrimaryProjectDirectory.ToString());
+					string folderName = Path.GetFileName(PrimaryProjectDirectory.ToString());
+					if (folderName.Length == 0 && OperatingSystem.IsWindows())
+					{
+						// The root of a drive has no folder name, the label of its volume stands in for it
+						folderName = new DriveInfo(PrimaryProjectDirectory.FullName).VolumeLabel;
+					}
+					PrimaryProjectName += "_" + folderName;
 				}
 				else if (PrimaryProjectNameFromFolder)
 				{
