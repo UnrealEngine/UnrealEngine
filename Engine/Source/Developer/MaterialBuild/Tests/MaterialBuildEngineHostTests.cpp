@@ -1,0 +1,142 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// The material build's engine host: without one installed the build behaves as if no world renders materials and
+// no editor is open; with one, updates and editor services reach it.
+
+#if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION && WITH_EDITOR
+
+#include "Materials/Material.h"
+#include "Materials/MaterialBuildEngineHost.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Misc/ScopeExit.h"
+#include "TestHarness.h"
+#include "UObject/Package.h"
+
+namespace UE::MaterialBuild::Tests
+{
+
+// Records the calls; a material update context is opaque to the build, so any address stands for one.
+class FRecordingHost final : public IMaterialBuildEngineHost
+{
+public:
+	int32 NumBegun = 0;
+	int32 NumEnded = 0;
+	uint32 LastOptions = EMaterialUpdateOptions::Default;
+	EShaderPlatform LastPlatform = SP_NumPlatforms;
+	TArray<UMaterial*> AddedMaterials;
+	TArray<UMaterialInstance*> AddedInstances;
+	TArray<FMaterialUpdateContext*> AddedTo;
+	int32 NumUsageChanges = 0;
+
+	FMaterialUpdateContext* GetFakeContext()
+	{
+		return reinterpret_cast<FMaterialUpdateContext*>(&FakeContextStorage);
+	}
+
+	virtual FMaterialUpdateContext* BeginMaterialUpdate(uint32 Options, EShaderPlatform ShaderPlatform) override
+	{
+		++NumBegun;
+		LastOptions = Options;
+		LastPlatform = ShaderPlatform;
+		return GetFakeContext();
+	}
+	virtual void EndMaterialUpdate(FMaterialUpdateContext& Context) override
+	{
+		CHECK(&Context == GetFakeContext());
+		++NumEnded;
+	}
+	virtual void AddMaterialToUpdate(FMaterialUpdateContext& Context, UMaterial& Material) override
+	{
+		AddedTo.Add(&Context);
+		AddedMaterials.Add(&Material);
+	}
+	virtual void AddMaterialInstanceToUpdate(FMaterialUpdateContext& Context, UMaterialInstance& Instance) override
+	{
+		AddedTo.Add(&Context);
+		AddedInstances.Add(&Instance);
+	}
+	virtual bool IsPlayingSessionInEditor() const override { return true; }
+	virtual void ModifyMaterialGraph(UMaterial&) override {}
+	virtual void RebuildMaterialGraph(UMaterial&) override {}
+	virtual void MarkMaterialGraphPackageDirty(UMaterial&) override {}
+	virtual void InitExpressions(UMaterial&) override {}
+	virtual void RebuildMaterialInstanceEditors(UMaterial*) override {}
+	virtual bool CanGetReachableMaterialParameters() const override { return true; }
+	virtual void GetReachableMaterialParameters(const UMaterial*, UMaterialInstance&, TArray<FMaterialParameterInfo>&) override {}
+	virtual void OnMaterialUsageFlagsChanged(UMaterial&, int32) override { ++NumUsageChanges; }
+	virtual TOptional<bool> IsUserModulePackage(const UPackage*) const override { return false; }
+	virtual void FlushVirtualTextureCache() override {}
+
+private:
+	uint64 FakeContextStorage = 0;
+};
+
+TEST_CASE("MaterialBuild::EngineHost::RoutesUpdatesAndServices", "[MaterialBuild][EngineHost]")
+{
+	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage());
+	UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(GetTransientPackage());
+
+	// Without a host: no update context, no editor, nothing that can tell module packages apart.
+	IMaterialBuildEngineHost& NoHost = GetEngineHost();
+	CHECK_FALSE(NoHost.IsPlayingSessionInEditor());
+	CHECK_FALSE(NoHost.CanGetReachableMaterialParameters());
+	CHECK_FALSE(NoHost.IsUserModulePackage(Material->GetPackage()).IsSet());
+	{
+		FMaterialUpdateScope Scope;
+		CHECK(Scope.GetContext() == nullptr);
+		Scope.AddMaterial(Material);
+		Scope.AddMaterialInstance(Instance);
+	}
+
+	FRecordingHost Recording;
+	SetEngineHost(&Recording);
+	// A failed REQUIRE leaves the test early; the global must not keep pointing at Recording.
+	ON_SCOPE_EXIT { SetEngineHost(nullptr); };
+	CHECK(&GetEngineHost() == &Recording);
+	{
+		FMaterialUpdateScope Scope(EMaterialUpdateOptions::SyncWithRenderingThread, SP_PCD3D_SM6);
+		CHECK(Recording.NumBegun == 1);
+		CHECK(Recording.LastOptions == EMaterialUpdateOptions::SyncWithRenderingThread);
+		CHECK(Recording.LastPlatform == SP_PCD3D_SM6);
+		REQUIRE(Scope.GetContext() == Recording.GetFakeContext());
+
+		Scope.AddMaterial(Material);
+		Scope.AddMaterialInstance(Instance);
+		// A callee that is handed the scope's context adds to the same update.
+		GetEngineHost().AddMaterialInstanceToUpdate(*Scope.GetContext(), *Instance);
+		CHECK(Recording.NumEnded == 0);
+	}
+	CHECK(Recording.NumEnded == 1);
+	CHECK(Recording.AddedMaterials == TArray<UMaterial*>({ Material }));
+	CHECK(Recording.AddedInstances == TArray<UMaterialInstance*>({ Instance, Instance }));
+	CHECK(Recording.AddedTo == TArray<FMaterialUpdateContext*>({ Recording.GetFakeContext(), Recording.GetFakeContext(), Recording.GetFakeContext() }));
+
+	{
+		FMaterialUpdateScope DefaultScope;
+		CHECK(Recording.LastOptions == EMaterialUpdateOptions::Default);
+	}
+	CHECK(Recording.NumEnded == 2);
+
+	CHECK(GetEngineHost().IsPlayingSessionInEditor());
+	CHECK(GetEngineHost().IsUserModulePackage(Material->GetPackage()) == TOptional<bool>(false));
+	GetEngineHost().OnMaterialUsageFlagsChanged(*Material, 0);
+	CHECK(Recording.NumUsageChanges == 1);
+
+	// Uninstalling puts back the host that does nothing; an update already started still ends where it began.
+	{
+		FMaterialUpdateScope OpenScope;
+		SetEngineHost(nullptr);
+		CHECK(&GetEngineHost() == &NoHost);
+	}
+	CHECK(Recording.NumBegun == 3);
+	CHECK(Recording.NumEnded == 3);
+	{
+		FMaterialUpdateScope Scope;
+		CHECK(Scope.GetContext() == nullptr);
+	}
+	CHECK(Recording.NumBegun == 3);
+}
+
+} // namespace UE::MaterialBuild::Tests
+
+#endif // WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION && WITH_EDITOR

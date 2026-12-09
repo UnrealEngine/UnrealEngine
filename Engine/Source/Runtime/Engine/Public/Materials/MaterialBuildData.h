@@ -22,6 +22,8 @@
 
 #include "MaterialBuildData.generated.h"
 
+#define UE_API ENGINE_API
+
 enum class EMaterialStaticSwitchBranchOverride : uint8;
 enum class EMaterialTranslateValidationFlags : uint32;
 enum EMaterialShadingModel : int;
@@ -29,9 +31,6 @@ enum EShaderPlatform : uint16;
 class FMaterialCompiler;
 class FMaterialShaderMap;
 class FMaterialShaderMapId;
-class FShaderPipelineType;
-class FShaderType;
-class FVertexFactoryType;
 class ITargetPlatform;
 class UFont;
 class UMaterialExpression;
@@ -50,53 +49,44 @@ class UToonProfile;
 struct FMaterialExpressionCollection;
 struct FMaterialInputDescription;
 struct FMaterialParameterMetadata;
-struct FODSCRequestPayload;
 struct FStaticParameterSet;
 
 namespace UE::MaterialBuild
 {
-	/** Go through every material, flush the specified types and re-initialize the material's shader maps. */
-	ENGINE_API void UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToFlush, TArray<const FShaderPipelineType*>& ShaderPipelineTypesToFlush, TArray<const FVertexFactoryType*>& VFTypesToFlush, EShaderPlatform ShaderPlatform);
-
 #if WITH_EDITOR
 	/** Builds a map from UMaterialInterface name to the shader maps that are needed for rendering on the given platform. */
-	ENGINE_API void CompileMaterialsForRemoteRecompile(
+	UE_API void CompileMaterialsForRemoteRecompile(
 		const TArray<UMaterialInterface*>& MaterialsToCompile,
 		EShaderPlatform ShaderPlatform,
 		ITargetPlatform* TargetPlatform,
 		TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>& OutShaderMaps);
 
-	ENGINE_API void CompileODSCMaterialsForRemoteRecompile(
-		TArray<FODSCRequestPayload> ShadersToRecompile,
-		TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>& OutShaderMaps,
-		TFunction<UMaterialInterface*(const FString&)> ODSCCustomLoadMaterial = {});
-
 	/**
 	 * Puts back the static switches RemoveForcedDynamicStaticSwitches removed from a shader map id. Call it on an id
 	 * copied from a MIR translation before translating with the legacy translator, which reads every switch as static.
 	 */
-	ENGINE_API void RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId, const FStaticParameterSet& UnfilteredParameters);
+	UE_API void RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId, const FStaticParameterSet& UnfilteredParameters);
 
 	/**
 	 * Connects the specified output of the expression to the passed material for previewing.
 	 * @param ShadingModelOverride When set, it is used for every output type except Substrate material, whose BSDF defines the shading model.
 	 *  When unset, scalar/vector outputs preview Unlit and Material Attributes outputs preview Default Lit.
 	 */
-	ENGINE_API void ConnectExpressionToPreviewMaterial(UMaterialExpression* Expression, UMaterial* InMaterial, int32 OutputIndex, TOptional<EMaterialShadingModel> ShadingModelOverride = {});
+	UE_API void ConnectExpressionToPreviewMaterial(UMaterialExpression* Expression, UMaterial* InMaterial, int32 OutputIndex, TOptional<EMaterialShadingModel> ShadingModelOverride = {});
 
 	/**
 	 * Return whether the provided expression node is a parameter.
 	 *
 	 * @param	Expression	The expression node to inspect.
 	 */
-	ENGINE_API bool IsParameter(const UMaterialExpression* Expression);
+	UE_API bool IsParameter(const UMaterialExpression* Expression);
 
 	/**
 	 * Return whether the provided expression node is a dynamic parameter.
 	 *
 	 * @param	Expression	The expression node to inspect.
 	 */
-	ENGINE_API bool IsDynamicParameter(const UMaterialExpression* Expression);
+	UE_API bool IsDynamicParameter(const UMaterialExpression* Expression);
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -106,8 +96,8 @@ namespace UE::MaterialBuild
 		TConstArrayView<UMaterialFunctionInterface*> Blends;
 	};
 
-	ENGINE_API UMaterialFunctionInterface* GetExpressionFunctionPointer(const UMaterialExpression* Expression);
-	ENGINE_API TOptional<FLayersInterfaces> GetExpressionLayers(const UMaterialExpression* Expression);
+	UE_API UMaterialFunctionInterface* GetExpressionFunctionPointer(const UMaterialExpression* Expression);
+	UE_API TOptional<FLayersInterfaces> GetExpressionLayers(const UMaterialExpression* Expression);
 
 	/**
 	 * Flip the X coordinates of a material's expressions and space them out more
@@ -117,17 +107,17 @@ namespace UE::MaterialBuild
 	 * @param bScaleCoords  Whether to scale the coordinates to space out nodes
 	 * @param Material      The Material to flip its home coords (optional)
 	 */
-	ENGINE_API void FlipExpressionPositions(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments, bool bScaleCoords, UMaterial* Material = nullptr);
+	UE_API void FlipExpressionPositions(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments, bool bScaleCoords, UMaterial* Material = nullptr);
 
 	/**
 	 * Shifts the positions of comments so that they are aligned correctly with other expressions
 	 *
 	 * @param Comments  Array of comments to fix
 	 */
-	ENGINE_API void FixCommentPositions(TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments);
+	UE_API void FixCommentPositions(TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments);
 
 	/** Fixup feature level nodes that haven't set the SM6 pin. Returns true if a fixup was needed. */
-	ENGINE_API bool FixFeatureLevelNodesForSM6(TArray<UMaterialExpression*> const& InExpressions);
+	UE_API bool FixFeatureLevelNodesForSM6(TArray<UMaterialExpression*> const& InExpressions);
 #endif // WITH_EDITORONLY_DATA
 }
 
@@ -155,21 +145,21 @@ struct FMaterialBuildData
 	}
 
 	/** Return true if the material supports shading model override. */
-	ENGINE_API bool SupportsShadingModelOverride() const;
+	UE_API bool SupportsShadingModelOverride() const;
 
 	/** Builds a map with Guids as keys and Expressions as values. */
-	ENGINE_API void BuildExpressionParametersGuidsMap(TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap);
+	UE_API void BuildExpressionParametersGuidsMap(TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap);
 
 	/** Try to get an existing sorting group with the given name. Nullptr if none is found. */
-	ENGINE_API const FParameterGroupData* GetSortingGroup(const FString& InGroupName);
+	UE_API const FParameterGroupData* GetSortingGroup(const FString& InGroupName);
 
 	/** Checks whether a Material is arranged in the old style, with inputs flowing from right to left. */
 	bool HasFlippedCoordinates();
 
-	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const;
+	UE_API TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const;
 
 	/** Includes subgraphs expressions. */
-	ENGINE_API TArray<TObjectPtr<UMaterialExpression>> GetAllExpressions() const;
+	UE_API TArray<TObjectPtr<UMaterialExpression>> GetAllExpressions() const;
 
 	/**
 	 * Attempt to find a expression by its GUID.
@@ -199,7 +189,7 @@ struct FMaterialBuildData
 	}
 
 	/** Visits all expressions in this material and recursively in any referenced material functions/layers. Stops early if Predicate returns false. */
-	ENGINE_API bool ForEachExpressionInMaterialAndFunctions(TFunctionRef<bool(UMaterialExpression*)> Predicate) const;
+	UE_API bool ForEachExpressionInMaterialAndFunctions(TFunctionRef<bool(UMaterialExpression*)> Predicate) const;
 
 	/** Get all expressions of the requested type, recursing through any function expressions in the material */
 	template<typename ExpressionType>
@@ -233,25 +223,25 @@ struct FMaterialBuildData
 	}
 
 	/* Returns any UMaterialExpressionFunctionOutput expressions */
-	ENGINE_API void GetAllFunctionOutputExpressions(TArray<class UMaterialExpressionFunctionOutput*>& OutFunctionOutputs) const;
+	UE_API void GetAllFunctionOutputExpressions(TArray<class UMaterialExpressionFunctionOutput*>& OutFunctionOutputs) const;
 	/* Returns any UMaterialExpressionCustomOutput expressions */
-	ENGINE_API void GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCustomOutput*>& OutCustomOutputs) const;
-	ENGINE_API void GetAllExpressionsForCustomInterpolators(TArray<class UMaterialExpression*>& OutExpressions) const;
+	UE_API void GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCustomOutput*>& OutCustomOutputs) const;
+	UE_API void GetAllExpressionsForCustomInterpolators(TArray<class UMaterialExpression*>& OutExpressions) const;
 
 #if WITH_EDITOR
-	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
-	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
-	ENGINE_API FMaterialExpressionCollection& GetExpressionCollection();
-	ENGINE_API void AssignExpressionCollection(const FMaterialExpressionCollection& InCollection);
+	UE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
+	UE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
+	UE_API FMaterialExpressionCollection& GetExpressionCollection();
+	UE_API void AssignExpressionCollection(const FMaterialExpressionCollection& InCollection);
 
 	/**
 	 * Checks that no pre-compilation errors have been detected and if so it reports them using specified compiler.
 	 * @return whether no errors occurred.
 	 */
-	ENGINE_API bool CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const;
+	UE_API bool CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const;
 
 	/** Collect all material expressions fomr this material and all its functions and figure out which possible shading models exist in this material */
-	ENGINE_API void RebuildShadingModelField();
+	UE_API void RebuildShadingModelField();
 
 	/**
 	*	Get the expression input for the given property
@@ -261,9 +251,9 @@ struct FMaterialBuildData
 	*	@return	FExpressionInput*		A pointer to the expression input of the property specified, 
 	*									or NULL if an invalid property was requested (some properties have been removed from UI, those return NULL).
 	*/
-	ENGINE_API FExpressionInput* GetExpressionInputForProperty(EMaterialProperty InProperty);
+	UE_API FExpressionInput* GetExpressionInputForProperty(EMaterialProperty InProperty);
 
-	ENGINE_API bool GetExpressionInputDescription(EMaterialProperty InProperty, FMaterialInputDescription& OutDescription);
+	UE_API bool GetExpressionInputDescription(EMaterialProperty InProperty, FMaterialInputDescription& OutDescription);
 
 	/**
 	 *	Get all referenced expressions (returns the chains for all properties).
@@ -278,7 +268,7 @@ struct FMaterialBuildData
 	 *
 	 *	@return	bool					true if successful, false if not.
 	 */
-	ENGINE_API bool GetAllReferencedExpressions(TArray<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
+	UE_API bool GetAllReferencedExpressions(TArray<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
 		ERHIFeatureLevel::Type InFeatureLevel = ERHIFeatureLevel::Num, EMaterialQualityLevel::Type InQuality = EMaterialQualityLevel::Num, ERHIShadingPath::Type InShadingPath = ERHIShadingPath::Num, const bool bInRecurseIntoMaterialFunctions = false, TSet<UClass*>* InMobileCustomOutputExpressionTypesToQuery = nullptr);
 
 	/**
@@ -294,7 +284,7 @@ struct FMaterialBuildData
 	 *
 	 *	@return	bool					true if successful, false if not.
 	 */
-	ENGINE_API bool GetExpressionsInPropertyChain(EMaterialProperty InProperty,
+	UE_API bool GetExpressionsInPropertyChain(EMaterialProperty InProperty,
 		TArray<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
 		ERHIFeatureLevel::Type InFeatureLevel = ERHIFeatureLevel::Num, EMaterialQualityLevel::Type InQuality = EMaterialQualityLevel::Num, ERHIShadingPath::Type InShadingPath = ERHIShadingPath::Num, const bool bInRecurseIntoMaterialFunctions = false);
 
@@ -313,7 +303,7 @@ struct FMaterialBuildData
 	 *
 	 *	@return	bool					true if successful, false if not.
 	 */
-	ENGINE_API bool RecursiveGetExpressionChain(UMaterialExpression* InExpression, TSet<FExpressionInput*>& InOutProcessedInputs,
+	UE_API bool RecursiveGetExpressionChain(UMaterialExpression* InExpression, TSet<FExpressionInput*>& InOutProcessedInputs,
 		TSet<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
 		ERHIFeatureLevel::Type InFeatureLevel = ERHIFeatureLevel::Num,
 		EMaterialQualityLevel::Type InQuality = EMaterialQualityLevel::Num,
@@ -323,12 +313,12 @@ struct FMaterialBuildData
 		const bool bInRecurseIntoMaterialFunctions = false);
 
 	/** Get collection of shader tags from this material's expressions. */
-	ENGINE_API void GetShaderTags(TArray<FName>& OutShaderTags) const;
+	UE_API void GetShaderTags(TArray<FName>& OutShaderTags) const;
 
 	/** Get user flags on the material that influence translation validation errors. */
-	ENGINE_API EMaterialTranslateValidationFlags GetMaterialTranslateValidationFlags() const;
+	UE_API EMaterialTranslateValidationFlags GetMaterialTranslateValidationFlags() const;
 
-	ENGINE_API bool UserRequestsConvertMaterialToSubstrateMaterial();
+	UE_API bool UserRequestsConvertMaterialToSubstrateMaterial();
 
 	/**
 	 * Like IsPropertyActive(), but should be used in context of editor.
@@ -336,29 +326,29 @@ struct FMaterialBuildData
 	 * the opacity mask input will no longer be active normally (since blend mode will be reported as opaque),
 	 * but we still want to be able to connect this input from within the material editor.
 	 */
-	ENGINE_API bool IsPropertyActiveInEditor(EMaterialProperty InProperty) const;
+	UE_API bool IsPropertyActiveInEditor(EMaterialProperty InProperty) const;
 
 	/** Returns true if this material recompiles on edits to InTexture, and the state of its textures may have changed since its shaders were last cached for rendering. */
-	ENGINE_API bool NeedsRecompileForTextureEdit(UTexture const* InTexture) const;
+	UE_API bool NeedsRecompileForTextureEdit(UTexture const* InTexture) const;
 
 	/** Recompute the ddc cache key and reload the material in case the key is not the same. It will also make sure lightmass texture reference are up to date. */
-	ENGINE_API void UpdateMaterialShaderCacheAndTextureReferences();
+	UE_API void UpdateMaterialShaderCacheAndTextureReferences();
 
 	/**
 	 * Returns the override that UMaterialStaticSwitchBranchOverrideRegistry applies to a static bool expression of this
 	 * material on a shader platform name, or Inherit when none does.
 	 */
-	ENGINE_API EMaterialStaticSwitchBranchOverride GetStaticSwitchBranchOverride(const UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform) const;
+	UE_API EMaterialStaticSwitchBranchOverride GetStaticSwitchBranchOverride(const UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform) const;
 
 	/** Returns true if the override registry forces a static switch parameter of this material dynamic on a shader platform. Safe on any thread. */
-	ENGINE_API bool IsStaticSwitchForcedDynamic(FName ParameterName, EShaderPlatform ShaderPlatform) const;
+	UE_API bool IsStaticSwitchForcedDynamic(FName ParameterName, EShaderPlatform ShaderPlatform) const;
 
 	/**
 	 * Removes the static switch parameters the override registry forces dynamic for this material on a shader platform.
 	 * Applied only to static parameters that build the shader map id of a MIR translation; MIR translates a switch in the
 	 * static parameter set but absent from that id as a dynamic branch.
 	 */
-	ENGINE_API void RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const;
+	UE_API void RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const;
 
 	/**
 	 * Sets or clears the override registry's entry for a static bool expression of this material on a shader platform
@@ -366,38 +356,38 @@ struct FMaterialBuildData
 	 * time the material caches shaders; call ForceRecompileForRendering inside an FMaterialUpdateContext to apply it right
 	 * away. Returns false if nothing changed or no registry is configured.
 	 */
-	ENGINE_API bool SetStaticSwitchBranchOverride(UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform, EMaterialStaticSwitchBranchOverride Override);
+	UE_API bool SetStaticSwitchBranchOverride(UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform, EMaterialStaticSwitchBranchOverride Override);
 
-	ENGINE_API bool SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
-	ENGINE_API bool SetVectorParameterValueEditorOnly(FName ParameterName, FLinearColor InValue);
-	ENGINE_API bool SetScalarParameterValueEditorOnly(FName ParameterName, float InValue);
-	ENGINE_API bool SetTextureParameterValueEditorOnly(FName ParameterName, UTexture* InValue);
-	ENGINE_API bool SetTextureCollectionParameterValueEditorOnly(FName ParameterName, UTextureCollection* InValue);
-	ENGINE_API bool SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, URuntimeVirtualTexture* InValue);
-	ENGINE_API bool SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, USparseVolumeTexture* InValue);
-	ENGINE_API bool SetToonProfileParameterValueEditorOnly(FName ParameterName, UToonProfile* InValue);
-	ENGINE_API bool SetFontParameterValueEditorOnly(FName ParameterName, UFont* InFontValue, int32 InFontPage);
-	ENGINE_API bool SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid);
-	ENGINE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);
+	UE_API bool SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
+	UE_API bool SetVectorParameterValueEditorOnly(FName ParameterName, FLinearColor InValue);
+	UE_API bool SetScalarParameterValueEditorOnly(FName ParameterName, float InValue);
+	UE_API bool SetTextureParameterValueEditorOnly(FName ParameterName, UTexture* InValue);
+	UE_API bool SetTextureCollectionParameterValueEditorOnly(FName ParameterName, UTextureCollection* InValue);
+	UE_API bool SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, URuntimeVirtualTexture* InValue);
+	UE_API bool SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, USparseVolumeTexture* InValue);
+	UE_API bool SetToonProfileParameterValueEditorOnly(FName ParameterName, UToonProfile* InValue);
+	UE_API bool SetFontParameterValueEditorOnly(FName ParameterName, UFont* InFontValue, int32 InFontPage);
+	UE_API bool SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid);
+	UE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);
 
 	/**
 	 * Add an expression node that represents a parameter to the list of material parameters.
 	 * @param	Expression	Pointer to the node that is going to be inserted if it's a parameter type.
 	 */
-	ENGINE_API bool AddExpressionParameter(UMaterialExpression* Expression);
+	UE_API bool AddExpressionParameter(UMaterialExpression* Expression);
 
 	/**
 	 * Removes an expression node that represents a parameter from the list of material parameters.
 	 * @param	Expression	Pointer to the node that is going to be removed if it's a parameter type.
 	 */
-	ENGINE_API bool RemoveExpressionParameter(UMaterialExpression* Expression);
+	UE_API bool RemoveExpressionParameter(UMaterialExpression* Expression);
 
 	/**
 	 * A parameter with duplicates has to update its peers so that they all have the same value. If this step isn't performed then
 	 * the expression nodes will not accurately display the final compiled material.
 	 * @param	Parameter	Pointer to the expression node whose state needs to be propagated.
 	 */
-	ENGINE_API void PropagateExpressionParameterChanges(const UMaterialExpression* Parameter);
+	UE_API void PropagateExpressionParameterChanges(const UMaterialExpression* Parameter);
 
 	/**
 	 * A parameter with duplicates has to update its peers so that they all have the same value. If this step isn't performed then
@@ -405,30 +395,30 @@ struct FMaterialBuildData
 	 * @param	ParameterName	Name of the parameter to update
 	 * @param	Meta			New value of the parameter
 	 */
-	ENGINE_API void PropagateExpressionParameterChanges(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
+	UE_API void PropagateExpressionParameterChanges(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
 
 	/**
 	 * Remove the expression from the editor parameters list (if it exists) and then re-adds it.
 	 * @param	Expression	The expression node that represents a parameter that needs updating.
 	 */
-	ENGINE_API void UpdateExpressionParameterName(UMaterialExpression* Expression);
+	UE_API void UpdateExpressionParameterName(UMaterialExpression* Expression);
 
 	/**
 	 * Iterate through all of the expression nodes in the material and finds any parameters to put in EditorParameters.
 	 */
-	ENGINE_API void BuildEditorParameterList();
+	UE_API void BuildEditorParameterList();
 
 	/**
 	 * Return whether the provided expression parameter has duplicates.
 	 * @param	Expression	The expression parameter to check for duplicates.
 	 */
-	ENGINE_API bool HasDuplicateParameters(const UMaterialExpression* Expression);
+	UE_API bool HasDuplicateParameters(const UMaterialExpression* Expression);
 
 	/**
 	 * Return whether the provided expression dynamic parameter has duplicates.
 	 * @param	Expression	The expression dynamic parameter to check for duplicates.
 	 */
-	ENGINE_API bool HasDuplicateDynamicParameters(const UMaterialExpression* Expression);
+	UE_API bool HasDuplicateDynamicParameters(const UMaterialExpression* Expression);
 
 	/**
 	 * Iterate through all of the expression nodes and fix up changed properties on
@@ -436,7 +426,7 @@ struct FMaterialBuildData
 	 *
 	 * @param	Expression	The expression dynamic parameter.
 	 */
-	ENGINE_API void UpdateExpressionDynamicParameters(const UMaterialExpression* Expression);
+	UE_API void UpdateExpressionDynamicParameters(const UMaterialExpression* Expression);
 #endif // WITH_EDITOR
 
 	/** Used to detect duplicate parameters. Does not contain parameters in referenced functions! */
@@ -554,7 +544,9 @@ struct FMaterialBuildData
 
 private:
 	/** Helper function to find an expression by GUID taking into account UMaterialExpressionMaterialFunctionCall. */
-	ENGINE_API UMaterialExpression* FindExpressionByGUIDInternal(const FGuid& InGUID, const UClass* ExpectedClass = nullptr);
+	UE_API UMaterialExpression* FindExpressionByGUIDInternal(const FGuid& InGUID, const UClass* ExpectedClass = nullptr);
 };
 
 #endif // WITH_EDITORONLY_DATA
+
+#undef UE_API

@@ -901,6 +901,69 @@ void GetOutdatedShaderTypes(TArray<const FShaderType*>& OutdatedShaderTypes, TAr
 #endif // WITH_EDITOR
 }
 
+#if WITH_EDITOR
+/** Goes through every material, flushes the specified types and re-initializes the material's shader maps. */
+static void UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToFlush, TArray<const FShaderPipelineType*>& ShaderPipelineTypesToFlush, TArray<const FVertexFactoryType*>& VFTypesToFlush, EShaderPlatform ShaderPlatform)
+{
+	bool bAnyMaterialShaderTypes = VFTypesToFlush.Num() > 0 || ShaderPipelineTypesToFlush.Num() > 0;
+
+	if (!bAnyMaterialShaderTypes)
+	{
+		for (int32 TypeIndex = 0; TypeIndex < ShaderTypesToFlush.Num(); TypeIndex++)
+		{
+			if (ShaderTypesToFlush[TypeIndex]->GetMaterialShaderType() || ShaderTypesToFlush[TypeIndex]->GetMeshMaterialShaderType())
+			{
+				bAnyMaterialShaderTypes = true;
+				break;
+			}
+		}
+	}
+
+	if (bAnyMaterialShaderTypes)
+	{
+		// Create a material update context so we can safely update materials.
+		{
+			FMaterialUpdateContext UpdateContext(FMaterialUpdateContext::EOptions::Default, ShaderPlatform);
+
+			int32 NumMaterials = 0;
+
+			for (TObjectIterator<UMaterial> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+			{
+				NumMaterials++;
+			}
+
+			GWarn->StatusUpdate(0, NumMaterials, NSLOCTEXT("Material", "BeginAsyncMaterialShaderCompilesTask", "Kicking off async material shader compiles..."));
+
+			int32 UpdateStatusDivisor = FMath::Max<int32>(NumMaterials / 20, 1);
+			int32 MaterialIndex = 0;
+
+			// Reinitialize the material shader maps
+			for (TObjectIterator<UMaterial> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+			{
+				UMaterial* BaseMaterial = *It;
+				UpdateContext.AddMaterial(BaseMaterial);
+				BaseMaterial->CacheResourceShadersForRendering(false);
+
+				// Limit the frequency of progress updates
+				if (MaterialIndex % UpdateStatusDivisor == 0)
+				{
+					GWarn->UpdateProgress(MaterialIndex, NumMaterials);
+				}
+				MaterialIndex++;
+			}
+
+			// The material update context will safely update all dependent material instances when
+			// it leaves scope.
+		}
+
+		// Update any FMaterials not belonging to a UMaterialInterface, for example FExpressionPreviews
+		// If we did not do this, the editor would crash the next time it tried to render one of those previews
+		// And didn't find a shader that had been flushed for the preview's shader map.
+		FMaterial::UpdateEditorLoadedMaterialResources(ShaderPlatform);
+	}
+}
+#endif // WITH_EDITOR
+
 bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 {
 	// if this platform can't compile shaders, then we try to send a message to a file/cooker server
@@ -966,7 +1029,7 @@ bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 				// Kick off material shader recompiles
 				UMaterialInterface::IterateOverActiveFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel) {
 					auto ShaderPlatform = GShaderPlatformForFeatureLevel[InFeatureLevel];
-					UE::MaterialBuild::UpdateMaterialShaders(OutdatedShaderTypes, OutdatedShaderPipelineTypes, OutdatedFactoryTypes, ShaderPlatform);
+					UpdateMaterialShaders(OutdatedShaderTypes, OutdatedShaderPipelineTypes, OutdatedFactoryTypes, ShaderPlatform);
 				});
 
 				GWarn->StatusUpdate(0, 1, NSLOCTEXT("ShaderCompilingManager", "CompilingGlobalShaderStatus", "Compiling global shaders..."));

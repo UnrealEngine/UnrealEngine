@@ -143,6 +143,170 @@ FArchive& operator<<(FArchive& Ar, FShaderRecompileData& RecompileData)
 	return Ar;
 }
 
+static void CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayload> ShadersToRecompile, TMap<FString, TArray<TRefCountPtr<class FMaterialShaderMap>>>& OutShaderMaps,
+	TFunction<UMaterialInterface*(const FString&)> ODSCCustomLoadMaterial)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::CompileODSCMaterialsForRemoteRecompile);
+
+	// Build a map from UMaterial / UMaterialInstance to the resources which are being compiled
+	TMap<FString, TArray<FMaterialResource*> > CompilingResources;
+
+	if (ShadersToRecompile.Num())
+	{
+		UE_LOGF(LogShaders, Display, "Received %d shaders to compile.", ShadersToRecompile.Num());
+	}
+
+	// Group all shader types we need to compile by material so we can issue them all in a single call.
+	struct FShadersToCompile
+	{
+		EShaderPlatform ShaderPlatform;
+		ERHIFeatureLevel::Type FeatureLevel;
+		EMaterialQualityLevel::Type QualityLevel;
+		TArray<const FVertexFactoryType*> VFTypes;
+		TArray<const FShaderPipelineType*> PipelineTypes;
+		TArray<const FShaderType*> ShaderTypes;
+		FString OriginalMaterialName;
+	};
+	TMap<UMaterialInterface*, FShadersToCompile> CoalescedShadersToCompile;
+	
+	TSet<FString> MaterialsFailingToLoad;
+	for (const FODSCRequestPayload& payload : ShadersToRecompile)
+	{
+		UE_LOGF(LogShaders, Verbose, "");
+		UE_LOGF(LogShaders, Verbose, "Material:    %ls ", *payload.MaterialName);
+
+		UMaterialInterface* MaterialInterface = nullptr;
+		if (ODSCCustomLoadMaterial)
+		{
+			MaterialInterface = ODSCCustomLoadMaterial(payload.MaterialName);
+		}
+		else
+		{
+			MaterialInterface = LoadObject<UMaterialInterface>(nullptr, *payload.MaterialName);
+		}
+
+		if (!MaterialInterface)
+		{
+			MaterialsFailingToLoad.Add(payload.MaterialName);
+		}
+
+		if (MaterialInterface)
+		{
+			FShadersToCompile& Shaders = CoalescedShadersToCompile.FindOrAdd(MaterialInterface);
+			const FVertexFactoryType* VFType = FVertexFactoryType::GetVFByName(payload.VertexFactoryName);
+			const FShaderPipelineType* PipelineType = FShaderPipelineType::GetShaderPipelineTypeByName(payload.PipelineName);
+
+			Shaders.ShaderPlatform = payload.ShaderPlatform;
+			Shaders.FeatureLevel = payload.FeatureLevel;
+			Shaders.QualityLevel = payload.QualityLevel;
+			Shaders.OriginalMaterialName = payload.MaterialName;
+
+			if (VFType)
+			{
+				UE_LOGF(LogShaders, Verbose, "VF Type:     %ls ", *payload.VertexFactoryName);
+			}
+
+			if (PipelineType)
+			{
+				UE_LOGF(LogShaders, Verbose, "Pipeline Type: %ls", *payload.PipelineName);
+
+				Shaders.VFTypes.Add(VFType);
+				Shaders.PipelineTypes.Add(PipelineType);
+				Shaders.ShaderTypes.Add(nullptr);
+			}
+			else
+			{
+				for (const FString& ShaderTypeName : payload.ShaderTypeNames)
+				{
+					const FShaderType* ShaderType = FShaderType::GetShaderTypeByName(*ShaderTypeName);
+					if (ShaderType)
+					{
+						UE_LOGF(LogShaders, Verbose, "\tShader Type: %ls", *ShaderTypeName);
+
+						Shaders.VFTypes.Add(VFType);
+						Shaders.PipelineTypes.Add(nullptr);
+						Shaders.ShaderTypes.Add(ShaderType);
+					}
+				}
+			}
+		}
+	}
+
+	// pass one, cache the coalesced shaders in case there are ordering dependencies in the list
+	for (const auto& Entry : CoalescedShadersToCompile)
+	{
+		UMaterialInterface* MaterialInterface = Entry.Key;
+		const FShadersToCompile& Shaders = Entry.Value;
+		MaterialInterface->CacheGivenTypesForCooking(Shaders.ShaderPlatform, Shaders.FeatureLevel, Shaders.QualityLevel, Shaders.VFTypes, Shaders.PipelineTypes, Shaders.ShaderTypes);
+	}
+
+	// pass two can now run through the shaders in the same order successfully
+	for (const auto& Entry : CoalescedShadersToCompile)
+	{
+		UMaterialInterface* MaterialInterface = Entry.Key;
+		const FShadersToCompile& Shaders = Entry.Value;
+
+		FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(Shaders.ShaderPlatform, Shaders.QualityLevel);
+		if (!MaterialResource)
+		{
+			// An instance without a static permutation owns no resource; its shaders are its parent's, so there is nothing to collect here.
+			UE_LOGF(LogShaders, Display, "%ls has no material resource for this platform and quality level; skipping.", *Shaders.OriginalMaterialName);
+			continue;
+		}
+		check(MaterialResource->GetFeatureLevel() == Shaders.FeatureLevel);
+		check(MaterialResource->GetShaderPlatform() == Shaders.ShaderPlatform);
+		TArray<FMaterialResource*>& ResourceArray = CompilingResources.Add(Shaders.OriginalMaterialName, TArray<FMaterialResource*>());
+		ResourceArray.Add(MaterialResource);
+	}
+
+	// Wait for the shader maps of the gathered FMaterialResources only. Waiting for all compilation would also wait for whatever else
+	// is compiling, which in an editor can be a long backlog, for example every material that uses a material function that was just edited.
+	{
+		TArray<FMaterial*> ResourcesToFinish;
+		for (const TPair<FString, TArray<FMaterialResource*>>& CompilingPair : CompilingResources)
+		{
+			ResourcesToFinish.Append(CompilingPair.Value);
+		}
+		FMaterial::FinishCompilation(TEXT("ODSC request"), ResourcesToFinish);
+	}
+
+	// This is heavy handed, but wait until we've set the render thread shader map before proceeding to delete the FMaterialResource below.
+	// This is code that should be run on the cooker so shouldn't be a big deal.
+	FlushRenderingCommands();
+
+	int32 NumShaders = 0;
+	int32 NumShaderPipelines = 0;
+	int32 NumShaderMaps = 0;
+	for (TMap<FString, TArray<FMaterialResource*> >::TIterator It(CompilingResources); It; ++It)
+	{
+		TArray<FMaterialResource*>& ResourceArray = It.Value();
+		TArray<TRefCountPtr<FMaterialShaderMap> >& OutShaderMapArray = OutShaderMaps.Add(It.Key(), TArray<TRefCountPtr<FMaterialShaderMap> >());
+
+		for (int32 Index = 0; Index < ResourceArray.Num(); Index++)
+		{
+			FMaterialResource* CurrentResource = ResourceArray[Index];
+			FMaterialShaderMap* MaterialShaderMap = CurrentResource->GetGameThreadShaderMap();
+			OutShaderMapArray.Add(MaterialShaderMap);
+
+			int32 ThisMaterialNumShaders = 0;
+			int32 ThisMaterialNumShaderPipelines = 0;
+			MaterialShaderMap->CountNumShaders(ThisMaterialNumShaders, ThisMaterialNumShaderPipelines);
+
+			NumShaders += ThisMaterialNumShaders;
+			NumShaderPipelines += ThisMaterialNumShaderPipelines;
+			++NumShaderMaps;
+		}
+	}
+
+	UE_LOGF(LogShaders, Display, "Sending %d shaders, %d pipelines for %d shader maps", NumShaders, NumShaderPipelines, NumShaderMaps);
+
+	// Report errors last to ensure visibility: some messages may have been output during shader compilation
+	for (FString& MaterialFailingToLoad : MaterialsFailingToLoad)
+	{
+		UE_LOGF(LogShaders, Warning, "Failed to load %ls, skipping shader reloading", *MaterialFailingToLoad);
+	}
+}
+
 void RecompileShadersForRemote(
 	FShaderRecompileData& Args,
 	const FString& OutputDirectory)
@@ -197,10 +361,10 @@ void RecompileShadersForRemote(
 				UE_LOGF(LogShaders, Warning, "AllowForIncompleteShaderMaps is not set to true, ODSC shaders will most likely not be recompiled");
 			}
 
-			// UE::MaterialBuild::CompileODSCMaterialsForRemoteRecompile will call LoadObjects on the material names but doesn't keep them around. Add a GC guard to ensure we can still get them
+			// CompileODSCMaterialsForRemoteRecompile will call LoadObjects on the material names but doesn't keep them around. Add a GC guard to ensure we can still get them
 			// before they get unloaded, so that the whole chain UMaterial->FMaterial->FMaterialShaderMap is kept intact, and we can merge the next batch of ODSC requests
 			FGCScopeGuard NoGCScopeGuard;
-			UE::MaterialBuild::CompileODSCMaterialsForRemoteRecompile(Args.ShadersToRecompile, CompiledShaderMaps, Args.ODSCCustomLoadMaterial);
+			CompileODSCMaterialsForRemoteRecompile(Args.ShadersToRecompile, CompiledShaderMaps, Args.ODSCCustomLoadMaterial);
 			if (Args.LoadedMaterialsToRecompile)
 			{
 				for (auto Iter : CompiledShaderMaps)

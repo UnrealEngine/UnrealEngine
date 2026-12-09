@@ -4,11 +4,14 @@
 
 #include "Containers/Set.h"
 #include "CoreTypes.h"
+#include "Materials/MaterialUpdateOptions.h"
 #include "RHIDefinitions.h"
 #include "RHIShaderPlatform.h"
 #include "RenderTracing.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
+
+#define UE_API ENGINE_API
 
 class FGlobalComponentRecreateRenderStateContext;
 class FGlobalComponentReregisterContext;
@@ -62,48 +65,22 @@ class FMaterialUpdateContext
 
 public:
 
-	/** Options controlling what is done before/after the material is updated. */
-	struct EOptions
-	{
-		enum Type
-		{
-			/** Reregister all components while updating the material. */
-			ReregisterComponents = 0x1,
-			/**
-			 * Sync with the rendering thread. This is necessary when modifying a
-			 * material exposed to the rendering thread. You may omit this flag if
-			 * you have already flushed rendering commands.
-			 */
-			SyncWithRenderingThread = 0x02,
-			/* Recreates only the render state for all components (mutually exclusive with ReregisterComponents) */
-			RecreateRenderStates = 0x04,
-			/** Skip recache of material instance permutations. Only safe to use if you know that no shader code or static switches are changing. */
-			SkipRecacheStaticPermutations = 0x08,
-			/**
-			 * Skip updating static draw lists.
-			 * Has no meaning if ReregisterComponents or RecreateRenderStates is set as it is already skipped.
-			 * Only safe to use this if you know that no static draw lists could be using the material.
-			*/
-			SkipUpdateStaticDrawLists = 0x10,
-			/** Default options: Recreate render state, sync with rendering thread. */
-			Default = RecreateRenderStates | SyncWithRenderingThread,
-		};
-	};
+	using EOptions = EMaterialUpdateOptions;
 
 	/** Initialization constructor. */
-	explicit ENGINE_API FMaterialUpdateContext(uint32 Options = EOptions::Default, EShaderPlatform InShaderPlatform = GMaxRHIShaderPlatform);
+	explicit UE_API FMaterialUpdateContext(uint32 Options = EOptions::Default, EShaderPlatform InShaderPlatform = GMaxRHIShaderPlatform);
 
 	/** Destructor. */
-	ENGINE_API ~FMaterialUpdateContext();
+	UE_API ~FMaterialUpdateContext();
 
 	/** Add a material that has been updated to the context. */
-	ENGINE_API void AddMaterial(UMaterial* Material);
+	UE_API void AddMaterial(UMaterial* Material);
 
 	/** Adds a material instance that has been updated to the context. */
-	ENGINE_API void AddMaterialInstance(UMaterialInstance* Instance);
+	UE_API void AddMaterialInstance(UMaterialInstance* Instance);
 
 	/** Adds a material interface that has been updated to the context. */
-	ENGINE_API void AddMaterialInterface(UMaterialInterface* Instance);
+	UE_API void AddMaterialInterface(UMaterialInterface* Instance);
 
 	inline const TSet<UMaterialInterface*>& GetUpdatedMaterials() const { return UpdatedMaterialInterfaces; }
 
@@ -112,6 +89,8 @@ public:
 	 * Returns the trace ID of the most recently created traced update context which is still alive, or 0 if there's none or the caller isn't on the
 	 * game thread.
 	 */
-	static ENGINE_API uint64 GetActiveTraceUpdateID();
+	static UE_API uint64 GetActiveTraceUpdateID();
 #endif
 };
+
+#undef UE_API

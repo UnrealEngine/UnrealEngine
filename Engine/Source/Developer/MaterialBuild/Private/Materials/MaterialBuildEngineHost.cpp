@@ -1,0 +1,85 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Materials/MaterialBuildEngineHost.h"
+
+#if WITH_EDITOR
+
+namespace UE::MaterialBuild
+{
+
+class FNoMaterialBuildEngineHost final : public IMaterialBuildEngineHost
+{
+public:
+	virtual FMaterialUpdateContext* BeginMaterialUpdate(uint32, EShaderPlatform) override { return nullptr; }
+	virtual void EndMaterialUpdate(FMaterialUpdateContext&) override {}
+	virtual void AddMaterialToUpdate(FMaterialUpdateContext&, UMaterial&) override {}
+	virtual void AddMaterialInstanceToUpdate(FMaterialUpdateContext&, UMaterialInstance&) override {}
+	virtual bool IsPlayingSessionInEditor() const override { return false; }
+	virtual void ModifyMaterialGraph(UMaterial&) override {}
+	virtual void RebuildMaterialGraph(UMaterial&) override {}
+	virtual void MarkMaterialGraphPackageDirty(UMaterial&) override {}
+	virtual void InitExpressions(UMaterial&) override {}
+	virtual void RebuildMaterialInstanceEditors(UMaterial*) override {}
+	virtual bool CanGetReachableMaterialParameters() const override { return false; }
+	virtual void GetReachableMaterialParameters(const UMaterial*, UMaterialInstance&, TArray<FMaterialParameterInfo>&) override {}
+	virtual void OnMaterialUsageFlagsChanged(UMaterial&, int32) override {}
+	virtual TOptional<bool> IsUserModulePackage(const UPackage*) const override { return {}; }
+	virtual void FlushVirtualTextureCache() override {}
+};
+
+// Constant-initialized, so a host installed during another module's static initialization is kept.
+static IMaterialBuildEngineHost* GEngineHost = nullptr;
+
+IMaterialBuildEngineHost& GetEngineHost()
+{
+	if (GEngineHost)
+	{
+		return *GEngineHost;
+	}
+	static FNoMaterialBuildEngineHost NoEngineHost;
+	return NoEngineHost;
+}
+
+void SetEngineHost(IMaterialBuildEngineHost* Host)
+{
+	GEngineHost = Host;
+}
+
+} // namespace UE::MaterialBuild
+
+FMaterialUpdateScope::FMaterialUpdateScope(uint32 Options)
+	: FMaterialUpdateScope(Options, GMaxRHIShaderPlatform)
+{
+}
+
+FMaterialUpdateScope::FMaterialUpdateScope(uint32 Options, EShaderPlatform ShaderPlatform)
+	: Host(UE::MaterialBuild::GetEngineHost())
+	, Context(Host.BeginMaterialUpdate(Options, ShaderPlatform))
+{
+}
+
+FMaterialUpdateScope::~FMaterialUpdateScope()
+{
+	if (Context)
+	{
+		Host.EndMaterialUpdate(*Context);
+	}
+}
+
+void FMaterialUpdateScope::AddMaterial(UMaterial* Material)
+{
+	if (Context)
+	{
+		Host.AddMaterialToUpdate(*Context, *Material);
+	}
+}
+
+void FMaterialUpdateScope::AddMaterialInstance(UMaterialInstance* Instance)
+{
+	if (Context)
+	{
+		Host.AddMaterialInstanceToUpdate(*Context, *Instance);
+	}
+}
+
+#endif // WITH_EDITOR

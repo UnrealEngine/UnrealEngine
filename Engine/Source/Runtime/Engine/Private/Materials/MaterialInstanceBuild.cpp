@@ -3,11 +3,9 @@
 #include "Materials/MaterialInstance.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
-#include "EditorSupportDelegates.h"
 #include "Engine/Font.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
-#include "EngineModule.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MaterialAsyncCacheTracker.h"
@@ -28,10 +26,8 @@
 #include "Materials/MaterialInstanceUpdateParameterSet.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
 #include "Materials/MaterialSharedPrivate.h"
-#include "Materials/MaterialUpdateContext.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopedSlowTask.h"
-#include "RendererInterface.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
 #include "ShaderCodeLibrary.h"
@@ -52,7 +48,7 @@ RENDERASSETS_API extern bool bEnableRestrictiveMaterialMode;
 #endif
 
 #if WITH_EDITOR
-#include "Materials/MaterialEditorBridge.h"
+#include "Materials/MaterialBuildEngineHost.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Misc/DataValidation.h"
 #include "Misc/TransactionObjectEvent.h"
@@ -493,7 +489,7 @@ namespace MaterialInstance_Private
 		FMaterialAsyncCacheTracker::Get().CancelForEdit(InInstance);
 
 		{
-			FMaterialUpdateContext UpdateContext;
+			FMaterialUpdateScope UpdateContext;
 			for (FDescendant const& Descendant : Descendants)
 			{
 				// Parents first matters here too, a descendant inherits the layer stack its parent is left with
@@ -501,7 +497,7 @@ namespace MaterialInstance_Private
 
 				// Not forced, a forced update gives an instance a permutation even when it has no overrides
 				FMaterialInstanceBasePropertyOverrides DescendantOverrides = Descendant.Instance->BasePropertyOverrides;
-				Descendant.Instance->UpdateStaticPermutation(Descendant.Instance->GetStaticParameters(), DescendantOverrides, false, &UpdateContext);
+				Descendant.Instance->UpdateStaticPermutation(Descendant.Instance->GetStaticParameters(), DescendantOverrides, false, UpdateContext.GetContext());
 				Descendant.Instance->ValidateStaticPermutationAllowed();
 
 				// The update above only sees a change of permutation, the layer parameter values can have been rekeyed without one
@@ -514,10 +510,7 @@ namespace MaterialInstance_Private
 			}
 		}
 
-		if (FMaterialEditorBridge::RebuildMaterialInstanceEditors)
-		{
-			FMaterialEditorBridge::RebuildMaterialInstanceEditors(InInstance.GetMaterial());
-		}
+		UE::MaterialBuild::GetEngineHost().RebuildMaterialInstanceEditors(InInstance.GetMaterial());
 	}
 }
 
@@ -894,10 +887,10 @@ struct FMaterialInstanceBuildAccess
 			return true;
 		}
 
-		if (FEditorSupportDelegates::IsUserModulePackage.IsBound())
+		const TOptional<bool> bIsUserModulePackage = UE::MaterialBuild::GetEngineHost().IsUserModulePackage(CandidateParent->GetPackage());
+		if (bIsUserModulePackage.IsSet())
 		{
-			const bool bIsUserModulePackage = FEditorSupportDelegates::IsUserModulePackage.Execute(CandidateParent->GetPackage());
-			if (bIsUserModulePackage)
+			if (*bIsUserModulePackage)
 			{
 				const FNameBuilder PackageName(Package->GetFName());
 				const FNameBuilder ParentPackageName(CandidateParent->GetPackage()->GetFName());
@@ -1041,11 +1034,11 @@ struct FMaterialInstanceBuildAccess
 		{
 			if (MaterialUpdateContext != nullptr)
 			{
-				MaterialUpdateContext->AddMaterialInstance(&Instance);
+				UE::MaterialBuild::GetEngineHost().AddMaterialInstanceToUpdate(*MaterialUpdateContext, Instance);
 			}
 			else
 			{
-				FMaterialUpdateContext LocalMaterialUpdateContext(FMaterialUpdateContext::EOptions::RecreateRenderStates);
+				FMaterialUpdateScope LocalMaterialUpdateContext(EMaterialUpdateOptions::RecreateRenderStates);
 				LocalMaterialUpdateContext.AddMaterialInstance(&Instance);
 			}
 		}
@@ -1083,7 +1076,7 @@ struct FMaterialInstanceBuildAccess
 	{
 		SCOPE_CYCLE_COUNTER(STAT_MaterialInstance_CleanStaleTextureOverrides)
 
-		if (!FMaterialEditorBridge::GetReachableMaterialParameters || Instance.GetClass() != UMaterialInstanceConstant::StaticClass())
+		if (!UE::MaterialBuild::GetEngineHost().CanGetReachableMaterialParameters() || Instance.GetClass() != UMaterialInstanceConstant::StaticClass())
 		{
 			return;
 		}
@@ -1120,7 +1113,7 @@ struct FMaterialInstanceBuildAccess
 		}
 
 		TArray<FMaterialParameterInfo> ReachableParameters;
-		FMaterialEditorBridge::GetReachableMaterialParameters(BaseMaterial, &Instance, ReachableParameters);
+		UE::MaterialBuild::GetEngineHost().GetReachableMaterialParameters(BaseMaterial, Instance, ReachableParameters);
 
 		Instance.TextureParameterValues.RemoveAll([&Instance, &ReachableParameters](const FTextureParameterValue& Param)
 		{
@@ -1216,7 +1209,7 @@ struct FMaterialInstanceBuildAccess
 				{
 					ENQUEUE_RENDER_COMMAND(FlushVTCommand)([](FRHICommandListImmediate& RHICmdList)
 					{
-						GetRendererModule().FlushVirtualTextureCache();
+						UE::MaterialBuild::GetEngineHost().FlushVirtualTextureCache();
 					});
 				}
 			}
@@ -1241,7 +1234,7 @@ struct FMaterialInstanceBuildAccess
 			{
 				Instance.Parent = PreviousParent;
 
-				FMaterialUpdateContext UpdateContext;
+				FMaterialUpdateScope UpdateContext;
 				if (UMaterialInstanceConstant* InstanceConstant = Cast<UMaterialInstanceConstant>(&Instance))
 				{
 					InstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(RequestedParent);
@@ -1269,7 +1262,7 @@ struct FMaterialInstanceBuildAccess
 				|| StaticStateBefore->StaticParameters.EditorOnly.MaterialLayers.LayerGuids != RestoredStaticParameters.EditorOnly.MaterialLayers.LayerGuids
 				|| StaticStateBefore->BasePropertyOverrides != Instance.BasePropertyOverrides))
 		{
-			FMaterialUpdateContext UpdateContext;
+			FMaterialUpdateScope UpdateContext;
 			Instance.InitStaticPermutation(EMaterialShaderPrecompileMode::None);
 			Instance.RecacheUniformExpressions(true);
 			Instance.UpdateLightmassTextureTracking();
@@ -1397,10 +1390,10 @@ struct FMaterialInstanceBuildAccess
 	{
 		// Open a material update context so this material can be modified safely.
 		{
-			FMaterialUpdateContext UpdateContext(
+			FMaterialUpdateScope UpdateContext(
 				// We need to sync with the rendering thread but don't reregister components
 				// because SetMaterialUsage may be called during registration!
-				FMaterialUpdateContext::EOptions::SyncWithRenderingThread
+				EMaterialUpdateOptions::SyncWithRenderingThread
 			);
 			UpdateContext.AddMaterialInstance(&UsageTarget);
 
@@ -1415,10 +1408,7 @@ struct FMaterialInstanceBuildAccess
 		UsageTarget.MarkPackageDirty();
 
 		// Rebuild any open material instance editors.
-		if (FMaterialEditorBridge::RebuildMaterialInstanceEditors)
-		{
-			FMaterialEditorBridge::RebuildMaterialInstanceEditors(UsageTarget.GetMaterial());
-		}
+		UE::MaterialBuild::GetEngineHost().RebuildMaterialInstanceEditors(UsageTarget.GetMaterial());
 	}
 #endif // WITH_EDITOR
 };

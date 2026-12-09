@@ -1,0 +1,103 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Materials/MaterialUpdateOptions.h"
+#include "Misc/Optional.h"
+#include "RHIShaderPlatform.h"
+
+#if WITH_EDITOR
+
+#define UE_API MATERIALBUILD_API
+
+class FMaterialUpdateContext;
+class UMaterial;
+class UMaterialInstance;
+class UPackage;
+struct FMaterialParameterInfo;
+
+/**
+ * The editor and world services the material build uses. The module that owns the worlds and the material editors
+ * implements it and installs it with UE::MaterialBuild::SetEngineHost. Without one, the build runs as if no world
+ * renders the materials and no editor is open.
+ */
+class IMaterialBuildEngineHost
+{
+public:
+	virtual ~IMaterialBuildEngineHost() = default;
+
+	/**
+	 * Starts an update that recreates the render state of whatever uses the materials added to it when it ends.
+	 * Options combines EMaterialUpdateOptions::Type flags. Returns null when nothing renders materials.
+	 */
+	virtual FMaterialUpdateContext* BeginMaterialUpdate(uint32 Options, EShaderPlatform ShaderPlatform) = 0;
+	/** Ends an update that BeginMaterialUpdate started and releases its context. */
+	virtual void EndMaterialUpdate(FMaterialUpdateContext& Context) = 0;
+	virtual void AddMaterialToUpdate(FMaterialUpdateContext& Context, UMaterial& Material) = 0;
+	virtual void AddMaterialInstanceToUpdate(FMaterialUpdateContext& Context, UMaterialInstance& Instance) = 0;
+
+	virtual bool IsPlayingSessionInEditor() const = 0;
+
+	/** Operations on the graph a material editor shows for the material. */
+	virtual void ModifyMaterialGraph(UMaterial& Material) = 0;
+	virtual void RebuildMaterialGraph(UMaterial& Material) = 0;
+	virtual void MarkMaterialGraphPackageDirty(UMaterial& Material) = 0;
+
+	/** Gives a loaded uncooked material that has no expressions its default ones. */
+	virtual void InitExpressions(UMaterial& Material) = 0;
+
+	virtual void RebuildMaterialInstanceEditors(UMaterial* BaseMaterial) = 0;
+
+	/** Whether GetReachableMaterialParameters can tell which parameters a graph reaches. */
+	virtual bool CanGetReachableMaterialParameters() const = 0;
+
+	/** The parameters reachable in the graph of BaseMaterial under the static parameter values of Instance. Only when CanGetReachableMaterialParameters. */
+	virtual void GetReachableMaterialParameters(const UMaterial* BaseMaterial, UMaterialInstance& Instance, TArray<FMaterialParameterInfo>& OutParameters) = 0;
+
+	/** Tells the open material editors that Usage was set on Material. */
+	virtual void OnMaterialUsageFlagsChanged(UMaterial& Material, int32 Usage) = 0;
+
+	/** Whether Package belongs to a user module; unset when nothing can tell. */
+	virtual TOptional<bool> IsUserModulePackage(const UPackage* Package) const = 0;
+
+	/** Flushes the renderer's virtual texture cache. Render thread only. */
+	virtual void FlushVirtualTextureCache() = 0;
+};
+
+namespace UE::MaterialBuild
+{
+	/** The installed host, or one that does nothing when none is installed. */
+	UE_API IMaterialBuildEngineHost& GetEngineHost();
+
+	/** Installs Host; null puts back the one that does nothing. */
+	UE_API void SetEngineHost(IMaterialBuildEngineHost* Host);
+}
+
+/** A material update for the lifetime of the scope. Modify materials only inside one. */
+class FMaterialUpdateScope
+{
+public:
+	UE_API explicit FMaterialUpdateScope(uint32 Options = EMaterialUpdateOptions::Default);
+	UE_API FMaterialUpdateScope(uint32 Options, EShaderPlatform ShaderPlatform);
+	UE_API ~FMaterialUpdateScope();
+	UE_NONCOPYABLE(FMaterialUpdateScope);
+
+	UE_API void AddMaterial(UMaterial* Material);
+	UE_API void AddMaterialInstance(UMaterialInstance* Instance);
+
+	/** The context to hand to calls that add materials to this update; null when nothing renders materials. */
+	FMaterialUpdateContext* GetContext() const
+	{
+		return Context;
+	}
+
+private:
+	// The host that started the update ends it, even if another one is installed meanwhile.
+	IMaterialBuildEngineHost& Host;
+	FMaterialUpdateContext* Context;
+};
+
+#undef UE_API
+
+#endif // WITH_EDITOR
