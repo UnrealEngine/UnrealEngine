@@ -2,6 +2,7 @@
 
 #include "Mass/EntityCollection.h"
 #include "Mass/EntityUtils.h"
+#include "Algo/IsSorted.h"
 
 namespace UE::Mass
 {
@@ -20,6 +21,7 @@ namespace UE::Mass
 
 	FEntityCollection::FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles)
 		: EntityHandles(InEntityHandles)
+		, bCollectionsCoverHandles(InEntityHandles.IsEmpty())
 	{
 	}
 
@@ -29,14 +31,60 @@ namespace UE::Mass
 		CachedCollections.Add(Forward<FMassArchetypeEntityCollection>(InEntityCollection));
 	}
 
+	bool FEntityCollection::DoesMergeProduceOverlappingRanges(FMassArchetypeEntityCollection::FConstEntityRangeArrayView RangesA
+		, FMassArchetypeEntityCollection::FConstEntityRangeArrayView RangesB)
+	{
+		// a collection emplaced without a merge keeps the range order it was built with, and BatchMoveEntitiesToAnotherArchetype
+		// can emit out-of-order ranges, so an unsorted input gets sorted into a copy rather than treated as overlapping
+		FMassArchetypeEntityCollection::FEntityRangeArray SortedCopyA;
+		if (Algo::IsSorted(RangesA) == false)
+		{
+			SortedCopyA.Append(RangesA.GetData(), RangesA.Num());
+			SortedCopyA.Sort();
+			RangesA = SortedCopyA;
+		}
+		FMassArchetypeEntityCollection::FEntityRangeArray SortedCopyB;
+		if (Algo::IsSorted(RangesB) == false)
+		{
+			SortedCopyB.Append(RangesB.GetData(), RangesB.Num());
+			SortedCopyB.Sort();
+			RangesB = SortedCopyB;
+		}
+
+		// walking the two sorted inputs in merge order visits the same adjacent pairs DoesContainOverlappingRanges would
+		// visit in the sorted merge result. Ranges comparing equal overlap by definition, so which way such ties break
+		// does not change the answer.
+		int32 IndexA = 0;
+		int32 IndexB = 0;
+		const FMassArchetypeEntityCollection::FArchetypeEntityRange* PreviousRange = nullptr;
+
+		while (IndexA < RangesA.Num() || IndexB < RangesB.Num())
+		{
+			const FMassArchetypeEntityCollection::FArchetypeEntityRange& NextRange
+				= (IndexB == RangesB.Num() || (IndexA < RangesA.Num() && RangesA[IndexA] < RangesB[IndexB]))
+					? RangesA[IndexA++]
+					: RangesB[IndexB++];
+
+			if (PreviousRange && PreviousRange->IsOverlapping(NextRange))
+			{
+				return true;
+			}
+			PreviousRange = &NextRange;
+		}
+
+		return false;
+	}
+
 	void FEntityCollection::ConditionallyUpdate(const FMassEntityManager& EntityManager) const
 	{
-		if (IsUpToDate() == false)
+		if (DropCachedCollectionsIfStale() == false)
 		{
 			ensureMsgf(CachedCollections.IsEmpty(), TEXT("Failing IsUpToDate test should result in clearing out the cached collections"));
 			Utils::CreateEntityCollections(EntityManager, EntityHandles
 				, CollectionCreationDuplicatesHandling
 				, CachedCollections);
+
+			bCollectionsCoverHandles = true;
 		}
 	}
 
@@ -86,6 +134,7 @@ namespace UE::Mass
 			}
 
 			CollectionCreationDuplicatesHandling = FMassArchetypeEntityCollection::NoDuplicates;
+			bCollectionsCoverHandles = true;
 
 			ensureMsgf(EntityHandles.Num() <= StartingHandlesCount, TEXT("We don't expect to gain new handles"));
 		}
@@ -94,9 +143,21 @@ namespace UE::Mass
 
 	bool FEntityCollection::IsUpToDate() const
 	{
-		if (CachedCollections.IsEmpty() != EntityHandles.IsEmpty())
+		return DropCachedCollectionsIfStale();
+	}
+
+	bool FEntityCollection::DropCachedCollectionsIfStale() const
+	{
+		if (!ensureMsgf(!(EntityHandles.IsEmpty() && CachedCollections.IsEmpty() == false)
+			, TEXT("Unexpected development. We don't expect to have cached collections without any stored handles")))
 		{
-			ensureMsgf(CachedCollections.IsEmpty(), TEXT("Unexpected development. We don't expect to have cached collections without any stored handles"));
+			CachedCollections.Reset();
+			bCollectionsCoverHandles = true;
+			return false;
+		}
+
+		if (bCollectionsCoverHandles == false)
+		{
 			CachedCollections.Reset();
 			return false;
 		}
@@ -106,6 +167,7 @@ namespace UE::Mass
 			if (Collection.IsUpToDate() == false)
 			{
 				CachedCollections.Reset();
+				bCollectionsCoverHandles = false;
 				return false;
 			}
 		}

@@ -51,6 +51,8 @@ namespace UE::Mass
 		 * are in sync with stored entity handles (meaning all entities stored in EntityHandles are also captured by one of
 		 * FMassArchetypeEntityCollection). If that's the case then the InEntityCollection gets stored along with
 		 * existing collections. Otherwise, InEntityCollection will be ignored.
+		 * Should InEntityCollection be out of date or describe entities already stored, the cached collections are dropped instead and the
+		 * resulting duplicates get folded out by the next rebuild.
 		 */
 		UE_API void AppendHandles(TConstArrayView<FMassEntityHandle> Handles, FMassArchetypeEntityCollection&& InEntityCollection);
 
@@ -68,6 +70,8 @@ namespace UE::Mass
 		 * Based on the provided FMassArchetypeEntityCollection creates an array of entity handles and stores them.
 		 * If up to this point the cached FMassArchetypeEntityCollection-s are consistent with stored EntityHandles
 		 * then InEntityCollection gets stored as well, and stored collections are not marked as dirty.
+		 * Should InEntityCollection describe entities already stored, the cached collections are dropped instead and the
+		 * resulting duplicates get folded out by the next rebuild.
 		 */
 		template<typename T> requires std::is_same_v<typename TDecay<T>::Type, FMassArchetypeEntityCollection>
 		void AppendCollection(T&& InEntityCollection)
@@ -103,6 +107,7 @@ namespace UE::Mass
 		void MarkDirty()
 		{
 			CachedCollections.Reset();
+			bCollectionsCoverHandles = EntityHandles.IsEmpty();
 		}
 
 		bool IsEmpty() const
@@ -151,6 +156,7 @@ namespace UE::Mass
 		TArray<FMassArchetypeEntityCollection> ConsumeArchetypeCollections(const FMassEntityManager& EntityManager) &&
 		{
 			ConditionallyUpdate(EntityManager);
+			bCollectionsCoverHandles = false;
 			return MoveTemp(CachedCollections);
 		}
 
@@ -158,27 +164,60 @@ namespace UE::Mass
 		template<typename T> requires std::is_same_v<typename TDecay<T>::Type, FMassArchetypeEntityCollection>
 		void ConditionallyStoreCollection(const bool bWasEmpty, T&& InEntityCollection)
 		{
-			// if there was no previous data, or the data was "complete", meaning we had collections for stored handles
-			// Note: this condition only works as expected if we make sure that adding handles without associated collections
-			// resets the CachedCollections array
-			// @todo add unit tests to ensure this behavior
-			if (bWasEmpty || !CachedCollections.IsEmpty())
+			// any cached collection still present below is up to date for its archetype
+			DropCachedCollectionsIfStale();
+
+			// if there was no previous data, or the cached collections cover every stored handle.
+			// an out-of-date incoming collection describes past archetype membership, so it can neither be stored nor compared against
+			if ((bWasEmpty || bCollectionsCoverHandles) && InEntityCollection.IsUpToDate())
 			{
-				if (!CachedCollections.IsEmpty() && CachedCollections.Last().IsSameArchetype(InEntityCollection))
-				{
-					// merge with the last collection since it's the same archetype.
-					CachedCollections.Last().Append(Forward<T>(InEntityCollection));
-				}
-				else
+				// an entity belongs to exactly one archetype, so with both sides up to date only a cached collection built for the
+				// incoming archetype can already describe any of the incoming entities.
+				const FMassArchetypeHandle IncomingArchetype = InEntityCollection.GetArchetype();
+				FMassArchetypeEntityCollection* SameArchetypeCollection = CachedCollections.FindByPredicate(
+					[&IncomingArchetype](const FMassArchetypeEntityCollection& Element)
+					{
+						return Element.GetArchetype() == IncomingArchetype;
+					});
+
+				if (SameArchetypeCollection == nullptr)
 				{
 					CachedCollections.Emplace(Forward<T>(InEntityCollection));
+					bCollectionsCoverHandles = true;
+					return;
+				}
+
+				// both collections are up to date, so sharing the archetype implies sharing its version, which Append requires.
+				// two such collections describe the same entity only if their ranges overlap, and Append asserts
+				// non-overlap only under DO_GUARD_SLOW rather than reporting it, so the ranges must be proven disjoint before merging.
+				if (DoesMergeProduceOverlappingRanges(SameArchetypeCollection->GetRanges(), InEntityCollection.GetRanges()) == false)
+				{
+					SameArchetypeCollection->Append(Forward<T>(InEntityCollection));
+					bCollectionsCoverHandles = true;
+					return;
 				}
 			}
-			else
-			{
-				CachedCollections.Reset();
-			}
+
+			// reached whenever the incoming handles cannot be proven new, so the cache is dropped here and the next
+			// ConditionallyUpdate rebuilds it with FoldDuplicates.
+			CollectionCreationDuplicatesHandling = FMassArchetypeEntityCollection::FoldDuplicates;
+			MarkDirty();
 		}
+
+		/**
+		 * Tests whether merging the two given range arrays would produce a collection covering some entity twice, without
+		 * performing the merge. The inputs need not be sorted: FMassArchetypeEntityCollection only sorts its ranges when
+		 * Append merges into a non-empty receiver, so an unsorted input is sorted into a temporary copy first.
+		 * @return The answer FMassArchetypeEntityCollection::DoesContainOverlappingRanges would give for the sorted merged array.
+		 */
+		static UE_API bool DoesMergeProduceOverlappingRanges(FMassArchetypeEntityCollection::FConstEntityRangeArrayView RangesA
+			, FMassArchetypeEntityCollection::FConstEntityRangeArrayView RangesB);
+
+		/**
+		 * Resets CachedCollections if they do not cover every stored handle or any of them is out of date.
+		 * @return Whether the cached collections were up to date, and so were kept.
+		 */
+		UE_API bool DropCachedCollectionsIfStale() const;
 
 		UE_API void ConditionallyUpdate(const FMassEntityManager& EntityManager) const;
 
@@ -200,6 +239,13 @@ namespace UE::Mass
 		 * Stores information whether we can expect duplicates in EntityHandles when building CachedCollections
 		 */
 		FMassArchetypeEntityCollection::EDuplicatesHandling CollectionCreationDuplicatesHandling = FMassArchetypeEntityCollection::NoDuplicates;
+
+		/**
+		 * Whether CachedCollections describes every handle in EntityHandles. Emptiness of the two containers cannot stand
+		 * in for this: a rebuild that finds every stored handle dead legitimately produces no collections while still
+		 * covering every handle. Orthogonal to per-archetype validity, which IsUpToDate tracks separately.
+		 */
+		mutable bool bCollectionsCoverHandles = true;
 	};
 } // namespace UE::Mass
 
