@@ -1115,12 +1115,16 @@ bool SDockTab::RequestCloseTab()
 
 	if (bCanCloseTabNow)
 	{
-		if (GetParentDockTabStack() &&
-			GetParentDockTabStack()->GetDockArea() &&
-			GetParentDockTabStack()->GetDockArea()->IsTabInSidebar(SharedThis(this)))
+		const TSharedRef<SDockTab> This = SharedThis(this);
+		const TSharedPtr<SDockingTabStack> ParentDockTabStack = GetParentDockTabStack();
+		const TSharedPtr<SDockingArea> SidebarDockArea = ParentDockTabStack ? ParentDockTabStack->GetDockArea() : TSharedPtr<SDockingArea>();
+		if (SidebarDockArea && SidebarDockArea->IsTabInSidebar(This))
 		{
-			OnTabClosed.ExecuteIfBound(SharedThis(this));
-			GetParentDockTabStack()->GetDockArea()->RemoveTabFromSidebar(SharedThis(this));
+			// OnTabClosed can detach this tab from its stack, so the dock area and stack are read before it runs.
+			// The sidebar entry is removed and the tab unpinned even then, so that neither keeps the state of a closed tab.
+			OnTabClosed.ExecuteIfBound(This);
+			SidebarDockArea->RemoveTabFromSidebar(This);
+			ParentDockTabStack->SetTabPinnedInSidebar(This, false);
 		}
 		else
 		{

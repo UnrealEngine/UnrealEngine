@@ -19,14 +19,19 @@
 DECLARE_DELEGATE_OneParam(FOnTabDrawerButtonPressed, TSharedRef<SDockTab>);
 DECLARE_DELEGATE_TwoParams(FOnTabDrawerPinButtonToggled, TSharedRef<SDockTab>, bool);
 
+// A tab whose OnTabClosed callback detached it from its stack is still removed from the sidebar, so these tolerate a tab without a parent stack.
 static bool IsTabPinned(TSharedRef<SDockTab> Tab)
 {
-	return Tab->GetParentDockTabStack()->IsTabPinnedInSidebar(Tab);
+	const TSharedPtr<SDockingTabStack> ParentDockTabStack = Tab->GetParentDockTabStack();
+	return ParentDockTabStack && ParentDockTabStack->IsTabPinnedInSidebar(Tab);
 }
 
 static void SetTabPinned(TSharedRef<SDockTab> Tab, bool bIsPinned)
 {
-	return Tab->GetParentDockTabStack()->SetTabPinnedInSidebar(Tab, bIsPinned);
+	if (const TSharedPtr<SDockingTabStack> ParentDockTabStack = Tab->GetParentDockTabStack())
+	{
+		ParentDockTabStack->SetTabPinnedInSidebar(Tab, bIsPinned);
+	}
 }
 
 /**
@@ -499,6 +504,11 @@ bool STabSidebar::RemoveTab(TSharedRef<SDockTab> TabToRemove)
 		Tabs.RemoveAt(FoundIndex);
 		TabBox->RemoveSlot(TabPair.Value);
 
+		// A removed tab, which may no longer have a parent stack, must not have its drawer opened by the pending timer.
+		if (PendingTabToOpen.HasSameObject(&TabToRemove.Get()))
+		{
+			PendingTabToOpen.Reset();
+		}
 		RemoveDrawer(TabToRemove);
 		SummonPinnedTabIfNothingOpened();
 
@@ -714,10 +724,15 @@ void STabSidebar::OnRestoreTab(TSharedRef<SDockTab> TabToRestore)
 
 void STabSidebar::OnCloseTab(TSharedRef<SDockTab> TabToClose)
 {
+	// Read before RequestCloseTab: its OnTabClosed callback can detach the tab, and the stack that held the tab must still record the close.
+	const TSharedPtr<SDockingTabStack> ParentDockTabStack = TabToClose->GetParentDockTabStack();
 	if(TabToClose->RequestCloseTab())
 	{
 		RemoveTab(TabToClose);
-		TabToClose->GetParentDockTabStack()->OnTabClosed(TabToClose, SDockingNode::TabRemoval_Closed);
+		if (ParentDockTabStack)
+		{
+			ParentDockTabStack->OnTabClosed(TabToClose, SDockingNode::TabRemoval_Closed);
+		}
 	}
 }
 
