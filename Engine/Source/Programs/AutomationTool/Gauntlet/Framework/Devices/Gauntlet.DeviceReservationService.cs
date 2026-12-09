@@ -50,6 +50,27 @@ namespace Gauntlet
 	}
 
 	/// <summary>
+	/// Hardware class of a console kit. Names are written verbatim into the device's Kit- tag
+	/// </summary>
+	public enum EDeviceKitType
+	{
+		Unknown,
+		DevKit,
+		TestKit
+	}
+
+	/// <summary>
+	/// Implemented by devices that can tell a devkit from a testkit
+	/// </summary>
+	public interface IDeviceKitType
+	{
+		/// <summary>
+		/// Kit type of the device, or Unknown if it could not be determined
+		/// </summary>
+		EDeviceKitType KitType { get; }
+	}
+
+	/// <summary>
 	/// Horde Service. Enabled by providing the base url via -DeviceURL= and pool via -DevicePool=
 	/// </summary>
 	public class HordeDeviceReservationService : IDeviceReservationService
@@ -489,8 +510,9 @@ namespace Gauntlet
 					HeldKitsPerReservation.AddOrUpdate(DeviceReservation.ReservationGuid, 1, (Key, HeldKits) => HeldKits + 1);
 					InitialConnectionState.Add(TargetDevice, TargetDevice.IsConnected);
 
-					if (!UpdateAndVerifyDeviceOSTags(TargetDevice, DeviceDefinition, Tags))
+					if (!UpdateAndVerifyDeviceReportedTags(TargetDevice, DeviceDefinition, Tags))
 					{
+						// Through the pool, so the disposed devices also leave its available list
 						DevicePool.Instance.ReleaseDevices(ScopeReservedDevices);
 						return false;
 					}
@@ -506,64 +528,105 @@ namespace Gauntlet
 			return false;
 		}
 
-		// Tag writes replace the whole list, so this prefix is what separates our tags from everyone else's
+		// Tag writes replace the whole list, so these prefixes are what separate our tags from everyone else's
 		private const string OSTagPrefix = "OS-";
+		private const string KitTagPrefix = "Kit-";
 
 		/// <summary>
-		/// Records the reserved device's OS version as a Tag, so later reservations can filter on it.
+		/// Records what the reserved device reports about itself (OS version, kit type) as Tags, so later reservations can filter on them.
 		/// </summary>
-		/// <returns>False if the device reports a different OS than was required, meaning it must not be used</returns>
-		private static bool UpdateAndVerifyDeviceOSTags(ITargetDevice Device, DeviceDefinition Definition, Reservation.Tags? RequestedTags)
+		/// <returns>False if the device reports a tag the request rules out, meaning it must not be used</returns>
+		private static bool UpdateAndVerifyDeviceReportedTags(ITargetDevice Device, DeviceDefinition Definition, Reservation.Tags? RequestedTags)
 		{
-			// Only build machines should mutate shared farm records, and only some platforms can report a version
-			if (HordeClient == null || !CommandUtils.IsBuildMachine || Device is not IDeviceOSVersion VersionSource || Device.Platform == null)
+			// Only build machines should mutate shared farm records, and only some platforms can report anything
+			if (HordeClient == null || !CommandUtils.IsBuildMachine || Device.Platform == null)
 			{
 				return true;
 			}
 
 			try
 			{
-				int MajorVersion = VersionSource.OSMajorVersion;
-				if (MajorVersion <= 0)
+				// Keyed by the prefix each reported tag replaces
+				Dictionary<string, string> ReportedTags = new Dictionary<string, string>();
+
+				int MajorVersion = (Device as IDeviceOSVersion)?.OSMajorVersion ?? 0;
+				if (MajorVersion > 0)
+				{
+					// Hyphenated so the tag survives BuildGraph -> UAT -> Gauntlet without quoting
+					ReportedTags.Add(OSTagPrefix, $"{OSTagPrefix}{Device.Platform.Value}-{MajorVersion}");
+				}
+
+				IDeviceKitType? KitSource = Device as IDeviceKitType;
+				EDeviceKitType KitType = KitSource?.KitType ?? EDeviceKitType.Unknown;
+				if (KitType != EDeviceKitType.Unknown)
+				{
+					ReportedTags.Add(KitTagPrefix, $"{KitTagPrefix}{KitType}");
+				}
+				else if (KitSource != null && RequestedTags?.BlockedTags?.Any(Tag => Tag.StartsWith(KitTagPrefix, StringComparison.OrdinalIgnoreCase)) == true)
+				{
+					// An unclassified kit may be the very kind the request blocks
+					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Device {DeviceName} could not report its kit type, which the request filters on. Releasing it so the request can be re-matched.", Definition.Name);
+					return false;
+				}
+
+				if (ReportedTags.Count == 0)
 				{
 					return true;
 				}
 
-				// Hyphenated so the tag survives BuildGraph -> UAT -> Gauntlet without quoting
-				string OSTag = $"{OSTagPrefix}{Device.Platform.Value}-{MajorVersion}";
 				List<string> ExistingTags = Definition.Tags ?? new List<string>();
 				List<string> NewTags = ExistingTags
-					.Where(Tag => !Tag.StartsWith(OSTagPrefix, StringComparison.OrdinalIgnoreCase))
-					.Append(OSTag)
+					.Where(Tag => !ReportedTags.Keys.Any(Prefix => Tag.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)))
+					.Concat(ReportedTags.Values)
 					.ToList();
 
-				if (NewTags.Count != ExistingTags.Count || !ExistingTags.Contains(OSTag, StringComparer.OrdinalIgnoreCase))
+				if (NewTags.Count != ExistingTags.Count || ReportedTags.Values.Any(Tag => !ExistingTags.Contains(Tag, StringComparer.OrdinalIgnoreCase)))
 				{
-					HttpResponseMessage Response = HordeClient.PutDeviceUpdateAsync(DeviceId.Sanitize(Definition.Name).ToString(), new UpdateDeviceRequest { Tags = NewTags }).Result;
+					// A failed write must not skip the checks below
+					try
+					{
+						// Ids are fixed when a device is created, so a renamed device no longer matches its sanitized name
+						string HordeDeviceId = HordeClient.GetDevicesAsync().Result.FirstOrDefault(Entry => string.Equals(Entry.Name, Definition.Name, StringComparison.OrdinalIgnoreCase))?.Id
+							?? DeviceId.Sanitize(Definition.Name).ToString();
+						HttpResponseMessage Response = HordeClient.PutDeviceUpdateAsync(HordeDeviceId, new UpdateDeviceRequest { Tags = NewTags }).Result;
 
-					if (Response.IsSuccessStatusCode)
-					{
-						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Tagged device {DeviceName} with {Tag}", Definition.Name, OSTag);
+						if (Response.IsSuccessStatusCode)
+						{
+							Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Tagged device {DeviceName} with {Tags}", Definition.Name, string.Join(", ", ReportedTags.Values));
+						}
+						else
+						{
+							Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to update reported tags on device {DeviceName}: {StatusCode}", Definition.Name, Response.StatusCode);
+						}
 					}
-					else
+					catch (Exception Ex)
 					{
-						Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to update OS tags on device {DeviceName}: {StatusCode}", Definition.Name, Response.StatusCode);
+						Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to update reported tags on device {DeviceName}: {Message}", Definition.Name, Ex.Message);
 					}
 				}
 
-				// Reserving on a stale tag would test the wrong OS. The record is corrected above first, so the retry can't be handed this device again
-				string? RequiredOSTag = RequestedTags?.RequiredTags?.FirstOrDefault(Tag => Tag.StartsWith(OSTagPrefix, StringComparison.OrdinalIgnoreCase));
-				if (RequiredOSTag != null && !RequiredOSTag.Equals(OSTag, StringComparison.OrdinalIgnoreCase))
+				// Reserving on a stale or missing tag would test on the wrong device. The record is corrected above first, so the retry can't be handed this device again
+				foreach (KeyValuePair<string, string> Reported in ReportedTags)
 				{
-					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Device {DeviceName} reports {ActualTag} but {RequiredTag} was required. Releasing it so the request can be re-matched.", Definition.Name, OSTag, RequiredOSTag);
-					return false;
+					string? RequiredTag = RequestedTags?.RequiredTags?.FirstOrDefault(Tag => Tag.StartsWith(Reported.Key, StringComparison.OrdinalIgnoreCase));
+					if (RequiredTag != null && !RequiredTag.Equals(Reported.Value, StringComparison.OrdinalIgnoreCase))
+					{
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Device {DeviceName} reports {ActualTag} but {RequiredTag} was required. Releasing it so the request can be re-matched.", Definition.Name, Reported.Value, RequiredTag);
+						return false;
+					}
+
+					if (RequestedTags?.BlockedTags?.Contains(Reported.Value, StringComparer.OrdinalIgnoreCase) == true)
+					{
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Device {DeviceName} reports {ActualTag}, which the request blocks. Releasing it so the request can be re-matched.", Definition.Name, Reported.Value);
+						return false;
+					}
 				}
 
 				return true;
 			}
 			catch (Exception Ex)
 			{
-				Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to update OS tags on device {DeviceName}: {Message}", Definition.Name, Ex.Message);
+				Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to read reported tags on device {DeviceName}: {Message}", Definition.Name, Ex.Message);
 				return true;
 			}
 		}
