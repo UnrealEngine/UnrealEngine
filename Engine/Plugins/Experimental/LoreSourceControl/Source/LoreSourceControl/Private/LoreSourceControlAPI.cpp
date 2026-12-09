@@ -4142,8 +4142,9 @@ bool RunBranchMergeStartImpl(
 	TArray<uint64>& OutSizes,
 	FString& OutMergedRevisionId,
 	FString& OutStagedRevisionId,
-	bool& bOutHasConflicts,
-	bool& bOutHasLinkConflicts)
+	TArray<FString>& OutConflictedFiles,
+	TArray<FString>& OutConflictedLinks,
+	TArray<FString>& OutInaccessibleLinks)
 {
 	using namespace Helpers;
 
@@ -4152,14 +4153,15 @@ bool RunBranchMergeStartImpl(
 
 	FString StagedRevisionId;
 
-	bool bHasConflicts = false;
-	bool bHasLinkConflicts = false;
+	TArray<FString> ConflictedFiles;
+	TArray<FString> ConflictedLinks;
+	TArray<FString> InaccessibleLinks;
 
 	FBranchProgress Progress;
 
 	FIncidentalCaches Caches;
 
-	const auto Handler = [&InRepositoryRoot, &OutFiles, &OutSizes, &MergedRevisionId, &MergedRevisionNumber, &StagedRevisionId, &bHasConflicts, &bHasLinkConflicts, &Progress, &Caches](FLoreEventView Event, uint64 UserContext)
+	const auto Handler = [&InRepositoryRoot, &OutFiles, &OutSizes, &MergedRevisionId, &MergedRevisionNumber, &StagedRevisionId, &ConflictedFiles, &ConflictedLinks, &InaccessibleLinks, &Progress, &Caches](FLoreEventView Event, uint64 UserContext)
 	{
 		Caches.Capture(Event);
 		Progress.Handle(Event);
@@ -4184,12 +4186,23 @@ bool RunBranchMergeStartImpl(
 		else if (FLoreBranchMergeStartEndEventDataView EndEvent = Event.AsBranchMergeStartEnd())
 		{
 			StagedRevisionId = EndEvent.GetSignature().ToString();
-
-			bHasConflicts |= EndEvent.HasConflicts();
 		}
-		else if (Event.AsBranchMergeLinkPinConflict())
+		else if (FLoreBranchMergeConflictFileEventDataView ConflictEvent = Event.AsBranchMergeConflictFile())
 		{
-			bHasLinkConflicts = true;
+			ConflictedFiles.AddUnique(ToPath(InRepositoryRoot, ConflictEvent.GetPath()));
+		}
+		else if (FLoreBranchMergeLinkPinConflictEventDataView LinkConflictEvent = Event.AsBranchMergeLinkPinConflict())
+		{
+			ConflictedLinks.AddUnique(ToPath(InRepositoryRoot, LinkConflictEvent.GetLinkPath()));
+		}
+		else if (FLoreBranchMergeLinkSkippedEventDataView SkippedEvent = Event.AsBranchMergeLinkSkipped())
+		{
+			// Lore's reason for a link it can't reach, offline or not cloned; its other reasons leave nothing unmerged
+			constexpr uint8 InaccessibleReason = 1;
+			if (SkippedEvent.GetReason() == InaccessibleReason)
+			{
+				InaccessibleLinks.AddUnique(ToPath(InRepositoryRoot, SkippedEvent.GetLinkPath()));
+			}
 		}
 	};
 
@@ -4226,8 +4239,9 @@ bool RunBranchMergeStartImpl(
 
 	OutMergedRevisionId = MergedRevisionId;
 	OutStagedRevisionId = StagedRevisionId;
-	bOutHasConflicts = bHasConflicts;
-	bOutHasLinkConflicts = bHasLinkConflicts;
+	OutConflictedFiles = MoveTemp(ConflictedFiles);
+	OutConflictedLinks = MoveTemp(ConflictedLinks);
+	OutInaccessibleLinks = MoveTemp(InaccessibleLinks);
 	return true;
 }
 
@@ -4261,14 +4275,15 @@ bool RunBranchMergeStartPreview(
 	using namespace Helpers;
 
 	FString DummyStagedRevisionId;
-	bool    bDummyHasConflicts;
-	bool    bDummyHasLinkConflicts;
+	TArray<FString> DummyConflictedFiles;
+	TArray<FString> DummyConflictedLinks;
+	TArray<FString> DummyInaccessibleLinks;
 
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
 		const bool bPreview = true;
-		if (!RunBranchMergeStartImpl(InRepositoryRoot, InBranch, InRevision, InParameters, bPreview, OutMessages, OutWarnings, OutErrors, OutFiles, OutSizes, OutMergedRevisionId, DummyStagedRevisionId, bDummyHasConflicts, bDummyHasLinkConflicts))
+		if (!RunBranchMergeStartImpl(InRepositoryRoot, InBranch, InRevision, InParameters, bPreview, OutMessages, OutWarnings, OutErrors, OutFiles, OutSizes, OutMergedRevisionId, DummyStagedRevisionId, DummyConflictedFiles, DummyConflictedLinks, DummyInaccessibleLinks))
 		{
 			return false;
 		}
@@ -4317,15 +4332,16 @@ bool RunBranchMergeStart(
 	TArray<FString> Files;
 	TArray<uint64> Sizes;
 
-	bool bHasConflicts = false;
-	bool bHasLinkConflicts = false;
+	TArray<FString> ConflictedFiles;
+	TArray<FString> ConflictedLinks;
+	TArray<FString> InaccessibleLinks;
 
 	// Do the merge.
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
 		const bool bPreview = false;
-		if (!RunBranchMergeStartImpl(InRepositoryRoot, InBranch, InRevision, InParameters, bPreview, OutMessages, OutWarnings, OutErrors, Files, Sizes, OutMergedRevisionId, OutStagedRevisionId, bHasConflicts, bHasLinkConflicts))
+		if (!RunBranchMergeStartImpl(InRepositoryRoot, InBranch, InRevision, InParameters, bPreview, OutMessages, OutWarnings, OutErrors, Files, Sizes, OutMergedRevisionId, OutStagedRevisionId, ConflictedFiles, ConflictedLinks, InaccessibleLinks))
 		{
 			return false;
 		}
@@ -4343,7 +4359,7 @@ bool RunBranchMergeStart(
 	}
 	
 	// If the pin of a linked repository conflicts, abort the merge, as the editor can't resolve it.
-	if (bHasLinkConflicts)
+	if (ConflictedLinks.Num() > 0)
 	{
 		if (RunBranchMergeAbort(InRepositoryRoot, InParameters, OutMessages, OutWarnings, OutErrors, OutFiles))
 		{
@@ -4355,8 +4371,17 @@ bool RunBranchMergeStart(
 		return false;
 	}
 
+	// If a linked repository could not be reached, the merge left it as it was.
+	if (!InaccessibleLinks.IsEmpty())
+	{
+		for (const FString& InaccessibleLink : InaccessibleLinks)
+		{
+			OutWarnings.Emplace(FText::Format(LOCTEXT("MergeLinkInaccessible", "Did not merge the linked repository at '{0}', because it could not be reached."), FText::FromString(InaccessibleLink)).ToString());
+		}
+	}
+
 	// If there are no conflicts and the user provided a message, do an automatic commit.
-	if (InMessage.Len() > 0 && !bHasConflicts)
+	if (InMessage.Len() > 0 && ConflictedFiles.Num() == 0)
 	{
 		// Retry a few times as this been observed to fail due to OS access denied errors.
 		for (int32 Index = 0; Index < 3; ++Index)
@@ -4369,7 +4394,7 @@ bool RunBranchMergeStart(
 	}
 
 	// If there are no conflicts and the user provided a message and the automatic commit failed, abort the merge.
-	if (InMessage.Len() > 0 && !bHasConflicts && OutCreatedRevisionId.IsEmpty())
+	if (InMessage.Len() > 0 && ConflictedFiles.Num() == 0 && OutCreatedRevisionId.IsEmpty())
 	{
 		if (RunBranchMergeAbort(InRepositoryRoot, InParameters, OutMessages, OutWarnings, OutErrors, OutFiles))
 		{
@@ -4406,7 +4431,7 @@ bool RunBranchMergeStart(
 
 	OutFiles.Append(Files);
 	
-	return bHasConflicts || (OutCreatedRevisionId.Len() > 0) || (OutCreatedRevisionId.Len() == 0 && InMessage.Len() == 0);
+	return ConflictedFiles.Num() > 0 || (OutCreatedRevisionId.Len() > 0) || (OutCreatedRevisionId.Len() == 0 && InMessage.Len() == 0);
 }
 
 bool RunBranchList(
