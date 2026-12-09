@@ -12,6 +12,8 @@
 #include "UObject/NameTypes.h"
 #include "ShaderLibrary/ShaderCodeArchiveInternal.h"
 
+class FCompositeBuffer;
+class FShaderCodeResource;
 namespace UE::Cook { class ICookArtifactView; }
 
 namespace UE::ShaderLibrary::Private
@@ -45,6 +47,9 @@ namespace UE::ShaderLibrary::Private
 	// Shader library intermediates:
 #if WITH_EDITOR
 	extern UE::Cook::ICookArtifactView* CookArtifactReader;
+
+	/** The resource as a shader library hashes and stores it: header and code, with the pipeline usage cleared in the header. */
+	FCompositeBuffer MakeShaderLibraryResourceBuffer(const FShaderCodeResource& Resource);
 #endif // WITH_EDITOR
 
 	// Shader library utility functions:

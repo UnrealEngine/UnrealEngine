@@ -100,8 +100,10 @@ namespace
 	};
 
 
-	// Matches the original FShaderCodeResource header stored by the DDC, including its
+	// Matches the FShaderCodeResource header in front of a stored resource, including its
 	// initialized padding. It is only read here; the published payload is never rewritten.
+	// PipelineUsage is not the shader's usage: a cook stores resources without it
+	// and the usage comes from the runtime header.
 	struct FStoredResourceHeader
 	{
 		int32 UncompressedSize;

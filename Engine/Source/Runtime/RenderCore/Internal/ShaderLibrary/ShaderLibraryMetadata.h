@@ -6,7 +6,7 @@
 #include "Hash/ShaderHash.h"
 #include "IO/IoHash.h"
 
-/** Identity of an exact original contributed or installed DDC resource. */
+/** Identity of a contributed or installed resource; RawHash is the hash of the resource as the library stores it (header without pipeline usage, then code). */
 struct FShaderLibraryResourceDescriptor
 {
 	FShaderHash ShaderHash;

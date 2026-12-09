@@ -1187,6 +1187,9 @@ bool FZenShaderLibraryExternalReadLifetimeTest::RunTest(const FString& Parameter
 
 #if WITH_EDITOR
 
+#include "Memory/CompositeBuffer.h"
+#include "ShaderCore.h"
+#include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderLibrary/ShaderLibraryCookData.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShaderLibraryZenMetadataMergeTest,
@@ -1272,6 +1275,35 @@ bool FShaderLibraryZenMetadataMergeTest::RunTest(const FString& Parameters)
 		Target.GetShaderMapAssetAssociations().FindShaderMap(Hash(200)) != nullptr);
 	TestTrue(TEXT("Published asset B association survives metadata merge"),
 		Target.GetShaderMapAssetAssociations().FindShaderMap(Hash(201)) != nullptr);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShaderLibraryResourceBufferTest,
+	"System.RenderCore.Shaders.LibraryResourceBuffer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FShaderLibraryResourceBufferTest::RunTest(const FString& Parameters)
+{
+	const uint8 CodeBytes[] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+	FShaderCode Code;
+	Code.GetWriteAccess().Append(CodeBytes, UE_ARRAY_COUNT(CodeBytes));
+	Code.FinalizeShaderCode();
+	FShaderHash ShaderHash;
+	ShaderHash.Hash = 1;
+	const FShaderCodeResource Compiled = Code.GetFinalizedResource(SF_Vertex, ShaderHash);
+	FShaderCodeResource InShaderMap = Compiled;
+	InShaderMap.AddPipelineUsage(EShaderPipelineUsageFlags::SupportsNullPixelShader);
+
+	using UE::ShaderLibrary::Private::MakeShaderLibraryResourceBuffer;
+	const FIoHash CompiledHash = FIoHash::HashBuffer(Compiled.GetCacheBuffer());
+	TestTrue(TEXT("The usage of a shader map changes the bytes of the resource it holds"),
+		FIoHash::HashBuffer(InShaderMap.GetCacheBuffer()) != CompiledHash);
+	TestTrue(TEXT("A resource without usage is stored as it is"),
+		FIoHash::HashBuffer(MakeShaderLibraryResourceBuffer(Compiled)) == CompiledHash);
+	TestTrue(TEXT("A resource with usage is stored as the compile job produced it"),
+		FIoHash::HashBuffer(MakeShaderLibraryResourceBuffer(InShaderMap)) == CompiledHash);
+	TestTrue(TEXT("The resource of the shader map keeps its usage"),
+		InShaderMap.GetPipelineUsage() == EShaderPipelineUsageFlags::SupportsNullPixelShader);
 	return true;
 }
 

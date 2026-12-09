@@ -943,11 +943,30 @@ void FShaderCodeLibraryPipeline::GetPipelineHash(FShaderHash& Output)
 
 
 #if WITH_EDITOR
-/** Index-aligned private cook annotation; only the exact small original header is separately owned. */
+namespace UE::ShaderLibrary::Private
+{
+	FCompositeBuffer MakeShaderLibraryResourceBuffer(const FShaderCodeResource& Resource)
+	{
+		// FShaderCodeResource::AddPipelineUsage writes the usage of one shader map into the header, so the same
+		// shader has different headers in different shader maps. The library keeps the usage of a shader in its
+		// metadata, merged over every shader map that holds the shader, and stores the resource as the compile
+		// job produced it: PopulateHeader builds the header the way the compile job does.
+		if (Resource.GetPipelineUsage() == EShaderPipelineUsageFlags::None)
+		{
+			return Resource.GetCacheBuffer();
+		}
+		FShaderCodeResource WithoutUsage;
+		WithoutUsage.PopulateFromComposite(Resource.GetCacheBuffer(), TArray<FShaderSymbolFile>());
+		WithoutUsage.PopulateHeader(Resource.GetUncompressedSize(), Resource.GetShaderCodeSize(), Resource.GetFrequency());
+		return WithoutUsage.GetCacheBuffer();
+	}
+} // UE::ShaderLibrary::Private
+
+/** Index-aligned private cook annotation; only the small stored header is separately owned. */
 struct FShaderLibrarySelectedResource
 {
 	FShaderLibraryResourceDescriptor Descriptor;
-	FSharedBuffer OriginalHeader;
+	FSharedBuffer StoredHeader;
 	FShaderLibraryPlatformHash PlatformHash;
 };
 
@@ -959,7 +978,7 @@ static void WriteCookResourceAnnotation(FCbWriter& Writer, const FShaderLibraryS
 	Writer << "usize" << Selected.Descriptor.UncompressedSize;
 	Writer << "csize" << Selected.Descriptor.CompressedSize;
 	Writer << "frequency" << Selected.Descriptor.Frequency;
-	Writer.AddBinary("header", Selected.OriginalHeader.GetView());
+	Writer.AddBinary("header", Selected.StoredHeader.GetView());
 	if (Selected.PlatformHash.IsKnown())
 	{
 		Writer.AddBinary("platformhash", Selected.PlatformHash.Bytes, Selected.PlatformHash.Size);
@@ -1023,7 +1042,7 @@ static bool AdoptCookResourceAnnotations(FCbFieldView Field, int32 FirstNewShade
 		{
 			continue; // Keep the coordinator's first-installed association.
 		}
-		if (!Selected.IsValidIndex(ShaderIndex) || Selected[ShaderIndex].OriginalHeader)
+		if (!Selected.IsValidIndex(ShaderIndex) || Selected[ShaderIndex].StoredHeader)
 		{
 			return false;
 		}
@@ -1039,7 +1058,7 @@ static bool AdoptCookResourceAnnotations(FCbFieldView Field, int32 FirstNewShade
 		{
 			return false;
 		}
-		Association.OriginalHeader = FSharedBuffer::Clone(Header);
+		Association.StoredHeader = FSharedBuffer::Clone(Header);
 		const FMemoryView PlatformHash = Row["platformhash"].AsBinaryView();
 		if (!PlatformHash.IsEmpty() && PlatformHash.GetSize() <= FShaderLibraryPlatformHash::MaxSize)
 		{
@@ -1049,7 +1068,7 @@ static bool AdoptCookResourceAnnotations(FCbFieldView Field, int32 FirstNewShade
 	}
 	for (int32 Index = FirstNewShaderIndex; Index < Selected.Num(); ++Index)
 	{
-		if (!Selected[Index].OriginalHeader || Selected[Index].Descriptor.ShaderHash != Archive.ShaderHashes[Index])
+		if (!Selected[Index].StoredHeader || Selected[Index].Descriptor.ShaderHash != Archive.ShaderHashes[Index])
 		{
 			return false;
 		}
@@ -2645,19 +2664,23 @@ public:
 	void AddShaderCode(EShaderPlatform Platform, const FShaderMapResourceCode* Code,
 		const FShaderMapAssetPaths& AssociatedAssets, FShaderLibraryCapturedMap* OutCapturedMap = nullptr)
 	{
-		// Hash the exact original representation once per contribution, before taking the
-		// archive lock. The same descriptors serve package capture and genuinely installed slots.
+		// Hash the stored representation once per contribution, before taking the archive lock.
+		// The same descriptors serve package capture and genuinely installed slots.
 		TArray<FShaderLibraryResourceDescriptor> Descriptors;
+		TArray<FSharedBuffer> StoredHeaders;
 		const bool bCapturePlatformHash = bWithoutCodeFiles && CapturesPlatformHash(FDataDrivenShaderPlatformInfo::GetShaderFormat(Platform));
 		if (bWithoutCodeFiles)
 		{
 			Descriptors.Reserve(Code->ShaderCodeResources.Num());
+			StoredHeaders.Reserve(Code->ShaderCodeResources.Num());
 			for (int32 Index = 0; Index < Code->ShaderCodeResources.Num(); ++Index)
 			{
 				const FShaderCodeResource& Resource = Code->ShaderCodeResources[Index];
 				auto& Descriptor = Descriptors.AddDefaulted_GetRef();
 				Descriptor.ShaderHash = Code->ShaderHashes[Index];
-				Descriptor.RawHash = FIoHash::HashBuffer(Resource.GetCacheBuffer());
+				const FCompositeBuffer Stored = MakeShaderLibraryResourceBuffer(Resource);
+				Descriptor.RawHash = FIoHash::HashBuffer(Stored);
+				StoredHeaders.Add(Stored.GetSegments()[0]);
 				Descriptor.UncompressedSize = Resource.GetUncompressedSize();
 				Descriptor.CompressedSize = Resource.GetCodeBuffer().GetSize();
 				Descriptor.Frequency = static_cast<uint8>(Resource.GetFrequency());
@@ -2698,9 +2721,8 @@ public:
 					FShaderLibrarySelectedResource& Association = Selected.AddDefaulted_GetRef();
 					Association.Descriptor = Descriptors[Index];
 					// Unpack can retain the entire original DDC value through its header view.
-					// Own only the small, exact header beside the unchanged code buffer.
-					const FCompositeBuffer Original = Code->ShaderCodeResources[Index].GetCacheBuffer();
-					Association.OriginalHeader = FSharedBuffer::Clone(Original.GetSegments()[0].GetView());
+					// Own only the small header beside the unchanged code buffer.
+					Association.StoredHeader = FSharedBuffer::Clone(StoredHeaders[Index].GetView());
 					// The first contribution decides: a later duplicate never fills in an unknown hash, and readers then use the shader body.
 					if (bCapturePlatformHash)
 					{
@@ -2920,7 +2942,7 @@ public:
 					}
 					for (const FShaderLibrarySelectedResource& Selection : CurrentSelected)
 					{
-						const uint32 HeaderSize = Selection.OriginalHeader.GetSize();
+						const uint32 HeaderSize = Selection.StoredHeader.GetSize();
 						if (HeaderSize == 0 || (Effective->ResourceHeaderSize && Effective->ResourceHeaderSize != HeaderSize))
 						{
 							return false;
@@ -3130,11 +3152,11 @@ public:
 		for (int32 Index = 0; Index < Current.Num(); ++Index)
 		{
 			FSharedBuffer Code = CodeArchive->GetShaderCode(Index);
-			if (Code && Current[Index].OriginalHeader)
+			if (Code && Current[Index].StoredHeader)
 			{
 				check(Code.GetSize() == Current[Index].Descriptor.CompressedSize);
 				Output->ReadyResources.FindOrAdd(Current[Index].Descriptor.RawHash) =
-					FCompositeBuffer(Current[Index].OriginalHeader, MoveTemp(Code));
+					FCompositeBuffer(Current[Index].StoredHeader, MoveTemp(Code));
 			}
 		}
 		PreparedOutput[Platform] = MoveTemp(Output);
