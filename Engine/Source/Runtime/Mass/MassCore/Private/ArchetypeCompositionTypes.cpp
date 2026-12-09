@@ -135,6 +135,28 @@ uint32 FMassArchetypeSharedFragmentValues::CalculateHash() const
 	return Hash;
 }
 
+uint32 FMassArchetypeSharedFragmentValues::CalculateHashFromSortedCopy() const
+{
+	TArray<FConstSharedStruct> SortedConstSharedFragments(ConstSharedFragments);
+	TArray<FSharedStruct> SortedSharedFragments(SharedFragments);
+	SortedConstSharedFragments.Sort(FStructTypeSortOperator());
+	SortedSharedFragments.Sort(FStructTypeSortOperator());
+
+	// fragments are not part of the uniqueness
+	uint32 Hash = 0;
+	for (const FConstSharedStruct& Fragment : SortedConstSharedFragments)
+	{
+		Hash = PointerHash(Fragment.GetMemory(), Hash);
+	}
+
+	for (const FSharedStruct& Fragment : SortedSharedFragments)
+	{
+		Hash = PointerHash(Fragment.GetMemory(), Hash);
+	}
+
+	return Hash;
+}
+
 namespace UE::Mass::Private
 {
 	template<typename TSharedStruct>
@@ -256,6 +278,8 @@ bool FMassArchetypeSharedFragmentValues::HasSameInstances(const FMassArchetypeSh
 int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragmentValues& Other)
 {
 	int32 AddedOrModifiedCount = 0;
+	// only a value stored at a container's end can break the sorted order, in-place replacement keeps it
+	bool bStoredNewEntry = false;
 
 	for (const FSharedStruct& SharedStruct : Other.GetSharedFragments())
 	{
@@ -264,13 +288,32 @@ int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragm
 		if (StoredElementsBitSet.Contains(StructType))
 		{
 			const int32 FragmentIndex = SharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
-			checkf(FragmentIndex != INDEX_NONE, TEXT("Mismatch between shared fragment bitset and stored values"));
-			SharedFragments[FragmentIndex] = SharedStruct;
-			++AddedOrModifiedCount;
+			if (FragmentIndex != INDEX_NONE)
+			{
+				SharedFragments[FragmentIndex] = SharedStruct;
+				++AddedOrModifiedCount;
+			}
+			else if (ConstSharedFragments.ContainsByPredicate(FStructTypeEqualOperator(StructType)))
+			{
+				testableEnsureMsgf(false
+					, "Shared Fragment of type %ls already stored as a CONST shared struct, changing a fragment's role is not supported"
+					, *GetNameSafe(StructType));
+			}
+			else
+			{
+				testableEnsureMsgf(false
+					, "Mismatch between shared fragment bitset and stored values, %ls is in the bitset but in neither container"
+					, *GetNameSafe(StructType));
+				// Other states the role, so storing the value repairs the set instead of leaving a bitset entry with no value
+				SharedFragments.Add(SharedStruct);
+				bStoredNewEntry = true;
+				++AddedOrModifiedCount;
+			}
 		}
 		else
 		{
 			SharedFragments.Add(SharedStruct);
+			bStoredNewEntry = true;
 			++AddedOrModifiedCount;
 		}
 	}
@@ -282,20 +325,45 @@ int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragm
 		if (StoredElementsBitSet.Contains(StructType))
 		{
 			const int32 FragmentIndex = ConstSharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
-			checkf(FragmentIndex != INDEX_NONE, TEXT("Mismatch between const shared fragment bitset and stored values"));
-			ConstSharedFragments[FragmentIndex] = SharedStruct;
-			++AddedOrModifiedCount;
+			if (FragmentIndex != INDEX_NONE)
+			{
+				ConstSharedFragments[FragmentIndex] = SharedStruct;
+				++AddedOrModifiedCount;
+			}
+			else if (SharedFragments.ContainsByPredicate(FStructTypeEqualOperator(StructType)))
+			{
+				testableEnsureMsgf(false
+					, "Shared Fragment of type %ls already stored as a NON-CONST shared struct, changing a fragment's role is not supported"
+					, *GetNameSafe(StructType));
+			}
+			else
+			{
+				testableEnsureMsgf(false
+					, "Mismatch between shared fragment bitset and stored values, %ls is in the bitset but in neither container"
+					, *GetNameSafe(StructType));
+				ConstSharedFragments.Add(SharedStruct);
+				bStoredNewEntry = true;
+				++AddedOrModifiedCount;
+			}
 		}
 		else
 		{
 			ConstSharedFragments.Add(SharedStruct);
+			bStoredNewEntry = true;
 			++AddedOrModifiedCount;
 		}
 	}
 
 	StoredElementsBitSet += Other.StoredElementsBitSet;
 
-	DirtyHashCache();
+	if (bStoredNewEntry)
+	{
+		DirtyHashCache();
+	}
+	else if (AddedOrModifiedCount > 0)
+	{
+		DirtyHashCacheKeepingOrder();
+	}
 
 	return AddedOrModifiedCount;
 }
@@ -331,12 +399,13 @@ int32 FMassArchetypeSharedFragmentValues::Remove(const FMassElementBitSet& Eleme
 
 	if (RemovedCount)
 	{
+		// RemoveAll keeps the survivors' relative order, so a set in the canonical sorted order stays in it
 		auto RemoveInvalidPredicate = [](const auto& SharedStruct) { return !SharedStruct.IsValid(); };
-		ConstSharedFragments.RemoveAllSwap(RemoveInvalidPredicate);
-		SharedFragments.RemoveAllSwap(RemoveInvalidPredicate);
+		ConstSharedFragments.RemoveAll(RemoveInvalidPredicate);
+		SharedFragments.RemoveAll(RemoveInvalidPredicate);
 
 		StoredElementsBitSet -= CommonFragments;
-		DirtyHashCache();
+		DirtyHashCacheKeepingOrder();
 	}
 	return RemovedCount;
 }

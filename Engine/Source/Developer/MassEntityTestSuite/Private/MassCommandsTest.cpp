@@ -1096,9 +1096,9 @@ struct FCommands_SharedFragmentValuesMap_UnsortedInput : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
-		// unsorted value sets all hash to 0 via CalculateHash's ensure fallback and HasSameInstances rejects them
-		// outright, so every unsorted key lands in one bucket yet never matches an existing entry - the degeneration
-		// TSharedFragmentInstancesKeyFuncs documents for unsorted input.
+		// unsorted value sets hash canonically, so an equal-instance key finds the right bucket
+		// HasSameInstances rejects unsorted input outright, so such a key never matches an existing entry
+		// that is the degeneration TSharedFragmentInstancesKeyFuncs documents for unsorted input
 		UE::Mass::Test::FInProgressTestScope EnsureScope;
 
 		const FSharedStruct SharedFloat = FSharedStruct::Make<FTestSharedFragment_Float>(1.f);
@@ -1115,14 +1115,23 @@ struct FCommands_SharedFragmentValuesMap_UnsortedInput : FEntityTestBase
 		FMassArchetypeSharedFragmentValues First = MakeUnsortedSet(SharedOne);
 		FMassArchetypeSharedFragmentValues Second = MakeUnsortedSet(FSharedStruct::Make<FTestSharedFragment_Int>(2));
 		FMassArchetypeSharedFragmentValues FirstRepeated = MakeUnsortedSet(SharedOne);
+		// opposite insertion order, so at least one of First and FirstReversed is out of canonical order
+		FMassArchetypeSharedFragmentValues FirstReversed;
+		FirstReversed.Add(SharedOne);
+		FirstReversed.Add(SharedFloat);
+		// copied before any GetTypeHash call so that no cached hash gets carried over
+		FMassArchetypeSharedFragmentValues FirstSorted = FirstReversed;
+		FirstSorted.Sort();
 
-		AITEST_EQUAL("Unsorted value sets share a bucket", GetTypeHash(First), GetTypeHash(Second));
+		AITEST_EQUAL("Unsorted value sets differing only by insertion order hash alike", GetTypeHash(First), GetTypeHash(FirstReversed));
+		AITEST_EQUAL("An unsorted value set hashes as its sorted counterpart", GetTypeHash(First), GetTypeHash(FirstSorted));
+		AITEST_EQUAL("Equal-instance unsorted value sets share a bucket", GetTypeHash(First), GetTypeHash(FirstRepeated));
 
 		UE::Mass::TSharedFragmentValuesMap<int32> Map;
 		Map.FindOrAdd(MoveTemp(First)) = 1;
 		Map.FindOrAdd(MoveTemp(Second)) = 2;
 
-		AITEST_EQUAL("Distinct value sets sharing a bucket get their own entries", Map.Num(), 2);
+		AITEST_EQUAL("Distinct value sets get their own entries", Map.Num(), 2);
 		AITEST_NOT_EQUAL("An unsorted value set never matches an existing entry"
 			, Map.FindOrAdd(MoveTemp(FirstRepeated)), 1);
 		AITEST_EQUAL("Every unsorted set got its own entry", Map.Num(), 3);

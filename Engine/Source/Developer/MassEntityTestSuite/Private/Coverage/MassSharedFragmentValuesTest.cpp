@@ -42,6 +42,349 @@ struct FSharedValues_Replace : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FSharedValues_Replace, "System.Mass.Coverage.SharedFragmentValues.Replace");
 
+struct FSharedValues_ReplaceKeepsSortedState : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeSharedFragmentValues SharedValues;
+		SharedValues.Add(FSharedStruct::Make<FTestSharedFragment_Int>(10));
+		SharedValues.Add(FSharedStruct::Make<FTestSharedFragment_Float>(1.f));
+		SharedValues.Sort();
+		// primes HashCache, so a substitution that fails to invalidate it shows up as a stale hash
+		(void)GetTypeHash(SharedValues);
+
+		const FSharedStruct Replacement = FSharedStruct::Make<FTestSharedFragment_Int>(42);
+		SharedValues.ReplaceSharedFragments(MakeArrayView(&Replacement, 1));
+
+		AITEST_TRUE("A value substitution leaves the container flagged sorted", SharedValues.IsSorted());
+
+		FMassArchetypeSharedFragmentValues Expected;
+		Expected.Add(Replacement);
+		Expected.Add(SharedValues.GetSharedFragmentStruct(FTestSharedFragment_Float::StaticStruct()));
+		Expected.Sort();
+		AITEST_EQUAL("The post-substitution hash matches a freshly built set of the same instances"
+			, GetTypeHash(SharedValues), GetTypeHash(Expected));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedValues_ReplaceKeepsSortedState, "System.Mass.Coverage.SharedFragmentValues.ReplaceKeepsSortedState");
+
+struct FSharedValues_HashIgnoresInsertionOrder : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FSharedStruct IntInstance = FSharedStruct::Make<FTestSharedFragment_Int>(7);
+		const FSharedStruct FloatInstance = FSharedStruct::Make<FTestSharedFragment_Float>(11.f);
+		const FConstSharedStruct ConstIntInstance = FConstSharedStruct::Make<FTestConstSharedFragment_Int>(13);
+		const FConstSharedStruct ConstFloatInstance = FConstSharedStruct::Make<FTestConstSharedFragment_Float>(17.f);
+
+		// both containers are populated in opposite relative order, so insertion-order independence is pinned for the const and the non-const sort
+		FMassArchetypeSharedFragmentValues ValuesIntFirst;
+		ValuesIntFirst.Add(IntInstance);
+		ValuesIntFirst.Add(FloatInstance);
+		ValuesIntFirst.Add(ConstIntInstance);
+		ValuesIntFirst.Add(ConstFloatInstance);
+
+		FMassArchetypeSharedFragmentValues ValuesFloatFirst;
+		ValuesFloatFirst.Add(ConstFloatInstance);
+		ValuesFloatFirst.Add(ConstIntInstance);
+		ValuesFloatFirst.Add(FloatInstance);
+		ValuesFloatFirst.Add(IntInstance);
+
+		// copied before any GetTypeHash call so that no cached hash gets carried over
+		FMassArchetypeSharedFragmentValues SortedValues = ValuesIntFirst;
+		SortedValues.Sort();
+
+		// each of the three unsorted sets is reported once, on its first hash: IsEquivalent compares hashes
+		MASS_SCOPED_ENSURE_TEST("hashing an unsorted value set", 3);
+		AITEST_EQUAL("An unsorted value set is expected to hash the same as its sorted copy"
+			, GetTypeHash(ValuesIntFirst), GetTypeHash(SortedValues));
+		AITEST_TRUE("Two unsorted value sets differing only by insertion order are expected to be equivalent"
+			, ValuesIntFirst.IsEquivalent(ValuesFloatFirst));
+
+		FMassArchetypeSharedFragmentValues DifferentValues;
+		DifferentValues.Add(FSharedStruct::Make<FTestSharedFragment_Int>(7));
+		DifferentValues.Add(FSharedStruct::Make<FTestSharedFragment_Float>(11.f));
+		DifferentValues.Add(FConstSharedStruct::Make<FTestConstSharedFragment_Int>(13));
+		DifferentValues.Add(FConstSharedStruct::Make<FTestConstSharedFragment_Float>(17.f));
+
+		AITEST_FALSE("Unsorted value sets backed by different shared struct instances are not expected to be equivalent"
+			, ValuesIntFirst.IsEquivalent(DifferentValues));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedValues_HashIgnoresInsertionOrder, "System.Mass.Coverage.SharedFragmentValues.HashIgnoresInsertionOrder");
+
+struct FSharedValues_RemoveKeepsSortedOrder : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FSharedStruct AllValues[] =
+			{
+				FSharedStruct::Make<FTestSharedFragment_Int>(3),
+				FSharedStruct::Make<FTestSharedFragment_Float>(5.f),
+				FSharedStruct::Make<FTestSharedFragment_Array>(),
+				FSharedStruct::Make<FTestSharedFragment_ObjectRef>(),
+			};
+		constexpr int32 NumValues = UE_ARRAY_COUNT(AllValues);
+
+		// iterating RemovedIndex over every type forces at least one non-tail removal, the case a swapping removal would disturb
+		for (int32 RemovedIndex = 0; RemovedIndex < NumValues; ++RemovedIndex)
+		{
+			FMassArchetypeSharedFragmentValues Values;
+			FMassArchetypeSharedFragmentValues Expected;
+			for (int32 Index = 0; Index < NumValues; ++Index)
+			{
+				Values.Add(AllValues[Index]);
+				if (Index != RemovedIndex)
+				{
+					Expected.Add(AllValues[Index]);
+				}
+			}
+			Values.Sort();
+			Expected.Sort();
+
+			FMassArchetypeSharedFragmentValues ValuesToRemove;
+			ValuesToRemove.Add(AllValues[RemovedIndex]);
+
+			const int32 RemovedCount = Values.Remove(ValuesToRemove);
+			AITEST_EQUAL("A single fragment type is expected to get removed", RemovedCount, 1);
+			AITEST_TRUE("The container is expected to remain sorted after Remove", Values.IsSorted());
+			AITEST_EQUAL("Shared fragment count after Remove"
+				, Values.GetSharedFragments().Num(), Expected.GetSharedFragments().Num());
+			for (int32 Index = 0; Index < Expected.GetSharedFragments().Num(); ++Index)
+			{
+				AITEST_TRUE("Surviving values follow the canonical sorted order"
+					, Values.GetSharedFragments()[Index].GetScriptStruct() == Expected.GetSharedFragments()[Index].GetScriptStruct());
+			}
+			AITEST_TRUE("Post-Remove contents are expected to be equivalent to a freshly built set of the remaining instances"
+				, Values.IsEquivalent(Expected));
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedValues_RemoveKeepsSortedOrder, "System.Mass.Coverage.SharedFragmentValues.RemoveKeepsSortedOrder");
+
+struct FSharedValues_RemoveKeepsRelativeOrder : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FSharedStruct ArrayInstance = FSharedStruct::Make<FTestSharedFragment_Array>();
+		const FSharedStruct IntInstance = FSharedStruct::Make<FTestSharedFragment_Int>(3);
+		const FSharedStruct FloatInstance = FSharedStruct::Make<FTestSharedFragment_Float>(5.f);
+
+		// never sorted on purpose: Remove keeps the insertion order rather than imposing the canonical one
+		FMassArchetypeSharedFragmentValues Values;
+		Values.Add(ArrayInstance);
+		Values.Add(IntInstance);
+		Values.Add(FloatInstance);
+
+		// removing the head is the case where a swapping removal moves the tail forward
+		FMassArchetypeSharedFragmentValues HeadToRemove;
+		HeadToRemove.Add(ArrayInstance);
+		AITEST_EQUAL("A single fragment type is expected to get removed", Values.Remove(HeadToRemove), 1);
+		AITEST_FALSE("An unsorted multi-element set stays flagged unsorted", Values.IsSorted());
+		AITEST_EQUAL("Two values survive", Values.GetSharedFragments().Num(), 2);
+		AITEST_TRUE("The survivors keep their relative order"
+			, Values.GetSharedFragments()[0].GetMemory() == IntInstance.GetMemory()
+			&& Values.GetSharedFragments()[1].GetMemory() == FloatInstance.GetMemory());
+
+		FMassArchetypeSharedFragmentValues IntToRemove;
+		IntToRemove.Add(IntInstance);
+		AITEST_EQUAL("A single fragment type is expected to get removed", Values.Remove(IntToRemove), 1);
+		AITEST_TRUE("A set reduced to a single element is flagged sorted", Values.IsSorted());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedValues_RemoveKeepsRelativeOrder, "System.Mass.Coverage.SharedFragmentValues.RemoveKeepsRelativeOrder");
+
+struct FSharedValues_AppendKeepsSortedState : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FSharedStruct IntInstance = FSharedStruct::Make<FTestSharedFragment_Int>(1);
+		const FSharedStruct FloatInstance = FSharedStruct::Make<FTestSharedFragment_Float>(2.f);
+		// two elements: a single-element set counts as sorted whatever happens to it
+		auto MakeSortedValues = [&IntInstance, &FloatInstance]()
+			{
+				FMassArchetypeSharedFragmentValues Values;
+				Values.Add(IntInstance);
+				Values.Add(FloatInstance);
+				Values.Sort();
+				return Values;
+			};
+
+		{
+			FMassArchetypeSharedFragmentValues Values = MakeSortedValues();
+			const uint32 HashBefore = GetTypeHash(Values);
+			AITEST_EQUAL("Appending an empty set changes nothing", Values.Append(FMassArchetypeSharedFragmentValues()), 0);
+			AITEST_TRUE("Appending an empty set leaves the container flagged sorted", Values.IsSorted());
+			AITEST_EQUAL("Appending an empty set leaves the hash unchanged", GetTypeHash(Values), HashBefore);
+		}
+		{
+			FMassArchetypeSharedFragmentValues Values = MakeSortedValues();
+			// primes HashCache, so a replacement that fails to invalidate it shows up as a stale hash
+			(void)GetTypeHash(Values);
+
+			const FSharedStruct Replacement = FSharedStruct::Make<FTestSharedFragment_Int>(42);
+			FMassArchetypeSharedFragmentValues Replacements;
+			Replacements.Add(Replacement);
+			AITEST_EQUAL("The stored value of the type gets replaced", Values.Append(Replacements), 1);
+			AITEST_TRUE("A replace-only Append leaves the container flagged sorted", Values.IsSorted());
+
+			FMassArchetypeSharedFragmentValues Expected;
+			Expected.Add(Replacement);
+			Expected.Add(FloatInstance);
+			Expected.Sort();
+			AITEST_EQUAL("The post-replacement hash matches a freshly built set of the same instances"
+				, GetTypeHash(Values), GetTypeHash(Expected));
+		}
+		{
+			// never sorted on purpose: keeping the order must not be mistaken for establishing it
+			FMassArchetypeSharedFragmentValues Values;
+			Values.Add(IntInstance);
+			Values.Add(FloatInstance);
+
+			FMassArchetypeSharedFragmentValues Replacements;
+			Replacements.Add(FSharedStruct::Make<FTestSharedFragment_Int>(42));
+			AITEST_EQUAL("The stored value of the type gets replaced", Values.Append(Replacements), 1);
+			AITEST_FALSE("A replace-only Append leaves an unsorted container flagged unsorted", Values.IsSorted());
+		}
+		{
+			FMassArchetypeSharedFragmentValues Values = MakeSortedValues();
+			FMassArchetypeSharedFragmentValues ConflictingValues;
+			ConflictingValues.Add(FConstSharedStruct::Make<FTestSharedFragment_Int>(23));
+
+			MASS_SCOPED_ENSURE_TEST("already stored as a NON-CONST shared struct", 1);
+			AITEST_EQUAL("A skipped role change appends nothing", Values.Append(ConflictingValues), 0);
+			AITEST_TRUE("An Append that skipped every candidate leaves the container flagged sorted", Values.IsSorted());
+		}
+		{
+			FMassArchetypeSharedFragmentValues Values = MakeSortedValues();
+			FMassArchetypeSharedFragmentValues NewType;
+			NewType.Add(FSharedStruct::Make<FTestSharedFragment_Array>());
+			AITEST_EQUAL("The new type gets stored", Values.Append(NewType), 1);
+			AITEST_FALSE("Storing a new type in a multi-element set flags it unsorted", Values.IsSorted());
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedValues_AppendKeepsSortedState, "System.Mass.Coverage.SharedFragmentValues.AppendKeepsSortedState");
+
+struct FSharedValues_AppendRoleCollision : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 OriginalValue = 17;
+		constexpr int32 ConflictingValue = 23;
+
+		// the two guard messages differ by their role-specific substring: FAutomationTestBase keys expected messages on the pattern string alone
+		{
+			FMassArchetypeSharedFragmentValues Values;
+			Values.Add(FSharedStruct::Make<FTestSharedFragment_Int>(OriginalValue));
+
+			FMassArchetypeSharedFragmentValues ConflictingValues;
+			ConflictingValues.Add(FConstSharedStruct::Make<FTestSharedFragment_Int>(ConflictingValue));
+
+			MASS_SCOPED_ENSURE_TEST("already stored as a NON-CONST shared struct", 1);
+			const int32 AppendedCount = Values.Append(ConflictingValues);
+			AITEST_EQUAL("No fragments are expected to get appended when the only candidate changes its role", AppendedCount, 0);
+			AITEST_EQUAL("The const shared fragments container is expected to remain empty", Values.GetConstSharedFragments().Num(), 0);
+
+			const FSharedStruct StoredStruct = Values.GetSharedFragmentStruct(FTestSharedFragment_Int::StaticStruct());
+			const FTestSharedFragment_Int* StoredFragment = StoredStruct.IsValid() ? StoredStruct.GetPtr<FTestSharedFragment_Int>() : nullptr;
+			AITEST_NOT_NULL("The originally stored fragment is expected to still be present", StoredFragment);
+			AITEST_EQUAL("The originally stored fragment's value is expected to be unchanged", StoredFragment->Value, OriginalValue);
+		}
+		{
+			FMassArchetypeSharedFragmentValues Values;
+			Values.Add(FConstSharedStruct::Make<FTestSharedFragment_Int>(OriginalValue));
+
+			FMassArchetypeSharedFragmentValues ConflictingValues;
+			ConflictingValues.Add(FSharedStruct::Make<FTestSharedFragment_Int>(ConflictingValue));
+
+			MASS_SCOPED_ENSURE_TEST("already stored as a CONST shared struct", 1);
+			const int32 AppendedCount = Values.Append(ConflictingValues);
+			AITEST_EQUAL("No fragments are expected to get appended when the only candidate changes its role", AppendedCount, 0);
+			AITEST_EQUAL("The shared fragments container is expected to remain empty", Values.GetSharedFragments().Num(), 0);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedValues_AppendRoleCollision, "System.Mass.Coverage.SharedFragmentValues.AppendRoleCollision");
+
+struct FSharedValues_AppendRepairsBitSetMismatch : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// each block violates CreateCombined's precondition on purpose: Float joins the composition without a value, so it is in the bitset only
+		// each block expects its own type-specific pattern: a shared pattern would let the second block reset the first block's count
+		{
+			FMassArchetypeSharedFragmentValues Original;
+			Original.Add(FSharedStruct::Make<FTestSharedFragment_Int>(17));
+
+			FMassElementBitSet NewComposition;
+			NewComposition.Add(FTestSharedFragment_Int::StaticStruct());
+			NewComposition.Add(FTestSharedFragment_Float::StaticStruct());
+			FMassArchetypeSharedFragmentValues Values = FMassArchetypeSharedFragmentValues::CreateCombined(Original, NewComposition, nullptr);
+			AITEST_TRUE("The bitset claims the value-less type", Values.ContainsType(FTestSharedFragment_Float::StaticStruct()));
+			AITEST_FALSE("No non-const value is stored for the value-less type"
+				, Values.GetSharedFragmentStruct(FTestSharedFragment_Float::StaticStruct()).IsValid());
+			AITEST_FALSE("No const value is stored for the value-less type"
+				, Values.GetConstSharedFragmentStruct(FTestSharedFragment_Float::StaticStruct()).IsValid());
+
+			const FSharedStruct MissingValue = FSharedStruct::Make<FTestSharedFragment_Float>(5.f);
+			FMassArchetypeSharedFragmentValues Supplement;
+			Supplement.Add(MissingValue);
+
+			MASS_SCOPED_ENSURE_TEST("TestSharedFragment_Float is in the bitset", 1);
+			const int32 AppendedCount = Values.Append(Supplement);
+			AITEST_EQUAL("The missing value is expected to get stored", AppendedCount, 1);
+			AITEST_EQUAL("The repair appends rather than overwriting the stored value", Values.GetSharedFragments().Num(), 2);
+			AITEST_TRUE("The stored value is the appended instance, in the non-const container"
+				, Values.GetSharedFragmentStruct(FTestSharedFragment_Float::StaticStruct()).GetMemory() == MissingValue.GetMemory());
+			AITEST_EQUAL("The const container is untouched", Values.GetConstSharedFragments().Num(), 0);
+			AITEST_FALSE("Storing the repaired value in a now multi-element set flags it unsorted", Values.IsSorted());
+		}
+		{
+			FMassArchetypeSharedFragmentValues Original;
+			Original.Add(FConstSharedStruct::Make<FTestConstSharedFragment_Int>(17));
+
+			FMassElementBitSet NewComposition;
+			NewComposition.Add(FTestConstSharedFragment_Int::StaticStruct());
+			NewComposition.Add(FTestConstSharedFragment_Float::StaticStruct());
+			FMassArchetypeSharedFragmentValues Values = FMassArchetypeSharedFragmentValues::CreateCombined(Original, NewComposition, nullptr);
+			AITEST_TRUE("The bitset claims the value-less type", Values.ContainsType(FTestConstSharedFragment_Float::StaticStruct()));
+			AITEST_FALSE("No non-const value is stored for the value-less type"
+				, Values.GetSharedFragmentStruct(FTestConstSharedFragment_Float::StaticStruct()).IsValid());
+			AITEST_FALSE("No const value is stored for the value-less type"
+				, Values.GetConstSharedFragmentStruct(FTestConstSharedFragment_Float::StaticStruct()).IsValid());
+
+			const FConstSharedStruct MissingValue = FConstSharedStruct::Make<FTestConstSharedFragment_Float>(5.f);
+			FMassArchetypeSharedFragmentValues Supplement;
+			Supplement.Add(MissingValue);
+
+			MASS_SCOPED_ENSURE_TEST("TestConstSharedFragment_Float is in the bitset", 1);
+			const int32 AppendedCount = Values.Append(Supplement);
+			AITEST_EQUAL("The missing value is expected to get stored", AppendedCount, 1);
+			AITEST_EQUAL("The repair appends rather than overwriting the stored value", Values.GetConstSharedFragments().Num(), 2);
+			AITEST_TRUE("The stored value is the appended instance, in the const container"
+				, Values.GetConstSharedFragmentStruct(FTestConstSharedFragment_Float::StaticStruct()).GetMemory() == MissingValue.GetMemory());
+			AITEST_EQUAL("The non-const container is untouched", Values.GetSharedFragments().Num(), 0);
+			AITEST_FALSE("Storing the repaired value in a now multi-element set flags it unsorted", Values.IsSorted());
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedValues_AppendRepairsBitSetMismatch, "System.Mass.Coverage.SharedFragmentValues.AppendRepairsBitSetMismatch");
+
 struct FSharedValues_DoesMatchComposition : FEntityTestBase
 {
 	virtual bool InstantTest() override
@@ -181,8 +524,7 @@ struct FSharedValues_ResetLeavesSortedState : FEntityTestBase
 		SharedValues.Reset();
 
 		AITEST_TRUE("An emptied value set is sorted", SharedValues.IsSorted());
-		// a reset set used to be flagged unsorted, so hashing it tripped CalculateHash's sortedness ensure; the value
-		// it produced was right anyway, since the bail-out and an empty fold both yield 0
+		// the sorted flag matters beyond hashing: IsSorted() gates the DO_CHECK sortedness check on entity creation
 		AITEST_EQUAL("An emptied value set hashes as an empty one"
 			, GetTypeHash(SharedValues), GetTypeHash(FMassArchetypeSharedFragmentValues()));
 

@@ -13,6 +13,7 @@
 #include "Mass/TestableEnsures.h"
 #include "Mass/Element.h"
 #include "MassCoreTypes.h"
+#include <functional>
 
 #define UE_API MASSCORE_API
 
@@ -289,18 +290,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
  * in separate chunks. Chunk selection uses IsEquivalent() which compares by pointer identity (hash of backing struct memory
  * addresses). When shared fragments are obtained via GetOrCreateConstSharedFragment/GetOrCreateSharedFragment, identical
  * values are deduplicated (same pointer), so IsEquivalent effectively acts as value comparison in the expected usage path.
+ *
+ * Storing a new type via Add* or Append leaves a multi-element container unsorted.
+ * Sort() must be called before the values are used to create entities or select chunks.
+ * The consuming code verifies IsSorted() only where DO_CHECK is enabled.
+ * Remove(), ReplaceSharedFragments(), and an Append() that only replaces values of stored types preserve the sorted state.
+ * Removal keeps the survivors' relative order, and a same-type in-slot substitution cannot change the ordering.
+ * CreateCombined() always returns a sorted set.
  */
 struct FMassArchetypeSharedFragmentValues
 {
 	FMassArchetypeSharedFragmentValues() = default;
 
 	FMassArchetypeSharedFragmentValues(const FMassArchetypeSharedFragmentValues& Other)
-		: HashCache(Other.HashCache)
-		, bSorted(Other.bSorted)
-		, StoredElementsBitSet(Other.StoredElementsBitSet)
-		, ConstSharedFragments(Other.ConstSharedFragments)
-		, SharedFragments(Other.SharedFragments)
 	{
+		// the shared lock keeps every HashLock writer on Other out for the whole copy, CacheHash's lazy HashCache write and Sort's reorder among them
+		UE::TSharedLock OtherReadLock{ Other.HashLock };
+		CopyContentsLockedByCaller(Other);
 	}
 
 	FMassArchetypeSharedFragmentValues(FMassArchetypeSharedFragmentValues&& Other)
@@ -316,13 +322,20 @@ struct FMassArchetypeSharedFragmentValues
 	{
 		if (this != &Other)
 		{
-			UE::TUniqueLock WriteLock{ HashLock };
-
-			StoredElementsBitSet = Other.StoredElementsBitSet;
-			ConstSharedFragments = Other.ConstSharedFragments;
-			SharedFragments = Other.SharedFragments;
-			HashCache = Other.HashCache;
-			bSorted = Other.bSorted;
+			// both HashLocks are held for the whole copy, taken in address order so that cross-assigning threads cannot deadlock
+			// members are assigned in place: a temporary would cost an allocation on the chunk-reuse path (FMassArchetypeChunk::Recycle)
+			if (std::less<const FMassArchetypeSharedFragmentValues*>()(this, &Other))
+			{
+				UE::TUniqueLock WriteLock{ HashLock };
+				UE::TSharedLock OtherReadLock{ Other.HashLock };
+				CopyContentsLockedByCaller(Other);
+			}
+			else
+			{
+				UE::TSharedLock OtherReadLock{ Other.HashLock };
+				UE::TUniqueLock WriteLock{ HashLock };
+				CopyContentsLockedByCaller(Other);
+			}
 		}
 		return *this;
 	}
@@ -453,7 +466,8 @@ struct FMassArchetypeSharedFragmentValues
 	{
 		using FDecayedSharedStruct = TDecay<TSharedStruct>::Type;
 
-		DirtyHashCache();
+		// substituting values in place changes neither the stored type set nor its order, so the sorted state carries over
+		DirtyHashCacheKeepingOrder();
 		for (const TSharedStruct& NewFragment : Fragments)
 		{
 			const UScriptStruct* NewFragScriptStruct = NewFragment.GetScriptStruct();
@@ -475,8 +489,10 @@ struct FMassArchetypeSharedFragmentValues
 
 	/**
 	 * Appends contents of Other to `this` instance. All common fragments will get overridden with values in Other.
-	 * Note that changing a fragments "role" (being const or non-const) is not supported and the function will fail an
-	 * ensure when that is attempted.
+	 * Note that changing a fragment's "role" (being const or non-const) is not supported.
+	 * The function will fail an ensure and skip the offending fragment when that is attempted.
+	 * A type present in the bitset but stored in neither container also fails an ensure, and gets stored in the role Other gives it.
+	 * Replacing values of already stored types, or changing nothing, keeps the sorted state.
 	 * @return number of fragments added or changed
 	 */
 	UE_API int32 Append(const FMassArchetypeSharedFragmentValues& Other);
@@ -618,7 +634,19 @@ struct FMassArchetypeSharedFragmentValues
 
 		{
 			UE::TUniqueLock WriteLock{ HashLock };
-			HashCache = CalculateHash();
+			// another thread may have published the hash between the shared lock's release and this lock's acquisition
+			if (HashCache == UINT32_MAX)
+			{
+				// an unsorted instance is reported, and still gets the hash Sort() would produce rather than one value shared by every unsorted set
+				if (testableEnsureMsgf(bSorted, "%hs: hashing an unsorted value set, Sort() has to be called first", __FUNCTION__))
+				{
+					HashCache = CalculateHash();
+				}
+				else
+				{
+					HashCache = CalculateHashFromSortedCopy();
+				}
+			}
 			return HashCache;
 		}
 	}
@@ -633,6 +661,17 @@ struct FMassArchetypeSharedFragmentValues
 
 	void Sort()
 	{
+		{
+			// the already-sorted fast path takes only a shared lock
+			UE::TSharedLock ReadLock{ HashLock };
+			if (bSorted)
+			{
+				return;
+			}
+		}
+
+		// HashLock guards the array reorder and the bSorted flip against a concurrent CacheHash reading both
+		UE::TUniqueLock ScopeLock{ HashLock };
 		if(!bSorted)
 		{
 			ConstSharedFragments.Sort(FStructTypeSortOperator());
@@ -656,6 +695,26 @@ protected:
 	template<typename TSharedStruct>
 	TArray<TSharedStruct>& GetMutableFragmentsContainerInternal();
 
+	/**
+	 * Invalidates the cached hash without unsorting: bSorted can only become true, once at most one element remains.
+	 * For mutations that keep the stored values' relative order: in-place substitution and order-preserving removal.
+	 */
+	inline void DirtyHashCacheKeepingOrder()
+	{
+		UE::TUniqueLock ScopeLock{ HashLock };
+		HashCache = UINT32_MAX;
+		// the single-element rule DirtyHashCache applies
+		bSorted = bSorted || (SharedFragments.Num() + ConstSharedFragments.Num() <= 1);
+	}
+
+	/**
+	 * Computes the hash CalculateHash would return had Sort() been called first.
+	 * Sorts local copies of the fragment arrays instead of mutating this instance.
+	 * Lets CacheHash produce the canonical hash for instances that were never sorted, at the cost of the copies.
+	 * @return the canonical (sorted-order) hash of the stored fragment values
+	 */
+	UE_API uint32 CalculateHashFromSortedCopy() const;
+
 	mutable uint32 HashCache = UINT32_MAX;
 	/**
 	 * We consider empty FMassArchetypeSharedFragmentValues a sorted container.Same goes for a container containing
@@ -668,6 +727,28 @@ protected:
 	TArray<FSharedStruct> SharedFragments;
 
 private:
+	/**
+	 * Copies Other's state member by member, doing no locking of its own.
+	 * The caller holds Other.HashLock, and this instance's HashLock too unless this instance is not yet reachable by another thread.
+	 */
+	void CopyContentsLockedByCaller(const FMassArchetypeSharedFragmentValues& Other)
+	{
+		HashCache = Other.HashCache;
+		bSorted = Other.bSorted;
+		StoredElementsBitSet = Other.StoredElementsBitSet;
+		ConstSharedFragments = Other.ConstSharedFragments;
+		SharedFragments = Other.SharedFragments;
+	}
+
+	/**
+	 * Guards HashCache, bSorted, StoredElementsBitSet, and the fragment arrays, and only in the members named in the next sentence.
+	 * Those are CacheHash, IsSorted, Sort, DirtyHashCache, DirtyHashCacheKeepingOrder, Reset, the copy constructor, and copy and move assignment.
+	 * Copy assignment holds both instances' locks in address order.
+	 * Every other acquisition site is single-lock.
+	 * Add*, Append, Remove, and ReplaceSharedFragments take it only through DirtyHashCache or DirtyHashCacheKeepingOrder.
+	 * They never hold it across their own array edits.
+	 * Callers of those need exclusive access to the instance.
+	 */
 	mutable UE::FTransactionallySafeSharedMutex HashLock;
 };
 
@@ -848,6 +929,7 @@ inline SIZE_T FMassArchetypeSharedFragmentValues::GetAllocatedSize() const
 
 inline bool FMassArchetypeSharedFragmentValues::IsSorted() const
 {
+	UE::TSharedLock ReadLock{ HashLock };
 	return bSorted;
 }
 
@@ -861,8 +943,8 @@ inline void FMassArchetypeSharedFragmentValues::Reset()
 	UE::TUniqueLock ScopeLock{ HashLock };
 
 	HashCache = UINT32_MAX;
-	// an empty container is sorted, same rule DirtyHashCache applies and the same state a default-constructed
-	// instance starts in; leaving it false made CalculateHash's sortedness ensure fire on a reset value set
+	// an empty container is sorted: the rule DirtyHashCache applies, and the state a default-constructed instance starts in
+	// IsSorted() and the DO_CHECK sortedness check on entity creation rely on it
 	bSorted = true;
 	StoredElementsBitSet.Reset();
 	ConstSharedFragments.Reset();
