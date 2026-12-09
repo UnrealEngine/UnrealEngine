@@ -1,3 +1,6 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
 """Deterministic, file-backed UBA trace for comparing both visualizers.
 
 Uses the supported v37 wire format, with 50 sessions, late joins, early

@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 #include "rada_decode.h"
 #include "radaudio_decoder.h"
 

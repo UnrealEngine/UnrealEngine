@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 #ifndef RADAUDIO_NEON_DECODE_H
 #define RADAUDIO_NEON_DECODE_H
 

@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools LLC
+// (C)2026 Epic Games, Inc. All rights reserved
 //   Licenced under the Unreal Engine EULA 
 
 #include "BinkMediaPlayerFactoryNew.h"

@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 #include "radaudio_common.h"
 #include "radaudio_decoder_neon.h"
 #include "radaudio_decoder_simd_tables.h"

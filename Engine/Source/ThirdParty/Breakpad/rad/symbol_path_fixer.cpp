@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
