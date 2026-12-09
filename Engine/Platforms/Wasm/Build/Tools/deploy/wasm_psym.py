@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Write the Breakpad symbol file (<Game>.wasm.psym) of a Wasm build, for the crash backend (Docs/CrashReporting.md).
 
     python wasm_psym.py --wasm <Game>.wasm [--debug-wasm <Game>.wasm.debug.wasm] [--symbols <Game>.js.symbols] -o <Game>.wasm.psym

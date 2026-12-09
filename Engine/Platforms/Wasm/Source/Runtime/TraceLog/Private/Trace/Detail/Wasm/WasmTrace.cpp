@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // UE 5.9: TraceLog's platform layer for the web. A browser opens no TCP sockets, so a trace connection (-tracehost=, the
 // Trace.Send command) is a WebSocket to the WebSocket relay (Engine/Platforms/Wasm/Build/Tools/web/ws_relay.py, started
 // with --tcp-port), which opens the TCP connection to the trace server: ws://<relay>/tcp?to=<ipv4>:<port>. The relay is

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Contents of this file largely based on flutter/lib/src/gestures/scale.dart
 // This variation of the scale gesture has been adapted to immediately accept the gesture as soon as 2+ pointers are

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Main() for Wasm. With -sPROXY_TO_PTHREAD, main() runs on a pthread, so the engine
 // loop (GuardedMain) runs to its end there as on Linux (Launch/Private/Unix/LaunchUnix.cpp through CommonUnixMain); the browser
 // main thread stays free for WebGPU, input and audio.

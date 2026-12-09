@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // System.Platform.Wasm.Clipboard (UE-411653): the engine's clipboard text across threads, the copies that reach the page, and the
 // paste keys' slots (WasmClipboard.h): each key reads only its own answer, an answer that is late, empty, missing or overtaken
 // pastes nothing, and the in-process clipboard keeps the page out. Run in a browser build made with -WasmAutomationTests:

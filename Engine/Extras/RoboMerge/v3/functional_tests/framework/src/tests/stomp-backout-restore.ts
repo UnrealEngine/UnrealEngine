@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import { FunctionalTest, P4Client, P4Util, RobomergeBranchSpec, Stream } from '../framework'
 
 // Chain: Main (A) -> DevB (B) -> DevC (C). A change in A flows cleanly to B,

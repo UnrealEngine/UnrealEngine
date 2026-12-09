@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // UnrealCanvas.ThrottleInBackground: whether the editor may slow down while another app is in front. The panel's browser
 // is pumped from the engine tick, so a throttled editor (a few ticks a second) answers each of the page's requests

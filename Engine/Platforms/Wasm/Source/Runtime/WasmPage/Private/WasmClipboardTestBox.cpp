@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Wasm.ClipboardTestBox [text|off]: a Slate text box over the game viewport, focused, for checking the web clipboard (UE-411653)
 // with real key presses in a game that has no text field of its own (Lyra, the templates). Logs its text when it changes and on
 // "Wasm.ClipboardTestBox print". "Wasm.ClipboardTestBox stall <ms>" blocks the game thread that long, so key presses made meanwhile

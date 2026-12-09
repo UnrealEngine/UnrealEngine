@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The key map of InputCore/Private/Windows/WindowsPlatformInput.cpp with the DOM's
 // key codes written out (they equal Windows' virtual key codes; the browser has no MapVirtualKey, so the OEM keys use the
 // US layout's characters).

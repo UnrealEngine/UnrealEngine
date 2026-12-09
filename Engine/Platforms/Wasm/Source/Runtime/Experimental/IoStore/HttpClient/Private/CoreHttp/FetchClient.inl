@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The IoStore HTTP client (IO/Http/Client.h) over the browser's fetch(), for the web platform. Http.cpp includes it in place of
 // the socket client when IAS_HTTP_FETCH is set (IoStoreHttpClient_Wasm.Build.cs): the browser has no TCP sockets, and it owns
 // name resolution, connections, TLS and HTTP/2.

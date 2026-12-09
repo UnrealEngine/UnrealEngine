@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Memory on Wasm. FMallocAnsi over the link's malloc (emmalloc by default); stats from the wasm heap: its ceiling (the link's
 // maximum, or a smaller page-fixed memory) and what the module has claimed (the heap's size, or sbrk's top in a page-fixed
 // memory); GetMemoryUsedFast is sbrk's top; no virtual memory (BinnedAllocFromOS is an aligned malloc, so the binned

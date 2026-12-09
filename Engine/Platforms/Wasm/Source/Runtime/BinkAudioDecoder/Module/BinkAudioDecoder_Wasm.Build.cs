@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The Bink Audio decoder for WebAssembly, built from the engine's SDK source by
 // Build/BuildThirdParty.py (BinkAudio). Every cooked Wasm wave is BINKA: a wave keeps its own compression type unless the
 // format declines the platform, so the [Audio] list in BaseWasmEngine.ini never moved them to ADPCM.

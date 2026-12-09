@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // dark-mode.js -- Persists a user theme preference in a cookie and applies it to <html>.
 //                 Must be loaded in <head> and runs synchronously to avoid a flash of light theme.
 

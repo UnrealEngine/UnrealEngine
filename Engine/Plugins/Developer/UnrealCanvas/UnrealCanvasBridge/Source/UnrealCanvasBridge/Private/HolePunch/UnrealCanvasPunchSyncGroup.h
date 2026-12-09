@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // One clock for several punched videos: a sync group. The web names a group on
 // each video surface of a compare grid (FUnrealCanvasHolePunchRect::Group), and each

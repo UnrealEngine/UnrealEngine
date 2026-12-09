@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The command context's executor state and the helpers every split file of
 // the context uses. Each split file declares its own functions in the
 // header beside it (WebGPUBindGroups.h, WebGPUPipelines.h, WebGPUCopies.h, WebGPUReadback.h, WebGPUQueries.h,

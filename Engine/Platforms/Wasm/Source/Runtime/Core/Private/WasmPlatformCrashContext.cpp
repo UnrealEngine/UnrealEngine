@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Crash reports on Wasm (Docs/CrashReporting.md). No crash report files and no crash reporter process: the context of a fatal
 // error goes into a static block of the module's memory, which the page reads after the module stopped (the memory outlives
 // the module) and uploads in the CrashReportClient format. The block is static, so writing it needs no allocation beyond the

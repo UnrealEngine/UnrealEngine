@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Wasm.LaunchOn, the editor's own "Launch on Wasm" (Platforms > Wasm / the Launch drop-down) as a console
 // command, so scripts and agents can run it headless and read the result:
 //

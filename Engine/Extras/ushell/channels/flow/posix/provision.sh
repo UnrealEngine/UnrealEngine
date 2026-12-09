@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 _error()   { printf "\x1b[91m!! ERROR: %s\x1b[0m\n" "$1" ; }
 _header()  { printf "\x1b[96m-- %s\x1b[0m\n" "$1" ; }

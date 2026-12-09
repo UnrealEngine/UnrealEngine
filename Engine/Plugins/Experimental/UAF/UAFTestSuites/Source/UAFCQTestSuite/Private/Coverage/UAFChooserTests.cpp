@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Coverage tests for UAF Chooser tables and the UAF Chooser Player (plan rows G3-07x..G3-10x).
 // Table semantics are evaluated directly against a headless FUAFAssetInstance holding Shared Variables (the same

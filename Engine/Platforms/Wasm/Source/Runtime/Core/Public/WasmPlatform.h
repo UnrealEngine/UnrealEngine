@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Setup for the Wasm platform (WebAssembly through Emscripten, pthreads).
 // Modelled on Unix/UnixPlatform.h. Ported from UE's own Wasm platform (D15) when its code is readable; until then written
 // from the 5.8 Unix files.

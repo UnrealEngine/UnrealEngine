@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // main() of a low-level test program on the web platform (Node or a page). As LaunchWasm.cpp: main runs on its own pthread
 // (-sPROXY_TO_PTHREAD), so a test may block (sleep, wait) while the browser main thread runs fetch() and the other proxied work.
 

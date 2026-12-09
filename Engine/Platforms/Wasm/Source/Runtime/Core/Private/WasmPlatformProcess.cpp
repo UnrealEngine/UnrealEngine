@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Process functions on Wasm.
 // Layout under WasmFS (mounted by WasmStartup.cpp before main runs UE): the staged build's root is "/", so the base
 // directory is /<Project>/Binaries/Wasm/ and RootDir resolves to "/". Saved data lives in /<Project>/Saved (OPFS).

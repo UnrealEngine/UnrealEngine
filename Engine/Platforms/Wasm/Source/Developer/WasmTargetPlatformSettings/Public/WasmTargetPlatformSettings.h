@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Settings of the Wasm target platform: cooked data only, the mobile forward shader format (SF_WEBGPU_ES3_1, from
 // ShaderFormatWGSL) plus the formats of the tiers the project targets (mobile deferred, desktop), no ray tracing, encoded
 // HDR reflection captures for the mobile renderer.

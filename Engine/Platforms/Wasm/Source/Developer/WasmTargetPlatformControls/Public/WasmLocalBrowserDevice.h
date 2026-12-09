@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The Wasm target devices: "Local Browser" (this computer's default browser, the default device) and
 // each browser found installed (Chrome, Edge, Firefox). The editor's Launch On and the Project Launcher pick one; UAT's
 // BuildCookRun -run then serves the stage with the engine's web server (Build/Tools/web/serve.py) and opens the page in that

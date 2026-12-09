@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // FRegexPattern and FRegexMatcher on Wasm without ICU (the default; a build with -WasmICU uses ICU's): the browser's own regular
 // expression engine (RegExp) runs them, so no regex code or data is in the module. Patterns use ICU's syntax, which this file translates to RegExp's
 // unicode sets mode (flag "v") so both match alike: Unicode \w \d \s \b, ICU's line terminators for . ^ $, \A \z \Z \R \h \v,

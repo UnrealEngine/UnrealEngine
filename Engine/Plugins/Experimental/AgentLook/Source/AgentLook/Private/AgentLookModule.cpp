@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The look camera driver: fixed views with settle frames and frozen time, for comparing renders across platforms.
 //
 //   Look.Run <views.json>                 (console command, in a running game)

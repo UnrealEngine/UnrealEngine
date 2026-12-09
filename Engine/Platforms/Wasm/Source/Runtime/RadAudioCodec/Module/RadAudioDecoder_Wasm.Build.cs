@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The RAD Audio decoder for WebAssembly, built from the engine's RAD Audio SDK source by Build/BuildThirdParty.py (RadAudio)
 // into the SDK's Lib folder beside the other platforms' libraries. Without it the module defines WITH_RAD_AUDIO=0 and a
 // wave set to RAD compression (cooked as RADA) has no decoder.

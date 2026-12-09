@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Check a packaged Wasm stage (UAT BuildCookRun -platform=Wasm ... -package) before anyone serves or deploys it:
   - every wasm-manifest.json and wasm-cache.json entry exists with its size and sha1
   - the page tags UAT writes are consistent: "late" only on a later or optional chunk's container or a .pak in Content/Paks (and on

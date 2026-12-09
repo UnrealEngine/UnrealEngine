@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // UE 5.9: tests for the Markdown agent skill loader. 5.9-only file.
 
 #include "Misc/AutomationTest.h"

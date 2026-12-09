@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Stubs for targets built without Recast (bCompileRecast=false). Every implementation file
 // compiles empty there, but the generated exec thunks still link against each UFUNCTION, so

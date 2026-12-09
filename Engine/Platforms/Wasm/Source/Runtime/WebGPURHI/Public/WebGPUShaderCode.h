@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The shader container of SF_WEBGPU_ES3_1, written by ShaderFormatWGSL (and
 // by WebGPUHello's hand-written test shaders) and read by the WebGPU RHI. No dependency on webgpu.h, so the editor-side shader
 // format can include it.

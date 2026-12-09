@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Depth-stencil aspect copies, for implementations that track texture usage for the whole texture (GWebGPU.bPerAspectUsage
 // false): there a pass that writes one aspect of a depth-stencil target may not sample the other aspect of that texture (a
 // DepthRead_StencilWrite pass that reads SceneDepth: fog, shadow projection). A draw there samples a copy of the texture made

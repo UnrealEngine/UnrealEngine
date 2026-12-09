@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Tests of the WebGPU RHI through UE's RHI command lists, each into a 256x256
 // offscreen target read back with ReadSurfaceData. Prints one line per test and WEBGPUHELLO PASS or WEBGPUHELLO FAIL <test>.
 // Natively: Dawn on D3D12. In the browser: emdawnwebgpu; with -present the T2 triangle also goes to the page's canvas.

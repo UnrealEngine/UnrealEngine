@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // UE 5.9 Wasm: recapture sky lights once a loaded map's async loading settles.
 // A cooked game captures a captured-scene sky light as soon as its level is visible and never again; only editor builds wait
 // for shader and texture compiling and retry an incomplete capture (USkyLightComponent::UpdateSkyCaptureContentsArray). On the

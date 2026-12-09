@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Test only, never staged with a page: an init script for run_page.py (webrun.py run --init-script fault_mapasync.js).
 // It makes one answer of the page's WebGPU device unexpected, so the WebGPU bindings' handling of it runs for real:
 //   failMapAsync=nth:<k>,count:<n>,name:<Name>,value:<error|string>,text:<memory|plain>   the k-th GPUBuffer.mapAsync (1 by

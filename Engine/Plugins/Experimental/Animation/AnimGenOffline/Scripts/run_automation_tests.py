@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Run editor automation tests headless and summarize the result.
 
 Works from any workspace that has this plugin synced: the engine root is found by walking up from this

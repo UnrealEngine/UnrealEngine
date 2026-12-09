@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The browser's on-screen keyboard (UE-418578). A browser opens it only for a focused text field of the page, and the game is
 // a canvas, so a text box that asks for the keyboard gets a page field: the field takes the browser's focus, the
 // keyboard types into it, and each change of its text becomes the text box's text, as with Android's native keyboard.

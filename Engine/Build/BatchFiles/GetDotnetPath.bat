@@ -2,6 +2,7 @@
 
 rem ## Unreal Engine utility script
 rem ## Copyright Epic Games, Inc. All Rights Reserved.
+rem ## Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 rem ##
 rem ## This script verifies that dotnet sdk is installed and a new enough SDK is present, alternatively setups up the submitted SDK for use.
 

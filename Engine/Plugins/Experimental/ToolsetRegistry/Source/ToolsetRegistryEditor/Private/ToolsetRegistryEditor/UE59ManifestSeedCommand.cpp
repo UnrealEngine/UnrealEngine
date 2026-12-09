@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // UE 5.9: writes /ToolsetRegistry/ToolsetManifestSeed with this engine's package versions. UE6's saved seed
 // does not load in 5.9 (a newer custom version), so 5.9 ships a seed saved by its own editor. 5.9-only file.
 

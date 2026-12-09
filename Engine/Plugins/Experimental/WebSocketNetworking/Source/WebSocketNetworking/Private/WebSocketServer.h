@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Read http://lucumr.pocoo.org/2012/9/24/websockets-101/ for a nice intro to web sockets.
 // This uses https://libwebsockets.org/trac/libwebsockets

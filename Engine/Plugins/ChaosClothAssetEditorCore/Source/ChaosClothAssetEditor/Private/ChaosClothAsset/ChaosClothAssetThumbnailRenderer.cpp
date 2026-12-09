@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.")
 // TODO: Remove these files in 5.10.

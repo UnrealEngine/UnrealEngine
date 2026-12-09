@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The Oodle SDK has no WebAssembly build. These stubs satisfy the link and fail
 // loudly: every call prints "LogWasm: Error: Oodle stub called: <function>" and returns failure. The web build cooks Zlib
 // containers and uncompressed shader code, so no stub should ever run (the harness checks the log for the line).

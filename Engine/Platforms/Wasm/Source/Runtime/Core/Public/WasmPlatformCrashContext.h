@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Crash contexts on Wasm: the standard CrashContext.runtime-xml (FGenericCrashContext's serialization) with the wasm call
 // stack. There is no crash reporter process and no signal handler: a fatal error writes the context into a static block the
 // page reads once the module has stopped, and the page uploads it in the CrashReportClient format (Docs/CrashReporting.md).

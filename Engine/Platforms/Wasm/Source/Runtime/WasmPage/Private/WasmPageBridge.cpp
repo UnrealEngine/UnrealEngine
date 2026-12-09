@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The page bridge (WasmPageBridge.h). Events go to the page with MAIN_THREAD_ASYNC_EM_ASM: the game thread is a
 // pthread Worker, and the page's listeners live on the browser's main thread. Nothing here depends on logging, so Shipping
 // sends the same events.

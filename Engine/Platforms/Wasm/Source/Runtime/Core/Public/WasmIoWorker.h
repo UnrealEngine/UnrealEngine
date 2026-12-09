@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The page's IO worker: a plain Worker (no wasm instance) running the engine's fetches into the shared memory. A wasm pthread
 // would do the same at the cost of a module instance, which WebKit makes large (a copy of the function table per instance).
 

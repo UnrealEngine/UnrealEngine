@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // typed buffer views of formats narrower than 32 bits per component.
 //
 // WebGPU has no typed buffers: ShaderFormatWGSL turns Buffer<T> / RWBuffer<T> into structured buffers of T, so a shader reads
