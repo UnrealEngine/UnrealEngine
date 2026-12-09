@@ -3,7 +3,7 @@
 #include "MeshPartitionJointOptimizedLatticeTransformer.h"
 
 #include "MaterialCache/MaterialCache.h"
-#include "MaterialCache/MaterialCacheField.h"
+#include "MaterialCache/MaterialCacheFieldBake.h"
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionDerivedDataUtils.h"
@@ -317,7 +317,7 @@ void UE::MeshPartition::FJointOptimizedLatticeTransformer::ApplyUnits(MeshPartit
 		}
 
 		UMaterialCacheField* Field = NewObject<UMaterialCacheField>(Section);
-		Field->SetFromRenderData(*BuildEntry.Field);
+		SetMaterialCacheFieldFromBake(*Field, *BuildEntry.Field);
 
 		if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(Section))
 		{

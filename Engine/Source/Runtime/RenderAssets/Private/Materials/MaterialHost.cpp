@@ -4,6 +4,7 @@
 #include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialCookHost.h"
 
+#include "MaterialCacheDefinitions.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -75,6 +76,8 @@ static struct FDefaultMaterialHost final : IMaterialHost
 	virtual void AddMaterialCacheTagInvalidationCallback(const FGuid&, void (*)(void*), void*) override {}
 	virtual void AddMaterialCacheFieldInvalidationCallback(void (*)(void*), void*) override {}
 	virtual void RemoveMaterialCacheInvalidationCallbacks(void*) override {}
+	virtual uint32 AllocateMaterialCachePrimitiveTagOffset() override { return MATERIAL_CACHE_FIELD_INVALID_TAG; }
+	virtual void FreeMaterialCachePrimitiveTagOffset(uint32) override {}
 
 	virtual bool IsEngineInitialized() override { return false; }
 	virtual EMaterialQualityLevel::Type GetCachedMaterialQualityLevel() override { return EMaterialQualityLevel::High; }

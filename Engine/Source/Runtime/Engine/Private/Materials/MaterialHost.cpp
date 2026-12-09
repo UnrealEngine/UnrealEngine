@@ -386,6 +386,16 @@ static struct FEngineMaterialHost final : IMaterialHost
 		RendererModule.GetMaterialCacheFieldProvider()->RemoveFieldInvalidationCallbacks(Baton);
 	}
 
+	virtual uint32 AllocateMaterialCachePrimitiveTagOffset() override
+	{
+		return GetRendererModule().GetMaterialCacheTagProvider()->AllocatePrimitiveTagOffset();
+	}
+
+	virtual void FreeMaterialCachePrimitiveTagOffset(uint32 TagOffset) override
+	{
+		GetRendererModule().GetMaterialCacheTagProvider()->FreePrimitiveTagOffset(TagOffset);
+	}
+
 	virtual bool IsEngineInitialized() override
 	{
 		return GEngine != nullptr;

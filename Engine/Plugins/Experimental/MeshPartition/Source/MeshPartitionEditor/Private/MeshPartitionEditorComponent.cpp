@@ -64,7 +64,7 @@
 #include "MeshPartitionEditorWorldSubsystem.h"
 #include "MeshPartitionMeshBuilder.h"
 #include "MaterialCache/MaterialCache.h"
-#include "MaterialCache/MaterialCacheField.h"
+#include "MaterialCache/MaterialCacheFieldBake.h"
 
 #include "StructUtils/InstancedStruct.h"
 
@@ -1696,7 +1696,7 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 			if (TSharedPtr<const FMaterialCacheFieldBakedData> FieldData = TaskHandle.GetTask()->GetMaterialCacheField())
 			{
 				UMaterialCacheField* Field = NewObject<UMaterialCacheField>(PreviewSection);
-				Field->SetFromRenderData(*FieldData);
+				SetMaterialCacheFieldFromBake(*Field, *FieldData);
 				PreviewSection->SetMaterialCacheField(Field);
 			}
 

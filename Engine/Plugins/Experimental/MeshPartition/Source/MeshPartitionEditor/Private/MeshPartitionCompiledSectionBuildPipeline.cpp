@@ -2,7 +2,7 @@
 
 #include "MeshPartitionCompiledSectionBuildPipeline.h"
 
-#include "MaterialCache/MaterialCacheField.h"
+#include "MaterialCache/MaterialCacheFieldBake.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionDefinition.h"
@@ -180,7 +180,7 @@ void FCompiledSectionBuildPipeline::ApplyBuiltMesh()
 	if (TSharedPtr<const FMaterialCacheFieldBakedData> FieldData = BuildTask->GetMaterialCacheField())
 	{
 		UMaterialCacheField* Field = NewObject<UMaterialCacheField>(PreparedSection);
-		Field->SetFromRenderData(*FieldData);
+		SetMaterialCacheFieldFromBake(*Field, *FieldData);
 		PreparedSection->SetMaterialCacheField(Field);
 	}
 

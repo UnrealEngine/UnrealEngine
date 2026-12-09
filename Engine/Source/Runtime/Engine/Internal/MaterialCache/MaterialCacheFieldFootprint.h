@@ -45,8 +45,6 @@ struct FMaterialCacheFieldFootprintRegion
 	bool bCut = false;
 };
 
-UE_API bool BuildMaterialCacheFieldFootprint(const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob, FMaterialCacheFieldFootprint& OutFootprint);
-
 UE_API bool QueryMaterialCacheFieldFootprint(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, FBox2f& OutUVRect, bool& bOutCut);
 
 UE_API bool QueryMaterialCacheFieldFootprintRegions(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, bool bSplitRegions, TArray<FMaterialCacheFieldFootprintRegion>& OutRegions);

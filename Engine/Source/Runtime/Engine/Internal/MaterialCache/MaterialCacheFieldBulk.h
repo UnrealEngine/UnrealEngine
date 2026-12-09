@@ -88,8 +88,6 @@ private:
 	FMaterialCacheFieldReadDescriptor Read;
 };
 
-UE_API void WriteMaterialCacheFieldBlob(const FMaterialCacheFieldBakedData& Data, TArray<uint8>& OutBytes);
-
 UE_API bool ParseMaterialCacheFieldBlob(TConstArrayView<uint8> Bytes, FMaterialCacheFieldBlobView& OutView);
 
 #undef UE_API

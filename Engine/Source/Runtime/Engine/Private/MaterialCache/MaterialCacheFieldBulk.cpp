@@ -1,41 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialCache/MaterialCacheFieldBulk.h"
-
-static constexpr uint32 GMaterialCacheFieldBlobMagic = 0x4C464D44u;
-
-struct FMaterialCacheFieldBlobHeader
-{
-	/** Identifies a field blob */
-	uint32 Magic = 0;
-
-	/** Bytes of PF_G16R16 texels */
-	uint32 PayloadBytes = 0;
-
-	/** Moments blocks */
-	uint32 BlockCount = 0;
-
-	/** Moments records */
-	uint32 MomentsCount = 0;
-
-	/** Occupancy mip words */
-	uint32 MipWords = 0;
-
-	/** Sparse slot uint4s */
-	uint32 LeafSlotUint4s = 0;
-
-	/** Sparse record uint4s */
-	uint32 LeafRecordUint4s = 0;
-
-	/** Keeps the header at 32 bytes */
-	uint32 Pad = 0;
-};
-
-template <typename ElementType>
-static void AppendBlobArray(TConstArrayView<ElementType> Elements, TArray<uint8>& InOutBytes)
-{
-	InOutBytes.Append(reinterpret_cast<const uint8*>(Elements.GetData()), Elements.Num() * sizeof(ElementType));
-}
+#include "MaterialCache/MaterialCacheFieldEncoding.h"
 
 template <typename ElementType>
 static TConstArrayView<ElementType> ViewBlobArray(TConstArrayView<uint8> Bytes, int64& InOutOffset, int64 Count)
@@ -44,34 +10,6 @@ static TConstArrayView<ElementType> ViewBlobArray(TConstArrayView<uint8> Bytes, 
 	InOutOffset += Count * sizeof(ElementType);
 
 	return TConstArrayView<ElementType>(Data, static_cast<int32>(Count));
-}
-
-void WriteMaterialCacheFieldBlob(const FMaterialCacheFieldBakedData& Data, TArray<uint8>& OutBytes)
-{
-	FMaterialCacheFieldBlobHeader Header;
-	Header.Magic            = GMaterialCacheFieldBlobMagic;
-	Header.PayloadBytes     = static_cast<uint32>(Data.Payload.Num());
-	Header.BlockCount       = static_cast<uint32>(Data.MomentsBlocks.Num());
-	Header.MomentsCount     = static_cast<uint32>(Data.Moments.Num());
-	Header.MipWords         = static_cast<uint32>(Data.OccupancyMips.Num());
-	Header.LeafSlotUint4s   = static_cast<uint32>(Data.LeafSlots.Num());
-	Header.LeafRecordUint4s = static_cast<uint32>(Data.LeafRecords.Num());
-
-	OutBytes.Reset();
-	OutBytes.Reserve(sizeof(Header)
-		+ Data.Payload.Num()
-		+ Data.MomentsBlocks.Num() * sizeof(FMaterialCacheFieldMomentsBlock)
-		+ Data.Moments.Num() * sizeof(FMaterialCacheFieldMomentsRecord)
-		+ Data.OccupancyMips.Num() * sizeof(uint32)
-		+ (Data.LeafSlots.Num() + Data.LeafRecords.Num()) * sizeof(FUintVector4));
-
-	OutBytes.Append(reinterpret_cast<const uint8*>(&Header), sizeof(Header));
-	AppendBlobArray(MakeConstArrayView(Data.Payload), OutBytes);
-	AppendBlobArray(MakeConstArrayView(Data.MomentsBlocks), OutBytes);
-	AppendBlobArray(MakeConstArrayView(Data.Moments), OutBytes);
-	AppendBlobArray(MakeConstArrayView(Data.OccupancyMips), OutBytes);
-	AppendBlobArray(MakeConstArrayView(Data.LeafSlots), OutBytes);
-	AppendBlobArray(MakeConstArrayView(Data.LeafRecords), OutBytes);
 }
 
 bool ParseMaterialCacheFieldBlob(TConstArrayView<uint8> Bytes, FMaterialCacheFieldBlobView& OutView)

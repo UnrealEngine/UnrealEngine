@@ -111,6 +111,10 @@ public:
 	virtual void AddMaterialCacheTagInvalidationCallback(const FGuid& TagGuid, void (*Callback)(void*), void* Baton) = 0;
 	virtual void AddMaterialCacheFieldInvalidationCallback(void (*Callback)(void*), void* Baton) = 0;
 	virtual void RemoveMaterialCacheInvalidationCallbacks(void* Baton) = 0;
+	/** Reserves a primitive tag offset for a material cache field, MATERIAL_CACHE_FIELD_INVALID_TAG without a renderer. May be called from any thread. */
+	virtual uint32 AllocateMaterialCachePrimitiveTagOffset() = 0;
+	/** Releases an offset AllocateMaterialCachePrimitiveTagOffset returned. May be called from any thread. */
+	virtual void FreeMaterialCachePrimitiveTagOffset(uint32 TagOffset) = 0;
 
 	// 2. Engine Runtime State & Scene/Component Integration
 	virtual bool IsEngineInitialized() = 0;
