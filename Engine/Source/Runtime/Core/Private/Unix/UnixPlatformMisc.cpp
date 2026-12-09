@@ -179,9 +179,18 @@ extern bool CORE_API GUseNewCrashSymbolicator;
 // Helps greatly by reducing I/O during ensures/crashes. Only suggested when running a monolithic build
 extern void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile();
 
+// Defined in UnixPlatformMemory.cpp, set with -sigdfl=. The signal it names keeps its default action.
+extern int32 GSignalToDefault;
+
 void FUnixPlatformMisc::PlatformPreInit()
 {
 	FGenericPlatformMisc::PlatformPreInit();
+
+	// A write to a pipe or socket whose reader has gone fails with EPIPE and does not terminate the process
+	if (GSignalToDefault != SIGPIPE)
+	{
+		signal(SIGPIPE, SIG_IGN);
+	}
 
 	UnixCrashReporterTracker::PreInit();
 }
