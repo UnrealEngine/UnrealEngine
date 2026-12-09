@@ -677,8 +677,8 @@ void FDependencyManager::ProcessDependencies(
 		FResourceState& State = ResourceHeadState[ResourceId];
 		int32 NewEventId = ResourceEvents.Add(FResourceEvent{TaskId, State.LastReadEventId, true});
 		State.LastReadEventId = NewEventId;
-		State.WaitState = bIsRunningAsync ? EWaitState::Read : EWaitState::None;
-
+		// An inline read only waits for the last writer; async readers after it may still be running.
+		State.WaitState = bIsRunningAsync ? EWaitState::Read : (State.WaitState == EWaitState::Write ? EWaitState::None : State.WaitState);
 	};
 
 	// Append new events (after gathering, so a task doesn't depend on itself).
