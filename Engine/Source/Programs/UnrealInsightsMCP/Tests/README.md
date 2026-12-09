@@ -5,7 +5,7 @@ single-process stdio server, the stdio proxy and per-user daemon (`-mcp-proxy`),
 or AI agent should be able to run all of them, or a subset, from this file.
 
 Keep this folder up to date: when a change to UnrealInsightsMCP adds or changes behaviour, add or update the test
-that covers it, register it in `run_tests.py`, and update the tables below in the same change.
+that covers it, register it in `run_tests.py`, and update this file in the same change.
 
 ## Quick start
 
@@ -32,7 +32,11 @@ A script can also run on its own: `python -B test_auth.py` (`-B` keeps `__pycach
     this folder. `UIMCP_TEST_EXE` overrides it.
 - **Python 3.9 or later**, standard library only. On Windows the scripts also call `tasklist` and `powershell`.
 - **Trace files** (optional; the tests or sections that need them are skipped without them):
-  - `UIMCP_TEST_TRACE`: a small trace (tens of MB) with CPU and region events, for example a Lyra automation trace. Loaded, it must add at least 200 MB to the server's resident memory, which the memory-cap section of `test_session_registry.py` checks (a 65 MB file adds about 1 GB). It must have no GPU events for the no-GPU-data section, so it must be captured without the gpu channel: a `-nullrhi` run with `-trace=default`, as automation runs often are, still has a GPU queue, the null RHI's.
+  - `UIMCP_TEST_TRACE`: a small trace (tens of MB) with CPU and region events, for example a Lyra automation trace.
+    Loaded, it must add at least 200 MB to the server's resident memory, which the memory-cap section of
+    `test_session_registry.py` checks (a 65 MB file adds about 1 GB). It must have no GPU events for the no-GPU-data
+    section, so it must be captured without the gpu channel: a `-nullrhi` run with `-trace=default`, as automation runs
+    often are, still has a GPU queue, the null RHI's.
   - `UIMCP_TEST_MEMORY_TRACE`: a large trace (about 1 GB) with memory events (`-trace=memory,...`), so that memory
     queries and `trace_open` run for seconds and can be cancelled or interrupted.
   - `UIMCP_TEST_GPU_TRACE`: a trace with GPU events (`-trace=gpu,frame,cpu`), tens of MB, for example a few seconds
@@ -55,22 +59,34 @@ A script can also run on its own: `python -B test_auth.py` (`-B` keeps `__pycach
     that traces the file and line of Verse functions, with functions that share a name (closures, same-named
     methods), since the checks that tell them apart are skipped without them.
   - `UIMCP_TEST_LIVE_TARGET`: not a trace but the command line of an engine process to trace live, for
-    `test_live_target.py`, for example `"<root>\Samples\Games\Lyra\Binaries\Win64\LyraEditor.exe" "<root>\Samples\Games\Lyra\Lyra.uproject" -game -nullrhi`.
-    The script adds `-messaging`, a new `-InstanceId`, `-trace=default` and `-tracetailmb=64`, and kills the process at the end.
+    `test_live_target.py`, for example:
+    ```
+    "<root>\Samples\Games\Lyra\Binaries\Win64\LyraEditor.exe" "<root>\Samples\Games\Lyra\Lyra.uproject" -game -nullrhi
+    ```
+    The script adds `-messaging`, a new `-InstanceId`, `-trace=default` and `-tracetailmb=64`, and kills the process at
+    the end.
 - **Memory:** `test_unread_cap.py` makes the daemon hold about 1.2 GB.
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `UIMCP_TEST_EXE` | the build output (above) | The executable under test |
-| `UIMCP_TEST_TRACE` | none | Small trace with CPU and region events, adding at least 200 MB to the server when loaded, (with no GPU events for the no-GPU-data tests, skipped otherwise: captured without the gpu channel, since a `-nullrhi` run has the null RHI's GPU queue) |
-| `UIMCP_TEST_MEMORY_TRACE` | none | About 1 GB trace with memory events |
-| `UIMCP_TEST_GPU_TRACE` | none | Trace with GPU events from a real RHI (not `-nullrhi`, which sends no GPU work) |
-| `UIMCP_TEST_LOADTIME_TRACE` | none | Trace with asset-loading requests (the loadtime channel), ideally some that never finished |
-| `UIMCP_TEST_ASSET_MEMORY_TRACE` | none | Trace with memory events and Asset metadata (the assetmetadata and metadata channels) |
-| `UIMCP_TEST_OBJECTS_TRACE` | none | UEFN memory snapshot: a trace with a UObject snapshot, ideally with its metrics collection |
-| `UIMCP_TEST_VERSE_TRACE` | none | Server trace captured with the verse channel (Verse sampling) |
-| `UIMCP_TEST_LIVE_TARGET` | none | Command line of an engine process (an editor in `-game` mode, or a game) that the live-target script launches and traces |
-| `UIMCP_TEST_STATE_ROOT` | `<temp>/uimcp_tests` on Windows, `<temp>/uimcp_tests-<uid>` on Linux and Mac | Root of the tests' state directories, and of the logs of `run_tests.py`. On Linux and Mac it must belong to the user, and the tests make it private (0700) |
+The variables (only `UIMCP_TEST_EXE` and `UIMCP_TEST_STATE_ROOT` have a default):
+
+- `UIMCP_TEST_EXE`: the executable under test; by default the build output (above).
+- `UIMCP_TEST_TRACE`: small trace with CPU and region events, adding at least 200 MB to the server when loaded (with no
+  GPU events for the no-GPU-data tests, skipped otherwise: captured without the gpu channel, since a `-nullrhi` run has
+  the null RHI's GPU queue).
+- `UIMCP_TEST_MEMORY_TRACE`: about 1 GB trace with memory events.
+- `UIMCP_TEST_GPU_TRACE`: trace with GPU events from a real RHI (not `-nullrhi`, which sends no GPU work).
+- `UIMCP_TEST_LOADTIME_TRACE`: trace with asset-loading requests (the loadtime channel), ideally some that never
+  finished.
+- `UIMCP_TEST_ASSET_MEMORY_TRACE`: trace with memory events and Asset metadata (the assetmetadata and metadata
+  channels).
+- `UIMCP_TEST_OBJECTS_TRACE`: UEFN memory snapshot (a trace with a UObject snapshot), ideally with its metrics
+  collection.
+- `UIMCP_TEST_VERSE_TRACE`: server trace captured with the verse channel (Verse sampling).
+- `UIMCP_TEST_LIVE_TARGET`: command line of an engine process (an editor in `-game` mode, or a game) that the
+  live-target script launches and traces.
+- `UIMCP_TEST_STATE_ROOT`: root of the tests' state directories, and of the logs of `run_tests.py`; by default
+  `<temp>/uimcp_tests` on Windows, `<temp>/uimcp_tests-<uid>` on Linux and Mac. On Linux and Mac it must belong to the
+  user, and the tests make it private (0700).
 
 A relative path in these variables is taken from the directory that `run_tests.py`, or a script run on its own, is
 started in.
@@ -95,53 +111,645 @@ once the clients reconnect with `/mcp`.
 
 ## Tiers
 
-| Tier | Needs | Time (Windows) | Scripts |
-|---|---|---|---|
-| quick | the executable | about 2 min | `test_cli_usage`, `test_auth`, `test_connection_limits`, `test_daemon_handover`, `test_stalled_client`, `test_log_rotation`, `test_performance`, `test_synthetic_traces`, `test_argument_types`, `test_cli_fatal_error`, `test_orphan` (Windows), `test_state_dir_privacy`, `test_state_dir_existing` and `test_posix_signals` (Linux, Mac) |
-| standard | `UIMCP_TEST_TRACE` (`UIMCP_TEST_MEMORY_TRACE` for one section, `UIMCP_TEST_LOADTIME_TRACE` for one script, `UIMCP_TEST_GPU_TRACE` for the GPU sections, `UIMCP_TEST_OBJECTS_TRACE` for the snapshot sections, `UIMCP_TEST_VERSE_TRACE` for the Verse capture sections; `UIMCP_TEST_TRACE` with no GPU events for the no-GPU-data section, and with no UObject snapshot for the no-snapshot section) | about 3.5 min more | `test_requests`, `test_proxy_daemon`, `test_session_tools`, `test_session_registry`, `test_tool_fixes`, `test_asset_load_requests`, `test_export_stream`, `test_live_tools`, `test_gpu_data`, `test_gpu_tools`, `test_object_metrics`, `test_verse_tools` |
-| full | `UIMCP_TEST_MEMORY_TRACE` (`UIMCP_TEST_ASSET_MEMORY_TRACE` and `UIMCP_TEST_LIVE_TARGET` for one script each), about 1.5 GB of free memory | about 8 min more, 2.5 min for `test_memory_by_package`, and the target's start-up for `test_live_target` | `test_unread_cap`, `test_cancel`, `test_cancel --single-process`, `test_progress`, `test_memory_by_package`, `test_live_target` |
+| Tier | Needs | Time (Windows) |
+|---|---|---|
+| quick | the executable | about 2 min |
+| standard | `UIMCP_TEST_TRACE`; other traces for some sections | about 3.5 min more |
+| full | `UIMCP_TEST_MEMORY_TRACE`, about 1.5 GB free memory; a trace or a target for two scripts | about 8 min more |
+
+A tier also runs the tiers before it. `run_tests.py --list` lists the scripts of each tier, and each script's section
+under "The tests" gives its tier and needs. The full tier's time includes about 2.5 min for `test_memory_by_package`,
+and the target's start-up for `test_live_target`.
 
 Run at least the quick tier before shelving a change to UnrealInsightsMCP, and the full tier before submitting a
 change to the server, the proxy, the daemon or the protocol code.
 
 ## The tests
 
-| Script | Platforms | What it checks |
-|---|---|---|
-| `test_cli_usage.py` | all | Mode selection by the first argument; `-help` and the usage of every mode; exit codes of wrong mode arguments and of `-help` or `-version` with other arguments (1), and of the CLI (2 for a missing trace); `-abslog=<file>`: the single-process server writes the engine log to the file, and `-abslog` before `-mcp-daemon` is removed before the mode is chosen, and the daemon writes and closes the file too |
-| `test_proxy_daemon.py` | all (section H as a launcher per platform) | Proxy and daemon end to end: piped batch order and exit code, `initialize` answered by the proxy (also with no daemon reachable), conversation and workspace keys; daemon lifecycle, its grace bounded on both sides, the 10 s startup grace of a daemon no proxy connects to; cold and warm start, one daemon for several proxies, memory; per-conversation trace sessions, two clients of one conversation at once, reconnect within the grace, expiry after it; eager and tool-search proxies on one daemon, and what each may call; hello rejections; a daemon killed during `trace_open`; an orphaned proxy with stdin still open, and why it exits; the single-process server; grace 0, oversized hello, a stale state file whose port the proxy never tries, one whose pid lives and whose port never answers (one hello timeout, then the new daemon), a daemon that cannot write its state file (exit 1); the CLI next to the server modes |
-| `test_session_tools.py` | all | The trace-session toolset (`trace_close`, `server_info`): the tool inventory in both tool modes (the eager list is `trace_open` and the tools of every toolset, not a fixed count); every `server_info` field, against `initialize`, the executable and the daemon's state file; `-version` prints the same, and is an error with other arguments; `trace_close` with and without a trace, in the single-process server and in the daemon, where it closes only the caller's trace; the memory of a closed trace, or of a conversation's trace freed after its grace, goes back to the OS |
-| `test_session_registry.py` | all | The session registry: `trace_open` returns a `session_id` and leaves the earlier traces loaded; `trace_sessions` lists them, with the current one; a `session_id` names the trace a tool works on, also for a tool with a closed parameter set, and an unknown one is an error; `trace_close` frees one trace by id; `trace_compare_frames` compares two traces by timer name; two conversations of one workspace share the loaded traces, each with its own current trace, and another workspace sees them only with `all_workspaces`; the only loaded trace serves a conversation without a current one and becomes its current trace once a tool has worked on it (not after `server_info`, the meta tools or a call rejected as invalid params), and several make it an error that names them; the session caps, by count and by resident memory (absolute, or a percentage of the physical memory), free the least recently used trace that no connected conversation has as its current one, before a trace loads and again once its memory counts, and never for a file that does not exist, is not a trace, or ends inside or with its trace header (an error too); a trace with a header and no complete event (cut inside its first packet's header or inside its first event) is an error that leaves no session, as is one with an unknown transport version, which names the analysis engine's error; a trace with an event of an unknown uid between two scopes loads the first, with the engine's warning, at which it stops, and one with bytes after its events loads them, with the engine's warning that data was left; and the first 4 MB of `UIMCP_TEST_TRACE` load; a trace nobody holds goes after the grace, unless calls keep naming it, with `session_id` or as the trace range B of a compare comes from |
-| `test_gpu_data.py` | all | The GPU data of `trace_open` with `include_gpu`: `trace_gpu_queues` lists the queues, with some work or wait; the analyzer's per-queue `NumDraws` counters reach `trace_counter_values`, with samples for each queue with work; no `warnings` key in the `trace_open` answer for good GPU data, and with gaps in the GPU data (more than one region in `trace_gpu_overview`) the region warning first, with the region count; `include_gpu` and `has_gpu_data` true in the `trace_open` answer. Values are compared within one run, not with fixed counts. Skipped without `UIMCP_TEST_GPU_TRACE`; fails on a `-nullrhi` trace, which has no GPU work, and says so |
-| `test_gpu_tools.py` | all | The trace-gpu toolset (`trace_gpu_queues`, `trace_gpu_frame_summary`, `trace_gpu_overview`): the registry, the toolset text and the parameters; the answer keys and distributions; the per-queue values of the tools against each other; adjacent windows add up, and windows outside the GPU data are clamped to it; no queue busy more than 100% of the time, and each Graphics queue at most the GPU time; the budget counts and the worst frames; the overview's keys and capabilities, its queues and frame values equal to the other two tools, its warnings, its regions (each one against the frames, the first one from the first frame's start, and no work between two), and its GPU counter names, which `trace_counter_values` finds; -32602 for bad or unknown arguments, and argument names in any case; the errors with no trace, without `include_gpu` and with no GPU data, where the overview answers `gpu_data` `"none"` instead. Values are compared within one run, not with fixed counts. Without `UIMCP_TEST_GPU_TRACE`, only the registry, no-trace and no-GPU-data (`UIMCP_TEST_TRACE`) sections run |
-| `test_object_metrics.py` | all | `trace_object_metrics` (trace-objects), a snapshot's metrics as the Snapshot Metrics window shows them: the tool, its parameters and the texts that name the metrics; `snapshot_id` must be a whole JSON number (not infinity) and `filter` a string, both checked before the trace (-32602 also with no trace loaded); the no-trace, no-object-analysis and no-snapshot errors; the answer, snapshot and metric keys, the collection status with `metrics_collection_id` and `collection_reason`, each unit's value type; the five computed `Snapshot.*` values once each, their total, and their sums against `trace_object_overview`; the order by name prefix, then name, without case; the note; `display_info` once per metric, consistent with `enum_name`, and equal to the engine's `BaseUnrealInsightsMetrics.ini` for an executable in an engine tree; `filter` in any case; `snapshot_id` for one snapshot or all, an unknown id (also 2^32, which must not wrap to snapshot 0) an error that lists the ids; `session_id`. Without `UIMCP_TEST_OBJECTS_TRACE`, only the registry, no-trace and no-snapshot (`UIMCP_TEST_TRACE`) sections run |
-| `test_verse_tools.py` | all | The trace-verse toolset: `list_toolsets` and `describe_toolset` (the four tools, each with its parameters, their types and the required ones, `trace_verse_calltree`'s `function_name`; `trace_verse_summary`'s four `sort_by` values), `trace_open`'s boolean `include_verse`, and each tool's error with no trace loaded. On a real server capture (`UIMCP_TEST_VERSE_TRACE`), what holds for any capture: `trace_open` counts the Verse samples with and without `include_verse`, and the tools ask for it without; `trace_verse_summary`'s rows come by time, its sample counts add up, and each row has a file, a definition line, exclusive within inclusive time, the maximum within the total and the average times the count within its rounding; `trace_verse_timeline` counts the same samples; the call tree of the function with the most time, picked by its file and line, has its summary row's times and sample counts, only candidates with that file and line, and callers and callees with file and line; of a name with more than one row, the call tree shows its row with the most time and lists its rows as candidates by time, and `file` and `definition_line` pick each row (5 names and 5 rows at most, the ones with the most time, of the rows with a file and line of their own; a name with more functions than a call tree compares is skipped, and a capture without such names or rows says so with `skipped:` lines); `trace_verse_lines` comes by time and has a line for every bytecode sample, each of a summary row, within the trace's native samples and time; the call tree's errors for an unknown name and file. Without `UIMCP_TEST_VERSE_TRACE`, only the registry and no-trace sections run. Exact values are checked on the synthetic traces of `test_synthetic_traces.py` |
-| `test_tool_fixes.py` | all | Fixes to the existing tools found by the full-tool sweep: a malformed argument is a protocol error with no trace loaded; `trace_open` counts frames per type; `trace_frame_details` and `trace_compare_frames` reject negative, inverted and out-of-range frames instead of clamping them, take integers only, and echo the frames they used; `frame_type` must be `game` or `render` in the four frame tools; `trace_regions` caps and sorts its list (`top_n`, `sort_by`) and summarizes per name (`group_by_name`), and checks its arguments by type, whatever the case of their names, with finite window times only; `hitch_threshold_ms` must be a finite number above 0; `avg_fps` has two decimals, like `trace_overview`; the log tools take `veryverbose`, reject an unknown verbosity, label a message without a category alike, filter by a category label and report the microsecond times of the CLI's log records; the eight net tools give one no-net-data message |
-| `test_asset_load_requests.py` | all | `trace_asset_load_requests` on a trace with the loadtime channel: strict JSON, a request that never finished has `duration_ms` -1 and `unterminated` true and sorts last by duration (a trace without such requests skips that check), a finished request ends within the trace, the window selects the requests in flight within it, `packages[]` only with `max_packages_per_request` |
-| `test_export_stream.py` | all | `trace_export_stream` writes the CLI's output unchanged: the same bytes as the CLI for the same arguments (the CPU scopes of the timers named *Tick*), with the file's byte and record counts, in at most twice the CLI's time plus 3 s, so a drain of the child's pipe that throttles the export fails; it does not overwrite a trace file: an `output_path` naming the loaded trace (by its path, through `sub/..`, or in upper case where the file system ignores case), another trace, or a trace the server cannot read is invalid params and leaves the file unchanged; a file that is no trace is overwritten, and where the file system tells case apart the loaded trace's name in upper case is a new file |
-| `test_cancel.py` | all | `notifications/cancelled` for running and queued requests, string ids (case and type), the `trace_export_stream` child and its partial file, the export child of a killed daemon, which exits so that a new daemon starts (proxy run), a hello welcomed while a long request runs, cancels of another client that never reach this one's requests, idle CPU, exit at EOF, and a server that works through the uncancelled memory queries (CPU time at least 0.8 of their run time) instead of waiting between their results. Run once through the proxy and once with `--single-process`, which checks how a cancel arrives there and leaves the growth, export and other-client cancels to the proxy run (once a cancel has arrived, the server code is the same); skipped if the trace's queries end too soon to cancel |
-| `test_progress.py` | all | MCP progress: a `tools/call` with `_meta.progressToken` gets `notifications/progress` with that token, of the same JSON type, while it runs: none in its first second and at most one a second, the progress growing with each, and none after the response. `trace_open` reports the bytes read of the trace file, with `include_memory` its two analysis passes making one total, twice the file's size; a memory query (through `call_tool`, with a number token) the allocations scanned, and `trace_export_stream` the bytes written, with no total. A call without a token, or with an object as its token, gets none, and a cancelled call none later than 0.5 s after the cancel. Through the proxy, and `trace_open` once with the server started with no arguments; the query and export sections are skipped if they end within 1.5 s |
-| `test_memory_by_package.py` | all | `trace_memory_by_package` on a trace with Asset metadata: at one time every package, with its bytes and allocation count, is the CLI's (`-logger=MemoryPackages -rule=aAf`), less its N/A group of allocations without Asset metadata; `top_n` keeps the largest packages, in order; `package_filter` is a case-sensitive substring; the lifetime and sampled range passes give the same series and peaks, each sample is the single-time result at its time, and `group_by` `mount` adds up each mount's packages |
-| `test_live_tools.py` | all | The `trace-live` toolset without a target: the daemon hosts MessageBus (messaging starts on the first live call and logs to the daemon log) and leaves on its grace afterwards; `describe_toolset` lists the ten live tools; they wait as long as asked (`trace_stop` with `auto_open` and a `store_port` too, and `trace_snapshot` with mode `store` and a `store_port` before it asks that store, a listener of the script on that port getting no connection, on the default store port without starting a trace server (skipped when a store answers on 127.0.0.1:1989), and with mode `target_file`, a `path`, `auto_open` and `open_options`, creating nothing); their arguments are checked by JSON type in both server modes (`inf` and `nan` too; `trace_start` needs a `destination` (`file`, `host` or `recorder`) and takes only that destination's arguments, a relative recorder path cannot lead out of the `Recordings` folder, a path cannot hold a NUL or a DEL, and on Windows a recorder path cannot be drive-relative; a control tool's `wait_s` must be above 0; `open_options` must name `trace_open`'s options, with their types; `store_port` must be a port number, and goes with `auto_open`, which its errors say; `trace_snapshot`'s `mode` is `auto`, `target_file` or `store`, its `path` goes with `target_file` or `auto` and follows the recorder's rules, its `store_port` goes with `store` or `auto`, `path` and `store_port` do not go together, and it takes no `max_tail_bytes` yet); `trace_start` to the recorder for an instance that does not answer creates no file; the single-process server and a daemon with `UNREAL_INSIGHTS_MCP_ENABLE_MESSAGING=0` refuse them; the daemon log says recording a target on another computer is off, and on with `UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING=1`; the idle daemon holds under 150 MB |
-| `test_live_target.py` | all | The `trace-live` tools against the process `UIMCP_TEST_LIVE_TARGET` starts, launched as an agent would launch it (`-messaging`, a pinned `-InstanceId`, `-trace=default`, a 64 MB tail): `trace_targets` finds it by instance id and by process id, with its session details; `trace_target_status` reports its tail, channels and presets; `trace_start` traces it to a file, with the channels it turned on, and refuses a second start; `trace_channels`, `trace_pause` (a second pause sends nothing, and without a trace it is refused), `trace_resume` and `trace_bookmark` act on that trace; `trace_stop` ends it, turns channels off and loads the file (`auto_open`); `trace_start` to a trace server (a TCP listener of the script) sends the trace there, and `trace_stop` ends the connection, its `auto_open` saying that no trace store has the trace, and with `store_port` that no store answers on that port; `trace_stop`'s `auto_open` finds a trace sent to the UnrealTraceServer on this computer (the one the target's engine starts as it starts; skipped when no store answers on 127.0.0.1:1989) in its store, waits for the server to close the file and loads it, and the script then deletes that trace from the store; `trace_start` to the MCP recorder has the target send its trace to the daemon, which listens on 127.0.0.1 only for a target on this computer and writes the trace to the path given, `trace_targets` shows the recorder receiving, `trace_stop` waits for the recorder to close the file (complete: every byte received in it) and loads it, a start to an existing file without `truncate` is refused before the target is told anything, and with `truncate` the file, first made far larger, is overwritten and holds that trace only; `trace_snapshot` writes the target's tail to a new file in the `Recordings` folder (by default, its name ending in `_snapshot`, or at a relative path; either with the time `-tracefiletimestamps` adds), complete, and loads it (`auto_open`); a snapshot starts no trace, one of a target that traces leaves its trace going (the target keeps the trace's destination, or the snapshot warns that it forgot it), and one to an existing file, or to a path that a file has with the time `-tracefiletimestamps` adds, is refused, as are a path that is not ASCII or too long for the runtime, and `store_port` when mode `auto` picks a file (all skipped when the state directory's path is not ASCII); with mode `store` it goes to 127.0.0.1:1981, the UnrealTraceServer on this computer (which the daemon starts when no store answers; skipped when the running server reports another recorder port than 1981, when `UIMCP_TEST_LIVE_TARGET` gives the target a `-tracesessionguid`, and, when no store answers on 127.0.0.1:1989, when an UnrealTraceServer runs (it serves another store port), when the processes cannot be listed, or when UnrealTraceServer's settings on this computer, as it reads them, give another store port than 1989 or another recorder port than 1981), whose store gives its file once closed, which loads, and the script then deletes it from the store; a relative path goes under the target's Profiling folder, and stopping a paused trace warns that its paused channels stay off; without a path, the recorder writes to the `Recordings` folder of the state directory, and the daemon's shutdown sends the target a stop first, so the recorder's file is complete and opens; once it is gone it drops out of the list, and the daemon forgets it once the controller drops it. Needs UDP multicast between the processes |
-| `test_requests.py` | all | A response to a closed stdout is reported (single process); conversation keys match exactly, case included; a request id that is neither a string nor a number gets one response, the daemon's |
-| `test_auth.py` | all | Exact token match; the welcome carries the daemon token, matched exactly, and the proxy rejects a listener without it; hellos over 64 KB; a hello that never ends is closed after the daemon's 10 s limit; a welcome that never ends, fast (64 KB limit) or slowly (the proxy's 10 s limit) |
-| `test_connection_limits.py` | all | Connections without a valid hello (made during the grace) don't keep the daemon alive; at most 16 wait for their hello (the oldest is closed), and a proxy still gets in; a client's requests queued behind a long one (`trace_targets` for 5 s) are bounded: past 256, or past 16 MB of lines counted in UTF-8 bytes, a request gets a -32000 error at once and a line that is not JSON the parse error, and requests are queued again once the queue drains; a request line over 4 MB ends that client's connection, with the proxy's error for its request, and the daemon still answers another proxy; the single-process server queues all 300 pings sent behind `trace_open` (with `UIMCP_TEST_TRACE`) |
-| `test_daemon_handover.py` | all (matters on Windows) | A new daemon waits for the lock of a daemon that is shutting down; the state file is replaced while a proxy holds the old one open |
-| `test_stalled_client.py` | all | A client that stops reading, with its socket full, doesn't delay the other clients of the same daemon |
-| `test_unread_cap.py` | all | A client that never reads is dropped once its unread responses pass 1 GB (the daemon holds 900 to 1600 MB, where measurable), the daemon survives that, and still exits on its grace |
-| `test_log_rotation.py` | all | A daemon that lost the start race leaves the log alone; a daemon of another build that rotates it keeps the running daemon writing to `daemon.log` |
-| `test_performance.py` | all (CPU times on Windows, Linux) | Round trips through the proxy (median under 5 ms) and idle CPU of the proxy and the daemon (under 0.2 s in 10 s) |
-| `test_synthetic_traces.py` | all | The analysis of data no capture has, from traces the script writes with `trace_writer.py`: a region keeps the name and times of its events, also in a build without checks (Test, Shipping); `trace_counter_values` finds the first counter of a trace (id 0) when it has no samples; past 10,000 Counters counters, Stats counters still have ids of their own; a trace with more than 65,536 counters keeps them all; a Stats batch ends at a varint longer than 10 bytes or at an op the decoder does not know, without a sample; Increment, Decrement and Add change a Stats counter's value and Set replaces it, for integer and float ops, in time order whatever order their batches come in, and an integer value stays exact past 2^53; a counter the runtime clears every frame starts each game frame at 0, not each rendering frame, also when a batch comes after later game frames and when the stat's Stats.Spec comes after its first batch; `trace_timing_calltree` tells a root scope from one under the first timer (id 0); `trace_object_metrics` answers for a snapshot without objects; a snapshot's objects have inclusive sizes, their own plus their inners', in `trace_object_instances`, an object whose outer is missing is counted in `trace_object_overview`'s `outer_missing_*` with its inners, and the traced totals of a snapshot traced with totals are compared with the inclusive sizes in `totals_check`, the difference on the object and class that hold it, and with no `totals_check` for a snapshot without them; CSV frames, in `trace_csv_frames` and in the CLI's `-logger=CsvFrames` records, in time order: one per engine frame, at the earliest start of its breadcrumbs (not again for another thread's copy, nor for a nested one), a new capture's frames numbered from the start again, a Frame scope that ends before its metadata event keeps its CSV frame, and one still open at the end of the trace keeps its start; from a start time, the frames that start from there (`start_time`, `-timeA`), not a frame at a later copy; the CLI ignores `-timers` in this mode; the frame tools (`trace_frame_details`, `trace_hitch_analysis`, `trace_compare_frames`) rank the timers of the frame type's own thread by default (GameThread for game frames, the render thread for render frames), a `thread` named in any case, `Thread_<id>` for a thread the trace does not name, or `all`, where a worker's idle wait comes first, with every thread's timers, and an unknown thread is an error that lists the trace's threads, the most scopes first (one without a name as `Thread_<id>`); an empty `thread` is invalid params; their timer rows have a `timer_id`, the same for a timer in each tool, and for a name two timers share (two Frame timers, of the game and the render thread) `trace_timing_calltree` lists both as candidates and picks the one with the most time, or the one of its `timer_id`; `trace_net_huge_object_breakdown` reports the depth asked for, and nothing for a depth past the deepest level (255) instead of a shallower one; a GPU queue without GPU scopes, as a `-nullrhi` run traces it, also with a work end without its begin: `trace_open` warns, `trace_gpu_overview` answers `gpu_data` `"empty"`, and `trace_gpu_queues` and `trace_gpu_frame_summary` give the same warning, which names `-nullrhi` only for a `-nullrhi` run; GPU work only in GPU frame 0 (which the GPU tools leave out), before the queue's first frame boundary and after one that ends the engine's frame 0: the same answers say the trace has no GPU times because of it, not that it has no GPU scopes, and `gpu_data` is `"available"`; GPU scopes before their queue's QueueSpec, on a queue without one (also next to work only in GPU frame 0) and in a trace without any: `trace_open` and `trace_gpu_overview` warn that they were dropped and that no interval was kept, not that all are in frame 0, and `gpu_data` is `"available"`, or `"none"` in a trace without any QueueSpec, where the overview gives the warnings after the no-GPU-data one; `trace_gpu_queues` gives the same warnings, and `trace_gpu_frame_summary` gives them, joined, as its error; GPU frames with exact times on several queues and two GPUs: the frame start on GPU0-Graphics0 and its fallbacks, the GPU time cut at each GPU's first Graphics work, the spans and regions, and the frames left out (a lost scope, the last frame); the trace-verse tools on Verse sampling as the current runtime traces it: `trace_open` without `include_verse` counts the samples and the tools ask for it, and a trace without samples has none; `trace_verse_summary` has a row per name, file and definition line (a function, its closure and a function of another file that share a name), with each row's count, inclusive, exclusive, maximum and average times and sample counts from the samples' spans, a native with no file and line 0, a function declared after its samples by its name, each `sort_by`, `top_n`, `filter` and a time window that cuts spans (whose sample counts are of the samples taken in it, while the rows' are of the samples whose spans reach into it); `trace_verse_calltree` narrows functions that share a name by `file` (an exact file before files that contain it, in any case) and `definition_line`, shows the one with the most time (the lowest line on a tie: in a time window, and among functions without samples), lists `candidates` up to `top_n` of `candidate_count`, gives callers and callees with their file and line, also cut at `top_n`, prefers an exact name to names that contain it (in any case), compares as many as 256 functions, and gives its errors (no match, no match with the filters, more than 256 matches, an empty name as a protocol error); `trace_verse_lines` gives lines by time and cuts them at `top_n`, reads lines and offsets of more than one byte, puts a native sample's line on the function that made the call, leaves out one without a line, and cuts lines at a time window; `trace_verse_timeline` counts per window from the first sample or from `start_time`, widens windows that would number more than 2000 (to the span over 2000, which makes 2001), and a window without samples is an error; on samples from an older runtime (no definition file or line, no `RunningSince`), no file, line 0, spans of 1 ms either side split at the midpoint, the lines' times split the same way, and the time between two samples of a function that no sample covers is its own |
-| `test_argument_types.py` | all | Every tool reads its arguments by JSON type: for each property of each tool's input schema, a value of another type, a null, an integer argument with a fraction or past the int32 range and a number that is not finite (`inf`, `nan`, `1e9999`) is a -32602 error that names the argument, with no trace loaded, through `call_tool` and through the eager `tools/call` (`trace_object_metrics` takes a null `snapshot_id` or `filter` as not given, and any whole `snapshot_id`); the meta tools: `call_tool`'s `arguments` must be an object (not JSON text), its `tool_name` and `toolset_name` strings, and so must `describe_toolset`'s `toolset_name` |
-| `test_cli_fatal_error.py` | all (the SIGTERM section on Linux, Mac) | A fatal error in the CLI, which `UNREAL_INSIGHTS_MCP_TEST_FATAL` makes once the export is done (`fatal`: a fatal error, as a failed check gives; `crash`: a null pointer write on an engine thread, as the analysis runs on one): stdout has every record of the export, stderr the error and its callstack (a crash's from the function that crashed, on Windows and Linux; the report names the signal that ended the process), and so does the `-abslog` file; the exit code of a fatal error (3, 1 on Linux), the exception's code (Windows) or the signal; `trace_export_stream` reports the child's exit code and stderr; on Linux and Mac, SIGTERM ends an export blocked on its full stdout pipe (the pipe holds all it can and the export writes no more), and on Linux the CLI catches SIGSEGV, not SIGTERM |
-| `test_orphan.py` | Windows | A proxy whose parent exited before it started exits |
-| `test_state_dir_privacy.py` | Linux, Mac | A state directory that another user owns is refused, by the proxy and by the daemon (skipped as root); a state file others could write is ignored |
-| `test_state_dir_existing.py` | Linux, Mac | A missing state directory is created private (0700); an existing one that others can open is refused, by the proxy and by the daemon, and keeps its mode; a new one that the umask leaves without the user's own access is refused too |
-| `test_posix_signals.py` | Linux, Mac | State file 0600 and state directory 0700; SIGTERM stops the daemon while a client that never reads is connected, and the daemon removes its state file |
-
 Many checks reproduce a bug that was fixed, and fail on a build without the fix; the script docstrings and section
-titles name the behaviour.
+titles name the behaviour. Each script's section gives its tier, its platforms and what it needs besides the executable
+(as `run_tests.py --list` prints them), then what it checks.
+
+### `test_cli_usage.py`
+
+**Tier:** quick<br>
+**Platforms:** all<br>
+**Needs:** the executable only
+
+- Mode selection by the first argument
+- `-help` and the usage of every mode
+- Exit codes of wrong mode arguments and of `-help` or `-version` with other arguments (1), and of the CLI (2 for a
+  missing trace)
+- `-abslog=<file>`: the single-process server writes the engine log to the file, and `-abslog` before `-mcp-daemon` is
+  removed before the mode is chosen, and the daemon writes and closes the file too
+
+### `test_proxy_daemon.py`
+
+**Tier:** standard<br>
+**Platforms:** all (section H as a launcher per platform)<br>
+**Needs:** `UIMCP_TEST_TRACE`, `UIMCP_TEST_MEMORY_TRACE` for some sections
+
+Proxy and daemon end to end:
+
+- Piped batch order and exit code, `initialize` answered by the proxy (also with no daemon reachable), conversation and
+  workspace keys
+- Daemon lifecycle, its grace bounded on both sides, the 10 s startup grace of a daemon no proxy connects to
+- Cold and warm start, one daemon for several proxies, memory
+- Per-conversation trace sessions, two clients of one conversation at once, reconnect within the grace, expiry after it
+- Eager and tool-search proxies on one daemon, and what each may call
+- Hello rejections
+- A daemon killed during `trace_open`
+- An orphaned proxy with stdin still open, and why it exits
+- The single-process server
+- Grace 0, oversized hello, a stale state file whose port the proxy never tries, one whose pid lives and whose port
+  never answers (one hello timeout, then the new daemon), a daemon that cannot write its state file (exit 1)
+- The CLI next to the server modes
+
+### `test_session_tools.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_TRACE` for the sections with a trace
+
+The trace-session toolset (`trace_close`, `server_info`):
+
+- The tool inventory in both tool modes (the eager list is `trace_open` and the tools of every toolset, not a fixed
+  count)
+- Every `server_info` field, against `initialize`, the executable and the daemon's state file
+- `-version` prints the same, and is an error with other arguments
+- `trace_close` with and without a trace, in the single-process server and in the daemon, where it closes only the
+  caller's trace
+- The memory of a closed trace, or of a conversation's trace freed after its grace, goes back to the OS
+
+### `test_session_registry.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_TRACE`
+
+The session registry:
+
+- `trace_open` returns a `session_id` and leaves the earlier traces loaded
+- `trace_sessions` lists them, with the current one
+- A `session_id` names the trace a tool works on, also for a tool with a closed parameter set, and an unknown one is an
+  error
+- `trace_close` frees one trace by id
+- `trace_compare_frames` compares two traces by timer name
+- Two conversations of one workspace share the loaded traces, each with its own current trace, and another workspace
+  sees them only with `all_workspaces`
+- The only loaded trace serves a conversation without a current one and becomes its current trace once a tool has worked
+  on it (not after `server_info`, the meta tools or a call rejected as invalid params), and several make it an error
+  that names them
+- The session caps, by count and by resident memory (absolute, or a percentage of the physical memory), free the least
+  recently used trace that no connected conversation has as its current one, before a trace loads and again once its
+  memory counts, and never for a file that does not exist, is not a trace, or ends inside or with its trace header (an
+  error too)
+- A trace with a header and no complete event (cut inside its first packet's header or inside its first event) is an
+  error that leaves no session, as is one with an unknown transport version, which names the analysis engine's error
+- A trace with an event of an unknown uid between two scopes loads the first, with the engine's warning, at which it
+  stops, and one with bytes after its events loads them, with the engine's warning that data was left
+- The first 4 MB of `UIMCP_TEST_TRACE` load
+- A trace nobody holds goes after the grace, unless calls keep naming it, with `session_id` or as the trace range B of a
+  compare comes from
+
+### `test_gpu_data.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_GPU_TRACE` for the sections with GPU data
+
+The GPU data of `trace_open` with `include_gpu`:
+
+- `trace_gpu_queues` lists the queues, with some work or wait
+- The analyzer's per-queue `NumDraws` counters reach `trace_counter_values`, with samples for each queue with work
+- No `warnings` key in the `trace_open` answer for good GPU data, and with gaps in the GPU data (more than one region in
+  `trace_gpu_overview`) the region warning first, with the region count
+- `include_gpu` and `has_gpu_data` true in the `trace_open` answer
+
+Values are compared within one run, not with fixed counts. Skipped without `UIMCP_TEST_GPU_TRACE`; fails on a `-nullrhi`
+trace, which has no GPU work, and says so.
+
+### `test_gpu_tools.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_GPU_TRACE` for the sections with GPU data, `UIMCP_TEST_TRACE` (no GPU events) for one section
+
+The trace-gpu toolset (`trace_gpu_queues`, `trace_gpu_frame_summary`, `trace_gpu_overview`):
+
+- The registry, the toolset text and the parameters
+- The answer keys and distributions
+- The per-queue values of the tools against each other
+- Adjacent windows add up, and windows outside the GPU data are clamped to it
+- No queue busy more than 100% of the time, and each Graphics queue at most the GPU time
+- The budget counts and the worst frames
+- The overview's keys and capabilities, its queues and frame values equal to the other two tools, its warnings, its
+  regions (each one against the frames, the first one from the first frame's start, and no work between two), and its
+  GPU counter names, which `trace_counter_values` finds
+- -32602 for bad or unknown arguments, and argument names in any case
+- The errors with no trace, without `include_gpu` and with no GPU data, where the overview answers `gpu_data` `"none"`
+  instead
+
+Values are compared within one run, not with fixed counts. Without `UIMCP_TEST_GPU_TRACE`, only the registry, no-trace
+and no-GPU-data (`UIMCP_TEST_TRACE`) sections run.
+
+### `test_object_metrics.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_OBJECTS_TRACE` for the sections with a snapshot, `UIMCP_TEST_TRACE` (no UObject snapshot) for one
+section
+
+`trace_object_metrics` (trace-objects), a snapshot's metrics as the Snapshot Metrics window shows them:
+
+- The tool, its parameters and the texts that name the metrics
+- `snapshot_id` must be a whole JSON number (not infinity) and `filter` a string, both checked before the trace (-32602
+  also with no trace loaded)
+- The no-trace, no-object-analysis and no-snapshot errors
+- The answer, snapshot and metric keys, the collection status with `metrics_collection_id` and `collection_reason`, each
+  unit's value type
+- The five computed `Snapshot.*` values once each, their total, and their sums against `trace_object_overview`
+- The order by name prefix, then name, without case
+- The note
+- `display_info` once per metric, consistent with `enum_name`, and equal to the engine's `BaseUnrealInsightsMetrics.ini`
+  for an executable in an engine tree
+- `filter` in any case
+- `snapshot_id` for one snapshot or all, an unknown id (also 2^32, which must not wrap to snapshot 0) an error that
+  lists the ids
+- `session_id`
+
+Without `UIMCP_TEST_OBJECTS_TRACE`, only the registry, no-trace and no-snapshot (`UIMCP_TEST_TRACE`) sections run.
+
+### `test_verse_tools.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_VERSE_TRACE` for the sections with a capture
+
+The trace-verse toolset:
+
+- `list_toolsets` and `describe_toolset` (the four tools, each with its parameters, their types and the required ones,
+  `trace_verse_calltree`'s `function_name`; `trace_verse_summary`'s four `sort_by` values)
+- `trace_open`'s boolean `include_verse`
+- Each tool's error with no trace loaded
+
+On a real server capture (`UIMCP_TEST_VERSE_TRACE`), what holds for any capture:
+
+- `trace_open` counts the Verse samples with and without `include_verse`, and the tools ask for it without
+- `trace_verse_summary`'s rows come by time, its sample counts add up, and each row has a file, a definition line,
+  exclusive within inclusive time, the maximum within the total and the average times the count within its rounding
+- `trace_verse_timeline` counts the same samples
+- The call tree of the function with the most time, picked by its file and line, has its summary row's times and sample
+  counts, only candidates with that file and line, and callers and callees with file and line
+- Of a name with more than one row, the call tree shows its row with the most time and lists its rows as candidates by
+  time, and `file` and `definition_line` pick each row (5 names and 5 rows at most, the ones with the most time, of the
+  rows with a file and line of their own; a name with more functions than a call tree compares is skipped, and a capture
+  without such names or rows says so with `skipped:` lines)
+- `trace_verse_lines` comes by time and has a line for every bytecode sample, each of a summary row, within the trace's
+  native samples and time
+- The call tree's errors for an unknown name and file
+
+Without `UIMCP_TEST_VERSE_TRACE`, only the registry and no-trace sections run. Exact values are checked on the synthetic
+traces of `test_synthetic_traces.py`.
+
+### `test_tool_fixes.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_TRACE`
+
+Fixes to the existing tools found by the full-tool sweep:
+
+- A malformed argument is a protocol error with no trace loaded
+- `trace_open` counts frames per type
+- `trace_frame_details` and `trace_compare_frames` reject negative, inverted and out-of-range frames instead of clamping
+  them, take integers only, and echo the frames they used
+- `frame_type` must be `game` or `render` in the four frame tools
+- `trace_regions` caps and sorts its list (`top_n`, `sort_by`) and summarizes per name (`group_by_name`), and checks its
+  arguments by type, whatever the case of their names, with finite window times only
+- `hitch_threshold_ms` must be a finite number above 0
+- `avg_fps` has two decimals, like `trace_overview`
+- The log tools take `veryverbose`, reject an unknown verbosity, label a message without a category alike, filter by a
+  category label and report the microsecond times of the CLI's log records
+- The eight net tools give one no-net-data message
+
+### `test_asset_load_requests.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_LOADTIME_TRACE`
+
+`trace_asset_load_requests` on a trace with the loadtime channel:
+
+- Strict JSON
+- A request that never finished has `duration_ms` -1 and `unterminated` true and sorts last by duration (a trace without
+  such requests skips that check)
+- A finished request ends within the trace
+- The window selects the requests in flight within it
+- `packages[]` only with `max_packages_per_request`
+
+### `test_export_stream.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_TRACE`
+
+- `trace_export_stream` writes the CLI's output unchanged: the same bytes as the CLI for the same arguments (the CPU
+  scopes of the timers named *Tick*), with the file's byte and record counts, in at most twice the CLI's time plus 3 s,
+  so a drain of the child's pipe that throttles the export fails
+- It does not overwrite a trace file: an `output_path` naming the loaded trace (by its path, through `sub/..`, or in
+  upper case where the file system ignores case), another trace, or a trace the server cannot read is invalid params and
+  leaves the file unchanged
+- A file that is no trace is overwritten, and where the file system tells case apart the loaded trace's name in upper
+  case is a new file
+
+### `test_cancel.py`
+
+**Tier:** full, run twice: as is, and with `--single-process`<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_MEMORY_TRACE`
+
+`notifications/cancelled` for:
+
+- Running and queued requests
+- String ids (case and type)
+- The `trace_export_stream` child and its partial file
+- The export child of a killed daemon, which exits so that a new daemon starts (proxy run)
+- A hello welcomed while a long request runs
+- Cancels of another client that never reach this one's requests
+- Idle CPU
+- Exit at EOF
+- A server that works through the uncancelled memory queries (CPU time at least 0.8 of their run time) instead of
+  waiting between their results
+
+Run once through the proxy and once with `--single-process`, which checks how a cancel arrives there and leaves the
+growth, export and other-client cancels to the proxy run (once a cancel has arrived, the server code is the same).
+Skipped if the trace's queries end too soon to cancel.
+
+### `test_progress.py`
+
+**Tier:** full<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_MEMORY_TRACE`
+
+MCP progress:
+
+- A `tools/call` with `_meta.progressToken` gets `notifications/progress` with that token, of the same JSON type, while
+  it runs: none in its first second and at most one a second, the progress growing with each, and none after the
+  response
+- `trace_open` reports the bytes read of the trace file, with `include_memory` its two analysis passes making one total,
+  twice the file's size; a memory query (through `call_tool`, with a number token) the allocations scanned, and
+  `trace_export_stream` the bytes written, with no total
+- A call without a token, or with an object as its token, gets none, and a cancelled call none later than 0.5 s after
+  the cancel
+
+Through the proxy, and `trace_open` once with the server started with no arguments. The query and export sections are
+skipped if they end within 1.5 s.
+
+### `test_memory_by_package.py`
+
+**Tier:** full<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_ASSET_MEMORY_TRACE`
+
+`trace_memory_by_package` on a trace with Asset metadata:
+
+- At one time every package, with its bytes and allocation count, is the CLI's (`-logger=MemoryPackages -rule=aAf`),
+  less its N/A group of allocations without Asset metadata
+- `top_n` keeps the largest packages, in order
+- `package_filter` is a case-sensitive substring
+- The lifetime and sampled range passes give the same series and peaks, each sample is the single-time result at its
+  time, and `group_by` `mount` adds up each mount's packages
+
+### `test_live_tools.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** the executable only
+
+The `trace-live` toolset without a target:
+
+- The daemon hosts MessageBus (messaging starts on the first live call and logs to the daemon log) and leaves on its
+  grace afterwards
+- `describe_toolset` lists the ten live tools
+- They wait as long as asked (`trace_stop` with `auto_open` and a `store_port` too, and `trace_snapshot` with mode
+  `store` and a `store_port` before it asks that store, a listener of the script on that port getting no connection, on
+  the default store port without starting a trace server (skipped when a store answers on 127.0.0.1:1989), and with mode
+  `target_file`, a `path`, `auto_open` and `open_options`, creating nothing)
+- Their arguments are checked by JSON type in both server modes (`inf` and `nan` too):
+  - `trace_start` needs a `destination` (`file`, `host` or `recorder`) and takes only that destination's arguments, a
+    relative recorder path cannot lead out of the `Recordings` folder, a path cannot hold a NUL or a DEL, and on Windows
+    a recorder path cannot be drive-relative
+  - A control tool's `wait_s` must be above 0
+  - `open_options` must name `trace_open`'s options, with their types
+  - `store_port` must be a port number, and goes with `auto_open`, which its errors say
+  - `trace_snapshot`'s `mode` is `auto`, `target_file` or `store`, its `path` goes with `target_file` or `auto` and
+    follows the recorder's rules, its `store_port` goes with `store` or `auto`, `path` and `store_port` do not go
+    together, and it takes no `max_tail_bytes` yet
+- `trace_start` to the recorder for an instance that does not answer creates no file
+- The single-process server and a daemon with `UNREAL_INSIGHTS_MCP_ENABLE_MESSAGING=0` refuse them
+- The daemon log says recording a target on another computer is off, and on with
+  `UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING=1`
+- The idle daemon holds under 150 MB
+
+### `test_live_target.py`
+
+**Tier:** full<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_LIVE_TARGET`
+
+The `trace-live` tools against the process `UIMCP_TEST_LIVE_TARGET` starts, launched as an agent would launch it
+(`-messaging`, a pinned `-InstanceId`, `-trace=default`, a 64 MB tail):
+
+- `trace_targets` finds it by instance id and by process id, with its session details
+- `trace_target_status` reports its tail, channels and presets
+- `trace_start` traces it to a file, with the channels it turned on, and refuses a second start
+- `trace_channels`, `trace_pause` (a second pause sends nothing, and without a trace it is refused), `trace_resume` and
+  `trace_bookmark` act on that trace
+- `trace_stop` ends it, turns channels off and loads the file (`auto_open`)
+- `trace_start` to a trace server (a TCP listener of the script) sends the trace there, and `trace_stop` ends the
+  connection, its `auto_open` saying that no trace store has the trace, and with `store_port` that no store answers on
+  that port
+- `trace_stop`'s `auto_open` finds a trace sent to the UnrealTraceServer on this computer (the one the target's engine
+  starts as it starts; skipped when no store answers on 127.0.0.1:1989) in its store, waits for the server to close the
+  file and loads it, and the script then deletes that trace from the store
+- `trace_start` to the MCP recorder has the target send its trace to the daemon, which listens on 127.0.0.1 only for a
+  target on this computer and writes the trace to the path given, `trace_targets` shows the recorder receiving,
+  `trace_stop` waits for the recorder to close the file (complete: every byte received in it) and loads it, a start to
+  an existing file without `truncate` is refused before the target is told anything, and with `truncate` the file, first
+  made far larger, is overwritten and holds that trace only
+- `trace_snapshot` writes the target's tail to a new file in the `Recordings` folder (by default, its name ending in
+  `_snapshot`, or at a relative path; either with the time `-tracefiletimestamps` adds), complete, and loads it
+  (`auto_open`)
+- A snapshot starts no trace, one of a target that traces leaves its trace going (the target keeps the trace's
+  destination, or the snapshot warns that it forgot it), and one to an existing file, or to a path that a file has with
+  the time `-tracefiletimestamps` adds, is refused, as are a path that is not ASCII or too long for the runtime, and
+  `store_port` when mode `auto` picks a file (all skipped when the state directory's path is not ASCII)
+- With mode `store` it goes to 127.0.0.1:1981, the UnrealTraceServer on this computer (which the daemon starts when no
+  store answers; skipped when the running server reports another recorder port than 1981, when `UIMCP_TEST_LIVE_TARGET`
+  gives the target a `-tracesessionguid`, and, when no store answers on 127.0.0.1:1989, when an UnrealTraceServer runs
+  (it serves another store port), when the processes cannot be listed, or when UnrealTraceServer's settings on this
+  computer, as it reads them, give another store port than 1989 or another recorder port than 1981), whose store gives
+  its file once closed, which loads, and the script then deletes it from the store
+- A relative path goes under the target's Profiling folder, and stopping a paused trace warns that its paused channels
+  stay off
+- Without a path, the recorder writes to the `Recordings` folder of the state directory, and the daemon's shutdown sends
+  the target a stop first, so the recorder's file is complete and opens
+- Once it is gone it drops out of the list, and the daemon forgets it once the controller drops it
+
+Needs UDP multicast between the processes.
+
+### `test_requests.py`
+
+**Tier:** standard<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_TRACE` for one section
+
+- A response to a closed stdout is reported (single process)
+- Conversation keys match exactly, case included
+- A request id that is neither a string nor a number gets one response, the daemon's
+
+### `test_auth.py`
+
+**Tier:** quick<br>
+**Platforms:** all<br>
+**Needs:** the executable only
+
+- Exact token match
+- The welcome carries the daemon token, matched exactly, and the proxy rejects a listener without it
+- Hellos over 64 KB
+- A hello that never ends is closed after the daemon's 10 s limit
+- A welcome that never ends, fast (64 KB limit) or slowly (the proxy's 10 s limit)
+
+### `test_connection_limits.py`
+
+**Tier:** quick<br>
+**Platforms:** all<br>
+**Needs:** the executable only
+
+- Connections without a valid hello (made during the grace) don't keep the daemon alive
+- At most 16 wait for their hello (the oldest is closed), and a proxy still gets in
+- A client's requests queued behind a long one (`trace_targets` for 5 s) are bounded: past 256, or past 16 MB of lines
+  counted in UTF-8 bytes, a request gets a -32000 error at once and a line that is not JSON the parse error, and
+  requests are queued again once the queue drains
+- A request line over 4 MB ends that client's connection, with the proxy's error for its request, and the daemon still
+  answers another proxy
+- The single-process server queues all 300 pings sent behind `trace_open` (with `UIMCP_TEST_TRACE`)
+
+### `test_daemon_handover.py`
+
+**Tier:** quick<br>
+**Platforms:** all (matters on Windows)<br>
+**Needs:** the executable only
+
+- A new daemon waits for the lock of a daemon that is shutting down
+- The state file is replaced while a proxy holds the old one open
+
+### `test_stalled_client.py`
+
+**Tier:** quick<br>
+**Platforms:** all<br>
+**Needs:** the executable only
+
+- A client that stops reading, with its socket full, doesn't delay the other clients of the same daemon
+
+### `test_unread_cap.py`
+
+**Tier:** full<br>
+**Platforms:** all<br>
+**Needs:** about 1.5 GB of free memory
+
+- A client that never reads is dropped once its unread responses pass 1 GB (the daemon holds 900 to 1600 MB, where
+  measurable), the daemon survives that, and still exits on its grace
+
+### `test_log_rotation.py`
+
+**Tier:** quick<br>
+**Platforms:** all<br>
+**Needs:** the executable only
+
+- A daemon that lost the start race leaves the log alone
+- A daemon of another build that rotates it keeps the running daemon writing to `daemon.log`
+
+### `test_performance.py`
+
+**Tier:** quick<br>
+**Platforms:** all (CPU times on Windows, Linux)<br>
+**Needs:** the executable only
+
+- Round trips through the proxy (median under 5 ms) and idle CPU of the proxy and the daemon (under 0.2 s in 10 s)
+
+### `test_synthetic_traces.py`
+
+**Tier:** quick<br>
+**Platforms:** all<br>
+**Needs:** the executable only
+
+The analysis of data no capture has, from traces the script writes with `trace_writer.py`:
+
+#### Regions
+
+- A region keeps the name and times of its events, also in a build without checks (Test, Shipping)
+
+#### Counters and Stats
+
+- `trace_counter_values` finds the first counter of a trace (id 0) when it has no samples
+- Past 10,000 Counters counters, Stats counters still have ids of their own
+- A trace with more than 65,536 counters keeps them all
+- A Stats batch ends at a varint longer than 10 bytes or at an op the decoder does not know, without a sample
+- Increment, Decrement and Add change a Stats counter's value and Set replaces it, for integer and float ops, in time
+  order whatever order their batches come in, and an integer value stays exact past 2^53
+- A counter the runtime clears every frame starts each game frame at 0, not each rendering frame, also when a batch
+  comes after later game frames and when the stat's Stats.Spec comes after its first batch
+
+#### Object snapshots
+
+- `trace_object_metrics` answers for a snapshot without objects
+- A snapshot's objects have inclusive sizes, their own plus their inners', in `trace_object_instances`, an object whose
+  outer is missing is counted in `trace_object_overview`'s `outer_missing_*` with its inners, and the traced totals of a
+  snapshot traced with totals are compared with the inclusive sizes in `totals_check`, the difference on the object and
+  class that hold it, and with no `totals_check` for a snapshot without them
+
+#### CSV frames
+
+- CSV frames, in `trace_csv_frames` and in the CLI's `-logger=CsvFrames` records, in time order: one per engine frame,
+  at the earliest start of its breadcrumbs (not again for another thread's copy, nor for a nested one), a new capture's
+  frames numbered from the start again, a Frame scope that ends before its metadata event keeps its CSV frame, and one
+  still open at the end of the trace keeps its start
+- From a start time, the frames that start from there (`start_time`, `-timeA`), not a frame at a later copy
+- The CLI ignores `-timers` in this mode
+
+#### Frame tools and the timing call tree
+
+- The frame tools (`trace_frame_details`, `trace_hitch_analysis`, `trace_compare_frames`) rank the timers of the frame
+  type's own thread by default (GameThread for game frames, the render thread for render frames), a `thread` named in
+  any case, `Thread_<id>` for a thread the trace does not name, or `all`, where a worker's idle wait comes first, with
+  every thread's timers, and an unknown thread is an error that lists the trace's threads, the most scopes first (one
+  without a name as `Thread_<id>`)
+- An empty `thread` is invalid params
+- Their timer rows have a `timer_id`, the same for a timer in each tool, and for a name two timers share (two Frame
+  timers, of the game and the render thread) `trace_timing_calltree` lists both as candidates and picks the one with the
+  most time, or the one of its `timer_id`
+- `trace_timing_calltree` tells a root scope from one under the first timer (id 0)
+
+#### Net
+
+- `trace_net_huge_object_breakdown` reports the depth asked for, and nothing for a depth past the deepest level (255)
+  instead of a shallower one
+- `trace_net_replication_breakdown` gives the bytes of each replicated property under the object type that owns it and
+  of each RPC under the object type it targets, with the totals (`property_bytes`, `rpc_bytes`), and a `filter` that
+  matches no type lists no object type but keeps `rpc_bytes`
+- `trace_net_waste` gives the Iris type stats of each category (poll and write counts, bytes, and the poll, send and
+  bandwidth waste percentages) and their totals, over all connections, with the connection and packet counts, and with
+  `type`, in any case, that type's property polls, or none and a note for an unknown type
+
+#### GPU
+
+- A GPU queue without GPU scopes, as a `-nullrhi` run traces it, also with a work end without its begin: `trace_open`
+  warns, `trace_gpu_overview` answers `gpu_data` `"empty"`, and `trace_gpu_queues` and `trace_gpu_frame_summary` give
+  the same warning, which names `-nullrhi` only for a `-nullrhi` run
+- GPU work only in GPU frame 0 (which the GPU tools leave out), before the queue's first frame boundary and after one
+  that ends the engine's frame 0: the same answers say the trace has no GPU times because of it, not that it has no GPU
+  scopes, and `gpu_data` is `"available"`
+- GPU scopes before their queue's QueueSpec, on a queue without one (also next to work only in GPU frame 0) and in a
+  trace without any: `trace_open` and `trace_gpu_overview` warn that they were dropped and that no interval was kept,
+  not that all are in frame 0, and `gpu_data` is `"available"`, or `"none"` in a trace without any QueueSpec, where the
+  overview gives the warnings after the no-GPU-data one
+- `trace_gpu_queues` gives the same warnings, and `trace_gpu_frame_summary` gives them, joined, as its error
+- GPU frames with exact times on several queues and two GPUs: the frame start on GPU0-Graphics0 and its fallbacks, the
+  GPU time cut at each GPU's first Graphics work, the spans and regions, and the frames left out (a lost scope, the last
+  frame)
+
+#### Verse
+
+- The trace-verse tools on Verse sampling as the current runtime traces it: `trace_open` without `include_verse` counts
+  the samples and the tools ask for it, and a trace without samples has none
+- `trace_verse_summary` has a row per name, file and definition line (a function, its closure and a function of another
+  file that share a name), with each row's count, inclusive, exclusive, maximum and average times and sample counts from
+  the samples' spans, a native with no file and line 0, a function declared after its samples by its name, each
+  `sort_by`, `top_n`, `filter` and a time window that cuts spans (whose sample counts are of the samples taken in it,
+  while the rows' are of the samples whose spans reach into it)
+- `trace_verse_calltree` narrows functions that share a name by `file` (an exact file before files that contain it, in
+  any case) and `definition_line`, shows the one with the most time (the lowest line on a tie: in a time window, and
+  among functions without samples), lists `candidates` up to `top_n` of `candidate_count`, gives callers and callees
+  with their file and line, also cut at `top_n`, prefers an exact name to names that contain it (in any case), compares
+  as many as 256 functions, and gives its errors (no match, no match with the filters, more than 256 matches, an empty
+  name as a protocol error)
+- `trace_verse_lines` gives lines by time and cuts them at `top_n`, reads lines and offsets of more than one byte, puts
+  a native sample's line on the function that made the call, leaves out one without a line, and cuts lines at a time
+  window
+- `trace_verse_timeline` counts per window from the first sample or from `start_time`, widens windows that would number
+  more than 2000 (to the span over 2000, which makes 2001), and a window without samples is an error
+- On samples from an older runtime (no definition file or line, no `RunningSince`), no file, line 0, spans of 1 ms
+  either side split at the midpoint, the lines' times split the same way, and the time between two samples of a function
+  that no sample covers is its own
+
+### `test_argument_types.py`
+
+**Tier:** quick<br>
+**Platforms:** all<br>
+**Needs:** the executable only
+
+Every tool reads its arguments by JSON type:
+
+- For each property of each tool's input schema, a value of another type, a null, an integer argument with a fraction or
+  past the int32 range and a number that is not finite (`inf`, `nan`, `1e9999`) is a -32602 error that names the
+  argument, with no trace loaded, through `call_tool` and through the eager `tools/call` (`trace_object_metrics` takes a
+  null `snapshot_id` or `filter` as not given, and any whole `snapshot_id`)
+- The meta tools: `call_tool`'s `arguments` must be an object (not JSON text), its `tool_name` and `toolset_name`
+  strings, and so must `describe_toolset`'s `toolset_name`
+
+### `test_cli_fatal_error.py`
+
+**Tier:** quick<br>
+**Platforms:** all (the SIGTERM section on Linux, Mac)<br>
+**Needs:** the executable only
+
+A fatal error in the CLI, which `UNREAL_INSIGHTS_MCP_TEST_FATAL` makes once the export is done (`fatal`: a fatal error,
+as a failed check gives; `crash`: a null pointer write on an engine thread, as the analysis runs on one):
+
+- Stdout has every record of the export, stderr the error and its callstack (a crash's from the function that crashed,
+  on Windows and Linux; the report names the signal that ended the process), and so does the `-abslog` file
+- The exit code of a fatal error (3, 1 on Linux), the exception's code (Windows) or the signal
+- `trace_export_stream` reports the child's exit code and stderr
+- On Linux and Mac, SIGTERM ends an export blocked on its full stdout pipe (the pipe holds all it can and the export
+  writes no more), and on Linux the CLI catches SIGSEGV, not SIGTERM
+
+### `test_orphan.py`
+
+**Tier:** quick<br>
+**Platforms:** Windows<br>
+**Needs:** the executable only
+
+- A proxy whose parent exited before it started exits
+
+### `test_state_dir_privacy.py`
+
+**Tier:** quick<br>
+**Platforms:** Linux, Mac<br>
+**Needs:** the executable only
+
+- A state directory that another user owns is refused, by the proxy and by the daemon (skipped as root)
+- A state file others could write is ignored
+
+### `test_state_dir_existing.py`
+
+**Tier:** quick<br>
+**Platforms:** Linux, Mac<br>
+**Needs:** the executable only
+
+- A missing state directory is created private (0700)
+- An existing one that others can open is refused, by the proxy and by the daemon, and keeps its mode
+- A new one that the umask leaves without the user's own access is refused too
+
+### `test_posix_signals.py`
+
+**Tier:** quick<br>
+**Platforms:** Linux, Mac<br>
+**Needs:** the executable only
+
+- State file 0600 and state directory 0700
+- SIGTERM stops the daemon while a client that never reads is connected, and the daemon removes its state file
 
 ## Results
 
@@ -172,7 +780,9 @@ titles name the behaviour.
 The Linux build can be tested on Windows with WSL (for example the `Ubuntu` distribution), from this same folder:
 
 ```
-wsl.exe -d Ubuntu -- bash -c 'cd /mnt/<drive>/<workspace>/Engine/Source/Programs/UnrealInsightsMCP/Tests && UIMCP_TEST_TRACE=/mnt/c/path/small.utrace UIMCP_TEST_MEMORY_TRACE=/mnt/e/path/memory.utrace python3 run_tests.py --tier full'
+wsl.exe -d Ubuntu -- bash -c 'cd /mnt/<drive>/<workspace>/Engine/Source/Programs/UnrealInsightsMCP/Tests &&
+  UIMCP_TEST_TRACE=/mnt/c/path/small.utrace UIMCP_TEST_MEMORY_TRACE=/mnt/e/path/memory.utrace \
+  python3 run_tests.py --tier full'
 ```
 
 - WSL may clear `/tmp` between `wsl.exe` calls; set `UIMCP_TEST_STATE_ROOT=$HOME/uimcp_tests` to keep the logs.
@@ -185,23 +795,24 @@ wsl.exe -d Ubuntu -- bash -c 'cd /mnt/<drive>/<workspace>/Engine/Source/Programs
 - **Builds:** Win64 and Linux Development, also with `-DisableAdaptiveUnity` once, which compiles the module as one
   unity file and catches name collisions between anonymous namespaces of different files.
 - **A build without checks:** `test_synthetic_traces.py` with `UIMCP_TEST_EXE` set to a Test build
-  (`Engine\Build\BatchFiles\Build.bat UnrealInsightsMCP Win64 Test`, `Engine/Binaries/Win64/UnrealInsightsMCP-Win64-Test.exe`),
-  where `check()` does not evaluate its expression. Not the other scripts: some read the server log, and a Test build
-  has no logging.
+  (`Engine\Build\BatchFiles\Build.bat UnrealInsightsMCP Win64 Test`,
+  `Engine/Binaries/Win64/UnrealInsightsMCP-Win64-Test.exe`), where `check()` does not evaluate its expression. Not the
+  other scripts: some read the server log, and a Test build has no logging.
 - **ue-utrace-tools plugin tests** (a separate repository, pytest): `test_mcp_integration.py`,
   `test_registration_modes.py` and `test_tracequery_integration.py` start the executable with no arguments and check
   the tool inventory and the CLI. From the plugin folder:
 
   ```
-  UNREAL_INSIGHTS_MCP_EXE=<executable> UNREAL_INSIGHTS_MCP_STATE_DIR=<scratch dir> UNREAL_INSIGHTS_MCP_IDLE_SHUTDOWN_S=5 pytest tests/integration -q
+  UNREAL_INSIGHTS_MCP_EXE=<executable> UNREAL_INSIGHTS_MCP_STATE_DIR=<scratch dir> \
+    UNREAL_INSIGHTS_MCP_IDLE_SHUTDOWN_S=5 pytest tests/integration -q
   ```
 
   Unset `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PROJECT_DIR` first when running from Claude Code. Most tests skip
   because the plugin does not ship its fixture traces.
 - **Live under Claude Code** (manual), with `"args": ["-mcp-proxy"]` in the plugin's server configuration:
-  1. Open a trace with the MCP tools; run `/mcp` reconnect; `trace_session_info` still shows the trace, and
-     `daemon.log` in the per-user state directory (`%LOCALAPPDATA%\UnrealInsightsMCP`, `~/.config/Epic/UnrealInsightsMCP`)
-     shows the new proxy connecting to the same daemon.
+  1. Open a trace with the MCP tools; run `/mcp` reconnect; `trace_session_info` still shows the trace, and `daemon.log`
+     in the per-user state directory (`%LOCALAPPDATA%\UnrealInsightsMCP`, `~/.config/Epic/UnrealInsightsMCP`) shows the
+     new proxy connecting to the same daemon.
   2. Two Claude Code sessions share one daemon; each keeps its own trace.
   3. After `/exit` in every session, the daemon exits when its grace (30 s by default) expires.
 
@@ -237,5 +848,7 @@ wsl.exe -d Ubuntu -- bash -c 'cd /mnt/<drive>/<workspace>/Engine/Source/Programs
   host sleeps).
 - A test of a fix should fail on a build without the fix. Say in its docstring or section title what it checks. Check
   the result itself, with bounds on both sides where it matters: "an answer arrived" does not test that it was fast.
-- Register the script in `TESTS` in `run_tests.py` with its tier, and add it to the tables above.
+- Register the script in `TESTS` in `run_tests.py` with its tier and what it needs, and give it a section under "The
+  tests" with the same tier and needs. Describe each check in a bullet of its own, wrapped at 120 columns, and re-wrap
+  only the bullets you change, so that changes to different checks touch different lines.
 - Measure times relative to something measured in the same run where they depend on the machine.
