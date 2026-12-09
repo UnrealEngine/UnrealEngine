@@ -73,6 +73,22 @@ FString FFunctionsOutlinerEntryItem::GetDisplayString() const
 	return FString();
 }
 
+FText FFunctionsOutlinerEntryItem::GetToolTipText() const
+{
+	if (const URigVMLibraryNode* Node = WeakLibraryNode.Get())
+	{
+		const FText FunctionText = FText::Format(LOCTEXT("FunctionTooltipFormat", "Function '{0}'"), FText::FromString(Node->GetName()));
+		const FString Description = Node->GetNodeDescription();
+		if (Description.IsEmpty())
+		{
+			return FunctionText;
+		}
+		return FText::Format(LOCTEXT("FunctionWithDescriptionTooltipFormat", "{0}\n{1}"), FunctionText, FText::FromString(Description));
+	}
+
+	return FText::GetEmpty();
+}
+
 FString FFunctionsOutlinerEntryItem::GetPackageName() const
 {
 	if (URigVMLibraryNode* Node = WeakLibraryNode.Get())

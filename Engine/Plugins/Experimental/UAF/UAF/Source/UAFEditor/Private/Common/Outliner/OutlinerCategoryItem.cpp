@@ -40,6 +40,7 @@ class SOutlinerCategoryLabel : FSceneOutlinerCommonLabelData, public SCompoundWi
 				SAssignNew(TextBlock, SInlineEditableTextBlock)
 				.Font(FStyleFonts::Get().NormalBold)
 				.Text(this, &SOutlinerCategoryLabel::GetDisplayText)
+				.ToolTipText(this, &SOutlinerCategoryLabel::GetToolTipText)
 				.HighlightText(SceneOutliner.GetFilterHighlightText())
 				.ColorAndOpacity(this, &SOutlinerCategoryLabel::GetForegroundColor)
 				.OnTextCommitted(this, &SOutlinerCategoryLabel::OnTextCommited)
@@ -55,6 +56,15 @@ class SOutlinerCategoryLabel : FSceneOutlinerCommonLabelData, public SCompoundWi
 			return FText::FromString(Item->GetDisplayString());
 		}
 		return FText();
+	}
+
+	FText GetToolTipText() const
+	{
+		if (const TSharedPtr<FOutlinerCategoryItem> Item = TreeItem.Pin())
+		{
+			return Item->GetToolTipText();
+		}
+		return FText::GetEmpty();
 	}
 
 	virtual FSlateColor GetForegroundColor() const override
@@ -110,6 +120,11 @@ TSharedRef<SWidget> FOutlinerCategoryItem::GenerateLabelWidget(ISceneOutliner& O
 FString FOutlinerCategoryItem::GetDisplayString() const
 {
 	return CategoryName;
+}
+
+FText FOutlinerCategoryItem::GetToolTipText() const
+{
+	return FText::Format(LOCTEXT("CategoryTooltipFmt", "Category '{0}'"), FText::FromString(CategoryPath));
 }
 
 FSceneOutlinerTreeItemID FOutlinerCategoryItem::GetID() const

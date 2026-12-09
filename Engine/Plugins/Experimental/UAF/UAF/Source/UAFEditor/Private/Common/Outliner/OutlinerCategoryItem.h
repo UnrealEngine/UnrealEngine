@@ -34,6 +34,8 @@ struct FOutlinerCategoryItem : FOutlinerItem
 	virtual FSceneOutlinerTreeItemID GetID() const override;
 	// End ISceneOutlinerTreeItem overrides
 
+	virtual FText GetToolTipText() const override;
+
 	FString CategoryName;
 	FString ParentCategoryName;
 	FString CategoryPath;

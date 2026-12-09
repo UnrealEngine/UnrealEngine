@@ -85,6 +85,36 @@ FString FVariablesOutlinerEntryItem::GetDisplayString() const
 	return FString();
 }
 
+FText FVariablesOutlinerEntryItem::GetToolTipText() const
+{
+	FText Name;
+	FText Comment;
+	if (const UAnimNextVariableEntry* Entry = WeakEntry.Get())
+	{
+		Name = Entry->GetDisplayName();
+		Comment = FText::FromString(Entry->Comment);
+	}
+	else if (const FProperty* Property = PropertyPath.Get())
+	{
+		Name = FText::FromString(Property->GetName());
+		if (Property->HasMetaData(TEXT("ToolTip")))
+		{
+			Comment = Property->GetToolTipText();
+		}
+	}
+	else
+	{
+		return FText::GetEmpty();
+	}
+
+	const FText ScopeText = UEnum::GetDisplayValueAsText(GetVariableScope());
+	if (Comment.IsEmptyOrWhitespace())
+	{
+		return FText::Format(LOCTEXT("VariableTooltipFmt", "Variable '{0}'\nScope: {1}"), Name, ScopeText);
+	}
+	return FText::Format(LOCTEXT("VariableWithCommentTooltipFmt", "Variable '{0}'\nScope: {1}\n{2}"), Name, ScopeText, Comment);
+}
+
 FString FVariablesOutlinerEntryItem::GetPackageName() const
 {
 	if(UUAFRigVMAssetEntry* Entry = WeakEntry.Get())

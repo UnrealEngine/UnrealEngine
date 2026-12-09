@@ -24,6 +24,7 @@ protected:
 	FText GetDirtyTooltipText() const;
 	const FSlateBrush* GetDirtyImageBrush() const;
 	FText GetDisplayText() const;
+	FText GetToolTipText() const;
 	void OnTextCommited(const FText& InLabel, ETextCommit::Type InCommitInfo) const;
 	bool OnVerifyTextChanged(const FText& InLabel, FText& OutErrorMessage) const;
 	bool IsReadOnly() const;

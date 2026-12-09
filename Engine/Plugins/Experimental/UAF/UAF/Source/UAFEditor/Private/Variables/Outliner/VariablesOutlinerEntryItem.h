@@ -46,6 +46,7 @@ struct FVariablesOutlinerEntryItem : FOutlinerEntryItem
 	virtual bool IsReadOnly() const override;
 	virtual FName GetEntryName() const override;
 	virtual FGuid GetEntryGuid() const override;
+	virtual FText GetToolTipText() const override;
 
 	// Scope (Input/Internal/Local) accessors backing the variables scope column.
 	EUAFVariableScope GetVariableScope() const;
