@@ -82,7 +82,7 @@ async function checkAndSubmit(p4: PerforceContext, graphBots: GraphBot[], shelfC
 
 	let shelf: DescribeResult | null = null
 	try {
-		shelf = await p4.describe(shelfCl, { summaryOnly: true, includeShelved: true })
+		shelf = await p4.describe(shelfCl, { includeShelved: true })
 	}
 	catch (err) {
 		if (!/unknown|no such changelist/i.test(String(err))) {
@@ -229,7 +229,7 @@ async function unshelveAndSubmit(p4: PerforceContext, botname: string, branch: B
 		if (submitted === 0) {
 			// the changelist is gone, which after a dropped connection usually means the submit went in
 			try {
-				const change: any = await p4.describe(newCl, { summaryOnly: true, originalNumber: true })
+				const change: any = await p4.describe(newCl, { originalNumber: true })
 				submitted = change.status === 'submitted' ? Number(change.change) || 0 : 0
 			}
 			catch (err) {

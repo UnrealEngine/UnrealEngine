@@ -294,6 +294,21 @@ export async function runTests(parentLogger: ContextualLogger) {
 				&& many.every((r: any, i: number) => r.toFile === manyPaths[i]), [commands.length, mostRunning, many.length])
 	}
 
+	// describe always asks without diffs
+	{
+		const asked: string[][] = []
+		const p4: any = Object.create(PerforceContext.prototype)
+		p4.execAndParseArray = async (_ws: any, args: string[]) => {
+			asked.push(args)
+			return [{change: 7, user: 'u', status: 'submitted', desc: 'd', entries: []}]
+		}
+		await p4.describe(7)
+		await p4.describe(7, {maxFiles: 5, includeShelved: true})
+		await p4.describe(7, {originalNumber: true})
+		expect('describe always passes -s, beside its other flags',
+			asked.map(a => a.join(' ')).join(';') === 'describe -s 7;describe -s -m 5 -S 7;describe -s -O 7', asked)
+	}
+
 	// isPerforceUser: Slack names never ask p4; only an exact user record is a yes; p4 not answering is a yes
 	{
 		const asked: string[] = []

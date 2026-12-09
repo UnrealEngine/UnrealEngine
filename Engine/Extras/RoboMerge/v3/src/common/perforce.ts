@@ -420,7 +420,6 @@ export interface FstatOpts {
 export interface DescribeOpts {
 	maxFiles?: number		// -m: stop after this many files (bounds a huge/populate CL)
 	includeShelved?: boolean	// -S: include shelved files
-	summaryOnly?: boolean		// -s: omit per-file diffs (cheaper; enough for counting files)
 	originalNumber?: boolean	// -O: find the changelist by the number it had before a submit renumbered it
 }
 
@@ -2532,8 +2531,8 @@ export class PerforceContext {
 	}
 
 	async describe(cl: number, opts?: DescribeOpts) {
-		const args = ['describe',
-			...(opts?.summaryOnly ? ['-s'] : []),
+		// -s: DescribeResult has no field for the diffs
+		const args = ['describe', '-s',
 			...(opts?.maxFiles ? ['-m', opts.maxFiles.toString()] : []),
 			...(opts?.includeShelved ? ['-S'] : []),
 			...(opts?.originalNumber ? ['-O'] : []),

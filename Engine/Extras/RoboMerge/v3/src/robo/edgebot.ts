@@ -481,7 +481,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	private async scheduledShelfGone(entry: ScheduledShelf) {
 		let shelf: DescribeResult | null = null
 		try {
-			shelf = await this.p4.describe(entry.shelfCl, { summaryOnly: true, includeShelved: true })
+			shelf = await this.p4.describe(entry.shelfCl, { includeShelved: true })
 		}
 		catch (err) {
 			// only Perforce saying the changelist is gone: anything else mustn't drop the shelf
@@ -1457,7 +1457,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		const acceptPartial = !!pending.change.resolverShelf!.acceptPartial
 		const workspace = pending.change.targetWorkspace!
 		try {
-			const shelf = await this.p4.describe(shelfCl, { summaryOnly: true, includeShelved: true })
+			const shelf = await this.p4.describe(shelfCl, { includeShelved: true })
 			const shelfError = checkShelfDescription(shelf, shelfCl, this.targetBranch.rootPath)
 			if (shelfError) {
 				return shelfError
@@ -1611,7 +1611,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	// The number a changelist was submitted under, found by its original number, or 0 if it wasn't submitted
 	private async submittedAs(changenum: number) {
 		try {
-			const change: any = await this.p4.describe(changenum, { summaryOnly: true, originalNumber: true })
+			const change: any = await this.p4.describe(changenum, { originalNumber: true })
 			return change.status === 'submitted' ? Number(change.change) || 0 : 0
 		}
 		catch (err) {
