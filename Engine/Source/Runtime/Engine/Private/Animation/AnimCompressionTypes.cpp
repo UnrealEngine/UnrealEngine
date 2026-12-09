@@ -1004,6 +1004,15 @@ bool FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
 		return false;
 	}
 
+	// The resample and the additive bake below evaluate poses through a bone container, which is not valid without a
+	// required bone. Scripts and importers can make a skeleton with no bones, for instance when a merge of the mesh bones
+	// into the skeleton fails, so skip the sequence instead of asserting.
+	if (Skeleton->GetReferenceSkeleton().GetNum() == 0)
+	{
+		UE_LOGF(LogAnimation, Warning, "Skeleton %ls has no bones - skipping compression of %ls.", *Skeleton->GetPathName(), *FullName);
+		return false;
+	}
+
 #if WITH_DEV_AUTOMATION_TESTS
 	if (const UE::Anim::Compression::Private::FFetchDataTestHook TestHook = UE::Anim::Compression::Private::GFetchDataTestHook.load())
 	{
