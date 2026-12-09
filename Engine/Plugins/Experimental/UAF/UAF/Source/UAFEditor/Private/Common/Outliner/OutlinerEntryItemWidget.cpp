@@ -136,11 +136,16 @@ FText SOutlinerEntryLabel::GetToolTipText() const
 
 void SOutlinerEntryLabel::OnTextCommited(const FText& InLabel, ETextCommit::Type InCommitInfo) const
 {
-	if(InCommitInfo == ETextCommit::OnEnter)
+	// Edit box losing focus attempts to commit the rename; Escape (OnCleared) keeps the old name
+	if (InCommitInfo == ETextCommit::OnEnter || InCommitInfo == ETextCommit::OnUserMovedFocus)
 	{
 		if (const TSharedPtr<FOutlinerEntryItem> Item = TreeItem.Pin())
 		{
-			Item->Rename(InLabel); 
+			// Only apply rename if text-box value differs from current name (case-sensitive)
+			if (!InLabel.ToString().Equals(Item->GetDisplayString(), ESearchCase::CaseSensitive))
+			{
+				Item->Rename(InLabel);
+			}
 		}
 	}
 }
