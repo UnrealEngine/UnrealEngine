@@ -31,6 +31,7 @@
 // | <Node>.Server.LeavesReplicationOnWhenTheOutputReplicates | each of the 4 entity nodes | no generated entity has replication disabled
 // | <Node>.Server.KeepsEveryEntityLocalWhenTheOutputDoesNot  | each of the 4 entity nodes | every generated entity: transient replication_component, disabled
 // | <Node>.Client.KeepsEveryEntityLocal                      | each of the 4 entity nodes | the same, whatever the execution state says
+// | AddPackedMesh.Server.RefusesWhenTheOutputWouldReplicate  | Add Packed Mesh            | instead of LeavesReplicationOn...: graph error, no entity
 
 namespace PCGReplicateGeneratedOutputTests
 {
@@ -154,7 +155,8 @@ void FPCGReplicateGeneratedOutputTest::GetTests(TArray<FString>& OutBeautifiedNa
 {
 	for (const TCHAR* Node : { TEXT("CreateVerseEntity"), TEXT("SpawnStaticMeshEntities"), TEXT("AddPackedMesh"), TEXT("AddStaticMeshEntities") })
 	{
-		OutBeautifiedNames.Add(FString::Printf(TEXT("%s.Server.LeavesReplicationOnWhenTheOutputReplicates"), Node));
+		const TCHAR* ServerReplicatesCase = FCString::Strcmp(Node, TEXT("AddPackedMesh")) == 0 ? TEXT("RefusesWhenTheOutputWouldReplicate") : TEXT("LeavesReplicationOnWhenTheOutputReplicates");
+		OutBeautifiedNames.Add(FString::Printf(TEXT("%s.Server.%s"), Node, ServerReplicatesCase));
 		OutTestCommands.Add(FString::Printf(TEXT("%s Server 1"), Node));
 		OutBeautifiedNames.Add(FString::Printf(TEXT("%s.Server.KeepsEveryEntityLocalWhenTheOutputDoesNot"), Node));
 		OutTestCommands.Add(FString::Printf(TEXT("%s Server 0"), Node));
@@ -176,12 +178,22 @@ bool FPCGReplicateGeneratedOutputTest::RunTest(const FString& Parameters)
 	FFixture Fixture(bClient, bShouldGeneratedOutputBeReplicated);
 	UTEST_TRUE("The world has the expected net mode", Fixture.World->GetNetMode() == (bClient ? NM_Client : NM_ListenServer));
 	SetUpNode(Fixture, Arguments[0]);
+	const bool bRefused = Arguments[0] == TEXT("AddPackedMesh") && !bClient && bShouldGeneratedOutputBeReplicated;
+	if (bRefused)
+	{
+		AddExpectedError(TEXT("Packed meshes generated at runtime are not replicated"), EAutomationExpectedErrorFlags::Contains, 1);
+	}
 	Fixture.Execute();
 
 	int32 NumEntities = 0;
 	int32 NumDisabled = 0;
 	int32 NumDisabledTransient = 0;
 	Fixture.CountDisabledReplication(NumEntities, NumDisabled, NumDisabledTransient);
+	if (bRefused)
+	{
+		UTEST_EQUAL("A packed mesh whose output would replicate is not baked", NumEntities, 0);
+		return true;
+	}
 	UTEST_TRUE("The node generated entities under the root", NumEntities > 0);
 	if (bClient || !bShouldGeneratedOutputBeReplicated)
 	{

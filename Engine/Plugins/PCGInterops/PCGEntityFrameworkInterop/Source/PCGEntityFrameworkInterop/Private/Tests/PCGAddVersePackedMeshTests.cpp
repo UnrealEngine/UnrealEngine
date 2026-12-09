@@ -6,7 +6,7 @@
 // Executes the Spawn Packed Mesh Entities PCG element directly on cube point data and inspects the generated packed mesh entities.
 // Fixture: a fresh Editor world per test as the generation target; some tests add a Game world as parent.
 //
-// Tests (33):
+// Tests (35):
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
 // | Group | Test                                                                                             | What it verifies                                         | World         | Packed mesh       |
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
@@ -24,7 +24,9 @@
 // | 3     | Parenting.UnresolvedRootEntityReportsAnErrorAndGeneratesNothing                                  | Unloaded RootEntity -> graph error, no child anywhere    | Editor        | PCG node, inlined |
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
 // | 4     | ExternalPackages.GivesEachPackedMeshEntityItsOwnPackageWhenTheParentSavesOwnedEntitiesExternally | External parent -> own package, no preload ref           | Editor + Game | PCG node, inlined |
-// | 4     | GameWorld.BakesAPackedMeshEntityThatStaysInTheWorldAndCleanupRemovesIt                           | Game world -> 1 child, no external package, cleanup      | Game          | PCG node, inlined |
+// | 4     | GameWorld.BakesAPackedMeshEntityThatStaysInTheWorldAndCleanupRemovesIt                           | Output not replicated -> 1 child, local, cleanup         | Game          | PCG node, inlined |
+// | 4     | GameWorld.BakesInAStandaloneGame                                                                 | Standalone game, output replicates -> 1 child            | Game          | PCG node, inlined |
+// | 4     | GameWorld.RefusesToBakeWhenTheOutputWouldReplicate                                               | Networked game, output replicates -> graph error, no child | Game        | N/A               |
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
 // | 5     | ScenePrimitives.CleanupRemovesEveryBatchPrimitiveFromTheScene                                    | Release generated -> 0 batch primitives left in scene    | Editor        | PCG node, inlined |
 // | 5     | ScenePrimitives.RegenerateRemovesThePreviousBatchPrimitives                                      | Regenerate -> old primitives gone, new ones in scene     | Editor        | PCG node, inlined |
@@ -136,6 +138,7 @@
 #include "StateStream/StateStreamGameInterface.h"
 #include "StaticMeshCompiler.h"
 #include "Templates/UniquePtr.h"
+#include "Tests/PCGEntityTestExecutionSource.h"
 #include "Tests/PCGEntityTestHelpers.h"
 #include "Tests/PCGTestsCommon.h"
 #include "TransformEntityComponent.h"
@@ -166,6 +169,7 @@ namespace FPCGAddVersePackedMeshTests
 		 * would make results depend on that map, and a failed run could leave generated entities in it.
 		 */
 		UWorld* GenerationWorld = nullptr;
+		UPCGEntityTestExecutionSource* GameWorldSource = nullptr;
 
 		/** Whether the editor's open map was dirty when the spec started, so AfterEach can check the spec left it alone. */
 		bool bEditorLevelPackageWasDirtyOnEntry = false;
@@ -211,12 +215,14 @@ namespace FPCGAddVersePackedMeshTests
 			return UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(ParentingTestWorld).SetEntityName(EntityName));
 		}
 
-		/** Generates in a game world, under a target entity of that world. */
-		void UseGameWorld()
+		/** Generates in a game world, under a target entity of that world, from a source whose output replicates or not. */
+		void UseGameWorld(bool bShouldGeneratedOutputBeReplicated = true)
 		{
 			PCGEntityTestHelpers::DestroyTestWorld(GenerationWorld);
 			GenerationWorld = PCGEntityTestHelpers::CreateTestWorld(EWorldType::Game);
 			TestData->TestPCGComponent = PCGEntityTestHelpers::CreateExecutionSource(*GenerationWorld);
+			GameWorldSource = NewObject<UPCGEntityTestExecutionSource>(TestData->TestPCGComponent);
+			GameWorldSource->Initialize(*TestData->TestPCGComponent, bShouldGeneratedOutputBeReplicated);
 			RootEntityForParenting = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(GenerationWorld).SetEntityName(FName("PackedMeshPCGGameRoot")));
 			Settings->RootEntity = TSoftObjectPtr<UObject>(RootEntityForParenting);
 		}
@@ -286,6 +292,10 @@ namespace FPCGAddVersePackedMeshTests
 		{
 			FPCGElementPtr Element = TestData->Settings->GetElement();
 			TUniquePtr<FPCGContext> Context = TestData->InitializeTestContext();
+			if (GameWorldSource)
+			{
+				Context->ExecutionSource = GameWorldSource;
+			}
 			NumAsyncLoadWaits = 0;
 			while (!Element->Execute(Context.Get()))
 			{
@@ -469,6 +479,7 @@ namespace FPCGAddVersePackedMeshTests
 			ReleaseGenerated();
 			ForwardedPoints.Reset();
 			RootEntityForParenting = nullptr;
+			GameWorldSource = nullptr;
 			PCGEntityTestHelpers::DestroyTestWorld(ParentingTestWorld);
 			if (ReloadedSettingsPackage != nullptr)
 			{
@@ -801,7 +812,9 @@ namespace FPCGAddVersePackedMeshTests
 		{
 			It("BakesAPackedMeshEntityThatStaysInTheWorldAndCleanupRemovesIt", [this]()
 			{
-				UseGameWorld();
+				UseGameWorld(/*bShouldGeneratedOutputBeReplicated=*/false);
+				GenerationWorld->NextURL = TEXT("?listen");
+				TestTrue(TEXT("The game world is networked"), GenerationWorld->GetNetMode() == NM_ListenServer);
 				UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(RootEntityForParenting, true);
 				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) });
 				Execute();
@@ -823,6 +836,31 @@ namespace FPCGAddVersePackedMeshTests
 				ReleaseGenerated();
 				TestNull(TEXT("Cleanup detaches the packed mesh entity"), Children[0]->GetParentNative());
 				TestEqual(TEXT("The target entity has no child left"), RootEntityForParenting->GetEntities().Num(), 0);
+			});
+
+			It("BakesInAStandaloneGame", [this]()
+			{
+				UseGameWorld();
+				TestTrue(TEXT("The game world is standalone"), GenerationWorld->GetNetMode() == NM_Standalone);
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) });
+				Execute();
+
+				const TArray<verse::entity*> Children = GeneratedEntities();
+				TestEqual(TEXT("One child"), Children.Num(), 1);
+				TestEqual(TEXT("Every point was baked"), TotalInstances(Children), 2);
+			});
+
+			It("RefusesToBakeWhenTheOutputWouldReplicate", [this]()
+			{
+				UseGameWorld();
+				GenerationWorld->NextURL = TEXT("?listen");
+				TestTrue(TEXT("The game world is networked"), GenerationWorld->GetNetMode() == NM_ListenServer);
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) });
+				AddExpectedError(TEXT("Packed meshes generated at runtime are not replicated"), EAutomationExpectedErrorFlags::Contains, 1);
+				Execute();
+
+				TestEqual(TEXT("Nothing generated"), GeneratedEntities().Num(), 0);
+				TestEqual(TEXT("The target entity gained no child"), RootEntityForParenting->GetEntities().Num(), 0);
 			});
 		});
 

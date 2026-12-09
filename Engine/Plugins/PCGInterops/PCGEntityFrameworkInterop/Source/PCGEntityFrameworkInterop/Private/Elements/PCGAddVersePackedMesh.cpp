@@ -67,6 +67,16 @@ namespace PCGAddVersePackedMesh
 			return {};
 		}
 
+		// A packed mesh baked at runtime is a new subobject of its entity, which is not replicated.
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const bool bOutputWouldReplicate = !Site.World->IsNetMode(NM_Client) && Context.ExecutionSource->GetExecutionState().ShouldGeneratedOutputBeReplicated();
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		if (Site.World->IsGameWorld() && !Site.World->IsNetMode(NM_Standalone) && bOutputWouldReplicate)
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("RuntimePackedMeshNotReplicated", "Packed meshes generated at runtime are not replicated: in a networked game, generate them on every machine instead"), &Context);
+			return {};
+		}
+
 		// A root entity that is set but does not resolve would otherwise fall back silently to another target, and the
 		// output would be parented and streamed there.
 		if (!Settings.RootEntity.IsNull() && !Cast<verse::entity>(Settings.RootEntity.Get()))
