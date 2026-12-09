@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Cadence.Perf: headless CPU and memory ladders over the state cache, the game-thread resim and the input, logged as CADENCEPERF records for run_perf.sh and compare_perf.py.
 
 #include "CadenceMemoryTracker.h"

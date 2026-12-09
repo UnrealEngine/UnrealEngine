@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Where a client's predicted objects stand against the server's, instant for instant, under the two ways a variable-frame resim takes a server state:
 // the partial step that aligns the objects the server sent, and the FromClientState alignment (cadence.VariableFrame.Alignment.FromClientState).
 

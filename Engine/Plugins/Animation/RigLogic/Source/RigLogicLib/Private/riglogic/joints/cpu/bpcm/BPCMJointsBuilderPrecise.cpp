@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // FPModel::Precise instantiations of the BPCM strategies. Strict FP is pinned with TRiMD's scoped pragmas so this
 // arm stays bit-reproducible under any host build (GCC defaults to -ffp-contract=fast); the pragmas must be in

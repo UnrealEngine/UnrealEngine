@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Cadence.Perf.SceneGraph: the client's cost per phase with E heartbeat entities, each with a <predicts> handler the server and the client run every frame.
 
 #include "PredictsTimeoutProbe.h"

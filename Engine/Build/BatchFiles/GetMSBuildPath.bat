@@ -2,6 +2,7 @@
 
 rem ## Unreal Engine utility script
 rem ## Copyright Epic Games, Inc. All Rights Reserved.
+rem ## Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 rem ##
 rem ## This script determines the path to MSBuild necessary to compile C# tools for the current version of the engine.
 rem ## The discovered path is set to the MSBUILD_EXE environment variable on success.

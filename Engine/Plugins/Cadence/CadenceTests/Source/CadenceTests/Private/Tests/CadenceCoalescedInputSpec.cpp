@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Cadence.Tests.Coalescing.Input: an owner's stick that ramps and releases inside coalesced groups corrects no worse than under the
 // frame-by-frame resim and ends where the server does: the server's input model over a group.
 

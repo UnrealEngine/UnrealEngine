@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The phases of a Cadence frame timed into per-world counters, stat Cadence and the Cadence CSV category, and the bytes Cadence owns by structure.
 
 #pragma once

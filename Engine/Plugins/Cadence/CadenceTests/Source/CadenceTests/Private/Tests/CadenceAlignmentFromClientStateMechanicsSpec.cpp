@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The FromClientState alignment (cadence.VariableFrame.Alignment.FromClientState) on objects whose path is known exactly: a server state handed to the client
 // at an instant between two captures, on the path or off it, and where the object stands afterwards under each flow.
 

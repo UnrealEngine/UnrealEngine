@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Executes the Spawn Static Mesh Entities element, and its legacy version, directly on point data and inspects the generated mesh entities.
 // Fixture: a fresh Editor world per test, with a root entity to generate under. The meshes are the VerseEngineAssets basic shapes,

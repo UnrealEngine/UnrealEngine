@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Cadence.Tests.TickOffsetBuffer: a connection's tick offset buffer sized by its input slack (cadence.TickOffset.DynamicBuffer). With
 // CADENCE_TICKOFFSET_SOAK=1 in the environment also six-minute runs of every frame-time mode: the gate for a change to the sizing or its defaults.
 

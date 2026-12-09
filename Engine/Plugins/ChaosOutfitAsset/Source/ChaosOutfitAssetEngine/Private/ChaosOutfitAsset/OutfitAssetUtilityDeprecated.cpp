@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Deprecated forwarders kept for two engine versions. OutfitAssetUtility.h isn't included since it warns when included, so the definitions carry the export.
 #include "ChaosDeformableBase/DeformableRenderDataMerge.h"

@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Generate the Qualcomm staged SoC table header, or verify it is still in sync.
 
 The single source is litert/vendors/qualcomm/core/schema/soc_table.cc in the pinned LiteRT clone.

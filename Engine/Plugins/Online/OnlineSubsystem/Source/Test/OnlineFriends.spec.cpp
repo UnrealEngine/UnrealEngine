@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if 0 // Seems like most tests are no-ops and also can't find anything using these and they contribute a lot to link times. Please bring back and refactor to reduce nested lambdas if they are being used
 

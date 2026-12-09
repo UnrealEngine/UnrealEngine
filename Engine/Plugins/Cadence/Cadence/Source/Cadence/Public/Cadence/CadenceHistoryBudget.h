@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // How much history Cadence keeps, sized by time: the latency it supports plus a pipeline margin, turned into ring capacities when a world engages.
 
 #pragma once

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Synthetic load for the Cadence.Perf specs: tracked objects a client moves and is fed server states for, and remote players whose input a server ingests.
 
 #pragma once

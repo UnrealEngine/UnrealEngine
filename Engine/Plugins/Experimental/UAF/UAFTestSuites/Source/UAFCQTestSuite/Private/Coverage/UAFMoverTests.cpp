@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Coverage tests for the Mover <-> UAF integration (MoverAnimNext), evaluated in a game world.
 // The actor hosts the cube SkeletalMeshComponent (root), a CharacterMoverComponent on the standalone backend and a

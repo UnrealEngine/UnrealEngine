@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Specs for another player's character as an observing client has it: a simulated proxy whose entity follows its root through the transform bridge,
 // read every tick by a <predicts> handler that carries an entity above it, and followed by an entity attached through an origin.
 

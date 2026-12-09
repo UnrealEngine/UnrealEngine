@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // main() for Wasm. With -sPROXY_TO_PTHREAD main() runs on a pthread, which becomes the game thread; the browser's main
 // thread stays free for WebGPU, input and audio. The page bridge (WasmPage) tells the page when the game is ready.
 

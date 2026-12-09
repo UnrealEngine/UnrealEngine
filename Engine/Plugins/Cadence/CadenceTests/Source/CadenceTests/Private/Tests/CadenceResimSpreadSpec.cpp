@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Cadence.Tests.ResimSpread: a game-thread resim run in slices over several frames ends on the state the resim in one frame gives, keeps the head on its prediction
 // in between, takes the slices its budgets ask for and no more than its limit allows, and ends a slice before the step its predicts budget cannot pay.
 

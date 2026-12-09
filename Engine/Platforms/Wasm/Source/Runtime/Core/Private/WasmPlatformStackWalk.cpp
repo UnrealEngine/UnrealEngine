@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The wasm frames appear in JavaScript's Error().stack, named only when the binary keeps its name section.
 
 #include "WasmPlatformStackWalk.h"

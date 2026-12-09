@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Cadence.Unit.ResimSpread: the pure functions that plan a ResimSpread (the slice allowance, the slices allowed, the whole steps a budget pays,
 // the group a step folds and where a slice ends), and the slice shapes they give for a set of frame rates, step costs and limits.
 

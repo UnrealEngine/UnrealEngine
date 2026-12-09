@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Console commands that spawn cubes in two render modes side by side (legacy render impl, Mass per-entity proxies),
 // one row per visibility case, so the handling of Visible, hidden in game and cast hidden shadow can be compared

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Cadence.SceneGraph.PredictsBudget: against the real predicts circuit breaker, a <predicts> handler of a known cost that every resim step
 // re-runs stays inside the per-tick budget with the budget-driven resim on, and never fills the breaker's bucket even when crossing the per-tick budget.
 

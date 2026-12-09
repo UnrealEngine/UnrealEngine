@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Cadence.Tests.Coalescing: a resim forced to coalesce integrates the same motion as one that resims frame by frame, never steps across a var payload, folds nothing inside the
 // frame budget and everything past it under the time cap, waits a frame when it cannot fit, and does nothing when off.
 

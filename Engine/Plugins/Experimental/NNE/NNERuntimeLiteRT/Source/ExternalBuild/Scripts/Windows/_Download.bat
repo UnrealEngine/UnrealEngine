@@ -1,4 +1,5 @@
 @REM Copyright Epic Games, Inc. All Rights Reserved.
+@REM Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 @ECHO OFF
 REM DisableDelayedExpansion (explicit -- SETLOCAL otherwise inherits): no !var!
 REM here, and URL/path arguments must survive verbatim, '!' included.

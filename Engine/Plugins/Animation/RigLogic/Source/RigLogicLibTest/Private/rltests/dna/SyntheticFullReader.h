@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Twin of tools/SyntheticFullReader.h (separate so tools/ and tests/ build independently). Keep the rig data
 // identical: the tools copy becomes examples/Synthetic.dna, this copy pins its coverage contract; drift decouples them.

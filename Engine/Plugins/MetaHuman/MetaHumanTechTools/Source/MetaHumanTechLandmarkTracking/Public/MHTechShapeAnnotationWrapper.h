@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The purpose of this file it to define an interface to rlibv functionality that can
 // be called by UE. Dont use dlib etc types here since that complicated the compile.

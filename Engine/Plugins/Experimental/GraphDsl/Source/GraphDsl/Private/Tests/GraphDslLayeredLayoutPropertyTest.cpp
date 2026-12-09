@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /** Seeded property tests for determinism, pinned positions, non-overlap, flow direction,
  * comment-box containment, and bounded coordinates. Failures include the reproducible seed.
