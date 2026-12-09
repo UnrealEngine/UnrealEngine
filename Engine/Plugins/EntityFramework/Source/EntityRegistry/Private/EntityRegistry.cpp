@@ -513,43 +513,64 @@ void UEntityRegistry::TraverseAncestorEntityHierarchy(TNonNullPtr<verse::entity>
 
 namespace EntityRegistry_SendUtils
 {
-	// Create cache functions based around using the governing entity_registry_component of this entity.
-	// Important: We can't swap these to TFunctionRef as they capture local elements.
-	TTuple<TFunction<bool(TNonNullPtr<verse::entity>)>, TFunction<bool(TNonNullPtr<verse::component>)>> CreateCacheFunctions(TNonNullPtr<verse::entity> InEntity, const verse::entity_registry_component* InEntityRegistryComponent)
+	// The entity_registry_component whose OnReceive cache governs a send from InEntity.
+	const verse::entity_registry_component* FindGoverningRegistryComponent(TNonNullPtr<verse::entity> InEntity, const verse::entity_registry_component* InEntityRegistryComponent)
 	{
 		// In cases where we are sending from a simulation_entity, we want to use the registry on the sim entity itself.
 		// Otherwise, we will get the registry that the sim entity is a part of, which might not include what is under the
 		// provided simulation entity.
 		if (!InEntityRegistryComponent || InEntity->IsA<verse::simulation_entity>())
 		{
-			InEntityRegistryComponent = InEntity->GetComponentByType<verse::entity_registry_component>();
+			return InEntity->GetComponentByType<verse::entity_registry_component>();
+		}
+		return InEntityRegistryComponent;
+	}
+
+	// The checks a send traversal uses to skip entities and components that cannot receive the event. They run once per
+	// visited entity and component, so the weak pointer is resolved once per check: OnReceive calls made during the send
+	// can destroy the registry component.
+	struct FOnReceiveChecks
+	{
+		FOnReceiveChecks(TNonNullPtr<verse::entity> InEntity, const verse::entity_registry_component* InEntityRegistryComponent)
+			: WeakEntityRegistryComponent(FindGoverningRegistryComponent(InEntity, InEntityRegistryComponent))
+		{
 		}
 
-		TWeakObjectPtr<const verse::entity_registry_component> EntityRegistryComponent = InEntityRegistryComponent;
-		const auto CheckEntity = [EntityRegistryComponent](TNonNullPtr<verse::entity> Entity) -> bool
-			{
-				return !EntityRegistryComponent.IsValid() || Entity->IsA<verse::simulation_entity>() || EntityRegistryComponent->DoesEntityHaveOnReceiveComponent(Entity);
-			};
+		bool CheckEntity(TNonNullPtr<verse::entity> Entity) const
+		{
+			// Simulation entities never register in their own registry, so it has no OnReceive count for them.
+			const verse::entity_registry_component* EntityRegistryComponent = WeakEntityRegistryComponent.Get();
+			return !EntityRegistryComponent || Entity->IsA<verse::simulation_entity>() || EntityRegistryComponent->DoesEntityHaveOnReceiveComponent(Entity);
+		}
 
-		const auto CheckComponent = [EntityRegistryComponent](TNonNullPtr<verse::component> Component) -> bool
-			{
-				return !EntityRegistryComponent.IsValid() || Component->Entity->IsA<verse::simulation_entity>() || EntityRegistryComponent->DoesComponentOverrideOnReceive(Component);
-			};
+		bool CheckComponent(TNonNullPtr<verse::component> Component) const
+		{
+			// Decided by the component's class, so this also holds for components the registry does not track, such as
+			// those on the simulation entity itself.
+			const verse::entity_registry_component* EntityRegistryComponent = WeakEntityRegistryComponent.Get();
+			return !EntityRegistryComponent || EntityRegistryComponent->DoesComponentOverrideOnReceive(Component);
+		}
 
-		return { CheckEntity, CheckComponent };
-	}
+		TWeakObjectPtr<const verse::entity_registry_component> WeakEntityRegistryComponent;
+	};
 }
 
 bool UEntityRegistry::SendUp(TNonNullPtr<verse::entity> Entity, TInterfaceInstance<verse::scene_event> SceneEvent, const bool bOriginIsExternalSim) const
 {
-	const auto &[CheckEntity, CheckComponent] = EntityRegistry_SendUtils::CreateCacheFunctions(Entity, verse::entity_registry_component::FindForEntity(Entity));
-	return UEntityRegistryBase::SendUp_Impl(Entity, SceneEvent, CheckEntity, CheckComponent, bOriginIsExternalSim);
+	const EntityRegistry_SendUtils::FOnReceiveChecks Checks(Entity, verse::entity_registry_component::FindForEntity(Entity));
+	return UEntityRegistryBase::SendUp_Impl(Entity, SceneEvent,
+		[&Checks](TNonNullPtr<verse::entity> CheckedEntity) { return Checks.CheckEntity(CheckedEntity); },
+		[&Checks](TNonNullPtr<verse::component> CheckedComponent) { return Checks.CheckComponent(CheckedComponent); },
+		bOriginIsExternalSim);
 }
 
 bool UEntityRegistry::SendDown(TNonNullPtr<verse::entity> Entity, TInterfaceInstance<verse::scene_event> SceneEvent, const bool bOriginIsExternalSim) const
 {
-	const auto& [CheckEntity, CheckComponent] = EntityRegistry_SendUtils::CreateCacheFunctions(Entity, verse::entity_registry_component::FindForEntity(Entity));
-	return UEntityRegistryBase::SendDown_Impl(Entity, SceneEvent, CheckEntity, CheckComponent, bOriginIsExternalSim);
+	const EntityRegistry_SendUtils::FOnReceiveChecks Checks(Entity, verse::entity_registry_component::FindForEntity(Entity));
+	return UEntityRegistryBase::SendDown_Impl(Entity, SceneEvent,
+		[&Checks](TNonNullPtr<verse::entity> CheckedEntity) { return Checks.CheckEntity(CheckedEntity); },
+		[&Checks](TNonNullPtr<verse::component> CheckedComponent) { return Checks.CheckComponent(CheckedComponent); },
+		bOriginIsExternalSim);
 }
 
 void UEntityRegistry::ForEachDescendantEntityRegistryComponent(TNonNullPtr<verse::entity_registry_component> StartEntityRegistryComponent, TFunctionRef<void(TNonNullPtr<IEntityRegistryQueryHelper>)> PerEntityRegistryFunctor)
