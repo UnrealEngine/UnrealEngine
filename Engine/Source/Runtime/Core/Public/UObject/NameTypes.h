@@ -304,9 +304,9 @@ private:
 	struct FNumberedData
 	{
 #if UE_FNAME_OUTLINE_NUMBER	
-#if WITH_CASE_PRESERVING_NAME // ComparisonId is 4B-aligned, 4B-align Id/Number by 2B pad after 2B Header
-		uint8 Pad[sizeof(Header) % alignof(decltype(ComparisonId))]; 
-#endif						
+#if WITH_CASE_PRESERVING_NAME || UE_FNAME_ENTRY_ALIGNMENT >= 4 // Entry is at least 4B-aligned, 4B-align Id/Number by 2B pad after 2B Header
+		uint8 Pad[sizeof(Header) % alignof(FNameEntryId)];
+#endif
 		uint8 Id[sizeof(FNameEntryId)];
 		uint8 Number[sizeof(uint32)];
 #endif // UE_FNAME_OUTLINE_NUMBER	

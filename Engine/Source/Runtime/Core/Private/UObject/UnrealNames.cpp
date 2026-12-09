@@ -654,6 +654,8 @@ public:
 	static_assert(sizeof(FNameEntry::FNumberedData::Id)	== sizeof(FNumberedEntry::Id) && sizeof(FNameEntry::FNumberedData::Number) == sizeof(FNumberedEntry::Number));
 	static_assert(offsetof(FNameEntry::FNumberedData, Number) - offsetof(FNameEntry::FNumberedData,	Id) == offsetof(FNumberedEntry,	Number) - offsetof(FNumberedEntry, Id));
 	static constexpr uint32 NumberedEntrySize = offsetof(FNameEntry, NumberedName) + sizeof(FNameEntry::NumberedName);
+	static_assert(alignof(FNameEntry) < alignof(FNumberedEntry) || (offsetof(FNameEntry, NumberedName) + offsetof(FNameEntry::FNumberedData, Id)) % alignof(FNumberedEntry) == 0,
+		"PadNumberedEntry only pads 2B-aligned entries, so numbered data must be statically aligned in FNameEntry");
 
 	template<class ScopeLock>
 	FNameEntryHandle CreateWithNumber(const FNameEntryId& StringPart, uint32 NumberPart, TOptional<FNameEntryId> ComparisonId, FNameEntryHeader Header)
@@ -769,7 +771,7 @@ private:
 			else
 			{
 				Out.Add(Entry);
-				It += NumberedEntrySize;
+				It += Entry->GetSizeInBytes();
 			}
 #endif
 		}
@@ -2613,7 +2615,7 @@ int32 FNameEntry::GetSizeInBytes() const
 #if UE_FNAME_OUTLINE_NUMBER
 	if (Header.Len == 0)
 	{
-		return FNameEntryAllocator::NumberedEntrySize;
+		return Align(FNameEntryAllocator::NumberedEntrySize, alignof(FNameEntry));
 	}
 	else
 #endif
