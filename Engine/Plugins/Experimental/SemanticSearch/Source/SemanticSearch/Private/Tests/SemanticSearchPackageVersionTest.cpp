@@ -93,9 +93,15 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FSemanticSearchQueuedPackageVersionTest,
 
 void FSemanticSearchQueuedPackageVersionTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutCommands) const
 {
+#if SEMANTICSEARCH_USE_SHIPPED_CODEBOOK
+	// Only the cooked editors sets this, and its visibility rules can hide the /Game fixture asset. The index keeps
+	// only visible assets resident, so the fixture vectors never load and every variant times out.
+	return;
+#else
 	OutNames = {TEXT("Flat"), TEXT("PQ"), TEXT("FlatBatchReplacements"), TEXT("PQBatchReplacements"),
 		TEXT("FlatPermissions"), TEXT("PQPermissions"), TEXT("FlatTraining"), TEXT("PQTraining")};
 	OutCommands = OutNames;
+#endif
 }
 
 bool FSemanticSearchQueuedPackageVersionTest::RunTest(const FString& Parameters)
