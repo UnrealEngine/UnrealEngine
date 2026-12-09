@@ -68,14 +68,6 @@ static FAutoConsoleVariableRef CVarNiagaraDumpSystemData(
 	ECVF_Default
 );
 
-static int32 GNiagaraSystemSimulationUpdateOnSpawn = 1;
-static FAutoConsoleVariableRef CVarSystemUpdateOnSpawn(
-	TEXT("fx.Niagara.SystemSimulation.UpdateOnSpawn"),
-	GNiagaraSystemSimulationUpdateOnSpawn,
-	TEXT("If > 0, system simulations are given a small update after spawn. \n"),
-	ECVF_Default
-);
-
 static int32 GNiagaraSystemSimulationAllowASync = 1;
 static FAutoConsoleVariableRef CVarNiagaraSystemSimulationAllowASync(
 	TEXT("fx.Niagara.SystemSimulation.AllowASync"),
@@ -171,10 +163,10 @@ namespace NiagaraSystemSimulationLocal
 	);
 
 	/** Newly spawned instances receive an additional update pass which is historically given a near zero delta time rather than the frame's. */
-	FNiagaraGlobalParameters MakeUpdateOnSpawnParameters(const FNiagaraGlobalParameters& InGlobalParameters)
+	FNiagaraGlobalParameters MakeUpdateOnSpawnParameters(const UNiagaraSystem& System, const FNiagaraGlobalParameters& InGlobalParameters)
 	{
 		FNiagaraGlobalParameters Parameters(InGlobalParameters);
-		if (GNiagaraSystemSimulationUpdateOnSpawn == 1)
+		if (!System.UsesFullDeltaTimeOnSpawn())
 		{
 			Parameters.EngineDeltaTime = 0.0001f;
 			Parameters.EngineInvDeltaTime = 10000.0f;
@@ -2020,7 +2012,7 @@ void FNiagaraSystemSimulation::PrepareForSystemSimulate(FNiagaraSystemSimulation
 		//Update rows for spawning instances are only ever read by the update on spawn pass in UpdateSystemInstances, so give them that pass's globals.
 		if (SystemIndex >= OrigNum)
 		{
-			const FNiagaraGlobalParameters UpdateOnSpawnParameters = NiagaraSystemSimulationLocal::MakeUpdateOnSpawnParameters(Inst->GetGlobalParameters());
+			const FNiagaraGlobalParameters UpdateOnSpawnParameters = NiagaraSystemSimulationLocal::MakeUpdateOnSpawnParameters(*Context.System, Inst->GetGlobalParameters());
 			FNiagaraConstantBufferToDataSetBinding::CopyGlobalsToDataSet(Context.System->GetSystemCompiledData().UpdateInstanceGlobalBinding, UpdateOnSpawnParameters, UpdateInstanceParameterDataSet, SystemIndex);
 		}
 
@@ -2168,13 +2160,13 @@ void FNiagaraSystemSimulation::UpdateSystemInstances(FNiagaraSystemSimulationTic
 		//Also run the update script on the newly spawned systems too.
 		//TODO: JIRA - UE-60096 - Remove.
 		//Ideally this should be compiled directly into the script similarly to interpolated particle spawning.
-		if ( (SpawnNum > 0) && GNiagaraSystemSimulationUpdateOnSpawn)
+		if (SpawnNum > 0)
 		{
 			UpdateExecContext->BindSystemInstances(Context.Instances);
 			UpdateExecContext->BindData(0, Context.DataSet, OrigNum, false);
 			UpdateExecContext->BindData(1, UpdateInstanceParameterDataSet, OrigNum, false);
 
-			const FNiagaraGlobalParameters UpdateOnSpawnParameters = NiagaraSystemSimulationLocal::MakeUpdateOnSpawnParameters(Context.Instances[0]->GetGlobalParameters());
+			const FNiagaraGlobalParameters UpdateOnSpawnParameters = NiagaraSystemSimulationLocal::MakeUpdateOnSpawnParameters(*Context.System, Context.Instances[0]->GetGlobalParameters());
 
 			FScriptExecutionConstantBufferTable UpdateConstantBufferTable;
 			BuildConstantBufferTable(UpdateOnSpawnParameters, UpdateExecContext, UpdateConstantBufferTable);

@@ -422,6 +422,11 @@ public:
 
 	inline bool HasFixedTickDelta() const { return bFixedTickDelta; }
 	inline float GetFixedTickDeltaTime()const { return FixedTickDeltaTime; }
+	inline bool UsesFullDeltaTimeOnSpawn() const { return bUseFullDeltaTimeOnSpawn; }
+#if WITH_EDITOR
+	/** For authoring; running instances read the value while they spawn. */
+	inline void SetUseFullDeltaTimeOnSpawn(bool bInUseFullDeltaTimeOnSpawn) { bUseFullDeltaTimeOnSpawn = bInUseFullDeltaTimeOnSpawn; }
+#endif
 	NIAGARA_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 	inline bool NeedsDeterminism() const { return bDeterminism; }
@@ -1163,6 +1168,13 @@ protected:
 	*/
 	UPROPERTY(EditAnywhere, Category = "System", meta = (EditCondition = "bFixedTickDelta", ForceUnits=s))
 	float FixedTickDeltaTime = 0.01667f;
+
+	/**
+	When enabled the system and emitter scripts advance by the full frame delta time on the tick an instance spawns, rather than a near zero delta time.
+	Emitter time then matches the instance age, so spawn rates produce particles on the first frame and bursts fire on the frame that contains their spawn time.
+	*/
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "System")
+	bool bUseFullDeltaTimeOnSpawn = false;
 
 #if WITH_EDITORONLY_DATA
 	/** Settings used inside the baker */
