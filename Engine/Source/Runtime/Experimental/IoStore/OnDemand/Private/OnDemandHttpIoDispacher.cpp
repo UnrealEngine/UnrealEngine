@@ -1187,7 +1187,7 @@ public:
 	 * Walk every chunk-bound request in the queue under the lock, calling the
 	 * supplied functor with (ChunkId, current priority) and applying the returned
 	 * priority. Marks the heap dirty if any priority changed so the next Dequeue()
-	 * reheapifies. Generic HTTP requests (no chunk hash) are skipped — they're not
+	 * reheapifies. Generic HTTP requests (no chunk hash) are skipped - they're not
 	 * eligible for chunk-priority rules.
 	 */
 	void			RecomputePriorities(TFunctionRef<int32(const FIoChunkId&, int32)> Functor);
@@ -1197,7 +1197,7 @@ public:
 	 * Snapshot of one batch head (or generic request) for the on-screen debug
 	 * display. Carries every field HttpRequestSortPredicate consults, so the
 	 * display can sort with the exact same ordering the queue uses for
-	 * dequeue. Debug-only — gated to !UE_BUILD_SHIPPING.
+	 * dequeue. Debug-only - gated to !UE_BUILD_SHIPPING.
 	 */
 	struct FQueuedRequestSnapshot
 	{
@@ -1213,7 +1213,7 @@ public:
 	 * Walk the heap (batch heads + generic requests) under the mutex and
 	 * append one entry per scheduled item to OutSnapshot. The heap is what
 	 * Dequeue() pops from, so this matches the granularity of actual
-	 * downloads — tails ride with their batch's head and are not surfaced
+	 * downloads - tails ride with their batch's head and are not surfaced
 	 * individually. Returns the total scheduled item count.
 	 */
 	int32			SnapshotForDisplay(TArray<FQueuedRequestSnapshot, TInlineAllocator<32>>& OutSnapshot);
@@ -1301,7 +1301,7 @@ void FHttpQueue::RecomputePriorities(TFunctionRef<int32(const FIoChunkId&, int32
 	// Step 1: under the lock, snapshot (chunk hash, head ChunkId, current
 	// priority) for every chunk batch.
 	// Step 2: drop the lock and evaluate Functor for each entry.
-	// Step 3: re-acquire the lock and apply changes — re-find each batch by
+	// Step 3: re-acquire the lock and apply changes - re-find each batch by
 	// chunk hash since requests can be cancelled / dequeued between snapshot
 	// and apply (we just skip entries that disappeared).
 	struct FEntry
@@ -1318,7 +1318,7 @@ void FHttpQueue::RecomputePriorities(TFunctionRef<int32(const FIoChunkId&, int32
 		Snapshot.Reserve(ByChunkKey.Num());
 		for (TPair<FIoHash, FHttpRequestList>& Pair : ByChunkKey)
 		{
-			// ByChunkKey only contains non-empty lists — Cancel and Dequeue
+			// ByChunkKey only contains non-empty lists - Cancel and Dequeue
 			// remove entries when the list goes empty.
 			FHttpRequest* Head = Pair.Value.PeekHead();
 			ensure(Head != nullptr);
@@ -1334,7 +1334,7 @@ void FHttpQueue::RecomputePriorities(TFunctionRef<int32(const FIoChunkId&, int32
 		}
 	}
 
-	// Outside the lock — Functor may take other locks and do heavy work.
+	// Outside the lock - Functor may take other locks and do heavy work.
 	bool bAnyChanged = false;
 	for (FEntry& Entry : Snapshot)
 	{
@@ -1353,10 +1353,10 @@ void FHttpQueue::RecomputePriorities(TFunctionRef<int32(const FIoChunkId&, int32
 	// every member: only the head's priority drives heap ordering today, but
 	// EnqueueInternal does NOT retroactively coerce existing tails to a newly-
 	// raised head. After a partial dequeue (CreateBatch can split a batch) a
-	// stale tail can become the new head — applying uniformly avoids that
+	// stale tail can become the new head - applying uniformly avoids that
 	// leak. Unlike Reprioritize() (which only raises on behalf of game
 	// callers), this method writes the rule-driven priority unconditionally,
-	// including down-moves — rule output is the absolute new priority.
+	// including down-moves - rule output is the absolute new priority.
 	{
 		TUniqueLock Lock(Mutex);
 		bool bAppliedAny = false;
@@ -1388,7 +1388,7 @@ int32 FHttpQueue::SnapshotForDisplay(TArray<FQueuedRequestSnapshot, TInlineAlloc
 	TUniqueLock Lock(Mutex);
 
 	// Iterate Heap (the actual scheduling structure) instead of ByChunkKey so
-	// each entry corresponds to one Dequeue() candidate — i.e., one HTTP
+	// each entry corresponds to one Dequeue() candidate - i.e., one HTTP
 	// download. For chunk batches the heap holds the batch's head; tails ride
 	// with their head and aren't independently scheduled, so we surface a
 	// BatchSize count rather than separate rows.
@@ -1917,7 +1917,7 @@ private:
 #endif //UE_ALLOW_HTTP_PAUSE
 
 #if !UE_BUILD_SHIPPING
-	/** OnGetOnScreenMessages handler — populates the on-screen debug overlay
+	/** OnGetOnScreenMessages handler - populates the on-screen debug overlay
 	 *  with the current HTTP queue's chunk requests, sorted by priority. */
 	void							DisplayActiveRequests(FCoreDelegates::FSeverityMessageMap& OutMessages);
 	FDelegateHandle					DisplayActiveRequestsHandle;
@@ -2373,7 +2373,7 @@ void FHttpDispatcher::DisplayActiveRequests(FCoreDelegates::FSeverityMessageMap&
 		return;
 	}
 
-	// Snapshot the queue's heap (one entry per scheduled HTTP download —
+	// Snapshot the queue's heap (one entry per scheduled HTTP download -
 	// batches show as their head with a tail count) under its mutex so we
 	// don't dereference freed pointers if a request completes mid-display.
 	// The TInlineAllocator keeps the common case (small queue) heap-allocation-
@@ -2422,7 +2422,7 @@ void FHttpDispatcher::DisplayActiveRequests(FCoreDelegates::FSeverityMessageMap&
 
 		// Always show ChunkType + total batch range size so every row carries
 		// the basics even when no producer registered streaming metadata.
-		// BatchSize > 1 means this is a coalesced batch — head + (BatchSize - 1)
+		// BatchSize > 1 means this is a coalesced batch - head + (BatchSize - 1)
 		// tails ship together as one HTTP call.
 		FString Line = FString::Printf(TEXT("[%d] Pri:%d SeqNo:%u Type:%s SizeKB:%u Batch:%d ChunkId:%s"),
 			i + 1, Entry.Priority, Entry.SeqNo,
@@ -2570,12 +2570,12 @@ void FHttpDispatcher::IssueRequest(IIoHttpRequestHandle& Handle)
 	bool bWakeUp				= false;
 	FHttpRequest* NextRequest	= static_cast<FHttpRequest*>(&Handle);
 
-	// Resolve the prioritizer once for the whole chain — empty TSharedPtr is
+	// Resolve the prioritizer once for the whole chain - empty TSharedPtr is
 	// the common case (no prioritization plugin loaded) and we want it cheap.
 	// We deliberately snapshot here rather than re-fetching per request: the
 	// TSharedPtr keeps the prioritizer alive across the loop, and any
 	// SetPrioritizer(nullptr) that lands mid-chain takes effect on the NEXT
-	// IssueRequest, not this one — which is the right granularity since all
+	// IssueRequest, not this one - which is the right granularity since all
 	// requests in a chain are part of the same dispatch decision.
 	TSharedPtr<IIoDispatcherPrioritizer> Prioritizer = FHttpIoDispatcher::GetPrioritizer();
 
@@ -3131,9 +3131,9 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 
 	// Capture the chunk identity BEFORE the loop. The loop's ToComplete->Release()
 	// can delete the request on the first iteration when it was the dispatcher's
-	// last strong ref — accessing &Request after the loop would be use-after-free.
+	// last strong ref - accessing &Request after the loop would be use-after-free.
 	// We snapshot both the ChunkHash (used to discriminate chunk vs generic HTTP
-	// requests — the existing convention everywhere else in this file, e.g.
+	// requests - the existing convention everywhere else in this file, e.g.
 	// TraceRequestStarted, IssueRequest, FHttpQueue::Enqueue/Reprioritize/Cancel
 	// all gate on `ChunkHash.IsZero()`) and the ChunkId (the value the lifecycle
 	// hook needs).
@@ -3196,11 +3196,11 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 
 	// Notify any registered lifecycle subscriber that this chunk's I/O is done.
 	// The HTTP backend does not (and should not) know what subscribers do with
-	// the signal — today's only subscriber, the IoStorePrioritization plugin,
+	// the signal - today's only subscriber, the IoStorePrioritization plugin,
 	// uses it to drop the chunk's metadata from its registry; future subscribers
 	// (analytics, debug overlays) plug in the same way. We use the values
 	// captured before the loop because Request may have been deleted by the
-	// loop's Release() call. Skip generic HTTP requests (ChunkHash.IsZero) —
+	// loop's Release() call. Skip generic HTTP requests (ChunkHash.IsZero) -
 	// there's no chunk to associate the completion with.
 	if (!BatchChunkHash.IsZero())
 	{

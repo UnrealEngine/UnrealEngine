@@ -482,7 +482,7 @@ public:
 	 * alive until they release it. This closes the load-then-call
 	 * use-after-free window inherent in raw-pointer registration.
 	 *
-	 * Timing: safe to call before FHttpIoDispatcher::Initialize — the
+	 * Timing: safe to call before FHttpIoDispatcher::Initialize - the
 	 * shared pointer lives on the facade and is read on demand by the
 	 * underlying dispatcher.
 	 *
@@ -494,7 +494,7 @@ public:
 	 * Read the currently-registered prioritizer, or an empty TSharedPtr if
 	 * none. Returning a TSharedPtr by value increments the ref count on the
 	 * caller's thread, so the prioritizer is guaranteed to stay alive until
-	 * the returned handle goes out of scope. Engine-internal — called by
+	 * the returned handle goes out of scope. Engine-internal - called by
 	 * the HTTP backend impl. Thread-safe.
 	 */
 	[[nodiscard]] UE_API static TSharedPtr<IIoDispatcherPrioritizer>	GetPrioritizer();

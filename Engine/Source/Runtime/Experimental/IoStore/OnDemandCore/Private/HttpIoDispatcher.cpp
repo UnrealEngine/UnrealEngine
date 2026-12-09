@@ -20,13 +20,13 @@ TSharedPtr<IHttpIoDispatcher> GHttpIoDispatcher;
 const FIoHttpOptions FIoHttpOptions::Default = FIoHttpOptions();
 
 // Prioritizer is held on the facade (not on the IHttpIoDispatcher instance)
-// so callers can register before the dispatcher initializes — see
+// so callers can register before the dispatcher initializes - see
 // SetPrioritizer doc comment. TSharedPtr storage with a critical section
 // gives us:
 //   * Thread-safe load/store (the lock guards the TSharedPtr fields)
 //   * Read-side lifetime extension (Get returns a copy, ref count++)
 //   * No use-after-free if the registering plugin shuts down while the HTTP
-//     backend is mid-GetPriority — the in-flight caller's TSharedPtr keeps
+//     backend is mid-GetPriority - the in-flight caller's TSharedPtr keeps
 //     the instance alive until they're done.
 static FCriticalSection							GHttpPrioritizerLock;
 static TSharedPtr<IIoDispatcherPrioritizer>		GHttpPrioritizer;

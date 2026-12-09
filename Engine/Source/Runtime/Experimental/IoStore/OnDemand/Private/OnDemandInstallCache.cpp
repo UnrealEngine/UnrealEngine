@@ -8691,7 +8691,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 
 	SECTION("ReplayChunkLocationsWithMetadata")
 	{
-		// Arrange — mix of valid (counter encoded as the index) and default/invalid metadata
+		// Arrange - mix of valid (counter encoded as the index) and default/invalid metadata
 		// to verify both that non-default values survive the journal round-trip and that the
 		// default sentinel does as well.
 		TArray<FCasAddr>		ExpectedAddresses;
@@ -8999,7 +8999,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 
 	SECTION("SaveLoadMetadataRoundtrip")
 	{
-		// Arrange — populate the snapshot with chunk metadata for a subset of the chunks
+		// Arrange - populate the snapshot with chunk metadata for a subset of the chunks
 		// to verify the metadata array is independent from ChunkLocations and survives
 		// serialization untouched.
 		FCasSnapshot ExpectedSnapshot;
@@ -9306,7 +9306,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 
 	SECTION("CreateFromJournalWithMetadata")
 	{
-		// Arrange — write chunks to two blocks where every other chunk has valid metadata,
+		// Arrange - write chunks to two blocks where every other chunk has valid metadata,
 		// then remove the first block entirely. The snapshot should:
 		//   * Carry metadata only for the chunks that had valid metadata in the surviving block.
 		//   * Drop metadata for any chunk that was removed by a subsequent Invalid ChunkLocation entry.
@@ -9332,7 +9332,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 				CreateCasTestAddr(uint64(Idx) << 32 | 1ull),
 				Metadata);
 		}
-		// Tombstone each chunk with whatever metadata we last had — FromJournal drops the
+		// Tombstone each chunk with whatever metadata we last had - FromJournal drops the
 		// metadata when the location becomes Invalid regardless of the metadata it carries.
 		for (int32 Idx = 1; Idx <= 8; ++Idx)
 		{
@@ -9493,7 +9493,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 
 	SECTION("AppendJournalWithMetadata")
 	{
-		// Arrange — seed a snapshot with existing chunk metadata, then append a journal
+		// Arrange - seed a snapshot with existing chunk metadata, then append a journal
 		// whose chunks also carry metadata. The combined snapshot must hold both sets,
 		// and chunks that the appended journal tombstones must lose their metadata.
 		FCasSnapshot ExpectedSnapshot;
@@ -9509,14 +9509,14 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		});
 		ExpectedCasState.CurrentBlockId = SeedBlockId;
 
-		// The chunk that the appended journal will tombstone — we expect its metadata to be dropped.
+		// The chunk that the appended journal will tombstone - we expect its metadata to be dropped.
 		const FCasAddr TombstonedAddr = CreateCasTestAddr(0xDEADBEEFull);
 		ExpectedCasState.ChunkLocations.Emplace(
 			TombstonedAddr,
 			FCasLocation{ .BlockId = SeedBlockId, .BlockOffset = 0 });
 		ExpectedCasState.ChunkMetadata.Emplace(TombstonedAddr, FCasMetadata{ .RelativeCreationTime = 7 });
 
-		// Surviving seed chunks — these should keep their metadata.
+		// Surviving seed chunks - these should keep their metadata.
 		TMap<FCasAddr, int16> ExpectedDeltaByAddr;
 		for (uint32 Idx = 1; Idx <= 4; ++Idx)
 		{
@@ -9568,7 +9568,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		REQUIRE(Snapshot.CasState.Num() == 1);
 		const FCasSnapshot::FCasState& CasState = Snapshot.CasState[0];
 
-		// Assert — metadata for surviving + appended chunks is present, tombstoned entry is gone.
+		// Assert - metadata for surviving + appended chunks is present, tombstoned entry is gone.
 		REQUIRE(CasState.ChunkMetadata.Num() == ExpectedDeltaByAddr.Num());
 		for (const FCasSnapshot::FChunkMetadata& Entry : CasState.ChunkMetadata)
 		{
