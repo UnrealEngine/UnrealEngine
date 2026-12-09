@@ -2,8 +2,17 @@
 
 #include "CoreMinimal.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
-#include "MoverTypes.h"
 #include "MoverSimulationTypes.h"
+#include "MoverTypes.h"
+
+#if !UE_BUILD_SHIPPING
+#include "Debug/RollbackBlackboardDebug.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/StringOutputDevice.h"
+#include "MoverTestObject.h"
+#include "MoverTestObjectSimulation.h"
+#include "UObject/StrongObjectPtr.h"
+#endif // !UE_BUILD_SHIPPING
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -495,3 +504,394 @@ TEST_CASE("Mover::RollbackBlackboard::TestFullDumpAcrossVariedEntries", "[Mover]
 	CHECK(SingleFrameSnapshot.CommittedSlot.bIsValid);
 	CHECK(SingleFrameSnapshot.CommittedSlot.ValueDescription == TEXT("204"));
 }
+
+#if !UE_BUILD_SHIPPING
+
+TEST_CASE("Mover::RollbackBlackboard::TestConsoleArgParsing", "[Mover][Blackboard]")
+{
+	using namespace UE::Mover::RollbackBlackboardDebug;
+
+	FDumpRequest Request;
+	FString Error;
+
+	// Empty args default to Gameplay Debugger / local player target, all entries, current values only
+	REQUIRE(ParseDumpArgs({}, Request, Error));
+	CHECK(Error.IsEmpty());
+	CHECK(Request.TargetSelector == ETargetSelector::Default);
+	CHECK(Request.TargetFilter.IsEmpty());
+	CHECK(Request.EntryName == NAME_None);
+	CHECK(!Request.bIncludeAllSlots);
+	CHECK(!Request.bManifestOnly);
+
+	// Target keywords
+	REQUIRE(ParseDumpArgs({ TEXT("local") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::LocalPlayer);
+
+	REQUIRE(ParseDumpArgs({ TEXT("GDT") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::GameplayDebugger);
+
+	REQUIRE(ParseDumpArgs({ TEXT("all") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::All);
+
+	REQUIRE(ParseDumpArgs({ TEXT("*") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::All);
+
+	// Positional target + entry + allslots
+	REQUIRE(ParseDumpArgs({ TEXT("BP_MoverPawn_C_0"), TEXT("DashCooldown"), TEXT("1") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::NameOrPath);
+	CHECK(Request.TargetFilter == TEXT("BP_MoverPawn_C_0"));
+	CHECK(Request.EntryName == FName(TEXT("DashCooldown")));
+	CHECK(Request.bIncludeAllSlots);
+	CHECK(!Request.bManifestOnly);
+
+	// Entry wildcard with positional allslots
+	REQUIRE(ParseDumpArgs({ TEXT("BP_MoverPawn_C_0"), TEXT("*"), TEXT("true") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::NameOrPath);
+	CHECK(Request.TargetFilter == TEXT("BP_MoverPawn_C_0"));
+	CHECK(Request.EntryName == NAME_None);
+	CHECK(Request.bIncludeAllSlots);
+
+	// Bare flags work without consuming target/entry positional slots
+	REQUIRE(ParseDumpArgs({ TEXT("allslots") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::Default);
+	CHECK(Request.EntryName == NAME_None);
+	CHECK(Request.bIncludeAllSlots);
+
+	REQUIRE(ParseDumpArgs({ TEXT("manifest") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::Default);
+	CHECK(Request.EntryName == NAME_None);
+	CHECK(Request.bManifestOnly);
+
+	REQUIRE(ParseDumpArgs({ TEXT("BP_MoverPawn_C_0"), TEXT("allslots") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::NameOrPath);
+	CHECK(Request.TargetFilter == TEXT("BP_MoverPawn_C_0"));
+	CHECK(Request.EntryName == NAME_None);
+	CHECK(Request.bIncludeAllSlots);
+
+	// Named options bypass keyword/flag ambiguity (e.g. an entry literally named "manifest")
+	REQUIRE(ParseDumpArgs({ TEXT("entry=manifest"), TEXT("allslots=1") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::Default);
+	CHECK(Request.EntryName == FName(TEXT("manifest")));
+	CHECK(Request.bIncludeAllSlots);
+	CHECK(!Request.bManifestOnly);
+
+	REQUIRE(ParseDumpArgs({ TEXT("target=all"), TEXT("entry=GroundNormal"), TEXT("manifest=true"), TEXT("allslots=0") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::All);
+	CHECK(Request.EntryName == FName(TEXT("GroundNormal")));
+	CHECK(Request.bManifestOnly);
+	CHECK(!Request.bIncludeAllSlots);
+
+	// Mixed named target with positional entry + boolean
+	REQUIRE(ParseDumpArgs({ TEXT("target=GuardPawn"), TEXT("JumpState"), TEXT("false") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::NameOrPath);
+	CHECK(Request.TargetFilter == TEXT("GuardPawn"));
+	CHECK(Request.EntryName == FName(TEXT("JumpState")));
+	CHECK(!Request.bIncludeAllSlots);
+
+	// Quoted named option values strip surrounding quotes
+	REQUIRE(ParseDumpArgs({ TEXT("target=\"Hero Guard\""), TEXT("entry=\"Dash Cooldown\"") }, Request, Error));
+	CHECK(Request.TargetSelector == ETargetSelector::NameOrPath);
+	CHECK(Request.TargetFilter == TEXT("Hero Guard"));
+	CHECK(Request.EntryName == FName(TEXT("Dash Cooldown")));
+
+	// Error cases
+	CHECK(!ParseDumpArgs({ TEXT("unknownopt=1") }, Request, Error));
+	CHECK(!Error.IsEmpty());
+
+	CHECK(!ParseDumpArgs({ TEXT("target=") }, Request, Error));
+	CHECK(!ParseDumpArgs({ TEXT("entry=") }, Request, Error));
+	CHECK(!ParseDumpArgs({ TEXT("allslots=maybe") }, Request, Error));
+	CHECK(!ParseDumpArgs({ TEXT("manifest=nope") }, Request, Error));
+	CHECK(!ParseDumpArgs({ TEXT("PawnA"), TEXT("EntryA"), TEXT("notabool") }, Request, Error));
+	CHECK(!ParseDumpArgs({ TEXT("PawnA"), TEXT("EntryA"), TEXT("1"), TEXT("ExtraToken") }, Request, Error));
+	CHECK(!ParseDumpArgs({ TEXT("manifest"), TEXT("allslots") }, Request, Error));
+
+	const FString OversizedEntryName = FString::ChrN(NAME_SIZE, TEXT('A'));
+	CHECK(!ParseDumpArgs({ TEXT("PawnA"), OversizedEntryName }, Request, Error));
+	CHECK(Error.Contains(TEXT("FName")));
+	CHECK(!ParseDumpArgs({ FString::Printf(TEXT("entry=%s"), *OversizedEntryName) }, Request, Error));
+	CHECK(Error.Contains(TEXT("FName")));
+}
+
+TEST_CASE("Mover::RollbackBlackboard::TestConsoleTargetMatching", "[Mover][Blackboard]")
+{
+	using namespace UE::Mover::RollbackBlackboardDebug;
+
+	TStrongObjectPtr<UMoverTestObject> Host1(NewObject<UMoverTestObject>(GetTransientPackage(), TEXT("MatchHost_1"), RF_Transient));
+	TStrongObjectPtr<UMoverTestObject> Host10(NewObject<UMoverTestObject>(GetTransientPackage(), TEXT("MatchHost_10"), RF_Transient));
+	TStrongObjectPtr<URollbackBlackboard> StandaloneA(NewObject<URollbackBlackboard>(GetTransientPackage(), TEXT("MatchStandalone_A"), RF_Transient));
+	TStrongObjectPtr<URollbackBlackboard> StandaloneB(NewObject<URollbackBlackboard>(GetTransientPackage(), TEXT("MatchStandalone_B"), RF_Transient));
+
+	TArray<FBlackboardInstanceInfo> Candidates;
+
+	// Two blackboards sharing the same non-standalone owner object (Host1)
+	FBlackboardInstanceInfo InfoHost1Primary;
+	InfoHost1Primary.Blackboard = StandaloneA.Get();
+	InfoHost1Primary.OwnerObject = Host1.Get();
+	InfoHost1Primary.TargetName = TEXT("Pawn_1");
+	InfoHost1Primary.TargetLabel = TEXT("HeroGuard");
+	InfoHost1Primary.BlackboardName = TEXT("PrimaryBB");
+	InfoHost1Primary.FullPath = TEXT("/Game/Test.Test:PersistentLevel.Pawn_1.PrimaryBB");
+	Candidates.Add(InfoHost1Primary);
+
+	FBlackboardInstanceInfo InfoHost1Secondary;
+	InfoHost1Secondary.Blackboard = StandaloneB.Get();
+	InfoHost1Secondary.OwnerObject = Host1.Get();
+	InfoHost1Secondary.TargetName = TEXT("Pawn_1");
+	InfoHost1Secondary.TargetLabel = TEXT("HeroGuard");
+	InfoHost1Secondary.BlackboardName = TEXT("SecondaryBB");
+	InfoHost1Secondary.FullPath = TEXT("/Game/Test.Test:PersistentLevel.Pawn_1.SecondaryBB");
+	Candidates.Add(InfoHost1Secondary);
+
+	// Distinct owner whose name starts with Pawn_1 as a prefix
+	FBlackboardInstanceInfo InfoHost10;
+	InfoHost10.Blackboard = StandaloneA.Get();
+	InfoHost10.OwnerObject = Host10.Get();
+	InfoHost10.TargetName = TEXT("Pawn_10");
+	InfoHost10.TargetLabel = TEXT("EnemyGuard");
+	InfoHost10.BlackboardName = TEXT("EnemyBB");
+	InfoHost10.FullPath = TEXT("/Game/Test.Test:PersistentLevel.Pawn_10.EnemyBB");
+	Candidates.Add(InfoHost10);
+
+	TArray<FBlackboardInstanceInfo> Matches;
+
+	// Exact match takes priority over substring match (Pawn_1 must not collide with Pawn_10),
+	// and multiple blackboards on the same owner resolve as one matched target
+	CHECK(MatchBlackboardsByName(Candidates, TEXT("pawn_1"), Matches) == ETargetMatchResult::Matched);
+	REQUIRE(Matches.Num() == 2);
+	CHECK(Matches[0].OwnerObject == Host1.Get());
+	CHECK(Matches[1].OwnerObject == Host1.Get());
+
+	// Label substring resolves unambiguously when only one owner matches
+	CHECK(MatchBlackboardsByName(Candidates, TEXT("Enemy"), Matches) == ETargetMatchResult::Matched);
+	REQUIRE(Matches.Num() == 1);
+	CHECK(Matches[0].TargetName == TEXT("Pawn_10"));
+
+	// Substring matching multiple distinct owners is reported as ambiguous
+	CHECK(MatchBlackboardsByName(Candidates, TEXT("Guard"), Matches) == ETargetMatchResult::Ambiguous);
+	CHECK(Matches.Num() == 3);
+
+	// Exact blackboard name can still isolate one blackboard on a multi-blackboard owner
+	CHECK(MatchBlackboardsByName(Candidates, TEXT("SecondaryBB"), Matches) == ETargetMatchResult::Matched);
+	REQUIRE(Matches.Num() == 1);
+	CHECK(Matches[0].BlackboardName == TEXT("SecondaryBB"));
+
+	// Standalone blackboards (OwnerObject == Blackboard) are distinct owners and report ambiguous when multiple match
+	TArray<FBlackboardInstanceInfo> StandaloneCandidates;
+	FBlackboardInstanceInfo StandaloneInfoA;
+	StandaloneInfoA.Blackboard = StandaloneA.Get();
+	StandaloneInfoA.OwnerObject = StandaloneA.Get();
+	StandaloneInfoA.TargetName = TEXT("Standalone_A");
+	StandaloneInfoA.BlackboardName = TEXT("Standalone_A");
+	StandaloneCandidates.Add(StandaloneInfoA);
+
+	FBlackboardInstanceInfo StandaloneInfoB;
+	StandaloneInfoB.Blackboard = StandaloneB.Get();
+	StandaloneInfoB.OwnerObject = StandaloneB.Get();
+	StandaloneInfoB.TargetName = TEXT("Standalone_B");
+	StandaloneInfoB.BlackboardName = TEXT("Standalone_B");
+	StandaloneCandidates.Add(StandaloneInfoB);
+
+	CHECK(MatchBlackboardsByName(StandaloneCandidates, TEXT("Standalone_"), Matches) == ETargetMatchResult::Ambiguous);
+	CHECK(Matches.Num() == 2);
+
+	// Missing or blank query returns NotFound
+	CHECK(MatchBlackboardsByName(Candidates, TEXT("DoesNotExist"), Matches) == ETargetMatchResult::NotFound);
+	CHECK(Matches.IsEmpty());
+	CHECK(MatchBlackboardsByName(Candidates, TEXT("   "), Matches) == ETargetMatchResult::NotFound);
+
+	Host1->MarkAsGarbage();
+	Host10->MarkAsGarbage();
+	StandaloneA->MarkAsGarbage();
+	StandaloneB->MarkAsGarbage();
+}
+
+TEST_CASE("Mover::RollbackBlackboard::TestConsoleDiscoveryAndCommands", "[Mover][Blackboard]")
+{
+	using namespace UE::Mover::RollbackBlackboardDebug;
+
+	// Create live simulation-owned blackboards (created via CreateDefaultSubobject, carrying RF_DefaultSubObject)
+	TStrongObjectPtr<UMoverTestObject> HostAlpha(NewObject<UMoverTestObject>(GetTransientPackage(), TEXT("RbbCmdHost_Alpha"), RF_Transient));
+	TStrongObjectPtr<UMoverTestObjectSimulation> SimAlpha(NewObject<UMoverTestObjectSimulation>(HostAlpha.Get(), TEXT("RbbCmdSim_Alpha"), RF_Transient));
+
+	TStrongObjectPtr<UMoverTestObject> HostBeta(NewObject<UMoverTestObject>(GetTransientPackage(), TEXT("RbbCmdHost_Beta"), RF_Transient));
+	TStrongObjectPtr<UMoverTestObjectSimulation> SimBeta(NewObject<UMoverTestObjectSimulation>(HostBeta.Get(), TEXT("RbbCmdSim_Beta"), RF_Transient));
+
+	// Create a garbage-marked blackboard to confirm GatherBlackboards skips invalid objects
+	TStrongObjectPtr<URollbackBlackboard> GarbageBlackboard(NewObject<URollbackBlackboard>(GetTransientPackage(), TEXT("RbbCmdHost_Garbage"), RF_Transient));
+	GarbageBlackboard->MarkAsGarbage();
+
+	URollbackBlackboard* AlphaBB = FindObjectFast<URollbackBlackboard>(SimAlpha.Get(), TEXT("MoverSimulationRollbackBlackboard"));
+	REQUIRE(AlphaBB != nullptr);
+
+	FRollbackBlackboardSimWrapper AlphaSimAccessor = SimAlpha->GetRollbackBlackboardSimWrapper();
+	URollbackBlackboard::EntrySettings Settings;
+	Settings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;
+	Settings.FixedSize = 4;
+	Settings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
+	Settings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
+
+	const FName CounterEntryName(TEXT("AlphaCounter"));
+	const FName TagEntryName(TEXT("BetaValue"));
+	REQUIRE(AlphaSimAccessor.CreateEntry<int32>(CounterEntryName, Settings));
+	REQUIRE(AlphaSimAccessor.CreateEntry<int32>(TagEntryName, Settings));
+
+	FMoverTimeStep TimeStep;
+	TimeStep.ServerFrame = 10;
+	TimeStep.BaseSimTimeMs = 100.0;
+	TimeStep.StepMs = FixedMsPerFrame;
+
+	for (int32 FrameIndex = 0; FrameIndex < 3; ++FrameIndex)
+	{
+		AlphaBB->BeginSimulationFrame(TimeStep);
+		REQUIRE(AlphaSimAccessor.TrySet(CounterEntryName, 10 + FrameIndex));
+		REQUIRE(AlphaSimAccessor.TrySet(TagEntryName, 900 + FrameIndex));
+		AlphaBB->EndSimulationFrame();
+		AdvanceTimeStepFrame(TimeStep);
+	}
+
+	// Verify TObjectIterator discovery finds live simulation subobjects, skips CDO templates and garbage objects
+	TArray<FBlackboardInstanceInfo> AllLive;
+	GatherBlackboards(/*World*/ nullptr, AllLive);
+	for (const FBlackboardInstanceInfo& Instance : AllLive)
+	{
+		REQUIRE(Instance.Blackboard != nullptr);
+		CHECK(!Instance.Blackboard->IsTemplate());
+		CHECK(Instance.Blackboard != GarbageBlackboard.Get());
+	}
+
+	TArray<FBlackboardInstanceInfo> Filtered;
+	GatherBlackboards(/*World*/ nullptr, Filtered, TEXT("RbbCmdHost_"));
+	REQUIRE(Filtered.Num() == 2);
+	CHECK(Filtered[0].TargetName == TEXT("RbbCmdHost_Alpha"));
+	CHECK(Filtered[0].OwnerSimulation == SimAlpha.Get());
+	CHECK(Filtered[0].SimulationClassName == TEXT("MoverTestObjectSimulation"));
+	CHECK(Filtered[0].EntryCount == 2);
+	CHECK(Filtered[1].TargetName == TEXT("RbbCmdHost_Beta"));
+	CHECK(Filtered[1].EntryCount == 0);
+
+	// Exercise the actual registered console commands via IConsoleManager
+	IConsoleObject* ListConsoleObj = IConsoleManager::Get().FindConsoleObject(TEXT("Mover.RollbackBlackboard.List"));
+	IConsoleObject* DumpConsoleObj = IConsoleManager::Get().FindConsoleObject(TEXT("Mover.RollbackBlackboard.Dump"));
+	REQUIRE(ListConsoleObj != nullptr);
+	REQUIRE(DumpConsoleObj != nullptr);
+
+	IConsoleCommand* ListCommand = ListConsoleObj->AsCommand();
+	IConsoleCommand* DumpCommand = DumpConsoleObj->AsCommand();
+	REQUIRE(ListCommand != nullptr);
+	REQUIRE(DumpCommand != nullptr);
+
+	auto RunCommand = [](IConsoleCommand* Command, const TArray<FString>& CommandArgs) -> FString
+	{
+		FStringOutputDevice OutputDevice;
+		Command->Execute(CommandArgs, /*InWorld*/ nullptr, OutputDevice);
+		return OutputDevice;
+	};
+
+	// List command with filter
+	const FString ListOutput = RunCommand(ListCommand, { TEXT("RbbCmdHost_") });
+	CHECK(ListOutput.Contains(TEXT("RbbCmdHost_Alpha")));
+	CHECK(ListOutput.Contains(TEXT("RbbCmdHost_Beta")));
+	CHECK(ListOutput.Contains(TEXT("Sim=MoverTestObjectSimulation")));
+	CHECK(ListOutput.Contains(TEXT("Entries=2")));
+	CHECK(!ListOutput.Contains(TEXT("RbbCmdHost_Garbage")));
+
+	// Dump all entries on Alpha (current values only)
+	const FString DumpAllCurrent = RunCommand(DumpCommand, { TEXT("RbbCmdHost_Alpha") });
+	CHECK(DumpAllCurrent.Contains(TEXT("RbbCmdHost_Alpha")));
+	CHECK(DumpAllCurrent.Contains(TEXT("AlphaCounter")));
+	CHECK(DumpAllCurrent.Contains(TEXT("Value=12")));
+	CHECK(DumpAllCurrent.Contains(TEXT("BetaValue")));
+	CHECK(DumpAllCurrent.Contains(TEXT("Value=902")));
+	CHECK(!DumpAllCurrent.Contains(TEXT("All slots:")));
+
+	// Dump all entries on Alpha with full circular buffer
+	const FString DumpAllSlots = RunCommand(DumpCommand, { TEXT("RbbCmdHost_Alpha"), TEXT("allslots") });
+	CHECK(DumpAllSlots.Contains(TEXT("All slots:")));
+	CHECK(DumpAllSlots.Contains(TEXT("Value=10")));
+	CHECK(DumpAllSlots.Contains(TEXT("Value=11")));
+	CHECK(DumpAllSlots.Contains(TEXT("Value=12")));
+	CHECK(DumpAllSlots.Contains(TEXT("Value=900")));
+
+	// Dump manifest only
+	const FString DumpManifest = RunCommand(DumpCommand, { TEXT("RbbCmdHost_Alpha"), TEXT("manifest") });
+	CHECK(DumpManifest.Contains(TEXT("Persistence=Forever")));
+	CHECK(DumpManifest.Contains(TEXT("Sizing=FixedDeclaredSize(4)")));
+	CHECK(!DumpManifest.Contains(TEXT("Value=12")));
+
+	// Isolate a single entry (current values only)
+	const FString DumpSingleCurrent = RunCommand(DumpCommand, { TEXT("RbbCmdHost_Alpha"), TEXT("AlphaCounter") });
+	CHECK(DumpSingleCurrent.Contains(TEXT("AlphaCounter")));
+	CHECK(DumpSingleCurrent.Contains(TEXT("Value=12")));
+	CHECK(!DumpSingleCurrent.Contains(TEXT("BetaValue")));
+	CHECK(!DumpSingleCurrent.Contains(TEXT("All slots:")));
+
+	// Isolate a single entry with full circular buffer
+	const FString DumpSingleAllSlots = RunCommand(DumpCommand, { TEXT("RbbCmdHost_Alpha"), TEXT("AlphaCounter"), TEXT("1") });
+	CHECK(DumpSingleAllSlots.Contains(TEXT("AlphaCounter")));
+	CHECK(DumpSingleAllSlots.Contains(TEXT("All slots:")));
+	CHECK(DumpSingleAllSlots.Contains(TEXT("Value=10")));
+	CHECK(DumpSingleAllSlots.Contains(TEXT("Value=11")));
+	CHECK(DumpSingleAllSlots.Contains(TEXT("Value=12")));
+	CHECK(!DumpSingleAllSlots.Contains(TEXT("BetaValue")));
+
+	// Missing entry lists available entries to aid correction
+	const FString DumpMissingEntry = RunCommand(DumpCommand, { TEXT("RbbCmdHost_Alpha"), TEXT("NonExistentEntry") });
+	CHECK(DumpMissingEntry.Contains(TEXT("was not found")));
+	CHECK(DumpMissingEntry.Contains(TEXT("AlphaCounter")));
+	CHECK(DumpMissingEntry.Contains(TEXT("BetaValue")));
+
+	// Single-entry manifest
+	const FString DumpSingleManifest = RunCommand(DumpCommand, { TEXT("RbbCmdHost_Alpha"), TEXT("entry=AlphaCounter"), TEXT("manifest") });
+	CHECK(DumpSingleManifest.Contains(TEXT("AlphaCounter")));
+	CHECK(DumpSingleManifest.Contains(TEXT("Persistence=Forever")));
+	CHECK(!DumpSingleManifest.Contains(TEXT("BetaValue")));
+
+	// Empty blackboard reports cleanly
+	const FString DumpEmpty = RunCommand(DumpCommand, { TEXT("RbbCmdHost_Beta") });
+	CHECK(DumpEmpty.Contains(TEXT("RbbCmdHost_Beta")));
+	CHECK(DumpEmpty.Contains(TEXT("(no entries)")));
+
+	// Wildcard/all target dumps every discovered blackboard
+	const FString DumpAllTargets = RunCommand(DumpCommand, { TEXT("all"), TEXT("AlphaCounter") });
+	CHECK(DumpAllTargets.Contains(TEXT("RbbCmdHost_Alpha")));
+	CHECK(DumpAllTargets.Contains(TEXT("Value=12")));
+	CHECK(DumpAllTargets.Contains(TEXT("RbbCmdHost_Beta")));
+	CHECK(DumpAllTargets.Contains(TEXT("was not found")));
+
+	// Ambiguous target lists matching candidates
+	const FString DumpAmbiguous = RunCommand(DumpCommand, { TEXT("RbbCmdHost_") });
+	CHECK(DumpAmbiguous.Contains(TEXT("ambiguous")));
+	CHECK(DumpAmbiguous.Contains(TEXT("RbbCmdHost_Alpha")));
+	CHECK(DumpAmbiguous.Contains(TEXT("RbbCmdHost_Beta")));
+
+	// Missing target and invalid arguments report cleanly
+	const FString DumpNotFound = RunCommand(DumpCommand, { TEXT("RbbCmdHost_DoesNotExist") });
+	CHECK(DumpNotFound.Contains(TEXT("No rollback blackboard matched")));
+
+	const FString DumpBadArgs = RunCommand(DumpCommand, { TEXT("badopt=1") });
+	CHECK(DumpBadArgs.Contains(TEXT("Invalid arguments")));
+	CHECK(DumpBadArgs.Contains(TEXT("Usage:")));
+
+	const FString DumpHelp = RunCommand(DumpCommand, { TEXT("help") });
+	CHECK(DumpHelp.Contains(TEXT("Usage:")));
+
+	// World-dependent selectors degrade cleanly when no UWorld is active
+	CHECK(RunCommand(DumpCommand, {}).Contains(TEXT("No active world")));
+	CHECK(RunCommand(DumpCommand, { TEXT("local") }).Contains(TEXT("No local player controller")));
+	const FString DumpGdtOutput = RunCommand(DumpCommand, { TEXT("gdt") });
+	CHECK((DumpGdtOutput.Contains(TEXT("No active world")) || DumpGdtOutput.Contains(TEXT("not enabled"))));
+
+	// Clean up test objects so subsequent tests do not see them
+	AlphaBB->MarkAsGarbage();
+	SimAlpha->MarkAsGarbage();
+	HostAlpha->MarkAsGarbage();
+	if (URollbackBlackboard* BetaBB = FindObjectFast<URollbackBlackboard>(SimBeta.Get(), TEXT("MoverSimulationRollbackBlackboard")))
+	{
+		BetaBB->MarkAsGarbage();
+	}
+	SimBeta->MarkAsGarbage();
+	HostBeta->MarkAsGarbage();
+}
+
+#endif // !UE_BUILD_SHIPPING

@@ -201,6 +201,18 @@ FString URollbackBlackboard::DescribeSizingPolicy(const EntrySettings& Settings)
 	return PolicyName;
 }
 
+FString URollbackBlackboard::DescribeEntryManifest(const FEntryDebugInfo& Entry)
+{
+	return FString::Printf(TEXT("Entry '%s' Type=%s Capacity=%u Committed=%s Sizing=%s Persistence=%s Rollback=%s"),
+		*Entry.EntryName.ToString(),
+		*Entry.EntryTypeName.ToString(),
+		Entry.BufferCapacity,
+		Entry.bHasCommittedValue ? TEXT("yes") : TEXT("no"),
+		*DescribeSizingPolicy(Entry.Settings),
+		*StaticEnum<EBlackboardPersistencePolicy>()->GetNameStringByValue(static_cast<int64>(Entry.Settings.PersistencePolicy)),
+		*StaticEnum<EBlackboardRollbackPolicy>()->GetNameStringByValue(static_cast<int64>(Entry.Settings.RollbackPolicy)));
+}
+
 FString URollbackBlackboard::GetEntryManifestDebugText() const
 {
 	TArray<FEntryDebugInfo> Entries;
@@ -214,14 +226,7 @@ FString URollbackBlackboard::GetEntryManifestDebugText() const
 			Description += TEXT("\n");
 		}
 
-		Description += FString::Printf(TEXT("Entry '%s' Type=%s Capacity=%u Committed=%s Sizing=%s Persistence=%s Rollback=%s"),
-			*Entry.EntryName.ToString(),
-			*Entry.EntryTypeName.ToString(),
-			Entry.BufferCapacity,
-			Entry.bHasCommittedValue ? TEXT("yes") : TEXT("no"),
-			*DescribeSizingPolicy(Entry.Settings),
-			*StaticEnum<EBlackboardPersistencePolicy>()->GetNameStringByValue(static_cast<int64>(Entry.Settings.PersistencePolicy)),
-			*StaticEnum<EBlackboardRollbackPolicy>()->GetNameStringByValue(static_cast<int64>(Entry.Settings.RollbackPolicy)));
+		Description += DescribeEntryManifest(Entry);
 	}
 
 	return Description;

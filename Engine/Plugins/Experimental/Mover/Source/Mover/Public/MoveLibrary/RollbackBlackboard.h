@@ -545,6 +545,11 @@ public:
 		return EntryMap.Contains(EntryName);
 	}
 
+	int32 GetEntryCount() const
+	{
+		return EntryMap.Num();
+	}
+
 	/** Returns true while any thread holds an open prediction series. */
 	UE_API bool IsPredictionInProgress() const;
 
@@ -556,6 +561,9 @@ public:
 
 	/** Returns a formatted string describing all entries in this blackboard */
 	UE_API FString GetEntryManifestDebugText() const;
+
+	/** Returns a formatted single-line manifest description for one entry */
+	UE_API static FString DescribeEntryManifest(const FEntryDebugInfo& Entry);
 	
 	/** Returns a formatted string of sizing information based on the settings */
 	UE_API static FString DescribeSizingPolicy(const EntrySettings& Settings);

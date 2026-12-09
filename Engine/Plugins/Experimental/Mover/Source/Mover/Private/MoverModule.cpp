@@ -10,6 +10,10 @@
 #include "MoverLog.h"
 #include "UserDefinedStructSupport.h"
 
+#if !UE_BUILD_SHIPPING
+#include "Debug/RollbackBlackboardDebug.h"
+#endif // !UE_BUILD_SHIPPING
+
 #if WITH_GAMEPLAY_DEBUGGER
 #include "GameplayDebugger.h"
 #include "Debug/GameplayDebuggerCategory_Mover.h"
@@ -56,6 +60,22 @@ void FMoverModule::StartupModule()
 	FConsoleCommandWithWorldAndArgsDelegate::CreateRaw(this, &FMoverModule::ShowCorrections),
 	ECVF_Cheat
 	));
+
+#if !UE_BUILD_SHIPPING
+	ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("Mover.RollbackBlackboard.List"),
+		TEXT("Lists live URollbackBlackboard instances in the current world. Usage: Mover.RollbackBlackboard.List [Filter]"),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&UE::Mover::RollbackBlackboardDebug::ExecuteListCommand),
+		ECVF_Cheat
+	));
+
+	ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("Mover.RollbackBlackboard.Dump"),
+		TEXT("Dumps entries from one or more URollbackBlackboard instances in the current world. Usage: Mover.RollbackBlackboard.Dump [Target] [EntryName|*] [AllSlots] [manifest] [allslots] [target=<Target>] [entry=<EntryName>]. Targets: omitted (Gameplay Debugger target, else local player pawn), local, gdt, all/*, or actor/object name/label/path."),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&UE::Mover::RollbackBlackboardDebug::ExecuteDumpCommand),
+		ECVF_Cheat
+	));
+#endif // !UE_BUILD_SHIPPING
 	
 #if WITH_GAMEPLAY_DEBUGGER
 	IGameplayDebugger& GameplayDebuggerModule = IGameplayDebugger::Get();
@@ -83,6 +103,15 @@ void FMoverModule::ShutdownModule()
 	}
 
 	UE::Mover::Private::UnregisterUserDefinedDataStructTypeRetainer();
+
+	for (IConsoleCommand* Cmd : ConsoleCommands)
+	{
+		if (Cmd)
+		{
+			IConsoleManager::Get().UnregisterConsoleObject(Cmd);
+		}
+	}
+	ConsoleCommands.Reset();
 
 #if WITH_GAMEPLAY_DEBUGGER
 	if (IGameplayDebugger::IsAvailable())
