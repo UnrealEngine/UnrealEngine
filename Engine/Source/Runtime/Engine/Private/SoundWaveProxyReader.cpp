@@ -431,7 +431,7 @@ bool FSoundWaveProxyReader::InitializeDecoder(float InStartTimeInSeconds)
 	// This is a runtime hack to address incorrect sample rate on soundwaves 
 	// on platforms with Resample for Device enabled (UE-183237)
 	SampleRate = Info.SampleRate;
-	uint32 NumFrames = (uint32)((float)Info.Duration * Info.SampleRate);
+	const int32 NumFrames = static_cast<int32>(FMath::Min(FMath::RoundToInt64(static_cast<double>(Info.Duration) * Info.SampleRate), static_cast<int64>(MAX_int32)));
 	if (NumFrames > 0)
 	{
 		NumFramesInWave = NumFrames;

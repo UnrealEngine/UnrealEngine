@@ -243,7 +243,7 @@ void FSoundWaveProxyPlayer::GenerateSourceEvents(int32 BlockFrameIndex, int32 Nu
 	int32 FirstNumFrames = LoopEndFrameIndex - StartFrameIndex;
 	GenerateSourceEventsInternal(StartFrameIndex, BlockFrameIndex, FirstNumFrames, OutEvents);
 
-	int32 OutputFrameIndex = LoopEndFrameIndex - StartFrameIndex - 1;
+	int32 OutputFrameIndex = FirstNumFrames;
 	if (bRequiresResampling)
 	{
 		OutputFrameIndex = RuntimeResampler.GetNumOutputFramesProducedByInputFrames(OutputFrameIndex);
@@ -295,7 +295,7 @@ void FSoundWaveProxyPlayer::RenderMultiChannelAudio(int32 BlockFrameIndex, Audio
 		{
 			return Event.Type == FSourceEvent::Loop;
 		});
-		const int32 FinishedOutputFrameIndex = FailedLoopEvent ? FailedLoopEvent->OutputFrameIndex : BlockFrameIndex;
+		const int32 FinishedOutputFrameIndex = FailedLoopEvent ? FMath::Max(FailedLoopEvent->OutputFrameIndex - 1, BlockFrameIndex) : BlockFrameIndex;
 		OutEvents.Add(FSourceEvent(FSourceEvent::OnFinished, SourceFrameIndex, FinishedOutputFrameIndex));
 	}
 }
@@ -583,13 +583,17 @@ void FSoundWaveProxyPlayer::SetLoop(bool InIsLooping, float InLoopStartTimeSecon
 		return;
 	}
 	
-	float LoopStartTimeSeconds = FMath::Clamp(CurrentLoopStartTime, 0.0f, DurationSeconds - MinLoopDurationSeconds);
-	float LoopDurationSeconds = CurrentLoopDuration > 0.0f ? CurrentLoopDuration : DurationSeconds - CurrentLoopStartTime;
-	LoopDurationSeconds = FMath::Clamp(LoopDurationSeconds, MinLoopDurationSeconds, DurationSeconds - CurrentLoopStartTime);
+	const int32 MinLoopNumFrames = FMath::Clamp(FMath::CeilToInt32(MinLoopDurationSeconds * SampleRate), 1, NumFramesInWave);
+	const float NumFramesInWaveAsFloat = static_cast<float>(NumFramesInWave);
+	const int64 RequestedLoopStartFrameIndex = FMath::FloorToInt64(static_cast<double>(FMath::Clamp(CurrentLoopStartTime * SampleRate, 0.0f, NumFramesInWaveAsFloat)));
+	LoopStartFrameIndex = static_cast<int32>(FMath::Clamp<int64>(RequestedLoopStartFrameIndex, 0, NumFramesInWave - MinLoopNumFrames));
 
-	LoopStartFrameIndex = FMath::Clamp(FMath::FloorToInt32(LoopStartTimeSeconds * SampleRate), 0, NumFramesInWave);
-	LoopEndFrameIndex = FMath::Clamp(FMath::FloorToInt32(LoopDurationSeconds * SampleRate) + LoopStartFrameIndex, 0, NumFramesInWave);
-	
+	const int32 NumFramesAfterLoopStart = NumFramesInWave - LoopStartFrameIndex;
+	const int64 RequestedLoopNumFrames = CurrentLoopDuration > 0.0f
+		? FMath::FloorToInt64(static_cast<double>(FMath::Clamp(CurrentLoopDuration * SampleRate, 0.0f, NumFramesInWaveAsFloat)))
+		: NumFramesAfterLoopStart;
+	LoopEndFrameIndex = LoopStartFrameIndex + static_cast<int32>(FMath::Clamp<int64>(RequestedLoopNumFrames, MinLoopNumFrames, NumFramesAfterLoopStart));
+
 	check(LoopStartFrameIndex >= 0);
 	check(LoopEndFrameIndex > LoopStartFrameIndex);
 	check(LoopEndFrameIndex <= NumFramesInWave);
@@ -837,7 +841,7 @@ bool FSoundWaveProxyPlayer::InitializeDecoder(int32 MaxDecodeSizeInFrames)
 	// This is a runtime hack to address incorrect sample rate on soundwaves 
 	// on platforms with Resample for Device enabled (UE-183237)
 	SampleRate = Info.SampleRate;
-	uint32 NumFrames = (uint32)((float)Info.Duration * Info.SampleRate);
+	const int32 NumFrames = static_cast<int32>(FMath::Min(FMath::RoundToInt64(static_cast<double>(Info.Duration) * Info.SampleRate), static_cast<int64>(MAX_int32)));
 	if (NumFrames > 0)
 	{
 		NumFramesInWave = NumFrames;

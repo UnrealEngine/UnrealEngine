@@ -291,7 +291,7 @@ void FSoundWaveData::InitializeDataFromSoundWave(const USoundWave& InWave)
 	Duration = InWave.Duration;
 	NumChannels = InWave.NumChannels;
 
-	NumFrames = (int32)(Duration * (float)SampleRate);
+	NumFrames = static_cast<int32>(FMath::Min(FMath::RoundToInt64(static_cast<double>(Duration) * SampleRate), static_cast<int64>(MAX_int32)));
 	WaveGuid = InWave.CompressedDataGuid;
 
 	// update shared flags
