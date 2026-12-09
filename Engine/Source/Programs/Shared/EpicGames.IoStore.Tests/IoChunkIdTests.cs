@@ -163,14 +163,14 @@ public class IoChunkIdTests
 	[TestMethod]
 	public void ChunkTypeAtMaxIsDecoded()
 	{
-		IoChunkId chunkId = IoChunkId.FromString("01000000000000000000000D");
-		Assert.AreEqual(IoChunkType.PackageResource, chunkId.AsBulkData.IoChunkType);
+		IoChunkId chunkId = IoChunkId.FromString("01000000000000000000000E");
+		Assert.AreEqual(IoChunkType.PrecompiledShaderCache, chunkId.AsBulkData.IoChunkType);
 	}
 
 	[TestMethod]
 	public void ChunkTypeAboveMaxIsInvalid()
 	{
-		IoChunkId chunkId = IoChunkId.FromString("01000000000000000000000E");
+		IoChunkId chunkId = IoChunkId.FromString("01000000000000000000000F");
 		Assert.IsTrue(chunkId.IsValid());
 		Assert.AreEqual(IoChunkType.Invalid, chunkId.AsBulkData.IoChunkType);
 	}
