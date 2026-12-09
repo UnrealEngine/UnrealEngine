@@ -52,7 +52,7 @@ bool NiagaraCompilation::UseVVMDXCPath()
 	{
 		return Settings->bUseVVMDXC;
 	}
-	return true;
+	return false;
 }
 
 FName NiagaraCompilation::GetVMShaderFormatName()
