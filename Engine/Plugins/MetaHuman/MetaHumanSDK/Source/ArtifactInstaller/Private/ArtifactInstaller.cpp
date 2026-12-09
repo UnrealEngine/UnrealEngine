@@ -3,6 +3,7 @@
 #include "ArtifactInstaller.h"
 #include "ArtifactDownloaderSubsystem.h"
 #include "ArtifactInstallDiskSpace.h"
+#include "ArtifactInstallerLog.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Editor.h"
@@ -19,7 +20,7 @@
 
 #define LOCTEXT_NAMESPACE "ArtifactInstaller"
 
-DEFINE_LOG_CATEGORY_STATIC(LogArtifactInstaller, Log, All);
+DEFINE_LOG_CATEGORY(LogArtifactInstaller);
 
 namespace
 {
