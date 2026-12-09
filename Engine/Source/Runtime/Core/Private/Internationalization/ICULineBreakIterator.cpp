@@ -8,6 +8,7 @@
 #include "Internationalization/BreakIterator.h"
 
 #if UE_ENABLE_ICU
+#include "AutoRTFM.h"
 #include "Internationalization/ICUBreakIterator.h"
 #include "Internationalization/ICUTextCharacterIterator.h"
 #include "HAL/IConsoleManager.h"
@@ -66,6 +67,16 @@ protected:
 	int32 MoveToPreviousImpl();
 	int32 MoveToNextImpl();
 
+	/**
+	 * ICU isn't instrumented by AutoRTFM, so these run in the open. They return the new position, which the closed callers
+	 * store, so an abort restores it with the rest of this iterator. Every search starts from a position that it is given,
+	 * so where an aborted search leaves the ICU iterator doesn't matter.
+	 */
+	AUTORTFM_OPEN int32 FindPrevious(const int32 InPosition) const;
+	AUTORTFM_OPEN int32 FindNext(const int32 InPosition) const;
+	AUTORTFM_OPEN int32 FindFirst() const;
+	AUTORTFM_OPEN int32 FindLast() const;
+
 	TSharedRef<icu::BreakIterator> GetInternalLineBreakIterator() const;
 
 private:
@@ -90,13 +101,13 @@ FICULineBreakIterator::~FICULineBreakIterator()
 
 void FICULineBreakIterator::SetString(FString&& InString)
 {
-	GetInternalLineBreakIterator()->adoptText(new FICUTextCharacterIterator(MoveTemp(InString))); // ICUBreakIterator takes ownership of this instance
+	FICUBreakIteratorManager::Get().SetText(ICULineBreakIteratorHandle, MoveTemp(InString));
 	ResetToBeginning();
 }
 
 void FICULineBreakIterator::SetStringRef(FStringView InString)
 {
-	GetInternalLineBreakIterator()->adoptText(new FICUTextCharacterIterator(InString)); // ICUBreakIterator takes ownership of this instance
+	FICUBreakIteratorManager::Get().SetTextRef(ICULineBreakIteratorHandle, InString);
 	ResetToBeginning();
 }
 
@@ -107,18 +118,26 @@ int32 FICULineBreakIterator::GetCurrentPosition() const
 
 int32 FICULineBreakIterator::ResetToBeginning()
 {
-	TSharedRef<icu::BreakIterator> LineBrkIt = GetInternalLineBreakIterator();
-	CurrentPosition = LineBrkIt->first();
-	CurrentPosition = static_cast<FICUTextCharacterIterator&>(LineBrkIt->getText()).InternalIndexToSourceIndex(CurrentPosition);
+	CurrentPosition = FindFirst();
 	return CurrentPosition;
 }
 
 int32 FICULineBreakIterator::ResetToEnd()
 {
-	TSharedRef<icu::BreakIterator> LineBrkIt = GetInternalLineBreakIterator();
-	CurrentPosition = LineBrkIt->last();
-	CurrentPosition = static_cast<FICUTextCharacterIterator&>(LineBrkIt->getText()).InternalIndexToSourceIndex(CurrentPosition);
+	CurrentPosition = FindLast();
 	return CurrentPosition;
+}
+
+int32 FICULineBreakIterator::FindFirst() const
+{
+	TSharedRef<icu::BreakIterator> LineBrkIt = GetInternalLineBreakIterator();
+	return static_cast<FICUTextCharacterIterator&>(LineBrkIt->getText()).InternalIndexToSourceIndex(LineBrkIt->first());
+}
+
+int32 FICULineBreakIterator::FindLast() const
+{
+	TSharedRef<icu::BreakIterator> LineBrkIt = GetInternalLineBreakIterator();
+	return static_cast<FICUTextCharacterIterator&>(LineBrkIt->getText()).InternalIndexToSourceIndex(LineBrkIt->last());
 }
 
 int32 FICULineBreakIterator::MoveToPrevious()
@@ -145,10 +164,16 @@ int32 FICULineBreakIterator::MoveToCandidateAfter(const int32 InIndex)
 
 int32 FICULineBreakIterator::MoveToPreviousImpl()
 {
+	CurrentPosition = FindPrevious(CurrentPosition);
+	return CurrentPosition;
+}
+
+int32 FICULineBreakIterator::FindPrevious(const int32 InPosition) const
+{
 	TSharedRef<icu::BreakIterator> LineBrkIt = GetInternalLineBreakIterator();
 	FICUTextCharacterIterator& CharIt = static_cast<FICUTextCharacterIterator&>(LineBrkIt->getText());
 
-	int32 InternalPosition = CharIt.SourceIndexToInternalIndex(CurrentPosition);
+	int32 InternalPosition = CharIt.SourceIndexToInternalIndex(InPosition);
 
 	// For Hangul using per-word wrapping, we walk back to the first Hangul character in the word and use that as the starting point for the 
 	// line-break iterator, as this will correctly handle the remaining Geumchik wrapping rules, without also causing per-syllable wrapping
@@ -167,17 +192,21 @@ int32 FICULineBreakIterator::MoveToPreviousImpl()
 	}
 
 	InternalPosition = LineBrkIt->preceding(InternalPosition);
-	CurrentPosition = CharIt.InternalIndexToSourceIndex(InternalPosition);
-
-	return CurrentPosition;
+	return CharIt.InternalIndexToSourceIndex(InternalPosition);
 }
 
 int32 FICULineBreakIterator::MoveToNextImpl()
 {
+	CurrentPosition = FindNext(CurrentPosition);
+	return CurrentPosition;
+}
+
+int32 FICULineBreakIterator::FindNext(const int32 InPosition) const
+{
 	TSharedRef<icu::BreakIterator> LineBrkIt = GetInternalLineBreakIterator();
 	FICUTextCharacterIterator& CharIt = static_cast<FICUTextCharacterIterator&>(LineBrkIt->getText());
 
-	int32 InternalPosition = CharIt.SourceIndexToInternalIndex(CurrentPosition);
+	int32 InternalPosition = CharIt.SourceIndexToInternalIndex(InPosition);
 
 	// For Hangul using per-word wrapping, we walk forward to the last Hangul character in the word and use that as the starting point for the 
 	// line-break iterator, as this will correctly handle the remaining Geumchik wrapping rules, without also causing per-syllable wrapping
@@ -196,9 +225,7 @@ int32 FICULineBreakIterator::MoveToNextImpl()
 	}
 
 	InternalPosition = LineBrkIt->following(InternalPosition);
-	CurrentPosition = CharIt.InternalIndexToSourceIndex(InternalPosition);
-
-	return CurrentPosition;
+	return CharIt.InternalIndexToSourceIndex(InternalPosition);
 }
 
 TSharedRef<icu::BreakIterator> FICULineBreakIterator::GetInternalLineBreakIterator() const

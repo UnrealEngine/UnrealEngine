@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreTypes.h"
+#include "AutoRTFM.h"
 #include "Misc/AssertionMacros.h"
 #include "Containers/UnrealString.h"
 #include "Logging/LogMacros.h"
@@ -341,18 +342,57 @@ ETextDirection ComputeBaseDirection(const icu::UnicodeString& InICUString)
 	return Internal::ICUToUE(ICUBaseDirection);
 }
 
+/** A text direction and its runs, as the open bidi pass hands them to the closed */
+struct FDirectionAndRuns
+{
+	ETextDirection Direction = ETextDirection::LeftToRight;
+	TArray<FTextDirectionInfo> Runs;
+
+#if UE_AUTORTFM
+	/** Copied into the closed, so that the closed caller owns its copy of the runs */
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+#endif
+};
+
+/**
+ * ICU isn't instrumented by AutoRTFM, and text layout makes and uses these objects inside transactions, so every ICU call
+ * runs in the open. The ICU state (the UBiDi and the conversion buffers) is owned by an open allocation that only open code
+ * touches.
+ * An abort frees an object that closed code made in the transaction without destroying it, so an abort handler frees its state.
+ * An abort brings back an object that closed code destroys in the transaction,
+ * so its state is freed when the transaction commits.
+ * An object that open code destroys frees its state at once, and withdraws the abort handler of its construction.
+ */
 class FICUTextBiDi : public ITextBiDi
 {
 public:
 	FICUTextBiDi()
-		: ICUBiDi(ubidi_open())
+		: State(AutoRTFM::Open([]() { return new FState(); }))
 	{
+		// Keyed by this object, so that a destruction in the open can withdraw it
+		FState* const StateToDelete = State;
+		AutoRTFM::PushOnAbortHandler(this, [StateToDelete]()
+		{
+			delete StateToDelete;
+		});
 	}
 
 	~FICUTextBiDi()
 	{
-		ubidi_close(ICUBiDi);
-		ICUBiDi = nullptr;
+		FState* const StateToDelete = State;
+		State = nullptr;
+		if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_ONCOMMIT(StateToDelete)
+			{
+				delete StateToDelete;
+			};
+		}
+		else
+		{
+			AutoRTFM::PopAllOnAbortHandlers<AutoRTFM::EOpenBehavior::SameAsClosed>(this);
+			delete StateToDelete;
+		}
 	}
 
 	virtual ETextDirection ComputeTextDirection(const FText& InText) override
@@ -372,9 +412,11 @@ public:
 			return ETextDirection::LeftToRight;
 		}
 
-		StringConverter.ConvertString(InString, InStringStartIndex, InStringLen, ICUString);
-
-		return Internal::ComputeTextDirection(ICUBiDi, ICUString);
+		return AutoRTFM::Open([this, InString, InStringStartIndex, InStringLen]()
+		{
+			State->StringConverter.ConvertString(InString, InStringStartIndex, InStringLen, State->ICUString);
+			return Internal::ComputeTextDirection(State->ICUBiDi, State->ICUString);
+		});
 	}
 
 	virtual ETextDirection ComputeTextDirection(const FText& InText, const ETextDirection InBaseDirection, TArray<FTextDirectionInfo>& OutTextDirectionInfo) override
@@ -396,9 +438,17 @@ public:
 			return ETextDirection::LeftToRight;
 		}
 
-		StringConverter.ConvertString(InString, InStringStartIndex, InStringLen, ICUString);
-
-		return Internal::ComputeTextDirection(ICUBiDi, ICUString, InStringStartIndex, InBaseDirection, OutTextDirectionInfo);
+		// The runs are collected in the open and copied into the caller's array in the closed, so that open code never
+		// allocates into an array that the transaction owns
+		FDirectionAndRuns Result = AutoRTFM::Open([this, InString, InStringStartIndex, InStringLen, InBaseDirection]()
+		{
+			FDirectionAndRuns OpenResult;
+			State->StringConverter.ConvertString(InString, InStringStartIndex, InStringLen, State->ICUString);
+			OpenResult.Direction = Internal::ComputeTextDirection(State->ICUBiDi, State->ICUString, InStringStartIndex, InBaseDirection, OpenResult.Runs);
+			return OpenResult;
+		});
+		OutTextDirectionInfo = MoveTemp(Result.Runs);
+		return Result.Direction;
 	}
 
 	virtual ETextDirection ComputeBaseDirection(const FText& InText) override
@@ -418,9 +468,11 @@ public:
 			return ETextDirection::LeftToRight;
 		}
 
-		StringConverter.ConvertString(InString, InStringStartIndex, InStringLen, ICUString);
-
-		return Internal::ComputeBaseDirection(ICUString);
+		return AutoRTFM::Open([this, InString, InStringStartIndex, InStringLen]()
+		{
+			State->StringConverter.ConvertString(InString, InStringStartIndex, InStringLen, State->ICUString);
+			return Internal::ComputeBaseDirection(State->ICUString);
+		});
 	}
 
 private:
@@ -428,9 +480,25 @@ private:
 	FICUTextBiDi(const FICUTextBiDi&);
 	FICUTextBiDi& operator=(const FICUTextBiDi&);
 
-	UBiDi* ICUBiDi;
-	icu::UnicodeString ICUString;
-	ICUUtilities::FStringConverter StringConverter;
+	/** The ICU state, which is only made, used and destroyed in the open */
+	struct FState
+	{
+		FState()
+			: ICUBiDi(ubidi_open())
+		{
+		}
+
+		~FState()
+		{
+			ubidi_close(ICUBiDi);
+		}
+
+		UBiDi* ICUBiDi;
+		icu::UnicodeString ICUString;
+		ICUUtilities::FStringConverter StringConverter;
+	};
+
+	FState* State;
 };
 
 } // namespace Internal
@@ -457,25 +525,29 @@ ETextDirection ComputeTextDirection(const TCHAR* InString, const int32 InStringS
 		return ETextDirection::LeftToRight;
 	}
 
-	icu::UnicodeString ICUString = ICUUtilities::ConvertString(InString, InStringStartIndex, InStringLen);
-
-	UErrorCode ICUStatus = U_ZERO_ERROR;
-	UBiDi* ICUBiDi = ubidi_openSized(ICUString.length(), 0, &ICUStatus);
-	if (ICUBiDi && U_SUCCESS(ICUStatus))
+	// ICU isn't instrumented by AutoRTFM, so the string conversion and the bidi pass run in the open
+	return AutoRTFM::Open([InString, InStringStartIndex, InStringLen]()
 	{
-		const ETextDirection ReturnDirection = Internal::ComputeTextDirection(ICUBiDi, ICUString);
+		icu::UnicodeString ICUString = ICUUtilities::ConvertString(InString, InStringStartIndex, InStringLen);
 
-		ubidi_close(ICUBiDi);
-		ICUBiDi = nullptr;
+		UErrorCode ICUStatus = U_ZERO_ERROR;
+		UBiDi* ICUBiDi = ubidi_openSized(ICUString.length(), 0, &ICUStatus);
+		if (ICUBiDi && U_SUCCESS(ICUStatus))
+		{
+			const ETextDirection ReturnDirection = Internal::ComputeTextDirection(ICUBiDi, ICUString);
 
-		return ReturnDirection;
-	}
-	else
-	{
-		UE_LOGF(LogCore, Warning, "Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
-	}
+			ubidi_close(ICUBiDi);
+			ICUBiDi = nullptr;
 
-	return ETextDirection::LeftToRight;
+			return ReturnDirection;
+		}
+		else
+		{
+			UE_LOGF(LogCore, Warning, "Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
+		}
+
+		return ETextDirection::LeftToRight;
+	});
 }
 
 ETextDirection ComputeTextDirection(const FText& InText, const ETextDirection InBaseDirection, TArray<FTextDirectionInfo>& OutTextDirectionInfo)
@@ -497,25 +569,31 @@ ETextDirection ComputeTextDirection(const TCHAR* InString, const int32 InStringS
 		return ETextDirection::LeftToRight;
 	}
 
-	icu::UnicodeString ICUString = ICUUtilities::ConvertString(InString, InStringStartIndex, InStringLen);
-
-	UErrorCode ICUStatus = U_ZERO_ERROR;
-	UBiDi* ICUBiDi = ubidi_openSized(ICUString.length(), 0, &ICUStatus);
-	if (ICUBiDi && U_SUCCESS(ICUStatus))
+	// ICU isn't instrumented by AutoRTFM, so the string conversion and the bidi pass run in the open. The runs are collected
+	// in the open and copied into the caller's array in the closed, so that open code never allocates into an array that the
+	// transaction owns.
+	Internal::FDirectionAndRuns Result = AutoRTFM::Open([InString, InStringStartIndex, InStringLen, InBaseDirection]()
 	{
-		const ETextDirection ReturnDirection = Internal::ComputeTextDirection(ICUBiDi, ICUString, InStringStartIndex, InBaseDirection, OutTextDirectionInfo);
+		Internal::FDirectionAndRuns OpenResult;
+		icu::UnicodeString ICUString = ICUUtilities::ConvertString(InString, InStringStartIndex, InStringLen);
 
-		ubidi_close(ICUBiDi);
-		ICUBiDi = nullptr;
+		UErrorCode ICUStatus = U_ZERO_ERROR;
+		UBiDi* ICUBiDi = ubidi_openSized(ICUString.length(), 0, &ICUStatus);
+		if (ICUBiDi && U_SUCCESS(ICUStatus))
+		{
+			OpenResult.Direction = Internal::ComputeTextDirection(ICUBiDi, ICUString, InStringStartIndex, InBaseDirection, OpenResult.Runs);
 
-		return ReturnDirection;
-	}
-	else
-	{
-		UE_LOGF(LogCore, Warning, "Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
-	}
-
-	return ETextDirection::LeftToRight;
+			ubidi_close(ICUBiDi);
+			ICUBiDi = nullptr;
+		}
+		else
+		{
+			UE_LOGF(LogCore, Warning, "Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
+		}
+		return OpenResult;
+	});
+	OutTextDirectionInfo = MoveTemp(Result.Runs);
+	return Result.Direction;
 }
 
 ETextDirection ComputeBaseDirection(const FText& InText)
@@ -535,9 +613,12 @@ ETextDirection ComputeBaseDirection(const TCHAR* InString, const int32 InStringS
 		return ETextDirection::LeftToRight;
 	}
 
-	icu::UnicodeString ICUString = ICUUtilities::ConvertString(InString, InStringStartIndex, InStringLen);
-
-	return Internal::ComputeBaseDirection(ICUString);
+	// ICU isn't instrumented by AutoRTFM, so this runs in the open
+	return AutoRTFM::Open([InString, InStringStartIndex, InStringLen]()
+	{
+		icu::UnicodeString ICUString = ICUUtilities::ConvertString(InString, InStringStartIndex, InStringLen);
+		return Internal::ComputeBaseDirection(ICUString);
+	});
 }
 
 } // namespace TextBiDi
