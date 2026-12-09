@@ -5239,14 +5239,15 @@ void FBlueprintToolsetSpec::Define()
 			TestTrue(*FString::Printf(TEXT("bCallInEditor true (got %s)"), *Details[0].Settings),
 				EventSettings->TryGetBoolField(TEXT("bCallInEditor"), bCallInEditor) && bCallInEditor);
 			TestTrue(*FString::Printf(TEXT("StructType present (got %s)"), *Details[1].Settings), MakeSettings->HasField(TEXT("structType")));
-			for (const TSharedPtr<FJsonObject>& Settings : { EventSettings, MakeSettings })
+			for (const FBlueprintNodeDetails& Detail : Details)
 			{
-				for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Field : Settings->Values)
+				for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Field : ParseSettings(Detail.Settings)->Values)
 				{
 					for (const TCHAR* Bookkeeping : { TEXT("NodeGuid"), TEXT("NodePosX"), TEXT("NodePosY"), TEXT("NodeComment"),
 						TEXT("EnabledState"), TEXT("ErrorType"), TEXT("ErrorMsg"), TEXT("bHasCompilerMessage") })
 					{
-						TestFalse(*FString::Printf(TEXT("No %s in settings"), Bookkeeping), FStringView(*Field.Key).Equals(Bookkeeping, ESearchCase::IgnoreCase));
+						TestFalse(*FString::Printf(TEXT("No %s in settings (got %s)"), Bookkeeping, *Detail.Settings),
+							FStringView(*Field.Key).Equals(Bookkeeping, ESearchCase::IgnoreCase));
 					}
 				}
 			}

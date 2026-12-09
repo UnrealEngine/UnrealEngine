@@ -4476,7 +4476,7 @@ void UBlueprintToolset::ChangeVariableType(UBlueprint* Blueprint, const FString&
 	}
 	// A local is found in the graph but retyped through the Blueprint's function of the same name.
 	const UBlueprint* GraphBlueprint = Graph ? FBlueprintEditorUtils::FindBlueprintForGraph(Graph) : Blueprint;
-	if (GraphBlueprint != Blueprint)
+	if (Graph && GraphBlueprint != Blueprint)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
 			"Graph \"%s\" belongs to %s, not %s. Pass a function graph of %s, from ListGraphs, to change one of its local variables."),
