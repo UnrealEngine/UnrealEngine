@@ -6,6 +6,7 @@
 #include "AnimNodes/UAFNestedLayerInputNode.h"
 #include "UAFLayeringStyle.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescUpgrade.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -23,9 +24,24 @@ URigVMPin* FUAFNestedInputProvider::CreateLayerContentTrait(UE::UAF::Layering::F
 
 bool FUAFNestedInputProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
 {
-	OutAnimNodeData = UE::UAF::FUAFAnimNodeDescEx::Make(TInstancedStruct<UE::UAF::Layering::FUAFNestedLayerInputNodeDesc>::Make(), {});
+	OutAnimNodeData = UE::UAF::FUAFAnimNodeDescEx::Make(TInstancedStruct<UE::UAF::Layering::FUAFNestedLayerInputNodeDesc>::Make(), ModifierNodes);
 	return true;
 }
+
+#if WITH_EDITORONLY_DATA
+void FUAFNestedInputProvider::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		UE::UAF::UpgradeModifierList(ModifierNodes);
+	}
+}
+
+bool FUAFNestedInputProvider::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	return ImportTextAndUpgradeModifiers(StaticStruct(), ModifierNodes, Buffer, PortFlags, Parent, ErrorText);
+}
+#endif
 
 TSharedRef<SWidget> FUAFNestedInputProvider::CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator)
 {

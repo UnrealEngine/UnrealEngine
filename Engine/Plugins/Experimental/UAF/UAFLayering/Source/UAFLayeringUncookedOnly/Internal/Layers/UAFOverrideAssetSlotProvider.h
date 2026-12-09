@@ -46,6 +46,10 @@ public:
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const override;
 #endif
 
+#if WITH_EDITORONLY_DATA
+	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
+#endif
+
 protected:
 	virtual bool CreateContentAnimNodeDescWithInput(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, const UE::UAF::FUAFAnimNodeDescEx& InputPoseNodeDesc, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) override;
 	virtual TSharedRef<SWidget> CreateContentBodyWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
@@ -72,4 +76,16 @@ private:
 	// Blend back to the input when a request without a BlendOutOverride ends
 	UPROPERTY(EditAnywhere, NoClear, Category = "Layer|Content", meta = (EditCondition = "OverrideSlotBehavior==EUAFOverrideSlotBehavior::SlotDriven", EditConditionHides))
 	TInstancedStruct<UE::UAF::FUAFTransitionDesc> DefaultBlendOut = UE::UAF::MakeDefaultTransitionDesc();
+};
+
+template<>
+struct TStructOpsTypeTraits<FUAFOverrideAssetSlotProvider> : public TStructOpsTypeTraitsBase2<FUAFOverrideAssetSlotProvider>
+{
+#if WITH_EDITORONLY_DATA
+	enum
+	{
+		WithPostSerialize = true,
+		WithImportTextItem = true,
+	};
+#endif
 };

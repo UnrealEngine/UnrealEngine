@@ -117,4 +117,11 @@ void FUAFOverrideAssetSlotProvider::GetObjectReferences(TArray<const UObject*>& 
 }
 #endif
 
+#if WITH_EDITORONLY_DATA
+bool FUAFOverrideAssetSlotProvider::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	return ImportTextAndUpgradeModifiers(StaticStruct(), Buffer, PortFlags, Parent, ErrorText);
+}
+#endif
+
 #undef LOCTEXT_NAMESPACE //UAFOverrideAssetSlotProvider

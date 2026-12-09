@@ -1034,6 +1034,9 @@ namespace UE::UAF::AnimNode::Tests
 		{
 			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFCachedPoseProvider"), TEXT("ModifierNodes") },
 			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFExternalPoseProvider"), TEXT("ModifierNodes") },
+			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFMontageProvider"), TEXT("ModifierNodes") },
+			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFNestedInputProvider"), TEXT("ModifierNodes") },
+			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFOverrideAssetSlotProvider"), TEXT("ModifierNodes") },
 			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFSubTreeInputProvider"), TEXT("ModifierNodes") },
 		};
 
