@@ -964,7 +964,7 @@ bool FMonotonicTimelinePageGapTest::RunTest(const FString& Parameters)
 	{
 		TMap<uint32, int32> Begins;
 		int32 Depth = 0;
-		bool bBalanced = true;
+		int32 MinDepth = 0;
 	};
 	const auto Enumerate = [&Timeline](double InStart, double InEnd)
 	{
@@ -978,8 +978,8 @@ bool FMonotonicTimelinePageGapTest::RunTest(const FString& Parameters)
 			}
 			else
 			{
-				Reported.bBalanced &= Reported.Depth > 0;
 				--Reported.Depth;
+				Reported.MinDepth = FMath::Min(Reported.MinDepth, Reported.Depth);
 			}
 			return EEventEnumerate::Continue;
 		});
@@ -990,12 +990,12 @@ bool FMonotonicTimelinePageGapTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("An interval that starts between two pages reports the outer scope open at its start"), Across.Begins.FindRef(OuterTimer), 1);
 	TestEqual(TEXT("An interval that starts between two pages reports the middle scope open at its start"), Across.Begins.FindRef(MidTimer), 1);
 	TestEqual(TEXT("An interval that starts between two pages reports each scope that begins inside it"), Across.Begins.FindRef(WorkTimer), 10);
-	TestTrue(TEXT("An interval that starts between two pages ends what it begins"), Across.bBalanced && Across.Depth == 0);
+	TestTrue(TEXT("An interval that starts between two pages ends what it begins"), Across.MinDepth >= 0 && Across.Depth == 0);
 
 	const FReported Inside = Enumerate(InGap, InGap + 0.25 * (GapEnd - GapStart));
 	TestEqual(TEXT("An interval inside the gap between two pages reports the scopes open across it"), Inside.Begins.FindRef(OuterTimer) + Inside.Begins.FindRef(MidTimer), 2);
 	TestEqual(TEXT("An interval inside the gap between two pages reports no scope that begins after it"), Inside.Begins.FindRef(WorkTimer), 0);
-	TestTrue(TEXT("An interval inside the gap between two pages ends what it begins"), Inside.bBalanced && Inside.Depth == 0);
+	TestTrue(TEXT("An interval inside the gap between two pages ends what it begins"), Inside.MinDepth >= 0 && Inside.Depth == 0);
 
 	return !HasAnyErrors();
 }
