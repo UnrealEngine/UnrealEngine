@@ -17,6 +17,7 @@ public class IaxProxyTool : ModuleRules
 				"Core",
 				"InputCore",
 				"IoStoreProxy",
+				"MainLoop",
 				"Projects",
 				"Slate",
 				"SlateCore",

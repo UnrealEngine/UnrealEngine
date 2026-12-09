@@ -100,7 +100,7 @@ static void RunApplication(FSlateApplication& Slate)
 	TSharedRef<SProxyTool> ToolWidget = SNew(SProxyTool, Model);
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("WindowTitle", "IAX Proxy Tool"))
-		.ClientSize(FVector2D(1440.0f, 860.0f))
+		.ClientSize(FVector2f(1440.0f, 860.0f))
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMaximize(true)
 		.SupportsMinimize(true)
