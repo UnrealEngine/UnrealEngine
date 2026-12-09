@@ -60,6 +60,24 @@ public:
 	/** Returns the current length of the in-progress gameplay capture (in seconds), or 0 when not recording. */
 	virtual float GetRecordingTimeSeconds() const = 0;
 
+	/** Whether a camera move can be recorded right now, which takes a replay that is playing back. */
+	virtual bool CanRecordCameraMove() const = 0;
+
+	/**
+	 * Start recording a camera move over the replay being played back, named from the current slate + take number like
+	 * StartRecording. Unpauses the replay if it is paused. On success the take number auto-increments.
+	 */
+	virtual void StartCameraMoveRecording() = 0;
+
+	/** Stop the camera move being recorded by pausing the replay. */
+	virtual void StopCameraMoveRecording() = 0;
+
+	/** Whether a camera move is being recorded, or is about to be once the replay unpauses. */
+	virtual bool IsCameraMoveRecordingActive() const = 0;
+
+	/** Returns the current length of the camera move being recorded (in seconds), or 0 when not recording one. */
+	virtual float GetCameraMoveRecordingTimeSeconds() const = 0;
+
 	/** Get the slate name used to compose the take name. */
 	virtual FString GetSlateName() const = 0;
 

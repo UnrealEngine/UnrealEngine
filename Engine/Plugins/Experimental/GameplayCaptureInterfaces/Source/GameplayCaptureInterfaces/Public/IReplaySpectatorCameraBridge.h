@@ -59,6 +59,12 @@ public:
 	virtual void SetReplayPaused(bool bPaused) = 0;
 
 	/**
+	 * Whether replay playback is currently paused. False when no replay is playing.
+	 * Not pure: streams that take the engine side without the game side still build with older implementations.
+	 */
+	virtual bool IsReplayPaused() const { return false; }
+
+	/**
 	 * Called when a camera recording is armed. The game starts watching the spectator and forwards its
 	 * pause changes to OnReplayPauseChanged and its camera-mode changes to OnCameraModeChanged.
 	 */
