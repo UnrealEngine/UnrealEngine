@@ -22,6 +22,7 @@ public class AdvancedPreviewScene : ModuleRules
 				"EditorFramework",
 				"EditorInteractiveToolsFramework",
                 "InputCore",
+                "Renderer",
                 "Slate",
                 "SlateCore",
 				"ToolMenus",
