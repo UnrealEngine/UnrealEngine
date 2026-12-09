@@ -51,7 +51,9 @@ namespace UE::MaterialTranslationTests
 		Interpreter.bDistinguishTextureReads = bDistinguishTextureReads;
 		Interpreter.GetUniformDefault = [&Module](const MIR::FPrimitiveUniformRef* Uniform) -> const MIR::FValue*
 		{
-			const FMaterialUniformSource* Source = FMaterialModuleData::Get(Module).UniformSources.FindSource(Uniform);
+			// The uniform's source is in the table data that declared it.
+			FMaterialUniformTableData const* TableData = FMaterialModuleData::Get(Module).FindUniformTableData(Uniform);
+			const FMaterialUniformSource* Source = TableData ? TableData->Sources.FindSource(Uniform) : nullptr;
 			return Source ? Source->DefaultValue : nullptr;
 		};
 		for (const TPair<const MIR::FValue*, TArray<double>>& Override : Overrides)
@@ -148,6 +150,14 @@ namespace UE::MaterialTranslationTests
 			return false;
 		}
 		return true;
+	}
+
+	bool HasNumericParameter(FMaterialUniformTable const& InTable, EMaterialParameterType InType, FName InName)
+	{
+		return InTable.NumericParameters.ContainsByPredicate([InType, InName](FMaterialNumericParameterInfo const& Parameter)
+		{
+			return Parameter.ParameterType == InType && Parameter.ParameterInfo.GetName() == InName;
+		});
 	}
 }
 

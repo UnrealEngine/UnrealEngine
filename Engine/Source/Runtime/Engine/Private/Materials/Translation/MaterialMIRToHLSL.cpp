@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 
 #include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/MaterialUniformTableData.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Font.h"
@@ -375,6 +376,50 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 	return Printer;
 }
 
+// A float4 slot of the preshader buffer of a uniform table, printed the way its table data spells it.
+struct FPreshaderSlotRead
+{
+	FMaterialUniformTableData const& TableData;
+	MIR::EStage Stage;
+	EMaterialPreshaderRegion Region;
+	uint32 SlotIndex;
+};
+
+static FPrinter& operator<<(FPrinter& Printer, FPreshaderSlotRead const& InRead)
+{
+	InRead.TableData.AppendPreshaderSlotHLSL(Printer.Buffer, InRead.Stage, InRead.Region, InRead.SlotIndex);
+	return Printer;
+}
+
+// A texture, the sampler of a texture or a texture collection of a uniform table, printed the way its table data
+// spells it.
+struct FTableTextureRead
+{
+	enum class EKind : uint8
+	{
+		Texture,
+		Sampler,
+		Collection,
+	};
+
+	FMaterialUniformTableData const& TableData;
+	MIR::EStage Stage;
+	EKind Kind;
+	FStringView TypeName;
+	int32 UniformIndex;
+};
+
+static FPrinter& operator<<(FPrinter& Printer, FTableTextureRead const& InRead)
+{
+	switch (InRead.Kind)
+	{
+		case FTableTextureRead::EKind::Texture: InRead.TableData.AppendTextureHLSL(Printer.Buffer, InRead.Stage, InRead.TypeName, InRead.UniformIndex); break;
+		case FTableTextureRead::EKind::Sampler: InRead.TableData.AppendTextureSamplerHLSL(Printer.Buffer, InRead.Stage, InRead.TypeName, InRead.UniformIndex); break;
+		case FTableTextureRead::EKind::Collection: InRead.TableData.AppendTextureCollectionHLSL(Printer.Buffer, InRead.Stage, InRead.UniformIndex); break;
+	}
+	return Printer;
+}
+
 // Prints the name of the property as it is called in the HLSL shader template.
 static void PrintMaterialPropertyName(FPrinter& Printer, EMaterialProperty Property)
 {
@@ -688,6 +733,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_LoopIterationValue: LowerLoopIterationValue(static_cast<const MIR::FLoopIterationValue*>(Instr)); break;
 			case MIR::VK_LoopIterationIndex: LowerLoopIterationIndex(static_cast<const MIR::FLoopIterationIndex*>(Instr)); break;
 			case MIR::VK_Loop: LowerLoop(static_cast<const MIR::FLoop*>(Instr)); break;
+			case MIR::VK_Return: LowerReturn(static_cast<const MIR::FReturn*>(Instr)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 	
@@ -956,6 +1002,7 @@ struct FEntryPointCodeGen
 				case MIR::VK_TextureCollectionUniformRef: LowerTextureCollectionUniform(static_cast<const MIR::FTextureCollectionUniformRef*>(Value)); break;
 				case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
 				case MIR::VK_PrimitiveUniformRef: EmitPreshaderBufferRead(Value); break;
+				case MIR::VK_FunctionParameter: LowerFunctionParameter(static_cast<const MIR::FFunctionParameterValue*>(Value)); break;
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
@@ -1056,6 +1103,7 @@ struct FEntryPointCodeGen
 				static_cast<FEntryPointCodeGen*>(UserData)->LowerTextureUniform(Uniform);
 			},
 			.LowerValueUserData = this,
+			.UniformTable       = Module->GetEntryPoint(CurrentEntryPointIndex).UniformTable,
 		};
 	}
 
@@ -1063,12 +1111,6 @@ struct FEntryPointCodeGen
 	{
 		MIR::FExternPrinterHLSL ExternPrinter = MakeExternPrinter(MIR::EExternDifferential::None, Extern->GetArguments());
 		Extern->ToHLSL(ExternPrinter);
-	}
-
-	// Returns the uniform table of the material uniform buffer.
-	const MIR::FUniformTable& GetUniformTable() const
-	{
-		return Module->GetUniformTable(FMaterialModuleData::Get(*Module).UniformSources.Table);
 	}
 
 	void LowerPrimitiveUniform(MIR::FPrimitiveUniformId Id)
@@ -1084,11 +1126,11 @@ struct FEntryPointCodeGen
 		checkf(!PrimitiveType.IsBoolean(), TEXT("A bool uniform is read through the value referring to it."));
 		if (PrimitiveType.IsDouble())
 		{
-			EmitPreshaderBufferReadDoubleVector(Uniform.Location, Uniform.NumComponents, Uniform.NumComponents);
+			EmitPreshaderBufferReadDoubleVector(Id.Table, Uniform.Location, Uniform.NumComponents, Uniform.NumComponents);
 		}
 		else
 		{
-			EmitPreshaderBufferReadFloatVector(PrimitiveType, Uniform.Location, Uniform.NumComponents, false);
+			EmitPreshaderBufferReadFloatVector(Id.Table, PrimitiveType, Uniform.Location, Uniform.NumComponents, false);
 		}
 	}
 
@@ -1099,7 +1141,7 @@ struct FEntryPointCodeGen
 		// The externs reading a sparse volume texture or a texture of a user type print what they read of it.
 		checkf(!Uniform.Type.IsSparseVolumeTexture() && !Uniform.Type.IsUserType(), TEXT("A texture uniform of type '%s' has no value in HLSL."), *Uniform.Type.GetSpelling());
 
-		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(Uniform.Type, true) << TEXTVIEW("_") << Uniform.Index;
+		Printer << TableTexture(Id.Table, FTableTextureRead::EKind::Texture, GetTextureTypeName(Uniform.Type), Uniform.Index);
 	}
 
 	void LowerTextureUniform(const MIR::FTextureUniformRef* TextureUniform)
@@ -1109,7 +1151,7 @@ struct FEntryPointCodeGen
 
 	void LowerTextureCollectionUniform(const MIR::FTextureCollectionUniformRef* TextureCollectionUniform)
 	{
-		Printer << GetMaterialUBName() << TEXTVIEW(".TextureCollection_") << MaterialTranslation::GetTextureRow(*Module, TextureCollectionUniform);
+		Printer << TableTexture(TextureCollectionUniform->Analysis_Uniform.Table, FTableTextureRead::EKind::Collection, {}, MaterialTranslation::GetTextureRow(*Module, TextureCollectionUniform));
 	}
 
 	void LowerTextureFromCollection(const MIR::FTextureFromCollection* TextureFromCollection)
@@ -1134,7 +1176,7 @@ struct FEntryPointCodeGen
 		Printer << TEXTVIEW("GetCountFromResourceCollection(") << LowerValue(Count->Collection) << TEXT(')');
 	}
 
-	void EmitPreshaderBufferReadDoubleVector(uint32 GlobalComponentOffset, int32 SourceComponents, int32 UsedComponents)
+	void EmitPreshaderBufferReadDoubleVector(const MIR::FUniformTableId InTable, uint32 GlobalComponentOffset, int32 SourceComponents, int32 UsedComponents)
 	{
 		// Must be a multiple of 2 if a single component, and multiple of 4 if more than one component.
 		check(!(GlobalComponentOffset & (SourceComponents == 1 ? 0x1 : 0x3)));
@@ -1142,10 +1184,9 @@ struct FEntryPointCodeGen
 
 		// Global offsets include any half-precision head slots, which are emitted as a separate UB member.
 		// Doubles are always allocated in the full-precision region, at or beyond the head.
-		const uint32 HalfHead = GetUniformTable().NumHalfHeadFloat4s;
+		const uint32 HalfHead = Module->GetUniformTable(InTable).NumHalfHeadFloat4s;
 		check(GlobalComponentOffset / 4 >= HalfHead);
 		const uint32 BufferSlotIndex = GlobalComponentOffset / 4 - HalfHead;
-		const TCHAR* UBName = GetMaterialUBName();
 
 		AddLWCFuncUsage(ELWCFunctionKind::Constructor);
 
@@ -1165,40 +1206,40 @@ struct FEntryPointCodeGen
 		{
 		case 1:
 			// Emit two individual components
-			Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << Components[GlobalComponentOffset % 4];
-			Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << Components[GlobalComponentOffset % 4 + 1] << TEXTVIEW("))");
+			Printer << TEXTVIEW("(") << PreshaderSlot(InTable, BufferSlotIndex) << TEXTVIEW(".") << Components[GlobalComponentOffset % 4];
+			Printer << TEXTVIEW(", ") << PreshaderSlot(InTable, BufferSlotIndex) << TEXTVIEW(".") << Components[GlobalComponentOffset % 4 + 1] << TEXTVIEW("))");
 			break;
 		case 2:
 			// Emit XY and ZW, or just X and Z
-			Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << (UsedComponents == 2 ? TEXTVIEW("].xy") : TEXTVIEW("].x"));
-			Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << (UsedComponents == 2 ? TEXTVIEW("].zw))") : TEXTVIEW("].z))"));
+			Printer << TEXTVIEW("(") << PreshaderSlot(InTable, BufferSlotIndex) << (UsedComponents == 2 ? TEXTVIEW(".xy") : TEXTVIEW(".x"));
+			Printer << TEXTVIEW(", ") << PreshaderSlot(InTable, BufferSlotIndex) << (UsedComponents == 2 ? TEXTVIEW(".zw))") : TEXTVIEW(".z))"));
 			break;
 		case 3:
 			if (UsedComponents == 3)
 			{
 				// Emit XYZ and float3(W, XY)
-				Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].xyz");
-				Printer << TEXTVIEW(", float3(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w");
-				Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].xy)))");
+				Printer << TEXTVIEW("(") << PreshaderSlot(InTable, BufferSlotIndex) << TEXTVIEW(".xyz");
+				Printer << TEXTVIEW(", float3(") << PreshaderSlot(InTable, BufferSlotIndex) << TEXTVIEW(".w");
+				Printer << TEXTVIEW(", ") << PreshaderSlot(InTable, BufferSlotIndex + 1) << TEXTVIEW(".xy)))");
 			}
 			else if (UsedComponents == 2)
 			{
 				// Emit XY and float2(W, X)
-				Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].xy");
-				Printer << TEXTVIEW(", float2(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w");
-				Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].x)))");
+				Printer << TEXTVIEW("(") << PreshaderSlot(InTable, BufferSlotIndex) << TEXTVIEW(".xy");
+				Printer << TEXTVIEW(", float2(") << PreshaderSlot(InTable, BufferSlotIndex) << TEXTVIEW(".w");
+				Printer << TEXTVIEW(", ") << PreshaderSlot(InTable, BufferSlotIndex + 1) << TEXTVIEW(".x)))");
 			}
 			else
 			{
 				// Emit X and W
-				Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].x");
-				Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].w))");
+				Printer << TEXTVIEW("(") << PreshaderSlot(InTable, BufferSlotIndex) << TEXTVIEW(".x");
+				Printer << TEXTVIEW(", ") << PreshaderSlot(InTable, BufferSlotIndex) << TEXTVIEW(".w))");
 			}
 			break;
 		case 4:
 			// Emit used components
-			Printer << TEXTVIEW("(") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex << TEXTVIEW("].") << ComponentSubsets[UsedComponents - 1];
-			Printer << TEXTVIEW(", ") << UBName << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex + 1 << TEXTVIEW("].") << ComponentSubsets[UsedComponents - 1] << TEXTVIEW("))");
+			Printer << TEXTVIEW("(") << PreshaderSlot(InTable, BufferSlotIndex) << TEXTVIEW(".") << ComponentSubsets[UsedComponents - 1];
+			Printer << TEXTVIEW(", ") << PreshaderSlot(InTable, BufferSlotIndex + 1) << TEXTVIEW(".") << ComponentSubsets[UsedComponents - 1] << TEXTVIEW("))");
 			break;
 		}
 	}
@@ -1218,8 +1259,9 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	void EmitPreshaderBufferReadFloatVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset, uint32 NumComponents, bool bHalfPrecision)
+	void EmitPreshaderBufferReadFloatVector(const MIR::FUniformTableId InTable, const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset, uint32 NumComponents, bool bHalfPrecision)
 	{
+		MIR::FUniformTable const& UniformTable = Module->GetUniformTable(InTable);
 		// Index of the float4 slot
 		uint32 BufferSlotIndex = GlobalComponentOffset / 4;
 
@@ -1231,23 +1273,23 @@ struct FEntryPointCodeGen
 			Printer << TEXTVIEW("asint(");
 		}
 
-		uint32 HalfHead = GetUniformTable().NumHalfHeadFloat4s;
+		uint32 HalfHead = UniformTable.NumHalfHeadFloat4s;
 		if (bHalfPrecision)
 		{
 			if (BufferSlotIndex < HalfHead)
 			{
-				Printer << GetMaterialUBName() << TEXTVIEW(".PreshaderHalfHead[") << BufferSlotIndex << TEXTVIEW("]");
+				Printer << PreshaderSlot(InTable, BufferSlotIndex, EMaterialPreshaderRegion::HalfHead);
 			}
 			else
 			{
-				const uint32 TailOffset = GetUniformTable().NumFloat4s - GetUniformTable().NumHalfTailFloat4s;
+				const uint32 TailOffset = UniformTable.NumFloat4s - UniformTable.NumHalfTailFloat4s;
 				check(BufferSlotIndex >= TailOffset);
-				Printer << GetMaterialUBName() << TEXTVIEW(".PreshaderHalfTail[") << BufferSlotIndex - TailOffset << TEXTVIEW("]");
+				Printer << PreshaderSlot(InTable, BufferSlotIndex - TailOffset, EMaterialPreshaderRegion::HalfTail);
 			}
 		}
 		else
 		{
-			Printer << GetMaterialUBName() << TEXTVIEW(".PreshaderBuffer[") << BufferSlotIndex - HalfHead << TEXTVIEW("]");
+			Printer << PreshaderSlot(InTable, BufferSlotIndex - HalfHead);
 		}
 		EmitBufferSlotSwizzle(BufferSlotOffset, NumComponents);
 
@@ -1263,6 +1305,7 @@ struct FEntryPointCodeGen
 
 		uint32 GlobalComponentOffset = Value->Analysis_PreshaderOffset - 1;
 		MIR::FPrimitive PrimitiveType = Value->Type.GetPrimitive();
+		const MIR::FUniformTableId Table = GetUniformValueTable(Value);
 
 		check(PrimitiveType.IsScalar() || PrimitiveType.IsRowVector()); // no matrices yet
 
@@ -1273,7 +1316,7 @@ struct FEntryPointCodeGen
 			uint32 ComponentSlot = GlobalComponentOffset / 32;
 			uint32 BitOffset = GlobalComponentOffset % 32;
 			uint32 NumComponents = PrimitiveType.NumComponents();
-			uint32 HalfHead = GetUniformTable().NumHalfHeadFloat4s;
+			uint32 HalfHead = Module->GetUniformTable(Table).NumHalfHeadFloat4s;
 			check(ComponentSlot / 4 >= HalfHead);
 			check(BitOffset + NumComponents <= 32);
 			uint32 RegisterIndex = ComponentSlot / 4 - HalfHead;
@@ -1285,8 +1328,8 @@ struct FEntryPointCodeGen
 				Printer << NumComponents;
 			}
 			Printer << TEXTVIEW("(asuint(")
-				<< GetMaterialUBName() << TEXTVIEW(".PreshaderBuffer[") << RegisterIndex
-				<< TEXTVIEW("][") << RegisterOffset << TEXTVIEW("]), ") << BitOffset << TEXTVIEW(")");
+				<< PreshaderSlot(Table, RegisterIndex)
+				<< TEXTVIEW("[") << RegisterOffset << TEXTVIEW("]), ") << BitOffset << TEXTVIEW(")");
 		}
 		// LWC parameters are handled differently, they have their own dedicated function.
 		else if (PrimitiveType.IsDouble())
@@ -1299,7 +1342,7 @@ struct FEntryPointCodeGen
 				NumComponents = PrimitiveUniform->Analysis_NumComponents();
 			}
 
-			EmitPreshaderBufferReadDoubleVector(GlobalComponentOffset, NumComponents, NumComponents);
+			EmitPreshaderBufferReadDoubleVector(Table, GlobalComponentOffset, NumComponents, NumComponents);
 		}
 		else
 		{
@@ -1310,7 +1353,7 @@ struct FEntryPointCodeGen
 				NumComponents = PrimitiveUniform->Analysis_NumAllocatedComponents();
 			}
 
-			EmitPreshaderBufferReadFloatVector(PrimitiveType, GlobalComponentOffset, NumComponents, Value->HasFlags(MIR::EValueFlags::Analysis_Half));
+			EmitPreshaderBufferReadFloatVector(Table, PrimitiveType, GlobalComponentOffset, NumComponents, Value->HasFlags(MIR::EValueFlags::Analysis_Half));
 		}
 	}
 
@@ -1447,11 +1490,11 @@ struct FEntryPointCodeGen
 				{
 					// LWC types support special case swizzling logic for uniform parameters on initial fetch. See HasMatchingScalarComponentCastChain above.
 					check(NumComponents >= 2 && NumComponents <= 4);
-					EmitPreshaderBufferReadDoubleVector(GlobalComponentOffset, ArgAsPrimitiveUniform->Analysis_NumComponents(), NumComponents);
+					EmitPreshaderBufferReadDoubleVector(ArgAsPrimitiveUniform->Analysis_Uniform.Table, GlobalComponentOffset, ArgAsPrimitiveUniform->Analysis_NumComponents(), NumComponents);
 				}
 				else
 				{
-					EmitPreshaderBufferReadFloatVector(Arg->Type.GetPrimitive(), GlobalComponentOffset, NumComponents, Arg->HasFlags(MIR::EValueFlags::Analysis_Half));
+					EmitPreshaderBufferReadFloatVector(ArgAsPrimitiveUniform->Analysis_Uniform.Table, Arg->Type.GetPrimitive(), GlobalComponentOffset, NumComponents, Arg->HasFlags(MIR::EValueFlags::Analysis_Half));
 				}
 			}
 			else
@@ -2413,14 +2456,36 @@ struct FEntryPointCodeGen
 
 		if (SamplerSource == SSM_FromTextureAsset)
 		{
-			Printer << LowerValue(TextureValue) << TEXTVIEW("Sampler");
+			LowerTextureAssetSampler(TextureValue);
 		}
 		else
 		{
-			Printer << TEXTVIEW("GetMaterialSharedSampler(") << LowerValue(TextureValue) << TEXTVIEW("Sampler, ")
+			Printer << TEXTVIEW("GetMaterialSharedSampler(") << LowerTextureAssetSampler(TextureValue) << TEXTVIEW(", ")
 				<< LowerSharedSamplerState(SamplerSource, bAutomaticViewMipBias) << TEXTVIEW(")");
 		}
 
+		return NoOp;
+	}
+
+	// Prints the sampler that comes with a texture asset.
+	ENoOp LowerTextureAssetSampler(const MIR::FValue* InTextureValue)
+	{
+		// A stage switch selects the texture of the stage being printed, whose sampler its table data spells.
+		MIR::FValue const* Underlying = InTextureValue->GetUnderlyingValue();
+		while (MIR::FStageSwitch const* StageSwitch = Underlying->As<MIR::FStageSwitch>())
+		{
+			Underlying = StageSwitch->Args[CurrentStage]->GetUnderlyingValue();
+		}
+
+		MIR::FTextureUniformRef const* TextureUniform = Underlying->As<MIR::FTextureUniformRef>();
+		if (!TextureUniform || TextureUniform->Type.IsUserType() || TextureUniform->Type.IsSparseVolumeTexture())
+		{
+			Printer << LowerValue(InTextureValue) << TEXTVIEW("Sampler");
+			return NoOp;
+		}
+
+		const MIR::FTextureUniformId Id = TextureUniform->Analysis_Uniform;
+		Printer << TableTexture(Id.Table, FTableTextureRead::EKind::Sampler, GetTextureTypeName(TextureUniform->Type), Module->GetUniform(Id).Index);
 		return NoOp;
 	}
 
@@ -2540,7 +2605,7 @@ struct FEntryPointCodeGen
 				// Texture parameters require an accompanying sampler argument
 				if (ParamType.IsTexture())
 				{
-					Printer << TEXTVIEW(", ") << LowerValue(Call->Arguments[i]) << TEXTVIEW("Sampler");
+					Printer << TEXTVIEW(", ") << LowerTextureAssetSampler(Call->Arguments[i]);
 				}
 			}
 		}
@@ -2576,6 +2641,22 @@ struct FEntryPointCodeGen
 	void LowerLoopIterationIndex(const MIR::FLoopIterationIndex* IterationIndex)
 	{
 		LowerLoopCounter(IterationIndex->IterationValueArg);
+	}
+
+	void LowerReturn(MIR::FReturn const* InReturn)
+	{
+		Printer << TEXTVIEW("return ") << LowerValue(InReturn->Value);
+	}
+
+	void LowerFunctionParameter(MIR::FFunctionParameterValue const* InParameter)
+	{
+		// Double parameters are declared as a demoted float plus the raw LWC value, see PrintUserFunctionParameterDeclarations.
+		MIR::FFunctionParameter const& Declaration = InParameter->Function->Parameters[InParameter->ParameterIndex];
+		if (Declaration.Type.IsDouble())
+		{
+			Printer << TEXTVIEW("LWC");
+		}
+		Printer << *Declaration.Name.ToString();
 	}
 
 	// The local of the loop is its phi: initialized before the loop, updated by each iteration and holding the loop result
@@ -2627,6 +2708,55 @@ struct FEntryPointCodeGen
 			Printer << CloseBlock << NewLine;
 		}
 		Printer << CloseBlock;
+	}
+
+	// Returns the table data of a uniform table, which spells the reads of its uniforms.
+	FMaterialUniformTableData const& GetUniformTableData(const MIR::FUniformTableId InTable) const
+	{
+		return FMaterialModuleData::Get(*Module).GetUniformTableData(InTable);
+	}
+
+	// Returns the uniform table a uniform value is read from: the table of its uniform, or of the uniforms the preshader
+	// computes it from. The root table for a value reading none.
+	MIR::FUniformTableId GetUniformValueTable(const MIR::FValue* InValue) const
+	{
+		const MIR::FUniformTableId Table = InValue->Analysis_UniformTable();
+		return Table.IsValid() ? Table : FMaterialModuleData::Get(*Module).GetRootUniformTableData().GetTable();
+	}
+
+	// Returns the read of a texture, a texture sampler or a texture collection of a uniform table, to stream into the printer.
+	FTableTextureRead TableTexture(const MIR::FUniformTableId InTable, const FTableTextureRead::EKind InKind, const FStringView InTypeName, const int32 InUniformIndex) const
+	{
+		return { GetUniformTableData(InTable), CurrentStage, InKind, InTypeName, InUniformIndex };
+	}
+
+	// Returns the read of a preshader buffer slot of a uniform table, to stream into the printer.
+	FPreshaderSlotRead PreshaderSlot(const MIR::FUniformTableId InTable, const uint32 InSlotIndex, const EMaterialPreshaderRegion InRegion = EMaterialPreshaderRegion::Full) const
+	{
+		return { GetUniformTableData(InTable), CurrentStage, InRegion, InSlotIndex };
+	}
+
+	// Returns how a texture type is spelled in a resource declaration, the text LowerTextureTypeKind(InType, true) prints.
+	static FStringView GetTextureTypeName(MIR::FType const& InType)
+	{
+		if (MIR::FUserType const* UserType = InType.AsUserType())
+		{
+			return UserType->GetHLSLSpelling();
+		}
+
+		switch (InType.GetKind())
+		{
+			case MIR::ETypeKind::Texture2D: return TEXTVIEW("Texture2D");
+			case MIR::ETypeKind::TextureCube: return TEXTVIEW("TextureCube");
+			case MIR::ETypeKind::Texture2DArray: return TEXTVIEW("Texture2DArray");
+			case MIR::ETypeKind::TextureCubeArray: return TEXTVIEW("TextureCubeArray");
+			case MIR::ETypeKind::Texture3D: return TEXTVIEW("VolumeTexture");
+			case MIR::ETypeKind::TextureExternal: return TEXTVIEW("ExternalTexture");
+			case MIR::ETypeKind::TextureCollection: return TEXTVIEW("FResourceCollection");
+			default: break;
+		}
+		checkf(false, TEXT("Type '%s' is not a texture type."), *InType.GetSpelling());
+		return FStringView();
 	}
 
 	// Returns the name of the material uniform buffer for the current stage.
@@ -3065,11 +3195,115 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 	OutParameters.Add(TEXT("custom_outputs"), MoveTemp(Printer.Buffer));
 }
 
-// Generates the definitions of all the custom HLSL functions in the module and puts the resulting string
-// into the "custom_functions" source template parameter.
-static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration)
+// Prints ", <type> <name>" for every parameter of a user function, after the Parameters argument.
+// Double parameters become a demoted float followed by the raw LWC value, and texture parameters gain a sampler companion.
+static void PrintUserFunctionParameterDeclarations(FPrinter& OutPrinter, MIR::FFunction const* InFunction)
+{
+	for (uint16 i = 0; i < InFunction->NumParameters; ++i)
+	{
+		OutPrinter << TEXTVIEW(", ");
+
+		// Print the io keyword
+		OutPrinter << (i < InFunction->NumInputOnlyParams ? TEXTVIEW("")
+		: i < InFunction->NumInputAndOutputParams ? TEXTVIEW("inout ")
+		: TEXTVIEW("out "));
+
+		// Type and name
+		const MIR::FType& ParamType = InFunction->Parameters[i].Type;
+		const FString& ParamName = InFunction->Parameters[i].Name.ToString();
+
+		if (ParamType.IsDouble())
+		{
+			// LWC types get two parameters: first a demoted float version, then the raw LWC value.
+			// This way legacy custom expressions can continue to operate on regular float values.
+			int32 NumComp = ParamType.GetPrimitive().NumComponents();
+			OutPrinter << TEXTVIEW("float");
+			if (NumComp > 1)
+			{
+				OutPrinter << NumComp;
+			}
+			OutPrinter << TEXT(' ') << *ParamName;
+			OutPrinter << TEXTVIEW(", ") << ParamType << TEXTVIEW(" LWC") << *ParamName;
+		}
+		else
+		{
+			OutPrinter << ParamType << TEXT(' ') << *ParamName;
+
+			// Texture parameters require an accompanying sampler argument
+			if (ParamType.IsTexture())
+			{
+				OutPrinter << TEXTVIEW(", SamplerState ") << *ParamName << TEXTVIEW("Sampler");
+			}
+		}
+	}
+}
+
+// Prints the signature of a graph-bodied user function without a terminator.
+// For example "float3 C2_MyFunction(inout FMaterialPixelParameters Parameters, float3 A)".
+// The context is passed inout, as the material evaluation functions take it, so the body can update it and is not handed a copy of it.
+static void PrintGraphFunctionSignature(FPrinter& OutPrinter, MIR::FFunctionGraph const* InFunction)
+{
+	OutPrinter << InFunction->ReturnType << TEXTVIEW(" C") << InFunction->UniqueId << TEXT('_') << InFunction->Name << BeginArgs;
+	OutPrinter << TEXTVIEW("inout FMaterialPixelParameters Parameters");
+	PrintUserFunctionParameterDeclarations(OutPrinter, InFunction);
+	OutPrinter << EndArgs;
+}
+
+// Forward declares every graph-bodied user function that is called.
+// Graph bodies can call each other in any declaration order, so the declarations come before any function definition.
+static void PrintGraphFunctionDeclarationsHLSL(MIR::FModule const* InModule, FPrinter& OutPrinter)
+{
+	TConstArrayView<MIR::FFunctionGraph const*> Functions = InModule->GetFunctionGraphs();
+	if (Functions.IsEmpty())
+	{
+		return;
+	}
+
+	for (MIR::FFunctionGraph const* Function : Functions)
+	{
+		if (!Function->Analysis_bCalled)
+		{
+			continue;
+		}
+		PrintGraphFunctionSignature(OutPrinter, Function);
+		OutPrinter << TEXT(';') << NewLine;
+	}
+	OutPrinter << NewLine;
+}
+
+// Prints the definition of every graph-bodied user function that is called, each lowered from its own entry point.
+// They come after the HLSL-bodied functions, which graph bodies may call.
+static void PrintGraphFunctionsHLSL(MIR::FModule const* InModule, FPrinter& OutPrinter, FAggregatesRequiringDeclaration& OutMaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* OutLWCUsage)
+{
+	for (MIR::FFunctionGraph const* Function : InModule->GetFunctionGraphs())
+	{
+		if (!Function->Analysis_bCalled)
+		{
+			continue;
+		}
+		PrintGraphFunctionSignature(OutPrinter, Function);
+		OutPrinter << OpenBlock;
+
+		// The body carries its own single level of indentation, undo the tab OpenBlock added for its first line.
+		OutPrinter.Buffer.LeftChopInline(1);
+
+		FEntryPointCodeGen BodyCodeGen(InModule, OutMaterialAggregatesRequiringDeclaration, OutLWCUsage);
+		FEntryPointCodeGen::FResult BodyResult = BodyCodeGen.GenerateEntryPoint(Function->EntryPointIndex);
+		OutPrinter.Buffer.Append(BodyResult.NormalAttributeHLSL);
+		OutPrinter.Buffer.Append(BodyResult.NonNormalHLSL);
+
+		OutPrinter << CloseBlock << NewLine;
+		OutPrinter << NewLine;
+	}
+}
+
+// Generates the definitions of all the user functions in the module, the custom HLSL ones first, then the
+// graph-bodied ones, and puts the resulting string into the "custom_functions" source template parameter.
+static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput)
 {
 	FPrinter Printer = { MaterialAggregatesRequiringDeclaration };
+
+	PrintGraphFunctionDeclarationsHLSL(Module, Printer);
 
 	for (const MIR::FFunctionHLSL* Function : Module->GetFunctionHLSLs())
 	{
@@ -3100,7 +3334,8 @@ static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString
 		for (int StageIndex = 0; StageIndex < UE_ARRAY_COUNT(Stages); ++StageIndex)
 		{
 			MIR::EStage Stage = Stages[StageIndex];
-			if (!MIR::IsStageInMask(Stage, Function->Analysis_CallStageMask))
+			const bool bCalledFromCompute = Stage == MIR::Stage_Pixel && MIR::IsStageInMask(MIR::Stage_Compute, Function->Analysis_CallStageMask);
+			if (!MIR::IsStageInMask(Stage, Function->Analysis_CallStageMask) && !bCalledFromCompute)
 			{
 				continue;
 			}
@@ -3112,44 +3347,7 @@ static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString
 			Printer << (Stage == MIR::Stage_Vertex ? TEXTVIEW("FMaterialVertexParameters") : TEXTVIEW("FMaterialPixelParameters"));
 			Printer << TEXTVIEW(" Parameters");
 
-			// Write the parameter declarations
-			for (uint16 i = 0; i < Function->NumParameters; ++i)
-			{
-				Printer << TEXTVIEW(", ");
-
-				// Print the io keyword
-				Printer << (i < Function->NumInputOnlyParams ? TEXTVIEW("")
-				: i < Function->NumInputAndOutputParams ? TEXTVIEW("inout ")
-				: TEXTVIEW("out "));
-
-				// Type and name
-				const MIR::FType& ParamType = Function->Parameters[i].Type;
-				const FString& ParamName = Function->Parameters[i].Name.ToString();
-
-				if (ParamType.IsDouble())
-				{
-					// LWC types get two parameters: first a demoted float version, then the raw LWC value.
-					// This way legacy custom expressions can continue to operate on regular float values.
-					int32 NumComp = ParamType.GetPrimitive().NumComponents();
-					Printer << TEXTVIEW("float");
-					if (NumComp > 1)
-					{
-						Printer << NumComp;
-					}
-					Printer << TEXT(' ') << *ParamName;
-					Printer << TEXTVIEW(", ") << ParamType << TEXTVIEW(" LWC") << *ParamName;
-				}
-				else
-				{
-					Printer << ParamType << TEXT(' ') << *ParamName;
-
-					// Texture parameters require an accompanying sampler argument
-					if (ParamType.IsTexture())
-					{
-						Printer << TEXTVIEW(", SamplerState ") << *ParamName << TEXTVIEW("Sampler");
-					}
-				}
-			}
+			PrintUserFunctionParameterDeclarations(Printer, Function);
 
 			Printer << EndArgs << OpenBlock;
 
@@ -3171,6 +3369,9 @@ static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString
 			Printer << NewLine << CloseBlock << NewLine << NewLine;
 		}
 	}
+
+	// Graph bodies may call the HLSL functions above. HLSL bodies call graph functions through the declarations above.
+	PrintGraphFunctionsHLSL(Module, Printer, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 
 	OutParameters.Add(TEXT("custom_functions"), MoveTemp(Printer.Buffer));
 }
@@ -3643,7 +3844,7 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutShaderParamete
 
 	GenerateStageEntryPoints(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
-	GenerateCustomFunctionsHLSL(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
+	GenerateCustomFunctionsHLSL(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 	GenerateOtherTemplateStringParameters(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	MaterialTranslation::GenerateVirtualTextureHLSL(Material, Module, OutShaderParameters);
 	GenerateMaterialAggregatesDeclarations(OutShaderParameters, MaterialAggregatesRequiringDeclaration);

@@ -6,6 +6,7 @@
 
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/MaterialUniformTableData.h"
 #include "MIR/MIRExtern.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 
@@ -57,8 +58,8 @@ static void ReadSVTUniforms(MIR::FExternAnalysisContext& Context, const MIR::FVa
 static void PrintSVTUniforms(MIR::FExternPrinterHLSL& Printer, const MIR::FValue* SVTUniform)
 {
 	Printer << TEXTVIEW("SparseVolumeTextureUnpackUniforms(")
-		<< MaterialTranslation::GetPackedUniform(*Printer.Module, EMaterialUniformSourceKind::SparseVolumeTexture, SVTUniform, 0, 0) << TEXTVIEW(", ")
-		<< MaterialTranslation::GetPackedUniform(*Printer.Module, EMaterialUniformSourceKind::SparseVolumeTexture, SVTUniform, 0, 1) << TEXT(')');
+		<< MaterialTranslation::GetPackedUniform(Printer, EMaterialUniformSourceKind::SparseVolumeTexture, SVTUniform, 0, 0) << TEXTVIEW(", ")
+		<< MaterialTranslation::GetPackedUniform(Printer, EMaterialUniformSourceKind::SparseVolumeTexture, SVTUniform, 0, 1) << TEXT(')');
 }
 
 static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FValueRef SVTValue, MIR::FValueRef UVW, MIR::FValueRef MipValue, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, int32 AttributeSet, MIR::ETextureReadMode Mode, ESamplerSourceMode SamplerSourceMode)
@@ -159,14 +160,12 @@ static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FVa
 		{
 			MIR::FTextureUniformRef const* SVTUniform = Printer.Arg(0)->As<MIR::FTextureUniformRef>();
 			check(SVTUniform && SVTUniform->Type.IsSparseVolumeTexture());
+			FMaterialUniformTableData const& TableData = GetMaterialUniformTableData(Printer);
 			const int32 N = MaterialTranslation::GetTextureRow(*Printer.Module, SVTUniform);
-			const TCHAR* UBName = MaterialTranslation::GetMaterialUBName(Printer.Stage);
 
 			const FStringView PageTableFn = bIsSecondMip ? TEXTVIEW("SparseVolumeTextureSamplePageTableSecondMipWrapper") : TEXTVIEW("SparseVolumeTextureSamplePageTable");
 
-			Printer << PageTableFn << BeginArgs;
-			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePageTable_") << N;
-			Printer << ListSeparator;
+			Printer << PageTableFn << BeginArgs << ListSeparator << TableData.Resource(EMaterialTableResource::SparseVolumeTexturePageTable, N) << ListSeparator;
 			PrintSVTUniforms(Printer, SVTUniform);
 			Printer << ListSeparator << Printer.Arg(1);  // TexCoord
 			Printer << ListSeparator; EmitSVTAddressMode(Printer, AddressX);
@@ -209,15 +208,15 @@ static MIR::FValueRef EmitSparseVolumeTextureRead(FMaterialEmitter& Em, MIR::FVa
 		{
 			MIR::FTextureUniformRef const* SVTUniform = Printer.Arg(0)->As<MIR::FTextureUniformRef>();
 			check(SVTUniform && SVTUniform->Type.IsSparseVolumeTexture());
+			FMaterialUniformTableData const& TableData = GetMaterialUniformTableData(Printer);
 			const int32 N = MaterialTranslation::GetTextureRow(*Printer.Module, SVTUniform);
-			const TCHAR* UBName = MaterialTranslation::GetMaterialUBName(Printer.Stage);
 
 			const FStringView Fn = bIsSecondMip ? TEXTVIEW("SparseVolumeTextureSamplePhysicalTileDataSecondMipWrapper") : TEXTVIEW("SparseVolumeTextureSamplePhysicalTileData");
 
 			Printer << Fn << BeginArgs;
-			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysicalA_") << N;
-			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysicalB_") << N;
-			Printer << ListSeparator << UBName << TEXTVIEW(".SparseVolumeTexturePhysical_") << N << TEXTVIEW("Sampler");
+			Printer << ListSeparator << TableData.Resource(EMaterialTableResource::SparseVolumeTexturePhysicalA, N);
+			Printer << ListSeparator << TableData.Resource(EMaterialTableResource::SparseVolumeTexturePhysicalB, N);
+			Printer << ListSeparator << TableData.Resource(EMaterialTableResource::SparseVolumeTexturePhysicalSampler, N);
 			Printer << ListSeparator << Printer.Arg(1);  // Page-table coord
 			Printer << ListSeparator << AttributeSet;
 			Printer << EndArgs;

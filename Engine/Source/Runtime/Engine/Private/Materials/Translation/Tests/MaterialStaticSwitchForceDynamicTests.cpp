@@ -204,7 +204,7 @@ namespace MaterialStaticSwitchForceDynamicTests
 	/** Returns true if some entry point of the module branches on the TestSwitch uniform with instructions inside an arm. */
 	static bool HasTestSwitchBranchWithArmWork(const MIR::FModule& Module)
 	{
-		const FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Module).UniformSources;
+		const FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Module).GetRootUniformTableData().Sources;
 		for (int32 EntryPointIndex = 0; EntryPointIndex < Module.GetNumEntryPoints(); ++EntryPointIndex)
 		{
 			const MIR::FBranch* Branch = FindTestSwitchBranch(UniformSources, Module.GetEntryPoint(EntryPointIndex).RootBlock, EntryPointIndex);

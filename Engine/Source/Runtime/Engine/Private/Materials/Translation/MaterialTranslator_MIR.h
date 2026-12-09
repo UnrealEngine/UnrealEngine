@@ -36,7 +36,7 @@ struct FTranslation
 		, Module(&InModule)
 		, ModuleData(FMaterialModuleData::Get(InModule))
 		, BuildUserData(SharedAllocator)
-		, Frontend(InModule, Params.TargetInsights, ModuleData.UniformSources)
+		, Frontend(InModule, Params.TargetInsights, ModuleData)
 		, Emitter(InModule, Frontend)
 	{
 	}

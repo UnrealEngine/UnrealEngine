@@ -1088,6 +1088,7 @@ struct MIR::Internal::FModuleAnalyzer
 			.Extern_Internal = Extern,
 			.Analyzer_Internal = this,
 		};
+		Extern->SetGraphProperties(Extern->GetInfo().GraphProperties);
 		Extern->Analyze(Context);
 	}
 

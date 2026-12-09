@@ -6,6 +6,7 @@
 #if WITH_EDITOR
 
 #include "Materials/Translation/MaterialGraph.h"
+#include "Materials/Translation/MaterialModuleData.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/Utility.h"
 #include "MIR/MIRModule.h"
@@ -59,10 +60,10 @@ const FMaterialInsights::FValueOriginInsight* FMaterialFrontend::InternOriginIns
 	return Node;
 }
 
-FMaterialFrontend::FMaterialFrontend(MIR::FModule& InModule, FMaterialInsights* InInsights, const FMaterialUniformSources& InUniformSources)
+FMaterialFrontend::FMaterialFrontend(MIR::FModule& InModule, FMaterialInsights* InInsights, FMaterialModuleData const& InModuleData)
 	: Module(InModule)
 	, Insights(InInsights)
-	, UniformSources(InUniformSources)
+	, ModuleData(InModuleData)
 {
 	// ConnectionInsightsData runs parallel to the connection insights.
 	checkf(!Insights || Insights->ConnectionInsights.IsEmpty(), TEXT("Material insights must be empty when a translation starts."));
@@ -162,7 +163,7 @@ FString FMaterialFrontend::GetSourceName(const void* Tag) const
 
 FString FMaterialFrontend::GetUniformName(const MIR::FValue* Uniform) const
 {
-	const FMaterialUniformSource* Source = UniformSources.FindSource(Uniform);
+	const FMaterialUniformSource* Source = ModuleData.FindUniformSource(Uniform);
 	return Source && !Source->ParameterInfo.Name.IsNone() ? Source->ParameterInfo.Name.ToString() : FString();
 }
 

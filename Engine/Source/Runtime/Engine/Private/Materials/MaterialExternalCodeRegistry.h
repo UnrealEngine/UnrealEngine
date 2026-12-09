@@ -172,6 +172,10 @@ public:
 	UPROPERTY(Config)
 	int32 EstimatedTextureSamples = 0;
 
+	/** Whether a material layer cannot use this. */
+	UPROPERTY(Config)
+	bool bDisabledInLayers = false;
+
 	/** Number of arguments expected by this declaration, derived from the highest $N placeholder in Definition. */
 	int32 NumArguments = 0;
 

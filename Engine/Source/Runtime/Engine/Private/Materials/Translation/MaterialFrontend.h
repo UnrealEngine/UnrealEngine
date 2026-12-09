@@ -9,7 +9,7 @@
 #include "Templates/Function.h"
 
 struct FMaterialSubgraphContext;
-struct FMaterialUniformSources;
+struct FMaterialModuleData;
 
 // Where a value or an error comes from in the material: the expression it was emitted for (null for values the
 // translator synthesizes) and the subgraph instance that expression was built in.
@@ -49,8 +49,9 @@ public:
 		uint32 ReportIndex;
 	};
 
-	// Allocates the sources in Module. A null Insights disables collecting editor metadata.
-	FMaterialFrontend(MIR::FModule& InModule, FMaterialInsights* InInsights, const FMaterialUniformSources& InUniformSources);
+	// Allocates the sources in Module. A null Insights disables collecting editor metadata. ModuleData tells what the
+	// uniforms of the module read.
+	FMaterialFrontend(MIR::FModule& InModule, FMaterialInsights* InInsights, FMaterialModuleData const& InModuleData);
 
 	UE_NONCOPYABLE(FMaterialFrontend);
 
@@ -155,8 +156,8 @@ private:
 
 	FMaterialInsights* Insights{};
 
-	// What the uniforms of the module read.
-	const FMaterialUniformSources& UniformSources;
+	// The material data of the module, which tells what its uniforms read.
+	FMaterialModuleData const& ModuleData;
 
 	// Maps (Expression, Context) to the source the values emitted for that expression build are attributed to.
 	TMap<TPair<UMaterialExpression*, const FMaterialSubgraphContext*>, FMaterialValueSource*> Sources;

@@ -1363,9 +1363,6 @@ struct FFunctionHLSL : FFunction
 	// Array of include directives to declare in the material shader.
 	TConstArrayView<FStringView> Includes;
 
-	// Set and interpreted by the frontend. MIR carries them and compares them for function identity, and never reads them otherwise.
-	uint32 FrontendFlags = 0;
-
 	// Whether this function equals specified (they have the same data).
 	UE_API bool Equals(const FFunctionHLSL* Other) const;
 

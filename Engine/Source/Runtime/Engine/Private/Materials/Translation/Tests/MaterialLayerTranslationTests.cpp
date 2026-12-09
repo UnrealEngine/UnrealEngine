@@ -7,39 +7,62 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureCollection.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDBufferTexture.h"
+#include "Materials/MaterialExpressionDistanceCullFade.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionHairAttributes.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
+#include "Materials/MaterialExpressionMeshPaintTextureObject.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionPixelNormalWS.h"
+#include "Materials/MaterialExpressionPreviousFrameSwitch.h"
+#include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionScreenPosition.h"
+#include "Materials/MaterialExpressionSphericalParticleOpacity.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
+#include "Materials/MaterialExpressionTextureCollectionParameter.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialLayerTranslation.h"
+#include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/MaterialUniformTableData.h"
 #include "Materials/Translation/Tests/MaterialTranslationTestHarness.h"
+#include "MIR/MIREmitter.h"
+#include "MIR/MIRModule.h"
+#include "MIR/MIRUniforms.h"
+#include "MIR/MIRValues.h"
+#include "RenderUtils.h"
 #include "RHIShaderPlatform.h"
 #include "StaticParameterSet.h"
+#include "Templates/Function.h"
 #include "UObject/GCObject.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-// A layer root translated on its own with TranslateMaterialLayer: the uniform layout and the referenced textures it owns, the
-// parameter overrides of a function instance root, and the inputs it requires from its palette.
+// A layer root translated on its own with TranslateMaterialLayer: the uniform layout and the referenced textures it owns,
+// its virtual texture stacks and feedback, and the parameter overrides of a function instance root.
 namespace UE::MaterialLayerTranslationTests
 {
 
 using namespace UE::MaterialTranslationTests;
+using MIR::FValueRef;
 
 // The translation of a layer root at high quality for the running shader platform.
 struct FMaterialLayerTest : public FGCObject
@@ -114,13 +137,36 @@ static UMaterialExpressionTextureSampleParameter2D* AddTextureParameter(UMateria
 	return Parameter;
 }
 
-// Returns whether the table holds a numeric parameter of the given type and name.
-static bool HasNumericParameter(FMaterialUniformTable const& InTable, EMaterialParameterType InType, FName InName)
+// Builds the layer of the UniformLayout test: a scalar parameter "Roughness" scaled by a constant (a preshader), a vector
+// parameter "Tint" and a texture parameter "Albedo" sampling the default texture.
+static void BuildUniformLayoutLayer(UMaterialFunction& InOutFunction)
 {
-	return InTable.NumericParameters.ContainsByPredicate([InType, InName](FMaterialNumericParameterInfo const& Parameter)
-	{
-		return Parameter.ParameterType == InType && Parameter.ParameterInfo.GetName() == InName;
-	});
+	UMaterialExpressionScalarParameter* Roughness = AddExpression<UMaterialExpressionScalarParameter>(InOutFunction);
+	Roughness->ParameterName = TEXT("Roughness");
+	Roughness->DefaultValue = 0.25f;
+
+	UMaterialExpressionConstant* Two = AddExpression<UMaterialExpressionConstant>(InOutFunction);
+	Two->R = 2.0f;
+
+	// Folds into a preshader.
+	UMaterialExpressionMultiply* ScaledRoughness = AddExpression<UMaterialExpressionMultiply>(InOutFunction);
+	ScaledRoughness->A.Connect(0, Roughness);
+	ScaledRoughness->B.Connect(0, Two);
+
+	UMaterialExpressionVectorParameter* Tint = AddExpression<UMaterialExpressionVectorParameter>(InOutFunction);
+	Tint->ParameterName = TEXT("Tint");
+	Tint->DefaultValue = FLinearColor(1.0f, 0.5f, 0.25f, 1.0f);
+
+	UMaterialExpressionTextureSampleParameter2D* Albedo = AddTextureParameter(InOutFunction, TEXT("Albedo"), GEngine->DefaultTexture);
+
+	UMaterialExpressionMultiply* TintedAlbedo = AddExpression<UMaterialExpressionMultiply>(InOutFunction);
+	TintedAlbedo->A.Connect(0, Albedo);
+	TintedAlbedo->B.Connect(0, Tint);
+
+	UMaterialExpressionMakeMaterialAttributes* Make = AddExpression<UMaterialExpressionMakeMaterialAttributes>(InOutFunction);
+	Make->BaseColor.Connect(0, TintedAlbedo);
+	Make->Roughness.Connect(0, ScaledRoughness);
+	AddLayerOutput(InOutFunction, Make);
 }
 
 // Returns whether two tables give the same parameters the same place in the uniform buffer.
@@ -149,6 +195,105 @@ static bool HaveSameLayout(FMaterialUniformTable const& InA, FMaterialUniformTab
 	return InA.PreshaderData == InB.PreshaderData;
 }
 
+// The error texts of the layer read check.
+static TCHAR const* const DisabledReadError = TEXT("cannot use this expression");
+static TCHAR const* const CustomHLSLError = TEXT("cannot run custom HLSL code");
+static TCHAR const* const VertexInterpolatorError = TEXT("cannot use vertex interpolators");
+static TCHAR const* const PixelNormalError = TEXT("cannot read the pixel normal");
+
+// Translates a layer whose emissive color is output 0 of a TExpression, configured by InConfigure. Returns whether the
+// layer translates.
+template<typename TExpression, typename TConfigure>
+static bool TranslateReadLayer(FMaterialLayerTest& InOutTest, TConfigure InConfigure)
+{
+	const TStrongObjectPtr<UMaterialFunction> Function = NewLayerFunction();
+	TExpression* Read = AddExpression<TExpression>(*Function);
+	InConfigure(*Function, *Read);
+
+	UMaterialExpressionMakeMaterialAttributes* Make = AddExpression<UMaterialExpressionMakeMaterialAttributes>(*Function);
+	Make->EmissiveColor.Connect(0, Read);
+	AddLayerOutput(*Function, Make);
+	return InOutTest.Translate(*Function);
+}
+
+template<typename TExpression>
+static bool TranslateReadLayer(FMaterialLayerTest& InOutTest)
+{
+	return TranslateReadLayer<TExpression>(InOutTest, [](UMaterialFunction&, TExpression&) {});
+}
+
+static void AddReadInfo(FAutomationTestBase& InOutTest, TCHAR const* InRow, FMaterialLayerTest const& InTest, const bool bInTranslated)
+{
+	InOutTest.AddInfo(FString::Printf(TEXT("Reads row '%s': %s, errors: %s"), InRow, bInTranslated ? TEXT("translated") : TEXT("failed"), *FString::Join(InTest.Errors, TEXT(" | "))));
+}
+
+// Checks that the layer read check rejected the layer of InTest with an error containing InExpectedError.
+static void ExpectReadRejected(FAutomationTestBase& InOutTest, TCHAR const* InRow, FMaterialLayerTest const& InTest, const bool bInTranslated, TCHAR const* InExpectedError)
+{
+	AddReadInfo(InOutTest, InRow, InTest, bInTranslated);
+	InOutTest.TestFalse(FString::Printf(TEXT("%s: the layer fails to translate"), InRow), bInTranslated);
+	InOutTest.TestTrue(FString::Printf(TEXT("%s: the read is reported"), InRow), InTest.HasError(InExpectedError));
+}
+
+// Checks that the layer read check accepted the layer of InTest.
+static void ExpectReadAccepted(FAutomationTestBase& InOutTest, TCHAR const* InRow, FMaterialLayerTest const& InTest, const bool bInTranslated)
+{
+	AddReadInfo(InOutTest, InRow, InTest, bInTranslated);
+	InOutTest.TestTrue(FString::Printf(TEXT("%s: the layer translates"), InRow), bInTranslated);
+	InOutTest.TestFalse(FString::Printf(TEXT("%s: no disabled read is reported"), InRow), InTest.HasError(DisabledReadError));
+	InOutTest.TestFalse(FString::Printf(TEXT("%s: no custom HLSL is reported"), InRow), InTest.HasError(CustomHLSLError));
+	InOutTest.TestFalse(FString::Printf(TEXT("%s: no vertex interpolator is reported"), InRow), InTest.HasError(VertexInterpolatorError));
+	InOutTest.TestFalse(FString::Printf(TEXT("%s: no pixel normal read is reported"), InRow), InTest.HasError(PixelNormalError));
+}
+
+
+static constexpr EShaderPlatform LayerTestShaderPlatform = SP_PCD3D_SM6;
+
+// Emits a float4 value of the root or of the body of the layer function.
+using FLayerTestBuildFunction = TFunction<MIR::FValueRef(FMaterialEmitter&)>;
+
+// Adds a test output that builds the material layer "float4 L(int Slot)", the compute graph function returning what
+// InBuildBody emits, and outputs L(0) from the compute stage only.
+static void BuildMaterialWithLayer(UMaterial& InOutMaterial, FLayerTestBuildFunction InBuildBody)
+{
+	AddTestOutput(InOutMaterial, [InBuildBody = MoveTemp(InBuildBody)](FMaterialEmitter& Em)
+	{
+		const MIR::FType Float4 = MIR::FType::MakeFloatVector(4);
+
+		MIR::FFunction* Function = MaterialTranslation::BeginMaterialLayer(Em, TEXTVIEW("L"), Float4);
+		if (!Function)
+		{
+			return;
+		}
+		(void)MaterialTranslation::EndMaterialLayer(Em, Function, InBuildBody(Em));
+
+		// A body is called only from the stage it is built for, so only the compute stage value calls it.
+		const MIR::FValueRef Zero = Em.ConstantZero(Float4);
+		const MIR::FValueRef Outputs[] = { Em.StageSwitch(Float4, Zero, Zero, Em.Call(Function, { Em.ConstantInt(0) })) };
+		Em.SetCustomOutputs(TEXTVIEW("LayerTestOutput"), Outputs, EMaterialOutputFrequency::PerPixel);
+	});
+}
+
+// Translates the material and lowers it to HLSL. OutFunctions is the custom_functions shader parameter, which holds
+// the graph functions.
+static bool TranslateMaterialWithLayer(FAutomationTestBase& InOutTest, FTranslation& OutTranslation, UMaterial& InMaterial, FString& OutFunctions)
+{
+	if (!OutTranslation.TranslateOrError(InOutTest, InMaterial))
+	{
+		return false;
+	}
+
+	(void)OutTranslation.TranslateToHLSL();
+	FString const* Functions = OutTranslation.ShaderParameters.Find(TEXT("custom_functions"));
+	if (!Functions)
+	{
+		InOutTest.AddError(TEXT("No custom_functions shader parameter was generated."));
+		return false;
+	}
+	OutFunctions = *Functions;
+	return true;
+}
+
 } // namespace UE::MaterialLayerTranslationTests
 
 // A layer with a scalar, a vector and a texture parameter and a preshader translates to a uniform layout holding them,
@@ -161,33 +306,7 @@ bool FMaterialLayerTranslationUniformLayoutTest::RunTest(const FString& Paramete
 	using namespace UE::MaterialLayerTranslationTests;
 
 	const TStrongObjectPtr<UMaterialFunction> Function = NewLayerFunction();
-
-	UMaterialExpressionScalarParameter* Roughness = AddExpression<UMaterialExpressionScalarParameter>(*Function);
-	Roughness->ParameterName = TEXT("Roughness");
-	Roughness->DefaultValue = 0.25f;
-
-	UMaterialExpressionConstant* Two = AddExpression<UMaterialExpressionConstant>(*Function);
-	Two->R = 2.0f;
-
-	// Folds into a preshader.
-	UMaterialExpressionMultiply* ScaledRoughness = AddExpression<UMaterialExpressionMultiply>(*Function);
-	ScaledRoughness->A.Connect(0, Roughness);
-	ScaledRoughness->B.Connect(0, Two);
-
-	UMaterialExpressionVectorParameter* Tint = AddExpression<UMaterialExpressionVectorParameter>(*Function);
-	Tint->ParameterName = TEXT("Tint");
-	Tint->DefaultValue = FLinearColor(1.0f, 0.5f, 0.25f, 1.0f);
-
-	UMaterialExpressionTextureSampleParameter2D* Albedo = AddTextureParameter(*Function, TEXT("Albedo"), GEngine->DefaultTexture);
-
-	UMaterialExpressionMultiply* TintedAlbedo = AddExpression<UMaterialExpressionMultiply>(*Function);
-	TintedAlbedo->A.Connect(0, Albedo);
-	TintedAlbedo->B.Connect(0, Tint);
-
-	UMaterialExpressionMakeMaterialAttributes* Make = AddExpression<UMaterialExpressionMakeMaterialAttributes>(*Function);
-	Make->BaseColor.Connect(0, TintedAlbedo);
-	Make->Roughness.Connect(0, ScaledRoughness);
-	AddLayerOutput(*Function, Make);
+	BuildUniformLayoutLayer(*Function);
 
 	FMaterialLayerTest Test;
 	UTEST_TRUE(TEXT("The layer translates"), Test.TranslateOrError(*this, *Function));
@@ -205,7 +324,6 @@ bool FMaterialLayerTranslationUniformLayoutTest::RunTest(const FString& Paramete
 	UTEST_EQUAL(TEXT("The texture parameter indexes the first referenced texture"), TextureParameter.TextureIndex, 0);
 	UTEST_EQUAL(TEXT("The layer references one texture"), Layout.ReferencedTextures.Textures.Num(), 1);
 	UTEST_TRUE(TEXT("The referenced texture is the layer's"), Layout.ReferencedTextures.Textures[0] == GEngine->DefaultTexture);
-	UTEST_EQUAL(TEXT("The implicit texture coordinate is required"), Test.Translation.RequiredInputs.TexCoordMask, 1u);
 
 	FMaterialLayerTest SecondTest;
 	UTEST_TRUE(TEXT("The layer translates again"), SecondTest.TranslateOrError(*this, *Function));
@@ -260,37 +378,7 @@ bool FMaterialLayerTranslationInstanceOverrideTest::RunTest(const FString& Param
 	return true;
 }
 
-// The texture coordinates a layer reads are reported as required inputs, whether read by a texture coordinate
-// expression or by the unconnected coordinates pin of a texture sample.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerTranslationRequiredInputsTest, "System.Engine.Materials.LayerTranslation.RequiredInputs", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMaterialLayerTranslationRequiredInputsTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MaterialLayerTranslationTests;
-
-	const TStrongObjectPtr<UMaterialFunction> Function = NewLayerFunction();
-
-	UMaterialExpressionTextureCoordinate* TexCoord1 = AddExpression<UMaterialExpressionTextureCoordinate>(*Function);
-	TexCoord1->CoordinateIndex = 1;
-
-	UMaterialExpressionTextureSample* ImplicitUVSample = AddExpression<UMaterialExpressionTextureSample>(*Function);
-	ImplicitUVSample->Texture = GEngine->DefaultTexture;
-	ImplicitUVSample->AutoSetSampleType();
-
-	UMaterialExpressionMakeMaterialAttributes* Make = AddExpression<UMaterialExpressionMakeMaterialAttributes>(*Function);
-	Make->BaseColor.Connect(0, ImplicitUVSample);
-	Make->EmissiveColor.Connect(0, TexCoord1);
-	AddLayerOutput(*Function, Make);
-
-	FMaterialLayerTest Test;
-	UTEST_TRUE(TEXT("The layer translates"), Test.TranslateOrError(*this, *Function));
-	UTEST_EQUAL(TEXT("Texture coordinates 0 and 1 are required"), Test.Translation.RequiredInputs.TexCoordMask, 0x3u);
-	UTEST_EQUAL(TEXT("No virtual texture feedback is stored"), Test.Translation.RequiredInputs.NumVirtualTextureFeedbackRequests, 0);
-
-	return true;
-}
-
-// A layer using a vertex interpolator is rejected, a layer is only evaluated in the pixel and the compute stage.
+// A layer using a vertex interpolator is rejected, a layer is only evaluated in the compute stage.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerTranslationVertexInterpolatorTest, "System.Engine.Materials.LayerTranslation.VertexInterpolator", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMaterialLayerTranslationVertexInterpolatorTest::RunTest(const FString& Parameters)
@@ -312,8 +400,8 @@ bool FMaterialLayerTranslationVertexInterpolatorTest::RunTest(const FString& Par
 	return true;
 }
 
-// A layer reading a material parameter collection carries the collection in its uniform layout, which the buffer fill
-// binds the collection's uniform buffer from.
+// A layer reading a material parameter collection translates, and its uniform layout holds no parameter collection: the
+// material the layer ends up in binds the collections.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerTranslationParameterCollectionTest, "System.Engine.Materials.LayerTranslation.ParameterCollection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMaterialLayerTranslationParameterCollectionTest::RunTest(const FString& Parameters)
@@ -338,7 +426,73 @@ bool FMaterialLayerTranslationParameterCollectionTest::RunTest(const FString& Pa
 	FMaterialLayerTest Test;
 	UTEST_TRUE(TEXT("The layer translates"), Test.TranslateOrError(*this, *Function));
 
-	UTEST_EQUAL(TEXT("The uniform layout holds the parameter collection"), Test.Translation.UniformLayout.UniformTable.ParameterCollections.Num(), 1);
+	UTEST_EQUAL(TEXT("parameter collections are not in a layer layout"), Test.Translation.UniformLayout.UniformTable.ParameterCollections.Num(), 0);
+
+	return true;
+}
+
+// A layer sampling a virtual texture has the virtual texture stack in its layout, and counts the feedback request of
+// the sample, which runs in the compute stage body of the layer.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerTranslationVirtualTextureTest, "System.Engine.Materials.LayerTranslation.VirtualTexture", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerTranslationVirtualTextureTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialLayerTranslationTests;
+
+	// A project without virtual texturing has nothing to test here.
+	if (!UseVirtualTexturing(GMaxRHIShaderPlatform))
+	{
+		AddInfo(TEXT("Skipped, virtual texturing is disabled."));
+		return true;
+	}
+
+	const TStrongObjectPtr<UTexture2D> Texture(NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient));
+	Texture->VirtualTextureStreaming = true;
+
+	const TStrongObjectPtr<UMaterialFunction> Function = NewLayerFunction();
+	UMaterialExpressionTextureSampleParameter2D* Albedo = AddTextureParameter(*Function, TEXT("VirtualAlbedo"), Texture.Get());
+	Albedo->SamplerType = SAMPLERTYPE_VirtualColor;
+
+	UMaterialExpressionMakeMaterialAttributes* Make = AddExpression<UMaterialExpressionMakeMaterialAttributes>(*Function);
+	Make->BaseColor.Connect(0, Albedo);
+	AddLayerOutput(*Function, Make);
+
+	FMaterialLayerTest Test;
+	UTEST_TRUE(TEXT("The layer translates"), Test.TranslateOrError(*this, *Function));
+
+	FMaterialLayerUniformLayout const& Layout = Test.Translation.UniformLayout;
+	UTEST_EQUAL(TEXT("One virtual texture stack"), Layout.UniformTable.VTStacks.Num(), 1);
+	UTEST_EQUAL(TEXT("One virtual texture feedback request"), Layout.NumVirtualTextureFeedbackRequests, 1);
+
+	return true;
+}
+
+// A layer reading a texture collection has one collection parameter in its layout, and the collection in its
+// referenced textures.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerTranslationTextureCollectionTest, "System.Engine.Materials.LayerTranslation.TextureCollection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerTranslationTextureCollectionTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialLayerTranslationTests;
+
+	const TStrongObjectPtr<UTextureCollection> Collection(NewObject<UTextureCollection>(GetTransientPackage(), NAME_None, RF_Transient));
+
+	const TStrongObjectPtr<UMaterialFunction> Function = NewLayerFunction();
+	UMaterialExpressionTextureCollectionParameter* CollectionParameter = AddExpression<UMaterialExpressionTextureCollectionParameter>(*Function);
+	CollectionParameter->ParameterName = TEXT("Collection");
+	CollectionParameter->TextureCollection = Collection.Get();
+
+	UMaterialExpressionMakeMaterialAttributes* Make = AddExpression<UMaterialExpressionMakeMaterialAttributes>(*Function);
+	Make->Metallic.Connect(1, CollectionParameter);
+	AddLayerOutput(*Function, Make);
+
+	FMaterialLayerTest Test;
+	UTEST_TRUE(TEXT("The layer translates"), Test.TranslateOrError(*this, *Function));
+
+	FMaterialLayerUniformLayout const& Layout = Test.Translation.UniformLayout;
+	UTEST_EQUAL(TEXT("One collection parameter in the layout"), Layout.UniformTable.TextureCollectionParameters.Num(), 1);
+	UTEST_EQUAL(TEXT("The layer references one texture collection"), Layout.ReferencedTextures.TextureCollections.Num(), 1);
+	UTEST_TRUE(TEXT("The referenced texture collection is the layer's"), Layout.ReferencedTextures.TextureCollections[0] == Collection.Get());
 
 	return true;
 }
@@ -393,6 +547,234 @@ bool FMaterialLayerTranslationReferencedTexturesGCTest::RunTest(const FString& P
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	UTEST_FALSE(TEXT("The texture is collected once the translation is released"), Texture.IsValid());
 
+	return true;
+}
+
+// A layer cannot use what a palette stacking several layers cannot compose, run custom HLSL code, use a vertex
+// interpolator or read the pixel normal. A read only some passes provide is accepted. One layer per read.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerTranslationReadsTest, "System.Engine.Materials.LayerTranslation.Reads", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerTranslationReadsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialLayerTranslationTests;
+
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionDBufferTexture>(Test);
+		ExpectReadAccepted(*this, TEXT("DBuffer texture lookup"), Test, bTranslated);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionPreviousFrameSwitch>(Test, [](UMaterialFunction& InOutFunction, UMaterialExpressionPreviousFrameSwitch& InOutRead)
+		{
+			UMaterialExpressionConstant* const CurrentFrame = AddExpression<UMaterialExpressionConstant>(InOutFunction);
+			CurrentFrame->R = 1.0f;
+			UMaterialExpressionConstant* const PreviousFrame = AddExpression<UMaterialExpressionConstant>(InOutFunction);
+			PreviousFrame->R = 0.5f;
+			InOutRead.CurrentFrame.Connect(0, CurrentFrame);
+			InOutRead.PreviousFrame.Connect(0, PreviousFrame);
+		});
+		ExpectReadRejected(*this, TEXT("PreviousFrameSwitch"), Test, bTranslated, DisabledReadError);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionHairAttributes>(Test);
+		ExpectReadAccepted(*this, TEXT("HairAttributes"), Test, bTranslated);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionSphericalParticleOpacity>(Test);
+		ExpectReadAccepted(*this, TEXT("SphericalParticleOpacity"), Test, bTranslated);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionCustom>(Test, [](UMaterialFunction&, UMaterialExpressionCustom& InOutRead)
+		{
+			InOutRead.Inputs.Empty();
+			InOutRead.Code = TEXT("return 1.0f;");
+			InOutRead.OutputType = CMOT_Float1;
+		});
+		ExpectReadRejected(*this, TEXT("Custom expression"), Test, bTranslated, CustomHLSLError);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionVertexInterpolator>(Test, [](UMaterialFunction& InOutFunction, UMaterialExpressionVertexInterpolator& InOutRead)
+		{
+			InOutRead.Input.Connect(0, AddExpression<UMaterialExpressionTextureCoordinate>(InOutFunction));
+		});
+		ExpectReadRejected(*this, TEXT("VertexInterpolator"), Test, bTranslated, VertexInterpolatorError);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionWorldPosition>(Test);
+		ExpectReadAccepted(*this, TEXT("WorldPosition"), Test, bTranslated);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionPixelNormalWS>(Test);
+		ExpectReadRejected(*this, TEXT("PixelNormalWS"), Test, bTranslated, PixelNormalError);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionReflectionVectorWS>(Test);
+		ExpectReadRejected(*this, TEXT("ReflectionVectorWS"), Test, bTranslated, DisabledReadError);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionTextureSample>(Test, [](UMaterialFunction& InOutFunction, UMaterialExpressionTextureSample& InOutRead)
+		{
+			InOutRead.TextureObject.Connect(0, AddExpression<UMaterialExpressionMeshPaintTextureObject>(InOutFunction));
+		});
+		ExpectReadAccepted(*this, TEXT("Mesh paint texture"), Test, bTranslated);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionDistanceCullFade>(Test);
+		ExpectReadAccepted(*this, TEXT("DistanceCullFade"), Test, bTranslated);
+	}
+	{
+		FMaterialLayerTest Test;
+		const bool bTranslated = TranslateReadLayer<UMaterialExpressionScreenPosition>(Test);
+		ExpectReadAccepted(*this, TEXT("ScreenPosition"), Test, bTranslated);
+	}
+
+	return true;
+}
+
+// The table data of a layer prints its reads as dynamic layer accessor calls on the Slot parameter of the graph function they are in.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerTranslationLoweringTest, "System.Engine.Materials.LayerTranslation.Lowering", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerTranslationLoweringTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialLayerTranslationTests;
+
+	// The body reads a float4 parameter, a double3 parameter, a bool the preshader computes from a parameter, a half
+	// marked parameter and a 2D texture parameter.
+	const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(EMaterialTranslatorProfile::Standard);
+	BuildMaterialWithLayer(*Material, [](FMaterialEmitter& Em)
+	{
+		const FValueRef UV = Em.TexCoord(0);
+		const FValueRef U = Em.Subscript(UV, 0);
+		const FValueRef V = Em.Subscript(UV, 1);
+
+		const FValueRef Tint = Em.NamedPrimitiveUniform(TEXT("LayerTint"), Em.ConstantFloat4(FVector4f(1.0f, 0.5f, 0.25f, 1.0f)));
+		const FValueRef Origin = Em.Swizzle(Em.NamedPrimitiveUniform(TEXT("LayerOrigin"), Em.ConstantDouble4(FVector4d(1.0e6, 2.0, 3.0, 4.0))), MIR::FSwizzleMask::XYZ());
+		const FValueRef Gain = Em.NamedPrimitiveUniform(TEXT("LayerGain"), Em.ConstantFloat(1.0f));
+		const FValueRef Half = Em.NamedPrimitiveUniform(TEXT("LayerHalf"), Em.ConstantFloat(0.25f));
+		if (Half.IsValid())
+		{
+			Half->PrecisionFlags |= MIR::EPrecisionFlags::HalfRequested;
+		}
+		const FValueRef Albedo = Em.TextureUniform(TEXT("LayerAlbedo"), GEngine->DefaultTexture, SAMPLERTYPE_Color);
+
+		// The double is offset on the GPU, and the bool selects between values of the GPU.
+		const FValueRef Offset = Em.Cast(Em.Add(Origin, Em.Cast(Em.Vector3(U, V, U), MIR::FType::MakeDoubleVector(3))), MIR::FType::MakeFloatVector(3));
+		const FValueRef Selected = Em.Select(Em.GreaterThan(Gain, Em.ConstantFloat(0.5f)), U, V);
+		const FValueRef Sample = Em.TextureSample(Albedo, UV, false, {});
+		return Em.Add(Em.Multiply(Sample, Tint), Em.Vector4(Em.Subscript(Offset, 0), Em.Subscript(Offset, 1), Em.Multiply(Selected, Half), Em.Subscript(Offset, 2)));
+	});
+
+	FTranslation Translation{ LayerTestShaderPlatform };
+	FString Functions;
+	if (!TranslateMaterialWithLayer(*this, Translation, *Material, Functions))
+	{
+		return false;
+	}
+
+	const int32 BodyStart = Functions.Find(TEXT("C1_L("), ESearchCase::CaseSensitive);
+	const int32 BodyEnd = BodyStart == INDEX_NONE ? INDEX_NONE : Functions.Find(TEXT("return "), ESearchCase::CaseSensitive, ESearchDir::FromStart, BodyStart);
+	UTEST_TRUE("the body is printed", BodyStart != INDEX_NONE && BodyEnd != INDEX_NONE);
+	const FString BodyText = Functions.Mid(BodyStart, BodyEnd - BodyStart);
+
+	UTEST_TRUE("inout context", Functions.Contains(TEXT("C1_L(inout FMaterialPixelParameters Parameters, int Slot)")));
+	UTEST_TRUE("numeric through DL_Load", Functions.Contains(TEXT("DL_Load(Slot, 0)")));
+	UTEST_TRUE("double through DL_Load", Functions.Contains(TEXT("MakeDFVector3(DL_Load(Slot, ")));
+	UTEST_TRUE("bool through DL_Load", Functions.Contains(TEXT("UnpackUniform_bool(asuint(DL_Load(Slot, ")));
+	UTEST_TRUE("texture", Functions.Contains(TEXT("DL_Texture2D(Slot, 0)")) && Functions.Contains(TEXT("DL_Texture2DSampler(Slot, 0)")));
+	UTEST_FALSE("no material buffer read in the body", BodyText.Contains(MaterialTranslation::GetMaterialUBName(MIR::Stage_Compute)));
+	UTEST_FALSE("no half region", Functions.Contains(TEXT("PreshaderHalf")));
+
+	FMaterialModuleData const& Data = FMaterialModuleData::Get(Translation.Module);
+	UTEST_EQUAL("two table data", Data.GetAllUniformTableData().Num(), 2);
+	FMaterialUniformTableData const& Layer = Data.GetAllUniformTableData()[1];
+	MIR::FUniformTableSettings const& Settings = Translation.Module.GetUniformTable(Layer.GetTable()).Settings;
+	UTEST_TRUE("the layer MIR table is full precision with no vertex stage block", !Settings.bDefaultUniformsHalf && !Settings.bVertexStageUniformsFirst && !Settings.bAllowHalfUniforms);
+	UTEST_TRUE("the layer table has no half regions", Layer.GetUniformTable().NumHalfHeadFloat4s == 0 && Layer.GetUniformTable().NumHalfTailFloat4s == 0);
+	UTEST_TRUE("the layer owns its textures", Layer.OwnedReferencedTextures.IsSet());
+	return true;
+}
+
+// A material layer cannot declare graph functions, their code would have no Slot parameter to select the layer with.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerTranslationGraphFunctionInLayerTest, "System.Engine.Materials.LayerTranslation.GraphFunctionInLayer", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerTranslationGraphFunctionInLayerTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialLayerTranslationTests;
+
+	const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(EMaterialTranslatorProfile::Standard);
+	BuildMaterialWithLayer(*Material, [](FMaterialEmitter& Em)
+	{
+		const MIR::FType Float4 = MIR::FType::MakeFloatVector(4);
+
+		MIR::FFunctionGraphDesc Desc;
+		Desc.Name = TEXTVIEW("Nested");
+		Desc.ReturnType = Float4;
+		Desc.BodyStage = MIR::Stage_Compute;
+
+		MIR::FFunction* Function = Em.BeginFunctionGraph(Desc);
+		if (!Function)
+		{
+			return Em.ConstantZero(Float4);
+		}
+		(void)Em.EndFunctionGraph(Function, Em.ConstantZero(Float4));
+		return Em.Call(Function, {});
+	});
+
+	FTranslation Translation{ LayerTestShaderPlatform };
+	UTEST_FALSE("The material fails to translate", Translation.Translate(*Material));
+	UTEST_TRUE("The graph function declared in the layer is reported", Translation.HasError(TEXT("A material layer cannot declare graph functions.")));
+	return true;
+}
+
+// Material layers do not nest, and the name of the Slot parameter is reserved whatever its case.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerTranslationLayerApiErrorsTest, "System.Engine.Materials.LayerTranslation.LayerApiErrors", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerTranslationLayerApiErrorsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialLayerTranslationTests;
+
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(EMaterialTranslatorProfile::Standard);
+		AddTestOutput(*Material, [](FMaterialEmitter& Em)
+		{
+			const MIR::FType Float4 = MIR::FType::MakeFloatVector(4);
+			MIR::FFunction* const Outer = MaterialTranslation::BeginMaterialLayer(Em, TEXTVIEW("Outer"), Float4);
+			if (!Outer)
+			{
+				return;
+			}
+			(void)MaterialTranslation::BeginMaterialLayer(Em, TEXTVIEW("Inner"), Float4);
+			(void)MaterialTranslation::EndMaterialLayer(Em, Outer, Em.ConstantZero(Float4));
+		});
+
+		FTranslation Translation{ LayerTestShaderPlatform };
+		UTEST_FALSE("Nested, the material fails to translate", Translation.Translate(*Material));
+		UTEST_TRUE("Nested, the inner layer is reported", Translation.HasError(TEXT("Material layers cannot nest")));
+	}
+
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(EMaterialTranslatorProfile::Standard);
+		AddTestOutput(*Material, [](FMaterialEmitter& Em)
+		{
+			const MIR::FType Float4 = MIR::FType::MakeFloatVector(4);
+			const MIR::FFunctionParameter Parameters[] = { { .Name = FName(TEXT("slot")), .Type = Float4 } };
+			(void)MaterialTranslation::BeginMaterialLayer(Em, TEXTVIEW("L"), Float4, Parameters);
+		});
+
+		FTranslation Translation{ LayerTestShaderPlatform };
+		UTEST_FALSE("Reserved name, the material fails to translate", Translation.Translate(*Material));
+		UTEST_TRUE("Reserved name, the parameter is reported", Translation.HasError(TEXT("the name is reserved for its slot")));
+	}
 	return true;
 }
 

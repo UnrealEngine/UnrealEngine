@@ -198,10 +198,6 @@ struct FFunctionHLSLDesc : FFunctionDesc
 
 	// User-specified HLSL pasted as-is before the function (after includes). Intended for helper functions.
 	FStringView Preamble{};
-
-	// Opaque flags set and interpreted by the frontend.
-	// MIR carries them and compares them for function identity, and never reads them otherwise.
-	uint32 FrontendFlags = 0;
 };
 
 // Describes a user-specified function whose body is a graph of IR instructions, see FEmitter::BeginFunctionGraph.

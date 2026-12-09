@@ -5790,7 +5790,6 @@ FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 	Prototype.Preamble = TrimmedPreamble;
 	Prototype.Defines = Desc.Defines;
 	Prototype.Includes = Desc.Includes;
-	Prototype.FrontendFlags = Desc.FrontendFlags;
 
 	// Return existing function if an equivalent one was already emitted.
 	if (FFunctionHLSL* const* Found = FunctionHLSLSet.Find(&Prototype))

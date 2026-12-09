@@ -4,7 +4,6 @@
 
 #if WITH_EDITOR
 
-#include "Engine/TextureCollection.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialInterface.h"
 #include "MIR/MIRModule.h"
@@ -24,40 +23,11 @@ const FMaterialModuleData& FMaterialModuleData::Get(const MIR::FModule& Module)
 	return *Data;
 }
 
-int32 FMaterialModuleData::FindTextureIndex(UObject* Texture) const
+FMaterialModuleData::FMaterialModuleData()
 {
-	if (OwnedReferencedTextures)
-	{
-		return OwnedReferencedTextures->Textures.Find(Texture);
-	}
-	return MaterialInterface->GetDefaultTextureIdx(Texture);
-}
-
-int32 FMaterialModuleData::FindTextureCollectionIndex(UTextureCollection* TextureCollection) const
-{
-	if (OwnedReferencedTextures)
-	{
-		return OwnedReferencedTextures->TextureCollections.Find(TextureCollection);
-	}
-	return MaterialInterface->GetReferencedTextureCollections().Find(TextureCollection);
-}
-
-int32 FMaterialModuleData::ResolveTextureIndex(UObject* Texture)
-{
-	if (OwnedReferencedTextures)
-	{
-		return OwnedReferencedTextures->FindOrAddTexture(Texture);
-	}
-	return FindTextureIndex(Texture);
-}
-
-int32 FMaterialModuleData::ResolveTextureCollectionIndex(UTextureCollection* TextureCollection)
-{
-	if (OwnedReferencedTextures)
-	{
-		return OwnedReferencedTextures->FindOrAddTextureCollection(TextureCollection);
-	}
-	return FindTextureCollectionIndex(TextureCollection);
+	FMaterialUniformTableData* const RootTableData = new FMaterialUniformTableData(*this, CompilationOutput.UniformTable);
+	RootTableData->Index = 0;
+	AllUniformTableData.Add(RootTableData);
 }
 
 bool FMaterialModuleData::IsMaterialPropertyUsed(EMaterialProperty Property) const
@@ -91,6 +61,72 @@ void FMaterialModuleData::AddShadingModel(EMaterialShadingModel ShadingModel)
 	{
 		ShadingModelsFromCompilation = ShadingModelsFromCompilation.GetFirstShadingModel();
 	}
+}
+
+FMaterialUniformTableData& FMaterialModuleData::GetRootUniformTableData()
+{
+	return AllUniformTableData[0];
+}
+
+FMaterialUniformTableData const& FMaterialModuleData::GetRootUniformTableData() const
+{
+	return AllUniformTableData[0];
+}
+
+FMaterialUniformTableData& FMaterialModuleData::GetUniformTableData(MIR::FUniformTableId InTable)
+{
+	return const_cast<FMaterialUniformTableData&>(static_cast<FMaterialModuleData const*>(this)->GetUniformTableData(InTable));
+}
+
+FMaterialUniformTableData const& FMaterialModuleData::GetUniformTableData(MIR::FUniformTableId InTable) const
+{
+	for (FMaterialUniformTableData const& TableData : AllUniformTableData)
+	{
+		if (TableData.GetTable() == InTable)
+		{
+			return TableData;
+		}
+	}
+	checkf(false, TEXT("Uniform table %d has no table data."), InTable.Index);
+	return GetRootUniformTableData();
+}
+
+FMaterialUniformTableData& FMaterialModuleData::BeginFunctionUniformTableData(MIR::FModule& InOutModule, MIR::FFunctionGraph const& InFunction, TUniquePtr<FMaterialUniformTableData> InTableData, MIR::FUniformTableId InTable)
+{
+	check(GetActiveUniformTableData().IsRoot());
+	check(InTableData && InTableData->Index == INDEX_NONE);
+	FMaterialUniformTableData& TableData = *InTableData;
+	TableData.Index = AllUniformTableData.Num();
+	TableData.Sources.Table = InTable;
+	AllUniformTableData.Add(InTableData.Release());
+
+	InOutModule.GetEntryPoint(InFunction.EntryPointIndex).UniformTable = InTable;
+	ActiveUniformTableDataIndex = TableData.Index;
+	return TableData;
+}
+
+void FMaterialModuleData::EndFunctionUniformTableData(MIR::FModule const& InModule, MIR::FFunctionGraph const& InFunction)
+{
+	check(!GetActiveUniformTableData().IsRoot() && InModule.GetEntryPoint(InFunction.EntryPointIndex).UniformTable == GetActiveUniformTableData().GetTable());
+	ActiveUniformTableDataIndex = 0;
+}
+
+FMaterialUniformTableData const* FMaterialModuleData::FindUniformTableData(MIR::FValue const* InUniform) const
+{
+	for (FMaterialUniformTableData const& TableData : AllUniformTableData)
+	{
+		if (TableData.Sources.FindSource(InUniform))
+		{
+			return &TableData;
+		}
+	}
+	return nullptr;
+}
+
+FMaterialUniformSource const* FMaterialModuleData::FindUniformSource(MIR::FValue const* InUniform) const
+{
+	FMaterialUniformTableData const* TableData = FindUniformTableData(InUniform);
+	return TableData ? TableData->Sources.FindSource(InUniform) : nullptr;
 }
 
 #endif // WITH_EDITOR

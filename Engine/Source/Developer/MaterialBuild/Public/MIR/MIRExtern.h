@@ -180,8 +180,8 @@ struct FExternInfo
 	// Bit i marks argument i as a texture coordinate or derivative for full-precision coordinate propagation.
 	uint32 TextureCoordinateArgumentMask = 0;
 
-	// Set and interpreted by the frontend. MIR carries them and never reads them.
-	uint32 FrontendFlags = 0;
+	// The graph properties this extern declares for itself in every entry point, see FExternAnalysisContext::AddGraphProperties().
+	EGraphProperties GraphProperties = EGraphProperties::None;
 };
 
 // This concept represents the static interface of a user-specified extern instruction definition.
@@ -399,14 +399,10 @@ struct FExternSimpleHLSL
 	// Number of texture samplers the snippet consumes.
 	int32 EstimatedTextureSamples;
 
-	// Set and interpreted by the frontend, copied into FExternInfo::FrontendFlags. MIR carries them and never reads them.
-	uint32 FrontendFlags;
-
-	FExternSimpleHLSL(EExternSimpleType Type, const TCHAR* CodeHLSL, int32 EstimatedTextureSamples = 0, uint32 InFrontendFlags = 0)
+	FExternSimpleHLSL(EExternSimpleType Type, const TCHAR* CodeHLSL, int32 EstimatedTextureSamples = 0)
 	: CodeHLSL{ CodeHLSL }
 	, Type{ Type }
 	, EstimatedTextureSamples{ EstimatedTextureSamples }
-	, FrontendFlags{ InFrontendFlags }
 	{}
 
 	// Implementation of the CExternDefinition concept.

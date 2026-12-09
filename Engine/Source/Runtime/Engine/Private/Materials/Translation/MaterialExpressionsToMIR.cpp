@@ -2985,6 +2985,7 @@ void UMaterialExpressionMaterialCache::Build(FMaterialEmitter& Em)
 				.Name  = TEXTVIEW("MaterialCacheMakeABuffer"),
 				.Type  = Type,
 				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+				.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 			};
 		}
 

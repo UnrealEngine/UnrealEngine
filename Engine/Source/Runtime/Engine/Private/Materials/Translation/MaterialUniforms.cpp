@@ -12,6 +12,7 @@
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/MaterialUniformTableData.h"
 #include "Materials/Translation/VirtualTextureTranslation.h"
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRModule.h"
@@ -63,33 +64,39 @@ MIR::FTextureUniformId FMaterialUniformSources::FindDeclaredTexture(const FMater
 
 void FMaterialUniformSources::AddDeclared(const FMaterialUniformSource& Source, MIR::FPrimitiveUniformId Uniform)
 {
+	checkf(Uniform.Table == Table, TEXT("A uniform of uniform table %d is declared in the sources of uniform table %d."), Uniform.Table.Index, Table.Index);
 	DeclaredUniforms.Add(Source, Uniform.Index);
 	DeclaredPrimitiveSources.Add(Uniform.Index, Source);
 }
 
 void FMaterialUniformSources::AddDeclared(const FMaterialUniformSource& Source, MIR::FTextureUniformId Uniform)
 {
+	checkf(Uniform.Table == Table, TEXT("A uniform of uniform table %d is declared in the sources of uniform table %d."), Uniform.Table.Index, Table.Index);
 	DeclaredUniforms.Add(Source, Uniform.Index);
 	DeclaredTextureSources.Add(Uniform.Index, Source);
 }
 
 const FMaterialUniformSource& FMaterialUniformSources::GetSource(const MIR::FPrimitiveUniform& Uniform, MIR::FPrimitiveUniformId Id) const
 {
+	check(Id.Table == Table);
 	return Uniform.Ref ? Sources.FindChecked(Uniform.Ref) : DeclaredPrimitiveSources.FindChecked(Id.Index);
 }
 
 const FMaterialUniformSource& FMaterialUniformSources::GetSource(const MIR::FTextureUniform& Uniform, MIR::FTextureUniformId Id) const
 {
+	check(Id.Table == Table);
 	return Uniform.Ref ? Sources.FindChecked(Uniform.Ref) : DeclaredTextureSources.FindChecked(Id.Index);
 }
 
 int32 FMaterialUniformSources::GetTextureRow(MIR::FTextureUniformId Uniform) const
 {
+	checkf(!Uniform.IsValid() || Uniform.Table == Table, TEXT("The row of a texture of uniform table %d is looked up in the sources of uniform table %d."), Uniform.Table.Index, Table.Index);
 	return TextureRows.IsValidIndex(Uniform.Index) ? TextureRows[Uniform.Index] : INDEX_NONE;
 }
 
 void FMaterialUniformSources::SetTextureRow(MIR::FTextureUniformId Uniform, int32 Row)
 {
+	check(Uniform.Table == Table);
 	while (TextureRows.Num() <= Uniform.Index)
 	{
 		TextureRows.Add(INDEX_NONE);
@@ -198,12 +205,14 @@ UE::Shader::FValue ConstantToShaderValue(const MIR::FValue* Constant)
 	return ShaderValue;
 }
 
-// Fills the uniform table of the compilation output from the uniform table of the module.
+// Fills the material uniform table of a table data from the MIR uniform table it is for.
+// The root table data fills the one of the compilation output.
 struct FMaterialUniformTableBuilder
 {
 	MIR::FModule& Module;
 	FMaterialFrontend& Frontend;
 	FMaterialModuleData& ModuleData;
+	FMaterialUniformTableData& TableData;
 	FMaterialUniformSources& UniformSources;
 	FMaterialUniformTable& Table;
 
@@ -216,12 +225,13 @@ struct FMaterialUniformTableBuilder
 	// The textures nothing samples that have a row for the values read from them.
 	TSet<const MIR::FValue*> ValueTextures;
 
-	FMaterialUniformTableBuilder(MIR::FModule& InModule, FMaterialFrontend& InFrontend)
+	FMaterialUniformTableBuilder(MIR::FModule& InModule, FMaterialFrontend& InFrontend, FMaterialUniformTableData& InTableData)
 		: Module(InModule)
 		, Frontend(InFrontend)
 		, ModuleData(FMaterialModuleData::Get(InModule))
-		, UniformSources(ModuleData.UniformSources)
-		, Table(ModuleData.CompilationOutput.UniformTable)
+		, TableData(InTableData)
+		, UniformSources(InTableData.Sources)
+		, Table(InTableData.GetUniformTable())
 	{
 	}
 
@@ -276,13 +286,17 @@ struct FMaterialUniformTableBuilder
 			.ComponentCount = IntCastChecked<uint16>(Uniform.NumComponents)
 		});
 
-		Frontend.OnUniformParameterAllocated(Source.ParameterInfo.Name, Uniform.Location, Uniform.Type.GetPrimitive().ScalarKind, Uniform.NumComponents);
+		// The offsets the insights show are the ones of the material buffer.
+		if (TableData.IsRoot())
+		{
+			Frontend.OnUniformParameterAllocated(Source.ParameterInfo.Name, Uniform.Location, Uniform.Type.GetPrimitive().ScalarKind, Uniform.NumComponents);
+		}
 	}
 
 	void AddTextureValue(const MIR::FPrimitiveUniform& Uniform, const FMaterialUniformSource& Source)
 	{
 		const MIR::FTextureUniformRef* Texture = Source.Owner->As<MIR::FTextureUniformRef>();
-		const int32 TextureIndex = ModuleData.ResolveTextureIndex(Texture->Texture);
+		const int32 TextureIndex = TableData.ResolveTextureIndex(Texture->Texture);
 		if (TextureIndex == INDEX_NONE)
 		{
 			ReportError(Uniform.Ref, FString::Printf(TEXT("Could not resolve referenced texture '%s'."), *GetNameSafe(Texture->Texture)));
@@ -395,7 +409,7 @@ struct FMaterialUniformTableBuilder
 	int32 AddTextureRow(const MIR::FTextureUniformRef* Ref, int32 Index, MIR::EStageMask Stages, const FMaterialUniformSource& Source)
 	{
 		const EShaderFrequencyMask ShaderFrequencyMask = GetShaderFrequencyMask(Stages);
-		const int32 TextureIndex = ModuleData.ResolveTextureIndex(Ref->Texture);
+		const int32 TextureIndex = TableData.ResolveTextureIndex(Ref->Texture);
 		if (TextureIndex == INDEX_NONE)
 		{
 			ReportError(Ref, FString::Printf(TEXT("Could not resolve referenced texture '%s'."), *GetNameSafe(Ref->Texture)));
@@ -449,7 +463,7 @@ struct FMaterialUniformTableBuilder
 	void AddTextureCollection(MIR::FTextureUniformId Id, const MIR::FTextureUniform& Uniform, const FMaterialUniformSource& Source)
 	{
 		UTextureCollection* Collection = Uniform.Ref->As<MIR::FTextureCollectionUniformRef>()->TextureCollection;
-		const int32 TextureCollectionIndex = ModuleData.ResolveTextureCollectionIndex(Collection);
+		const int32 TextureCollectionIndex = TableData.ResolveTextureCollectionIndex(Collection);
 		if (TextureCollectionIndex == INDEX_NONE)
 		{
 			ReportError(Uniform.Ref, FString::Printf(TEXT("Could not resolve referenced texture collection '%s'."), *GetNameSafe(Collection)));
@@ -497,7 +511,10 @@ struct FMaterialUniformTableBuilder
 		// The stacks of the material cache are the ones of the module whether or not their uniforms are read.
 		TArray<FGuid> MaterialCacheTags;
 		TArray<FMaterialParameterInfo> MaterialCacheFieldParameters;
-		MaterialTranslation::GetMaterialCacheStacks(Module, MaterialCacheTags, MaterialCacheFieldParameters);
+		if (TableData.IsRoot())
+		{
+			MaterialTranslation::GetMaterialCacheStacks(Module, MaterialCacheTags, MaterialCacheFieldParameters);
+		}
 		for (const FGuid& Tag : MaterialCacheTags)
 		{
 			FMaterialCacheTagStack& Stack = Table.MaterialCacheTagStacks.AddDefaulted_GetRef();
@@ -556,7 +573,10 @@ struct FMaterialUniformTableBuilder
 		}
 		Table.PreshaderData.Preshader2TemporarySize = Preshader.Preshader2TemporarySize;
 
-		ModuleData.CompilationOutput.bUsesUniformTable = true;
+		if (TableData.IsRoot())
+		{
+			ModuleData.CompilationOutput.bUsesUniformTable = true;
+		}
 	}
 };
 
@@ -570,7 +590,7 @@ static FMaterialUniformSource MakePackedUniformSource(EMaterialUniformSourceKind
 MIR::FPrimitiveUniformId MaterialTranslation::ReadPackedUniform(MIR::FExternAnalysisContext& Context, EMaterialUniformSourceKind Kind, const MIR::FValue* Owner, int32 Id, int32 Element)
 {
 	const FMaterialUniformSource Source = MakePackedUniformSource(Kind, Owner, Id, Element);
-	FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(*Context.Module).UniformSources;
+	FMaterialUniformSources& UniformSources = GetMaterialUniformTableData(Context).Sources;
 	MIR::FPrimitiveUniformId Uniform = UniformSources.FindDeclaredPrimitive(Source);
 	if (Uniform.IsValid())
 	{
@@ -584,9 +604,9 @@ MIR::FPrimitiveUniformId MaterialTranslation::ReadPackedUniform(MIR::FExternAnal
 	return Uniform;
 }
 
-MIR::FPrimitiveUniformId MaterialTranslation::GetPackedUniform(const MIR::FModule& Module, EMaterialUniformSourceKind Kind, const MIR::FValue* Owner, int32 Id, int32 Element)
+MIR::FPrimitiveUniformId MaterialTranslation::GetPackedUniform(MIR::FExternPrinterHLSL const& InPrinter, EMaterialUniformSourceKind Kind, const MIR::FValue* Owner, int32 Id, int32 Element)
 {
-	const MIR::FPrimitiveUniformId Uniform = FMaterialModuleData::Get(Module).UniformSources.FindDeclaredPrimitive(MakePackedUniformSource(Kind, Owner, Id, Element));
+	const MIR::FPrimitiveUniformId Uniform = GetMaterialUniformTableData(InPrinter).Sources.FindDeclaredPrimitive(MakePackedUniformSource(Kind, Owner, Id, Element));
 	check(Uniform.IsValid());
 	return Uniform;
 }
@@ -594,7 +614,7 @@ MIR::FPrimitiveUniformId MaterialTranslation::GetPackedUniform(const MIR::FModul
 MIR::FTextureUniformId MaterialTranslation::ReadTextureUniform(MIR::FExternAnalysisContext& Context, MIR::FType Type, EMaterialUniformSourceKind Kind, int32 Id)
 {
 	const FMaterialUniformSource Source{ .Type = Type, .Kind = Kind, .Id = Id };
-	FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(*Context.Module).UniformSources;
+	FMaterialUniformSources& UniformSources = GetMaterialUniformTableData(Context).Sources;
 	MIR::FTextureUniformId Uniform = UniformSources.FindDeclaredTexture(Source);
 	if (Uniform.IsValid())
 	{
@@ -608,9 +628,9 @@ MIR::FTextureUniformId MaterialTranslation::ReadTextureUniform(MIR::FExternAnaly
 	return Uniform;
 }
 
-int32 MaterialTranslation::GetTextureRow(const MIR::FModule& Module, MIR::FType Type, EMaterialUniformSourceKind Kind, int32 Id)
+int32 MaterialTranslation::GetTextureRow(MIR::FExternPrinterHLSL const& InPrinter, MIR::FType Type, EMaterialUniformSourceKind Kind, int32 Id)
 {
-	const FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Module).UniformSources;
+	const FMaterialUniformSources& UniformSources = GetMaterialUniformTableData(InPrinter).Sources;
 	const int32 Row = UniformSources.GetTextureRow(UniformSources.FindDeclaredTexture({ .Type = Type, .Kind = Kind, .Id = Id }));
 	check(Row != INDEX_NONE);
 	return Row;
@@ -618,15 +638,62 @@ int32 MaterialTranslation::GetTextureRow(const MIR::FModule& Module, MIR::FType 
 
 int32 MaterialTranslation::GetTextureRow(const MIR::FModule& Module, const MIR::FValue* TextureUniform)
 {
-	const int32 Row = FMaterialModuleData::Get(Module).UniformSources.GetTextureRow(GetTextureUniformId(TextureUniform));
+	// The id of the texture names its table, whose table data has the row.
+	const MIR::FTextureUniformId Uniform = GetTextureUniformId(TextureUniform);
+	const int32 Row = FMaterialModuleData::Get(Module).GetUniformTableData(Uniform.Table).Sources.GetTextureRow(Uniform);
 	check(Row != INDEX_NONE);
 	return Row;
 }
 
+// Reports the uniforms a table data declared that the code of another table reads.
+// The analysis allocates a uniform in the table of the entry points reading it, and reports one
+// read by entry points of different tables, so such a uniform is in the other table only.
+// Returns whether there is none.
+static bool CheckUniformTables(MIR::FModule const& InModule, FMaterialFrontend& InOutFrontend)
+{
+	FMaterialModuleData const& ModuleData = FMaterialModuleData::Get(InModule);
+	bool bInTable = true;
+	for (FMaterialUniformTableData const& TableData : ModuleData.GetAllUniformTableData())
+	{
+		auto CheckRef = [&TableData, &InOutFrontend, &bInTable](MIR::FValue const* InRef)
+		{
+			if (!InRef || TableData.Sources.FindSource(InRef))
+			{
+				return;
+			}
+			const FString Name = InOutFrontend.GetUniformName(InRef);
+			const FString Parameter = Name.IsEmpty() ? FString(TEXT("A parameter")) : FString::Printf(TEXT("Parameter '%s'"), *Name);
+			InOutFrontend.AddError(InOutFrontend.FindSource(InRef), FString::Printf(TEXT("%s is read outside the code that declares it."), *Parameter));
+			bInTable = false;
+		};
+
+		MIR::FUniformTable const& UniformTable = InModule.GetUniformTable(TableData.GetTable());
+		for (MIR::FPrimitiveUniform const& Uniform : UniformTable.Primitives)
+		{
+			CheckRef(Uniform.Ref);
+		}
+		for (MIR::FTextureUniform const& Uniform : UniformTable.Textures)
+		{
+			CheckRef(Uniform.Ref);
+		}
+	}
+	return bInTable;
+}
+
 void MaterialTranslation::RegisterMaterialUniforms(MIR::FModule& Module, const MIR::FModuleAnalysisResult& Analysis, FMaterialFrontend& Frontend)
 {
-	FMaterialUniformTableBuilder Builder(Module, Frontend);
-	Builder.Build(Analysis);
+	if (!CheckUniformTables(Module, Frontend))
+	{
+		return;
+	}
+
+	// Each table data fills its own table, as the ids and rows of its uniforms are its own.
+	FMaterialModuleData& ModuleData = FMaterialModuleData::Get(Module);
+	for (FMaterialUniformTableData& TableData : ModuleData.GetAllUniformTableData())
+	{
+		FMaterialUniformTableBuilder Builder(Module, Frontend, TableData);
+		Builder.Build(Analysis);
+	}
 }
 
 void MaterialTranslation::RegisterMaterialParameterCollections(MIR::FModule& Module)

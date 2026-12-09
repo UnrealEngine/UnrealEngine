@@ -4,19 +4,21 @@
 #if WITH_EDITOR
 
 #include "Containers/Array.h"
+#include "Containers/IndirectArray.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Engine/EngineTypes.h"
 #include "MaterialQualityLevel.h"
 #include "MaterialShared.h"
-#include "Materials/Translation/MaterialReferencedTextures.h"
+#include "Materials/Translation/MaterialUniformTableData.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "MIR/MIRCommon.h"
-#include "Misc/Optional.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
 #include "SceneTypes.h"
 #include "Templates/Tuple.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 class FMaterialShaderMapId;
@@ -28,6 +30,7 @@ class UTextureCollection;
 class UMaterialParameterCollection;
 struct FMaterialInsights;
 struct FStaticParameterSet;
+namespace MIR {	struct FFunctionGraph; }
 
 // What a material module is generated for: the material, its effective settings and the translation target. Read by
 // the graph build, the material emitter and the module analysis.
@@ -140,20 +143,9 @@ struct FMaterialModuleData
 	// Returns the material data of Module, which must have been created already.
 	static const FMaterialModuleData& Get(const MIR::FModule& Module);
 
-	// Returns the index of a texture among the textures the material references, or among OwnedReferencedTextures when
-	// set, INDEX_NONE if it is not one of them.
-	int32 FindTextureIndex(UObject* Texture) const;
-
-	// Returns the index of a texture collection among the ones the material references, or among OwnedReferencedTextures
-	// when set, INDEX_NONE if it is not one of them.
-	int32 FindTextureCollectionIndex(UTextureCollection* TextureCollection) const;
-
-	// Returns the index a texture uniform binds its texture with. Same as FindTextureIndex, except that with
-	// OwnedReferencedTextures set a texture it does not hold yet is appended. Called when the uniforms are registered.
-	int32 ResolveTextureIndex(UObject* Texture);
-
-	// Returns the index a texture collection uniform binds its collection with, see ResolveTextureIndex.
-	int32 ResolveTextureCollectionIndex(UTextureCollection* TextureCollection);
+	// Creates the root table data, which registers into the uniform table of CompilationOutput.
+	FMaterialModuleData();
+	UE_NONCOPYABLE(FMaterialModuleData);
 
 	/*----------------------------------- Target settings ----------------------------------*/
 
@@ -161,11 +153,6 @@ struct FMaterialModuleData
 
 	// The material interface being translated.
 	UMaterialInterface* MaterialInterface{};
-
-	// The texture index space of a translation that owns it, such as a layer translation, which the referenced textures
-	// of no material describe. Unset for a material translation, whose texture indices point into the referenced
-	// textures of the material's cached expression data.
-	TOptional<FMaterialReferencedTextures> OwnedReferencedTextures;
 
 	// Target shader platform.
 	EShaderPlatform ShaderPlatform = SP_NumPlatforms;
@@ -206,9 +193,6 @@ struct FMaterialModuleData
 	// Compilation output data.
 	FMaterialCompilationOutput CompilationOutput;
 
-	// What provides the value of each uniform the material emitter declared.
-	FMaterialUniformSources UniformSources;
-
 	// Environment define names for shader compilation.
 	TSet<FName> EnvironmentDefines;
 
@@ -240,6 +224,47 @@ struct FMaterialModuleData
 
 	// Flags a shading model as used by this material.
 	void AddShadingModel(EMaterialShadingModel ShadingModel);
+
+/*---------------------------------- Uniform table data ----------------------------------*/
+
+	// The table data of a uniform table gathers the parameters, textures and preshader of the code reading it.
+	// The root table data is the material's. Each other one is bound to the graph function whose code reads it.
+
+	// Returns the table data of every uniform table, indexed by FMaterialUniformTableData::GetIndex().
+	TIndirectArray<FMaterialUniformTableData>& GetAllUniformTableData() { return AllUniformTableData; }
+	TIndirectArray<FMaterialUniformTableData> const& GetAllUniformTableData() const { return AllUniformTableData; }
+
+	// Returns the table data of the material's root uniforms.
+	FMaterialUniformTableData& GetRootUniformTableData();
+	FMaterialUniformTableData const& GetRootUniformTableData() const;
+
+	// Returns the table data of the given MIR uniform table, which must have one.
+	FMaterialUniformTableData& GetUniformTableData(MIR::FUniformTableId InTable);
+	FMaterialUniformTableData const& GetUniformTableData(MIR::FUniformTableId InTable) const;
+
+	// Adds InTableData for the uniforms of the graph function InFunction of InOutModule, declared on the new MIR uniform
+	// table InTable, and returns it. Sets the table of the entry point of InFunction, and the uniforms emitted until
+	// EndFunctionUniformTableData register in InTableData. No other function may be bound.
+	FMaterialUniformTableData& BeginFunctionUniformTableData(MIR::FModule& InOutModule, MIR::FFunctionGraph const& InFunction, TUniquePtr<FMaterialUniformTableData> InTableData, MIR::FUniformTableId InTable);
+
+	// Ends the binding of InFunction, which must be the bound function. The uniforms emitted next register in the root.
+	void EndFunctionUniformTableData(MIR::FModule const& InModule, MIR::FFunctionGraph const& InFunction);
+
+	// Returns the table data the uniforms emitted now register in: the one of the bound function, else the root.
+	FMaterialUniformTableData& GetActiveUniformTableData() { return AllUniformTableData[ActiveUniformTableDataIndex]; }
+
+	// Returns the table data that declared the uniform value InUniform, null if none did.
+	FMaterialUniformTableData const* FindUniformTableData(MIR::FValue const* InUniform) const;
+
+	// Returns the source of InUniform in whichever table data declared it, null if none did.
+	FMaterialUniformSource const* FindUniformSource(MIR::FValue const* InUniform) const;
+
+private:
+	// The table data of the uniform tables of the module. The first is the root.
+	TIndirectArray<FMaterialUniformTableData> AllUniformTableData;
+
+	// The index of the table data the uniforms emitted now register in, see GetActiveUniformTableData().
+	int32 ActiveUniformTableDataIndex = 0;
 };
 
 #endif // WITH_EDITOR

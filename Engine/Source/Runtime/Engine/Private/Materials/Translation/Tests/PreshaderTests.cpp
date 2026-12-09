@@ -550,7 +550,7 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 	GatherValues(Translation.Module, Values);
 
 	// The uniforms reading a numeric parameter are the ones with a default value. The preshader computes the others.
-	const FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Translation.Module).UniformSources;
+	const FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Translation.Module).GetRootUniformTableData().Sources;
 
 	TArray<const MIR::FPrimitiveUniformRef*> Parameters;
 	TArray<const MIR::FValue*> Outputs;
@@ -814,7 +814,7 @@ bool FMIRPreshaderConditionalTest::RunTest(const FString& Parameters)
 
 		const MIR::FPrimitiveUniformRef* Parameter = MIR::As<MIR::FPrimitiveUniformRef>(Value);
 		const MIR::FOperator* Operator = MIR::As<MIR::FOperator>(Value);
-		if (Parameter && FMaterialModuleData::Get(Translation.Module).UniformSources.GetSource(Parameter).ParameterInfo.Name == FName("Flag"))
+		if (Parameter && FMaterialModuleData::Get(Translation.Module).GetRootUniformTableData().Sources.GetSource(Parameter).ParameterInfo.Name == FName("Flag"))
 		{
 			FlagBit = Value->Analysis_PreshaderOffset - 1;
 		}

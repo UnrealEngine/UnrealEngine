@@ -1412,8 +1412,7 @@ bool FFunctionHLSL::Equals(const FFunctionHLSL* Other) const
 		&& Code == Other->Code
 		&& Preamble == Other->Preamble
 		&& MIR::ArrayViewEquals(Defines, Other->Defines)
-		&& MIR::ArrayViewEquals(Includes, Other->Includes)
-		&& FrontendFlags == Other->FrontendFlags;
+		&& MIR::ArrayViewEquals(Includes, Other->Includes);
 }
 
 uint32 GetTypeHash(const FFunctionHLSL& F)
@@ -1423,7 +1422,6 @@ uint32 GetTypeHash(const FFunctionHLSL& F)
 	Hash = HashCombine(Hash, GetTypeHash(F.Preamble));
 	Hash = HashCombine(Hash, ArrayViewHash(F.Defines));
 	Hash = HashCombine(Hash, ArrayViewHash(F.Includes));
-	Hash = HashCombine(Hash, ::GetTypeHash(F.FrontendFlags));
 	return Hash;
 }
 

@@ -112,16 +112,17 @@ static FMaterialModuleParams MakeMaterialModuleParams(const FTranslateMaterialPa
 // Sets up the module, the emitter and the builder auxiliary data, everything the expression graph traversal needs.
 void InitializeBuild(FTranslation& T)
 {
-	// The uniforms of the module are declared on one table, laid out for the material uniform buffer.
+	// The uniforms of the root table data are declared on one table, laid out for the material uniform buffer.
+	// Every other table data adds its own table.
 	UMaterial const* Material = T.Params.MaterialInterface->GetMaterial();
-	T.ModuleData.UniformSources.Table = T.Module->AddUniformTable({
+	T.ModuleData.GetRootUniformTableData().Sources.Table = T.Module->AddUniformTable({
 		.bDefaultUniformsHalf = Material && Material->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
 		.bVertexStageUniformsFirst = UseMaterialVSUniformBuffer(),
 		.bPadUniforms = FDataDrivenShaderPlatformInfo::GetPreferPaddedUniformBufferLayout(T.Params.ShaderPlatform),
 	});
 
 	// Every entry point reads its uniforms from table 0 unless it names another (see FModule::FEntryPoint::UniformTable).
-	check(T.ModuleData.UniformSources.Table.Index == 0);
+	check(T.ModuleData.GetRootUniformTableData().Sources.Table.Index == 0);
 
 	// The emitter starts in the root scope for values emitted at the material level.
 	T.Graph->ResetToRootScope();
@@ -1332,7 +1333,7 @@ static bool CompleteMaterialData(FTranslation& T, const MIR::FModuleAnalysisResu
 static void RecordPreshaderLayout(FTranslation& T, const MIR::FModuleAnalysisResult& Result)
 {
 	FMaterialCompilationOutput& CompilationOutput = T.ModuleData.CompilationOutput;
-	const MIR::FUniformTableId UniformTableId = T.ModuleData.UniformSources.Table;
+	const MIR::FUniformTableId UniformTableId = T.ModuleData.GetRootUniformTableData().Sources.Table;
 
 	// VS-frequency preshader outputs are allocated first, so the compact VS buffer is a prefix of the PreshaderBuffer.
 	CompilationOutput.UniformTable.CompactUniformsVS.Empty();

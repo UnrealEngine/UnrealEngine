@@ -7,6 +7,7 @@
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialGraph.h"
 #include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/MaterialUniformTableData.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Count.h"
@@ -670,6 +671,14 @@ FMaterialParameterInfo FMaterialEmitter::MakeParameterInfo(FName ParameterName) 
 	return Info;
 }
 
+/*---------------------------------- Error handling --------------------------------*/
+
+void FMaterialEmitter::ReportImmediateError(FStringView InMessage)
+{
+	GetFrontend()->ReportError(GetFrontend()->FormatError(InMessage, {}), nullptr, AllocateReportIndex());
+	State = EState::Error;
+}
+
 /*---------------------------------- Material checks -------------------------------*/
 
 MIR::FValueRef FMaterialEmitter::CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domains)
@@ -916,11 +925,12 @@ FMaterialParameterInfo FMaterialEmitter::GetUniformParameterInfo(FName Name) con
 	return ParameterInfo;
 }
 
-// Returns the uniform that reads Source, declaring it with Declare on first use.
+// Returns the uniform that reads Source, declaring it with Declare in the current table data on first use.
+// The analysis allocates it in the uniform table of the entry points reading it, which must be the one of the table data.
 template <typename DeclareType>
 static MIR::FValueRef FindOrDeclareUniform(FMaterialEmitter& Em, const FMaterialUniformSource& Source, DeclareType&& Declare, EMaterialSamplerType SamplerType = SAMPLERTYPE_MAX)
 {
-	FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Em.GetModule()).UniformSources;
+	FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Em.GetModule()).GetActiveUniformTableData().Sources;
 	if (MIR::FValue* Uniform = UniformSources.FindUniform(Source))
 	{
 		// The reuse is an emission of the uniform.
@@ -1010,7 +1020,14 @@ EMaterialSamplerType FMaterialEmitter::GetTextureSamplerType(MIR::FValueRef Text
 	// The texture value can be wrapped in side effects.
 	const MIR::FValueRef Uniform = MaterialTranslation::GetTextureUniformValue(Texture);
 	const MIR::FTextureUniformRef* TextureUniform = Uniform ? Uniform->GetTextureUniform() : nullptr;
-	return TextureUniform ? FMaterialModuleData::Get(GetModule()).UniformSources.GetSamplerType(TextureUniform) : SAMPLERTYPE_MAX;
+	if (!TextureUniform)
+	{
+		return SAMPLERTYPE_MAX;
+	}
+
+	// The sampler type is recorded by the table data that declared the texture.
+	FMaterialUniformTableData const* TableData = FMaterialModuleData::Get(GetModule()).FindUniformTableData(TextureUniform);
+	return TableData ? TableData->Sources.GetSamplerType(TextureUniform) : SAMPLERTYPE_MAX;
 }
 
 MIR::FValueRef FMaterialEmitter::EmitTextureCollectionUniform(FName Name, UTextureCollection* TextureCollection, MIR::FType Type)
@@ -2031,6 +2048,7 @@ MIR::FValueRef FMaterialEmitter::ExternFromMaterialDecl(FName ExternName, TConst
 				Info.Flags            = Declaration->bIsInlined ? MIR::EExternFlags::ForceInline : MIR::EExternFlags::None;
 				Info.Flags           |= Declaration->bIsPure ? MIR::EExternFlags::Pure : MIR::EExternFlags::None;
 				Info.EstimatedTextureSamples = Declaration->EstimatedTextureSamples;
+				Info.GraphProperties  = Declaration->bDisabledInLayers ? MIR::EGraphProperties::DisabledInLayers : MIR::EGraphProperties::None;
 
 				switch (Declaration->Derivative)
 				{
@@ -2176,6 +2194,7 @@ struct FPreviousFrameSwitchExtern
 			.Name  = TEXTVIEW("PreviousFrameExtern"),
 			.Type  = MIR::FType::MakeBoolScalar(),
 			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 
@@ -2468,7 +2487,7 @@ int32 MaterialTranslation::GetTextureReferenceIndex(const MIR::FModule& Module, 
 		return MaterialTranslation::GetVirtualTextureReferenceIndex(Module, Value);
 	}
 	UObject* TextureObject = Value ? Value->GetTextureObject() : nullptr;
-	return TextureObject ? FMaterialModuleData::Get(Module).FindTextureIndex(TextureObject) : INDEX_NONE;
+	return TextureObject ? FMaterialModuleData::Get(Module).GetRootUniformTableData().FindTextureIndex(TextureObject) : INDEX_NONE;
 }
 
 MIR::FValueRef FMaterialEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
@@ -2526,8 +2545,14 @@ struct FTextureStreamingMarkup
 {
 	// Prints "<FunctionName>(Parameters, <Arg0>, <TextureReferenceIndex>)", the index being Arg(1)'s among the material's
 	// referenced textures. Prints nothing without one, as the streaming build couldn't attribute the sample.
+	// Prints only for root uniform tables where the index is fixed. This covers every emission site.
 	static void PrintStreamingMarkup(MIR::FExternPrinterHLSL& Printer, TCHAR const* FunctionName)
 	{
+		if (!GetMaterialUniformTableData(Printer).IsRoot())
+		{
+			return;
+		}
+
 		MIR::FValue const* Texture = Printer.Arg(1);
 		const int32 TextureReferenceIndex = MaterialTranslation::GetTextureReferenceIndex(*Printer.Module, Texture);
 		if (TextureReferenceIndex == INDEX_NONE)
@@ -2574,9 +2599,15 @@ struct FTextureStreamingMarkup
 	};
 
 	// Wraps TextureRead with the streaming markup, in the pixel stage only.
+	// A table data other than the root has no referenced textures the streaming build could attribute the sample to, so it gets no markup.
 	static MIR::FValueRef Emit(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoords, MIR::FValueRef TextureRead)
 	{
 		if (!Texture || !TexCoords || !TextureRead || !MaterialTranslation::GetTextureObject(Texture))
+		{
+			return TextureRead;
+		}
+
+		if (!FMaterialModuleData::Get(Em.GetModule()).GetActiveUniformTableData().IsRoot())
 		{
 			return TextureRead;
 		}

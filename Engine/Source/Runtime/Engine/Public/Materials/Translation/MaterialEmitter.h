@@ -1193,6 +1193,12 @@ public:
 	// Sets the expression graph inputs, outputs and subgraph scopes resolve against, null when none is being built.
 	UE_API void SetGraph(FMaterialGraph* InGraph);
 
+	/*---------------------------------- Error handling --------------------------------*/
+
+	// Reports an error now in every profile and puts the emitter in the error state. For structural errors of a caller
+	// that has no value to carry the error, which Error() defers into in compatibility mode.
+	UE_API void ReportImmediateError(FStringView InMessage);
+
 private:
 	// The expression graph being built, see SetGraph().
 	FMaterialGraph* Graph{};

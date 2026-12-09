@@ -2,6 +2,8 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "MaterialShared.h"
 #include "Materials/Translation/MaterialReferencedTextures.h"
@@ -10,8 +12,15 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 
+#if WITH_EDITOR
+#include "MIR/MIREmitter.h"
+#include "MIR/MIRTypes.h"
+#include "MIR/MIRValues.h"
+#endif
+
 #include "MaterialLayerTranslation.generated.h"
 
+class FMaterialEmitter;
 class ITargetPlatform;
 class UMaterialExpression;
 class UMaterialFunctionInterface;
@@ -19,33 +28,23 @@ class UMaterialFunctionInterface;
 #if WITH_EDITORONLY_DATA
 
 // How to fill the buffer of a layer: the uniforms the layer reads, and the textures they refer to.
+// It is what the layer table data of the translation registered.
 USTRUCT()
 struct FMaterialLayerUniformLayout
 {
 	GENERATED_BODY()
 
-	// The numeric parameters, preshader, textures and virtual texture stacks of the layer. Not reflected, it holds no
-	// object references (parameter collections are referenced by id, textures by index into ReferencedTextures).
+	// The numeric parameters, preshader, textures and virtual texture stacks of the layer.
+	// Not reflected, it holds no object references (textures are referenced by index into ReferencedTextures).
+	// It holds no parameter collections, they are bound by the material the layer ends up in.
 	FMaterialUniformTable UniformTable;
 
 	// The textures and texture collections the texture indices of UniformTable point into.
 	// The layer owns this list, it is not the referenced textures of any material.
 	UPROPERTY()
 	FMaterialReferencedTextures ReferencedTextures;
-};
 
-// What a layer needs from the palette it runs in. Other inputs of the material being rendered (vertex color, positions,
-// scene textures, primitive data, etc) are not tracked yet, so a layer reading them translates without reporting them.
-USTRUCT()
-struct FMaterialLayerRequiredInputs
-{
-	GENERATED_BODY()
-
-	// Bit k is set when the layer reads texture coordinate k, including through an unconnected coordinates pin.
-	UPROPERTY()
-	uint32 TexCoordMask = 0;
-
-	// Number of virtual texture feedback requests the layer stores.
+	// The number of virtual texture feedback requests the layer makes.
 	UPROPERTY()
 	int32 NumVirtualTextureFeedbackRequests = 0;
 };
@@ -63,9 +62,6 @@ struct FMaterialLayerTranslation
 
 	UPROPERTY()
 	FMaterialLayerUniformLayout UniformLayout;
-
-	UPROPERTY()
-	FMaterialLayerRequiredInputs RequiredInputs;
 };
 
 #endif // WITH_EDITORONLY_DATA
@@ -91,15 +87,18 @@ struct FTranslateMaterialLayerParams
 namespace MaterialTranslation
 {
 
-// Translates a layer root on its own, with no material in the path: the attributes its MaterialAttributes output
-// carries are evaluated in the pixel and the compute stage. The result only depends on the layer root and the
-// translation target, not on the material the layer ends up in. Game thread only. Returns whether the translation
-// succeeded, on failure any non-null Out* array in InParams is populated with error details.
-//
-// The translation reads the layer root and every object reachable from it (nested functions, function instance
-// overrides, textures, parameter collections) without keeping them alive, so the caller keeps the layer root alive
-// until it returns. OutTranslation is reset on entry and only receives the result once the translation is complete.
+// Translates a layer on its own against a trivial root material.
+// The result only depends on the layer and the translation target, not on the material the layer ends up in.
+// Returns whether the translation succeeded, on failure any non-null Out* array in InParams is populated with error details.
 bool TranslateMaterialLayer(FTranslateMaterialLayerParams const& InParams, FMaterialLayerTranslation& OutTranslation);
+
+// Begins the body of a material layer, the compute stage graph function "InName(int Slot, InParameters...)".
+// The uniforms emitted until EndMaterialLayer go to the uniform table of the layer, and their reads print as dynamic
+// layer accessor calls on Slot. Layers do not nest and cannot declare graph functions. Returns null after reporting an error.
+MIR::FFunction* BeginMaterialLayer(FMaterialEmitter& InOutEm, FStringView InName, MIR::FType InReturnType, TConstArrayView<MIR::FFunctionParameter> InParameters = {});
+
+// Ends the layer InLayer, returning InReturnValue when it is set and not poison. Returns whether the body returned.
+bool EndMaterialLayer(FMaterialEmitter& InOutEm, MIR::FFunction* InLayer, MIR::FValueRef InReturnValue);
 
 } // namespace MaterialTranslation
 

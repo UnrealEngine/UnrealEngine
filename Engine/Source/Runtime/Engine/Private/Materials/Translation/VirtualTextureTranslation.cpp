@@ -17,6 +17,7 @@
 #include "MaterialCache/MaterialCacheCodeGen.h"
 #include "Materials/Material.h"
 #include "Materials/Translation/MaterialEmitter.h"
+#include "Materials/Translation/MaterialUniformTableData.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "MIR/MIRModule.h"
@@ -142,8 +143,13 @@ struct FVTStackEntry
 	int32 MaterialCacheStackIndex = INDEX_NONE;
 	// The uniform of the virtual texture of each layer, null for a layer no texture is set to.
 	TArray<const MIR::FValue*, TInlineAllocator<VIRTUALTEXTURE_SPACE_MAXLAYERS>> Layers;
-	bool bGenerateFeedback = false;
+	// Whether a read of the stack with feedback is analyzed in the pixel stage and in the compute stage.
+	bool bPixelFeedback = false;
+	bool bComputeFeedback = false;
 	bool bIsAdaptive = false;
+	// The index of the table data of the externs reading the stack.
+	// Its uniforms are declared on its table, a stack is never shared across tables.
+	int32 UniformTableDataIndex = 0;
 };
 
 // Per-translation VT and MaterialCache state.
@@ -239,7 +245,7 @@ static void PrintIndirectCollectionUniformArgs(MIR::FExternPrinterHLSL& Printer,
 		{
 			Printer << TEXTVIEW(", ");
 		}
-		Printer << GetPackedUniform(*Printer.Module, EMaterialUniformSourceKind::VirtualTextureCollection, CollectionUniform, 0, Index);
+		Printer << GetPackedUniform(Printer, EMaterialUniformSourceKind::VirtualTextureCollection, CollectionUniform, 0, Index);
 	}
 }
 
@@ -263,7 +269,7 @@ struct FVirtualTextureSourceExtern
 		const MIR::FTextureUniformRef* Uniform = Context.GetArgument(0)->As<MIR::FTextureUniformRef>();
 		check(Uniform);
 
-		const int32 TextureReferenceIndex = FMaterialModuleData::Get(*Context.Module).ResolveTextureIndex(Uniform->Texture);
+		const int32 TextureReferenceIndex = GetMaterialUniformTableData(Context).ResolveTextureIndex(Uniform->Texture);
 		ReadPackedUniform(Context, EMaterialUniformSourceKind::VirtualTexture, Uniform);
 
 		FSourceAnalysis& Analysis = AddSourceAnalysis(Context);
@@ -276,7 +282,7 @@ struct FVirtualTextureSourceExtern
 
 	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 	{
-		Printer << GetMaterialUniformBufferName(Printer.Stage) << TEXTVIEW(".VirtualTexturePhysical_") << GetTextureRow(*Printer.Module, Printer.Arg(0));
+		Printer << GetMaterialUniformTableData(Printer).Resource(EMaterialTableResource::VirtualTexturePhysical, GetTextureRow(*Printer.Module, Printer.Arg(0)));
 	}
 
 	void CopyTo(FVirtualTextureSourceExtern& Other) const
@@ -351,7 +357,7 @@ struct FVirtualTextureCollectionExtern
 
 	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 	{
-		Printer << GetMaterialUniformBufferName(Printer.Stage) << TEXTVIEW(".TextureCollection_") << GetTextureRow(*Printer.Module, Printer.Arg(0));
+		Printer << GetMaterialUniformTableData(Printer).Resource(EMaterialTableResource::VirtualTextureCollection, GetTextureRow(*Printer.Module, Printer.Arg(0)));
 	}
 };
 
@@ -423,11 +429,18 @@ struct FMaterialCacheTextureExtern
 			.Name = TEXTVIEW("MaterialCacheVirtualTexture"),
 			.Type = MIR::FType::MakeUserType(&GMaterialCacheVirtualTextureType),
 			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 
 	void Analyze(MIR::FExternAnalysisContext& Context)
 	{
+		// The material cache members are read from the material buffer only.
+		// The source is still recorded, the externs that read it expect one.
+		if (!GetMaterialUniformTableData(Context).IsRoot())
+		{
+			Context.Error(TEXT("Material cache textures are only supported in the root uniform table."));
+		}
 		ReadTextureUniform(Context, MIR::FType::MakeUserType(&GMaterialCacheTagTexturesType), EMaterialUniformSourceKind::MaterialCacheTag, StackIndex);
 
 		FSourceAnalysis& Analysis = AddSourceAnalysis(Context);
@@ -460,6 +473,7 @@ struct FMaterialCacheBindingExtern
 			.Name = TEXTVIEW("MaterialCacheBinding"),
 			.Type = MIR::FType::MakeUserType(&GMaterialCacheVirtualTextureType),
 			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 
@@ -565,10 +579,11 @@ struct FVTPageTableExtern
 		const FSourceAnalysis* Source = FindSourceAnalysis(*Printer.Module, Printer.Arg(0));
 		check(Source);
 		const FStringView UniformBuffer = GetMaterialUniformBufferName(Printer.Stage);
+		FMaterialUniformTableData const& TableData = GetMaterialUniformTableData(Printer);
 		Printer << BeginArgs << ListSeparator;
 		if (Source->Kind == ESourceKind::IndirectCollection)
 		{
-			Printer << UniformBuffer << TEXTVIEW(".TextureCollectionPageTable_") << GetTextureRow(*Printer.Module, Source->CollectionUniform)
+			Printer << TableData.Resource(EMaterialTableResource::VirtualTextureCollectionPageTable, GetTextureRow(*Printer.Module, Source->CollectionUniform))
 				<< ListSeparator << TEXTVIEW("UnpackIndirectVirtualTexturePageTableUniform(") << Printer.Arg(0)
 				<< TEXTVIEW(", GetIndirectVirtualTextureUniform(");
 			PrintIndirectCollectionUniformArgs(Printer, Source->CollectionUniform);
@@ -589,19 +604,19 @@ struct FVTPageTableExtern
 		else
 		{
 			const FTranslationData* Data = Printer.Module->UserData().Get<FTranslationData>();
-			const int32 StackRow = GetTextureRow(*Printer.Module, MIR::FType::MakeUserType(&GVTPageTableTexturesType), EMaterialUniformSourceKind::VirtualTexturePageTable, AnalysisStackIndex);
-			Printer << UniformBuffer << TEXTVIEW(".VirtualTexturePageTable0_") << StackRow;
+			const int32 StackRow = GetTextureRow(Printer, MIR::FType::MakeUserType(&GVTPageTableTexturesType), EMaterialUniformSourceKind::VirtualTexturePageTable, AnalysisStackIndex);
+			Printer << TableData.Resource(EMaterialTableResource::VirtualTexturePageTable0, StackRow);
 			if (Data->VTStacks[AnalysisStackIndex].Layers.Num() > 4)
 			{
-				Printer << TEXTVIEW(", ") << UniformBuffer << TEXTVIEW(".VirtualTexturePageTable1_") << StackRow;
+				Printer << TEXTVIEW(", ") << TableData.Resource(EMaterialTableResource::VirtualTexturePageTable1, StackRow);
 			}
 			if (bIsAdaptive)
 			{
-				Printer << TEXTVIEW(", ") << UniformBuffer << TEXTVIEW(".VirtualTexturePageTableIndirection_") << StackRow;
+				Printer << TEXTVIEW(", ") << TableData.Resource(EMaterialTableResource::VirtualTexturePageTableIndirection, StackRow);
 			}
 			Printer << ListSeparator << TEXTVIEW("VTPageTableUniform_Unpack(")
-				<< GetPackedUniform(*Printer.Module, EMaterialUniformSourceKind::VirtualTexturePageTable, nullptr, AnalysisStackIndex, 0) << TEXTVIEW(", ")
-				<< GetPackedUniform(*Printer.Module, EMaterialUniformSourceKind::VirtualTexturePageTable, nullptr, AnalysisStackIndex, 1) << TEXTVIEW(")");
+				<< GetPackedUniform(Printer, EMaterialUniformSourceKind::VirtualTexturePageTable, nullptr, AnalysisStackIndex, 0) << TEXTVIEW(", ")
+				<< GetPackedUniform(Printer, EMaterialUniformSourceKind::VirtualTexturePageTable, nullptr, AnalysisStackIndex, 1) << TEXTVIEW(")");
 		}
 
 		Printer << ListSeparator << Printer.Arg(1)
@@ -665,7 +680,7 @@ struct FVTPageTableExtern
 	}
 };
 
-static int32 FindVTStack(const FTranslationData& Data, const FVTPageTableExtern& PageTable, TConstArrayView<MIR::FValue*> Arguments, const FSourceAnalysis& SourceAnalysis)
+static int32 FindVTStack(const FTranslationData& Data, const int32 InUniformTableDataIndex, const FVTPageTableExtern& PageTable, TConstArrayView<MIR::FValue*> Arguments, const FSourceAnalysis& SourceAnalysis)
 {
 	// Use the source value as part of the key only for indirect collections.
 	const MIR::FValue* Source = Arguments[0];
@@ -677,6 +692,7 @@ static int32 FindVTStack(const FTranslationData& Data, const FVTPageTableExtern&
 			Stack.ReservedTextureSources.Num() >= VIRTUALTEXTURE_SPACE_MAXLAYERS
 			&& !Stack.ReservedTextureSources.Contains(Source);
 		if (!bStackIsFull
+			&& Stack.UniformTableDataIndex == InUniformTableDataIndex
 			&& Stack.Kind == SourceAnalysis.Kind
 			&& Stack.SourceKey == SourceKey
 			&& Stack.TexCoord == Arguments[1]
@@ -703,7 +719,8 @@ static int32 ReserveVTStack(MIR::FExternPreAnalysisContext& Context, MIR::FExter
 	const FSourceAnalysis* SourceAnalysis = FindSourceAnalysis(*Context.Module, Arguments[0]);
 	check(SourceAnalysis);
 
-	const int32 ExistingStackIndex = FindVTStack(Data, PageTable, Arguments, *SourceAnalysis);
+	const int32 UniformTableDataIndex = GetMaterialUniformTableData(Context).GetIndex();
+	const int32 ExistingStackIndex = FindVTStack(Data, UniformTableDataIndex, PageTable, Arguments, *SourceAnalysis);
 	if (ExistingStackIndex != INDEX_NONE)
 	{
 		FVTStackEntry& Stack = Data.VTStacks[ExistingStackIndex];
@@ -728,6 +745,7 @@ static int32 ReserveVTStack(MIR::FExternPreAnalysisContext& Context, MIR::FExter
 	Stack.PreallocatedStackTextureIndex = SourceAnalysis->PreallocatedStackTextureIndex;
 	Stack.MaterialCacheStackIndex = SourceAnalysis->MaterialCacheStackIndex;
 	Stack.bIsAdaptive = PageTable.bIsAdaptive;
+	Stack.UniformTableDataIndex = UniformTableDataIndex;
 
 	const int32 StackIndex = Data.VTStacks.Num() - 1;
 	PageTable.AnalysisStackIndex = IntCastChecked<int16>(StackIndex);
@@ -839,7 +857,8 @@ struct FVirtualTextureSampleExtern
 		FTranslationData& Data = Context.Module->UserData().GetOrSetNew<FTranslationData>();
 		check(Data.VTStacks.IsValidIndex(PageTable->AnalysisStackIndex));
 		FVTStackEntry& Stack = Data.VTStacks[PageTable->AnalysisStackIndex];
-		Stack.bGenerateFeedback |= PageTable->bEnableFeedback && Stage == MIR::Stage_Pixel;
+		Stack.bPixelFeedback |= PageTable->bEnableFeedback && Stage == MIR::Stage_Pixel;
+		Stack.bComputeFeedback |= PageTable->bEnableFeedback && Stage == MIR::Stage_Compute;
 
 		if (Source->Kind == ESourceKind::MaterialCache)
 		{
@@ -876,6 +895,7 @@ struct FVirtualTextureSampleExtern
 		const FSourceAnalysis* Source = FindSourceAnalysis(*Printer.Module, Printer.Arg(0));
 		check(Source);
 		const FStringView UniformBuffer = GetMaterialUniformBufferName(Printer.Stage);
+		FMaterialUniformTableData const& TableData = GetMaterialUniformTableData(Printer);
 		Printer << TEXTVIEW("TextureVirtualSample") << BeginArgs << ListSeparator;
 		if (Source->Kind == ESourceKind::IndirectCollection)
 		{
@@ -883,9 +903,9 @@ struct FVirtualTextureSampleExtern
 				? TEXTVIEW("View.SharedBilinearAnisoClampedSampler")
 				: TEXTVIEW("View.SharedBilinearClampedSampler");
 			const int32 CollectionRow = GetTextureRow(*Printer.Module, Source->CollectionUniform);
-			Printer << UniformBuffer << TEXTVIEW(".TextureCollectionPhysical_") << CollectionRow
-				<< TEXTVIEW(", GetMaterialSharedSampler(") << UniformBuffer << TEXTVIEW(".TextureCollectionSampler_")
-				<< CollectionRow << TEXTVIEW(", ") << SharedSampler << TEXTVIEW(")")
+			Printer << TableData.Resource(EMaterialTableResource::VirtualTextureCollectionPhysical, CollectionRow)
+				<< TEXTVIEW(", GetMaterialSharedSampler(") << TableData.Resource(EMaterialTableResource::VirtualTextureCollectionSampler, CollectionRow)
+				<< TEXTVIEW(", ") << SharedSampler << TEXTVIEW(")")
 				<< ListSeparator << Printer.Arg(5) << ListSeparator << 0 << ListSeparator
 				<< TEXTVIEW("VTUniform_Unpack(GetIndirectVirtualTextureUniform(");
 			PrintIndirectCollectionUniformArgs(Printer, Source->CollectionUniform);
@@ -903,26 +923,26 @@ struct FVirtualTextureSampleExtern
 				<< Source->MaterialCacheStackIndex * static_cast<int32>(MaterialCacheMaxRuntimeLayers) + Source->MaterialCacheLayerIndex
 				<< TEXTVIEW(", ") << (bPointSample ? TEXTVIEW("View.SharedPointClampedSampler") : TEXTVIEW("View.SharedBilinearClampedSampler"))
 				<< ListSeparator << Printer.Arg(5) << ListSeparator << 0 << ListSeparator
-				<< TEXTVIEW("VTUniform_Unpack(") << GetPackedUniform(*Printer.Module, EMaterialUniformSourceKind::MaterialCacheTag, nullptr, Source->MaterialCacheStackIndex) << TEXTVIEW(")");
+				<< TEXTVIEW("VTUniform_Unpack(") << GetPackedUniform(Printer, EMaterialUniformSourceKind::MaterialCacheTag, nullptr, Source->MaterialCacheStackIndex) << TEXTVIEW(")");
 		}
 		else
 		{
 			const int32 TextureRow = GetTextureRow(*Printer.Module, Source->TextureUniform);
-			Printer << UniformBuffer << TEXTVIEW(".VirtualTexturePhysical_") << TextureRow << TEXTVIEW(", ");
+			Printer << TableData.Resource(EMaterialTableResource::VirtualTexturePhysical, TextureRow) << TEXTVIEW(", ");
 			if (SamplerSourceMode == SSM_FromTextureAsset)
 			{
-				Printer << UniformBuffer << TEXTVIEW(".VirtualTexturePhysical_") << TextureRow << TEXTVIEW("Sampler");
+				Printer << TableData.Resource(EMaterialTableResource::VirtualTexturePhysicalSampler, TextureRow);
 			}
 			else
 			{
 				const FStringView SharedSampler = bUseAnisoSampler
 					? TEXTVIEW("View.SharedBilinearAnisoClampedSampler")
 					: TEXTVIEW("View.SharedBilinearClampedSampler");
-				Printer << TEXTVIEW("GetMaterialSharedSampler(") << UniformBuffer << TEXTVIEW(".VirtualTexturePhysical_")
-					<< TextureRow << TEXTVIEW("Sampler, ") << SharedSampler << TEXTVIEW(")");
+				Printer << TEXTVIEW("GetMaterialSharedSampler(") << TableData.Resource(EMaterialTableResource::VirtualTexturePhysicalSampler, TextureRow)
+					<< TEXTVIEW(", ") << SharedSampler << TEXTVIEW(")");
 			}
 			Printer << ListSeparator << Printer.Arg(5) << ListSeparator << static_cast<int32>(VTLayerIndex)
-				<< ListSeparator << TEXTVIEW("VTUniform_Unpack(") << GetPackedUniform(*Printer.Module, EMaterialUniformSourceKind::VirtualTexture, Source->TextureUniform) << TEXTVIEW(")");
+				<< ListSeparator << TEXTVIEW("VTUniform_Unpack(") << GetPackedUniform(Printer, EMaterialUniformSourceKind::VirtualTexture, Source->TextureUniform) << TEXTVIEW(")");
 		}
 		Printer << EndArgs;
 		if (bNeedsProcessSuffix)
@@ -1041,7 +1061,7 @@ int32 GetVirtualTextureReferenceIndex(const MIR::FModule& Module, const MIR::FVa
 		return Analysis->TextureReferenceIndex;
 	}
 	UObject* TextureObject = Value ? Value->GetTextureObject() : nullptr;
-	return TextureObject ? FMaterialModuleData::Get(Module).FindTextureIndex(TextureObject) : INDEX_NONE;
+	return TextureObject ? FMaterialModuleData::Get(Module).GetRootUniformTableData().FindTextureIndex(TextureObject) : INDEX_NONE;
 }
 
 static MIR::FValueRef EmitVirtualTextureSource(FMaterialEmitter& Em, FName Name, UObject* TextureObject, EMaterialSamplerType SamplerType, MIR::FType Type, int32 VTLayerIndex, int32 VTPageTableIndex)
@@ -1329,13 +1349,30 @@ void PostAnalyzeVirtualTextures(MIR::FModule& Module)
 		return;
 	}
 
-	int32 NumFeedbackRequests = 0;
+	// Each table data counts the requests of its own stacks, the material buffer holds the count of the root.
+	// NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS must equal the feedback samples one shader makes, and a pixel or compute
+	// shader only reads the stacks of its own stage. A compute stack usually mirrors a pixel one (the same sample with
+	// analytic derivatives), so the count is the larger of the two stage counts, not their sum.
+	FMaterialModuleData& ModuleData = FMaterialModuleData::Get(Module);
+	const int32 NumTables = ModuleData.GetAllUniformTableData().Num();
+	TArray<int32, TInlineAllocator<4>> NumPixelRequests;
+	TArray<int32, TInlineAllocator<4>> NumComputeRequests;
+	NumPixelRequests.SetNumZeroed(NumTables);
+	NumComputeRequests.SetNumZeroed(NumTables);
+	int32 NumRootStacks = 0;
 	for (const FVTStackEntry& Stack : Data->VTStacks)
 	{
-		NumFeedbackRequests += Stack.bGenerateFeedback ? 1 : 0;
+		const int32 TableDataIndex = Stack.UniformTableDataIndex;
+		NumPixelRequests[TableDataIndex] += Stack.bPixelFeedback ? 1 : 0;
+		NumComputeRequests[TableDataIndex] += Stack.bComputeFeedback ? 1 : 0;
+		NumRootStacks += TableDataIndex == 0 ? 1 : 0;
 	}
-	FMaterialModuleData::Get(Module).CompilationOutput.NumVirtualTextureFeedbackRequests = NumFeedbackRequests;
-	FMaterialModuleData::Get(Module).CompilationOutput.EstimatedNumVirtualTextureLookups = Data->VTStacks.Num();
+	for (FMaterialUniformTableData& TableData : ModuleData.GetAllUniformTableData())
+	{
+		TableData.NumVirtualTextureFeedbackRequests = FMath::Max(NumPixelRequests[TableData.GetIndex()], NumComputeRequests[TableData.GetIndex()]);
+	}
+	ModuleData.CompilationOutput.NumVirtualTextureFeedbackRequests = ModuleData.GetRootUniformTableData().NumVirtualTextureFeedbackRequests;
+	ModuleData.CompilationOutput.EstimatedNumVirtualTextureLookups = NumRootStacks;
 }
 
 void GetVirtualTextureStackLayout(const MIR::FModule& Module, int32 StackIndex, TArray<const MIR::FValue*, TInlineAllocator<VIRTUALTEXTURE_SPACE_MAXLAYERS>>& OutLayers, int32& OutPreallocatedStackTextureIndex)
@@ -2373,6 +2410,7 @@ struct FMaterialCacheFieldParameterExtern
 			.Name  = TEXTVIEW("MaterialCacheFieldParameter"),
 			.Type  = GetMaterialCacheFieldType(),
 			.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 
@@ -2395,7 +2433,7 @@ struct FMaterialCacheFieldParameterExtern
 		Printer << TEXTVIEW("UnpackMaterialCacheField") << BeginArgs;
 		for (int32 i = 0; i < MATERIAL_CACHE_FIELD_ENTRY_UINT4S; ++i)
 		{
-			Printer << ListSeparator << GetPackedUniform(*Printer.Module, EMaterialUniformSourceKind::MaterialCacheField, nullptr, StackIndex, i);
+			Printer << ListSeparator << GetPackedUniform(Printer, EMaterialUniformSourceKind::MaterialCacheField, nullptr, StackIndex, i);
 		}
 		Printer << EndArgs;
 	}
@@ -2417,6 +2455,7 @@ struct FLoadMaterialCacheFieldExtern
 			.Name  = TEXTVIEW("LoadMaterialCacheField"),
 			.Type  = GetMaterialCacheFieldType(),
 			.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 
@@ -2448,6 +2487,7 @@ struct FLoadMaterialCacheFieldAtExtern
 			.Name  = TEXTVIEW("LoadMaterialCacheFieldAt"),
 			.Type  = GetMaterialCacheFieldType(),
 			.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 
@@ -2472,6 +2512,7 @@ struct FMaterialCacheFieldTagOffsetExtern
 			.Name  = TEXTVIEW("MaterialCacheFieldTagOffset"),
 			.Type  = MIR::FType::MakeIntScalar(),
 			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 
@@ -2489,6 +2530,7 @@ struct FMaterialCachePrimitiveTagOffsetExtern
 			.Name  = TEXTVIEW("MaterialCachePrimitiveTagOffset"),
 			.Type  = MIR::FType::MakeIntScalar(),
 			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 
@@ -2506,6 +2548,7 @@ struct FSampleMaterialCacheFieldUVExtern
 			.Name  = TEXTVIEW("SampleMaterialCacheFieldUV"),
 			.Type  = MIR::FType::MakeFloatVector(2),
 			.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 
@@ -2538,6 +2581,7 @@ struct FDitherMaterialCacheSampleUVExtern
 			.Name  = TEXTVIEW("DitherMaterialCacheSampleUV"),
 			.Type  = MIR::FType::MakeFloatVector(2),
 			.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 
@@ -2560,6 +2604,7 @@ struct FMaterialCacheSurfaceDistanceExtern
 			.Name  = TEXTVIEW("MaterialCacheSurfaceDistance"),
 			.Type  = MIR::FType::MakeFloatScalar(),
 			.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
+			.GraphProperties = MIR::EGraphProperties::DisabledInLayers,
 		};
 	}
 

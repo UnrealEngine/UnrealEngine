@@ -17,6 +17,9 @@ namespace UE::MaterialTranslationTests
 	// Checks that the template parameter Name the HLSL lowering generated is exactly Expected, reporting the actual value
 	// on mismatch. Returns whether it is.
 	bool TestShaderParameter(FAutomationTestBase& Test, const FTranslation& Translation, const TCHAR* Name, const TCHAR* Expected);
+
+	// Returns whether the table holds a numeric parameter of the given type and name.
+	bool HasNumericParameter(FMaterialUniformTable const& InTable, EMaterialParameterType InType, FName InName);
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

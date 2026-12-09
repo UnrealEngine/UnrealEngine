@@ -114,11 +114,14 @@ enum class EGraphProperties : uint8
 	// This value is only meaningful and available in the pixel stage.
 	PixelStageOnly = 1 << 0,
 
-	// Some value reads the pixel normal.
+	// Some value reads the pixel normal. TODO: Remove from Core MIR.
 	ReadsPixelNormal = 1 << 1,
 
 	// Some value is impure (see FInstruction::IsPure), so this value is evaluated where its users are.
 	Impure = 1 << 2,
+
+	// Some value a material layer cannot read. TODO: Remove from Core MIR.
+	DisabledInLayers = 1 << 3,
 };
 
 ENUM_CLASS_FLAGS(EGraphProperties);
