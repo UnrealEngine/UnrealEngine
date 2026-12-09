@@ -329,6 +329,30 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// The argument that sets the custom config directory a hierarchy is read with
+		/// </summary>
+		const string CustomConfigArgPrefix = "-CustomConfig=";
+
+		/// <summary>
+		/// Gets the prefix of the arguments that override a value in a hierarchy
+		/// </summary>
+		/// <param name="type">The config hierarchy type</param>
+		/// <returns>The prefix, for example "-ini:Engine:"</returns>
+		static string GetIniOverridePrefix(ConfigHierarchyType type) => $"-ini:{type}:";
+
+		/// <summary>
+		/// Selects the arguments that ReadHierarchy reads for a hierarchy: its -ini: overrides and -CustomConfig=
+		/// </summary>
+		/// <param name="type">The config hierarchy type</param>
+		/// <param name="arguments">The arguments to select from</param>
+		/// <returns>The selected arguments in their original order, or an empty sequence if there are none</returns>
+		internal static IEnumerable<string> SelectHierarchyArguments(ConfigHierarchyType type, IEnumerable<string> arguments)
+		{
+			string iniPrefix = GetIniOverridePrefix(type);
+			return arguments.Where(x => x.StartsWith(iniPrefix, StringComparison.OrdinalIgnoreCase) || x.StartsWith(CustomConfigArgPrefix, StringComparison.OrdinalIgnoreCase));
+		}
+
+		/// <summary>
 		/// Reads a config hierarchy (or retrieve it from the cache)
 		/// </summary>
 		/// <param name="type">The type of hierarchy to read</param>
@@ -346,24 +370,19 @@ namespace UnrealBuildTool
 			// Handle command line overrides
 			List<string> overrideStrings = [];
 
-			string iniConfigArgPrefix = "-ini:" + Enum.GetName(typeof(ConfigHierarchyType), type) + ":";
-			string customConfigPrefix = "-CustomConfig=";
-			bool dumpIniLoads = false;
-			foreach (string cmdLineArg in cmdLineArgs)
+			string iniConfigArgPrefix = GetIniOverridePrefix(type);
+			foreach (string hierarchyArg in SelectHierarchyArguments(type, cmdLineArgs))
 			{
-				if (cmdLineArg.StartsWith(iniConfigArgPrefix, StringComparison.OrdinalIgnoreCase))
+				if (hierarchyArg.StartsWith(iniConfigArgPrefix, StringComparison.OrdinalIgnoreCase))
 				{
-					overrideStrings.Add(cmdLineArg.Substring(iniConfigArgPrefix.Length));
+					overrideStrings.Add(hierarchyArg.Substring(iniConfigArgPrefix.Length));
 				}
-				if (cmdLineArg.StartsWith(customConfigPrefix, StringComparison.OrdinalIgnoreCase))
+				else
 				{
-					customConfig = cmdLineArg.Substring(customConfigPrefix.Length);
-				}
-				if (cmdLineArg.Equals("-dumpiniloads", StringComparison.OrdinalIgnoreCase))
-				{
-					dumpIniLoads = true;
+					customConfig = hierarchyArg.Substring(CustomConfigArgPrefix.Length);
 				}
 			}
+			bool dumpIniLoads = cmdLineArgs.Any(x => x.Equals("-dumpiniloads", StringComparison.OrdinalIgnoreCase));
 
 			customConfig ??= String.Empty;
 
@@ -552,7 +571,7 @@ namespace UnrealBuildTool
 				// Save the dependency
 				if (configValues != null)
 				{
-					ConfigDependencyKey key = new(member.Attribute.ConfigType, projectDir, platform, member.Attribute.SectionName, keyName);
+					ConfigDependencyKey key = new(member.Attribute.ConfigType, projectDir, platform, member.Attribute.SectionName, keyName, customConfig, cmdLineArgs);
 					configValues[key] = values;
 				}
 			}

@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using EpicGames.Core;
@@ -129,6 +131,37 @@ namespace UnrealBuildTool.Tests
 					Assert.IsFalse(arguments.GetUnusedArguments().Any());
 				}
 			}
+		}
+
+		[TestMethod]
+		public void TestConfigValueTrackerReadsWithTargetArguments()
+		{
+			using SafeTestDirectory testRootDirectory = TestDirs.Create();
+			using SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source"));
+			using SafeTestFile testTargetTestFile = new(File.ReadAllText(Path.Combine(TestDirs.Stubs.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory);
+			using SafeTestFile testUprojectTestFile = TestDirs.CreateUniqueUproject(testRootDirectory.TemporaryDirectory);
+			FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
+			DirectoryReference configDirectory = DirectoryReference.Combine(testUproject.Directory, "Config");
+			FileReference engineIni = FileReference.Combine(configDirectory, "DefaultEngine.ini");
+			DirectoryReference.CreateDirectory(configDirectory);
+			File.WriteAllText(engineIni.FullName, "[S]\nK=1\nJ=1\n");
+			ConfigCache.InvalidateCaches();
+			RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStub", false, false, false, null, false, new TestLogger());
+
+			ReadOnlyTargetRules rules = new(generatedTestRulesAssembly.CreateTargetRules("TestStub", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, new CommandLineArguments(["-ini:Engine:[S]:K=9"]), new TestLogger()));
+			Assert.IsTrue(rules.ConfigValueTracker.TryGetValues(ConfigHierarchyType.Engine, testUproject.Directory, UnrealTargetPlatform.Win64, "S", "K", out IReadOnlyList<string>? overriddenValues));
+			Assert.AreEqual("9", String.Join(",", overriddenValues));
+			Assert.IsTrue(rules.ConfigValueTracker.TryGetValues(ConfigHierarchyType.Engine, testUproject.Directory, UnrealTargetPlatform.Win64, "S", "J", out IReadOnlyList<string>? fileValues));
+			Assert.AreEqual("1", String.Join(",", fileValues));
+			Assert.IsTrue(rules.ConfigValueTracker.IsValid(), "unchanged");
+
+			File.WriteAllText(engineIni.FullName, "[S]\nK=5\nJ=1\n");
+			ConfigCache.InvalidateCaches();
+			Assert.IsTrue(rules.ConfigValueTracker.IsValid(), "after an edit of the key the target's -ini: argument overrides");
+
+			File.WriteAllText(engineIni.FullName, "[S]\nK=5\nJ=2\n");
+			ConfigCache.InvalidateCaches();
+			Assert.IsFalse(rules.ConfigValueTracker.IsValid(), "after an edit of a key the target's arguments do not override");
 		}
 	}
 }

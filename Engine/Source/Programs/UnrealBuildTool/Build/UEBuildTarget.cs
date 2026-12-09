@@ -2569,12 +2569,6 @@ namespace UnrealBuildTool
 		readonly HashSet<FileReference> _moduleSourceHashRulesFiles = [];
 
 		/// <summary>
-		/// Config values that add to the module graphs of the targets in ModuleSourceHashTargets but not this target's, checked like this target's
-		/// own config so a change regenerates the makefile
-		/// </summary>
-		readonly Dictionary<ConfigDependencyKey, IReadOnlyList<string>?> _moduleSourceHashConfigValues = [];
-
-		/// <summary>
 		/// Marks the modules that register a source hash, for <see cref="TargetRules.bWriteModuleSourceHashes"/> and <see cref="TargetRules.ModuleSourceHashTargets"/>
 		/// </summary>
 		/// <remarks>
@@ -2600,13 +2594,7 @@ namespace UnrealBuildTool
 				// The same rules files this target's own makefile tracks for itself, platform extensions included
 				_moduleSourceHashRulesFiles.Add(otherTarget.TargetRulesFile);
 				_moduleSourceHashRulesFiles.Add(otherTarget.Rules.TargetSourceFile);
-				if (otherTarget.TargetType == TargetType.Program)
-				{
-					// A program also enables the plugins its own config lists (see SetupPlugins); tracked as a value, which also catches the file being added
-					DirectoryReference programDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", otherTarget.TargetName);
-					ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, programDirectory, Platform).TryGetValues("Plugins", "ProgramEnabledPlugins", out IReadOnlyList<string>? programPlugins);
-					_moduleSourceHashConfigValues[new(ConfigHierarchyType.Engine, programDirectory, Platform, "Plugins", "ProgramEnabledPlugins")] = programPlugins;
-				}
+				Rules.ConfigValueTracker.Merge(otherTarget.Rules.ConfigValueTracker);
 				foreach (UEBuildModuleCPP module in otherTarget.Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>())
 				{
 					bool includesTests = module.Rules.bForceIncludeTestsFolder;
@@ -4100,7 +4088,6 @@ namespace UnrealBuildTool
 			}
 			makefile.ExternalDependencies.UnionWith(makefile.PluginFiles);
 			makefile.ExternalDependencies.UnionWith(_moduleSourceHashRulesFiles.Select(FileItem.GetItemByFileReference));
-			makefile.ConfigValueTracker = makefile.ConfigValueTracker.With(_moduleSourceHashConfigValues);
 
 			// Track config files
 			makefile.ExternalDependencies.UnionWith(ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, Rules.ProjectFile?.Directory, Rules.Platform).FileReferences.Select(FileItem.GetItemByFileReference));
@@ -7185,10 +7172,9 @@ namespace UnrealBuildTool
 			// If this is a program, synthesize references for plugins which are enabled via the config file
 			if (TargetType == TargetType.Program)
 			{
-				ConfigHierarchy engineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", TargetName), Platform);
+				DirectoryReference programDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", TargetName);
 
-				List<string>? pluginNames;
-				if (engineConfig.GetArray("Plugins", "ProgramEnabledPlugins", out pluginNames))
+				if (Rules.ConfigValueTracker.TryGetValues(ConfigHierarchyType.Engine, programDir, Platform, "Plugins", "ProgramEnabledPlugins", out IReadOnlyList<string>? pluginNames))
 				{
 					foreach (string pluginName in pluginNames)
 					{

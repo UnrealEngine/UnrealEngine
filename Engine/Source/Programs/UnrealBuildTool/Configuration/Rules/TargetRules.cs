@@ -3700,7 +3700,7 @@ namespace UnrealBuildTool
 				XmlConfig.ApplyTo(configurableObject);
 				target.Arguments?.ApplyTo(configurableObject);
 			}
-			_configValueTracker = new ConfigValueTracker(configValues);
+			_configValueTracker = new ConfigValueTracker(configValues, target.Arguments);
 
 			// If we've got a changelist set, set that we're making a formal build
 			bFormalBuild = bFormalBuild || (Version.Changelist != 0 && Version.IsPromotedBuild);
