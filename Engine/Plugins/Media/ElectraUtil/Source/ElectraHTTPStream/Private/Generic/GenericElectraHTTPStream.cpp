@@ -364,7 +364,7 @@ bool FElectraHTTPStreamRequestGeneric::Setup()
 bool FElectraHTTPStreamRequestGeneric::Execute()
 {
 	// Set the origin URL as effective URL first in case there are problems or no redirections.
-	Response->EffectiveURL = EffectiveURL;
+	Response->SetEffectiveURL(EffectiveURL);
 	Response->StartTime = FPlatformTime::Seconds();
 	Response->CurrentStatus = IElectraHTTPStreamResponse::EStatus::Running;
 
@@ -505,7 +505,7 @@ void FElectraHTTPStreamRequestGeneric::OnProcessRequestComplete(FHttpRequestPtr 
 	{
 		EffectiveURL = InHttpResponse->GetEffectiveURL();
 		Response->HTTPResponseCode = InHttpResponse->GetResponseCode();
-		Response->EffectiveURL = EffectiveURL;
+		Response->SetEffectiveURL(EffectiveURL);
 	}
 	if (!bInSucceeded && !WasCanceled())
 	{

@@ -40,7 +40,10 @@ public:
 	{ return 0;	}
 
 	FString GetEffectiveURL() override
-	{ return EffectiveURL; }
+	{
+		FScopeLock lock(&Lock);
+		return EffectiveURL;
+	}
 
 	void GetAllHeaders(TArray<Electra::FMediaHTTPHeader>& OutHeaders) override
 	{ OutHeaders = ResponseHeaders;	}
@@ -142,6 +145,12 @@ public:
 	{
 		FScopeLock lock(&Lock);
 		ErrorMessage = InErrorMessage;
+	}
+
+	void SetEffectiveURL(const FString& InEffectiveURL)
+	{
+		FScopeLock lock(&Lock);
+		EffectiveURL = InEffectiveURL;
 	}
 
 	EStatus CurrentStatus = EStatus::NotRunning;
