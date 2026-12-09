@@ -58,6 +58,16 @@ public class MSBuildFileTests
 	}
 
 	/// <summary>
+	/// Checks that a parsed file whose empty property A has a close tag keeps the close tag, and gets a second final line break, when its whitespace is kept
+	/// </summary>
+	[TestMethod]
+	public void ParsedEmptyPropertyAWithCloseTagKeepsCloseTagWithPreserveFormatting()
+	{
+		string text = GetProjectText("  <PropertyGroup Label=\"Configuration\">", "    <A></A>", "    <B>1</B>", "  </PropertyGroup>");
+		Assert.AreEqual(text + Environment.NewLine, MSBuildFile.Save(MSBuildFile.Parse(text, preserveFormatting: true)));
+	}
+
+	/// <summary>
 	/// Checks that items are written in the order they are appended, with their metadata as elements
 	/// </summary>
 	[TestMethod]

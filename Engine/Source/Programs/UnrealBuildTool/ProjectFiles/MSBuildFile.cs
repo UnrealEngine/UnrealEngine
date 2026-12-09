@@ -31,22 +31,24 @@ internal static class MSBuildFile
 	public static ProjectRootElement Create() => ProjectRootElement.Create(s_projectCollection, NewProjectFileOptions.IncludeXmlDeclaration | NewProjectFileOptions.IncludeXmlNamespace);
 
 	/// <summary>
-	/// Parses the text of a file. The whitespace of the text is not kept, so <see cref="Save"/> indents the file like a created one.
+	/// Parses the text of a file. Unless its whitespace is kept, <see cref="Save"/> indents the file like a created one.
 	/// </summary>
 	/// <param name="text">The text, with an XML declaration and a Project element</param>
+	/// <param name="preserveFormatting">Whether the whitespace of the text is kept</param>
 	/// <returns>The root element of the file</returns>
-	public static ProjectRootElement Parse(string text)
+	public static ProjectRootElement Parse(string text, bool preserveFormatting = false)
 	{
 		using StringReader stringReader = new(text);
-		using XmlReader xmlReader = XmlReader.Create(stringReader);
-		return ProjectRootElement.Create(xmlReader, s_projectCollection, preserveFormatting: false);
+		// As when MSBuild loads a file to edit it, the kept whitespace keeps its line breaks, which XmlReader.Create would normalize
+		using XmlReader xmlReader = preserveFormatting ? new XmlTextReader(stringReader) { DtdProcessing = DtdProcessing.Prohibit } : XmlReader.Create(stringReader);
+		return ProjectRootElement.Create(xmlReader, s_projectCollection, preserveFormatting);
 	}
 
 	/// <summary>
 	/// Gets the text of a file
 	/// </summary>
 	/// <param name="root">The root element of the file</param>
-	/// <returns>The text, which ends with a line break</returns>
+	/// <returns>The text, which ends with a line break after any whitespace that a root parsed with its whitespace kept has after its Project element</returns>
 	public static string Save(ProjectRootElement root)
 	{
 		using Utf8StringWriter writer = new();

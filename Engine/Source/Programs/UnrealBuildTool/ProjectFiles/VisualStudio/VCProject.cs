@@ -6,7 +6,6 @@ using System.IO.Hashing;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
-using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Build.Construction;
 using Microsoft.Extensions.Logging;
@@ -984,8 +983,6 @@ namespace UnrealBuildTool
 			bool success = true;
 
 			// Setup VC project file content
-			StringBuilder vcFiltersFileContent = new();
-			StringBuilder vcUserFileContent = new();
 			VisualStudioUserFileSettings vcUserFileSettings = new();
 
 			// Visual Studio doesn't require a *.vcxproj.filters file to even exist alongside the project unless
@@ -1011,11 +1008,7 @@ namespace UnrealBuildTool
 			vcProjectFile.RemoveChild(extensionTargetsImportGroup);
 
 			bool generateUserFileContent = platformProjectGenerators.PlatformRequiresVSUserFileGeneration(inPlatforms);
-			if (generateUserFileContent)
-			{
-				vcUserFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-				vcUserFileContent.AppendLine("<Project ToolsVersion=\"{0}\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">", VCProjectFileGenerator.GetProjectFileToolVersionString(_projectFileFormat));
-			}
+			ProjectRootElement? vcUserFile = generateUserFileContent ? ParseEmptyProjectFile(_projectFileFormat) : null;
 
 			BuildProjectConfigAndTargetCombinations(inPlatforms, inConfigurations, platformProjectGenerators);
 
@@ -1083,8 +1076,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			vcFiltersFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-			vcFiltersFileContent.AppendLine("<Project ToolsVersion=\"{0}\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">", VCProjectFileGenerator.GetProjectFileToolVersionString(_projectFileFormat));
+			ProjectRootElement vcFiltersFile = ParseEmptyProjectFile(_projectFileFormat);
+			string vcFiltersFileContent = String.Empty;
 
 			// Platform specific PropertyGroups, etc.
 			if (!IsStubProject)
@@ -1494,19 +1487,19 @@ namespace UnrealBuildTool
 				intelliSenseProperties.AddProperty("AdditionalOptions", defaultAdditionalOptions);
 			}
 
-			TargetRules?[] combinationRules = new TargetRules?[_projectConfigAndTargetCombinations.Count];
+			CombinationFacts?[] combinationFacts = new CombinationFacts?[_projectConfigAndTargetCombinations.Count];
 			if (!IsStubProject)
 			{
 				Parallel2.For(0, _projectConfigAndTargetCombinations.Count, index =>
 				{
-					combinationRules[index] = CreateCombinationRules(_projectConfigAndTargetCombinations[index]);
+					combinationFacts[index] = CreateCombinationFacts(_projectConfigAndTargetCombinations[index]);
 				});
 			}
 
 			// Write configuration properties
 			for (int index = 0; index < _projectConfigAndTargetCombinations.Count; index++)
 			{
-				TargetRules? targetRules = combinationRules[index];
+				TargetRules? targetRules = GetCombinationRules(combinationFacts[index]);
 				if (targetRules != null)
 				{
 					AppendAdditionalOptionsOverride(vcProjectFile, _projectConfigAndTargetCombinations[index].ProjectConfigurationAndPlatformName, getAdditionalOptionsString(targetRules), defaultAdditionalOptions);
@@ -1516,31 +1509,31 @@ namespace UnrealBuildTool
 			// Write each configuration
 			{
 				ProjectRootElement[] tmpVCProjectFiles = new ProjectRootElement[_projectConfigAndTargetCombinations.Count];
-				StringBuilder[] tmpVCUserFileContent = new StringBuilder[_projectConfigAndTargetCombinations.Count];
+				ProjectRootElement?[] tmpVCUserFiles = new ProjectRootElement?[_projectConfigAndTargetCombinations.Count];
 				NMakeCommandLineKind[] commandLineKinds = new NMakeCommandLineKind[_projectConfigAndTargetCombinations.Count];
 
 				// Visual Studio Linux command lines reference the NMake command lines in each configuration group, so they stay literal
 				NMakeCommandLineKind derivedCommandLineKind = NMakeCommandLineKind.Literal;
 				if (!IsStubProject && !ProjectFileGenerator.VisualStudioLinux && _settings.ShareNMakeCommandLines)
 				{
-					derivedCommandLineKind = GetSharedNMakeCommandLineKind(combinationRules.Select(rules => rules == null ? NMakeCommandLineKind.Literal : rules.IsTestTarget ? NMakeCommandLineKind.Test : NMakeCommandLineKind.Standard));
+					derivedCommandLineKind = GetSharedNMakeCommandLineKind(combinationFacts.Select(GetCombinationRules).Select(rules => rules == null ? NMakeCommandLineKind.Literal : rules.IsTestTarget ? NMakeCommandLineKind.Test : NMakeCommandLineKind.Standard));
 				}
 
 				Parallel2.For(0, _projectConfigAndTargetCombinations.Count, index =>
 				{
 					tmpVCProjectFiles[index] = MSBuildFile.Create();
-					tmpVCUserFileContent[index] = new StringBuilder();
+					tmpVCUserFiles[index] = generateUserFileContent ? MSBuildFile.Create() : null;
 
-					commandLineKinds[index] = WriteConfiguration(projectName, _projectConfigAndTargetCombinations[index], combinationRules[index], derivedCommandLineKind, tmpVCProjectFiles[index], platformProjectGenerators, generateUserFileContent ? tmpVCUserFileContent[index] : null, generateUserFileContent ? vcUserFileSettings : null);
+					commandLineKinds[index] = WriteConfiguration(projectName, _projectConfigAndTargetCombinations[index], combinationFacts[index], derivedCommandLineKind, tmpVCProjectFiles[index], platformProjectGenerators, tmpVCUserFiles[index], generateUserFileContent ? vcUserFileSettings : null);
 				});
 
 				for (int index = 0; index < _projectConfigAndTargetCombinations.Count; index++)
 				{
 					MSBuildFile.AppendCopies(vcProjectFile, tmpVCProjectFiles[index]);
 
-					if (tmpVCUserFileContent[index].Length > 0) 
+					if (vcUserFile != null && tmpVCUserFiles[index] is ProjectRootElement tmpVCUserFile)
 					{
-						vcUserFileContent.Append(tmpVCUserFileContent[index]);
+						MSBuildFile.AppendCopies(vcUserFile, tmpVCUserFile);
 					}
 				}
 
@@ -1709,7 +1702,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				vcFiltersFileContent.AppendLine("  <ItemGroup>");
+				ProjectItemGroupElement filtersItemGroup = MSBuildFile.AppendItemGroup(vcFiltersFile);
 
 				vcProjectFile.AppendChild(sourceItemGroup);
 
@@ -1719,17 +1712,21 @@ namespace UnrealBuildTool
 				AliasedFile[] localAliasedFilesArray = [.. localAliasedFiles];
 				Array.Sort(localAliasedFilesArray);
 
-				// Only the source items use the project file while the property values are computed
-				Parallel2.For(0, 2, index =>
+				// While the property values are computed, only the source items use the project file and only the filter items use the filters file
+				Parallel2.For(0, 3, index =>
 				{
 					if (index == 0)
 					{
 						AddProperties(includeSearchPathValues, "AID", "$(NMakeIncludeSearchPath);", includeSearchPathProperties);
 						AddProperties(forceIncludePathValues, "FIF", String.Empty, forceIncludePathProperties);
 					}
-					else
+					else if (index == 1)
 					{
 						WriteSourceItems();
+					}
+					else
+					{
+						WriteFilterItems();
 					}
 				});
 
@@ -1741,18 +1738,35 @@ namespace UnrealBuildTool
 					}
 				}
 
-				vcFiltersFileContent.AppendLine("  </ItemGroup>");
+				void WriteFilterItems()
+				{
+					foreach (AliasedFile aliasedFile in localAliasedFilesArray)
+					{
+						// No need to add the root directory relative to the project (it would just be an empty string!)
+						bool hasProjectPath = !String.IsNullOrWhiteSpace(aliasedFile.ProjectPath);
+						if (hasProjectPath)
+						{
+							filtersFileIsNeeded = EnsureFilterPathExists(aliasedFile.ProjectPath, filtersItemGroup, filterDirectories);
+						}
+
+						ProjectItemElement filterItem = MSBuildFile.AppendItem(filtersItemGroup, GetVCFileTypeString(GetVCFileType(aliasedFile.FileSystemPath)), MSBuildEscaping.EscapeLiteral(aliasedFile.FileSystemPath));
+						if (hasProjectPath)
+						{
+							filterItem.AddMetadata("Filter", Utils.CleanDirectorySeparators(MSBuildEscaping.EscapeLiteral(aliasedFile.ProjectPath)));
+							filtersFileIsNeeded = true;
+						}
+					}
+
+					if (filtersFileIsNeeded)
+					{
+						vcFiltersFileContent = MSBuildFile.Save(vcFiltersFile);
+					}
+				}
 
 				void WriteSourceItems()
 				{
 					foreach (AliasedFile aliasedFile in localAliasedFilesArray)
 					{
-						// No need to add the root directory relative to the project (it would just be an empty string!)
-						if (!String.IsNullOrWhiteSpace(aliasedFile.ProjectPath))
-						{
-							filtersFileIsNeeded = EnsureFilterPathExists(aliasedFile.ProjectPath, vcFiltersFileContent, filterDirectories);
-						}
-
 						// Get the filetype as represented to Visual Studio
 						VCFileType fileType = GetVCFileType(aliasedFile.FileSystemPath);
 						string vcFileType = GetVCFileTypeString(fileType);
@@ -1784,20 +1798,6 @@ namespace UnrealBuildTool
 									}
 								}
 							}
-						}
-
-						if (!String.IsNullOrWhiteSpace(aliasedFile.ProjectPath))
-						{
-							vcFiltersFileContent.AppendLine("    <{0} Include=\"{1}\">", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
-							vcFiltersFileContent.AppendLine("      <Filter>{0}</Filter>", Utils.CleanDirectorySeparators(MSBuildEscaping.EscapeLiteralText(aliasedFile.ProjectPath)));
-							vcFiltersFileContent.AppendLine("    </{0}>", vcFileType);
-
-							filtersFileIsNeeded = true;
-						}
-						else
-						{
-							// No need to specify the root directory relative to the project (it would just be an empty string!)
-							vcFiltersFileContent.AppendLine("    <{0} Include=\"{1}\" />", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
 						}
 					}
 				}
@@ -1889,13 +1889,6 @@ namespace UnrealBuildTool
 
 			WriteTargets(projectPlatforms, platformProjectGenerators, vcProjectFile);
 
-			vcFiltersFileContent.AppendLine("</Project>");
-
-			if (generateUserFileContent)
-			{
-				vcUserFileContent.AppendLine("</Project>");
-			}
-
 			// Save the project file
 			if (success)
 			{
@@ -1909,7 +1902,7 @@ namespace UnrealBuildTool
 				string vcFiltersFilePath = ProjectFilePath.FullName + ".filters";
 				if (filtersFileIsNeeded)
 				{
-					success = ProjectFileGenerator.WriteFileIfChanged(vcFiltersFilePath, vcFiltersFileContent.ToString(), logger);
+					success = ProjectFileGenerator.WriteFileIfChanged(vcFiltersFilePath, vcFiltersFileContent, logger);
 				}
 				else
 				{
@@ -1928,25 +1921,35 @@ namespace UnrealBuildTool
 			}
 
 			// Save the user file, if required
-			if (vcUserFileContent.Length > 0)
+			if (vcUserFile != null)
 			{
+				string vcUserFileContent = MSBuildFile.Save(vcUserFile);
 				// Create a path to the project file's user file
 				string vcUserFilePath = ProjectFilePath.FullName + ".user";
 				// Never overwrite the existing user path as it will cause them to lose their settings
 				if (ProjectFileGenerator.ForceUpdateAllFiles || File.Exists(vcUserFilePath) == false)
 				{
-					success = ProjectFileGenerator.WriteFileIfChanged(vcUserFilePath, vcUserFileContent.ToString(), logger);
+					success = ProjectFileGenerator.WriteFileIfChanged(vcUserFilePath, vcUserFileContent, logger);
 				}
 				else
 				{
-					success = PatchVCUserFile(vcUserFilePath, vcUserFileContent.ToString(), vcUserFileSettings, logger);
+					success = PatchVCUserFile(vcUserFilePath, vcUserFileContent, vcUserFileSettings, logger);
 				}
 			}
 
 			return success;
 		}
 
-		private static bool PatchVCUserFile(string fileName, string newFileContents, VisualStudioUserFileSettings userFileSettings, ILogger logger)
+		/// <summary>
+		/// Patches the properties that the platform project generators registered in an existing .vcxproj.user file, and keeps the rest of the file
+		/// </summary>
+		/// <param name="fileName">Path of the existing file</param>
+		/// <param name="newFileContents">The generated text of the file</param>
+		/// <param name="userFileSettings">The properties to patch</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>False if the root elements of the two texts are in different namespaces, otherwise true</returns>
+		/// <exception cref="BuildException">A text is not a valid MSBuild file, or the file cannot be written</exception>
+		internal static bool PatchVCUserFile(string fileName, string newFileContents, VisualStudioUserFileSettings userFileSettings, ILogger logger)
 		{
 			// Before we start, see if any relevant property is present in the new contents.
 			if (userFileSettings.PropertiesToPatch.Any(newFileContents.Contains) == false)
@@ -1954,90 +1957,86 @@ namespace UnrealBuildTool
 				return true;
 			}
 
-			XDocument currentContent;
+			string currentFileContents;
+			string currentNamespace;
 			try
 			{
-				currentContent = XDocument.Load(fileName);
+				currentFileContents = ReadXmlFile(fileName);
+				currentNamespace = ReadRootNamespace(currentFileContents);
 			}
 			catch (Exception ex)
 			{
-				string message = String.Format("Error while trying to parse XML file {0}.", fileName);
-				logger.LogError("{Message}", message);
-				throw new BuildException(ex, message);
+				throw LogBuildException(logger, ex, String.Format("Error while trying to parse XML file {0}.", fileName));
 			}
 
-			XDocument newContent;
+			string newNamespace;
 			try
 			{
-				newContent = XDocument.Parse(newFileContents);
+				newNamespace = ReadRootNamespace(newFileContents);
 			}
 			catch (Exception ex)
 			{
-				string message = String.Format("Error while trying to parse XML new data for file {0} ('{1}').", fileName, newFileContents);
-				logger.LogError("{Message}", message);
-				throw new BuildException(ex, message);
+				throw LogBuildException(logger, ex, String.Format("Error while trying to parse XML new data for file {0} ('{1}').", fileName, newFileContents));
 			}
 
-			if (currentContent.Root == null || newContent.Root == null)
-			{
-				return true;
-			}
-
-			XNamespace ns = newContent.Root.Name.Namespace;
 			// Skip patching if namespaces don't match (should never be the case?)
-			if (ns != currentContent.Root.Name.Namespace)
+			if (newNamespace != currentNamespace)
 			{
 				return false;
 			}
 
-			// Create dictionaries with key == Condition of each <PropertyGroup> and value == <PropertyGroup> XElement itself for both current and new document.
-			Dictionary<string, XElement> currentPropertyGroups = currentContent
-				.Descendants(ns + "PropertyGroup")
-				.Select(element => (Attribute: element.Attribute("Condition"), Element: element))
-				.Where(pair => pair.Attribute != null)
-				.ToDictionary(pair => pair.Attribute!.Value, pair => pair.Element);
+			ProjectRootElement currentContent;
+			try
+			{
+				currentContent = MSBuildFile.Parse(currentFileContents, preserveFormatting: true);
+			}
+			catch (Exception ex)
+			{
+				throw LogBuildException(logger, ex, String.Format("Error while trying to parse XML file {0}.", fileName));
+			}
 
-			Dictionary<string, XElement> newPropertyGroups = newContent
-				.Descendants(ns + "PropertyGroup")
-				.Select(element => (Attribute: element.Attribute("Condition"), Element: element))
-				.Where(pair => pair.Attribute != null)
-				.ToDictionary(pair => pair.Attribute!.Value, pair => pair.Element);
+			ProjectRootElement newContent;
+			try
+			{
+				newContent = MSBuildFile.Parse(newFileContents);
+			}
+			catch (Exception ex)
+			{
+				throw LogBuildException(logger, ex, String.Format("Error while trying to parse XML new data for file {0} ('{1}').", fileName, newFileContents));
+			}
+
+			// Create dictionaries with key == Condition of each <PropertyGroup> and value == <PropertyGroup> element itself for both current and new document.
+			Dictionary<string, ProjectPropertyGroupElement> currentPropertyGroups = GetPropertyGroupsByCondition(currentContent);
+			Dictionary<string, ProjectPropertyGroupElement> newPropertyGroups = GetPropertyGroupsByCondition(newContent);
 
 			bool needsSaving = false;
 
 			// Go over every <PropertyGroup> in new document.
-			foreach ((string attribute, XElement newPropertyGroup) in newPropertyGroups)
+			foreach ((string condition, ProjectPropertyGroupElement newPropertyGroup) in newPropertyGroups)
 			{
 				// Check if new document <PropertyGroup> contains any properties that we need to patch in the current document.
-				if (newPropertyGroup.Elements().Any(element => userFileSettings.PropertiesToPatch.Contains(element.Name.LocalName)) == false)
+				if (newPropertyGroup.Properties.Any(property => userFileSettings.PropertiesToPatch.Contains(property.Name)) == false)
 				{
 					continue;
 				}
 
 				// Check if <PropertyGroup> with same "Condition" attribute already exist in the current document.
 				// If yes, update required properties in existing <PropertyGroup> but preserve any other property in current document order.
-				if (currentPropertyGroups.TryGetValue(attribute, out XElement? currentPropertyGroup))
+				if (currentPropertyGroups.TryGetValue(condition, out ProjectPropertyGroupElement? currentPropertyGroup))
 				{
-					// Preserve values from current document for relevant properties by patching corresponding properties in new document. 
-					IEnumerable<XElement> elementsToPreserveValuesFrom = currentPropertyGroup
-						.Elements()
-						.Where(element => userFileSettings.PropertiesToPatchOrderButPreserveValue.Contains(element.Name.LocalName));
-					foreach (XElement currentElement in elementsToPreserveValuesFrom)
+					// Preserve values from current document for relevant properties by patching corresponding properties in new document.
+					IEnumerable<ProjectPropertyElement> propertiesToPreserveValuesFrom = currentPropertyGroup.Properties.Where(property => userFileSettings.PropertiesToPatchOrderButPreserveValue.Contains(property.Name));
+					foreach (ProjectPropertyElement currentProperty in propertiesToPreserveValuesFrom)
 					{
-						XElement? newElement = newPropertyGroup.Element(currentElement.Name);
-						if (newElement != null && newElement.Value != currentElement.Value)
+						ProjectPropertyElement? newProperty = newPropertyGroup.Properties.FirstOrDefault(property => property.Name == currentProperty.Name);
+						if (newProperty != null && newProperty.Value != currentProperty.Value)
 						{
-							newElement.Value = currentElement.Value;
+							newProperty.Value = currentProperty.Value;
 						}
 					}
 
-					XElement[] currentPropertyGroupElementsForPatch = [.. currentPropertyGroup
-						.Elements()
-						.Where(element => userFileSettings.PropertiesToPatch.Contains(element.Name.LocalName))];
-
-					XElement[] newPropertyGroupElementsForPatch = [.. newPropertyGroup
-						.Elements()
-						.Where(element => userFileSettings.PropertiesToPatch.Contains(element.Name.LocalName))];
+					ProjectPropertyElement[] currentPropertyGroupElementsForPatch = [.. currentPropertyGroup.Properties.Where(property => userFileSettings.PropertiesToPatch.Contains(property.Name))];
+					ProjectPropertyElement[] newPropertyGroupElementsForPatch = [.. newPropertyGroup.Properties.Where(property => userFileSettings.PropertiesToPatch.Contains(property.Name))];
 
 					// Check if all properties are already has the correct value and order, and skip patching if so.
 					if (currentPropertyGroupElementsForPatch.Length == newPropertyGroupElementsForPatch.Length &&
@@ -2046,19 +2045,27 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					// Remove all existing properties that we need to update from existing document, this simplifies logic of adding them,
-					// because we need to update the values and ensure the order of properties is as declared in the new document,
-					// because the order of properties is important for MSBuild when one property uses a value of another property.
-					currentPropertyGroupElementsForPatch.Remove();
-
-					// Add new properties to existing <PropertyGroup> in the order as they are defined in new document.
-					currentPropertyGroup.Add(newPropertyGroupElementsForPatch);
+					// Add new properties to the end of existing <PropertyGroup> in the order as they are defined in new document, and remove all existing properties
+					// that we need to update, because the order of properties is important for MSBuild when one property uses a value of another property.
+					// The new properties are added first, so that each is added after an element and takes the indentation of that element.
+					foreach (ProjectPropertyElement newProperty in newPropertyGroupElementsForPatch)
+					{
+						ProjectPropertyElement copy = currentContent.CreatePropertyElement(newProperty.Name);
+						currentPropertyGroup.AppendChild(copy);
+						copy.CopyFrom(newProperty);
+					}
+					foreach (ProjectPropertyElement currentProperty in currentPropertyGroupElementsForPatch)
+					{
+						currentPropertyGroup.RemoveChild(currentProperty);
+					}
 
 					needsSaving = true;
 				}
 				else // Otherwise add new <PropertyGroup> as-is to the end of existing document.
 				{
-					currentContent.Root.Add(newPropertyGroup);
+					ProjectPropertyGroupElement copy = currentContent.CreatePropertyGroupElement();
+					currentContent.AppendChild(copy);
+					copy.DeepCopyFrom(newPropertyGroup);
 					needsSaving = true;
 				}
 			}
@@ -2067,14 +2074,13 @@ namespace UnrealBuildTool
 			{
 				try
 				{
-					currentContent.Save(fileName);
+					// A patched file starts with a UTF-8 byte order mark and has no final line break
+					File.WriteAllText(fileName, MSBuildFile.Save(currentContent).TrimEnd(), Encoding.UTF8);
 					logger.LogDebug("Patching {Path}.", Path.GetFileName(fileName));
 				}
 				catch (Exception ex)
 				{
-					string message = String.Format("Error while trying to write file {0}. The file is probably read-only.", fileName);
-					logger.LogError("{Message}", message);
-					throw new BuildException(ex, message);
+					throw LogBuildException(logger, ex, String.Format("Error while trying to write file {0}. The file is probably read-only.", fileName));
 				}
 			}
 			else
@@ -2083,6 +2089,66 @@ namespace UnrealBuildTool
 			}
 
 			return true;
+		}
+
+		/// <summary>
+		/// Reads the text of an XML file in the encoding that its byte order mark or XML declaration names
+		/// </summary>
+		/// <param name="fileName">Path of the file</param>
+		/// <returns>The text of the file</returns>
+		/// <exception cref="XmlException">The file does not start with well-formed XML</exception>
+		private static string ReadXmlFile(string fileName)
+		{
+			Encoding encoding;
+			using (FileStream stream = File.OpenRead(fileName))
+			using (XmlTextReader xmlReader = new(stream) { DtdProcessing = DtdProcessing.Prohibit })
+			{
+				xmlReader.MoveToContent();
+				encoding = xmlReader.Encoding ?? Encoding.UTF8;
+			}
+			return File.ReadAllText(fileName, encoding);
+		}
+
+		/// <summary>
+		/// Reads a whole XML text and gets the namespace of its root element
+		/// </summary>
+		/// <param name="text">The XML text</param>
+		/// <returns>The namespace URI of the root element, or an empty string for none</returns>
+		/// <exception cref="XmlException">The text is not well-formed XML</exception>
+		private static string ReadRootNamespace(string text)
+		{
+			using StringReader stringReader = new(text);
+			using XmlReader xmlReader = XmlReader.Create(stringReader);
+			xmlReader.MoveToContent();
+			string rootNamespace = xmlReader.NamespaceURI;
+			while (xmlReader.Read())
+			{
+			}
+			return rootNamespace;
+		}
+
+		/// <summary>
+		/// Maps the Condition attribute of each property group of a file, at any depth, to the group
+		/// </summary>
+		/// <param name="root">The root element of the file</param>
+		/// <returns>The property groups that have a Condition attribute, which may be empty, by its value</returns>
+		/// <exception cref="ArgumentException">Two property groups have the same Condition</exception>
+		private static Dictionary<string, ProjectPropertyGroupElement> GetPropertyGroupsByCondition(ProjectRootElement root)
+		{
+			return root.AllChildren.OfType<ProjectPropertyGroupElement>().Where(group => group.ConditionLocation != null).ToDictionary(group => group.Condition);
+		}
+
+		/// <summary>
+		/// Logs an error message and creates the build exception that reports it
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="innerException">The exception that caused the error</param>
+		/// <param name="message">The error message</param>
+		/// <returns>The build exception</returns>
+		private static BuildException LogBuildException(ILogger logger, Exception innerException, string message)
+		{
+			logger.LogError("{Message}", message);
+			return new BuildException(innerException, message);
 		}
 
 		private class ProjectConfigurationForGenerator : ProjectBuildConfiguration
@@ -2139,7 +2205,14 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static bool EnsureFilterPathExists(string filterRelativeSourceDirectory, StringBuilder vcFiltersFileContent, HashSet<string> filterDirectories)
+		/// <summary>
+		/// Appends a Filter item to the .vcxproj.filters file for each leading directory of a filter path that has none yet
+		/// </summary>
+		/// <param name="filterRelativeSourceDirectory">The filter path of a file</param>
+		/// <param name="filtersItemGroup">The item group of the .vcxproj.filters file</param>
+		/// <param name="filterDirectories">The directories that have a Filter item, which receives the appended ones</param>
+		/// <returns>True if a Filter item was appended</returns>
+		internal static bool EnsureFilterPathExists(string filterRelativeSourceDirectory, ProjectItemGroupElement filtersItemGroup, HashSet<string> filterDirectories)
 		{
 			// We only want each directory to appear once in the filters file
 			string pathRemaining = Utils.CleanDirectorySeparators(filterRelativeSourceDirectory);
@@ -2188,9 +2261,7 @@ namespace UnrealBuildTool
 						//       matches identically with the pre-existing file
 						string filterGUID = VCProjectFileGenerator.MakeSha256Guid(leadingDirectory).ToString("B").ToUpperInvariant();
 
-						vcFiltersFileContent.AppendLine("    <Filter Include=\"{0}\">", MSBuildEscaping.EscapeLiteralAttribute(leadingDirectory));
-						vcFiltersFileContent.AppendLine("      <UniqueIdentifier>{0}</UniqueIdentifier>", filterGUID);
-						vcFiltersFileContent.AppendLine("    </Filter>");
+						MSBuildFile.AppendItem(filtersItemGroup, "Filter", MSBuildEscaping.EscapeLiteral(leadingDirectory)).AddMetadata("UniqueIdentifier", filterGUID);
 
 						filtersFileIsNeeded = true;
 					}
@@ -2314,11 +2385,11 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Creates the target rules for the platform, configuration and architecture of a combination
+		/// Creates the target rules and the executable facts for the platform, configuration and architecture of a combination
 		/// </summary>
-		/// <param name="combination">The combination to create rules for</param>
-		/// <returns>The rules, the target's default rules if creation fails, or null if the combination writes no build configuration</returns>
-		private static TargetRules? CreateCombinationRules(ProjectConfigAndTargetCombination combination)
+		/// <param name="combination">The combination to create facts for</param>
+		/// <returns>The facts, or null if the combination writes no build configuration</returns>
+		private static CombinationFacts? CreateCombinationFacts(ProjectConfigAndTargetCombination combination)
 		{
 			ProjectTarget? projectTarget = combination.ProjectTarget;
 			if (projectTarget == null || combination.Platform == null)
@@ -2332,18 +2403,30 @@ namespace UnrealBuildTool
 				return null;
 			}
 
-			try
-			{
-				if (combination.Architecture != null)
-				{
-					return projectTarget.CreateRulesDelegateWithArch(platform, combination.Configuration, combination.Architecture.Value);
-				}
-				return projectTarget.CreateRulesDelegate(platform, combination.Configuration);
-			}
-			catch (BuildException)
-			{
-				return projectTarget.TargetRules;
-			}
+			return CombinationFacts.Create(new ProjectTargetMatrixEntry(combination.Configuration, platform, projectTarget), combination.Architecture);
+		}
+
+		/// <summary>
+		/// Gets the target rules of a combination
+		/// </summary>
+		/// <param name="combinationFacts">The facts of the combination from CreateCombinationFacts, or null</param>
+		/// <returns>The rules created for the combination, the target's default rules if their creation failed, or null without facts</returns>
+		private static TargetRules? GetCombinationRules(CombinationFacts? combinationFacts)
+		{
+			return combinationFacts == null ? null : combinationFacts.Rules ?? combinationFacts.Entry.Target.TargetRules;
+		}
+
+		/// <summary>
+		/// Parses a .vcxproj.filters or .vcxproj.user file that has the header of a project file format and no elements
+		/// </summary>
+		/// <param name="projectFileFormat">The Visual Studio project file format</param>
+		/// <returns>The root element of the file</returns>
+		private static ProjectRootElement ParseEmptyProjectFile(VCProjectFileFormat projectFileFormat)
+		{
+			return MSBuildFile.Parse(String.Join(Environment.NewLine,
+				"<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+				$"<Project ToolsVersion=\"{VCProjectFileGenerator.GetProjectFileToolVersionString(projectFileFormat)}\" xmlns=\"{MSBuildFile.Namespace}\">",
+				"</Project>"));
 		}
 
 		/// <summary>
@@ -2351,14 +2434,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="projectName">Name of the project</param>
 		/// <param name="combination">Configuration to write</param>
-		/// <param name="combinationRules">Target rules created for the configuration by CreateCombinationRules</param>
+		/// <param name="combinationFacts">Target rules and executable of the configuration created by CreateCombinationFacts, or null</param>
 		/// <param name="derivedCommandLineKind">Kind of rebuild and clean command lines that a shared property sheet derives, so they are not written</param>
 		/// <param name="vcProjectFile">Receives the project file elements</param>
 		/// <param name="platformProjectGenerators">Platform project generators</param>
-		/// <param name="vcUserFileContent">Receives the user file content, or null</param>
+		/// <param name="userFileRoot">Receives the user file elements, or null</param>
 		/// <param name="vcUserFileSettings">User file settings, or null</param>
 		/// <returns>Kind of the rebuild and clean command lines of the configuration</returns>
-		private NMakeCommandLineKind WriteConfiguration(string projectName, ProjectConfigAndTargetCombination combination, TargetRules? combinationRules, NMakeCommandLineKind derivedCommandLineKind, ProjectRootElement vcProjectFile, PlatformProjectGeneratorCollection platformProjectGenerators, StringBuilder? vcUserFileContent, VisualStudioUserFileSettings? vcUserFileSettings)
+		private NMakeCommandLineKind WriteConfiguration(string projectName, ProjectConfigAndTargetCombination combination, CombinationFacts? combinationFacts, NMakeCommandLineKind derivedCommandLineKind, ProjectRootElement vcProjectFile, PlatformProjectGeneratorCollection platformProjectGenerators, ProjectRootElement? userFileRoot, VisualStudioUserFileSettings? vcUserFileSettings)
 		{
 			NMakeCommandLineKind commandLineKind = NMakeCommandLineKind.Literal;
 			UnrealTargetConfiguration configuration = combination.Configuration;
@@ -2430,14 +2513,13 @@ namespace UnrealBuildTool
 				else
 				{
 					UnrealTargetPlatform platform = combination.Platform!.Value;
-					if (combinationRules == null || combination.ProjectTarget == null)
+					TargetRules? combinationRules = GetCombinationRules(combinationFacts);
+					if (combinationFacts == null || combinationRules == null || combination.ProjectTarget == null)
 					{
 						throw new BuildException($"Could not create target rules for {combination}.");
 					}
 					TargetRules targetRulesObject = combinationRules;
 					FileReference targetFilePath = combination.ProjectTarget.TargetFilePath;
-					string ubtPlatformName = platform.ToString();
-					string ubtConfigurationName = configuration.ToString();
 					VSSettings vsSettings = new(platform, configuration, _projectFileFormat, null);
 					if (combination.Architecture != null)
 					{
@@ -2445,72 +2527,9 @@ namespace UnrealBuildTool
 					}
 
 					// Setup output path
-					UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
-
-					// Figure out if this is a monolithic build
-					bool shouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform) | (targetRulesObject.LinkType == TargetLinkType.Monolithic);
-
-					// Get the .uproject directory
-					DirectoryReference? uprojectDirectory = DirectoryReference.FromFile(combination.ProjectTarget.UnrealProjectFilePath);
-
-					bool outputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(targetRulesObject), shouldCompileMonolithic);
-
-					// Get the output directory
-					DirectoryReference rootOutputDirectory;
-					if (uprojectDirectory != null && (shouldCompileMonolithic || targetRulesObject.BuildEnvironment == TargetBuildEnvironment.Unique) && targetRulesObject.File!.IsUnderDirectory(uprojectDirectory))
-					{
-						rootOutputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(uprojectDirectory, targetRulesObject.File!);
-					}
-					else if (outputExecutableToEngineBinaries)
-					{
-						rootOutputDirectory = Unreal.EngineDirectory;
-					}
-					else
-					{
-						rootOutputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(Unreal.EngineDirectory, targetRulesObject.File!);
-					}
-
-					if (targetRulesObject.OutputFile != null)
-					{
-						nmakePath = FileReference.Combine(rootOutputDirectory, targetRulesObject.OutputFile);
-					}
-					else
-					{
-						// Get the output directory
-						DirectoryReference outputDirectory = DirectoryReference.Combine(rootOutputDirectory, "Binaries", ubtPlatformName);
-
-						if (!String.IsNullOrEmpty(targetRulesObject.ExeBinariesSubFolder))
-						{
-							outputDirectory = DirectoryReference.Combine(outputDirectory, targetRulesObject.ExeBinariesSubFolder);
-						}
-
-						// Get the executable name (minus any platform or config suffixes)
-						string baseExeName = targetRulesObject.Name;
-						if (!shouldCompileMonolithic && targetRulesObject.Type != TargetType.Program && targetRulesObject.BuildEnvironment != TargetBuildEnvironment.Unique && !outputExecutableToEngineBinaries)
-						{
-							baseExeName = "Unreal" + targetRulesObject.Type.ToString();
-						}
-
-						// Make the output file path
-						nmakePath = FileReference.Combine(outputDirectory, baseExeName);
-						if (configuration != targetRulesObject.UndecoratedConfiguration)
-						{
-							nmakePath += targetRulesObject.DecoratedSeparator + ubtPlatformName + targetRulesObject.DecoratedSeparator + ubtConfigurationName;
-						}
-						if (UnrealArchitectureConfig.ForPlatform(platform).RequiresArchitectureFilenames(targetRulesObject.Architectures))
-						{
-							nmakePath += targetRulesObject.Architecture.ToString();
-						}
-						else if (combination.Architecture != null) // support the case where the project/platform combination explicitly sets an architecture(e.g. Win64)
-						{
-							UnrealArch architecture = (UnrealArch)combination.Architecture;
-							if (UnrealArchitectureConfig.ForPlatform(platform).RequiresArchitectureFilenames(new UnrealArchitectures(architecture)))
-							{
-								nmakePath += architecture.ToString();
-							}
-						}
-						nmakePath += buildPlatform.GetBinaryExtension(UEBuildBinaryType.Executable);
-					}
+					CombinationExecutable executable = combinationFacts.GetExecutable(ExecutablePathPolicy.VCProject);
+					DirectoryReference rootOutputDirectory = executable.RootDirectory;
+					nmakePath = executable.File ?? throw new BuildException($"Could not create the NMake output path for {combination}.");
 
 					ProjectPropertyGroupElement configurationProperties = MSBuildFile.AppendPropertyGroup(vcProjectFile, condition);
 
@@ -2604,14 +2623,14 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if (vcUserFileContent != null && vcUserFileSettings != null && combination.ProjectTarget != null)
+				if (userFileRoot != null && vcUserFileSettings != null && combination.ProjectTarget != null)
 				{
 					TargetRules targetRulesObject = combination.ProjectTarget.TargetRules!;
 
 					if (projGenerator != null)
 					{
 						string? foreignUProjectPath = (IsForeignProject && !String.IsNullOrEmpty(uprojectPath)) ? uprojectPath : null;
-						vcUserFileContent.Append(projGenerator.GetVisualStudioUserFileStrings(vcUserFileSettings, new(combination.Platform!.Value, configuration, _projectFileFormat, combination.Architecture), conditionString, targetRulesObject, combination.ProjectTarget.TargetFilePath, ProjectFilePath, nmakePath, projectName, uprojectPath, foreignUProjectPath));
+						MSBuildFile.AppendFragment(userFileRoot, projGenerator.GetVisualStudioUserFileStrings(vcUserFileSettings, new(combination.Platform!.Value, configuration, _projectFileFormat, combination.Architecture), conditionString, targetRulesObject, combination.ProjectTarget.TargetFilePath, ProjectFilePath, nmakePath, projectName, uprojectPath, foreignUProjectPath), $"{nameof(PlatformProjectGenerator.GetVisualStudioUserFileStrings)} of {combination.Platform}");
 					}
 				}
 			}

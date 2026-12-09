@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using EpicGames.Core;
@@ -24,6 +26,41 @@ public partial class VCProjectFileTests
 	/// The XML namespace of MSBuild project files
 	/// </summary>
 	private static readonly XNamespace s_msBuildNamespace = "http://schemas.microsoft.com/developer/msbuild/2003";
+
+	/// <summary>
+	/// The condition of the Development|Android property group of a .vcxproj.user file
+	/// </summary>
+	private const string DevelopmentAndroidCondition = "'$(Configuration)|$(Platform)'=='Development|Android'";
+
+	/// <summary>
+	/// The condition of the DebugGame|Android property group of a .vcxproj.user file
+	/// </summary>
+	private const string DebugGameAndroidCondition = "'$(Configuration)|$(Platform)'=='DebugGame|Android'";
+
+	/// <summary>
+	/// An empty AndroidDebugTarget property, as the Android project generator writes it
+	/// </summary>
+	private const string EmptyAndroidDebugTargetLine = "    <AndroidDebugTarget />";
+
+	/// <summary>
+	/// A stale AndroidLldbStartupCommands property
+	/// </summary>
+	private const string StaleLldbStartupCommandsLine = "    <AndroidLldbStartupCommands>stale;$(AndroidLldbStartupCommands)</AndroidLldbStartupCommands>";
+
+	/// <summary>
+	/// A stale AndroidPostApkInstallCommands property
+	/// </summary>
+	private const string StalePostApkInstallCommandsLine = "    <AndroidPostApkInstallCommands>stale;$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>";
+
+	/// <summary>
+	/// An AndroidLldbStartupCommands property in the form that the Android project generator writes
+	/// </summary>
+	private const string LldbStartupCommandsLine = "    <AndroidLldbStartupCommands>command script import \"C:\\UE\\Engine\\Extras\\LLDBDataFormatters\\UEDataFormatters_2ByteChars.py\";$(AndroidLldbStartupCommands)</AndroidLldbStartupCommands>";
+
+	/// <summary>
+	/// An AndroidPostApkInstallCommands property in the form that the Android project generator writes
+	/// </summary>
+	private const string PostApkInstallCommandsLine = "    <AndroidPostApkInstallCommands>CALL \"C:\\UE\\Engine\\Build\\BatchFiles\\RunUAT.bat\" BuildCookRun -project=\"C:\\UE\\Game\\Game.uproject\" -device=\"$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>";
 
 	/// <summary>
 	/// Checks that no AdditionalOptions override is appended when the options equal the default
@@ -311,6 +348,233 @@ public partial class VCProjectFileTests
 		];
 		Assert.AreEqual(String.Join(Environment.NewLine, lines), VCProjectFileGenerator.GetAutomationToolReferencesContent(VCProjectFileFormat.VisualStudio2026, automationProjects));
 	}
+
+	/// <summary>
+	/// Checks that the filter path A, B appends the Filter items A and A, B in that order, that the same path again appends nothing, and that the path A, C then appends only A, C
+	/// </summary>
+	[TestMethod]
+	public void EnsureFilterPathExistsAppendsFiltersAAndABOnceThenOnlyAC()
+	{
+		string pathAB = "A" + Path.DirectorySeparatorChar + "B";
+		string pathAC = "A" + Path.DirectorySeparatorChar + "C";
+		ProjectRootElement root = MSBuildFile.Create();
+		ProjectItemGroupElement group = MSBuildFile.AppendItemGroup(root);
+		HashSet<string> filterDirectories = [];
+
+		Assert.IsTrue(VCProjectFile.EnsureFilterPathExists(pathAB, group, filterDirectories));
+		string expectedAB = MSBuildFileTests.GetProjectText(["  <ItemGroup>", .. GetFilterLines("A"), .. GetFilterLines(pathAB), "  </ItemGroup>"]);
+		Assert.AreEqual(expectedAB, MSBuildFile.Save(root));
+
+		Assert.IsFalse(VCProjectFile.EnsureFilterPathExists(pathAB, group, filterDirectories));
+		Assert.AreEqual(expectedAB, MSBuildFile.Save(root));
+
+		Assert.IsTrue(VCProjectFile.EnsureFilterPathExists(pathAC, group, filterDirectories));
+		Assert.AreEqual(MSBuildFileTests.GetProjectText(["  <ItemGroup>", .. GetFilterLines("A"), .. GetFilterLines(pathAB), .. GetFilterLines(pathAC), "  </ItemGroup>"]), MSBuildFile.Save(root));
+	}
+
+	/// <summary>
+	/// Checks that a patch of a Development|Android group with the AndroidDebugTarget Pixel_7:1A2B3C:arm64, the LocalDebuggerWorkingDirectory C:\Work and stale commands writes the new commands in the new order after LocalDebuggerWorkingDirectory and keeps Pixel_7:1A2B3C:arm64
+	/// </summary>
+	[TestMethod]
+	public void PatchVCUserFileKeepsAndroidDebugTargetPixel7WhenPostApkInstallCommandsChange()
+	{
+		const string WorkingDirectoryLine = @"    <LocalDebuggerWorkingDirectory>C:\Work</LocalDebuggerWorkingDirectory>";
+		const string Pixel7DebugTargetLine = "    <AndroidDebugTarget>Pixel_7:1A2B3C:arm64</AndroidDebugTarget>";
+		string currentText = MSBuildFileTests.GetProjectText(GetPropertyGroupLines(DevelopmentAndroidCondition, StalePostApkInstallCommandsLine, WorkingDirectoryLine, Pixel7DebugTargetLine, StaleLldbStartupCommandsLine));
+		string newText = MSBuildFileTests.GetProjectText(GetAndroidPropertyGroupLines(DevelopmentAndroidCondition));
+
+		(bool result, string patchedText) = PatchUserFile(currentText, newText, CreateAndroidUserFileSettings());
+
+		Assert.IsTrue(result);
+		Assert.AreEqual(GetPatchedUserFileText(GetPropertyGroupLines(DevelopmentAndroidCondition, WorkingDirectoryLine, LldbStartupCommandsLine, Pixel7DebugTargetLine, PostApkInstallCommandsLine)), patchedText);
+	}
+
+	/// <summary>
+	/// Checks that an empty AndroidDebugTarget of the current file is written as a self-closing element after a patch of the stale commands of its group
+	/// </summary>
+	[TestMethod]
+	public void PatchVCUserFileKeepsEmptyAndroidDebugTargetSelfClosingWhenStaleCommandsArePatched()
+	{
+		string currentText = MSBuildFileTests.GetProjectText(GetPropertyGroupLines(DevelopmentAndroidCondition, StaleLldbStartupCommandsLine, EmptyAndroidDebugTargetLine, StalePostApkInstallCommandsLine));
+		string newText = MSBuildFileTests.GetProjectText(GetAndroidPropertyGroupLines(DevelopmentAndroidCondition));
+
+		(bool result, string patchedText) = PatchUserFile(currentText, newText, CreateAndroidUserFileSettings());
+
+		Assert.IsTrue(result);
+		Assert.AreEqual(GetPatchedUserFileText(GetAndroidPropertyGroupLines(DevelopmentAndroidCondition)), patchedText);
+	}
+
+	/// <summary>
+	/// Checks that a patch of the stale commands of a Development|Android group in an ISO-8859-1 file without a byte order mark keeps the AndroidDebugTarget Caf&#xE9;
+	/// </summary>
+	[TestMethod]
+	public void PatchVCUserFileKeepsAndroidDebugTargetCafeOfIso88591FileWithoutByteOrderMark()
+	{
+		const string CafeDebugTargetLine = "    <AndroidDebugTarget>Caf\u00E9</AndroidDebugTarget>";
+		string currentText = MSBuildFileTests.GetProjectText(GetPropertyGroupLines(DevelopmentAndroidCondition, StaleLldbStartupCommandsLine, CafeDebugTargetLine, StalePostApkInstallCommandsLine)).Replace("encoding=\"utf-8\"", "encoding=\"ISO-8859-1\"", StringComparison.Ordinal);
+		using SafeTestDirectory testDirectory = TestDirs.Create();
+		FileReference userFile = WriteUserFile(testDirectory, Encoding.Latin1.GetBytes(currentText));
+		string newText = MSBuildFileTests.GetProjectText(GetAndroidPropertyGroupLines(DevelopmentAndroidCondition));
+
+		bool result = VCProjectFile.PatchVCUserFile(userFile.FullName, newText, CreateAndroidUserFileSettings(), NullLogger.Instance);
+
+		Assert.IsTrue(result);
+		Assert.AreEqual(GetPatchedUserFileText(GetPropertyGroupLines(DevelopmentAndroidCondition, LldbStartupCommandsLine, CafeDebugTargetLine, PostApkInstallCommandsLine)), Encoding.UTF8.GetString(FileReference.ReadAllBytes(userFile)));
+	}
+
+	/// <summary>
+	/// Checks that a patch appends the DebugGame|Android group of the new content after the last group of a current file that has none
+	/// </summary>
+	[TestMethod]
+	public void PatchVCUserFileAppendsMissingDebugGameAndroidGroupAfterLastGroup()
+	{
+		string[] developmentLines = GetAndroidPropertyGroupLines(DevelopmentAndroidCondition);
+		string[] otherLines = GetPropertyGroupLines("'$(Configuration)|$(Platform)'=='Development_Editor|x64'", "    <LocalDebuggerCommandArguments />", "    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>");
+		string[] debugGameLines = GetAndroidPropertyGroupLines(DebugGameAndroidCondition);
+		string currentText = MSBuildFileTests.GetProjectText([.. developmentLines, .. otherLines]);
+		string newText = MSBuildFileTests.GetProjectText([.. developmentLines, .. debugGameLines]);
+
+		(bool result, string patchedText) = PatchUserFile(currentText, newText, CreateAndroidUserFileSettings());
+
+		Assert.IsTrue(result);
+		Assert.AreEqual(GetPatchedUserFileText([.. developmentLines, .. otherLines, .. debugGameLines]), patchedText);
+	}
+
+	/// <summary>
+	/// Checks that a patch of a current file equal to the new content returns true and keeps the bytes of the file
+	/// </summary>
+	[TestMethod]
+	public void PatchVCUserFileReturnsTrueAndKeepsBytesOfFileEqualToNewContent()
+	{
+		string newText = MSBuildFileTests.GetProjectText([.. GetAndroidPropertyGroupLines(DevelopmentAndroidCondition), .. GetAndroidPropertyGroupLines(DebugGameAndroidCondition)]);
+
+		(bool result, string patchedText) = PatchUserFile(newText, newText, CreateAndroidUserFileSettings());
+
+		Assert.IsTrue(result);
+		Assert.AreEqual(newText, patchedText);
+	}
+
+	/// <summary>
+	/// Checks that a patch of a current file whose root is in the namespace http://example.com/other returns false and keeps the bytes of the file
+	/// </summary>
+	[TestMethod]
+	public void PatchVCUserFileReturnsFalseAndKeepsBytesOfRootInOtherNamespace()
+	{
+		string newText = MSBuildFileTests.GetProjectText(GetAndroidPropertyGroupLines(DevelopmentAndroidCondition));
+		string currentText = MSBuildFileTests.GetProjectText(GetPropertyGroupLines(DevelopmentAndroidCondition, StaleLldbStartupCommandsLine)).Replace(MSBuildFile.Namespace, "http://example.com/other", StringComparison.Ordinal);
+
+		(bool result, string patchedText) = PatchUserFile(currentText, newText, CreateAndroidUserFileSettings());
+
+		Assert.IsFalse(result);
+		Assert.AreEqual(currentText, patchedText);
+	}
+
+	/// <summary>
+	/// Checks that new content without a patch property returns true and keeps a current file that is not XML
+	/// </summary>
+	[TestMethod]
+	public void PatchVCUserFileWithoutPatchPropertyReturnsTrueAndKeepsFileThatIsNotXml()
+	{
+		const string CurrentText = "Not XML";
+		string newText = MSBuildFileTests.GetProjectText(GetAndroidPropertyGroupLines(DevelopmentAndroidCondition));
+
+		(bool result, string patchedText) = PatchUserFile(CurrentText, newText, new PlatformProjectGenerator.VisualStudioUserFileSettings());
+
+		Assert.IsTrue(result);
+		Assert.AreEqual(CurrentText, patchedText);
+	}
+
+	/// <summary>
+	/// Checks that a patch property with a current file that is not XML throws a build exception that names the file
+	/// </summary>
+	[TestMethod]
+	public void PatchVCUserFileThrowsParseErrorForFileThatIsNotXml()
+	{
+		using SafeTestDirectory testDirectory = TestDirs.Create();
+		FileReference userFile = WriteUserFile(testDirectory, "Not XML");
+		string newText = MSBuildFileTests.GetProjectText(GetAndroidPropertyGroupLines(DevelopmentAndroidCondition));
+
+		BuildException exception = Assert.ThrowsExactly<BuildException>(() => VCProjectFile.PatchVCUserFile(userFile.FullName, newText, CreateAndroidUserFileSettings(), NullLogger.Instance));
+		Assert.AreEqual($"Error while trying to parse XML file {userFile.FullName}.", exception.Message);
+	}
+
+	/// <summary>
+	/// Writes a .vcxproj.user file in a test directory, patches it and reads it back
+	/// </summary>
+	/// <param name="currentText">Text of the existing file, written as UTF-8 without a byte order mark</param>
+	/// <param name="newText">The generated text of the file</param>
+	/// <param name="settings">The properties to patch</param>
+	/// <returns>The return value of the patch, and the text of the file after it, with a byte order mark as U+FEFF</returns>
+	private static (bool Result, string Text) PatchUserFile(string currentText, string newText, PlatformProjectGenerator.VisualStudioUserFileSettings settings)
+	{
+		using SafeTestDirectory testDirectory = TestDirs.Create();
+		FileReference userFile = WriteUserFile(testDirectory, currentText);
+		bool result = VCProjectFile.PatchVCUserFile(userFile.FullName, newText, settings, NullLogger.Instance);
+		return (result, Encoding.UTF8.GetString(FileReference.ReadAllBytes(userFile)));
+	}
+
+	/// <summary>
+	/// Writes a .vcxproj.user file in a test directory
+	/// </summary>
+	/// <param name="testDirectory">The test directory</param>
+	/// <param name="text">Text of the file, written as UTF-8 without a byte order mark</param>
+	/// <returns>The file</returns>
+	private static FileReference WriteUserFile(SafeTestDirectory testDirectory, string text) => WriteUserFile(testDirectory, new UTF8Encoding(false).GetBytes(text));
+
+	/// <summary>
+	/// Writes a .vcxproj.user file in a test directory
+	/// </summary>
+	/// <param name="testDirectory">The test directory</param>
+	/// <param name="bytes">Bytes of the file</param>
+	/// <returns>The file</returns>
+	private static FileReference WriteUserFile(SafeTestDirectory testDirectory, byte[] bytes)
+	{
+		FileReference userFile = FileReference.Combine(new DirectoryReference(testDirectory.TemporaryDirectory), "A.vcxproj.user");
+		FileReference.WriteAllBytes(userFile, bytes);
+		return userFile;
+	}
+
+	/// <summary>
+	/// Gets the text of a patched .vcxproj.user file, which starts with a UTF-8 byte order mark and has no final line break
+	/// </summary>
+	/// <param name="lines">Lines inside the Project element</param>
+	/// <returns>The text, with the byte order mark as U+FEFF</returns>
+	private static string GetPatchedUserFileText(params string[] lines) => "\uFEFF" + MSBuildFileTests.GetProjectText(lines).TrimEnd();
+
+	/// <summary>
+	/// Creates user file settings with the properties that the Android project generator patches
+	/// </summary>
+	/// <returns>The settings</returns>
+	private static PlatformProjectGenerator.VisualStudioUserFileSettings CreateAndroidUserFileSettings()
+	{
+		PlatformProjectGenerator.VisualStudioUserFileSettings settings = new();
+		settings.PatchProperty("AndroidLldbStartupCommands");
+		settings.PatchProperty("AndroidDebugTarget", true);
+		settings.PatchProperty("AndroidPostApkInstallCommands");
+		return settings;
+	}
+
+	/// <summary>
+	/// Gets the lines of a property group of a .vcxproj.user file
+	/// </summary>
+	/// <param name="condition">The condition of the group</param>
+	/// <param name="propertyLines">The lines of its properties</param>
+	/// <returns>The lines</returns>
+	private static string[] GetPropertyGroupLines(string condition, params string[] propertyLines) => [$"  <PropertyGroup Condition=\"{condition}\">", .. propertyLines, "  </PropertyGroup>"];
+
+	/// <summary>
+	/// Gets the lines of a property group with the Android properties in the form that the Android project generator writes
+	/// </summary>
+	/// <param name="condition">The condition of the group</param>
+	/// <returns>The lines</returns>
+	private static string[] GetAndroidPropertyGroupLines(string condition) => GetPropertyGroupLines(condition, LldbStartupCommandsLine, EmptyAndroidDebugTargetLine, PostApkInstallCommandsLine);
+
+	/// <summary>
+	/// Gets the lines of the Filter item of a directory in a .vcxproj.filters file
+	/// </summary>
+	/// <param name="directory">The directory</param>
+	/// <returns>The lines</returns>
+	private static string[] GetFilterLines(string directory) => [$"    <Filter Include=\"{directory}\">", $"      <UniqueIdentifier>{VCProjectFileGenerator.MakeSha256Guid(directory).ToString("B").ToUpperInvariant()}</UniqueIdentifier>", "    </Filter>"];
 
 	/// <summary>
 	/// Gets the property group of a command line sheet and checks its condition
