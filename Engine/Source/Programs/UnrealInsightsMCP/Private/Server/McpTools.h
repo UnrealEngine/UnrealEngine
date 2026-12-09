@@ -452,8 +452,10 @@ namespace McpTools
 	FString TraceGpuQueues(const FInsightsTraceSession& Session, double StartTime, double EndTime, bool& bOutIsError);
 
 	/**
-	 * GPU time per GPU frame: the union of the frame's GpuWork intervals across queues, and the busiest
-	 * queue's busy time. Distributions, frames over budget, per-queue busy and wait time, worst frames.
+	 * GPU time per GPU frame: the union of the frame's GpuWork intervals across queues, the other queues' work
+	 * from the first Graphics work on their GPU in the frame, and the busiest queue's busy time. A frame
+	 * usually starts at its first GpuWork on GPU0-Graphics0. Distributions, frames over budget, per-queue busy
+	 * and wait time, worst frames.
 	 *
 	 * @param BudgetMs     GPU budget per frame in ms; a frame counts over budget when its time is above it.
 	 * @param bBudgetGiven False when BudgetMs is the default: the answer then warns about it.
@@ -487,8 +489,11 @@ namespace McpTools
 	 *               max_queue_busy_ms, budget_ms, budget_source, over_budget_count, over_budget_pct,
 	 *               max_queue_over_budget_count, max_queue_over_budget_pct, gpu_counters, warnings}.
 	 *               regions: the runs of GPU frames with consecutive numbers, in frame number order,
-	 *               from the first frame start to the last work end, so a region is a window that
-	 *               holds its frames (FGpuData::FrameRanges); more than
+	 *               from the start of their first frame to the span end of their last frame, so a region is
+	 *               the spans of its frames (FGpuFrames::FrameRanges); a last frame with a span of 0 starts
+	 *               at end_time, so a window of the region does not hold it, and the next region's window
+	 *               does when that region starts at the same time; a region whose frames all have a span
+	 *               of 0 has end_time = start_time and cannot be a window; more than
 	 *               one when the GPU data has gaps. Only when there is a GPU frame, also one with only
 	 *               GpuWait. queues and the frame values are the same as trace_gpu_queues and
 	 *               trace_gpu_frame_summary with no time arguments. With no GPU queue: only

@@ -15,9 +15,12 @@ and RPCs, and trace_net_waste's type and property poll stats; a GPU queue withou
 -nullrhi run traces it, also with an end without its begin, and one with GPU work only in GPU frame 0 (which the
 GPU tools leave out), before the first frame boundary and after one that ends the engine's frame 0, in trace_open
 and the trace-gpu tools; GPU scopes before their queue's QueueSpec, on a queue without one (also next to work only in GPU frame 0) and in a
-trace without any, in trace_open and the trace-gpu tools; the trace-verse tools on Verse sampling as the current runtime
-traces it (functions that share a name, a native, native samples with and without a line, offsets and lines of more
-than one byte, a declaration after its samples; sort orders and time windows; the call tree's file and
+trace without any, in trace_open and the trace-gpu tools; GPU frames that start at their first GpuWork on
+GPU0-Graphics0, else at their wait there, else when the frame before ends, whose GPU time counts the other queues of a
+GPU only from that GPU's first Graphics work, on one GPU and on two, with frames that lost a scope, with Compute work
+only and with waits only, in trace_open and the trace-gpu tools; the trace-verse tools on Verse sampling as the current
+runtime traces it (functions that share a name, a native, native samples with and without a line, offsets and lines of
+more than one byte, a declaration after its samples; sort orders and time windows; the call tree's file and
 definition_line, ranking, tie-break, candidates and errors) and as an older runtime traced it (no definition file or
 line, no RunningSince). No trace file needed. Any platform."""
 import itertools
@@ -51,6 +54,13 @@ GPU_FRAME_BOUNDARY = [("QueueId", UINT32), ("FrameNumber", UINT32)]
 GPU_BEGIN_WORK = [("QueueId", UINT32), ("GPUTimestampTOP", UINT64), ("CPUTimestamp", UINT64)]
 GPU_END_WORK = [("QueueId", UINT32), ("GPUTimestampBOP", UINT64)]
 GPU_WAIT = [("QueueId", UINT32), ("StartTime", UINT64), ("EndTime", UINT64)]
+# The queues of write_gpu_frames_trace. The low byte of a queue id is the queue type (Graphics 0, Compute 1), the
+# second byte the GPU: (id, TypeString, the name the GPU tools give it).
+GPU0_GRAPHICS = (0, "Graphics", "GPU0-Graphics0")
+GPU0_COMPUTE = (1, "Compute", "GPU0-Compute0")
+GPU1_GRAPHICS = (1 << 8, "Graphics", "GPU1-Graphics0")
+GPU1_COMPUTE = ((1 << 8) | 1, "Compute", "GPU1-Compute0")
+GPU_FRAMES_CASES = ("mixed", "compute_only", "waits_only", "two_gpus", "past_removed")
 
 # Frame boundaries (10 bytes each) that put a QueueSpec past the analysis engine's first read of a trace, 4 MiB: it
 # passes the important events of each read before the others, so a QueueSpec in the same read as the work before it
@@ -544,6 +554,96 @@ def write_gpu_queue_spec_trace(path, spec):
             trace.event("GpuProfiler", "EventFrameBoundary", QueueId=0, FrameNumber=frame)
 
 
+def gpu_frame_time(frame):
+    """The time t of GPU frame f in write_gpu_frames_trace, in seconds: 0.100 + 0.020 x f."""
+    return round(0.100 + 0.020 * frame, 6)
+
+
+def write_gpu_frames_trace(path, case):
+    """GPU frames for the frame start (usually the first GpuWork on GPU0-Graphics0) and the GPU time. Frame f has the
+    time t = gpu_frame_time(f), and its items come after its frame boundaries on every queue (Compute, then Graphics). With
+    case "mixed", frames 1 to 10 on GPU0-Graphics0 and GPU0-Compute0, each with:
+    - a Compute GpuWait from t - 0.005 to t - 0.0045, the frame's earliest item;
+    - Compute GpuWork A from t - 0.004 to t - 0.003, which ends before t;
+    - Compute GpuWork B from t - 0.002 to t + 0.001, which counts from t in the GPU time (in frame 1, to t + 0.012,
+      after the end of the Graphics work);
+    - Graphics GpuWork from t to t + 0.010, the frame start.
+    Frame 3 has only the wait, and frame 6 no Graphics work. Frame 8 loses two scopes: a second Graphics begin at
+    t + 0.003 drops the one that began at t, and a second begin of A drops the first one, at t - 0.004.
+    With case "compute_only", frames 1 to 5 with the Compute items only; the Graphics queue has only its frame
+    boundaries. With case "waits_only", frames 1 to 5 with only a GpuWait on each queue: from t - 0.005 to t - 0.0045
+    on Compute, and from t - 0.004 to t - 0.0035 on Graphics.
+    With case "two_gpus", frames 1 to 6 on four queues, GPU0-Graphics0, GPU0-Compute0, GPU1-Graphics0 and
+    GPU1-Compute0: GPU0 Graphics work from t to t + 0.010 and Compute work from t - 0.002 to t + 0.002; GPU1 Graphics
+    work from t - 0.006 to t - 0.004 (none in frame 4) and Compute work from t - 0.007 to t - 0.003, past the GPU1
+    Graphics work.
+    With case "past_removed", frames 1 to 4 with Graphics work from t to t + 0.010. Frame 1 also has Compute work from
+    t + 0.005 to t + 0.045, past the start of frame 3, and frame 2 loses its first Graphics scope, as frame 8 of
+    "mixed"."""
+    with TraceWriter(path) as trace:
+        trace.declare("GpuProfiler", "Init", [("Version", UINT8)], important=True)
+        trace.declare("GpuProfiler", "QueueSpec", GPU_QUEUE_SPEC, important=True)
+        trace.declare("GpuProfiler", "EventFrameBoundary", GPU_FRAME_BOUNDARY)
+        trace.declare("GpuProfiler", "EventBeginWork", GPU_BEGIN_WORK)
+        trace.declare("GpuProfiler", "EventEndWork", GPU_END_WORK)
+        trace.declare("GpuProfiler", "EventWait", GPU_WAIT)
+        trace.event("GpuProfiler", "Init", Version=2)
+        queues = [GPU0_GRAPHICS, GPU0_COMPUTE] + ([GPU1_GRAPHICS, GPU1_COMPUTE] if case == "two_gpus" else [])
+        for queue_id, type_string, _ in queues:
+            trace.event("GpuProfiler", "QueueSpec", QueueId=queue_id, TypeString=type_string)
+
+        def begin(queue, start):
+            trace.event("GpuProfiler", "EventBeginWork", QueueId=queue[0], GPUTimestampTOP=trace.cycle(start),
+                        CPUTimestamp=trace.cycle(start))
+
+        def work(queue, start, end):
+            begin(queue, start)
+            trace.event("GpuProfiler", "EventEndWork", QueueId=queue[0], GPUTimestampBOP=trace.cycle(end))
+
+        def wait(queue, start, end):
+            trace.event("GpuProfiler", "EventWait", QueueId=queue[0], StartTime=trace.cycle(start),
+                        EndTime=trace.cycle(end))
+
+        last_frame = {"mixed": 10, "two_gpus": 6, "past_removed": 4}.get(case, 5)
+        for frame in range(1, last_frame + 1):
+            t = gpu_frame_time(frame)
+            for queue in sorted(queues, key=lambda queue: queue[1] != "Compute"):
+                trace.event("GpuProfiler", "EventFrameBoundary", QueueId=queue[0], FrameNumber=frame)
+            if case == "two_gpus":
+                work(GPU0_GRAPHICS, t, t + 0.010)
+                work(GPU0_COMPUTE, t - 0.002, t + 0.002)
+                if frame != 4:
+                    work(GPU1_GRAPHICS, t - 0.006, t - 0.004)
+                work(GPU1_COMPUTE, t - 0.007, t - 0.003)
+                continue
+            if case == "past_removed":
+                if frame == 1:
+                    work(GPU0_COMPUTE, t + 0.005, t + 0.045)
+                if frame == 2:
+                    begin(GPU0_GRAPHICS, t)
+                    work(GPU0_GRAPHICS, t + 0.003, t + 0.010)
+                else:
+                    work(GPU0_GRAPHICS, t, t + 0.010)
+                continue
+            wait(GPU0_COMPUTE, t - 0.005, t - 0.0045)
+            if case == "waits_only":
+                wait(GPU0_GRAPHICS, t - 0.004, t - 0.0035)
+                continue
+            if case == "mixed" and frame == 3:
+                continue
+            if case == "mixed" and frame == 8:
+                begin(GPU0_COMPUTE, t - 0.004)
+            work(GPU0_COMPUTE, t - 0.004, t - 0.003)
+            work(GPU0_COMPUTE, t - 0.002, t + (0.012 if case == "mixed" and frame == 1 else 0.001))
+            if case == "compute_only" or (case == "mixed" and frame == 6):
+                continue
+            if case == "mixed" and frame == 8:
+                begin(GPU0_GRAPHICS, t)
+                work(GPU0_GRAPHICS, t + 0.003, t + 0.010)
+            else:
+                work(GPU0_GRAPHICS, t, t + 0.010)
+
+
 def write_verse_trace(path):
     """Verse sampling as the current runtime traces it. LateDeclared is declared after its samples, as declarations
     re-sent on connection can be; the events are declared without important=True, like the runtime's, since the
@@ -624,6 +724,49 @@ def check_no_samples(answer, name):
           f"{name}: the no-samples error ({str(answer)[:200]})")
 
 
+def near(value, expected, tolerance=1e-6):
+    """value is a number within tolerance of expected. The tools round ms to 2 decimals and seconds to 3, and the
+    trace's cycles are exact, so a rounded value is the written one to about 1e-9."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and abs(value - expected) <= tolerance)
+
+
+def gpu_regions(overview):
+    """The regions of a trace_gpu_overview answer, as (start_frame, num_frames, start_time, end_time); None when it
+    has none."""
+    regions = overview.get("regions") if isinstance(overview, dict) else None
+    if not isinstance(regions, list):
+        return None
+    return [tuple(region.get(key) if isinstance(region, dict) else None
+                  for key in ("start_frame", "num_frames", "start_time", "end_time")) for region in regions]
+
+
+def regions_are(found, expected):
+    """found (gpu_regions) has the frames of expected exactly, and its times within 1e-6 s."""
+    return (isinstance(found, list) and len(found) == len(expected)
+            and all(got[:2] == want[:2] and near(got[2], want[2]) and near(got[3], want[3])
+                    for got, want in zip(found, expected)))
+
+
+def worst_by_frame(summary):
+    """The worst frames of a trace_gpu_frame_summary answer, by frame number. Empty when an entry is not an object or
+    two entries have the same frame number, so the checks on it fail."""
+    worst = summary.get("worst_frames") if isinstance(summary, dict) else None
+    if not isinstance(worst, list) or not all(isinstance(entry, dict) for entry in worst):
+        return {}
+    by_frame = {entry.get("gpu_frame"): entry for entry in worst}
+    return by_frame if len(by_frame) == len(worst) else {}
+
+
+def queue_rows(queues):
+    """The queues of a trace_gpu_queues answer, by name; empty when a row is not an object or a name repeats."""
+    rows = queues.get("queues") if isinstance(queues, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        return {}
+    by_name = {row.get("name"): row for row in rows}
+    return by_name if len(by_name) == len(rows) else {}
+
+
 state = fresh_state("synthetic_traces")
 os.makedirs(state, exist_ok=True)
 main_trace = os.path.join(state, "synthetic_main.utrace")
@@ -658,6 +801,7 @@ gpu_queue_spec_traces = ((os.path.join(state, "synthetic_gpu_late_queue_spec.utr
                           "their queue is not declared in the trace (queue id 1: 2)", "frame_zero"),
                          (os.path.join(state, "synthetic_gpu_no_queue_spec.utrace"), "in a trace without any QueueSpec",
                           "their queue is not declared in the trace (queue id 1: 2)", "none"))
+gpu_frames_traces = {case: os.path.join(state, f"synthetic_gpu_frames_{case}.utrace") for case in GPU_FRAMES_CASES}
 write_main_trace(main_trace)
 write_many_counters_trace(many_trace)
 write_snapshot_trace(snapshot_trace)
@@ -675,12 +819,15 @@ for gpu_trace, _, command_line, _, orphan_end in gpu_traces:
 write_gpu_queue_trace(gpu_frame_zero_trace, " -trace=default -unattended", frame_zero_work=True)
 for gpu_trace, _, _, spec in gpu_queue_spec_traces:
     write_gpu_queue_spec_trace(gpu_trace, spec)
+for case, gpu_trace in gpu_frames_traces.items():
+    write_gpu_frames_trace(gpu_trace, case)
 info(f"traces written: {os.path.getsize(main_trace)}, {os.path.getsize(many_trace)}, "
      f"{os.path.getsize(snapshot_trace)}, {os.path.getsize(csv_frames_trace)}, {os.path.getsize(threads_trace)}, "
      f"{os.path.getsize(net_trace)}, "
      f"{os.path.getsize(ops_trace)}, {os.path.getsize(verse_trace)}, {os.path.getsize(legacy_verse_trace)}, "
      f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_traces)}, {os.path.getsize(gpu_frame_zero_trace)}, "
-     f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_queue_spec_traces)} bytes")
+     f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_queue_spec_traces)}, "
+     f"{', '.join(str(os.path.getsize(trace)) for trace in gpu_frames_traces.values())} bytes")
 
 rids = itertools.count(1)
 p = Proxy(env_for(state, "synthetic-traces"), mode_args=())
@@ -1011,6 +1158,221 @@ for gpu_trace, case, expected, spec in gpu_queue_spec_traces:
         summary = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", {"budget_ms": 16.7})
         check(isinstance(summary, dict) and bool(no_kept) and summary.get("error") == " ".join(warnings),
               f"trace_gpu_frame_summary: the trace_open warnings, joined, as its error ({str(summary)[:400]})")
+
+# A frame starts at its first GpuWork on GPU0-Graphics0. Its GPU time is the union of its work, where the other queues
+# count only from its first Graphics work: Compute work A ends before it and is left out, B counts from it, inside the
+# Graphics work. In frame 1, B runs 2 ms past the Graphics work, so the GPU time is 12 ms, and the Compute queue is the
+# busiest. A frame with no item on GPU0-Graphics0 (frames 3 and 6) starts at the last work end of the frame before
+# it, t - 0.010, and counts all its work. A span ends at the next frame's start, so frames 2 and 5 end at the start of
+# frames 3 and 6, and a region runs from its first frame's start to its last frame's span end. Frame 8 lost a scope and
+# frame 10 is the last frame: both are left out, so frame 9 is a region of its own. The frame before a left-out frame
+# (7 and 9) ends its span at its own last work end, t + 0.010. Per kept frame: (start_s, gpu_time_ms, busy_ms of the
+# Graphics queue, busy_ms of the Compute queue, span_ms, idle_ms).
+GRAPHICS, COMPUTE = GPU0_GRAPHICS[2], GPU0_COMPUTE[2]
+mixed_frames = {1: (gpu_frame_time(1), 12.0, 10.0, 15.0, 20.0, 5.0),
+                4: (gpu_frame_time(4), 10.0, 10.0, 4.0, 20.0, 7.0)}
+mixed_frames.update({frame: (gpu_frame_time(frame), 10.0, 10.0, 4.0, 10.0, 0.0) for frame in (2, 5, 7, 9)})
+mixed_frames[3] = (0.150, 0.0, 0.0, 0.0, 30.0, 27.0)
+mixed_frames[6] = (0.210, 4.0, 0.0, 4.0, 30.0, 23.0)
+mixed_frames = dict(sorted(mixed_frames.items()))
+section('gpu frames from GPU0-Graphics0 work ("mixed"): a frame starts at its first GpuWork on GPU0-Graphics0, and '
+        'its GPU time counts the other queues only from its first Graphics work; a frame with no item on '
+        'GPU0-Graphics0 is kept, starts at the last work end of the frame before it and counts all its work, with no '
+        'warning; a span ends at the next frame\'s start, and a region runs from its first frame\'s start to its last '
+        'frame\'s span end; the frame that lost a scope and the last frame are left out with their intervals, and the '
+        'frame before each ends its span at its own last work end')
+opened = need(open_trace(p, next(rids), gpu_frames_traces["mixed"], include_gpu=True),
+              'the "mixed" GPU frames trace loads with include_gpu')
+warnings = opened.get("warnings")
+warnings = [str(warning) for warning in warnings] if isinstance(warnings, list) else []
+info(f"trace_open warnings: {warnings}")
+check(len(warnings) >= 2 and "2 regions" in warnings[0]
+      and any("2 work intervals were dropped: the next work interval" in warning for warning in warnings)
+      and not any("no Graphics" in warning for warning in warnings),
+      f"trace_open: the first warning has \"2 regions\", one says the 2 work intervals were dropped as the next one "
+      f"began, none has \"no Graphics\" ({len(warnings)} warnings)")
+overview = call(p, next(rids), "trace-gpu", "trace_gpu_overview", {})
+regions = gpu_regions(overview)
+check(regions_are(regions, [(1, 7, 0.120, 0.250), (9, 1, 0.280, 0.290)]),
+      f"trace_gpu_overview: regions of frames 1 to 7, from 0.120 to 0.250 s, and of frame 9, from 0.280 to 0.290 s: "
+      f"each from its first frame's start to the last work end of its last frame ({regions})")
+summary = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", {"budget_ms": 16.7, "top_n": 100})
+worst = worst_by_frame(summary)
+check(summary.get("gpu_frame_count") == 8 and near(summary.get("first_frame_s"), 0.120)
+      and near(summary.get("last_frame_s"), 0.280) and set(worst) == set(mixed_frames),
+      f"trace_gpu_frame_summary: 8 frames, first_frame_s 0.120, last_frame_s 0.280, worst frames 1 to 7 and 9 "
+      f"(gpu_frame_count {summary.get('gpu_frame_count')}, {summary.get('first_frame_s')}, "
+      f"{summary.get('last_frame_s')}, frames {sorted(worst, key=str)})")
+for frame, (start, gpu_ms, graphics_ms, compute_ms, _, _) in mixed_frames.items():
+    entry = worst.get(frame, {})
+    busy = entry.get("busy_ms") if isinstance(entry.get("busy_ms"), dict) else {}
+    waited = entry.get("wait_ms") if isinstance(entry.get("wait_ms"), dict) else {}
+    check(near(entry.get("start_s"), start) and near(entry.get("gpu_time_ms"), gpu_ms)
+          and near(busy.get(GRAPHICS), graphics_ms) and near(busy.get(COMPUTE), compute_ms)
+          and near(entry.get("max_queue_busy_ms"), max(graphics_ms, compute_ms))
+          and near(waited.get(GRAPHICS), 0.0) and near(waited.get(COMPUTE), 0.5),
+          f"frame {frame}: start_s {start:.3f}, gpu_time_ms {gpu_ms:.2f}, busy_ms {graphics_ms:.2f} Graphics and "
+          f"{compute_ms:.2f} Compute, max_queue_busy_ms {max(graphics_ms, compute_ms):.2f}, wait_ms 0.50 Compute only "
+          f"({entry})")
+spans = {frame: worst.get(frame, {}).get("span_ms") for frame in mixed_frames}
+check(all(near(spans[frame], values[4]) for frame, values in mixed_frames.items()),
+      f"span_ms: {[values[4] for values in mixed_frames.values()]} for frames "
+      f"{list(mixed_frames)}: to the next frame's start; frames 7 and 9, before a left-out frame, to their own last "
+      f"work end ({spans})")
+idle = summary.get("idle_ms") if isinstance(summary.get("idle_ms"), dict) else {}
+check(near(idle.get("min"), 0.0) and near(idle.get("avg"), 7.75) and near(idle.get("p50"), 2.5),
+      f"idle_ms: min 0.00, avg 7.75, p50 2.50 ({idle})")
+# A window around a frame's start holds that frame only: its idle_ms is the frame's own.
+frame_idle = {}
+for frame, (start, _, _, _, _, _) in mixed_frames.items():
+    one = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary",
+               {"start_time": start - 0.001, "end_time": start + 0.001, "budget_ms": 16.7})
+    frame_idle[frame] = ((one.get("idle_ms") or {}).get("min")
+                         if isinstance(one, dict) and one.get("gpu_frame_count") == 1 else None)
+check(all(near(frame_idle[frame], values[5]) for frame, values in mixed_frames.items()),
+      f"each frame alone in a window: idle_ms {[values[5] for values in mixed_frames.values()]} for frames "
+      f"{list(mixed_frames)}, so 27.00 the largest ({frame_idle})")
+queues = queue_rows(call(p, next(rids), "trace-gpu", "trace_gpu_queues", {}))
+graphics_row, compute_row = queues.get(GRAPHICS, {}), queues.get(COMPUTE, {})
+check(graphics_row.get("work_count") == 6 and compute_row.get("work_count") == 14
+      and near(compute_row.get("wait_ms"), 4.0) and near(graphics_row.get("wait_ms"), 0.0),
+      f"trace_gpu_queues: {GRAPHICS} work_count 6, {COMPUTE} work_count 14 and wait_ms 4.00: the intervals of "
+      f"frames 8 and 10 are gone, those of frames 3 and 6 stay ({graphics_row}, {compute_row})")
+if regions and len(regions) == 2 and all(isinstance(value, (int, float)) for value in regions[1][2:]):
+    window = {"start_time": regions[1][2], "end_time": regions[1][3], "budget_ms": 16.7, "top_n": 100}
+    held = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", window)
+    check(isinstance(held, dict) and held.get("gpu_frame_count") == 1 and list(worst_by_frame(held)) == [9],
+          f"trace_gpu_frame_summary with the second region as the window: 1 frame, frame 9 ({str(held)[:300]})")
+else:
+    check(False, f"trace_gpu_frame_summary with the second region as the window: no second region ({regions})")
+
+section('gpu work, none on Graphics ("compute_only"): the first frame starts at its earliest item, each later frame at '
+        'the last work end of the frame before it, and every frame counts all its work, with no warning')
+opened = need(open_trace(p, next(rids), gpu_frames_traces["compute_only"], include_gpu=True),
+              'the "compute_only" GPU frames trace loads with include_gpu')
+warnings = opened.get("warnings")
+warnings = [str(warning) for warning in warnings] if isinstance(warnings, list) else []
+check(not any("no Graphics" in warning or "no GPU times" in warning for warning in warnings),
+      f"trace_open: no warning has \"no Graphics\" or \"no GPU times\" ({warnings})")
+summary = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", {"budget_ms": 16.7, "top_n": 100})
+worst = worst_by_frame(summary)
+# Per frame: (start_s, span_ms). Frame 1 starts at its wait, t - 0.005, and its span ends at the last work end of
+# frame 1, t + 0.001, where frame 2 starts. Each later frame starts at t - 0.019, the last work end of the frame before.
+# Frame 5, the last, is left out: frame 4 ends at its own last work end.
+compute_frames = {frame: (round(gpu_frame_time(frame) - (0.005 if frame == 1 else 0.019), 6),
+                          6.0 if frame == 1 else 20.0) for frame in (1, 2, 3, 4)}
+bad = [frame for frame, entry in worst.items()
+       if frame in compute_frames
+       and not (near(entry.get("start_s"), compute_frames[frame][0]) and near(entry.get("gpu_time_ms"), 4.0)
+                and near((entry.get("busy_ms") or {}).get(GRAPHICS), 0.0)
+                and near((entry.get("busy_ms") or {}).get(COMPUTE), 4.0)
+                and near(entry.get("span_ms"), compute_frames[frame][1]))]
+idle = summary.get("idle_ms") if isinstance(summary.get("idle_ms"), dict) else {}
+check(summary.get("gpu_frame_count") == 4 and set(worst) == set(compute_frames) and not bad
+      and near(idle.get("min"), 2.0) and near(idle.get("avg"), 12.5) and near(idle.get("p50"), 16.0),
+      f"trace_gpu_frame_summary: 4 frames, 1 to 4; start_s t - 0.005 for frame 1, else t - 0.019; gpu_time_ms 4.00, "
+      f"busy_ms 0.00 Graphics and 4.00 Compute; span_ms 6.00 for frame 1, else 20.00; idle_ms min 2.00, avg 12.50, "
+      f"p50 16.00 (gpu_frame_count {summary.get('gpu_frame_count')}, frames {sorted(worst, key=str)}, not: {bad}, "
+      f"idle_ms {idle})")
+overview = call(p, next(rids), "trace-gpu", "trace_gpu_overview", {})
+capabilities = overview.get("capabilities") if isinstance(overview, dict) else None
+regions = gpu_regions(overview)
+check(isinstance(capabilities, dict) and capabilities.get("gpu_work") is True
+      and regions_are(regions, [(1, 4, 0.115, 0.181)]),
+      f"trace_gpu_overview: gpu_work true, one region of frames 1 to 4, from 0.115 to 0.181 s, the last work end of "
+      f"frame 4 "
+      f"(capabilities {capabilities}, regions {regions})")
+
+section('gpu waits only ("waits_only"): the frames are kept, as they were; a frame starts at its wait on '
+        'GPU0-Graphics0; the trace has no GPU frame times')
+need(open_trace(p, next(rids), gpu_frames_traces["waits_only"], include_gpu=True),
+     'the "waits_only" GPU frames trace loads with include_gpu')
+overview = call(p, next(rids), "trace-gpu", "trace_gpu_overview", {})
+capabilities = overview.get("capabilities") if isinstance(overview, dict) else None
+regions = gpu_regions(overview)
+check(isinstance(capabilities, dict) and capabilities.get("gpu_work") is False and capabilities.get("gpu_wait") is True
+      and regions_are(regions, [(1, 4, 0.116, 0.1765)]),
+      f"trace_gpu_overview: gpu_work false, gpu_wait true, one region of frames 1 to 4, from 0.116 s, the wait of "
+      f"frame 1 on GPU0-Graphics0, not its earlier Compute wait, to 0.1765 s, the last wait end of frame 4 "
+      f"(capabilities {capabilities}, regions {regions})")
+queues = queue_rows(call(p, next(rids), "trace-gpu", "trace_gpu_queues", {}))
+check(set(queues) == {GRAPHICS, COMPUTE}
+      and all(row.get("work_count") == 0 and near(row.get("wait_ms"), 2.0) for row in queues.values()),
+      f"trace_gpu_queues: {GRAPHICS} and {COMPUTE}, each with work_count 0 and wait_ms 2.00 ({queues})")
+summary = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", {"budget_ms": 16.7})
+error = summary.get("error") if isinstance(summary, dict) else None
+check(isinstance(error, str) and "no GpuWork events" in error,
+      f"trace_gpu_frame_summary: the error says the trace has no GpuWork events ({str(summary)[:200]})")
+
+# Each GPU's other queues count from that GPU's own first Graphics work; a GPU with no Graphics work in the frame is
+# not cut. GPU1's Compute work runs 1 ms past its Graphics work, so it adds to the GPU time only when it is cut at GPU1's
+# own start: 3 ms of GPU1 work and 10 ms of GPU0 work, and 4 ms of GPU1 Compute work in frame 4. start_s is the first
+# GpuWork on GPU0-Graphics0, t, also when GPU1 work comes before it. Frame 6, the last, is left out, so the span of
+# frame 5 ends at its own last work end, t + 0.010. Per frame: (start_s, span_ms, gpu_time_ms, busy_ms of
+# GPU0-Graphics0, GPU0-Compute0, GPU1-Graphics0, GPU1-Compute0).
+two_gpu_queues = [queue[2] for queue in (GPU0_GRAPHICS, GPU0_COMPUTE, GPU1_GRAPHICS, GPU1_COMPUTE)]
+two_gpu_frames = {frame: (gpu_frame_time(frame), 10.0 if frame == 5 else 20.0, 14.0 if frame == 4 else 13.0,
+                          (10.0, 4.0, 0.0 if frame == 4 else 2.0, 4.0))
+                  for frame in (1, 2, 3, 4, 5)}
+section('gpu frames on two GPUs ("two_gpus"): start_s is the first GpuWork on GPU0-Graphics0; the GPU time counts '
+        'the other queues of each GPU only from that GPU\'s first Graphics work, and all of them on a GPU with no '
+        'Graphics work in the frame')
+need(open_trace(p, next(rids), gpu_frames_traces["two_gpus"], include_gpu=True),
+     'the "two_gpus" GPU frames trace loads with include_gpu')
+answer = call(p, next(rids), "trace-gpu", "trace_gpu_queues", {})
+queues = queue_rows(answer)
+rows = answer.get("queues") if isinstance(answer, dict) else None
+check(isinstance(rows, list) and len(rows) == len(two_gpu_queues) and set(queues) == set(two_gpu_queues),
+      f"trace_gpu_queues: {len(two_gpu_queues)} rows, the queues {', '.join(two_gpu_queues)}, from the GPU and type in "
+      f"the queue id ({len(rows) if isinstance(rows, list) else rows} rows, {sorted(queues, key=str)})")
+summary = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", {"budget_ms": 16.7, "top_n": 100})
+worst = worst_by_frame(summary)
+times = {frame: entry.get("gpu_time_ms") for frame, entry in worst.items()}
+check(summary.get("gpu_frame_count") == 5 and set(worst) == set(two_gpu_frames)
+      and all(near(times.get(frame), values[2]) for frame, values in two_gpu_frames.items()),
+      f"trace_gpu_frame_summary: 5 frames, 1 to 5, gpu_time_ms 13.00 (frame 4: 14.00): one cut for both GPUs would "
+      f"give 15.00 (frame 4: 10.00), and GPU1's Compute work cut at GPU0's start 12.00 (gpu_frame_count "
+      f"{summary.get('gpu_frame_count')}, {times})")
+for frame, (start, span, _, busy_values) in two_gpu_frames.items():
+    entry = worst.get(frame, {})
+    busy = entry.get("busy_ms") if isinstance(entry.get("busy_ms"), dict) else {}
+    check(near(entry.get("start_s"), start) and near(entry.get("span_ms"), span)
+          and all(near(busy.get(name), value) for name, value in zip(two_gpu_queues, busy_values)),
+          f"frame {frame}: start_s {start:.3f}, span_ms {span:.2f}, busy_ms "
+          f"{' / '.join(f'{value:.2f}' for value in busy_values)} ({entry})")
+regions = gpu_regions(call(p, next(rids), "trace-gpu", "trace_gpu_overview", {}))
+check(regions_are(regions, [(1, 5, 0.120, 0.210)]),
+      f"trace_gpu_overview: one region of frames 1 to 5, from 0.120 s, the start of frame 1, not from the earlier GPU1 "
+      f"work, to 0.210 s, the last work end of frame 5 ({regions})")
+
+# Frame 2 lost a scope and frame 4 is the last frame: both are left out. Frame 1's Compute work runs to 0.165 s, past the
+# start of frame 3 at 0.160 s, so the span and the region of frame 1 end at that start, not at its own last work end. Its
+# GPU time, 45 ms, is then above its span, 40 ms. Per kept frame: (start_s, gpu_time_ms, span_ms).
+past_frames = {1: (0.120, 45.0, 40.0), 3: (0.160, 10.0, 10.0)}
+section('gpu work past a left-out frame ("past_removed"): the frame before a left-out frame ends its span at its own '
+        'last work end, but not after the start of the next frame kept, so the regions do not overlap')
+need(open_trace(p, next(rids), gpu_frames_traces["past_removed"], include_gpu=True),
+     'the "past_removed" GPU frames trace loads with include_gpu')
+regions = gpu_regions(call(p, next(rids), "trace-gpu", "trace_gpu_overview", {}))
+check(regions_are(regions, [(1, 1, 0.120, 0.160), (3, 1, 0.160, 0.170)]),
+      f"trace_gpu_overview: regions of frame 1, from 0.120 to 0.160 s, the start of frame 3, not to 0.165 s, its own "
+      f"last work end, and of frame 3, from 0.160 to 0.170 s ({regions})")
+summary = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", {"budget_ms": 16.7, "top_n": 100})
+worst = worst_by_frame(summary)
+bad = [frame for frame, (start, gpu_ms, span) in past_frames.items()
+       if not (near(worst.get(frame, {}).get("start_s"), start) and near(worst.get(frame, {}).get("gpu_time_ms"), gpu_ms)
+               and near(worst.get(frame, {}).get("span_ms"), span))]
+check(summary.get("gpu_frame_count") == 2 and set(worst) == set(past_frames) and not bad,
+      f"trace_gpu_frame_summary: frames 1 and 3; frame 1 start_s 0.120, gpu_time_ms 45.00, span_ms 40.00; frame 3 "
+      f"start_s 0.160, gpu_time_ms 10.00, span_ms 10.00 (gpu_frame_count {summary.get('gpu_frame_count')}, frames "
+      f"{sorted(worst, key=str)}, not: {bad})")
+if regions and len(regions) == 2 and all(isinstance(value, (int, float)) for value in regions[0][2:]):
+    held = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary",
+                {"start_time": regions[0][2], "end_time": regions[0][3], "budget_ms": 16.7, "top_n": 100})
+    check(isinstance(held, dict) and held.get("gpu_frame_count") == 1 and list(worst_by_frame(held)) == [1],
+          f"trace_gpu_frame_summary with the first region as the window: 1 frame, frame 1 ({str(held)[:300]})")
+else:
+    check(False, f"trace_gpu_frame_summary with the first region as the window: no 2 regions ({regions})")
 
 section("stats ops: Increment, Decrement and Add change a Stats counter's value and Set replaces it, as Insights "
         "applies them: in time order, whatever order their batches come in, and an integer value as an int64")

@@ -78,9 +78,8 @@ private:
 		FGpuDataErrors Errors;
 
 		// The frames of the scopes dropped by AppendBeginEvent and of the scope still open at the end of the trace: they lost
-		// work, so FGpuData::BuildFrames removes them. Each with the earliest start of those scopes, the frame's start for
-		// the spans. Not frame 0 or a scope with no frame, which keep no interval.
-		TMap<uint32, double> IncompleteFrameStarts;
+		// work, so FGpuData::BuildFrames removes them. Not frame 0 or a scope with no frame, which keep no interval.
+		TSet<uint32> IncompleteFrames;
 
 		// Running values of Intervals, updated as each interval is added.
 		uint32 NumWorkIntervals = 0;
@@ -103,7 +102,7 @@ private:
 		// Ends the open scope at EndTime and keeps it as an interval, or counts why it is dropped.
 		void EndScope(double EndTime);
 
-		// Adds the frame of the scope to IncompleteFrameStarts, with the scope's start when it is the earliest.
+		// Adds the scope's frame to IncompleteFrames.
 		void AddIncompleteFrame(const FOpenScope& Scope);
 
 		const FGpuEditableProvider* Provider;

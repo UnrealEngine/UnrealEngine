@@ -1739,7 +1739,8 @@ FString TraceGpuFrameSummary(const FInsightsTraceSession& Session, double Budget
 	}
 
 	const FGpuData& GpuData = Session.GetGpuData();
-	const FGpuFrameSummary Summary = GpuData.ComputeFrameSummary(StartTime, EndTime, BudgetMs, TopN);
+	const FGpuFrames& FrameList = GpuData.FrameList;
+	const FGpuFrameSummary Summary = FrameList.ComputeFrameSummary(StartTime, EndTime, BudgetMs, TopN);
 	const bool bHasFrames = Summary.NumFrames > 0;
 
 	// With no frame in the range there is nothing to distribute: no frame times and no distributions.
@@ -1748,8 +1749,8 @@ FString TraceGpuFrameSummary(const FInsightsTraceSession& Session, double Budget
 		.Set(TEXT("gpu_frame_count"), Summary.NumFrames);
 	if (bHasFrames)
 	{
-		Json.Set(TEXT("first_frame_s"), Round3(GpuData.Frames[Summary.FirstFrame].StartTime))
-			.Set(TEXT("last_frame_s"), Round3(GpuData.Frames[Summary.FirstFrame + Summary.NumFrames - 1].StartTime))
+		Json.Set(TEXT("first_frame_s"), Round3(FrameList.Frames[Summary.FirstFrame].StartTime))
+			.Set(TEXT("last_frame_s"), Round3(FrameList.Frames[Summary.FirstFrame + Summary.NumFrames - 1].StartTime))
 			.Set(TEXT("gpu_time_ms"), MakeDistribution(Summary.GpuTimeMs, true))
 			.Set(TEXT("max_queue_busy_ms"), MakeDistribution(Summary.MaxQueueBusyMs, true))
 			.Set(TEXT("idle_ms"), MakeDistribution(Summary.IdleMs, false));
@@ -1776,13 +1777,13 @@ FString TraceGpuFrameSummary(const FInsightsTraceSession& Session, double Budget
 	FJsonDomBuilder::FArray WorstArr;
 	for (int32 FrameIndex : Summary.WorstFrames)
 	{
-		const FGpuFrame& Frame = GpuData.Frames[FrameIndex];
+		const FGpuFrame& Frame = FrameList.Frames[FrameIndex];
 		FJsonDomBuilder::FObject BusyJson;
 		FJsonDomBuilder::FObject WaitJson;
 		for (int32 QueueIndex = 0; QueueIndex < GpuData.Queues.Num(); ++QueueIndex)
 		{
 			const FString QueueName = GpuData.Queues[QueueIndex].GetDisplayName();
-			const FGpuFrameQueueValues& Values = GpuData.GetFrameQueue(FrameIndex, QueueIndex);
+			const FGpuFrameQueueValues& Values = FrameList.GetFrameQueue(FrameIndex, QueueIndex);
 			BusyJson.Set(QueueName, Round2(Values.BusySeconds * 1000.0));
 			WaitJson.Set(QueueName, Round2(Values.WaitSeconds * 1000.0));
 		}
@@ -1790,8 +1791,8 @@ FString TraceGpuFrameSummary(const FInsightsTraceSession& Session, double Budget
 			.Set(TEXT("gpu_frame"), Frame.Frame)
 			.Set(TEXT("start_s"), Round3(Frame.StartTime))
 			.Set(TEXT("gpu_time_ms"), Round2(Frame.UnionSeconds * 1000.0))
-			.Set(TEXT("max_queue_busy_ms"), Round2(GpuData.GetFrameMaxQueueBusySeconds(FrameIndex) * 1000.0))
-			.Set(TEXT("span_ms"), Round2(GpuData.GetFrameSpanSeconds(FrameIndex) * 1000.0))
+			.Set(TEXT("max_queue_busy_ms"), Round2(FrameList.GetFrameMaxQueueBusySeconds(FrameIndex) * 1000.0))
+			.Set(TEXT("span_ms"), Round2(FrameList.GetFrameSpanSeconds(FrameIndex) * 1000.0))
 			.Set(TEXT("busy_ms"), BusyJson)
 			.Set(TEXT("wait_ms"), WaitJson));
 	}
@@ -1871,11 +1872,11 @@ FString TraceGpuOverview(const FInsightsTraceSession& Session, double BudgetMs, 
 			.Set(TEXT("breadcrumbs"), GpuData.NumBreadcrumbs > 0)
 			.Set(TEXT("rdg_pass_name_scopes"), static_cast<double>(GpuData.NumRdgPassNameScopes))
 			.Set(TEXT("draw_scopes"), static_cast<double>(GpuData.NumDrawEventScopes)));
-	if (!GpuData.FrameRanges.IsEmpty())
+	if (!GpuData.FrameList.FrameRanges.IsEmpty())
 	{
 		FJsonDomBuilder::FArray RegionArr;
 		// A caller can pass a region as a time window, so the bounds are not rounded.
-		for (const FGpuFrameRange& Range : GpuData.FrameRanges)
+		for (const FGpuFrameRange& Range : GpuData.FrameList.FrameRanges)
 		{
 			RegionArr.Add(FJsonDomBuilder::FObject()
 				.Set(TEXT("start_time"), Range.StartTime)
@@ -1892,7 +1893,7 @@ FString TraceGpuOverview(const FInsightsTraceSession& Session, double BudgetMs, 
 	if (GpuData.HasGpuWork())
 	{
 		// The same values as trace_gpu_frame_summary with no range.
-		const FGpuFrameSummary Summary = GpuData.ComputeFrameSummary(-1.0, -1.0, BudgetMs, 0);
+		const FGpuFrameSummary Summary = GpuData.FrameList.ComputeFrameSummary(-1.0, -1.0, BudgetMs, 0);
 		const bool bHasFrames = Summary.NumFrames > 0;
 		Json.Set(TEXT("gpu_frame_count"), Summary.NumFrames);
 		Json.Set(TEXT("metric"), TEXT("gpuwork_union"));

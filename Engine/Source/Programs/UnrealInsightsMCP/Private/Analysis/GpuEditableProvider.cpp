@@ -19,16 +19,12 @@ FGpuEditableProvider::FGpuEditableProvider(TraceServices::IAnalysisSession& InSe
 void FGpuEditableProvider::Finalize()
 {
 	// AddGpuQueue creates a queue with its work and breadcrumb timelines, so FindQueue never returns nullptr here
-	TMap<uint32, double> IncompleteFrameStarts;
+	TSet<uint32> IncompleteFrames;
 	for (TPair<uint32, TUniquePtr<FWorkTimeline>>& Pair : WorkTimelines)
 	{
 		FWorkTimeline& Timeline = *Pair.Value;
 		Timeline.CloseOpenScope();
-		for (const TPair<uint32, double>& Incomplete : Timeline.IncompleteFrameStarts)
-		{
-			double& Start = IncompleteFrameStarts.FindOrAdd(Incomplete.Key, Incomplete.Value);
-			Start = FMath::Min(Start, Incomplete.Value);
-		}
+		IncompleteFrames.Append(Timeline.IncompleteFrames);
 		GpuData.EarliestStartTime = FMath::Min(GpuData.EarliestStartTime, Timeline.EarliestStartTime);
 		GpuData.LatestEndTime = FMath::Max(GpuData.LatestEndTime, Timeline.LatestEndTime);
 		GpuData.NumWorkIntervals += Timeline.NumWorkIntervals;
@@ -81,7 +77,7 @@ void FGpuEditableProvider::Finalize()
 		GpuData.Errors.Add(Queue.Errors);
 	}
 
-	GpuData.BuildFrames(IncompleteFrameStarts);
+	GpuData.BuildFrames(IncompleteFrames);
 
 	WorkTimelines.Empty();
 	BreadcrumbTimelines.Empty();
@@ -331,8 +327,7 @@ void FGpuEditableProvider::FWorkTimeline::AddIncompleteFrame(const FOpenScope& S
 		const uint32 Frame = Provider->Metadatas[MetadataIndex].Frame;
 		if (Frame != NoFrame && Frame != 0)
 		{
-			double& Start = IncompleteFrameStarts.FindOrAdd(Frame, Scope.StartTime);
-			Start = FMath::Min(Start, Scope.StartTime);
+			IncompleteFrames.Add(Frame);
 		}
 	}
 }

@@ -10,7 +10,7 @@ trace_gpu_overview, the one-shot GPU dashboard: its parameter; the keys and the 
 trace_gpu_queues and the frame values of trace_gpu_frame_summary, equal; its warnings; the regions, the parts of the
 GPU data with consecutive frame numbers (a trace with gaps in its GPU data, such as one whose gpu channel was turned
 off for a time, tests the path with more than one region); the GPU counter names, which trace_counter_values finds;
-argument errors. With no nested work on a queue, a queue is busy at most 100% of the time, and the busiest queue of a
+argument errors. With no nested work on a queue, a queue is busy at most 100% of the time, and a Graphics queue of a
 frame at most its GPU time.
 GPU analysis runs only with include_gpu: without it, no GPU keys in the trace_open answer, no GPU counters, and
 the trace-gpu tools ask for include_gpu=true; trace_sessions shows the flag of each trace. A trace without GPU events,
@@ -55,6 +55,15 @@ DROPPED_OPEN_PHRASE = "began while they were open"
 CAPABILITIES = ("gpu_work", "gpu_wait", "breadcrumbs", "rdg_pass_name_scopes", "draw_scopes")
 # The build configurations of the session metadata.
 CONFIGURATIONS = ("Unknown", "Debug", "DebugGame", "Development", "Shipping", "Test")
+# A Graphics queue's name: the GPU, then "-Graphics" and the queue index (GPU0-Graphics0). A frame usually starts at its
+# first GpuWork on GPU0-Graphics0.
+GRAPHICS_QUEUE = re.compile(r"^GPU\d+-Graphics\d+$")
+FRAME_START_QUEUE = "GPU0-Graphics0"
+
+
+def is_graphics(name):
+    """Whether a queue name is a Graphics queue's."""
+    return isinstance(name, str) and bool(GRAPHICS_QUEUE.match(name))
 
 
 def response_is_error(msg):
@@ -368,8 +377,9 @@ else:
     check(not is_error and queues_of(upper_keys) == answers["ab"],
           f"[{a:.3f}, {b:.3f}) with START_TIME and End_Time: the same queues as [a,b) (isError {is_error})")
 
-    section("frame summary, whole trace: the keys of the answer; every distribution has its fields, sorted; the "
-            "busiest queue at most the GPU time; the queues of trace_gpu_queues; the default budget and its warning")
+    section("frame summary, whole trace: the keys of the answer; every distribution has its fields, sorted; each "
+            "Graphics queue at most the GPU time; the busiest queue's max is the largest queue max; the queues of "
+            "trace_gpu_queues; the default budget and its warning")
     _, summary, is_error = frame_summary(p, next(rids), {})
     need(not is_error and isinstance(summary.get("gpu_frame_count"), int) and summary["gpu_frame_count"] > 0,
          f"trace_gpu_frame_summary with no argument answers with frames ({str(summary)[:120]})")
@@ -386,14 +396,25 @@ else:
         check(is_distribution(dist, DISTRIBUTION), f"{what}: min, avg, p50, p95, p99, max, sorted ({dist})")
     check(is_distribution(summary.get("idle_ms"), IDLE_DISTRIBUTION),
           f"idle_ms: min, avg and p50 only, sorted ({summary.get('idle_ms')})")
-    # With no nested work, a queue's busy time in a frame is part of the union of the frame's work on all queues.
-    # Rounding keeps the order of two values. A value that is not an object has no max: the check fails.
-    busiest, gpu = summary.get("max_queue_busy_ms"), summary.get("gpu_time_ms")
-    busiest = busiest if isinstance(busiest, dict) else {}
+    # With no nested work, a Graphics queue's busy time in a frame is part of the union of the frame's work: Graphics
+    # work counts whole. Another queue's work before the frame's first Graphics work is not in the union, so the busiest
+    # queue can be above it. Rounding keeps the order of two values. A value that is not an object has no max: the
+    # check fails, and so does a trace with no Graphics queue.
+    gpu = summary.get("gpu_time_ms")
     gpu = gpu if isinstance(gpu, dict) else {}
-    busiest_max, gpu_max = busiest.get("max"), gpu.get("max")
-    check(all(isinstance(value, (int, float)) for value in (busiest_max, gpu_max)) and busiest_max <= gpu_max,
-          f"max_queue_busy_ms.max {busiest_max} <= gpu_time_ms.max {gpu_max}")
+    gpu_max = gpu.get("max")
+    busy_max = {queue.get("name"): queue["busy_ms"].get("max") if isinstance(queue.get("busy_ms"), dict) else None
+                for queue in summary.get("queues", [])}
+    graphics_max = {name: value for name, value in busy_max.items() if is_graphics(name)}
+    check(graphics_max and isinstance(gpu_max, (int, float))
+          and all(isinstance(value, (int, float)) and value <= gpu_max for value in graphics_max.values()),
+          f"each Graphics queue: busy_ms.max <= gpu_time_ms.max {gpu_max} ({graphics_max})")
+    # A frame's busiest queue time is one of its queue busy times, the same value with the same rounding.
+    busiest = summary.get("max_queue_busy_ms")
+    busiest_max = busiest.get("max") if isinstance(busiest, dict) else None
+    check(busy_max and all(isinstance(value, (int, float)) for value in busy_max.values())
+          and busiest_max == max(busy_max.values()),
+          f"max_queue_busy_ms.max {busiest_max} = the largest busy_ms.max of the queues ({busy_max})")
     check([queue.get("name") for queue in summary.get("queues", [])] == names,
           f"the queues of trace_gpu_queues, in the same order ({[queue.get('name') for queue in summary.get('queues', [])]})")
     warnings = summary.get("warnings", [])
@@ -520,14 +541,16 @@ else:
           f"worst frames by gpu_time_ms, highest first, the first one = gpu_time_ms max ({times}, {gpu.get('max')})")
     bad = []
     for entry in worst:
-        busy = list(entry.get("busy_ms", {}).values())
-        if not (busy and entry.get("max_queue_busy_ms") == max(busy)
-                and entry.get("max_queue_busy_ms") <= entry.get("gpu_time_ms", 0)
+        busy_by_queue = entry.get("busy_ms", {})
+        busy = list(busy_by_queue.values())
+        graphics = [value for name, value in busy_by_queue.items() if is_graphics(name)]
+        if not (busy and graphics and entry.get("max_queue_busy_ms") == max(busy)
+                and all(value <= entry.get("gpu_time_ms", 0) for value in graphics)
                 and entry.get("gpu_time_ms", 0) <= sum(busy) + ROUNDING * len(busy)
                 and first - SECONDS <= entry.get("start_s", -1) <= last + SECONDS):
             bad.append(entry.get("gpu_frame"))
-    check(not bad, f"each worst frame: max_queue_busy_ms = its largest busy_ms and <= gpu_time_ms, gpu_time_ms <= the "
-          f"sum of its busy_ms, start_s between the first and last frame (not: {bad})")
+    check(not bad, f"each worst frame: max_queue_busy_ms = its largest busy_ms, every Graphics queue's busy_ms <= "
+          f"gpu_time_ms, gpu_time_ms <= the sum of its busy_ms, start_s between the first and last frame (not: {bad})")
 
     section("frame summary argument errors: -32602; budget_ms a finite JSON number above 0, top_n an integer of 0 or "
             "more, the times as for trace_gpu_queues; start_time -1 is omitted")
@@ -640,7 +663,7 @@ else:
                                                          for value in (start_frame, num_frames))
                  and num_frames > 0 and numbers and start <= end,
                  f"{region}: exactly the keys; integer start_frame and num_frames, num_frames above 0; start_time <= "
-                 f"end_time (a closed range: the end is the latest work end)"):
+                 f"end_time (a closed range: the end is the span end of its last frame)"):
             valid.append(region)
     # The checks below use only the regions that passed, so a bad value fails its check and stops nothing.
     regions = valid
@@ -656,13 +679,35 @@ else:
     check(regions and near(regions[0]["start_time"], first, SECONDS),
           f"the first region starts at the first_frame_s of trace_gpu_frame_summary, within half a ms "
           f"({regions[0]['start_time'] if regions else None}, {first})")
-    # A region as it is, as a window, holds all its frames, and the time between two regions holds none.
-    for region in regions:
-        window = {"start_time": region["start_time"], "end_time": region["end_time"], "top_n": 100}
+    # A region as it is, as a window, holds all its frames, and the time between two regions holds none. A frame that
+    # starts at a region's end (a last frame with a span of 0, or the next region's first frame when the two touch) is in
+    # no window of that region: a window of one double at the end counts them. When the next region starts at that end,
+    # the count mixes the frames of both regions, and neither region is checked.
+    skip_next = False
+    for index, region in enumerate(regions):
+        end = region["end_time"]
+        touches = index + 1 < len(regions) and regions[index + 1]["start_time"] == end
+        skip, skip_next = skip_next, touches
+        _, at_end, at_end_error = frame_summary(p, next(rids), {"start_time": end,
+                                                               "end_time": math.nextafter(end, math.inf)})
+        at_end_count = at_end.get("gpu_frame_count")
+        if not check(not at_end_error and isinstance(at_end_count, int) and not isinstance(at_end_count, bool),
+                     f"trace_gpu_frame_summary of one double at the end of region {region['start_frame']}: an "
+                     f"integer gpu_frame_count ({at_end_count}, error {at_end_error})"):
+            continue
+        if skip or touches:
+            info(f"skipped: region {region['start_frame']}, it touches the region before or after it")
+            continue
+        inside = region["num_frames"] - at_end_count
+        if inside <= 0:
+            info(f"skipped: region {region['start_frame']}, all its {region['num_frames']} frames start at its end")
+            continue
+        window = {"start_time": region["start_time"], "end_time": end, "top_n": 100}
         _, answer, is_error = frame_summary(p, next(rids), window)
-        check(not is_error and answer.get("gpu_frame_count") == region["num_frames"],
+        check(not is_error and answer.get("gpu_frame_count") == inside,
               f"trace_gpu_frame_summary of region {region['start_frame']}: gpu_frame_count "
-              f"{answer.get('gpu_frame_count')} = num_frames {region['num_frames']}")
+              f"{answer.get('gpu_frame_count')} = num_frames {region['num_frames']} less the {at_end_count} that "
+              f"start at its end")
         # The worst frames are a sample of the region's frames: their numbers are the region's.
         numbers = [entry.get("gpu_frame") for entry in answer.get("worst_frames") or []]
         # A boolean is an int in Python, so it is excluded by name.
@@ -672,9 +717,11 @@ else:
         check(numbers and not outside,
               f"region {region['start_frame']}: its {len(numbers)} worst frames have numbers in [start_frame, "
               f"start_frame + num_frames) (not: {outside[:10]})")
-    # The incomplete frame next to a gap is left out with all its work and waits, on every queue. A region is closed, so
-    # the window starts on the next double above its end: a zero-length interval at its end is in the region. wait_ms has
-    # 2 decimals, so a wait shorter than 0.005 ms is not seen here.
+    # The incomplete frame next to a gap is left out with its work. A region is closed, so the window starts on the next
+    # double above its end: a zero-length interval at its end is in the region. Over the whole gap only GPU0-Graphics0
+    # work is checked: the next region usually starts at its first frame's first work there, so that frame's work on
+    # other queues, and its waits, can come before it. Every queue, work and waits, is checked over the gap less one
+    # frame (the region's average frame length) before the next region, when the gap is longer than 2 frames.
     for a, b in pairs:
         low, high = math.nextafter(a["end_time"], math.inf), b["start_time"]
         if low >= high:
@@ -683,16 +730,28 @@ else:
             continue
         _, frames, frames_error = frame_summary(p, next(rids), {"start_time": low, "end_time": high})
         _, between, queues_error = gpu_queues(p, next(rids), {"start_time": low, "end_time": high})
-        work = [queue.get("work_count") for queue in between.get("queues", [])]
-        wait = [queue.get("wait_ms") for queue in between.get("queues", [])]
-        check(not frames_error and not queues_error and frames.get("gpu_frame_count") == 0 and work
-              and all(value == 0 for value in work + wait),
+        work = [queue.get("work_count") for queue in between.get("queues", [])
+                if isinstance(queue, dict) and queue.get("name") == FRAME_START_QUEUE]
+        check(not frames_error and not queues_error and frames.get("gpu_frame_count") == 0 and work == [0],
               f"[{low:.4f}, {high:.4f}), between two regions: gpu_frame_count {frames.get('gpu_frame_count')}, "
-              f"work_count {work}, wait_ms {wait}, all 0")
-    # No kept frame spans a gap. The span of a region's last frames ends at the next frame's start. At a gap that frame is
-    # the removed incomplete frame, which began before the "off", so the span ends near the region's end. If that frame's
-    # start were taken after the "on", the span would end just before the next region. The check asks which end it is
-    # closer to, so it needs a gap longer than 2 frames (the region's average frame length), else the two ends are too
+              f"{FRAME_START_QUEUE} work_count {work}, both 0")
+        frame_length = (a["end_time"] - a["start_time"]) / a["num_frames"]
+        if high - a["end_time"] <= 2 * frame_length:
+            info(f"skipped: every queue between the regions of frames {a['start_frame']} and {b['start_frame']}, the "
+                 f"gap is {high - a['end_time']:.3f} s, not more than 2 frames of {frame_length * 1000:.2f} ms")
+            continue
+        early = high - frame_length
+        _, inside, inside_error = gpu_queues(p, next(rids), {"start_time": low, "end_time": early})
+        rows = inside.get("queues")
+        rows_ok = isinstance(rows, list) and bool(rows) and all(isinstance(queue, dict) for queue in rows)
+        busy = [(queue.get("name"), queue.get("work_count"), queue.get("wait_ms")) for queue in rows or []
+                if isinstance(queue, dict) and (queue.get("work_count") != 0 or queue.get("wait_ms") != 0)]
+        check(not inside_error and rows_ok and not busy,
+              f"[{low:.4f}, {early:.4f}), between two regions less one frame before the next: every queue has "
+              f"work_count 0 and wait_ms 0 (not: {busy[:5]})")
+    # No kept frame spans a gap. The span of a region's last frame ends at its own last work end, which is the region's
+    # end, before the "off". The check asks whether the spans end closer to the region's end than to the next region's
+    # start, so it needs a gap longer than 2 frames (the region's average frame length), else the two ends are too
     # close to tell apart. Frames longer than 0.5 s, or more than 100 in the last 0.5 s, can be left out of the window or
     # of its worst frames: then they are not checked, and a window with no frame start is skipped.
     for a, b in pairs:

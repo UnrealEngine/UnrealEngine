@@ -32,10 +32,10 @@ TArray<FString> FGpuData::MakeLoadWarnings() const
 {
 	TArray<FString> Warnings;
 	// First: a gap is the likely cause of the warnings that follow.
-	if (FrameRanges.Num() > 1)
+	if (FrameList.FrameRanges.Num() > 1)
 	{
 		Warnings.Add(FString::Printf(TEXT("GPU: the GPU data is in %d regions with gaps between them (the gpu trace channel was probably turned off during the capture); the incomplete frame next to each gap is left out; trace_gpu_overview lists the regions. Use time windows inside one region: a window across a gap counts the gap as idle time."),
-			FrameRanges.Num()));
+			FrameList.FrameRanges.Num()));
 	}
 	if (Errors.NumFrameDecodeFailures > 0)
 	{
@@ -190,167 +190,208 @@ TArray<FGpuQueueWindowStats> FGpuData::ComputeQueueWindowStats(double StartTime,
 	return Result;
 }
 
-void FGpuData::BuildFrames(const TMap<uint32, double>& InIncompleteFrameStarts)
+void FGpuData::BuildFrames(const TSet<uint32>& InIncompleteFrames)
 {
-	Frames.Reset();
-	FrameQueues.Reset();
-	FrameRanges.Reset();
+	FrameList.Reset();
+	TArray<FGpuFrame>& Frames = FrameList.Frames;
+	TArray<FGpuFrameRange>& FrameRanges = FrameList.FrameRanges;
+	TArray<FGpuFrameQueueValues>& FrameQueues = FrameList.FrameQueues;
 
-	// The GpuWork intervals of all queues, sorted by frame then start. Each frame's run gives its start, its last work
-	// end and the union of its intervals: overlapping intervals are merged, as the engine computes its GPU frame time.
-	struct FFrameWork
+	// The GpuWork and GpuWait intervals of all queues, sorted by frame then start: each frame is one run.
+	struct FFrameItem
 	{
 		uint32 Frame;
+		bool bIsWait;
+		bool bIsGraphics;
+		bool bIsStartQueue;
+		uint8 Gpu;
 		double StartTime;
 		double EndTime;
 	};
-	TArray64<FFrameWork> Work;
-	Work.Reserve(static_cast<int64>(NumWorkIntervals));
+	TArray64<FFrameItem> Items;
+	Items.Reserve(static_cast<int64>(NumWorkIntervals + NumWaitIntervals));
+	int32 NumGpus = 0;
 	for (const FGpuQueueInfo& Queue : Queues)
 	{
+		NumGpus = FMath::Max(NumGpus, Queue.Gpu + 1);
 		if (const TArray<FGpuWorkInterval>* Intervals = WorkIntervals.Find(Queue.QueueId))
 		{
 			for (const FGpuWorkInterval& Interval : *Intervals)
 			{
-				if (!Interval.bIsWait)
-				{
-					Work.Add({ Interval.Frame, Interval.StartTime, Interval.EndTime });
-				}
+				Items.Add({ Interval.Frame, Interval.bIsWait, Queue.IsGraphics(), Queue.IsFrameStartQueue(), Queue.Gpu, Interval.StartTime, Interval.EndTime });
 			}
 		}
 	}
-	Algo::Sort(Work, [](const FFrameWork& A, const FFrameWork& B)
+	Algo::Sort(Items, [](const FFrameItem& A, const FFrameItem& B)
 	{
 		return A.Frame != B.Frame ? A.Frame < B.Frame : A.StartTime < B.StartTime;
 	});
 
-	double MergeStart = 0.0;
-	double MergeEnd = 0.0;
-	for (int64 Index = 0; Index < Work.Num(); ++Index)
+	// One frame per run. On each GPU, the GPU time starts from its first Graphics GpuWork, to make the GPU frame time
+	// consistent with the engine. On a GPU with no Graphics GpuWork in the frame, all its work counts, as the engine
+	// computes it.
+	constexpr double NoStart = FGpuFrameStarts::NoStart;
+	TArray<double> GpuStarts;              // per GPU index
+	TArray<TPair<double, double>> Counted; // the run's GpuWork after the cut
+	for (int64 RunStart = 0; RunStart < Items.Num();)
 	{
-		const FFrameWork& Item = Work[Index];
-		if (Frames.IsEmpty() || Frames.Last().Frame != Item.Frame)
+		int64 RunEnd = RunStart + 1;
+		while (RunEnd < Items.Num() && Items[RunEnd].Frame == Items[RunStart].Frame)
 		{
-			FGpuFrame& Frame = Frames.AddDefaulted_GetRef();
-			Frame.Frame = Item.Frame;
-			Frame.StartTime = Item.StartTime;
-			Frame.LastWorkEnd = Item.EndTime;
-			MergeStart = Item.StartTime;
-			MergeEnd = Item.EndTime;
+			++RunEnd;
 		}
-		else
+
+		FGpuFrame& Frame = Frames.AddDefaulted_GetRef();
+		Frame.Frame = Items[RunStart].Frame;
+		Frame.LastWorkEnd = std::numeric_limits<double>::lowest();
+		double LastWaitEnd = std::numeric_limits<double>::lowest();
+		FGpuFrameStarts Starts;
+		GpuStarts.Init(NoStart, NumGpus);
+		for (int64 Index = RunStart; Index < RunEnd; ++Index)
 		{
-			FGpuFrame& Frame = Frames.Last();
-			Frame.LastWorkEnd = FMath::Max(Frame.LastWorkEnd, Item.EndTime);
-			if (Item.StartTime > MergeEnd)
+			const FFrameItem& Item = Items[Index];
+			Starts.Add(Item.StartTime, Item.bIsWait, Item.bIsStartQueue);
+			if (Item.bIsWait)
 			{
-				Frame.UnionSeconds += MergeEnd - MergeStart;
-				MergeStart = Item.StartTime;
-				MergeEnd = Item.EndTime;
+				LastWaitEnd = FMath::Max(LastWaitEnd, Item.EndTime);
 			}
 			else
 			{
-				MergeEnd = FMath::Max(MergeEnd, Item.EndTime);
+				Frame.LastWorkEnd = FMath::Max(Frame.LastWorkEnd, Item.EndTime);
+				if (Item.bIsGraphics && GpuStarts[Item.Gpu] == NoStart)
+				{
+					GpuStarts[Item.Gpu] = Item.StartTime;
+				}
 			}
 		}
-
-		if (Index + 1 == Work.Num() || Work[Index + 1].Frame != Item.Frame)
+		// A frame with only GpuWait intervals ends at its last wait.
+		if (Frame.LastWorkEnd == std::numeric_limits<double>::lowest())
 		{
-			Frames.Last().UnionSeconds += MergeEnd - MergeStart;
+			Frame.LastWorkEnd = LastWaitEnd;
 		}
-	}
-	Work.Empty();
+		Frame.StartTime = Starts.GetStart();
+		Frame.FirstItemStart = Starts.FirstStart;
 
-	// A frame number with only GpuWait intervals is a frame too, with no work: it spans its GpuWait intervals.
-	const int32 NumFramesWithWork = Frames.Num();
-	TMap<uint32, int32> FrameIndexes;
-	FrameIndexes.Reserve(Frames.Num());
-	for (int32 Index = 0; Index < Frames.Num(); ++Index)
-	{
-		FrameIndexes.Add(Frames[Index].Frame, Index);
-	}
-	for (const FGpuQueueInfo& Queue : Queues)
-	{
-		if (const TArray<FGpuWorkInterval>* Intervals = WorkIntervals.Find(Queue.QueueId))
+		Counted.Reset();
+		for (int64 Index = RunStart; Index < RunEnd; ++Index)
 		{
-			for (const FGpuWorkInterval& Interval : *Intervals)
+			const FFrameItem& Item = Items[Index];
+			const double Cut = GpuStarts[Item.Gpu];
+			if (Item.bIsWait || (!Item.bIsGraphics && Cut != NoStart && Item.EndTime <= Cut))
 			{
-				if (!Interval.bIsWait)
+				continue;
+			}
+			const double Start = Item.bIsGraphics || Cut == NoStart ? Item.StartTime : FMath::Max(Item.StartTime, Cut);
+			Counted.Emplace(Start, Item.EndTime);
+		}
+		// With one cut time the starts keep their order; with a cut per GPU they can lose it.
+		if (!Algo::IsSortedBy(Counted, &TPair<double, double>::Key))
+		{
+			Algo::SortBy(Counted, &TPair<double, double>::Key);
+		}
+		// Counted is empty with only GpuWait intervals: the union is 0.
+		if (!Counted.IsEmpty())
+		{
+			double MergeStart = Counted[0].Key;
+			double MergeEnd = Counted[0].Value;
+			for (int32 Index = 1; Index < Counted.Num(); ++Index)
+			{
+				if (Counted[Index].Key > MergeEnd)
 				{
-					continue;
+					Frame.UnionSeconds += MergeEnd - MergeStart;
+					MergeStart = Counted[Index].Key;
 				}
-				if (const int32* Index = FrameIndexes.Find(Interval.Frame))
-				{
-					if (*Index >= NumFramesWithWork)
-					{
-						FGpuFrame& Frame = Frames[*Index];
-						Frame.StartTime = FMath::Min(Frame.StartTime, Interval.StartTime);
-						Frame.LastWorkEnd = FMath::Max(Frame.LastWorkEnd, Interval.EndTime);
-					}
-					continue;
-				}
-				FrameIndexes.Add(Interval.Frame, Frames.Num());
-				FGpuFrame& Frame = Frames.AddDefaulted_GetRef();
-				Frame.Frame = Interval.Frame;
-				Frame.StartTime = Interval.StartTime;
-				Frame.LastWorkEnd = Interval.EndTime;
+				MergeEnd = FMath::Max(MergeEnd, Counted[Index].Value);
+			}
+			Frame.UnionSeconds += MergeEnd - MergeStart;
+		}
+		RunStart = RunEnd;
+	}
+	Items.Empty();
+
+	// A frame that lost all its intervals is not in Frames: it is added for the jumps in the frame numbers, then removed.
+	TArray<FGpuFrame> LostFrames;
+	for (const uint32 Lost : InIncompleteFrames)
+	{
+		// Frames is in frame number order here.
+		if (Algo::BinarySearchBy(Frames, Lost, &FGpuFrame::Frame) == INDEX_NONE)
+		{
+			LostFrames.AddDefaulted_GetRef().Frame = Lost;
+		}
+	}
+	if (!LostFrames.IsEmpty())
+	{
+		Frames.Append(LostFrames);
+		Algo::SortBy(Frames, &FGpuFrame::Frame);
+	}
+
+	// Incomplete frames lost work, so they are removed with all their intervals: the frame before each jump in the frame
+	// numbers, the last frame, and the frames that lost a scope while loading. Their intervals are removed after the idle
+	// time.
+	TSet<uint32> IncompleteFrameNumbers;
+	if (!Frames.IsEmpty())
+	{
+		for (int32 FrameIndex = 1; FrameIndex < Frames.Num(); ++FrameIndex)
+		{
+			const uint32 FrameBefore = Frames[FrameIndex - 1].Frame;
+			if (Frames[FrameIndex].Frame - FrameBefore > 1)
+			{
+				IncompleteFrameNumbers.Add(FrameBefore);
 			}
 		}
-	}
-
-	// The largest frame number with an interval: the last frame, which the trace stop can cut. 0 when there is none (frame
-	// 0 is never in the data).
-	uint32 LastFrame = 0;
-	for (const FGpuFrame& Frame : Frames)
-	{
-		LastFrame = FMath::Max(LastFrame, Frame.Frame);
-	}
-
-	// A frame that lost all its intervals to the drop is added, with no work, at the start of its earliest lost scope. Else
-	// the frame before it would span the gap, and would be taken as the frame before a jump in the frame numbers and
-	// removed, though it is complete: the work after the "on" goes with the lost frame. It is removed below.
-	for (const TPair<uint32, double>& Lost : InIncompleteFrameStarts)
-	{
-		if (!FrameIndexes.Contains(Lost.Key))
+		IncompleteFrameNumbers.Add(Frames.Last().Frame);
+		IncompleteFrameNumbers.Append(InIncompleteFrames);
+		NumIncompleteFrames = Frames.RemoveAll([&IncompleteFrameNumbers](const FGpuFrame& Frame)
 		{
-			FrameIndexes.Add(Lost.Key, Frames.Num());
-			FGpuFrame& Frame = Frames.AddDefaulted_GetRef();
-			Frame.Frame = Lost.Key;
-			Frame.StartTime = Lost.Value;
-			Frame.LastWorkEnd = Lost.Value;
-		}
+			return IncompleteFrameNumbers.Contains(Frame.Frame);
+		});
 	}
 
-	// A frame that lost a scope starts, for the spans, where its earliest lost scope began. Else, when the gpu trace
-	// channel was turned off in its first scope, it would start after the gap, and the frame before it would span the gap.
-	// The frame itself is removed below, so only that span changes.
-	for (FGpuFrame& Frame : Frames)
-	{
-		if (const double* Start = InIncompleteFrameStarts.Find(Frame.Frame))
-		{
-			Frame.StartTime = FMath::Min(Frame.StartTime, *Start);
-		}
-	}
-
-	Algo::Sort(Frames, [](const FGpuFrame& A, const FGpuFrame& B)
-	{
-		return A.StartTime != B.StartTime ? A.StartTime < B.StartTime : A.Frame < B.Frame;
-	});
+	// The starts on one queue follow the frame numbers. A frame with no item on the frame start queue starts when the frame
+	// before it ends (with no frame number just before it: at its earliest item), but not after the next start: its span
+	// can be 0. The Max keeps the starts in frame number order, also for a start queue whose times go back.
+	double PreviousStart = std::numeric_limits<double>::lowest();
+	int32 NextWithStart = 0; // the next frame with a start from the frame start queue
 	for (int32 FrameIndex = 0; FrameIndex < Frames.Num(); ++FrameIndex)
 	{
-		Frames[FrameIndex].SpanEnd = FrameIndex + 1 < Frames.Num() ? Frames[FrameIndex + 1].StartTime : Frames[FrameIndex].LastWorkEnd;
+		FGpuFrame& Frame = Frames[FrameIndex];
+		if (Frame.StartTime == NoStart)
+		{
+			NextWithStart = FMath::Max(NextWithStart, FrameIndex + 1);
+			while (NextWithStart < Frames.Num() && Frames[NextWithStart].StartTime == NoStart)
+			{
+				++NextWithStart;
+			}
+			const double NextStart = NextWithStart < Frames.Num() ? Frames[NextWithStart].StartTime : NoStart;
+			const bool bAfterFrameBefore = FrameIndex > 0 && Frames[FrameIndex - 1].Frame + 1 == Frame.Frame;
+			const double PreviousEnd = bAfterFrameBefore ? Frames[FrameIndex - 1].LastWorkEnd : Frame.FirstItemStart;
+			Frame.StartTime = FMath::Min(PreviousEnd, NextStart);
+		}
+		Frame.StartTime = FMath::Max(Frame.StartTime, PreviousStart);
+		PreviousStart = Frame.StartTime;
+	}
+
+	// A span ends at the next frame's start. The last frame of a range ends at its last work end, but not before its start,
+	// which can come from the frame before it, and not after the next frame's start.
+	for (int32 FrameIndex = 0; FrameIndex < Frames.Num(); ++FrameIndex)
+	{
+		FGpuFrame& Frame = Frames[FrameIndex];
+		const bool bIsLast = FrameIndex + 1 == Frames.Num();
+		const double NextStart = bIsLast ? std::numeric_limits<double>::max() : Frames[FrameIndex + 1].StartTime;
+		const bool bHasNext = !bIsLast && Frames[FrameIndex + 1].Frame == Frame.Frame + 1;
+		Frame.SpanEnd = bHasNext ? NextStart : FMath::Max(Frame.StartTime, FMath::Min(Frame.LastWorkEnd, NextStart));
 	}
 
 	// Idle time: the span minus the time when any queue runs GpuWork, of any frame. A frame's work can run in the next
-	// frame's span (async compute), so this is not the span minus the frame's own union. The spans are in time order and
-	// do not overlap, and the busy runs come in time order, so one pass over both is enough. It runs on all frames, before
-	// the incomplete frames are removed: their work ran, so it is not idle time in the frames around them.
+	// frame's span (async compute), so this is not the span minus the frame's own union. The frames are in start order and
+	// the busy runs come in time order, so one pass over both is enough. It runs before the intervals of the incomplete
+	// frames are removed: their work ran, so it is not idle time in the frames around them.
 	for (int32 FrameIndex = 0; FrameIndex < Frames.Num(); ++FrameIndex)
 	{
-		Frames[FrameIndex].IdleSeconds = GetFrameSpanSeconds(FrameIndex);
+		Frames[FrameIndex].IdleSeconds = FrameList.GetFrameSpanSeconds(FrameIndex);
 	}
 	int32 FirstOpenFrame = 0;
-	auto RemoveBusyTime = [this, &FirstOpenFrame](double BusyStart, double BusyEnd)
+	auto RemoveBusyTime = [&Frames, &FirstOpenFrame](double BusyStart, double BusyEnd)
 	{
 		while (FirstOpenFrame < Frames.Num() && Frames[FirstOpenFrame].SpanEnd <= BusyStart)
 		{
@@ -434,81 +475,8 @@ void FGpuData::BuildFrames(const TMap<uint32, double>& InIncompleteFrameStarts)
 		RemoveBusyTime(BusyStart, BusyEnd);
 	}
 
-	// Incomplete frames lost work, so they are removed with all their intervals: the frame before each jump in the frame
-	// numbers (e.g. the gpu trace channel turned off for a time), the last frame (LastFrame), and the frames that lost a
-	// scope while loading. The frame ranges are the runs of consecutive numbers of the frames kept. Each frame number is in
-	// Frames once, so the count tells if there is a jump. Only then, or with frames that lost a scope, a copy is sorted by
-	// frame number: Frames is in StartTime order. Else only the last frame is removed, and one range is left.
-	if (Frames.Num() > 0)
+	if (!IncompleteFrameNumbers.IsEmpty())
 	{
-		uint32 MinFrame = Frames[0].Frame;
-		uint32 MaxFrame = Frames[0].Frame;
-		for (const FGpuFrame& Frame : Frames)
-		{
-			MinFrame = FMath::Min(MinFrame, Frame.Frame);
-			MaxFrame = FMath::Max(MaxFrame, Frame.Frame);
-		}
-		TSet<uint32> IncompleteFrameNumbers;
-		InIncompleteFrameStarts.GetKeys(IncompleteFrameNumbers);
-		IncompleteFrameNumbers.Add(LastFrame);
-		if (uint64(MaxFrame) - MinFrame + 1 != uint64(Frames.Num()) || !InIncompleteFrameStarts.IsEmpty())
-		{
-			TArray<int32> IndexesByFrame;
-			IndexesByFrame.Reserve(Frames.Num());
-			for (int32 Index = 0; Index < Frames.Num(); ++Index)
-			{
-				IndexesByFrame.Add(Index);
-			}
-			Algo::SortBy(IndexesByFrame, [this](int32 Index)
-			{
-				return Frames[Index].Frame;
-			});
-			for (int32 Position = 1; Position < IndexesByFrame.Num(); ++Position)
-			{
-				const uint32 FrameBefore = Frames[IndexesByFrame[Position - 1]].Frame;
-				if (Frames[IndexesByFrame[Position]].Frame - FrameBefore > 1)
-				{
-					IncompleteFrameNumbers.Add(FrameBefore);
-				}
-			}
-			for (int32 Index : IndexesByFrame)
-			{
-				const FGpuFrame& Frame = Frames[Index];
-				if (IncompleteFrameNumbers.Contains(Frame.Frame))
-				{
-					continue;
-				}
-				if (!FrameRanges.IsEmpty() && Frame.Frame == FrameRanges.Last().StartFrame + uint32(FrameRanges.Last().NumFrames))
-				{
-					FGpuFrameRange& Range = FrameRanges.Last();
-					Range.StartTime = FMath::Min(Range.StartTime, Frame.StartTime);
-					Range.EndTime = FMath::Max(Range.EndTime, Frame.LastWorkEnd);
-					++Range.NumFrames;
-				}
-				else
-				{
-					FrameRanges.Add({ Frame.StartTime, Frame.LastWorkEnd, Frame.Frame, 1 });
-				}
-			}
-		}
-		else if (Frames.Num() > 1)
-		{
-			FGpuFrameRange& Range = FrameRanges.Add_GetRef({ std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest(), MinFrame, Frames.Num() - 1 });
-			for (const FGpuFrame& Frame : Frames)
-			{
-				if (Frame.Frame != MaxFrame)
-				{
-					Range.StartTime = FMath::Min(Range.StartTime, Frame.StartTime);
-					Range.EndTime = FMath::Max(Range.EndTime, Frame.LastWorkEnd);
-				}
-			}
-		}
-
-		NumIncompleteFrames = Frames.RemoveAll([&IncompleteFrameNumbers](const FGpuFrame& Frame)
-		{
-			return IncompleteFrameNumbers.Contains(Frame.Frame);
-		});
-
 		// The whole-trace values describe the intervals kept: they are counted again, as the earliest start and the latest
 		// end cannot be updated by removing intervals.
 		NumWorkIntervals = 0;
@@ -532,21 +500,37 @@ void FGpuData::BuildFrames(const TMap<uint32, double>& InIncompleteFrameStarts)
 		}
 	}
 
-	// The per-queue values, in the sorted frame order.
-	FrameIndexes.Reset();
-	for (int32 Index = 0; Index < Frames.Num(); ++Index)
+	// The frame ranges: the runs of consecutive numbers of the frames kept.
+	for (int32 FrameIndex = 0; FrameIndex < Frames.Num(); ++FrameIndex)
 	{
-		FrameIndexes.Add(Frames[Index].Frame, Index);
+		const FGpuFrame& Frame = Frames[FrameIndex];
+		if (!FrameRanges.IsEmpty() && Frame.Frame == FrameRanges.Last().StartFrame + uint32(FrameRanges.Last().NumFrames))
+		{
+			FGpuFrameRange& Range = FrameRanges.Last();
+			Range.EndTime = Frame.SpanEnd;
+			++Range.NumFrames;
+		}
+		else
+		{
+			FrameRanges.Add({ Frame.StartTime, Frame.SpanEnd, Frame.Frame, 1, FrameIndex });
+		}
 	}
-	const int32 NumQueues = Queues.Num();
-	FrameQueues.SetNum(Frames.Num() * NumQueues);
-	for (int32 QueueIndex = 0; QueueIndex < NumQueues; ++QueueIndex)
+
+	// The per-queue values, in the Frames order.
+	FrameList.NumQueues = Queues.Num();
+	FrameQueues.SetNum(Frames.Num() * FrameList.NumQueues);
+	for (int32 QueueIndex = 0; QueueIndex < FrameList.NumQueues; ++QueueIndex)
 	{
 		if (const TArray<FGpuWorkInterval>* Intervals = WorkIntervals.Find(Queues[QueueIndex].QueueId))
 		{
 			for (const FGpuWorkInterval& Interval : *Intervals)
 			{
-				FGpuFrameQueueValues& Values = FrameQueues[FrameIndexes.FindChecked(Interval.Frame) * NumQueues + QueueIndex];
+				const int32 FrameIndex = FrameList.FindFrame(Interval.Frame);
+				if (!ensure(FrameIndex != INDEX_NONE))
+				{
+					continue;
+				}
+				FGpuFrameQueueValues& Values = FrameQueues[FrameIndex * FrameList.NumQueues + QueueIndex];
 				const double Seconds = Interval.EndTime - Interval.StartTime;
 				if (Interval.bIsWait)
 				{
@@ -560,51 +544,53 @@ void FGpuData::BuildFrames(const TMap<uint32, double>& InIncompleteFrameStarts)
 			}
 		}
 	}
-
-	// The union is at most the sum of the queues' times, and at least the busiest queue's time: a queue's work does not
-	// overlap, as a scope still open when the next one begins is dropped. A queue's busy + wait is not checked against the
-	// frame span: a frame's work can run after the next frame starts (async compute). The tolerance covers rounding.
-	constexpr double ToleranceSeconds = 1e-9;
-	for (int32 FrameIndex = 0; FrameIndex < Frames.Num(); ++FrameIndex)
-	{
-		const FGpuFrame& Frame = Frames[FrameIndex];
-		double MaxBusySeconds = 0.0;
-		double SumBusySeconds = 0.0;
-		for (int32 QueueIndex = 0; QueueIndex < NumQueues; ++QueueIndex)
-		{
-			const FGpuFrameQueueValues& Values = GetFrameQueue(FrameIndex, QueueIndex);
-			MaxBusySeconds = FMath::Max(MaxBusySeconds, Values.BusySeconds);
-			SumBusySeconds += Values.BusySeconds;
-		}
-		ensureMsgf(MaxBusySeconds <= Frame.UnionSeconds + ToleranceSeconds && Frame.UnionSeconds <= SumBusySeconds + ToleranceSeconds,
-			TEXT("GPU frame %u: the union of the work is not between the busiest queue's time and the sum of the queues' times"), Frame.Frame);
-	}
 }
 
-const FGpuFrameQueueValues& FGpuData::GetFrameQueue(int32 FrameIndex, int32 QueueIndex) const
+void FGpuFrames::Reset()
 {
-	return FrameQueues[FrameIndex * Queues.Num() + QueueIndex];
+	Frames.Reset();
+	FrameRanges.Reset();
+	FrameQueues.Reset();
+	NumQueues = 0;
 }
 
-double FGpuData::GetFrameSpanSeconds(int32 FrameIndex) const
+int32 FGpuFrames::FindFrame(uint32 FrameNumber) const
+{
+	// The last range that starts at or before the frame number
+	const int32 RangeIndex = Algo::UpperBoundBy(FrameRanges, FrameNumber, &FGpuFrameRange::StartFrame) - 1;
+	if (RangeIndex < 0)
+	{
+		return INDEX_NONE;
+	}
+	const FGpuFrameRange& Range = FrameRanges[RangeIndex];
+	const uint32 Offset = FrameNumber - Range.StartFrame;
+	return Offset < uint32(Range.NumFrames) ? Range.FirstIndex + int32(Offset) : INDEX_NONE;
+}
+
+const FGpuFrameQueueValues& FGpuFrames::GetFrameQueue(int32 FrameIndex, int32 QueueIndex) const
+{
+	return FrameQueues[FrameIndex * NumQueues + QueueIndex];
+}
+
+double FGpuFrames::GetFrameSpanSeconds(int32 FrameIndex) const
 {
 	const FGpuFrame& Frame = Frames[FrameIndex];
 	return Frame.SpanEnd - Frame.StartTime;
 }
 
-double FGpuData::GetFrameMaxQueueBusySeconds(int32 FrameIndex) const
+double FGpuFrames::GetFrameMaxQueueBusySeconds(int32 FrameIndex) const
 {
 	double MaxBusySeconds = 0.0;
-	for (int32 QueueIndex = 0; QueueIndex < Queues.Num(); ++QueueIndex)
+	for (int32 QueueIndex = 0; QueueIndex < NumQueues; ++QueueIndex)
 	{
 		MaxBusySeconds = FMath::Max(MaxBusySeconds, GetFrameQueue(FrameIndex, QueueIndex).BusySeconds);
 	}
 	return MaxBusySeconds;
 }
 
-FGpuFrameSummary FGpuData::ComputeFrameSummary(double StartTime, double EndTime, double BudgetMs, int32 TopN) const
+FGpuFrameSummary FGpuFrames::ComputeFrameSummary(double StartTime, double EndTime, double BudgetMs, int32 TopN) const
 {
-	// Frames is in StartTime order, so the frames in the range are next to each other.
+	// Frames is in StartTime order too, so the frames in the range are next to each other.
 	const int32 FirstFrame = StartTime >= 0.0 ? Algo::LowerBoundBy(Frames, StartTime, &FGpuFrame::StartTime) : 0;
 	const int32 EndFrame = EndTime >= 0.0 ? Algo::LowerBoundBy(Frames, EndTime, &FGpuFrame::StartTime) : Frames.Num();
 
@@ -615,7 +601,7 @@ FGpuFrameSummary FGpuData::ComputeFrameSummary(double StartTime, double EndTime,
 	Summary.MaxQueueBusyMs.Reserve(Summary.NumFrames);
 	Summary.IdleMs.Reserve(Summary.NumFrames);
 	Summary.WorstFrames.Reserve(Summary.NumFrames);
-	Summary.Queues.SetNum(Queues.Num());
+	Summary.Queues.SetNum(NumQueues);
 	for (FGpuFrameSummary::FQueue& Queue : Summary.Queues)
 	{
 		Queue.BusyMs.Reserve(Summary.NumFrames);
@@ -635,7 +621,7 @@ FGpuFrameSummary FGpuData::ComputeFrameSummary(double StartTime, double EndTime,
 		Summary.MaxQueueOverBudgetCount += MaxQueueBusyMs > BudgetMs ? 1 : 0;
 		Summary.WorstFrames.Add(FrameIndex);
 
-		for (int32 QueueIndex = 0; QueueIndex < Queues.Num(); ++QueueIndex)
+		for (int32 QueueIndex = 0; QueueIndex < NumQueues; ++QueueIndex)
 		{
 			const FGpuFrameQueueValues& Values = GetFrameQueue(FrameIndex, QueueIndex);
 			FGpuFrameSummary::FQueue& Queue = Summary.Queues[QueueIndex];

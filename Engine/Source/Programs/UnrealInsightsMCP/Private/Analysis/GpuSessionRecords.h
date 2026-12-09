@@ -41,6 +41,9 @@ struct FGpuDataErrors
 // GPU queue spec from the GPU profiler
 struct FGpuQueueInfo
 {
+	// The engine's queue type of a Graphics queue (FRHIGPUProfiler::FQueue::EType::Graphics).
+	static constexpr uint8 GraphicsType = 0;
+
 	uint32 QueueId = 0;
 	uint8 Gpu = 0;
 	uint8 Index = 0;
@@ -50,6 +53,17 @@ struct FGpuQueueInfo
 
 	// The queue's display name: GPU<n>-<Name><i>, e.g. "GPU0-Graphics0".
 	FString GetDisplayName() const;
+
+	bool IsGraphics() const
+	{
+		return Type == GraphicsType;
+	}
+
+	// The queue the GPU frames start on: GPU0-Graphics0, which every RHI registers.
+	bool IsFrameStartQueue() const
+	{
+		return IsGraphics() && Gpu == 0 && Index == 0;
+	}
 };
 
 // One GpuWork or GpuWait scope of a GPU queue's work timeline
@@ -74,22 +88,24 @@ struct FGpuQueueWindowStats
 // One GPU frame: the values that are not per queue
 struct FGpuFrame
 {
-	uint32 Frame = 0;          // GPU frame number
-	double StartTime = 0.0;    // earliest GpuWork start on any queue (GpuWait start for a frame with no GpuWork)
-	double LastWorkEnd = 0.0;  // latest GpuWork end on any queue (GpuWait end for a frame with no GpuWork)
-	double UnionSeconds = 0.0; // length of the union of the frame's GpuWork intervals across queues
-	double IdleSeconds = 0.0;  // time in the frame's span with no GpuWork on any queue, of any frame
-	double SpanEnd = 0.0;      // next frame's StartTime, incomplete frames included (LastWorkEnd for the last frame)
+	uint32 Frame = 0;            // GPU frame number
+	double StartTime = 0.0;      // usually the first GpuWork start on GPU0-Graphics0; the full rule is in FGpuData::BuildFrames
+	double FirstItemStart = 0.0; // earliest GpuWork or GpuWait start on any queue
+	double LastWorkEnd = 0.0;    // latest GpuWork end on any queue (with no GpuWork: latest GpuWait end)
+	double UnionSeconds = 0.0;   // length of the union of the frame's GpuWork across queues; on each GPU, other queues' work from its first Graphics GpuWork
+	double IdleSeconds = 0.0;    // time in the frame's span with no GpuWork on any queue, of any frame
+	double SpanEnd = 0.0;        // next frame's StartTime; LastWorkEnd for the last frame of a range
 };
 
 // A run of GPU frames with consecutive numbers. With more than one range, the GPU data has gaps between them (e.g. the gpu
 // trace channel turned off for a time).
 struct FGpuFrameRange
 {
-	double StartTime = 0.0; // earliest StartTime of its frames
-	double EndTime = 0.0;   // latest LastWorkEnd of its frames
+	double StartTime = 0.0; // StartTime of its first frame
+	double EndTime = 0.0;   // SpanEnd of its last frame: the region is the spans of its frames
 	uint32 StartFrame = 0;  // the smallest frame number
 	int32 NumFrames = 0;
+	int32 FirstIndex = 0;   // the position of its first frame in FGpuFrames::Frames
 };
 
 // One GPU frame on one queue
@@ -110,7 +126,7 @@ struct FGpuFrameSummary
 		int32 NumFramesWithWork = 0;
 	};
 
-	int32 FirstFrame = 0; // the frames in the range are FGpuData::Frames[FirstFrame, FirstFrame + NumFrames)
+	int32 FirstFrame = 0; // the frames in the range are FGpuFrames::Frames[FirstFrame, FirstFrame + NumFrames)
 	int32 NumFrames = 0;
 
 	// One value per frame in the range, sorted
@@ -123,7 +139,59 @@ struct FGpuFrameSummary
 	int32 OverBudgetCount = 0;         // frames with a union above the budget
 	int32 MaxQueueOverBudgetCount = 0; // frames with a busiest queue's busy time above the budget
 
-	TArray<int32> WorstFrames; // FGpuData::Frames indexes, highest union first (equal values: lower frame number first)
+	TArray<int32> WorstFrames; // FGpuFrames::Frames indexes, highest union first (equal values: lower frame number first)
+};
+
+// The GPU frames of the session, built by FGpuData::BuildFrames after loading, read-only afterwards.
+struct FGpuFrames
+{
+	TArray<FGpuFrame> Frames;                 // in frame number order, which is StartTime order too
+	TArray<FGpuFrameRange> FrameRanges;       // in frame number order
+	TArray<FGpuFrameQueueValues> FrameQueues; // Frames.Num() x NumQueues, see GetFrameQueue
+	int32 NumQueues = 0;                      // FGpuData::Queues.Num()
+
+	void Reset();
+
+	// The Frames index of the frame with this number, from the ranges. INDEX_NONE when there is none.
+	int32 FindFrame(uint32 FrameNumber) const;
+
+	const FGpuFrameQueueValues& GetFrameQueue(int32 FrameIndex, int32 QueueIndex) const;
+
+	// From the frame's start to its SpanEnd.
+	double GetFrameSpanSeconds(int32 FrameIndex) const;
+
+	double GetFrameMaxQueueBusySeconds(int32 FrameIndex) const;
+
+	// The frames whose StartTime is in [StartTime, EndTime); a negative edge sets no limit. BudgetMs gives the over
+	// budget counts, TopN the length of WorstFrames.
+	FGpuFrameSummary ComputeFrameSummary(double StartTime, double EndTime, double BudgetMs, int32 TopN) const;
+};
+
+// The earliest begins of one GPU frame's GpuWork and GpuWait scopes, which give the frame's start
+struct FGpuFrameStarts
+{
+	static constexpr double NoStart = std::numeric_limits<double>::max();
+
+	double WorkStart = NoStart;  // GpuWork, on the frame start queue (FGpuQueueInfo::IsFrameStartQueue)
+	double WaitStart = NoStart;  // GpuWait, on the frame start queue
+	double FirstStart = NoStart; // GpuWork or GpuWait, on any queue
+
+	void Add(double StartTime, bool bIsWait, bool bIsStartQueue)
+	{
+		FirstStart = FMath::Min(FirstStart, StartTime);
+		if (bIsStartQueue)
+		{
+			double& Start = bIsWait ? WaitStart : WorkStart;
+			Start = FMath::Min(Start, StartTime);
+		}
+	}
+
+	// WorkStart, else WaitStart. NoStart with neither: then the start depends on the frames around it, which
+	// FGpuData::BuildFrames sets.
+	double GetStart() const
+	{
+		return WorkStart != NoStart ? WorkStart : WaitStart;
+	}
 };
 
 // GPU profiler data of the session
@@ -146,9 +214,7 @@ struct FGpuData
 	TMap<uint32, uint64> NumEventsByUndeclaredQueue;
 
 	// Per-frame values, built by BuildFrames after loading, read-only afterwards.
-	TArray<FGpuFrame> Frames;                 // in StartTime order (equal times: lower frame number first)
-	TArray<FGpuFrameRange> FrameRanges;       // in frame number order
-	TArray<FGpuFrameQueueValues> FrameQueues; // Frames.Num() x Queues.Num(), see GetFrameQueue
+	FGpuFrames FrameList;
 	int32 NumIncompleteFrames = 0;            // frames removed by BuildFrames
 	uint64 NumIncompleteFrameIntervals = 0;   // their GpuWork and GpuWait intervals, removed from WorkIntervals
 	uint64 NumDrawEventScopes = 0;            // MaterialDrawEvent breadcrumbs, all queues
@@ -191,21 +257,9 @@ struct FGpuData
 	// counts no interval.
 	TArray<FGpuQueueWindowStats> ComputeQueueWindowStats(double StartTime, double EndTime) const;
 
-	// Fills Frames, FrameQueues and FrameRanges from WorkIntervals. A frame number with a GpuWork or a GpuWait interval on
-	// any queue is a frame. The incomplete frames are removed, with their intervals on every queue: the frame before each
-	// jump in the frame numbers, the frame with the largest number (its work can be cut by the end of the trace), and
-	// InIncompleteFrameStarts (frames that lost a scope while loading, each with the earliest start of those scopes).
-	// The spans and the idle times are set before.
-	void BuildFrames(const TMap<uint32, double>& InIncompleteFrameStarts);
-
-	const FGpuFrameQueueValues& GetFrameQueue(int32 FrameIndex, int32 QueueIndex) const;
-
-	// From the frame's start to its SpanEnd.
-	double GetFrameSpanSeconds(int32 FrameIndex) const;
-
-	double GetFrameMaxQueueBusySeconds(int32 FrameIndex) const;
-
-	// The frames whose StartTime is in [StartTime, EndTime); a negative edge sets no limit. BudgetMs gives the over
-	// budget counts, TopN the length of WorstFrames.
-	FGpuFrameSummary ComputeFrameSummary(double StartTime, double EndTime, double BudgetMs, int32 TopN) const;
+	// Fills FrameList from WorkIntervals. A frame number with a GpuWork or a GpuWait interval on any queue is a frame. The
+	// incomplete frames are removed, with their intervals on every queue: the frame before each jump in the frame numbers,
+	// the frame with the largest number (its work can be cut by the end of the trace), and InIncompleteFrames (frames that
+	// lost a scope while loading). The starts, the spans and the idle times are set after, on the frames kept.
+	void BuildFrames(const TSet<uint32>& InIncompleteFrames);
 };
