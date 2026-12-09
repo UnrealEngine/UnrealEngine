@@ -56,7 +56,11 @@ GROUP_TEST_CASE("HttpServerListenerTest", "SubmitTool::Logic::FHttpServerListene
 	PortHolder->Close();
 	SocketSubsystem->DestroySocket(PortHolder);
 
-	CHECK_EQUALS(TEXT("Once the port is free the same listener binds"), Listener.StartListening(), true);
+	// Starting the module's listeners rebinds the ports earlier tests left registered, which can fail on Mac.
+	UE_LOGF(LogSubmitToolDebug, Display, "<-- Suspend Log Parsing -->");
+	const bool bRebound = Listener.StartListening();
+	UE_LOGF(LogSubmitToolDebug, Display, "<-- Resume Log Parsing -->");
+	CHECK_EQUALS(TEXT("Once the port is free the same listener binds"), bRebound, true);
 	Listener.StopListening();
 	// StopListening leaves the module's listener on the port.
 	FHttpServerModule::Get().StopAllListeners();

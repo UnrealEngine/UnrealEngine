@@ -489,6 +489,14 @@ struct FOAuthTokenParams
 
 	UPROPERTY()
 	FString OAuthFile;
+
+	// Name of an environment variable holding a token. Used instead of running OAuthTokenTool when set.
+	UPROPERTY()
+	FString OAuthTokenEnvVar;
+
+	// Name of an environment variable holding the path of a file that contains a token.
+	UPROPERTY()
+	FString OAuthTokenFileEnvVar;
 };
 
 USTRUCT()

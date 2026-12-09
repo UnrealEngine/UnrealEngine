@@ -201,6 +201,11 @@ void FCredentialsService::GetOIDCToken()
 			[this] {
 				TRACE_CPUPROFILER_EVENT_SCOPE(FCredentialsService::GetOIDCToken);
 
+				if(TryLoadOIDCTokenFromEnvironment())
+				{
+					return true;
+				}
+
 				FString FullOutput;
 				FOnOutputLine OutputLineProcess = FOnOutputLine::CreateLambda([&FullOutput](FString OutputLine, const EProcessOutputType& OutputType) {
 					if(OutputType == EProcessOutputType::ProcessError || OutputType == EProcessOutputType::STDErr)
@@ -261,6 +266,80 @@ bool FCredentialsService::ParseOIDCTokenData(const FString& InToken)
 	UE_LOGF(LogSubmitTool, Error, "Couldn't parse OIDC Token from the token tool output (%d characters)", InToken.Len());
 
 	return false;
+}
+
+bool FCredentialsService::TryLoadOIDCTokenFromEnvironment()
+{
+	const FOAuthTokenParams& OAuth = Parameters.OAuthParameters;
+
+	FString Token;
+	if(!OAuth.OAuthTokenFileEnvVar.IsEmpty())
+	{
+		const FString TokenFile = FPlatformMisc::GetEnvironmentVariable(*OAuth.OAuthTokenFileEnvVar);
+		if(!TokenFile.IsEmpty() && !FFileHelper::LoadFileToString(Token, *TokenFile))
+		{
+			Token.Empty();
+			UE_LOGF(LogSubmitTool, Warning, "Could not read the token file named by %ls", *OAuth.OAuthTokenFileEnvVar);
+		}
+	}
+
+	if(Token.TrimStartAndEnd().IsEmpty() && !OAuth.OAuthTokenEnvVar.IsEmpty())
+	{
+		Token = FPlatformMisc::GetEnvironmentVariable(*OAuth.OAuthTokenEnvVar);
+	}
+
+	Token.TrimStartAndEndInline();
+	Token.RemoveFromStart(TEXT("Bearer "), ESearchCase::IgnoreCase);
+	if(Token.IsEmpty())
+	{
+		return false;
+	}
+
+	// Read again 5 minutes before the token expires, so a refreshed token is picked up in time.
+	const FDateTime JwtExpiration = GetJwtExpiration(Token);
+	const FDateTime Now = FDateTime::UtcNow();
+	FDateTime Expiration = JwtExpiration - FTimespan::FromMinutes(5.0);
+	if(JwtExpiration == FDateTime())
+	{
+		Expiration = Now + FTimespan::FromMinutes(30.0);
+	}
+	else if(JwtExpiration <= Now)
+	{
+		UE_LOGF(LogSubmitTool, Warning, "The OIDC token from the environment expired at %ls, using the token tool", *JwtExpiration.ToIso8601());
+		return false;
+	}
+	else if(Expiration <= Now)
+	{
+		// Close to expiry: keep the token, but do not re-read it on every tick.
+		Expiration = Now + FTimespan::FromMinutes(1.0);
+	}
+
+	OIDCToken = Token;
+	TokenExpiration = Expiration;
+	UE_LOGF(LogSubmitTool, Log, "OIDC Token loaded from the environment");
+	return true;
+}
+
+FDateTime FCredentialsService::GetJwtExpiration(const FString& InToken) const
+{
+	TArray<FString> Parts;
+	InToken.ParseIntoArray(Parts, TEXT("."));
+
+	FString PayloadJson;
+	if(Parts.Num() != 3 || !FBase64::Decode(Parts[1], PayloadJson, EBase64Mode::UrlSafe))
+	{
+		return FDateTime();
+	}
+
+	TSharedPtr<FJsonObject> Payload;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(PayloadJson);
+	double ExpirationSeconds = 0.0;
+	if(!FJsonSerializer::Deserialize(Reader, Payload) || !Payload.IsValid() || !Payload->TryGetNumberField(TEXT("exp"), ExpirationSeconds))
+	{
+		return FDateTime();
+	}
+
+	return FDateTime::FromUnixTimestamp(static_cast<int64>(ExpirationSeconds));
 }
 
 constexpr int JiraCredentialDatVersion = 1;

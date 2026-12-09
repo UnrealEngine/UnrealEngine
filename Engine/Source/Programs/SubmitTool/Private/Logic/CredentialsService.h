@@ -116,6 +116,8 @@ private:
 
 	void GetOIDCToken();
 	bool ParseOIDCTokenData(const FString& InToken);
+	bool TryLoadOIDCTokenFromEnvironment();
+	FDateTime GetJwtExpiration(const FString& InToken) const;
 	FString GetPassword() const;
 	void SaveCredentials() const;
 	void LoadCredentials();

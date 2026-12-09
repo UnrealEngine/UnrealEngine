@@ -171,6 +171,8 @@ namespace ConfigServiceClientTestPrivate
 				return false;
 			}
 			// Rebinding the ports of routers earlier tests left registered logs LogHttpListener: Error, which Horde would otherwise count as a step error.
+			// Test mode silences LogSubmitToolDebug; the markers need to reach the output.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::Display);
 			UE_LOGF(LogSubmitToolDebug, Display, "<-- Suspend Log Parsing -->");
 			FHttpServerModule::Get().StartAllListeners();
 			Router = FHttpServerModule::Get().GetHttpRouter(Port, true);
