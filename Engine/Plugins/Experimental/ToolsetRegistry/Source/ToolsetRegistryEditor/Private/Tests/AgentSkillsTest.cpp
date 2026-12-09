@@ -154,6 +154,25 @@ void FAgentSkillSpec::Define()
 			"Created", AgentSkill->Instructions, FString(TEXT("Foo bar")));
 	});
 
+	It("Keeps the description when none is given", [this]()
+	{
+		if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
+		FAgentSkillDetails Details;
+		Details.Instructions = FString(TEXT("Foo bar"));
+		TestTrue("Updated", UAgentSkillToolset::UpdateSkill(SkillPath, TOptional<FString>(), Details));
+		TestEqual("Description kept", AgentSkill->Description, DefaultDescription);
+		TestEqual("Instructions changed", AgentSkill->Instructions, FString(TEXT("Foo bar")));
+	});
+
+	It("Keeps the details when none are given", [this]()
+	{
+		if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
+		TestTrue("Updated", UAgentSkillToolset::UpdateSkill(
+			SkillPath, FString(TEXT("Bish bosh")), TOptional<FAgentSkillDetails>()));
+		TestEqual("Description changed", AgentSkill->Description, FString(TEXT("Bish bosh")));
+		TestEqual("Instructions kept", AgentSkill->Instructions, DefaultInstructions);
+	});
+
 	It("Won't update when class does not exist", [this]()
 	{
 		FAgentSkillDetails Details;

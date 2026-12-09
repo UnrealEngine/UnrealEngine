@@ -291,7 +291,7 @@ FString UAgentSkillToolset::CreateSkill(
 }
 
 bool UAgentSkillToolset::UpdateSkill(
-	const FString& SkillPath, const FString& Description, const FAgentSkillDetails& Details)
+	const FString& SkillPath, TOptional<FString> Description, TOptional<FAgentSkillDetails> Details)
 {
 #if WITH_EDITOR
 	UClass* AgentSkillClass = LoadObject<UClass>(nullptr, SkillPath);
@@ -322,9 +322,15 @@ bool UAgentSkillToolset::UpdateSkill(
 		return false;
 	}
 
-	AgentSkill->Description = Description;
-	AgentSkill->Instructions = Details.Instructions;
 	AgentSkill->Modify();
+	if (Description.IsSet())
+	{
+		AgentSkill->Description = Description.GetValue();
+	}
+	if (Details.IsSet())
+	{
+		AgentSkill->Instructions = Details->Instructions;
+	}
 	AgentSkillClass->GetPackage()->MarkPackageDirty();
 	return true;
 #else

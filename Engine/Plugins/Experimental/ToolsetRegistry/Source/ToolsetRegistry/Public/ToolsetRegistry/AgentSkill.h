@@ -138,13 +138,13 @@ public:
 	 * Updates an existing AgentSkill.
 	 * This should ONLY be called after getting explicit direction or permission from the user.
 	 * @param SkillPath The full path to the skill to modify i.e. /Game/Skills/MySkill.MySkill_C.
-	 * @param Description The brief description of the skill.
-	 * @param Details Detailed information about how to use the skill.
+	 * @param Description The brief description of the skill. If not set, the current one is kept.
+	 * @param Details Detailed information about how to use the skill. If not set, the current details are kept.
 	 * @return True if the skill was updated.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Agent Skill")
 	static UE_API bool UpdateSkill(
-		const FString& SkillPath, const FString& Description, const FAgentSkillDetails& Details);
+		const FString& SkillPath, TOptional<FString> Description, TOptional<FAgentSkillDetails> Details);
 
 
 	/** Returns the additional path permissions applied to ListSkills and GetSkills. */
