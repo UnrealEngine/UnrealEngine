@@ -112,6 +112,8 @@ public:
  *
  * If the USD.UseMessageLog cvar is enabled (default), it will add the user-facing messages (and the USD SDK and error mark messages) to the Message Log,
  * (whether deduplication is enabled or disabled), also displaying a toast letting the user know that those messages can be viewed there.
+ *
+ * The scope must end on the same thread it began on.
  */
 class FScopedUsdMessageLog
 {

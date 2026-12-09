@@ -26,6 +26,18 @@ namespace UE::Interchange
 {
 	namespace Private
 	{
+		// The same node can be processed many times (e.g. once per instance of an ISM component when baking meshes), and
+		// AddTargetNodeUid doesn't check for duplicates
+		void AddTargetNodeUidIfMissing(const UInterchangeBaseNode& Node, const FString& TargetNodeUid)
+		{
+			TArray<FString> TargetNodeUids;
+			Node.GetTargetNodeUids(TargetNodeUids);
+			if (!TargetNodeUids.Contains(TargetNodeUid))
+			{
+				Node.AddTargetNodeUid(TargetNodeUid);
+			}
+		}
+
 		FString GetNodeName(TObjectPtr<UInterchangePipelineMeshesUtilities> PipelineMeshesUtilities, const UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeUid)
 		{
 			const UInterchangeBaseNode* BaseNode = NodeContainer.GetNode(NodeUid);
@@ -421,7 +433,11 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 
 		const FString MeshNodeUid = MeshNode->GetUniqueID();
 
-		MeshFactoryNode->AddTargetNodeUid(MeshNodeUid);
+		// The same mesh can be processed many times (e.g. once per instance of an ISM component when baking meshes)
+		if (!UniqueMeshUids.Contains(MeshNodeUid))
+		{
+			MeshFactoryNode->AddTargetNodeUid(MeshNodeUid);
+		}
 
 		FTransform CompleteTransform;
 		if (MeshTransformTracker.bAdditionalDataSet)
@@ -542,7 +558,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 		if (!bProcessAsSubMesh)
 		{
 			GenericMeshPipeline->AddToAssemblyPartMeshUidToFactoryNodeTable(MeshNodeUid, MeshFactoryNode);
-			MeshNode->AddTargetNodeUid(MeshFactoryNodeUid);
+			UE::Interchange::Private::AddTargetNodeUidIfMissing(*MeshNode, MeshFactoryNodeUid);
 		}
 	}
 	else if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNode))
@@ -586,7 +602,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 			});
 
 		GenericMeshPipeline->AddToAssemblyPartMeshUidToFactoryNodeTable(MeshLODContainerNode->GetUniqueID(), MeshFactoryNode);
-		MeshLODContainerNode->AddTargetNodeUid(MeshFactoryNodeUid);
+		UE::Interchange::Private::AddTargetNodeUidIfMissing(*MeshLODContainerNode, MeshFactoryNodeUid);
 	}
 	else if (const UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<UInterchangeInstancedStaticMeshComponentNode>(BaseNode))
 	{

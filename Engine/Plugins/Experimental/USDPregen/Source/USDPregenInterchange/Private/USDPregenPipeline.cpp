@@ -26,6 +26,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogUSDPregenPipeline, Log, All);
 
+#if USE_USD_SDK
 namespace UE::USDPregenPipeline::Private
 {
 	FString ReadPrimPathFromNodeAttributes(const UInterchangeBaseNode* Node)
@@ -66,24 +67,15 @@ namespace UE::USDPregenPipeline::Private
 
 		if (const UInterchangeSkeletonFactoryNode* SkeletonFactory = Cast<const UInterchangeSkeletonFactoryNode>(FactoryNode))
 		{
+			// The root bone node has no parent, so we cannot climb up to the scene node of the Skeleton prim.
+			// The translator makes the root bone UID from the Skeleton prim path though, so get the path from the UID
 			FString RootJointUid;
 			if (SkeletonFactory->GetCustomRootJointUid(RootJointUid))
 			{
-				for (FString CurrentUid = RootJointUid; !CurrentUid.IsEmpty();)
+				PrimPath = UE::Interchange::USD::GetSkeletonPrimPathFromNodeUid(RootJointUid);
+				if (!PrimPath.IsEmpty())
 				{
-					const UInterchangeBaseNode* CurrentNode = NodeContainer.GetNode(CurrentUid);
-					if (!CurrentNode)
-					{
-						break;
-					}
-
-					PrimPath = ReadPrimPathFromNodeAttributes(CurrentNode);
-					if (!PrimPath.IsEmpty())
-					{
-						return PrimPath;
-					}
-
-					CurrentUid = CurrentNode->GetParentUid();
+					return PrimPath;
 				}
 			}
 		}
@@ -234,6 +226,7 @@ namespace UE::USDPregenPipeline::Private
 		}
 	}
 }
+#endif // USE_USD_SDK
 
 void UUSDPregenPipeline::ExecutePipeline(
 	UInterchangeBaseNodeContainer* BaseNodeContainer,

@@ -968,6 +968,12 @@ AUsdStageActor::AUsdStageActor()
 
 	RootComponent = SceneComponent;
 
+#if WITH_EDITORONLY_DATA
+	// We don't support World Partition streaming yet: It would stream each of our spawned actors in the cell its own bounds fall
+	// in, splitting our actor hierarchy across cells in PIE. Instead, we and all of our spawned actors are non-spatially loaded
+	bIsSpatiallyLoaded = false;
+#endif	  // WITH_EDITORONLY_DATA
+
 	const FName RootTwinName = MakeUniqueObjectName(this, UUsdPrimTwin::StaticClass(), TEXT("RootUsdTwin"));
 	const FName InfoCacheName = MakeUniqueObjectName(this, UUsdInfoCache::StaticClass(), TEXT("InfoCache"));
 	const FName PrimLinkCacheName = MakeUniqueObjectName(this, UUsdPrimLinkCache::StaticClass(), TEXT("LinkCache"));
@@ -3074,6 +3080,13 @@ void AUsdStageActor::OnPostPIEStarted(bool bIsSimulating)
 
 	bIsTransitioningIntoPIE = false;
 
+	// World Partition keeps PIE copies of unsaved actors outside of any world, as templates to duplicate into the streamed cell
+	// levels. Those have no world to animate anything in
+	if (!GetWorld())
+	{
+		return;
+	}
+
 	// Setup for the very first frame when we duplicate into PIE, or else we will display skeletal mesh components on their
 	// StartTimeCode state. We have to do this here (after duplicating) as we need the calls to FUsdSkelSkeletonTranslator::UpdateComponents
 	// to actually animate the components, and they will only be able to do anything after they have been registered (which
@@ -4169,6 +4182,15 @@ void AUsdStageActor::UnregisterAllComponents(bool bForReregister)
 
 	UWorld* World = GetWorld();
 	if (bIsTransitioningIntoPIE && bStageIsLoaded && (!World || World->WorldType == EWorldType::PIE))
+	{
+		return;
+	}
+
+	// Even though we aren't spatially loaded, World Partition still streams us in a cell if we're on a runtime data layer. It
+	// moves the PIE copies of the unsaved actors it streams into an actor container from within the PIE world duplication,
+	// which unregisters our components before our PostDuplicate opened the stage on our copy. We mustn't unload in that case,
+	// or we'd destroy the copies of our spawned actors that World Partition is about to duplicate into the streamed cell levels
+	if (bIsTransitioningIntoPIE && GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor))
 	{
 		return;
 	}

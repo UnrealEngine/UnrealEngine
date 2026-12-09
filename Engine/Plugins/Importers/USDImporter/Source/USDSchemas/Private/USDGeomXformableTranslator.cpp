@@ -468,6 +468,13 @@ USceneComponent* FUsdGeomXformableTranslator::CreateComponentsEx(TOptional<TSubc
 			const bool bMarkDirty = false;
 			SpawnedActor->SetActorLabel(Prim.GetName().ToString(), bMarkDirty);
 
+			// The stage actor doesn't support World Partition streaming its spawned actors yet, so they're non-spatially loaded
+			// just like the stage actor itself
+			if (!Context->bIsImporting && SpawnedActor->CanChangeIsSpatiallyLoadedFlag())
+			{
+				SpawnedActor->SetIsSpatiallyLoaded(false);
+			}
+
 			// If our AUsdStageActor is in a hidden level/layer and we spawn actors, they should also be hidden
 			if (Context->ParentComponent)
 			{

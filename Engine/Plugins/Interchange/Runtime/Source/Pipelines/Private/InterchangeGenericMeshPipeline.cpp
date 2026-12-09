@@ -13,6 +13,7 @@
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeGenericAssetsPipeline.h"
 #include "InterchangeMeshNode.h"
+#include "InterchangePhysicsAssetFactoryNode.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineMeshesUtilities.h"
 #include "InterchangeSceneNode.h"
@@ -490,7 +491,32 @@ void UInterchangeGenericMeshPipeline::ExecutePostImportPipeline(const UInterchan
 	PostImportSkeletalMesh(CreatedAsset, FactoryNode);
 
 	//Finish the physics asset import, it need the skeletal mesh render data to create the physics collision geometry
-	PostImportPhysicsAssetImport(CreatedAsset, FactoryNode);
+	//A reimport keeps an existing physics asset as it is, like asset reimports do. Generating its bodies again would throw
+	//away the user's edits, and free the collision shapes that the physics bodies of the components using it point to
+	if (!bIsAReimport)
+	{
+		PostImportPhysicsAssetImport(CreatedAsset, FactoryNode);
+	}
+	else if (UPhysicsAsset* CreatedPhysicsAsset = Cast<UPhysicsAsset>(CreatedAsset))
+	{
+		//Generating the bodies is also what assigns the physics asset to its skeletal mesh, which the reimport may have recreated
+		FString SkeletalMeshFactoryNodeUid;
+		const UInterchangePhysicsAssetFactoryNode* PhysicsAssetFactoryNode = Cast<const UInterchangePhysicsAssetFactoryNode>(FactoryNode);
+		if (PhysicsAssetFactoryNode && PhysicsAssetFactoryNode->GetCustomSkeletalMeshUid(SkeletalMeshFactoryNodeUid))
+		{
+			FSoftObjectPath ReferenceObject;
+			const UInterchangeFactoryBaseNode* SkeletalMeshFactoryNode = BaseNodeContainer->GetFactoryNode(SkeletalMeshFactoryNodeUid);
+			if (SkeletalMeshFactoryNode && SkeletalMeshFactoryNode->GetCustomReferenceObject(ReferenceObject))
+			{
+				USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ReferenceObject.TryLoad());
+				if (SkeletalMesh && !SkeletalMesh->GetPhysicsAsset())
+				{
+					SkeletalMesh->Modify();
+					SkeletalMesh->SetPhysicsAsset(CreatedPhysicsAsset);
+				}
+			}
+		}
+	}
 }
 
 void UInterchangeGenericMeshPipeline::SetReimportSourceIndex(UClass* ReimportObjectClass, const int32 SourceFileIndex)

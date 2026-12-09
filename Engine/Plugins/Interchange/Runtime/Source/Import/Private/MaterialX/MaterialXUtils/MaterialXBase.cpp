@@ -303,7 +303,7 @@ FLinearColor FMaterialXBase::GetLinearColor(MaterialX::InputPtr Input) const
 	}
 	else if(ColorSpace == TEXT("gamma22"))
 	{
-		LinearColor = FLinearColor::FromPow22Color(FColor(LinearColor.R / 255.f, LinearColor.G / 255.f, LinearColor.B / 255.f, LinearColor.A / 255.f));
+		LinearColor = FLinearColor::FromPow22Color(FColor(LinearColor.R * 255.f, LinearColor.G * 255.f, LinearColor.B * 255.f, LinearColor.A * 255.f));
 	}
 	else
 	{

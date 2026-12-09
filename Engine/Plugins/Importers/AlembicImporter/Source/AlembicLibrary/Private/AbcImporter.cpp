@@ -639,6 +639,8 @@ TArray<UObject*> FAbcImporter::ImportAsSkeletalMesh(UObject* InParent, EObjectFl
 		NewLODInfo.ReductionSettings.NumOfTrianglesPercentage = 1.0f;
 		NewLODInfo.ReductionSettings.NumOfVertPercentage = 1.0f;
 		NewLODInfo.ReductionSettings.MaxDeviationPercentage = 0.0f;
+		// The LOD is built from the mesh description we generate from LODModel below, so keep the normals it already has
+		NewLODInfo.BuildSettings.bRecomputeNormals = false;
 		FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[0];
 
 		const FMeshBoneInfo BoneInfo(FName(TEXT("RootBone"), FNAME_Add), TEXT("RootBone_Export"), INDEX_NONE);
@@ -651,9 +653,6 @@ TArray<UObject*> FAbcImporter::ImportAsSkeletalMesh(UObject* InParent, EObjectFl
 			}
 		}
 
-
-		/* Bounding box according to animation */
-		SkeletalMesh->SetImportedBounds(AbcFile->GetArchiveBounds().GetBox());
 
 		bool bBuildSuccess = false;
 		TArray<int32> MorphTargetVertexRemapping;
@@ -812,33 +811,50 @@ TArray<UObject*> FAbcImporter::ImportAsSkeletalMesh(UObject* InParent, EObjectFl
 				Controller.SetBoneTrackKeys(BonesInfo[0].Name, RootBoneTrack.PosKeys, RootBoneTrack.RotKeys, RootBoneTrack.ScaleKeys, bShouldTransact);
 			}
 
-			// Set recompute tangent flag on skeletal mesh sections
-			for (FSkelMeshSection& Section : LODModel.Sections)
+			// Set recompute tangent flag on skeletal mesh sections. The LOD gets rebuilt from the mesh description we
+			// create below, and that build overwrites the section flags with the ones from UserSectionsData
+			for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
 			{
+				FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
 				Section.bRecomputeTangent = true;
+				Section.OriginalDataSectionIndex = SectionIndex;
+				LODModel.UserSectionsData.FindOrAdd(SectionIndex).bRecomputeTangent = true;
 			}
 
 			SkeletalMesh->CalculateInvRefMatrices();
-		}
 
-		UMaterial* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-		check(DefaultMaterial);
+			UMaterial* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+			check(DefaultMaterial);
 
-		// Build the material slots : one for each faceset
-		for (const FString& FaceSetName : AbcFile->GetUniqueFaceSetNames())
-		{
-			UMaterialInterface* Material = AbcImporterUtilities::RetrieveMaterial(*AbcFile, FaceSetName, InParent, Flags);
-			if (Material == nullptr)
+			// Build the material slots : one for each faceset
+			for (const FString& FaceSetName : AbcFile->GetUniqueFaceSetNames())
 			{
-				Material = DefaultMaterial;
-			}
-			else if (Material != DefaultMaterial)
-			{
-				Material->PostEditChange();
+				UMaterialInterface* Material = AbcImporterUtilities::RetrieveMaterial(*AbcFile, FaceSetName, InParent, Flags);
+				if (Material == nullptr)
+				{
+					Material = DefaultMaterial;
+				}
+				else if (Material != DefaultMaterial)
+				{
+					Material->PostEditChange();
+				}
+
+				FName MaterialName(*FaceSetName);
+				SkeletalMesh->GetMaterials().Add(FSkeletalMaterial(Material, true, false, MaterialName, MaterialName));
 			}
 
-			FName MaterialName(*FaceSetName);
-			SkeletalMesh->GetMaterials().Add(FSkeletalMaterial(Material, true, false, MaterialName, MaterialName));
+			// Skeletal meshes are expected to have a mesh description for every imported LOD, and the ones that
+			// don't (like we used to produce here) get it regenerated from their LOD model in PostLoad, every time
+			// they're loaded, without that ever being saved. This needs the material slots, as their names are
+			// used for the polygon groups
+			FMeshDescription MeshDescription;
+			LODModel.GetMeshDescription(SkeletalMesh, 0, MeshDescription);
+			SkeletalMesh->CreateMeshDescription(0, MoveTemp(MeshDescription));
+			SkeletalMesh->CommitMeshDescription(0);
+
+			// Bounding box according to animation. This must come after committing LOD0's mesh description, as that
+			// resets the bounds to the ones of the mesh at rest
+			SkeletalMesh->SetImportedBounds(AbcFile->GetArchiveBounds().GetBox());
 		}
 
 		SkeletalMesh->MarkPackageDirty();
@@ -1945,7 +1961,9 @@ bool FAbcImporter::BuildSkeletalMesh( FSkeletalMeshLODModel& LODModel, const FRe
 					OutMorphTargetVertexRemapping.Add(SourceSection.OriginalIndices[FaceOffset + VertexIndex]);
 				}
 
-				RawPointIndices.Add(FinalVertexIndex);
+				// This has to be the global vertex index (like in the index buffer) and not the section one, as
+				// FSkeletalMeshLODModel::GetMeshDescription uses these as a vertex remapping when nothing got shared
+				RawPointIndices.Add(TargetSection.BaseVertexIndex + FinalVertexIndex);
 				ChunkVertexIndexRemap[VertexOffset] = TargetSection.BaseVertexIndex + FinalVertexIndex;
 				++VertexOffset;
 			}

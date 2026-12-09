@@ -9,6 +9,7 @@
 #include "InterchangeUsdTranslator.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
+#include "SchemaHandlers/SchemaHandlerUtilsPrivate.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
@@ -40,6 +41,50 @@
 namespace UE::GeomGprimSchemaHandler::Private
 {
 	using namespace UE::Interchange::USD;
+
+	// Returns the names that the Skeleton schema handler gives to the bones of the joints in JointNames (in joint order, and with no "true
+	// root" bone), which are unique even when compared case insensitively. This must produce the same names as
+	// UE::SkelSkeletonSchemaHandler::Private::GetUniqueJointNames, as the skeletal mesh payloads need the bone names.
+	// We run this for every skeletal mesh and morph target payload, so unlike that function this one doesn't try the suffixes of a
+	// repeated joint name from the start every time: It resumes after the suffix that the name got last time instead. That gives the
+	// same names, as the names we checked before were rejected because they were taken, and they never stop being taken
+	TArray<FString> GetUniqueJointNames(const TArray<FString>& JointNames)
+	{
+		// Joint names from the stage, which we don't want to append numbers onto. Note that TSet<FString> and TMap<FString, ...> are case
+		// insensitive (they compare keys with FString's operator==, unlike FString::Equals), which is what we want for these
+		TSet<FString> UsdJointNames;
+		UsdJointNames.Reserve(JointNames.Num());
+		for (const FString& UsdJointName : JointNames)
+		{
+			UsdJointNames.Add(UsdJointName);
+		}
+
+		TArray<FString> UniqueJointNames;
+		UniqueJointNames.Reserve(JointNames.Num());
+
+		// The suffix that each joint name got last time, where 0 means no suffix
+		TMap<FString, int32> LastSuffixPerJointName;
+
+		TSet<FString> UsedNames;
+		UsedNames.Reserve(JointNames.Num());
+		for (const FString& UsdJointName : JointNames)
+		{
+			const int32* LastSuffix = LastSuffixPerJointName.Find(UsdJointName);
+			int32 Suffix = LastSuffix ? *LastSuffix + 1 : 0;
+
+			FString UniqueName = Suffix == 0 ? UsdJointName : FString::Printf(TEXT("%s%d"), *UsdJointName, Suffix);
+			while (UsedNames.Contains(UniqueName) || (Suffix > 0 && UsdJointNames.Contains(UniqueName)))
+			{
+				UniqueName = FString::Printf(TEXT("%s%d"), *UsdJointName, ++Suffix);
+			}
+
+			LastSuffixPerJointName.Add(UsdJointName, Suffix);
+			UsedNames.Add(UniqueName);
+			UniqueJointNames.Add(MoveTemp(UniqueName));
+		}
+
+		return UniqueJointNames;
+	}
 
 	EInterchangeMeshCollision ConvertApproximationType(EUsdCollisionType Approximation)
 	{
@@ -460,12 +505,16 @@ namespace UE::GeomGprimSchemaHandler::Private
 			}
 		}
 
+		// The skeletal mesh payload needs the names of the bones, which are the joint names unless the Skeleton schema handler had to
+		// rename some joints to make their names unique
+		const TArray<FString> UniqueJointNames = GetUniqueJointNames(*JointNames);
+
 		// We cache these because we may need to retrieve these again when computing morph target mesh descriptions
 		FWriteScopeLock WriteLock{SkeletalMeshDescriptionsLock};
 		if (FMeshDescription* FoundMeshDescription = InOutPayloadKeyToSkeletalMeshDescriptions.Find(PayloadKey))
 		{
 			OutMeshDescription = *FoundMeshDescription;
-			OutJointNames = *JointNames;
+			OutJointNames = UniqueJointNames;
 			return true;
 		}
 
@@ -518,7 +567,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 		FixMaterialSlotNames(OutMeshDescription, AssignmentPtr->Slots, UsdContext);
 
-		OutJointNames = *JointNames;
+		OutJointNames = UniqueJointNames;
 
 		InOutPayloadKeyToSkeletalMeshDescriptions.Add(PayloadKey, OutMeshDescription);
 
@@ -766,7 +815,7 @@ namespace UE::Interchange::USD
 				SetSlotMaterialDependencies(SceneNode, InstanceAssignments, AccumulatedInfo, UsdContext);
 			}
 			
-			SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, AssetNode, TraversalInfo);
+			SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, AssetNode, TraversalInfo, Prim);
 		}
 
 		// The strong recommendation is for Gprims to be leaf nodes, so let's not recurse into children.

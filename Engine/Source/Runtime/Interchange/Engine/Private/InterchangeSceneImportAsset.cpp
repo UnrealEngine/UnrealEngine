@@ -81,28 +81,40 @@ void UInterchangeSceneImportAsset::OnPreWorldRename(UWorld* World, const TCHAR* 
 	{
 		PreviousWorldPath = World->GetOutermost()->GetPathName();
 		PreviousWorldName = World->GetName();
-		PreviousLevelName = World->GetCurrentLevel()->GetName();
 	}
 }
 
 void UInterchangeSceneImportAsset::OnPostWorldRename(UWorld* World)
 {
-	PreEditChange(nullptr);
+	const FTopLevelAssetPath PreviousWorldAssetPath{ FName(PreviousWorldPath), FName(PreviousWorldName) };
+
+	// Reset previously cached path and names for subsequent call to OnPreWorldRename
+	PreviousWorldPath.Empty();
+	PreviousWorldName.Empty();
 
 	TArray< FSoftObjectPath> EntriesToUpdate;
 	EntriesToUpdate.Reserve(SceneObjects.Num());
 
 	for (TPair<FSoftObjectPath, FString>& SceneObject : SceneObjects)
 	{
-		if (SceneObject.Key.GetAssetPathString().StartsWith(PreviousWorldPath))
+		if (SceneObject.Key.GetAssetPath() == PreviousWorldAssetPath)
 		{
 			EntriesToUpdate.Add(SceneObject.Key);
 		}
 	}
 
-	FString NewWorldPath = World->GetOutermost()->GetPathName();
-	FString NewWorldName = World->GetName();
-	FString NewPrefix = World->GetCurrentLevel()->GetName() + TEXT(".");
+	// Only modify this asset if it tracks objects in the renamed world
+	if (EntriesToUpdate.IsEmpty())
+	{
+		return;
+	}
+
+	PreEditChange(nullptr);
+
+	// Renaming the world doesn't rename the objects inside of it, so only the world part of their paths changes. Note that
+	// we can't rebuild the paths from the names the objects requested, or from their labels: Several actors may request
+	// the same name or have the same label, and actors in partitioned worlds get a unique suffix on their names
+	const FTopLevelAssetPath NewWorldAssetPath{ World };
 
 	for (FSoftObjectPath& EntryToRemove : EntriesToUpdate)
 	{
@@ -112,18 +124,24 @@ void UInterchangeSceneImportAsset::OnPostWorldRename(UWorld* World)
 		UInterchangeFactoryBaseNode* FactoryNode = AssetImportData->GetStoredFactoryNode(UniqueID);
 		if(ensure(FactoryNode))
 		{
-			const FString DisplayName = FactoryNode->GetDisplayLabel();
-			const FSoftObjectPath ObjectPath{ FTopLevelAssetPath(FName(NewWorldPath), FName(NewWorldName)), NewPrefix + DisplayName };
+			const FSoftObjectPath ObjectPath{ NewWorldAssetPath, EntryToRemove.GetSubPathString() };
 
 			FactoryNode->SetCustomReferenceObject(ObjectPath);
 			SceneObjects.Add(ObjectPath, UniqueID);
 		}
 	}
 
-	// Reset previously cached path and names for subsequent call to OnPreWorldRename
-	PreviousWorldPath.Empty();
-	PreviousWorldName.Empty();
-	PreviousLevelName.Empty();
+	// The loop above mutates the live (transient) node container. UInterchangeAssetImportData::Serialize only
+	// re-serializes that into the saved CachedNodeContainer on a custom-version mismatch, so on a fresh import
+	// these rewritten reference paths are dropped on save and reload as the stale pre-rename (/Temp/Untitled)
+	// paths. Force the re-serialize so the rewrite persists.
+	if (AssetImportData)
+	{
+		if (UInterchangeBaseNodeContainer* NodeContainer = AssetImportData->GetNodeContainer())
+		{
+			AssetImportData->SetNodeContainer(NodeContainer); // re-serializes Transient -> CachedNodeContainer
+		}
+	}
 
 	PostEditChange();
 }

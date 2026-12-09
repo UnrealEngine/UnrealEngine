@@ -43,7 +43,8 @@ public:
 	 * Generates a UID for an asset node (mesh, material, texture, light, etc.) associated with a prim.
 	 * Schema handlers should call this instead of directly building UIDs via MakeNodeUid().
 	 *
-	 * By default produces MakeNodeUid(Prefix + GetPrototypePrimPath(Prim) + Suffix).
+	 * By default produces MakeNodeUid(Prefix + PrimPath + Suffix), where for prims inside instances PrimPath is the path to the
+	 * corresponding prim within the first instance (in path order) of their prototype, so that all instances share the same UID.
 	 * Subclasses can override to produce remapped UIDs (e.g. for pregen target-based deduplication).
 	 */
 	virtual FString MakeAssetNodeUid(const UE::FUsdPrim& Prim, const FString& Prefix = FString(), const FString& Suffix = FString()) const;

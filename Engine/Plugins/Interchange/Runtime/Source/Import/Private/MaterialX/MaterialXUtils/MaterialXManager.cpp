@@ -550,6 +550,16 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 
 	try
 	{
+		// MaterialX is linked statically into each module that uses it, and on Linux the RTTI from another module's copy doesn't
+		// match ours. A Document created by another module (e.g. the USD MaterialX shader graph from USDUtilities) would then make
+		// every asA<> call below return nullptr, so in that case we copy its content into a Document created by this module
+		if (!Document->asA<mx::Document>())
+		{
+			mx::DocumentPtr LocalDocument = mx::createDocument();
+			LocalDocument->copyContentFrom(Document);
+			Document = LocalDocument;
+		}
+
 		// Read the document to be sure that the file is valid (meaning all nodes have their nodedef and typedef well-defined)
 		bIsDocumentValid = ValidateDocument(Document, Translator);
 		if (!bIsDocumentValid)

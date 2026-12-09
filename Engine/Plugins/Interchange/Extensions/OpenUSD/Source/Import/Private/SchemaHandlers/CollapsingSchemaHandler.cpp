@@ -9,6 +9,7 @@
 #include "InterchangeUsdTranslator.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
+#include "SchemaHandlers/SchemaHandlerUtilsPrivate.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDErrorUtils.h"
 #include "USDPrimConversion.h"
@@ -402,7 +403,7 @@ namespace UE::Interchange::USD
 			UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
 			if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
 			{
-				SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, Bundle, TraversalInfo);
+				SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, Bundle, TraversalInfo, Prim);
 			}
 		}
 

@@ -257,7 +257,8 @@ namespace UE::MaterialXSchemaHandler::Private
 				: UInterchangeShaderPortsAPI::MakeInputValueKey(InputName);
 
 			FString CandidateOldUid;
-			if (NewNode->GetStringAttribute(InputKey, CandidateOldUid) && !CandidateOldUid.IsEmpty() && NodeContainer.GetNode(CandidateOldUid))
+			if (NewNode->GetAttributeType(UE::Interchange::FAttributeKey{ InputKey }) == UE::Interchange::EAttributeTypes::String &&
+				NewNode->GetStringAttribute(InputKey, CandidateOldUid) && !CandidateOldUid.IsEmpty() && NodeContainer.GetNode(CandidateOldUid))
 			{
 				const FString CandidateNewUid = DeepCloneShaderGraphNode(
 					CandidateOldUid,
@@ -351,7 +352,8 @@ namespace UE::MaterialXSchemaHandler::Private
 					: UInterchangeShaderPortsAPI::MakeInputValueKey(InputName);
 
 				FString CandidateUid;
-				if (Current->GetStringAttribute(InputKey, CandidateUid))
+				if (Current->GetAttributeType(UE::Interchange::FAttributeKey{ InputKey }) == UE::Interchange::EAttributeTypes::String &&
+					Current->GetStringAttribute(InputKey, CandidateUid))
 				{
 					VisitCandidate(CandidateUid);
 				}

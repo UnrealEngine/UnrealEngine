@@ -84,6 +84,10 @@ namespace UE::UsdInfoCache::Private
 		TMap<UE::FSdfPath, uint64> InfoMap;
 		mutable FRWLock InfoMapLock;
 
+		// Maps each prototype prim path (e.g. "/__Prototype_1") to the path of its first instance on the stage, in path order.
+		// Also protected by InfoMapLock
+		TMap<UE::FSdfPath, UE::FSdfPath> PrototypePathToFirstInstancePath;
+
 		// Geometry cache can come from a reference or payload of these file types
 		TArray<FString> AllowedExtensionsForGeometryCacheSource;
 
@@ -181,6 +185,18 @@ namespace UE::UsdInfoCache::Private
 			NewInfo.ParentInfoIndex = ParentIndex;
 
 			Impl.InfoMap.Add(NewInfo.PrimPath, NewIndex);
+
+			// We visit instance proxies too, and these can be instances themselves (nested instancing), so this sees every instance
+			// on the stage. The order of the traversal doesn't matter, as we always keep the lowest path
+			if (Prim.IsInstance())
+			{
+				const UE::FSdfPath PrototypePath = Prim.GetPrototype().GetPrimPath();
+				UE::FSdfPath& FirstInstancePath = Impl.PrototypePathToFirstInstancePath.FindOrAdd(PrototypePath);
+				if (FirstInstancePath.IsEmpty() || NewInfo.PrimPath < FirstInstancePath)
+				{
+					FirstInstancePath = NewInfo.PrimPath;
+				}
+			}
 
 			// Note: I've tried a ParallelFor here, and it was slower than the single threaded version due to write lock
 			// contention on the InfoMap itself
@@ -1080,6 +1096,38 @@ UE::FSdfPath FInterchangeUsdInfoCache::UnwindToNonCollapsedPath(const UE::FSdfPa
 	return Path;
 }
 
+UE::FSdfPath FInterchangeUsdInfoCache::GetPrimPathInFirstInstance(const UE::FUsdPrim& Prim) const
+{
+	using namespace UE::UsdInfoCache::Private;
+
+	// This returns Prim itself if instancing-aware translation is disabled. Otherwise, even with nested instancing, it returns a prim
+	// within a single prototype: The innermost one
+	const UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
+	const UE::FSdfPath PrototypePrimPath = PrototypePrim.GetPrimPath();
+	if (!PrototypePrim.IsInPrototype())
+	{
+		return PrototypePrimPath;
+	}
+
+	// e.g. "/__Prototype_1" for "/__Prototype_1/Geom/Mesh"
+	UE::FSdfPath PrototypePath = PrototypePrimPath;
+	while (PrototypePath.GetPathElementCount() > 1)
+	{
+		PrototypePath = PrototypePath.GetParentPath();
+	}
+
+	if (FInterchangeUsdInfoCacheImpl* ImplPtr = Impl.Get())
+	{
+		FReadScopeLock ScopeLock(ImplPtr->InfoMapLock);
+		if (const UE::FSdfPath* FirstInstancePath = ImplPtr->PrototypePathToFirstInstancePath.Find(PrototypePath))
+		{
+			return PrototypePrimPath.ReplacePrefix(PrototypePath, *FirstInstancePath);
+		}
+	}
+
+	return PrototypePrimPath;
+}
+
 void FInterchangeUsdInfoCache::Build(UInterchangeUsdContext& Context)
 {
 	using namespace UE::UsdInfoCache::Private;
@@ -1159,6 +1207,7 @@ void FInterchangeUsdInfoCache::Clear()
 		FWriteScopeLock ScopeLock(ImplPtr->InfoMapLock);
 		ImplPtr->PrimInfoArray.Empty();
 		ImplPtr->InfoMap.Empty();
+		ImplPtr->PrototypePathToFirstInstancePath.Empty();
 	}
 }
 

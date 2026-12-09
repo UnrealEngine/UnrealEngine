@@ -4,6 +4,7 @@
 #if USE_USD_SDK
 
 #include "SchemaHandlers/SchemaHandlerUtils.h"
+#include "SchemaHandlers/SchemaHandlerUtilsPrivate.h"
 
 #include "InterchangeUsdContext.h"
 #include "InterchangeUsdTranslator.h"
@@ -77,6 +78,74 @@ namespace UE::USDSchemaHandlerUtils::Private
 		AccumulatedInfo.PrimAssetNodes.Add(Node);
 
 		return NodeUid;
+	}
+
+	// Creates the track node for TrackKey if it doesn't exist yet, sets it up to play the animation at PayloadKey on the TrackType
+	// property of the scene node with SceneNodeUid, and adds it to the current track set node
+	UInterchangeAnimationTrackNode* AddPropertyTrackNode(
+		const FString& TrackKey,
+		const FString& SceneNodeUid,
+		EInterchangePropertyTracks TrackType,
+		const FString& PayloadKey,
+		EInterchangeAnimationPayLoadType PayloadType,
+		UInterchangeUsdContext& UsdContext
+	)
+	{
+		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
+		if (!NodeContainer)
+		{
+			return nullptr;
+		}
+
+		const FString TrackNodeUid = MakeNodeUid(AnimationTrackPrefix + TrackKey);
+
+		UInterchangeAnimationTrackNode* TrackNode = GetExistingNode<UInterchangeAnimationTrackNode>(*NodeContainer, TrackNodeUid);
+		if (!TrackNode)
+		{
+			TrackNode = NewObject<UInterchangeAnimationTrackNode>(NodeContainer);
+			NodeContainer->SetupNode(TrackNode, TrackNodeUid, TrackKey, EInterchangeNodeContainerType::TranslatedAsset);
+		}
+
+		TrackNode->SetCustomActorDependencyUid(SceneNodeUid);
+		TrackNode->SetCustomPropertyTrack(TrackType);
+		TrackNode->SetCustomAnimationPayloadKey(PayloadKey, PayloadType);
+
+		UsdContext.SetupTrackSetNode();
+		UsdContext.CurrentTrackSet->AddCustomAnimationTrackUid(TrackNodeUid);
+
+		return TrackNode;
+	}
+
+	// Returns the path of the closest prim with animated visibility (Prim itself or one of its ancestors), as the actors of Prim need visibility
+	// tracks that follow its animation. Returns an empty string if there's no such prim, or if an invisible prim without animation comes first,
+	// as that one hides everything below it at all times. Only Imageable prims have visibility: USD ignores a custom "visibility" attribute on
+	// any other prim, and we couldn't read a visibility payload from it either.
+	// This runs for every prim we translate and checks all of its ancestors, so it avoids the wrapper functions that take attribute and
+	// schema names, as those convert the names into tokens for every ancestor
+	FString FindClosestAnimatedVisibilityPrimPath(const UE::FUsdPrim& Prim)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SchemaHandlerUtils::FindClosestAnimatedVisibilityPrimPath)
+
+		for (UE::FUsdPrim CurrentPrim = Prim; CurrentPrim && !CurrentPrim.IsPseudoRoot(); CurrentPrim = CurrentPrim.GetParent())
+		{
+			// HasAnimatedVisibility only checks that an Imageable prim has visibility time samples, so for the few prims that pass it we
+			// also check that the value can actually change over time
+			if (UsdUtils::HasAnimatedVisibility(CurrentPrim))
+			{
+				const UE::FUsdAttribute VisibilityAttr = CurrentPrim.GetAttribute(TEXT("visibility"));
+				if (VisibilityAttr && VisibilityAttr.ValueMightBeTimeVarying())
+				{
+					return CurrentPrim.GetPrimPath().GetString();
+				}
+			}
+
+			if (!UsdUtils::HasInheritedVisibility(CurrentPrim))
+			{
+				break;
+			}
+		}
+
+		return FString();
 	}
 
 	template<typename USDType, typename InterchangeType = USDType>
@@ -165,6 +234,14 @@ namespace UE::USDSchemaHandlerUtils::Private
 		{TEXT("__int64"), AddUserAttribute<int64>},
 		{TEXT("unsigned __int64"), AddUserAttribute<uint64>},
 		{TEXT("uint64"), AddUserAttribute<uint64>},
+		// Metadata values report the demangled C++ name of their type, and int64_t/uint64_t are named differently on each platform
+#if PLATFORM_LINUX
+		{TEXT("long"), AddUserAttribute<int64>},
+		{TEXT("unsigned long"), AddUserAttribute<uint64>},
+#elif PLATFORM_MAC
+		{TEXT("long long"), AddUserAttribute<int64>},
+		{TEXT("unsigned long long"), AddUserAttribute<uint64>},
+#endif
 
 		{TEXT("half"), AddUserAttribute<FFloat16>},
 		{TEXT("pxr_half::half"), AddUserAttribute<FFloat16>},
@@ -252,6 +329,13 @@ namespace UE::USDSchemaHandlerUtils::Private
 		{TEXT("VtArray<__int64>"), AddUserAttribute<TArray<int64>>},
 		{TEXT("uint64[]"), AddUserAttribute<TArray<uint64>>},
 		{TEXT("VtArray<unsigned __int64>"), AddUserAttribute<TArray<uint64>>},
+#if PLATFORM_LINUX
+		{TEXT("VtArray<long>"), AddUserAttribute<TArray<int64>>},
+		{TEXT("VtArray<unsigned long>"), AddUserAttribute<TArray<uint64>>},
+#elif PLATFORM_MAC
+		{TEXT("VtArray<long long>"), AddUserAttribute<TArray<int64>>},
+		{TEXT("VtArray<unsigned long long>"), AddUserAttribute<TArray<uint64>>},
+#endif
 
 		{TEXT("half[]"), AddUserAttribute<TArray<FFloat16>>},
 		{TEXT("VtArray<pxr_half::half>"), AddUserAttribute<TArray<FFloat16>>},
@@ -695,35 +779,47 @@ namespace UE::Interchange::USD
 		UInterchangeUsdContext& UsdContext
 	)
 	{
-		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
-		if (!NodeContainer)
-		{
-			return;
-		}
+		using namespace UE::USDSchemaHandlerUtils::Private;
 
 		// We don't use the USD attribute path here because we want one unique node per UE track name,
 		// so that if e.g. both "intensity" and "exposure" are animated we make a single track for
 		// the Intensity UE property. Plus, when retrieving the payloads we will use the UEPropertyName as well
 		const FString PayloadKey = PrimPath + TEXT("\\") + UEPropertyName.ToString();
+		const FString& TrackKey = PayloadKey;
 		UE::FUsdPrim AnimPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath(*PrimPath));
 		const FString SceneNodeUid = AnimPrim ? UsdContext.MakeSceneNodeUid(AnimPrim) : MakeNodeUid(PrimPath);
-		const FString AnimTrackNodeUid = MakeNodeUid(AnimationTrackPrefix + PayloadKey);
 
-		UInterchangeAnimationTrackNode* TrackNode = GetExistingNode<UInterchangeAnimationTrackNode>(*NodeContainer, AnimTrackNodeUid);
-		if (!TrackNode)
+		if (UInterchangeAnimationTrackNode* TrackNode = AddPropertyTrackNode(TrackKey, SceneNodeUid, TrackType, PayloadKey, PayloadType, UsdContext))
 		{
-			TrackNode = NewObject<UInterchangeAnimationTrackNode>(NodeContainer);
-			NodeContainer->SetupNode(TrackNode, AnimTrackNodeUid, PayloadKey, EInterchangeNodeContainerType::TranslatedAsset);
+			AccumulatedInfo.PrimAssetNodes.Add(TrackNode);
+		}
+	}
+
+	void SetupSceneNodeVisibilityAndTrack(
+		UInterchangeSceneNode& SceneNode,
+		const UE::FUsdPrim& Prim,
+		const FTraversalInfo& TraversalInfo,
+		UInterchangeUsdContext& UsdContext
+	)
+	{
+		using namespace UE::USDSchemaHandlerUtils::Private;
+
+		if (!TraversalInfo.bVisible)
+		{
+			SceneNode.SetCustomActorVisibility(false);
 		}
 
-		TrackNode->SetCustomActorDependencyUid(SceneNodeUid);
-		TrackNode->SetCustomPropertyTrack(TrackType);
-		TrackNode->SetCustomAnimationPayloadKey(PayloadKey, PayloadType);
-
-		AccumulatedInfo.PrimAssetNodes.Add(TrackNode);
-
-		UsdContext.SetupTrackSetNode();
-		UsdContext.CurrentTrackSet->AddCustomAnimationTrackUid(AnimTrackNodeUid);
+		// The track can play the payload of the closest prim with animated visibility as is: That payload holds the inherited visibility
+		// of that prim, which is the visibility of our prim too, as none of the prims in between are animated or invisible
+		const FString ClosestAnimatedVisibilityPrimPath = FindClosestAnimatedVisibilityPrimPath(Prim);
+		if (!ClosestAnimatedVisibilityPrimPath.IsEmpty())
+		{
+			const FString PropertyName = UnrealIdentifiers::HiddenInGamePropertyName.ToString();
+			const FString SceneNodeUid = SceneNode.GetUniqueID();
+			const FString TrackKey = SceneNodeUid + TEXT("\\") + PropertyName;
+			const FString PayloadKey = ClosestAnimatedVisibilityPrimPath + TEXT("\\") + PropertyName;
+			AddPropertyTrackNode(TrackKey, SceneNodeUid, EInterchangePropertyTracks::ActorHiddenInGame, PayloadKey, EInterchangeAnimationPayLoadType::STEPCURVE, UsdContext);
+		}
 	}
 
 	void AddNodesForAnimatedAttributes(
@@ -1033,9 +1129,6 @@ namespace UE::Interchange::USD
 #if WITH_EDITOR
 		using namespace UE::Interchange;
 
-		// TODO: Is it OK that this function is called repeatedly for the same Mesh? (e.g. from multiple material assignments,
-		// from multiple scene node instancing the same Mesh asset node, etc.)
-
 		UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode);
 		if (!MeshNode)
 		{
@@ -1135,11 +1228,28 @@ namespace UE::Interchange::USD
 			return;
 		}
 
-		MeshNode->AddInt32Attribute(USD::Primvar::Number, GeomPropValues.Num());
+		// This function is called once per material assignment, and the same Mesh prim can have any number of
+		// them (e.g. one per UsdGeomSubset). It can also be called again for the scene nodes that instance the
+		// Mesh asset node. Each of those calls brings its own set of primvars to bake, so accumulate them into
+		// the indexed attributes instead of having the last call overwrite what the previous ones added
+		int32 NumPrimvars = 0;
+		MeshNode->GetInt32Attribute(USD::Primvar::Number, NumPrimvars);
 
-		for (int32 Index = 0; Index < GeomPropValues.Num(); ++Index)
+		TSet<TPair<FString, FString>> AddedPrimvarAndShaderUids;
+		AddedPrimvarAndShaderUids.Reserve(NumPrimvars + GeomPropValues.Num());
+		for (int32 Index = 0; Index < NumPrimvars; ++Index)
 		{
-			const FString* ShaderUidForGeomProp = GeomPropNameToShaderUid.Find(GeomPropValues[Index].Name);
+			FString AddedPrimvarName;
+			FString AddedShaderUid;
+			MeshNode->GetStringAttribute(USD::Primvar::Name + FString::FromInt(Index), AddedPrimvarName);
+			MeshNode->GetStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index), AddedShaderUid);
+
+			AddedPrimvarAndShaderUids.Add({MoveTemp(AddedPrimvarName), MoveTemp(AddedShaderUid)});
+		}
+
+		for (const FUsdMaterialXShaderGraph::FGeomProp& GeomProp : GeomPropValues)
+		{
+			const FString* ShaderUidForGeomProp = GeomPropNameToShaderUid.Find(GeomProp.Name);
 			if (!ShaderUidForGeomProp)
 			{
 				USD_LOG_USERWARNING(FText::Format(
@@ -1149,16 +1259,29 @@ namespace UE::Interchange::USD
 					),
 					FText::FromString(MeshNode->GetUniqueID()),
 					FText::FromString(MaterialNodeUid),
-					FText::FromString(GeomPropValues[Index].Name)
+					FText::FromString(GeomProp.Name)
 				));
 
-				return;
+				break;
 			}
 
-			MeshNode->AddStringAttribute(USD::Primvar::Name + FString::FromInt(Index), GeomPropValues[Index].Name);
-			MeshNode->AddBooleanAttribute(USD::Primvar::TangentSpace + FString::FromInt(Index), GeomPropValues[Index].bTangentSpace);
-			MeshNode->AddStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index), *ShaderUidForGeomProp);
+			bool bAlreadyAdded = false;
+			AddedPrimvarAndShaderUids.Add({GeomProp.Name, *ShaderUidForGeomProp}, &bAlreadyAdded);
+			if (bAlreadyAdded)
+			{
+				continue;
+			}
+
+			const FString IndexString = FString::FromInt(NumPrimvars);
+			MeshNode->AddStringAttribute(USD::Primvar::Name + IndexString, GeomProp.Name);
+			MeshNode->AddBooleanAttribute(USD::Primvar::TangentSpace + IndexString, GeomProp.bTangentSpace);
+			MeshNode->AddStringAttribute(USD::Primvar::ShaderNodeTextureSample + IndexString, *ShaderUidForGeomProp);
+
+			++NumPrimvars;
 		}
+
+		// Only write this at the end, so that it always matches the number of indexed attributes we actually wrote
+		MeshNode->AddInt32Attribute(USD::Primvar::Number, NumPrimvars);
 #endif	  // WITH_EDITOR
 	}
 
@@ -2094,6 +2217,18 @@ namespace UE::Interchange::USD
 		const UInterchangeMeshBaseNode* AssetNode, 
 		const FTraversalInfo& TraversalInfo)
 	{
+		const UE::FUsdPrim InvalidPrim;
+		SetupMeshNodeAssetInstanceUid(UsdContext, OriginalSceneNode, AssetNode, TraversalInfo, InvalidPrim);
+	}
+
+	void SetupMeshNodeAssetInstanceUid(
+		UInterchangeUsdContext& UsdContext,
+		UInterchangeSceneNode* OriginalSceneNode,
+		const UInterchangeMeshBaseNode* AssetNode,
+		const FTraversalInfo& TraversalInfo,
+		const UE::FUsdPrim& Prim
+	)
+	{
 		UInterchangeBaseNodeContainer* BaseNodeContainer = UsdContext.GetNodeContainer();
 		if (!BaseNodeContainer || !OriginalSceneNode || !AssetNode)
 		{
@@ -2129,7 +2264,6 @@ namespace UE::Interchange::USD
 			InstantiatingNode->SetCustomAssetInstanceUid(AssetNode->GetUniqueID());
 			InstantiatingNode->SetCustomLocalTransform(BaseNodeContainer, FTransform::Identity);
 
-			// TODO: Fixup these UIDs to work with pregen
 			FString UsdAnimationNodeUid;
 			if (TraversalInfo.FurthestSkelCache)
 			{
@@ -2142,15 +2276,21 @@ namespace UE::Interchange::USD
 						UE::FUsdPrim SkelAnimationPrim = AnimQuery.GetPrim();
 						if (SkelAnimationPrim)
 						{
-							const FString SkelAnimationPrimPath = UsdUtils::GetPrototypePrimPath(SkelAnimationPrim).GetString();
-							const FString UniquePath = SkelAnimationPrimPath + TEXT("\\") + *SkeletonPrimPath;
-							UsdAnimationNodeUid = MakeNodeUid(AnimationTrackPrefix + UniquePath);
+							// This must match the UID of the track node produced by the skeleton schema handler
+							const FString NodeUidSuffix = FString::Printf(TEXT("\\%s"), *SkeletonPrimPath);
+							UsdAnimationNodeUid = UsdContext.MakeAssetNodeUid(SkelAnimationPrim, AnimationTrackPrefix, NodeUidSuffix);
 						}
 					}
 				}
 			}
 
 			UInterchangeSceneNode::CopySceneNodeProperties(OriginalSceneNode, InstantiatingNode, UsdAnimationNodeUid);
+
+			// The skeletal mesh actor is spawned for this node, and not for the original scene node
+			if (Prim)
+			{
+				SetupSceneNodeVisibilityAndTrack(*InstantiatingNode, Prim, TraversalInfo, UsdContext);
+			}
 		}
 		else
 		{

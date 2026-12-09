@@ -9,6 +9,7 @@
 #include "InterchangeUsdTranslator.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
+#include "SchemaHandlers/SchemaHandlerUtilsPrivate.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDErrorUtils.h"
 #include "USDPrimConversion.h"
@@ -197,9 +198,12 @@ namespace UE::GeomImageableSchemaHandler::Private
 			);
 		}
 
+		// This node gets an actor of its own, attached to the actor of our prim, and hiding that one doesn't hide it
+		SetupSceneNodeVisibilityAndTrack(*LODContainerInstanceNode, Prim, TraversalInfo, UsdContext);
+
 		LODContainerNode->SetSkeletonDependencyUidFromContent(NodeContainer);
 		//Note: for when the LODContainerNode is skinned, we might want to name it something else (legacy named it after the RootBone)
-		SetupMeshNodeAssetInstanceUid(UsdContext, LODContainerInstanceNode, LODContainerNode, TraversalInfo);
+		SetupMeshNodeAssetInstanceUid(UsdContext, LODContainerInstanceNode, LODContainerNode, TraversalInfo, Prim);
 
 		AccumulatedInfo.PrimSceneNodes.Add(LODContainerInstanceNode);
 	}
@@ -357,9 +361,12 @@ namespace UE::GeomImageableSchemaHandler::Private
 				);
 			}
 
+			// This node gets an actor of its own, attached to the actor of our prim, and hiding that one doesn't hide it
+			SetupSceneNodeVisibilityAndTrack(*LODContainerInstanceNode, Prim, TraversalInfo, UsdContext);
+
 			LODContainerNode->SetSkeletonDependencyUidFromContent(NodeContainer);
 			//Note: for when the LODContainerNode is skinned, we might want to name it something else (legacy named it after the RootBone)
-			SetupMeshNodeAssetInstanceUid(UsdContext, LODContainerInstanceNode, LODContainerNode, TraversalInfo);
+			SetupMeshNodeAssetInstanceUid(UsdContext, LODContainerInstanceNode, LODContainerNode, TraversalInfo, Prim);
 
 			AccumulatedInfo.PrimSceneNodes.Add(LODContainerInstanceNode);
 		}
@@ -398,6 +405,30 @@ namespace UE::GeomImageableSchemaHandler::Private
 		UsdToUnreal::FPropertyTrackReader Reader;
 
 		TArray<UE::FUsdAttribute> Attrs = UsdUtils::GetAttributesForProperty(Prim, UEPropertyName);
+
+		// Visibility is inherited, so ours also changes whenever the animated visibility of an ancestor does. For example, if our
+		// parent goes invisible at frame 10 and we only go invisible at frame 15, our track needs a key at frame 10 as well
+		if (UEPropertyName == UnrealIdentifiers::HiddenInGamePropertyName)
+		{
+			for (UE::FUsdPrim Ancestor = Prim.GetParent(); Ancestor && !Ancestor.IsPseudoRoot(); Ancestor = Ancestor.GetParent())
+			{
+				// Only Imageable prims have visibility: USD ignores a custom "visibility" attribute on any other prim
+				if (!Ancestor.IsA(TEXT("Imageable")))
+				{
+					continue;
+				}
+
+				for (const UE::FUsdAttribute& AncestorAttr : UsdUtils::GetAttributesForProperty(Ancestor, UEPropertyName))
+				{
+					// An invalid attribute makes the union fail
+					if (AncestorAttr)
+					{
+						Attrs.Add(AncestorAttr);
+					}
+				}
+			}
+		}
+
 		bool bSuccess = UE::FUsdAttribute::GetUnionedTimeSamples(Attrs, TimeSampleUnion);
 		if (!bSuccess)
 		{
@@ -494,31 +525,25 @@ namespace UE::Interchange::USD
 
 		UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
 
-		// Hide our scene node if it is meant to be hidden in USD
+		// Hide our scene node if it is meant to be hidden in USD, and give it a visibility track if its visibility is animated (by our
+		// prim or by an ancestor). The payloads of those tracks come from our OnGetAnimationPayloadData
 		//
 		// We use actor visibility so that it matches how we map visibility timeSamples to actor visibility tracks.
 		// We do *that*, because it matches how Interchange always puts transform animations on the actors directly (so
 		// "scene component stuff" ends up as actor tracks), and also due to how it behaves better for cameras: Component
 		// visibility for camera nodes would hide the camera component itself, which has no effect. Actor visibility for
 		// camera actors does hide the entire camera actor however
-		if (!TraversalInfo.bVisible)
+		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
 		{
-			if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
-			{
-				SceneNode->SetCustomActorVisibility(TraversalInfo.bVisible);
-			}
-			else if (UInterchangeSceneComponentNode* ComponentNode = Cast<UInterchangeSceneComponentNode>(SceneNodeBase))
+			SetupSceneNodeVisibilityAndTrack(*SceneNode, Prim, TraversalInfo, UsdContext);
+		}
+		else if (UInterchangeSceneComponentNode* ComponentNode = Cast<UInterchangeSceneComponentNode>(SceneNodeBase))
+		{
+			if (!TraversalInfo.bVisible)
 			{
 				ComponentNode->SetCustomComponentVisibility(TraversalInfo.bVisible);
 			}
 		}
-
-		// Note: We're relying on the UsdGeomImageable handler to provide our animation payload data
-		// Binding visibility to the actor works better for cameras
-		const static TMap<FString, TArray<FInterchangeTrackInfo>> AttributeMapping = {
-			{UsdToUnreal::ConvertToken(pxr::UsdGeomTokens->visibility), {{UnrealIdentifiers::HiddenInGamePropertyName, 	EInterchangePropertyTracks::ActorHiddenInGame, EInterchangeAnimationPayLoadType::STEPCURVE}}},
-		};
-		AddNodesForAnimatedAttributes(Prim, AttributeMapping, AccumulatedInfo, UsdContext);
 
 		// LOD handling
 		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))

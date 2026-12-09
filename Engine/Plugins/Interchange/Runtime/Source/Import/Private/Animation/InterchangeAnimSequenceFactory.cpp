@@ -1807,7 +1807,13 @@ bool UInterchangeAnimSequenceFactory::IsBoneTrackAnimationValid(const UInterchan
 		double RangeEnd = 1.0 / SampleRate; //One frame duration per default
 		AnimSequenceFactoryNode->GetCustomImportBoneTracksRangeStop(RangeEnd);
 
-		const double SequenceLength = FMath::Max<double>(RangeEnd - RangeStart, MINIMUM_ANIMATION_LENGTH);
+		// Don't clamp this to MINIMUM_ANIMATION_LENGTH: Unlike the other uses of it in this file, this isn't a floor
+		// on the length of what we're about to build, but the input to a frame border alignment check. A range that
+		// is empty (or shorter than MINIMUM_ANIMATION_LENGTH but still a whole number of frames) is aligned at any
+		// frame rate, but MINIMUM_ANIMATION_LENGTH (1/30s) is not a whole number of frames at e.g. 24fps, so the
+		// clamp would make us reject a perfectly valid animation. See UInterchangeGenericAnimationPipeline, which
+		// runs the same check on the same timings before we get here
+		const double SequenceLength = FMath::Max<double>(RangeEnd - RangeStart, 0.0);
 
 		const float SubFrame = FrameRate.AsFrameTime(SequenceLength).GetSubFrame();
 
