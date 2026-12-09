@@ -61,6 +61,7 @@ namespace UnrealBuildTool.Rules
 				PrivateDefinitions.Add("_CRT_SECURE_NO_WARNINGS=1");
 
 				PrivateDefinitions.Add("ELECTRA_DECODERS_ENABLE_DX=1");
+				PrivateDefinitions.Add("ELECTRA_DECODERS_HAVE_ALLOW_D3D12_DECODER_OUTPUT=1");
 				//PrivateDefinitions.Add("ELECTRACODECS_ENABLE_MF_SWDECODE_H264=1");
 
 				if (WinSupportsDX11())

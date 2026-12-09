@@ -6,6 +6,8 @@
 #include "ID3D11DynamicRHI.h"
 #include "ID3D12DynamicRHI.h"
 #include "Async/Async.h"
+#include "HAL/IConsoleManager.h"
+#include "RHIGlobals.h"
 
 #include "IElectraDecoderOutputVideo.h"
 #include "ElectraDecodersUtils.h"
@@ -17,6 +19,16 @@
 
 
 DECLARE_CYCLE_STAT(TEXT("Electra decoder AsyncJob"), STAT_ElectraDecoderAsyncJob, STATGROUP_Media);
+
+static TAutoConsoleVariable<int32> CVarElectraDecoderWindowsAllowD3D12DecoderOutput(
+	TEXT("ElectraDecoders.Win.AllowD3D12DecoderOutput"),
+	-1,
+	TEXT("Controls whether decoder output is passed on in D3D12 buffers when rendering with D3D12.\n")
+	TEXT("Old GPU drivers crash copying these buffers into the planar output texture, so the CPU buffer output path can be used instead.\n")
+	TEXT(" -1: auto, use D3D12 buffers unless the GPU driver is on the RHI driver deny list (default)\n")
+	TEXT("  0: never use D3D12 buffers, always use the CPU buffer output path\n")
+	TEXT("  1: always use D3D12 buffers"),
+	ECVF_Default);
 
 
 namespace PlatformElectraDecodersWindows
@@ -80,6 +92,27 @@ bool FElectraDecodersPlatformResourcesWindows::GetD3DDeviceAndVersion(void** Out
 	default:
 		return false;
 	}
+}
+
+bool FElectraDecodersPlatformResourcesWindows::AllowD3D12DecoderOutput()
+{
+	const int32 Mode = CVarElectraDecoderWindowsAllowD3D12DecoderOutput.GetValueOnAnyThread();
+	if (Mode >= 0)
+	{
+		return Mode != 0;
+	}
+	// Auto: old drivers on the deny list crash in the driver when recording the copy from the
+	// D3D12 buffer into the planar output texture.
+	if (GRHIAdapterDriverOnDenyList)
+	{
+		static std::atomic<bool> bLogged(false);
+		if (!bLogged.exchange(true))
+		{
+			UE_LOGF(LogElectraDecoders, Log, "GPU driver is on the deny list, using the CPU buffer output path for video decoding");
+		}
+		return false;
+	}
+	return true;
 }
 
 static void TriggerDataCopy(TRefCountPtr<ID3D12Resource> InDstResource, TRefCountPtr<ID3D12Resource> InSrcResource, TRefCountPtr<ID3D12GraphicsCommandList> D3DCmdList, TRefCountPtr<ID3D12CommandAllocator> D3DCmdAllocator, TRefCountPtr<ID3D12Fence> D3DFence, uint64 FenceValue, const TSharedPtr<std::atomic<bool>>& FenceSignalled, const FElectraDecoderOutputSync& OutputSync)

@@ -13,6 +13,7 @@ class FElectraDecodersPlatformResourcesWindows
 {
 public:
 	static ELECTRADECODERS_API bool GetD3DDeviceAndVersion(void** OutD3DDevice, int32* OutD3DVersion);
+	static ELECTRADECODERS_API bool AllowD3D12DecoderOutput();
 
 	class FAsyncConsecutiveTaskSync;
 	static ELECTRADECODERS_API TSharedPtr<FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> CreateAsyncConsecutiveTaskSync();

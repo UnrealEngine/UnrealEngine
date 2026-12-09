@@ -1093,12 +1093,17 @@ bool FElectraVideoDecoderH265_DX::ConvertDecoderOutput()
 	// Width and height as "decoded dims" (which are featuring format specific scales & no cropping)
 	NewOutput->DecodedWidth = (int32)dwInputWidth;
 	NewOutput->DecodedHeight = (int32)dwInputHeight;
+	// Decide once per output so that the height adjustment below and the output path selection further down agree.
+	[[maybe_unused]] bool bUseOldOutputPath = CVarElectraWindowsH265UseOldOutputPath.GetValueOnAnyThread() != 0;
+#if defined(ELECTRA_DECODERS_HAVE_ALLOW_D3D12_DECODER_OUTPUT) && ELECTRA_DECODERS_HAVE_ALLOW_D3D12_DECODER_OUTPUT != 0
+	bUseOldOutputPath = bUseOldOutputPath || !FElectraDecodersPlatformResources::AllowD3D12DecoderOutput();
+#endif
 	// If we deliver the data in a CPU side buffer, we need to patch the decoded height to reflect the oddness of these planar formats
 	// (DirectX12 and higher (unless we can use the render device to decode), SW decoder or a non-DirectX API will trigger this)
 	if (DecoderPlatformHandle->IsSoftware() || (DecoderPlatformHandle->GetDXVersionTimes1000() >= 12000 && DecoderPlatformHandle->GetDXDevice() != nullptr) || DecoderPlatformHandle->GetDXVersionTimes1000() == 0)
 	{
 #if !ALLOW_MFSAMPLE_WITH_DX12
-		if (DecoderPlatformHandle->GetDXVersionTimes1000() < 12000 || CVarElectraWindowsH265UseOldOutputPath.GetValueOnAnyThread() != 0)
+		if (DecoderPlatformHandle->GetDXVersionTimes1000() < 12000 || bUseOldOutputPath)
 #endif
 		{
 			// We are returning a CPU side buffer (software decode OR DX12 render device) - adjust the height so it can be interpreted as a single plane texture
@@ -1166,7 +1171,7 @@ bool FElectraVideoDecoderH265_DX::ConvertDecoderOutput()
 	void* PlatformDevice = nullptr;
 	int32 PlatformDeviceVersion = 0;
 	bool bUseGPUBuffers = false;
-	if (CVarElectraWindowsH265UseOldOutputPath.GetValueOnAnyThread() == 0)
+	if (!bUseOldOutputPath)
 	{
 		FElectraDecodersPlatformResources::GetD3DDeviceAndVersion(&PlatformDevice, &PlatformDeviceVersion);
 		bUseGPUBuffers = (PlatformDevice && PlatformDeviceVersion >= 12000);
