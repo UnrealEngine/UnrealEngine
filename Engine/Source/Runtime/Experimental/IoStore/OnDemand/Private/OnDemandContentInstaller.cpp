@@ -4039,7 +4039,7 @@ public:
 
 	TMap<FPackageId, FTestPackage> Packages;
 
-	virtual EPackageStoreEntryStatus GetPackageStoreEntryInternal(FPackageId PackageId, FPackageStoreEntry& Out) override
+	virtual EPackageStoreEntryStatus GetPackageStoreEntryInternal(FPackageId PackageId, FPackageStoreEntry& Out, FOnDemandPackageEntryLocation* OutLocation) override
 	{
 		const FTestPackage* Package = Packages.Find(PackageId);
 		if (Package == nullptr)
@@ -4050,6 +4050,12 @@ public:
 		Out = FPackageStoreEntry();
 		Out.ImportedPackageIds = Package->ImportedPackageIds;
 		return EPackageStoreEntryStatus::Ok;
+	}
+
+	virtual TConstArrayView<uint32> GetSoftReferencesAt(FPackageId PackageId, const FOnDemandPackageEntryLocation& Location, TConstArrayView<FPackageId>& OutPackageIds) override
+	{
+		OutPackageIds = TConstArrayView<FPackageId>();
+		return TConstArrayView<uint32>();
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -4097,7 +4103,7 @@ public:
 
 	virtual EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry) override
 	{
-		return GetPackageStoreEntryInternal(PackageId, OutPackageStoreEntry);
+		return GetPackageStoreEntryInternal(PackageId, OutPackageStoreEntry, nullptr);
 	}
 
 	virtual bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId) override
