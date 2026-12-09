@@ -92,10 +92,11 @@ class UDataTableFunctionLibrary : public UBlueprintFunctionLibrary
 	 * @param RowName The name of the row to modify.
 	 * @param InTime The time of the new key.
 	 * @param InValue The value of the new key.
+	 * @param bReplaceExisting If true, a key already at InTime is replaced. If false, a second key is added at that time.
 	 * @return True if the operation was successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DataTable")
-	static ENGINE_API bool AddCurveTableKey(UCurveTable* CurveTable, FName RowName, float InTime, float InValue);
+	static ENGINE_API bool AddCurveTableKey(UCurveTable* CurveTable, FName RowName, float InTime, float InValue, bool bReplaceExisting = false);
 
 	/**
 	 * Returns a list of keys in a row of a SimpleCurve table.

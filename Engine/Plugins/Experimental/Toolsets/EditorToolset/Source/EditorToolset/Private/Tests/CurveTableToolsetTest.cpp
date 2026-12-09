@@ -254,6 +254,34 @@ void FCurveTableToolsetSpec::Define()
 			TestEqual(TEXT("Two keys"), Keys.Num(), 2);
 		});
 
+		It(TEXT("AddKey replaces a key at the same time"), [this]()
+		{
+			UCurveTable* Table = Sandbox->CreateTable();
+			UCurveTableToolset::AddRow(Table, TEXT("TestRow"), TOptional<float>());
+			UCurveTableToolset::AddKey(Table, TEXT("TestRow"), MakeKey(0.0f, 5.0f));
+			TestTrue(TEXT("Replacing succeeded"), UCurveTableToolset::AddKey(Table, TEXT("TestRow"), MakeKey(0.0f, 15.0f)));
+			const TArray<FSimpleCurveKey> Keys = UCurveTableToolset::GetKeys(Table, TEXT("TestRow"));
+			TestEqual(TEXT("Still one key"), Keys.Num(), 1);
+			if (Keys.Num() == 1)
+			{
+				TestEqual(TEXT("Value replaced"), Keys[0].Value, 15.0f);
+			}
+		});
+
+		It(TEXT("SetKeys keeps the last of two keys at the same time"), [this]()
+		{
+			UCurveTable* Table = Sandbox->CreateTable();
+			UCurveTableToolset::AddRow(Table, TEXT("TestRow"), TOptional<float>());
+			TestTrue(TEXT("SetKeys succeeded"), UCurveTableToolset::SetKeys(
+				Table, TEXT("TestRow"), {MakeKey(2.0f, 3.0f), MakeKey(2.0f, 4.0f)}));
+			const TArray<FSimpleCurveKey> Keys = UCurveTableToolset::GetKeys(Table, TEXT("TestRow"));
+			TestEqual(TEXT("One key"), Keys.Num(), 1);
+			if (Keys.Num() == 1)
+			{
+				TestEqual(TEXT("Last value kept"), Keys[0].Value, 4.0f);
+			}
+		});
+
 		It(TEXT("SetKeys replaces all keys in a row"), [this]()
 		{
 			UCurveTable* Table = Sandbox->CreateTable();

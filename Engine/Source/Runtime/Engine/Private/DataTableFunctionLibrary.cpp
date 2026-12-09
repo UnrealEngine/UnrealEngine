@@ -103,7 +103,7 @@ bool UDataTableFunctionLibrary::SetCurveTableRowDefault(UCurveTable* CurveTable,
 	return true;
 }
 
-bool UDataTableFunctionLibrary::AddCurveTableKey(UCurveTable* CurveTable, FName RowName, float InTime, float InValue)
+bool UDataTableFunctionLibrary::AddCurveTableKey(UCurveTable* CurveTable, FName RowName, float InTime, float InValue, bool bReplaceExisting)
 {
 	if (!CurveTable)
 	{
@@ -116,7 +116,14 @@ bool UDataTableFunctionLibrary::AddCurveTableKey(UCurveTable* CurveTable, FName 
 		return false;
 	}
 	CurveTable->Modify();
-	Curve->AddKey(InTime, InValue);
+	if (bReplaceExisting)
+	{
+		Curve->UpdateOrAddKey(InTime, InValue);
+	}
+	else
+	{
+		Curve->AddKey(InTime, InValue);
+	}
 	return true;
 }
 

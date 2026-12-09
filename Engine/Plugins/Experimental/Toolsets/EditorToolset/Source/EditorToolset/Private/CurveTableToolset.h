@@ -88,17 +88,17 @@ public:
 	static void RenameRow(UCurveTable* CurveTable, const FString& RowName, const FString& NewRowName);
 
 	/**
-	 * Adds a key to a row.
+	 * Adds a key to a row, replacing any key at the same time.
 	 * @param CurveTable The CurveTable to modify.
 	 * @param RowName The name of the row to modify.
 	 * @param Key The key to add, containing the time and value.
-	 * @return True if the key was added successfully.
+	 * @return True if the key was added or replaced.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "CurveTableToolset")
 	static bool AddKey(UCurveTable* CurveTable, const FString& RowName, const FSimpleCurveKey& Key);
 
 	/**
-	 * Replaces all keys in a row with the provided list.
+	 * Replaces all keys in a row with the provided list. If two keys share a time, the later one is kept.
 	 * @param CurveTable The CurveTable to modify.
 	 * @param RowName The name of the row to modify.
 	 * @param Keys The keys to set in the row.

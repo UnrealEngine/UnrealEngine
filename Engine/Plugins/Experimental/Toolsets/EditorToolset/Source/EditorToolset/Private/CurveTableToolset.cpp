@@ -174,7 +174,8 @@ bool UCurveTableToolset::AddKey(UCurveTable* CurveTable, const FString& RowName,
 	{
 		return false;
 	}
-	return UDataTableFunctionLibrary::AddCurveTableKey(CurveTable, FName(*RowName), Key.Time, Key.Value);
+	return UDataTableFunctionLibrary::AddCurveTableKey(
+		CurveTable, FName(*RowName), Key.Time, Key.Value, /*bReplaceExisting=*/true);
 }
 
 bool UCurveTableToolset::SetKeys(
@@ -198,7 +199,8 @@ bool UCurveTableToolset::SetKeys(
 	UDataTableFunctionLibrary::AddSimpleCurveToTable(CurveTable, RowFName);
 	for (const FSimpleCurveKey& Key : Keys)
 	{
-		if (!UDataTableFunctionLibrary::AddCurveTableKey(CurveTable, RowFName, Key.Time, Key.Value))
+		if (!UDataTableFunctionLibrary::AddCurveTableKey(
+				CurveTable, RowFName, Key.Time, Key.Value, /*bReplaceExisting=*/true))
 		{
 			return false;
 		}
