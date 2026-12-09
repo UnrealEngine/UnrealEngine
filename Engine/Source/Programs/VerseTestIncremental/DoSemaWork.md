@@ -80,7 +80,7 @@ How the engine decides, in four lines:
 
 - Its output changes less often than what it opens. `SnippetDeclarationsQuery` opens the Ast and changes only when a member is added, removed, moved or renamed.
 - Many readers ask with the same arguments. `ResolveIdentifierQuery` is keyed by the name, not the identifier's node, so every use of a name in a scope shares one result. A type is one handle however often it is used.
-- Its handle is an identity that other outputs hold: `DeclarationQuery`, `ModulePartsQuery`, `BuiltInDefinitionQuery`.
+- Its handle is an identity that other outputs hold: `DeclarationQuery`, `ModulePartsQuery`, a definition of `BuiltInTableQuery`.
 - It breaks a cycle between two facts.
 
 **Too small: a query that isolates nothing.**
@@ -158,6 +158,12 @@ How the engine decides, in four lines:
 - **`semacompare <package>` does the comparison for data definitions.** It runs `sema`, then lists each fact as `same`, `legacy only` or `queries only`, joined on snippet path, position and text. The Legacy side is `FLegacyBuild::ListFacts` (`Private/Compiler/LegacyBuild.cpp`), a walk over the analyzed program of the last `legacybuild`; the query side is what `sema` records as it prints (`AddSemaFact`).
 - A new fact goes in both: the line `sema` prints, and the same text from Legacy's objects in `ListFacts`. Until it is in both, compare it by eye as below.
 - It does not fail the host: a form the queries do not handle is `queries only ... not handled` next to Legacy's `legacy only` line.
+- **It also compares the built-in definitions** of each module the package has a part of: `semacompare Verse/Verse` for `/Verse.org/Verse`, `semacompare Solaris/VerseNative` for `/Verse.org/Native`. These facts start with `built-in`, have the module's Verse path as their path and `0:0` as their position. Legacy's side (`ListBuiltInFacts`) is everything `PopulateCoreAPI` made:
+  - per name: its kind, and `xN` if the name has several definitions;
+  - a type alias, a class or a data definition: `access`, `attributes`, and `type`, or `super` and a `member` line per data member;
+  - a function: one `signature` line with its type as Legacy prints it, then what that leaves out (`params` with their names and both types of a reference, `returns` for a reference, `where` with the type of each type variable, `implicitly specialized`), then `access`, `attributes` with the `available` version, and whether it is an extension method or data member.
+
+  The query side records the name line with its kind and count, the `type` of a type alias, and `access`, `attributes`, `super` and `member`. A `legacy only` line here is a field the built-in table (`BuiltInQueries.cpp`) does not have yet.
 - With an overlay set it says so: Legacy reads the disk, so the two sides are of different sources.
 
 - **Join on source position.** A `sema` line has `row:column`; a Legacy node has `MappedVstNode := Kind(row,column,endRow,endColumn)`. Both are 1-based and come from the same Vst. The qualified name is a second key.
@@ -185,6 +191,7 @@ For `Base<public>:int = 10`.
 | 6 | Initializer: type `10` against the definition's type | done for the value itself: a number literal, with or without `-`, has its value and its own type `type{10}` (`DataDefinitionValueQuery`). Not started: the definition's type applied to it, the constraint of `type{10}` against `int` and Legacy's `CExprInvokeType` (`ApplyTypeToExpression`) |
 | 7 | Glitches of the declaration, then the identifier, ambiguity, attribute and initializer checks | started: where glitches go is decided and built (`GlitchQueries.h`, "Glitches" in `SemanticAnalysis.md`), as the metadata of a query's output. `DataDefinitionValueQuery` reports its five. Every other glitch is not started |
 | 8 | A walker over the Legacy program, so the comparison is run and not done by eye | done for the facts of a top-level data definition: kind and name, qualified name, type, value domain, access level, and a number literal as its value (`semacompare`). Not the module member lists, and no other kind of definition |
+| 9 | The built-in table complete: every name `PopulateCoreAPI` defines, then attribute classes, then signatures | started. Legacy's side is listed by `semacompare`. The table has every name, 133, each a handle of its own, with Legacy's kind and count, and of a class its access, superclass, attribute scopes and data members (2026-12-08): on SemaCorpus `semacompare Verse/Verse` has 374 built-in facts `same` and 73 `legacy only`, `semacompare Solaris/VerseNative` is 5 of 5. Next: `intrinsic` and the types of `Inf` and `NaN`, then the function signatures, which need function types, type variables and references in `TypeQueries.h` first |
 
 ## Baseline
 
@@ -220,29 +227,33 @@ CExprDataDefinition:   Definition(5,1,5,22)   ResultType := int   DataMember := 
 Queries:
 
 ```
-8ef86610  module /incremental.test/Minimal/Main, 1 parts
-c00fdc5b  .../TestProjects/Minimal/Main/Main.verse
-  26c501b8  5:1  data  Base
-    cc5392ec  type int  negative int
-      f28d3174  5:14  value domain: int  negative int  alias (/Verse.org/Verse:)int
-    bbea7cc0  access public
-    e569729a  5:20  number 10  type type{10}
-    1dd17110  lookup public: (/Verse.org/Verse:)public  built-in access level
-    5ba74618  resolve public: (/Verse.org/Verse:)public  built-in access level
+ff5ed1f7  module /incremental.test/Minimal/Main, 1 parts
+9f4c2255  .../TestProjects/Minimal/Main/Main.verse
+  46d31089  5:1  data  Base
+    630f710f  type int  negative int
+      417fe5a7  5:14  value domain: int  negative int  alias (/Verse.org/Verse:)int
+    3beb46f3  access public
+    0e1ee928  5:20  number 10  type type{10}
+    1dd17110  lookup public: (/Verse.org/Verse:)public  built-in class
+    d0024b00  resolve public: (/Verse.org/Verse:)public  built-in class
     6d1141ef  lookup int: (/Verse.org/Verse:)int  built-in type alias
-    0c245fb8  resolve int: (/Verse.org/Verse:)int  built-in type alias
-  2d2b3e80  name Base
+    f1c41adb  resolve int: (/Verse.org/Verse:)int  built-in type alias
+  6eb671a9  name Base
     member (/incremental.test/Minimal/Main:)Base  data
 ```
 
-And from `sema Verse/Verse`, two of the 19 built-in members of `/Verse.org/Verse`:
+And from `sema Verse/Verse`, two of the 132 built-in members of `/Verse.org/Verse` (2026-12-08):
 
 ```
-caa6423b  name int
-  db5202a0  member (/Verse.org/Verse:)int  built-in type alias
-    00ed7c16  type int
-ff8e6869  name public
-  b1e26330  member (/Verse.org/Verse:)public  built-in access level
+1f635b1d  name int
+  a7dad18a  member (/Verse.org/Verse:)int  built-in type alias
+    e709fa44  type int
+    access public
+f7f76887  name public
+  ee1362ab  member (/Verse.org/Verse:)public  built-in class
+    access public
+    attributes attribscope_module, attribscope_class, ... (19)
+    super attribute
 ```
 
 `semacompare Main`:

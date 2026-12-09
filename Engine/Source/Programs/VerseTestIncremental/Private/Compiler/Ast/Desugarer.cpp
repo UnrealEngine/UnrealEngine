@@ -1894,7 +1894,7 @@ private:
     // The list is not finalized yet, so a name cannot open it.
     uLang::CUTF8StringView GetNameText(const VerseInc::SAstName& Name) const
     {
-        ULANG_ASSERTF(Name.IsNull() || Name.List.Identity == _NamesHandle.Identity, "Expected a name of the snippet being desugared.");
+        ULANG_ASSERTF(Name.IsNull() || Name.List == _NamesHandle, "Expected a name of the snippet being desugared.");
         return _Result.Names.GetText(Name.Index);
     }
 

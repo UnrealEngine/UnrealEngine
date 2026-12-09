@@ -73,7 +73,7 @@ static void AnalyzeTypeIdentifier(IQueryContext& Context, const TQueryHandle<FDe
 	}
 
 	const FBuiltInDefinition& BuiltIn = *Resolved.BuiltIn.Get();
-	if (BuiltIn.Kind != EBuiltInKind::TypeAlias)
+	if (BuiltIn.Kind != EDefinitionKind::TypeAlias)
 	{
 		// TODO: an access level is an attribute class, so a type (CClass::GetTypeType)
 		return;

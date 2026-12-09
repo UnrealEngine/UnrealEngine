@@ -14,7 +14,7 @@ struct FSemaFact
 {
 	uLang::CUTF8String Path;
 
-	// Where in the snippet, 1-based
+	// Where in the snippet, 1-based. Zero for a built-in definition, whose path is its module's Verse path.
 	int32 Row = 0;
 	int32 Column = 0;
 
@@ -48,7 +48,8 @@ public:
 	bool PrintAst(const uLang::CUTF8String& PackageName, uLang::CUTF8String& OutText) const;
 
 	// What the analyzer found of each top-level data definition of one package of the last build, as the facts `sema` has of it,
-	// and each glitch the build reported in a snippet of the package. False if it has no such package.
+	// each glitch the build reported in a snippet of the package, and what the compiler itself defines in each module
+	// the package has a part of (PopulateCoreAPI). False if it has no such package.
 	bool ListFacts(const uLang::CUTF8String& PackageName, TArray<FSemaFact>& OutFacts) const;
 
 private:

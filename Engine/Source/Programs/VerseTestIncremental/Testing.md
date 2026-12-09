@@ -83,7 +83,7 @@ The exit code is 1 until every semantic assert passes. The parser comparison is 
 
 ## Semantic analysis through the queries
 
-`TestProjects/SemaCorpus` has every form of code the queries analyze today. `semacompare` lists each fact the queries find of its data definitions next to what the Legacy compiler finds:
+`TestProjects/SemaCorpus` has every form of code the queries analyze today. `semacompare` lists each fact the queries find of its data definitions, and of the built-in definitions of a module, next to what the Legacy compiler finds:
 
 ```
 Engine\Binaries\Win64\VerseTestIncremental.exe SemaCorpus -run="legacybuild;semacompare Main"

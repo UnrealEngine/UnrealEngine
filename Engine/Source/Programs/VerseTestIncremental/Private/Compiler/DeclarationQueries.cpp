@@ -25,7 +25,9 @@ static constexpr uint32 GSnippetDeclarationsQueryVersion = 3;
 // 1 - initial version
 // 2 - lists the built-in definitions
 // 3 - reads the module of the built-in definitions from its data
-static constexpr uint32 GModuleMembersQueryVersion = 3;
+// 4 - lists the built-in definitions of /Verse.org/Native too, each asked for by its module and name
+// 5 - takes the handle of each built-in definition from the table
+static constexpr uint32 GModuleMembersQueryVersion = 5;
 
 // 1 - initial version
 static constexpr uint32 GModuleMemberQueryVersion = 1;
@@ -406,11 +408,15 @@ void ModuleMembersQuery(IQueryContext& Context, TOutputHandle<FModuleMembers> Ou
 		FindOrAddMember(Result.Members, Submodule).bSubmodule = true;
 	}
 
-	if (Parts->Path == Context.GetQueryData<FBuiltInModule>()->Path)
+	const FBuiltInModule& BuiltInModule = *Context.GetQueryData<FBuiltInModule>();
+	if (Parts->Path == BuiltInModule.Path || Parts->Path == BuiltInModule.NativePath)
 	{
-		for (const FBuiltInDefinition& BuiltIn : Context.Execute(BuiltInTableQuery).Get()->Definitions)
+		for (const FBuiltInEntry& Entry : Context.Execute(BuiltInTableQuery).Get()->Entries)
 		{
-			FindOrAddMember(Result.Members, BuiltIn.Name).BuiltIn = Context.Execute(BuiltInDefinitionQuery, BuiltIn.Name);
+			if (Entry.ModulePath == Parts->Path)
+			{
+				FindOrAddMember(Result.Members, Entry.Name).BuiltIn = Entry.Definition;
+			}
 		}
 	}
 

@@ -18,7 +18,9 @@
 // 1 - initial version
 // 2 - `scoped{..}` with module paths
 // 3 - `scoped{..}` with submodule names, and a definition of a scoped level
-static constexpr uint32 GDefinitionAccessLevelQueryVersion = 3;
+// 4 - a built-in access level is a class that says it sets a level
+// 5 - a built-in access level is a definition whose handle the built-in table names as one
+static constexpr uint32 GDefinitionAccessLevelQueryVersion = 5;
 
 // 1 - initial version
 static constexpr uint32 GScopedAccessLevelDefinitionQueryVersion = 1;
@@ -117,7 +119,7 @@ static bool GetScopedModules(IQueryContext& Context, const TQueryHandle<FDesugar
 		}
 
 		// Each module once
-		if (!OutScopes.ContainsByPredicate([&Module](const TQueryHandle<FModuleParts>& Listed) { return Listed.Identity == Module.Identity; }))
+		if (!OutScopes.Contains(Module))
 		{
 			OutScopes.Add(Module);
 		}
@@ -142,12 +144,13 @@ static bool GetNamedLevel(IQueryContext& Context, const TQueryHandle<FDesugaredP
 	{
 	case EResolvedKind::BuiltIn:
 	{
-		const FBuiltInDefinition& BuiltIn = *Resolved.BuiltIn.Get();
-		if (BuiltIn.Kind != EBuiltInKind::AccessLevel)
+		// As GetAccessLevelFromAttributes tells a level: by which class it is
+		EAccessLevel Level;
+		if (!FindAccessLevel(*Context.Execute(BuiltInTableQuery).Get(), Resolved.BuiltIn, Level))
 		{
 			return false;
 		}
-		OutLevels.Add(BuiltIn.AccessLevel);
+		OutLevels.Add(Level);
 
 		return true;
 	}

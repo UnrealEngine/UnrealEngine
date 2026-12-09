@@ -55,7 +55,7 @@ bool SAstName::operator==(const SAstName& Other) const
     {
         return IsNull() == Other.IsNull();
     }
-    if (List.Identity == Other.List.Identity)
+    if (List == Other.List)
     {
         return Index == Other.Index;
     }

@@ -588,11 +588,54 @@ private:
 			if (!Member.BuiltIn.IsNullOrEmpty())
 			{
 				const FBuiltInDefinition& BuiltIn = *Member.BuiltIn.Get();
-				UE_LOGF(LogVerseTestIncremental, Display, "      %ls  member %s  built-in %s", *LexToString(Member.BuiltIn.GetContentHash()).Left(8), GetQualifiedName(BuiltIn).AsCString(), ToString(BuiltIn.Kind));
+				// As the Legacy side of `semacompare` has it: "function x3"
+				const uLang::CUTF8String KindAndCount = BuiltIn.NumDefinitions > 1 ? uLang::CUTF8String("%s x%d", ToString(BuiltIn.Kind), BuiltIn.NumDefinitions) : uLang::CUTF8String(ToString(BuiltIn.Kind));
+				UE_LOGF(LogVerseTestIncremental, Display, "      %ls  member %s  built-in %s", *LexToString(Member.BuiltIn.GetContentHash()).Left(8), GetQualifiedName(BuiltIn).AsCString(), KindAndCount.AsCString());
 				if (!BuiltIn.AliasType.IsNullOrEmpty())
 				{
 					const TQueryHandle<FType> TypeHandle = BuiltIn.AliasType;
 					UE_LOGF(LogVerseTestIncremental, Display, "        %ls  type %s", *LexToString(TypeHandle.GetContentHash()).Left(8), AsCode(*TypeHandle.Get()).AsCString());
+				}
+
+				// The facts `semacompare` has the Legacy compiler's side of
+				FSemaFact Place;
+				Place.Path = BuiltIn.ModulePath;
+				const uLang::CUTF8String QualifiedName = GetQualifiedName(BuiltIn);
+				AddSemaFact(Place, uLang::CUTF8String("built-in %s  %s", QualifiedName.AsCString(), KindAndCount.AsCString()));
+				if (!BuiltIn.AliasType.IsNullOrEmpty())
+				{
+					AddSemaFact(Place, uLang::CUTF8String("built-in %s  type %s", QualifiedName.AsCString(), AsCode(*BuiltIn.AliasType.Get()).AsCString()));
+				}
+
+				// What else the entry has, each line as the Legacy side writes it
+				TArray<uLang::CUTF8String> Details;
+				if (BuiltIn.Kind != EDefinitionKind::Function)
+				{
+					Details.Add(uLang::CUTF8String("access %s", ToString(BuiltIn.DefinitionAccess)));
+				}
+				if (BuiltIn.AttributeScopes.Num() > 0)
+				{
+					uLang::CUTF8StringBuilder Scopes;
+					for (const EAttributeScope Scope : BuiltIn.AttributeScopes)
+					{
+						Scopes.Append(Scopes.IsFilled() ? ", " : "");
+						Scopes.Append(ToString(Scope));
+					}
+					Details.Add(uLang::CUTF8String("attributes %s", Scopes.AsCString()));
+				}
+				if (!BuiltIn.Super.IsNullOrEmpty())
+				{
+					Details.Add(uLang::CUTF8String("super %s", BuiltIn.Super.Get()->Name.AsCString()));
+				}
+				for (const TQueryHandle<FBuiltInDefinition>& DataMemberHandle : BuiltIn.Members)
+				{
+					const FBuiltInDefinition& DataMember = *DataMemberHandle.Get();
+					Details.Add(uLang::CUTF8String("member %s:%s%s", DataMember.Name.AsCString(), AsCode(*DataMember.Type.Get()).AsCString(), DataMember.bHasDefault ? "  has default" : ""));
+				}
+				for (const uLang::CUTF8String& Detail : Details)
+				{
+					UE_LOGF(LogVerseTestIncremental, Display, "        %s", Detail.AsCString());
+					AddSemaFact(Place, uLang::CUTF8String("built-in %s  %s", QualifiedName.AsCString(), Detail.AsCString()));
 				}
 			}
 		}
@@ -667,7 +710,8 @@ private:
 		return A.Text < B.Text;
 	}
 
-	// `sema` of one package, then each fact of its data definitions next to the Legacy compiler's of the last `legacybuild`
+	// `sema` of one package, then each fact of its data definitions and of the built-in definitions of its modules
+	// next to the Legacy compiler's of the last `legacybuild`
 	void SemaCompare(const FString& PackageName)
 	{
 		if (!LegacyBuild.HasProgram())
@@ -689,7 +733,7 @@ private:
 
 		Sema(PackageName);
 
-		UE_LOGF(LogVerseTestIncremental, Display, "  Data definitions, compared with the Legacy compiler:");
+		UE_LOGF(LogVerseTestIncremental, Display, "  Data definitions and built-in definitions, compared with the Legacy compiler:");
 		if (FileSystem->HasOverlay())
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "  An overlay is set, which the Legacy compiler does not see: the two sides are not of the same source.");
