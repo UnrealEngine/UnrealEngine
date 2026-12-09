@@ -3,14 +3,17 @@
 #include "/Engine/Private/Common.ush"
 #include "/Plugin/Doodle/Private/DoodleEraseStroke.ush"
 
-/** One point of the path the mask hides. It must match FSlateEraseMaskPoint. */
+/** One point of a path, triangle or box that the erase mask hides. It must match FSlateEraseMaskPoint. */
 struct FEraseMaskPoint
 {
 	float2 Position;
 	float Radius;
 };
 
-/** Points of the path. Each instance draws one point. */
+/**
+ * Points of a path, corners of triangles, or corners of boxes. Each triangle has three corners in a row.
+ * Each box has its min and then its max corner, and the radius of its min corner is its fade depth.
+ */
 StructuredBuffer<FEraseMaskPoint> Points;
 
 /** Scale of the points on each axis. PointOffset is added after it to get mask pixels. */
@@ -25,7 +28,7 @@ float RadiusScale;
 /** One over the size of the mask, in pixels */
 float2 InvExtent;
 
-/** How much the path erases at most, from 0 to 1 */
+/** Opacity of the eraser, from 0 to 1 */
 float Opacity;
 
 /** Fraction of the path's radius that erases at full opacity, from 0 to 1 */
@@ -40,7 +43,7 @@ float EncodeEraseMaskDistance(float InDistance)
 	return saturate(InDistance / (2.0f * EraseMaskDistanceRange) + 0.5f);
 }
 
-/** Corners of the two triangles around a segment. x goes along the segment, and y goes across it. */
+/** Corners of the two triangles around a segment or a box. For a segment, x goes along it and y goes across it. */
 static const float2 SegmentBoxCorners[6] =
 {
 	float2(0.0f, 0.0f), float2(1.0f, 0.0f), float2(0.0f, 1.0f),
@@ -96,6 +99,63 @@ void MainPS(in nointerpolation float4 InSegmentPoints : TEXCOORD0
 
 	// Green is how much the soft part leaves visible. Distances here are in pixels.
 	const float Visibility = Opacity >= 1.0f && Hardness >= 1.0f ? 1.0f : GetStrokeVisibility(Distance / Radius, Radius, float2(Opacity, Hardness), 1.0f);
+
+	OutColor = float4(EncodeEraseMaskDistance(FullEraseDistance), Visibility, 0.0f, 0.0f);
+}
+
+/** Places one corner of an area's triangles */
+void AreaVS(in uint InVertexId : SV_VertexID
+	, out float4 OutPosition : SV_POSITION)
+{
+	const float2 Position = Points[InVertexId].Position * PointScale + PointOffset;
+	OutPosition = float4(Position * InvExtent * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);
+}
+
+/** Hides the inside of an area's triangles. Only an area at full opacity hides things fully. */
+void AreaPS(in float4 SvPosition : SV_POSITION
+	, out float4 OutColor : SV_Target0)
+{
+	const bool bFullOpacity = Opacity >= 1.0f;
+	const float FullEraseDistance = bFullOpacity ? -EraseMaskDistanceRange : EraseMaskDistanceRange;
+	const float Visibility = bFullOpacity ? 1.0f : 1.0f - Opacity;
+	OutColor = float4(EncodeEraseMaskDistance(FullEraseDistance), Visibility, 0.0f, 0.0f);
+}
+
+/** Places one corner of the box of the instance */
+void BoxVS(in uint InVertexId : SV_VertexID
+	, in uint InInstanceId : SV_InstanceID
+	, nointerpolation out float4 OutBox : TEXCOORD0
+	, nointerpolation out float OutFadeDepth : TEXCOORD1
+	, out float4 OutPosition : SV_POSITION)
+{
+	const FEraseMaskPoint Lower = Points[InInstanceId * 2];
+	const float2 First = Lower.Position * PointScale + PointOffset;
+	const float2 Second = Points[InInstanceId * 2 + 1].Position * PointScale + PointOffset;
+	const float2 Min = min(First, Second);
+	const float2 Max = max(First, Second);
+
+	// Reaches past the box on every side by the stored range, so every stored distance is exact
+	const float2 Position = lerp(Min - EraseMaskDistanceRange, Max + EraseMaskDistanceRange, SegmentBoxCorners[InVertexId]);
+	OutPosition = float4(Position * InvExtent * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);
+	OutBox = float4(Min, Max);
+	OutFadeDepth = Lower.Radius * RadiusScale;
+}
+
+/** Hides the inside of a box, which fades in from its edges. Only a box at full opacity hides things fully. */
+void BoxPS(in nointerpolation float4 InBox : TEXCOORD0
+	, in nointerpolation float InFadeDepth : TEXCOORD1
+	, in float4 SvPosition : SV_POSITION
+	, out float4 OutColor : SV_Target0)
+{
+	// EdgeDistance is the pixel's distance to the nearest edge of the box. It is negative outside.
+	const float2 Inside = min(SvPosition.xy - InBox.xy, InBox.zw - SvPosition.xy);
+	const float EdgeDistance = min(Inside.x, Inside.y);
+
+	// Red is the distance to the edge of the fully hidden part, which starts at the fade depth
+	const float FullEraseDistance = Opacity >= 1.0f ? InFadeDepth - EdgeDistance : EraseMaskDistanceRange;
+
+	// Green is how much the fade leaves visible. Distances here are in pixels.
+	const float Visibility = Opacity >= 1.0f && Hardness >= 1.0f ? 1.0f : 1.0f - Opacity * smoothstep(0.0f, max(InFadeDepth, 1.0f), EdgeDistance);
 
 	OutColor = float4(EncodeEraseMaskDistance(FullEraseDistance), Visibility, 0.0f, 0.0f);
 }

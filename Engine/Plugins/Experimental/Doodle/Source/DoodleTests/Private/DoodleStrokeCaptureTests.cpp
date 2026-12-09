@@ -94,6 +94,10 @@ public:
 	{
 	}
 
+	virtual void UpdateEraseMaskArea(const FEraseArea& InArea, const FEraserStyle& InStyle) override
+	{
+	}
+
 	virtual void ClearEraseMask() override
 	{
 	}

@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "Erasers/DoodleEraser.h"
 #include "Misc/EnumClassFlags.h"
 #include "Primitives/DoodleArrow.h"
 #include "Primitives/DoodleEllipse.h"
-#include "Primitives/DoodleEraser.h"
 #include "Primitives/DoodleFreeLine.h"
 #include "Primitives/DoodleLasso.h"
 #include "Primitives/DoodleLine.h"

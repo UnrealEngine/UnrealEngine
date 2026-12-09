@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleEditorToolboxCategories.h"
+#include "Algo/AnyOf.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
@@ -14,6 +15,15 @@ namespace UE::Doodle
 void FToolboxCategories::SetCategories(TArray<FCategory> InCategories)
 {
 	Categories = MoveTemp(InCategories);
+
+	// UpdateLatestTools looks for the latest tool in the tool section's commands
+	for (FCategory& Category : Categories)
+	{
+		for (const FSubMenu& SubMenu : Category.ToolSection.SubMenus)
+		{
+			Category.ToolSection.Commands.Append(SubMenu.Commands);
+		}
+	}
 }
 
 void FToolboxCategories::AddWidgetOverride(TSharedPtr<FUICommandInfo> InCommandInfo, TSharedRef<SWidget> InWidget)
@@ -53,6 +63,17 @@ void FToolboxCategories::PopulateSection(UToolMenu* InToolMenu, const FSection& 
 	FToolMenuSection& Section = InToolMenu->FindOrAddSection(InSection.Name, InSection.Info->GetLabel());
 	for (const TSharedPtr<FUICommandInfo>& Command : InSection.Commands)
 	{
+		const bool bInSubMenu = Algo::AnyOf(InSection.SubMenus,
+			[&Command](const FSubMenu& InSubMenu)
+			{
+				return InSubMenu.Commands.Contains(Command);
+			});
+
+		if (bInSubMenu)
+		{
+			continue;
+		}
+
 		if (const TSharedRef<SWidget>* OverrideWidget = CommandWidgets.Find(Command))
 		{
 			FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitWidget(Command->GetCommandName()
@@ -69,6 +90,29 @@ void FToolboxCategories::PopulateSection(UToolMenu* InToolMenu, const FSection& 
 		{
 			Section.AddMenuEntry(Command);
 		}
+	}
+
+	for (const FSubMenu& SubMenu : InSection.SubMenus)
+	{
+		if (!SubMenu.Info.IsValid())
+		{
+			continue;
+		}
+
+		Section.AddSubMenu(SubMenu.Info->GetCommandName()
+			, SubMenu.Info->GetLabel()
+			, SubMenu.Info->GetDescription()
+			, FNewToolMenuDelegate::CreateLambda(
+				[SubMenuCommands = SubMenu.Commands](UToolMenu* InSubMenu)
+				{
+					FToolMenuSection& SubMenuSection = InSubMenu->AddSection(NAME_None);
+					for (const TSharedPtr<FUICommandInfo>& SubMenuCommand : SubMenuCommands)
+					{
+						SubMenuSection.AddMenuEntry(SubMenuCommand);
+					}
+				})
+			, /*bInOpenSubMenuOnClick*/false
+			, SubMenu.Info->GetIcon());
 	}
 }
 

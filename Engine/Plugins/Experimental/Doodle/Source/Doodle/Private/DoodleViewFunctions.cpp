@@ -5,7 +5,6 @@
 #include "DoodleSceneFunctions.h"
 #include "DoodleView.h"
 #include "Misc/Zip.h"
-#include "Primitives/DoodleEraser.h"
 #include "Primitives/DoodleSceneTransform.h"
 #include "Templates/Function.h"
 
@@ -16,21 +15,51 @@ namespace Private
 namespace
 {
 
-/** Copies the source erasers into the target, passing their points and brush sizes through the given functions */
-void TransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers& InSource, TFunctionRef<FVector2f(FVector2f)> InTransformPoint, TFunctionRef<float(float)> InTransformScalar)
+/** Copies the source erasers into the target, passing their points, vectors and brush sizes through the given functions. The points function transforms a whole array in place. */
+void TransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers& InSource, TFunctionRef<void(TArrayView<FVector2f>)> InTransformPoints, TFunctionRef<FVector2f(FVector2f)> InTransformVector, TFunctionRef<float(float)> InTransformScalar)
 {
 	OutTarget = InSource;
 
-	// Relative to their primitive's offset, which is added after the transform, so they still transform as points
-	for (FVector2f& Point : OutTarget.GetAllPointsMutable())
-	{
-		Point = InTransformPoint(Point);
-	}
+	auto TransformVectors = [&InTransformVector](TArrayView<FVector2f> InOutVectors)
+		{
+			for (FVector2f& Vector : InOutVectors)
+			{
+				Vector = InTransformVector(Vector);
+			}
+		};
 
-	for (float& BrushSize : OutTarget.GetBrushSizesMutable())
-	{
-		BrushSize = InTransformScalar(BrushSize);
-	}
+	auto TransformScalars = [&InTransformScalar](TArrayView<float> InOutScalars)
+		{
+			for (float& Scalar : InOutScalars)
+			{
+				Scalar = InTransformScalar(Scalar);
+			}
+		};
+
+	InTransformPoints(OutTarget.Lines.GetAllPointsMutable());
+	InTransformPoints(OutTarget.FreeLines.GetAllPointsMutable());
+	InTransformPoints(OutTarget.Lassos.GetAllPointsMutable());
+	InTransformPoints(OutTarget.Ellipses.GetCentersMutable());
+	InTransformPoints(OutTarget.Rectangles.GetPointsMutable());
+	InTransformPoints(OutTarget.Triangles.GetAllPointsMutable());
+
+	TransformVectors(OutTarget.Ellipses.GetRadiiMutable());
+	TransformVectors(OutTarget.Rectangles.GetSizesMutable());
+
+	// A placement's offset is subtracted from the eraser's points, so it transforms as a vector
+	TransformVectors(OutTarget.Lines.GetPlacementsMutable().GetPrimitiveOffsetsMutable());
+	TransformVectors(OutTarget.FreeLines.GetPlacementsMutable().GetPrimitiveOffsetsMutable());
+	TransformVectors(OutTarget.Lassos.GetPlacementsMutable().GetPrimitiveOffsetsMutable());
+	TransformVectors(OutTarget.Ellipses.GetPlacementsMutable().GetPrimitiveOffsetsMutable());
+	TransformVectors(OutTarget.Rectangles.GetPlacementsMutable().GetPrimitiveOffsetsMutable());
+	TransformVectors(OutTarget.Triangles.GetPlacementsMutable().GetPrimitiveOffsetsMutable());
+
+	TransformScalars(OutTarget.Lines.GetBrushSizesMutable());
+	TransformScalars(OutTarget.FreeLines.GetBrushSizesMutable());
+	TransformScalars(OutTarget.Lassos.GetBrushSizesMutable());
+	TransformScalars(OutTarget.Ellipses.GetBrushSizesMutable());
+	TransformScalars(OutTarget.Rectangles.GetBrushSizesMutable());
+	TransformScalars(OutTarget.Triangles.GetBrushSizesMutable());
 }
 
 } // Anonymous namespace
@@ -64,16 +93,20 @@ void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, c
 			}
 		});
 
-	ViewTransformErasers(OutTarget.Erasers, InSource.Erasers, InViewTransform);
+	ViewTransformErasers(OutTarget.Erasers, InSource.Erasers, InViewTransform, bInParallel);
 	ViewTransformSceneTransforms(OutTarget, InSource, InViewTransform);
 }
 
-void ViewTransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers& InSource, const FViewTransform& InViewTransform)
+void ViewTransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers& InSource, const FViewTransform& InViewTransform, bool bInParallel)
 {
 	Private::TransformErasers(OutTarget, InSource,
-		[&InViewTransform](FVector2f InPoint)
+		[&InViewTransform, bInParallel](TArrayView<FVector2f> InOutPoints)
 		{
-			return InViewTransform.TransformPoint(InPoint);
+			InViewTransform.TransformPoints(InOutPoints, InOutPoints, bInParallel);
+		},
+		[&InViewTransform](FVector2f InVector)
+		{
+			return InViewTransform.TransformVector(InVector);
 		},
 		[&InViewTransform](float InScalar)
 		{
@@ -123,9 +156,13 @@ void ViewInverseTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSo
 		});
 
 	Private::TransformErasers(OutTarget.Erasers, InSource.Erasers,
-		[&InViewTransform](FVector2f InPoint)
+		[&InViewTransform, bInParallel](TArrayView<FVector2f> InOutPoints)
 		{
-			return InViewTransform.InverseTransformPoint(InPoint);
+			InViewTransform.InverseTransformPoints(InOutPoints, InOutPoints, bInParallel);
+		},
+		[&InViewTransform](FVector2f InVector)
+		{
+			return InViewTransform.InverseTransformVector(InVector);
 		},
 		[&InViewTransform](float InScalar)
 		{

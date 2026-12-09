@@ -456,9 +456,20 @@ void FDefaultMode::InitializeToolbox()
 				{
 					.Name = EraserToolsSectionName,
 					.Info = Commands.EraserToolsCategory,
-					.Commands =
+					.SubMenus =
 					{
-						Commands.ToolEraser,
+						{
+							.Info = Commands.EraserToolsSubMenu,
+							.Commands =
+							{
+								Commands.ToolEraserFreeDraw,
+								Commands.ToolEraserLine,
+								Commands.ToolEraserLasso,
+								Commands.ToolEraserEllipse,
+								Commands.ToolEraserRectangle,
+								Commands.ToolEraserTriangle,
+							},
+						},
 					},
 				},
 			.OtherSections =
@@ -559,11 +570,17 @@ void FDefaultMode::BindCommands()
 	const FGenericCommands& GenericCommands = FGenericCommands::Get();
 
 	MapToolCommand(Commands.ToolSelect, EDoodleSlateToolType::Select);
-	MapToolCommand(Commands.ToolEraser, EDoodleSlateToolType::Eraser);
 
 	BindAreaDrawToolCommands(Commands);
 	BindFreeDrawToolCommands(Commands);
 	BindBrushCommands(Commands);
+
+	MapToolCommand(Commands.ToolEraserFreeDraw, EDoodleSlateToolType::EraserFreeDraw);
+	MapToolCommand(Commands.ToolEraserLine, EDoodleSlateToolType::EraserLine);
+	MapToolCommand(Commands.ToolEraserLasso, EDoodleSlateToolType::EraserLasso);
+	MapToolCommand(Commands.ToolEraserEllipse, EDoodleSlateToolType::EraserEllipse);
+	MapToolCommand(Commands.ToolEraserRectangle, EDoodleSlateToolType::EraserRectangle);
+	MapToolCommand(Commands.ToolEraserTriangle, EDoodleSlateToolType::EraserTriangle);
 
 	GetCommandList()->MapAction(Commands.Reset
 		, FExecuteAction::CreateSP(this, &FDefaultMode::ResetScene));
@@ -708,6 +725,11 @@ bool FDefaultMode::IsToolActive(EDoodleSlateToolType InToolType) const
 	return ActiveToolType.IsSet() && *ActiveToolType == InToolType;
 }
 
+bool FDefaultMode::IsEraserToolActive() const
+{
+	return ActiveToolType.IsSet() && IsEraserTool(*ActiveToolType);
+}
+
 void FDefaultMode::SetBrushSize(EDoodleSlateBrushSize InBrushSize)
 {
 	if (ToolSettings.BrushSize != InBrushSize)
@@ -726,7 +748,7 @@ void FDefaultMode::SetEraserSize(EDoodleSlateBrushSize InEraserSize)
 		ToolSettings.EraserSize = InEraserSize;
 		RequestSaveToolSettings();
 
-		if (IsToolActive(EDoodleSlateToolType::Eraser))
+		if (IsEraserToolActive())
 		{
 			ReactivateActiveTool();
 		}
@@ -793,7 +815,7 @@ void FDefaultMode::OnEraserOpacityCommitted(float InEraserOpacity, ETextCommit::
 	SetEraserOpacity(InEraserOpacity);
 	RequestSaveToolSettings();
 
-	if (IsToolActive(EDoodleSlateToolType::Eraser))
+	if (IsEraserToolActive())
 	{
 		ReactivateActiveTool();
 	}
@@ -814,7 +836,7 @@ void FDefaultMode::OnEraserHardnessCommitted(float InEraserHardness, ETextCommit
 	SetEraserHardness(InEraserHardness);
 	RequestSaveToolSettings();
 
-	if (IsToolActive(EDoodleSlateToolType::Eraser))
+	if (IsEraserToolActive())
 	{
 		ReactivateActiveTool();
 	}

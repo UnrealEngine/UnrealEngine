@@ -7,6 +7,7 @@
 #include "Curves/RichCurve.h"
 #include "GenericPlatform/ICursor.h"
 #include "Math/Vector2D.h"
+#include "Misc/Optional.h"
 #include "Primitives/DoodleBrushStyle.h"
 #include "Primitives/DoodlePrimitive.h"
 #include "Tools/DoodleSlateStrokeCapture.h"
@@ -36,6 +37,12 @@ struct FSlateFreeDrawToolOptions
 	FRichCurve PressureSizeCurve;
 	/** Multiple of the stroke opacity at each stylus pressure, for pressures from 0 to 1. A curve without keys or a default value keeps the stroke opacity. */
 	FRichCurve PressureOpacityCurve;
+
+	/** Brush size to draw with, in view box space, or unset to use the canvas' brush size */
+	TOptional<float> BrushSize;
+
+	/** Indicates whether the stroke being drawn is added to the canvas' preview scene instead of the stroke preview */
+	bool bDrawInPreviewScene = false;
 };
 
 /**
@@ -56,11 +63,14 @@ private:
 	/** Number of Chaikin corner cutting passes applied to the raw points */
 	static constexpr int32 SmoothIterations = 2;
 
-	/** Rebuilds the smoothed points from the raw points and shows them in the canvas' stroke preview. The first points [0, InUnchangedRawPointCount) remain unchanged. */
+	/** Rebuilds the smoothed points from the raw points and shows them in the canvas' stroke preview or preview scene. The first points [0, InUnchangedRawPointCount) remain unchanged. */
 	void RebuildSmoothedPoints(const FSlateToolContext& InContext, int32 InUnchangedRawPointCount);
 
-	/** Adds the stroke to the canvas' preview scene as a primitive of the tool's type */
-	void AddStrokeToPreviewScene(const FSlateToolContext& InContext);
+	/** Adds the stroke to the canvas' preview scene as a primitive of the tool's type. Returns the index of the added primitive, or INDEX_NONE if none was added. */
+	int32 AddStrokeToPreviewScene(const FSlateToolContext& InContext);
+
+	/** Adds the stroke to the canvas' preview scene, or sets the points of the primitive it added before */
+	void UpdateStrokeInPreviewScene(const FSlateToolContext& InContext);
 
 	/** Type of the free draw tool */
 	ESlateFreeDrawToolType Type = ESlateFreeDrawToolType::Freeform;
@@ -76,6 +86,9 @@ private:
 
 	/** Description of the primitive that the stroke becomes */
 	FPrimitiveDesc PrimitiveDesc;
+
+	/** Index of the stroke's primitive in the canvas' preview scene, or INDEX_NONE if the stroke has none yet */
+	int32 PreviewSceneIndex = INDEX_NONE;
 
 	/** Width of the stroke at its last point, under the cursor */
 	float StrokeTipWidth = 0.f;

@@ -153,6 +153,7 @@ public:
 	virtual void BeginMoveSelection() override;
 	virtual void EndMoveSelection() override;
 	virtual void UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii, const FEraserStyle& InStyle) override;
+	virtual void UpdateEraseMaskArea(const FEraseArea& InArea, const FEraserStyle& InStyle) override;
 	virtual void ClearEraseMask() override;
 	virtual void UpdateStrokePreview(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales, TConstArrayView<float> InStrokeOpacities, const FBrushStyle& InBrushStyle) override;
 	virtual void ClearStrokePreview() override;

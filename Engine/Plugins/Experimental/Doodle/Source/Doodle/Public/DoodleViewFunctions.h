@@ -28,8 +28,11 @@ UE_API void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSo
  */
 UE_API void ViewTransformSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform);
 
-/** Replaces the target erasers with the source erasers, transformed from view box space into viewport space according to the given view transform */
-UE_API void ViewTransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers& InSource, const FViewTransform& InViewTransform);
+/**
+ * Replaces the target erasers with the source erasers, transformed from view box space into viewport space according to the given view transform.
+ * In parallel, the points of the erasers are split over several threads.
+ */
+UE_API void ViewTransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers& InSource, const FViewTransform& InViewTransform, bool bInParallel = true);
 
 /**
  * Transforms the source scene in viewport space into the target scene in view box space according to the given view transform.

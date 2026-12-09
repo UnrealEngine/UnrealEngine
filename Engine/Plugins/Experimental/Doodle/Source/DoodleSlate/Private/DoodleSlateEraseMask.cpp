@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleSlateEraseMask.h"
+#include "Algo/AnyOf.h"
 #include "Containers/ArrayView.h"
 #include "DoodleSlateCanvasDrawerFunctions.h"
 #include "RenderGraphBuilder.h"
@@ -15,24 +16,39 @@ void FSlateEraseMask::SetPlacement_RenderThread(const FSlateEraseMaskPlacement& 
 
 void FSlateEraseMask::UpdatePath_RenderThread(int32 InFirstChangedPoint, TConstArrayView<FSlateEraseMaskPoint> InPoints, const FEraserStyle& InStyle)
 {
-	Points.SetNum(FMath::Clamp(InFirstChangedPoint, 0, Points.Num()));
-	Points.Append(InPoints);
+	TriangleCorners.Empty();
+	Boxes.Empty();
+	BrushPaths.SetNum(1);
+
+	TArray<FSlateEraseMaskPoint>& Path = BrushPaths[0];
+	Path.SetNum(FMath::Clamp(InFirstChangedPoint, 0, Path.Num()));
+	Path.Append(InPoints);
+	Style = InStyle;
+}
+
+void FSlateEraseMask::UpdateArea_RenderThread(TArray<FSlateEraseMaskPoint>&& InTriangleCorners, TArray<FSlateEraseMaskPoint>&& InBoxes, TArray<TArray<FSlateEraseMaskPoint>>&& InBrushPaths, const FEraserStyle& InStyle)
+{
+	TriangleCorners = MoveTemp(InTriangleCorners);
+	Boxes = MoveTemp(InBoxes);
+	BrushPaths = MoveTemp(InBrushPaths);
 	Style = InStyle;
 }
 
 void FSlateEraseMask::Clear_RenderThread()
 {
-	Points.Empty();
+	TriangleCorners.Empty();
+	Boxes.Empty();
+	BrushPaths.Empty();
 }
 
 bool FSlateEraseMask::IsSoft_RenderThread() const
 {
-	return !Points.IsEmpty() && !Style.Tip.IsHard();
+	return HidesAnything() && !Style.Tip.IsHard();
 }
 
 FRDGTexture* FSlateEraseMask::GetTexture_RenderThread(FRDGBuilder& InGraphBuilder, FIntPoint InExtent)
 {
-	if (Points.IsEmpty())
+	if (!HidesAnything())
 	{
 		return nullptr;
 	}
@@ -45,9 +61,23 @@ FRDGTexture* FSlateEraseMask::GetTexture_RenderThread(FRDGBuilder& InGraphBuilde
 
 	FRDGTexture* const MaskTexture = InGraphBuilder.CreateTexture(TextureDesc, TEXT("DoodleEraseMask"));
 
-	AddEraseMaskPass_RenderThread(InGraphBuilder, MaskTexture, Points, Placement, Style);
+	AddEraseMaskPass_RenderThread(InGraphBuilder, MaskTexture, TriangleCorners, Boxes, BrushPaths, Placement, Style);
 
 	return MaskTexture;
+}
+
+bool FSlateEraseMask::HidesAnything() const
+{
+	if (!TriangleCorners.IsEmpty() || !Boxes.IsEmpty())
+	{
+		return true;
+	}
+
+	return Algo::AnyOf(BrushPaths,
+		[](const TArray<FSlateEraseMaskPoint>& InBrushPath)
+		{
+			return !InBrushPath.IsEmpty();
+		});
 }
 
 } // UE::Doodle

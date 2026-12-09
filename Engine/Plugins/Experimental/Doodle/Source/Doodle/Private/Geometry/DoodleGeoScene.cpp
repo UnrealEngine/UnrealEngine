@@ -382,7 +382,7 @@ void ForEachCoveredCell(const FGeometryPrimitiveErase& InErase, const FConvexPol
 
 /**
  * Finds whether the part of a primitive's convex polygon in the given cell has shown parts, erased parts, or both, among the wanted states.
- * Shown parts are found exactly. A part in a cell that lists segments counts as having erased parts.
+ * Shown parts are found exactly. A part in a cell that lists entries counts as having erased parts.
  * The row piece is the part of the polygon in the cell's row. It and the cell's corner are in units of a cell's size.
  */
 EGeometryEraseState FindCellEraseState(const FGeometryPrimitiveErase& InErase, int32 InCellIndex, const FConvexPolygon& InRowPiece, FVector2f InCellMin, EGeometryEraseState InWanted)
@@ -417,7 +417,7 @@ EGeometryEraseState FindCellEraseState(const FGeometryPrimitiveErase& InErase, i
 		return Found;
 	}
 
-	// The cell lists segments, so the piece can have erased parts. That is enough, as it only decides whether drawing and hit tests check the erase data.
+	// The cell lists entries, so the piece can have erased parts. That is enough, as it only decides whether drawing and hit tests check the erase data.
 	if (AddFound(EGeometryEraseState::Erased))
 	{
 		return Found;
@@ -439,7 +439,7 @@ EGeometryEraseState FindCellEraseState(const FGeometryPrimitiveErase& InErase, i
 
 /**
  * Finds whether the convex polygon of a primitive has shown parts, erased parts, or both, among the wanted states. The polygon is in the primitive's own space.
- * Shown parts are found exactly. A part in a cell that lists segments counts as having erased parts.
+ * Shown parts are found exactly. A part in a cell that lists entries counts as having erased parts.
  */
 EGeometryEraseState FindPolygonEraseState(const FGeometryPrimitiveErase* InErase, const FConvexPolygon& InPolygon, EGeometryEraseState InWanted)
 {
@@ -492,7 +492,7 @@ bool DoesBoxHaveEraseState(const FGeometrySceneErase& InErase, int32 InPrimitive
 	{
 		for (int32 CellX = MinCellX; CellX <= MaxCellX; ++CellX)
 		{
-			// An erased cell shows nothing. A cell that lists segments can have both states.
+			// An erased cell shows nothing. A cell that lists entries can have both states.
 			const int32 CellIndex = CellY * Erase->Width + CellX;
 			if (bWantsShown ? !Erase->IsCellErased(CellIndex) : CanCellHaveErasedParts(*Erase, CellIndex))
 			{
@@ -1120,6 +1120,174 @@ TSharedRef<const FGeometrySceneChunk> BuildChunk(const FChunkDefinition& InDefin
 	return Chunk;
 }
 
+/** Indices of the placements of one eraser container, grouped by the primitive they erase */
+struct FEraserGroups
+{
+	template<typename InErasersType>
+	FEraserGroups(const InErasersType& InErasers, const TMap<FGuid, int32>& InPrimitiveIndices, int32 InPrimitiveCount)
+		: Ids(InErasers.GetDescs().GetIds())
+		, EraserIndices(InErasers.GetPlacements().GetEraserIndices())
+	{
+		const TConstArrayView<FGuid> PlacementPrimitiveIds = InErasers.GetPlacements().GetPrimitiveIds();
+
+		// An empty Starts gives every primitive no placements
+		if (PlacementPrimitiveIds.IsEmpty())
+		{
+			return;
+		}
+
+		// Primitive of each placement, or INDEX_NONE for a placement whose primitive the scene no longer has or whose eraser index is out of range
+		TArray<int32> PlacementPrimitives;
+		PlacementPrimitives.SetNum(PlacementPrimitiveIds.Num());
+
+		// Counts the placements of each primitive before turning the counts into where each primitive's placements start
+		Starts.SetNumZeroed(InPrimitiveCount);
+
+		for (int32 PlacementIndex = 0; PlacementIndex < PlacementPrimitiveIds.Num(); ++PlacementIndex)
+		{
+			const int32* const PrimitiveIndex = Ids.IsValidIndex(EraserIndices[PlacementIndex]) ? InPrimitiveIndices.Find(PlacementPrimitiveIds[PlacementIndex]) : nullptr;
+			PlacementPrimitives[PlacementIndex] = PrimitiveIndex ? *PrimitiveIndex : INDEX_NONE;
+
+			if (PrimitiveIndex)
+			{
+				++Starts[*PrimitiveIndex];
+			}
+		}
+
+		int32 GroupedPlacementCount = 0;
+		for (int32& Start : Starts)
+		{
+			const int32 PlacementCount = Start;
+			Start = GroupedPlacementCount;
+			GroupedPlacementCount += PlacementCount;
+		}
+
+		Indices.SetNum(GroupedPlacementCount);
+
+		TArray<int32> NextPlacementSlots = Starts;
+		for (int32 PlacementIndex = 0; PlacementIndex < PlacementPrimitives.Num(); ++PlacementIndex)
+		{
+			if (PlacementPrimitives[PlacementIndex] != INDEX_NONE)
+			{
+				Indices[NextPlacementSlots[PlacementPrimitives[PlacementIndex]]++] = PlacementIndex;
+			}
+		}
+	}
+
+	/** Gets the indices of the placements of the primitive at the given index, in the order they were made */
+	TConstArrayView<int32> GetIndices(int32 InPrimitiveIndex) const
+	{
+		return GetSlicedViewSafe(TConstArrayView<int32>(Indices), Starts, InPrimitiveIndex);
+	}
+
+	/** Gets the number of placements of the primitive at the given index and the eraser id of the last one */
+	FGeometryEraserCount Count(int32 InPrimitiveIndex) const
+	{
+		const TConstArrayView<int32> PrimitiveIndices = GetIndices(InPrimitiveIndex);
+		return FGeometryEraserCount
+			{
+				.Num = PrimitiveIndices.Num(),
+				.LastId = PrimitiveIndices.IsEmpty() ? FGuid() : GetEraserId(PrimitiveIndices.Last()),
+			};
+	}
+
+	/** Returns whether the placements of the primitive at the given index start with the given earlier ones, and gets the placements after them */
+	bool GetNewIndices(int32 InPrimitiveIndex, const FGeometryEraserCount& InEarlier, TConstArrayView<int32>& OutNewIndices) const
+	{
+		const TConstArrayView<int32> PrimitiveIndices = GetIndices(InPrimitiveIndex);
+		if (InEarlier.Num < 0 || InEarlier.Num > PrimitiveIndices.Num())
+		{
+			return false;
+		}
+
+		if (InEarlier.Num > 0 && GetEraserId(PrimitiveIndices[InEarlier.Num - 1]) != InEarlier.LastId)
+		{
+			return false;
+		}
+
+		OutNewIndices = PrimitiveIndices.RightChop(InEarlier.Num);
+		return true;
+	}
+
+	/** Gets the id of the eraser of the placement at the given index */
+	const FGuid& GetEraserId(int32 InPlacementIndex) const
+	{
+		return Ids[EraserIndices[InPlacementIndex]];
+	}
+
+	/** Id of each eraser of the eraser container */
+	TConstArrayView<FGuid> Ids;
+
+	/** Index of the eraser of each placement of the eraser container */
+	TConstArrayView<int32> EraserIndices;
+
+	/** Indices of the placements of the eraser container, grouped by primitive */
+	TArray<int32> Indices;
+
+	/** Start in Indices of the placements of each primitive */
+	TArray<int32> Starts;
+};
+
+/** Placements of each eraser container, grouped by the primitive they erase */
+struct FSceneEraserGroups
+{
+	FSceneEraserGroups(const FDoodleErasers& InErasers, const TMap<FGuid, int32>& InPrimitiveIndices, int32 InPrimitiveCount)
+		: Lines(InErasers.Lines, InPrimitiveIndices, InPrimitiveCount)
+		, FreeLines(InErasers.FreeLines, InPrimitiveIndices, InPrimitiveCount)
+		, Lassos(InErasers.Lassos, InPrimitiveIndices, InPrimitiveCount)
+		, Ellipses(InErasers.Ellipses, InPrimitiveIndices, InPrimitiveCount)
+		, Rectangles(InErasers.Rectangles, InPrimitiveIndices, InPrimitiveCount)
+		, Triangles(InErasers.Triangles, InPrimitiveIndices, InPrimitiveCount)
+	{
+	}
+
+	/** Gets the placements of the primitive at the given index */
+	FPrimitiveEraserIndices GetIndices(int32 InPrimitiveIndex) const
+	{
+		return FPrimitiveEraserIndices
+			{
+				.Lines = Lines.GetIndices(InPrimitiveIndex),
+				.FreeLines = FreeLines.GetIndices(InPrimitiveIndex),
+				.Lassos = Lassos.GetIndices(InPrimitiveIndex),
+				.Ellipses = Ellipses.GetIndices(InPrimitiveIndex),
+				.Rectangles = Rectangles.GetIndices(InPrimitiveIndex),
+				.Triangles = Triangles.GetIndices(InPrimitiveIndex),
+			};
+	}
+
+	/** Gets the number of placements of the primitive at the given index in each eraser container, and the eraser id of the last one */
+	FGeometryEraserCounts Count(int32 InPrimitiveIndex) const
+	{
+		return FGeometryEraserCounts
+			{
+				.Lines = Lines.Count(InPrimitiveIndex),
+				.FreeLines = FreeLines.Count(InPrimitiveIndex),
+				.Lassos = Lassos.Count(InPrimitiveIndex),
+				.Ellipses = Ellipses.Count(InPrimitiveIndex),
+				.Rectangles = Rectangles.Count(InPrimitiveIndex),
+				.Triangles = Triangles.Count(InPrimitiveIndex),
+			};
+	}
+
+	/** Returns whether the placements of the primitive at the given index in each eraser container start with the given earlier ones, and gets the placements after them */
+	bool GetNewIndices(int32 InPrimitiveIndex, const FGeometryEraserCounts& InEarlier, FPrimitiveEraserIndices& OutNewIndices) const
+	{
+		return Lines.GetNewIndices(InPrimitiveIndex, InEarlier.Lines, OutNewIndices.Lines)
+			&& FreeLines.GetNewIndices(InPrimitiveIndex, InEarlier.FreeLines, OutNewIndices.FreeLines)
+			&& Lassos.GetNewIndices(InPrimitiveIndex, InEarlier.Lassos, OutNewIndices.Lassos)
+			&& Ellipses.GetNewIndices(InPrimitiveIndex, InEarlier.Ellipses, OutNewIndices.Ellipses)
+			&& Rectangles.GetNewIndices(InPrimitiveIndex, InEarlier.Rectangles, OutNewIndices.Rectangles)
+			&& Triangles.GetNewIndices(InPrimitiveIndex, InEarlier.Triangles, OutNewIndices.Triangles);
+	}
+
+	FEraserGroups Lines;
+	FEraserGroups FreeLines;
+	FEraserGroups Lassos;
+	FEraserGroups Ellipses;
+	FEraserGroups Rectangles;
+	FEraserGroups Triangles;
+};
+
 } // Anonymous namespace
 } // Private
 
@@ -1335,7 +1503,7 @@ void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCache& InOu
 		return;
 	}
 
-	// The scene keeps the erasers in the order they were made rather than by primitive, so they are grouped by primitive first
+	// The scene keeps the placements in the order they were made rather than by primitive, so they are grouped by primitive first
 	TMap<FGuid, int32> PrimitiveIndices;
 	PrimitiveIndices.Reserve(PrimitiveCount);
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
@@ -1343,87 +1511,51 @@ void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCache& InOu
 		PrimitiveIndices.Add(InPrimitives.Ids[PrimitiveIndex], PrimitiveIndex);
 	}
 
-	const TConstArrayView<FGuid> EraserPrimitiveIds = InScene.Erasers.GetPrimitiveIds();
+	const Private::FSceneEraserGroups EraserGroups(InScene.Erasers, PrimitiveIndices, PrimitiveCount);
 
-	// Primitive of each eraser, or INDEX_NONE for an eraser of a primitive the scene no longer has
-	TArray<int32> EraserPrimitives;
-	EraserPrimitives.SetNum(EraserPrimitiveIds.Num());
-
-	// Counts the erasers of each primitive before turning the counts into where each primitive's erasers start
-	TArray<int32> PrimitiveEraserStarts;
-	PrimitiveEraserStarts.SetNumZeroed(PrimitiveCount);
-
-	for (int32 EraserIndex = 0; EraserIndex < EraserPrimitiveIds.Num(); ++EraserIndex)
-	{
-		const int32* const PrimitiveIndex = PrimitiveIndices.Find(EraserPrimitiveIds[EraserIndex]);
-		EraserPrimitives[EraserIndex] = PrimitiveIndex ? *PrimitiveIndex : INDEX_NONE;
-
-		if (PrimitiveIndex)
-		{
-			++PrimitiveEraserStarts[*PrimitiveIndex];
-		}
-	}
-
-	int32 GroupedEraserCount = 0;
-	for (int32& PrimitiveEraserStart : PrimitiveEraserStarts)
-	{
-		const int32 EraserCount = PrimitiveEraserStart;
-		PrimitiveEraserStart = GroupedEraserCount;
-		GroupedEraserCount += EraserCount;
-	}
-
-	TArray<int32> GroupedEraserIndices;
-	GroupedEraserIndices.SetNum(GroupedEraserCount);
-
-	TArray<int32> NextEraserSlots = PrimitiveEraserStarts;
-	for (int32 EraserIndex = 0; EraserIndex < EraserPrimitives.Num(); ++EraserIndex)
-	{
-		if (EraserPrimitives[EraserIndex] != INDEX_NONE)
-		{
-			GroupedEraserIndices[NextEraserSlots[EraserPrimitives[EraserIndex]]++] = EraserIndex;
-		}
-	}
-
-	auto GetEraserIndices = [&GroupedEraserIndices, &PrimitiveEraserStarts](int32 InPrimitiveIndex)->TConstArrayView<int32>
-		{
-			return GetSlicedViewSafe(TConstArrayView<int32>(GroupedEraserIndices), PrimitiveEraserStarts, InPrimitiveIndex);
-		};
-
-	// A primitive's erasers are only added or removed at the end, and each stroke has its own id.
-	// So their number and the last one's id tell whether they changed. A rebuilt entry has no erase data, so it is built again too.
-	const TConstArrayView<FGuid> EraserIds = InScene.Erasers.GetIds();
+	// A primitive's placements are only added or removed at the end of each eraser container, and all the erasers of one drag share a new id.
+	// The number of placements in each eraser container and the eraser id of the last one then show whether they changed. A rebuilt entry has no erase data, so it is built again too.
 	TArray<int32> RebuildIndices;
 	RebuildIndices.Reserve(PrimitiveCount);
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 	{
-		const TConstArrayView<int32> EraserIndices = GetEraserIndices(PrimitiveIndex);
-		const FGuid LastEraserId = EraserIndices.IsEmpty() ? FGuid() : EraserIds[EraserIndices.Last()];
-		const FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
-		if (Entry.EraseEraserCount != EraserIndices.Num() || Entry.EraseLastEraserId != LastEraserId)
+		if (InOutCache.Entries[PrimitiveIndex].EraseEraserCounts != EraserGroups.Count(PrimitiveIndex))
 		{
 			RebuildIndices.Add(PrimitiveIndex);
 		}
 	}
 
+	// If a primitive has erase data and all the placements it was built from are still in place, only the new placements are added to it. Other primitives are built from all their placements.
+	TArray<FPrimitiveEraserIndices> NewErasers;
+	NewErasers.SetNum(RebuildIndices.Num());
+	TBitArray<> IsOnlyAdded(false, RebuildIndices.Num());
+	for (int32 RebuildIndex = 0; RebuildIndex < RebuildIndices.Num(); ++RebuildIndex)
+	{
+		const int32 PrimitiveIndex = RebuildIndices[RebuildIndex];
+		const FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
+		IsOnlyAdded[RebuildIndex] = Entry.Erase.IsValid() && EraserGroups.GetNewIndices(PrimitiveIndex, Entry.EraseEraserCounts, NewErasers[RebuildIndex]);
+		if (!IsOnlyAdded[RebuildIndex])
+		{
+			NewErasers[RebuildIndex] = EraserGroups.GetIndices(PrimitiveIndex);
+		}
+	}
+
+	// Each eraser's shape is built once for all the primitives it is placed on
+	FSharedEraserMeshes SharedMeshes;
+	BuildSharedEraserMeshes(SharedMeshes, InScene.Erasers, NewErasers);
+
 	ParallelFor(TEXT("UE::Doodle::BuildGeometrySceneErase"), RebuildIndices.Num(), /*MinBatchSize*/1,
-		[&InOutCache, &RebuildIndices, &InScene, &EraserIds, &GetEraserIndices](int32 InRebuildIndex)
+		[&InOutCache, &RebuildIndices, &InScene, &EraserGroups, &NewErasers, &IsOnlyAdded, &SharedMeshes](int32 InRebuildIndex)
 		{
 			const int32 PrimitiveIndex = RebuildIndices[InRebuildIndex];
 			FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
-			const TConstArrayView<int32> EraserIndices = GetEraserIndices(PrimitiveIndex);
+			const bool bOnlyAdded = IsOnlyAdded[InRebuildIndex];
 
-			// When the last eraser of the erase data is still in place, erasers were only added. Then only the new ones are added to the data.
-			const int32 EarlierEraserCount = Entry.EraseEraserCount;
-			const bool bOnlyAdded = EarlierEraserCount > 0
-				&& EarlierEraserCount < EraserIndices.Num()
-				&& EraserIds[EraserIndices[EarlierEraserCount - 1]] == Entry.EraseLastEraserId;
-
-			Entry.EraseEraserCount = EraserIndices.Num();
-			Entry.EraseLastEraserId = EraserIndices.IsEmpty() ? FGuid() : EraserIds[EraserIndices.Last()];
+			Entry.EraseEraserCounts = EraserGroups.Count(PrimitiveIndex);
 
 			// Built as new data, as drawing may still read the old data
 			const TSharedPtr<const FGeometryPrimitiveErase> Earlier = bOnlyAdded ? Entry.Erase : nullptr;
-			Entry.Erase = BuildPrimitiveErase(Entry.Mesh.Bounds, InScene.Erasers, EraserIndices, Earlier, bOnlyAdded ? EarlierEraserCount : 0);
+			Entry.Erase = BuildPrimitiveErase(Entry.Mesh.Bounds, InScene.Erasers, EraserGroups.GetIndices(PrimitiveIndex), SharedMeshes, Earlier, NewErasers[InRebuildIndex]);
 
 			// Adding erasers only erases more, so geometry that was all erased stays so
 			const bool bSameState = bOnlyAdded && (Entry.Erase == Earlier || Entry.EraseState == EGeometryEraseState::Erased);
@@ -1458,7 +1590,7 @@ void ResetGeometryCacheErase(FGeometryCache& InOutCache)
 	for (FGeometryPrimitiveCache& Entry : InOutCache.Entries)
 	{
 		// No eraser count matches this, so every entry is built again
-		Entry.EraseEraserCount = INDEX_NONE;
+		Entry.EraseEraserCounts.FreeLines.Num = INDEX_NONE;
 	}
 }
 

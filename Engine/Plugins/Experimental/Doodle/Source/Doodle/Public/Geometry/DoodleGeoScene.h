@@ -9,13 +9,13 @@
 #include "DoodleGeoOverlap.h"
 #include "DoodleScene.h"
 #include "DoodleUtils.h"
+#include "Erasers/DoodleEraserDesc.h"
 #include "Math/Box2D.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
 #include "Math/TransformCalculus2D.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Guid.h"
-#include "Primitives/DoodleEraser.h"
 #include "Primitives/DoodleSceneTransform.h"
 #include "Templates/SharedPointer.h"
 
@@ -25,6 +25,7 @@ namespace UE::Doodle
 {
 
 struct FDoodleScene;
+struct FViewTransform;
 
 /** All the types of primitives in a Doodle scene. */
 enum class EGeometryPrimitiveType : uint8
@@ -119,25 +120,43 @@ struct FGeometryPrimitives
 	TFunctionTable<FGetVertexColors> GetVertexColorsFunctions{};
 };
 
-/** One point of an eraser's path, in its primitive's own space */
+/** One point of an eraser's path or area, in its primitive's own space */
 struct FGeometryErasePoint
 {
 	FVector2f Position = FVector2f::ZeroVector;
 
-	/** Half the width of the eraser at the point */
+	/** Half the width of the eraser at the point. For a box corner it is the fade depth, and for a triangle corner it is zero. */
 	float Radius = 0.f;
 
 	/** Index of the point's stroke in the strokes of the erase data */
 	int32 Stroke = 0;
 };
 
-/** Erase data of one primitive. It holds the paths of its erasers, and a grid of cells over its geometry that lists the segments reaching each cell. */
+/**
+ * Erase data of one primitive. It holds the paths and areas of its erasers, and a grid of cells over its geometry.
+ * Each cell lists the parts of the erasers that reach it.
+ */
 struct FGeometryPrimitiveErase
 {
-	/** Marks a cell that is erased all over, by one segment or by several together. Such a cell lists no segments. */
+	/** Marks a cell that is erased all over, by one eraser or by several together. Such a cell lists no entries. */
 	static constexpr uint32 ErasedCell = 1u << 31;
 
-	/** Points of the paths of the primitive's erasers, near its geometry */
+	/** Kind of an entry that is a segment of a path, given as the index in Points of its start. The segment ends at the next point. */
+	static constexpr int32 SegmentEntry = 0;
+
+	/** Marks an entry that is the index in Points of a box's min corner. The max corner is the next point. */
+	static constexpr int32 BoxEntry = 1 << 27;
+
+	/** Marks an entry that is the index in Points of a triangle's first point. The triangle's other points follow it. */
+	static constexpr int32 TriangleEntry = 1 << 28;
+
+	/** Marks an entry that is the index in Strokes of a stroke whose area covers all of the cell */
+	static constexpr int32 CoverEntry = 1 << 29;
+
+	/** Mask of the bits that hold the kind of an entry */
+	static constexpr int32 EntryKinds = BoxEntry | TriangleEntry | CoverEntry;
+
+	/** Points of the primitive's erasers, near its geometry */
 	TArray<FGeometryErasePoint> Points;
 
 	/** Tip of each of the primitive's eraser strokes */
@@ -156,8 +175,31 @@ struct FGeometryPrimitiveErase
 	/** First entry of each cell, row by row. ErasedCell marks a cell that is erased all over. One extra start ends the last cell. */
 	TArray<uint32> CellStarts;
 
-	/** Segments each cell lists, as the index in Points of their start. A segment ends at the next point. */
+	/** Entries of the cells, row by row. Each holds its kind in the EntryKinds bits and a point or stroke index in the other bits. */
 	TArray<int32> Entries;
+
+	/** Gets the kind bits of the given entry */
+	static int32 GetEntryKind(int32 InEntry)
+	{
+		return InEntry & EntryKinds;
+	}
+
+	/** Gets the point or stroke index the given entry holds */
+	static int32 GetEntryIndex(int32 InEntry)
+	{
+		return InEntry & ~EntryKinds;
+	}
+
+	/** Gets the index in Strokes of the given entry's stroke */
+	int32 GetEntryStroke(int32 InEntry) const
+	{
+		const int32 Index = GetEntryIndex(InEntry);
+		if (GetEntryKind(InEntry) == CoverEntry)
+		{
+			return Index;
+		}
+		return Points[Index].Stroke;
+	}
 
 	/** Gets the index of the cell at the given point, in the primitive's own space. A point past the grid gets the closest cell. */
 	int32 GetCellIndex(FVector2f InPoint) const
@@ -173,7 +215,7 @@ struct FGeometryPrimitiveErase
 		return (CellStarts[InCellIndex] & ErasedCell) != 0;
 	}
 
-	/** Gets the segments that reach the cell at the given index, as the index in Points of their start */
+	/** Gets the entries of the cell at the given index */
 	TConstArrayView<int32> GetCellEntries(int32 InCellIndex) const
 	{
 		const int32 First = static_cast<int32>(CellStarts[InCellIndex] & ~ErasedCell);
@@ -355,6 +397,31 @@ struct FGeometryScenePlacement
 	TArray<FBox2f> PrimitiveBoundingBoxes;
 };
 
+/** Number of a primitive's placements in one eraser container, and the eraser id of the last of them */
+struct FGeometryEraserCount
+{
+	/** Number of the primitive's placements, or INDEX_NONE if the number is unknown */
+	int32 Num = 0;
+
+	/** Eraser id of the last placement, or an invalid id when there are none */
+	FGuid LastId;
+
+	bool operator==(const FGeometryEraserCount& InOther) const = default;
+};
+
+/** Counts of a primitive's placements, one for each eraser container */
+struct FGeometryEraserCounts
+{
+	FGeometryEraserCount Lines;
+	FGeometryEraserCount FreeLines;
+	FGeometryEraserCount Lassos;
+	FGeometryEraserCount Ellipses;
+	FGeometryEraserCount Rectangles;
+	FGeometryEraserCount Triangles;
+
+	bool operator==(const FGeometryEraserCounts& InOther) const = default;
+};
+
 /** Caches the geometry of a single primitive */
 struct FGeometryPrimitiveCache
 {
@@ -370,11 +437,8 @@ struct FGeometryPrimitiveCache
 	/** Geometry built with that hash */
 	FGeometryPrimitiveMesh Mesh;
 
-	/** Number of erasers the erase data below was built with. They are the primitive's first erasers. */
-	int32 EraseEraserCount = 0;
-
-	/** Id of the last of those erasers */
-	FGuid EraseLastEraserId;
+	/** Counts of the placements the erase data below was built with. They are the primitive's first placements in each eraser container. */
+	FGeometryEraserCounts EraseEraserCounts;
 
 	/** Erase state of the primitive's geometry */
 	EGeometryEraseState EraseState = EGeometryEraseState::Shown;
@@ -426,6 +490,25 @@ UE_API void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCach
 
 /** Makes the next build of the erase data build every primitive's erase data from scratch */
 UE_API void ResetGeometryCacheErase(FGeometryCache& InOutCache);
+
+/** Area that shape erasers erase, in the space of the shapes that define them */
+struct FEraseArea
+{
+	/** Corners of the triangles that fill the shapes, three in a row for each triangle */
+	TArray<FVector2f> TriangleCorners;
+
+	/** Boxes of the rectangles. Each fades in from its edges. */
+	TArray<FBox2f> Boxes;
+
+	/** Path that the eraser's brush runs along for each shape except the rectangles. The path of a closed shape ends at its first point. */
+	TArray<TArray<FVector2f>> BrushPaths;
+};
+
+/**
+ * Builds the area that the lines, ellipses, rectangles, triangles and lassos of the scene erase. Every shape except a line counts as filled.
+ * The area is in view box space. Its ellipse outlines have the points they get when drawn with the given view transform.
+ */
+UE_API void BuildEraseArea(FEraseArea& OutArea, const FDoodleScene& InShapes, const FViewTransform& InViewTransform);
 
 /** Returns whether the given point of the primitive at the given index is erased fully. The point is in the primitive's own space. */
 UE_API bool IsErased(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, FVector2f InPoint);

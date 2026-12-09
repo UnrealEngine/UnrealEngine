@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "DoodleGeo.h"
+#include "Math/Vector2D.h"
 
 #define UE_API DOODLE_API
 
@@ -22,6 +24,12 @@ UE_API void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleEllips
 
 /** Gets the colors the given ellipse's built vertices resolve to */
 UE_API FVertexColors GetVertexColors(const FDoodleEllipses& InEllipses, int32 InEllipseIndex);
+
+/**
+ * Gets the points on the given ellipse's outline that BuildGeometry builds its border from when the ellipse is drawn at the given scale.
+ * The points are in the space of the given center and radii. A radius of zero or less gives no points.
+ */
+void GetEllipseOutline(TArray<FVector2f>& OutPoints, FVector2f InCenter, FVector2f InRadius, FVector2f InScale);
 
 } // UE::Doodle
 

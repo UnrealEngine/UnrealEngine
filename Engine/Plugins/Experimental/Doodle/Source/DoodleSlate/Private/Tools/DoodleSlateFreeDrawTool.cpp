@@ -26,6 +26,10 @@ void FSlateFreeDrawTool::OnStart(const FSlateToolContext& InContext)
 	}
 
 	BrushStyle = InContext.Canvas.GetBrushStyle();
+	if (Options.BrushSize.IsSet())
+	{
+		BrushStyle.Size = *Options.BrushSize;
+	}
 	BrushStyle.Color.A = Options.StrokeOpacity;
 
 	if (!RawStroke.Start(InContext, FSlateStrokeStartParams{ .BrushSize = BrushStyle.Size, .SizeCurve = &Options.PressureSizeCurve, .OpacityCurve = &Options.PressureOpacityCurve }))
@@ -85,16 +89,20 @@ void FSlateFreeDrawTool::OnCommit(const FSlateToolContext& InContext)
 	}
 
 	// The canvas adds the preview scene to its scenes after the commit
-	AddStrokeToPreviewScene(InContext);
+	if (!Options.bDrawInPreviewScene)
+	{
+		AddStrokeToPreviewScene(InContext);
+	}
 }
 
 void FSlateFreeDrawTool::OnEnd(const FSlateToolContext& InContext)
 {
-	if (bStrokeStarted)
+	if (bStrokeStarted && !Options.bDrawInPreviewScene)
 	{
 		InContext.Canvas.ClearStrokePreview();
 	}
 	bStrokeStarted = false;
+	PreviewSceneIndex = INDEX_NONE;
 
 	RawStroke.Reset();
 	SmoothedStrokeScales.Empty();
@@ -161,16 +169,22 @@ void FSlateFreeDrawTool::RebuildSmoothedPoints(const FSlateToolContext& InContex
 
 	StrokeTipWidth = RawStroke.GetBrushSize() * (ResultStrokeScales.IsEmpty() ? 1.f : ResultStrokeScales.Last());
 
+	if (Options.bDrawInPreviewScene)
+	{
+		UpdateStrokeInPreviewScene(InContext);
+		return;
+	}
+
 	// Building the stroke's geometry on every change would cost more the longer the stroke gets, so the stroke preview draws it until the commit
 	InContext.Canvas.UpdateStrokePreview(FirstChangedPoint, Result, ResultStrokeScales, ResultStrokeOpacities, BrushStyle);
 }
 
-void FSlateFreeDrawTool::AddStrokeToPreviewScene(const FSlateToolContext& InContext)
+int32 FSlateFreeDrawTool::AddStrokeToPreviewScene(const FSlateToolContext& InContext)
 {
 	const TConstArrayView<FVector2f> Points = SmoothedPoints[SmoothIterations - 1];
 	if (Points.IsEmpty())
 	{
-		return;
+		return INDEX_NONE;
 	}
 
 	// Without pressure, the stroke stays at the brush size and opacity
@@ -184,10 +198,11 @@ void FSlateFreeDrawTool::AddStrokeToPreviewScene(const FSlateToolContext& InCont
 
 	FDoodleScene& SceneRef = InContext.Canvas.GetPreviewScene();
 
+	int32 Index = INDEX_NONE;
 	switch (Type)
 	{
 	case ESlateFreeDrawToolType::Freeform:
-		SceneRef.FreeLines.AddFreeLine({
+		Index = SceneRef.FreeLines.AddFreeLine({
 			.Stroke = { .Points = TArray<FVector2f>(Points), .Scales = MoveTemp(StrokeScales), .Opacities = MoveTemp(StrokeOpacities) },
 			.BrushStyle = BrushStyle,
 			.Desc = PrimitiveDesc,
@@ -195,12 +210,49 @@ void FSlateFreeDrawTool::AddStrokeToPreviewScene(const FSlateToolContext& InCont
 		break;
 
 	case ESlateFreeDrawToolType::Lasso:
-		SceneRef.Lassos.AddLasso({
+		Index = SceneRef.Lassos.AddLasso({
 			.Stroke = { .Points = TArray<FVector2f>(Points), .Scales = MoveTemp(StrokeScales), .Opacities = MoveTemp(StrokeOpacities) },
 			.FillOpacity = Options.FillOpacity,
 			.BrushStyle = BrushStyle,
 			.Desc = PrimitiveDesc,
 		});
+		break;
+
+	default:
+		return INDEX_NONE;
+	}
+
+	SceneRef.MarkDirty();
+	return Index;
+}
+
+void FSlateFreeDrawTool::UpdateStrokeInPreviewScene(const FSlateToolContext& InContext)
+{
+	if (PreviewSceneIndex == INDEX_NONE)
+	{
+		PreviewSceneIndex = AddStrokeToPreviewScene(InContext);
+		return;
+	}
+
+	FDoodleScene& SceneRef = InContext.Canvas.GetPreviewScene();
+	const TConstArrayView<FVector2f> Points = SmoothedPoints[SmoothIterations - 1];
+
+	switch (Type)
+	{
+	case ESlateFreeDrawToolType::Freeform:
+		if (!FMath::IsWithin(PreviewSceneIndex, 0, SceneRef.FreeLines.Num()))
+		{
+			return;
+		}
+		SceneRef.FreeLines.SetPoints(PreviewSceneIndex, Points, SmoothedStrokeScales, SmoothedStrokeOpacities);
+		break;
+
+	case ESlateFreeDrawToolType::Lasso:
+		if (!FMath::IsWithin(PreviewSceneIndex, 0, SceneRef.Lassos.Num()))
+		{
+			return;
+		}
+		SceneRef.Lassos.SetPoints(PreviewSceneIndex, Points, SmoothedStrokeScales, SmoothedStrokeOpacities);
 		break;
 
 	default:

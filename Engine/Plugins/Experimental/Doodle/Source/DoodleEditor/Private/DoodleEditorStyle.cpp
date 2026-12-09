@@ -45,7 +45,6 @@ FEditorStyle::FEditorStyle()
 
 	// Tool commands
 	Set("DoodleEditorCommands.ToolSelect"   , new IMAGE_BRUSH_SVG("Toolbox/Select"      , CoreStyleConstants::Icon16x16));
-	Set("DoodleEditorCommands.ToolEraser"   , new IMAGE_BRUSH_SVG("Toolbox/Eraser"      , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.ToolFreeDraw" , new IMAGE_BRUSH_SVG("Toolbox/GreasePencil", CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.ToolLasso"    , new IMAGE_BRUSH_SVG("Toolbox/Lasso"       , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.ToolLine"     , new IMAGE_BRUSH_SVG("Toolbox/Line"        , CoreStyleConstants::Icon16x16));
@@ -62,6 +61,14 @@ FEditorStyle::FEditorStyle()
 	Set("DoodleEditorCommands.Reset"        , new IMAGE_BRUSH_SVG("Toolbox/Reset"       , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.Exit"         , new IMAGE_BRUSH_SVG("Toolbox/Exit"        , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.Share"        , new IMAGE_BRUSH_SVG("Toolbox/Share"       , CoreStyleConstants::Icon16x16));
+
+	Set("DoodleEditorCommands.EraserToolsSubMenu" , new IMAGE_BRUSH_SVG("Toolbox/Eraser"         , CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.ToolEraserFreeDraw" , new IMAGE_BRUSH_SVG("Toolbox/EraserFreeform" , CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.ToolEraserLine"     , new IMAGE_BRUSH_SVG("Toolbox/EraserLine"     , CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.ToolEraserLasso"    , new IMAGE_BRUSH_SVG("Toolbox/EraserLasso"    , CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.ToolEraserEllipse"  , new IMAGE_BRUSH_SVG("Toolbox/EraserEllipse"  , CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.ToolEraserRectangle", new IMAGE_BRUSH_SVG("Toolbox/EraserRectangle", CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.ToolEraserTriangle" , new IMAGE_BRUSH_SVG("Toolbox/EraserTriangle" , CoreStyleConstants::Icon16x16));
 
 	// Tool settings commands
 	Set("DoodleEditorCommands.ToolArrowBidirectional", new IMAGE_BRUSH_SVG("Toolbox/Arrow", CoreStyleConstants::Icon16x16));

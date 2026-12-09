@@ -1,18 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleSceneFunctions.h"
+#include "Algo/BinarySearch.h"
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "DoodleScene.h"
 #include "DoodleUtils.h"
+#include "Geometry/DoodleGeoEraser.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 #include "Misc/EnumerateRange.h"
 #include "Misc/Zip.h"
 #include "Polyline.h"
-#include "Primitives/DoodleEraser.h"
 #include "Primitives/DoodlePrimitive.h"
 #include "Primitives/DoodleSceneTransform.h"
+#include "Primitives/DoodleStroke.h"
 #include "Templates/Function.h"
 
 namespace UE::Doodle
@@ -41,6 +45,37 @@ bool RemovePrimitives(TArray<int32>& OutIndices, InContainerType& InContainer, I
 		return true;
 	}
 	return false;
+}
+
+/** Removes the placements of the erasers on the primitives with the given ids */
+template<typename InErasersType>
+void RemovePlacements(TArray<int32>& OutIndices, InErasersType& InOutErasers, const TSet<FGuid>& InPrimitiveIds)
+{
+	OutIndices.Reset();
+	OutIndices.Reserve(InOutErasers.GetPlacements().Num());
+
+	for (TConstEnumerateRef<FGuid> PrimitiveId : EnumerateRange(InOutErasers.GetPlacements().GetPrimitiveIds()))
+	{
+		if (InPrimitiveIds.Contains(*PrimitiveId))
+		{
+			OutIndices.Add(PrimitiveId.GetIndex());
+		}
+	}
+
+	if (!OutIndices.IsEmpty())
+	{
+		InOutErasers.Remove(OutIndices);
+	}
+}
+
+/** Places the eraser at the given index on each of the given primitives */
+template<typename InErasersType>
+void AddPlacements(InErasersType& InOutErasers, int32 InEraserIndex, const TMap<FGuid, FVector2f>& InPrimitiveOffsets)
+{
+	for (const TPair<FGuid, FVector2f>& PrimitiveOffset : InPrimitiveOffsets)
+	{
+		InOutErasers.AddPlacement(InEraserIndex, PrimitiveOffset.Key, PrimitiveOffset.Value);
+	}
 }
 
 /** Offsets the scene transforms at the given indices. Returns true if any of them changed. */
@@ -80,6 +115,21 @@ void AddPrimitiveOffsets(TMap<FGuid, FVector2f>& OutOffsets, const FDoodlePrimit
 			OutOffsets.Add(PrimitiveId, Offset);
 		}
 	}
+}
+
+/** Finds the offsets of the scene's primitives that have the given ids */
+TMap<FGuid, FVector2f> FindPrimitiveOffsets(const FDoodleScene& InScene, const TSet<FGuid>& InPrimitiveIds)
+{
+	TMap<FGuid, FVector2f> Offsets;
+	Offsets.Reserve(InPrimitiveIds.Num());
+	AddPrimitiveOffsets(Offsets, InScene.Lines.GetDescs()     , InScene.Lines.GetSceneTransforms()     , InPrimitiveIds);
+	AddPrimitiveOffsets(Offsets, InScene.FreeLines.GetDescs() , InScene.FreeLines.GetSceneTransforms() , InPrimitiveIds);
+	AddPrimitiveOffsets(Offsets, InScene.Lassos.GetDescs()    , InScene.Lassos.GetSceneTransforms()    , InPrimitiveIds);
+	AddPrimitiveOffsets(Offsets, InScene.Ellipses.GetDescs()  , InScene.Ellipses.GetSceneTransforms()  , InPrimitiveIds);
+	AddPrimitiveOffsets(Offsets, InScene.Rectangles.GetDescs(), InScene.Rectangles.GetSceneTransforms(), InPrimitiveIds);
+	AddPrimitiveOffsets(Offsets, InScene.Triangles.GetDescs() , InScene.Triangles.GetSceneTransforms() , InPrimitiveIds);
+	AddPrimitiveOffsets(Offsets, InScene.Arrows.GetDescs()    , InScene.Arrows.GetSceneTransforms()    , InPrimitiveIds);
+	return Offsets;
 }
 
 } // Anonymous namespace
@@ -141,7 +191,12 @@ bool RemovePrimitives(FDoodleScene& InOutTargetScene, const TSet<FGuid>& InPrimi
 
 	if (bRemoved)
 	{
-		InOutTargetScene.Erasers.RemoveErasers(InPrimitiveIds);
+		Private::RemovePlacements(Indices, InOutTargetScene.Erasers.Lines     , InPrimitiveIds);
+		Private::RemovePlacements(Indices, InOutTargetScene.Erasers.FreeLines , InPrimitiveIds);
+		Private::RemovePlacements(Indices, InOutTargetScene.Erasers.Lassos    , InPrimitiveIds);
+		Private::RemovePlacements(Indices, InOutTargetScene.Erasers.Ellipses  , InPrimitiveIds);
+		Private::RemovePlacements(Indices, InOutTargetScene.Erasers.Rectangles, InPrimitiveIds);
+		Private::RemovePlacements(Indices, InOutTargetScene.Erasers.Triangles , InPrimitiveIds);
 		InOutTargetScene.MarkDirty();
 	}
 	return bRemoved;
@@ -205,78 +260,267 @@ bool OffsetPrimitives(FDoodleScene& InOutTargetScene, const FScenePrimitiveIndic
 	return bOffset;
 }
 
-bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TConstArrayView<FErasePath> InPaths, const FEraserStyle& InStyle)
+bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, const FErasePath& InPath, const FEraserStyle& InStyle)
 {
-	if (!InEraserId.IsValid() || InStyle.Size <= 0.f || InStyle.Tip.Opacity <= 0.f || InPaths.IsEmpty())
+	if (!InEraserId.IsValid() || InStyle.Size <= 0.f || InStyle.Tip.Opacity <= 0.f || InPath.Points.IsEmpty() || InPath.Runs.IsEmpty())
 	{
 		return false;
 	}
 
 	TSet<FGuid> PrimitiveIds;
-	PrimitiveIds.Reserve(InPaths.Num());
-	for (const FErasePath& Path : InPaths)
+	PrimitiveIds.Reserve(InPath.Runs.Num());
+	for (const FEraseRun& Run : InPath.Runs)
 	{
-		PrimitiveIds.Add(Path.PrimitiveId);
+		PrimitiveIds.Add(Run.PrimitiveId);
 	}
 
-	// The erasers keep their paths relative to their primitive's offset
-	TMap<FGuid, FVector2f> Offsets;
-	Offsets.Reserve(PrimitiveIds.Num());
-	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Lines.GetDescs()     , InOutTargetScene.Lines.GetSceneTransforms()     , PrimitiveIds);
-	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.FreeLines.GetDescs() , InOutTargetScene.FreeLines.GetSceneTransforms() , PrimitiveIds);
-	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Lassos.GetDescs()    , InOutTargetScene.Lassos.GetSceneTransforms()    , PrimitiveIds);
-	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Ellipses.GetDescs()  , InOutTargetScene.Ellipses.GetSceneTransforms()  , PrimitiveIds);
-	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Rectangles.GetDescs(), InOutTargetScene.Rectangles.GetSceneTransforms(), PrimitiveIds);
-	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Triangles.GetDescs() , InOutTargetScene.Triangles.GetSceneTransforms() , PrimitiveIds);
-	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Arrows.GetDescs()    , InOutTargetScene.Arrows.GetSceneTransforms()    , PrimitiveIds);
+	const TMap<FGuid, FVector2f> Offsets = Private::FindPrimitiveOffsets(InOutTargetScene, PrimitiveIds);
 
-	bool bChanged = false;
-
-	for (const FErasePath& Path : InPaths)
+	const int32 PathPointCount = InPath.Points.Num();
+	TArray<const FEraseRun*> Runs;
+	Runs.Reserve(InPath.Runs.Num());
+	for (const FEraseRun& Run : InPath.Runs)
 	{
-		const FVector2f* const Offset = Offsets.Find(Path.PrimitiveId);
-		if (!Offset || Path.Points.IsEmpty())
+		if (Run.FirstPoint >= 0 && Run.PointCount > 0 && Run.FirstPoint + Run.PointCount <= PathPointCount && Offsets.Contains(Run.PrimitiveId))
+		{
+			Runs.Add(&Run);
+		}
+	}
+
+	if (Runs.IsEmpty())
+	{
+		return false;
+	}
+
+	// The path is cut at the first and last point of every run, so that each run starts and ends on a kept point
+	TArray<int32> Cuts;
+	Cuts.Reserve(Runs.Num() * 2);
+	for (const FEraseRun* Run : Runs)
+	{
+		Cuts.Add(Run->FirstPoint);
+		Cuts.Add(Run->FirstPoint + Run->PointCount - 1);
+	}
+	Algo::Sort(Cuts);
+	Cuts.SetNum(Algo::Unique(Cuts));
+
+	// The piece at N goes from the cut at N to the cut at N+1. Only the pieces that a run covers are kept.
+	TArray<int32> RunCountChanges;
+	RunCountChanges.Init(0, Cuts.Num());
+	for (const FEraseRun* Run : Runs)
+	{
+		++RunCountChanges[Algo::LowerBound(Cuts, Run->FirstPoint)];
+		--RunCountChanges[Algo::LowerBound(Cuts, Run->FirstPoint + Run->PointCount - 1)];
+	}
+
+	// A point without a scale erases with the eraser's width
+	auto GetScale = [&InPath](int32 InPointIndex)
+		{
+			return InPath.Scales.IsValidIndex(InPointIndex) ? InPath.Scales[InPointIndex] : 1.f;
+		};
+
+	TArray<FVector2f> Points;
+	Points.Reserve(PathPointCount);
+
+	// The eraser keeps no scales when they are all one
+	TArray<float> Scales;
+	Scales.Reserve(PathPointCount);
+
+	TArray<int32> CutPointIndices;
+	CutPointIndices.SetNum(Cuts.Num());
+
+	TArray<FVector3f> PiecePoints;
+	TArray<int32> KeptPieceIndices;
+	int32 RunCount = 0;
+	bool bIsCutAdded = false;
+
+	for (int32 CutIndex = 0; CutIndex < Cuts.Num(); ++CutIndex)
+	{
+		if (!bIsCutAdded)
+		{
+			Points.Add(InPath.Points[Cuts[CutIndex]]);
+			Scales.Add(GetScale(Cuts[CutIndex]));
+		}
+		CutPointIndices[CutIndex] = Points.Num() - 1;
+		bIsCutAdded = false;
+
+		RunCount += RunCountChanges[CutIndex];
+		if (RunCount <= 0 || CutIndex + 1 == Cuts.Num())
 		{
 			continue;
 		}
 
+		const int32 PieceStart = Cuts[CutIndex];
+		const int32 PieceEnd = Cuts[CutIndex + 1];
+
 		// The radius is a third axis, so that simplifying keeps the points where only the width changes
-		TArray<FVector3f> LocalPoints;
-		LocalPoints.Reserve(Path.Points.Num());
-		for (int32 PointIndex = 0; PointIndex < Path.Points.Num(); ++PointIndex)
+		PiecePoints.Reset(PieceEnd - PieceStart + 1);
+		for (int32 PointIndex = PieceStart; PointIndex <= PieceEnd; ++PointIndex)
 		{
-			const FVector2f LocalPoint = Path.Points[PointIndex] - *Offset;
-			const float Scale = Path.Scales.IsValidIndex(PointIndex) ? Path.Scales[PointIndex] : 1.f;
-			LocalPoints.Emplace(LocalPoint.X, LocalPoint.Y, InStyle.Size * Scale * 0.5f);
+			const FVector2f Point = InPath.Points[PointIndex];
+			PiecePoints.Emplace(Point.X, Point.Y, InStyle.Size * GetScale(PointIndex) * 0.5f);
 		}
 
 		constexpr float ClusterTolerance = 0.f;
 		constexpr float SimplifyToleranceWidthFraction = 0.015625f;
 
-		UE::Geometry::TPolyline<float, 3> Polyline(LocalPoints);
-		Polyline.Simplify(ClusterTolerance, InStyle.Size * SimplifyToleranceWidthFraction);
+		UE::Geometry::TPolyline<float, 3> Polyline(PiecePoints);
+		Polyline.Simplify(ClusterTolerance, InStyle.Size * SimplifyToleranceWidthFraction, KeptPieceIndices);
 
-		TArray<FVector2f> Points;
-		Points.Reserve(Polyline.VertexCount());
-
-		TArray<float> Scales;
-		Scales.Reserve(Polyline.VertexCount());
-
-		for (const FVector3f& Vertex : Polyline.GetVertices())
+		// The first kept point is the cut just added, and the last one is the next cut
+		for (int32 KeptIndex = 1; KeptIndex < KeptPieceIndices.Num(); ++KeptIndex)
 		{
-			Points.Emplace(Vertex.X, Vertex.Y);
-			Scales.Add(Vertex.Z * 2.f / InStyle.Size);
+			const int32 PointIndex = PieceStart + KeptPieceIndices[KeptIndex];
+			Points.Add(InPath.Points[PointIndex]);
+			Scales.Add(GetScale(PointIndex));
+		}
+		bIsCutAdded = true;
+	}
+
+	FDoodleFreeLineErasers& FreeLineErasers = InOutTargetScene.Erasers.FreeLines;
+	FreeLineErasers.Reserve(FreeLineErasers.Num() + 1, FreeLineErasers.GetAllPoints().Num() + Points.Num(), FreeLineErasers.GetPlacements().Num() + Runs.Num());
+
+	const int32 EraserIndex = FreeLineErasers.AddEraser(InEraserId, Points, Scales, InStyle);
+	for (const FEraseRun* Run : Runs)
+	{
+		const int32 FirstPoint = CutPointIndices[Algo::LowerBound(Cuts, Run->FirstPoint)];
+		const int32 LastPoint = CutPointIndices[Algo::LowerBound(Cuts, Run->FirstPoint + Run->PointCount - 1)];
+		FreeLineErasers.AddPlacement(EraserIndex, Run->PrimitiveId, Offsets.FindChecked(Run->PrimitiveId), FirstPoint, LastPoint - FirstPoint + 1);
+	}
+
+	InOutTargetScene.MarkDirty(ESceneChangeType::Erase);
+	return true;
+}
+
+bool EraseShapes(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TConstArrayView<FGuid> InPrimitiveIds, const FDoodleScene& InShapes, const FEraserStyle& InStyle)
+{
+	if (!InEraserId.IsValid() || InStyle.Size <= 0.f || InStyle.Tip.Opacity <= 0.f || InPrimitiveIds.IsEmpty())
+	{
+		return false;
+	}
+
+	const TMap<FGuid, FVector2f> Offsets = Private::FindPrimitiveOffsets(InOutTargetScene, TSet<FGuid>(InPrimitiveIds));
+	if (Offsets.IsEmpty())
+	{
+		return false;
+	}
+
+	// Lassos are simplified first, so that the erasers can reserve room for all their points
+	const FDoodleLassos& Lassos = InShapes.Lassos;
+	TArray<TArray<FVector2f>> LassoPoints;
+	LassoPoints.Reserve(Lassos.Num());
+	int32 LassoPointCount = 0;
+	for (int32 Index = 0; Index < Lassos.Num(); ++Index)
+	{
+		TArray<FVector2f> Points;
+		GetLassoEraserPoints(Points, Lassos, Index);
+		if (Points.IsEmpty())
+		{
+			continue;
 		}
 
-		InOutTargetScene.Erasers.AddEraser(InEraserId, Path.PrimitiveId, Points, Scales, InStyle);
-		bChanged = true;
+		LassoPointCount += Points.Num();
+		LassoPoints.Add(MoveTemp(Points));
 	}
 
-	if (bChanged)
+	// Shapes with no length or area erase nothing
+	const FDoodleRectangles& Rectangles = InShapes.Rectangles;
+	TArray<int32> RectangleIndices;
+	RectangleIndices.Reserve(Rectangles.Num());
+	for (int32 Index = 0; Index < Rectangles.Num(); ++Index)
 	{
-		InOutTargetScene.MarkDirty(ESceneChangeType::Erase);
+		if (HasRectangleArea(Rectangles.GetSizes()[Index]))
+		{
+			RectangleIndices.Add(Index);
+		}
 	}
-	return bChanged;
+
+	const FDoodleEllipses& Ellipses = InShapes.Ellipses;
+	TArray<int32> EllipseIndices;
+	EllipseIndices.Reserve(Ellipses.Num());
+	for (int32 Index = 0; Index < Ellipses.Num(); ++Index)
+	{
+		if (HasEllipseArea(Ellipses.GetRadii()[Index]))
+		{
+			EllipseIndices.Add(Index);
+		}
+	}
+
+	const FDoodleLines& Lines = InShapes.Lines;
+	TArray<int32> LineIndices;
+	LineIndices.Reserve(Lines.Num());
+	for (int32 Index = 0; Index < Lines.Num(); ++Index)
+	{
+		if (HasLineLength(Lines.GetPoints(Index)))
+		{
+			LineIndices.Add(Index);
+		}
+	}
+
+	const FDoodleTriangles& Triangles = InShapes.Triangles;
+	TArray<int32> TriangleIndices;
+	TriangleIndices.Reserve(Triangles.Num());
+	for (int32 Index = 0; Index < Triangles.Num(); ++Index)
+	{
+		if (HasTriangleArea(Triangles.GetPoints(Index)))
+		{
+			TriangleIndices.Add(Index);
+		}
+	}
+
+	if (LineIndices.Num() + EllipseIndices.Num() + RectangleIndices.Num() + TriangleIndices.Num() + LassoPoints.Num() == 0)
+	{
+		return false;
+	}
+
+	// Each shape adds one eraser, placed on each primitive
+	const int32 PrimitiveCount = Offsets.Num();
+	FDoodleErasers& Erasers = InOutTargetScene.Erasers;
+	Erasers.Lines.Reserve(Erasers.Lines.Num() + LineIndices.Num(), Erasers.Lines.GetPlacements().Num() + LineIndices.Num() * PrimitiveCount);
+	Erasers.Ellipses.Reserve(Erasers.Ellipses.Num() + EllipseIndices.Num(), Erasers.Ellipses.GetPlacements().Num() + EllipseIndices.Num() * PrimitiveCount);
+	Erasers.Rectangles.Reserve(Erasers.Rectangles.Num() + RectangleIndices.Num(), Erasers.Rectangles.GetPlacements().Num() + RectangleIndices.Num() * PrimitiveCount);
+	Erasers.Triangles.Reserve(Erasers.Triangles.Num() + TriangleIndices.Num(), Erasers.Triangles.GetPlacements().Num() + TriangleIndices.Num() * PrimitiveCount);
+	Erasers.Lassos.Reserve(Erasers.Lassos.Num() + LassoPoints.Num(), Erasers.Lassos.GetAllPoints().Num() + LassoPointCount, Erasers.Lassos.GetPlacements().Num() + LassoPoints.Num() * PrimitiveCount);
+
+	// Each shape is placed by its own offset
+	for (const int32 Index : LineIndices)
+	{
+		const TConstArrayView<FVector2f> Points = Lines.GetPoints(Index);
+		const FVector2f ShapeOffset = Lines.GetOffsets()[Index];
+		const int32 EraserIndex = Erasers.Lines.AddEraser(InEraserId, Points[0] + ShapeOffset, Points[1] + ShapeOffset, InStyle);
+		Private::AddPlacements(Erasers.Lines, EraserIndex, Offsets);
+	}
+
+	for (const int32 Index : EllipseIndices)
+	{
+		const FVector2f Center = Ellipses.GetCenters()[Index] + Ellipses.GetOffsets()[Index];
+		const int32 EraserIndex = Erasers.Ellipses.AddEraser(InEraserId, Center, Ellipses.GetRadii()[Index], InStyle);
+		Private::AddPlacements(Erasers.Ellipses, EraserIndex, Offsets);
+	}
+
+	for (const int32 Index : RectangleIndices)
+	{
+		const FVector2f Point = Rectangles.GetPoints()[Index] + Rectangles.GetOffsets()[Index];
+		const int32 EraserIndex = Erasers.Rectangles.AddEraser(InEraserId, Point, Rectangles.GetSizes()[Index], InStyle);
+		Private::AddPlacements(Erasers.Rectangles, EraserIndex, Offsets);
+	}
+
+	for (const int32 Index : TriangleIndices)
+	{
+		const TConstArrayView<FVector2f> Points = Triangles.GetPoints(Index);
+		const FVector2f ShapeOffset = Triangles.GetOffsets()[Index];
+		const FVector2f Corners[3] = { Points[0] + ShapeOffset, Points[1] + ShapeOffset, Points[2] + ShapeOffset };
+		const int32 EraserIndex = Erasers.Triangles.AddEraser(InEraserId, Corners, InStyle);
+		Private::AddPlacements(Erasers.Triangles, EraserIndex, Offsets);
+	}
+
+	for (const TArray<FVector2f>& Points : LassoPoints)
+	{
+		const int32 EraserIndex = Erasers.Lassos.AddEraser(InEraserId, Points, InStyle);
+		Private::AddPlacements(Erasers.Lassos, EraserIndex, Offsets);
+	}
+
+	InOutTargetScene.MarkDirty(ESceneChangeType::Erase);
+	return true;
 }
 
 void ResetPrimitives(FDoodleScene& InOutScene)

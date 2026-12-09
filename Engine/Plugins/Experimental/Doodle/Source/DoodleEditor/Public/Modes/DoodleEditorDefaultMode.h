@@ -102,6 +102,9 @@ private:
 	/** Determines whether the last activated tool is of the given type */
 	bool IsToolActive(EDoodleSlateToolType InToolType) const;
 
+	/** Returns whether the last activated tool is one of the erasers */
+	bool IsEraserToolActive() const;
+
 	/** Sets the tool settings brush size */
 	void SetBrushSize(EDoodleSlateBrushSize InBrushSize);
 

@@ -12,11 +12,11 @@
 #include "DoodleView.h"
 #include "DoodleViewFunctions.h"
 #include "Engine/Engine.h"
+#include "Erasers/DoodleEraserDesc.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/ICursor.h"
 #include "Misc/EnumerateRange.h"
 #include "Misc/Zip.h"
-#include "Primitives/DoodleEraser.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RenderingThread.h"
 #include "Styling/StyleColors.h"
@@ -724,6 +724,45 @@ void SSlateCanvasImpl::UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArra
 		[EraseMask=EraseMask, InFirstChangedPoint, Points=MoveTemp(Points), Style=InStyle](FRHICommandListImmediate& RHICmdList)
 		{
 			EraseMask->UpdatePath_RenderThread(InFirstChangedPoint, Points, Style);
+		});
+}
+
+void SSlateCanvasImpl::UpdateEraseMaskArea(const FEraseArea& InArea, const FEraserStyle& InStyle)
+{
+	auto MakeMaskPoints = [](TConstArrayView<FVector2f> InPositions, float InRadius)
+		{
+			TArray<FSlateEraseMaskPoint> MaskPoints;
+			MaskPoints.Reserve(InPositions.Num());
+			for (const FVector2f& Position : InPositions)
+			{
+				MaskPoints.Add(FSlateEraseMaskPoint{ .Position = Position, .Radius = InRadius });
+			}
+			return MaskPoints;
+		};
+
+	TArray<TArray<FSlateEraseMaskPoint>> BrushPaths;
+	BrushPaths.Reserve(InArea.BrushPaths.Num());
+	for (const TArray<FVector2f>& BrushPath : InArea.BrushPaths)
+	{
+		BrushPaths.Add(MakeMaskPoints(BrushPath, InStyle.Size * 0.5f));
+	}
+
+	TArray<FSlateEraseMaskPoint> Boxes;
+	Boxes.Reserve(InArea.Boxes.Num() * 2);
+	for (const FBox2f& Box : InArea.Boxes)
+	{
+		Boxes.Add(FSlateEraseMaskPoint{ .Position = Box.Min, .Radius = InStyle.GetBoxFadeDepth() });
+		Boxes.Add(FSlateEraseMaskPoint{ .Position = Box.Max });
+	}
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateEraseMaskAreaUpdate)(
+		[EraseMask=EraseMask
+			, Corners=MakeMaskPoints(InArea.TriangleCorners, 0.f)
+			, Boxes=MoveTemp(Boxes)
+			, BrushPaths=MoveTemp(BrushPaths)
+			, Style=InStyle](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			EraseMask->UpdateArea_RenderThread(MoveTemp(Corners), MoveTemp(Boxes), MoveTemp(BrushPaths), Style);
 		});
 }
 

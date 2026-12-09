@@ -226,4 +226,27 @@ FVertexColors GetVertexColors(const FDoodleEllipses& InEllipses, int32 InEllipse
 		};
 }
 
+void GetEllipseOutline(TArray<FVector2f>& OutPoints, FVector2f InCenter, FVector2f InRadius, FVector2f InScale)
+{
+	OutPoints.Reset();
+	const FVector2f ScaledRadius = InRadius * InScale;
+	if (ScaledRadius.X <= 0.f || ScaledRadius.Y <= 0.f)
+	{
+		return;
+	}
+
+	const int32 SegmentCount = Private::GetEllipseSegmentCount(ScaledRadius);
+	const float AngleStep = UE_TWO_PI / SegmentCount;
+
+	// One more point leaves room for a center point
+	OutPoints.Reserve(SegmentCount + 1);
+	for (int32 SegmentIndex = 0; SegmentIndex < SegmentCount; ++SegmentIndex)
+	{
+		// These are the support points that BuildGeometry finds for the scaled ellipse, scaled back
+		const float SampleAngle = AngleStep * SegmentIndex;
+		const FVector2f Support = ScaledRadius * FVector2f(FMath::Cos(SampleAngle), FMath::Sin(SampleAngle));
+		OutPoints.Add(InCenter + InRadius * Support / Support.Length());
+	}
+}
+
 } // UE::Doodle

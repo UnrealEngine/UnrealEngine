@@ -199,8 +199,11 @@ void AddCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InS
 /** Resolves a multisampled single channel mask in a pixel shader, returning the single sampled texture to read it from. */
 FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskMSAA, const FSlateSceneDrawParams& InDrawParams);
 
-/** Adds a pass that clears the erase mask and draws the area around the path into it */
-void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskTexture, TConstArrayView<FSlateEraseMaskPoint> InPath, const FSlateEraseMaskPlacement& InPlacement, const FEraserStyle& InStyle);
+/**
+ * Adds the passes that clear the erase mask and draw the given triangles, boxes and brush paths into it.
+ * Each triangle is three corners in a row. Each box is its min and then its max corner, and the radius of its min corner is its fade depth.
+ */
+void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskTexture, TConstArrayView<FSlateEraseMaskPoint> InTriangleCorners, TConstArrayView<FSlateEraseMaskPoint> InBoxes, TConstArrayView<TArray<FSlateEraseMaskPoint>> InBrushPaths, const FSlateEraseMaskPlacement& InPlacement, const FEraserStyle& InStyle);
 
 /** Adds a raster pass drawing a stroke preview's tiles into the target, placed as the scene's geometry is placed by the draw params */
 void AddStrokePreviewPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, const FSlateStrokePreviewDraw& InDraw, const FSlateSceneDrawParams& InDrawParams, float InDisplayGamma);

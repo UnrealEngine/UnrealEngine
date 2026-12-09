@@ -21,6 +21,15 @@ namespace UE::Doodle
 class FToolboxCategories : public TSharedFromThis<FToolboxCategories>
 {
 public:
+	/** Menu entry that opens a sub menu of commands */
+	struct FSubMenu
+	{
+		/** Command info that gives the entry its name, label, description and icon */
+		TSharedPtr<FUICommandInfo> Info;
+		/** Commands listed in the sub menu */
+		TArray<TSharedPtr<FUICommandInfo>> Commands;
+	};
+
 	struct FSection
 	{
 		/** Section name to extend */
@@ -29,6 +38,8 @@ public:
 		TSharedPtr<FUICommandInfo> Info;
 		/** The commands available in this section */
 		TArray<TSharedPtr<FUICommandInfo>> Commands;
+		/** Sub menus shown after the commands */
+		TArray<FSubMenu> SubMenus;
 	};
 
 	struct FCategory
@@ -41,10 +52,11 @@ public:
 		FSection ToolSection;
 		/** Other sections to add below tool section */
 		TArray<FSection> OtherSections;
-		/** Index to the latest used tool */
+		/** Index of the latest used tool. The index counts the tool section's commands, then the commands of its sub menus. */
 		int32 CurrentToolIndex = 0;
 	};
 
+	/** Sets the categories */
 	void SetCategories(TArray<FCategory> InCategories);
 
 	/** Widget to use when adding the command to the toolbox */

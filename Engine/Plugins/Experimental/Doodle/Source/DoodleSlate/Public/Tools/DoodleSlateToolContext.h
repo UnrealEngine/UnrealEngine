@@ -24,6 +24,7 @@ namespace UE::Doodle
 {
 
 struct FDoodleScene;
+struct FEraseArea;
 struct FEraserStyle;
 
 /** Interface for the canvas hosting the tools. */
@@ -77,6 +78,12 @@ public:
 	 * The points are in the scene's view box space, with one radius per point.
 	 */
 	virtual void UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii, const FEraserStyle& InStyle) = 0;
+
+	/**
+	 * Replaces what the erase mask hides in the active scenes with what the given area erases with the given style. The area is in the scene's view box space.
+	 * The mask hides one area or one path until it is cleared.
+	 */
+	virtual void UpdateEraseMaskArea(const FEraseArea& InArea, const FEraserStyle& InStyle) = 0;
 
 	/** Shows again everything the erase mask hides */
 	virtual void ClearEraseMask() = 0;

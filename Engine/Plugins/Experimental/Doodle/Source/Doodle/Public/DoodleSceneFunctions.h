@@ -82,11 +82,19 @@ UE_API bool RemovePrimitives(FDoodleScene& InOutTargetScene, const TSet<FGuid>& 
 UE_API bool OffsetPrimitives(FDoodleScene& InOutTargetScene, const FScenePrimitiveIndices& InIndices, FVector2f InOffset);
 
 /**
- * Erases the area along each path from its primitive, with the eraser of the given id and style. The paths are in the view box space of the scene.
- * Paths of primitives the scene doesn't have are skipped. The erased area moves with each primitive.
+ * Erases the area along each run of the path from its primitive, with the eraser of the given id and style. The path is in the view box space of the scene.
+ * Runs of primitives the scene doesn't have, and runs outside the path, are skipped. The erased area moves with each primitive.
  * Returns true if the scene changed.
  */
-UE_API bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TConstArrayView<FErasePath> InPaths, const FEraserStyle& InStyle);
+UE_API bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, const FErasePath& InPath, const FEraserStyle& InStyle);
+
+/**
+ * Erases from each given primitive what the shape scene's lines, lassos, ellipses, rectangles and triangles cover, drawn with the eraser of the given id and style.
+ * Every shape but a line counts as filled. The shape scene is in the view box space of the scene. Primitives the scene doesn't have are skipped. The erased area moves with each primitive.
+ * Each shape erases on its own, so where shapes overlap at partial opacity, they erase more than one shape does.
+ * Returns true if the scene changed.
+ */
+UE_API bool EraseShapes(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TConstArrayView<FGuid> InPrimitiveIds, const FDoodleScene& InShapes, const FEraserStyle& InStyle);
 
 /** Resets all primitives of the scene, preserving its view box. */
 UE_API void ResetPrimitives(FDoodleScene& InOutScene);

@@ -26,8 +26,16 @@ enum class EDoodleSlateToolType : uint8
 	Ellipse,
 	Rectangle,
 	Triangle,
-	Eraser,
+	EraserFreeDraw,
+	EraserLine,
+	EraserLasso,
+	EraserEllipse,
+	EraserRectangle,
+	EraserTriangle,
 };
+
+/** Returns whether the given tool is one of the erasers */
+UE_API bool IsEraserTool(EDoodleSlateToolType InToolType);
 
 /** Brush and eraser sizes to pick from. See GetBrushSize for the size each stands for. */
 UENUM()

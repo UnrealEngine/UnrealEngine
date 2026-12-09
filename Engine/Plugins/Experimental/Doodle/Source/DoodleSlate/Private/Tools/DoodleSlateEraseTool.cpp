@@ -7,10 +7,10 @@
 #include "DoodleScene.h"
 #include "DoodleSceneFunctions.h"
 #include "DoodleView.h"
+#include "Erasers/DoodleEraser.h"
 #include "Math/Box2D.h"
 #include "Math/Color.h"
 #include "Math/UnrealMathUtility.h"
-#include "Primitives/DoodleEraser.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Tools/DoodleSlateToolContext.h"
 #include "Tools/DoodleSlateToolFunctions.h"
@@ -189,6 +189,11 @@ void FSlateEraseTool::Erase(const FSlateToolContext& InContext)
 		}
 	}
 
+	if (PrimitiveSegments.IsEmpty())
+	{
+		return;
+	}
+
 	TArray<float> StrokeScales;
 	if (Stroke.HasPressure())
 	{
@@ -199,11 +204,14 @@ void FSlateEraseTool::Erase(const FSlateToolContext& InContext)
 		}
 	}
 
-	const TConstArrayView<FVector2f> Points = Stroke.GetPoints();
+	FErasePath Path
+		{
+			.Points = TArray<FVector2f>(Stroke.GetPoints()),
+			.Scales = MoveTemp(StrokeScales),
+		};
 
-	// Each run of segments that follow on from each other over a primitive becomes one path, so that the gap is left alone where the eraser left the primitive and came back
-	TArray<FErasePath> Paths;
-	Paths.Reserve(PrimitiveSegments.Num());
+	// Each series of consecutive segments over a primitive is one run. The path between two runs does not erase that primitive.
+	Path.Runs.Reserve(PrimitiveSegments.Num());
 
 	for (const TPair<FGuid, TArray<int32>>& Pair : PrimitiveSegments)
 	{
@@ -220,26 +228,21 @@ void FSlateEraseTool::Erase(const FSlateToolContext& InContext)
 			const int32 FirstPointIndex = FMath::Max(SegmentIndices[RunStart] - 1, 0);
 			const int32 PointCount = SegmentIndices[RunEnd - 1] - FirstPointIndex + 1;
 
-			Paths.Add(FErasePath
+			Path.Runs.Add(FEraseRun
 				{
 					.PrimitiveId = Pair.Key,
-					.Points = TArray<FVector2f>(Points.Slice(FirstPointIndex, PointCount)),
-					.Scales = StrokeScales.IsEmpty() ? TArray<float>() : TArray<float>(TConstArrayView<float>(StrokeScales).Slice(FirstPointIndex, PointCount)),
+					.FirstPoint = FirstPointIndex,
+					.PointCount = PointCount,
 				});
 
 			RunStart = RunEnd;
 		}
 	}
 
-	if (Paths.IsEmpty())
-	{
-		return;
-	}
-
 	InContext.Canvas.ModifyScenes(LOCTEXT("Erase", "Erase"),
-		[this, &Paths](FDoodleScene& InScene)
+		[this, &Path](FDoodleScene& InScene)
 		{
-			return ErasePrimitives(InScene, EraserId, Paths, GetStyle());
+			return ErasePrimitives(InScene, EraserId, Path, GetStyle());
 		});
 }
 

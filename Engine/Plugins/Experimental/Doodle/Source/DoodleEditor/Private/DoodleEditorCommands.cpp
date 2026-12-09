@@ -78,6 +78,12 @@ void FEditorCommands::RegisterCommands()
 		, EUserInterfaceActionType::None
 		, FInputChord());
 
+	UI_COMMAND(EraserToolsSubMenu
+		, "Erasers"
+		, "Pick the eraser tool to use."
+		, EUserInterfaceActionType::None
+		, FInputChord());
+
 	UI_COMMAND(EraserSizesCategory
 		, "Eraser Sizes"
 		, "All the eraser sizes available"
@@ -93,12 +99,6 @@ void FEditorCommands::RegisterCommands()
 	UI_COMMAND(ToolSelect
 		, "Select"
 		, "Select tool can be used to pick individual elements to move around or delete."
-		, EUserInterfaceActionType::RadioButton
-		, FInputChord());
-
-	UI_COMMAND(ToolEraser
-		, "Eraser"
-		, "Erase parts of the drawings. The erased parts move with the drawings."
 		, EUserInterfaceActionType::RadioButton
 		, FInputChord());
 
@@ -149,6 +149,42 @@ void FEditorCommands::RegisterCommands()
 		, "Draw a triangle with translucent fill and outline."
 		, EUserInterfaceActionType::RadioButton
 		, FInputChord(EModifierKey::Shift, EKeys::T));
+
+	UI_COMMAND(ToolEraserFreeDraw
+		, "Freeform"
+		, "Erase parts of the drawings. The erased parts move with the drawings."
+		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
+
+	UI_COMMAND(ToolEraserLine
+		, "Line"
+		, "Erase along a straight line. The erased parts move with the drawings."
+		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
+
+	UI_COMMAND(ToolEraserLasso
+		, "Lasso"
+		, "Erase inside a shape you draw. The erased parts move with the drawings."
+		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
+
+	UI_COMMAND(ToolEraserEllipse
+		, "Ellipse"
+		, "Erase inside an ellipse. The erased parts move with the drawings."
+		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
+
+	UI_COMMAND(ToolEraserRectangle
+		, "Rectangle"
+		, "Erase inside a rectangle. The erased parts move with the drawings."
+		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
+
+	UI_COMMAND(ToolEraserTriangle
+		, "Triangle"
+		, "Erase inside a triangle. The erased parts move with the drawings."
+		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
 
 	UI_COMMAND(BrushSmall
 		, "Small"

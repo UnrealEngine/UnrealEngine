@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/DoodleSlateToolSettings.h"
+#include "Erasers/DoodleEraserDesc.h"
 #include "Math/UnrealMathUtility.h"
 #include "Tools/DoodleSlateAreaDrawTool.h"
+#include "Tools/DoodleSlateAreaEraseTool.h"
 #include "Tools/DoodleSlateEraseTool.h"
 #include "Tools/DoodleSlateFreeDrawTool.h"
 #include "Tools/DoodleSlatePressureCurve.h"
@@ -57,8 +59,56 @@ FSlateTool MakeFreeDrawTool(ESlateFreeDrawToolType InType, const FDoodleSlateToo
 	return FSlateFreeDrawTool(InType, MoveTemp(Options));
 }
 
+/** Makes the eraser style of the area erase tools from the given settings */
+FEraserStyle MakeAreaEraserStyle(const FDoodleSlateToolSettings& InSettings)
+{
+	return FEraserStyle
+		{
+			.Size = GetBrushSize(InSettings.EraserSize),
+			.Tip =
+			{
+				.Opacity = ClampOpacity(InSettings.EraserOpacity),
+				.Hardness = FMath::Clamp(InSettings.EraserHardness, 0.f, 1.f),
+			},
+		};
+}
+
+/** Makes a tool that erases with a hidden shape of the given type */
+FSlateTool MakeAreaEraseTool(ESlateAreaDrawToolType InType, const FDoodleSlateToolSettings& InSettings)
+{
+	FSlateAreaDrawTool ShapeTool(InType, FSlateAreaDrawToolOptions
+		{
+			.StrokeOpacity = 0.f,
+		});
+	return FSlateAreaEraseTool(MoveTemp(ShapeTool), MakeAreaEraserStyle(InSettings));
+}
+
+/** Makes a tool that erases with a hidden lasso */
+FSlateTool MakeLassoEraseTool(const FDoodleSlateToolSettings& InSettings)
+{
+	FSlateFreeDrawTool ShapeTool(ESlateFreeDrawToolType::Lasso, FSlateFreeDrawToolOptions
+		{
+			.StrokeOpacity = 0.f,
+			// A small brush keeps the lasso's points close together
+			.BrushSize = 2.f,
+			// The area erase tool reads the shape from the preview scene on every update
+			.bDrawInPreviewScene = true,
+		});
+	return FSlateAreaEraseTool(MoveTemp(ShapeTool), MakeAreaEraserStyle(InSettings));
+}
+
 } // Anonymous namespace
 } // Private
+
+bool IsEraserTool(EDoodleSlateToolType InToolType)
+{
+	return InToolType == EDoodleSlateToolType::EraserFreeDraw
+		|| InToolType == EDoodleSlateToolType::EraserLine
+		|| InToolType == EDoodleSlateToolType::EraserLasso
+		|| InToolType == EDoodleSlateToolType::EraserEllipse
+		|| InToolType == EDoodleSlateToolType::EraserRectangle
+		|| InToolType == EDoodleSlateToolType::EraserTriangle;
+}
 
 FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings, const FSlatePressureCurves& InPressureCurves)
 {
@@ -88,7 +138,7 @@ FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings, const FSlat
 	case EDoodleSlateToolType::Triangle:
 		return Private::MakeAreaDrawTool(ESlateAreaDrawToolType::Triangle, InSettings);
 
-	case EDoodleSlateToolType::Eraser:
+	case EDoodleSlateToolType::EraserFreeDraw:
 		return FSlateEraseTool(FSlateEraseToolOptions
 			{
 				.Size = Private::GetBrushSize(InSettings.EraserSize),
@@ -96,6 +146,21 @@ FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings, const FSlat
 				.Opacity = FMath::Clamp(InSettings.EraserOpacity, 0.f, 1.f),
 				.Hardness = FMath::Clamp(InSettings.EraserHardness, 0.f, 1.f),
 			});
+
+	case EDoodleSlateToolType::EraserLine:
+		return Private::MakeAreaEraseTool(ESlateAreaDrawToolType::Line, InSettings);
+
+	case EDoodleSlateToolType::EraserLasso:
+		return Private::MakeLassoEraseTool(InSettings);
+
+	case EDoodleSlateToolType::EraserEllipse:
+		return Private::MakeAreaEraseTool(ESlateAreaDrawToolType::Ellipse, InSettings);
+
+	case EDoodleSlateToolType::EraserRectangle:
+		return Private::MakeAreaEraseTool(ESlateAreaDrawToolType::Rectangle, InSettings);
+
+	case EDoodleSlateToolType::EraserTriangle:
+		return Private::MakeAreaEraseTool(ESlateAreaDrawToolType::Triangle, InSettings);
 	}
 
 	checkNoEntry();
