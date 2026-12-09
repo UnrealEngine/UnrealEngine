@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -636,6 +637,108 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 		}
 	}
 
+	[TestMethod]
+	public async Task BorrowedRemoteImportsPreservePartialAcknowledgementsAndReplayAsync()
+	{
+		_mergeTimeout = TimeSpan.FromSeconds(1);
+		await StartPairAsync();
+		byte[] bytes = SegmentBytes(Entries(TableType.Cid));
+		DataStoreSegmentReplicationLogEvent target = Segment(TableType.Cid, bytes);
+		DataStoreSegmentReplicationLogEvent sibling = new(s_pool, TableType.Cid, "cd", DataStoreSegmentId.NewId(), bytes.Length);
+		TaskCompletionSource siblingEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource releaseSibling = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource finalTimeout = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		using AsyncCallbackHandler source = new(async (request, token) =>
+		{
+			string path = request.RequestUri!.AbsolutePath;
+			HttpContent content;
+			if (path.EndsWith("/prefixes", StringComparison.Ordinal))
+			{
+				List<DataStoreReplicationPartition> partitions = path.Contains("/Cid/", StringComparison.Ordinal)
+					? new() { new(s_pool, Prefix), new(s_pool, "cd") } : new();
+				content = JsonContent.Create(new DataStoreReplicationPartitions(partitions));
+			}
+			else
+			{
+				DataStoreSegmentReplicationLogEvent segment = path.Contains("/cd/", StringComparison.Ordinal) ? sibling : target;
+				if (path.EndsWith("/segments", StringComparison.Ordinal))
+				{
+					content = JsonContent.Create(new DataStoreSegmentReplicationLogEvents(new() { segment }));
+				}
+				else
+				{
+					if (segment == sibling)
+					{
+						siblingEntered.TrySetResult();
+						await releaseSibling.Task.WaitAsync(token);
+					}
+					content = new ByteArrayContent(bytes);
+				}
+			}
+			return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+		});
+		using Meter meter = new(nameof(BorrowedRemoteImportsPreservePartialAcknowledgementsAndReplayAsync));
+		using MeterListener listener = new();
+		long acknowledged = 0;
+		listener.InstrumentPublished = (instrument, observer) =>
+		{
+			if (instrument.Meter.Name == meter.Name && instrument.Name == "datastore-replication.merge.records")
+			{
+				observer.EnableMeasurementEvents(instrument);
+			}
+		};
+		listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref acknowledged, value));
+		listener.Start();
+		_afterMerge = async (number, _, token) =>
+		{
+			Assert.IsFalse(await HasReceiptAsync(target));
+			if (number != 2)
+			{
+				try
+				{
+					await Task.Delay(Timeout.Infinite, token);
+				}
+				finally
+				{
+					if (number == 3)
+					{
+						finalTimeout.TrySetResult();
+					}
+				}
+			}
+		};
+		using DataStoreReplicator owner = ActivatorUtilities.CreateInstance<DataStoreReplicator>(_worker!.Services,
+			new ReplicatorSettings { ConnectionString = Source, NamespaceToReplicate = s_namespace.ToString(), ReplicatorName = Name,
+				Version = ReplicatorVersion.DataStore, MaxParallelReplications = 2, DataStoreMaxParallelReplicationsPerJob = 2 },
+			new ClusterSettings(), new ClientFactory(source), meter);
+		Task<bool> pass = owner.Jobs.Single(job => job.Type == TableType.Cid).StartAsync();
+		try
+		{
+			await siblingEntered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+			await finalTimeout.Task.WaitAsync(TimeSpan.FromSeconds(15));
+			Assert.IsFalse(await HasReceiptAsync(target));
+			Assert.AreEqual(2L, Interlocked.Read(ref acknowledged));
+			CollectionAssert.AreEqual(new[] { 3, 2, 1 }, _batchCounts.ToArray());
+			_afterMerge = null;
+			releaseSibling.TrySetResult();
+			Assert.IsTrue(await pass.WaitAsync(TimeSpan.FromSeconds(15)));
+			Assert.IsFalse(await HasReceiptAsync(target));
+			Assert.IsTrue(await HasReceiptAsync(sibling));
+			Assert.AreEqual(5L, Interlocked.Read(ref acknowledged));
+			Assert.IsTrue(await owner.TriggerNewReplicationsAsync());
+			Assert.IsTrue(await HasReceiptAsync(target));
+			Assert.AreEqual(8L, Interlocked.Read(ref acknowledged));
+			Assert.IsFalse(await owner.TriggerNewReplicationsAsync());
+			Assert.AreEqual(8L, Interlocked.Read(ref acknowledged));
+			await AssertFinalStateAsync(TableType.Cid, Entries(TableType.Cid));
+		}
+		finally
+		{
+			releaseSibling.TrySetResult();
+			await owner.StopReplicatingAsync();
+		}
+	}
+
 	private async Task StartPairAsync()
 	{
 		_leadership.Setup(election => election.IsThisInstanceLeader()).Returns(() => _isLeader);
@@ -965,6 +1068,13 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 		private readonly HttpMessageHandler _handler;
 		public ClientFactory(HttpMessageHandler handler) => _handler = handler;
 		public HttpClient CreateClient(string name) => new HttpClient(_handler, disposeHandler: false);
+	}
+
+	private sealed class AsyncCallbackHandler : HttpMessageHandler
+	{
+		private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _callback;
+		public AsyncCallbackHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> callback) => _callback = callback;
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => _callback(request, cancellationToken);
 	}
 
 	private sealed class CallbackHandler : HttpMessageHandler

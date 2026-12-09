@@ -193,7 +193,7 @@ namespace Jupiter.Implementation
 			try
 			{
 				pass.Token.ThrowIfCancellationRequested();
-				_logger.LogInformation("{Name}/{Namespace}/{TableType} starting {Mode} replication with {Workers} workers", _name, _namespace, job.Type, _mode, job.Workers);
+				_logger.LogInformation("{Name}/{Namespace}/{TableType} starting {Mode} replication with up to {Workers} workers", _name, _namespace, job.Type, _mode, job.Lanes);
 				(int completed, long newest, int failures) = await ReplicateTableTypeAsync(job, namespaces, pass.Token);
 				pass.Token.ThrowIfCancellationRequested();
 				completedTraversal = true;
@@ -522,23 +522,29 @@ namespace Jupiter.Implementation
 			int failures = namespaces.Count(ns => !ns.Validated);
 			long newest = 0;
 			await Parallel.ForEachAsync(partitions,
-				new ParallelOptions { MaxDegreeOfParallelism = job.Workers, CancellationToken = replicationToken },
+				new ParallelOptions { MaxDegreeOfParallelism = job.Lanes, CancellationToken = replicationToken },
 				async (partition, cancellationToken) =>
 				{
 					try
 					{
-						DateTimeOffset inventoryStarted = _clock.GetUtcNow();
-						DataStoreSegmentReplicationLogEvents inventory = await GetRemoteReplicationLogEventsAsync(type, partition, cancellationToken);
-						if (inventory.Events == null || inventory.Events.Any(segment => segment == null || segment.Type != type || segment.Keyspace != partition.Keyspace || segment.Prefix != partition.Prefix))
-						{
-							throw new InvalidDataException("DataStore inventory contains a segment outside the requested partition.");
-						}
+						using IDisposable? inventoryCapacity = job.Inventories == null ? null : await job.Inventories.AcquireAsync(cancellationToken);
+						DateTimeOffset inventoryStarted;
+						DataStoreSegmentReplicationLogEvents inventory;
 						HashSet<(string Path, long Size)> existingSegments = new();
-						if (_mode == DataStoreReplicationMode.Seed)
+						using (IDisposable? capacity = job.Capacity == null ? null : await job.Capacity.AcquireAsync(cancellationToken))
 						{
-							await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(partition.Keyspace, $"Objects/{type}/{partition.Keyspace}/{partition.Prefix}/", cancellationToken))
+							inventoryStarted = _clock.GetUtcNow();
+							inventory = await GetRemoteReplicationLogEventsAsync(type, partition, cancellationToken);
+							if (inventory.Events == null || inventory.Events.Any(segment => segment == null || segment.Type != type || segment.Keyspace != partition.Keyspace || segment.Prefix != partition.Prefix))
 							{
-								existingSegments.Add((file.Path, file.Size));
+								throw new InvalidDataException("DataStore inventory contains a segment outside the requested partition.");
+							}
+							if (_mode == DataStoreReplicationMode.Seed)
+							{
+								await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(partition.Keyspace, $"Objects/{type}/{partition.Keyspace}/{partition.Prefix}/", cancellationToken))
+								{
+									existingSegments.Add((file.Path, file.Size));
+								}
 							}
 						}
 						_progress.BeginInventory(type, partition, inventory.Events, inventoryStarted);
@@ -569,6 +575,8 @@ namespace Jupiter.Implementation
 						}
 						foreach (DataStoreSegmentReplicationLogEvent segment in inventory.Events.OrderBy(segment => segment.SegmentId))
 						{
+							// Yield only after the preceding segment operation has finished and deleted its temporary file.
+							using IDisposable? capacity = job.Capacity == null ? null : await job.Capacity.AcquireAsync(cancellationToken);
 							cancellationToken.ThrowIfCancellationRequested();
 							LogReplicationHeartbeat(type);
 							long observed = segment.SegmentId.AsTimeOffset().ToUnixTimeSeconds();
@@ -667,6 +675,9 @@ namespace Jupiter.Implementation
 				throw new InvalidDataException("DataStore segment inventory contains an invalid size.");
 			}
 			Uri uri = new Uri($"/api/v1/replication-log/datastore/{segment.Type}/{segment.Keyspace}/{segment.Prefix}/{segment.SegmentId}", UriKind.Relative);
+			// ResponseHeadersRead ends HttpClient's timeout at the headers; cover the body and all retries too.
+			using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			timeout.CancelAfter(_httpClient.Timeout);
 
 			const int RetryAttempts = 3;
 			Exception? lastException = null;
@@ -679,7 +690,7 @@ namespace Jupiter.Implementation
 				try
 				{
 					using HttpRequestMessage request = await BuildHttpRequestAsync(HttpMethod.Get, uri);
-					using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+					using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
 
 					if (response.StatusCode == HttpStatusCode.NotFound)
 					{
@@ -689,21 +700,21 @@ namespace Jupiter.Implementation
 
 					response.EnsureSuccessStatusCode();
 
-					await using Stream s = await response.Content.ReadAsStreamAsync(cancellationToken);
+					await using Stream s = await response.Content.ReadAsStreamAsync(timeout.Token);
 					await using FileStream fs = new FileStream(destination.FullName, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
 					byte[] buffer = new byte[65536];
 					long remaining = segment.Size;
 					while (remaining > 0)
 					{
-						int read = await s.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), cancellationToken);
+						int read = await s.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), timeout.Token);
 						if (read == 0)
 						{
 							throw new EndOfStreamException("Incomplete DataStore segment download.");
 						}
-						await fs.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+						await fs.WriteAsync(buffer.AsMemory(0, read), timeout.Token);
 						remaining -= read;
 					}
-					if (await s.ReadAsync(buffer.AsMemory(0, 1), cancellationToken) != 0)
+					if (await s.ReadAsync(buffer.AsMemory(0, 1), timeout.Token) != 0)
 					{
 						throw new InvalidDataException("DataStore segment exceeds its advertised size.");
 					}
@@ -718,6 +729,10 @@ namespace Jupiter.Implementation
 					}
 
 					lastException = e;
+				}
+				catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested && (timeout.IsCancellationRequested || exception.InnerException is TimeoutException))
+				{
+					throw new TimeoutException($"Timed out downloading DataStore segment from {uri}.", exception);
 				}
 			}
 

@@ -122,6 +122,9 @@ Replication:
     NamespaceToReplicate: {{ required "Namespace must be specified for a replicator" .Namespace | quote }}
     {{- end }}
     MaxParallelReplications: {{ dig "MaxParallelReplications" 64 . }}
+    {{- if hasKey . "DataStoreMaxParallelReplicationsPerJob" }}
+    DataStoreMaxParallelReplicationsPerJob: {{ .DataStoreMaxParallelReplicationsPerJob | toJson }}
+    {{- end }}
     EnableMultipartReplications: {{ default false  .EnableMultipartReplications }}
     SkipSnapshot: {{ default true  .SkipSnapshot }}
     PageSize: {{ default 1000  .PageSize }}

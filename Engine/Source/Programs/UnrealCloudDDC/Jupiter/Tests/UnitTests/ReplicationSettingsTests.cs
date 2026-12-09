@@ -90,6 +90,27 @@ public class ReplicationSettingsTests
 	}
 
 	[TestMethod]
+	[DataRow(0)]
+	[DataRow(-1)]
+	public void LendingRequiresAPositiveCeiling(int ceiling)
+	{
+		ReplicatorSettings settings = new() { Version = ReplicatorVersion.DataStore, NamespaceToReplicate = "first", DataStoreMaxParallelReplicationsPerJob = ceiling };
+		Assert.ThrowsExactly<ArgumentException>(() => settings.ResolveDataStoreBudget(1));
+		Assert.IsTrue(settings.Validate(new ValidationContext(settings)).Any());
+	}
+
+	[TestMethod]
+	public void LendingDefaultsOffAndRetainsMinimumBudgetValidation()
+	{
+		ReplicatorSettings settings = new();
+		Assert.IsNull(settings.DataStoreMaxParallelReplicationsPerJob);
+		settings.DataStoreMaxParallelReplicationsPerJob = 8;
+		settings.MaxParallelReplications = 2;
+		Assert.AreEqual(2, settings.ResolveDataStoreBudget(2));
+		Assert.ThrowsExactly<ArgumentException>(() => settings.ResolveDataStoreBudget(3));
+	}
+
+	[TestMethod]
 	public void CpuBudgetAndSupportedTableSelectionAreStable()
 	{
 		Assert.AreEqual(Environment.ProcessorCount, new ReplicatorSettings { MaxParallelReplications = -1 }.ResolveDataStoreBudget(1));

@@ -1,5 +1,6 @@
 # Unreleased
 New features:
+* Added optional DataStore replication capacity lending with bounded inventories and segment download deadlines.
 * Added `Galileo.ReadFromDataStore` to return DataStore results while comparing against Scylla and repairing DataStore.
 * Fixed physical blob validation through S3, Relay and Peer so metadata errors and index answers cannot validate content-ID repairs or orphan cleanup.
 * Added best-effort `X-Jupiter-Force-DataStore` to select DataStore through Galileo and bypass the Ref and content-ID MemoryCached stores.

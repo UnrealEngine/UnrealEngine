@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Net.Http;
@@ -19,6 +20,8 @@ public class DataStoreReplicator : IReplicator
 {
 	private readonly HttpClient _httpClient;
 	private readonly DataStoreNamespaceReplicator[] _namespaces;
+	private readonly DataStoreReplicationCapacity? _capacity;
+	private readonly DataStoreReplicationCapacity? _inventories;
 	private bool _disposed;
 
 	public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IHttpClientFactory httpClientFactory, ReplicatorStateStore stateStore, IServiceCredentials serviceCredentials, ILogger<DataStoreReplicator> logger, Meter meter, DataStoreMergeImporter mergeImporter, INamespacePolicyResolver namespacePolicyResolver, IDataStoreObjectStore objectStore, IOptionsMonitor<NamespaceSettings> namespaceSettings, TimeProvider? clock = null)
@@ -75,6 +78,19 @@ public class DataStoreReplicator : IReplicator
 				job.Workers = budget / jobs.Length + (index < budget % jobs.Length ? 1 : 0);
 				logger.LogInformation("DataStore replicator {Name}: {JobCount} jobs share {Budget} workers; {Namespaces}/{TableType} reserves {Workers}", replicatorSettings.ReplicatorName, jobs.Length, budget, String.Join(",", job.Namespaces.Select(context => context.Info.NamespaceToReplicate)), job.Type, job.Workers);
 			}
+			if (replicatorSettings.DataStoreMaxParallelReplicationsPerJob is int ceiling)
+			{
+				(int Share, int Limit, string Namespace, string Table)[] limits = jobs.Select(job =>
+					(job.Workers, Math.Max(job.Workers, Math.Min(budget, ceiling)), job.Namespace.ToString(), job.Type.ToString())).ToArray();
+				_capacity = new(budget, meter, replicatorSettings.ReplicatorName, limits);
+				_inventories = new(budget, meter, replicatorSettings.ReplicatorName, limits, reserveShares: true);
+				for (int index = 0; index < jobs.Length; index++)
+				{
+					jobs[index].Capacity = _capacity.Jobs[index];
+					jobs[index].Inventories = _inventories.Jobs[index];
+				}
+				logger.LogInformation("DataStore replicator {Name}: capacity lending enabled with per-job ceiling {Ceiling}, preserving larger fixed shares", replicatorSettings.ReplicatorName, ceiling);
+			}
 		}
 		catch
 		{
@@ -83,6 +99,8 @@ public class DataStoreReplicator : IReplicator
 				context.Dispose();
 			}
 			_httpClient.Dispose();
+			_capacity?.Dispose();
+			_inventories?.Dispose();
 			throw;
 		}
 	}
@@ -145,6 +163,8 @@ public class DataStoreReplicator : IReplicator
 				context.Dispose();
 			}
 			_httpClient.Dispose();
+			_capacity?.Dispose();
+			_inventories?.Dispose();
 			_disposed = true;
 		}
 	}
@@ -160,8 +180,217 @@ internal sealed class DataStoreReplicationJob(DataStoreNamespaceReplicator owner
 	internal NamespaceId Namespace => Owner.Info.NamespaceToReplicate;
 	internal KeyspaceId Keyspace => Owner.GetKeyspace(Type);
 	internal int Workers { get; set; }
+	internal DataStoreReplicationCapacity.Job? Capacity { get; set; }
+	internal DataStoreReplicationCapacity.Job? Inventories { get; set; }
+	internal int Lanes => Capacity?.Limit ?? Workers;
 	// Task and cancellation admission/drain use the configuration's shared jobs lock.
 	internal Task<bool> Task { get; set; } = System.Threading.Tasks.Task.FromResult(false);
 	internal CancellationTokenSource? Cancellation { get; set; }
 	internal Task<bool> StartAsync() => Owner.StartAsync(this);
+}
+
+/// <summary>Bounds processing or retained-inventory admission within one configured replicator.</summary>
+internal sealed class DataStoreReplicationCapacity : IDisposable
+{
+	// Guards every queue, active count, admission cursor and disposal state. No other lock is acquired here.
+	private readonly object _capacityLock = new();
+	private readonly int _budget;
+	private readonly bool _reserveShares;
+	private readonly Job[] _jobs;
+	private readonly Meter _meter;
+	private readonly Histogram<double> _waitDuration;
+	private long _active;
+	private int _borrowed;
+	private int _next;
+	private bool _disposed;
+
+	internal DataStoreReplicationCapacity(int budget, Meter meter, string replicator, IEnumerable<(int Share, int Limit, string Namespace, string Table)> jobs, bool reserveShares = false)
+	{
+		_budget = budget;
+		// Retained inventories keep each job's share available and borrow from a separate budget of the same size.
+		_reserveShares = reserveShares;
+		_jobs = jobs.Select(job => new Job(this, job.Share, job.Limit, new TagList
+		{
+			{ "replicator", replicator }, { "namespace", job.Namespace }, { "datastore.table_type", job.Table },
+		})).ToArray();
+		_meter = new Meter(meter.Name, meter.Version, meter.Tags, meter.Scope);
+		string prefix = reserveShares ? "datastore-replication.inventories" : "datastore-replication.capacity";
+		_meter.CreateObservableGauge(prefix + ".active", () => Observe(Metric.Active), "{slot}", reserveShares
+			? "Admitted partition inventories, from fetch through partition completion."
+			: "Leased inventory or segment processing slots; excludes discovery.");
+		_meter.CreateObservableGauge(prefix + ".waiting", () => Observe(Metric.Waiting), "{lane}", "Partition lanes awaiting admission.");
+		_meter.CreateObservableGauge(prefix + ".borrowed", () => Observe(Metric.Borrowed), "{slot}", "Active slots above the physical job's fixed share.");
+		_waitDuration = _meter.CreateHistogram<double>(prefix + ".wait.duration", "s", "Time to acquire capacity, including uncontended acquisitions.");
+	}
+
+	internal IReadOnlyList<Job> Jobs => _jobs;
+
+	private async ValueTask<IDisposable> AcquireAsync(Job job, CancellationToken cancellationToken)
+	{
+		long started = Stopwatch.GetTimestamp();
+		Waiter waiter = new(job, cancellationToken);
+		lock (_capacityLock)
+		{
+			ObjectDisposedException.ThrowIf(_disposed, this);
+			cancellationToken.ThrowIfCancellationRequested();
+			// A lane must return its current lease before requesting another.
+			if (job.Active + job.Waiters.Count >= job.Limit)
+			{
+				throw new InvalidOperationException("Replication capacity requested beyond the job's lane limit.");
+			}
+			waiter.Node = job.Waiters.AddLast(waiter);
+			Dispatch();
+		}
+		await using CancellationTokenRegistration registration = cancellationToken.Register(() => Cancel(waiter));
+		await waiter.Completion.Task;
+		try
+		{
+			_waitDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, job.Tags);
+		}
+		catch (Exception)
+		{
+			// A telemetry listener must not prevent the caller from taking ownership of its lease.
+		}
+		return new Lease(job);
+	}
+
+	private void Cancel(Waiter waiter)
+	{
+		lock (_capacityLock)
+		{
+			if (waiter.Node != null)
+			{
+				waiter.Job.Waiters.Remove(waiter.Node);
+				waiter.Node = null;
+				waiter.Completion.SetCanceled(waiter.CancellationToken);
+				Dispatch();
+			}
+		}
+	}
+
+	// All queue/counter changes use this lock only. Continuations and telemetry execute outside it.
+	private void Dispatch()
+	{
+		while (_reserveShares || _active < _budget)
+		{
+			Job? job = TakeNextJob(belowShare: true);
+			if (job == null && (!_reserveShares || _borrowed < _budget))
+			{
+				job = TakeNextJob(belowShare: false);
+			}
+			if (job == null)
+			{
+				return;
+			}
+			Waiter waiter = job.Waiters.First!.Value;
+			job.Waiters.RemoveFirst();
+			waiter.Node = null;
+			// Cancellation may precede registration or its callback; prune it before granting capacity.
+			if (waiter.CancellationToken.IsCancellationRequested)
+			{
+				waiter.Completion.SetCanceled(waiter.CancellationToken);
+				continue;
+			}
+			job.Active++;
+			_active++;
+			if (job.Active > job.Share)
+			{
+				_borrowed++;
+			}
+			waiter.Completion.SetResult();
+		}
+	}
+
+	private Job? TakeNextJob(bool belowShare)
+	{
+		for (int offset = 0; offset < _jobs.Length; offset++)
+		{
+			int index = (_next + offset) % _jobs.Length;
+			Job job = _jobs[index];
+			if (job.Waiters.Count > 0 && job.Active < (belowShare ? job.Share : job.Limit))
+			{
+				_next = (index + 1) % _jobs.Length;
+				return job;
+			}
+		}
+		return null;
+	}
+
+	private void Release(Job job)
+	{
+		lock (_capacityLock)
+		{
+			if (job.Active > job.Share)
+			{
+				_borrowed--;
+			}
+			job.Active--;
+			_active--;
+			Dispatch();
+		}
+	}
+
+	private List<Measurement<int>> Observe(Metric metric)
+	{
+		lock (_capacityLock)
+		{
+			return _disposed ? new() : _jobs.Select(job => new Measurement<int>(metric switch
+			{
+				Metric.Active => job.Active,
+				Metric.Waiting => job.Waiters.Count,
+				Metric.Borrowed => Math.Max(0, job.Active - job.Share),
+				_ => throw new ArgumentOutOfRangeException(nameof(metric)),
+			}, job.Tags)).ToList();
+		}
+	}
+
+	public void Dispose()
+	{
+		lock (_capacityLock)
+		{
+			if (_disposed)
+			{
+				return;
+			}
+			_disposed = true;
+			foreach (Job job in _jobs)
+			{
+				foreach (Waiter waiter in job.Waiters)
+				{
+					waiter.Node = null;
+					waiter.Completion.SetException(new ObjectDisposedException(nameof(DataStoreReplicationCapacity)));
+				}
+				job.Waiters.Clear();
+			}
+		}
+		_meter.Dispose();
+	}
+
+	internal sealed class Job(DataStoreReplicationCapacity owner, int share, int limit, TagList tags)
+	{
+		internal int Share { get; } = share;
+		internal int Limit { get; } = limit;
+		internal TagList Tags { get; } = tags;
+		// Mutable scheduling state is accessed only under the owner's capacity lock.
+		internal int Active { get; set; }
+		internal LinkedList<Waiter> Waiters { get; } = new();
+		internal ValueTask<IDisposable> AcquireAsync(CancellationToken cancellationToken) => owner.AcquireAsync(this, cancellationToken);
+		internal void Release() => owner.Release(this);
+	}
+
+	internal sealed class Waiter(Job job, CancellationToken cancellationToken)
+	{
+		internal Job Job { get; } = job;
+		internal CancellationToken CancellationToken { get; } = cancellationToken;
+		internal TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		internal LinkedListNode<Waiter>? Node { get; set; }
+	}
+
+	private sealed class Lease(Job job) : IDisposable
+	{
+		private Job? _job = job;
+		public void Dispose() => Interlocked.Exchange(ref _job, null)?.Release();
+	}
+
+	private enum Metric { Active, Waiting, Borrowed }
 }

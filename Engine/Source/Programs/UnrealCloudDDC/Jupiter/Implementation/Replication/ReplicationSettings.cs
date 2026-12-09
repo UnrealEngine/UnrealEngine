@@ -150,6 +150,10 @@ namespace Jupiter
 
 		internal int ResolveDataStoreBudget(int jobCount, int? namespaceCount = null)
 		{
+			if (DataStoreMaxParallelReplicationsPerJob is <= 0)
+			{
+				throw new ArgumentException($"Replicator {ReplicatorName}: DataStoreMaxParallelReplicationsPerJob must be positive or null to disable lending.");
+			}
 			int budget = MaxParallelReplications == -1 ? Environment.ProcessorCount : MaxParallelReplications;
 			if (budget <= 0 || budget < jobCount)
 			{
@@ -209,6 +213,13 @@ namespace Jupiter
 		/// Max number of replications that can run in parallel, set to -1 to for it to be one per CPU (can easily be oversubscribed)
 		/// </summary>
 		public int MaxParallelReplications { get; set; } = 64;
+
+		/// <summary>
+		/// Opts DataStore jobs into borrowing idle capacity within this replicator. Null retains fixed shares.
+		/// Must be positive; each job's limit is at least its fixed share and at most MaxParallelReplications.
+		/// Changes require a restart. This does not change the total budget or checkpoint format.
+		/// </summary>
+		public int? DataStoreMaxParallelReplicationsPerJob { get; set; }
 
 		/// <summary>
 		/// Whether to enable multipart transfers, when using blob stores that support it.

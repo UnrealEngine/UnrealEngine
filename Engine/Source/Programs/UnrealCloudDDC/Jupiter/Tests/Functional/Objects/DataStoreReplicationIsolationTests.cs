@@ -31,7 +31,7 @@ namespace Jupiter.FunctionalTests.Replication;
 
 [TestClass]
 [DoNotParallelize]
-public class DataStoreReplicationIsolationTests : FunctionalTestBase
+public partial class DataStoreReplicationIsolationTests : FunctionalTestBase
 {
 	private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(15);
 	private static readonly DataStorePartitionKey s_key = DataStoreRefRecord.GetPartitionKey(RefId.FromName("isolation"));
@@ -88,12 +88,12 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 		}
 	}
 
-	private DataStoreReplicator Create(SourceHandler source, DataStoreReplicationMode mode = DataStoreReplicationMode.Merge, int budget = 4, string[]? tables = null, List<string>? namespaces = null, string singular = "", ReplicatorStateStore? stateStore = null)
+	private DataStoreReplicator Create(SourceHandler source, DataStoreReplicationMode mode = DataStoreReplicationMode.Merge, int budget = 4, string[]? tables = null, List<string>? namespaces = null, string singular = "", ReplicatorStateStore? stateStore = null, int? ceiling = null)
 		=> ActivatorUtilities.CreateInstance<DataStoreReplicator>(_host!.Services, new ReplicatorSettings
 		{
 			Version = ReplicatorVersion.DataStore, ReplicatorName = "isolation", ConnectionString = "http://source/",
 			NamespaceToReplicate = singular, NamespacesToReplicate = namespaces ?? (singular.Length == 0 ? new() { "second", "first" } : null),
-			DataStoreTableTypes = tables ?? new[] { "Ref", "Cid" }, DataStoreReplicationMode = mode, MaxParallelReplications = budget,
+			DataStoreTableTypes = tables ?? new[] { "Ref", "Cid" }, DataStoreReplicationMode = mode, MaxParallelReplications = budget, DataStoreMaxParallelReplicationsPerJob = ceiling,
 		}, new ClusterSettings(), new ClientFactory(source), stateStore ?? _host!.Services.GetRequiredService<ReplicatorStateStore>());
 
 	private ReplicationService Service(DataStoreReplicator replicator, ReplicationSettings? settings = null, ILeaderElection? leader = null)
@@ -806,20 +806,28 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 	}
 
 	[TestMethod]
-	[DataRow(DataStoreReplicationMode.Merge, false, false)]
-	[DataRow(DataStoreReplicationMode.Seed, false, false)]
-	[DataRow(DataStoreReplicationMode.Merge, true, false)]
-	[DataRow(DataStoreReplicationMode.Seed, true, false)]
-	[DataRow(DataStoreReplicationMode.Merge, false, true)]
-	[DataRow(DataStoreReplicationMode.Seed, false, true)]
-	[DataRow(DataStoreReplicationMode.Merge, true, true)]
-	[DataRow(DataStoreReplicationMode.Seed, true, true)]
-	public async Task DisableOrLeadershipLossCancelsAndDrainsBeforeRestartAsync(DataStoreReplicationMode mode, bool leadershipLoss, bool shared)
+	[DataRow(DataStoreReplicationMode.Merge, false, false, false)]
+	[DataRow(DataStoreReplicationMode.Seed, false, false, false)]
+	[DataRow(DataStoreReplicationMode.Merge, true, false, false)]
+	[DataRow(DataStoreReplicationMode.Seed, true, false, false)]
+	[DataRow(DataStoreReplicationMode.Merge, false, true, false)]
+	[DataRow(DataStoreReplicationMode.Seed, false, true, false)]
+	[DataRow(DataStoreReplicationMode.Merge, true, true, false)]
+	[DataRow(DataStoreReplicationMode.Seed, true, true, false)]
+	[DataRow(DataStoreReplicationMode.Merge, false, false, true)]
+	[DataRow(DataStoreReplicationMode.Seed, false, false, true)]
+	[DataRow(DataStoreReplicationMode.Merge, true, false, true)]
+	[DataRow(DataStoreReplicationMode.Seed, true, false, true)]
+	[DataRow(DataStoreReplicationMode.Merge, false, true, true)]
+	[DataRow(DataStoreReplicationMode.Seed, false, true, true)]
+	[DataRow(DataStoreReplicationMode.Merge, true, true, true)]
+	[DataRow(DataStoreReplicationMode.Seed, true, true, true)]
+	public async Task DisableOrLeadershipLossCancelsAndDrainsBeforeRestartAsync(DataStoreReplicationMode mode, bool leadershipLoss, bool shared, bool lending)
 	{
 		await StartAsync(shared);
 		using SourceHandler source = new() { IgnoreCancellation = true, SharedPool = shared };
 		source.Gate("first", TableType.Ref, "download");
-		using DataStoreReplicator owner = Create(source, mode);
+		using DataStoreReplicator owner = Create(source, mode, ceiling: lending ? 2 : null);
 		ReplicationSettings settings = new() { Enabled = true };
 		TestLeaderElection leader = new();
 		await using ReplicationService service = Service(owner, settings, leader);
@@ -1018,6 +1026,7 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 		private int _round = 1;
 		private int _downloads;
 		private int _activeInventories;
+		private int _maximumInventories;
 		private int _expectedInventories;
 		private (string Namespace, TableType Type, string Stage)? _gate;
 		internal bool SharedPool { get; init; }
@@ -1035,6 +1044,7 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 		internal ConcurrentDictionary<(string Keyspace, TableType Type), int> Inventories { get; } = new();
 		internal int Downloads => Volatile.Read(ref _downloads);
 		internal int ActiveInventories => Volatile.Read(ref _activeInventories);
+		internal int MaximumActiveInventories => Volatile.Read(ref _maximumInventories);
 		internal void Gate(string ns, TableType type, string stage) => _gate = (ns, type, stage);
 		internal void Advance() => Interlocked.Increment(ref _round);
 
@@ -1090,6 +1100,12 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 				if (BlockAllInventories)
 				{
 					int active = Interlocked.Increment(ref _activeInventories);
+					int maximum;
+					do
+					{
+						maximum = Volatile.Read(ref _maximumInventories);
+					}
+					while (active > maximum && Interlocked.CompareExchange(ref _maximumInventories, active, maximum) != maximum);
 					if (active >= Volatile.Read(ref _expectedInventories) && Volatile.Read(ref _expectedInventories) > 0)
 					{
 						_inventoryChanged.TrySetResult();
@@ -1160,7 +1176,8 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 	private sealed class ClientFactory : IHttpClientFactory
 	{
 		private readonly HttpMessageHandler _handler;
+		internal TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(100);
 		public ClientFactory(HttpMessageHandler handler) => _handler = handler;
-		public HttpClient CreateClient(string name) => new(_handler, disposeHandler: false) { BaseAddress = new Uri("http://source/") };
+		public HttpClient CreateClient(string name) => new(_handler, disposeHandler: false) { BaseAddress = new Uri("http://source/"), Timeout = Timeout };
 	}
 }
