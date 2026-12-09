@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Vertex shader maps UV to clip space so triangles rasterize into the output texture's UV domain.
 // Pixel shader emits the selected per-texel mesh attribute selected by PCG_MESH_ATTRIBUTE.

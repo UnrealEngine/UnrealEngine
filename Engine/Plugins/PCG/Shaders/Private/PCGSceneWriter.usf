@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Scene writer - injects the final instance data into the GPU Scene. Dispatched in the scene update timeline,
 // once per spawned primitive component, with one thread per instance allocated for that primitive.
