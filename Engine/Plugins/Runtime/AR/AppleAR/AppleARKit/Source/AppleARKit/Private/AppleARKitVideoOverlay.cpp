@@ -145,6 +145,11 @@ public:
 
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{
+		// The overlay only draws on Metal; elsewhere the shader can fail the unbound-parameter check and stop a cook.
+		if (!IsMetalPlatform(Parameters.Platform))
+		{
+			return false;
+		}
 		if (bIsMobileRenderer)
 		{
 			return Parameters.MaterialParameters.MaterialDomain == MD_PostProcess && IsMobilePlatform(Parameters.Platform);
