@@ -95,10 +95,6 @@ protected:
 	UPROPERTY()
 	int32 Size_DEPRECATED = -1;
 
-	/** Deprecated texture object containing streamed low mips. */
-	UPROPERTY()
-	TObjectPtr<class URuntimeVirtualTextureStreamingProxy> StreamingTexture_DEPRECATED = nullptr;
-
 public:
 	/** Get the material set that this virtual texture stores. */
 	ERuntimeVirtualTextureMaterialType GetMaterialType() const { return MaterialType; }
@@ -197,6 +193,9 @@ public:
 		return bUseCustomPriority;
 	}
 
+	/** Sets what creates the render resources and handles edits. */
+	static void SetHost(class IRuntimeVirtualTextureHost* Host);
+
 protected:
 	/** Initialize the render resources. This kicks off render thread work. */
 	ENGINE_API void InitResource(IVirtualTexture* InProducer, FVTProducerDescription const& InProducerDesc);
@@ -231,22 +230,8 @@ private:
 	FOnReInitDelegate OnReInitDelegate; 
 };
 
-class UVirtualTexture2D;
-
 namespace RuntimeVirtualTexture
 {
-	/** Helper function to create a streaming virtual texture producer. */
-	ENGINE_API IVirtualTexture* CreateStreamingTextureProducer(
-		UVirtualTexture2D* InStreamingTexture,
-		FVTProducerDescription const& InOwnerProducerDesc,
-		FVTProducerDescription& OutStreamingProducerDesc);
-
-	/** Helper function to bind a runtime virtual texture producer to a streaming producer. Returns the new combined producer. */
-	ENGINE_API IVirtualTexture* BindStreamingTextureProducer(
-		IVirtualTexture* InProducer,
-		IVirtualTexture* InStreamingProducer,
-		int32 InTransitionLevel);
-
 	/** Get if the material type is supported. Individual material types can be disabled in project settings to reduce shader permutations. */
 	ENGINE_API bool IsMaterialTypeSupported(ERuntimeVirtualTextureMaterialType MaterialType);
 	ENGINE_API bool IsMaterialTypeSupported(ERuntimeVirtualTextureMaterialType MaterialType, EShaderPlatform InPlatform);

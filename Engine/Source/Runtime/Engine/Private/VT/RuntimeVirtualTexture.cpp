@@ -2,22 +2,16 @@
 
 #include "VT/RuntimeVirtualTexture.h"
 
-#include "DeviceProfiles/DeviceProfile.h"
-#include "DeviceProfiles/DeviceProfileManager.h"
-#include "EngineModule.h"
-#include "RendererInterface.h"
+#include "Engine/Texture.h"
+#include "Engine/TextureHost.h"
+#include "Engine/TextureLODSettings.h"
 #include "RenderingAvailable.h"
-#include "RenderingThread.h"
 #include "RenderUtils.h"
 #include "Shader/ShaderTypes.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/UnrealType.h"
-#include "VT/RuntimeVirtualTextureNotify.h"
-#include "VT/UploadingVirtualTexture.h"
-#include "VT/VirtualTexture.h"
-#include "VT/VirtualTextureBuiltData.h"
-#include "VT/VirtualTextureLevelRedirector.h"
+#include "VT/RuntimeVirtualTextureHost.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RuntimeVirtualTexture)
 
@@ -119,33 +113,9 @@ namespace
 };
 
 
-/** 
- * Container for render thread resources created for a URuntimeVirtualTexture object. 
- * Any access to the resources should be on the render thread only so that access is serialized with the Init()/Release() render thread tasks.
- */
-class FRuntimeVirtualTextureRenderResource
+namespace
 {
-public:
-	FRuntimeVirtualTextureRenderResource()
-		: AllocatedVirtualTexture(nullptr)
-		, AdaptiveVirtualTexture(nullptr)
-	{
-	}
-
-	/** Getter for the virtual texture producer. */
-	FVirtualTextureProducerHandle GetProducerHandle() const
-	{
-		return ProducerHandle;
-	}
-
-	/** Getter for the virtual texture allocation. */
-	IAllocatedVirtualTexture* GetAllocatedVirtualTexture() const 
-	{
-		checkSlow(IsInParallelRenderingThread());
-		return AdaptiveVirtualTexture != nullptr ? AdaptiveVirtualTexture->GetAllocatedVirtualTexture() : AllocatedVirtualTexture;
-	}
-
-	/** Structure for passing data to Init() that isn't in the producer description. */
+	/** Settings for the virtual texture allocation that aren't in the producer description. */
 	struct FResourceInitDesc
 	{
 		bool bSinglePhysicalSpace = false;
@@ -153,58 +123,11 @@ public:
 		bool bAdaptive = false;
 	};
 
-	/** Queues up render thread work to create resources and also releases any old resources. */
-	void Init(IVirtualTexture* InProducer, FVTProducerDescription const& InProducerDesc, FResourceInitDesc const& InInitDesc)
-	{
-		FRuntimeVirtualTextureRenderResource* Resource = this;
-		
-		ENQUEUE_RENDER_COMMAND(FRuntimeVirtualTextureRenderResource_Init)(
-			[Resource, InProducer, InProducerDesc, InInitDesc](FRHICommandList& RHICmdList)
-		{
-			FVirtualTextureProducerHandle OldProducerHandle = Resource->ProducerHandle;
-			ReleaseVirtualTexture(Resource->AllocatedVirtualTexture);
-			ReleaseVirtualTexture(Resource->AdaptiveVirtualTexture);
-			Resource->ProducerHandle = GetRendererModule().RegisterVirtualTextureProducer(InProducerDesc, InProducer);
-			
-			FAllocatedVTDescription AllocatedVTDesc;
-			FAdaptiveVTDescription AdaptiveVTDesc;
-			const bool bAdaptive = FillVTDescriptions(Resource->ProducerHandle, InProducerDesc, InInitDesc, AllocatedVTDesc, AdaptiveVTDesc);
-
-			// Only one or none of these should be allocated...
-			Resource->AllocatedVirtualTexture = !bAdaptive ? AllocateVirtualTexture(RHICmdList, AllocatedVTDesc) : nullptr;
-			Resource->AdaptiveVirtualTexture = bAdaptive ? AllocateAdaptiveVirtualTexture(RHICmdList, AllocatedVTDesc, AdaptiveVTDesc) : nullptr;
-
-			// Release old producer after new one is created so that any destroy callbacks can access the new producer
-			GetRendererModule().ReleaseVirtualTextureProducer(OldProducerHandle);
-		});
-	}
-
-	/** Queues up render thread work to release resources. */
-	void Release()
-	{
-		FVirtualTextureProducerHandle ProducerHandleToRelease = ProducerHandle;
-		ProducerHandle = FVirtualTextureProducerHandle();
-		IAdaptiveVirtualTexture* AdaptiveVirtualTextureToRelease = AdaptiveVirtualTexture;
-		AdaptiveVirtualTexture = nullptr;
-		IAllocatedVirtualTexture* AllocatedVirtualTextureToRelease = AllocatedVirtualTexture;
-		AllocatedVirtualTexture = nullptr;
-
-		ENQUEUE_RENDER_COMMAND(FRuntimeVirtualTextureRenderResource_Release)(
-			[ProducerHandleToRelease, AdaptiveVirtualTextureToRelease, AllocatedVirtualTextureToRelease](FRHICommandList& RHICmdList)
-		{
-			ReleaseVirtualTexture(AllocatedVirtualTextureToRelease);
-			ReleaseVirtualTexture(AdaptiveVirtualTextureToRelease);
-			GetRendererModule().ReleaseVirtualTextureProducer(ProducerHandleToRelease);
-		});
-	}
-
-protected:
-	/** Fill the allocated VT descriptions from the producer description. Returns true if this should be allocated as an adaptive virtual texture. */
-	static bool FillVTDescriptions(
-		FVirtualTextureProducerHandle const& InProducerHandle, FVTProducerDescription const& InProducerDesc, FResourceInitDesc const& InInitDesc, 
+	/** Fill the allocated VT descriptions from the producer description, except the producer handle. Returns true if this should be allocated as an adaptive virtual texture. */
+	bool FillVTDescriptions(
+		FVTProducerDescription const& InProducerDesc, FResourceInitDesc const& InInitDesc,
 		FAllocatedVTDescription& OutAllocatedVTDesc, FAdaptiveVTDescription& OutAdaptiveVTDesc)
 	{
-		const int32 MinTileCountLog2 = FMath::CeilLogTwo(FMath::Min(InProducerDesc.BlockWidthInTiles, InProducerDesc.BlockHeightInTiles));
 		const int32 MaxTileCountLog2 = FMath::CeilLogTwo(FMath::Max(InProducerDesc.BlockWidthInTiles, InProducerDesc.BlockHeightInTiles));
 		const bool bAdaptive = InInitDesc.bAdaptive && MaxTileCountLog2 >= GMinAdaptiveSize;
 		const int32 PageTableSizeLog2 = bAdaptive ? GetPageTableTileCountLog2(MaxTileCountLog2) : MaxTileCountLog2;
@@ -222,7 +145,6 @@ protected:
 
 		for (uint32 LayerIndex = 0u; LayerIndex < InProducerDesc.NumTextureLayers; ++LayerIndex)
 		{
-			OutAllocatedVTDesc.ProducerHandle[LayerIndex] = InProducerHandle;
 			OutAllocatedVTDesc.ProducerLayerIndex[LayerIndex] = LayerIndex;
 		}
 
@@ -233,54 +155,26 @@ protected:
 		return bAdaptive;
 	}
 
-	/** Allocate in the virtual texture system. */
-	static IAllocatedVirtualTexture* AllocateVirtualTexture(FRHICommandListBase& RHICmdList, FAllocatedVTDescription const& InAllocatedVTDesc)
+	/** Makes no render resources, for when nothing above RenderAssets is loaded. */
+	struct FDefaultRuntimeVirtualTextureHost final : IRuntimeVirtualTextureHost
 	{
-		// Check for NumLayers avoids allocating for the null producer
-		IAllocatedVirtualTexture* OutAllocatedVirtualTexture = nullptr;
-		if (InAllocatedVTDesc.NumTextureLayers > 0)
-		{ 
-			OutAllocatedVirtualTexture = GetRendererModule().AllocateVirtualTexture(RHICmdList, InAllocatedVTDesc);
-		}
-		return OutAllocatedVirtualTexture;
-	}
+		virtual FRuntimeVirtualTextureRenderResource* CreateRenderResource() override { return nullptr; }
+		virtual void DestroyRenderResource(FRuntimeVirtualTextureRenderResource* Resource) override {}
+		virtual void InitRenderResource(FRuntimeVirtualTextureRenderResource& Resource, IVirtualTexture* Producer, const FVTProducerDescription& ProducerDesc, const FAllocatedVTDescription& AllocatedVTDesc, const FAdaptiveVTDescription* AdaptiveVTDesc) override {}
+		virtual FVirtualTextureProducerHandle GetProducerHandle(const FRuntimeVirtualTextureRenderResource& Resource) override { return FVirtualTextureProducerHandle(); }
+		virtual IAllocatedVirtualTexture* GetAllocatedVirtualTexture(const FRuntimeVirtualTextureRenderResource& Resource) override { return nullptr; }
+#if WITH_EDITOR
+		virtual void NotifyRuntimeVirtualTextureChanged(const URuntimeVirtualTexture& Texture) override {}
+#endif
+	} GDefaultRuntimeVirtualTextureHost;
 
-	/** Release our virtual texture allocation. */
-	static void ReleaseVirtualTexture(IAllocatedVirtualTexture* InAllocatedVirtualTexture)
-	{
-		if (InAllocatedVirtualTexture != nullptr)
-		{
-			GetRendererModule().DestroyVirtualTexture(InAllocatedVirtualTexture);
-		}
-	}
+	IRuntimeVirtualTextureHost* GRuntimeVirtualTextureHost = &GDefaultRuntimeVirtualTextureHost;
+}
 
-	/** Allocate an adaptive virtual texture in the virtual texture system. */
-	static IAdaptiveVirtualTexture* AllocateAdaptiveVirtualTexture(FRHICommandListBase& RHICmdList, FAllocatedVTDescription const& InAllocatedVTDesc, FAdaptiveVTDescription const& InAdaptiveVTDesc)
-	{
-		// Check for NumLayers avoids allocating for the null producer
-		IAdaptiveVirtualTexture* OutAdaptiveVirtualTexture = nullptr;
-		if (InAllocatedVTDesc.NumTextureLayers > 0)
-		{
-			OutAdaptiveVirtualTexture = GetRendererModule().AllocateAdaptiveVirtualTexture(RHICmdList, InAdaptiveVTDesc, InAllocatedVTDesc);
-		}
-		return OutAdaptiveVirtualTexture;
-	}
-
-	/** Release our adaptive virtual texture allocation. */
-	static void ReleaseVirtualTexture(IAdaptiveVirtualTexture* InAdaptiveVirtualTexture)
-	{
-		if (InAdaptiveVirtualTexture != nullptr)
-		{
-			GetRendererModule().DestroyAdaptiveVirtualTexture(InAdaptiveVirtualTexture);
-		}
-	}
-
-private:
-	FVirtualTextureProducerHandle ProducerHandle;
-	IAllocatedVirtualTexture* AllocatedVirtualTexture;
-	IAdaptiveVirtualTexture* AdaptiveVirtualTexture;
-};
-
+void URuntimeVirtualTexture::SetHost(IRuntimeVirtualTextureHost* Host)
+{
+	GRuntimeVirtualTextureHost = Host;
+}
 
 URuntimeVirtualTexture::URuntimeVirtualTexture(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -289,7 +183,7 @@ URuntimeVirtualTexture::URuntimeVirtualTexture(const FObjectInitializer& ObjectI
 	// Initialize the RHI resources with a null producer
 	if (!HasAnyFlags(RF_ClassDefaultObject) && FApp::CanEverRender())
 	{
-		Resource = new FRuntimeVirtualTextureRenderResource;
+		Resource = GRuntimeVirtualTextureHost->CreateRenderResource();
 		InitNullResource();
 	}
 }
@@ -298,8 +192,7 @@ URuntimeVirtualTexture::~URuntimeVirtualTexture()
 {
 	if (Resource)
 	{
-		Resource->Release();
-		delete Resource;
+		GRuntimeVirtualTextureHost->DestroyRenderResource(Resource);
 	}
 }
 
@@ -324,14 +217,17 @@ void URuntimeVirtualTexture::GetProducerDescription(FVTProducerDescription& OutD
 	OutDesc.WidthInBlocks = 1;
 	OutDesc.HeightInBlocks = 1;
 
+	const UTextureLODSettings* LODSettings = UTexture::GetHost()->GetActiveLODSettings();
+	const FTextureLODGroup* TextureLODGroup = LODSettings ? &LODSettings->GetTextureLODGroup(LODGroup) : nullptr;
+
 	// Apply LODGroup TileSize bias here.
-	const int32 TileSizeBias = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings()->GetTextureLODGroup(LODGroup).VirtualTextureTileSizeBias;
+	const int32 TileSizeBias = TextureLODGroup ? TextureLODGroup->VirtualTextureTileSizeBias : 0;
 	OutDesc.TileSize = GetClampedTileSize(TileSize + TileSizeBias);
 
 	OutDesc.TileBorderSize = GetTileBorderSize();
 
 	// Apply TileCount bias here.
-	const int32 TileCountBiasFromLodGroup = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings()->GetTextureLODGroup(LODGroup).VirtualTextureTileCountBias;
+	const int32 TileCountBiasFromLodGroup = TextureLODGroup ? TextureLODGroup->VirtualTextureTileCountBias : 0;
 	const int32 MaxSizeInTiles = GetClampedTileCount(TileCount + TileCountBiasFromLodGroup + InitSettings.TileCountBias, bAdaptive);
 
 	// Set width and height to best match the runtime virtual texture volume's aspect ratio.
@@ -541,12 +437,12 @@ bool URuntimeVirtualTexture::IsLayerYCoCg(int32 LayerIndex) const
 
 FVirtualTextureProducerHandle URuntimeVirtualTexture::GetProducerHandle() const
 {
-	return Resource ? Resource->GetProducerHandle() : FVirtualTextureProducerHandle();
+	return Resource ? GRuntimeVirtualTextureHost->GetProducerHandle(*Resource) : FVirtualTextureProducerHandle();
 }
 
 IAllocatedVirtualTexture* URuntimeVirtualTexture::GetAllocatedVirtualTexture() const
 {
-	return Resource ? Resource->GetAllocatedVirtualTexture() : nullptr;
+	return Resource ? GRuntimeVirtualTextureHost->GetAllocatedVirtualTexture(*Resource) : nullptr;
 }
 
 FVector4 URuntimeVirtualTexture::GetUniformParameter(int32 Index) const
@@ -638,23 +534,37 @@ void URuntimeVirtualTexture::Release()
 
 void URuntimeVirtualTexture::InitResource(IVirtualTexture* InProducer, FVTProducerDescription const& InProducerDesc)
 {
-	FRuntimeVirtualTextureRenderResource::FResourceInitDesc InitDesc;
-	InitDesc.bSinglePhysicalSpace = bSinglePhysicalSpace;
-	InitDesc.bPrivateSpace = bPrivateSpace;
-	InitDesc.bAdaptive = bAdaptive;
+	if (Resource)
+	{
+		FResourceInitDesc InitDesc;
+		InitDesc.bSinglePhysicalSpace = bSinglePhysicalSpace;
+		InitDesc.bPrivateSpace = bPrivateSpace;
+		InitDesc.bAdaptive = bAdaptive;
 
-	Resource->Init(InProducer, InProducerDesc, InitDesc);
+		FAllocatedVTDescription AllocatedVTDesc;
+		FAdaptiveVTDescription AdaptiveVTDesc;
+		const bool bAdaptiveAllocation = FillVTDescriptions(InProducerDesc, InitDesc, AllocatedVTDesc, AdaptiveVTDesc);
+		GRuntimeVirtualTextureHost->InitRenderResource(*Resource, InProducer, InProducerDesc, AllocatedVTDesc, bAdaptiveAllocation ? &AdaptiveVTDesc : nullptr);
+	}
+	else
+	{
+		// Registering the producer would have taken ownership of it.
+		delete InProducer;
+	}
 }
 
 void URuntimeVirtualTexture::InitNullResource()
 {
-	if (FApp::CanEverRender() && !HasAnyFlags(RF_ClassDefaultObject))
+	if (Resource && FApp::CanEverRender() && !HasAnyFlags(RF_ClassDefaultObject))
 	{
 		FNullVirtualTextureProducer* Producer = new FNullVirtualTextureProducer;
 		FVTProducerDescription ProducerDesc;
 		FNullVirtualTextureProducer::GetNullProducerDescription(ProducerDesc);
-		FRuntimeVirtualTextureRenderResource::FResourceInitDesc InitDesc;
-		Resource->Init(Producer, ProducerDesc, InitDesc);
+
+		FAllocatedVTDescription AllocatedVTDesc;
+		FAdaptiveVTDescription AdaptiveVTDesc;
+		const bool bAdaptiveAllocation = FillVTDescriptions(ProducerDesc, FResourceInitDesc(), AllocatedVTDesc, AdaptiveVTDesc);
+		GRuntimeVirtualTextureHost->InitRenderResource(*Resource, Producer, ProducerDesc, AllocatedVTDesc, bAdaptiveAllocation ? &AdaptiveVTDesc : nullptr);
 	}
 }
 
@@ -668,7 +578,7 @@ void URuntimeVirtualTexture::HandleRenderingAvailable()
 	{
 		if (!Texture.Resource)
 		{
-			Texture.Resource = new FRuntimeVirtualTextureRenderResource;
+			Texture.Resource = GRuntimeVirtualTextureHost->CreateRenderResource();
 			Texture.InitNullResource();
 		}
 	});
@@ -696,9 +606,6 @@ void URuntimeVirtualTexture::PostLoad()
 		Size_DEPRECATED = -1;
 	}
 
-	// Remove StreamingTexture_DEPRECATED
-	StreamingTexture_DEPRECATED = nullptr;
-
 	Super::PostLoad();
 }
 
@@ -721,69 +628,13 @@ void URuntimeVirtualTexture::PostEditChangeProperty(FPropertyChangedEvent& Prope
 		TileCount = FMath::Min(TileCount, GetMaxTileCountLog2(bAdaptive));
 	}
 
-	RuntimeVirtualTexture::NotifyComponents(this);
-	RuntimeVirtualTexture::NotifyPrimitives(this);
+	GRuntimeVirtualTextureHost->NotifyRuntimeVirtualTextureChanged(*this);
 }
 
 #endif
 
 namespace RuntimeVirtualTexture
 {
-	IVirtualTexture* CreateStreamingTextureProducer(
-		UVirtualTexture2D* InStreamingTexture,
-		FVTProducerDescription const& InOwnerProducerDesc,
-		FVTProducerDescription& OutStreamingProducerDesc)
-	{
-		OutStreamingProducerDesc = InOwnerProducerDesc;
-
-		if(InStreamingTexture != nullptr)
-		{
-			OutStreamingProducerDesc.Name = InStreamingTexture->GetFName();
-
-			FTexturePlatformData* StreamingTextureData = InStreamingTexture->GetPlatformData();
-			if(ensure(StreamingTextureData != nullptr))
-			{
-				FVirtualTextureBuiltData* VTData = StreamingTextureData->VTData;
-				if(ensure(VTData != nullptr))
-				{
-					ensure(InOwnerProducerDesc.TileSize == VTData->TileSize);
-					ensure(InOwnerProducerDesc.TileBorderSize == VTData->TileBorderSize);
-					ensure(VTData->GetNumMips() > 0);
-
-					// Note that streaming data may have mips added/removed during cook.
-					const uint32 BlockWidthInTiles = VTData->GetWidthInTiles();
-					const uint32 BlockHeightInTiles = VTData->GetHeightInTiles();
-					const uint32 NumLevels = FMath::CeilLogTwo(FMath::Max(BlockWidthInTiles, BlockHeightInTiles));
-					const uint32 NumOwnerLevels = FMath::CeilLogTwo(FMath::Max(InOwnerProducerDesc.BlockWidthInTiles, InOwnerProducerDesc.BlockHeightInTiles));
-
-					// Clamp the streaming texture size to the runtime virtual texture.
-					const uint32 FirstMipToUse = NumLevels > NumOwnerLevels ? NumLevels - NumOwnerLevels : 0;
-
-					OutStreamingProducerDesc.BlockWidthInTiles = BlockWidthInTiles >> FirstMipToUse;
-					OutStreamingProducerDesc.BlockHeightInTiles = BlockHeightInTiles >> FirstMipToUse;
-					OutStreamingProducerDesc.MaxLevel = NumLevels - FirstMipToUse;
-					
-					for (uint32 LayerIndex = 0u; LayerIndex < VTData->GetNumLayers(); ++LayerIndex)
-					{
-						OutStreamingProducerDesc.LayerFallbackColor[LayerIndex] = VTData->LayerFallbackColors[LayerIndex];
-					}
-
-					return new FUploadingVirtualTexture(InStreamingTexture->GetFName(), VTData, FirstMipToUse);
-				}
-			}
-		}
-
-		return nullptr;
-	}
-
-	IVirtualTexture* BindStreamingTextureProducer(
-		IVirtualTexture* InProducer,
-		IVirtualTexture* InStreamingProducer,
-		int32 InTransitionLevel)
-	{
-		return (InStreamingProducer == nullptr) ? InProducer : new FVirtualTextureLevelRedirector(InProducer, InStreamingProducer, InTransitionLevel);
-	}
-
 	bool IsMaterialTypeSupported(ERuntimeVirtualTextureMaterialType InMaterialType, EShaderPlatform InPlatform)
 	{
 		static FShaderPlatformCachedIniValue<bool> CPlatformVarRVTEnableBaseColor(CVarRVTEnableBaseColor.AsVariable());

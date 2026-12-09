@@ -10,6 +10,7 @@
 #include "VT/RuntimeVirtualTextureEnum.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "VT/RuntimeVirtualTextureProducer.h"
+#include "VT/RuntimeVirtualTextureStreamingProducer.h"
 #include "VT/VirtualTexture.h"
 #include "VT/VirtualTextureBuilder.h"
 #include "VT/VirtualTextureScalability.h"
