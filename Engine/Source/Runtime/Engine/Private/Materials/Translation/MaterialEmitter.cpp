@@ -17,8 +17,8 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/Translation/SubstrateTranslation.h"
+#include "Materials/Translation/TextureKindTranslation.h"
 #include "MaterialExpressionIO.h"
-#include "Materials/Translation/VirtualTextureTranslation.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRValues.h"
 #include "MIR/MIRExtern.h"
@@ -1294,7 +1294,7 @@ MIR::FValueRef FMaterialEmitter::Parameter(FName Name, const FMaterialParameterM
 			return NamedPrimitiveUniform(Name, ConstantFloat(0.0f), EMaterialParameterType::ToonProfile);
 
 		case EMaterialParameterType::MaterialCacheField:
-			return MaterialTranslation::EmitMaterialCacheFieldParameter(*this, Name);
+			return MaterialTranslation::GTextureKindTranslator->EmitMaterialCacheFieldParameter(*this, Name);
 
 		case EMaterialParameterType::RuntimeVirtualTexture:
 			return Value.RuntimeVirtualTexture
@@ -1631,9 +1631,9 @@ MIR::FType FMaterialEmitter::TypeFromMaterialValue(EMaterialValueType Type)
 {
 	switch (Type)
 	{
-		case MCT_TextureVirtual: return MaterialTranslation::GetVirtualTextureType();
-		case MCT_TextureMeshPaint: return MaterialTranslation::GetMeshPaintVirtualTextureType();
-		case MCT_MaterialCacheField: return MaterialTranslation::GetMaterialCacheFieldType();
+		case MCT_TextureVirtual:
+		case MCT_TextureMeshPaint:
+		case MCT_MaterialCacheField: return MaterialTranslation::GTextureKindTranslator->GetType(Type);
 		case MCT_MaterialAttributes: return GetMaterialAttributesType();
 		case MCT_VoidStatement: return MIR::FType::MakeVoid();
 		case MCT_Float: return MIR::FType::MakeFloatScalar(); // MCT_Float represents any scalar or vector, but GetMaterialTypeFromInputType() maps FunctionInput_Scalar to MCT_Float instead of MCT_Float1, so interpret it as a scalar here
@@ -1979,7 +1979,7 @@ static MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(FMaterialEmitter
 	const FMaterialExternalCodeDeclaration* Declaration = MaterialExternalCodeRegistry::Get().FindExternalCode(Name);
 	if (Declaration && Declaration->GetReturnTypeValue() == MCT_TextureMeshPaint)
 	{
-		return MaterialTranslation::EmitMeshPaintVirtualTexture(Em);
+		return MaterialTranslation::GTextureKindTranslator->EmitMeshPaintTexture(Em);
 	}
 	return {};
 }
@@ -2380,6 +2380,18 @@ static MIR::FValueRef MaterialBakingWorldPosition(FMaterialEmitter& Em)
 	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Double3, TEXT("TransformLocalPositionTo<PREV>World(Parameters, $0)") }, LocalPosition);
 }
 
+// Whether Type is a virtual texture, or a virtual texture collection. Those are user types, so other types don't call
+// the texture kind translator.
+static bool IsTextureKindTexture(MIR::FType Type)
+{
+	return Type.IsUserType() && MaterialTranslation::GTextureKindTranslator->IsTexture(Type);
+}
+
+static bool IsTextureKindCollection(MIR::FType Type)
+{
+	return Type.IsUserType() && MaterialTranslation::GTextureKindTranslator->IsCollection(Type);
+}
+
 EMaterialValueType MaterialTranslation::MaterialValueTypeFromMIRType(MIR::FType Type)
 {
 	using namespace MIR;
@@ -2389,7 +2401,7 @@ EMaterialValueType MaterialTranslation::MaterialValueTypeFromMIRType(MIR::FType 
 	}
 	if (Type.IsUserType())
 	{
-		return MaterialTranslation::GetVirtualTextureMaterialValueType(Type);
+		return MaterialTranslation::GTextureKindTranslator->GetMaterialValueType(Type);
 	}
 
 	switch (Type.GetKind())
@@ -2453,23 +2465,27 @@ EMaterialValueType MaterialTranslation::MaterialValueTypeFromMIRType(MIR::FType 
 
 EMaterialValueType MaterialTranslation::GetTextureMaterialValueType(const UObject* TextureObject)
 {
-	return MaterialTranslation::GetVirtualTextureMaterialValueType(TextureObject);
+	if (const UTexture* Texture = Cast<UTexture>(TextureObject))
+	{
+		return Texture->GetMaterialType();
+	}
+	return TextureObject ? MaterialTranslation::GTextureKindTranslator->GetMaterialValueType(TextureObject) : MCT_Unknown;
 }
 
 MIR::FValueRef MaterialTranslation::GetTextureUniformValue(MIR::FValueRef Value)
 {
-	if (Value && MaterialTranslation::IsVirtualTextureType(Value->Type))
+	if (Value && IsTextureKindTexture(Value->Type))
 	{
-		return MaterialTranslation::GetVirtualTextureUniformValue(Value);
+		return MaterialTranslation::GTextureKindTranslator->GetUniformValue(Value);
 	}
 	return Value;
 }
 
 MIR::FValueRef FMaterialEmitter::EmitTextureUniformValue(MIR::FValueRef Value)
 {
-	if (Value && MaterialTranslation::IsVirtualTextureType(Value->Type))
+	if (Value && IsTextureKindTexture(Value->Type))
 	{
-		return MaterialTranslation::GetVirtualTextureUniformValue(*this, Value);
+		return MaterialTranslation::GTextureKindTranslator->EmitUniformValue(*this, Value);
 	}
 	return Value;
 }
@@ -2482,9 +2498,9 @@ UObject* MaterialTranslation::GetTextureObject(MIR::FValueRef Value)
 
 int32 MaterialTranslation::GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value)
 {
-	if (Value && MaterialTranslation::IsVirtualTextureType(Value->Type))
+	if (Value && IsTextureKindTexture(Value->Type))
 	{
-		return MaterialTranslation::GetVirtualTextureReferenceIndex(Module, Value);
+		return MaterialTranslation::GTextureKindTranslator->GetReferenceIndex(Module, Value);
 	}
 	UObject* TextureObject = Value ? Value->GetTextureObject() : nullptr;
 	return TextureObject ? FMaterialModuleData::Get(Module).GetRootUniformTableData().FindTextureIndex(TextureObject) : INDEX_NONE;
@@ -2496,7 +2512,7 @@ MIR::FValueRef FMaterialEmitter::TextureUniform(FName Name, UTexture* Texture, E
 	const EMaterialValueType MaterialType = Texture->GetMaterialType();
 	if (MaterialType == MCT_TextureVirtual)
 	{
-		return MaterialTranslation::EmitVirtualTextureUniform(*this, Name, Texture, SamplerType);
+		return MaterialTranslation::GTextureKindTranslator->EmitTextureUniform(*this, Name, Texture, SamplerType);
 	}
 	return TextureUniform(Name, Texture, TypeFromMaterialValue(MaterialType), SamplerType);
 }
@@ -2649,7 +2665,7 @@ MIR::FValueRef FMaterialEmitter::SampleTexture(MIR::FValueRef Texture, MIR::FVal
 	if (!TextureObject)
 	{
 		// Externs (e.g. mesh-paint VT) have no sampler asset, so SSM_FromTextureAsset falls back to a shared sampler.
-		if (Attrs.SamplerSourceMode == SSM_FromTextureAsset && Texture->IsA(MIR::VK_Extern) && !MaterialTranslation::IsTextureFromVirtualCollection(Texture))
+		if (Attrs.SamplerSourceMode == SSM_FromTextureAsset && Texture->IsA(MIR::VK_Extern) && !MaterialTranslation::GTextureKindTranslator->IsTextureFromCollection(Texture))
 		{
 			Attrs.SamplerSourceMode = SSM_Wrap_WorldGroupSettings;
 		}
@@ -2747,9 +2763,9 @@ MIR::FValueRef FMaterialEmitter::TextureGather(MIR::FValueRef Texture, MIR::FVal
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureType(Texture->Type))
+	if (IsTextureKindTexture(Texture->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureGather(*this, Texture, TexCoord, GatherMode, Attributes, bEnableFeedback);
+		return MaterialTranslation::GTextureKindTranslator->EmitGather(*this, Texture, TexCoord, GatherMode, Attributes, bEnableFeedback);
 	}
 	return MIR::FEmitter::TextureGather(Texture, TexCoord, GatherMode, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
@@ -2764,9 +2780,9 @@ MIR::FValueRef FMaterialEmitter::TextureSample(MIR::FValueRef Texture, MIR::FVal
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureType(Texture->Type))
+	if (IsTextureKindTexture(Texture->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureSample(*this, Texture, TexCoord, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+		return MaterialTranslation::GTextureKindTranslator->EmitSample(*this, Texture, TexCoord, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
 	return MIR::FEmitter::TextureSample(Texture, TexCoord, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
@@ -2781,9 +2797,9 @@ MIR::FValueRef FMaterialEmitter::TextureSampleLevel(MIR::FValueRef Texture, MIR:
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureType(Texture->Type))
+	if (IsTextureKindTexture(Texture->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureSampleLevel(*this, Texture, TexCoord, MipLevel, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+		return MaterialTranslation::GTextureKindTranslator->EmitSampleLevel(*this, Texture, TexCoord, MipLevel, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
 	return MIR::FEmitter::TextureSampleLevel(Texture, TexCoord, MipLevel, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
@@ -2798,9 +2814,9 @@ MIR::FValueRef FMaterialEmitter::TextureSampleBias(MIR::FValueRef Texture, MIR::
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureType(Texture->Type))
+	if (IsTextureKindTexture(Texture->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureSampleBias(*this, Texture, TexCoord, MipBias, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+		return MaterialTranslation::GTextureKindTranslator->EmitSampleBias(*this, Texture, TexCoord, MipBias, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
 	return MIR::FEmitter::TextureSampleBias(Texture, TexCoord, MipBias, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
@@ -2815,23 +2831,27 @@ MIR::FValueRef FMaterialEmitter::TextureSampleGrad(MIR::FValueRef Texture, MIR::
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureType(Texture->Type))
+	if (IsTextureKindTexture(Texture->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureSampleGrad(*this, Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+		return MaterialTranslation::GTextureKindTranslator->EmitSampleGrad(*this, Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
 	return MIR::FEmitter::TextureSampleGrad(Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::CustomHLSLTextureInput(MIR::FValueRef Value)
 {
-	return MaterialTranslation::EmitVirtualTextureCustomHLSLInput(*this, Value);
+	if (Value && IsTextureKindTexture(Value->Type))
+	{
+		return MaterialTranslation::GTextureKindTranslator->EmitCustomHLSLInput(*this, Value);
+	}
+	return Value;
 }
 
 MIR::FValueRef FMaterialEmitter::TextureCollectionUniform(FName Name, UTextureCollection* TextureCollection)
 {
 	if (TextureCollection && TextureCollection->IsVirtualCollection())
 	{
-		return MaterialTranslation::EmitVirtualTextureCollection(*this, Name, TextureCollection);
+		return MaterialTranslation::GTextureKindTranslator->EmitCollectionUniform(*this, Name, TextureCollection);
 	}
 	return EmitTextureCollectionUniform(Name, TextureCollection, MIR::FType::MakeTextureCollection());
 }
@@ -2846,18 +2866,18 @@ MIR::FValueRef FMaterialEmitter::TextureFromCollection(MIR::FValueRef Collection
 	{
 		return ErrorValue;
 	}
-	if (MaterialTranslation::IsVirtualTextureCollectionType(Collection->Type))
+	if (IsTextureKindCollection(Collection->Type))
 	{
-		return MaterialTranslation::EmitTextureFromVirtualCollection(*this, Collection, Index, MemberType);
+		return MaterialTranslation::GTextureKindTranslator->EmitTextureFromCollection(*this, Collection, Index, MemberType);
 	}
 	return MIR::FEmitter::TextureFromCollection(Collection, Index, MemberType);
 }
 
 MIR::FValueRef FMaterialEmitter::TextureCollectionCount(MIR::FValueRef Collection)
 {
-	if (Collection && MaterialTranslation::IsVirtualTextureCollectionType(Collection->Type))
+	if (Collection && IsTextureKindCollection(Collection->Type))
 	{
-		return MaterialTranslation::EmitVirtualTextureCollectionCount(*this, Collection);
+		return MaterialTranslation::GTextureKindTranslator->EmitCollectionCount(*this, Collection);
 	}
 	return MIR::FEmitter::TextureCollectionCount(Collection);
 }
@@ -2884,7 +2904,7 @@ static MIR::FValueRef EmitTextureProperty(FMaterialEmitter& Em, MIR::FValueRef T
 	const EMaterialUniformSourceKind ValueKind = bTexelSizeInUVSpace ? EMaterialUniformSourceKind::TexelSize : EMaterialUniformSourceKind::TextureSize;
 
 	UObject* SourceParameterTexture = MaterialTranslation::GetTextureObject(TextureValue);
-	if (MaterialTranslation::IsTextureFromVirtualCollection(TextureValue))
+	if (MaterialTranslation::GTextureKindTranslator->IsTextureFromCollection(TextureValue))
 	{
 		return Em.Errorf(TEXT("Texture size is not available for virtual texture collections."));
 	}

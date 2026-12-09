@@ -19,6 +19,7 @@
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialUniformTableData.h"
 #include "Materials/Translation/MaterialUniforms.h"
+#include "Materials/Translation/TextureKindTranslation.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRUserData.h"
@@ -2897,6 +2898,79 @@ static TArray<MIR::FValueRef> EmitMaterialCacheSampleValues(FMaterialEmitter& Em
 	}
 	return Values;
 }
+
+namespace
+{
+
+// Engine's texture kind translator: the virtual texture and material cache translation of this file.
+class FEngineTextureKindTranslator final : public ITextureKindTranslator
+{
+public:
+	virtual MIR::FType GetType(EMaterialValueType Type) const override
+	{
+		switch (Type)
+		{
+			case MCT_TextureVirtual: return GetVirtualTextureType();
+			case MCT_TextureMeshPaint: return GetMeshPaintVirtualTextureType();
+			case MCT_MaterialCacheField: return GetMaterialCacheFieldType();
+			default: checkNoEntry(); return MIR::FType::MakePoison();
+		}
+	}
+	virtual EMaterialValueType GetMaterialValueType(MIR::FType Type) const override { return GetVirtualTextureMaterialValueType(Type); }
+	virtual EMaterialValueType GetMaterialValueType(const UObject* TextureObject) const override { return GetVirtualTextureMaterialValueType(TextureObject); }
+	virtual bool IsTexture(MIR::FType Type) const override { return IsVirtualTextureType(Type); }
+	virtual bool IsCollection(MIR::FType Type) const override { return IsVirtualTextureCollectionType(Type); }
+	virtual bool IsTextureFromCollection(MIR::FValueRef Value) const override { return IsTextureFromVirtualCollection(Value); }
+	virtual MIR::FValueRef GetUniformValue(MIR::FValueRef Value) const override { return GetVirtualTextureUniformValue(Value); }
+	virtual MIR::FValueRef EmitUniformValue(FMaterialEmitter& Em, MIR::FValueRef Value) const override { return GetVirtualTextureUniformValue(Em, Value); }
+	virtual int32 GetReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Value) const override { return GetVirtualTextureReferenceIndex(Module, Value); }
+	virtual MIR::FValueRef EmitTextureUniform(FMaterialEmitter& Em, FName Name, UTexture* Texture, EMaterialSamplerType SamplerType) const override
+	{
+		return EmitVirtualTextureUniform(Em, Name, Texture, SamplerType);
+	}
+	virtual MIR::FValueRef EmitCollectionUniform(FMaterialEmitter& Em, FName Name, UTextureCollection* TextureCollection) const override
+	{
+		return EmitVirtualTextureCollection(Em, Name, TextureCollection);
+	}
+	virtual MIR::FValueRef EmitMeshPaintTexture(FMaterialEmitter& Em) const override { return EmitMeshPaintVirtualTexture(Em); }
+	virtual MIR::FValueRef EmitMaterialCacheFieldParameter(FMaterialEmitter& Em, FName ParameterName) const override
+	{
+		return MaterialTranslation::EmitMaterialCacheFieldParameter(Em, ParameterName);
+	}
+	virtual MIR::FValueRef EmitGather(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::ETextureReadMode GatherMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback) const override
+	{
+		return EmitVirtualTextureGather(Em, Texture, TexCoord, GatherMode, Attributes, bEnableFeedback);
+	}
+	virtual MIR::FValueRef EmitSample(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback) const override
+	{
+		return EmitVirtualTextureSample(Em, Texture, TexCoord, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+	}
+	virtual MIR::FValueRef EmitSampleLevel(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipLevel, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback) const override
+	{
+		return EmitVirtualTextureSampleLevel(Em, Texture, TexCoord, MipLevel, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+	}
+	virtual MIR::FValueRef EmitSampleBias(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipBias, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback) const override
+	{
+		return EmitVirtualTextureSampleBias(Em, Texture, TexCoord, MipBias, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+	}
+	virtual MIR::FValueRef EmitSampleGrad(FMaterialEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback) const override
+	{
+		return EmitVirtualTextureSampleGrad(Em, Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, Attributes, bEnableFeedback);
+	}
+	virtual MIR::FValueRef EmitCustomHLSLInput(FMaterialEmitter& Em, MIR::FValueRef Value) const override { return EmitVirtualTextureCustomHLSLInput(Em, Value); }
+	virtual MIR::FValueRef EmitTextureFromCollection(FMaterialEmitter& Em, MIR::FValueRef Collection, MIR::FValueRef Index, MIR::FType MemberType) const override
+	{
+		return EmitTextureFromVirtualCollection(Em, Collection, Index, MemberType);
+	}
+	virtual MIR::FValueRef EmitCollectionCount(FMaterialEmitter& Em, MIR::FValueRef Collection) const override { return EmitVirtualTextureCollectionCount(Em, Collection); }
+};
+
+const FEngineTextureKindTranslator GEngineTextureKindTranslator;
+
+} // namespace
+
+// Constant-initialized, so it is set before any static initializer can translate.
+const ITextureKindTranslator* GTextureKindTranslator = &GEngineTextureKindTranslator;
 
 } // namespace MaterialTranslation
 
