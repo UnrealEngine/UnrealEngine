@@ -18,7 +18,7 @@
 Texture2D<uint> PathVertexSortKey;
 Texture2D<float> PathVertexHitT;
 Texture2D<uint4> PathVertexHitRay;
-Texture2D<uint> PathVertexEntry;
+RWTexture2D<uint> RWPathVertexEntry;
 Texture2D<float3> PathVertexAlbedo;
 Texture2D<uint> PathVertexShadingNormal;
 Texture2D<float3> PathVertexEmissive;
@@ -133,6 +133,32 @@ float3 SampleDirectIrradiance(float3 TranslatedWorldPosition, float3 WorldNormal
 	return DirectIrradiance;
 }
 
+uint ResolvePathVertexEntry(uint2 VertexCoord)
+{
+	uint EntryOrDataIndex = RWPathVertexEntry[VertexCoord];
+
+	uint DataIndex;
+	if (EntryOrDataIndex == LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX || (EntryOrDataIndex & LUMEN_WORLD_CACHE_IS_HASH_TABLE_INDEX_BIT) == 0)
+	{
+		DataIndex = EntryOrDataIndex;
+	}
+	else
+	{
+		uint EntryIndex = EntryOrDataIndex & ~LUMEN_WORLD_CACHE_IS_HASH_TABLE_INDEX_BIT;
+
+		DataIndex = LoadWorldCacheHashTableEntry(EntryIndex).y;
+		RWPathVertexEntry[VertexCoord] = DataIndex;
+
+		if (DataIndex == LUMEN_WORLD_CACHE_INVALID_DATA_INDEX)
+		{
+			// Invalidate the entry because we failed to allocate a data slot for the new entry
+			RWLumenWorldCacheHashTable[EntryIndex].x = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
+		}
+	}
+
+	return DataIndex;
+}
+
 /**
  * Runs one thread per shaded path vertex, samples direct lighting with an inline shadow ray and stores the emissive plus direct lighting of the vertex for LumenWorldCacheBackpropCS
  */
@@ -154,8 +180,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheDirectLighting)
 	}
 #endif
 
-	const uint EntryIndex = PathVertexEntry[VertexCoord];
-	if (EntryIndex == LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+	const uint DataIndex = ResolvePathVertexEntry(VertexCoord);
+	if (DataIndex == LUMEN_WORLD_CACHE_INVALID_DATA_INDEX)
 	{
 		return;
 	}

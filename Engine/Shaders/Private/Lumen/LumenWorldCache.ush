@@ -14,12 +14,27 @@
 #define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED				3
 #define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES				4
 #define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED_OUT_OF_RANGE	5
+#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_FREE_DATA_SLOTS		6
+
+#define LUMEN_WORLD_CACHE_ALLOCATOR_NUM_ALLOCATED	0 // Highest live entry data slot index plus one
+#define LUMEN_WORLD_CACHE_ALLOCATOR_NUM_FREE		1 // Number of free slots
+#define LUMEN_WORLD_CACHE_ALLOCATOR_FREE_END		2 // Free slot indices greater than or equal to this should not be used
+#define LUMEN_WORLD_CACHE_ALLOCATOR_NEXT_INDEX		3 // Next index for a new allocation if the free list is empty
+
+#define LUMEN_WORLD_CACHE_IS_HASH_TABLE_INDEX_BIT	0x80000000u
 
 #if LUMEN_WORLD_CACHE_RW
 RWStructuredBuffer<uint4> RWLumenWorldCacheAccumulation;
 	#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
 		RWStructuredBuffer<uint3> RWLumenWorldCacheIndirectAccumulation;
 	#endif
+
+// Each element is uint2(HashKey, HashTableIndex). HashTableIndex is LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX if the slot is in the free list
+RWStructuredBuffer<uint2> RWLumenWorldCacheEntryInfo;
+// List of freed entry data slot indices
+RWStructuredBuffer<uint> RWLumenWorldCacheFreeList;
+// Indexed by LUMEN_WORLD_CACHE_ALLOCATOR_*
+RWStructuredBuffer<uint> RWLumenWorldCacheAllocator;
 #endif
 
 uint LumenWorldCacheFrameIndex;
@@ -43,64 +58,85 @@ float3 ResolveWorldCacheAccumulation(uint3 FixedPointLightingSum, uint Weight)
 	return float3(FixedPointLightingSum) * View.OneOverPreExposure / (Weight * LUMEN_WORLD_CACHE_ACCUMULATION_SCALE);
 }
 
-void AccumulateWorldCacheLighting(uint EntryIndex, float3 PreExposedLighting, uint Weight)
+void AccumulateWorldCacheLighting(uint DataIndex, float3 PreExposedLighting, uint Weight)
 {
 	if (Weight > 0)
 	{
-		InterlockedAdd(RWLumenWorldCacheAccumulation[EntryIndex].w, Weight);
+		InterlockedAdd(RWLumenWorldCacheAccumulation[DataIndex].w, Weight);
 	}
 
 	const uint3 FixedPointLighting = QuantizeWorldCacheAccumulation(PreExposedLighting);
 
 	if (FixedPointLighting.x > 0)
 	{
-		InterlockedAdd(RWLumenWorldCacheAccumulation[EntryIndex].x, FixedPointLighting.x);
+		InterlockedAdd(RWLumenWorldCacheAccumulation[DataIndex].x, FixedPointLighting.x);
 	}
 
 	if (FixedPointLighting.y > 0)
 	{
-		InterlockedAdd(RWLumenWorldCacheAccumulation[EntryIndex].y, FixedPointLighting.y);
+		InterlockedAdd(RWLumenWorldCacheAccumulation[DataIndex].y, FixedPointLighting.y);
 	}
 
 	if (FixedPointLighting.z > 0)
 	{
-		InterlockedAdd(RWLumenWorldCacheAccumulation[EntryIndex].z, FixedPointLighting.z);
+		InterlockedAdd(RWLumenWorldCacheAccumulation[DataIndex].z, FixedPointLighting.z);
 	}
 }
 
-void AccumulateWorldCacheIndirectLighting(uint EntryIndex, float3 PreExposedRadiance)
+void AccumulateWorldCacheIndirectLighting(uint DataIndex, float3 PreExposedRadiance)
 {
 #if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
 	const uint3 FixedPointRadiance = QuantizeWorldCacheAccumulation(PreExposedRadiance);
 
 	if (FixedPointRadiance.x > 0)
 	{
-		InterlockedAdd(RWLumenWorldCacheIndirectAccumulation[EntryIndex].x, FixedPointRadiance.x);
+		InterlockedAdd(RWLumenWorldCacheIndirectAccumulation[DataIndex].x, FixedPointRadiance.x);
 	}
 
 	if (FixedPointRadiance.y > 0)
 	{
-		InterlockedAdd(RWLumenWorldCacheIndirectAccumulation[EntryIndex].y, FixedPointRadiance.y);
+		InterlockedAdd(RWLumenWorldCacheIndirectAccumulation[DataIndex].y, FixedPointRadiance.y);
 	}
 
 	if (FixedPointRadiance.z > 0)
 	{
-		InterlockedAdd(RWLumenWorldCacheIndirectAccumulation[EntryIndex].z, FixedPointRadiance.z);
+		InterlockedAdd(RWLumenWorldCacheIndirectAccumulation[DataIndex].z, FixedPointRadiance.z);
 	}
 #endif
 }
 
-uint FindOrInsertWorldCacheEntry(float3 TranslatedWorldPosition, float3 WorldNormal)
+uint AllocateWorldCacheEntryData()
+{
+	uint NumFreeSlots;
+	InterlockedAdd(RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_FREE], uint(-1), NumFreeSlots);
+
+	uint DataIndex = LUMEN_WORLD_CACHE_INVALID_DATA_INDEX;
+	if (int(NumFreeSlots) > 0)
+	{
+		DataIndex = RWLumenWorldCacheFreeList[NumFreeSlots - 1];
+	}
+	
+	if (DataIndex >= RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_FREE_END])
+	{
+		InterlockedAdd(RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NEXT_INDEX], 1, DataIndex);
+	}
+
+	return DataIndex < LumenWorldCacheMaxDataEntries ? DataIndex : LUMEN_WORLD_CACHE_INVALID_DATA_INDEX;
+}
+
+uint2 FindOrInsertWorldCacheEntry(float3 TranslatedWorldPosition, float3 WorldNormal)
 {
 	if (LumenWorldCacheMaxEntries == 0)
 	{
-		return LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+		return uint2(LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX, LUMEN_WORLD_CACHE_INVALID_DATA_INDEX);
 	}
 
 	const uint HashKey = GetWorldCacheHashKey(TranslatedWorldPosition, WorldNormal);
 
 	bool bCollision;
-	uint EntryIndex = FindWorldCacheEntry(HashKey, bCollision);
+	uint2 Indices = FindWorldCacheEntry(HashKey, bCollision);
+	uint EntryIndex = Indices.x;
+	uint DataIndex = Indices.y;
 
 	if (EntryIndex == LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
 	{
@@ -110,10 +146,26 @@ uint FindOrInsertWorldCacheEntry(float3 TranslatedWorldPosition, float3 WorldNor
 		for (uint LinearProbingStep = 0; LinearProbingStep < LUMEN_WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
 		{
 			uint OriginalHashKey = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
-			InterlockedCompareExchange(RWLumenWorldCacheHashKeys[EntryIndex], LUMEN_WORLD_CACHE_INVALID_HASH_KEY, HashKey, OriginalHashKey);
+			InterlockedCompareExchange(RWLumenWorldCacheHashTable[EntryIndex].x, LUMEN_WORLD_CACHE_INVALID_HASH_KEY, HashKey, OriginalHashKey);
 
-			if (OriginalHashKey == LUMEN_WORLD_CACHE_INVALID_HASH_KEY || OriginalHashKey == HashKey)
+			if (OriginalHashKey == LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
 			{
+				DataIndex = AllocateWorldCacheEntryData();
+
+				if (DataIndex != LUMEN_WORLD_CACHE_INVALID_DATA_INDEX)
+				{
+					RWLumenWorldCacheEntryInfo[DataIndex] = uint2(HashKey, EntryIndex);
+					RWLumenWorldCacheHashTable[EntryIndex].y = EncodeWorldCacheDataIndex(DataIndex);
+				}
+
+				bKeyFound = true;
+				break;
+			}
+
+			if (OriginalHashKey == HashKey)
+			{
+				// Inserted by another thread but the data index may not be ready yet
+				DataIndex = DecodeWorldCacheDataIndex(RWLumenWorldCacheHashTable[EntryIndex].y);
 				bKeyFound = true;
 				break;
 			}
@@ -127,7 +179,7 @@ uint FindOrInsertWorldCacheEntry(float3 TranslatedWorldPosition, float3 WorldNor
 		}
 	}
 
-	return EntryIndex;
+	return uint2(EntryIndex, DataIndex);
 }
 
 #endif // LUMEN_WORLD_CACHE_RW

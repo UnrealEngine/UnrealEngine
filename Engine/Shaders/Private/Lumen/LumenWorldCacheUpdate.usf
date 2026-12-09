@@ -14,7 +14,49 @@
 
 #define LUMEN_WORLD_CACHE_MAX_FRAMES_UNUSED 0xFFu
 
+#ifdef LumenWorldCacheUpdateIndirectArgsCS
+
+RWStructuredBuffer<uint> RWNextLumenWorldCacheAllocator;
+RWBuffer<uint> RWUpdateIndirectArgs;
+
+uint UpdateThreadGroupSize;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void LumenWorldCacheUpdateIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (all(DispatchThreadId == 0))
+	{
+		uint NumAllocated = min(RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NEXT_INDEX], LumenWorldCacheMaxDataEntries);
+		RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_ALLOCATED] = NumAllocated;
+
+		RWNextLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_ALLOCATED] = 0;
+		RWNextLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_FREE] = 0;
+		RWNextLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_FREE_END] = 0;
+		RWNextLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NEXT_INDEX] = 0;
+
+		const uint DimensionLimit = (1u << 16u) - 1u;
+		uint3 GroupCount = GetGroupCountWrapped(DivideAndRoundUp(NumAllocated, UpdateThreadGroupSize), DimensionLimit.xx);
+		WriteDispatchIndirectArgs(RWUpdateIndirectArgs, 0, GroupCount);
+	}
+}
+
+#endif // LumenWorldCacheUpdateIndirectArgsCS
+
 RWBuffer<uint> RWLumenWorldCacheEntryState;
+
+uint2 GetInvalidHashTableEntry()
+{
+	return uint2(LUMEN_WORLD_CACHE_INVALID_HASH_KEY, EncodeWorldCacheDataIndex(LUMEN_WORLD_CACHE_INVALID_DATA_INDEX));
+}
+
+uint2 GetInvalidEntryInfo()
+{
+	return uint2(LUMEN_WORLD_CACHE_INVALID_HASH_KEY, LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX);
+}
+
+#ifdef LumenWorldCacheUpdateCS
+
+StructuredBuffer<uint> LumenWorldCacheAllocator;
 
 uint NumFramesToKeepUnusedEntries;
 float MaxFramesAccumulated;
@@ -44,7 +86,7 @@ uint FindWorldCacheParentEntry(uint HashKey)
 {
 	FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
 
-	uint ParentEntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+	uint ParentDataIndex = LUMEN_WORLD_CACHE_INVALID_DATA_INDEX;
 
 	if (Key.ClipmapIndex < LUMEN_WORLD_CACHE_KEY_MAX_CLIPMAP)
 	{
@@ -56,10 +98,10 @@ uint FindWorldCacheParentEntry(uint HashKey)
 		Key.ClipmapIndex += 1;
 
 		bool bCollision;
-		ParentEntryIndex = FindWorldCacheEntry(PackWorldCacheHashKey(Key), bCollision);
+		ParentDataIndex = FindWorldCacheEntry(PackWorldCacheHashKey(Key), bCollision).y;
 	}
 
-	return ParentEntryIndex;
+	return ParentDataIndex;
 }
 
 struct FWorldCacheEntryState
@@ -84,9 +126,9 @@ uint PackWorldCacheEntryState(FWorldCacheEntryState EntryState)
 	return PackedEntryState;
 }
 
-FWorldCacheEntryState LoadWorldCacheEntryState(uint EntryIndex)
+FWorldCacheEntryState LoadWorldCacheEntryState(uint DataIndex)
 {
-	return UnpackWorldCacheEntryState(RWLumenWorldCacheEntryState[EntryIndex]);
+	return UnpackWorldCacheEntryState(RWLumenWorldCacheEntryState[DataIndex]);
 }
 
 float3 PackWorldCacheLighting(float3 Lighting, float RandomScalar)
@@ -109,7 +151,7 @@ void AddDebugStat(uint StatIndex, uint Value)
 #endif
 
 /**
- * Run one thread per hash table entry.
+ * Run one thread per allocated entry data.
  * Evict stale entries and updates cache based on the accumulated lighting buffer.
  */
 [numthreads(THREADGROUP_SIZE, 1, 1)]
@@ -117,15 +159,27 @@ void LumenWorldCacheUpdateCS(
 	uint3 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {
-	const uint EntryIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
-	const uint HashKey = EntryIndex < LumenWorldCacheMaxEntries ? RWLumenWorldCacheHashKeys[EntryIndex] : LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
+	uint DataIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
+	uint NumAllocatedSlots = LumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_ALLOCATED];
 
-	if (HashKey != LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
+	if (DataIndex >= NumAllocatedSlots)
 	{
-		FWorldCacheEntryState EntryState = LoadWorldCacheEntryState(EntryIndex);
+		return;
+	}
+
+	DataIndex = NumAllocatedSlots - 1 - DataIndex;
+
+	const uint2 EntryInfo = RWLumenWorldCacheEntryInfo[DataIndex];
+	const uint HashKey = EntryInfo.x;
+	const uint HashTableIndex = EntryInfo.y;
+
+	bool bFreeSlot = HashKey == LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
+	if (!bFreeSlot)
+	{
+		FWorldCacheEntryState EntryState = LoadWorldCacheEntryState(DataIndex);
 		const bool bNewEntry = EntryState.NumFramesAccumulated == 0;
 
-		const uint NumAccumulatedSamplesThisFrame = RWLumenWorldCacheAccumulation[EntryIndex].w;
+		const uint NumAccumulatedSamplesThisFrame = RWLumenWorldCacheAccumulation[DataIndex].w;
 
 		const FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
 		const uint3 CacheOriginCellCoord = uint3(LumenWorldCacheSnappedCameraCellCoord) >> Key.ClipmapIndex;
@@ -134,26 +188,26 @@ void LumenWorldCacheUpdateCS(
 
 		if (NumAccumulatedSamplesThisFrame > 0 && !bOutOfRange)
 		{
-			float3 Lighting = ResolveWorldCacheAccumulation(RWLumenWorldCacheAccumulation[EntryIndex].xyz, NumAccumulatedSamplesThisFrame);
+			float3 Lighting = ResolveWorldCacheAccumulation(RWLumenWorldCacheAccumulation[DataIndex].xyz, NumAccumulatedSamplesThisFrame);
 
 		#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
-			float3 IndirectLighting = ResolveWorldCacheAccumulation(RWLumenWorldCacheIndirectAccumulation[EntryIndex], NumAccumulatedSamplesThisFrame);
+			float3 IndirectLighting = ResolveWorldCacheAccumulation(RWLumenWorldCacheIndirectAccumulation[DataIndex], NumAccumulatedSamplesThisFrame);
 		#endif
 
-			uint HistoryEntryIndex = EntryIndex;
+			uint HistoryDataIndex = DataIndex;
 			uint HistoryNumFramesAccumulated = EntryState.NumFramesAccumulated;
 
 			if (bNewEntry)
 			{
-				const uint ParentEntryIndex = FindWorldCacheParentEntry(HashKey);
+				const uint ParentDataIndex = FindWorldCacheParentEntry(HashKey);
 
-				if (ParentEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+				if (ParentDataIndex != LUMEN_WORLD_CACHE_INVALID_DATA_INDEX)
 				{
-					const FWorldCacheEntryState ParentEntryState = LoadWorldCacheEntryState(ParentEntryIndex);
+					const FWorldCacheEntryState ParentEntryState = LoadWorldCacheEntryState(ParentDataIndex);
 
 					if (ParentEntryState.NumFramesAccumulated > 0)
 					{
-						HistoryEntryIndex = ParentEntryIndex;
+						HistoryDataIndex = ParentDataIndex;
 						HistoryNumFramesAccumulated = ParentEntryState.NumFramesAccumulated;
 					}
 				}
@@ -164,20 +218,20 @@ void LumenWorldCacheUpdateCS(
 			if (NumFramesAccumulated > 1.0)
 			{
 				const float HistoryWeight = 1.0 - 1.0 / NumFramesAccumulated;
-				Lighting = lerp(Lighting, LoadWorldCacheLighting(HistoryEntryIndex), HistoryWeight);
+				Lighting = lerp(Lighting, LoadWorldCacheLighting(HistoryDataIndex), HistoryWeight);
 
 			#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
-				IndirectLighting = lerp(IndirectLighting, LoadWorldCacheIndirectLighting(HistoryEntryIndex), HistoryWeight);
+				IndirectLighting = lerp(IndirectLighting, LoadWorldCacheIndirectLighting(HistoryDataIndex), HistoryWeight);
 			#endif
 			}
 
 			EntryState.NumFramesAccumulated = NumFramesAccumulated;
 
-			const uint2 Random16 = Rand2DPCG16(uint2(EntryIndex, LumenWorldCacheFrameIndex));
-			RWLumenWorldCacheLighting[EntryIndex] = float4(PackWorldCacheLighting(Lighting, Rand16ToFloat(Random16.x)), 0.0f);
+			const uint2 Random16 = Rand2DPCG16(uint2(DataIndex, LumenWorldCacheFrameIndex));
+			RWLumenWorldCacheLighting[DataIndex] = float4(PackWorldCacheLighting(Lighting, Rand16ToFloat(Random16.x)), 0.0f);
 
 		#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
-			RWLumenWorldCacheIndirectLighting[EntryIndex] = float4(PackWorldCacheLighting(IndirectLighting, Rand16ToFloat(Random16.y)), 0.0f);
+			RWLumenWorldCacheIndirectLighting[DataIndex] = float4(PackWorldCacheLighting(IndirectLighting, Rand16ToFloat(Random16.y)), 0.0f);
 		#endif
 		}
 
@@ -186,17 +240,20 @@ void LumenWorldCacheUpdateCS(
 		const bool bEvict = bOutOfRange || EntryState.NumFramesUnused >= NumFramesToKeepUnusedEntries;
 		if (bEvict)
 		{
-			RWLumenWorldCacheHashKeys[EntryIndex] = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
-			RWLumenWorldCacheEntryState[EntryIndex] = 0;
-			RWLumenWorldCacheLighting[EntryIndex] = 0.0f;
+			bFreeSlot = true;
+
+			RWLumenWorldCacheHashTable[HashTableIndex] = GetInvalidHashTableEntry();
+			RWLumenWorldCacheEntryInfo[DataIndex] = GetInvalidEntryInfo();
+			RWLumenWorldCacheEntryState[DataIndex] = 0;
+			RWLumenWorldCacheLighting[DataIndex] = 0.0f;
 
 		#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
-			RWLumenWorldCacheIndirectLighting[EntryIndex] = 0.0f;
+			RWLumenWorldCacheIndirectLighting[DataIndex] = 0.0f;
 		#endif
 		}
 		else
 		{
-			RWLumenWorldCacheEntryState[EntryIndex] = PackWorldCacheEntryState(EntryState);
+			RWLumenWorldCacheEntryState[DataIndex] = PackWorldCacheEntryState(EntryState);
 		}
 
 		#if DEBUG_MODE
@@ -213,11 +270,132 @@ void LumenWorldCacheUpdateCS(
 		// Accumulation buffer is persistent in order to avoid a per frame clear. Instead we clear only entries used this frame.
 		if (NumAccumulatedSamplesThisFrame > 0)
 		{
-			RWLumenWorldCacheAccumulation[EntryIndex] = 0;
+			RWLumenWorldCacheAccumulation[DataIndex] = 0;
 
 		#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
-			RWLumenWorldCacheIndirectAccumulation[EntryIndex] = 0;
+			RWLumenWorldCacheIndirectAccumulation[DataIndex] = 0;
 		#endif
 		}
 	}
+
+	// Rebuild the free list and track highest live slot index
+	uint PriorFreeSlots = 0;
+
+	if (WaveActiveAnyTrue(bFreeSlot))
+	{
+		PriorFreeSlots = WavePrefixCountBits(bFreeSlot);
+
+		uint WaveFreeSlots = WaveReadLaneLast(PriorFreeSlots + (bFreeSlot ? 1 : 0));
+		uint FreeListOffset;
+
+		if (WaveIsFirstLane())
+		{
+			InterlockedAdd(RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_FREE], WaveFreeSlots, FreeListOffset);
+		}
+
+		FreeListOffset = WaveReadLaneFirst(FreeListOffset);
+
+		if (bFreeSlot)
+		{
+			RWLumenWorldCacheFreeList[FreeListOffset + PriorFreeSlots] = DataIndex;
+		}
+	}
+
+	if (!bFreeSlot && WaveGetLaneIndex() == PriorFreeSlots)
+	{
+		InterlockedMax(RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_ALLOCATED], DataIndex + 1);
+	}
 }
+
+#endif // LumenWorldCacheUpdateCS
+
+#ifdef LumenWorldCacheDefragCS
+
+uint NumDefragThreads;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void LumenWorldCacheDefragCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	uint NumAllocatedSlots = RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_ALLOCATED];
+
+	if (NumDefragThreads == 0)
+	{
+		// Defrag is disabled but still need to initialize the allocator
+		if (DispatchThreadId.x == 0)
+		{
+			RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_FREE_END] = NumAllocatedSlots;
+			RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NEXT_INDEX] = NumAllocatedSlots;
+		}
+		return;
+	}
+
+	if (DispatchThreadId.x >= min(NumAllocatedSlots, NumDefragThreads))
+	{
+		return;
+	}
+
+	uint MinAllocatedPostDefrag = NumDefragThreads < NumAllocatedSlots ? NumAllocatedSlots - NumDefragThreads : 0;
+	uint DataIndex = NumAllocatedSlots - 1 - DispatchThreadId.x;
+	uint DstDataIndex = DataIndex;
+
+	uint2 EntryInfo = RWLumenWorldCacheEntryInfo[DataIndex];
+	uint HashKey = EntryInfo.x;
+	uint HashTableIndex = EntryInfo.y;
+
+	// Move tail live slots to free space in the front
+	if (HashKey != LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
+	{
+		int PriorLiveSlots = WavePrefixCountBits(true);
+		int WaveLiveSlots = WaveReadLaneLast(PriorLiveSlots + 1);
+		int FreeSlotsEnd = 0;
+
+		if (WaveIsFirstLane())
+		{
+			if (int(RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_FREE]) > 0)
+			{
+				uint FreeSlotsEndUint;
+				InterlockedAdd(RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NUM_FREE], uint(-WaveLiveSlots), FreeSlotsEndUint);
+
+				FreeSlotsEnd = int(FreeSlotsEndUint);
+			}
+		}
+
+		FreeSlotsEnd = WaveReadLaneFirst(FreeSlotsEnd);
+
+		if (PriorLiveSlots < FreeSlotsEnd)
+		{
+			DstDataIndex = RWLumenWorldCacheFreeList[max(FreeSlotsEnd - WaveLiveSlots, 0) + PriorLiveSlots];
+			// Cannot move within dispatch range or it will race
+			DstDataIndex = DstDataIndex < MinAllocatedPostDefrag ? DstDataIndex : DataIndex;
+		}
+
+		uint NewNumAllocated = max(WaveActiveMax(DstDataIndex) + 1, MinAllocatedPostDefrag);
+
+		if (WaveIsFirstLane())
+		{
+			InterlockedMax(RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_FREE_END], NewNumAllocated);
+			InterlockedMax(RWLumenWorldCacheAllocator[LUMEN_WORLD_CACHE_ALLOCATOR_NEXT_INDEX], NewNumAllocated);
+		}
+	}
+
+	if (DstDataIndex != DataIndex)
+	{
+		RWLumenWorldCacheHashTable[HashTableIndex].y = EncodeWorldCacheDataIndex(DstDataIndex);
+
+		RWLumenWorldCacheEntryInfo[DstDataIndex] = uint2(HashKey, HashTableIndex);
+		RWLumenWorldCacheEntryInfo[DataIndex] = GetInvalidEntryInfo();
+
+		RWLumenWorldCacheEntryState[DstDataIndex] = RWLumenWorldCacheEntryState[DataIndex];
+		RWLumenWorldCacheEntryState[DataIndex] = 0;
+
+		RWLumenWorldCacheLighting[DstDataIndex] = RWLumenWorldCacheLighting[DataIndex];
+		RWLumenWorldCacheLighting[DataIndex] = 0.0;
+
+	#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+		RWLumenWorldCacheIndirectLighting[DstDataIndex] = RWLumenWorldCacheIndirectLighting[DataIndex];
+		RWLumenWorldCacheIndirectLighting[DataIndex] = 0.0;
+	#endif
+	}
+}
+
+#endif // LumenWorldCacheDefragCS

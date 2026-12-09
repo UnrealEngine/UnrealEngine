@@ -44,9 +44,9 @@ void LumenWorldCacheBackpropCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			break;
 		}
 
-		const uint EntryIndex = PathVertexEntry[VertexCoord];
+		const uint DataIndex = PathVertexEntry[VertexCoord];
 
-		if (EntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+		if (DataIndex != LUMEN_WORLD_CACHE_INVALID_DATA_INDEX)
 		{
 			float3 Radiance = PathVertexContinuationRadiance[VertexCoord];
 
@@ -57,12 +57,12 @@ void LumenWorldCacheBackpropCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 				if (IsValidPathVertex(PathVertexSortKey[NextVertexCoord]))
 				{
 					// Without the next entry its radiance is unknown, so only emissive and direct lighting of this vertex are accumulated
-					const uint NextEntryIndex = PathVertexEntry[NextVertexCoord];
+					const uint NextDataIndex = PathVertexEntry[NextVertexCoord];
 					Radiance = 0.0f;
 
-					if (NextEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+					if (NextDataIndex != LUMEN_WORLD_CACHE_INVALID_DATA_INDEX)
 					{
-						Radiance = LoadWorldCacheLighting(NextEntryIndex) * View.PreExposure;
+						Radiance = LoadWorldCacheLighting(NextDataIndex) * View.PreExposure;
 
 						if (!any(Radiance > 0.0f))
 						{
@@ -76,8 +76,8 @@ void LumenWorldCacheBackpropCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			Radiance = ClampWorldCacheMaxRayIntensity(Radiance);
 			const float3 DirectLighting = ClampWorldCacheMaxRayIntensity(PathVertexDirectLighting[VertexCoord]);
 
-			AccumulateWorldCacheLighting(EntryIndex, DirectLighting + PathVertexAlbedo[VertexCoord] * Radiance, /*Weight*/ 1);
-			AccumulateWorldCacheIndirectLighting(EntryIndex, Radiance);
+			AccumulateWorldCacheLighting(DataIndex, DirectLighting + PathVertexAlbedo[VertexCoord] * Radiance, /*Weight*/ 1);
+			AccumulateWorldCacheIndirectLighting(DataIndex, Radiance);
 		}
 	}
 }
