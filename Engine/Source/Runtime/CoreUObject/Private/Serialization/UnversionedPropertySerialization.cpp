@@ -35,8 +35,8 @@
 // As a reference point, this uses ~6MB of memory in an internal project and makes all
 // unversioned property loading except non-numeric SerializeItem() calls about 2x faster.
 #ifndef CACHE_UNVERSIONED_PROPERTY_SCHEMA
-// x64 platforms tend to have more memory...
-#	define CACHE_UNVERSIONED_PROPERTY_SCHEMA PLATFORM_CPU_X86_FAMILY
+// x64 platforms tend to have more memory, and editor builds require cached schemas for UStruct::GetSchemaHash.
+#	define CACHE_UNVERSIONED_PROPERTY_SCHEMA (PLATFORM_CPU_X86_FAMILY || WITH_EDITORONLY_DATA)
 #endif
 
 // Helper to pass around appropriate default value types depending on CACHE_UNVERSIONED_PROPERTY_SCHEMA
