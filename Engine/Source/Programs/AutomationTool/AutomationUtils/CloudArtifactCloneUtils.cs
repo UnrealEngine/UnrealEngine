@@ -10,8 +10,6 @@ using AutomationTool;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Storage;
-using EpicGames.Horde.Streams;
-using EpicGames.Horde.Utilities;
 using EpicGames.ProjectStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,8 +43,11 @@ public sealed record CloudArtifactCloneOptions
 	/// <summary>Build group the artifact must be in. Null matches any group.</summary>
 	public string? BuildGroup { get; init; }
 
-	/// <summary>Stream containing the artifact. Null uses the Horde job's stream.</summary>
+	/// <summary>Stream containing the artifact. Null uses the branch being built.</summary>
 	public string? StreamId { get; init; }
+
+	/// <summary>Depot branch to use in place of the one being built when StreamId is null.</summary>
+	public string? BranchOverride { get; init; }
 
 	/// <summary>Cloud storage host. Null uses the cloud publish host environment variable, then the ini.</summary>
 	public string? Host { get; init; }
@@ -134,24 +135,7 @@ public static class CloudArtifactCloneUtils
 			throw new NotImplementedException("Failed to retrieve ICloudStorage from service provider, unable to continue");
 		}
 
-		// Figure out the current change and stream id
-		StreamId streamId;
-		if (!String.IsNullOrEmpty(options.StreamId))
-		{
-			streamId = new StreamId(options.StreamId);
-		}
-		else
-		{
-			string? streamIdEnvVar = HordeEnvVars.StreamId;
-			if (!String.IsNullOrEmpty(streamIdEnvVar))
-			{
-				streamId = new StreamId(streamIdEnvVar);
-			}
-			else
-			{
-				throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
-			}
-		}
+		string branch = ICloudStorage.GetBucketStream(options.StreamId, CloudArtifactRetrieveUtils.GetDepotBranch(options.BranchOverride));
 
 		string? cloudHostEnvVar = ZenEnvVars.CloudPublishHost;
 		
@@ -221,8 +205,6 @@ public static class CloudArtifactCloneUtils
 		}
 
 		ArtifactType type = new ArtifactType(options.Type);
-
-		string branch = ICloudStorage.SanitizeBucketValue(streamId.ToString());
 
 		// Queries the platform's builds, matching nameToMatch when it is not null
 		CbObject BuildQuery(string? nameToMatch)

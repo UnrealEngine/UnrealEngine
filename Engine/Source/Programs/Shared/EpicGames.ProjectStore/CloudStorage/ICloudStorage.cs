@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Storage;
+using EpicGames.Horde.Utilities;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -540,6 +541,25 @@ namespace EpicGames.ProjectStore
 			s = s.Replace("+", "-", StringComparison.OrdinalIgnoreCase);
 			// . have special meaning in the bucket names, its used as a separator between components, as such component can not themselves contain .
 			return s.Replace(".", "-", StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		/// Helper method to get the stream component of the bucket names holding a stream's builds
+		/// </summary>
+		/// <param name="streamId">Stream containing the builds. Null or empty uses the depot branch, or the Horde job's stream when there is none.</param>
+		/// <param name="depotBranch">Depot path of the branch being built, such as //Depot/Branch. Null or empty when there is none.</param>
+		/// <returns>The sanitized stream component</returns>
+		static string GetBucketStream(string? streamId, string? depotBranch)
+		{
+			if (String.IsNullOrEmpty(streamId))
+			{
+				streamId = String.IsNullOrEmpty(depotBranch) ? HordeEnvVars.StreamId : depotBranch.Trim('/').Replace('/', '-').Replace(' ', '-');
+			}
+			if (String.IsNullOrEmpty(streamId))
+			{
+				throw new CloudStorageException($"Unable to determine the current stream: there is no depot branch and the {HordeEnvKeys.StreamId} environment variable is not set.");
+			}
+			return SanitizeBucketValue(streamId);
 		}
 
 		/// <summary>

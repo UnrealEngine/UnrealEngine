@@ -233,6 +233,7 @@ namespace AutomationTool.Tasks
 				BuildGroup = _parameters.BuildGroup,
 				Keys = (_parameters.Keys ?? String.Empty).Split(';', keySplitOptions).ToList(),
 				StreamId = _parameters.StreamId,
+				BranchOverride = job.OwnerCommand?.ParseParamValue("Branch"),
 				RequireMatchingCommit = _parameters.RequireMatchingCommit.GetValueOrDefault(true),
 				Commit = _parameters.Commit,
 				AllowMultipleMatches = _parameters.AllowMultipleMatches,

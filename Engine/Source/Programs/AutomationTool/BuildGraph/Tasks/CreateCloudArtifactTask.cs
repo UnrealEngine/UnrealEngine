@@ -111,7 +111,7 @@ namespace AutomationTool.Tasks
 		public string? BaseDir { get; set; }
 
 		/// <summary>
-		/// Stream containing the artifact.
+		/// Stream containing the artifact. When not set, the storage bucket is named after the branch being built and the Horde artifact is registered on the job's stream.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string? StreamId { get; set; }
@@ -350,25 +350,25 @@ namespace AutomationTool.Tasks
 			}
 			
 			// Figure out the current change and stream id
-			StreamId streamIdTyped;
+			StreamId hordeStreamId;
 			if (!String.IsNullOrEmpty(_parameters.StreamId))
 			{
-				streamIdTyped = new StreamId(_parameters.StreamId);
+				hordeStreamId = new StreamId(_parameters.StreamId);
 			}
 			else
 			{
 				string? streamIdEnvVar = HordeEnvVars.StreamId;
 				if (!String.IsNullOrEmpty(streamIdEnvVar))
 				{
-					streamIdTyped = new StreamId(streamIdEnvVar);
+					hordeStreamId = new StreamId(streamIdEnvVar);
 				}
 				else
 				{
 					throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
 				}
 			}
-			string streamId = ICloudStorage.SanitizeBucketValue(streamIdTyped.ToString());
-			metadata.Add("stream", streamId);
+			string bucketStream = ICloudStorage.GetBucketStream(_parameters.StreamId, CloudArtifactRetrieveUtils.GetDepotBranch(job.OwnerCommand?.ParseParamValue("Branch")));
+			metadata.Add("stream", bucketStream);
 			
 			string baselineBranch =_parameters.BaselineBranch;
 			if (foundConfig && cloudConfig != null && String.IsNullOrEmpty(baselineBranch))
@@ -379,7 +379,7 @@ namespace AutomationTool.Tasks
 			if (String.IsNullOrEmpty(baselineBranch))
 			{
 				Logger.LogWarning("No baseline branch set, falling back to current stream as baseline. This will generate in-optimal de-dup for branches, make sure to set this to your mainline by specifying the property or setting this in your StorageServer section in your engine ini");
-				baselineBranch = streamId;
+				baselineBranch = bucketStream;
 			}
 
 			baselineBranch = ICloudStorage.SanitizeBucketValue(baselineBranch);
@@ -659,7 +659,7 @@ namespace AutomationTool.Tasks
 				writer.WriteObjectEnd();
 			}
 
-			string bucketId = $"{project}.{type}.{streamId}.{platform}";
+			string bucketId = $"{project}.{type}.{bucketStream}.{platform}";
 
 			metadata.Add("totalSize", totalSize);
 			metadata.Add(CloudArtifactBuildParts.MetadataKey, CloudArtifactBuildParts.Format(partNames));
@@ -688,7 +688,7 @@ namespace AutomationTool.Tasks
 					{
 						Name = name.ToString(),
 						ProjectName = project,
-						Branch = streamId,
+						Branch = bucketStream,
 						BaselineBranch = baselineBranch,
 						Platform = platform
 					}, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase), forceClean: _parameters.Force, verify: _parameters.Verify, verbose: _parameters.Verbose, boostWorkers: _parameters.BoostWorkers, traceFile: traceFile);
@@ -751,7 +751,7 @@ namespace AutomationTool.Tasks
 
 				try
 				{
-					await RegisterHordeArtifactAsync(buildUri, hordeArtifactID, hordeType, streamIdTyped, commitId, metadata);
+					await RegisterHordeArtifactAsync(buildUri, hordeArtifactID, hordeType, hordeStreamId, commitId, metadata);
 				}
 				catch (Exception ex)
 				{

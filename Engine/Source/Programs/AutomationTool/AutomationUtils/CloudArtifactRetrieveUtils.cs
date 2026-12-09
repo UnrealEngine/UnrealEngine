@@ -11,8 +11,6 @@ using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Storage;
-using EpicGames.Horde.Streams;
-using EpicGames.Horde.Utilities;
 using EpicGames.ProjectStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,8 +51,11 @@ public sealed record CloudArtifactRetrieveOptions
 	/// <summary>Keys the artifact must have one of. Empty matches any keys.</summary>
 	public IReadOnlyList<string> Keys { get; init; } = [];
 
-	/// <summary>Stream containing the artifact. Null uses the Horde job's stream.</summary>
+	/// <summary>Stream containing the artifact. Null uses the branch being built.</summary>
 	public string? StreamId { get; init; }
+
+	/// <summary>Depot branch to use in place of the one being built when StreamId is null.</summary>
+	public string? BranchOverride { get; init; }
 
 	/// <summary>Only match an artifact with the required commit: Commit, or the synced Perforce change.</summary>
 	public bool RequireMatchingCommit { get; init; } = true;
@@ -155,6 +156,26 @@ public static class CloudArtifactRetrieveUtils
 	private static ILogger Logger => Log.Logger;
 
 	/// <summary>
+	/// Gets the depot branch that names the buckets of the build's own cloud artifacts.
+	/// </summary>
+	/// <param name="branchOverride">Depot branch to use in place of the one being built. Null or empty uses the build's own branch.</param>
+	/// <returns>The depot path of the branch, or null when the build has none.</returns>
+	public static string? GetDepotBranch(string? branchOverride)
+	{
+		string? branch = branchOverride;
+		if (String.IsNullOrEmpty(branch))
+		{
+			// A Lore branch reports the depot branch it mirrors, whose bucket belongs to that branch's own builds.
+			if (CommandUtils.LoreEnabled)
+			{
+				return null;
+			}
+			branch = CommandUtils.P4Enabled ? CommandUtils.P4Env.Branch : CommandUtils.GetEnvVar(EnvVarNames.BuildRootP4);
+		}
+		return branch != null && branch.StartsWith("//", StringComparison.Ordinal) ? branch : null;
+	}
+
+	/// <summary>
 	/// Finds the cloud artifact matching the options and downloads it. Logs an error and returns without downloading
 	/// when no project is given.
 	/// </summary>
@@ -185,24 +206,7 @@ public static class CloudArtifactRetrieveUtils
 			throw new NotImplementedException("Failed to retrieve ICloudStorage from service provider, unable to continue");
 		}
 
-		// Figure out the current change and stream id
-		StreamId streamId;
-		if (!String.IsNullOrEmpty(options.StreamId))
-		{
-			streamId = new StreamId(options.StreamId);
-		}
-		else
-		{
-			string? streamIdEnvVar = HordeEnvVars.StreamId;
-			if (!String.IsNullOrEmpty(streamIdEnvVar))
-			{
-				streamId = new StreamId(streamIdEnvVar);
-			}
-			else
-			{
-				throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
-			}
-		}
+		string branch = ICloudStorage.GetBucketStream(options.StreamId, GetDepotBranch(options.BranchOverride));
 
 		string? cloudHostEnvVar = ZenEnvVars.CloudPublishHost;
 		
@@ -318,8 +322,6 @@ public static class CloudArtifactRetrieveUtils
 
 		ArtifactType type = new ArtifactType(options.Type);
 		IReadOnlyList<string> keys = options.Keys;
-
-		string branch = ICloudStorage.SanitizeBucketValue(streamId.ToString());
 
 		// Queries the platform's builds, matching nameToMatch when it is not null
 		CbObject BuildQuery(string? nameToMatch)

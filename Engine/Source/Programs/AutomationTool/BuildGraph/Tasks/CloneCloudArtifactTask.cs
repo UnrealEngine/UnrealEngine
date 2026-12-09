@@ -179,6 +179,7 @@ namespace AutomationTool.Tasks
 				Name = _parameters.Name,
 				BuildGroup = _parameters.BuildGroup,
 				StreamId = _parameters.StreamId,
+				BranchOverride = job.OwnerCommand?.ParseParamValue("Branch"),
 				Host = _parameters.Host,
 				Namespace = _parameters.Namespace,
 				AccessToken = _parameters.AccessToken,
