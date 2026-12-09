@@ -14,9 +14,11 @@
 #include "Misc/ScopeRWLock.h"
 #include "Templates/SharedPointer.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Tasks/Task.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -280,7 +282,10 @@ static void AddShippedIndex(int32 ExpectedDimension)
 	TArray<int64> StaleCandidates;
 	AssetRegistry.EnumerateAllAssets([&AddedIDs, &StaleCandidates](const FAssetData& Asset)
 		{
-			if (Asset.HasAnyPackageFlags(PKG_Cooked) && !FindReferencedPackageHash(Asset.PackageName))
+			// The mount check is done here instead of by the asset registry, which would run it on every asset
+			// while holding the read lock that the game thread's asset registry tick waits on.
+			if (Asset.HasAnyPackageFlags(PKG_Cooked) && !FindReferencedPackageHash(Asset.PackageName)
+				&& FPackageName::IsValidPath(FNameBuilder(Asset.PackageName).ToView()))
 			{
 				const int64 ID = GetAssetIndexID(Asset);
 				if (!AddedIDs.Contains(ID))
@@ -289,7 +294,7 @@ static void AddShippedIndex(int32 ExpectedDimension)
 				}
 			}
 			return true;
-		}, UE::AssetRegistry::EEnumerateAssetsFlags::OnlyOnDiskAssets);
+		}, UE::AssetRegistry::EEnumerateAssetsFlags::OnlyOnDiskAssets | UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnmountedPaths);
 
 	Index.ContainsAsync(MoveTemp(StaleCandidates), [](TSet<int64>&& StaleIDs)
 		{

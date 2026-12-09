@@ -45,6 +45,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Optional.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Settings/SemanticSearchSettings.h"
@@ -536,7 +537,9 @@ void FIndexingRequest::FilterSupportedCandidates(TConstArrayView<FString> Indexe
 				return;
 			}
 			const FAssetData& Asset = Candidates[CandidateIndex];
-			if (IsInIndexingScope(Asset, IndexedPaths, Visibility))
+			// StartPreparation enumerates with AllowUnmountedPaths, so the mount check is done here.
+			if (FPackageName::IsValidPath(FNameBuilder(Asset.PackageName).ToView())
+				&& IsInIndexingScope(Asset, IndexedPaths, Visibility))
 			{
 				CandidateIDs[CandidateIndex] = GetAssetIndexID(Asset);
 				Selected[CandidateIndex] = 1;
@@ -619,9 +622,14 @@ void StartPreparation(
 			TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch_EnumerateIndexingAssets);
 			if (!IndexedPaths.IsEmpty() && !Request->bCancelled.load(std::memory_order_relaxed))
 			{
-				// GetAssets copies under the AR read lock directly into our worker-owned array.
-				// EnumerateAssets would first copy all matches into an intermediate array.
-				IAssetRegistry::GetChecked().GetAssets(SupportedFilter, Request->Candidates);
+				// Not GetAssets, which has no way to skip the asset registry's mount check. That check runs on every
+				// asset while holding the read lock that the game thread's asset registry tick waits on, so
+				// FilterSupportedCandidates does it instead, at the cost of copying the matches twice.
+				IAssetRegistry::GetChecked().EnumerateAssets(SupportedFilter, [&Candidates = Request->Candidates](const FAssetData& Asset)
+				{
+					Candidates.Add(Asset);
+					return true;
+				}, UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnmountedPaths);
 				Request->FilterSupportedCandidates(IndexedPaths, *Visibility);
 			}
 			if (Request->bCancelled.load(std::memory_order_relaxed) || Request->Candidates.IsEmpty()
@@ -1502,7 +1510,16 @@ void FSemanticSearchModule::IndexReferencedContent(TConstArrayView<FString> Root
 			}
 
 			TArray<FAssetData> Assets;
-			IAssetRegistry::GetChecked().GetAssets(Filter, Assets);
+			// Not GetAssets, for the same reason as in StartPreparation: the mount check runs here, outside the
+			// asset registry read lock.
+			IAssetRegistry::GetChecked().EnumerateAssets(Filter, [&Assets](const FAssetData& Asset)
+			{
+				if (FPackageName::IsValidPath(FNameBuilder(Asset.PackageName).ToView()))
+				{
+					Assets.Add(Asset);
+				}
+				return true;
+			}, UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnmountedPaths);
 			Assets.RemoveAll([&IndexedPaths, &Visibility](const FAssetData& Asset)
 			{
 				return !IsInIndexingScope(Asset, IndexedPaths, *Visibility);

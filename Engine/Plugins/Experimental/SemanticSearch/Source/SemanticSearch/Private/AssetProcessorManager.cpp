@@ -6,6 +6,7 @@
 #include "Async/Async.h"
 #include "ISemanticSearchModule.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -165,12 +166,15 @@ namespace UE::SemanticSearch
 			[&Total, IndexedPaths](const FAssetData& Asset)
 			{
 				const FNameBuilder PackageName(Asset.PackageName);
-				if (!Asset.IsRedirector() && ISemanticSearchModule::IsInIndexedFolder(PackageName.ToView(), IndexedPaths))
+				// The mount check is done here instead of by the asset registry, which would run it on every asset
+				// while holding the read lock that the game thread's asset registry tick waits on.
+				if (!Asset.IsRedirector() && ISemanticSearchModule::IsInIndexedFolder(PackageName.ToView(), IndexedPaths)
+					&& FPackageName::IsValidPath(PackageName.ToView()))
 				{
 					++Total;
 				}
 				return true;
-			});
+			}, UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnmountedPaths);
 
 		return Total;
 	}
