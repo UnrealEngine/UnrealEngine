@@ -2230,12 +2230,7 @@ void FNiagaraSystemViewModel::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNia
 	{
 		CurveSelectionViewModel->Refresh();
 	}
-	// RemoveModule reinitializes the system's instances; the editor's reset adds rewinding the timeline and preview, and dependent systems when editing an emitter.
-	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::ResetThisInstance, EReinitMode::ReinitializeSystem);
-	if (EditMode == ENiagaraSystemViewModelEditMode::EmitterAsset && EditorSettings->GetResetDependentSystemsWhenEditingEmitters())
-	{
-		FNiagaraEditorUtilities::ResetSystemsThatReferenceSystemViewModel(*this);
-	}
+	ResetAfterInstancesReinitialized();
 }
 
 void FNiagaraSystemViewModel::OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, const FNiagaraEmitterHandle& EmitterHandle, const TArray<FNiagaraVariable>& Parameters)
@@ -2269,7 +2264,7 @@ void FNiagaraSystemViewModel::OnDataInterfacesRemoved(const UNiagaraGraph& Graph
 	{
 		return;
 	}
-	// The removal updated the compiled data of the system owning the graph; an emitter edited as an asset has none, so this view's system is updated here.
+	// The removal updated the system owning the graph; an emitter edited as an asset has none, so this view's system is updated here.
 	if (Graph.GetTypedOuter<UNiagaraSystem>() == nullptr)
 	{
 		NotifyDataObjectChanged(TArray<UObject*>(RemovedDataInterfaces), ENiagaraDataObjectChange::Removed);
@@ -2277,6 +2272,7 @@ void FNiagaraSystemViewModel::OnDataInterfacesRemoved(const UNiagaraGraph& Graph
 	else
 	{
 		RefreshForChangedDataObjects(TArray<UObject*>(RemovedDataInterfaces), ENiagaraDataObjectChange::Removed);
+		ResetAfterInstancesReinitialized();
 	}
 }
 
@@ -2287,12 +2283,16 @@ void FNiagaraSystemViewModel::OnInputValueChanged(const UNiagaraNodeFunctionCall
 	{
 		return;
 	}
-	// The operation updated the compiled data of the system owning the call; an emitter edited as an asset has none, so this view's system is updated here.
+	// The operation updated the system owning the call; an emitter edited as an asset has none, so this view's system is updated here.
 	if (FunctionCall.GetTypedOuter<UNiagaraSystem>() == nullptr)
 	{
 		UE::Niagara::AssetOperations::PropagateObjectInputChange(GetSystem(), const_cast<UNiagaraNodeFunctionCall&>(FunctionCall), Input);
+		ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 	}
-	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
+	else
+	{
+		ResetAfterInstancesReinitialized();
+	}
 }
 
 void FNiagaraSystemViewModel::OnParameterBindingChanged(UObject& Owner)
@@ -2321,6 +2321,7 @@ void FNiagaraSystemViewModel::NotifyDataObjectChanged(TArray<UObject*> ChangedOb
 	}
 	UE::Niagara::AssetOperations::PropagateDataObjectChange(GetSystem(), ChangedDataInterfaces);
 	RefreshForChangedDataObjects(ChangedObjects, ChangeType);
+	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 }
 
 void FNiagaraSystemViewModel::RefreshForChangedDataObjects(TConstArrayView<UObject*> ChangedObjects, ENiagaraDataObjectChange ChangeType)
@@ -2360,8 +2361,21 @@ void FNiagaraSystemViewModel::RefreshForChangedDataObjects(TConstArrayView<UObje
 	{
 		CurveSelectionViewModel->Refresh();
 	}
+}
 
-	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
+void FNiagaraSystemViewModel::ResetAfterInstancesReinitialized()
+{
+	if (bDeferModelUpdates)
+	{
+		RequestResetSystem();
+		return;
+	}
+	ResetSimulationTime(ETimeResetMode::AllowResetTime);
+	if (EditMode == ENiagaraSystemViewModelEditMode::EmitterAsset && EditorSettings->GetResetDependentSystemsWhenEditingEmitters())
+	{
+		FNiagaraEditorUtilities::ResetSystemsThatReferenceSystemViewModel(*this);
+	}
+	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 }
 
 void FNiagaraSystemViewModel::NotifyObjectAssetChanged(UNiagaraNode& OwningNode, FName VariableReadName, UObject* NewValue)

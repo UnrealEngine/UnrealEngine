@@ -592,8 +592,11 @@ private:
 	/** Callback function for when editor settings change. Used to snap to the closest available speed. */
 	void SnapToNextSpeed(const FString& PropertyName, const UNiagaraEditorSettings* Settings);
 
-	/** The view's reaction to changed data objects once their compiled copies are up to date: curve selection, stack refresh and preview reset. */
+	/** The view's reaction to changed data objects once their compiled copies are up to date: curve selection and stack refresh. */
 	void RefreshForChangedDataObjects(TConstArrayView<UObject*> ChangedObjects, ENiagaraDataObjectChange ChangeType);
+
+	/** The editor's part of a reset after an operation reinitialized the system's instances: the timeline, and dependent systems when editing an emitter. */
+	void ResetAfterInstancesReinitialized();
 
 	/** Called whenever a property on the emitter handle changes. */
 	void EmitterHandlePropertyChanged(FGuid OwningEmitterHandleId);

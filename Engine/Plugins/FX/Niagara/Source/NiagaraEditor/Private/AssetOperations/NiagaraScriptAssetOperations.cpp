@@ -7,6 +7,7 @@
 #include "AssetOperations/NiagaraVersionAssetOperations.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_Niagara.h"
+#include "NiagaraCommon.h"
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraEditorUtilities.h"
@@ -36,6 +37,32 @@
 #include "StructUtils/StructView.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+
+namespace ScriptAssetOperationsPrivate
+{
+	/** An emitter edited as an asset has no owning system; its view updates the system it previews. */
+	void CompleteObjectInputChange(UNiagaraSystem* OwningSystem, UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+	{
+		if (OwningSystem != nullptr)
+		{
+			UE::Niagara::AssetOperations::PropagateObjectInputChange(*OwningSystem, FunctionCall, Input);
+			FNiagaraSystemUpdateContext UpdateContext(OwningSystem, true);
+		}
+	}
+
+	/** Whether the call is a module, not a dynamic input, in an emitter stack the parent emitter's merges into. */
+	bool IsInheritedModule(UNiagaraNodeFunctionCall& FunctionCall, const FVersionedNiagaraEmitter& Emitter, UNiagaraNodeOutput* Output)
+	{
+		const FVersionedNiagaraEmitterData* EmitterData = Emitter.Emitter != nullptr ? Emitter.GetEmitterData() : nullptr;
+		if (EmitterData == nullptr || Output == nullptr || EmitterData->GetParent().Emitter == nullptr || !FNiagaraScriptMergeManager::Get()->IsMergeableScriptUsage(Output->GetUsage()))
+		{
+			return false;
+		}
+		TArray<UNiagaraNodeFunctionCall*> Modules;
+		FNiagaraStackGraphUtilities::GetOrderedModuleNodes(*Output, Modules);
+		return Modules.Contains(&FunctionCall);
+	}
+}
 
 namespace UE::Niagara::AssetOperations
 {
@@ -662,10 +689,7 @@ namespace UE::Niagara::AssetOperations
 			FNiagaraStackGraphUtilities::RelayoutGraph(*FunctionCall.GetNiagaraGraph());
 		}
 
-		if (Site.System != nullptr)
-		{
-			PropagateObjectInputChange(*Site.System, FunctionCall, Input);
-		}
+		ScriptAssetOperationsPrivate::CompleteObjectInputChange(Site.System, FunctionCall, Input);
 		Private::BroadcastInputValueChanged(FunctionCall, Input);
 		return true;
 	}
@@ -716,31 +740,13 @@ namespace UE::Niagara::AssetOperations
 		}
 
 		FNiagaraStackGraphUtilities::RelayoutGraph(*FunctionCall.GetNiagaraGraph());
-		if (Default.Mode == Private::EInputValueMode::Object && Site.System != nullptr)
+		// An object input reset to a binding still drops the object its instances were built with.
+		if (Input.GetType().IsUObject() && !Input.GetType().IsDataInterface())
 		{
-			PropagateObjectInputChange(*Site.System, FunctionCall, Input);
+			ScriptAssetOperationsPrivate::CompleteObjectInputChange(Site.System, FunctionCall, Input);
 		}
 		Private::BroadcastInputValueChanged(FunctionCall, Input);
 		return true;
-	}
-
-	namespace Private
-	{
-		/** The call's site when it is a module, not a dynamic input, in an emitter stack the parent emitter's merges into. */
-		bool FindInheritedModuleSite(UNiagaraNodeFunctionCall& FunctionCall, FInputSite& OutSite)
-		{
-			if (!FindCallSite(FunctionCall, OutSite) || OutSite.Emitter.Emitter == nullptr || OutSite.Emitter.GetEmitterData() == nullptr)
-			{
-				return false;
-			}
-			if (OutSite.Emitter.GetEmitterData()->GetParent().Emitter == nullptr || !FNiagaraScriptMergeManager::Get()->IsMergeableScriptUsage(OutSite.Output->GetUsage()))
-			{
-				return false;
-			}
-			TArray<UNiagaraNodeFunctionCall*> Modules;
-			FNiagaraStackGraphUtilities::GetOrderedModuleNodes(*OutSite.Output, Modules);
-			return Modules.Contains(&FunctionCall);
-		}
 	}
 
 	bool CanResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
@@ -748,7 +754,7 @@ namespace UE::Niagara::AssetOperations
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::CanResetInputToBase, NiagaraChannel);
 
 		Private::FInputSite Site;
-		if (!Private::FindInheritedModuleSite(FunctionCall, Site))
+		if (!Private::FindCallSite(FunctionCall, Site) || !ScriptAssetOperationsPrivate::IsInheritedModule(FunctionCall, Site.Emitter, Site.Output))
 		{
 			return false;
 		}
@@ -762,7 +768,7 @@ namespace UE::Niagara::AssetOperations
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::ResetInputToBase, NiagaraChannel);
 
 		Private::FInputSite Site;
-		if (!CanResetInputToBase(FunctionCall, Input) || !Private::FindInheritedModuleSite(FunctionCall, Site))
+		if (!CanResetInputToBase(FunctionCall, Input) || !Private::FindCallSite(FunctionCall, Site) || !ScriptAssetOperationsPrivate::IsInheritedModule(FunctionCall, Site.Emitter, Site.Output))
 		{
 			return false;
 		}

@@ -847,10 +847,18 @@ bool FNiagaraInputObjectCompiledDataTest::RunTest(const FString& Parameters)
 
 	UMaterialInterface* Material = UMaterial::GetDefaultMaterial(MD_Surface);
 	const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeBefore = Fixture.System->GetScriptRuntimeData(nullptr, *Script);
-	TestTrue(TEXT("An object is assigned without a view"), SetObjectInputValue(*Fixture.Function, Input, Material));
+	const auto CountReinitializations = [&Fixture](TFunctionRef<void()> Edit)
+	{
+		const uint32 RevisionBefore = Fixture.System->GetInstanceRevision();
+		Edit();
+		return Fixture.System->GetInstanceRevision() - RevisionBefore;
+	};
+	const uint32 AssignRevisions = CountReinitializations([this, &Fixture, &Input, Material]() { TestTrue(TEXT("An object is assigned without a view"), SetObjectInputValue(*Fixture.Function, Input, Material)); });
+	TestTrue(TEXT("Assigning without a view advances the instance revision"), AssignRevisions > 0);
 	TestTrue(TEXT("The compiled script takes the object without a recompile"), FindCompiledObject()->Object == Material);
 	TestTrue(TEXT("The runtime data is rebuilt for the object"), Fixture.System->GetScriptRuntimeData(nullptr, *Script) != RuntimeBefore);
-	TestTrue(TEXT("The input resets without a view"), ResetInput(*Fixture.Function, Input));
+	const uint32 ResetRevisions = CountReinitializations([this, &Fixture, &Input]() { TestTrue(TEXT("The input resets without a view"), ResetInput(*Fixture.Function, Input)); });
+	TestTrue(TEXT("Resetting without a view advances the instance revision"), ResetRevisions > 0);
 	TestTrue(TEXT("The compiled script takes the default back"), FindCompiledObject()->Object == nullptr);
 
 	Fixture.InitializeModel();
@@ -863,6 +871,15 @@ bool FNiagaraInputObjectCompiledDataTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Assigning through the stack reaches the compiled script"), FindCompiledObject()->Object == Material);
 	StackInput->Reset();
 	TestTrue(TEXT("Resetting through the stack reaches the compiled script"), FindCompiledObject()->Object == nullptr);
+
+	const TSharedPtr<FNiagaraSystemViewModel> FirstModel = Fixture.Model;
+	ON_SCOPE_EXIT
+	{
+		FirstModel->Cleanup();
+	};
+	Fixture.InitializeModel();
+	TestEqual(TEXT("Assigning with two views open advances the instance revision as often as without one"), CountReinitializations([&Fixture, &Input, Material]() { SetObjectInputValue(*Fixture.Function, Input, Material); }), AssignRevisions);
+	TestEqual(TEXT("Resetting with two views open advances the instance revision as often as without one"), CountReinitializations([&Fixture, &Input]() { ResetInput(*Fixture.Function, Input); }), ResetRevisions);
 	return !HasAnyErrors();
 }
 
@@ -1072,6 +1089,33 @@ void FNiagaraScriptInputRemovalSpec::Define()
 			});
 		}
 	}
+
+	It("Removing a data interface input advances the instance revision as often with two views open as without one", [this]()
+	{
+		const auto CountRemovalReinitializations = [this](FName InputName)
+		{
+			AddCurveInput(*Fixture->Function, InputName);
+			UEdGraphPin* Override = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture->Function, FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle(InputName), Fixture->Function));
+			if (!TestNotNull(TEXT("Input override exists"), Override))
+			{
+				return 0u;
+			}
+			const uint32 RevisionBefore = Fixture->System->GetInstanceRevision();
+			FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
+			return Fixture->System->GetInstanceRevision() - RevisionBefore;
+		};
+		const uint32 WithoutView = CountRemovalReinitializations("FirstCurve");
+		TestTrue(TEXT("Removal without a view advances the instance revision"), WithoutView > 0);
+
+		Fixture->InitializeModel();
+		const TSharedPtr<FNiagaraSystemViewModel> FirstModel = Fixture->Model;
+		ON_SCOPE_EXIT
+		{
+			FirstModel->Cleanup();
+		};
+		Fixture->InitializeModel();
+		TestEqual(TEXT("Removal with two views open advances the instance revision as often"), CountRemovalReinitializations("SecondCurve"), WithoutView);
+	});
 
 	It("Recursive input removal completes once after all nested nodes are removed", [this]()
 	{

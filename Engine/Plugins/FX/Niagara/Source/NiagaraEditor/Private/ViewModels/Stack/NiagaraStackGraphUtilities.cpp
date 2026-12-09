@@ -2012,6 +2012,7 @@ void FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(UE
 		if (UNiagaraSystem* OwningSystem = Graph.GetTypedOuter<UNiagaraSystem>())
 		{
 			UE::Niagara::AssetOperations::PropagateDataObjectChange(*OwningSystem, RemovedDataInterfaces);
+			FNiagaraSystemUpdateContext UpdateContext(OwningSystem, true);
 		}
 		UE::Niagara::AssetOperations::OnDataInterfacesRemoved().Broadcast(Graph, RemovedDataInterfaces);
 	}
