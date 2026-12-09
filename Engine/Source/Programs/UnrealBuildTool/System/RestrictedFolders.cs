@@ -217,6 +217,10 @@ namespace UnrealBuildTool
 		/// <param name="baseDir">The base directory to check against</param>
 		/// <param name="otherDir">The file or directory to check</param>
 		/// <returns>Array of restricted folder names</returns>
+		/// <remarks>
+		/// Folder names are matched ignoring case on every file system, so that restricted code in a folder named in
+		/// another case is still found.
+		/// </remarks>
 		public static List<RestrictedFolder> FindRestrictedFolders(DirectoryReference baseDir, DirectoryReference otherDir)
 		{
 			List<RestrictedFolder> folders = [];
@@ -225,7 +229,7 @@ namespace UnrealBuildTool
 				foreach (RestrictedFolder value in RestrictedFolder.GetValues())
 				{
 					string name = value.ToString();
-					if (otherDir.ContainsName(name, baseDir.FullName.Length))
+					if (otherDir.ContainsNameIgnoringCase(name, baseDir.FullName.Length))
 					{
 						folders.Add(value);
 					}

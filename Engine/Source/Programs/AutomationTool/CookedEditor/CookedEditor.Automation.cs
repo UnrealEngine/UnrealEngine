@@ -842,7 +842,7 @@ public class MakeCookedEditor : BuildCommand
 					FilesToStage.AddRange(DirectoryReference.EnumerateFiles(Subdir, "*", SearchOption.AllDirectories));
 
 					// now remove files in subdirs we want to skip
-					FilesToStage.RemoveAll(x => x.ContainsAnyNames(SubFoldersToStrip, Subdir));
+					FilesToStage.RemoveAll(x => x.ContainsAnyNamesIgnoringCase(SubFoldersToStrip, Subdir));
 					ContextFileList.AddRange(FilesToStage);
 				}
 

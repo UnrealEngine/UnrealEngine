@@ -202,13 +202,34 @@ namespace EpicGames.Core
 		public bool ContainsName(string name, int offset) => ContainsName(name, offset, FullName.Length - offset);
 
 		/// <summary>
+		/// Searches the path fragments for the given name, ignoring case whatever the file system. Only complete fragments
+		/// are considered a match.
+		/// </summary>
+		/// <param name="name">Name to check for</param>
+		/// <param name="offset">Offset within the string to start the search</param>
+		/// <returns>True if the given name is found within the path</returns>
+		public bool ContainsNameIgnoringCase(string name, int offset) => FindName(name, offset, FullName.Length - offset, true);
+
+		/// <summary>
 		/// Searches the path fragments for the given name. Only complete fragments are considered a match.
 		/// </summary>
 		/// <param name="name">Name to check for</param>
 		/// <param name="offset">Offset within the string to start the search</param>
 		/// <param name="length">Length of the substring to search</param>
 		/// <returns>True if the given name is found within the path</returns>
-		public bool ContainsName(string name, int offset, int length)
+		public bool ContainsName(string name, int offset, int length) => FindName(name, offset, length, false);
+
+		/// <summary>
+		/// Searches part of the path for the given name. Only complete fragments are considered a match.
+		/// </summary>
+		/// <param name="name">Name to check for</param>
+		/// <param name="offset">Offset within the string to start the search</param>
+		/// <param name="length">Length of the substring to search</param>
+		/// <param name="ignoreCase">
+		/// Whether to ignore case whatever the file system, rather than compare as <see cref="Comparison"/> does
+		/// </param>
+		/// <returns>True if the given name is found within the path</returns>
+		private bool FindName(string name, int offset, int length, bool ignoreCase)
 		{
 			// Check the substring to search is at least long enough to contain a match
 			if (length < name.Length)
@@ -230,7 +251,7 @@ namespace EpicGames.Core
 			for (; ; )
 			{
 				// Find the next occurrence
-				matchIdx = FullName.IndexOf(name, matchIdx, offset + length - matchIdx, Comparison);
+				matchIdx = FullName.IndexOf(name, matchIdx, offset + length - matchIdx, ignoreCase ? StringComparison.OrdinalIgnoreCase : Comparison);
 				if (matchIdx == -1)
 				{
 					return false;
@@ -263,6 +284,16 @@ namespace EpicGames.Core
 		/// <param name="baseDir">Base directory to check against</param>
 		/// <returns>True if the path is under the given directory</returns>
 		public bool ContainsAnyNames(IEnumerable<string> names, DirectoryReference baseDir) => IsUnderDirectory(baseDir) && names.Any(x => ContainsName(x, baseDir.FullName.Length));
+
+		/// <summary>
+		/// Determines if the given object is under the given directory, within a subfolder with one of the given names,
+		/// ignoring case whatever the file system.
+		/// </summary>
+		/// <param name="names">Names of subfolders to also check for</param>
+		/// <param name="baseDir">Base directory to check against</param>
+		/// <returns>True if the path is under the given directory, within a subfolder with one of the names</returns>
+		public bool ContainsAnyNamesIgnoringCase(IEnumerable<string> names, DirectoryReference baseDir)
+			=> IsUnderDirectory(baseDir) && names.Any(x => ContainsNameIgnoringCase(x, baseDir.FullName.Length));
 
 		/// <summary>
 		/// Creates a relative path from the given base directory
