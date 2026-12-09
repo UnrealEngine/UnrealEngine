@@ -186,10 +186,10 @@ struct FNaniteData
 {
 	TPimplPtr<Nanite::FResources> ResourcesPtr;
 
-	// Material section information that matches displaced mesh.
+#if WITH_EDITORONLY_DATA
+	// Material section information that matches displaced mesh. Build input for cooking; a cooked game never reads it.
 	Nanite::FMeshDataSectionArray MeshSections;
 
-#if WITH_EDITORONLY_DATA
 	// Diagnostic per-category byte breakdown of the built Nanite data (see Nanite::FNaniteMeshDataStats).
 	// Populated by the build and carried through the displaced-mesh DDC value; editor-only.
 	Nanite::FNaniteMeshDataStats MeshDataStats;
@@ -225,11 +225,6 @@ public:
 	inline const Nanite::FResources* GetNaniteData() const
 	{
 		return Data.ResourcesPtr.Get();
-	}
-
-	inline const Nanite::FMeshDataSectionArray& GetMeshSections() const
-	{
-		return Data.MeshSections;
 	}
 
 #if WITH_EDITOR

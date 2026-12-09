@@ -906,7 +906,9 @@ void UNaniteDisplacedMesh::Serialize(FArchive& Ar)
 
 			FStaticMeshSectionArray SMSections;
 			Ar << SMSections;
+#if WITH_EDITORONLY_DATA
 			Data.MeshSections = Nanite::BuildMeshSections(SMSections);
+#endif
 		}
 	}
 }
