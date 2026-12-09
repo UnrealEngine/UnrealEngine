@@ -485,13 +485,21 @@ namespace MaterialAsyncCacheRecoveryTests
 	}
 
 	/**
-	 * Publishes until the tracker is back to Baseline, at most MaxRounds times. Returns whether it got there. Unrelated work outstanding
-	 * when Baseline was taken can finish meanwhile, so dropping below it counts too.
+	 * Finishes and publishes until none of Interfaces has unfinished tracked state (pending, cancelled, recaching or deferred derived data),
+	 * at most MaxRounds times, and returns whether it got there. The fixture's own state is checked rather than the tracker's total, which
+	 * unrelated work can change meanwhile.
 	 */
-	static bool DrainTracker(TConstArrayView<UMaterialInterface*> Interfaces, int32 Baseline, int32 MaxRounds = 4)
+	static bool DrainTracker(TConstArrayView<UMaterialInterface*> Interfaces, int32 MaxRounds = 4)
 	{
 		FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
-		for (int32 Round = 0; Round < MaxRounds && Tracker.GetNumPending() > Baseline; ++Round)
+		auto HasUnfinished = [&Tracker, Interfaces]()
+		{
+			return Interfaces.ContainsByPredicate([&Tracker](const UMaterialInterface* Interface)
+			{
+				return Interface && Tracker.FindUnfinishedState(*Interface) != nullptr;
+			});
+		};
+		for (int32 Round = 0; Round < MaxRounds && HasUnfinished(); ++Round)
 		{
 			for (UMaterialInterface* Interface : Interfaces)
 			{
@@ -499,7 +507,15 @@ namespace MaterialAsyncCacheRecoveryTests
 			}
 			Tracker.ProcessReady();
 		}
-		return Tracker.GetNumPending() <= Baseline;
+		// Publishes owners a getter finished, which FindUnfinishedState does not report.
+		Tracker.ProcessReady();
+		if (HasUnfinished())
+		{
+			UE_LOGF(LogMaterialAsyncCacheRecoveryTests, Display, "DrainTracker: fixture work remains after %d rounds (tracker total %d).",
+				MaxRounds, Tracker.GetNumPending());
+			return false;
+		}
+		return true;
 	}
 }
 
@@ -886,6 +902,121 @@ bool FMaterialAsyncCacheUnfinishedStateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// The translation of a pending cache reuses the MIR DDC key its lookup hashed while the shader map id, the shader parameters and the console
+// variables are unchanged, and rebuilds it from a shader parameter changed without any hook.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheTranslationKeyReuseTest,
+	"System.Engine.Materials.AsyncCacheRecovery.TranslationKeyReuse",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheTranslationKeyReuseTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	TStrongObjectPtr<UMaterial> Material(CreateMirMaterial());
+	FString SkipReason;
+	if (!CanLeaveCachePending(*Material, SkipReason))
+	{
+		AddInfo(FString::Printf(TEXT("Skipped: %s."), *SkipReason));
+		Material->MarkAsGarbage();
+		return true;
+	}
+	const EBlendMode OriginalBlendMode = Material->BlendMode;
+	ON_SCOPE_EXIT
+	{
+		Material->BlendMode = OriginalBlendMode;
+		CleanUpTrackedMaterial(*Material);
+		Material.Reset();
+	};
+
+	BeginPendingCache(*Material);
+	FMaterialResource* Resource = Material->GetMaterialResource(GetCachedShaderPlatform());
+	UTEST_TRUE(TEXT("The resource is pending on its translation lookup"), Resource && Tracker.IsPending(*Resource));
+	UTEST_NOT_NULL(TEXT("The resource has a translation lookup"), Tracker.FindTranslationLookup(*Resource));
+	// Nothing changed since the lookup began, so the current inputs give the key it hashed.
+	FIoHash LookupKey;
+	const FMaterialShaderMapId ShaderMapId = BuildCurrentShaderMapId(*Resource, &LookupKey);
+	UTEST_TRUE(TEXT("Unchanged inputs give the lookup's key"), MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Resource, ShaderMapId) == LookupKey);
+
+	// The blend mode is a shader parameter of the key. Written raw, so no edit hook sees it: only comparing the parameters can.
+	Material->BlendMode = OriginalBlendMode == BLEND_Opaque ? BLEND_Translucent : BLEND_Opaque;
+	UTEST_FALSE(TEXT("A changed shader parameter rebuilds the key instead of reusing it"),
+		MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Resource, ShaderMapId) == LookupKey);
+	Material->BlendMode = OriginalBlendMode;
+	UTEST_TRUE(TEXT("The restored parameter gives the lookup's key again"), MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Resource, ShaderMapId) == LookupKey);
+	// Else the keys above were rebuilt, not reused, and would match anyway.
+	UTEST_TRUE(TEXT("The resource kept its lookup throughout"), Tracker.IsPending(*Resource) && Tracker.FindTranslationLookup(*Resource));
+
+	Tracker.FinishPendingFor(*Material);
+	UTEST_FALSE(TEXT("The translation finished the resource"), Tracker.IsPending(*Resource));
+	return true;
+}
+
+// A time sliced ProcessReady finishes at least one ready cache per call and leaves the rest for later calls.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheFinishBudgetTest,
+	"System.Engine.Materials.AsyncCacheRecovery.FinishBudget",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheFinishBudgetTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	TStrongObjectPtr<UMaterial> MaterialA(CreateMirMaterial());
+	TStrongObjectPtr<UMaterial> MaterialB(CreateMirMaterial());
+	FString SkipReason;
+	if (!CanLeaveCachePending(*MaterialA, SkipReason))
+	{
+		AddInfo(FString::Printf(TEXT("Skipped: %s."), *SkipReason));
+		MaterialA->MarkAsGarbage();
+		MaterialB->MarkAsGarbage();
+		return true;
+	}
+	ON_SCOPE_EXIT
+	{
+		CleanUpTrackedMaterial(*MaterialA);
+		CleanUpTrackedMaterial(*MaterialB);
+		MaterialA.Reset();
+		MaterialB.Reset();
+	};
+
+	BeginPendingCache(*MaterialA);
+	BeginPendingCache(*MaterialB);
+	FMaterialResource* ResourceA = MaterialA->GetMaterialResource(GetCachedShaderPlatform());
+	FMaterialResource* ResourceB = MaterialB->GetMaterialResource(GetCachedShaderPlatform());
+	UTEST_NOT_NULL(TEXT("Material A has a resource"), ResourceA);
+	UTEST_NOT_NULL(TEXT("Material B has a resource"), ResourceB);
+	UTEST_TRUE(TEXT("Both resources are pending"), Tracker.IsPending(*ResourceA) && Tracker.IsPending(*ResourceB));
+
+	// Wait until both lookups completed, so both are ready to finish.
+	const double WaitEnd = FPlatformTime::Seconds() + 30.0;
+	auto IsLookupComplete = [&Tracker](const FMaterialResource& Resource)
+	{
+		const FMaterialTranslationAsyncLookup* Lookup = Tracker.FindTranslationLookup(Resource);
+		return !Lookup || IsMaterialTranslationAsyncLookupComplete(*Lookup);
+	};
+	while (!(IsLookupComplete(*ResourceA) && IsLookupComplete(*ResourceB)) && FPlatformTime::Seconds() < WaitEnd)
+	{
+		FPlatformProcess::Sleep(0.01f);
+	}
+	UTEST_TRUE(TEXT("Both lookups completed"), IsLookupComplete(*ResourceA) && IsLookupComplete(*ResourceB));
+
+	// A time slice any finish exceeds: one per call.
+	const float TimeSlice = 1e-9f;
+	Tracker.ProcessReady(TimeSlice);
+	UTEST_TRUE(TEXT("A time sliced call finishes at most one of them"), Tracker.IsPending(*ResourceA) || Tracker.IsPending(*ResourceB));
+	// Unrelated ready caches may be queued before them, so call until both finished rather than a fixed number of times.
+	const double FinishEnd = FPlatformTime::Seconds() + 30.0;
+	while ((Tracker.IsPending(*ResourceA) || Tracker.IsPending(*ResourceB)) && FPlatformTime::Seconds() < FinishEnd)
+	{
+		Tracker.ProcessReady(TimeSlice);
+	}
+	UTEST_FALSE(TEXT("Later time sliced calls finish the rest"), Tracker.IsPending(*ResourceA) || Tracker.IsPending(*ResourceB));
+	return true;
+}
+
 // Proves PreSave fails its check rather than save stale shader map derived data: with -MaterialAsyncUnfinishedSaveFatalProbe, this saves a
 // material whose cache is pending inside a replacement cache scope, where FinishPendingShaderMaps defers by design. That must stop the process
 // on the check 'PreSave: <owner> is not finished'. A marker is logged and flushed first for the external harness. Run in a dedicated process.
@@ -1140,8 +1271,6 @@ bool FMaterialAsyncCacheGraphSwapContentTest::RunTest(const FString& Parameters)
 				WaitForTranslationInDDC(SeededKey, ScratchResource, SeededTranslation));
 		}
 
-		const int32 NumOutstandingBefore = Tracker.GetNumPending();
-
 		BeginPendingCache(Material);
 
 		FMaterialResource* Resource = Material.GetMaterialResource(ShaderPlatform);
@@ -1242,7 +1371,7 @@ bool FMaterialAsyncCacheGraphSwapContentTest::RunTest(const FString& Parameters)
 		}
 
 		UMaterialInterface* Interfaces[] = { &Material };
-		UTEST_TRUE(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+		UTEST_TRUE(TEXT("The fixture has no unfinished tracked state"), DrainTracker(Interfaces));
 		return true;
 	};
 
@@ -1298,8 +1427,6 @@ bool FMaterialAsyncCacheStaticPermutationLightmassGuidsTest::RunTest(const FStri
 		Base.Material.Reset();
 	};
 
-	const int32 NumOutstandingBefore = Tracker.GetNumPending();
-
 	// As a loaded instance overriding the switch to false: the permutation samples TextureFalse, and is cached pending as PostLoad does.
 	Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Base.Material.Get(), false);
 	Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TextureSwitchName), false);
@@ -1326,7 +1453,7 @@ bool FMaterialAsyncCacheStaticPermutationLightmassGuidsTest::RunTest(const FStri
 	UTEST_NOT_NULL(TEXT("The replacement has a shader map"), FinishShaderMap(*Resource));
 
 	UMaterialInterface* Interfaces[] = { Instance.Get(), Base.Material.Get() };
-	UTEST_TRUE(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+	UTEST_TRUE(TEXT("The fixture has no unfinished tracked state"), DrainTracker(Interfaces));
 	UTEST_FALSE(TEXT("The instance's derived data is no longer deferred"), Tracker.IsDerivedDataDeferred(*Instance));
 
 	TArray<UTexture*> UsedTextures;
@@ -1387,8 +1514,6 @@ bool FMaterialAsyncCacheReparentAfterCancelTest::RunTest(const FString& Paramete
 		BaseB.Material.Reset();
 	};
 
-	const int32 NumOutstandingBefore = Tracker.GetNumPending();
-
 	Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(BaseA.Material.Get(), false);
 	Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TextureSwitchName), true);
 	{
@@ -1423,7 +1548,7 @@ bool FMaterialAsyncCacheReparentAfterCancelTest::RunTest(const FString& Paramete
 	}
 
 	UMaterialInterface* Interfaces[] = { Instance.Get(), BaseA.Material.Get(), BaseB.Material.Get() };
-	UTEST_TRUE(TEXT("Recovery terminates: the tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+	UTEST_TRUE(TEXT("Recovery terminates: the fixture has no unfinished tracked state"), DrainTracker(Interfaces));
 	UTEST_TRUE(TEXT("The instance ends on the second base"), Instance->Parent == BaseB.Material.Get());
 
 	Resource = Instance->GetMaterialResource(ShaderPlatform);
@@ -1477,7 +1602,6 @@ bool FMaterialAsyncCacheCompletedInstanceRecompileTest::RunTest(const FString& P
 		Base.Material.Reset();
 	};
 
-	const int32 NumOutstandingBefore = Tracker.GetNumPending();
 	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
 
 	// The completed instance, cached without a FAllowPendingScope.
@@ -1538,7 +1662,7 @@ bool FMaterialAsyncCacheCompletedInstanceRecompileTest::RunTest(const FString& P
 	UTEST_TRUE(TEXT("The recompiled instance holds the edited graph's uniform expressions"), HaveSameUniforms(InstanceShaderMap->GetCompilationOutput(), ReferenceB));
 
 	UMaterialInterface* Interfaces[] = { Instance.Get(), Base.Material.Get() };
-	UTEST_TRUE(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+	UTEST_TRUE(TEXT("The fixture has no unfinished tracked state"), DrainTracker(Interfaces));
 	return true;
 }
 
@@ -1728,8 +1852,6 @@ bool FMaterialAsyncCacheInheritedStaticPermutationTest::RunTest(const FString& P
 			UTEST_FALSE(TEXT("The tested child's old key is genuinely unseeded"), ReadTranslationFromDDC(ExpectedOldKey, ScratchResource, Unexpected));
 		}
 
-		const int32 NumOutstandingBefore = Tracker.GetNumPending();
-
 		// As the child's PostLoad: its cache stays pending on its translation lookup.
 		{
 			FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
@@ -1865,7 +1987,7 @@ bool FMaterialAsyncCacheInheritedStaticPermutationTest::RunTest(const FString& P
 		}
 
 		UMaterialInterface* Interfaces[] = { Child.Get(), Parent.Get(), Base.Material.Get() };
-		TestTrue(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+		TestTrue(TEXT("The fixture has no unfinished tracked state"), DrainTracker(Interfaces));
 		return true;
 	};
 
@@ -2077,8 +2199,6 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 			UTEST_FALSE(TEXT("The tested child's old key is genuinely unseeded"), ReadTranslationFromDDC(ExpectedOldKey, ScratchResource, Unexpected));
 		}
 
-		const int32 NumOutstandingBefore = Tracker.GetNumPending();
-
 		// As the child's PostLoad: its cache stays pending on its translation lookup.
 		{
 			FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
@@ -2223,7 +2343,7 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 		{
 			Interfaces.Add(OtherBase.Material.Get());
 		}
-		TestTrue(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+		TestTrue(TEXT("The fixture has no unfinished tracked state"), DrainTracker(Interfaces));
 		return true;
 	};
 
@@ -2250,55 +2370,8 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 
 namespace MaterialAsyncCacheRecoveryTests
 {
-	/** The production diagnostic of a rejected cache attempt, see FMaterial::ValidateCacheAttempt. */
-	static const TCHAR* const StaleAttemptAssertPrefix = TEXT("Rejected stale material cache attempt for");
-
-	/** Whether a failed check fires in this configuration. The rejection itself does not depend on it. */
-	static constexpr int32 StaleAttemptAssertsPerRejection = DO_CHECK ? 1 : 0;
-
-	/**
-	 * While alive, lets the production checkf of a rejected stale cache attempt on this thread continue into its explicit rejection,
-	 * recording its message. Any other failed check or verify goes to the previous handler, or the regular fatal handling. This changes
-	 * no production code path: the validation runs and rejects exactly as without it.
-	 */
-	class FScopedStaleAttemptAssertCapture
-	{
-	public:
-		FScopedStaleAttemptAssertCapture()
-		{
-#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
-			Previous = UE::Assert::SetAssertHandler([this](const UE::Assert::FAssertHandlerArgs& Args) -> bool
-			{
-				if (Args.Message && FCString::Strstr(Args.Message, StaleAttemptAssertPrefix))
-				{
-					Messages.Add(Args.Message);
-					return true;
-				}
-				return Previous ? Previous(Args) : false;
-			});
-#endif
-		}
-
-		~FScopedStaleAttemptAssertCapture()
-		{
-#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
-			UE::Assert::SetAssertHandler(MoveTemp(Previous));
-#endif
-		}
-
-		UE_NONCOPYABLE(FScopedStaleAttemptAssertCapture);
-
-		const TArray<FString>& GetMessages() const
-		{
-			return Messages;
-		}
-
-	private:
-#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
-		TUniqueFunction<bool(const UE::Assert::FAssertHandlerArgs& Args)> Previous;
-#endif
-		TArray<FString> Messages;
-	};
+	/** The production warning of a rejected cache attempt, see FMaterial::ValidateCacheAttempt. */
+	static const TCHAR* const StaleAttemptRejectionPrefix = TEXT("Rejected stale material cache attempt for");
 
 	/** How a raw change is expected to affect the shader map id of the attempt, which the guard must not depend on. */
 	enum class EKeyChange : uint8
@@ -3015,19 +3088,6 @@ namespace MaterialAsyncCacheRecoveryTests
 		}
 	}
 
-	static bool ParseRawChange(const FString& Name, ERawChange& OutChange)
-	{
-		for (const ERawChange Change : { ERawChange::ParentStaticParameters, ERawChange::Reparent, ERawChange::DerivedCollection })
-		{
-			if (Name.Equals(LexToString(Change), ESearchCase::IgnoreCase))
-			{
-				OutChange = Change;
-				return true;
-			}
-		}
-		return false;
-	}
-
 	/**
 	 * The fixture of a raw change while a cache is pending: Child (overriding ChildOwnSwitch) under Parent (InheritedSwitch false), with
 	 * NewParent (InheritedSwitch true) on the same base, or the collection fixture for DerivedCollection. Owner is the pending interface.
@@ -3252,8 +3312,7 @@ namespace MaterialAsyncCacheRecoveryTests
 // A cache pending after load whose inputs then change through a raw API that bypasses every cancellation hook (a parent's
 // SetPermutationParameters, a raw Parent assignment, or a derived collection renewal with the material's cached data rebuilt) must be
 // rejected by the production guard when it finishes, whichever route finishes it (a getter, or the tracker on tick), and recovered under
-// the current inputs. The production checkf fires and is captured by a scoped assert handler matching only its diagnostic, so execution
-// continues into the production rejection: exactly one rejection per variant (none when checks are compiled out), the recovered shader map
+// the current inputs. The production rejection logs a warning, captured here: exactly one rejection per variant, the recovered shader map
 // is keyed and filled from the current inputs (uniform expressions, generated code and environment of the stored translation), nothing is
 // stored under the rejected key when it missed, and a translation already there (seeded from an equivalent chain) is neither consumed nor
 // overwritten. Writes to the translation DDC: only run with an isolated DDC.
@@ -3284,9 +3343,6 @@ bool FMaterialCacheAttemptRejectionRecoveryTest::RunTest(const FString& Paramete
 			bTickRecovery ? TEXT("tick") : TEXT("getter-time"));
 		AddInfo(FString::Printf(TEXT("Variant: %s."), *VariantName));
 
-		// Declared first so it outlives the cleanup below: a failed check must not leave the stale attempt to an uncaptured finish.
-		FScopedStaleAttemptAssertCapture AssertCapture;
-
 		FRawChangeFixture Fixture;
 		FChainSeedFixture Seed;
 		ON_SCOPE_EXIT
@@ -3305,9 +3361,11 @@ bool FMaterialCacheAttemptRejectionRecoveryTest::RunTest(const FString& Paramete
 			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), *VariantName, *SkipReason));
 			return true;
 		}
+		// The production guard rejects the stale attempt exactly once, and not its recovery. Checked when the test ends.
+		AddExpectedMessagePlain(FString::Printf(TEXT("%s %s ("), StaleAttemptRejectionPrefix, *Owner.GetPathName()), ELogVerbosity::Warning,
+			EAutomationExpectedMessageFlags::Contains, 1);
 
 		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
-		const int32 NumOutstandingBefore = Tracker.GetNumPending();
 
 		// An untracked resource for the owner, to predict, seed and read its keys without finishing its pending cache.
 		FMaterialResource ScratchResource;
@@ -3381,16 +3439,7 @@ bool FMaterialCacheAttemptRejectionRecoveryTest::RunTest(const FString& Paramete
 			Owner.GetUsedTextures(UsedTextures, TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform>());
 		}
 
-		const TArray<FString>& Rejections = AssertCapture.GetMessages();
-		TestEqual(TEXT("The production guard rejected the stale attempt exactly once"), Rejections.Num(), StaleAttemptAssertsPerRejection);
-		if (Rejections.Num() > 0)
-		{
-			AddInfo(FString::Printf(TEXT("Rejection: %s"), *Rejections[0]));
-			TestTrue(TEXT("The rejection names the owner"), Rejections[0].Contains(Owner.GetName()));
-		}
-
-		TestTrue(TEXT("Recovery terminates: the tracker returns to its baseline"), DrainTracker(Fixture.GetInterfaces(), NumOutstandingBefore));
-		TestEqual(TEXT("Recovery itself is not rejected"), AssertCapture.GetMessages().Num(), StaleAttemptAssertsPerRejection);
+		TestTrue(TEXT("Recovery terminates: the fixture has no unfinished tracked state"), DrainTracker(Fixture.GetInterfaces()));
 
 		FMaterialResource* RecoveredResource = Owner.GetMaterialResource(ShaderPlatform);
 		UTEST_NOT_NULL(TEXT("The owner still has its own resource after recovery"), RecoveredResource);
@@ -3455,99 +3504,6 @@ bool FMaterialCacheAttemptRejectionRecoveryTest::RunTest(const FString& Paramete
 	bAllRan &= RunVariant(ERawChange::DerivedCollection, false, false);
 	bAllRan &= RunVariant(ERawChange::DerivedCollection, false, true);
 	return bAllRan;
-}
-
-// Proves the production guard is fatal when nothing captures its check: with -MaterialAsyncValidationFatalProbe=<StaticParams|Reparent|Collection>
-// this makes the raw change of that case while a cache is pending and finishes it directly, which must stop the process on the check
-// 'Rejected stale material cache attempt for <owner>: <reason>'. A unique marker naming the case, owner and rejected key is logged and
-// flushed first, for the external harness to match the exact assertion rather than any crash. Run one case per process. Without the
-// parameter it does nothing, so the normal suite never crashes on purpose. Does nothing when checks are compiled out.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialCacheAttemptFatalProbeTest,
-	"System.Engine.Materials.AsyncCacheRecovery.AttemptValidation.FatalProbe",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FMaterialCacheAttemptFatalProbeTest::RunTest(const FString& Parameters)
-{
-	using namespace MaterialAsyncCacheRecoveryTests;
-	// The tracked paths only run with the feature on, which is off by default.
-	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
-	// Only a validated attempt can be rejected.
-	const TGuardConsoleVariable<bool> AsyncCacheValidation(TEXT("r.Material.AsyncCacheValidation"), true);
-
-	FString CaseName;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("-MaterialAsyncValidationFatalProbe="), CaseName))
-	{
-		AddInfo(TEXT("Skipped: only runs with -MaterialAsyncValidationFatalProbe=<StaticParams|Reparent|Collection>, in a dedicated process."));
-		return true;
-	}
-	if (!DO_CHECK)
-	{
-		AddInfo(TEXT("Skipped: checks are compiled out, so the rejection is not fatal."));
-		return true;
-	}
-	ERawChange Change;
-	if (!ParseRawChange(CaseName, Change))
-	{
-		AddError(FString::Printf(TEXT("Unknown fatal probe case '%s'."), *CaseName));
-		return false;
-	}
-
-	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
-	FRawChangeFixture Fixture;
-	ON_SCOPE_EXIT
-	{
-		Fixture.CleanUp();
-	};
-	if (!CreateRawChangeFixture(*this, Change, Fixture))
-	{
-		return false;
-	}
-	UMaterialInterface& Owner = *Fixture.Owner;
-	FString SkipReason;
-	if (!CanLeaveCachePending(*Owner.GetMaterial(), SkipReason))
-	{
-		// The harness must not mistake a skip for a pass: no marker, and an error.
-		AddError(FString::Printf(TEXT("The fatal probe cannot run: %s."), *SkipReason));
-		return false;
-	}
-
-	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
-	BeginRawChangeFixturePending(Fixture);
-	FMaterialResource* Resource = Owner.GetMaterialResource(ShaderPlatform);
-	UTEST_NOT_NULL(TEXT("The owner has its own resource"), Resource);
-	UTEST_TRUE(TEXT("The owner's resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
-	FIoHash OldKey;
-	const FMaterialShaderMapId OldShaderMapId = BuildCurrentShaderMapId(*Resource, &OldKey);
-
-	if (!ApplyRawChange(*this, Fixture))
-	{
-		return false;
-	}
-	if (!Tracker.IsPending(*Resource))
-	{
-		AddError(TEXT("A cancellation hook handled the raw change: the probe no longer reaches the guard."));
-		return false;
-	}
-	{
-		const FMaterialCacheAttemptValidation Probe(*Resource, OldShaderMapId);
-		FString Reason;
-		if (Probe.IsValid(*Resource, Reason))
-		{
-			AddError(TEXT("The changed inputs still validate the old attempt: the probe would not reach the check."));
-			return false;
-		}
-		UE_LOGF(LogMaterialAsyncCacheRecoveryTests, Display,
-			"MaterialAsyncValidationFatalProbe: finishing case=%ls owner=%ls key=%ls expect='%ls' reason='%ls'",
-			LexToString(Change), *Owner.GetPathName(), *LexToString(OldKey), StaleAttemptAssertPrefix, *Reason);
-		GLog->Flush();
-	}
-
-	Resource->FinishCacheShaders();
-
-	// Only reached when the guard did not stop the process.
-	UE_LOGF(LogMaterialAsyncCacheRecoveryTests, Error, "MaterialAsyncValidationFatalProbe: survived case=%ls owner=%ls", LexToString(Change), *Owner.GetPathName());
-	GLog->Flush();
-	AddError(TEXT("Finishing the stale attempt did not stop on the production check."));
-	return false;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

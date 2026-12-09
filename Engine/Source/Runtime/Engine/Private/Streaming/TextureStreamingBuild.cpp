@@ -793,6 +793,15 @@ void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& Comp
 	else
 	{
 #endif
+#if WITH_EDITOR
+		// A material whose shader maps are still pending after its PostLoad (r.Material.AsyncTranslationOnLoad) has only empty sampling
+		// info and no used textures yet: finish it first, as GetUsedTextures does, rather than record the primitive without them. Game
+		// thread only, does nothing elsewhere.
+		if (const UMaterialInterface* SourceAsset = MaterialData.Material->GetSourceAsset())
+		{
+			SourceAsset->FinishPendingShaderMaps();
+		}
+#endif
 		if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = MaterialData.Material->GetCachedTexturesSamplingInfo())
 		{
 			UE::MaterialEngine::GetStreamingRenderAssetPrimitiveInfo(*CachedSamplingInfo, ComponentBounds, ComponentScaling, *MaterialData.UVChannelData, QualityLevel, OutStreamingTextures);

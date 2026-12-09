@@ -337,19 +337,29 @@ int32 FShaderCompilingManager::GetNumPendingMaterialCaches() const
 
 void FShaderCompilingManager::ProcessAsyncResults(float TimeSlice, bool bBlockOnGlobalShaderCompletion)
 {
+	float RemainingTimeSlice = TimeSlice;
 #if WITH_EDITOR
-	// Finish the material caches whose asynchronous work completed since the last call.
-	FMaterialAsyncCacheTracker::Get().ProcessReady();
+	if (TimeSlice > 0.0f)
+	{
+		const double StartTime = FPlatformTime::Seconds();
+		FMaterialAsyncCacheTracker::Get().ProcessReady(TimeSlice);
+		// A zero time slice means unlimited work to the shader job manager, so keep the remainder positive.
+		RemainingTimeSlice = FMath::Max(TimeSlice * UE_SMALL_NUMBER, TimeSlice - static_cast<float>(FPlatformTime::Seconds() - StartTime));
+	}
+	else
+	{
+		FMaterialAsyncCacheTracker::Get().ProcessReady(TimeSlice);
+	}
 #endif
 
-	FShaderCompileJobManager::ProcessAsyncResults(TimeSlice, bBlockOnGlobalShaderCompletion);
+	FShaderCompileJobManager::ProcessAsyncResults(RemainingTimeSlice, bBlockOnGlobalShaderCompletion);
 }
 
 void FShaderCompilingManager::ProcessAsyncResults(bool bLimitExecutionTime, bool bBlockOnGlobalShaderCompletion)
 {
 #if WITH_EDITOR
-	// Finish the material caches whose asynchronous work completed since the last call.
-	FMaterialAsyncCacheTracker::Get().ProcessReady();
+	// Finish the material caches whose asynchronous work completed since the last call, within ProcessGameThreadTargetTime when limited.
+	FMaterialAsyncCacheTracker::Get().ProcessReady(bLimitExecutionTime ? ProcessGameThreadTargetTime : 0.0f);
 #endif
 
 	FShaderCompileJobManager::ProcessAsyncResults(bLimitExecutionTime, bBlockOnGlobalShaderCompletion);

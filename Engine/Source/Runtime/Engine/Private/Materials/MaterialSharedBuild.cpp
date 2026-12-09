@@ -377,7 +377,8 @@ static TAutoConsoleVariable<bool> CVarMaterialAsyncCacheValidation(
 	TEXT("r.Material.AsyncCacheValidation"),
 	true,
 	TEXT("Editor only, with r.Material.AsyncTranslationOnLoad. When enabled, each shader cache attempt snapshots its material source and\n")
-	TEXT("fails a check when the source changed without the attempt being cancelled, instead of caching a stale shader map.\n")
+	TEXT("rejects it with a warning, and caches it again, when the source changed without the attempt being cancelled, instead of caching\n")
+	TEXT("a stale shader map.\n")
 	TEXT("Costs a material graph walk per attempt and per validation point, also with a warm DDC."),
 	ECVF_Default);
 
@@ -390,13 +391,14 @@ static bool BeginPendingTranslationLookup(FMaterial& Material, const FMaterialSh
 		|| !IsAsyncTranslationOnLoadEnabled()
 		|| PrecompileMode != EMaterialShaderPrecompileMode::None
 		|| Material.IsRequiredComplete()
-		// Slate reads the used textures of UI materials once, possibly on the rendering thread where pending caches cannot finish.
-		|| Material.IsUIMaterial()
 		|| UE::Materials::GetMaterialBuildHost().IsShaderCompilationSkipped())
 	{
 		return false;
 	}
 
+	// UI materials are pending too: Slate reads their used textures through GetUsedTextures, which finishes them, on the game thread.
+	// The only other thread Slate draws on is the movie player and pre-load screen loading thread, which never runs with GIsEditor,
+	// and this feature needs it (an editor binary run with -game has neither).
 	return Tracker.BeginTranslationLookup(Material, ShaderMapId);
 }
 
@@ -1553,14 +1555,11 @@ struct FMaterialSharedBuildAccess
 
 		// Name the owner object: the asset path of a transient or nested owner is only its package.
 		const FString OwnerName = Owner->GetPathName();
-#if DO_CHECK
-		checkf(bValid, TEXT("Rejected stale material cache attempt for %s (%s, %s): %s"),
+		// A rejection means an edit reached the material's sources without cancelling its pending cache: a missing cancellation hook.
+		// Recovered: the rejected attempt was queued above, and its owner is cached again from the changed inputs.
+		UE_LOGF(LogMaterial, Warning, "Rejected stale material cache attempt for %ls (%ls, %ls): %ls",
 			*OwnerName, *LexToString(Material.GetShaderPlatform()), *LexToString(Material.GetQualityLevel()), *Reason);
-#else
-		UE_LOGF(LogMaterial, Error, "Rejected stale material cache attempt for %ls (%ls, %ls): %ls",
-			*OwnerName, *LexToString(Material.GetShaderPlatform()), *LexToString(Material.GetQualityLevel()), *Reason);
-#endif
-		return false; // A disabled checkf expands to CA_ASSUME, so it must not erase this rejection path.
+		return false;
 	}
 
 	static bool FinishCacheShaders(const FMaterial& Material)

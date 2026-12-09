@@ -21,8 +21,10 @@ namespace MaterialTranslation
 // Whether MIR translations of Material are read from and written to the DDC. Preview and transient materials never are.
 bool IsMIRTranslationDDCAllowed(const FMaterial& Material);
 
-// The DDC key a MIR translation of Material with ShaderMapId is stored under. Rebuilt from current inputs so a lookup started
-// before a keyed global setting changed cannot supply a stale key to the translation.
+// The DDC key a MIR translation of Material with ShaderMapId is stored under. Reuses the key the asynchronous lookup of Material
+// hashed when its inputs are unchanged since (the lookup is the one shared for ShaderMapId, the same shader parameters, no console
+// variable or other-platform config change); otherwise rebuilds it from current inputs, so a lookup started before a keyed global
+// setting changed cannot supply a stale key.
 FIoHash FindOrComputeMIRTranslationDDCKeyHash(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId);
 
 // Reads the MIR translation stored under KeyHash, from the asynchronous lookup of Material or the active prefetch batch when they

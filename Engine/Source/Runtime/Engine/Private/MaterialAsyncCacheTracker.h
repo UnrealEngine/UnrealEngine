@@ -164,8 +164,11 @@ public:
 	/** Fails a check naming Context, Interface and the state when FindUnfinishedState reports one. */
 	void CheckFinished(const UMaterialInterface& Interface, const TCHAR* Context) const;
 
-	/** Finishes the pending resources whose asynchronous work is done and publishes them. */
-	void ProcessReady();
+	/**
+	 * Finishes the pending resources whose asynchronous work is done and publishes them. With a TimeSlice in seconds above zero, stops
+	 * finishing once it is used (after at least one, if any is ready) and leaves the rest for the next call.
+	 */
+	void ProcessReady(float TimeSlice = 0.0f);
 
 	/** Finishes every pending resource, blocking on its asynchronous work, and publishes them. */
 	void FinishAll();

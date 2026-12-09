@@ -530,19 +530,26 @@ void FMaterialAsyncCacheTracker::CheckFinished(const UMaterialInterface& Interfa
 	checkf(!State, TEXT("%s: %s is not finished, it still has %s."), Context, *Interface.GetPathName(), State);
 }
 
-void FMaterialAsyncCacheTracker::ProcessReady()
+void FMaterialAsyncCacheTracker::ProcessReady(float TimeSlice)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialAsyncCacheTracker::ProcessReady);
 	check(IsInGameThread());
 
-	TArray<uint64> Tokens;
+	// Finishing translates on a lookup miss, so a large batch can take seconds. With a time slice, the tokens not reached stay
+	// queued for the next call. At least one resource is finished per call; stale tokens cost nothing and do not count.
+	const double EndTime = TimeSlice > 0.0f ? FPlatformTime::Seconds() + TimeSlice : 0.0;
+	bool bFinishedAny = false;
 	uint64 Token = 0;
-	while (ReadyTokens.Dequeue(Token))
+	while (!(EndTime > 0.0 && bFinishedAny && FPlatformTime::Seconds() >= EndTime) && ReadyTokens.Dequeue(Token))
 	{
-		Tokens.Add(Token);
+		// Resolve each token right before finishing it: finishing an earlier resource can cancel or destroy a later one, which
+		// makes its token stale. FinishCacheShaders stops tracking the resource and queues its owner for publishing.
+		if (FMaterial* const* Material = PendingByToken.Find(Token))
+		{
+			(*Material)->FinishCacheShaders();
+			bFinishedAny = true;
+		}
 	}
-
-	// Translation completion currently drains the batch; applying a translation time budget is a separate follow-up.
-	FinishMaterials(Tokens);
 
 	// Before publishing, so the deferred derived data waiting on them is updated with their shader maps.
 	if (bCheckCancelledOwners)
@@ -797,11 +804,13 @@ void FMaterialAsyncCacheTracker::CancelForEdit(const UObject& Object)
 			return Entry.Owner && InheritsFrom(*Entry.Owner, *Interface);
 		}, Cast<UMaterialInstance>(Interface));
 	}
-	else if (const UMaterialEditorOnlyData* EditorOnlyData = Cast<UMaterialEditorOnlyData>(&Object))
+	else if (Object.IsA<UMaterialInterfaceEditorOnlyData>() || Object.IsA<UMaterialFunctionInterfaceEditorOnlyData>())
 	{
-		if (const UMaterial* Material = Cast<UMaterial>(EditorOnlyData->GetOuter()))
+		// The editor-only data of a material, instance or function is an edit of its outer.
+		const UObject* Outer = Object.GetOuter();
+		if (Outer && (Outer->IsA<UMaterialInterface>() || Outer->IsA<UMaterialFunctionInterface>()))
 		{
-			CancelForEdit(*Material);
+			CancelForEdit(*Outer);
 		}
 	}
 	else if (const UMaterialExpression* Expression = Cast<UMaterialExpression>(&Object))

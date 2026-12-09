@@ -11,6 +11,7 @@
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataRequestOwner.h"
 #include "HAL/CriticalSection.h"
+#include "HAL/IConsoleManager.h"
 #include "MaterialAsyncCacheTracker.h"
 #include "MaterialShader.h"
 #include "MaterialShaderType.h"
@@ -23,6 +24,7 @@
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/BufferArchive.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "Templates/Function.h"
@@ -65,6 +67,20 @@ static FIoHash ComputeMIRTranslationDDCKeyHash(const FMaterialShaderMapId& Shade
 	MirKeyBuilder << UTF8TEXTVIEW("_MIR_");
 	GMaterialIRTranslationDDCVersion.AppendString(MirKeyBuilder, EGuidFormats::Digits);
 	return FIoHash::HashBuffer(MakeMemoryView(MirKeyBuilder));
+}
+
+// A hash of the shader parameters the MIR translation DDC key is built from, far cheaper than the key itself.
+static FIoHash HashShaderParameters(const FConservativeShaderParameters& ShaderParameters)
+{
+	FCbWriter Writer;
+	Writer << static_cast<const FMaterialShaderParametersBase&>(ShaderParameters);
+	Writer.BeginArray();
+	for (const FName& Tag : ShaderParameters.MaterialShaderTags)
+	{
+		Writer << Tag;
+	}
+	Writer.EndArray();
+	return Writer.Save().GetRangeHash();
 }
 
 // Returns false when the record is missing any of the values BuildMIRTranslationRecord writes.
@@ -351,12 +367,45 @@ void MaterialTranslation::QueueMaterialTranslationPrefetch(const FMaterial& Mate
 	}
 }
 
+// A MIR translation record decoded for the running platform, so a translation consuming it does no decoding on the game thread.
+struct FDecodedMIRTranslation
+{
+	FMaterialCompilationOutput CompilationOutput;
+	TMap<FString, FString> ShaderStringParameters;
+	FShaderCompilerEnvironment Environment;
+};
+
+// Changes whenever a global setting the MIR translation DDC key reads may have changed: a console variable value, or what an
+// other-platform lookup resolves to, which is how shader platforms other than the running one read theirs.
+struct FMIRTranslationKeySettingsGeneration
+{
+	static FMIRTranslationKeySettingsGeneration GetCurrent()
+	{
+		FMIRTranslationKeySettingsGeneration Generation;
+		Generation.ConsoleVariables = GetConsoleVariableChangeGeneration();
+#if ALLOW_OTHER_PLATFORM_CONFIG
+		Generation.OtherPlatformConsoleVariables = ConsoleVariablePlatformMapping::GetOtherPlatformCVarGeneration();
+#endif
+		return Generation;
+	}
+
+	bool operator==(const FMIRTranslationKeySettingsGeneration& Other) const
+	{
+		return ConsoleVariables == Other.ConsoleVariables && OtherPlatformConsoleVariables == Other.OtherPlatformConsoleVariables;
+	}
+
+	uint64 ConsoleVariables = 0;
+	uint32 OtherPlatformConsoleVariables = 0;
+};
+
 // A MIR translation lookup started by BeginMaterialTranslationAsyncLookup, shared by the materials that began caching the same
 // shader map. Destroying it cancels the request, which waits for the callback.
 struct FMaterialTranslationAsyncLookup
 {
-	explicit FMaterialTranslationAsyncLookup(const FIoHash& InKeyHash)
+	FMaterialTranslationAsyncLookup(const FIoHash& InKeyHash, const FIoHash& InShaderParametersHash, const FMIRTranslationKeySettingsGeneration& InSettingsGeneration)
 		: KeyHash(InKeyHash)
+		, ShaderParametersHash(InShaderParametersHash)
+		, SettingsGeneration(InSettingsGeneration)
 	{
 	}
 
@@ -404,9 +453,14 @@ struct FMaterialTranslationAsyncLookup
 	}
 
 	FIoHash KeyHash;
+	// The inputs KeyHash was hashed from besides the shader map id, see FindOrComputeMIRTranslationDDCKeyHash.
+	FIoHash ShaderParametersHash;
+	FMIRTranslationKeySettingsGeneration SettingsGeneration;
 
 	// Set by the DDC callback on a hit. Read on the game thread only after RequestOwner.Wait, which waits for the callback.
 	TOptional<UE::DerivedData::FCacheRecord> Record;
+	// Record decoded by the callback for the running platform, unless decoding failed. Same access rules as Record.
+	TUniquePtr<FDecodedMIRTranslation> Decoded;
 	UE::DerivedData::FRequestOwner RequestOwner{ UE::DerivedData::EPriority::Highest };
 
 private:
@@ -509,8 +563,12 @@ TSharedPtr<FMaterialTranslationAsyncLookup> BeginMaterialTranslationAsyncLookup(
 		return SharedLookup;
 	}
 
-	const FIoHash KeyHash = ComputeMIRTranslationDDCKeyHash(ShaderMapId, FConservativeShaderParameters(&Material), Material.GetShaderPlatform());
-	TSharedPtr<FMaterialTranslationAsyncLookup> LookupPtr = MakeShared<FMaterialTranslationAsyncLookup>(KeyHash);
+	// Read before hashing: a setting that changes while the key is built makes the key stale, and its reuse must then fail.
+	const FMIRTranslationKeySettingsGeneration SettingsGeneration = FMIRTranslationKeySettingsGeneration::GetCurrent();
+	const FConservativeShaderParameters ShaderParameters(&Material);
+	const FIoHash KeyHash = ComputeMIRTranslationDDCKeyHash(ShaderMapId, ShaderParameters, Material.GetShaderPlatform());
+	TSharedPtr<FMaterialTranslationAsyncLookup> LookupPtr = MakeShared<FMaterialTranslationAsyncLookup>(KeyHash, HashShaderParameters(ShaderParameters),
+		SettingsGeneration);
 	FMaterialTranslationAsyncLookup& Lookup = *LookupPtr;
 	Lookup.AddOnComplete(MoveTemp(OnComplete));
 	SharedLookups.Add(SharedKey, LookupPtr);
@@ -525,6 +583,14 @@ TSharedPtr<FMaterialTranslationAsyncLookup> BeginMaterialTranslationAsyncLookup(
 	{
 		if (Response.Status == EStatus::Ok)
 		{
+			// Decoded here, off the game thread, for the running platform translations on load are for. The record is kept for the
+			// rare consumer that translates for another target platform.
+			TRACE_CPUPROFILER_EVENT_SCOPE(MIRTranslationDDC_DecodeAsync);
+			TUniquePtr<FDecodedMIRTranslation> Decoded = MakeUnique<FDecodedMIRTranslation>();
+			if (DecodeMIRTranslationRecord(Response.Record, nullptr, Decoded->CompilationOutput, Decoded->ShaderStringParameters, Decoded->Environment))
+			{
+				Lookup.Decoded = MoveTemp(Decoded);
+			}
 			Lookup.Record.Emplace(MoveTemp(Response.Record));
 		}
 		Lookup.Complete();
@@ -537,8 +603,10 @@ bool IsMaterialTranslationAsyncLookupComplete(const FMaterialTranslationAsyncLoo
 	return Lookup.RequestOwner.Poll();
 }
 
-// Takes the asynchronous lookup of Material when it was for KeyHash, waiting for it to complete.
-static bool TakeAsyncTranslationLookup(const FMaterial& Material, const FIoHash& KeyHash, TOptional<UE::DerivedData::FCacheRecord>& OutRecord)
+// Takes the asynchronous lookup of Material when it was for KeyHash, waiting for it to complete. OutDecoded is its record decoded for
+// the running platform, when the lookup decoded it.
+static bool TakeAsyncTranslationLookup(const FMaterial& Material, const FIoHash& KeyHash, TOptional<UE::DerivedData::FCacheRecord>& OutRecord,
+	TUniquePtr<FDecodedMIRTranslation>& OutDecoded)
 {
 	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
 	const FMaterialTranslationAsyncLookup* Found = Tracker.FindTranslationLookup(Material);
@@ -553,8 +621,12 @@ static bool TakeAsyncTranslationLookup(const FMaterial& Material, const FIoHash&
 		Lookup->RequestOwner.Wait();
 	}
 
-	// Copied, not moved: another resource sharing the lookup can still translate, e.g. after this attempt is rejected.
+	// Copied, not moved, while another resource shares the lookup: it can still translate, e.g. after its attempt is rejected.
 	OutRecord = Lookup->Record;
+	if (Lookup->Decoded)
+	{
+		OutDecoded = Lookup.IsUnique() ? MoveTemp(Lookup->Decoded) : MakeUnique<FDecodedMIRTranslation>(*Lookup->Decoded);
+	}
 	return true;
 }
 
@@ -604,10 +676,23 @@ FIoHash MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(const FMateri
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FindOrComputeMIRTranslationDDCKeyHash);
 
-	// Always rebuilt: the key also depends on state outside ShaderMapId and the shader parameters (e.g. console variables that
-	// can change between the lookup and the translation), so the key an earlier lookup built cannot be reused. A lookup for a
-	// different key is then not taken, and GetMIRTranslationFromDDC falls back to a blocking request.
-	return ComputeMIRTranslationDDCKeyHash(ShaderMapId, FConservativeShaderParameters(&Material), Material.GetShaderPlatform());
+	// The key is built from ShaderMapId, Material's shader parameters and global settings, which are console variables, read directly
+	// or through other-platform config. The key the lookup of Material hashed is reused while all three are unchanged, even if the lookup
+	// is shared from another material. The lookup was begun for ShaderMapId if it is the one shared for it.
+	const FConservativeShaderParameters ShaderParameters(&Material);
+	if (const FMaterialTranslationAsyncLookup* Lookup = FMaterialAsyncCacheTracker::Get().FindTranslationLookup(Material))
+	{
+		if (Lookup->SettingsGeneration == FMIRTranslationKeySettingsGeneration::GetCurrent()
+			&& GetSharedTranslationLookups().Find(FSharedTranslationLookups::FKey(ShaderMapId, Material.GetShaderPlatform())).Get() == Lookup
+			&& Lookup->ShaderParametersHash == HashShaderParameters(ShaderParameters))
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ReuseMIRTranslationDDCKeyHash);
+			return Lookup->KeyHash;
+		}
+	}
+
+	// Otherwise rebuilt. A lookup for a different key is then not taken, and GetMIRTranslationFromDDC falls back to a blocking request.
+	return ComputeMIRTranslationDDCKeyHash(ShaderMapId, ShaderParameters, Material.GetShaderPlatform());
 }
 
 bool MaterialTranslation::GetMIRTranslationFromDDC(
@@ -625,8 +710,20 @@ bool MaterialTranslation::GetMIRTranslationFromDDC(
 	OutDeserializeSeconds = 0.0;
 
 	TOptional<FCacheRecord> Record;
-	bOutPrefetched = TakeAsyncTranslationLookup(Material, KeyHash, Record)
+	TUniquePtr<FDecodedMIRTranslation> Decoded;
+	bOutPrefetched = TakeAsyncTranslationLookup(Material, KeyHash, Record, Decoded)
 		|| TakePrefetchedTranslationLookup(KeyHash, Record) != EPrefetchedTranslationLookup::NotPrefetched;
+	if (Decoded && !TargetPlatform)
+	{
+		// The lookup already decoded the record.
+		TRACE_CPUPROFILER_EVENT_SCOPE(MIRTranslationDDC_TakeDecoded);
+		const double TakeStart = FPlatformTime::Seconds();
+		OutCompilationOutput = MoveTemp(Decoded->CompilationOutput);
+		OutShaderStringParameters = MoveTemp(Decoded->ShaderStringParameters);
+		OutEnvironment = MoveTemp(Decoded->Environment);
+		OutDeserializeSeconds = FPlatformTime::Seconds() - TakeStart;
+		return true;
+	}
 	if (!bOutPrefetched)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MIRTranslationDDC_Get);
