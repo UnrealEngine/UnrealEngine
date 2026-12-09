@@ -1256,7 +1256,7 @@ TEST_CASE("IoStore::OnDemand::PackageStoreBackend::UpdateLookupTables", "[IoStor
 	{
 		FPackageStoreEntry Entry;
 		Backend.BeginRead();
-		const EPackageStoreEntryStatus Status = Backend.GetPackageStoreEntryInternal(PackageId, Entry);
+		const EPackageStoreEntryStatus Status = Backend.GetPackageStoreEntryInternal(PackageId, Entry, nullptr);
 		Backend.EndRead();
 		return Status;
 	};
