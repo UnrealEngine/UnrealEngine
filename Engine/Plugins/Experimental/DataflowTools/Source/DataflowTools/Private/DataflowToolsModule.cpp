@@ -9,6 +9,7 @@
 #include "DataflowToolsStyle.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Commands/UICommandInfo.h"
+#include "Misc/Paths.h"
 #include "ModelingModeToolExtensions.h"
 #include "Modules/ModuleManager.h"
 #include "Nodes/DataflowToolsMeshTerminalNode.h"
@@ -27,6 +28,10 @@ namespace UE::DataflowTools::Private
 		FDataflowTemplateRegistry::Get().RegisterTemplateFolder(
 			UDataflowTemplateTool::StaticClass(),
 			{ .ContentFolder = TEXT("/DataflowTools/Templates") });
+
+		FDataflowTemplateRegistry::Get().RegisterTemplateFolder(
+			UDataflowTemplateTool::StaticClass(),
+			{ .ContentFolder = FPaths::Combine(TEXT("/Game"), FPaths::DevelopersFolderName(), FPaths::GameUserDeveloperFolderName()) });
 	}
 }
 
