@@ -4,6 +4,7 @@
 #include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
 
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -562,8 +563,10 @@ private:
 		{
 			return nullptr;
 		}
+		// Invalid when the output node's usage and id name no stack, which the operation then refuses with its reason.
+		const FNiagaraStackHandle Stack = UE::Niagara::AssetOperations::Private::MakeStackHandle(EmitterHandle, OutputNode->GetUsage(), OutputNode->GetUsageId());
 		FText Reason;
-		if (!UE::Niagara::AssetOperations::CanAddModule(System, EmitterHandle, OutputNode->GetUsage(), OutputNode->GetUsageId(), *ModuleScript, TargetIndex, Reason))
+		if (!UE::Niagara::AssetOperations::CanAddModule(System, Stack, *ModuleScript, TargetIndex, Reason))
 		{
 			FNiagaraEditorUtilities::WarnWithToastAndLog(Reason);
 			return nullptr;
@@ -572,7 +575,7 @@ private:
 		Options.bFixupIndexForDependencies = bFixupIndexForDependencies;
 		// The view compiles on its own Auto Compile setting.
 		Options.bRequestCompile = false;
-		return UE::Niagara::AssetOperations::AddModule(System, EmitterHandle, OutputNode->GetUsage(), OutputNode->GetUsageId(), *ModuleScript, TargetIndex, Options, false);
+		return UE::Niagara::AssetOperations::Private::FindScriptCall(System, UE::Niagara::AssetOperations::AddModule(System, Stack, *ModuleScript, TargetIndex, Options, false));
 	}
 
 	UNiagaraNodeFunctionCall* AddParameterModule(TOptional<const FNiagaraVariable>& ParameterVariable, bool bRenameParameterOnAdd, int32 TargetIndex)
@@ -589,8 +592,10 @@ private:
 		{
 			Entries.AddDefaulted_GetRef().Target = ParameterVariable.GetValue();
 		}
+		// Invalid when the output node's usage and id name no stack, which the operation then refuses with its reason.
+		const FNiagaraStackHandle Stack = UE::Niagara::AssetOperations::Private::MakeStackHandle(EmitterHandle, OutputNode->GetUsage(), OutputNode->GetUsageId());
 		FText Reason;
-		if (!UE::Niagara::AssetOperations::CanAddSetParametersModule(System, EmitterHandle, OutputNode->GetUsage(), OutputNode->GetUsageId(), Entries, TargetIndex, Reason))
+		if (!UE::Niagara::AssetOperations::CanAddSetParametersModule(System, Stack, Entries, TargetIndex, Reason))
 		{
 			FNiagaraEditorUtilities::WarnWithToastAndLog(Reason);
 			return nullptr;
@@ -598,7 +603,7 @@ private:
 		UE::Niagara::AssetOperations::FAddSetParametersModuleOptions Options;
 		// The view compiles on its own Auto Compile setting.
 		Options.bRequestCompile = false;
-		UNiagaraNodeAssignment* NewAssignmentModule = UE::Niagara::AssetOperations::AddSetParametersModule(System, EmitterHandle, OutputNode->GetUsage(), OutputNode->GetUsageId(), Entries, TargetIndex, Options, false);
+		UNiagaraNodeAssignment* NewAssignmentModule = Cast<UNiagaraNodeAssignment>(UE::Niagara::AssetOperations::Private::FindScriptCall(System, UE::Niagara::AssetOperations::AddSetParametersModule(System, Stack, Entries, TargetIndex, Options, false)));
 		if (NewAssignmentModule == nullptr)
 		{
 			return nullptr;
@@ -905,12 +910,13 @@ void UNiagaraStackScriptItemGroup::RefreshIssues(TArray<FStackIssue>& NewIssues)
 				{
 					FScopedTransaction ScopedTransaction(FixDescription);
 					UNiagaraScript* RequiredScript = Cast<UNiagaraScript>(ModuleScriptAsset.GetAsset());
+					const FNiagaraStackHandle Stack = UE::Niagara::AssetOperations::Private::MakeStackHandle(FNiagaraEmitterHandle(), ScriptUsage, ScriptUsageId);
 					FText Reason;
 					const bool bCanAdd = RequiredScript != nullptr && IsSystemViewModelValid()
-						&& UE::Niagara::AssetOperations::CanAddModule(GetSystemViewModel()->GetSystem(), FNiagaraEmitterHandle(), ScriptUsage, ScriptUsageId, *RequiredScript, INDEX_NONE, Reason);
+						&& UE::Niagara::AssetOperations::CanAddModule(GetSystemViewModel()->GetSystem(), Stack, *RequiredScript, INDEX_NONE, Reason);
 					UE::Niagara::AssetOperations::FAddModuleOptions Options;
 					Options.bRequestCompile = false;
-					UNiagaraNodeFunctionCall* AddedModuleNode = bCanAdd ? UE::Niagara::AssetOperations::AddModule(GetSystemViewModel()->GetSystem(), FNiagaraEmitterHandle(), ScriptUsage, ScriptUsageId, *RequiredScript, INDEX_NONE, Options, false) : nullptr;
+					UNiagaraNodeFunctionCall* AddedModuleNode = bCanAdd ? UE::Niagara::AssetOperations::Private::FindScriptCall(GetSystemViewModel()->GetSystem(), UE::Niagara::AssetOperations::AddModule(GetSystemViewModel()->GetSystem(), Stack, *RequiredScript, INDEX_NONE, Options, false)) : nullptr;
 					if (!Reason.IsEmpty())
 					{
 						FNiagaraEditorUtilities::WarnWithToastAndLog(Reason);
@@ -1594,17 +1600,23 @@ void UNiagaraStackScriptItemGroup::OnScriptGraphChanged(const UNiagaraGraph& Cha
 	}
 }
 
-void UNiagaraStackScriptItemGroup::OnModuleAdded(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& AddedModule)
+void UNiagaraStackScriptItemGroup::OnModuleAdded(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& AddedModule)
 {
-	if (IsFinalized() || !IsSystemViewModelValid() || &GetSystemViewModel()->GetSystem() != &OwningSystem || AddedModule.GetGraph() != ScriptGraph.Get())
+	if (IsFinalized() || !IsSystemViewModelValid() || &GetSystemViewModel()->GetSystem() != &OwningSystem)
+	{
+		return;
+	}
+
+	UNiagaraNodeFunctionCall* AddedModuleNode = UE::Niagara::AssetOperations::Private::FindScriptCall(OwningSystem, AddedModule);
+	if (AddedModuleNode == nullptr || AddedModuleNode->GetGraph() != ScriptGraph.Get())
 	{
 		return;
 	}
 	// One graph holds all of an emitter's stacks.
-	if (FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(AddedModule) == GetScriptOutputNode())
+	if (FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*AddedModuleNode) == GetScriptOutputNode())
 	{
 		RefreshChildren();
-		ModuleRefreshedOnAdd = &AddedModule;
+		ModuleRefreshedOnAdd = AddedModuleNode;
 	}
 }
 

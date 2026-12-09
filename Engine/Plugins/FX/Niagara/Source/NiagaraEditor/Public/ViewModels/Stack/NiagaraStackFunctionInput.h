@@ -4,6 +4,7 @@
 #pragma once
 
 #include "ViewModels/Stack/NiagaraStackItem.h"
+#include "AssetOperations/NiagaraScriptCallHandles.h"
 #include "NiagaraTypes.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
 #include "ViewModels/Stack/NiagaraStackFunctionInputCondition.h"
@@ -458,8 +459,8 @@ private:
 	/** Called whenever the script source that owns the function that owns this input changes. */
 	NIAGARAEDITOR_API void OnScriptSourceChanged();
 
-	/** Called whenever an asset operation changes the value of a stack input, from this entry, another one showing the same input, or outside any view. */
-	NIAGARAEDITOR_API void OnInputValueChanged(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
+	/** Called whenever an asset operation changes the value of an input, from this entry, another one showing the same input, or outside any view. */
+	NIAGARAEDITOR_API void OnInputValueChanged(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallInputHandle& Input);
 
 	/** Gets the graph node which owns the local overrides for the module that owns this input if it exists. */
 	NIAGARAEDITOR_API UNiagaraNodeParameterMapSet* GetOverrideNode() const;
@@ -550,6 +551,9 @@ private:
 
 	/** The parameter handle which defined this input in the module graph. */
 	FNiagaraParameterHandle InputParameterHandle;
+
+	/** What the asset operations take for this input. */
+	FNiagaraScriptCallInputHandle InputHandle;
 
 	/** Defines the type of the stack parameter (e.g. 'static' if it should only allow constant compile-time values). */
 	EStackParameterBehavior ParameterBehavior;

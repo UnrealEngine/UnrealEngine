@@ -3,6 +3,7 @@
 
 #include "NiagaraExternalSystemEditorUtilities.h"
 #include "AssetOperations/NiagaraAssetCreation.h"
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraRendererAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
@@ -2938,8 +2939,9 @@ void UNiagaraExternalEditUtilities::RemoveSetParameterEntry(const FNiagaraExt_St
 
 	const FNiagaraVariable VarToRemove = AssignmentNode->GetAssignmentTarget(TargetIndex);
 
+	const FNiagaraScriptCallHandle AssignmentModule = UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(*System, *AssignmentNode);
 	FText Reason;
-	if (!UE::Niagara::AssetOperations::CanRemoveSetParametersEntry(*System, *AssignmentNode, VarToRemove, Reason))
+	if (!UE::Niagara::AssetOperations::CanRemoveSetParametersEntry(*System, AssignmentModule, VarToRemove, Reason))
 	{
 		Context.Error(Reason);
 		return;
@@ -2947,7 +2949,7 @@ void UNiagaraExternalEditUtilities::RemoveSetParameterEntry(const FNiagaraExt_St
 
 	const FScopedTransaction Transaction(LOCTEXT("ExternalRemoveSetParameterEntry", "External System Remove Set Parameter Entry"));
 	System->Modify();
-	UE::Niagara::AssetOperations::RemoveSetParametersEntry(*System, *AssignmentNode, VarToRemove, false);
+	UE::Niagara::AssetOperations::RemoveSetParametersEntry(*System, AssignmentModule, VarToRemove, false);
 
 	ScriptItem->RefreshChildren();
 	FPropertyChangedEvent PropertyChangedEvent(nullptr, EPropertyChangeType::ValueSet);

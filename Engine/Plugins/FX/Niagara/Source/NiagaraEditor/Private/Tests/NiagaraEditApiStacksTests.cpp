@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Algo/IsSorted.h"
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
 #include "Blueprint/ScriptExceptionCapture.h"
@@ -98,18 +99,18 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiStacksSpec, "Niagara.Editor.EditApi.Stacks", EA
 		TestTrue(FString::Printf(TEXT("%s raises nothing: %s"), What, *Error), Error.IsEmpty());
 	}
 
-	const FNiagaraEmitterHandle& Handle() const
+	const FNiagaraEmitterHandle& GetEmitterHandle() const
 	{
 		return System->GetEmitterHandles()[0];
 	}
 
-	FNiagaraApiScriptStack FindStack(ENiagaraEditApiScriptUsage Usage, FGuid UsageId = FGuid())
+	FNiagaraStackHandle FindStack(ENiagaraEditApiScriptUsage Usage, FGuid UsageId = FGuid())
 	{
 		const bool bIsSystemUsage = Usage == ENiagaraEditApiScriptUsage::SystemSpawn || Usage == ENiagaraEditApiScriptUsage::SystemUpdate;
-		const TArray<FNiagaraApiScriptStack> Candidates = bIsSystemUsage ? NiagaraEditApiStacksTestsPrivate::Stacks()->GetSystemStacks(System.Get()) : NiagaraEditApiStacksTestsPrivate::Stacks()->GetEmitterStacks(System.Get(), Handle());
-		const FNiagaraApiScriptStack* Found = Candidates.FindByPredicate([Usage, &UsageId](const FNiagaraApiScriptStack& Candidate) { return Candidate.Usage == Usage && Candidate.UsageId == UsageId; });
+		const TArray<FNiagaraStackHandle> Candidates = bIsSystemUsage ? NiagaraEditApiStacksTestsPrivate::Stacks()->GetSystemStacks(System.Get()) : NiagaraEditApiStacksTestsPrivate::Stacks()->GetEmitterStacks(System.Get(), GetEmitterHandle());
+		const FNiagaraStackHandle* Found = Candidates.FindByPredicate([Usage, &UsageId](const FNiagaraStackHandle& Candidate) { return UE::Niagara::EditApi::ToApiUsage(Candidate.GetUsage()) == Usage && Candidate.GetUsageId().Get(FGuid()) == UsageId; });
 		TestNotNull(TEXT("The stack is listed"), Found);
-		return Found != nullptr ? *Found : FNiagaraApiScriptStack();
+		return Found != nullptr ? *Found : FNiagaraStackHandle();
 	}
 
 	TArray<UNiagaraNodeFunctionCall*> GetNodes(const FNiagaraEmitterHandle* EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId = FGuid())
@@ -133,7 +134,7 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiStacksSpec, "Niagara.Editor.EditApi.Stacks", EA
 	}
 
 	/** The ids get_modules lists, in its order. */
-	TArray<FGuid> ReadModuleIds(const FNiagaraApiScriptStack& Stack)
+	TArray<FGuid> ReadModuleIds(const FNiagaraStackHandle& Stack)
 	{
 		TArray<FGuid> Ids;
 		for (const FNiagaraApiModule& Module : NiagaraEditApiStacksTestsPrivate::Stacks()->GetModules(System.Get(), Stack))
@@ -145,7 +146,7 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiStacksSpec, "Niagara.Editor.EditApi.Stacks", EA
 
 	UNiagaraNodeFunctionCall* FindNode(const FNiagaraApiModuleId& Id, ENiagaraScriptUsage Usage)
 	{
-		const TArray<UNiagaraNodeFunctionCall*> Nodes = GetNodes(&Handle(), Usage);
+		const TArray<UNiagaraNodeFunctionCall*> Nodes = GetNodes(&GetEmitterHandle(), Usage);
 		UNiagaraNodeFunctionCall* const* Found = Nodes.FindByPredicate([&Id](const UNiagaraNodeFunctionCall* Node) { return Node->NodeGuid == Id.GetGuid(); });
 		return Found != nullptr ? *Found : nullptr;
 	}
@@ -188,20 +189,20 @@ void FNiagaraEditApiStacksSpec::Define()
 
 	It("Reads the system's and an emitter's stacks with their modules in execution order", [this]()
 	{
-		const TArray<FNiagaraApiScriptStack> SystemStacks = Stacks()->GetSystemStacks(System.Get());
+		const TArray<FNiagaraStackHandle> SystemStacks = Stacks()->GetSystemStacks(System.Get());
 		if (TestEqual(TEXT("The system has two stacks"), SystemStacks.Num(), 2))
 		{
-			TestTrue(TEXT("System Spawn, then System Update"), SystemStacks[0].Usage == ENiagaraEditApiScriptUsage::SystemSpawn && SystemStacks[1].Usage == ENiagaraEditApiScriptUsage::SystemUpdate);
-			TestFalse(TEXT("With no emitter"), SystemStacks[1].EmitterHandle.GetId().IsValid());
+			TestTrue(TEXT("System Spawn, then System Update"), SystemStacks[0] == FNiagaraStackHandle::SystemSpawn() && SystemStacks[1] == FNiagaraStackHandle::SystemUpdate());
+			TestTrue(TEXT("With no emitter"), SystemStacks[1].IsSystemStack());
 			TestTrue(TEXT("Its modules are the graph's, in order"), ReadModuleIds(SystemStacks[1]) == GetNodeIds(nullptr, ENiagaraScriptUsage::SystemUpdateScript));
 		}
 
-		UNiagaraSimulationStageBase* Stage = Api()->SimulationStages->AddSimulationStage(System.Get(), Handle(), UNiagaraSimulationStageGeneric::StaticClass());
-		const TArray<FNiagaraApiScriptStack> EmitterStacks = Stacks()->GetEmitterStacks(System.Get(), Handle());
+		UNiagaraSimulationStageBase* Stage = Api()->SimulationStages->AddSimulationStage(System.Get(), GetEmitterHandle(), UNiagaraSimulationStageGeneric::StaticClass());
+		const TArray<FNiagaraStackHandle> EmitterStacks = Stacks()->GetEmitterStacks(System.Get(), GetEmitterHandle());
 		TArray<ENiagaraEditApiScriptUsage> Usages;
-		for (const FNiagaraApiScriptStack& Stack : EmitterStacks)
+		for (const FNiagaraStackHandle& Stack : EmitterStacks)
 		{
-			Usages.Add(Stack.Usage);
+			Usages.Add(UE::Niagara::EditApi::ToApiUsage(Stack.GetUsage()));
 		}
 		TestTrue(TEXT("Emitter, particle, then simulation stage stacks"), Usages == TArray<ENiagaraEditApiScriptUsage>({ ENiagaraEditApiScriptUsage::EmitterSpawn, ENiagaraEditApiScriptUsage::EmitterUpdate, ENiagaraEditApiScriptUsage::ParticleSpawn, ENiagaraEditApiScriptUsage::ParticleUpdate, ENiagaraEditApiScriptUsage::SimulationStage }));
 
@@ -212,12 +213,12 @@ void FNiagaraEditApiStacksSpec::Define()
 			AddError(TEXT("The fixture has Scale Sprite Size, a simulation stage and its stack"));
 			return;
 		}
-		UNiagaraNodeFunctionCall* Local = UE::Niagara::AssetOperations::AddModule(*System, Handle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *LocalScript, INDEX_NONE);
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
-		TestTrue(TEXT("The stage's stack carries its usage id"), EmitterStacks.Last().UsageId == Stage->Script->GetUsageId());
-		TestTrue(TEXT("Carrying the emitter's handle"), EmitterStacks[0].EmitterHandle.GetId() == Handle().GetId());
+		UNiagaraNodeFunctionCall* Local = UE::Niagara::AssetOperations::Private::FindScriptCall(*System, UE::Niagara::AssetOperations::AddModule(*System, FNiagaraStackHandle::ParticleUpdate(GetEmitterHandle()), *LocalScript, INDEX_NONE));
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		TestTrue(TEXT("The stage's stack carries its usage id"), EmitterStacks.Last().GetUsageId().Get(FGuid()) == Stage->Script->GetUsageId());
+		TestTrue(TEXT("The first is the emitter's Emitter Spawn stack"), EmitterStacks[0] == FNiagaraStackHandle::EmitterSpawn(GetEmitterHandle()));
 		const TArray<FNiagaraApiModule> Modules = Stacks()->GetModules(System.Get(), Update);
-		const TArray<UNiagaraNodeFunctionCall*> Nodes = GetNodes(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript);
+		const TArray<UNiagaraNodeFunctionCall*> Nodes = GetNodes(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript);
 		if (TestEqual(TEXT("One record per module"), Modules.Num(), Nodes.Num()) && TestTrue(TEXT("The fountain updates particles"), Nodes.Num() > 0))
 		{
 			TestEqual(TEXT("A record knows its place"), Modules.Last().Index, Nodes.Num() - 1);
@@ -241,15 +242,15 @@ void FNiagaraEditApiStacksSpec::Define()
 	It("Refuses a null system, an emitter it cannot read, and a stack that is gone", [this]()
 	{
 		TestRaised(TEXT("A null system"), [this]() { Stacks()->GetSystemStacks(nullptr); }, TEXT("System is null"));
-		TestRaised(TEXT("Another system's emitter"), [this]() { Stacks()->GetEmitterStacks(System.Get(), FNiagaraEmitterHandle(Handle().GetInstance())); }, FString::Printf(TEXT("it has '%s'"), *Handle().GetName().ToString()));
+		TestRaised(TEXT("Another system's emitter"), [this]() { Stacks()->GetEmitterStacks(System.Get(), FNiagaraEmitterHandle(GetEmitterHandle().GetInstance())); }, FString::Printf(TEXT("it has '%s'"), *GetEmitterHandle().GetName().ToString()));
 		const FNiagaraEmitterHandle Lightweight = Api()->Lightweight->AddLightweightEmitter(System.Get());
 		TestRaised(TEXT("A lightweight emitter"), [this, &Lightweight]() { Stacks()->GetEmitterStacks(System.Get(), Lightweight); }, TEXT("is lightweight"));
 
-		UNiagaraSimulationStageBase* Stage = Api()->SimulationStages->AddSimulationStage(System.Get(), Handle(), UNiagaraSimulationStageGeneric::StaticClass());
-		const FNiagaraApiScriptStack StageStack = FindStack(ENiagaraEditApiScriptUsage::SimulationStage, Stage != nullptr ? Stage->Script->GetUsageId() : FGuid());
+		UNiagaraSimulationStageBase* Stage = Api()->SimulationStages->AddSimulationStage(System.Get(), GetEmitterHandle(), UNiagaraSimulationStageGeneric::StaticClass());
+		const FNiagaraStackHandle StageStack = FindStack(ENiagaraEditApiScriptUsage::SimulationStage, Stage != nullptr ? Stage->Script->GetUsageId() : FGuid());
 		Api()->SimulationStages->RemoveSimulationStage(Stage);
 		TestRaised(TEXT("A removed stage's stack"), [this, &StageStack]() { Stacks()->GetModules(System.Get(), StageStack); }, TEXT("read its stacks again"));
-		TestRaised(TEXT("A usage that names no stack"), [this, &StageStack]() { FNiagaraApiScriptStack Stack = StageStack; Stack.Usage = ENiagaraEditApiScriptUsage::GpuCompute; Stacks()->GetModules(System.Get(), Stack); }, TEXT("names no module stack"));
+		TestRaised(TEXT("A handle that names no stack"), [this]() { Stacks()->GetModules(System.Get(), FNiagaraStackHandle()); }, TEXT("names no stack"));
 	});
 
 	It("Adds a module asset at an index, sets up its inputs as the stack's add menu does, and undoes in one step", [this]()
@@ -259,7 +260,7 @@ void FNiagaraEditApiStacksSpec::Define()
 		{
 			return;
 		}
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
 		const int32 NumModules = ReadModuleIds(Update).Num();
 		FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(UE::Niagara::AssetOperations::OnModuleAdded());
 		FNiagaraApiModule Module;
@@ -268,17 +269,17 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestEqual(TEXT("Adding notifies once, inside the transaction"), Added.CountInsideTransaction, 1);
 		TestEqual(TEXT("The record is at the index asked"), Module.Index, 0);
 		TestTrue(TEXT("And calls the script's exposed version"), Module.Script == Script && Module.ScriptVersion.GetGuid() == Script->GetExposedVersion().VersionGuid);
-		const TArray<FGuid> Ids = GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript);
+		const TArray<FGuid> Ids = GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript);
 		TestTrue(TEXT("The stack runs it first"), Ids.Num() == NumModules + 1 && Ids[0] == Module.Id.GetGuid());
 		UNiagaraNodeFunctionCall* Node = FindNode(Module.Id, ENiagaraScriptUsage::ParticleUpdateScript);
 		TestTrue(TEXT("Its inputs are set up as the add menu sets them"), Node != nullptr && FNiagaraStackGraphUtilities::GetStackFunctionOverrideNode(*Node) != nullptr);
 
-		UNiagaraNodeFunctionCall* NativeNode = UE::Niagara::AssetOperations::AddModule(*System, Handle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
+		UNiagaraNodeFunctionCall* NativeNode = UE::Niagara::AssetOperations::Private::FindScriptCall(*System, UE::Niagara::AssetOperations::AddModule(*System, FNiagaraStackHandle::ParticleUpdate(GetEmitterHandle()), *Script, INDEX_NONE));
 		TestTrue(TEXT("The native add sets up its inputs the same way"), NativeNode != nullptr && FNiagaraStackGraphUtilities::GetStackFunctionOverrideNode(*NativeNode) != nullptr);
 		TestTrue(TEXT("Undo the native add"), GEditor->UndoTransaction());
 
 		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
-		TestEqual(TEXT("Undo removes the module and its inputs together"), GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript).Num(), NumModules);
+		TestEqual(TEXT("Undo removes the module and its inputs together"), GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript).Num(), NumModules);
 		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
 		UNiagaraNodeFunctionCall* Redone = FindNode(Module.Id, ENiagaraScriptUsage::ParticleUpdateScript);
 		TestTrue(TEXT("Redo brings both back"), Redone != nullptr && FNiagaraStackGraphUtilities::GetStackFunctionOverrideNode(*Redone) != nullptr);
@@ -287,7 +288,7 @@ void FNiagaraEditApiStacksSpec::Define()
 
 	It("Leaves no view of the system behind when no editor is open", [this]()
 	{
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
 		TestNotRaised(TEXT("Adding"), [this, &Update]() { Stacks()->AddModule(System.Get(), Update, LoadScript(ScaleSpriteSizePath), -1, FNiagaraApiScriptVersionId()); });
 		TestFalse(TEXT("No view of the system remains"), TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(System.Get()).IsValid());
 	});
@@ -306,7 +307,7 @@ void FNiagaraEditApiStacksSpec::Define()
 			Model->Cleanup();
 		};
 		TArray<UNiagaraStackScriptItemGroup*> Groups;
-		Model->GetEmitterHandleViewModelById(Handle().GetId())->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Groups, true);
+		Model->GetEmitterHandleViewModelById(GetEmitterHandle().GetId())->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Groups, true);
 		UNiagaraStackScriptItemGroup* const* UpdateGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleUpdateScript; });
 		UNiagaraStackScriptItemGroup* const* SpawnGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleSpawnScript; });
 		if (UpdateGroup == nullptr || SpawnGroup == nullptr)
@@ -338,17 +339,17 @@ void FNiagaraEditApiStacksSpec::Define()
 		{
 			return;
 		}
-		const FNiagaraApiScriptStack Spawn = FindStack(ENiagaraEditApiScriptUsage::ParticleSpawn);
+		const FNiagaraStackHandle Spawn = FindStack(ENiagaraEditApiScriptUsage::ParticleSpawn);
 		FNiagaraApiModule Module;
 		TestNotRaised(TEXT("Adding another version"), [this, &Module, &Spawn, Script, Other]() { Module = Stacks()->AddModule(System.Get(), Spawn, Script, -1, FNiagaraApiScriptVersionId(Other->VersionGuid)); });
 		UNiagaraNodeFunctionCall* Node = FindNode(Module.Id, ENiagaraScriptUsage::ParticleSpawnScript);
 		TestTrue(TEXT("The module calls it"), Node != nullptr && Node->SelectedScriptVersion == Other->VersionGuid && Module.ScriptVersion.GetGuid() == Other->VersionGuid);
 
 		const int32 QueueLength = Transactions->GetQueueLength();
-		const FNiagaraApiScriptStack Current = FindStack(ENiagaraEditApiScriptUsage::ParticleSpawn);
+		const FNiagaraStackHandle Current = FindStack(ENiagaraEditApiScriptUsage::ParticleSpawn);
 		const int32 NumModules = ReadModuleIds(Current).Num();
 		TestRaised(TEXT("A version the script does not have"), [this, &Current, Script]() { Stacks()->AddModule(System.Get(), Current, Script, -1, FNiagaraApiScriptVersionId(FGuid::NewGuid())); }, TEXT("has no version"));
-		TestEqual(TEXT("Nothing was added"), GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleSpawnScript).Num(), NumModules);
+		TestEqual(TEXT("Nothing was added"), GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleSpawnScript).Num(), NumModules);
 		TestEqual(TEXT("Nor an undo step recorded"), Transactions->GetQueueLength(), QueueLength);
 	});
 
@@ -388,7 +389,7 @@ void FNiagaraEditApiStacksSpec::Define()
 
 	It("Checks a simulation stage's writes against the version asked for, not the exposed one", [this]()
 	{
-		UNiagaraSimulationStageBase* Stage = Api()->SimulationStages->AddSimulationStage(System.Get(), Handle(), UNiagaraSimulationStageGeneric::StaticClass());
+		UNiagaraSimulationStageBase* Stage = Api()->SimulationStages->AddSimulationStage(System.Get(), GetEmitterHandle(), UNiagaraSimulationStageGeneric::StaticClass());
 		FNiagaraApiCodeModuleDefinition Definition;
 		FNiagaraApiCodeModuleParameter& Output = Definition.Outputs.AddDefaulted_GetRef();
 		Output.Variable = FNiagaraApiVariableDescriptor::FromVariable(FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Grid.Density")));
@@ -411,7 +412,7 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestNotRaised(TEXT("Writing the stack context in version 2.0"), [this, Module, &Definition]() { Api()->CodeModules->SetCodeModule(Module, Definition); });
 		Module->ExposeVersion(GridVersion);
 
-		const FNiagaraApiScriptStack StageStack = FindStack(ENiagaraEditApiScriptUsage::SimulationStage, Stage->Script->GetUsageId());
+		const FNiagaraStackHandle StageStack = FindStack(ENiagaraEditApiScriptUsage::SimulationStage, Stage->Script->GetUsageId());
 		TestRaised(TEXT("The exposed version"), [this, &StageStack, Module]() { Stacks()->AddModule(System.Get(), StageStack, Module, -1, FNiagaraApiScriptVersionId()); }, TEXT("does not iterate over a data interface"));
 		FNiagaraApiModule Added;
 		TestNotRaised(TEXT("Version 2.0"), [this, &Added, &StageStack, Module, &ContextVersion]() { Added = Stacks()->AddModule(System.Get(), StageStack, Module, -1, FNiagaraApiScriptVersionId(ContextVersion)); });
@@ -423,21 +424,21 @@ void FNiagaraEditApiStacksSpec::Define()
 	It("Refuses scripts and places the stack cannot take, changing nothing", [this]()
 	{
 		UNiagaraScript* Script = LoadScript(ScaleSpriteSizePath);
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
 		const int32 NumModules = ReadModuleIds(Update).Num();
 		TestRaised(TEXT("A null script"), [this, &Update]() { Stacks()->AddModule(System.Get(), Update, nullptr, -1, FNiagaraApiScriptVersionId()); }, TEXT("Script is null"));
 		TestRaised(TEXT("A script that is not a module"), [this, &Update]() { Stacks()->AddModule(System.Get(), Update, System->GetSystemSpawnScript(), -1, FNiagaraApiScriptVersionId()); }, TEXT("is not a module script"));
 		TestRaised(TEXT("A stack the module does not support"), [this, Script]() { Stacks()->AddModule(System.Get(), FindStack(ENiagaraEditApiScriptUsage::SystemSpawn), Script, -1, FNiagaraApiScriptVersionId()); }, TEXT("cannot be added to the"));
 		TestRaised(TEXT("An index past the end"), [this, &Update, Script, NumModules]() { Stacks()->AddModule(System.Get(), Update, Script, NumModules + 1, FNiagaraApiScriptVersionId()); }, TEXT("is outside the stack"));
-		TestRaised(TEXT("A system stack given an emitter"), [this, &Update, Script]() { FNiagaraApiScriptStack Stack = Update; Stack.Usage = ENiagaraEditApiScriptUsage::SystemUpdate; Stacks()->AddModule(System.Get(), Stack, Script, -1, FNiagaraApiScriptVersionId()); }, TEXT("takes no emitter handle"));
-		TestEqual(TEXT("Nothing was added"), GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript).Num(), NumModules);
+		TestRaised(TEXT("A handle that names no stack"), [this, Script]() { Stacks()->AddModule(System.Get(), FNiagaraStackHandle(), Script, -1, FNiagaraApiScriptVersionId()); }, TEXT("names no stack"));
+		TestEqual(TEXT("Nothing was added"), GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript).Num(), NumModules);
 		TestEqual(TEXT("Nor an undo step recorded"), Transactions->GetQueueLength(), 0);
 	});
 
 	It("Joins an outer transaction when told not to record its own", [this]()
 	{
 		UNiagaraScript* Script = LoadScript(ScaleSpriteSizePath);
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
 		const int32 NumModules = ReadModuleIds(Update).Num();
 		FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(UE::Niagara::AssetOperations::OnModuleAdded());
 		{
@@ -447,7 +448,7 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestEqual(TEXT("It is part of the outer transaction"), Transactions->GetQueueLength(), 1);
 		TestEqual(TEXT("It notifies once, inside it"), Added.CountInsideTransaction, 1);
 		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
-		TestEqual(TEXT("Undoing the outer edit removes it"), GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript).Num(), NumModules);
+		TestEqual(TEXT("Undoing the outer edit removes it"), GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript).Num(), NumModules);
 	});
 
 	It("Adds a Set Parameters module writing typed entries at an index, and undoes in one step", [this]()
@@ -460,7 +461,7 @@ void FNiagaraEditApiStacksSpec::Define()
 		Entries.AddDefaulted_GetRef().Target = FNiagaraApiVariableDescriptor::FromVariable(FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.Mass")));
 		Entries[1].Value = FNiagaraApiLiteral(FNiagaraTypeDefinition::GetFloatDef(), FNiagaraVariant(&Two, sizeof(Two)));
 
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
 		const int32 NumModules = ReadModuleIds(Update).Num();
 		FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(UE::Niagara::AssetOperations::OnModuleAdded());
 		FNiagaraApiModule Module;
@@ -468,7 +469,7 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestEqual(TEXT("It is one undo step"), Transactions->GetQueueLength(), 1);
 		TestEqual(TEXT("Adding notifies once, inside the transaction"), Added.CountInsideTransaction, 1);
 		TestTrue(TEXT("The record is at the index asked, with no script"), Module.Index == 0 && Module.Script == nullptr);
-		const TArray<FGuid> Ids = GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript);
+		const TArray<FGuid> Ids = GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript);
 		TestTrue(TEXT("The stack runs it first"), Ids.Num() == NumModules + 1 && Ids[0] == Module.Id.GetGuid());
 		const UNiagaraNodeAssignment* Node = Cast<UNiagaraNodeAssignment>(FindNode(Module.Id, ENiagaraScriptUsage::ParticleUpdateScript));
 		if (TestNotNull(TEXT("It is a Set Parameters module"), Node) && TestEqual(TEXT("Writing each entry"), Node->NumTargets(), 2))
@@ -479,7 +480,7 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestFalse(TEXT("No view of the system remains"), TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(System.Get()).IsValid());
 
 		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
-		TestEqual(TEXT("Undo removes the module"), GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript).Num(), NumModules);
+		TestEqual(TEXT("Undo removes the module"), GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript).Num(), NumModules);
 		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
 		TestEqual(TEXT("And get_module reads it again"), Stacks()->GetModule(System.Get(), FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate), Module.Id).Index, 0);
 	});
@@ -495,7 +496,7 @@ void FNiagaraEditApiStacksSpec::Define()
 		auto HasCopy = [this, &Source]()
 		{
 			TArray<UNiagaraNodeInput*> Inputs;
-			CastChecked<UNiagaraScriptSource>(Handle().GetEmitterData()->GraphSource)->NodeGraph->GetNodesOfClass<UNiagaraNodeInput>(Inputs);
+			CastChecked<UNiagaraScriptSource>(GetEmitterHandle().GetEmitterData()->GraphSource)->NodeGraph->GetNodesOfClass<UNiagaraNodeInput>(Inputs);
 			return Inputs.ContainsByPredicate([&Source](const UNiagaraNodeInput* Input) { const UNiagaraDataInterfaceCurve* Copy = Cast<UNiagaraDataInterfaceCurve>(Input->GetDataInterface()); return Copy != nullptr && Copy != Source.Get() && Copy->Curve == Source->Curve; });
 		};
 		TestFalse(TEXT("The emitter has no such curve yet"), HasCopy());
@@ -508,7 +509,7 @@ void FNiagaraEditApiStacksSpec::Define()
 
 	It("Refuses Set Parameters entries it cannot write, changing nothing", [this]()
 	{
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
 		const int32 NumModules = ReadModuleIds(Update).Num();
 		const float One = 1.0f;
 		FNiagaraApiAssignmentEntry Mass;
@@ -528,7 +529,7 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestRaised(TEXT("A parameter written twice"), [this, &Update, &Mass]() { Stacks()->AddSetParameters(System.Get(), Update, { Mass, Mass }, -1); }, TEXT("more than once"));
 		TestRaised(TEXT("A parameter without a namespace"), [this, &Update, &NoNamespace]() { Stacks()->AddSetParameters(System.Get(), Update, { NoNamespace }, -1); }, TEXT("with its namespace"));
 		TestRaised(TEXT("An index past the end"), [this, &Update, &Mass, NumModules]() { Stacks()->AddSetParameters(System.Get(), Update, { Mass }, NumModules + 1); }, TEXT("is outside the stack"));
-		TestEqual(TEXT("Nothing was added"), GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript).Num(), NumModules);
+		TestEqual(TEXT("Nothing was added"), GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript).Num(), NumModules);
 		TestEqual(TEXT("Nor an undo step recorded"), Transactions->GetQueueLength(), 0);
 
 		{
@@ -548,7 +549,7 @@ void FNiagaraEditApiStacksSpec::Define()
 		FNiagaraApiAssignmentEntry Color;
 		Color.Target = FNiagaraApiVariableDescriptor::FromVariable(FNiagaraVariableBase(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color")));
 		Color.Value = FNiagaraApiLiteral(FNiagaraTypeDefinition::GetColorDef(), FNiagaraVariant(&Red, sizeof(Red)));
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
 		FNiagaraApiModule Module = Stacks()->AddSetParameters(System.Get(), Update, { Mass }, -1);
 		TestTrue(TEXT("The record lists what the module writes"), Module.Targets.Num() == 1 && Module.Targets[0].Name == FName("Particles.Mass"));
 		TestTrue(TEXT("A module calling a script writes no targets"), Stacks()->GetModules(System.Get(), Update)[0].Targets.IsEmpty());
@@ -572,7 +573,7 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestEqual(TEXT("And then drops the added one"), Stacks()->GetModule(System.Get(), Update, Module.Id).Targets.Num(), 1);
 
 		TestNotRaised(TEXT("Removing the last entry"), [this, &Module, &Update, &Mass]() { Module = Stacks()->RemoveSetParametersEntry(System.Get(), Update, Module.Id, Mass.Target); });
-		TestTrue(TEXT("Leaves an empty module in the stack"), Module.Targets.IsEmpty() && GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript).Contains(Module.Id.GetGuid()));
+		TestTrue(TEXT("Leaves an empty module in the stack"), Module.Targets.IsEmpty() && GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript).Contains(Module.Id.GetGuid()));
 	});
 
 	It("Refuses Set Parameters entries it cannot add or remove, changing nothing", [this]()
@@ -585,8 +586,8 @@ void FNiagaraEditApiStacksSpec::Define()
 		FloatForColor.Target = FNiagaraApiVariableDescriptor::FromVariable(FNiagaraVariableBase(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color")));
 		FNiagaraApiVariableDescriptor MassAsColor = Mass.Target;
 		MassAsColor.Type = FloatForColor.Target.Type;
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
-		const FNiagaraApiScriptStack Spawn = FindStack(ENiagaraEditApiScriptUsage::EmitterSpawn);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Spawn = FindStack(ENiagaraEditApiScriptUsage::EmitterSpawn);
 		const FNiagaraApiModule Module = Stacks()->AddSetParameters(System.Get(), Update, { Mass }, -1);
 		const FNiagaraApiModuleId ScriptModule = Stacks()->GetModules(System.Get(), Update)[0].Id;
 		const FNiagaraApiModuleId Inherited(InheritedModuleId);
@@ -605,7 +606,7 @@ void FNiagaraEditApiStacksSpec::Define()
 
 	It("Enables and disables a module in one undo step", [this]()
 	{
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
 		const TArray<FNiagaraApiModule> Modules = Stacks()->GetModules(System.Get(), Update);
 		if (Modules.IsEmpty())
 		{
@@ -630,9 +631,9 @@ void FNiagaraEditApiStacksSpec::Define()
 			AddError(TEXT("Scale Sprite Size loads"));
 			return;
 		}
-		UNiagaraNodeFunctionCall* Local = UE::Niagara::AssetOperations::AddModule(*System, Handle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *LocalScript, INDEX_NONE);
+		UNiagaraNodeFunctionCall* Local = UE::Niagara::AssetOperations::Private::FindScriptCall(*System, UE::Niagara::AssetOperations::AddModule(*System, FNiagaraStackHandle::ParticleUpdate(GetEmitterHandle()), *LocalScript, INDEX_NONE));
 		Transactions->Reset(NSLOCTEXT("NiagaraEditApiStacksTests", "LocalAdded", "Local module added"));
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
 		const TArray<FNiagaraApiModule> Modules = Stacks()->GetModules(System.Get(), Update);
 		if (Modules.IsEmpty())
 		{
@@ -643,32 +644,32 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestTrue(TEXT("The emitter's own module is last"), Local != nullptr && Id.GetGuid() == Local->NodeGuid);
 		FNiagaraEditorTestUtilities::TScopedDelegateCounter Removed(UE::Niagara::AssetOperations::OnModuleRemoved());
 		TestNotRaised(TEXT("Removing"), [this, &Update, &Id]() { Stacks()->RemoveModule(System.Get(), Update, Id); });
-		TestFalse(TEXT("The stack no longer runs it"), GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript).Contains(Id.GetGuid()));
+		TestFalse(TEXT("The stack no longer runs it"), GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript).Contains(Id.GetGuid()));
 		TestEqual(TEXT("It notifies once, inside the transaction"), Removed.CountInsideTransaction, 1);
 		TestEqual(TEXT("It is one undo step"), Transactions->GetQueueLength(), 1);
 		TestRaised(TEXT("Reading a removed module"), [this, &Update, &Id]() { Stacks()->GetModule(System.Get(), Update, Id); }, TEXT("has no module"));
 		TestRaised(TEXT("Removing it again"), [this, &Update, &Id]() { Stacks()->RemoveModule(System.Get(), Update, Id); }, TEXT("has no module"));
 
-		const FNiagaraApiScriptStack Spawn = FindStack(ENiagaraEditApiScriptUsage::EmitterSpawn);
+		const FNiagaraStackHandle Spawn = FindStack(ENiagaraEditApiScriptUsage::EmitterSpawn);
 		TestRaised(TEXT("An inherited module"), [this, &Spawn]() { Stacks()->RemoveModule(System.Get(), Spawn, FNiagaraApiModuleId(InheritedModuleId)); }, TEXT("comes from the emitter's parent"));
-		TestTrue(TEXT("The inherited module stays"), GetNodeIds(&Handle(), ENiagaraScriptUsage::EmitterSpawnScript).Contains(InheritedModuleId));
+		TestTrue(TEXT("The inherited module stays"), GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::EmitterSpawnScript).Contains(InheritedModuleId));
 		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
-		TestTrue(TEXT("Undo brings the removed module back"), GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript).Contains(Id.GetGuid()));
+		TestTrue(TEXT("Undo brings the removed module back"), GetNodeIds(&GetEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript).Contains(Id.GetGuid()));
 	});
 	It("Removing a Set Parameters module with no editor open clears what read its target, in the same undo step", [this]()
 	{
 		const FNiagaraVariable Color(FNiagaraTypeDefinition::GetColorDef(), FName("Particles.StacksRemovalColor"));
-		const FVersionedNiagaraEmitter Instance = Handle().GetInstance();
+		const FVersionedNiagaraEmitter Instance = GetEmitterHandle().GetInstance();
 		UNiagaraSpriteRendererProperties* Sprite = NewObject<UNiagaraSpriteRendererProperties>(Instance.Emitter, NAME_None, RF_Transactional);
 		Instance.Emitter->AddRenderer(Sprite, Instance.Version);
-		UNiagaraGraph* Graph = CastChecked<UNiagaraScriptSource>(Handle().GetEmitterData()->GraphSource)->NodeGraph;
+		UNiagaraGraph* Graph = CastChecked<UNiagaraScriptSource>(GetEmitterHandle().GetEmitterData()->GraphSource)->NodeGraph;
 		UNiagaraNodeAssignment* Write = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Color }, *Graph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript), INDEX_NONE, { FString() });
 		if (!TestNotNull(TEXT("The Set Parameters module is added"), Write) || !TestTrue(TEXT("The sprite binds the colour"), UE::Niagara::AssetOperations::SetParameterBinding(*Sprite, Sprite->ColorBinding, Color, false)))
 		{
 			return;
 		}
 		Transactions->Reset(NSLOCTEXT("NiagaraEditApiStacksTests", "ColourBound", "Colour bound"));
-		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraStackHandle Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
 		const FNiagaraApiModuleId Id(Write->NodeGuid);
 		TestNotRaised(TEXT("Removing"), [this, &Update, &Id]() { Stacks()->RemoveModule(System.Get(), Update, Id); });
 		TestTrue(TEXT("The binding is reset"), UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));

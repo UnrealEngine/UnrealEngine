@@ -2,10 +2,49 @@
 
 #pragma once
 
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
+#include "NiagaraNodeFunctionCall.h"
 
 namespace UE::Niagara::AssetOperations::Private
 {
+	/** The one type the handles befriend, so that handles are assembled in one place: the conversions in NiagaraHandleConversions.h. */
+	struct FHandleAccess
+	{
+		static FNiagaraScriptCallHandle MakeScriptCall(const FNiagaraStackHandle& Stack, const FGuid& NodeId)
+		{
+			return FNiagaraScriptCallHandle(Stack, NodeId);
+		}
+
+		static const FGuid& GetNodeId(const FNiagaraScriptCallHandle& ScriptCall)
+		{
+			return ScriptCall.NodeId;
+		}
+
+		static FNiagaraScriptCallInputHandle MakeInput(const FNiagaraScriptCallHandle& ScriptCall, const FNiagaraVariableBase& Variable)
+		{
+			FNiagaraScriptCallInputHandle Input;
+			Input.ScriptCall = ScriptCall;
+			Input.Variable = Variable;
+			return Input;
+		}
+
+		static const FGuid& GetEmitterId(const FNiagaraStackHandle& Stack)
+		{
+			return Stack.EmitterId;
+		}
+	};
+
+	/**
+	 * The input operations on the node that makes a call, which the handle operations run once they have found it. HandleSystem is the system
+	 * the handle was looked up in, which OnInputValueChanged is broadcast with. Null broadcasts nothing: for a call no handle reaches, one in
+	 * an emitter outside a system or in a version of an emitter its system does not use, and for a call being placed, which the operation
+	 * placing it announces.
+	 */
+	bool SetLocalInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, FConstStructView Value, bool bShouldTransact, UNiagaraSystem* HandleSystem);
+	bool ResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact, UNiagaraSystem* HandleSystem);
+	bool CanResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
+
 	bool ValidateInputLocalValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, FConstStructView Value);
 
 	/**

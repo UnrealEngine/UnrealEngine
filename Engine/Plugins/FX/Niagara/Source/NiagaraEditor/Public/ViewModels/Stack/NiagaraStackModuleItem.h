@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AssetOperations/NiagaraScriptCallHandles.h"
 #include "NiagaraStackScriptHierarchyRoot.h"
 #include "ViewModels/Stack/NiagaraStackItem.h"
 #include "NiagaraTypes.h"
@@ -146,12 +147,17 @@ private:
 	NIAGARAEDITOR_API void OnMessageManagerRefresh(const TArray<TSharedRef<const INiagaraMessage>>& NewMessages);
 	NIAGARAEDITOR_API FStackIssueFixDelegate GetUpgradeVersionFix();
 	void ReportScriptVersionChange() const;
-	void OnModuleEnabledChanged(UNiagaraNodeFunctionCall& ModuleNode);
-	void OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode, const TArray<UObject*>& RemovedDataInterfaces);
+	bool IsModuleHandle(const UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& Module) const;
+	void OnModuleEnabledChanged(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& Module);
+	void OnModuleRemoved(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& Module, const TArray<UObject*>& RemovedDataInterfaces);
 
 private:
 	UNiagaraNodeOutput* OutputNode;
 	UNiagaraNodeFunctionCall* FunctionCallNode;
+
+	/** The module's handle as of the last refresh that found it in a stack, so it still names the module once removed. */
+	FNiagaraScriptCallHandle ModuleHandle;
+
 	mutable TOptional<bool> bCanMoveAndDeleteCache;
 	mutable TOptional<FText> DisplayNameCache;
 	bool bIsEnabled;

@@ -3,6 +3,7 @@
 #include "Diff/NiagaraDiffApply.h"
 
 #include "Algo/StableSort.h"
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraScratchPadAssetOperations.h"
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
@@ -1141,8 +1142,7 @@ namespace NiagaraDiffApplyPrivate
 		}
 		if (SourceModule.Node == nullptr)
 		{
-			const FNiagaraEmitterHandle* TargetHandle = TargetHandleId.IsValid() ? FindChainEmitterHandle(Chain, TargetSystem) : nullptr;
-			if (!UE::Niagara::AssetOperations::RemoveModule(TargetSystem, TargetHandle != nullptr ? *TargetHandle : FNiagaraEmitterHandle(), *TargetModule.Node, false)) //-V595
+			if (!UE::Niagara::AssetOperations::RemoveModule(TargetSystem, UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(TargetSystem, *TargetModule.Node), false)) //-V595
 			{
 				OutError = LOCTEXT("ModuleRemoveFailed", "The module couldn't be removed, e.g. because it's inherited from a parent emitter.");
 				return false;

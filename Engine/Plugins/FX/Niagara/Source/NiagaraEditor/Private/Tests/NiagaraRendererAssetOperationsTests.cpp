@@ -62,7 +62,7 @@ BEGIN_DEFINE_SPEC(FNiagaraRendererAssetOperationsSpec, "System.Plugins.Niagara.E
 	int32 Notifications = 0;
 	bool bUseStateless = false;
 
-	FNiagaraEmitterHandle& Handle() const
+	FNiagaraEmitterHandle& GetEmitterHandle() const
 	{
 		return System->GetEmitterHandle(bUseStateless ? 1 : 0);
 	}
@@ -76,11 +76,11 @@ BEGIN_DEFINE_SPEC(FNiagaraRendererAssetOperationsSpec, "System.Plugins.Niagara.E
 	}
 	bool Move(UNiagaraRendererProperties* Renderer, int32 Index, bool bShouldTransact = true)
 	{
-		return UE::Niagara::AssetOperations::MoveRenderer(Handle(), Renderer, Index, bShouldTransact);
+		return UE::Niagara::AssetOperations::MoveRenderer(GetEmitterHandle(), Renderer, Index, bShouldTransact);
 	}
 	bool CanMove(UNiagaraRendererProperties* Renderer, int32 Index)
 	{
-		return UE::Niagara::AssetOperations::CanMoveRenderer(Handle(), Renderer, Index);
+		return UE::Niagara::AssetOperations::CanMoveRenderer(GetEmitterHandle(), Renderer, Index);
 	}
 	void AddRenderer()
 	{
@@ -108,7 +108,7 @@ BEGIN_DEFINE_SPEC(FNiagaraRendererAssetOperationsSpec, "System.Plugins.Niagara.E
 	}
 	UNiagaraStackEditorData* HandleStackEditorData() const
 	{
-		const FVersionedNiagaraEmitter Instance = Handle().GetInstance();
+		const FVersionedNiagaraEmitter Instance = GetEmitterHandle().GetInstance();
 		const FVersionedNiagaraEmitterData* EmitterData = Instance.Emitter != nullptr ? Instance.GetEmitterData() : nullptr;
 		UNiagaraEmitterEditorData* EditorData = EmitterData != nullptr ? Cast<UNiagaraEmitterEditorData>(EmitterData->GetEditorData()) : nullptr;
 		return EditorData != nullptr ? &EditorData->GetStackEditorData() : nullptr;
@@ -229,9 +229,9 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 
 			It("Native final-index moves without views preserve identity and undo", [this]()
 			{
-				const FGuid HandleId = Handle().GetId();
+				const FGuid HandleId = GetEmitterHandle().GetId();
 				System->GetEmitterHandles().Reserve(System->GetEmitterHandles().Max() + 1);
-				TestEqual(TEXT("System handle survives array relocation"), Handle().GetId(), HandleId);
+				TestEqual(TEXT("System handle survives array relocation"), GetEmitterHandle().GetId(), HandleId);
 				TestFalse(TEXT("Native fixture has no view model"), Model.IsValid());
 				TestTrue(TEXT("Move middle to end"), Move(OriginalOrder[1], 2));
 				TestEqual(TEXT("Final index is not an insertion offset"), Renderers(),
@@ -254,17 +254,17 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				const FGuid ChangeId = Standard->GetChangeId();
 				const bool bDirty = Owner()->GetOutermost()->IsDirty();
 				TestTrue(TEXT("Valid query"), CanMove(OriginalOrder[1], 0));
-				Handle().ClearEmitter();
-				Handle().SetStatelessEmitter(nullptr);
-				TestFalse(TEXT("Missing owner query rejected"), CanMoveRenderer(Handle(), OriginalOrder[1], 0));
-				TestFalse(TEXT("Missing owner move rejected"), MoveRenderer(Handle(), OriginalOrder[1], 0));
+				GetEmitterHandle().ClearEmitter();
+				GetEmitterHandle().SetStatelessEmitter(nullptr);
+				TestFalse(TEXT("Missing owner query rejected"), CanMoveRenderer(GetEmitterHandle(), OriginalOrder[1], 0));
+				TestFalse(TEXT("Missing owner move rejected"), MoveRenderer(GetEmitterHandle(), OriginalOrder[1], 0));
 				if (bUseStateless)
 				{
-					Handle().SetStatelessEmitter(Stateless.Get());
+					GetEmitterHandle().SetStatelessEmitter(Stateless.Get());
 				}
 				else
 				{
-					Handle().SetInstance(Versioned);
+					GetEmitterHandle().SetInstance(Versioned);
 				}
 				for (int32 Index : TArray<int32>({INDEX_NONE, 3, 1}))
 				{
@@ -304,7 +304,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 			It("Copies are owned by the emitter at the index with a new identity, and undo", [this]()
 			{
 				UNiagaraRendererProperties* Source = OriginalOrder[1];
-				UNiagaraRendererProperties* Copy = AddRendererCopy(Handle(), *Source, 0);
+				UNiagaraRendererProperties* Copy = AddRendererCopy(GetEmitterHandle(), *Source, 0);
 				if (!TestNotNull(TEXT("The copy is added"), Copy))
 				{
 					return;
@@ -321,7 +321,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				TestEqual(TEXT("Redo restores the copy"), Renderers()[0], Copy);
 
 				UNiagaraRendererProperties* Detached = NewObject<UNiagaraSpriteRendererProperties>(GetTransientPackage());
-				UNiagaraRendererProperties* DetachedCopy = AddRendererCopy(Handle(), *Detached);
+				UNiagaraRendererProperties* DetachedCopy = AddRendererCopy(GetEmitterHandle(), *Detached);
 				TestTrue(TEXT("A renderer outside any emitter is copied to the end"), DetachedCopy != nullptr && Renderers().Last() == DetachedCopy && DetachedCopy->GetOuter() == Owner());
 			});
 
@@ -342,7 +342,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				StackEditorData->SetStackEntryDisplayName(SourceKey, DisplayName);
 				Transactions->Reset(NSLOCTEXT("RendererReorderTests", "NotesReady", "Renderer notes ready"));
 
-				UNiagaraRendererProperties* Copy = AddRendererCopy(Handle(), *Source);
+				UNiagaraRendererProperties* Copy = AddRendererCopy(GetEmitterHandle(), *Source);
 				if (!TestNotNull(TEXT("The copy is added"), Copy))
 				{
 					return;
@@ -358,7 +358,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				FNiagaraStackNoteData PastedNote;
 				PastedNote.Message = INVTEXT("Pasted note");
 				const UNiagaraClipboardRenderer* Clipboard = UNiagaraClipboardRenderer::CreateRenderer(GetTransientPackage(), Source, PastedNote, INVTEXT("Pasted renderer"));
-				UNiagaraRendererProperties* Pasted = PasteRenderer(Handle(), *Clipboard);
+				UNiagaraRendererProperties* Pasted = PasteRenderer(GetEmitterHandle(), *Clipboard);
 				if (!TestNotNull(TEXT("The paste adds a renderer"), Pasted))
 				{
 					return;
@@ -376,14 +376,14 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				UNiagaraRendererProperties* Source = OriginalOrder[0];
 				for (int32 Index : TArray<int32>({-2, 4}))
 				{
-					TestNull(FString::Printf(TEXT("Index %d is refused"), Index), AddRendererCopy(Handle(), *Source, Index));
+					TestNull(FString::Printf(TEXT("Index %d is refused"), Index), AddRendererCopy(GetEmitterHandle(), *Source, Index));
 				}
 				TestEqual(TEXT("Renderers unchanged"), Renderers(), OriginalOrder);
 				TestEqual(TEXT("No notification"), Notifications, 0);
 				TestEqual(TEXT("No undo entry"), Transactions->GetQueueLength(), 0);
 
 				UNiagaraRendererProperties* Component = NewObject<UNiagaraComponentRendererProperties>(GetTransientPackage());
-				TestEqual(TEXT("Only a standard emitter takes a class stateless emitters cannot run"), AddRendererCopy(Handle(), *Component) != nullptr, !bUseStateless);
+				TestEqual(TEXT("Only a standard emitter takes a class stateless emitters cannot run"), AddRendererCopy(GetEmitterHandle(), *Component) != nullptr, !bUseStateless);
 				TestEqual(TEXT("Only an accepted copy leaves an undo entry"), Transactions->GetQueueLength(), bUseStateless ? 0 : 1);
 			});
 
@@ -391,8 +391,8 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 			{
 				{
 					FScopedTransaction Outer(NSLOCTEXT("RendererReorderTests", "CopyBatch", "Copy renderers together"));
-					TestNotNull(TEXT("First composed copy"), AddRendererCopy(Handle(), *OriginalOrder[0], INDEX_NONE, false));
-					TestNotNull(TEXT("Second composed copy"), AddRendererCopy(Handle(), *OriginalOrder[1], 1, false));
+					TestNotNull(TEXT("First composed copy"), AddRendererCopy(GetEmitterHandle(), *OriginalOrder[0], INDEX_NONE, false));
+					TestNotNull(TEXT("Second composed copy"), AddRendererCopy(GetEmitterHandle(), *OriginalOrder[1], 1, false));
 				}
 				TestEqual(TEXT("Both copies land"), Renderers().Num(), 5);
 				TestEqual(TEXT("One composed undo"), Transactions->GetQueueLength(), 1);
@@ -490,7 +490,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				TArray<TSharedRef<INiagaraStackItemGroupAddAction>> Actions;
 				Group->GetAddUtilities()->GenerateAddActions(Actions);
 				TArray<FString> ExpectedNames;
-				const TArray<UClass*> AddableClasses = GetAddableRendererClasses(Handle());
+				const TArray<UClass*> AddableClasses = GetAddableRendererClasses(GetEmitterHandle());
 				for (const FNiagaraRendererCreationInfo& CreationInfo : FNiagaraEditorModule::Get().GetRendererCreationInfos())
 				{
 					if (AddableClasses.Contains(FSoftClassPath(CreationInfo.RendererClassPath.ToString()).ResolveClass()))
@@ -588,19 +588,19 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 		AddRenderer();
 		AddRenderer();
 		UNiagaraRendererProperties* StandardRenderer = Renderers()[0];
-		Handle().SetEmitterMode(*System, ENiagaraEmitterMode::Stateless);
-		UNiagaraStatelessEmitter* ActiveStateless = Handle().GetStatelessEmitter();
+		GetEmitterHandle().SetEmitterMode(*System, ENiagaraEmitterMode::Stateless);
+		UNiagaraStatelessEmitter* ActiveStateless = GetEmitterHandle().GetStatelessEmitter();
 		UNiagaraRendererProperties* StatelessRenderer = NewObject<UNiagaraSpriteRendererProperties>(ActiveStateless, NAME_None, RF_Transactional);
 		ActiveStateless->AddRenderer(StatelessRenderer, FGuid());
 		ActiveStateless->AddRenderer(NewObject<UNiagaraSpriteRendererProperties>(ActiveStateless, NAME_None, RF_Transactional), FGuid());
-		TestTrue(TEXT("Standard backing retained in stateless mode"), Handle().GetInstance().Emitter == Standard.Get());
-		TestFalse(TEXT("Inactive standard move rejected"), MoveRenderer(Handle(), StandardRenderer, 1));
-		TestTrue(TEXT("Active stateless move accepted"), MoveRenderer(Handle(), StatelessRenderer, 1));
-		TestFalse(TEXT("Stateless renderer has no base"), HasBaseRenderer(Handle(), StatelessRenderer));
-		Handle().SetEmitterMode(*System, ENiagaraEmitterMode::Standard);
-		TestEqual(TEXT("Stateless backing retained in standard mode"), Handle().GetStatelessEmitter(), ActiveStateless);
-		TestFalse(TEXT("Inactive stateless move rejected"), MoveRenderer(Handle(), StatelessRenderer, 0));
-		TestTrue(TEXT("Active standard move accepted"), MoveRenderer(Handle(), StandardRenderer, 1));
+		TestTrue(TEXT("Standard backing retained in stateless mode"), GetEmitterHandle().GetInstance().Emitter == Standard.Get());
+		TestFalse(TEXT("Inactive standard move rejected"), MoveRenderer(GetEmitterHandle(), StandardRenderer, 1));
+		TestTrue(TEXT("Active stateless move accepted"), MoveRenderer(GetEmitterHandle(), StatelessRenderer, 1));
+		TestFalse(TEXT("Stateless renderer has no base"), HasBaseRenderer(GetEmitterHandle(), StatelessRenderer));
+		GetEmitterHandle().SetEmitterMode(*System, ENiagaraEmitterMode::Standard);
+		TestEqual(TEXT("Stateless backing retained in standard mode"), GetEmitterHandle().GetStatelessEmitter(), ActiveStateless);
+		TestFalse(TEXT("Inactive stateless move rejected"), MoveRenderer(GetEmitterHandle(), StatelessRenderer, 0));
+		TestTrue(TEXT("Active standard move accepted"), MoveRenderer(GetEmitterHandle(), StandardRenderer, 1));
 	});
 
 	It("Standard version resolution rejects unknown versions and isolates selected data", [this]()
@@ -608,28 +608,28 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 		bUseStateless = false;
 		AddRenderer();
 		AddRenderer();
-		Handle().SetInstanceVersion(FGuid::NewGuid());
+		GetEmitterHandle().SetInstanceVersion(FGuid::NewGuid());
 		TestTrue(TEXT("Unversioned emitter resolves its sole data for an explicit GUID"),
-			MoveRenderer(Handle(), Versioned.GetEmitterData()->GetRenderers()[0], 1));
-		Handle().SetInstanceVersion(Versioned.Version);
+			MoveRenderer(GetEmitterHandle(), Versioned.GetEmitterData()->GetRenderers()[0], 1));
+		GetEmitterHandle().SetInstanceVersion(Versioned.Version);
 		Standard->EnableVersioning();
 		const FGuid OriginalVersion = Standard->GetExposedVersion().VersionGuid;
 		const TArray<UNiagaraRendererProperties*> First = Standard->GetEmitterData(OriginalVersion)->GetRenderers();
 		const FGuid OtherVersion = Standard->AddNewVersion(1, 1);
 		const TArray<UNiagaraRendererProperties*> Other = Standard->GetEmitterData(OtherVersion)->GetRenderers();
 		Observe();
-		Handle().ClearEmitter();
-		TestFalse(TEXT("Missing owner rejected"), MoveRenderer(Handle(), First[0], 1));
-		Handle().SetInstance(Versioned);
-		Handle().SetInstanceVersion(FGuid::NewGuid());
-		TestFalse(TEXT("Unknown version rejected"), MoveRenderer(Handle(), First[0], 1));
-		TestFalse(TEXT("Unknown version query rejected"), CanMoveRenderer(Handle(), First[0], 1));
+		GetEmitterHandle().ClearEmitter();
+		TestFalse(TEXT("Missing owner rejected"), MoveRenderer(GetEmitterHandle(), First[0], 1));
+		GetEmitterHandle().SetInstance(Versioned);
+		GetEmitterHandle().SetInstanceVersion(FGuid::NewGuid());
+		TestFalse(TEXT("Unknown version rejected"), MoveRenderer(GetEmitterHandle(), First[0], 1));
+		TestFalse(TEXT("Unknown version query rejected"), CanMoveRenderer(GetEmitterHandle(), First[0], 1));
 		TestEqual(TEXT("Rejected versions do not notify"), Notifications, 0);
-		Handle().SetInstanceVersion(OtherVersion);
-		TestTrue(TEXT("Explicit version moved"), MoveRenderer(Handle(), Other[0], 1));
+		GetEmitterHandle().SetInstanceVersion(OtherVersion);
+		TestTrue(TEXT("Explicit version moved"), MoveRenderer(GetEmitterHandle(), Other[0], 1));
 		TestEqual(TEXT("Other version unchanged"), Standard->GetEmitterData(OriginalVersion)->GetRenderers(), First);
-		Handle().SetInstanceVersion(FGuid());
-		TestTrue(TEXT("Empty GUID selects exposed version"), MoveRenderer(Handle(), First[0], 1));
+		GetEmitterHandle().SetInstanceVersion(FGuid());
+		TestTrue(TEXT("Empty GUID selects exposed version"), MoveRenderer(GetEmitterHandle(), First[0], 1));
 		TestEqual(TEXT("Exposed version moved"), Standard->GetEmitterData(OriginalVersion)->GetRenderers()[1], First[0]);
 	});
 
@@ -684,7 +684,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 			{
 				return;
 			}
-			TestTrue(TEXT("Asset identity remains inherited"), HasBaseRenderer(Handle(), OriginalOrder[1]));
+			TestTrue(TEXT("Asset identity remains inherited"), HasBaseRenderer(GetEmitterHandle(), OriginalOrder[1]));
 			TestEqual(TEXT("Up eligibility follows processing mode"), Items[1]->CanMoveRendererUp(), bProcessingOnly);
 			TestEqual(TEXT("Down eligibility follows processing mode"), Items[1]->CanMoveRendererDown(), bProcessingOnly);
 			Items[1]->MoveRendererUp();
@@ -713,11 +713,11 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 			{
 				TestTrue(TEXT("Copy is a distinct object at destination"), Renderers()[0] != CopySource);
 				TestTrue(TEXT("Copy has a new merge identity"), Renderers()[0]->GetMergeId() != CopySource->GetMergeId());
-				TestFalse(TEXT("Copy is locally owned"), HasBaseRenderer(Handle(), Renderers()[0]));
+				TestFalse(TEXT("Copy is locally owned"), HasBaseRenderer(GetEmitterHandle(), Renderers()[0]));
 			}
 
 			Items = RendererItems();
-			UNiagaraStackRendererItem* const* InheritedItem = Items.FindByPredicate([this](const UNiagaraStackRendererItem* Item) { return HasBaseRenderer(Handle(), Item->GetRendererProperties()); });
+			UNiagaraStackRendererItem* const* InheritedItem = Items.FindByPredicate([this](const UNiagaraStackRendererItem* Item) { return HasBaseRenderer(GetEmitterHandle(), Item->GetRendererProperties()); });
 			if (!TestNotNull(TEXT("An inherited entry remains"), InheritedItem))
 			{
 				return;
@@ -761,7 +761,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				Sprite->SortOrderHint = 42;
 				return Sprite;
 			}));
-		const UNiagaraRendererProperties* Added = UE::Niagara::AssetOperations::AddRenderer(Handle(), Preset);
+		const UNiagaraRendererProperties* Added = UE::Niagara::AssetOperations::AddRenderer(GetEmitterHandle(), Preset);
 		TestTrue(TEXT("The registration's factory made the renderer"), Added != nullptr && Added->SortOrderHint == 42 && Renderers().Contains(Added));
 	});
 
@@ -818,7 +818,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 		const FProperty* SortOrderProperty = UNiagaraRendererProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UNiagaraRendererProperties, SortOrderHint));
 		const int32 ChangedSortOrder = Original->SortOrderHint + 5;
 		PropertyAccessUtil::SetPropertyValue_Object(SortOrderProperty, Original, SortOrderProperty, &ChangedSortOrder, INDEX_NONE, PropertyAccessUtil::EditorReadOnlyFlags, EPropertyAccessChangeNotifyMode::Default);
-		const UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(Handle().GetEmitterData()->GetEditorData());
+		const UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(GetEmitterHandle().GetEmitterData()->GetEditorData());
 		UNiagaraStackViewModel* StackViewModel = Model->GetEmitterHandleViewModels()[0]->GetEmitterStackViewModel();
 		if (!TestNotNull(TEXT("The emitter has editor data"), EditorData))
 		{
@@ -845,7 +845,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 		};
 
 		// The path Python and external edits take: no stack command follows the operation.
-		UNiagaraRendererProperties* Replacement = ResetRendererToBase(Handle(), Original);
+		UNiagaraRendererProperties* Replacement = ResetRendererToBase(GetEmitterHandle(), Original);
 		if (!TestNotNull(TEXT("The reset returns the replacement"), Replacement))
 		{
 			return;
@@ -875,7 +875,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 		const FNiagaraVariable StaleBinding(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.StaleRendererBinding"));
 		Data->RendererBindings.AddParameter(StaleBinding);
 		TestTrue(TEXT("Stale binding installed"), Data->RendererBindings.IndexOf(StaleBinding) != INDEX_NONE);
-		TestTrue(TEXT("Move renderer"), MoveRenderer(Handle(), Data->GetRenderers()[0], 1));
+		TestTrue(TEXT("Move renderer"), MoveRenderer(GetEmitterHandle(), Data->GetRenderers()[0], 1));
 		TestEqual(TEXT("Binding rebuild completed on return"), Data->RendererBindings.IndexOf(StaleBinding), INDEX_NONE);
 	});
 

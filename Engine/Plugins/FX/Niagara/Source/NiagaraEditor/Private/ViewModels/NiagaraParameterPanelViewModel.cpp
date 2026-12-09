@@ -4,6 +4,7 @@
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
 
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -2165,13 +2166,13 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 							for (FNiagaraParameterMapHistory::FModuleScopedPin& WritePin : WriteHistory)
 							{
 								const UEdGraph* WriteGraph = WritePin.Pin->GetOwningNode()->GetGraph();
-								const UNiagaraNodeAssignment* OwningAssignment = WriteGraph != nullptr ? WriteGraph->GetTypedOuter<UNiagaraNodeAssignment>() : nullptr;
+								UNiagaraNodeAssignment* OwningAssignment = WriteGraph != nullptr ? WriteGraph->GetTypedOuter<UNiagaraNodeAssignment>() : nullptr;
 								bool bEditableAssignment = OwningAssignment != nullptr && EditableGraphs.Contains(OwningAssignment->GetNiagaraGraph()) && OwningAssignment->GetAssignmentTargets().ContainsByPredicate([&Var](const FNiagaraVariable& Target) { return Target.IsEquivalent(Var); });
 								if (bEditableAssignment)
 								{
 									const FVersionedNiagaraEmitterData* OwningEmitterData = OwningAssignment->GetNiagaraGraph()->GetOwningEmitter().GetEmitterData();
 									const UNiagaraNodeOutput* AssignmentOutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*OwningAssignment);
-									bEditableAssignment = AssignmentOutputNode != nullptr && (OwningEmitterData == nullptr || UE::Niagara::AssetOperations::CanMoveAndDeleteModule(*OwningAssignment, *AssignmentOutputNode, OwningEmitterData->GetParent()));
+									bEditableAssignment = AssignmentOutputNode != nullptr && (OwningEmitterData == nullptr || UE::Niagara::AssetOperations::CanMoveAndDeleteModule(SystemViewModel->GetSystem(), UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(SystemViewModel->GetSystem(), *OwningAssignment), OwningEmitterData->GetParent()));
 								}
 								bVarOnlyInTopLevelGraph &= AllGraphs.Contains(static_cast<const UNiagaraGraph*>(WriteGraph)) || bEditableAssignment;
 							}

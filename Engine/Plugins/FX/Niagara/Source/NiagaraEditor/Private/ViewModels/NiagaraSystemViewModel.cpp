@@ -5,6 +5,7 @@
 
 #include "AssetOperations/NiagaraDataInterfaceAssetOperations.h"
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
@@ -2203,7 +2204,7 @@ void FNiagaraSystemViewModel::ResetStack()
 	RefreshAll();
 }
 
-void FNiagaraSystemViewModel::OnModuleAdded(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode)
+void FNiagaraSystemViewModel::OnModuleAdded(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& Module)
 {
 	// The add may come from outside this view, so the preview and the curve selection are told here.
 	if (System == &OwningSystem)
@@ -2212,7 +2213,7 @@ void FNiagaraSystemViewModel::OnModuleAdded(UNiagaraSystem& OwningSystem, UNiaga
 	}
 }
 
-void FNiagaraSystemViewModel::OnSetParametersEntryAdded(UNiagaraSystem& OwningSystem, UNiagaraNodeAssignment& ModuleNode)
+void FNiagaraSystemViewModel::OnSetParametersEntryAdded(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& Module)
 {
 	if (System == &OwningSystem)
 	{
@@ -2220,8 +2221,7 @@ void FNiagaraSystemViewModel::OnSetParametersEntryAdded(UNiagaraSystem& OwningSy
 	}
 }
 
-void FNiagaraSystemViewModel::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode,
-	const TArray<UObject*>& RemovedDataInterfaces)
+void FNiagaraSystemViewModel::OnModuleRemoved(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& Module, const TArray<UObject*>& RemovedDataInterfaces)
 {
 	if (System != &OwningSystem)
 	{
@@ -2277,17 +2277,18 @@ void FNiagaraSystemViewModel::OnDataInterfacesRemoved(const UNiagaraGraph& Graph
 	}
 }
 
-void FNiagaraSystemViewModel::OnInputValueChanged(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+void FNiagaraSystemViewModel::OnInputValueChanged(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallInputHandle& Input)
 {
 	const FNiagaraTypeDefinition& Type = Input.GetType();
-	if (!Type.IsUObject() || Type.IsDataInterface() || !GetAllGraphs().Contains(FunctionCall.GetNiagaraGraph()))
+	UNiagaraNodeFunctionCall* FunctionCall = System == &OwningSystem && Type.IsUObject() && !Type.IsDataInterface() ? UE::Niagara::AssetOperations::Private::FindScriptCall(OwningSystem, Input.GetScriptCall()) : nullptr;
+	if (FunctionCall == nullptr)
 	{
 		return;
 	}
 	// The operation updated the system owning the call; an emitter edited as an asset has none, so this view's system is updated here.
-	if (FunctionCall.GetTypedOuter<UNiagaraSystem>() == nullptr)
+	if (FunctionCall->GetTypedOuter<UNiagaraSystem>() == nullptr)
 	{
-		UE::Niagara::AssetOperations::PropagateObjectInputChange(GetSystem(), const_cast<UNiagaraNodeFunctionCall&>(FunctionCall), Input);
+		UE::Niagara::AssetOperations::PropagateObjectInputChange(GetSystem(), *FunctionCall, Input.GetVariable());
 		ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 	}
 	else

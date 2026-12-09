@@ -2,6 +2,7 @@
 
 #include "AssetOperations/NiagaraScratchPadAssetOperations.h"
 
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
@@ -135,7 +136,7 @@ void RemoveScratchPadAndCallers(UNiagaraSystem& System, UObject& Owner, TArray<T
 		}
 		if (Script.GetUsage() == ENiagaraScriptUsage::Module)
 		{
-			RemoveModule(System, EmitterHandle, *Caller, false);
+			RemoveModule(System, Private::MakeScriptCallHandle(System, *Caller), false);
 		}
 		else if (UEdGraphPin* OverridePin = ScratchPadPrivate::FindDynamicInputOverridePin(*Caller))
 		{

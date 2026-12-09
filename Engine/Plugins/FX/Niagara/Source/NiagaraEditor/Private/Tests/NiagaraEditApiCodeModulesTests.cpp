@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Algo/AllOf.h"
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "EditApi/NiagaraEditApiCodeModules.h"
 #include "EditApi/NiagaraEditApiCompilation.h"
@@ -47,10 +48,20 @@ UNiagaraEditApiSubsystem* Api()
 /** Adds Module through stacks.add_module to the stack EmitterHandle, Usage and UsageId name; a stack the system lacks is refused by add_module. */
 void AddToStack(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraEditApiScriptUsage Usage, FGuid UsageId, UNiagaraScript* Module, int32 Index = -1, bool bShouldTransact = true)
 {
-	FNiagaraApiScriptStack Stack;
-	Stack.EmitterHandle = EmitterHandle;
-	Stack.Usage = Usage;
-	Stack.UsageId = UsageId;
+	// A combination that names no stack gives an invalid handle, which the call refuses.
+	const TMap<ENiagaraEditApiScriptUsage, ENiagaraScriptUsage> NativeUsages =
+	{
+		{ ENiagaraEditApiScriptUsage::SystemSpawn, ENiagaraScriptUsage::SystemSpawnScript },
+		{ ENiagaraEditApiScriptUsage::SystemUpdate, ENiagaraScriptUsage::SystemUpdateScript },
+		{ ENiagaraEditApiScriptUsage::EmitterSpawn, ENiagaraScriptUsage::EmitterSpawnScript },
+		{ ENiagaraEditApiScriptUsage::EmitterUpdate, ENiagaraScriptUsage::EmitterUpdateScript },
+		{ ENiagaraEditApiScriptUsage::ParticleSpawn, ENiagaraScriptUsage::ParticleSpawnScript },
+		{ ENiagaraEditApiScriptUsage::ParticleUpdate, ENiagaraScriptUsage::ParticleUpdateScript },
+		{ ENiagaraEditApiScriptUsage::ParticleEvent, ENiagaraScriptUsage::ParticleEventScript },
+		{ ENiagaraEditApiScriptUsage::SimulationStage, ENiagaraScriptUsage::ParticleSimulationStageScript },
+	};
+	const ENiagaraScriptUsage* NativeUsage = NativeUsages.Find(Usage);
+	const FNiagaraStackHandle Stack = NativeUsage != nullptr ? UE::Niagara::AssetOperations::Private::MakeStackHandle(EmitterHandle, *NativeUsage, UsageId) : FNiagaraStackHandle();
 	Api()->Stacks->AddModule(System, Stack, Module, Index, FNiagaraApiScriptVersionId(), bShouldTransact);
 }
 
@@ -405,10 +416,10 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		const int32 NumModules = UpdateModules().Num();
 		TestRaised(TEXT("A stack the module does not list"), [this, Module]() { AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::EmitterUpdate, FGuid(), Module); }, TEXT("cannot be added to the"));
 		TestRaised(TEXT("An index past the end"), [this, Module, NumModules]() { AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module, NumModules + 1); }, TEXT("is outside the stack"));
-		TestRaised(TEXT("A system usage with an emitter"), [this, Module]() { AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::SystemUpdate, FGuid(), Module); }, TEXT("takes no emitter handle"));
-		TestRaised(TEXT("An emitter usage without one"), [this, Module]() { AddToStack(System.Get(), FNiagaraEmitterHandle(), ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, TEXT("needs the emitter's handle"));
-		TestRaised(TEXT("A usage that is not a stack"), [this, Module]() { AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::GpuCompute, FGuid(), Module); }, TEXT("names no module stack"));
-		TestRaised(TEXT("An emitter the system does not have"), [this, Module]() { AddToStack(System.Get(), FNiagaraEmitterHandle(System->GetEmitterHandles()[0].GetInstance()), ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, FString::Printf(TEXT("it has '%s'"), *System->GetEmitterHandles()[0].GetName().ToString()));
+		TestRaised(TEXT("A system usage with an emitter"), [this, Module]() { AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::SystemUpdate, FGuid(), Module); }, TEXT("names no stack"));
+		TestRaised(TEXT("An emitter usage without one"), [this, Module]() { AddToStack(System.Get(), FNiagaraEmitterHandle(), ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, TEXT("names no stack"));
+		TestRaised(TEXT("A usage that is not a stack"), [this, Module]() { AddToStack(System.Get(), System->GetEmitterHandles()[0], ENiagaraEditApiScriptUsage::GpuCompute, FGuid(), Module); }, TEXT("names no stack"));
+		TestRaised(TEXT("An emitter the system does not have"), [this, Module]() { AddToStack(System.Get(), FNiagaraEmitterHandle(System->GetEmitterHandles()[0].GetInstance()), ENiagaraEditApiScriptUsage::ParticleUpdate, FGuid(), Module); }, TEXT("does not have the emitter the stack handle names"));
 
 		FNiagaraApiCodeModuleDefinition StageDefinition = MakeSizeDefinition(1.0f);
 		StageDefinition.Usages = { ENiagaraEditApiScriptUsage::SimulationStage };
@@ -614,7 +625,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		CheckArea(UNiagaraEditApiCodeModules::StaticClass(), 9);
 		CheckArea(UNiagaraEditApiStacks::StaticClass(), 11);
 #if WITH_METADATA
-		for (const UScriptStruct* Struct : { FNiagaraApiCodeModuleParameter::StaticStruct(), FNiagaraApiCodeModuleDefinition::StaticStruct(), FNiagaraApiCodeFunction::StaticStruct(), FNiagaraApiScriptStack::StaticStruct(), FNiagaraApiModule::StaticStruct(), FNiagaraApiModuleId::StaticStruct(), FNiagaraApiScriptVersionId::StaticStruct(), FNiagaraApiScriptVersion::StaticStruct() })
+		for (const UScriptStruct* Struct : { FNiagaraApiCodeModuleParameter::StaticStruct(), FNiagaraApiCodeModuleDefinition::StaticStruct(), FNiagaraApiCodeFunction::StaticStruct(), FNiagaraStackHandle::StaticStruct(), FNiagaraApiModule::StaticStruct(), FNiagaraApiModuleId::StaticStruct(), FNiagaraApiScriptVersionId::StaticStruct(), FNiagaraApiScriptVersion::StaticStruct() })
 		{
 			TestTrue(FString::Printf(TEXT("%s is a Python type"), *Struct->GetName()), Struct->HasMetaData(TEXT("PythonType")));
 		}

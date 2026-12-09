@@ -4,8 +4,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
+#include "AssetOperations/NiagaraScriptAssetOperationsInternal.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "INiagaraEditorTypeUtilities.h"
@@ -53,6 +55,19 @@
 namespace NiagaraScriptAssetOperationsTests
 {
 	using namespace UE::Niagara::AssetOperations;
+
+	/** The handle the call lists for Input. */
+	FNiagaraScriptCallInputHandle FindInputOf(UNiagaraSystem& System, UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+	{
+		const TArray<FNiagaraScriptCallInputHandle> Inputs = GetInputs(System, Private::MakeScriptCallHandle(System, FunctionCall));
+		const FNiagaraScriptCallInputHandle* Found = Inputs.FindByPredicate([&Input](const FNiagaraScriptCallInputHandle& Candidate)
+		{
+			return Candidate.GetVariable() == Input;
+		});
+		// An invalid handle is refused by every operation, so a refusal test would pass without testing its refusal.
+		ensureAlwaysMsgf(Found != nullptr, TEXT("'%s' does not list the input '%s'"), *FunctionCall.GetFunctionName(), *Input.GetName().ToString());
+		return Found != nullptr ? *Found : FNiagaraScriptCallInputHandle();
+	}
 
 	struct FFixture
 	{
@@ -181,7 +196,7 @@ namespace NiagaraScriptAssetOperationsTests
 
 		UNiagaraNodeOutput* Output = Fixture.Function->GetNiagaraGraph()->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript);
 		Output->NodePosX = 13579;
-		Test.TestTrue(TEXT("Native input write succeeds"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), Value));
+		Test.TestTrue(TEXT("Native input write succeeds"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Fixture.GetInput()), Value));
 		Test.TestNotEqual(TEXT("Replacing a linked input updates graph layout"), Output->NodePosX, 13579);
 		Test.TestTrue(TEXT("Native input write is undoable"), GEditor->UndoTransaction());
 		Test.TestEqual(TEXT("Undo restores the input's graph layout"), Output->NodePosX, 13579);
@@ -344,11 +359,11 @@ bool FNiagaraInputValueOnlyLayoutTest::RunTest(const FString& Parameters)
 	}
 
 	const FNiagaraFloat InitialValue(13.0f);
-	TestTrue(TEXT("Initial local value is set"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(InitialValue)));
+	TestTrue(TEXT("Initial local value is set"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Fixture.GetInput()), FConstStructView::Make(InitialValue)));
 	UNiagaraNodeOutput* Output = Fixture.Function->GetNiagaraGraph()->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript);
 	Output->NodePosX = 13579;
 	const FNiagaraFloat EditedValue(27.0f);
-	TestTrue(TEXT("Local value update succeeds"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(EditedValue)));
+	TestTrue(TEXT("Local value update succeeds"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Fixture.GetInput()), FConstStructView::Make(EditedValue)));
 	TestEqual(TEXT("Value-only update preserves graph layout"), Output->NodePosX, 13579);
 	TestTrue(TEXT("Value-only update is undoable"), GEditor->UndoTransaction());
 	TestEqual(TEXT("Undo preserves the custom graph layout"), Output->NodePosX, 13579);
@@ -395,7 +410,7 @@ bool FNiagaraInputEmitterOwnerTest::RunTest(const FString& Parameters)
 	}
 
 	const FNiagaraFloat Value(19.0f);
-	TestTrue(TEXT("Input write resolves its emitter instance and system"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(Value)));
+	TestTrue(TEXT("Input write resolves its emitter instance and system"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Fixture.GetInput()), FConstStructView::Make(Value)));
 	Fixture.InitializeModel();
 	UNiagaraStackFunctionInput* Input = Fixture.FindStackInput();
 	if (TestNotNull(TEXT("Emitter stack exposes the edited input"), Input))
@@ -422,12 +437,54 @@ bool FNiagaraInputStandaloneEmitterTest::RunTest(const FString& Parameters)
 
 	const FNiagaraFloat Value(23.0f);
 	TestNull(TEXT("Standalone emitter node has no system owner"), Fixture.Function->GetTypedOuter<UNiagaraSystem>());
-	TestTrue(TEXT("Input write resolves the standalone emitter version"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(Value)));
+	int32 Broadcasts = 0;
+	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([&Broadcasts](UNiagaraSystem& ChangedSystem, const FNiagaraScriptCallInputHandle& Changed) { ++Broadcasts; });
+	ON_SCOPE_EXIT
+	{
+		OnInputValueChanged().Remove(Handle);
+	};
+	TestTrue(TEXT("Input write resolves the standalone emitter version"), Private::SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(Value), true, nullptr));
+	TestEqual(TEXT("A write no handle reaches broadcasts nothing"), Broadcasts, 0);
 	const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Fixture.GetInput().GetName()), Fixture.Function);
 	const FNiagaraVariable RapidParameter = FNiagaraStackGraphUtilities::CreateRapidIterationParameter(Fixture.Source->GetUniqueEmitterName(), Script->GetUsage(), Aliased.GetParameterHandleString(), Fixture.Type);
 	TestEqual(TEXT("Edited emitter version stores the value"), Script->RapidIterationParameters.GetParameterValue<FNiagaraFloat>(RapidParameter).Value, Value.Value);
 	TestEqual(TEXT("Exposed emitter version is unchanged"), Fixture.Source->GetExposedVersion().VersionGuid, OriginalVersion);
 	TestEqual(TEXT("Other emitter version receives no input override"), Fixture.Source->GetEmitterData(OriginalVersion)->UpdateScriptProps.Script->RapidIterationParameters.IndexOf(RapidParameter), INDEX_NONE);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputReferencedEmitterTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Changed.BroadcastsForEmitterTheSystemOnlyRefersTo", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputReferencedEmitterTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	// The system a merge views an emitter through refers to it without owning it.
+	const TStrongObjectPtr<UNiagaraEmitter> Referenced(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+	FNiagaraEmitterHandle ReferencedHandle(*Referenced, Referenced->GetExposedVersion().VersionGuid);
+	Fixture.System->AddEmitterHandleDirect(ReferencedHandle);
+	if (!Fixture.Initialize(Referenced->GetLatestEmitterData()->UpdateScriptProps.Script))
+	{
+		return false;
+	}
+
+	TestNull(TEXT("The emitter's node has no system above it"), Fixture.Function->GetTypedOuter<UNiagaraSystem>());
+	TestTrue(TEXT("The system gives the call a handle"), Private::MakeScriptCallHandle(*Fixture.System, *Fixture.Function).IsValid());
+	const FNiagaraVariableBase Input = Fixture.GetInput();
+	int32 Broadcasts = 0;
+	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([this, &Fixture, &Broadcasts](UNiagaraSystem& ChangedSystem, const FNiagaraScriptCallInputHandle& Changed)
+	{
+		++Broadcasts;
+		TestTrue(TEXT("The broadcast names the system the handle was looked up in"), &ChangedSystem == Fixture.System.Get());
+	});
+	ON_SCOPE_EXIT
+	{
+		OnInputValueChanged().Remove(Handle);
+	};
+
+	const FNiagaraFloat Value(29.0f);
+	TestTrue(TEXT("Local value is set"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), FConstStructView::Make(Value)));
+	TestEqual(TEXT("Setting a local value broadcasts once"), Broadcasts, 1);
+	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
+	TestEqual(TEXT("Resetting broadcasts once"), Broadcasts, 2);
 	return !HasAnyErrors();
 }
 
@@ -449,10 +506,14 @@ namespace NiagaraScriptAssetOperationsTests
 		return FNiagaraStackGraphUtilities::CreateRapidIterationParameter(Emitter.Emitter ? Emitter.Emitter->GetUniqueEmitterName() : FString(), Script.GetUsage(), Aliased.GetParameterHandleString(), Input.GetType());
 	}
 
-	bool TestNativeInputGuid(FAutomationTestBase& Test, UNiagaraNodeFunctionCall& Function, const FNiagaraVariableBase& Input, UNiagaraScript& Script, const TOptional<FGuid>& ExpectedGuid)
+	/** System is the one that has the call, null for a call in an emitter outside a system, which no handle reaches. */
+	bool TestNativeInputGuid(FAutomationTestBase& Test, UNiagaraSystem* System, UNiagaraNodeFunctionCall& Function, const FNiagaraVariableBase& Input, UNiagaraScript& Script, const TOptional<FGuid>& ExpectedGuid)
 	{
 		const FNiagaraFloat Value(13.0f);
-		if (!Test.TestTrue(TEXT("Native input write succeeds without a view model"), SetLocalInputValue(Function, Input, FConstStructView::Make(Value))))
+		const bool bWritten = System != nullptr
+			? SetLocalInputValue(*System, FindInputOf(*System, Function, Input), FConstStructView::Make(Value))
+			: Private::SetLocalInputValue(Function, Input, FConstStructView::Make(Value), true, nullptr);
+		if (!Test.TestTrue(TEXT("Native input write succeeds without a view model"), bWritten))
 		{
 			return false;
 		}
@@ -490,7 +551,7 @@ bool FNiagaraInputFunctionMetadataGuidTest::RunTest(const FString& Parameters)
 	Variable->Metadata.CreateNewGuid();
 	UNiagaraNodeOutput* Output = Fixture.Function->GetNiagaraGraph()->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript);
 	UNiagaraNodeFunctionCall* Function = FNiagaraStackGraphUtilities::AddScriptModuleToStack(Fixture.Function->FunctionScript, *Output);
-	return TestNativeInputGuid(*this, *Function, Input, *Fixture.System->GetSystemSpawnScript(), Variable->Metadata.GetVariableGuid());
+	return TestNativeInputGuid(*this, Fixture.System.Get(), *Function, Input, *Fixture.System->GetSystemSpawnScript(), Variable->Metadata.GetVariableGuid());
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputAssignmentDefinitionGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.UsesSystemDefinition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -506,7 +567,7 @@ bool FNiagaraInputAssignmentDefinitionGuidTest::RunTest(const FString& Parameter
 	const FGuid ExpectedGuid = SubscribeInputDefinition(*Fixture.System, Fixture.GetInput());
 	SubscribeInputDefinition(*Fixture.System->GetEmitterHandles()[0].GetInstance().Emitter, Fixture.GetInput());
 	Fixture.Function->GetFunctionScriptSource()->NodeGraph->AddParameter(Fixture.GetInput())->Metadata.CreateNewGuid();
-	TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Script, ExpectedGuid);
+	TestNativeInputGuid(*this, Fixture.System.Get(), *Fixture.Function, Fixture.GetInput(), *Script, ExpectedGuid);
 	Fixture.InitializeModel();
 	if (TestNotNull(TEXT("The edited input is visible through the stack"), Fixture.FindStackInput()))
 	{
@@ -527,7 +588,7 @@ bool FNiagaraInputStandaloneDefinitionGuidTest::RunTest(const FString& Parameter
 	}
 
 	const FGuid ExpectedGuid = SubscribeInputDefinition(*Fixture.Source, Fixture.GetInput());
-	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Script, ExpectedGuid);
+	return TestNativeInputGuid(*this, nullptr, *Fixture.Function, Fixture.GetInput(), *Script, ExpectedGuid);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputPlaceholderDefinitionGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.UsesPlaceholderEmitterDefinition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -543,7 +604,7 @@ bool FNiagaraInputPlaceholderDefinitionGuidTest::RunTest(const FString& Paramete
 	CastChecked<UNiagaraSystemEditorData>(Fixture.System->GetEditorData())->SetOwningSystemIsPlaceholder(true, *Fixture.System);
 	SubscribeInputDefinition(*Fixture.System, Fixture.GetInput());
 	const FGuid ExpectedGuid = SubscribeInputDefinition(*Fixture.System->GetEmitterHandles()[0].GetInstance().Emitter, Fixture.GetInput());
-	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Script, ExpectedGuid);
+	return TestNativeInputGuid(*this, Fixture.System.Get(), *Fixture.Function, Fixture.GetInput(), *Script, ExpectedGuid);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputConstantMetadataGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.PrefersConstantMetadata", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -561,7 +622,7 @@ bool FNiagaraInputConstantMetadataGuidTest::RunTest(const FString& Parameters)
 	UNiagaraGraph* Graph = CastChecked<UNiagaraScriptSource>(Script->GetLatestSource())->NodeGraph;
 	Fixture.Function = NiagaraAssetOperationsTests::AddAssignment(*Graph->FindOutputNode(Script->GetUsage()), Target.GetName());
 	SubscribeInputDefinition(*Fixture.System, Fixture.GetInput());
-	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Script, MetaData->GetVariableGuid());
+	return TestNativeInputGuid(*this, Fixture.System.Get(), *Fixture.Function, Fixture.GetInput(), *Script, MetaData->GetVariableGuid());
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputTypedDefinitionGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.UsesDefinitionOfInputType", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -575,7 +636,7 @@ bool FNiagaraInputTypedDefinitionGuidTest::RunTest(const FString& Parameters)
 
 	SubscribeInputDefinition(*Fixture.System, FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), Fixture.GetInput().GetName()));
 	const FGuid ExpectedGuid = SubscribeInputDefinition(*Fixture.System, Fixture.GetInput());
-	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Fixture.System->GetSystemSpawnScript(), ExpectedGuid);
+	return TestNativeInputGuid(*this, Fixture.System.Get(), *Fixture.Function, Fixture.GetInput(), *Fixture.System->GetSystemSpawnScript(), ExpectedGuid);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputUnsubscribedMetadataGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.OmitsUnsubscribedDefinition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -588,7 +649,7 @@ bool FNiagaraInputUnsubscribedMetadataGuidTest::RunTest(const FString& Parameter
 	}
 
 	Fixture.Function->GetFunctionScriptSource()->NodeGraph->AddParameter(Fixture.GetInput())->Metadata.CreateNewGuid();
-	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Fixture.System->GetSystemSpawnScript(), TOptional<FGuid>());
+	return TestNativeInputGuid(*this, Fixture.System.Get(), *Fixture.Function, Fixture.GetInput(), *Fixture.System->GetSystemSpawnScript(), TOptional<FGuid>());
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputMissingOwnerTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.RejectsMissingOwner", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -622,7 +683,10 @@ bool FNiagaraInputMissingOwnerTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("The copy has no system above it"), Function->GetTypedOuter<UNiagaraSystem>());
 	const int32 NodeCount = Graph->Nodes.Num();
 	const FNiagaraFloat Value(5.0f);
-	TestFalse(TEXT("A node without an asset owner is rejected"), SetLocalInputValue(*Function, Fixture.GetInput(), FConstStructView::Make(Value)));
+	const FNiagaraScriptCallHandle OwnerlessCall = Private::MakeScriptCallHandle(*Fixture.System, *Function);
+	TestFalse(TEXT("A call without an asset owner gets no handle"), OwnerlessCall.IsValid());
+	TestFalse(TEXT("A node without an asset owner is rejected"), SetLocalInputValue(*Fixture.System, Private::MakeInputHandle(OwnerlessCall, Fixture.GetInput()), FConstStructView::Make(Value)));
+	TestFalse(TEXT("The node itself is rejected too"), Private::SetLocalInputValue(*Function, Fixture.GetInput(), FConstStructView::Make(Value), true, nullptr));
 	TestEqual(TEXT("Missing owner preserves the graph"), Graph->Nodes.Num(), NodeCount);
 	return !HasAnyErrors();
 }
@@ -639,18 +703,18 @@ bool FNiagaraInputUndeclaredTest::RunTest(const FString& Parameters)
 	UNiagaraScript* Script = Fixture.System->GetSystemSpawnScript();
 	const FNiagaraFloat FloatValue(5.0f);
 	const FNiagaraVariableBase UnknownInput(Fixture.Type, FName("Module.NotAnInput"));
-	TestFalse(TEXT("An input the called script does not have is rejected"), SetLocalInputValue(*Fixture.Function, UnknownInput, FConstStructView::Make(FloatValue)));
+	TestFalse(TEXT("An input the called script does not have is rejected"), SetLocalInputValue(*Fixture.System, Private::MakeInputHandle(Private::MakeScriptCallHandle(*Fixture.System, *Fixture.Function), UnknownInput), FConstStructView::Make(FloatValue)));
 	const FNiagaraParameterHandle UnknownAliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(UnknownInput.GetName()), Fixture.Function);
 	TestNull(TEXT("The unknown input gets no override"), FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, UnknownAliased));
 	TestEqual(TEXT("The unknown input gets no rapid iteration parameter"), Script->RapidIterationParameters.IndexOf(GetRapidParameter(*Fixture.Function, UnknownInput, *Script)), static_cast<int32>(INDEX_NONE));
 
 	const FNiagaraVariableBase WrongTypeInput(FNiagaraTypeDefinition::GetIntDef(), Fixture.GetInput().GetName());
 	const FNiagaraInt32 IntValue(5);
-	TestFalse(TEXT("An input named correctly but given another type is rejected"), SetLocalInputValue(*Fixture.Function, WrongTypeInput, FConstStructView::Make(IntValue)));
+	TestFalse(TEXT("An input named correctly but given another type is rejected"), SetLocalInputValue(*Fixture.System, Private::MakeInputHandle(Private::MakeScriptCallHandle(*Fixture.System, *Fixture.Function), WrongTypeInput), FConstStructView::Make(IntValue)));
 	TestEqual(TEXT("The mistyped input gets no rapid iteration parameter"), Script->RapidIterationParameters.IndexOf(GetRapidParameter(*Fixture.Function, WrongTypeInput, *Script)), static_cast<int32>(INDEX_NONE));
 	UEdGraphPin* Override = Fixture.Override.Get();
 	TestTrue(TEXT("The refusals preserve the linked input"), Override != nullptr && Override->LinkedTo.Num() == 1);
-	TestTrue(TEXT("The declared input is still accepted"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(FloatValue)));
+	TestTrue(TEXT("The declared input is still accepted"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Fixture.GetInput()), FConstStructView::Make(FloatValue)));
 	return !HasAnyErrors();
 }
 
@@ -679,6 +743,13 @@ bool FNiagaraInputLocalValueRemovalTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	const FNiagaraScriptCallHandle DynamicCall = Private::MakeScriptCallHandle(*Fixture.System, *DynamicNode);
+	TestTrue(TEXT("A dynamic input's handle says it is one"), Private::FindScriptCallKind(*Fixture.System, DynamicCall) == ENiagaraScriptCallKind::DynamicInput);
+	TestTrue(TEXT("The call it supplies is a module"), Private::FindScriptCallKind(*Fixture.System, Private::MakeScriptCallHandle(*Fixture.System, *Fixture.Function)) == ENiagaraScriptCallKind::Module);
+	TestFalse(TEXT("A handle of no call has no kind"), Private::FindScriptCallKind(*Fixture.System, FNiagaraScriptCallHandle()).IsSet());
+	TestFalse(TEXT("A dynamic input is not removed as a module"), RemoveModule(*Fixture.System, DynamicCall));
+	TestTrue(TEXT("The refused removal leaves the dynamic input placed"), NiagaraAssetOperationsTests::NodeOf(*Fixture.System, DynamicCall) == DynamicNode);
+
 	// A dynamic script can retain an override after the corresponding input is removed from its source.
 	const FNiagaraParameterHandle CurveInput(FName("Module.LegacyCurve"));
 	const FNiagaraParameterHandle CurveAlias = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(CurveInput, DynamicNode);
@@ -705,14 +776,14 @@ bool FNiagaraInputLocalValueRemovalTest::RunTest(const FString& Parameters)
 		Fixture.Model->GetCurveSelectionViewModel()->OnRefreshed().Remove(CurveHandle);
 	};
 	const FNiagaraInt32 WrongType(3);
-	TestFalse(TEXT("A mismatched value is rejected by the operation"), SetLocalInputValue(*Fixture.Function, FNiagaraVariableBase(Fixture.Type, Input.GetParameterHandleString()), FConstStructView::Make(WrongType)));
+	TestFalse(TEXT("A mismatched value is rejected by the operation"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, FNiagaraVariableBase(Fixture.Type, Input.GetParameterHandleString())), FConstStructView::Make(WrongType)));
 	TestTrue(TEXT("Rejected input edits preserve runtime data"), Fixture.System->GetScriptRuntimeData(nullptr, *Fixture.System->GetSystemSpawnScript()) == RuntimeBefore);
 	TestTrue(TEXT("Rejected input edits preserve the dynamic input"), Override->LinkedTo.Num() == 1 && Override->LinkedTo[0]->GetOwningNode()->NodeGuid == DynamicNodeId);
 	TestTrue(TEXT("Rejected input edits preserve nested interfaces"), CurveOverride.LinkedTo.Num() == 1 && CastChecked<UNiagaraNodeInput>(CurveOverride.LinkedTo[0]->GetOwningNode())->GetDataInterface() == Curve);
 	const FNiagaraFloat Value(13.0f);
 	UNiagaraNodeOutput* Output = Fixture.Function->GetNiagaraGraph()->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript);
 	Output->NodePosX = 13579;
-	TestTrue(TEXT("Native local edit replaces the dynamic input"), SetLocalInputValue(*Fixture.Function, FNiagaraVariableBase(Fixture.Type, Input.GetParameterHandleString()), FConstStructView::Make(Value)));
+	TestTrue(TEXT("Native local edit replaces the dynamic input"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, FNiagaraVariableBase(Fixture.Type, Input.GetParameterHandleString())), FConstStructView::Make(Value)));
 	TestEqual(TEXT("Native edit refreshes curves synchronously"), CurveRefreshes, 1);
 	TestNotEqual(TEXT("Native local edit updates graph layout"), Output->NodePosX, 13579);
 	TestFalse(TEXT("Dynamic input is removed from the graph"), Fixture.Function->GetNiagaraGraph()->Nodes.ContainsByPredicate([DynamicNodeId](const UEdGraphNode* Node)
@@ -721,7 +792,9 @@ bool FNiagaraInputLocalValueRemovalTest::RunTest(const FString& Parameters)
 	}));
 	const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeAfter = Fixture.System->GetScriptRuntimeData(nullptr, *Fixture.System->GetSystemSpawnScript());
 	TestTrue(TEXT("DI removal invalidates runtime data synchronously"), RuntimeAfter.IsValid() && RuntimeAfter != RuntimeBefore);
+	TestTrue(TEXT("The system no longer has the replaced dynamic input's call"), NiagaraAssetOperationsTests::NodeOf(*Fixture.System, DynamicCall) == nullptr && !Private::FindScriptCallKind(*Fixture.System, DynamicCall).IsSet());
 	TestTrue(TEXT("The complete edit is undoable"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Undo has the handle name the dynamic input again"), NiagaraAssetOperationsTests::NodeOf(*Fixture.System, DynamicCall) == DynamicNode && Private::FindScriptCallKind(*Fixture.System, DynamicCall) == ENiagaraScriptCallKind::DynamicInput);
 	TestEqual(TEXT("Undo restores graph layout with the native input"), Output->NodePosX, 13579);
 	UEdGraphPin* Restored = Fixture.Override.Get();
 	TestTrue(TEXT("Undo restores the dynamic input link"), Restored != nullptr && Restored->LinkedTo.Num() == 1 && Restored->LinkedTo[0]->GetOwningNode()->NodeGuid == DynamicNodeId);
@@ -769,7 +842,7 @@ bool FNiagaraInputLocalValueStorageRefusalTest::RunTest(const FString& Parameter
 	FNiagaraVariable LocalValue(Fixture.Type, NAME_None);
 	LocalValue.SetValue(Matrix);
 	const FConstStructView Value(Fixture.Type.GetScriptStruct(), LocalValue.GetData());
-	TestFalse(TEXT("Unsupported local storage is rejected by the operation"), SetLocalInputValue(*Function, Input, Value));
+	TestFalse(TEXT("Unsupported local storage is rejected by the operation"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Function, Input), Value));
 	UEdGraphPin* Override = Fixture.Override.Get();
 	TestTrue(TEXT("Storage refusal preserves the linked input"), Override != nullptr && Override->LinkedTo.Num() == 1);
 	return !HasAnyErrors();
@@ -787,18 +860,18 @@ bool FNiagaraInputResetLinkedOverrideTest::RunTest(const FString& Parameters)
 	const FNiagaraVariableBase Input = Fixture.GetInput();
 	UNiagaraScript* Script = Fixture.System->GetSystemSpawnScript();
 	const FNiagaraVariable RapidParameter = GetRapidParameter(*Fixture.Function, Input, *Script);
-	TestTrue(TEXT("A linked input with a local default can reset"), CanResetInput(*Fixture.Function, Input));
-	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.Function, Input));
+	TestTrue(TEXT("A linked input with a local default can reset"), CanResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
+	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
 	const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Input.GetName()), Fixture.Function);
 	TestNull(TEXT("Reset removes the linked override"), FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased));
 	TestNotEqual(TEXT("Reset stores a rapid iteration parameter"), Script->RapidIterationParameters.IndexOf(RapidParameter), static_cast<int32>(INDEX_NONE));
 	TestEqual(TEXT("Reset stores the script default"), Script->RapidIterationParameters.GetParameterValue<FNiagaraFloat>(RapidParameter).Value, 0.0f);
-	TestFalse(TEXT("An input at its default cannot reset"), CanResetInput(*Fixture.Function, Input));
-	TestFalse(TEXT("Resetting an input at its default changes nothing"), ResetInput(*Fixture.Function, Input));
+	TestFalse(TEXT("An input at its default cannot reset"), CanResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
+	TestFalse(TEXT("Resetting an input at its default changes nothing"), ResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
 	TestTrue(TEXT("Reset is undoable"), GEditor->UndoTransaction());
 	UEdGraphPin* Restored = Fixture.Override.Get();
 	TestTrue(TEXT("Undo restores the linked input"), Restored != nullptr && Restored->LinkedTo.Num() == 1);
-	TestTrue(TEXT("The restored input can reset again"), CanResetInput(*Fixture.Function, Input));
+	TestTrue(TEXT("The restored input can reset again"), CanResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
 	return !HasAnyErrors();
 }
 
@@ -815,12 +888,12 @@ bool FNiagaraInputResetLocalValueTest::RunTest(const FString& Parameters)
 	UNiagaraScript* Script = Fixture.System->GetSystemSpawnScript();
 	const FNiagaraVariable RapidParameter = GetRapidParameter(*Fixture.Function, Input, *Script);
 	const FNiagaraFloat Value(13.0f);
-	TestTrue(TEXT("Local value is set"), SetLocalInputValue(*Fixture.Function, Input, FConstStructView::Make(Value)));
-	TestTrue(TEXT("An edited local input can reset"), CanResetInput(*Fixture.Function, Input));
-	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.Function, Input));
+	TestTrue(TEXT("Local value is set"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), FConstStructView::Make(Value)));
+	TestTrue(TEXT("An edited local input can reset"), CanResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
+	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
 	TestNotEqual(TEXT("Reset keeps the rapid iteration parameter"), Script->RapidIterationParameters.IndexOf(RapidParameter), static_cast<int32>(INDEX_NONE));
 	TestEqual(TEXT("Reset stores the script default"), Script->RapidIterationParameters.GetParameterValue<FNiagaraFloat>(RapidParameter).Value, 0.0f);
-	TestFalse(TEXT("The reset input cannot reset"), CanResetInput(*Fixture.Function, Input));
+	TestFalse(TEXT("The reset input cannot reset"), CanResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
 	Fixture.InitializeModel();
 	UNiagaraStackFunctionInput* StackInput = Fixture.FindStackInput();
 	if (TestNotNull(TEXT("Reset input is visible through the stack"), StackInput))
@@ -845,13 +918,13 @@ bool FNiagaraInputResetBindingDefaultTest::RunTest(const FString& Parameters)
 	Variable->DefaultMode = ENiagaraDefaultMode::Binding;
 	Variable->DefaultBinding.SetName(FName("System.InputFallback"));
 	const FNiagaraInt32 Value(7);
-	TestTrue(TEXT("Local value is set over the bound default"), SetLocalInputValue(*Fixture.Function, Input, FConstStructView::Make(Value)));
+	TestTrue(TEXT("Local value is set over the bound default"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), FConstStructView::Make(Value)));
 	const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Input.GetName()), Fixture.Function);
 	TestNotNull(TEXT("The local value is held by an override"), FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased));
-	TestTrue(TEXT("A local value over a bound default can reset"), CanResetInput(*Fixture.Function, Input));
-	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.Function, Input));
+	TestTrue(TEXT("A local value over a bound default can reset"), CanResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
+	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
 	TestNull(TEXT("Reset removes the override so the binding applies"), FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased));
-	TestFalse(TEXT("The reset input cannot reset"), CanResetInput(*Fixture.Function, Input));
+	TestFalse(TEXT("The reset input cannot reset"), CanResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
 	return !HasAnyErrors();
 }
 
@@ -866,10 +939,10 @@ bool FNiagaraInputValueChangedBroadcastTest::RunTest(const FString& Parameters)
 
 	const FNiagaraVariableBase Input = Fixture.GetInput();
 	int32 Broadcasts = 0;
-	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([this, &Fixture, &Input, &Broadcasts](const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Changed)
+	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([this, &Fixture, &Input, &Broadcasts](UNiagaraSystem& ChangedSystem, const FNiagaraScriptCallInputHandle& Changed)
 	{
 		++Broadcasts;
-		TestTrue(TEXT("The broadcast names the call and the input"), &FunctionCall == Fixture.Function && Changed == Input);
+		TestTrue(TEXT("The broadcast names the system, the call and the input"), &ChangedSystem == Fixture.System.Get() && Changed == FindInputOf(*Fixture.System, *Fixture.Function, Input));
 	});
 	ON_SCOPE_EXIT
 	{
@@ -877,13 +950,13 @@ bool FNiagaraInputValueChangedBroadcastTest::RunTest(const FString& Parameters)
 	};
 
 	const FNiagaraFloat Value(13.0f);
-	TestTrue(TEXT("Local value is set"), SetLocalInputValue(*Fixture.Function, Input, FConstStructView::Make(Value)));
+	TestTrue(TEXT("Local value is set"), SetLocalInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), FConstStructView::Make(Value)));
 	TestEqual(TEXT("Setting a local value broadcasts once"), Broadcasts, 1);
-	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.Function, Input));
+	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
 	TestEqual(TEXT("Resetting broadcasts once"), Broadcasts, 2);
-	TestFalse(TEXT("An input at its default does not reset"), ResetInput(*Fixture.Function, Input));
+	TestFalse(TEXT("An input at its default does not reset"), ResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)));
 	const FNiagaraVariableBase Undeclared(FNiagaraTypeDefinition::GetFloatDef(), FName("Module.NotAnInput"));
-	TestFalse(TEXT("An undeclared input is refused"), SetLocalInputValue(*Fixture.Function, Undeclared, FConstStructView::Make(Value)));
+	TestFalse(TEXT("An undeclared input is refused"), SetLocalInputValue(*Fixture.System, Private::MakeInputHandle(Private::MakeScriptCallHandle(*Fixture.System, *Fixture.Function), Undeclared), FConstStructView::Make(Value)));
 	TestEqual(TEXT("A refused change does not broadcast"), Broadcasts, 2);
 	return !HasAnyErrors();
 }
@@ -899,7 +972,7 @@ bool FNiagaraInputObjectValueTest::RunTest(const FString& Parameters)
 
 	const FNiagaraVariableBase Input = Fixture.GetInput();
 	int32 Broadcasts = 0;
-	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([&Broadcasts](const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Changed)
+	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([&Broadcasts](UNiagaraSystem& ChangedSystem, const FNiagaraScriptCallInputHandle& Changed)
 	{
 		++Broadcasts;
 	});
@@ -916,9 +989,9 @@ bool FNiagaraInputObjectValueTest::RunTest(const FString& Parameters)
 	};
 
 	UMaterialInterface* Material = UMaterial::GetDefaultMaterial(MD_Surface);
-	TestFalse(TEXT("An object of another class is refused"), SetObjectInputValue(*Fixture.Function, Input, Fixture.System.Get()));
+	TestFalse(TEXT("An object of another class is refused"), SetObjectInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), Fixture.System.Get()));
 	TestEqual(TEXT("A refused assignment does not broadcast"), Broadcasts, 0);
-	TestTrue(TEXT("An object of the input's class is assigned"), SetObjectInputValue(*Fixture.Function, Input, Material));
+	TestTrue(TEXT("An object of the input's class is assigned"), SetObjectInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), Material));
 	TestEqual(TEXT("Assigning broadcasts once"), Broadcasts, 1);
 	const UNiagaraNodeInput* ObjectNode = FindObjectNode();
 	if (ObjectNode == nullptr)
@@ -929,7 +1002,7 @@ bool FNiagaraInputObjectValueTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("The override holds the assigned object"), ObjectNode->GetObjectAsset().Get() == Material);
 
-	TestTrue(TEXT("The object is cleared"), SetObjectInputValue(*Fixture.Function, Input, nullptr));
+	TestTrue(TEXT("The object is cleared"), SetObjectInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), nullptr));
 	TestTrue(TEXT("Assigning again keeps the override's node"), FindObjectNode() == ObjectNode && ObjectNode->GetObjectAsset().Get() == nullptr);
 	TestTrue(TEXT("Clearing is undoable"), GEditor->UndoTransaction());
 	TestTrue(TEXT("Undo restores the object"), FindObjectNode() == ObjectNode && ObjectNode->GetObjectAsset().Get() == Material);
@@ -946,7 +1019,7 @@ bool FNiagaraInputObjectCompiledDataTest::RunTest(const FString& Parameters)
 	}
 
 	const FNiagaraVariableBase Input = Fixture.GetInput();
-	TestTrue(TEXT("The input starts with an empty object override"), SetObjectInputValue(*Fixture.Function, Input, nullptr));
+	TestTrue(TEXT("The input starts with an empty object override"), SetObjectInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), nullptr));
 	Fixture.System->RequestCompile(false);
 	Fixture.System->WaitForCompilationComplete(false, false);
 
@@ -977,11 +1050,11 @@ bool FNiagaraInputObjectCompiledDataTest::RunTest(const FString& Parameters)
 		Edit();
 		return Fixture.System->GetInstanceRevision() - RevisionBefore;
 	};
-	const uint32 AssignRevisions = CountReinitializations([this, &Fixture, &Input, Material]() { TestTrue(TEXT("An object is assigned without a view"), SetObjectInputValue(*Fixture.Function, Input, Material)); });
+	const uint32 AssignRevisions = CountReinitializations([this, &Fixture, &Input, Material]() { TestTrue(TEXT("An object is assigned without a view"), SetObjectInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), Material)); });
 	TestTrue(TEXT("Assigning without a view advances the instance revision"), AssignRevisions > 0);
 	TestTrue(TEXT("The compiled script takes the object without a recompile"), FindCompiledObject()->Object == Material);
 	TestTrue(TEXT("The runtime data is rebuilt for the object"), Fixture.System->GetScriptRuntimeData(nullptr, *Script) != RuntimeBefore);
-	const uint32 ResetRevisions = CountReinitializations([this, &Fixture, &Input]() { TestTrue(TEXT("The input resets without a view"), ResetInput(*Fixture.Function, Input)); });
+	const uint32 ResetRevisions = CountReinitializations([this, &Fixture, &Input]() { TestTrue(TEXT("The input resets without a view"), ResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input))); });
 	TestTrue(TEXT("Resetting without a view advances the instance revision"), ResetRevisions > 0);
 	TestTrue(TEXT("The compiled script takes the default back"), FindCompiledObject()->Object == nullptr);
 
@@ -1002,8 +1075,8 @@ bool FNiagaraInputObjectCompiledDataTest::RunTest(const FString& Parameters)
 		FirstModel->Cleanup();
 	};
 	Fixture.InitializeModel();
-	TestEqual(TEXT("Assigning with two views open advances the instance revision as often as without one"), CountReinitializations([&Fixture, &Input, Material]() { SetObjectInputValue(*Fixture.Function, Input, Material); }), AssignRevisions);
-	TestEqual(TEXT("Resetting with two views open advances the instance revision as often as without one"), CountReinitializations([&Fixture, &Input]() { ResetInput(*Fixture.Function, Input); }), ResetRevisions);
+	TestEqual(TEXT("Assigning with two views open advances the instance revision as often as without one"), CountReinitializations([&Fixture, &Input, Material]() { SetObjectInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), Material); }), AssignRevisions);
+	TestEqual(TEXT("Resetting with two views open advances the instance revision as often as without one"), CountReinitializations([&Fixture, &Input]() { ResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input)); }), ResetRevisions);
 	return !HasAnyErrors();
 }
 
@@ -1043,30 +1116,30 @@ bool FNiagaraInputResetToBaseTest::RunTest(const FString& Parameters)
 
 	const FNiagaraVariableBase Input(Target.GetType(), FNiagaraParameterHandle::CreateModuleParameterHandle(Target.GetName()).GetParameterHandleString());
 	int32 Broadcasts = 0;
-	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([&Broadcasts](const UNiagaraNodeFunctionCall&, const FNiagaraVariableBase&) { ++Broadcasts; });
+	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([&Broadcasts](UNiagaraSystem&, const FNiagaraScriptCallInputHandle&) { ++Broadcasts; });
 	ON_SCOPE_EXIT
 	{
 		OnInputValueChanged().Remove(Handle);
 	};
 
 	Transactions.Reset();
-	TestFalse(TEXT("An input matching the parent cannot reset to it"), CanResetInputToBase(**ChildModule, Input));
-	TestFalse(TEXT("An input matching the parent is not reset"), ResetInputToBase(**ChildModule, Input));
-	TestFalse(TEXT("The parent's own module has no parent to reset to"), CanResetInputToBase(*ParentModule, Input));
+	TestFalse(TEXT("An input matching the parent cannot reset to it"), CanResetInputToBase(*System, FindInputOf(*System, **ChildModule, Input)));
+	TestFalse(TEXT("An input matching the parent is not reset"), ResetInputToBase(*System, FindInputOf(*System, **ChildModule, Input)));
+	TestFalse(TEXT("The parent's own module has no parent to reset to"), Private::CanResetInputToBase(*ParentModule, Input));
 	TestEqual(TEXT("Refusals do not broadcast"), Broadcasts, 0);
 	TestEqual(TEXT("Refusals leave no undo entry"), Transactions.GetQueueLength(), 0);
 
 	const FNiagaraFloat Changed(5.0f);
-	TestTrue(TEXT("The child's input is changed"), SetLocalInputValue(**ChildModule, Input, FConstStructView::Make(Changed)));
+	TestTrue(TEXT("The child's input is changed"), SetLocalInputValue(*System, FindInputOf(*System, **ChildModule, Input), FConstStructView::Make(Changed)));
 	Transactions.Reset();
 	Broadcasts = 0;
-	TestTrue(TEXT("A changed input can reset to the parent"), CanResetInputToBase(**ChildModule, Input));
-	TestTrue(TEXT("The input resets to the parent"), ResetInputToBase(**ChildModule, Input));
-	TestFalse(TEXT("The reset input matches the parent"), CanResetInputToBase(**ChildModule, Input));
+	TestTrue(TEXT("A changed input can reset to the parent"), CanResetInputToBase(*System, FindInputOf(*System, **ChildModule, Input)));
+	TestTrue(TEXT("The input resets to the parent"), ResetInputToBase(*System, FindInputOf(*System, **ChildModule, Input)));
+	TestFalse(TEXT("The reset input matches the parent"), CanResetInputToBase(*System, FindInputOf(*System, **ChildModule, Input)));
 	TestEqual(TEXT("The reset broadcasts once"), Broadcasts, 1);
 	TestEqual(TEXT("The reset is one undo entry"), Transactions.GetQueueLength(), 1);
 	TestTrue(TEXT("Undo succeeds"), Transactions.Undo());
-	TestTrue(TEXT("Undo restores the child's change"), CanResetInputToBase(**ChildModule, Input));
+	TestTrue(TEXT("Undo restores the child's change"), CanResetInputToBase(*System, FindInputOf(*System, **ChildModule, Input)));
 	return !HasAnyErrors();
 }
 
@@ -1122,15 +1195,17 @@ bool FNiagaraCurveInputResetToBaseTest::RunTest(const FString& Parameters)
 	ChildCurve->UpdateLUT();
 	ChildGraph->NotifyGraphChanged();
 	const FNiagaraVariableBase Input(FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass()), FNiagaraParameterHandle::CreateModuleParameterHandle("Curve").GetParameterHandleString());
-	TestTrue(TEXT("A changed curve can reset to the parent"), CanResetInputToBase(**ChildModule, Input));
-	TestTrue(TEXT("The curve resets to the parent"), ResetInputToBase(**ChildModule, Input));
+	// The curve is an override the test adds to an assignment, which declares no such input, so the call does not list it.
+	const FNiagaraScriptCallInputHandle CurveInput = Private::MakeInputHandle(Private::MakeScriptCallHandle(*System, **ChildModule), Input);
+	TestTrue(TEXT("A changed curve can reset to the parent"), CanResetInputToBase(*System, CurveInput));
+	TestTrue(TEXT("The curve resets to the parent"), ResetInputToBase(*System, CurveInput));
 	ChildCurve = FindChildCurve();
 	if (TestNotNull(TEXT("The reset child has a curve"), ChildCurve))
 	{
 		TestEqual(TEXT("The reset curve has the parent's keys"), ChildCurve->Curve.GetNumKeys(), 2);
 		TestTrue(TEXT("The reset curve matches the parent's"), ChildCurve->Equals(ParentCurve));
 	}
-	TestFalse(TEXT("A curve reset to the parent cannot reset again"), CanResetInputToBase(**ChildModule, Input));
+	TestFalse(TEXT("A curve reset to the parent cannot reset again"), CanResetInputToBase(*System, CurveInput));
 	return !HasAnyErrors();
 }
 
@@ -1158,7 +1233,7 @@ bool FNiagaraInputObjectResetStateTest::RunTest(const FString& Parameters)
 	}
 
 	const FNiagaraVariableBase Input = Fixture.GetInput();
-	TestTrue(TEXT("The input starts with an empty object override"), SetObjectInputValue(*Fixture.Function, Input, nullptr));
+	TestTrue(TEXT("The input starts with an empty object override"), SetObjectInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), nullptr));
 
 	// Two views of one system each hold an entry for the input.
 	Fixture.InitializeModel();
@@ -1196,7 +1271,7 @@ bool FNiagaraInputObjectValueTypeTest::RunTest(const FString& Parameters)
 	}
 
 	const FNiagaraVariableBase Input = Fixture.GetInput();
-	TestFalse(TEXT("A float input takes no object"), SetObjectInputValue(*Fixture.Function, Input, UMaterial::GetDefaultMaterial(MD_Surface)));
+	TestFalse(TEXT("A float input takes no object"), SetObjectInputValue(*Fixture.System, FindInputOf(*Fixture.System, *Fixture.Function, Input), UMaterial::GetDefaultMaterial(MD_Surface)));
 	TestTrue(TEXT("The linked input is left as it was"), Fixture.Override.Get() != nullptr && Fixture.Override.Get()->LinkedTo.Num() == 1);
 	return !HasAnyErrors();
 }
@@ -1219,7 +1294,7 @@ bool FNiagaraInputApplyDefaultsStaleValueTest::RunTest(const FString& Parameters
 	FAddSetParametersModuleOptions Options;
 	Options.CallName = CallName;
 	Options.bRequestCompile = false;
-	UNiagaraNodeAssignment* Module = AddSetParametersModule(*Fixture.System, FNiagaraEmitterHandle(), Script->GetUsage(), Script->GetUsageId(), MakeArrayView(&Entry, 1), INDEX_NONE, Options);
+	UNiagaraNodeAssignment* Module = Cast<UNiagaraNodeAssignment>(NiagaraAssetOperationsTests::NodeOf(*Fixture.System, AddSetParametersModule(*Fixture.System, NiagaraAssetOperationsTests::StackOf(FNiagaraEmitterHandle(), Script->GetUsage(), Script->GetUsageId()), MakeArrayView(&Entry, 1), INDEX_NONE, Options)));
 	if (!TestNotNull(TEXT("Set Parameters module is added without a view model"), Module))
 	{
 		return false;
@@ -1228,7 +1303,7 @@ bool FNiagaraInputApplyDefaultsStaleValueTest::RunTest(const FString& Parameters
 	const FNiagaraVariableBase Input(Fixture.Type, FNiagaraParameterHandle::CreateModuleParameterHandle(Target.GetName()).GetParameterHandleString());
 	TestEqual(TEXT("The stale value was stored under the new call's input"), GetRapidParameter(*Module, Input, *Script).GetName(), StaleParameter.GetName());
 	TestEqual(TEXT("Adding the module replaces the stale value with the entry's"), Script->RapidIterationParameters.GetParameterValue<FNiagaraFloat>(StaleParameter).Value, EntryValue.Value);
-	TestFalse(TEXT("The new module's input is at its default"), CanResetInput(*Module, Input));
+	TestFalse(TEXT("The new module's input is at its default"), CanResetInput(*Fixture.System, FindInputOf(*Fixture.System, *Module, Input)));
 	return !HasAnyErrors();
 }
 

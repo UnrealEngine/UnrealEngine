@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "AssetOperations/NiagaraScriptCallHandles.h"
+#include "AssetOperations/NiagaraStackHandle.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
@@ -15,8 +17,6 @@
 class FText;
 class UObject;
 class UNiagaraNode;
-class UNiagaraNodeAssignment;
-class UNiagaraNodeFunctionCall;
 class UNiagaraNodeOutput;
 class UNiagaraScript;
 class UNiagaraSystem;
@@ -27,16 +27,19 @@ struct FVersionedNiagaraEmitter;
 
 namespace UE::Niagara::AssetOperations
 {
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnModuleEnabledChanged, UNiagaraNodeFunctionCall&);
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnModuleRemoved, UNiagaraSystem&, UNiagaraNodeFunctionCall&, const TArray<UObject*>&);
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnModuleAdded, UNiagaraSystem&, UNiagaraNodeFunctionCall&);
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSetParametersEntryAdded, UNiagaraSystem&, UNiagaraNodeAssignment&);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnModuleEnabledChanged, UNiagaraSystem&, const FNiagaraScriptCallHandle&);
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnModuleRemoved, UNiagaraSystem&, const FNiagaraScriptCallHandle&, const TArray<UObject*>&);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnModuleAdded, UNiagaraSystem&, const FNiagaraScriptCallHandle&);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSetParametersEntryAdded, UNiagaraSystem&, const FNiagaraScriptCallHandle&);
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnParameterUsersRemoved, UNiagaraSystem&, const FNiagaraEmitterHandle&, const TArray<FNiagaraVariable>&);
 
-	/** Broadcasts after applying the enabled state, including repeated values, within the operation's transaction scope. */
+	/**
+	 * Broadcasts after applying the enabled state, including repeated values, within the operation's transaction scope. Every delegate here
+	 * gives the system that has the module: a handle names no system, so a listener compares both.
+	 */
 	FOnModuleEnabledChanged& OnModuleEnabledChanged();
 
-	/** Broadcasts after removal and layout, within the transaction scope. The payload contains removed parameter DIs. */
+	/** Broadcasts after removal and layout, within the transaction scope, with the handle the module had before it was removed. The payload contains removed parameter DIs. */
 	FOnModuleRemoved& OnModuleRemoved();
 
 	/** Broadcasts after AddModule or AddSetParametersModule placed the module and laid out its graph, within the transaction scope. */
@@ -48,17 +51,34 @@ namespace UE::Niagara::AssetOperations
 	/** Broadcasts within the transaction scope with the emitter handle given to RemoveUnreferencedParameterUsers and the parameters it cleared. */
 	FOnParameterUsersRemoved& OnParameterUsersRemoved();
 
-	/** BaseEmitter is selected by the caller; an empty context treats modules as non-inherited. */
-	bool CanMoveAndDeleteModule(const UNiagaraNodeFunctionCall& ModuleNode, const UNiagaraNodeOutput& OutputNode,
-		FVersionedNiagaraEmitter BaseEmitter);
-
-	void SetModuleEnabled(UNiagaraNodeFunctionCall& ModuleNode, bool bEnabled, bool bShouldTransact = true);
+	/** The system's own stacks: spawn, then update. */
+	TArray<FNiagaraStackHandle> GetSystemStacks(const UNiagaraSystem& System);
 
 	/**
-	 * Requires a valid stack in OwningSystem, of OwningEmitterHandle or, given an empty handle, the system's own. Removing a Set Parameters module also clears what read its targets downstream, as
-	 * RemoveUnreferencedParameterUsers does, and running instances are reset. Successful removal publishes OnModuleRemoved.
+	 * The stacks of one of the system's emitters: emitter spawn, emitter update, particle spawn, particle update, then each event handler and
+	 * each simulation stage in the order the emitter holds them. Empty when the handle is not one of the system's emitters, or is a
+	 * lightweight emitter.
 	 */
-	bool RemoveModule(UNiagaraSystem& OwningSystem, const FNiagaraEmitterHandle& OwningEmitterHandle, UNiagaraNodeFunctionCall& ModuleNode, bool bShouldTransact = true);
+	TArray<FNiagaraStackHandle> GetEmitterStacks(const UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle);
+
+	/** The modules of a stack in execution order. Empty for an invalid handle and for a stack System does not have. */
+	TArray<FNiagaraScriptCallHandle> GetModules(UNiagaraSystem& System, const FNiagaraStackHandle& Stack);
+
+	/**
+	 * BaseEmitter is selected by the caller; an empty context treats modules as non-inherited. False for a handle that names a dynamic input or
+	 * a call System does not have.
+	 */
+	bool CanMoveAndDeleteModule(UNiagaraSystem& System, const FNiagaraScriptCallHandle& Module, FVersionedNiagaraEmitter BaseEmitter);
+
+	/** Changes nothing for a handle that names a dynamic input or a call System does not have. */
+	void SetModuleEnabled(UNiagaraSystem& System, const FNiagaraScriptCallHandle& Module, bool bEnabled, bool bShouldTransact = true);
+
+	/**
+	 * Removes a module from the script that runs it. Removing a Set Parameters module also clears what read its targets downstream, as
+	 * RemoveUnreferencedParameterUsers does, and running instances are reset. Successful removal publishes OnModuleRemoved. False, with nothing
+	 * changed, when the handle names a dynamic input or a call System does not have.
+	 */
+	bool RemoveModule(UNiagaraSystem& System, const FNiagaraScriptCallHandle& Module, bool bShouldTransact = true);
 
 	/**
 	 * For each parameter no graph references any more, clears what reads it outside the graphs: renderer and simulation stage bindings and, for a
@@ -107,15 +127,14 @@ namespace UE::Niagara::AssetOperations
 	 * scratch pads or one of the target emitter's, its Version must exist and support the stack's usage, and Index must be in [0, the stack's
 	 * module count] or INDEX_NONE, and a valid NodeId must not be one the stack's graph already has.
 	 */
-	bool CanAddModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& ModuleScript, int32 Index, FText& OutReason, const FGuid& Version = FGuid(), const FGuid& NodeId = FGuid());
+	bool CanAddModule(UNiagaraSystem& System, const FNiagaraStackHandle& Stack, const UNiagaraScript& ModuleScript, int32 Index, FText& OutReason, const FGuid& Version = FGuid(), const FGuid& NodeId = FGuid());
 
 	/**
 	 * Adds a call to ModuleScript to the stack at Index in module order, INDEX_NONE appending, and unless told not to, has the system recompile. Broadcasts
-	 * OnModuleAdded. Null, with nothing changed, when CanAddModule refuses it. The module's inputs are given their script defaults before
-	 * the graph is laid out, the compile requested and OnModuleAdded broadcast. The returned node belongs to the stack's graph and is gone once
-	 * the module is removed, undo included.
+	 * OnModuleAdded. Invalid, with nothing changed, when CanAddModule refuses it. The module's inputs are given their script defaults before
+	 * the graph is laid out, the compile requested and OnModuleAdded broadcast.
 	 */
-	UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, UNiagaraScript& ModuleScript, int32 Index, const FAddModuleOptions& Options = FAddModuleOptions(), bool bShouldTransact = true);
+	FNiagaraScriptCallHandle AddModule(UNiagaraSystem& System, const FNiagaraStackHandle& Stack, UNiagaraScript& ModuleScript, int32 Index, const FAddModuleOptions& Options = FAddModuleOptions(), bool bShouldTransact = true);
 
 	/** One parameter a Set Parameters module writes, and the value it writes to it. */
 	struct FSetParametersEntry
@@ -148,14 +167,13 @@ namespace UE::Niagara::AssetOperations
 	 * name no other entry has and a concrete type, a value must be of its target's type and one the module can hold, and Index must be in
 	 * [0, the stack's module count] or INDEX_NONE. No entries is allowed, as the add menu makes an empty module to fill in. A valid NodeId must not be one the stack's graph already has.
 	 */
-	bool CanAddSetParametersModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, TConstArrayView<FSetParametersEntry> Entries, int32 Index, FText& OutReason, const FGuid& NodeId = FGuid());
+	bool CanAddSetParametersModule(UNiagaraSystem& System, const FNiagaraStackHandle& Stack, TConstArrayView<FSetParametersEntry> Entries, int32 Index, FText& OutReason, const FGuid& NodeId = FGuid());
 
 	/**
 	 * Adds a Set Parameters module writing Entries to the stack at Index in module order, INDEX_NONE appending, and unless told not to, has the
-	 * system recompile. Broadcasts OnModuleAdded. Null, with nothing changed, when CanAddSetParametersModule refuses it. The returned node
-	 * belongs to the stack's graph and is gone once the module is removed, undo included.
+	 * system recompile. Broadcasts OnModuleAdded. Invalid, with nothing changed, when CanAddSetParametersModule refuses it.
 	 */
-	UNiagaraNodeAssignment* AddSetParametersModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, TConstArrayView<FSetParametersEntry> Entries, int32 Index, const FAddSetParametersModuleOptions& Options = FAddSetParametersModuleOptions(), bool bShouldTransact = true);
+	FNiagaraScriptCallHandle AddSetParametersModule(UNiagaraSystem& System, const FNiagaraStackHandle& Stack, TConstArrayView<FSetParametersEntry> Entries, int32 Index, const FAddSetParametersModuleOptions& Options = FAddSetParametersModuleOptions(), bool bShouldTransact = true);
 
 	/** How AddSetParametersEntry adds an entry, beyond its module and entry. */
 	struct FAddSetParametersEntryOptions
@@ -165,20 +183,20 @@ namespace UE::Niagara::AssetOperations
 	};
 
 	/**
-	 * Whether AddSetParametersEntry would have Module, one of System's Set Parameters modules, also write Entry, and if not, why: Module must be in a stack of System and not write
-	 * the target already, and the entry must be one CanAddSetParametersModule accepts.
+	 * Whether AddSetParametersEntry would have Module also write Entry, and if not, why: Module must be a Set Parameters module in a stack of System and
+	 * not write the target already, and the entry must be one CanAddSetParametersModule accepts.
 	 */
-	bool CanAddSetParametersEntry(UNiagaraSystem& System, const UNiagaraNodeAssignment& Module, const FSetParametersEntry& Entry, FText& OutReason);
+	bool CanAddSetParametersEntry(UNiagaraSystem& System, const FNiagaraScriptCallHandle& Module, const FSetParametersEntry& Entry, FText& OutReason);
 
 	/** Has Module also write Entry, after its other entries, and unless told not to, has the system recompile. False, with nothing changed, when CanAddSetParametersEntry refuses it. */
-	bool AddSetParametersEntry(UNiagaraSystem& System, UNiagaraNodeAssignment& Module, const FSetParametersEntry& Entry, const FAddSetParametersEntryOptions& Options = FAddSetParametersEntryOptions(), bool bShouldTransact = true);
+	bool AddSetParametersEntry(UNiagaraSystem& System, const FNiagaraScriptCallHandle& Module, const FSetParametersEntry& Entry, const FAddSetParametersEntryOptions& Options = FAddSetParametersEntryOptions(), bool bShouldTransact = true);
 
-	/** Whether RemoveSetParametersEntry would remove Target from Module, and if not, why: Module must be in a stack of System and write Target, by name and type. */
-	bool CanRemoveSetParametersEntry(UNiagaraSystem& System, const UNiagaraNodeAssignment& Module, const FNiagaraVariableBase& Target, FText& OutReason);
+	/** Whether RemoveSetParametersEntry would remove Target from Module, and if not, why: Module must be a Set Parameters module in a stack of System and write Target, by name and type. */
+	bool CanRemoveSetParametersEntry(UNiagaraSystem& System, const FNiagaraScriptCallHandle& Module, const FNiagaraVariableBase& Target, FText& OutReason);
 
 	/**
 	 * Stops Module writing Target, removing its input's value with it, and when nothing else writes Target clears what read it, as RemoveUnreferencedParameterUsers does; OutClearedUsers
 	 * says whether that cleared any. Running instances are reset. False, with nothing changed, when CanRemoveSetParametersEntry refuses it. Removing the last entry leaves an empty module.
 	 */
-	bool RemoveSetParametersEntry(UNiagaraSystem& System, UNiagaraNodeAssignment& Module, const FNiagaraVariableBase& Target, bool bShouldTransact = true, bool* OutClearedUsers = nullptr);
+	bool RemoveSetParametersEntry(UNiagaraSystem& System, const FNiagaraScriptCallHandle& Module, const FNiagaraVariableBase& Target, bool bShouldTransact = true, bool* OutClearedUsers = nullptr);
 }

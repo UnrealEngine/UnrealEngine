@@ -29,7 +29,7 @@ BEGIN_DEFINE_SPEC(FNiagaraScratchPadAssetOperationsSpec, "Niagara.Editor.AssetOp
 	TUniquePtr<FNiagaraEditorTestUtilities::FScopedTestTransactionBuffer> Transactions;
 	TStrongObjectPtr<UNiagaraSystem> System;
 	FGuid EmitterId;
-	const FNiagaraEmitterHandle& EmitterHandle() const { return System->GetEmitterHandles()[0]; }
+	const FNiagaraEmitterHandle& GetEmitterHandle() const { return System->GetEmitterHandles()[0]; }
 	UNiagaraScript* ScratchPad = nullptr;
 	UNiagaraNodeFunctionCall* Caller = nullptr;
 	UNiagaraScript* Source = nullptr;
@@ -293,10 +293,10 @@ void FNiagaraScratchPadAssetOperationsSpec::Define()
 		}
 		const FName Name = ScratchPad->GetFName();
 		FText Reason;
-		TestTrue(TEXT("A scratch pad only the emitter calls can become the emitter's"), CanMoveScratchPad(*System, *ScratchPad, EmitterHandle(), Reason));
+		TestTrue(TEXT("A scratch pad only the emitter calls can become the emitter's"), CanMoveScratchPad(*System, *ScratchPad, GetEmitterHandle(), Reason));
 		TestFalse(TEXT("It is already the system's"), CanMoveScratchPad(*System, *ScratchPad, FNiagaraEmitterHandle(), Reason));
 
-		MoveScratchPad(*System, *ScratchPad, EmitterHandle());
+		MoveScratchPad(*System, *ScratchPad, GetEmitterHandle());
 		TestTrue(TEXT("The emitter lists and owns it"), EmitterScratchPads->Scripts.Contains(ScratchPad) && ScratchPad->GetOuter() == EmitterScratchPads);
 		TestFalse(TEXT("The system no longer lists it"), System->ScratchPadScripts.Contains(ScratchPad));
 		TestTrue(TEXT("The call still calls it, under the same name"), Caller->FunctionScript == ScratchPad && ScratchPad->GetFName() == Name);
@@ -328,9 +328,9 @@ void FNiagaraScratchPadAssetOperationsSpec::Define()
 		}
 		Transactions->Reset();
 		FText Reason;
-		TestFalse(TEXT("The emitter cannot take it"), CanMoveScratchPad(*System, *ScratchPad, EmitterHandle(), Reason));
+		TestFalse(TEXT("The emitter cannot take it"), CanMoveScratchPad(*System, *ScratchPad, GetEmitterHandle(), Reason));
 		TestFalse(TEXT("Saying why"), Reason.IsEmpty());
-		MoveScratchPad(*System, *ScratchPad, EmitterHandle());
+		MoveScratchPad(*System, *ScratchPad, GetEmitterHandle());
 		TestTrue(TEXT("It stays the system's"), System->ScratchPadScripts.Contains(ScratchPad) && ScratchPad->GetOuter() == System.Get());
 		TestEqual(TEXT("No transaction is recorded"), Transactions->GetQueueLength(), 0);
 	});
@@ -389,7 +389,7 @@ void FNiagaraScratchPadAssetOperationsSpec::Define()
 		{
 			return;
 		}
-		MoveScratchPad(*System, *ScratchPad, EmitterHandle());
+		MoveScratchPad(*System, *ScratchPad, GetEmitterHandle());
 		const FEmitterHandleCopySource CopySource{ System.Get(), EmitterId };
 		const TArray<FGuid> CopyIds = CopyEmitterHandles(MakeArrayView(&CopySource, 1), *System);
 		const FNiagaraEmitterHandle* Copy = CopyIds.Num() == 1 ? System->GetEmitterHandles().FindByPredicate([&CopyIds](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == CopyIds[0]; }) : nullptr;

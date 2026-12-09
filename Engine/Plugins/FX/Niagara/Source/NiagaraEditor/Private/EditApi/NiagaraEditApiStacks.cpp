@@ -4,6 +4,7 @@
 
 #include "Algo/Transform.h"
 #include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
 #include "NiagaraEmitter.h"
@@ -12,7 +13,6 @@
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraScript.h"
-#include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
@@ -23,26 +23,26 @@ namespace NiagaraEditApiStacksPrivate
 	using UE::Niagara::EditApi::FormatId;
 	using UE::Niagara::EditApi::RaiseError;
 
-	/** A stack record resolved against the current system. */
+	/** A stack handle resolved against the current system. */
 	struct FResolvedStack
 	{
+		const UNiagaraSystem* System = nullptr;
 		const FNiagaraEmitterHandle* Handle = nullptr;
-		/** A copy of Handle, empty for the system's own stacks, as the native operations take it. */
+		/** A copy of Handle, empty for the system's own scripts, as the native operations take it. */
 		FNiagaraEmitterHandle EmitterHandle;
-		ENiagaraScriptUsage Usage = ENiagaraScriptUsage::Module;
 		UNiagaraNodeOutput* Output = nullptr;
 	};
 
-	FString GetUsageName(ENiagaraEditApiScriptUsage Usage)
+	FString GetUsageName(const FNiagaraStackHandle& Stack)
 	{
-		return StaticEnum<ENiagaraEditApiScriptUsage>()->GetNameStringByValue(static_cast<int64>(Usage));
+		return StaticEnum<ENiagaraEditApiScriptUsage>()->GetNameStringByValue(static_cast<int64>(UE::Niagara::EditApi::ToApiUsage(Stack.GetUsage())));
 	}
 
-	FString DescribeStack(const FNiagaraApiScriptStack& Stack)
+	FString DescribeStack(const FNiagaraStackHandle& Stack, const FNiagaraEmitterHandle* Emitter)
 	{
-		return !Stack.EmitterHandle.GetId().IsValid()
-			? FString::Printf(TEXT("the system's %s stack"), *GetUsageName(Stack.Usage))
-			: FString::Printf(TEXT("the %s stack of emitter '%s'"), *GetUsageName(Stack.Usage), *Stack.EmitterHandle.GetName().ToString());
+		return Emitter == nullptr
+			? FString::Printf(TEXT("the system's %s stack"), *GetUsageName(Stack))
+			: FString::Printf(TEXT("the %s stack of emitter '%s'"), *GetUsageName(Stack), *Emitter->GetName().ToString());
 	}
 
 	/** A standard emitter's handle in System, or null with OutError set. */
@@ -66,61 +66,43 @@ namespace NiagaraEditApiStacksPrivate
 		return UE::Niagara::AssetOperations::FindStackOutputNode(const_cast<UNiagaraSystem&>(System), EmitterHandle, Usage, UsageId);
 	}
 
-	bool ResolveStack(const UNiagaraSystem& System, const FNiagaraApiScriptStack& Stack, FResolvedStack& OutStack, FString& OutError)
+	bool ResolveStack(const UNiagaraSystem& System, const FNiagaraStackHandle& Stack, FResolvedStack& OutStack, FString& OutError)
 	{
-		if (!UE::Niagara::EditApi::ToStackUsage(Stack.Usage, OutStack.Usage))
+		OutStack.System = &System;
+		if (!Stack.IsValid())
 		{
-			OutError = FString::Printf(TEXT("%s names no module stack; read stacks with get_system_stacks or get_emitter_stacks."), *GetUsageName(Stack.Usage));
+			OutError = TEXT("The stack handle is not valid, so it names no stack; read stacks with get_system_stacks or get_emitter_stacks.");
 			return false;
 		}
-		const bool bIsSystemUsage = OutStack.Usage == ENiagaraScriptUsage::SystemSpawnScript || OutStack.Usage == ENiagaraScriptUsage::SystemUpdateScript;
-		if (bIsSystemUsage == Stack.EmitterHandle.GetId().IsValid())
+		if (!Stack.IsSystemStack())
 		{
-			OutError = bIsSystemUsage
-				? FString::Printf(TEXT("%s is a stack of the system itself, which takes no emitter handle; read it with get_system_stacks."), *GetUsageName(Stack.Usage))
-				: FString::Printf(TEXT("%s is a stack of an emitter, which needs the emitter's handle; read it with get_emitter_stacks."), *GetUsageName(Stack.Usage));
-			return false;
-		}
-		if (!bIsSystemUsage)
-		{
-			OutStack.Handle = FindStandardEmitterHandle(System, Stack.EmitterHandle, OutError);
+			const FNiagaraEmitterHandle* Emitter = UE::Niagara::AssetOperations::Private::FindEmitterHandle(System, Stack);
+			if (Emitter == nullptr)
+			{
+				OutError = FString::Printf(TEXT("'%s' does not have the emitter the stack handle names; read its stacks again with get_emitter_stacks."), *System.GetPathName());
+				return false;
+			}
+			OutStack.Handle = FindStandardEmitterHandle(System, *Emitter, OutError);
 			if (OutStack.Handle == nullptr)
 			{
 				return false;
 			}
-			// The stacks belong to one version of the emitter; another version's are other graphs.
-			if (OutStack.Handle->GetInstance().Version != Stack.EmitterHandle.GetInstance().Version)
-			{
-				OutError = FString::Printf(TEXT("Emitter '%s' now uses another version, whose stacks differ; read its stacks again with get_emitter_stacks."), *OutStack.Handle->GetName().ToString());
-				return false;
-			}
 			OutStack.EmitterHandle = *OutStack.Handle;
 		}
-		OutStack.Output = FindOutput(System, OutStack.EmitterHandle, OutStack.Usage, Stack.UsageId);
+		const FGuid UsageId = Stack.GetUsageId().Get(FGuid());
+		OutStack.Output = FindOutput(System, OutStack.EmitterHandle, Stack.GetUsage(), UsageId);
 		if (OutStack.Output == nullptr)
 		{
-			OutError = FString::Printf(TEXT("'%s' no longer has %s with usage id %s, as its event handlers or simulation stages changed; read its stacks again."), *System.GetPathName(), *DescribeStack(Stack), *FormatId(Stack.UsageId));
+			OutError = FString::Printf(TEXT("'%s' no longer has %s with usage id %s, as its event handlers or simulation stages changed; read its stacks again."), *System.GetPathName(), *DescribeStack(Stack, OutStack.Handle), *FormatId(UsageId));
 			return false;
 		}
 		return true;
 	}
 
-	FNiagaraApiScriptStack MakeStack(const FNiagaraEmitterHandle* Handle, UNiagaraNodeOutput& Output)
-	{
-		FNiagaraApiScriptStack Stack;
-		if (Handle != nullptr)
-		{
-			Stack.EmitterHandle = *Handle;
-		}
-		Stack.Usage = UE::Niagara::EditApi::ToApiUsage(Output.GetUsage());
-		Stack.UsageId = Output.GetUsageId();
-		return Stack;
-	}
-
-	bool IsInherited(const FResolvedStack& Stack, const UNiagaraNodeFunctionCall& Module)
+	bool IsInherited(const FResolvedStack& Stack, UNiagaraNodeFunctionCall& Module)
 	{
 		const FVersionedNiagaraEmitterData* EmitterData = Stack.Handle != nullptr ? Stack.Handle->GetEmitterData() : nullptr;
-		return EmitterData != nullptr && !UE::Niagara::AssetOperations::CanMoveAndDeleteModule(Module, *Stack.Output, EmitterData->GetParent());
+		return EmitterData != nullptr && !UE::Niagara::AssetOperations::CanMoveAndDeleteModule(const_cast<UNiagaraSystem&>(*Stack.System), UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(*Stack.System, Module), EmitterData->GetParent());
 	}
 
 	FNiagaraApiModule MakeModule(const FResolvedStack& Stack, UNiagaraNodeFunctionCall& Module, int32 Index)
@@ -145,24 +127,24 @@ namespace NiagaraEditApiStacksPrivate
 	}
 
 	/** The module ModuleId names in the stack, or null with OutError set. */
-	UNiagaraNodeFunctionCall* FindModule(const FResolvedStack& Stack, const FNiagaraApiScriptStack& StackRecord, const FNiagaraApiModuleId& ModuleId, int32& OutIndex, FString& OutError)
+	UNiagaraNodeFunctionCall* FindModule(const FResolvedStack& Stack, const FNiagaraStackHandle& StackHandle, const FNiagaraApiModuleId& ModuleId, int32& OutIndex, FString& OutError)
 	{
 		TArray<UNiagaraNodeFunctionCall*> Modules;
 		FNiagaraStackGraphUtilities::GetOrderedModuleNodes(*Stack.Output, Modules);
 		OutIndex = Modules.IndexOfByPredicate([&ModuleId](const UNiagaraNodeFunctionCall* Module) { return Module->NodeGuid == ModuleId.GetGuid(); });
 		if (OutIndex == INDEX_NONE)
 		{
-			OutError = FString::Printf(TEXT("%s has no module %s; it was removed or never in this stack. Read the stack's modules again with get_modules."), *DescribeStack(StackRecord), *FormatId(ModuleId.GetGuid()));
+			OutError = FString::Printf(TEXT("%s has no module %s; it was removed or never in this stack. Read the stack's modules again with get_modules."), *DescribeStack(StackHandle, Stack.Handle), *FormatId(ModuleId.GetGuid()));
 			return nullptr;
 		}
 		return Modules[OutIndex];
 	}
 
 	/** The Set Parameters module ModuleId names in the stack, if its entries can be edited, or null with OutError set. */
-	UNiagaraNodeAssignment* FindEditableSetParameters(const UNiagaraSystem& System, const FNiagaraApiScriptStack& StackRecord, const FNiagaraApiModuleId& ModuleId, FResolvedStack& OutStack, FString& OutError)
+	UNiagaraNodeAssignment* FindEditableSetParameters(const UNiagaraSystem& System, const FNiagaraStackHandle& StackHandle, const FNiagaraApiModuleId& ModuleId, FResolvedStack& OutStack, FString& OutError)
 	{
 		int32 Index = INDEX_NONE;
-		UNiagaraNodeFunctionCall* Module = ResolveStack(System, StackRecord, OutStack, OutError) ? FindModule(OutStack, StackRecord, ModuleId, Index, OutError) : nullptr;
+		UNiagaraNodeFunctionCall* Module = ResolveStack(System, StackHandle, OutStack, OutError) ? FindModule(OutStack, StackHandle, ModuleId, Index, OutError) : nullptr;
 		if (Module == nullptr)
 		{
 			return nullptr;
@@ -170,12 +152,12 @@ namespace NiagaraEditApiStacksPrivate
 		UNiagaraNodeAssignment* Assignment = Cast<UNiagaraNodeAssignment>(Module);
 		if (Assignment == nullptr)
 		{
-			OutError = FString::Printf(TEXT("Module '%s' in %s calls a script, so it has no entries; only a Set Parameters module, which get_modules lists with no script, does."), *Module->GetFunctionName(), *DescribeStack(StackRecord));
+			OutError = FString::Printf(TEXT("Module '%s' in %s calls a script, so it has no entries; only a Set Parameters module, which get_modules lists with no script, does."), *Module->GetFunctionName(), *DescribeStack(StackHandle, OutStack.Handle));
 			return nullptr;
 		}
 		if (IsInherited(OutStack, *Assignment))
 		{
-			OutError = FString::Printf(TEXT("Module '%s' in %s comes from the emitter's parent, so only the parent can change its entries."), *Module->GetFunctionName(), *DescribeStack(StackRecord));
+			OutError = FString::Printf(TEXT("Module '%s' in %s comes from the emitter's parent, so only the parent can change its entries."), *Module->GetFunctionName(), *DescribeStack(StackHandle, OutStack.Handle));
 			return nullptr;
 		}
 		return Assignment;
@@ -195,65 +177,32 @@ namespace NiagaraEditApiStacksPrivate
 	}
 }
 
-TArray<FNiagaraApiScriptStack> UNiagaraEditApiStacks::GetSystemStacks(const UNiagaraSystem* System) const
+TArray<FNiagaraStackHandle> UNiagaraEditApiStacks::GetSystemStacks(const UNiagaraSystem* System) const
 {
 	using namespace NiagaraEditApiStacksPrivate;
 	if (System == nullptr)
 	{
-		return RaiseError<TArray<FNiagaraApiScriptStack>>(TEXT("System is null."));
+		return RaiseError<TArray<FNiagaraStackHandle>>(TEXT("System is null."));
 	}
-	TArray<FNiagaraApiScriptStack> Stacks;
-	for (const ENiagaraScriptUsage Usage : { ENiagaraScriptUsage::SystemSpawnScript, ENiagaraScriptUsage::SystemUpdateScript })
-	{
-		if (UNiagaraNodeOutput* Output = FindOutput(*System, FNiagaraEmitterHandle(), Usage, FGuid()))
-		{
-			Stacks.Add(MakeStack(nullptr, *Output));
-		}
-	}
-	return Stacks;
+	return UE::Niagara::AssetOperations::GetSystemStacks(*System);
 }
 
-TArray<FNiagaraApiScriptStack> UNiagaraEditApiStacks::GetEmitterStacks(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle) const
+TArray<FNiagaraStackHandle> UNiagaraEditApiStacks::GetEmitterStacks(const UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle) const
 {
 	using namespace NiagaraEditApiStacksPrivate;
 	if (System == nullptr)
 	{
-		return RaiseError<TArray<FNiagaraApiScriptStack>>(TEXT("System is null."));
+		return RaiseError<TArray<FNiagaraStackHandle>>(TEXT("System is null."));
 	}
 	FString Error;
-	const FNiagaraEmitterHandle* Handle = FindStandardEmitterHandle(*System, EmitterHandle, Error);
-	if (Handle == nullptr)
+	if (FindStandardEmitterHandle(*System, EmitterHandle, Error) == nullptr)
 	{
-		return RaiseError<TArray<FNiagaraApiScriptStack>>(Error);
+		return RaiseError<TArray<FNiagaraStackHandle>>(Error);
 	}
-	TArray<TPair<ENiagaraScriptUsage, FGuid>> Usages = { { ENiagaraScriptUsage::EmitterSpawnScript, FGuid() }, { ENiagaraScriptUsage::EmitterUpdateScript, FGuid() }, { ENiagaraScriptUsage::ParticleSpawnScript, FGuid() }, { ENiagaraScriptUsage::ParticleUpdateScript, FGuid() } };
-	const FVersionedNiagaraEmitterData* EmitterData = Handle->GetEmitterData();
-	for (const FNiagaraEventScriptProperties& EventHandler : EmitterData->GetEventHandlers())
-	{
-		if (EventHandler.Script != nullptr)
-		{
-			Usages.Emplace(ENiagaraScriptUsage::ParticleEventScript, EventHandler.Script->GetUsageId());
-		}
-	}
-	for (const UNiagaraSimulationStageBase* Stage : EmitterData->GetSimulationStages())
-	{
-		if (Stage != nullptr && Stage->Script != nullptr)
-		{
-			Usages.Emplace(ENiagaraScriptUsage::ParticleSimulationStageScript, Stage->Script->GetUsageId());
-		}
-	}
-	TArray<FNiagaraApiScriptStack> Stacks;
-	for (const TPair<ENiagaraScriptUsage, FGuid>& Usage : Usages)
-	{
-		if (UNiagaraNodeOutput* Output = FindOutput(*System, *Handle, Usage.Key, Usage.Value))
-		{
-			Stacks.Add(MakeStack(Handle, *Output));
-		}
-	}
-	return Stacks;
+	return UE::Niagara::AssetOperations::GetEmitterStacks(*System, EmitterHandle);
 }
 
-TArray<FNiagaraApiModule> UNiagaraEditApiStacks::GetModules(const UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack) const
+TArray<FNiagaraApiModule> UNiagaraEditApiStacks::GetModules(const UNiagaraSystem* System, const FNiagaraStackHandle& Stack) const
 {
 	using namespace NiagaraEditApiStacksPrivate;
 	if (System == nullptr)
@@ -276,7 +225,7 @@ TArray<FNiagaraApiModule> UNiagaraEditApiStacks::GetModules(const UNiagaraSystem
 	return Modules;
 }
 
-FNiagaraApiModule UNiagaraEditApiStacks::GetModule(const UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId) const
+FNiagaraApiModule UNiagaraEditApiStacks::GetModule(const UNiagaraSystem* System, const FNiagaraStackHandle& Stack, const FNiagaraApiModuleId& ModuleId) const
 {
 	using namespace NiagaraEditApiStacksPrivate;
 	if (System == nullptr)
@@ -323,7 +272,7 @@ TArray<FNiagaraApiScriptVersion> UNiagaraEditApiStacks::GetScriptVersions(const 
 	return Versions;
 }
 
-FNiagaraApiModule UNiagaraEditApiStacks::AddModule(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, UNiagaraScript* Script, int32 Index, const FNiagaraApiScriptVersionId& Version, bool bShouldTransact)
+FNiagaraApiModule UNiagaraEditApiStacks::AddModule(UNiagaraSystem* System, const FNiagaraStackHandle& Stack, UNiagaraScript* Script, int32 Index, const FNiagaraApiScriptVersionId& Version, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiStacksPrivate;
 	if (System == nullptr || Script == nullptr)
@@ -337,22 +286,22 @@ FNiagaraApiModule UNiagaraEditApiStacks::AddModule(UNiagaraSystem* System, const
 		return RaiseError<FNiagaraApiModule>(Error);
 	}
 	FText Reason;
-	if (!UE::Niagara::AssetOperations::CanAddModule(*System, Resolved.EmitterHandle, Resolved.Usage, Stack.UsageId, *Script, Index, Reason, Version.GetGuid()))
+	if (!UE::Niagara::AssetOperations::CanAddModule(*System, Stack, *Script, Index, Reason, Version.GetGuid()))
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add '%s' to %s:\n%s"), *Script->GetName(), *DescribeStack(Stack), *Reason.ToString()));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add '%s' to %s:\n%s"), *Script->GetName(), *DescribeStack(Stack, Resolved.Handle), *Reason.ToString()));
 	}
 	TArray<FText> Errors;
-	if (!UE::Niagara::AssetOperations::CanWriteCodeModuleOutputs(*System, Resolved.EmitterHandle, Resolved.Usage, Stack.UsageId, *Script, Errors, Version.GetGuid()))
+	if (!UE::Niagara::AssetOperations::CanWriteCodeModuleOutputs(*System, Resolved.EmitterHandle, Stack.GetUsage(), Stack.GetUsageId().Get(FGuid()), *Script, Errors, Version.GetGuid()))
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add '%s' to %s:\n%s"), *Script->GetName(), *DescribeStack(Stack), *JoinErrors(Errors)));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add '%s' to %s:\n%s"), *Script->GetName(), *DescribeStack(Stack, Resolved.Handle), *JoinErrors(Errors)));
 	}
 
 	UE::Niagara::AssetOperations::FAddModuleOptions Options;
 	Options.Version = Version.GetGuid();
-	UNiagaraNodeFunctionCall* Module = UE::Niagara::AssetOperations::AddModule(*System, Resolved.EmitterHandle, Resolved.Usage, Stack.UsageId, *Script, Index, Options, bShouldTransact);
+	UNiagaraNodeFunctionCall* Module = UE::Niagara::AssetOperations::Private::FindScriptCall(*System, UE::Niagara::AssetOperations::AddModule(*System, Stack, *Script, Index, Options, bShouldTransact));
 	if (Module == nullptr)
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add '%s' to %s."), *Script->GetName(), *DescribeStack(Stack)));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add '%s' to %s."), *Script->GetName(), *DescribeStack(Stack, Resolved.Handle)));
 	}
 
 	TArray<UNiagaraNodeFunctionCall*> Nodes;
@@ -360,7 +309,7 @@ FNiagaraApiModule UNiagaraEditApiStacks::AddModule(UNiagaraSystem* System, const
 	return MakeModule(Resolved, *Module, Nodes.IndexOfByKey(Module));
 }
 
-FNiagaraApiModule UNiagaraEditApiStacks::AddSetParameters(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const TArray<FNiagaraApiAssignmentEntry>& Entries, int32 Index, bool bShouldTransact)
+FNiagaraApiModule UNiagaraEditApiStacks::AddSetParameters(UNiagaraSystem* System, const FNiagaraStackHandle& Stack, const TArray<FNiagaraApiAssignmentEntry>& Entries, int32 Index, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiStacksPrivate;
 	if (System == nullptr)
@@ -375,7 +324,7 @@ FNiagaraApiModule UNiagaraEditApiStacks::AddSetParameters(UNiagaraSystem* System
 	}
 	if (Entries.IsEmpty())
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s: it needs at least one entry to write."), *DescribeStack(Stack)));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s: it needs at least one entry to write."), *DescribeStack(Stack, Resolved.Handle)));
 	}
 	TArray<UE::Niagara::AssetOperations::FSetParametersEntry> NativeEntries;
 	for (const FNiagaraApiAssignmentEntry& Entry : Entries)
@@ -384,24 +333,24 @@ FNiagaraApiModule UNiagaraEditApiStacks::AddSetParameters(UNiagaraSystem* System
 		FNiagaraTypeDefinition ValueType;
 		if (!Entry.Target.ToVariable(NativeEntry.Target, Error) || !Entry.Value.ToStorage(ValueType, NativeEntry.Value, Error))
 		{
-			return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s, entry %d:\n%s"), *DescribeStack(Stack), NativeEntries.Num() - 1, *Error));
+			return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s, entry %d:\n%s"), *DescribeStack(Stack, Resolved.Handle), NativeEntries.Num() - 1, *Error));
 		}
 		if (ValueType != NativeEntry.Target.GetType())
 		{
-			return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s, entry %d: the value must have exactly the type of '%s', %s."), *DescribeStack(Stack), NativeEntries.Num() - 1, *NativeEntry.Target.GetName().ToString(), *Entry.Target.Type.ToDisplayString()));
+			return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s, entry %d: the value must have exactly the type of '%s', %s."), *DescribeStack(Stack, Resolved.Handle), NativeEntries.Num() - 1, *NativeEntry.Target.GetName().ToString(), *Entry.Target.Type.ToDisplayString()));
 		}
 	}
 	FText Reason;
-	if (!UE::Niagara::AssetOperations::CanAddSetParametersModule(*System, Resolved.EmitterHandle, Resolved.Usage, Stack.UsageId, NativeEntries, Index, Reason))
+	if (!UE::Niagara::AssetOperations::CanAddSetParametersModule(*System, Stack, NativeEntries, Index, Reason))
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s:\n%s"), *DescribeStack(Stack), *Reason.ToString()));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s:\n%s"), *DescribeStack(Stack, Resolved.Handle), *Reason.ToString()));
 	}
 
 	UE::Niagara::AssetOperations::FAddSetParametersModuleOptions Options;
-	UNiagaraNodeAssignment* Module = UE::Niagara::AssetOperations::AddSetParametersModule(*System, Resolved.EmitterHandle, Resolved.Usage, Stack.UsageId, NativeEntries, Index, Options, bShouldTransact);
+	UNiagaraNodeAssignment* Module = Cast<UNiagaraNodeAssignment>(UE::Niagara::AssetOperations::Private::FindScriptCall(*System, UE::Niagara::AssetOperations::AddSetParametersModule(*System, Stack, NativeEntries, Index, Options, bShouldTransact)));
 	if (Module == nullptr)
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s."), *DescribeStack(Stack)));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s."), *DescribeStack(Stack, Resolved.Handle)));
 	}
 
 	TArray<UNiagaraNodeFunctionCall*> Nodes;
@@ -409,7 +358,7 @@ FNiagaraApiModule UNiagaraEditApiStacks::AddSetParameters(UNiagaraSystem* System
 	return MakeModule(Resolved, *Module, Nodes.IndexOfByKey(Module));
 }
 
-FNiagaraApiModule UNiagaraEditApiStacks::AddSetParametersEntry(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId, const FNiagaraApiAssignmentEntry& Entry, bool bShouldTransact)
+FNiagaraApiModule UNiagaraEditApiStacks::AddSetParametersEntry(UNiagaraSystem* System, const FNiagaraStackHandle& Stack, const FNiagaraApiModuleId& ModuleId, const FNiagaraApiAssignmentEntry& Entry, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiStacksPrivate;
 	if (System == nullptr)
@@ -427,27 +376,27 @@ FNiagaraApiModule UNiagaraEditApiStacks::AddSetParametersEntry(UNiagaraSystem* S
 	FNiagaraTypeDefinition ValueType;
 	if (!Entry.Target.ToVariable(NativeEntry.Target, Error) || !Entry.Value.ToStorage(ValueType, NativeEntry.Value, Error))
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s:\n%s"), *Module->GetFunctionName(), *DescribeStack(Stack), *Error));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s:\n%s"), *Module->GetFunctionName(), *DescribeStack(Stack, Resolved.Handle), *Error));
 	}
 	if (ValueType != NativeEntry.Target.GetType())
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s: the value must have exactly the type of '%s', %s."), *Module->GetFunctionName(), *DescribeStack(Stack), *NativeEntry.Target.GetName().ToString(), *Entry.Target.Type.ToDisplayString()));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s: the value must have exactly the type of '%s', %s."), *Module->GetFunctionName(), *DescribeStack(Stack, Resolved.Handle), *NativeEntry.Target.GetName().ToString(), *Entry.Target.Type.ToDisplayString()));
 	}
 	FText Reason;
-	if (!UE::Niagara::AssetOperations::CanAddSetParametersEntry(*System, *Module, NativeEntry, Reason))
+	if (!UE::Niagara::AssetOperations::CanAddSetParametersEntry(*System, UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(*System, *Module), NativeEntry, Reason))
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s:\n%s"), *Module->GetFunctionName(), *DescribeStack(Stack), *Reason.ToString()));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s:\n%s"), *Module->GetFunctionName(), *DescribeStack(Stack, Resolved.Handle), *Reason.ToString()));
 	}
 
 	UE::Niagara::AssetOperations::FAddSetParametersEntryOptions Options;
-	if (!UE::Niagara::AssetOperations::AddSetParametersEntry(*System, *Module, NativeEntry, Options, bShouldTransact))
+	if (!UE::Niagara::AssetOperations::AddSetParametersEntry(*System, UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(*System, *Module), NativeEntry, Options, bShouldTransact))
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s."), *Module->GetFunctionName(), *DescribeStack(Stack)));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s."), *Module->GetFunctionName(), *DescribeStack(Stack, Resolved.Handle)));
 	}
 	return ReadModule(Resolved, *Module);
 }
 
-FNiagaraApiModule UNiagaraEditApiStacks::RemoveSetParametersEntry(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId, const FNiagaraApiVariableDescriptor& Target, bool bShouldTransact)
+FNiagaraApiModule UNiagaraEditApiStacks::RemoveSetParametersEntry(UNiagaraSystem* System, const FNiagaraStackHandle& Stack, const FNiagaraApiModuleId& ModuleId, const FNiagaraApiVariableDescriptor& Target, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiStacksPrivate;
 	if (System == nullptr)
@@ -463,19 +412,19 @@ FNiagaraApiModule UNiagaraEditApiStacks::RemoveSetParametersEntry(UNiagaraSystem
 		return RaiseError<FNiagaraApiModule>(Error);
 	}
 	FText Reason;
-	if (!UE::Niagara::AssetOperations::CanRemoveSetParametersEntry(*System, *Module, NativeTarget, Reason))
+	if (!UE::Niagara::AssetOperations::CanRemoveSetParametersEntry(*System, UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(*System, *Module), NativeTarget, Reason))
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot remove an entry from '%s' in %s:\n%s"), *Module->GetFunctionName(), *DescribeStack(Stack), *Reason.ToString()));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot remove an entry from '%s' in %s:\n%s"), *Module->GetFunctionName(), *DescribeStack(Stack, Resolved.Handle), *Reason.ToString()));
 	}
-	if (!UE::Niagara::AssetOperations::RemoveSetParametersEntry(*System, *Module, NativeTarget, bShouldTransact))
+	if (!UE::Niagara::AssetOperations::RemoveSetParametersEntry(*System, UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(*System, *Module), NativeTarget, bShouldTransact))
 	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot remove an entry from '%s' in %s."), *Module->GetFunctionName(), *DescribeStack(Stack)));
+		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot remove an entry from '%s' in %s."), *Module->GetFunctionName(), *DescribeStack(Stack, Resolved.Handle)));
 	}
 	System->RequestCompile(false);
 	return ReadModule(Resolved, *Module);
 }
 
-void UNiagaraEditApiStacks::SetModuleEnabled(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId, bool bEnabled, bool bShouldTransact)
+void UNiagaraEditApiStacks::SetModuleEnabled(UNiagaraSystem* System, const FNiagaraStackHandle& Stack, const FNiagaraApiModuleId& ModuleId, bool bEnabled, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiStacksPrivate;
 	if (System == nullptr)
@@ -492,11 +441,11 @@ void UNiagaraEditApiStacks::SetModuleEnabled(UNiagaraSystem* System, const FNiag
 		RaiseError<void>(Error);
 		return;
 	}
-	UE::Niagara::AssetOperations::SetModuleEnabled(*Module, bEnabled, bShouldTransact);
+	UE::Niagara::AssetOperations::SetModuleEnabled(*System, UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(*System, *Module), bEnabled, bShouldTransact);
 	System->RequestCompile(false);
 }
 
-void UNiagaraEditApiStacks::RemoveModule(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId, bool bShouldTransact)
+void UNiagaraEditApiStacks::RemoveModule(UNiagaraSystem* System, const FNiagaraStackHandle& Stack, const FNiagaraApiModuleId& ModuleId, bool bShouldTransact)
 {
 	using namespace NiagaraEditApiStacksPrivate;
 	if (System == nullptr)
@@ -515,12 +464,12 @@ void UNiagaraEditApiStacks::RemoveModule(UNiagaraSystem* System, const FNiagaraA
 	}
 	if (IsInherited(Resolved, *Module))
 	{
-		RaiseError<void>(FString::Printf(TEXT("Module '%s' in %s comes from the emitter's parent, so only the parent can remove it; disable it with set_module_enabled instead."), *Module->GetFunctionName(), *DescribeStack(Stack)));
+		RaiseError<void>(FString::Printf(TEXT("Module '%s' in %s comes from the emitter's parent, so only the parent can remove it; disable it with set_module_enabled instead."), *Module->GetFunctionName(), *DescribeStack(Stack, Resolved.Handle)));
 		return;
 	}
-	if (!UE::Niagara::AssetOperations::RemoveModule(*System, Resolved.EmitterHandle, *Module, bShouldTransact))
+	if (!UE::Niagara::AssetOperations::RemoveModule(*System, UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(*System, *Module), bShouldTransact))
 	{
-		RaiseError<void>(FString::Printf(TEXT("Cannot remove module '%s' from %s."), *Module->GetFunctionName(), *DescribeStack(Stack)));
+		RaiseError<void>(FString::Printf(TEXT("Cannot remove module '%s' from %s."), *Module->GetFunctionName(), *DescribeStack(Stack, Resolved.Handle)));
 		return;
 	}
 	System->RequestCompile(false);

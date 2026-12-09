@@ -81,10 +81,26 @@ namespace UE::Niagara::AssetOperations
 
 	namespace Private
 	{
-		void BroadcastInputValueChanged(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+		TOptional<FNiagaraVariableMetaData> GetInputMetaData(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
+		bool SetObjectInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, UObject* Object, bool bShouldTransact, UNiagaraSystem* HandleSystem);
+		bool CanResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
+		bool ResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact, UNiagaraSystem* HandleSystem);
+
+		FNiagaraScriptCallInputHandle MakeInputHandle(const FNiagaraScriptCallHandle& ScriptCall, const FNiagaraVariableBase& Variable)
+		{
+			return FHandleAccess::MakeInput(ScriptCall, Variable);
+		}
+
+		void BroadcastInputValueChanged(UNiagaraSystem* HandleSystem, UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::OnInputValueChanged, NiagaraChannel);
-			OnInputValueChanged().Broadcast(FunctionCall, Input);
+
+			// The node does not lead to this system: an emitter edited as an asset sits in a system that only refers to it.
+			const FNiagaraScriptCallHandle ScriptCall = HandleSystem != nullptr ? MakeScriptCallHandle(*HandleSystem, FunctionCall) : FNiagaraScriptCallHandle();
+			if (ScriptCall.IsValid())
+			{
+				OnInputValueChanged().Broadcast(*HandleSystem, MakeInputHandle(ScriptCall, Input));
+			}
 		}
 	}
 
@@ -106,7 +122,7 @@ namespace UE::Niagara::AssetOperations
 			return Emitter;
 		}
 
-		/** Whether the called script has Input, by name and type, as a module input under the call's current static switches. */
+		/** Whether the called script has Input, by name and type, as a module input, one a static switch currently hides included. */
 		bool IsModuleInput(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, const FCompileConstantResolver& ConstantResolver)
 		{
 			TArray<FNiagaraVariable> ModuleInputs;
@@ -531,7 +547,7 @@ namespace UE::Niagara::AssetOperations
 		}
 	}
 
-	TOptional<FNiagaraVariableMetaData> GetInputMetaData(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+	TOptional<FNiagaraVariableMetaData> Private::GetInputMetaData(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
 	{
 		if (FunctionCall.IsA<UNiagaraNodeAssignment>())
 		{
@@ -567,7 +583,7 @@ namespace UE::Niagara::AssetOperations
 		return TOptional<FNiagaraVariableMetaData>();
 	}
 
-	bool SetLocalInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, FConstStructView Value, bool bShouldTransact)
+	bool Private::SetLocalInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, FConstStructView Value, bool bShouldTransact, UNiagaraSystem* HandleSystem)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::SetLocalInputValue, NiagaraChannel);
 
@@ -658,11 +674,11 @@ namespace UE::Niagara::AssetOperations
 			FNiagaraStackGraphUtilities::RelayoutGraph(*FunctionCall.GetNiagaraGraph());
 		}
 
-		Private::BroadcastInputValueChanged(FunctionCall, Input);
+		Private::BroadcastInputValueChanged(HandleSystem, FunctionCall, Input);
 		return true;
 	}
 
-	bool SetObjectInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, UObject* Object, bool bShouldTransact)
+	bool Private::SetObjectInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, UObject* Object, bool bShouldTransact, UNiagaraSystem* HandleSystem)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::SetObjectInputValue, NiagaraChannel);
 
@@ -691,11 +707,11 @@ namespace UE::Niagara::AssetOperations
 		}
 
 		ScriptAssetOperationsPrivate::CompleteObjectInputChange(Site.System, FunctionCall, Input);
-		Private::BroadcastInputValueChanged(FunctionCall, Input);
+		Private::BroadcastInputValueChanged(HandleSystem, FunctionCall, Input);
 		return true;
 	}
 
-	bool CanResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+	bool Private::CanResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::CanResetInput, NiagaraChannel);
 
@@ -709,7 +725,7 @@ namespace UE::Niagara::AssetOperations
 		return Private::DiffersFromDefault(Private::ReadInputValue(FunctionCall, Input, Site, Default), Default);
 	}
 
-	bool ResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact)
+	bool Private::ResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact, UNiagaraSystem* HandleSystem)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::ResetInput, NiagaraChannel);
 
@@ -728,7 +744,7 @@ namespace UE::Niagara::AssetOperations
 		const FScopedTransaction Transaction(Private::MakeInputTransactionText(NSLOCTEXT("Niagara", "ResetInputToDefault", "Reset input to default"), FunctionCall, Input), bShouldTransact);
 		if (Default.Mode == Private::EInputValueMode::Local)
 		{
-			return SetLocalInputValue(FunctionCall, Input, FConstStructView(Default.LocalValue.GetScriptStruct(), Default.LocalValue.GetMemory()), false);
+			return SetLocalInputValue(FunctionCall, Input, FConstStructView(Default.LocalValue.GetScriptStruct(), Default.LocalValue.GetMemory()), false, HandleSystem);
 		}
 
 		if (Default.Mode == Private::EInputValueMode::Object)
@@ -746,11 +762,11 @@ namespace UE::Niagara::AssetOperations
 		{
 			ScriptAssetOperationsPrivate::CompleteObjectInputChange(Site.System, FunctionCall, Input);
 		}
-		Private::BroadcastInputValueChanged(FunctionCall, Input);
+		Private::BroadcastInputValueChanged(HandleSystem, FunctionCall, Input);
 		return true;
 	}
 
-	bool CanResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+	bool Private::CanResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::CanResetInputToBase, NiagaraChannel);
 
@@ -764,7 +780,7 @@ namespace UE::Niagara::AssetOperations
 			FunctionCall.NodeGuid, FNiagaraVariableBase(Input.GetType(), Handle.GetName()));
 	}
 
-	bool ResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact)
+	bool Private::ResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact, UNiagaraSystem* HandleSystem)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::ResetInputToBase, NiagaraChannel);
 
@@ -827,8 +843,50 @@ namespace UE::Niagara::AssetOperations
 			}
 		}
 
-		Private::BroadcastInputValueChanged(FunctionCall, Input);
+		Private::BroadcastInputValueChanged(HandleSystem, FunctionCall, Input);
 		return true;
+	}
+
+	TOptional<FNiagaraVariableMetaData> GetInputMetaData(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input)
+	{
+		const UNiagaraNodeFunctionCall* FunctionCall = Private::FindScriptCall(System, Input.GetScriptCall());
+		return FunctionCall != nullptr ? Private::GetInputMetaData(*FunctionCall, Input.GetVariable()) : TOptional<FNiagaraVariableMetaData>();
+	}
+
+	bool SetLocalInputValue(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input, FConstStructView Value, bool bShouldTransact)
+	{
+		UNiagaraNodeFunctionCall* FunctionCall = Private::FindScriptCall(System, Input.GetScriptCall());
+		return FunctionCall != nullptr && Private::SetLocalInputValue(*FunctionCall, Input.GetVariable(), Value, bShouldTransact, &System);
+	}
+
+	bool SetObjectInputValue(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input, UObject* Object, bool bShouldTransact)
+	{
+		UNiagaraNodeFunctionCall* FunctionCall = Private::FindScriptCall(System, Input.GetScriptCall());
+		return FunctionCall != nullptr && Private::SetObjectInputValue(*FunctionCall, Input.GetVariable(), Object, bShouldTransact, &System);
+	}
+
+	bool CanResetInput(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input)
+	{
+		UNiagaraNodeFunctionCall* FunctionCall = Private::FindScriptCall(System, Input.GetScriptCall());
+		return FunctionCall != nullptr && Private::CanResetInput(*FunctionCall, Input.GetVariable());
+	}
+
+	bool ResetInput(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input, bool bShouldTransact)
+	{
+		UNiagaraNodeFunctionCall* FunctionCall = Private::FindScriptCall(System, Input.GetScriptCall());
+		return FunctionCall != nullptr && Private::ResetInput(*FunctionCall, Input.GetVariable(), bShouldTransact, &System);
+	}
+
+	bool CanResetInputToBase(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input)
+	{
+		UNiagaraNodeFunctionCall* FunctionCall = Private::FindScriptCall(System, Input.GetScriptCall());
+		return FunctionCall != nullptr && Private::CanResetInputToBase(*FunctionCall, Input.GetVariable());
+	}
+
+	bool ResetInputToBase(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input, bool bShouldTransact)
+	{
+		UNiagaraNodeFunctionCall* FunctionCall = Private::FindScriptCall(System, Input.GetScriptCall());
+		return FunctionCall != nullptr && Private::ResetInputToBase(*FunctionCall, Input.GetVariable(), bShouldTransact, &System);
 	}
 
 	namespace Private
@@ -858,21 +916,20 @@ namespace UE::Niagara::AssetOperations
 				return;
 			}
 
-			ResetInput(FunctionCall, Input, false);
+			ResetInput(FunctionCall, Input, false, nullptr);
 		}
 
-		void ApplyInputDefaults(UNiagaraNodeFunctionCall& FunctionCall)
+		/** The inputs the called script declares, its static switches and the inputs they currently hide included. */
+		TArray<FNiagaraVariable> ListInputs(UNiagaraNodeFunctionCall& FunctionCall)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::ApplyInputDefaults, NiagaraChannel);
-
+			TArray<FNiagaraVariable> Inputs;
 			FInputSite Site;
 			if (!FindCallSite(FunctionCall, Site))
 			{
-				return;
+				return Inputs;
 			}
 
 			FCompileConstantResolver ConstantResolver = Site.MakeConstantResolver();
-			TArray<FNiagaraVariable> Inputs;
 			TSet<FNiagaraVariable> HiddenInputs;
 			FNiagaraStackGraphUtilities::GetStackFunctionInputs(FunctionCall, Inputs, HiddenInputs, ConstantResolver, FNiagaraStackGraphUtilities::ENiagaraGetStackFunctionInputPinsOptions::ModuleInputsOnly);
 
@@ -884,14 +941,36 @@ namespace UE::Niagara::AssetOperations
 				Inputs.AddUnique(UEdGraphSchema_Niagara::PinToNiagaraVariable(SwitchPin));
 			}
 
-			for (const FNiagaraVariable& Input : Inputs)
+			Inputs.RemoveAll([](const FNiagaraVariable& Input)
 			{
-				if (Input.GetType().IsValid())
-				{
-					ApplyInputDefault(FunctionCall, Input);
-				}
+				return !Input.GetType().IsValid();
+			});
+			return Inputs;
+		}
+
+		void ApplyInputDefaults(UNiagaraNodeFunctionCall& FunctionCall)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::ApplyInputDefaults, NiagaraChannel);
+
+			for (const FNiagaraVariable& Input : ListInputs(FunctionCall))
+			{
+				ApplyInputDefault(FunctionCall, Input);
 			}
 		}
+	}
+
+	TArray<FNiagaraScriptCallInputHandle> GetInputs(UNiagaraSystem& System, const FNiagaraScriptCallHandle& ScriptCall)
+	{
+		TArray<FNiagaraScriptCallInputHandle> Inputs;
+		if (UNiagaraNodeFunctionCall* FunctionCall = Private::FindScriptCall(System, ScriptCall))
+		{
+			for (const FNiagaraVariable& Input : Private::ListInputs(*FunctionCall))
+			{
+				Inputs.Add(Private::MakeInputHandle(ScriptCall, Input));
+			}
+		}
+
+		return Inputs;
 	}
 
 	bool CanEnableScriptVersioning(const UNiagaraScript& Script, FText& OutReason)

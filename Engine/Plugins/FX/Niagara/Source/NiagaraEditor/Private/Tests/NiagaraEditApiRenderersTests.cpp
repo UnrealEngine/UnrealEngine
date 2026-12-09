@@ -120,14 +120,14 @@ BEGIN_DEFINE_SPEC(FNiagaraEditApiRenderersSpec, "Niagara.Editor.EditApi.Renderer
 		TestTrue(FString::Printf(TEXT("%s raises nothing: %s"), What, *Error), Error.IsEmpty());
 	}
 
-	const FNiagaraEmitterHandle& Handle() const
+	const FNiagaraEmitterHandle& GetEmitterHandle() const
 	{
 		return System->GetEmitterHandles()[0];
 	}
 
 	TArray<UNiagaraRendererProperties*> Renderers() const
 	{
-		return TArray<UNiagaraRendererProperties*>(UE::Niagara::AssetOperations::GetRenderers(Handle()));
+		return TArray<UNiagaraRendererProperties*>(UE::Niagara::AssetOperations::GetRenderers(GetEmitterHandle()));
 	}
 
 	UNiagaraRendererProperties* Add(TSubclassOf<UNiagaraRendererProperties> RendererClass, int32 Index = INDEX_NONE)
@@ -157,7 +157,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 		// A renderer on the base emitter is inherited by the system's copy.
 		BaseEmitter->AddRenderer(NewObject<UNiagaraSpriteRendererProperties>(BaseEmitter.Get(), NAME_None, RF_Transactional), BaseEmitter->GetExposedVersion().VersionGuid);
 		System.Reset(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(BaseEmitter.Get()));
-		EmitterHandle = Handle();
+		EmitterHandle = GetEmitterHandle();
 		InheritedRenderer = Renderers()[0];
 		Transactions->Reset(NSLOCTEXT("NiagaraEditApiRenderersTests", "FixtureReady", "Renderer edit API fixture ready"));
 	});
@@ -207,7 +207,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 
 	It("Undoing an add removes the renderer, and undo titles name the emitter and the renderer", [this]()
 	{
-		const FString EmitterName = Handle().GetName().ToString();
+		const FString EmitterName = GetEmitterHandle().GetName().ToString();
 		UNiagaraRendererProperties* Sprite = Add(UNiagaraSpriteRendererProperties::StaticClass());
 		if (!TestNotNull(TEXT("A renderer is added"), Sprite))
 		{
@@ -316,7 +316,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 
 		FNiagaraExt_StackItemReference InheritedLocation;
 		InheritedLocation.System = System.Get();
-		InheritedLocation.EmitterName = Handle().GetName();
+		InheritedLocation.EmitterName = GetEmitterHandle().GetName();
 		InheritedLocation.RendererIndex = 0;
 		FNiagaraExternalEditContext InheritedContext(System.Get());
 		UNiagaraExternalEditUtilities::RemoveRenderer(InheritedLocation, InheritedContext);
@@ -394,7 +394,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 	It("Copying a renderer adds an independent copy in place with its display name and note, in one undoable step", [this]()
 	{
 		UNiagaraRendererProperties* Sprite = Add(UNiagaraSpriteRendererProperties::StaticClass());
-		UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(Handle().GetEmitterData()->GetEditorData());
+		UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(GetEmitterHandle().GetEmitterData()->GetEditorData());
 		if (!TestNotNull(TEXT("A renderer is added"), Sprite) || !TestNotNull(TEXT("The emitter has editor data"), EditorData))
 		{
 			return;
@@ -492,7 +492,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 	It("Removing a renderer clears its custom display name, as deleting it in the stack does", [this]()
 	{
 		UNiagaraRendererProperties* Sprite = Add(UNiagaraSpriteRendererProperties::StaticClass());
-		const UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(Handle().GetEmitterData()->GetEditorData());
+		const UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(GetEmitterHandle().GetEmitterData()->GetEditorData());
 		if (!TestNotNull(TEXT("A renderer is added"), Sprite) || !TestNotNull(TEXT("The emitter has editor data"), EditorData))
 		{
 			return;
@@ -510,7 +510,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 	It("Removing a renderer drops its summary view entries, nested ones included, and undo restores them", [this]()
 	{
 		UNiagaraRendererProperties* Sprite = Add(UNiagaraSpriteRendererProperties::StaticClass());
-		const UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(Handle().GetEmitterData()->GetEditorData());
+		const UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(GetEmitterHandle().GetEmitterData()->GetEditorData());
 		UHierarchyRoot* SummaryRoot = EditorData != nullptr ? EditorData->GetSummaryRoot() : nullptr;
 		if (!TestNotNull(TEXT("A renderer is added"), Sprite) || !TestNotNull(TEXT("The emitter has a summary view"), SummaryRoot))
 		{
@@ -537,7 +537,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 	It("Resetting an inherited renderer replaces it with the parent's settings in place, keeps its display name and note, and undoes in one step", [this]()
 	{
 		UNiagaraRendererProperties* Sprite = Add(UNiagaraSpriteRendererProperties::StaticClass());
-		const UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(Handle().GetEmitterData()->GetEditorData());
+		const UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(GetEmitterHandle().GetEmitterData()->GetEditorData());
 		if (!TestNotNull(TEXT("A renderer is added"), Sprite) || !TestNotNull(TEXT("The emitter has editor data"), EditorData))
 		{
 			return;
@@ -567,7 +567,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 		TestTrue(TEXT("The replacement is a new object"), Replacement != Original);
 		TestEqual(TEXT("The replacement takes the original's place"), Renderers(), TArray<UNiagaraRendererProperties*>({ Replacement, Sprite }));
 		TestEqual(TEXT("The replacement has the parent's settings"), Replacement->SortOrderHint, BaseSortOrder);
-		TestTrue(TEXT("The replacement is still inherited"), UE::Niagara::AssetOperations::HasBaseRenderer(Handle(), Replacement));
+		TestTrue(TEXT("The replacement is still inherited"), UE::Niagara::AssetOperations::HasBaseRenderer(GetEmitterHandle(), Replacement));
 		TestEqual(TEXT("The reset is one undo step"), Transactions->GetQueueLength(), QueueLength + 1);
 		TestTrue(FString::Printf(TEXT("The reset's title '%s' says what it did"), *LastTransactionTitle()), LastTransactionTitle().Contains(TEXT("Reset renderer to base")));
 		TestTrue(TEXT("Running instances are reinitialized"), System->GetInstanceRevision() > RevisionBefore);
@@ -694,9 +694,9 @@ void FNiagaraEditApiRenderersSpec::Define()
 
 	It("A simulation stage removed by redo no longer updates its emitter's change id from its script's parameters", [this]()
 	{
-		UNiagaraEmitter* Emitter = Handle().GetInstance().Emitter;
-		const FGuid EmitterVersion = Handle().GetInstance().Version;
-		UNiagaraSimulationStageBase* Stage = UE::Niagara::AssetOperations::AddSimulationStage(Handle().GetInstance(), UNiagaraSimulationStageGeneric::StaticClass());
+		UNiagaraEmitter* Emitter = GetEmitterHandle().GetInstance().Emitter;
+		const FGuid EmitterVersion = GetEmitterHandle().GetInstance().Version;
+		UNiagaraSimulationStageBase* Stage = UE::Niagara::AssetOperations::AddSimulationStage(GetEmitterHandle().GetInstance(), UNiagaraSimulationStageGeneric::StaticClass());
 		if (!TestNotNull(TEXT("A simulation stage is added"), Stage))
 		{
 			return;
@@ -751,7 +751,7 @@ void FNiagaraEditApiRenderersSpec::Define()
 		{
 			return;
 		}
-		const UNiagaraEmitter* Emitter = Handle().GetInstance().Emitter;
+		const UNiagaraEmitter* Emitter = GetEmitterHandle().GetInstance().Emitter;
 		const FProperty* SortOrderProperty = UNiagaraRendererProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UNiagaraRendererProperties, SortOrderHint));
 		const TFunction<bool()> EditChangesEmitterId = [Sprite, Emitter, SortOrderProperty]()
 		{

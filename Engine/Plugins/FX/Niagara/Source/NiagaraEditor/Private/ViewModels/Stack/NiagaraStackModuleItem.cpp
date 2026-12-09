@@ -6,6 +6,7 @@
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "NiagaraActions.h"
 #include "NiagaraAnalytics.h"
@@ -85,6 +86,7 @@ void UNiagaraStackModuleItem::Initialize(FRequiredEntryData InRequiredEntryData,
 	GroupAddUtilities = InGroupAddUtilities;
 	FunctionCallNode = &InFunctionCallNode;
 	OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*FunctionCallNode);
+	ModuleHandle = UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(GetSystemViewModel()->GetSystem(), *FunctionCallNode);
 
 	UE::Niagara::AssetOperations::OnModuleEnabledChanged().AddUObject(this, &UNiagaraStackModuleItem::OnModuleEnabledChanged);
 	UE::Niagara::AssetOperations::OnModuleRemoved().AddUObject(this, &UNiagaraStackModuleItem::OnModuleRemoved);
@@ -191,6 +193,13 @@ void UNiagaraStackModuleItem::FinalizeInternal()
 void UNiagaraStackModuleItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItem::RefreshChildrenInternal, NiagaraChannel);
+
+	// A reused entry can outlive its module's stack: a module moved to another stack of its emitter keeps its node.
+	const FNiagaraScriptCallHandle CurrentHandle = FunctionCallNode != nullptr ? UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(GetSystemViewModel()->GetSystem(), *FunctionCallNode) : FNiagaraScriptCallHandle();
+	if (CurrentHandle.IsValid())
+	{
+		ModuleHandle = CurrentHandle;
+	}
 
 	bCanRefresh = false;
 	bCanMoveAndDeleteCache.Reset();
@@ -540,9 +549,11 @@ namespace NiagaraStackModuleItemIssues {
 
 		UNiagaraSystem& DependentSystem = DependentSystemViewModel->GetSystem();
 		FNiagaraEmitterHandle TargetEmitterHandle;
+		const bool bFoundEmitterHandle = UE::Niagara::AssetOperations::FindStackEmitterHandle(DependentSystem, *TargetOutputNode, TargetEmitterHandle);
+		// Invalid when the output node's usage and id name no stack, which the operation then refuses with its reason.
+		const FNiagaraStackHandle TargetStack = UE::Niagara::AssetOperations::Private::MakeStackHandle(TargetEmitterHandle, TargetOutputNode->GetUsage(), TargetOutputNode->GetUsageId());
 		FText Reason;
-		if (!UE::Niagara::AssetOperations::FindStackEmitterHandle(DependentSystem, *TargetOutputNode, TargetEmitterHandle)
-			|| !UE::Niagara::AssetOperations::CanAddModule(DependentSystem, TargetEmitterHandle, TargetOutputNode->GetUsage(), TargetOutputNode->GetUsageId(), *DependencyProviderScript, TargetIndex.GetValue(), Reason))
+		if (!bFoundEmitterHandle || !UE::Niagara::AssetOperations::CanAddModule(DependentSystem, TargetStack, *DependencyProviderScript, TargetIndex.GetValue(), Reason))
 		{
 			FNiagaraEditorUtilities::WarnWithToastAndLog(Reason.IsEmpty() ? LOCTEXT("AddDependencyModuleFailedNoStack", "Failed to add a dependency module because its stack is not in the system.") : Reason);
 			return;
@@ -551,7 +562,7 @@ namespace NiagaraStackModuleItemIssues {
 		UE::Niagara::AssetOperations::FAddModuleOptions Options;
 		Options.bFixupIndexForDependencies = true;
 		Options.bRequestCompile = false;
-		UE::Niagara::AssetOperations::AddModule(DependentSystem, TargetEmitterHandle, TargetOutputNode->GetUsage(), TargetOutputNode->GetUsageId(), *DependencyProviderScript, TargetIndex.GetValue(), Options, false);
+		UE::Niagara::AssetOperations::AddModule(DependentSystem, TargetStack, *DependencyProviderScript, TargetIndex.GetValue(), Options, false);
 	}
 
 	void GenerateFixesForAddingDependencyProviders(
@@ -1386,7 +1397,7 @@ bool UNiagaraStackModuleItem::CanMoveAndDelete() const
 	if (bCanMoveAndDeleteCache.IsSet() == false)
 	{
 		FVersionedNiagaraEmitter BaseEmitter = HasBaseEmitter() ? GetEmitterViewModel()->GetParentEmitter() : FVersionedNiagaraEmitter();
-		bCanMoveAndDeleteCache = UE::Niagara::AssetOperations::CanMoveAndDeleteModule(*FunctionCallNode, *OutputNode, BaseEmitter);
+		bCanMoveAndDeleteCache = UE::Niagara::AssetOperations::CanMoveAndDeleteModule(GetSystemViewModel()->GetSystem(), UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(GetSystemViewModel()->GetSystem(), *FunctionCallNode), BaseEmitter);
 	}
 	return bCanMoveAndDeleteCache.GetValue();
 }
@@ -1418,22 +1429,27 @@ bool UNiagaraStackModuleItem::GetIsEnabled() const
 
 void UNiagaraStackModuleItem::SetIsEnabledInternal(bool bInIsEnabled)
 {
-	UE::Niagara::AssetOperations::SetModuleEnabled(*FunctionCallNode, bInIsEnabled);
+	UE::Niagara::AssetOperations::SetModuleEnabled(GetSystemViewModel()->GetSystem(), UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(GetSystemViewModel()->GetSystem(), *FunctionCallNode), bInIsEnabled);
 }
 
-void UNiagaraStackModuleItem::OnModuleEnabledChanged(UNiagaraNodeFunctionCall& ModuleNode)
+bool UNiagaraStackModuleItem::IsModuleHandle(const UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& Module) const
 {
-	if (FunctionCallNode == &ModuleNode)
+	// A handle names no system, and emitters made from the same emitter share the ids their handles hold.
+	return ModuleHandle.IsValid() && ModuleHandle == Module && IsSystemViewModelValid() && &GetSystemViewModel()->GetSystem() == &OwningSystem;
+}
+
+void UNiagaraStackModuleItem::OnModuleEnabledChanged(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& Module)
+{
+	if (IsModuleHandle(OwningSystem, Module))
 	{
 		RefreshIsEnabled();
 		OnRequestFullRefreshDeferred().Broadcast();
 	}
 }
 
-void UNiagaraStackModuleItem::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode,
-	const TArray<UObject*>& RemovedDataInterfaces)
+void UNiagaraStackModuleItem::OnModuleRemoved(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& Module, const TArray<UObject*>& RemovedDataInterfaces)
 {
-	if (FunctionCallNode == &ModuleNode && IsSystemViewModelValid() && &GetSystemViewModel()->GetSystem() == &OwningSystem)
+	if (IsModuleHandle(OwningSystem, Module))
 	{
 		ModifiedGroupItemsDelegate.Broadcast();
 	}
@@ -1510,7 +1526,7 @@ void UNiagaraStackModuleItem::AddInput(FNiagaraVariable InputParameter)
 		UE::Niagara::AssetOperations::FAddSetParametersEntryOptions Options;
 		// The view compiles on its own Auto Compile setting.
 		Options.bRequestCompile = false;
-		UE::Niagara::AssetOperations::AddSetParametersEntry(GetSystemViewModel()->GetSystem(), *CastChecked<UNiagaraNodeAssignment>(FunctionCallNode), Entry, Options);
+		UE::Niagara::AssetOperations::AddSetParametersEntry(GetSystemViewModel()->GetSystem(), UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(GetSystemViewModel()->GetSystem(), *FunctionCallNode), Entry, Options);
 	}
 }
 
@@ -1849,13 +1865,9 @@ void UNiagaraStackModuleItem::Delete()
 		return;
 	}
 	checkf(CanMoveAndDelete(), TEXT("This module can't be deleted"));
-	const FNiagaraEmitterHandle* EmitterHandle = GetEmitterViewModel().IsValid()
-		? FNiagaraEditorUtilities::GetEmitterHandleForEmitter(GetSystemViewModel()->GetSystem(), GetEmitterViewModel()->GetEmitter())
-		: nullptr;
-
 	if (IsSystemViewModelValid())
 	{
-		UE::Niagara::AssetOperations::RemoveModule(GetSystemViewModel()->GetSystem(), EmitterHandle != nullptr ? *EmitterHandle : FNiagaraEmitterHandle(), *FunctionCallNode, false);
+		UE::Niagara::AssetOperations::RemoveModule(GetSystemViewModel()->GetSystem(), UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(GetSystemViewModel()->GetSystem(), *FunctionCallNode), false);
 	}
 }
 

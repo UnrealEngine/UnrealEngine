@@ -16,6 +16,7 @@ class UNiagaraNodeOutput;
 class UNiagaraNodeFunctionCall;
 class FScriptItemGroupAddUtilities;
 class UEdGraph;
+struct FNiagaraScriptCallHandle;
 
 UCLASS(MinimalAPI)
 class UNiagaraStackScriptItemGroup : public UNiagaraStackItemGroup
@@ -68,7 +69,7 @@ private:
 
 	NIAGARAEDITOR_API void OnScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction);
 
-	NIAGARAEDITOR_API void OnModuleAdded(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& AddedModule);
+	NIAGARAEDITOR_API void OnModuleAdded(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallHandle& AddedModule);
 
 	NIAGARAEDITOR_API void OnSystemScriptCompiled(UNiagaraScript* InScript, const FGuid& ScriptVersion);
 

@@ -4,6 +4,7 @@
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
+#include "AssetOperations/NiagaraHandleConversions.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraTypes.h"
@@ -201,6 +202,7 @@ void UNiagaraStackFunctionInput::Initialize(
 	DisplayName = FText::FromName(InputParameterHandle.GetName());
 
 	InputType = InInputType;
+	InputHandle = UE::Niagara::AssetOperations::Private::MakeInputHandle(UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(GetSystemViewModel()->GetSystem(), *OwningFunctionCallNode), FNiagaraVariableBase(InputType, InputParameterHandle.GetParameterHandleString()));
 
 	TArray<UNiagaraScript*> AffectedScriptsNotWeak;
 	for (TWeakObjectPtr<UNiagaraScript> AffectedScript : AffectedScripts)
@@ -913,6 +915,12 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::RefreshChildrenInternal, NiagaraChannel);
 
+	// A reused entry can outlive its call's stack: a module moved to another stack of its emitter keeps its node.
+	if (OwningFunctionCallNode.IsValid())
+	{
+		InputHandle = UE::Niagara::AssetOperations::Private::MakeInputHandle(UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(GetSystemViewModel()->GetSystem(), *OwningFunctionCallNode), InputHandle.GetVariable());
+	}
+
 	AliasedInputParameterHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(InputParameterHandle, OwningFunctionCallNode.Get());
 	RapidIterationParameter = CreateRapidIterationVariable(AliasedInputParameterHandle.GetParameterHandleString());
 
@@ -1594,8 +1602,7 @@ void UNiagaraStackFunctionInput::RefreshFromMetaData(TArray<FStackIssue>& NewIss
 	}
 
 	InputMetaDataIssues.Empty();
-	const FNiagaraVariableBase InputVariable(InputType, InputParameterHandle.GetParameterHandleString());
-	InputMetaData = UE::Niagara::AssetOperations::GetInputMetaData(*OwningFunctionCallNode, InputVariable);
+	InputMetaData = UE::Niagara::AssetOperations::GetInputMetaData(GetSystemViewModel()->GetSystem(), InputHandle);
 
 	if (InputMetaData.IsSet())
 	{
@@ -2309,11 +2316,7 @@ UObject* UNiagaraStackFunctionInput::GetObjectAssetValue()
 
 void UNiagaraStackFunctionInput::SetObjectAssetValue(UObject* NewValue)
 {
-	const FNiagaraVariableBase Input(InputType, InputParameterHandle.GetParameterHandleString());
-	if (OwningFunctionCallNode.IsValid())
-	{
-		UE::Niagara::AssetOperations::SetObjectInputValue(*OwningFunctionCallNode, Input, NewValue);
-	}
+	UE::Niagara::AssetOperations::SetObjectInputValue(GetSystemViewModel()->GetSystem(), InputHandle, NewValue);
 }
 
 void UNiagaraStackFunctionInput::NotifyBeginLocalValueChange()
@@ -2348,9 +2351,8 @@ void UNiagaraStackFunctionInput::SetLocalValue(FConstStructView InLocalValue, bo
 
 	TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
 	TGuardValue<bool> GraphGuard(bUpdatingGraphDirectly, true);
-	const FNiagaraVariableBase Input(InputType, InputParameterHandle.GetParameterHandleString());
-	const bool bValueSet = UE::Niagara::AssetOperations::SetLocalInputValue(*OwningFunctionCallNode, Input, InLocalValue, bShouldTransact);
-	if (!ensureMsgf(bValueSet, TEXT("Could not set local value for input %s."), *Input.GetName().ToString()))
+	const bool bValueSet = UE::Niagara::AssetOperations::SetLocalInputValue(GetSystemViewModel()->GetSystem(), InputHandle, InLocalValue, bShouldTransact);
+	if (!ensureMsgf(bValueSet, TEXT("Could not set local value for input %s."), *InputParameterHandle.GetParameterHandleString().ToString()))
 	{
 		return;
 	}
@@ -2452,8 +2454,7 @@ bool UNiagaraStackFunctionInput::CanReset() const
 {
 	if (bCanResetCache.IsSet() == false)
 	{
-		const FNiagaraVariableBase Input(InputType, InputParameterHandle.GetParameterHandleString());
-		bCanResetCache = OwningFunctionCallNode.IsValid() && UE::Niagara::AssetOperations::CanResetInput(*OwningFunctionCallNode, Input);
+		bCanResetCache = UE::Niagara::AssetOperations::CanResetInput(GetSystemViewModel()->GetSystem(), InputHandle);
 	}
 
 	return bCanResetCache.GetValue();
@@ -2509,11 +2510,10 @@ void UNiagaraStackFunctionInput::Reset(bool bShouldTransact)
 
 	const EValueMode DefaultMode = DefaultInputValues.Mode;
 	const bool bWasRapidIterationCandidate = IsRapidIterationCandidate();
-	const FNiagaraVariableBase Input(InputType, InputParameterHandle.GetParameterHandleString());
 	{
 		TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
 		TGuardValue<bool> GraphGuard(bUpdatingGraphDirectly, true);
-		if (!UE::Niagara::AssetOperations::ResetInput(*OwningFunctionCallNode, Input, bShouldTransact))
+		if (!UE::Niagara::AssetOperations::ResetInput(GetSystemViewModel()->GetSystem(), InputHandle, bShouldTransact))
 		{
 			return;
 		}
@@ -2576,7 +2576,7 @@ bool UNiagaraStackFunctionInput::CanResetToBase() const
 	}
 	if (bCanResetToBaseCache.IsSet() == false)
 	{
-		bCanResetToBaseCache = UE::Niagara::AssetOperations::CanResetInputToBase(*OwningFunctionCallNode, FNiagaraVariableBase(InputType, InputParameterHandle.GetParameterHandleString()));
+		bCanResetToBaseCache = UE::Niagara::AssetOperations::CanResetInputToBase(GetSystemViewModel()->GetSystem(), InputHandle);
 	}
 	return bCanResetToBaseCache.GetValue();
 }
@@ -2590,7 +2590,7 @@ void UNiagaraStackFunctionInput::ResetToBase()
 
 	{
 		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputToBaseTransaction", "Reset this input to match the parent emitter")));
-		if (!UE::Niagara::AssetOperations::ResetInputToBase(*OwningFunctionCallNode, FNiagaraVariableBase(InputType, InputParameterHandle.GetParameterHandleString()), false))
+		if (!UE::Niagara::AssetOperations::ResetInputToBase(GetSystemViewModel()->GetSystem(), InputHandle, false))
 		{
 			return;
 		}
@@ -2720,7 +2720,7 @@ void UNiagaraStackFunctionInput::DeleteInput()
 		// Read first, as the removal can refresh this input and clear its emitter view model.
 		UNiagaraEmitter* Emitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter.Get() : nullptr;
 		bool bCleared = false;
-		if (!UE::Niagara::AssetOperations::RemoveSetParametersEntry(CachedSysViewModel->GetSystem(), *NodeAssignment, Var, false, &bCleared))
+		if (!UE::Niagara::AssetOperations::RemoveSetParametersEntry(CachedSysViewModel->GetSystem(), UE::Niagara::AssetOperations::Private::MakeScriptCallHandle(CachedSysViewModel->GetSystem(), *NodeAssignment), Var, false, &bCleared))
 		{
 			return;
 		}
@@ -3443,9 +3443,10 @@ void UNiagaraStackFunctionInput::OnScriptSourceChanged()
 	bCanResetToBaseCache.Reset();
 }
 
-void UNiagaraStackFunctionInput::OnInputValueChanged(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+void UNiagaraStackFunctionInput::OnInputValueChanged(UNiagaraSystem& OwningSystem, const FNiagaraScriptCallInputHandle& Input)
 {
-	if (OwningFunctionCallNode.Get() == &FunctionCall && Input.GetName() == InputParameterHandle.GetParameterHandleString())
+	// A handle names no system, and emitters made from the same emitter share the ids their handles hold.
+	if (Input == InputHandle && IsSystemViewModelValid() && &GetSystemViewModel()->GetSystem() == &OwningSystem)
 	{
 		bCanResetCache.Reset();
 		bCanResetToBaseCache.Reset();
