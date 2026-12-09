@@ -39,6 +39,8 @@ public:
 	virtual void OnContentSourceDisabled() override;
 	virtual bool OnItemDoubleClicked(UE::Editor::DataStorage::RowHandle Row) override;
 	virtual bool FillItemContextMenu(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) override;
+	/** The Verse asset of the row, else the loaded class of a class row */
+	virtual bool GetDragAssetData(UE::Editor::DataStorage::RowHandle Row, FAssetData& OutAssetData) const override;
 	/**
 	 * Returns the keys kind, type, component, path, <access> and <specifier>, as in "kind:module", "type:mesh",
 	 * "component:light_component", "path:/Verse.org/SceneGraph", "<access>:public" and "<specifier>:abstract", or the values of Key

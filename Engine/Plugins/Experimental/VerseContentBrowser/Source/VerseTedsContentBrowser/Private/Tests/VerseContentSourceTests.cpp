@@ -343,6 +343,8 @@ void FVerseContentSourceSpec::Define()
 			TestTrue(TEXT("Under the root"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("path"), TEXT("/")), SpotLight));
 			TestTrue(TEXT("Not in another domain of the same start"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("path"), TEXT("/Verse")), SpotLight));
 			TestTrue(TEXT("Every component class is a component"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("component"), TEXT("component")), SpotLight));
+			FAssetData DragAsset;
+			TestTrue(TEXT("A class row drags"), ContentSource->GetDragAssetData(SpotLight, DragAsset) && DragAsset.IsValid());
 			// The class icons of FVerseContentBrowserStyle are named by the Verse names of the classes
 			const UClass* SpotLightClass = VerseContentBrowser::Private::FindRowClass(*Storage, SpotLight);
 			const FSlateIcon SpotLightIcon = FSlateIconFinder::FindIcon(TEXT("ClassIcon.spot_light_component"));

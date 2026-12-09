@@ -174,7 +174,7 @@ namespace TedsContentBrowser::Private
 		struct FBadgeWidget
 		{
 			TSharedRef<SWidget> Widget;
-			TSharedRef<SCheckBox> ToggleButton;
+			TSharedPtr<SWidget> ToggleButton;
 		};
 
 		FBadgeWidget MakeBadgeWidget(int32 BadgeIndex);

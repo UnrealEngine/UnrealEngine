@@ -283,7 +283,7 @@ namespace TedsContentBrowser::Private
 		});
 	}
 
-	FSearchBadgeFilters FContentSourceSearch::MakeSearchBadgeFilters(const UE::Editor::DataStorage::FQueryDescription& Query) const
+	FSearchBadgeFilters FContentSourceSearch::MakeSearchBadgeFilters(const UE::Editor::DataStorage::FQueryDescription& Query, bool bFilterInQuery) const
 	{
 		FSearchBadgeFilters BadgeFilters;
 		TArray<FString> Keys;
@@ -311,7 +311,7 @@ namespace TedsContentBrowser::Private
 		}
 		// A key whose badges all have conditions filters in the query. TEDS ignores the All, Any and None conditions of a query which
 		// also has FConditions (SetupConditions), also the dynamic ones, so the badges of a query with such conditions test each row
-		const bool bCanFilterInQuery = Query.ConditionTypes.IsEmpty() && Query.DynamicConditionDescriptions.IsEmpty();
+		const bool bCanFilterInQuery = bFilterInQuery && Query.ConditionTypes.IsEmpty() && Query.DynamicConditionDescriptions.IsEmpty();
 		// FConditions::AppendQuery checks that the merged conditions hold less than 32 columns and 64 operations. Each column after the
 		// first adds at most 5 operations, so 12 columns stay below both. The badges of a key beyond that test each row
 		constexpr int32 MaxMergedColumns = 12;

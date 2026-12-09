@@ -232,7 +232,8 @@ TSharedRef<SWidget> FContentBrowserTileViewWidgetConstructor::MakeTileContent(
 	const FNavigableContentViewColumn* ViewColumn = DataStorage->GetColumn<FNavigableContentViewColumn>(ParentWidgetRowHandle);
 	const TSharedPtr<SNavigableContentView> View = ViewColumn ? ViewColumn->View.Pin() : nullptr;
 	TSharedPtr<SWidget> FavoriteStar;
-	if (View && View->GetHierarchy().IsSet())
+	// Folders only, as items go in palettes
+	if (View && View->GetHierarchy().IsSet() && View->CanBeFavorites({ TargetRow }))
 	{
 		const TWeakPtr<SNavigableContentView> WeakView = View;
 		FavoriteStar = TedsContentBrowser::Private::MakeFavoriteStarWidget(

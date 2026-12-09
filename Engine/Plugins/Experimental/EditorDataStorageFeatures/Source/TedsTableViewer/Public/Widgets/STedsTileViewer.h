@@ -84,8 +84,11 @@ namespace UE::Editor::DataStorage
 			Cell widget factories can opt out of installing their own tooltip by checking FTedsTableViewerHasTooltipTag on their widget row. */
 		SLATE_ARGUMENT( bool, GenerateRowToolTip )
 
-		// When false, a tile shows the default cursor instead of the grab hand. For now it changes only the cursor
+		// When false, a tile shows the default cursor instead of the grab hand
 		SLATE_ARGUMENT( bool, AllowDragging )
+
+		// Starts a drag of a tile, such as of the selected rows. Unbound, the tiles do not drag. Needs AllowDragging
+		SLATE_EVENT( FOnDragDetected, OnDragDetected )
 
 		SLATE_END_ARGS()
 
@@ -156,6 +159,8 @@ namespace UE::Editor::DataStorage
 
 		// Whether dragging is allowed
 		bool bAllowDragging = true;
+
+		FOnDragDetected OnDragDetected;
 
 		// The actual ListView widget that displays the rows
 		TSharedPtr<STileView<TableViewerItemPtr>> TileView;

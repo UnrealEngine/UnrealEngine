@@ -7,6 +7,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "NavigableContentViewSettings.h"
+#include "Palettes/ContentSourcePalettes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContentSourceFavorites)
 
@@ -176,6 +177,8 @@ namespace UE::Editor::ContentBrowser
 		{
 			return;
 		}
+		// The picked items of the palettes of the content source move with it
+		TedsContentBrowser::Private::Palettes::RenamePathKeys(ContentSourceName, OldPathKey, NewPathKey);
 		TArray<FString> PathKeys = Favorites::GetPathKeys(ContentSourceName);
 		bool bIsChanged = false;
 		for (int32 Index = PathKeys.Num() - 1; Index >= 0; --Index)

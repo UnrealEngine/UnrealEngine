@@ -10,6 +10,7 @@
 #include "ContentBrowserTileViewWidget.h"
 #include "ContentSourceFavorites.h"
 #include "ContentSourceSearch.h"
+#include "Palettes/ContentSourcePalettes.h"
 #include "ITedsTableViewer.h"
 #include "NavigableContentViewPanels.h"
 #include "NavigableContentViewSettings.h"
@@ -56,7 +57,6 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformTime.h"
 #include "Styling/AppStyle.h"
-#include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Templates/UnrealTemplate.h"
 #include "Textures/SlateIcon.h"
@@ -66,8 +66,9 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
-#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
@@ -235,6 +236,13 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 	ContentSource = Arguments._ContentSource;
 	checkf(Storage, TEXT("SNavigableContentView reads every row through the data storage, so Storage must be set."));
 	checkf(ContentSource, TEXT("SNavigableContentView opens the items through the content source, so ContentSource must be set."));
+	FavoritesSourceName = ContentSource->GetName();
+	if (const TedsContentBrowser::Private::Palettes::FPaletteContentSource* Palette = TedsContentBrowser::Private::Palettes::FPaletteContentSource::Find(ContentSource.Get()))
+	{
+		PaletteId = Palette->GetPaletteId();
+		PaletteKind = Palette->GetKind();
+		FavoritesSourceName = Palette->GetBaseSourceName();
+	}
 	QueryDescription = Arguments._QueryDescription;
 	if (QueryDescription.Conditions.IsSet() && !QueryDescription.Conditions->IsCompiled())
 	{
@@ -281,22 +289,36 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 		ColumnKeys.Add(TedsContentBrowser::Private::PathSearchKey);
 	}
 	Search = MakeShared<TedsContentBrowser::Private::FContentSourceSearch>(ContentSource.ToSharedRef(), MoveTemp(ColumnKeys), *Storage);
+	if (IsPalette())
+	{
+		ReadPaletteContents();
+		PaletteContentsChangedHandle = TedsContentBrowser::Private::Palettes::OnPaletteContentsChanged().AddSPLambda(this, [this](FName ChangedPaletteId)
+		{
+			if (ChangedPaletteId == PaletteId)
+			{
+				ReadPaletteContents();
+				UpdateShownRowsKeepingSelection();
+			}
+		});
+	}
 	// Before OnSearchBadgesChanged has a handler, so the saved badges do not save the settings again
 	LoadSettings();
 	Search->OnSearchTextChanged.AddSPLambda(this, [this]()
 	{
+		UpdateUnsavedPaletteSearch();
 		UpdateHighlightText();
 		UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
 	});
 	Search->OnSearchBadgesChanged.AddSPLambda(this, [this]()
 	{
+		UpdateUnsavedPaletteSearch();
 		SaveSettings();
 		UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
 	});
 	UContentBrowserSettings::OnSettingChanged().AddSP(this, &SNavigableContentView::OnContentBrowserSettingChanged);
 	UNavigableContentViewSettings::Get()->OnFavoritesChanged.AddSPLambda(this, [this](FName ContentSourceName)
 	{
-		if (ContentSourceName == ContentSource->GetName())
+		if (ContentSourceName == FavoritesSourceName)
 		{
 			UpdateFavoriteRows();
 		}
@@ -325,7 +347,11 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 		CurrentFolders = { RootLocation };
 		NavigationHistory.Add({ .FolderPaths = GetItemPaths(CurrentFolders), .Folders = CurrentFolders });
 		HistoryIndex = 0;
-		RestoreSavedFolders(GetSavedFolderPaths());
+		// A palette lists the items of all the levels, with no current folder
+		if (!IsPalette())
+		{
+			RestoreSavedFolders(GetSavedFolderPaths());
+		}
 	}
 	RestoreSessionState();
 	RegisterFavoriteObserver();
@@ -334,7 +360,7 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 	TableViewer = MakeTableViewer();
 	ChildSlot
 	[
-		MakeHierarchyView()
+		IsPalette() ? MakeContentPanel() : MakeHierarchyView()
 	];
 }
 
@@ -348,6 +374,7 @@ SNavigableContentView::~SNavigableContentView()
 	{
 		FTSTicker::RemoveTicker(FavoriteRowsUpdateTicker);
 	}
+	TedsContentBrowser::Private::Palettes::OnPaletteContentsChanged().Remove(PaletteContentsChangedHandle);
 	if (!SettingsName.IsNone() && UObjectInitialized())
 	{
 		UNavigableContentViewSettings::Get()->SaveConfig();
@@ -375,7 +402,7 @@ void SNavigableContentView::RegisterFavoriteObserver()
 		Select(
 			TEXT("SNavigableContentView: Hide a favorite whose item row is gone"),
 			FObserver(FObserver::EEvent::Remove, FFavoriteTag::StaticStruct()).SetExecutionMode(EExecutionMode::GameThread),
-			[this, ContentSourceName = ContentSource->GetName()](IQueryContext&, RowHandle, const FContentSourceFavoriteColumn& Favorite)
+			[this, ContentSourceName = FavoritesSourceName](IQueryContext&, RowHandle, const FContentSourceFavoriteColumn& Favorite)
 			{
 				if (Favorite.ContentSourceName == ContentSourceName)
 				{
@@ -404,7 +431,7 @@ void SNavigableContentView::ToggleFavorite(UE::Editor::DataStorage::RowHandle Ro
 	{
 		return;
 	}
-	const FName ContentSourceName = ContentSource->GetName();
+	const FName ContentSourceName = FavoritesSourceName;
 	// The click acts on the state which the star shows
 	if (IsFavorite(Row))
 	{
@@ -424,7 +451,7 @@ void SNavigableContentView::MoveFavorite(UE::Editor::DataStorage::RowHandle Drop
 	{
 		return;
 	}
-	const FName ContentSourceName = ContentSource->GetName();
+	const FName ContentSourceName = FavoritesSourceName;
 	TArray<FString> PathKeys = Favorites::GetPathKeys(ContentSourceName);
 	// A favorite which got a new path since the last update is not found, and the next update gives it its new path
 	const FString DroppedPathKey = GetItemPathKey(DroppedRow);
@@ -453,7 +480,7 @@ void SNavigableContentView::UpdateFavoriteRows()
 	{
 		return;
 	}
-	const FName ContentSourceName = ContentSource->GetName();
+	const FName ContentSourceName = FavoritesSourceName;
 	const TArray<FString> OldPathKeys = Favorites::GetPathKeys(ContentSourceName);
 	TArray<FString> PathKeys = OldPathKeys;
 	TArray<RowHandle> NewFavoriteRows;
@@ -514,6 +541,14 @@ void SNavigableContentView::UpdateFavoriteRows()
 		// Each view of the content source updates its favorites again, this one included, and finds the renames done
 		Favorites::SetPathKeys(ContentSourceName, MoveTemp(PathKeys));
 	}
+}
+
+bool SNavigableContentView::CanBeFavorites(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const
+{
+	return !Rows.IsEmpty() && !GetFavoritePathKeys(Rows).IsEmpty() && Algo::AllOf(Rows, [this](UE::Editor::DataStorage::RowHandle Row)
+	{
+		return IsNavigableRow(Row);
+	});
 }
 
 TArray<FString> SNavigableContentView::GetFavoritePathKeys(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const
@@ -670,9 +705,34 @@ void SNavigableContentView::LoadSettings()
 		return;
 	}
 	const FNavigableContentViewSavedSettings* Saved = UNavigableContentViewSettings::Get()->Views.Find(SettingsName);
+	// The palettes of a Content Browser share their thumbnail sizes
+	const FNavigableContentViewSavedSettings* SavedThumbnails = UNavigableContentViewSettings::Get()->Views.Find(GetThumbnailSettingsName());
+	if (!SavedThumbnails || SavedThumbnails->Version != FNavigableContentViewSavedSettings::CurrentVersion)
+	{
+		SavedThumbnails = Saved;
+	}
+	auto LoadThumbnailSizes = [this, &SavedThumbnails]()
+	{
+		for (TPair<EAssetViewType::Type, EThumbnailSize>& ViewTypeSize : ThumbnailSizes)
+		{
+			const FNavigableContentViewTypeSettings* SavedViewType = SavedThumbnails->ViewTypes.Find(ViewTypeSize.Key);
+			if (SavedViewType
+				&& SavedViewType->ThumbnailSize >= 0
+				&& SavedViewType->ThumbnailSize < static_cast<int32>(EThumbnailSize::MAX))
+			{
+				ViewTypeSize.Value = static_cast<EThumbnailSize>(SavedViewType->ThumbnailSize);
+			}
+		}
+		ZoomScale = FMath::Clamp(SavedThumbnails->ZoomScale, 0.f, 1.f);
+	};
 	// Settings of another version, such as from a newer editor, keep the defaults until the view saves its own
 	if (!Saved || Saved->Version != FNavigableContentViewSavedSettings::CurrentVersion)
 	{
+		// A new palette still takes the shared sizes
+		if (bShowViewSettings && SavedThumbnails && SavedThumbnails->Version == FNavigableContentViewSavedSettings::CurrentVersion)
+		{
+			LoadThumbnailSizes();
+		}
 		return;
 	}
 
@@ -696,7 +756,10 @@ void SNavigableContentView::LoadSettings()
 			}
 		}
 		bSortGridDescending = Saved->bSortGridDescending;
-		Search->SetSearchBadges(Saved->SearchQueries, Saved->InactiveSearchQueries);
+		if (!IsSearchPalette())
+		{
+			Search->SetSearchBadges(Saved->SearchQueries, Saved->InactiveSearchQueries);
+		}
 		return;
 	}
 
@@ -705,16 +768,7 @@ void SNavigableContentView::LoadSettings()
 	{
 		ViewType = static_cast<EAssetViewType::Type>(Saved->ViewType);
 	}
-	for (TPair<EAssetViewType::Type, EThumbnailSize>& ViewTypeSize : ThumbnailSizes)
-	{
-		const FNavigableContentViewTypeSettings* SavedViewType = Saved->ViewTypes.Find(ViewTypeSize.Key);
-		if (SavedViewType
-			&& SavedViewType->ThumbnailSize >= 0
-			&& SavedViewType->ThumbnailSize < static_cast<int32>(EThumbnailSize::MAX))
-		{
-			ViewTypeSize.Value = static_cast<EThumbnailSize>(SavedViewType->ThumbnailSize);
-		}
-	}
+	LoadThumbnailSizes();
 	for (TPair<EAssetViewType::Type, TArray<FName>>& ViewTypeColumns : HiddenColumnNames)
 	{
 		if (const FNavigableContentViewTypeSettings* SavedViewType = Saved->ViewTypes.Find(ViewTypeColumns.Key))
@@ -722,12 +776,15 @@ void SNavigableContentView::LoadSettings()
 			ViewTypeColumns.Value = SavedViewType->HiddenColumnNames;
 		}
 	}
-	ZoomScale = FMath::Clamp(Saved->ZoomScale, 0.f, 1.f);
 	bSortGridDescending = Saved->bSortGridDescending;
 	bShowFolders = Saved->bShowFolders;
 	bShowFavorites = Saved->bShowFavorites;
 	bShowAllFolder = Saved->bShowAllFolder;
-	Search->SetSearchBadges(Saved->SearchQueries, Saved->InactiveSearchQueries);
+	// The search of a palette comes from the palette
+	if (!IsSearchPalette())
+	{
+		Search->SetSearchBadges(Saved->SearchQueries, Saved->InactiveSearchQueries);
+	}
 }
 
 void SNavigableContentView::SaveSettings()
@@ -760,15 +817,41 @@ void SNavigableContentView::SaveSettings()
 	// A sidebar sends no event for a drawer dragged to a new size
 	Saved.LeftSidebarState = LeftSidebar ? LeftSidebar->GetState() : LeftSidebarState;
 	Saved.RightSidebarState = RightSidebar ? RightSidebar->GetState() : RightSidebarState;
-	Saved.SearchQueries = Search->GetSearchBadgeQueries();
-	Saved.InactiveSearchQueries = Search->GetInactiveSearchBadgeQueries();
+	if (!IsSearchPalette())
+	{
+		Saved.SearchQueries = Search->GetSearchBadgeQueries();
+		Saved.InactiveSearchQueries = Search->GetInactiveSearchBadgeQueries();
+	}
 	Saved.PinnedQueries = PinnedQueries;
 	if (NavigationHistory.IsValidIndex(HistoryIndex))
 	{
 		Saved.CurrentFolderPaths = GetHistoryFolderPaths(HistoryIndex);
 	}
 
+	const FName ThumbnailSettingsName = GetThumbnailSettingsName();
+	if (ThumbnailSettingsName != SettingsName)
+	{
+		FNavigableContentViewSavedSettings& SavedThumbnails = UNavigableContentViewSettings::Get()->Views.FindOrAdd(ThumbnailSettingsName);
+		SavedThumbnails.Version = FNavigableContentViewSavedSettings::CurrentVersion;
+		for (const TPair<int32, FNavigableContentViewTypeSettings>& SavedViewType : Saved.ViewTypes)
+		{
+			SavedThumbnails.ViewTypes.FindOrAdd(SavedViewType.Key).ThumbnailSize = SavedViewType.Value.ThumbnailSize;
+		}
+		SavedThumbnails.ZoomScale = ZoomScale;
+	}
 	UNavigableContentViewSettings::Get()->Views.Add(SettingsName, MoveTemp(Saved));
+}
+
+FName SNavigableContentView::GetThumbnailSettingsName() const
+{
+	if (!IsPalette() || SettingsName.IsNone())
+	{
+		return SettingsName;
+	}
+	// SettingsName is the source name, after the Content Browser name and a '.' if any
+	FString Name = SettingsName.ToString();
+	Name.RemoveFromEnd(ContentSource->GetName().ToString());
+	return FName(Name + TEXT("Palettes"));
 }
 
 void SNavigableContentView::SaveSessionState()
@@ -778,7 +861,10 @@ void SNavigableContentView::SaveSessionState()
 		return;
 	}
 	OnSaveSessionState.Broadcast(*this);
-	TedsContentBrowser::Private::KeptSearchTexts.Add(SettingsName, Search->GetSearchText().ToString());
+	if (!IsSearchPalette())
+	{
+		TedsContentBrowser::Private::KeptSearchTexts.Add(SettingsName, Search->GetSearchText().ToString());
+	}
 }
 
 TArray<FString> SNavigableContentView::GetSavedFolderPaths() const
@@ -810,7 +896,7 @@ void SNavigableContentView::RestoreSavedFolders(TArray<FString> SavedFolderPaths
 
 void SNavigableContentView::RestoreSessionState()
 {
-	const FString* SearchText = SettingsName.IsNone() ? nullptr : TedsContentBrowser::Private::KeptSearchTexts.Find(SettingsName);
+	const FString* SearchText = SettingsName.IsNone() || IsSearchPalette() ? nullptr : TedsContentBrowser::Private::KeptSearchTexts.Find(SettingsName);
 	if (SearchText && !SearchText->IsEmpty())
 	{
 		Search->SetSearchText(FText::FromString(*SearchText));
@@ -855,8 +941,8 @@ bool SNavigableContentView::ShowsDetailsPanel() const
 
 bool SNavigableContentView::HasFiltersPanel() const
 {
-	// The view builds the drawers for a hierarchy, after the search panel
-	return Hierarchy.IsSet();
+	// The view builds the drawers for a hierarchy, after the search panel. A palette shows no drawers
+	return Hierarchy.IsSet() && !IsPalette();
 }
 
 bool SNavigableContentView::ShowsFiltersPanel() const
@@ -1670,6 +1756,11 @@ void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Edit
 			SaveSettings();
 		}
 	}
+	// The picked items of a palette are found by their paths, so they are found again
+	if (IsPalette() && PalettePathKeys.IsSet())
+	{
+		UpdateShownRowsKeepingSelection();
+	}
 	OnItemsChanged.Broadcast(ChangedItems);
 }
 
@@ -1821,13 +1912,137 @@ void SNavigableContentView::CacheSearchedFolderPaths(TConstArrayView<UE::Editor:
 
 TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> SNavigableContentView::MakeTextSearch() const
 {
-	const FString FilteringSearchText = Search->GetFilteringSearchText();
+	return MakeTextSearch(Search->GetFilteringSearchText());
+}
+
+TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> SNavigableContentView::MakeTextSearch(const FString& FilteringSearchText) const
+{
 	if (FilteringSearchText.IsEmpty())
 	{
 		return nullptr;
 	}
 	const bool bSearchesPaths = Hierarchy.IsSet() && GetDefault<UContentBrowserSettings>()->GetIncludeAssetPaths();
 	return MakeShared<const TedsContentBrowser::Private::FRowTextSearch>(FilteringSearchText, bSearchesPaths);
+}
+
+TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView::MakePaletteQueryStack()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace TedsContentBrowser::Private;
+
+	// Adds a search node for TextSearch and BadgeFilters on Rows, and returns it, or null when they filter nothing
+	auto MakeSearchNode = [this](TSharedRef<QueryStack::IRowNode>& Rows, TSharedPtr<const FRowTextSearch> TextSearch, FSearchBadgeFilters BadgeFilters)
+		-> TSharedPtr<FRowSearchNode>
+	{
+		if (!TextSearch && !BadgeFilters.HasRowFilters())
+		{
+			return nullptr;
+		}
+		Rows = MakeShared<FChangedRowsNode>(Rows, FSimpleDelegate());
+		TFunction<bool(RowHandle)> PassesBadges;
+		if (BadgeFilters.HasRowFilters())
+		{
+			PassesBadges = [BadgeFilters = MoveTemp(BadgeFilters)](RowHandle Row)
+			{
+				return BadgeFilters.PassesFilters(Row);
+			};
+		}
+		TFunction<FRowSearchText(RowHandle)> ReadSearchedText;
+		if (TextSearch)
+		{
+			ReadSearchedText = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](RowHandle Row)
+			{
+				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+				return PinnedView ? PinnedView->ReadRowSearchText(Row, *TextSearch) : FRowSearchText();
+			};
+		}
+		TSharedRef<FRowSearchNode> Node = MakeShared<FRowSearchNode>(Rows, *Storage, TextSearch, MoveTemp(ReadSearchedText), MoveTemp(PassesBadges));
+		Rows = Node;
+		SearchChain.Add(Node);
+		return Node;
+	};
+	auto MergeConditions = [this](FQueryDescription& Query, const TOptional<Queries::FConditions>& Conditions)
+	{
+		if (Conditions.IsSet())
+		{
+			Query.Conditions = Query.Conditions.IsSet() ? Query.Conditions.GetValue() && Conditions.GetValue() : Conditions.GetValue();
+			Query.Conditions->Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
+		}
+	};
+
+	const bool bListsPickedRows = PalettePathKeys.IsSet();
+	// Picked rows come from no query, so each badge of the user tests them
+	FSearchBadgeFilters UserBadges = Search->MakeSearchBadgeFilters(QueryDescription, /*bFilterInQuery*/ !bListsPickedRows);
+	TSharedRef<QueryStack::IRowNode> Rows = MakeShared<QueryStack::FRowArrayNode>();
+	AllLevelRows.Reset();
+	QueryRows.Reset();
+	AllLevelQueryResults.Reset();
+	SearchNode.Reset();
+	SearchChain.Reset();
+	if (bListsPickedRows)
+	{
+		// The items in the order of the palette, which each change of the palette or of the rows lists again
+		const TArray<RowHandle> PickedRows = FindItemsByPathKey(PalettePathKeys.GetValue());
+		FRowHandleArray PickedArray;
+		PickedArray.Append(PickedRows, FRowHandleArray::EFlags::IsUnique);
+		TSharedRef<QueryStack::FRowArrayNode> PickedNode = MakeShared<QueryStack::FRowArrayNode>(MoveTemp(PickedArray));
+		// A new array node has the uninitialized revision, which the nodes after it never read
+		PickedNode->MarkDirty();
+		Rows = PickedNode;
+	}
+	else
+	{
+		FQueryDescription Query = QueryDescription;
+		MergeConditions(Query, UserBadges.QueryConditions);
+		Query.DescendantOfConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .ReferenceRow = RootLocation });
+		Rows = AddQueryRowsNode(AllLevelQueryResults.Add_GetRef(
+			MakeShared<FAllLevelQueryResultsNode>(*Storage, MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(Query)))).ToSharedRef());
+		if (ExcludedItems)
+		{
+			Rows = MakeShared<QueryStack::FRowFilterNode>(Storage, Rows,
+				[ExcludedItems = ExcludedItems](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
+				{
+					return !ExcludedItems(Context.GetCurrentRow());
+				});
+		}
+		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage, Rows,
+			[](Queries::TConstQueryContext<Queries::CurrentRowInfo, Queries::CurrentTableInfo> Context)
+			{
+				return !Context.CurrentTableHasColumns<FHideRowFromUITag>();
+			});
+		// As the search of all the levels, with no folder: a palette lists items
+		AllLevelRows = MakeShared<FChangedRowsNode>(Rows, FSimpleDelegate());
+		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage,
+			AllLevelRows.ToSharedRef(),
+			[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this))](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
+			{
+				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+				return !PinnedView || (PinnedView->IsListedInFolder(Context.GetCurrentRow()) && !PinnedView->IsNavigableRow(Context.GetCurrentRow()));
+			});
+	}
+	const TSharedPtr<const FRowTextSearch> UserTextSearch = MakeTextSearch();
+	bShownRowsSearchPaths = UserTextSearch && UserTextSearch->SearchesPaths();
+	if (TSharedPtr<FRowSearchNode> UserSearchNode = MakeSearchNode(Rows, UserTextSearch, MoveTemp(UserBadges)))
+	{
+		SearchNode = UserSearchNode;
+	}
+	ChangedRows = MakeShared<FChangedRowsNode>(Rows, FSimpleDelegate::CreateSPLambda(this, [this]()
+	{
+		OnShownRowsChanged.Broadcast();
+	}));
+	Rows = ChangedRows.ToSharedRef();
+	NameSortNode.Reset();
+	// Picked items keep the order of the palette
+	if (NameSorter && !bListsPickedRows)
+	{
+		NameSortNode = MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, NameSorter);
+		Rows = NameSortNode.ToSharedRef();
+		if (ViewType == EAssetViewType::Tile && bSortGridDescending)
+		{
+			Rows = MakeShared<QueryStack::FRowOrderInversionNode>(Rows, /*bInIsEnabled=*/ true);
+		}
+	}
+	return Rows;
 }
 
 TedsContentBrowser::Private::FRowSearchText SNavigableContentView::ReadRowSearchText(
@@ -2030,6 +2245,11 @@ FReply SNavigableContentView::OnPreviewKeyDown(const FGeometry& MyGeometry, cons
 
 FText SNavigableContentView::GetSearchHintText() const
 {
+	// A palette has no current folder to show, only its own name
+	if (IsPalette())
+	{
+		return FText::Format(LOCTEXT("SearchFolderHint", "Search {0}"), ContentSource->GetDisplayName());
+	}
 	if (CurrentFolders.IsEmpty())
 	{
 		return LOCTEXT("SearchHint", "Search");
@@ -2092,8 +2312,9 @@ TSharedPtr<UE::Editor::DataStorage::ITableViewer> SNavigableContentView::MakeTab
 				.ItemAlignment(EListItemAlignment::LeftAligned)
 				.TileStyle(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("ContentBrowser.AssetListView.TileTableRow"))
 				.GenerateRowToolTip(true)
-				// The arrow cursor, because the tiles of STedsTileViewer have no drag and drop
-				.AllowDragging(false)
+				// A drag carries the assets of the selected rows, such as into a viewport
+				.AllowDragging(true)
+				.OnDragDetected(this, &SNavigableContentView::OnTileDragDetected)
 				.ItemWidth(TAttribute<float>::CreateSPLambda(this, [this]()
 				{
 					return GetThumbnailSizeValue() + FTedsContentBrowserViewExtender::TedsTileViewWidthPadding;
@@ -2273,6 +2494,10 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	}
 	SearchedFolderWordMasks.Reset();
 	MaskedTextSearch = nullptr;
+	if (IsPalette() && Hierarchy.IsSet())
+	{
+		return MakePaletteQueryStack();
+	}
 	// A relation condition with InvalidRowHandle matches every row, so the view shows no row with no current folder, such as while the
 	// root is not mapped
 	if (Hierarchy.IsSet() && CurrentFolders.IsEmpty())
@@ -2570,11 +2795,11 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
 	bool bHasEntry = ContentSource->FillItemContextMenu(MenuBuilder, SelectedRows);
 	const TArray<FString> PathKeys = GetFavoritePathKeys(SelectedRows);
-	if (!PathKeys.IsEmpty())
+	if (CanBeFavorites(SelectedRows))
 	{
 		// One entry, as in the folder menu of the Content Browser: Remove when every selected row shows its star, else Add, which adds the
 		// rows which are no favorite yet. The entry keeps the paths, because a compile can replace the rows while the menu is open
-		const FName ContentSourceName = ContentSource->GetName();
+		const FName ContentSourceName = FavoritesSourceName;
 		const bool bAreAllFavorites = Algo::AllOf(SelectedRows, [this](UE::Editor::DataStorage::RowHandle Row)
 		{
 			return IsFavorite(Row);
@@ -2605,7 +2830,175 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 		MenuBuilder.EndSection();
 		bHasEntry = true;
 	}
+	if (!GetFavoritePathKeys(SelectedRows).IsEmpty())
+	{
+		AddPaletteMenuEntries(MenuBuilder, SelectedRows);
+		bHasEntry = true;
+	}
 	return bHasEntry ? MenuBuilder.MakeWidget() : TSharedPtr<SWidget>();
+}
+
+void SNavigableContentView::AddPaletteMenuEntries(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const
+{
+	using namespace TedsContentBrowser::Private;
+
+	// A palette lists items, so folders are left out
+	TArray<FString> PathKeys = GetFavoritePathKeys(SelectedRows);
+	PathKeys.RemoveAll([](const FString& PathKey) { return PathKey.EndsWith(TEXT("/")); });
+	if (PathKeys.IsEmpty())
+	{
+		return;
+	}
+	const FName BaseSource = FavoritesSourceName;
+	MenuBuilder.BeginSection("Palettes", LOCTEXT("PalettesSection", "Palettes"));
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("SaveSelectionAsPalette", "Save Selection as Palette..."),
+		LOCTEXT("SaveSelectionAsPaletteToolTip", "Makes a palette of the selected items, in the content sources bar."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
+		FUIAction(FExecuteAction::CreateLambda([BaseSource, PathKeys]()
+		{
+			FString Name;
+			if (Palettes::PromptForName(LOCTEXT("NewPaletteTitle", "New Palette"), LOCTEXT("NewPaletteName", "My Palette"), Name))
+			{
+				Palettes::CreatePalette(BaseSource, Name, {}, FString(), PathKeys);
+			}
+		})));
+	const TArray<FContentSourcePalette> PickedPalettes = Palettes::GetPickedPalettes(BaseSource);
+	if (!PickedPalettes.IsEmpty())
+	{
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("AddToPalette", "Add to Palette"),
+			LOCTEXT("AddToPaletteToolTip", "Adds the selected items to a palette of picked items."),
+			FNewMenuDelegate::CreateLambda([PickedPalettes, PathKeys, CurrentPaletteId = PaletteId](FMenuBuilder& SubMenu)
+			{
+				for (const FContentSourcePalette& Palette : PickedPalettes)
+				{
+					if (Palette.Id == CurrentPaletteId)
+					{
+						continue;
+					}
+					SubMenu.AddMenuEntry(FText::FromString(Palette.DisplayName), FText(), FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([PaletteId = Palette.Id, PathKeys]()
+						{
+							Palettes::AddToPalette(PaletteId, PathKeys);
+						})));
+				}
+			}));
+	}
+	if (IsPalette() && PalettePathKeys.IsSet())
+	{
+		const bool bIsRecent = PaletteKind == Palettes::EPaletteKind::Recent;
+		MenuBuilder.AddMenuEntry(
+			bIsRecent ? LOCTEXT("RemoveFromRecent", "Remove from Recent") : LOCTEXT("RemoveFromPalette", "Remove from Palette"),
+			FText(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+			FUIAction(FExecuteAction::CreateLambda([bIsRecent, BaseSource, CurrentPaletteId = PaletteId, PathKeys]()
+			{
+				if (bIsRecent)
+				{
+					Palettes::RemoveRecent(BaseSource, PathKeys);
+				}
+				else
+				{
+					Palettes::RemoveFromPalette(CurrentPaletteId, PathKeys);
+				}
+			})));
+	}
+	MenuBuilder.EndSection();
+}
+
+void SNavigableContentView::ReadPaletteContents()
+{
+	using namespace TedsContentBrowser::Private;
+
+	const TOptional<Palettes::FPaletteContents> Contents = Palettes::GetContents(PaletteId);
+	PalettePathKeys = Contents.IsSet() ? Contents->PathKeys : TOptional<TArray<FString>>();
+	if (!Contents.IsSet() || !IsSearchPalette())
+	{
+		return;
+	}
+	TGuardValue<bool> ReadingGuard(bIsReadingPaletteSearch, true);
+	// The saved search first, for the form the search gives its queries
+	Search->SetSearchBadges(Contents->SearchQueries, {});
+	Search->CommitSearchText(FText::FromString(Contents->SearchText));
+	SavedPaletteQueries = Search->GetActiveSearchBadgeQueries();
+	SavedPaletteQueries.Sort();
+	SavedPaletteText = Search->GetFilteringSearchText();
+	if (const Palettes::FUnsavedPaletteSearch* Unsaved = Palettes::FindUnsavedSearch(PaletteId))
+	{
+		Search->SetSearchBadges(Unsaved->SearchQueries, Unsaved->InactiveSearchQueries);
+		Search->SetSearchText(FText::FromString(Unsaved->EditedText));
+	}
+}
+
+bool SNavigableContentView::IsSearchPalette() const
+{
+	return IsPalette() && PaletteKind == TedsContentBrowser::Private::Palettes::EPaletteKind::Custom && !PalettePathKeys.IsSet();
+}
+
+void SNavigableContentView::UpdateUnsavedPaletteSearch()
+{
+	using namespace TedsContentBrowser::Private;
+
+	if (bIsReadingPaletteSearch || !IsSearchPalette())
+	{
+		return;
+	}
+	TArray<FString> Queries = Search->GetActiveSearchBadgeQueries();
+	FString Text = Search->GetFilteringSearchText();
+	Queries.Sort();
+	if (Queries == SavedPaletteQueries && Text.Equals(SavedPaletteText, ESearchCase::CaseSensitive))
+	{
+		Palettes::SetUnsavedSearch(PaletteId, {});
+		return;
+	}
+	Palettes::SetUnsavedSearch(PaletteId, Palettes::FUnsavedPaletteSearch{
+		.SearchQueries = Search->GetSearchBadgeQueries(),
+		.InactiveSearchQueries = Search->GetInactiveSearchBadgeQueries(),
+		.SearchText = MoveTemp(Text),
+		.EditedText = Search->GetSearchText().ToString() });
+}
+
+void SNavigableContentView::SaveSearchAsPalette()
+{
+	using namespace TedsContentBrowser::Private;
+
+	TArray<FString> Queries = Search->GetActiveSearchBadgeQueries();
+	FString Text = Search->GetFilteringSearchText();
+	FString Name;
+	const FText DefaultName = Text.IsEmpty() && !Queries.IsEmpty() ? FText::FromString(Queries.Last()) : FText::FromString(Text);
+	if (Palettes::PromptForName(LOCTEXT("NewPaletteTitle", "New Palette"), DefaultName, Name))
+	{
+		Palettes::CreatePalette(FavoritesSourceName, Name, MoveTemp(Queries), MoveTemp(Text), {});
+	}
+}
+
+FReply SNavigableContentView::OnTileDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<FAssetData> Assets;
+	TArray<RowHandle> DraggedRows;
+	for (const RowHandle Row : GetSelectedRows())
+	{
+		FAssetData AssetData;
+		if (!ContentSource->GetDragAssetData(Row, AssetData))
+		{
+			const FAssetDataColumn_Experimental* AssetColumn = Storage->GetColumn<FAssetDataColumn_Experimental>(Row);
+			AssetData = AssetColumn ? AssetColumn->AssetData : FAssetData();
+		}
+		if (AssetData.IsValid())
+		{
+			Assets.Add(MoveTemp(AssetData));
+			DraggedRows.Add(Row);
+		}
+	}
+	if (Assets.IsEmpty())
+	{
+		return FReply::Unhandled();
+	}
+	return FReply::Handled().BeginDragDrop(TedsContentBrowser::Private::FContentSourceDragDropOp::New(
+		MoveTemp(Assets), FavoritesSourceName, GetFavoritePathKeys(DraggedRows)));
 }
 
 TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
@@ -2925,11 +3318,13 @@ TSharedRef<SWidget> SNavigableContentView::MakeContentPanel()
 	];
 
 	TSharedRef<SVerticalBox> ContentPanel = SNew(SVerticalBox);
-	const bool bHasToolbar = Hierarchy.IsSet() || bShowViewSettings;
+	// A palette has no folders to go to
+	const bool bShowsNavigation = Hierarchy.IsSet() && !IsPalette();
+	const bool bHasToolbar = bShowsNavigation || bShowViewSettings;
 	if (bHasToolbar)
 	{
 		TSharedRef<SHorizontalBox> Toolbar = SNew(SHorizontalBox);
-		if (Hierarchy.IsSet())
+		if (bShowsNavigation)
 		{
 			// The Back and Forward buttons of SContentBrowser, left of the navigation bar
 			auto AddHistoryButton = [this, &Toolbar](int32 Direction, FName IconName)
@@ -3042,6 +3437,84 @@ TSharedRef<SWidget> SNavigableContentView::MakeContentPanel()
 					{
 						return FAppStyle::GetBrush(bSortGridDescending ? "Icons.SortUp" : "Icons.SortDown");
 					})
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+			// Saves the search as a palette of the content sources bar, or the changed search of the palette of the view
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText_Lambda([this]()
+				{
+					if (!IsSearchPalette())
+					{
+						return LOCTEXT("SaveAsPaletteToolTip", "Save this search as a palette in the content sources bar");
+					}
+					return TedsContentBrowser::Private::Palettes::FindUnsavedSearch(PaletteId)
+						? LOCTEXT("SavePaletteSearchToolTip", "Save the changes to the search of this palette")
+						: LOCTEXT("PaletteSearchSavedToolTip", "The search of this palette has no unsaved changes");
+				})
+				// A palette always shows it, enabled while its search has unsaved changes
+				.Visibility_Lambda([this]()
+				{
+					const bool bShows = IsSearchPalette()
+						|| (Hierarchy.IsSet() && !IsPalette()
+							&& (!Search->GetFilteringSearchText().IsEmpty() || !Search->GetActiveSearchBadgeQueries().IsEmpty()));
+					return bShows ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				// A search with nothing in it lists picked items, so it is not saved
+				.IsEnabled_Lambda([this]()
+				{
+					return !IsSearchPalette() || TedsContentBrowser::Private::Palettes::CanSaveUnsavedSearch(PaletteId);
+				})
+				.OnClicked_Lambda([this]()
+				{
+					if (IsSearchPalette())
+					{
+						TedsContentBrowser::Private::Palettes::SaveUnsavedSearch(PaletteId);
+					}
+					else
+					{
+						SaveSearchAsPalette();
+					}
+					return FReply::Handled();
+				})
+				[
+					SNew(SImage)
+					.Image_Lambda([this]()
+					{
+						const bool bIsUnsaved = IsSearchPalette() && TedsContentBrowser::Private::Palettes::FindUnsavedSearch(PaletteId);
+						return FAppStyle::Get().GetBrush(bIsUnsaved ? "Icons.SaveChanged" : "Icons.Save");
+					})
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+			// Puts back the saved search of the palette of the view
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(2.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("RevertPaletteSearchToolTip", "Drop the changes to the search of this palette"))
+				.Visibility_Lambda([this]()
+				{
+					return IsSearchPalette() && TedsContentBrowser::Private::Palettes::FindUnsavedSearch(PaletteId)
+						? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.OnClicked_Lambda([this]()
+				{
+					TedsContentBrowser::Private::Palettes::RevertUnsavedSearch(PaletteId);
+					return FReply::Handled();
+				})
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Refresh"))
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 			]

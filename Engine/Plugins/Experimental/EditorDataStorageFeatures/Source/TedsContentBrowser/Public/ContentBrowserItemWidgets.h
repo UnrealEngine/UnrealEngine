@@ -55,7 +55,7 @@ struct UE_INTERNAL FItemGenericThumbnailColumn final : public FEditorDataStorage
 namespace UE::Editor::ContentBrowser
 {
 	/**
-	 * The label of an item: the text of its name on its tile, in the navigation tree, in the Favorites list and in the details panel.
+	 * The label of an item: the text of its name on its tile, in the navigation tree and in the details panel.
 	 * A content source registers a constructor with the conditions of its rows
 	 */
 	UE_INTERNAL TEDSCONTENTBROWSER_API DataStorage::IUiProvider::FPurposeID GetItemLabelPurpose();
@@ -86,8 +86,8 @@ namespace UE::Editor::ContentBrowser
 		FStringView NewPathKey);
 
 	/**
-	 * The file icon of an item which is not a folder: in the Name cell of the List and the Column views at the small sizes, and in the
-	 * Favorites list. A content source registers a constructor with the conditions of its rows, which returns MakeFileIconWidget. A row
+	 * The file icon of an item which is not a folder: in the Name cell of the List and the Column views at the small sizes. A content
+	 * source registers a constructor with the conditions of its rows, which returns MakeFileIconWidget. A row
 	 * with no constructor shows the file icon in the foreground color
 	 */
 	UE_INTERNAL TEDSCONTENTBROWSER_API DataStorage::IUiProvider::FPurposeID GetItemFileIconPurpose();

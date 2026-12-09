@@ -25,12 +25,14 @@
 #include "ITedsTableViewer.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
 #include "Styling/AppStyle.h"
 #include "TedsQueryStackExecutor.h"
 #include "TedsQueryStackInterfaces.h"
 #include "TedsRowSortNode.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "NavigableContentViewTestWidgets.h"
+#include "Palettes/ContentSourcePalettes.h"
 #include "QueryStack/AllLevelQueryResultsNode.h"
 #include "QueryStack/RowSearchNode.h"
 #include "Sidebar/SSidebar.h"
@@ -249,7 +251,7 @@ namespace TedsContentBrowser::Tests
 		TSharedRef<SNavigableContentView> MakeView(
 			EAssetViewType::Type InitialViewType = EAssetViewType::Tile,
 			FName SettingsName = NAME_None,
-			TSharedPtr<FFixtureContentSource> ContentSource = nullptr) const
+			TSharedPtr<UE::Editor::ContentBrowser::IContentSource> ContentSource = nullptr) const
 		{
 			Queries::FConditions NavigableConditions = Queries::TColumn<FFolderTag>();
 			NavigableConditions.Compile(Queries::FEditorStorageQueryConditionCompileContext(&Storage));
@@ -282,7 +284,7 @@ namespace TedsContentBrowser::Tests
 					: Queries::Select().Where(Queries::TColumn<FNavigableContentViewTestTag>()).Compile())
 				.ExcludedItems(MoveTemp(ExcludedItems))
 				.Hierarchy(bHasNavigationTree ? TOptional<UE::Editor::ContentBrowser::FTableViewerInitParams::FHierarchyParams>(Hierarchy) : NullOpt)
-				.ContentSource(ContentSource.IsValid() ? ContentSource.ToSharedRef() : MakeShared<FFixtureContentSource>(Storage));
+				.ContentSource(ContentSource.IsValid() ? ContentSource.ToSharedRef() : StaticCastSharedRef<UE::Editor::ContentBrowser::IContentSource>(MakeShared<FFixtureContentSource>(Storage)));
 		}
 
 		// The columns of the views of MakeView, as those of the Verse content source, unless a test sets them
@@ -1166,6 +1168,49 @@ void FNavigableContentViewSpec::Define()
 
 	Describe("Search", [this]()
 	{
+		It("ShowsTheSavedSearchOfAPaletteAndKeepsItsChangesUntilSavedOrReverted", [this]()
+		{
+			using namespace TedsContentBrowser::Private::Palettes;
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const RowHandle Banana = Fixture->AddItem(TEXT("Banana"), Fixture->Root);
+			const TArray<FContentSourcePalette> SavedPalettes = UContentSourcePaletteSettings::Get()->Palettes;
+			ON_SCOPE_EXIT
+			{
+				UContentSourcePaletteSettings::Get()->Palettes = SavedPalettes;
+				UContentSourcePaletteSettings::Get()->SaveConfig();
+				SyncWithSettings();
+			};
+			const FName Id = CreatePalette(TEXT("NavigableContentViewTestSource"), TEXT("Fruit"), {}, TEXT("apple"), {});
+			const TSharedRef<FPaletteContentSource> Palette = MakeShared<FPaletteContentSource>(Id, EPaletteKind::Custom,
+				MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage));
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, Palette);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The saved text is the search"), View->Search->GetFilteringSearchText(), FString(TEXT("apple")));
+			TestEqual(TEXT("The rows of the saved search"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+			TestNull(TEXT("Nothing unsaved"), FindUnsavedSearch(Id));
+
+			View->Search->SetSearchText(FText::FromString(TEXT("banana")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The changed search replaces the saved one"), GetShownRows(*View), TArray<RowHandle>({ Banana }));
+			const FUnsavedPaletteSearch* Unsaved = FindUnsavedSearch(Id);
+			TestTrue(TEXT("Unsaved"), Unsaved && Unsaved->SearchText == TEXT("banana"));
+			TestTrue(TEXT("The name shows the change"), Palette->GetDisplayName().ToString().EndsWith(TEXT("*")));
+
+			RevertUnsavedSearch(Id);
+			TestEqual(TEXT("Reverted to the saved text"), View->Search->GetFilteringSearchText(), FString(TEXT("apple")));
+			TestNull(TEXT("Nothing unsaved after the revert"), FindUnsavedSearch(Id));
+
+			View->Search->SetSearchText(FText::FromString(TEXT("banana")));
+			SaveUnsavedSearch(Id);
+			TestEqual(TEXT("Saved"), GetContents(Id)->SearchText, FString(TEXT("banana")));
+			TestNull(TEXT("Nothing unsaved after the save"), FindUnsavedSearch(Id));
+			TestEqual(TEXT("The view keeps the saved search"), View->Search->GetFilteringSearchText(), FString(TEXT("banana")));
+			View->Search->SetSearchText(FText::FromString(TEXT("apple")));
+			TestNotNull(TEXT("Back to the old text is a change"), FindUnsavedSearch(Id));
+			View->Search->SetSearchText(FText::FromString(TEXT("banana")));
+			TestNull(TEXT("Back to the saved text is no change"), FindUnsavedSearch(Id));
+		});
+
 		It("TestsARowAgainWhenTheContentSourceChangesIt", [this]()
 		{
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
@@ -2289,7 +2334,7 @@ void FNavigableContentViewSpec::Define()
 
 	Describe("Favorites", [this]()
 	{
-		It("ListsTheFavoritesOfItsRowsAndGoesToThem", [this]()
+		It("ListsTheFavoritesOfItsRows", [this]()
 		{
 			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
 			const RowHandle Red = Fixture->AddFolder(TEXT("Red"), Fruits);
@@ -2776,12 +2821,16 @@ void FNavigableContentViewSpec::Define()
 		It("ShowsTheContextMenuWhichTheContentSourceFills", [this]()
 		{
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
 			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Column, NAME_None, ContentSource);
 			// The root can be no favorite, so it has no Favorites entry either
 			TestFalse(TEXT("No menu for the root while the content source adds no entry"), View->MakeItemContextMenu({ Fixture->Root }).IsValid());
-			TestTrue(TEXT("The Favorites entry of an item"), View->MakeItemContextMenu({ Apple }).IsValid());
-			TestEqual(TEXT("The content source gets the selected rows"), ContentSource->MenuRows, TArray<RowHandle>({ Apple }));
+			TestTrue(TEXT("The Favorites entry of a folder"), View->MakeItemContextMenu({ Fruits }).IsValid());
+			TestTrue(TEXT("A folder can be a favorite"), View->CanBeFavorites({ Fruits }));
+			TestFalse(TEXT("An item goes in a palette, not the favorites"), View->CanBeFavorites({ Apple }));
+			TestFalse(TEXT("Nor a selection with an item"), View->CanBeFavorites({ Fruits, Apple }));
+			TestEqual(TEXT("The content source gets the selected rows"), ContentSource->MenuRows, TArray<RowHandle>({ Fruits }));
 			ContentSource->bFillsContextMenu = true;
 			TestTrue(TEXT("A menu with the entries of the content source"), View->MakeItemContextMenu({ Apple }).IsValid());
 		});

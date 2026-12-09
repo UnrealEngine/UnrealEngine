@@ -27,6 +27,7 @@ namespace UE::Editor::DataStorage
 		TilePadding = InArgs._TilePadding;
 		bGenerateRowToolTip = InArgs._GenerateRowToolTip;
 		bAllowDragging = InArgs._AllowDragging;
+		OnDragDetected = InArgs._OnDragDetected;
 
 		// Use the default purpose if the user didn't specify any
 		// TODO: Have a better "default" widget for tiles instead of the default cell widget purpose
@@ -261,6 +262,7 @@ namespace UE::Editor::DataStorage
 			.Padding(TilePadding)
 			.Style(TableRowStyle)
 			.Cursor(bAllowDragging ? EMouseCursor::GrabHand : EMouseCursor::Default)
+			.OnDragDetected(bAllowDragging ? OnDragDetected : FOnDragDetected())
 			[
 				RowWidget.ToSharedRef()
 			];

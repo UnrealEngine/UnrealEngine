@@ -3,6 +3,9 @@
 #include "TedsContentBrowserModule.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Engine/Engine.h"
+#include "Misc/CoreDelegates.h"
+#include "Palettes/ContentSourcePalettes.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "Columns/SlateDelegateColumns.h"
@@ -107,13 +110,34 @@ namespace UE::Editor::ContentBrowser
 		IContentBrowserSingleton::Get().UnregisterContentSourceFactory(TestContentSourceName);
 	}
 
+	// The pending start of the palettes, which a shutdown before the end of the engine init removes
+	static FDelegateHandle PostEngineInitHandle;
+
 	void FTedsContentBrowserModule::StartupModule()
 	{
 		IModuleInterface::StartupModule();
+		// After the content sources and the tool menus are registered, or at once for a module loaded after the engine
+		auto StartPalettes = []()
+		{
+			if (GIsEditor && !IsRunningCommandlet())
+			{
+				TedsContentBrowser::Private::Palettes::Startup();
+			}
+		};
+		if (GEngine && GEngine->IsInitialized())
+		{
+			StartPalettes();
+		}
+		else
+		{
+			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(StartPalettes);
+		}
 	}
 
 	void FTedsContentBrowserModule::ShutdownModule()
 	{
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		TedsContentBrowser::Private::Palettes::Shutdown();
 		IModuleInterface::ShutdownModule();
 	}
 

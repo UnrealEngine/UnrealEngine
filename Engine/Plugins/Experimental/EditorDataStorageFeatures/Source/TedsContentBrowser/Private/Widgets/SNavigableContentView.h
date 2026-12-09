@@ -20,6 +20,7 @@
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
 #include "Misc/Optional.h"
+#include "Palettes/ContentSourcePalettes.h"
 #include "Sidebar/SidebarState.h"
 #include "Styling/SlateColor.h"
 #include "Templates/Function.h"
@@ -243,6 +244,15 @@ public:
 
 	const TSharedPtr<UE::Editor::ContentBrowser::IContentSource>& GetContentSource() const;
 
+	// True for the view of a palette of the content sources bar, which lists the items of its palette with no navigation tree
+	bool IsPalette() const { return !PaletteId.IsNone(); }
+
+	// The content source whose favorites the view shows: the base content source of a palette
+	FName GetFavoritesSourceName() const { return FavoritesSourceName; }
+
+	// True for the view of a palette of a saved search, whose search the user edits, then saves or reverts
+	bool IsSearchPalette() const;
+
 	const TOptional<UE::Editor::ContentBrowser::FTableViewerInitParams::FHierarchyParams>& GetHierarchy() const;
 
 	// Returns the row mapped to the RootLocationKey of the hierarchy, which the navigation tree shows only as the All folder
@@ -373,6 +383,9 @@ public:
 	// outside the navigation tree
 	void ToggleFavorite(UE::Editor::DataStorage::RowHandle Row);
 
+	// Whether the user can add Rows to the favorites: folders only, as items go in palettes
+	bool CanBeFavorites(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const;
+
 	// Moves the favorite DroppedRow above TargetRow, or below it when bBelow is true, and saves the new order of the favorites
 	void MoveFavorite(UE::Editor::DataStorage::RowHandle DroppedRow, UE::Editor::DataStorage::RowHandle TargetRow, bool bBelow);
 
@@ -479,6 +492,28 @@ private:
 	// Returns the text search of the search text, or null for an empty search text
 	TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> MakeTextSearch() const;
 
+	// Returns Text in the search syntax of SAssetView, or null for an empty text
+	TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> MakeTextSearch(const FString& Text) const;
+
+	// Returns the query stack of a palette: its picked items in their order, or the rows of all levels which match its saved search,
+	// then the search of the user
+	TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> MakePaletteQueryStack();
+
+	// Reads the items of the palette again, and puts its unsaved search, else its saved search, in the search of the view
+	void ReadPaletteContents();
+
+	// Records the search of the view as the unsaved search of its palette, or clears it when it matches the saved search
+	void UpdateUnsavedPaletteSearch();
+
+	// Saves the search of the view as a new palette
+	void SaveSearchAsPalette();
+
+	// Adds the palette entries of the right-click menu of SelectedRows: save them as a palette, add them to one, remove them from this one
+	void AddPaletteMenuEntries(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const;
+
+	// Starts a drag of the selected rows which have an asset, such as into a viewport. A drop which a target takes adds them to Recent
+	FReply OnTileDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+
 	// Returns the text of Row which TextSearch tests: its name, its path when the search tests paths, and the text of each column
 	// which the search names
 	TedsContentBrowser::Private::FRowSearchText ReadRowSearchText(
@@ -554,6 +589,9 @@ private:
 	// Writes the current settings under SettingsName in UNavigableContentViewSettings, in memory only, as SContentBrowser::SaveSettings
 	// writes GConfig. The destructor writes them to disk
 	void SaveSettings();
+
+	// The saved settings which hold the thumbnail sizes: one entry for all the palettes of a Content Browser, else SettingsName
+	FName GetThumbnailSettingsName() const;
 
 	// Broadcasts OnSaveSessionState, and keeps the search text for the next view of SettingsName in this editor session. Not saved to
 	// disk
@@ -894,4 +932,21 @@ private:
 	// The folders the view went to, oldest first. HistoryIndex is the entry of the current folders
 	TArray<FHistoryEntry> NavigationHistory;
 	int32 HistoryIndex = INDEX_NONE;
+
+	// The palette of the view, or None
+	FName PaletteId;
+	TedsContentBrowser::Private::Palettes::EPaletteKind PaletteKind = TedsContentBrowser::Private::Palettes::EPaletteKind::Custom;
+	FName FavoritesSourceName;
+
+	// True while ReadPaletteContents sets the search, which is no change of the user
+	bool bIsReadingPaletteSearch = false;
+
+	// The saved search of the palette as the search writes it, sorted, such as "not(<specifier>:abstract)" for "<specifier>!=abstract"
+	TArray<FString> SavedPaletteQueries;
+	FString SavedPaletteText;
+
+	// The listed items of the palette, for Recent and a palette of picked items
+	TOptional<TArray<FString>> PalettePathKeys;
+
+	FDelegateHandle PaletteContentsChangedHandle;
 };

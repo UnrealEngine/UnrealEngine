@@ -157,8 +157,11 @@ namespace TedsContentBrowser::Private
 		 */
 		bool HasShowingSearchBadge() const;
 
-		/** Returns the filters of the badges which are on, for the query stack of the table viewer which runs Query */
-		FSearchBadgeFilters MakeSearchBadgeFilters(const UE::Editor::DataStorage::FQueryDescription& Query) const;
+		/**
+		 * Returns the filters of the badges which are on, for the query stack of the table viewer which runs Query. Without
+		 * bFilterInQuery, every badge tests each row, for rows which come from no query
+		 */
+		FSearchBadgeFilters MakeSearchBadgeFilters(const UE::Editor::DataStorage::FQueryDescription& Query, bool bFilterInQuery = true) const;
 
 		/** Returns the text of each badge, in their order, which the view saves */
 		TArray<FString> GetSearchBadgeQueries() const;

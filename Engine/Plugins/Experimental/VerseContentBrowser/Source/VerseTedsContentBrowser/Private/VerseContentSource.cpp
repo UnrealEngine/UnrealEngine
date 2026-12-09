@@ -1003,4 +1003,26 @@ bool FVerseContentSource::FillItemContextMenu(FMenuBuilder& MenuBuilder, TConstA
 	return CurrentStorage && VerseContentBrowser::FillContextMenu(MenuBuilder, *CurrentStorage, SelectedRows);
 }
 
+bool FVerseContentSource::GetDragAssetData(UE::Editor::DataStorage::RowHandle Row, FAssetData& OutAssetData) const
+{
+	// Looked up again, as the data storage can shut down before the content source
+	UE::Editor::DataStorage::ICoreProvider* CurrentStorage =
+		UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+	if (!CurrentStorage || !CurrentStorage->IsRowAvailable(Row))
+	{
+		return false;
+	}
+	// A prefab or a reflected asset drags its asset. A native class, such as spot_light_component, drags the class, which the drop
+	// operations of the viewports place as an entity or a component
+	OutAssetData = VerseContentBrowser::FindVerseAssetData(*CurrentStorage, Row);
+	if (!OutAssetData.IsValid())
+	{
+		if (UClass* Class = VerseContentBrowser::Private::FindRowClass(*CurrentStorage, Row))
+		{
+			OutAssetData = FAssetData(Class);
+		}
+	}
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE

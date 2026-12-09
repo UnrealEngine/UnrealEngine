@@ -31,6 +31,7 @@ public class TedsContentBrowser : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
             	new string[]
             	{
+		            "AppFramework",
 		            "AssetRegistry",
 		            "Engine",
 		            "Slate",
@@ -42,6 +43,7 @@ public class TedsContentBrowser : ModuleRules
 		            "InputCore",
 					"TedsAlerts",
 		            "TedsAssetData",
+		            "ToolMenus",
 		            "ToolWidgets",
 		            "TedsQueryStack",
 		            "TypedElementRuntime",
