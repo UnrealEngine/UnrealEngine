@@ -27,72 +27,105 @@
 
 namespace PCGSplineSamplerHelpers
 {
-	/** Intersects a line segment with all line segments of a polygon. May return duplicates if the segment intersects a vertex of the polygon. */
-	TArray<FVector2D> SegmentPolygonIntersection2D(const FVector2D& SegmentStart, const FVector2D& SegmentEnd, const UE::Geometry::FPolygon2d& InPolygon)
-	{
-		const int32 PointCount = InPolygon.VertexCount();
+	/** Part of a row of the interior to sample, from one X to another. */
+	using FRowRange = TTuple<FVector::FReal, FVector::FReal>;
+	using FRowRanges = TArray<FRowRange, TInlineAllocator<8>>;
 
-		if (PointCount < 3)
+	/** Finds the ranges of X where the row at RowY is inside of the polygon or on its border. */
+	void FindRowRanges(const UE::Geometry::FPolygon2d& InPolygon, FVector::FReal RowY, FRowRanges& OutRanges)
+	{
+		OutRanges.Reset();
+
+		const TArray<FVector2D>& Vertices = InPolygon.GetVertices();
+		const int32 NumVertices = Vertices.Num();
+
+		if (NumVertices < 3)
 		{
-			return {};
+			return;
 		}
 
-		TArray<FVector2D> IntersectionPoints;
-
-		// Taken from TPolygon2::FindIntersections, with a slight modification to handle the edge case where the segment intersects the polygon
-		// exactly at one of the polygon vertices
-		const UE::Geometry::FSegment2d InSegment{SegmentStart, SegmentEnd};
-		TArray<FVector2D> PolygonVerticesIntersects;
-		
-		for (UE::Geometry::FSegment2d PolygonSegment : InPolygon.Segments())
+		// 1 for a vertex above the row, -1 for a vertex below it, and 0 for a vertex on it.
+		auto GetSide = [RowY](const FVector2D& Vertex)
 		{
-			if (PolygonSegment.Intersects(InSegment))
+			const FVector::FReal Offset = Vertex.Y - RowY;
+			return FMath::IsNearlyZero(Offset, UE_DOUBLE_KINDA_SMALL_NUMBER) ? 0 : ((Offset > 0.0) ? 1 : -1);
+		};
+
+		// The border is walked from a vertex off the row, so that the vertices on the row are always met between two vertices off it.
+		const int32 StartIndex = Vertices.IndexOfByPredicate([&GetSide](const FVector2D& Vertex) { return GetSide(Vertex) != 0; });
+		if (StartIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		TArray<FVector::FReal, TInlineAllocator<16>> Crossings;
+
+		FVector2D PreviousVertex = Vertices[StartIndex];
+		int32 PreviousSide = GetSide(PreviousVertex);
+
+		bool bIsOnRow = false;
+		FVector::FReal OnRowMinX = 0.0;
+		FVector::FReal OnRowMaxX = 0.0;
+
+		for (int32 VertexOffset = 1; VertexOffset <= NumVertices; ++VertexOffset)
+		{
+			const FVector2D& Vertex = Vertices[(StartIndex + VertexOffset) % NumVertices];
+			const int32 Side = GetSide(Vertex);
+
+			if (Side == 0)
 			{
-				UE::Geometry::FIntrSegment2Segment2d Intersection(PolygonSegment, InSegment);
-				if (Intersection.Find())
+				OnRowMinX = bIsOnRow ? FMath::Min(OnRowMinX, Vertex.X) : Vertex.X;
+				OnRowMaxX = bIsOnRow ? FMath::Max(OnRowMaxX, Vertex.X) : Vertex.X;
+				bIsOnRow = true;
+				continue;
+			}
+
+			if (bIsOnRow)
+			{
+				// The part of the border on the row is sampled whether the border crosses the row there or not.
+				OutRanges.Emplace(OnRowMinX, OnRowMaxX);
+
+				if (Side != PreviousSide)
 				{
-					TArray<FVector2D, TFixedAllocator<2>> TentativePoints = {Intersection.Point0};
-					if (Intersection.Quantity == 2)
-					{
-						TentativePoints.Add(Intersection.Point1);
-					}
-
-					// For each tentative point, check if the intersection is a vertex. If so, discard it if we already found it.
-					// Make sure to handle collocated vertices.
-					TArray<FVector2D, TFixedAllocator<2>> PolygonVertices = {PolygonSegment.StartPoint()};
-					if (!FMath::IsNearlyZero(PolygonSegment.Extent))
-					{
-						PolygonVertices.Add(PolygonSegment.EndPoint());
-					}
-					
-					for (const FVector2D& TentativePoint : TentativePoints)
-					{
-						bool bDiscardPoint = false;
-						for (const FVector2D& PolygonVertex : PolygonVertices)
-						{
-							if (PolygonVertex.Equals(TentativePoint))
-							{
-								if (PolygonVerticesIntersects.Contains(PolygonVertex))
-								{
-									bDiscardPoint = true;
-								}
-								else
-								{
-									PolygonVerticesIntersects.Add(PolygonVertex);
-								}
-							}
-						}
-
-						if (!bDiscardPoint)
-						{
-							IntersectionPoints.Add(TentativePoint);
-						}
-					}
+					Crossings.Add(OnRowMinX);
 				}
+
+				bIsOnRow = false;
+			}
+			else if (Side != PreviousSide)
+			{
+				const FVector::FReal Alpha = (RowY - PreviousVertex.Y) / (Vertex.Y - PreviousVertex.Y);
+				Crossings.Add(PreviousVertex.X + Alpha * (Vertex.X - PreviousVertex.X));
+			}
+
+			PreviousVertex = Vertex;
+			PreviousSide = Side;
+		}
+
+		// The border is closed, so it crosses the row an even number of times, and the interior is between one crossing and the next.
+		Crossings.Sort();
+		for (int32 CrossingIndex = 0; CrossingIndex + 1 < Crossings.Num(); CrossingIndex += 2)
+		{
+			OutRanges.Emplace(Crossings[CrossingIndex], Crossings[CrossingIndex + 1]);
+		}
+
+		OutRanges.Sort([](const FRowRange& LHS, const FRowRange& RHS) { return LHS.Get<0>() < RHS.Get<0>(); });
+
+		// The parts of the border on the row overlap the ranges between crossings which they are the end of.
+		int32 NumMergedRanges = 0;
+		for (const FRowRange& Range : OutRanges)
+		{
+			if (NumMergedRanges > 0 && Range.Get<0>() <= OutRanges[NumMergedRanges - 1].Get<1>())
+			{
+				OutRanges[NumMergedRanges - 1].Get<1>() = FMath::Max(OutRanges[NumMergedRanges - 1].Get<1>(), Range.Get<1>());
+			}
+			else
+			{
+				OutRanges[NumMergedRanges++] = Range;
 			}
 		}
 
-		return IntersectionPoints;
+		OutRanges.SetNum(NumMergedRanges, EAllowShrinking::No);
 	}
 
 	bool PointInsidePolygon2D(const UE::Geometry::FPolygon2d& InPolygon, const FVector2D& Point) 
@@ -1051,8 +1084,6 @@ namespace PCGSplineSamplerHelpers
 			}
 		}
 
-		// RayPadding should be large enough to avoid potential misclassifications in SegmentPolygonIntersection2D
-		const FVector::FReal RayPadding = 100.f;
 		const FVector::FReal MinY = FMath::CeilToDouble(MinPoint.Y / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
 		const FVector::FReal MaxY = FMath::FloorToDouble(MaxPoint.Y / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
 
@@ -1108,8 +1139,6 @@ namespace PCGSplineSamplerHelpers
 		InteriorSplinePointData.SetNum(RowYs.Num());
 
 		const FTransform LineDataTransform = LineData->GetTransform();
-		bool bAnyRowFailedToSample = false;
-
 		// Rows take very different times depending on how much of the spline interior they cross, so each task takes the next row as it goes
 		// instead of being handed an equal share of the rows.
 		std::atomic<int32> NextRowIndex(0);
@@ -1126,28 +1155,18 @@ namespace PCGSplineSamplerHelpers
 				// Filled locally then moved in place, so that tasks working on neighboring rows do not write next to each other.
 				TArray<TTuple<FTransform, FVector, float>> RowPointData;
 
-				const FVector2D RayMin(MinPoint.X - RayPadding, Y);
-				const FVector2D RayMax(MaxPoint.X + RayPadding, Y);
-
-				TArray<FVector2D> Intersections = SegmentPolygonIntersection2D(RayMin, RayMax, PolygonFromSpline);
-
-				if (Intersections.Num() % 2 != 0)
-				{
-					bAnyRowFailedToSample = true;
-					continue;
-				}
-
-				Intersections.Sort([](const FVector2D& LHS, const FVector2D& RHS) { return LHS.X < RHS.X; });
+				// Ranges of the row in which point samples may lie
+				FRowRanges RowRanges;
+				FindRowRanges(PolygonFromSpline, Y, RowRanges);
 
 				// TODO: async processing
-				// Each pair of intersections defines a range in which point samples may lie
 				TArray<TTuple<FVector::FReal, FVector::FReal>, TInlineAllocator<8>> SampleRanges;
 				int32 MaxNumRowPoints = 0;
 
-				for (int32 RangeIndex = 0; RangeIndex < Intersections.Num(); RangeIndex += 2)
+				for (const FRowRange& RowRange : RowRanges)
 				{
-					const FVector::FReal MinX = FMath::CeilToDouble(Intersections[RangeIndex].X / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
-					const FVector::FReal MaxX = FMath::FloorToDouble(Intersections[RangeIndex + 1].X / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
+					const FVector::FReal MinX = FMath::CeilToDouble(RowRange.Get<0>() / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
+					const FVector::FReal MaxX = FMath::FloorToDouble(RowRange.Get<1>() / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
 
 					if (MaxX - MinX < Params.InteriorSampleSpacing)
 					{
@@ -1284,11 +1303,6 @@ namespace PCGSplineSamplerHelpers
 				InteriorSplinePointData[RowIndex] = MoveTemp(RowPointData);
 			}
 		});
-
-		if (bAnyRowFailedToSample)
-		{
-			EmitLog(LOCTEXT("IntersectionTestFailed", "One or more rows of the spline interior failed to sample (intersection test failed). Ensure the spline points are not overlapping."), /*bError=*/false);
-		}
 
 		// Finally, gather the data and push to the points
 		TArray<int32> RowPointOffsets;
