@@ -6,8 +6,8 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
-#include "Layout/ArrangedChildren.h"
 #include "Layout/WidgetPath.h"
+#include "SlateWidgetTestHelpers.h"
 #include "Types/ISlateMetaData.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SWindow.h"
@@ -18,16 +18,6 @@
 namespace UE::Slate::Test::Application
 {
 	constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter;
-
-	/** Builds a widget path [Window, Widget] for a window that was never added to the application (no native window). */
-	FWidgetPath MakeDetachedPath(const TSharedRef<SWindow>& Window, const TSharedRef<SWidget>& Widget)
-	{
-		const FGeometry WindowGeometry = FGeometry::MakeRoot(FVector2f(64.f, 64.f), FSlateLayoutTransform());
-		FArrangedChildren Arranged(EVisibility::Visible);
-		Arranged.AddWidget(FArrangedWidget(Window, WindowGeometry));
-		Arranged.AddWidget(FArrangedWidget(Widget, WindowGeometry));
-		return FWidgetPath(Window, Arranged);
-	}
 
 	class FTestMetaData : public ISlateMetaData
 	{
@@ -150,7 +140,7 @@ bool FSlateApplicationMouseDownWithDestroyedCaptorTest::RunTest(const FString& P
 		TSharedRef<SWindow> Window = SNew(SWindow).ClientSize(FVector2f(64.f, 64.f));
 		TSharedRef<SBox> Captor = SNew(SBox);
 		Window->SetContent(Captor);
-		const FWidgetPath Path = MakeDetachedPath(Window, Captor);
+		const FWidgetPath Path = UE::Slate::Test::WidgetHelpers::MakeDetachedPath(Window, Captor);
 		TestTrue(TEXT("The captor took capture"), User->SetPointerCaptor(PointerIndex, Captor, Path));
 	}
 	// The window and the captor are destroyed now, while the user still holds the (weak) capture path.

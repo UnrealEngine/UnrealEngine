@@ -8,6 +8,7 @@
 #include "InputCoreTypes.h"
 #include "Layout/ArrangedChildren.h"
 #include "Layout/Geometry.h"
+#include "Layout/WidgetPath.h"
 #include "Misc/AutomationTest.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/WidgetStyle.h"
@@ -58,5 +59,15 @@ namespace UE::Slate::Test::WidgetHelpers
 	inline FKeyEvent MakeKeyEvent(const FKey& Key)
 	{
 		return FKeyEvent(Key, FModifierKeysState(), 0, false, 0, 0);
+	}
+
+	/** Builds a widget path [Window, Widget] for a window that was never added to the application (no native window). */
+	inline FWidgetPath MakeDetachedPath(const TSharedRef<SWindow>& Window, const TSharedRef<SWidget>& Widget)
+	{
+		const FGeometry WindowGeometry = FGeometry::MakeRoot(FVector2f(64.f, 64.f), FSlateLayoutTransform());
+		FArrangedChildren Arranged(EVisibility::Visible);
+		Arranged.AddWidget(FArrangedWidget(Window, WindowGeometry));
+		Arranged.AddWidget(FArrangedWidget(Widget, WindowGeometry));
+		return FWidgetPath(Window, Arranged);
 	}
 }

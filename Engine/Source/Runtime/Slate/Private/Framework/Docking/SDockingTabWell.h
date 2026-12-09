@@ -87,7 +87,10 @@ public:
 	/** Broadcasts when the foreground tab of this well changes (new foreground tab, previous foreground tab). */
 	FOnActiveTabChanged OnForegroundTabChanged;
 
-	/** Gets the index of the currently active tab, or INDEX_NONE if no tab is active or a tab is being dragged. */
+	/**
+	 * Gets the index of the currently active tab, or INDEX_NONE if no tab is active.
+	 * While a tab is reordered within the well, it may be out of range.
+	 */
 	int32 GetForegroundTabIndex() const;
 
 	/**
@@ -200,6 +203,13 @@ private:
 	 */
 	int32 ComputeChildDropIndex(const FGeometry& MyGeometry, const TSharedRef<SDockTab>& TabBeingDragged) const;
 
+	/**
+	 * The tab whose content the parent stack shows, or null if there is none.
+	 * A tab reordered within this well is out of Tabs until it is dropped, but it stays the foreground tab (as GetForegroundTab reports),
+	 * whereas ForegroundTabIndex is then stale and may be out of range.
+	 */
+	TSharedPtr<SDockTab> GetTabShowingContent() const;
+
 private:
 
 	/** The tabs in this TabWell */
@@ -220,7 +230,10 @@ private:
 	/** Where the user drabbed the tab as a fraction of the tab's size. */
 	FVector2D TabGrabOffsetFraction;
 
-	/** The index of the tab that is in the foreground right now. INDEX_NONE if either none are active or a tab is being dragged through. */
+	/**
+	 * The index of the tab that is in the foreground right now. INDEX_NONE if none is active or a tab was dragged out of this well;
+	 * stale, and possibly out of range, while a tab is reordered within it.
+	 */
 	int32 ForegroundTabIndex;
 
 	/** See FTabManager::FStack::SetMinTabWidth. */

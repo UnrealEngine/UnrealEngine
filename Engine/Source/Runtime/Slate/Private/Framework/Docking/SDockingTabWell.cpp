@@ -1000,9 +1000,9 @@ void SDockingTabWell::BringTabToFront( int32 TabIndexToActivate )
 	RefreshParentContent();
 
 	// Update the native, global menu bar if a tab is in the foreground.
-	if( ForegroundTabIndex != INDEX_NONE )
+	if (const TSharedPtr<SDockTab> ForegroundTabPtr = GetTabShowingContent())
 	{
-		const TSharedRef<SDockTab>& ForegroundTab = Tabs[ForegroundTabIndex];
+		const TSharedRef<SDockTab> ForegroundTab = ForegroundTabPtr.ToSharedRef();
 		TSharedPtr<FTabManager> TabManager = ForegroundTab->GetTabManagerPtr();
 		if (TabManager.IsValid())
 		{
@@ -1041,13 +1041,23 @@ TSharedPtr<SDockTab> SDockingTabWell::GetForegroundTab() const
 	{
 		return TabBeingDraggedPtr;
 	}
-	return (Tabs.Num() > 0 && ForegroundTabIndex > INDEX_NONE) ? Tabs[ForegroundTabIndex] : TSharedPtr<SDockTab>();
+	return (ForegroundTabIndex >= 0 && ForegroundTabIndex < Tabs.Num()) ? Tabs[ForegroundTabIndex] : TSharedPtr<SDockTab>();
 }
 
-/** Gets the index of the currently active tab, or INDEX_NONE if no tab is active or a tab is being dragged. */
+/** Gets the index of the currently active tab, or INDEX_NONE if no tab is active. While a tab is reordered within the well it may be out of range. */
 int32 SDockingTabWell::GetForegroundTabIndex() const
 {
 	return (Tabs.Num() > 0) ? ForegroundTabIndex : INDEX_NONE;
+}
+
+TSharedPtr<SDockTab> SDockingTabWell::GetTabShowingContent() const
+{
+	// Only a reorder within this well captures the mouse; a tab dragged out of it, or a foreign tab hovering it, must not take over the content.
+	if (HasMouseCapture() && TabBeingDraggedPtr.IsValid())
+	{
+		return TabBeingDraggedPtr;
+	}
+	return (ForegroundTabIndex >= 0 && ForegroundTabIndex < Tabs.Num()) ? Tabs[ForegroundTabIndex] : TSharedPtr<SDockTab>();
 }
 
 void SDockingTabWell::RemoveAndDestroyTab(const TSharedRef<SDockTab>& TabToRemove, SDockingNode::ELayoutModification RemovalMethod)
@@ -1134,9 +1144,9 @@ void SDockingTabWell::RemoveAndDestroyTab(const TSharedRef<SDockTab>& TabToRemov
 
 void SDockingTabWell::RefreshParentContent()
 {
-	if (Tabs.Num() > 0 && ForegroundTabIndex != INDEX_NONE)
+	if (const TSharedPtr<SDockTab> ForegroundTabPtr = GetTabShowingContent())
 	{
-		const TSharedRef<SDockTab>& ForegroundTab = Tabs[ForegroundTabIndex];
+		const TSharedRef<SDockTab> ForegroundTab = ForegroundTabPtr.ToSharedRef();
 		FGlobalTabmanager::Get()->SetActiveTab( ForegroundTab );
 
 		TSharedPtr<SWindow> ParentWindowPtr = ForegroundTab->GetParentWindow();
