@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Track Change's forward projection: the merge description edges write (and the projection reads back), the reason
 // each pending merge waits, and chaining predicted merges node to node.

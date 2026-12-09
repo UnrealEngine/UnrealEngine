@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Tests of an Asset Parameter Override above a UAF State Tree node.
 // State trees are authored in C++ and run through a transient System (Asset Parameter Override -> State Tree -> Run Anim Node).

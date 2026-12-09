@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // One p4 answer, shared: an answer younger than the caller's maxAgeMs (counted from when it was asked for) is
 // reused, so 0 always asks, and a caller that asks while the query runs waits for it rather than running its own

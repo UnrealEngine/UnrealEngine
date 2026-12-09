@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Integrating a file that needs a content resolve sends the target revision to RoboMerge's workspace, and
 // resolving it sends the source revision: twice the file's size for a binary. Where the digests show a binary

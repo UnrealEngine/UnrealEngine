@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // One long-lived Perforce connection for p4-connection-pool.ts, built on the P4 C++ API. For each request it gives the
 // stdout, stderr and exit status the p4 CLI would, in one of three output modes:

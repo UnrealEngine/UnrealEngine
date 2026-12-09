@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The allowlist changelist filter reads an `allowlist=` key from a named section of an ini file in
 // the depot. ini.parse nests a section on '.', so [Rel-1.9] comes back as

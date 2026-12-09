@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The perforcegroup changelist filter matches a user against a P4 group's Owners/Users entries,
 // following Subgroups. RoboMerge lowercases the users it checks, while P4 keeps a user's own
