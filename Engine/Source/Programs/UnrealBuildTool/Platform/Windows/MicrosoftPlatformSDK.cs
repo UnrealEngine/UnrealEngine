@@ -1073,13 +1073,17 @@ namespace UnrealBuildTool
 			{
 				redistDir = DirectoryReference.Combine(optionalRedistDir, toolChainDir.GetDirectoryName());
 
-				// exact redist not found - find highest version (they are backwards compatible)
-				if (!DirectoryReference.Exists(redistDir) && DirectoryReference.Exists(optionalRedistDir))
+				// Exact redist not found (or it holds no CRT) - find highest version (they are backwards compatible).
+				// The redist version often differs from the toolchain version (e.g. tools 14.50.35717 ship with redist 14.50.35710), and the
+				// VS installer can leave version folders that only hold metadata (e.g. Auxiliary\Microsoft.VC.ServicingVersion.Redist.props),
+				// so prefer the highest folder that actually contains a CRT, and only fall back to the highest folder if none does.
+				if (!ContainsVisualCppRedist(redistDir) && DirectoryReference.Exists(optionalRedistDir))
 				{
-					redistDir = DirectoryReference.EnumerateDirectories(optionalRedistDir)
+					List<DirectoryReference> candidates = [.. DirectoryReference.EnumerateDirectories(optionalRedistDir)
 						.Where(x => VersionNumber.TryParse(x.GetDirectoryName(), out VersionNumber? dirVersion))
-						.OrderByDescending(x => VersionNumber.Parse(x.GetDirectoryName()))
-						.FirstOrDefault();
+						.OrderByDescending(x => VersionNumber.Parse(x.GetDirectoryName()))];
+
+					redistDir = candidates.FirstOrDefault(x => ContainsVisualCppRedist(x)) ?? candidates.FirstOrDefault();
 				}
 			}
 
@@ -1089,6 +1093,30 @@ namespace UnrealBuildTool
 			}
 
 			return null;
+		}
+
+		/// <summary>
+		/// Checks whether a VC redist version folder contains at least one CRT (e.g. x64\Microsoft.VC145.CRT or onecore\x64\Microsoft.VC145.CRT)
+		/// </summary>
+		/// <param name="redistDir">The redist version folder, e.g. VC\Redist\MSVC\14.50.35710</param>
+		/// <returns>True if the folder holds a CRT for any architecture</returns>
+		static bool ContainsVisualCppRedist(DirectoryReference redistDir)
+		{
+			if (!DirectoryReference.Exists(redistDir))
+			{
+				return false;
+			}
+
+			foreach (string archSubDir in new[] { "x64", "arm64", "x86", @"onecore\x64", @"onecore\arm64", @"onecore\x86" })
+			{
+				DirectoryReference archDir = DirectoryReference.Combine(redistDir, archSubDir);
+				if (DirectoryReference.Exists(archDir) && DirectoryReference.EnumerateDirectories(archDir, "Microsoft.VC*.CRT").Any())
+				{
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		/// <summary>
