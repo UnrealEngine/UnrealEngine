@@ -53,6 +53,9 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
+// Defined in MaterialExpressions.cpp.
+bool IsPreviewUnlitMaterial(const UMaterial* InMaterial);
+
 namespace UE::Materials::Private
 {
 
@@ -1214,8 +1217,7 @@ void FMaterialBuildEngineFixups::RebuildShadingModelField(UMaterial& Owner)
 		FSubstrateMaterialInfo SubstrateMaterialInfo = GetSubstrateMaterialInfo(EditorOnly);
 		UpdatePropertyConnectedMask(SubstrateMaterialInfo, Owner.CachedExpressionData.Get());
 
-		extern bool IsPreviewUnlitMaterial(const UMaterial * InMaterial);
-		const bool bIsMaterialFunctionPreview = IsPreviewUnlitMaterial(&Owner);
+		const bool bIsMaterialFunctionPreview = ::IsPreviewUnlitMaterial(&Owner);
 
 		if (SubstrateMaterialInfo.IsValid() && SubstrateMaterialInfo.GetSubstrateTreeOutOfStackDepthOccurred())
 		{
