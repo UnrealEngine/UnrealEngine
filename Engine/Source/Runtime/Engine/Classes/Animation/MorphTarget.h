@@ -199,6 +199,16 @@ struct FMorphTargetLODModel
 		bGeneratedByEngine = true;
 		SourceFilename.Empty();
 	}
+
+#if WITH_EDITOR
+	/** Populates this LOD model from unfiltered morph deltas, computing affected sections and sorting by SourceIdx. */
+	ENGINE_API void PopulateDeltas(
+		TConstArrayView<FMorphTargetDelta> Deltas,
+		TConstArrayView<struct FSkelMeshSection> Sections,
+		bool bCompareNormal = false,
+		bool bGeneratedByReductionSetting = false,
+		float PositionThreshold = UE_THRESH_POINTS_ARE_NEAR);
+#endif
 };
 
 

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
 #include "UObject/ObjectMacros.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "Engine/TextureStreamingTypes.h"
@@ -207,6 +208,24 @@ public:
 	/**Find a named MorphTarget from the morph targets */
 	virtual UMorphTarget* FindMorphTarget(FName MorphTargetName) const
 	{ return nullptr; }
+
+	/** Returns the ordered morph target names for this asset. */
+	virtual TConstArrayView<FName> GetMorphTargetNames() const
+	{
+		return {};
+	}
+
+	/** Returns the number of morph targets on this asset. */
+	virtual int32 GetNumMorphTargets() const
+	{
+		return 0;
+	}
+
+	/** Returns the index of the named morph target, or INDEX_NONE if not found. */
+	virtual int32 FindMorphTargetIndex(FName MorphTargetName) const
+	{
+		return INDEX_NONE;
+	}
 
 	/** True if this mesh LOD needs to keep it's data on CPU. USkinnedAsset interface. */
 	virtual bool NeedCPUData(int32 LODIndex) const

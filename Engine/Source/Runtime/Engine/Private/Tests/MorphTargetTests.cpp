@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Animation/MorphTarget.h"
+#include "AnimationRuntime.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -23,6 +24,7 @@
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "SkeletalRenderGPUSkin.h"
+#include "SkeletalRenderPublic.h"
 #include "SkinnedMeshCPUSkinning.h"
 
 #if WITH_EDITOR
@@ -589,7 +591,8 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 
 	TestTrue(TEXT("RenameMorphTarget succeeds across LODs"), Mesh->RenameMorphTarget(FName("Smile"), FName("Grin")));
 	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
-	TestNull(TEXT("Old Smile name no longer found"), Mesh->FindMorphTarget(FName("Smile")));
+	TestEqual(TEXT("Old Smile index is INDEX_NONE"), Mesh->FindMorphTargetIndex(FName("Smile")), INDEX_NONE);
+	TestTrue(TEXT("Grin index is valid"), Mesh->FindMorphTargetIndex(FName("Grin")) != INDEX_NONE);
 	UMorphTarget* GrinMorph = Mesh->FindMorphTarget(FName("Grin"));
 	TestNotNull(TEXT("Renamed Grin morph found"), GrinMorph);
 	if (GrinMorph != nullptr)
@@ -601,23 +604,116 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 	const FName MorphsToRemove[] = { FName("Blink") };
 	TestTrue(TEXT("RemoveMorphTargets succeeds"), Mesh->RemoveMorphTargets(MorphsToRemove, true));
 	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
-	TestEqual(TEXT("1 morph target remains after removing Blink"), Mesh->GetMorphTargets().Num(), 1);
-	TestNull(TEXT("Blink no longer found"), Mesh->FindMorphTarget(FName("Blink")));
-	TestNotNull(TEXT("Grin still present"), Mesh->FindMorphTarget(FName("Grin")));
+	TestEqual(TEXT("1 morph target remains after removing Blink"), Mesh->GetNumMorphTargets(), 1);
+	TestEqual(TEXT("GetMorphTargetNames count matches"), Mesh->GetMorphTargetNames().Num(), 1);
+	TestEqual(TEXT("Blink index is INDEX_NONE"), Mesh->FindMorphTargetIndex(FName("Blink")), INDEX_NONE);
+	TestEqual(TEXT("Grin index is 0"), Mesh->FindMorphTargetIndex(FName("Grin")), 0);
 
 	if (GetScopedTransactionProvider() != nullptr)
 	{
 		TestTrue(TEXT("Undo RemoveMorphTargets command executed"), GEngine->Exec(nullptr, TEXT("TRANSACTION UNDO")));
 		FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
-		TestEqual(TEXT("2 morph targets restored after undoing remove"), Mesh->GetMorphTargets().Num(), 2);
-		TestNotNull(TEXT("Blink restored after undo"), Mesh->FindMorphTarget(FName("Blink")));
-		TestNotNull(TEXT("Grin still present after first undo"), Mesh->FindMorphTarget(FName("Grin")));
+		TestEqual(TEXT("2 morph targets restored after undoing remove"), Mesh->GetNumMorphTargets(), 2);
+		TestTrue(TEXT("Blink index restored after undo"), Mesh->FindMorphTargetIndex(FName("Blink")) != INDEX_NONE);
+		TestTrue(TEXT("Grin index present after first undo"), Mesh->FindMorphTargetIndex(FName("Grin")) != INDEX_NONE);
 
 		TestTrue(TEXT("Undo RenameMorphTarget command executed"), GEngine->Exec(nullptr, TEXT("TRANSACTION UNDO")));
 		FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
-		TestNull(TEXT("Grin reverted after undoing rename"), Mesh->FindMorphTarget(FName("Grin")));
-		TestNotNull(TEXT("Smile restored after undoing rename"), Mesh->FindMorphTarget(FName("Smile")));
+		TestEqual(TEXT("Grin index reverted after undoing rename"), Mesh->FindMorphTargetIndex(FName("Grin")), INDEX_NONE);
+		TestTrue(TEXT("Smile index restored after undoing rename"), Mesh->FindMorphTargetIndex(FName("Smile")) != INDEX_NONE);
 	}
+
+	return true;
+}
+
+/**
+ * Verifies FMorphTargetLODModel::PopulateDeltas (sorting, section attribution, stale-section reset)
+ * and FAnimationRuntime::AppendActiveMorphTargets curve weight evaluation.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMorphTargetPopulateDeltasAndCurveEvalTest,
+	"System.Engine.SkinnedMesh.MorphTarget.PopulateDeltasAndCurveEval",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMorphTargetPopulateDeltasAndCurveEvalTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MorphTarget::Tests;
+
+	TArray<FSkelMeshSection> Sections;
+	{
+		FSkelMeshSection& Section0 = Sections.AddDefaulted_GetRef();
+		Section0.BaseVertexIndex = 0;
+		Section0.NumVertices = 4;
+
+		FSkelMeshSection& Section1 = Sections.AddDefaulted_GetRef();
+		Section1.BaseVertexIndex = 4;
+		Section1.NumVertices = 4;
+	}
+
+	FMorphTargetLODModel LodModel;
+	LodModel.SectionIndices = { 0, 1 };
+
+	const FMorphTargetDelta UnsortedDeltas[] =
+	{
+		{ FVector3f(0.0f, 0.0f, 5.0f), FVector3f::ZeroVector, 6u },
+		{ FVector3f::ZeroVector, FVector3f::ZeroVector, 1u },
+		{ FVector3f(2.0f, 0.0f, 0.0f), FVector3f::ZeroVector, 4u },
+	};
+	LodModel.PopulateDeltas(UnsortedDeltas, Sections, false, true);
+
+	TestEqual(TEXT("Threshold filtered out zero delta"), LodModel.Vertices.Num(), 2);
+	TestEqual(TEXT("NumVertices matches filtered delta count"), LodModel.NumVertices, 2);
+	TestTrue(TEXT("bGeneratedByEngine set"), LodModel.bGeneratedByEngine);
+	if (LodModel.Vertices.Num() == 2)
+	{
+		TestEqual(TEXT("Deltas sorted ascending by SourceIdx (first)"), LodModel.Vertices[0].SourceIdx, 4u);
+		TestEqual(TEXT("Deltas sorted ascending by SourceIdx (second)"), LodModel.Vertices[1].SourceIdx, 6u);
+	}
+	TestEqual(TEXT("Stale section 0 cleared and section 1 recorded"), LodModel.SectionIndices.Num(), 1);
+	if (LodModel.SectionIndices.Num() == 1)
+	{
+		TestEqual(TEXT("Section 1 recorded"), LodModel.SectionIndices[0], 1);
+	}
+
+	// Self-aliasing: repopulating from a view into LodModel.Vertices must remain valid and preserve NumBaseMeshVerts.
+	LodModel.PopulateDeltas(LodModel.Vertices, Sections, false, false);
+	TestEqual(TEXT("Self-aliased PopulateDeltas preserves filtered vertex count"), LodModel.Vertices.Num(), 2);
+	TestEqual(TEXT("Self-aliased PopulateDeltas preserves NumBaseMeshVerts"), LodModel.NumBaseMeshVerts, 3);
+	if (LodModel.Vertices.Num() == 2)
+	{
+		TestEqual(TEXT("Self-aliased delta 0 SourceIdx preserved"), LodModel.Vertices[0].SourceIdx, 4u);
+		TestEqual(TEXT("Self-aliased delta 1 SourceIdx preserved"), LodModel.Vertices[1].SourceIdx, 6u);
+	}
+
+	USkeletalMesh* Mesh = MakeTwoLodMorphedMesh();
+	const int32 SmileIndex = Mesh->FindMorphTargetIndex(FName("Smile"));
+	const int32 BlinkIndex = Mesh->FindMorphTargetIndex(FName("Blink"));
+	if (!TestTrue(TEXT("Valid Smile and Blink indices"), SmileIndex != INDEX_NONE && BlinkIndex != INDEX_NONE))
+	{
+		return false;
+	}
+
+	const float MaxBlendWeight = UE::SkeletalRender::Settings::GetMorphTargetMaxBlendWeight();
+	const float ExpectedSmileWeight = FMath::Clamp(0.75f, -MaxBlendWeight, MaxBlendWeight);
+	const float ExpectedBlinkWeight = FMath::Clamp(-0.4f, -MaxBlendWeight, MaxBlendWeight);
+
+	TMap<FName, float> Curves;
+	Curves.Add(FName("Smile"), 0.75f);
+	Curves.Add(FName("Blink"), -0.4f);
+	Curves.Add(FName("NonExistent"), 1.0f);
+
+	FMorphTargetWeightMap ActiveMorphs;
+	TArray<float> Weights;
+	FAnimationRuntime::AppendActiveMorphTargets(Mesh, Curves, ActiveMorphs, Weights);
+
+	TestEqual(TEXT("Weights sized to mesh morph count"), Weights.Num(), Mesh->GetNumMorphTargets());
+	TestEqual(TEXT("Two active morphs populated"), ActiveMorphs.Num(), 2);
+	TestEqual(TEXT("Smile weight evaluated"), Weights[SmileIndex], ExpectedSmileWeight);
+	TestEqual(TEXT("Negative Blink weight evaluated"), Weights[BlinkIndex], ExpectedBlinkWeight);
+
+	Curves[FName("Smile")] = 0.0f;
+	FAnimationRuntime::AppendActiveMorphTargets(Mesh, Curves, ActiveMorphs, Weights);
+	TestEqual(TEXT("Zeroed Smile curve clears weight"), Weights[SmileIndex], 0.0f);
 
 	return true;
 }

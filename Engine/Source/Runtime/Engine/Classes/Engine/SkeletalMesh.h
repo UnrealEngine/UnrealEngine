@@ -96,7 +96,7 @@ enum class ESkeletalMeshAsyncProperties : uint64
 	MaxNumStreamedLODs = 1 << 17,
 	MaxNumOptionalLODs = 1 << 18,
 	ImportedModel = 1 << 19,
-	// Spare = 1 << 20,
+	MorphTargetNames = 1 << 20,
 	SkinWeightProfiles = 1 << 21,
 	CachedComposedRefPoseMatrices = 1 << 22,
 	SamplingInfo = 1 << 23,
@@ -2095,6 +2095,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = Mesh, meta = (DisplayName = "Get All Morph Target Names", ScriptName = "GetAllMorphTargetNames", Keywords = "morph shape"))
 	ENGINE_API TArray<FString> K2_GetAllMorphTargetNames() const;
 
+	/** USkinnedAsset interface. */
+	ENGINE_API virtual TConstArrayView<FName> GetMorphTargetNames() const override;
+	ENGINE_API virtual int32 GetNumMorphTargets() const override;
+	ENGINE_API virtual int32 FindMorphTargetIndex(FName MorphTargetName) const override;
+
 	/** A fence which is used to keep track of the rendering thread releasing the static mesh resources. */
 	FRenderCommandFence ReleaseResourcesFence;
 
@@ -3371,6 +3376,11 @@ private:
 	ENGINE_API virtual void FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
 
 private:
+	void RebuildMorphTargetIndexMap();
+
+	/** Authoritative ordered morph target names defining morph indices across all LODs and render buffers. */
+	TArray<FName> MorphTargetNames;
+
 	/**
 	 * Fully deprecated properties.
 	 */

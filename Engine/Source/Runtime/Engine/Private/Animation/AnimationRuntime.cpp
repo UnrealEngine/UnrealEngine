@@ -2751,7 +2751,7 @@ void FAnimationRuntime::AppendActiveMorphTargets(
 		return;
 	}
 	
-	const int32 NumMorphTargets = InSkeletalMesh->GetMorphTargets().Num();
+	const int32 NumMorphTargets = InSkeletalMesh->GetNumMorphTargets();
 	InOutMorphTargetWeights.SetNumZeroed(NumMorphTargets);
 
 	if(NumMorphTargets == 0)

@@ -2368,6 +2368,7 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 	if ((!Ar.IsLoading() && !Ar.IsSaving()) || Ar.IsTransacting())
 	{
 		Ar << GetRefBasesInvMatrix();
+		Ar << MorphTargetNames;
 	}
 
 	if( Ar.UEVer() < VER_UE4_REFERENCE_SKELETON_REFACTOR )
@@ -5130,9 +5131,17 @@ bool USkeletalMesh::RegisterMorphTarget(UMorphTarget* MorphTarget, bool bInvalid
 			bRegistered = true;
 		}
 
-		if (bRegistered && bInvalidateRenderData)
+		if (bRegistered)
 		{
-			InitMorphTargetsAndRebuildRenderData();
+			if (bInvalidateRenderData)
+			{
+				InitMorphTargetsAndRebuildRenderData();
+			}
+			else
+			{
+				constexpr bool bKeepEmptyMorphTargets = true;
+				InitMorphTargets(bKeepEmptyMorphTargets);
+			}
 		}
 		return bRegistered;
 	}
@@ -5162,6 +5171,11 @@ void USkeletalMesh::UnregisterMorphTarget(UMorphTarget* MorphTarget, bool bInval
 				{
 					InitMorphTargetsAndRebuildRenderData();
 				}
+				else
+				{
+					constexpr bool bKeepEmptyMorphTargets = true;
+					InitMorphTargets(bKeepEmptyMorphTargets);
+				}
 				return;
 			}
 		}
@@ -5169,33 +5183,69 @@ void USkeletalMesh::UnregisterMorphTarget(UMorphTarget* MorphTarget, bool bInval
 	}
 }
 
+void USkeletalMesh::RebuildMorphTargetIndexMap()
+{
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+	TMap<FName, int32>& IndexMap = GetMorphTargetIndexMap();
+	IndexMap.Empty(MorphTargetNames.Num());
+
+	for (int32 Index = 0; Index < MorphTargetNames.Num(); ++Index)
+	{
+		const FName ShapeName = MorphTargetNames[Index];
+		if (ShapeName != NAME_None && !IndexMap.Contains(ShapeName))
+		{
+			IndexMap.Add(ShapeName, Index);
+		}
+	}
+}
+
+TConstArrayView<FName> USkeletalMesh::GetMorphTargetNames() const
+{
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+	return MorphTargetNames;
+}
+
+int32 USkeletalMesh::GetNumMorphTargets() const
+{
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+	return MorphTargetNames.Num();
+}
+
+int32 USkeletalMesh::FindMorphTargetIndex(FName MorphTargetName) const
+{
+	if (MorphTargetName != NAME_None)
+	{
+		if (const int32* Found = GetMorphTargetIndexMap().Find(MorphTargetName))
+		{
+			return *Found;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
 void USkeletalMesh::InitMorphTargets(bool bInKeepEmptyMorphTargets)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMesh::InitMorphTargets);
-	GetMorphTargetIndexMap().Empty();
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
 
 	TArray<TObjectPtr<UMorphTarget>>& MorphTargetsLocal = GetMorphTargets();
+	MorphTargetNames.Reset(MorphTargetsLocal.Num());
 	for (int32 Index = 0; Index < MorphTargetsLocal.Num(); ++Index)
 	{
 		const UMorphTarget* MorphTarget = MorphTargetsLocal[Index];
-		
-		// If asked to remove empty morph targets and the morph target doesn't have any data, just remove it.
-		if (!bInKeepEmptyMorphTargets && !MorphTarget->HasValidData())
+		if (!MorphTarget || (!bInKeepEmptyMorphTargets && !MorphTarget->HasValidData()))
 		{
 			MorphTargetsLocal.RemoveAt(Index);
 			--Index;
 			continue;
 		}
 
-		const FName ShapeName = MorphTarget->GetFName();
-		if (GetMorphTargetIndexMap().Find(ShapeName) == nullptr)
-		{
-			GetMorphTargetIndexMap().Add(ShapeName, Index);
-
-			// Note: we don't register as morph target curves here as curves metadata can now be
-			// specified on this mesh, which can now opt out of the morph flag being set
-		}
+		MorphTargetNames.Add(MorphTarget->GetFName());
 	}
+
+	// Curve metadata is authored on the mesh/skeleton and may opt out of the morph flag, so do not auto-register curves here.
+	RebuildMorphTargetIndexMap();
 }
 
 UMorphTarget* USkeletalMesh::FindMorphTarget(FName MorphTargetName) const
@@ -5206,14 +5256,13 @@ UMorphTarget* USkeletalMesh::FindMorphTarget(FName MorphTargetName) const
 
 UMorphTarget* USkeletalMesh::FindMorphTargetAndIndex(FName MorphTargetName, int32& OutIndex) const
 {
-	OutIndex = INDEX_NONE;
-	if( MorphTargetName != NAME_None )
+	OutIndex = FindMorphTargetIndex(MorphTargetName);
+	if (OutIndex != INDEX_NONE)
 	{
-		const int32* Found = GetMorphTargetIndexMap().Find(MorphTargetName);
-		if (Found)
+		const TArray<TObjectPtr<UMorphTarget>>& MorphTargetsLocal = GetMorphTargets();
+		if (MorphTargetsLocal.IsValidIndex(OutIndex))
 		{
-			OutIndex = *Found;
-			return GetMorphTargets()[*Found];
+			return MorphTargetsLocal[OutIndex];
 		}
 	}
 
@@ -7518,10 +7567,12 @@ FText USkeletalMesh::GetSourceFileLabelFromIndex(int32 SourceFileIndex)
 
 TArray<FString> USkeletalMesh::K2_GetAllMorphTargetNames() const
 {
+	const TConstArrayView<FName> RegisteredNames = GetMorphTargetNames();
 	TArray<FString> Names;
-	for (UMorphTarget* MorphTarget : GetMorphTargets())
+	Names.Reserve(RegisteredNames.Num());
+	for (const FName MorphTargetName : RegisteredNames)
 	{
-		Names.Add(MorphTarget->GetFName().ToString());
+		Names.Add(MorphTargetName.ToString());
 	}
 	return Names;
 }
@@ -8016,4 +8067,7 @@ void USkeletalMesh::SetMorphTargets(const TArray<UMorphTarget*>& InMorphTargets)
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MorphTargets = InMorphTargets;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	constexpr bool bKeepEmptyMorphTargets = true;
+	InitMorphTargets(bKeepEmptyMorphTargets);
 }
