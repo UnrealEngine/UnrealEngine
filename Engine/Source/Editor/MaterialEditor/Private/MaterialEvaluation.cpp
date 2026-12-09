@@ -250,7 +250,7 @@ namespace UE::MaterialEditor::Evaluation
 				ReferencedTextures.Reset();
 				ReferencedTextures.Append(OwnerTextures.GetData(), OwnerTextures.Num());
 			}
-			const TConstArrayView<TObjectPtr<UObject>> OwnerTextureCollections = OwnerInstance->GetReferencedTextureCollections();
+			const TConstArrayView<TObjectPtr<UTextureCollection>> OwnerTextureCollections = OwnerInstance->GetReferencedTextureCollections();
 			if (!OwnerTextureCollections.IsEmpty())
 			{
 				ReferencedTextureCollections.Reset();

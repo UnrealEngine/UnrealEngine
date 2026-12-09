@@ -58,6 +58,7 @@ class USpecularProfile;
 class UNeuralProfile;
 class UToonProfile;
 class UTexture;
+class UTextureCollection;
 class UMaterialInterfaceEditorOnlyData;
 class UMaterialInstance;
 struct FDebugShaderTypeInfo;
@@ -958,7 +959,7 @@ public:
 	/** @return The default texture relevant to the given Idx. At runtime, if ShouldStripUnusedDefaultTextures returns true, these are present based the compilation output. */
 	virtual TObjectPtr<UObject> GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) PURE_VIRTUAL(UMaterialInterface::GetDefaultTextureAtIdx, return nullptr;);
 
-	UE_API TConstArrayView<TObjectPtr<UObject>> GetReferencedTextureCollections() const;
+	UE_API TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const;
 
 	virtual void SaveShaderStableKeysInner(const class ITargetPlatform* TP, const struct FStableShaderKeyAndValue& SaveKeyVal)
 		PURE_VIRTUAL(UMaterialInterface::SaveShaderStableKeysInner, );

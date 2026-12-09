@@ -621,7 +621,7 @@ void FMaterialInstanceParameterDetails::CreateParameterCollectionOverrideCategor
 					{
 						TSharedPtr<IPropertyHandle> ParameterValueProperty = ParameterGroupProperty->GetChildHandle(ParamIdx)->GetChildHandle("ParameterValue");
 
-						if (UMaterialParameterCollection* Collection = Cast<UMaterialParameterCollection>(CollectionInfo.ParameterCollection))
+						if (UMaterialParameterCollection* Collection = CollectionInfo.ParameterCollection)
 						{
 							TArray<FParameterEntry>& ParameterIndices = ParameterCollectionSharedOverrideMap.FindOrAdd(Collection);
 							ParameterIndices.Add({ ParameterCollectionParam, ParameterValueProperty });

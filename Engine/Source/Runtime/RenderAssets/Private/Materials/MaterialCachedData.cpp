@@ -225,16 +225,16 @@ void FMaterialCachedExpressionData::FillParameterValueByIndex(EMaterialParameter
 		OutResult.Value = TextureValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::TextureCollection:
-		OutResult.Value = Cast<UTextureCollection>(TextureCollectionValues[ParameterIndex].LoadSynchronous());
+		OutResult.Value = TextureCollectionValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::ParameterCollection:
-		OutResult.Value = Cast<UMaterialParameterCollection>(ParameterCollectionValues[ParameterIndex].LoadSynchronous());
+		OutResult.Value = ParameterCollectionValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::RuntimeVirtualTexture:
 		OutResult.Value = UE::Materials::GetMaterialHost().CastToRuntimeVirtualTexture(RuntimeVirtualTextureValues[ParameterIndex].LoadSynchronous());
 		break;
 	case EMaterialParameterType::SparseVolumeTexture:
-		OutResult.Value = Cast<USparseVolumeTexture>(SparseVolumeTextureValues[ParameterIndex].LoadSynchronous());
+		OutResult.Value = SparseVolumeTextureValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::ToonProfile:
 		OutResult.Value = UE::Materials::GetMaterialHost().CastToToonProfile(ToonProfileValues[ParameterIndex].LoadSynchronous());

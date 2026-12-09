@@ -464,7 +464,7 @@ TArrayView<const TObjectPtr<UObject>> UMaterialInterface::GetReferencedTextures(
 #endif
 }
 
-TConstArrayView<TObjectPtr<UObject>> UMaterialInterface::GetReferencedTextureCollections() const
+TConstArrayView<TObjectPtr<UTextureCollection>> UMaterialInterface::GetReferencedTextureCollections() const
 {
 	return GetCachedExpressionData().ReferencedTextureCollections;
 }

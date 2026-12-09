@@ -108,7 +108,7 @@ static struct FEngineParameterCollectionHost final : IParameterCollectionHost
 				for (int32 CollectionInfoIndex = 0; CollectionInfoIndex < CurrentMaterial->GetCachedExpressionData().ParameterCollectionInfos.Num(); ++CollectionInfoIndex)
 				{
 					// If this collection is referenced by a material, or is a base of a collection referenced by a material, the material must be recompiled.
-					UMaterialParameterCollection* UsedCollection = Cast<UMaterialParameterCollection>(CurrentMaterial->GetCachedExpressionData().ParameterCollectionInfos[CollectionInfoIndex].ParameterCollection);
+					UMaterialParameterCollection* UsedCollection = CurrentMaterial->GetCachedExpressionData().ParameterCollectionInfos[CollectionInfoIndex].ParameterCollection;
 					while (UsedCollection != &Collection && UsedCollection)
 					{
 						UsedCollection = UsedCollection->GetBaseParameterCollection();

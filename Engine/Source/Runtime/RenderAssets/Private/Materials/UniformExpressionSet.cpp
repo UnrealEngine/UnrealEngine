@@ -41,10 +41,10 @@ static TextureType* GetIndexedTexture(const FMaterial& Material, int32 TextureIn
 static UTextureCollection* GetIndexedTextureCollection(const FMaterial& Material, int32 TextureCollectionIndex)
 {
 	UTextureCollection* IndexedTextureCollection = nullptr;
-	const TArrayView<const TObjectPtr<UObject>> ReferencedTextureCollections = Material.GetReferencedTextureCollections();
+	const TConstArrayView<TObjectPtr<UTextureCollection>> ReferencedTextureCollections = Material.GetReferencedTextureCollections();
 	if (ReferencedTextureCollections.IsValidIndex(TextureCollectionIndex))
 	{
-		IndexedTextureCollection = Cast<UTextureCollection>(ReferencedTextureCollections[TextureCollectionIndex]);
+		IndexedTextureCollection = ReferencedTextureCollections[TextureCollectionIndex];
 	}
 
 	if (IndexedTextureCollection == nullptr)

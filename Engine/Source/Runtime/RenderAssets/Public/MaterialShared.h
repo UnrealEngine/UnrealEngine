@@ -86,6 +86,7 @@ class USparseVolumeTexture;
 class USubsurfaceProfile;
 class UTexture;
 class UTexture2D;
+class UTextureCollection;
 class FMaterialTextureParameterInfo;
 class FMaterialUniformView;
 class FMaterialExternalTextureParameterInfo;
@@ -3226,7 +3227,7 @@ public:
 	virtual const TArray<TObjectPtr<UObject>>& GetMatDefaultTextures() const = 0;
 #endif
 
-	virtual TConstArrayView<TObjectPtr<UObject>> GetReferencedTextureCollections() const = 0;
+	virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const = 0;
 
 	/**
 	 * Finds the shader matching the template type and the passed in vertex factory, asserts if not found.
@@ -3927,7 +3928,7 @@ public:
 
 	UE_DEPRECATED(5.8, "Please use the GetMatDefaultTextures for editor or GetMatDefaultTextureAtIdx for non-editor.")
 	UE_API virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override;
-	UE_API virtual TConstArrayView<TObjectPtr<UObject>> GetReferencedTextureCollections() const override;
+	UE_API virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const override;
 
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
@@ -4131,10 +4132,10 @@ class FEditorMaterialResourceBase : public FMaterial
 	UE_API virtual TObjectPtr<UObject> GetMatDefaultTextureAtIdx(const int32 InIdx) const override;
 
 	UE_API virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override;
-	UE_API virtual TConstArrayView<TObjectPtr<UObject>> GetReferencedTextureCollections() const override;
+	UE_API virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const override;
 protected:
 	TArray<TObjectPtr<UObject>> ReferencedTextures;
-	TArray<TObjectPtr<UObject>> ReferencedTextureCollections;
+	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
 };
 #endif
 

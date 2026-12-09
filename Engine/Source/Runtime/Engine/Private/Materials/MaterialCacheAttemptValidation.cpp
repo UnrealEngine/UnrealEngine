@@ -432,7 +432,7 @@ struct FMaterialCacheAttemptValidation::FState
 		}
 		for (const FMaterialParameterCollectionInfo& Info : CachedData.ParameterCollectionInfos)
 		{
-			AddCollection(Cast<UMaterialParameterCollection>(Info.ParameterCollection), false);
+			AddCollection(Info.ParameterCollection, false);
 		}
 		if (bRecordDetails)
 		{
@@ -514,7 +514,7 @@ struct FMaterialCacheAttemptValidation::FState
 		}
 		for (const FMaterialParameterCollectionInfo& Info : CachedCollections)
 		{
-			const UMaterialParameterCollection* Collection = Cast<UMaterialParameterCollection>(Info.ParameterCollection);
+			const UMaterialParameterCollection* Collection = Info.ParameterCollection;
 			if (!Collection || Collection->StateId != Info.StateId || !ShaderMapId.ReferencedParameterCollections.Contains(Info.StateId))
 			{
 				CaptureFailure = TEXT("live parameter collection state already differs from cached shader-map dependencies");

@@ -24,6 +24,7 @@ class UMaterialExpression;
 class UMaterialExpressionExternalCodeBase;
 class UMaterialParameterCollection;
 class URuntimeVirtualTexture;
+class USparseVolumeTexture;
 class UMaterialCacheVirtualTextureTag;
 class UMaterialFunctionInterface;
 class UMaterialInterface;
@@ -66,7 +67,7 @@ struct FMaterialParameterCollectionInfo
 
 	/** The collection which this material has a dependency on. */
 	UPROPERTY()
-	TObjectPtr<UObject> ParameterCollection = nullptr;
+	TObjectPtr<UMaterialParameterCollection> ParameterCollection = nullptr;
 
 	bool operator==(const FMaterialParameterCollectionInfo& Other) const
 	{
@@ -339,10 +340,10 @@ public:
 	TArray<TSoftObjectPtr<UTexture>> TextureValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> TextureCollectionValues;
+	TArray<TSoftObjectPtr<UTextureCollection>> TextureCollectionValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> ParameterCollectionValues;
+	TArray<TSoftObjectPtr<UMaterialParameterCollection>> ParameterCollectionValues;
 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UObject>> FontValues;
@@ -354,7 +355,7 @@ public:
 	TArray<TSoftObjectPtr<UObject>> RuntimeVirtualTextureValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> SparseVolumeTextureValues;
+	TArray<TSoftObjectPtr<USparseVolumeTexture>> SparseVolumeTextureValues;
 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UObject>> ToonProfileValues;
@@ -363,7 +364,7 @@ public:
 	TArray<TSoftObjectPtr<UObject>> MaterialCacheFieldValues;
 
 	UPROPERTY()
-	TArray<TObjectPtr<UObject>> ReferencedTextureCollections;
+	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
 
 	/** Array of all material expression classes that contain external code declarations. */
 	UPROPERTY()

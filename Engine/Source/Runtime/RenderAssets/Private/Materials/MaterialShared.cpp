@@ -1184,11 +1184,11 @@ TArrayView<const TObjectPtr<UObject>> FMaterialResource::GetReferencedTextures()
 	return UMaterial::GetDefaultMaterial(MD_Surface)->GetReferencedTextures();
 }
 
-TConstArrayView<TObjectPtr<UObject>> FMaterialResource::GetReferencedTextureCollections() const
+TConstArrayView<TObjectPtr<UTextureCollection>> FMaterialResource::GetReferencedTextureCollections() const
 {
 	if (MaterialInstance)
 	{
-		TConstArrayView<TObjectPtr<UObject>> TextureCollections = MaterialInstance->GetReferencedTextureCollections();
+		TConstArrayView<TObjectPtr<UTextureCollection>> TextureCollections = MaterialInstance->GetReferencedTextureCollections();
 		if (TextureCollections.Num())
 		{
 			return TextureCollections;
@@ -4221,7 +4221,7 @@ TArrayView<const TObjectPtr<UObject>> FEditorMaterialResourceBase::GetReferenced
 	return ReferencedTextures;
 }
 
-TConstArrayView<TObjectPtr<UObject>> FEditorMaterialResourceBase::GetReferencedTextureCollections() const
+TConstArrayView<TObjectPtr<UTextureCollection>> FEditorMaterialResourceBase::GetReferencedTextureCollections() const
 {
 	return MakeArrayView(ReferencedTextureCollections);
 }

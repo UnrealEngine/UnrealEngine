@@ -535,9 +535,9 @@ namespace ObjectCacheContextImpl {
 	void GetReferencedTextureCollections(UMaterialInterface* MaterialInterface, TSet<UTextureCollection*>& OutReferencedTextureCollections)
 	{
 		TSet<UTextureCollection*> TextureCollections;
-		for (UObject* TextureCollectionObj : MaterialInterface->GetReferencedTextureCollections())
+		for (UTextureCollection* TextureCollection : MaterialInterface->GetReferencedTextureCollections())
 		{
-			if (UTextureCollection* TextureCollection = Cast<UTextureCollection>(TextureCollectionObj))
+			if (TextureCollection)
 			{
 				OutReferencedTextureCollections.FindOrAdd(TextureCollection);
 			}

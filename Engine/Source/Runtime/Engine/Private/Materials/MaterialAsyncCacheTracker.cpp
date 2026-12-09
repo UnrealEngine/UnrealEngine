@@ -163,7 +163,7 @@ bool FMaterialAsyncCacheTracker::BeginTranslationLookup(FMaterial& Material, con
 	for (const FMaterialParameterCollectionInfo& CollectionInfo : Material.GetCachedExpressionData().ParameterCollectionInfos)
 	{
 		TArray<const UMaterialParameterCollection*, TInlineAllocator<4>> Visited;
-		for (const UMaterialParameterCollection* Collection = Cast<UMaterialParameterCollection>(CollectionInfo.ParameterCollection); Collection && !Visited.Contains(Collection); Collection = Collection->GetBaseParameterCollection())
+		for (const UMaterialParameterCollection* Collection = CollectionInfo.ParameterCollection; Collection && !Visited.Contains(Collection); Collection = Collection->GetBaseParameterCollection())
 		{
 			Visited.Add(Collection);
 			Entry.ReferencedParameterCollections.AddUnique(Collection->StateId);

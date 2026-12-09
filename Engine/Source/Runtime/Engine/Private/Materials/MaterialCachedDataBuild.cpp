@@ -238,10 +238,10 @@ struct FMaterialCachedExpressionDataBuilder
 			return Data.TextureValues[InExistingParamIdx] == DuplicateParameterMeta.Value.Texture;
 
 		case EMaterialParameterType::TextureCollection:
-			return Data.TextureCollectionValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.TextureCollection);
+			return Data.TextureCollectionValues[InExistingParamIdx] == TSoftObjectPtr<UTextureCollection>(DuplicateParameterMeta.Value.TextureCollection);
 
 		case EMaterialParameterType::ParameterCollection:
-			return Data.ParameterCollectionValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.ParameterCollection);
+			return Data.ParameterCollectionValues[InExistingParamIdx] == TSoftObjectPtr<UMaterialParameterCollection>(DuplicateParameterMeta.Value.ParameterCollection);
 
 		case EMaterialParameterType::Font:
 			return Data.FontValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.Font.Value) && Data.FontPageValues[InExistingParamIdx] == DuplicateParameterMeta.Value.Font.Page;
@@ -250,7 +250,7 @@ struct FMaterialCachedExpressionDataBuilder
 			return Data.RuntimeVirtualTextureValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.RuntimeVirtualTexture);
 
 		case EMaterialParameterType::SparseVolumeTexture:
-			return Data.SparseVolumeTextureValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.SparseVolumeTexture);
+			return Data.SparseVolumeTextureValues[InExistingParamIdx] == TSoftObjectPtr<USparseVolumeTexture>(DuplicateParameterMeta.Value.SparseVolumeTexture);
 
 		case EMaterialParameterType::ToonProfile:
 			return Data.ToonProfileValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.ToonProfile);
