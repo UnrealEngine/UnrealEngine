@@ -2985,7 +2985,10 @@ bool RunBranchArchive(
 		FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
 
 		FLoreBranchArchiveArgs Args{};
-		Args.SetBranch(InBranch);
+		Args
+			.SetBranch(InBranch)
+			.SetIncludeLinks(true)
+			.SetIncludeLayers(true);
 
 		FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
 
