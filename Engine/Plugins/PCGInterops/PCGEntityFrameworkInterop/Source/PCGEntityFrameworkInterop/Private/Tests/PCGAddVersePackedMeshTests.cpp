@@ -6,7 +6,7 @@
 // Executes the Spawn Packed Mesh Entities PCG element directly on cube point data and inspects the generated packed mesh entities.
 // Fixture: a fresh Editor world per test as the generation target; some tests add a Game world as parent.
 //
-// Tests (32):
+// Tests (33):
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
 // | Group | Test                                                                                             | What it verifies                                         | World         | Packed mesh       |
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
@@ -24,6 +24,7 @@
 // | 3     | Parenting.UnresolvedRootEntityReportsAnErrorAndGeneratesNothing                                  | Unloaded RootEntity -> graph error, no child anywhere    | Editor        | PCG node, inlined |
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
 // | 4     | ExternalPackages.GivesEachPackedMeshEntityItsOwnPackageWhenTheParentSavesOwnedEntitiesExternally | External parent -> own package, no preload ref           | Editor + Game | PCG node, inlined |
+// | 4     | GameWorld.BakesAPackedMeshEntityThatStaysInTheWorldAndCleanupRemovesIt                           | Game world -> 1 child, no external package, cleanup      | Game          | PCG node, inlined |
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
 // | 5     | ScenePrimitives.CleanupRemovesEveryBatchPrimitiveFromTheScene                                    | Release generated -> 0 batch primitives left in scene    | Editor        | PCG node, inlined |
 // | 5     | ScenePrimitives.RegenerateRemovesThePreviousBatchPrimitives                                      | Regenerate -> old primitives gone, new ones in scene     | Editor        | PCG node, inlined |
@@ -208,6 +209,16 @@ namespace FPCGAddVersePackedMeshTests
 		{
 			ParentingTestWorld = PCGEntityTestHelpers::CreateTestWorld(EWorldType::Game);
 			return UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(ParentingTestWorld).SetEntityName(EntityName));
+		}
+
+		/** Generates in a game world, under a target entity of that world. */
+		void UseGameWorld()
+		{
+			PCGEntityTestHelpers::DestroyTestWorld(GenerationWorld);
+			GenerationWorld = PCGEntityTestHelpers::CreateTestWorld(EWorldType::Game);
+			TestData->TestPCGComponent = PCGEntityTestHelpers::CreateExecutionSource(*GenerationWorld);
+			RootEntityForParenting = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(GenerationWorld).SetEntityName(FName("PackedMeshPCGGameRoot")));
+			Settings->RootEntity = TSoftObjectPtr<UObject>(RootEntityForParenting);
 		}
 
 		/** Adds one point per location to the input pin. Does not change the mesh selector. */
@@ -786,6 +797,35 @@ namespace FPCGAddVersePackedMeshTests
 			});
 		});
 
+		Describe("GameWorld", [this]()
+		{
+			It("BakesAPackedMeshEntityThatStaysInTheWorldAndCleanupRemovesIt", [this]()
+			{
+				UseGameWorld();
+				UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(RootEntityForParenting, true);
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) });
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				TestEqual(TEXT("One child"), Children.Num(), 1);
+				if (Children.Num() != 1)
+				{
+					return;
+				}
+				TestTrue(TEXT("Child is parented to the target entity"), Children[0]->GetParentNative() == RootEntityForParenting);
+				TestFalse(TEXT("Child gets no external package in a game world"), Children[0]->IsPackageExternal());
+				TestTrue(TEXT("Child stays in the game world's package"), Children[0]->GetPackage() == GenerationWorld->GetPackage());
+				const UPackedMesh* PackedMesh = PackedMeshOf(Children[0]);
+				TestNotNull(TEXT("Child resolves its packed mesh"), PackedMesh);
+				TestTrue(TEXT("The packed mesh is a subobject of its entity"), PackedMesh != nullptr && PackedMesh->IsIn(Children[0]));
+				TestEqual(TEXT("Every point was baked"), TotalInstances(Children), 2);
+
+				ReleaseGenerated();
+				TestNull(TEXT("Cleanup detaches the packed mesh entity"), Children[0]->GetParentNative());
+				TestEqual(TEXT("The target entity has no child left"), RootEntityForParenting->GetEntities().Num(), 0);
+			});
+		});
+
 		Describe("ScenePrimitives", [this]()
 		{
 			It("CleanupRemovesEveryBatchPrimitiveFromTheScene", [this]()
@@ -1248,7 +1288,7 @@ namespace FPCGAddVersePackedMeshTests
 				TestTrue(TEXT("Generates artifacts"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::GeneratesArtifacts));
 				TestTrue(TEXT("Accesses entities, so restrictions that ban entity access filter it"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::AccessesEntities));
 				TestFalse(TEXT("Does not access actors"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::AccessesActors));
-				TestTrue(TEXT("Editor only, since the node bakes only in the editor"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::EditorOnly));
+				TestFalse(TEXT("Not editor only: the node also bakes at runtime"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::EditorOnly));
 			});
 		});
 

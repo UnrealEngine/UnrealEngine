@@ -11,7 +11,6 @@
 #include "Entity.h"
 #include "Helpers/PCGEntityHelpers.h"
 #include "Helpers/PCGEntityOverride.h"
-#include "Helpers/PCGHelpers.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 #include "LevelEntity.h"
 #include "Materials/MaterialInterface.h"
@@ -42,7 +41,6 @@
 
 #define LOCTEXT_NAMESPACE "PCGAddVersePackedMesh"
 
-#if WITH_EDITOR
 namespace PCGAddVersePackedMesh
 {
 	struct FGenerationSite
@@ -55,12 +53,6 @@ namespace PCGAddVersePackedMesh
 	/** Where the node generates. Unset when it cannot generate; a cause the graph can fix is reported on the graph. */
 	static TOptional<FGenerationSite> ResolveGenerationSite(const UPCGAddVersePackedMeshSettings& Settings, FPCGContext& Context)
 	{
-		if (PCGHelpers::IsRuntimeOrPIE())
-		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("CannotBuildAtRuntime", "Packed meshes can only be built in the editor."), &Context);
-			return {};
-		}
-
 		if (!Context.ExecutionSource.IsValid())
 		{
 			return {};
@@ -258,13 +250,12 @@ namespace PCGAddVersePackedMesh
 	 * Adds the packed mesh entity to its parent. The entity is complete by then, so this one add puts it in the scene
 	 * with its packed mesh and is the only change its parent sees. Returns false when the parent refuses the entity.
 	 */
-	static bool AttachPackedMeshEntity(TNotNull<verse::entity*> ParentEntity, TNotNull<verse::entity*> PackedMeshEntity)
+	static bool AttachPackedMeshEntity(const UWorld& World, TNotNull<verse::entity*> ParentEntity, TNotNull<verse::entity*> PackedMeshEntity)
 	{
 		const TArray<TNonNullPtr<verse::entity>> ConstructedEntities = { PackedMeshEntity };
-		return !PCGEntityHelpers::AddConstructedEntities(ParentEntity, ConstructedEntities).IsEmpty();
+		return !PCGEntityHelpers::AddConstructedEntitiesForWorld(World, ParentEntity, ConstructedEntities).IsEmpty();
 	}
 }
-#endif // WITH_EDITOR
 
 void UPCGAddVersePackedMeshSettings::PostLoad()
 {
@@ -324,7 +315,6 @@ FPCGElementPtr UPCGAddVersePackedMeshSettings::CreateElement() const
 
 UObject* FPCGAddVersePackedMeshElement::GetTargetEntity(FPCGMeshSpawnerContextBase* Context) const
 {
-#if WITH_EDITOR
 	check(Context);
 	const UPCGAddVersePackedMeshSettings* Settings = Context->GetInputSettings<UPCGAddVersePackedMeshSettings>();
 	check(Settings);
@@ -332,16 +322,12 @@ UObject* FPCGAddVersePackedMeshElement::GetTargetEntity(FPCGMeshSpawnerContextBa
 	UWorld* World = Context->ExecutionSource.IsValid() ? Context->ExecutionSource->GetExecutionState().GetWorld() : nullptr;
 	ULevel* Level = World ? World->GetCurrentLevel() : nullptr;
 	return Level ? PCGAddVersePackedMesh::ResolveParentEntity(*Settings, *Context, Level) : nullptr;
-#else // !WITH_EDITOR
-	return nullptr;
-#endif // WITH_EDITOR
 }
 
 bool FPCGAddVersePackedMeshElement::PrepareDataInternal(FPCGContext* InContext) const
 {
 	check(InContext);
 
-#if WITH_EDITOR
 	FPCGMeshSpawnerContextBase* Context = static_cast<FPCGMeshSpawnerContextBase*>(InContext);
 	const UPCGAddVersePackedMeshSettings* Settings = Context->GetInputSettings<UPCGAddVersePackedMeshSettings>();
 	check(Settings);
@@ -355,11 +341,6 @@ bool FPCGAddVersePackedMeshElement::PrepareDataInternal(FPCGContext* InContext) 
 
 	// Selects the mesh instances, packs their custom data, forwards the points and loads the meshes and materials.
 	return FPCGMeshSpawnerElementBase::PrepareDataInternal(Context);
-#else // !WITH_EDITOR
-	PCGLog::LogErrorOnGraph(LOCTEXT("EditorOnly", "Packed meshes can only be built in editor builds."), InContext);
-	InContext->OutputData.TaggedData = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
-	return true;
-#endif // WITH_EDITOR
 }
 
 bool FPCGAddVersePackedMeshElement::ExecuteInternal(FPCGContext* InContext) const
@@ -368,7 +349,6 @@ bool FPCGAddVersePackedMeshElement::ExecuteInternal(FPCGContext* InContext) cons
 	check(InContext);
 	check(IsInGameThread());
 
-#if WITH_EDITOR
 	using namespace PCGAddVersePackedMesh;
 
 	FPCGMeshSpawnerContextBase* Context = static_cast<FPCGMeshSpawnerContextBase*>(InContext);
@@ -425,7 +405,7 @@ bool FPCGAddVersePackedMeshElement::ExecuteInternal(FPCGContext* InContext) cons
 		return true;
 	}
 
-	const bool bAttached = AttachPackedMeshEntity(ParentEntity, PackedMeshEntity);
+	const bool bAttached = AttachPackedMeshEntity(*Site->World, ParentEntity, PackedMeshEntity);
 	if (!ensure(bAttached))
 	{
 		return true;
@@ -435,7 +415,6 @@ bool FPCGAddVersePackedMeshElement::ExecuteInternal(FPCGContext* InContext) cons
 	ManagedEntities->RootEntity = TSoftObjectPtr<UObject>(ParentEntity);
 	ManagedEntities->GeneratedEntities.Emplace(PackedMeshEntity);
 	ContainerHelper.AddManagedResource(ManagedEntities);
-#endif // WITH_EDITOR
 
 	return true;
 }

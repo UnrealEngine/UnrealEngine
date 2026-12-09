@@ -33,7 +33,7 @@ struct FPCGPackedMeshDescriptorWrapper : public FPCGStaticMeshDescriptorWrapper
  * transform_component and a mesh_component holding the inlined packed mesh. The node does not split its output; a
  * partitioned PCG component gets one packed mesh per partition. Meshes, descriptors, material overrides and per-instance
  * custom data are selected the way the static mesh spawner selects them, and the input points are forwarded the way it
- * forwards them. Editor only; regenerate is cleanup followed by generate.
+ * forwards them. Regenerate is cleanup followed by generate.
  */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), hidecategories = (Animation), meta = (PrioritizeCategories = "Settings"))
 class UPCGAddVersePackedMeshSettings : public UPCGMeshSpawnerSettingsBase
@@ -57,9 +57,8 @@ public:
 	virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const override;
 #endif
 
-	// Explicit: entity spawner, so it must not pick up the actor bit the mesh spawners declare. Editor only, since
-	// packed meshes are baked in the editor.
-	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::GeneratesArtifacts | EPCGNodeCapabilities::AccessesEntities | EPCGNodeCapabilities::EditorOnly; }
+	// Explicit: entity spawner, so it must not pick up the actor bit the mesh spawners declare.
+	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::GeneratesArtifacts | EPCGNodeCapabilities::AccessesEntities; }
 
 protected:
 	virtual FPCGElementPtr CreateElement() const override;
