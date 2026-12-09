@@ -5,7 +5,7 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "Engine/SkeletalMesh.h"
-#include "UObject/UObjectIterator.h"
+#include "UObject/UObjectHash.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "UObject/Package.h"
 
@@ -111,6 +111,8 @@ namespace UE::Chaos::RigidAsset
 			}
 		}
 
+		TargetAsset->Modify();
+
 		// Need to replace the objects already in the asset, first move them to the transient package to get them out of the physics asset package
 		for(TObjectPtr<USkeletalBodySetup> BodyToRename : TargetAsset->SkeletalBodySetups)
 		{
@@ -126,13 +128,24 @@ namespace UE::Chaos::RigidAsset
 		TargetAsset->SkeletalBodySetups = Bodies;
 		TargetAsset->ConstraintSetup = Constraints;
 
+		// make sure the new setups are transactional so Rename records them and undo moves them back out of the asset
+		const bool bTransactional = TargetAsset->HasAnyFlags(RF_Transactional);
+
 		for(TObjectPtr<USkeletalBodySetup> BodyToRename : TargetAsset->SkeletalBodySetups)
 		{
+			if(bTransactional)
+			{
+				BodyToRename->SetFlags(RF_Transactional);
+			}
 			verify(BodyToRename->Rename(nullptr, TargetAsset, REN_DontCreateRedirectors));
 		}
 
 		for(TObjectPtr<UPhysicsConstraintTemplate> ConstraintToRename : TargetAsset->ConstraintSetup)
 		{
+			if(bTransactional)
+			{
+				ConstraintToRename->SetFlags(RF_Transactional);
+			}
 			verify(ConstraintToRename->Rename(nullptr, TargetAsset, REN_DontCreateRedirectors));
 		}
 
@@ -170,9 +183,13 @@ namespace UE::Chaos::RigidAsset
 		}
 
 		// Refresh components using this physics asset
-		for(FThreadSafeObjectIterator Iter(USkeletalMeshComponent::StaticClass()); Iter; ++Iter)
+		// gather them through the class hash rather than walking every object, as the Tools tab preview builds on each click
+		// and the refresh is done outside the gather since recreating the physics state may create objects
+		TArray<UObject*> SkeletalMeshComponents;
+		GetObjectsOfClass(USkeletalMeshComponent::StaticClass(), SkeletalMeshComponents);
+		for(UObject* Object : SkeletalMeshComponents)
 		{
-			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(*Iter);
+			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Object);
 
 			if(!SkeletalMeshComponent || !SkeletalMeshComponent->IsRegistered())
 			{
