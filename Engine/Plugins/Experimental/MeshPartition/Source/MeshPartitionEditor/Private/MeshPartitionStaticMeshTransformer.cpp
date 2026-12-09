@@ -368,7 +368,7 @@ void FStaticMeshTransformer::GatherDependencies(MeshPartition::IDependencyInterf
 		InDependencies += MeshSkirtSettings.BoundaryMinPerimeter;
 		InDependencies += bExtrapolateSkirtUVs;
 	}
-	const uint8 OptionalFlags = (bApplyMeshSkirt && bPreserveSkirtBorder ? 1 : 0) | (bUseFullPrecisionUVs ? 2 : 0);
+	const uint8 OptionalFlags = (bApplyMeshSkirt && bPreserveSkirtBorder ? 1 : 0) | (bUseFullPrecisionUVs ? 2 : 0) | (bCastFarShadow ? 4 : 0);
 	if (OptionalFlags != 0)
 	{
 		InDependencies += OptionalFlags;
@@ -891,6 +891,7 @@ void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerCon
 			FStaticMeshDescriptor Descriptor;
 			Descriptor.CollisionProfileName = CollisionProfile.Name;
 			Descriptor.bCanEverAffectNavigation = bCanEverAffectNavigation;
+			Descriptor.bCastFarShadow = bCastFarShadow;
 			Descriptor.UVRegion = TransformerUnit.MeshData->GetUVRegion();
 
 			{

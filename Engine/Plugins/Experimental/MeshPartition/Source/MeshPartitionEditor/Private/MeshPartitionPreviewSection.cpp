@@ -118,6 +118,7 @@ void APreviewSection::AddMesh(UStaticMesh* InStaticMesh, const FStaticMeshDescri
 	MeshComponent->SetCollisionProfileName(InDescriptor.CollisionProfileName);
 	MeshComponent->SetVisibility(false);
 	MeshComponent->SetCanEverAffectNavigation(InDescriptor.bCanEverAffectNavigation);
+	MeshComponent->SetCastFarShadow(InDescriptor.bCastFarShadow);
 
 	MeshComponent->MaterialCacheTextures = MaterialCacheTextures;
 	MeshComponent->MaterialCacheUVRegion = InDescriptor.UVRegion;

@@ -245,6 +245,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Static Mesh")
 	bool bCanEverAffectNavigation = false;
 
+	// Render the generated meshes into far shadow cascades, and keep them in virtual shadow maps past the far shadow distance.
+	UPROPERTY(EditAnywhere, Category = "Static Mesh")
+	bool bCastFarShadow = false;
+
 	UPROPERTY(EditAnywhere, Category = "Static Mesh|Skirt")
 	bool bApplyMeshSkirt = false;
 

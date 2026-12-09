@@ -381,6 +381,7 @@ void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FStaticMes
 	MeshComponent->SetMobility(EComponentMobility::Static);
 	MeshComponent->SetCollisionProfileName(InDescriptor.CollisionProfileName);
 	MeshComponent->SetCanEverAffectNavigation(InDescriptor.bCanEverAffectNavigation);
+	MeshComponent->SetCastFarShadow(InDescriptor.bCastFarShadow);
 	
 	MeshComponent->MaterialCacheTextures = MaterialCacheTextures;
 	MeshComponent->MaterialCacheUVRegion = InDescriptor.UVRegion;
