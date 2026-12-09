@@ -19,6 +19,7 @@ int bIsUD;
 // Brown-Conrady U-D distortion parameters (polynomial division model)
 float2 FocalLength;
 float2 ImageCenter;
+float2 DistortionOffset;
 float K1;
 float K2;
 float K3;
@@ -30,10 +31,11 @@ float P2;
 
 float2 BrownConradyUDDistort(float2 InputUV)
 {
-	// @todo Distortion offset parameter to replace the 0.5 at the beginning and at the end.
+	// Distortion is centred on the image centre plus DistortionOffset (OpenLensIO DeltaC), and the
+	// principal point shift ImageCenter - 0.5 (OpenLensIO DeltaP) is applied in the distorted image.
 
-	float input_offset_x = bIsUD ? 0.5 : ImageCenter.x;
-	float input_offset_y = bIsUD ? 0.5 : ImageCenter.y;
+	float input_offset_x = bIsUD ? 0.5 + DistortionOffset.x : ImageCenter.x + DistortionOffset.x;
+	float input_offset_y = bIsUD ? 0.5 + DistortionOffset.y : ImageCenter.y + DistortionOffset.y;
 	
 	float x_prime = (InputUV.x - input_offset_x) / FocalLength.x;
 	float y_prime = (InputUV.y - input_offset_y) / FocalLength.y;
@@ -58,8 +60,8 @@ float2 BrownConradyUDDistort(float2 InputUV)
 	float x_double_prime = (x_prime * dr) + dtx;
 	float y_double_prime = (y_prime * dr) + dty;
 
-	float output_offset_x = bIsUD ? ImageCenter.x : 0.5;
-	float output_offset_y = bIsUD ? ImageCenter.y : 0.5;
+	float output_offset_x = bIsUD ? ImageCenter.x + DistortionOffset.x : 0.5 + DistortionOffset.x;
+	float output_offset_y = bIsUD ? ImageCenter.y + DistortionOffset.y : 0.5 + DistortionOffset.y;
 
 	float x_undistort = (FocalLength.x * x_double_prime) + output_offset_x;
 	float y_undistort = (FocalLength.y * y_double_prime) + output_offset_y;

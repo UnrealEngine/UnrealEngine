@@ -579,6 +579,97 @@ FVector FMovieSceneLiveLinkPropertyHandler<FVector>::GetChannelValueInterpolated
 }
 
 //------------------------------------------------------------------------------
+// FMovieSceneLiveLinkPropertyHandler implementation - FVector2D specialization.
+//------------------------------------------------------------------------------
+
+// Record FVector2D as two float channels, matching the existing FVector channel precision
+// and storage format. Binding the whole struct avoids treating its double components as floats.
+template <>
+void FMovieSceneLiveLinkPropertyHandler<FVector2D>::CreateChannels(const UScriptStruct& InStruct, int32 InElementCount)
+{
+	FProperty* FoundProperty = PropertyBinding.GetProperty(InStruct);
+	check(InElementCount > 0);
+	if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(FoundProperty))
+	{
+		FoundProperty = ArrayProperty->Inner;
+	}
+	check(CastFieldChecked<FStructProperty>(FoundProperty)->Struct->GetFName() == NAME_Vector2D);
+
+	PropertyStorage->FloatChannel.SetNum(InElementCount * 2);
+	ElementCount = InElementCount;
+	Keys.SetNum(ElementCount);
+}
+
+template <>
+void FMovieSceneLiveLinkPropertyHandler<FVector2D>::InitializeFromExistingChannels(const UScriptStruct& InStruct)
+{
+	check((PropertyStorage->FloatChannel.Num() % 2) == 0);
+	ElementCount = PropertyStorage->FloatChannel.Num() / 2;
+	check(ElementCount > 0);
+
+	if (FProperty* FoundProperty = PropertyBinding.GetProperty(InStruct))
+	{
+		if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(FoundProperty))
+		{
+			FoundProperty = ArrayProperty->Inner;
+		}
+		check(CastFieldChecked<FStructProperty>(FoundProperty)->Struct->GetFName() == NAME_Vector2D);
+	}
+}
+
+template <>
+void FMovieSceneLiveLinkPropertyHandler<FVector2D>::Finalize(bool bInReduceKeys, const FKeyDataOptimizationParams& InOptimizationParams)
+{
+	for (int32 ElementIndex = 0; ElementIndex < Keys.Num(); ++ElementIndex)
+	{
+		const TArray<FLiveLinkPropertyKey<FVector2D>>& ElementKeys = Keys[ElementIndex];
+		TArray<FFrameNumber> Times;
+		TArray<FMovieSceneFloatValue> ValuesX, ValuesY;
+		Times.Reserve(ElementKeys.Num());
+		ValuesX.Reserve(ElementKeys.Num());
+		ValuesY.Reserve(ElementKeys.Num());
+		for (const FLiveLinkPropertyKey<FVector2D>& Key : ElementKeys)
+		{
+			Times.Add(Key.Time);
+			ValuesX.Add(FMovieSceneFloatValue(static_cast<float>(Key.Value.X)));
+			ValuesY.Add(FMovieSceneFloatValue(static_cast<float>(Key.Value.Y)));
+		}
+		PropertyStorage->FloatChannel[ElementIndex * 2].Set(Times, ValuesX);
+		PropertyStorage->FloatChannel[ElementIndex * 2 + 1].Set(Times, ValuesY);
+	}
+
+	for (FMovieSceneFloatChannel& Channel : PropertyStorage->FloatChannel)
+	{
+		if (bInReduceKeys)
+		{
+			UE::MovieScene::Optimize(&Channel, InOptimizationParams);
+		}
+		else
+		{
+			Channel.AutoSetTangents();
+		}
+	}
+}
+
+template <>
+FVector2D FMovieSceneLiveLinkPropertyHandler<FVector2D>::GetChannelValue(int32 InKeyIndex, int32 InChannelIndex)
+{
+	return FVector2D(
+		PropertyStorage->FloatChannel[InChannelIndex * 2].GetValues()[InKeyIndex].Value,
+		PropertyStorage->FloatChannel[InChannelIndex * 2 + 1].GetValues()[InKeyIndex].Value);
+}
+
+template <>
+FVector2D FMovieSceneLiveLinkPropertyHandler<FVector2D>::GetChannelValueInterpolated(const FFrameTime& InFrameTime, int32 InChannelIndex)
+{
+	float X = 0.0f;
+	float Y = 0.0f;
+	PropertyStorage->FloatChannel[InChannelIndex * 2].Evaluate(InFrameTime, X);
+	PropertyStorage->FloatChannel[InChannelIndex * 2 + 1].Evaluate(InFrameTime, Y);
+	return FVector2D(X, Y);
+}
+
+//------------------------------------------------------------------------------
 // FMovieSceneLiveLinkPropertyHandler implementation - FColor specialization.
 //------------------------------------------------------------------------------
 

@@ -197,7 +197,18 @@ TArray<FName> UCameraCalibrationSubsystem::GetCameraCalibrationSteps() const
 
 void UCameraCalibrationSubsystem::SetLensDistortionSVEState(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler, EDistortionRenderingMode InRenderingMode)
 {
-	SceneViewExtension->UpdateDistortionState_AnyThread(CameraActor, DistortionState, LensDistortionHandler, InRenderingMode);
+	check(IsInGameThread());
+
+	// Overscan evaluates the handler's mutable CPU distortion state. Capture it here
+	// with the frame's blend parameters rather than reading that state on the render thread.
+	float RawInverseOverscan = 1.0f;
+	if (LensDistortionHandler && InRenderingMode == EDistortionRenderingMode::TemporalSuperResolution)
+	{
+		RawInverseOverscan = LensDistortionHandler->IsForwardDistorting()
+			? LensDistortionHandler->ComputeOverscanFactor()
+			: LensDistortionHandler->ComputeInverseOverscanFactor();
+	}
+	SceneViewExtension->UpdateDistortionState_AnyThread(CameraActor, DistortionState, LensDistortionHandler, InRenderingMode, RawInverseOverscan);
 }
 
 void UCameraCalibrationSubsystem::ClearLensDistortionSVEState(ACameraActor* CameraActor)

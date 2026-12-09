@@ -44,6 +44,12 @@ namespace MovieSceneLiveLinkPropertiesUtil
 		"Vector.Z",
 	};
 
+	static const TArray<FString> Vector2DStrings =
+	{
+		"Vector.X",
+		"Vector.Y",
+	};
+
 	static const TArray<FString> ColorStrings =
 	{
 		"Color.R",
@@ -200,6 +206,7 @@ bool UMovieSceneLiveLinkSubSectionProperties::IsPropertyTypeSupported(const FPro
 	{
 		if (StructProperty->Struct->GetFName() == NAME_Transform
 			|| StructProperty->Struct->GetFName() == NAME_Vector
+			|| StructProperty->Struct->GetFName() == NAME_Vector2D
 			|| StructProperty->Struct->GetFName() == NAME_Color)
 		{
 			return true;
@@ -286,13 +293,15 @@ int32 UMovieSceneLiveLinkSubSectionProperties::CreateChannelProxyInternal(FPrope
 				++CreatedChannelCount;
 			}
 		}
-		else if (StructProperty->Struct->GetFName() == NAME_Vector)
+		else if (StructProperty->Struct->GetFName() == NAME_Vector || StructProperty->Struct->GetFName() == NAME_Vector2D)
 		{
-			const int32 PerPropertyChannelCount = MovieSceneLiveLinkPropertiesUtil::VectorStrings.Num();
+			const TArray<FString>& ComponentNames = StructProperty->Struct->GetFName() == NAME_Vector2D
+				? MovieSceneLiveLinkPropertiesUtil::Vector2DStrings : MovieSceneLiveLinkPropertiesUtil::VectorStrings;
+			const int32 PerPropertyChannelCount = ComponentNames.Num();
 			const int32 ChannelOffset = PerPropertyChannelCount * InPropertyIndex;
 			for (int32 i = 0; i < PerPropertyChannelCount; ++i)
 			{
-				const FText DisplayName = FText::Format(LOCTEXT("LinkLinkFormat", "{0} : {1}"), InPropertyName, FText::FromString(MovieSceneLiveLinkPropertiesUtil::VectorStrings[i]));
+				const FText DisplayName = FText::Format(LOCTEXT("LinkLinkFormat", "{0} : {1}"), InPropertyName, FText::FromString(ComponentNames[i]));
 #if WITH_EDITOR
 				MovieSceneLiveLinkSectionUtils::CreateChannelEditor(DisplayName, OutPropertyData.FloatChannel[i + ChannelOffset], GlobalIndex + CreatedChannelCount, TMovieSceneExternalValue<float>(), OutChannelMask, OutChannelData);
 #else

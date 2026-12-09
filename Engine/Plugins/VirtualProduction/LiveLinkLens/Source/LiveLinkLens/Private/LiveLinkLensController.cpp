@@ -45,6 +45,7 @@ void ULiveLinkLensController::Tick(float DeltaTime, const FLiveLinkSubjectFrameD
 				DistortionState.DistortionInfo.Parameters = FrameData->DistortionParameters;
 				DistortionState.FocalLengthInfo.FxFy = FrameData->FxFy;
 				DistortionState.ImageCenter.PrincipalPoint = FrameData->PrincipalPoint;
+				DistortionState.ImageCenter.DistortionOffset = FrameData->DistortionOffset;
 
 				LensComponent->SetDistortionState(DistortionState);
 			}

@@ -37,7 +37,7 @@ FLensDistortionSceneViewExtension::FLensDistortionSceneViewExtension(const FAuto
 {
 }
 
-void FLensDistortionSceneViewExtension::UpdateDistortionState_AnyThread(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler, EDistortionRenderingMode InRenderingMode)
+void FLensDistortionSceneViewExtension::UpdateDistortionState_AnyThread(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler, EDistortionRenderingMode InRenderingMode, float RawInverseOverscan)
 {
 	FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
 
@@ -45,6 +45,7 @@ void FLensDistortionSceneViewExtension::UpdateDistortionState_AnyThread(ACameraA
 	CamProxy.Params = DistortionState;
 	CamProxy.LensDistortionHandler = LensDistortionHandler;
 	CamProxy.RenderingMode = InRenderingMode;
+	CamProxy.RawInverseOverscan = RawInverseOverscan;
 
 	if (UCameraComponent* Component = CameraActor->GetCameraComponent())
 	{
@@ -579,12 +580,13 @@ bool FLensDistortionSceneViewExtension::RenderViewDistortionLUT(FRDGBuilder& Gra
 
 	FVector2D SensorSize = FVector2D(Proxy->FilmbackSettings.SensorWidth, Proxy->FilmbackSettings.SensorHeight);
 	FDisplacementMapBlendingParams BlendState = Proxy->Params;
+	const float CameraOverscan = Proxy->CameraOverscan;
+	const float RawInverseOverscan = Proxy->RawInverseOverscan;
 
 	TStrongObjectPtr<ULensDistortionModelHandlerBase> ModelHandler = Proxy->LensDistortionHandler.Pin();
 	
 	bool bIsSTMap = false;
 	bool bForwardDistort = true;
-	float RawInverseOverscan = 1.0f;
 	FTextureRHIRef UndistortionMapTextureRef = nullptr;
 	FTextureRHIRef DistortionMapTextureRef = nullptr;
 	
@@ -599,7 +601,6 @@ bool FLensDistortionSceneViewExtension::RenderViewDistortionLUT(FRDGBuilder& Gra
 		}
 		
 		bForwardDistort = ModelHandler->IsForwardDistorting();
-		RawInverseOverscan = bForwardDistort ? ModelHandler->ComputeOverscanFactor() : ModelHandler->ComputeInverseOverscanFactor();
 	}
 	
 	if (bIsSTMap)
@@ -689,7 +690,7 @@ bool FLensDistortionSceneViewExtension::RenderViewDistortionLUT(FRDGBuilder& Gra
 	FRDGTextureRef ForwardDistortionMap = bForwardDistort ? ViewDistortionLUT.DistortingDisplacementTexture : ViewDistortionLUT.UndistortingDisplacementTexture;
 	FRDGTextureRef InverseDistortionMap = bForwardDistort ? ViewDistortionLUT.UndistortingDisplacementTexture : ViewDistortionLUT.DistortingDisplacementTexture;
 	
-	BlendDisplacementMaps_RenderThread(GraphBuilder, BlendState, ModelHandler.Get(), InverseOverscan, Proxy->CameraOverscan, SensorSize, DistortionMapWithOverscan);
+	BlendDisplacementMaps_RenderThread(GraphBuilder, BlendState, ModelHandler.Get(), InverseOverscan, CameraOverscan, SensorSize, DistortionMapWithOverscan);
 	InvertDistortionMap_RenderThread(GraphBuilder, DistortionMapWithOverscan, InverseOverscan, InverseDistortionMap);
 	CropDisplacementMap_RenderThread(GraphBuilder, DistortionMapWithOverscan, ForwardDistortionMap);
 

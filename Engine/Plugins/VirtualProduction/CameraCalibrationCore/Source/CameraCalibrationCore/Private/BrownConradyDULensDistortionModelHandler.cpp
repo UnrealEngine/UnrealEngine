@@ -17,16 +17,24 @@ void UBrownConradyDULensDistortionModelHandler::InitializeHandler()
 
 FVector2D UBrownConradyDULensDistortionModelHandler::ComputeDistortedUV(const FVector2D& InScreenUV) const
 {
-	// For DU model, ComputeDistortedUV actually performs undistortion
-	// So we call the parent's ComputeUndistortedUV
-	return Super::ComputeUndistortedUV(InScreenUV);
+	// D-U: the polynomial maps distorted to undistorted coordinates, so distorting requires inverting it.
+	// The centres must match the D-U shader and materials: undistorted coordinates are centred on 0.5 + DistortionOffset,
+	// distorted ones on PrincipalPoint + DistortionOffset. Reusing the U-D functions swapped would put the principal point
+	// on the wrong side whenever it is not at 0.5.
+	const FVector2D DistortionOffset = CurrentState.ImageCenter.DistortionOffset;
+	const FVector2D UndistortedCenter = FVector2D(0.5f, 0.5f) + DistortionOffset;
+	const FVector2D DistortedCenter = CurrentState.ImageCenter.PrincipalPoint + DistortionOffset;
+
+	return InvertDistortionPolynomial(InScreenUV, UndistortedCenter, DistortedCenter);
 }
 
 FVector2D UBrownConradyDULensDistortionModelHandler::ComputeUndistortedUV(const FVector2D& InScreenUV) const
 {
-	// For DU model, ComputeUndistortedUV actually performs distortion
-	// So we call the parent's ComputeDistortedUV
-	return Super::ComputeDistortedUV(InScreenUV);
+	const FVector2D DistortionOffset = CurrentState.ImageCenter.DistortionOffset;
+	const FVector2D UndistortedCenter = FVector2D(0.5f, 0.5f) + DistortionOffset;
+	const FVector2D DistortedCenter = CurrentState.ImageCenter.PrincipalPoint + DistortionOffset;
+
+	return ApplyDistortionPolynomial(InScreenUV, DistortedCenter, UndistortedCenter);
 }
 
 void UBrownConradyDULensDistortionModelHandler::InitDistortionMaterials()

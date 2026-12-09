@@ -3,6 +3,8 @@
 
 #include "MovieScene/MovieSceneLiveLinkSectionTemplate.h"
 
+#include "Algo/BinarySearch.h"
+#include "Algo/Unique.h"
 #include "Channels/MovieSceneBoolChannel.h"
 #include "LiveLinkCustomVersion.h"
 #include "Channels/MovieSceneByteChannel.h"
@@ -28,21 +30,6 @@ static TAutoConsoleVariable<int32> CVarSequencerAlwaysSendInterpolatedLiveLink(
 	TEXT("If nonzero we always interpolate when sending out live link data, if 0 we may send out frames at a higher rate than engine tick, if the data is dense."),
 	ECVF_Default);
 
-
-//Converts time's in our movie scene frame rate to times in the time code frame rate, based upon where our frame time is and where the timecode frame time is.
-static FQualifiedFrameTime ConvertFrameTimeToTimeCodeTime(const FFrameTime& FrameTime, const FFrameRate& FrameRate, const FFrameTime& FrameTimeEqualToTimecodeFrameTime, const FQualifiedFrameTime& TimecodeTime)
-{
-	FFrameTime DiffFrameTime = FrameTime - FrameTimeEqualToTimecodeFrameTime;
-	DiffFrameTime = FFrameRate::TransformTime(DiffFrameTime, FrameRate, TimecodeTime.Rate);
-	return FQualifiedFrameTime(TimecodeTime.Time + DiffFrameTime, TimecodeTime.Rate);
-}
-
-static FLiveLinkWorldTime ConvertFrameTimeToLiveLinkWorldTime(const FFrameTime& FrameTime, const FFrameRate& FrameRate, const FFrameTime& FrameTimeEqualToWorldFrameTime, const FLiveLinkWorldTime& LiveLinkWorldTime)
-{
-	FFrameTime DiffFrameTime = FrameTime - FrameTimeEqualToWorldFrameTime;
-	double DiffSeconds = FrameRate.AsSeconds(DiffFrameTime);
-	return FLiveLinkWorldTime(DiffSeconds + LiveLinkWorldTime.GetOffsettedTime(), 0.0);
-}
 
 struct FMovieSceneLiveLinkSectionTemplatePersistentData : IPersistentEvaluationData
 {
@@ -78,8 +65,8 @@ namespace LiveLinkSectionTemplateUtils
 
 FMovieSceneLiveLinkSectionTemplate::FMovieSceneLiveLinkSectionTemplate()
 {
-	//If we want to use direct frames, all channels must have the same amount of keys.
-	bMustDoInterpolation = AreChannelKeyCountEqual() == false;
+	// Direct frames are only valid when every channel has identical key times.
+	CacheChannelKeyTimes();
 	bIsSectionUsable = CacheIsSectionUsable();
 }
 
@@ -94,8 +81,8 @@ FMovieSceneLiveLinkSectionTemplate::FMovieSceneLiveLinkSectionTemplate(const UMo
 		SubSectionsData.Add(SubSection->SubSectionData);
 	}
 
-	//If we want to use direct frames, all channels must have the same amount of keys.
-	bMustDoInterpolation = AreChannelKeyCountEqual() == false;
+	// Direct frames are only valid when every channel has identical key times.
+	CacheChannelKeyTimes();
 	
 	//Cache whether or not this section is usable. No keys AND no default values would cause this.
 	bIsSectionUsable = CacheIsSectionUsable();
@@ -113,6 +100,7 @@ FMovieSceneLiveLinkSectionTemplate::FMovieSceneLiveLinkSectionTemplate(const FMo
 	, ChannelMask(InOther.ChannelMask)
 	, SubSectionsData(InOther.SubSectionsData)
 	, bMustDoInterpolation(InOther.bMustDoInterpolation)
+	, InterpolatedKeyTimes(InOther.InterpolatedKeyTimes)
 	, bIsSectionUsable(InOther.bIsSectionUsable)
 	, StaticData(InOther.StaticData)
 {
@@ -146,6 +134,8 @@ bool FMovieSceneLiveLinkSectionTemplate::Serialize(FArchive& Ar)
 
 			InitializePropertyHandlers();
 		}
+		CacheChannelKeyTimes();
+		bIsSectionUsable = CacheIsSectionUsable();
 	}
 	else if (Ar.IsSaving())
 	{
@@ -161,8 +151,9 @@ bool FMovieSceneLiveLinkSectionTemplate::Serialize(FArchive& Ar)
 	return true;
 }
 
-bool FMovieSceneLiveLinkSectionTemplate::GetLiveLinkFrameArray(const FFrameTime& FrameTime, const FFrameTime& LowerBound, const FFrameTime& UpperBound, TArray<FLiveLinkFrameDataStruct>&  LiveLinkFrameDataArray, const FFrameRate& FrameRate) const
+bool FMovieSceneLiveLinkSectionTemplate::GetLiveLinkFrameArray(const FMovieSceneContext& Context, const TRange<FFrameNumber>& SweptRange, TArray<FLiveLinkFrameDataStruct>& LiveLinkFrameDataArray) const
 {
+	const FFrameTime FrameTime = Context.GetTime();
 	//See if we have a valid time code time. 
 	//If so we may can possible send raw data if not asked to only send interpolated.
 	TOptional<FQualifiedFrameTime> TimeCodeFrameTime = FApp::GetCurrentFrameTime();
@@ -170,76 +161,66 @@ bool FMovieSceneLiveLinkSectionTemplate::GetLiveLinkFrameArray(const FFrameTime&
 	//Send interpolated if told to or no valid timecode synced.
 	const bool bAlwaysSendInterpolated = CVarSequencerAlwaysSendInterpolatedLiveLink->GetInt() == 0 ? false : true;
 
-	bool bSendInterpolated = bAlwaysSendInterpolated || !TimeCodeFrameTime.IsSet() || LowerBound == UpperBound || bMustDoInterpolation;
+	bool bSendSingleSample = bAlwaysSendInterpolated || !TimeCodeFrameTime.IsSet() || SweptRange.IsEmpty();
 	FLiveLinkWorldTime WorldTime = FLiveLinkWorldTime(); //this calls FPlatform::Seconds()
 
-	if (!bSendInterpolated)
+	if (!bSendSingleSample)
 	{
-		FFrameTime FrameRangeEnd = LowerBound > UpperBound ? LowerBound : UpperBound;
-		FFrameTime FrameRangeStart = LowerBound > UpperBound ? UpperBound : LowerBound;
+		TArrayView<const FFrameNumber> Times;
+		if (bMustDoInterpolation)
 		{
-			TArrayView<const FFrameNumber> Times;
+			Times = InterpolatedKeyTimes;
+		}
+		else
+		{
 			GetFirstTimeArray(Times);
+		}
 
-			int32 EndIndex = INDEX_NONE, StartIndex = INDEX_NONE;
-			EndIndex = Algo::LowerBound(Times, FrameRangeEnd.FrameNumber);
+		const TRangeBound<FFrameNumber> LowerBound = SweptRange.GetLowerBound();
+		const TRangeBound<FFrameNumber> UpperBound = SweptRange.GetUpperBound();
+		int32 StartIndex = 0;
+		int32 EndIndex = Times.Num();
+		if (LowerBound.IsClosed())
+		{
+			StartIndex = LowerBound.IsInclusive()
+				? Algo::LowerBound(Times, LowerBound.GetValue())
+				: Algo::UpperBound(Times, LowerBound.GetValue());
+		}
+		if (UpperBound.IsClosed())
+		{
+			EndIndex = UpperBound.IsInclusive()
+				? Algo::UpperBound(Times, UpperBound.GetValue())
+				: Algo::LowerBound(Times, UpperBound.GetValue());
+		}
 
-			FFrameNumber Frame;
-			if (EndIndex != INDEX_NONE)
+		const bool bBackwards = Context.GetDirection() == EPlayDirection::Backwards;
+		const FFrameRate FrameRate = Context.GetFrameRate();
+		const FQualifiedFrameTime& CurrentTimecode = TimeCodeFrameTime.GetValue();
+		bSendSingleSample = StartIndex >= EndIndex;
+		for (int32 SampleIndex = 0; SampleIndex < EndIndex - StartIndex; ++SampleIndex)
+		{
+			const int32 Index = bBackwards ? EndIndex - 1 - SampleIndex : StartIndex + SampleIndex;
+			const FFrameTime KeyTime(Times[Index]);
+			// Live Link's clocks advance even when sequence time runs backwards.
+			const FFrameTime PlaybackOffset = bBackwards ? FrameTime - KeyTime : KeyTime - FrameTime;
+			const FLiveLinkWorldTime LiveLinkWorldTime(WorldTime.GetOffsettedTime() + FrameRate.AsSeconds(PlaybackOffset), 0.0);
+			const FFrameTime TimecodeOffset = FFrameRate::TransformTime(PlaybackOffset, FrameRate, CurrentTimecode.Rate);
+			// Live Link rejects negative scene times. Keep samples that straddle timecode zero.
+			const FFrameTime SampleTimecode = FMath::Max(FFrameTime(0), CurrentTimecode.Time + TimecodeOffset);
+			const FQualifiedFrameTime TimecodeTime(SampleTimecode, CurrentTimecode.Rate);
+			FLiveLinkFrameDataStruct NewFrameStruct(SubjectPreset.Role.GetDefaultObject()->GetFrameDataStruct());
+			if (bMustDoInterpolation)
 			{
-				if (EndIndex >= Times.Num())
-				{
-					EndIndex = Times.Num() - 1;
-				}
-
-				StartIndex = Algo::UpperBound(Times, FrameRangeStart.FrameNumber);
-				if (StartIndex == INDEX_NONE)
-				{
-					StartIndex = EndIndex;
-				}
-
+				FillFrameInterpolated(KeyTime, LiveLinkWorldTime, TimecodeTime, NewFrameStruct);
 			}
 			else
 			{
-				StartIndex = Algo::UpperBound(Times, FrameRangeStart.FrameNumber);
-				if (StartIndex >= Times.Num())
-				{
-					StartIndex = Times.Num() - 1;
-				}
-				if (StartIndex != INDEX_NONE)
-				{
-					EndIndex = StartIndex;
-				}
+				FillFrame(Index, LiveLinkWorldTime, TimecodeTime, NewFrameStruct);
 			}
-			bSendInterpolated = true; //if we don't send at least one key send interpolated
-			if (EndIndex != INDEX_NONE)
-			{
-				UE_LOGF(LogLiveLinkMovieScene, Verbose, "Send Key LiveLink Start/End Index '%d'  '%d'", StartIndex,EndIndex);
-				for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
-				{
-					Frame = Times[Index];
-					if (Frame > FrameRangeStart && Frame <= FrameRangeEnd) // doing (begin,end] want to make sure we get the last frame always, future better than past.
-					{
-						UE_LOGF(LogLiveLinkMovieScene, Verbose, "Send Key LiveLink Key Index '%d'", Index);
-						bSendInterpolated = false;
-						const FLiveLinkWorldTime LiveLinkWorldTime = ConvertFrameTimeToLiveLinkWorldTime(Times[Index], FrameRate, FrameTime, WorldTime);
-
-						TOptional<FQualifiedFrameTime> TimecodeTime;
-						if (TimeCodeFrameTime.IsSet())
-						{
-							TimecodeTime = ConvertFrameTimeToTimeCodeTime(Times[Index], FrameRate, FrameTime, TimeCodeFrameTime.GetValue());
-						}
-
-						FLiveLinkFrameDataStruct NewFrameStruct(SubjectPreset.Role.GetDefaultObject()->GetFrameDataStruct());
-						FillFrame(Index, LiveLinkWorldTime, TimecodeTime, NewFrameStruct);
-
-						LiveLinkFrameDataArray.Add(MoveTemp(NewFrameStruct));
-					}
-				}
-			}
+			LiveLinkFrameDataArray.Add(MoveTemp(NewFrameStruct));
 		}
 	}
-	if (bSendInterpolated)
+	if (bSendSingleSample)
 	{
 		//send both engine time and if we have a synchronized timecode provider the qualified time also
 		FLiveLinkFrameDataStruct NewFrameStruct(SubjectPreset.Role.GetDefaultObject()->GetFrameDataStruct());
@@ -292,7 +273,7 @@ void FMovieSceneLiveLinkSectionTemplate::EvaluateSwept(const FMovieSceneEvaluati
 	if (bIsSectionUsable && Data && Data->LiveLinkSource.IsValid() && Data->LiveLinkSource->IsSourceStillValid() && SubjectPreset.Role)
 	{
 		TArray<FLiveLinkFrameDataStruct>  LiveLinkFrameDataArray;
-		GetLiveLinkFrameArray(Context.GetTime(), SweptRange.GetLowerBoundValue(), SweptRange.GetUpperBoundValue(), LiveLinkFrameDataArray, Context.GetFrameRate());
+		GetLiveLinkFrameArray(Context, SweptRange, LiveLinkFrameDataArray);
 
 		Data->LiveLinkSource->PublishLiveLinkFrameData(LiveLinkFrameDataArray);
 	}
@@ -304,8 +285,7 @@ void FMovieSceneLiveLinkSectionTemplate::Evaluate(const FMovieSceneEvaluationOpe
 	if (bIsSectionUsable && Data && Data->LiveLinkSource.IsValid() && Data->LiveLinkSource->IsSourceStillValid() && SubjectPreset.Role)
 	{
 		TArray<FLiveLinkFrameDataStruct>  LiveLinkFrameDataArray;
-		FFrameTime FrameTime = Context.GetTime();
-		GetLiveLinkFrameArray(FrameTime, FrameTime, FrameTime, LiveLinkFrameDataArray, Context.GetFrameRate());
+		GetLiveLinkFrameArray(Context, TRange<FFrameNumber>::Empty(), LiveLinkFrameDataArray);
 
 		Data->LiveLinkSource->PublishLiveLinkFrameData(LiveLinkFrameDataArray);
 	}
@@ -354,71 +334,82 @@ void FMovieSceneLiveLinkSectionTemplate::InitializePropertyHandlers()
 	}
 }
 
-bool FMovieSceneLiveLinkSectionTemplate::AreChannelKeyCountEqual() const
+void FMovieSceneLiveLinkSectionTemplate::CacheChannelKeyTimes()
 {
-	int32 KeyCount = -1;
+	bMustDoInterpolation = !AreChannelKeyTimesEqual();
+	InterpolatedKeyTimes.Reset();
+	if (!bMustDoInterpolation)
+	{
+		return;
+	}
+
+	auto AppendTimes = [this](const auto& Channels)
+	{
+		for (const auto& Channel : Channels)
+		{
+			InterpolatedKeyTimes.Append(Channel.GetTimes());
+		}
+	};
+	for (const FLiveLinkSubSectionData& SubSectionData : SubSectionsData)
+	{
+		for (const FLiveLinkPropertyData& Property : SubSectionData.Properties)
+		{
+			AppendTimes(Property.FloatChannel);
+			AppendTimes(Property.BoolChannel);
+			AppendTimes(Property.IntegerChannel);
+			AppendTimes(Property.ByteChannel);
+			AppendTimes(Property.StringChannel);
+		}
+	}
+	InterpolatedKeyTimes.Sort();
+	InterpolatedKeyTimes.SetNum(Algo::Unique(InterpolatedKeyTimes), EAllowShrinking::Yes);
+}
+
+bool FMovieSceneLiveLinkSectionTemplate::AreChannelKeyTimesEqual() const
+{
+	TArrayView<const FFrameNumber> ReferenceTimes;
+	bool bHasReference = false;
+	auto HaveMatchingTimes = [&ReferenceTimes, &bHasReference](const auto& Channels)
+	{
+		for (const auto& Channel : Channels)
+		{
+			const TArrayView<const FFrameNumber> Times = Channel.GetTimes();
+			if (!bHasReference)
+			{
+				ReferenceTimes = Times;
+				bHasReference = true;
+			}
+			else
+			{
+				if (Times.Num() != ReferenceTimes.Num())
+				{
+					return false;
+				}
+				for (int32 Index = 0; Index < Times.Num(); ++Index)
+				{
+					if (Times[Index] != ReferenceTimes[Index])
+					{
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	};
+
 	for (const FLiveLinkSubSectionData& SubSectionData : SubSectionsData)
 	{
 		for (const FLiveLinkPropertyData& SubSectionProperties : SubSectionData.Properties)
 		{
-			for (const FMovieSceneFloatChannel& Channel : SubSectionProperties.FloatChannel)
+			// Independent key reduction can leave equal counts at different times.
+			// In that case, evaluate all properties at the requested time instead of by index.
+			if (!HaveMatchingTimes(SubSectionProperties.FloatChannel)
+				|| !HaveMatchingTimes(SubSectionProperties.BoolChannel)
+				|| !HaveMatchingTimes(SubSectionProperties.IntegerChannel)
+				|| !HaveMatchingTimes(SubSectionProperties.ByteChannel)
+				|| !HaveMatchingTimes(SubSectionProperties.StringChannel))
 			{
-				if (KeyCount == -1)
-				{
-					KeyCount = Channel.GetTimes().Num();
-				}
-				else if(Channel.GetTimes().Num() != KeyCount)
-				{
-					return false;
-				}
-			}
-
-			for (const FMovieSceneBoolChannel& Channel : SubSectionProperties.BoolChannel)
-			{
-				if (KeyCount == -1)
-				{
-					KeyCount = Channel.GetTimes().Num();
-				}
-				else if (Channel.GetTimes().Num() != KeyCount)
-				{
-					return false;
-				}
-			}
-
-			for (const FMovieSceneIntegerChannel& Channel : SubSectionProperties.IntegerChannel)
-			{
-				if (KeyCount == -1)
-				{
-					KeyCount = Channel.GetTimes().Num();
-				}
-				else if (Channel.GetTimes().Num() != KeyCount)
-				{
-					return false;
-				}
-			}
-
-			for (const FMovieSceneByteChannel& Channel : SubSectionProperties.ByteChannel)
-			{
-				if (KeyCount == -1)
-				{
-					KeyCount = Channel.GetTimes().Num();
-				}
-				else if (Channel.GetTimes().Num() != KeyCount)
-				{
-					return false;
-				}
-			}
-
-			for (const FMovieSceneStringChannel& Channel : SubSectionProperties.StringChannel)
-			{
-				if (KeyCount == -1)
-				{
-					KeyCount = Channel.GetTimes().Num();
-				}
-				else if (Channel.GetTimes().Num() != KeyCount)
-				{
-					return false;
-				}
+				return false;
 			}
 		}
 	}

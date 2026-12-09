@@ -67,6 +67,10 @@ namespace LiveLinkPropertiesUtils
 				{
 					return MakeShared<FMovieSceneLiveLinkPropertyHandler<FVector>>(InBinding, InPropertyData);
 				}
+				else if (StructProperty->Struct->GetFName() == NAME_Vector2D)
+				{
+					return MakeShared<FMovieSceneLiveLinkPropertyHandler<FVector2D>>(InBinding, InPropertyData);
+				}
 				else if (StructProperty->Struct->GetFName() == NAME_Color)
 				{
 					return MakeShared<FMovieSceneLiveLinkPropertyHandler<FColor>>(InBinding, InPropertyData);

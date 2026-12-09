@@ -218,6 +218,13 @@ public:
 	/** Value expected to be normalized [0,1] */
 	UPROPERTY(Interp, EditAnywhere, BlueprintReadWrite, Category = "Camera", meta = (DisplayName = "Image Center"))
 	FVector2D PrincipalPoint = FVector2D(0.5f, 0.5f);
+
+	/**
+	 * Offset of the centre of distortion from the principal point, normalized by the filmback dimensions.
+	 * Matches the OpenLensIO distortion offset (DeltaC). Zero keeps distortion centred on the principal point.
+	 */
+	UPROPERTY(Interp, EditAnywhere, BlueprintReadWrite, Category = "Camera", meta = (DisplayName = "Distortion Offset"))
+	FVector2D DistortionOffset = FVector2D::ZeroVector;
 };
 
 /**

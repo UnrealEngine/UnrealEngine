@@ -15,7 +15,8 @@ bool FLensDistortionState::operator==(const FLensDistortionState& Other) const
 {
 	return ((DistortionInfo.Parameters == Other.DistortionInfo.Parameters)
 		&& (FocalLengthInfo.FxFy == Other.FocalLengthInfo.FxFy)
-		&& (ImageCenter.PrincipalPoint == Other.ImageCenter.PrincipalPoint));
+		&& (ImageCenter.PrincipalPoint == Other.ImageCenter.PrincipalPoint)
+		&& (ImageCenter.DistortionOffset == Other.ImageCenter.DistortionOffset));
 }
 
 ULensDistortionModelHandlerBase::ULensDistortionModelHandlerBase()

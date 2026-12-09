@@ -135,6 +135,11 @@ namespace LiveLinkOpenTrackIOConversions
 
 					OutUnrealLensData.PrincipalPoint.X = 0.5 + InLensData->ProjectionOffset.X / Width_mm;
 					OutUnrealLensData.PrincipalPoint.Y = 0.5 + InLensData->ProjectionOffset.Y / Height_mm;
+
+					// OpenTrackIO DistortionOffset is the offset in mm of the centre of distortion from the centre of projection.
+					// Without it the distortion would be centred on the principal point.
+					OutUnrealLensData.DistortionOffset.X = InLensData->DistortionOffset.X / Width_mm;
+					OutUnrealLensData.DistortionOffset.Y = InLensData->DistortionOffset.Y / Height_mm;
 				}
 
 				// FxFy

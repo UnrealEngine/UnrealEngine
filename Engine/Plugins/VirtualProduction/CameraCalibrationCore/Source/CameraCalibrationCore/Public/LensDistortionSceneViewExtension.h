@@ -29,8 +29,8 @@ public:
 	CAMERACALIBRATIONCORE_API bool RenderViewDistortionLUT(FRDGBuilder& GraphBuilder, uint32 InViewActorID, FLensDistortionLUT& ViewDistortionLUT) const;
 
 public:
-	/** Update the distortion state and blending params for the input camera */
-	void UpdateDistortionState_AnyThread(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler, EDistortionRenderingMode InRenderingMode);
+	/** Update the distortion state and blending params, including overscan computed from the same game-thread handler state. */
+	void UpdateDistortionState_AnyThread(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler, EDistortionRenderingMode InRenderingMode, float RawInverseOverscan);
 
 	/** Returns true if any distortion state has been registered. */
 	CAMERACALIBRATIONCORE_API bool HasDistortionState_AnyThread() const;
@@ -69,6 +69,7 @@ private:
 	{
 		FDisplacementMapBlendingParams Params = {};
 		float CameraOverscan = 1.0f;
+		float RawInverseOverscan = 1.0f;
 		FCameraFilmbackSettings FilmbackSettings = {};
 		TWeakObjectPtr<ULensDistortionModelHandlerBase> LensDistortionHandler = nullptr;
 		EDistortionRenderingMode RenderingMode = EDistortionRenderingMode::Preferred;

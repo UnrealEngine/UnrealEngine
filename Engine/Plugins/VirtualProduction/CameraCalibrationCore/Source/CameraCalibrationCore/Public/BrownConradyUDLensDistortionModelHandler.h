@@ -29,6 +29,18 @@ protected:
 	UE_API virtual void ExecuteDistortionShader(class FRDGBuilder& GraphBuilder, const FLensDistortionState& InCurrentState, float InverseOverscan, float CameraOverscan, const FVector2D& SensorSize, FRDGTextureRef& OutDistortionMap) const override;
 	//~ End ULensDistortionModelHandlerBase interface
 
+	/**
+	 * Applies the Brown-Conrady polynomial to InUV.
+	 * InUV is normalized about InputCenter, and the result is denormalized about OutputCenter.
+	 */
+	UE_API FVector2D ApplyDistortionPolynomial(const FVector2D& InUV, const FVector2D& InputCenter, const FVector2D& OutputCenter) const;
+
+	/**
+	 * Iteratively inverts the Brown-Conrady polynomial for InUV.
+	 * InUV is normalized about InputCenter, and the result is denormalized about OutputCenter.
+	 */
+	UE_API FVector2D InvertDistortionPolynomial(const FVector2D& InUV, const FVector2D& InputCenter, const FVector2D& OutputCenter) const;
+
 private:
 	/** Brown-Conrady U-D lens distortion parameters (k1, k2, k3, k4, k5, k6, p1, p2) */
 	FBrownConradyUDDistortionParameters BrownConradyUDParameters;
