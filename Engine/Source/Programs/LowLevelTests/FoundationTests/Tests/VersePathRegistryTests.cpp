@@ -33,21 +33,18 @@ namespace
 {
 
 // Captures LogVersePathRegistry warnings while in scope, so a test can check the ones it triggers on purpose without them
-// reaching the log, where CI counts every warning as a failure. Warnings and errors are dispatched to GWarn, so swapping it
-// sees them; every other message is passed on to the previous GWarn. A warning still captured when the scope ends fails
-// the test.
+// reaching the log, where CI counts every warning as a failure. Warnings and errors are dispatched to the feedback context,
+// so overriding it sees them; every other message is passed on to the context it replaced. A warning still captured when
+// the scope ends fails the test.
 class FExpectedRegistryWarnings final : public FFeedbackContext
 {
 public:
-	FExpectedRegistryWarnings()
-		: PreviousWarn(GWarn)
-	{
-		GWarn = this;
-	}
+	FExpectedRegistryWarnings() = default;
 
 	virtual ~FExpectedRegistryWarnings() override
 	{
-		GWarn = PreviousWarn;
+		// Waits for the threads which are logging to this, so that nothing is captured after the check
+		Scope.Reset();
 		TestCaptured(TEXT("end of the expected warnings scope"), {});
 	}
 
@@ -91,7 +88,7 @@ public:
 		}
 		else
 		{
-			PreviousWarn->Serialize(V, Verbosity, Category);
+			Beneath.Serialize(V, Verbosity, Category);
 		}
 	}
 
@@ -103,7 +100,7 @@ public:
 		}
 		else
 		{
-			PreviousWarn->Serialize(V, Verbosity, Category, Time);
+			Beneath.Serialize(V, Verbosity, Category, Time);
 		}
 	}
 
@@ -117,7 +114,7 @@ public:
 		}
 		else
 		{
-			PreviousWarn->SerializeRecord(Record);
+			Beneath.SerializeRecord(Record);
 		}
 	}
 
@@ -135,9 +132,10 @@ private:
 		Captured.Add(MoveTemp(Warning));
 	}
 
-	FFeedbackContext* PreviousWarn;
 	UE::FMutex Mutex;
 	TArray<FString> Captured;
+	UE::FOutputDeviceBeneathFeedbackContext Beneath{*this};
+	TOptional<UE::FFeedbackContextScope> Scope{InPlace, this, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output};
 };
 
 } // namespace

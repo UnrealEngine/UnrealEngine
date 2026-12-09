@@ -63,9 +63,9 @@ FSlowTask::FSlowTask(float InAmountOfWork, const FText& InDefaultMessage, bool b
 	, CurrentFrameScope(0)
 	, Visibility(ESlowTaskVisibility::Default)
 	, StartTime(FPlatformTime::Seconds())
-	, bEnabled(bInEnabled && IsInGameThread())
+	, bActive(bInEnabled && IsInGameThread())
 	, bCreatedDialog(false)		// only set to true if we create a dialog
-	, Context(InContext)
+	, Context(InContext.GetState().Owner)	// A context in use through GWarn keeps its slow tasks there, and GWarn shows them
 	, bSkipRecursiveDialogCreation(false)
 	, RegionId(0)
 {
@@ -78,7 +78,7 @@ FSlowTask::FSlowTask(float InAmountOfWork, const FText& InDefaultMessage, bool b
 
 void FSlowTask::MakeRecursiveDialogIfNeeded()
 {
-	if (bEnabled)
+	if (bActive)
 	{
 		if (bSkipRecursiveDialogCreation)
 		{
@@ -87,7 +87,7 @@ void FSlowTask::MakeRecursiveDialogIfNeeded()
 		}
 
 		bSkipRecursiveDialogCreation = true;
-		for (FSlowTask* Scope : Context.ScopeStack)
+		for (FSlowTask* Scope : *Context.GetOwnScopeStack())
 		{
 			if (Scope->MakeDialogIfNeeded())
 			{
@@ -100,7 +100,7 @@ void FSlowTask::MakeRecursiveDialogIfNeeded()
 
 bool FSlowTask::MakeDialogIfNeeded()
 {
-	if (bEnabled && !bCreatedDialog && OpenDialogThreshold.IsSet())
+	if (bActive && !bCreatedDialog && OpenDialogThreshold.IsSet())
 	{
 		if (static_cast<float>(FPlatformTime::Seconds() - StartTime) < OpenDialogThreshold.GetValue())
 		{
@@ -116,12 +116,13 @@ bool FSlowTask::MakeDialogIfNeeded()
 
 void FSlowTask::Initialize()
 {
-	if (bEnabled)
+	if (bActive)
 	{
-		Context.ScopeStack.Push(this);
+		FSlowTaskStack& Stack = *Context.GetOwnScopeStack();
+		Stack.Push(this);
 		++UE::Core::Private::ActiveSlowTaskScopeCount;
 #if MISCTRACE_ENABLED
-		if (Context.ScopeStack.Num() <= GSlowTaskMaxTraceRegionDepth)
+		if (Stack.Num() <= GSlowTaskMaxTraceRegionDepth)
 		{
 			RegionId = TRACE_BEGIN_REGION_WITH_ID(!DefaultMessage.IsEmpty() ? *DefaultMessage.ToString() : TEXT("<SlowTask>"));
 		}
@@ -139,7 +140,7 @@ void FSlowTask::ForceRefresh(FFeedbackContext& Context)
 
 void FSlowTask::Destroy()
 {
-	if (bEnabled)
+	if (bActive)
 	{
 		if (bCreatedDialog)
 		{
@@ -151,11 +152,11 @@ void FSlowTask::Destroy()
 			Context.FinalizeSlowTask();
 		}
 
-		FSlowTaskStack& Stack = Context.ScopeStack;
+		FSlowTaskStack& Stack = *Context.GetOwnScopeStack();
 		if (ensure(Stack.Num() != 0))
 		{
 #if MISCTRACE_ENABLED
-			if (Context.ScopeStack.Num() <= GSlowTaskMaxTraceRegionDepth)
+			if (Stack.Num() <= GSlowTaskMaxTraceRegionDepth)
 			{
 				if (RegionId != 0)
 				{
@@ -188,6 +189,9 @@ void FSlowTask::Destroy()
 
 			Parent->Context.RequestUpdateUI();
 		}
+
+		// This is called again by the destructor of a scope which its context ended, because it was destroyed first
+		bActive = false;
 	}
 }
 
@@ -200,7 +204,7 @@ void FSlowTask::MakeDialogDelayed(float Threshold, bool bShowCancelButton, bool 
 
 void FSlowTask::EnterProgressFrame(float ExpectedWorkThisFrame, const FText& Text)
 {
-	if (bEnabled)
+	if (bActive)
 	{
 		check(IsInGameThread());
 
@@ -226,7 +230,7 @@ void FSlowTask::EnterProgressFrame(float ExpectedWorkThisFrame, const FText& Tex
 
 void FSlowTask::TickProgress()
 {
-	if (bEnabled)
+	if (bActive)
 	{
 		check(IsInGameThread());
 
@@ -242,7 +246,7 @@ void FSlowTask::TickProgress()
 
 void FSlowTask::ForceRefresh()
 {
-	if (bEnabled)
+	if (bActive)
 	{
 		ForceRefresh(Context);
 	}
@@ -256,7 +260,7 @@ const FText& FSlowTask::GetCurrentMessage() const
 void FSlowTask::MakeDialog(bool bShowCancelButton, bool bAllowInPIE)
 {
 	const auto IsDisabledByPIE = [this, bAllowInPIE]() { return Context.IsPlayingInEditor() && !bAllowInPIE; };
-	const bool bIsDialogAllowed = bEnabled && IsInGameThread() && !GIsSilent && !IsDisabledByPIE() && !IsRunningCommandlet() && Visibility != ESlowTaskVisibility::Invisible;
+	const bool bIsDialogAllowed = bActive && IsInGameThread() && !GIsSilent && !IsDisabledByPIE() && !IsRunningCommandlet() && Visibility != ESlowTaskVisibility::Invisible;
 	if (bIsDialogAllowed && !GIsSlowTask)
 	{
 		Context.StartSlowTask(GetCurrentMessage(), bShowCancelButton);
@@ -272,7 +276,7 @@ void FSlowTask::MakeDialog(bool bShowCancelButton, bool bAllowInPIE)
 
 bool FSlowTask::ShouldCancel() const
 {
-	if (bEnabled)
+	if (bActive)
 	{
 		check(IsInGameThread()); // FSlowTask is only meant to be used on the main thread currently
 
@@ -280,7 +284,7 @@ bool FSlowTask::ShouldCancel() const
 		OnProgress().Broadcast();
 	}
 
-	if (bEnabled && GIsSlowTask)
+	if (bActive && GIsSlowTask)
 	{
 		check(IsInGameThread()); // FSlowTask is only meant to be used on the main thread currently
 

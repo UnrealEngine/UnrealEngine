@@ -112,37 +112,43 @@ public:
 		return true;
 	}
 
-	void Hook(FOutputDevice* InTargetOutputDevice = GWarn)
+	/** @param InTargetOutputDevice Where to report what was captured, or null for where the lines would have gone. */
+	void Hook(FOutputDevice* InTargetOutputDevice = nullptr)
 	{
-		UE::TScopeLock _(Mutex);
+		{
+			UE::TScopeLock _(Mutex);
 
-		TargetOutputDevice = InTargetOutputDevice;
+			checkf(!bIsHooked, TEXT("Hook called recursively!"));
+			bIsHooked = true;
+			TargetOutputDevice = InTargetOutputDevice ? InTargetOutputDevice : &Beneath;
+		}
 
-		// Override GWarn so that we can capture any log data
-		checkf(!OriginalWarningContext, TEXT("Hook called recursively!"));
-		OriginalWarningContext = GWarn;
-		GWarn = this;
+		// Take the lines written to GWarn so that we can capture any log data
+		// Not with the mutex held: this waits for the lines being written, and those written to us wait for the mutex
+		Scope.Emplace(this, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output);
 	}
 
 	void Unhook()
 	{
-		UE::TScopeLock _(Mutex);
+		{
+			UE::TScopeLock _(Mutex);
 
-		checkf(!bIsCapturing, TEXT("Unhook called while in a BeginCapturingLogData scope!"));
+			checkf(!bIsCapturing, TEXT("Unhook called while in a BeginCapturingLogData scope!"));
+			checkf(bIsHooked, TEXT("Unhook mismatch with Hook!"));
+			bIsHooked = false;
+			TargetOutputDevice = nullptr;
+		}
 
-		// Restore the original GWarn now that we've finished capturing log data
-		checkf(OriginalWarningContext, TEXT("Unhook mismatch with Hook!"));
-		GWarn = OriginalWarningContext;
-		OriginalWarningContext = nullptr;
-
-		TargetOutputDevice = nullptr;
+		// Stop taking the lines now that we've finished capturing log data
+		// Not with the mutex held: this waits for the lines being written to us, which wait for the mutex
+		Scope.Reset();
 	}
 
 	void BeginCapturingLogData(FStringView InPackageContext)
 	{
 		UE::TScopeLock _(Mutex);
 
-		checkf(OriginalWarningContext, TEXT("BeginCapturingLogData called before Hook!"));
+		checkf(bIsHooked, TEXT("BeginCapturingLogData called before Hook!"));
 		checkf(!bIsCapturing, TEXT("BeginCapturingLogData called recursively!"));
 		PackageContext = InPackageContext;
 		bIsCapturing = true;
@@ -187,8 +193,7 @@ public:
 		// We only want to capture logs while capture is active, and only from the GT and ALT
 		if (!bIsCapturing || !(IsInGameThread() || IsInAsyncLoadingThread()))
 		{
-			FFeedbackContext* TargetWarningContext = OriginalWarningContext ? OriginalWarningContext : static_cast<FFeedbackContext*>(GWarn);
-			TargetWarningContext->Serialize(V, Verbosity, Category, Time);
+			Beneath.Serialize(V, Verbosity, Category, Time);
 			return;
 		}
 
@@ -207,12 +212,12 @@ public:
 		else if (Verbosity == ELogVerbosity::Display)
 		{
 			// Downgrade Display to Log while loading packages
-			OriginalWarningContext->Serialize(V, ELogVerbosity::Log, Category, Time);
+			Beneath.Serialize(V, ELogVerbosity::Log, Category, Time);
 		}
 		else
 		{
-			// Pass anything else on to GWarn so that it can handle them appropriately
-			OriginalWarningContext->Serialize(V, Verbosity, Category, Time);
+			// Pass anything else on to what is beneath us so that it can handle them appropriately
+			Beneath.Serialize(V, Verbosity, Category, Time);
 		}
 	}
 
@@ -223,8 +228,7 @@ public:
 		// We only want to capture logs while capture is active, and only from the GT and ALT
 		if (!bIsCapturing || !(IsInGameThread() || IsInAsyncLoadingThread()))
 		{
-			FFeedbackContext* TargetWarningContext = OriginalWarningContext ? OriginalWarningContext : static_cast<FFeedbackContext*>(GWarn);
-			TargetWarningContext->SerializeRecord(Record);
+			Beneath.SerializeRecord(Record);
 			return;
 		}
 
@@ -254,12 +258,12 @@ public:
 			// Downgrade Display to Log while loading packages
 			UE::FLogRecord LocalRecord = Record;
 			LocalRecord.SetVerbosity(ELogVerbosity::Log);
-			OriginalWarningContext->SerializeRecord(LocalRecord);
+			Beneath.SerializeRecord(LocalRecord);
 		}
 		else
 		{
-			// Pass anything else on to GWarn so that it can handle them appropriately
-			OriginalWarningContext->SerializeRecord(Record);
+			// Pass anything else on to what is beneath us so that it can handle them appropriately
+			Beneath.SerializeRecord(Record);
 		}
 	}
 
@@ -271,13 +275,17 @@ private:
 	TArray<FString> FormattedErrorsAndWarningsList;
 
 	FString PackageContext;
-	FFeedbackContext* OriginalWarningContext = nullptr;
-
 	FOutputDevice* TargetOutputDevice = nullptr;
 
+	bool bIsHooked = false;
 	bool bIsCapturing = false;
 
 	mutable UE::FMutex Mutex;
+
+	/** Where the lines we do not capture go: what GWarn would write to without us */
+	UE::FOutputDeviceBeneathFeedbackContext Beneath{*this};
+	/** Set while hooked. Written without the mutex, by the thread which hooks and unhooks. */
+	TOptional<UE::FFeedbackContextScope> Scope;
 };
 
 class FAssetGatherCacheMetrics

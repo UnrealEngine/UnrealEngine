@@ -11,6 +11,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/FeedbackContext.h"
+#include "Misc/Optional.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
@@ -75,16 +76,17 @@ enum class ELineAction
 thread_local bool bForwardingCountedLine = false;
 
 /**
- * The filters and expectations of the scopes which exist, and the one GWarn wrapper and GLog device they share. The
- * wrapper and the device are installed when the first scope is constructed and removed when the last one is
- * destroyed.
+ * The filters and expectations of the scopes which exist, and the one feedback context wrapper and GLog device they
+ * share. The wrapper and the device are installed when the first scope is constructed and removed when the last one
+ * is destroyed.
  */
 class FLogInterceptor
 {
 public:
 	static FLogInterceptor& Get()
 	{
-		// Never destroyed: a logging thread may still be in the wrapper or the device after the last scope is gone
+		// Never destroyed: a thread may still be in the device, or have read the wrapper from GWarn, after the last
+		// scope is gone
 		static FLogInterceptor* Interceptor = new FLogInterceptor();
 		return *Interceptor;
 	}
@@ -182,7 +184,7 @@ private:
 		}
 	};
 
-	/** Lines logged at Display, Warning and Error verbosity, which go through GWarn, are counted and filtered here */
+	/** Lines logged at Display, Warning and Error verbosity, which go to the feedback context, are counted and filtered here */
 	class FFeedbackWrapper final : public FFeedbackContext
 	{
 	public:
@@ -191,22 +193,16 @@ private:
 		{
 		}
 
-		/** Puts the wrapper in front of GWarn, with the flags GWarn has */
-		void WrapGWarn()
+		/** Puts the wrapper in front of the feedback context of every thread. Not called concurrently. */
+		void Wrap()
 		{
-			FFeedbackContext* Inner = GWarn;
-			TreatWarningsAsErrors = Inner->TreatWarningsAsErrors;
-			TreatErrorsAsWarnings = Inner->TreatErrorsAsWarnings;
-			Destination.store(Inner, std::memory_order_release);
-			GWarn = this;
+			Scope.Emplace(this, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output);
 		}
 
-		/** Gives GWarn back to the context it wraps, with the flags set on the wrapper meanwhile */
-		void UnwrapGWarn()
+		/** Takes the wrapper out, once no thread is writing to it. Not called concurrently. */
+		void Unwrap()
 		{
-			FFeedbackContext* Inner = GetDestination();
-			SyncFlags(*Inner);
-			GWarn = Inner;
+			Scope.Reset();
 		}
 
 		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& CategoryName) override
@@ -214,9 +210,9 @@ private:
 			const ELineAction Action = Interceptor.Classify(CategoryName, Verbosity, [Message] { return Message; }, true);
 			if (Action != ELineAction::Drop)
 			{
-				FFeedbackContext& Inner = Prepare();
+				const ELogVerbosity::Type WriteVerbosity = Action == ELineAction::WriteAsVerbose ? LowerVerbosity(Verbosity) : Verbosity;
 				TGuardValue<bool> Forwarding(bForwardingCountedLine, true);
-				Inner.Serialize(Message, Action == ELineAction::WriteAsVerbose ? LowerVerbosity(Verbosity) : Verbosity, CategoryName);
+				Beneath.Serialize(Message, WriteVerbosity, CategoryName);
 			}
 		}
 
@@ -225,9 +221,9 @@ private:
 			const ELineAction Action = Interceptor.Classify(CategoryName, Verbosity, [Message] { return Message; }, true);
 			if (Action != ELineAction::Drop)
 			{
-				FFeedbackContext& Inner = Prepare();
+				const ELogVerbosity::Type WriteVerbosity = Action == ELineAction::WriteAsVerbose ? LowerVerbosity(Verbosity) : Verbosity;
 				TGuardValue<bool> Forwarding(bForwardingCountedLine, true);
-				Inner.Serialize(Message, Action == ELineAction::WriteAsVerbose ? LowerVerbosity(Verbosity) : Verbosity, CategoryName, Time);
+				Beneath.Serialize(Message, WriteVerbosity, CategoryName, Time);
 			}
 		}
 
@@ -246,48 +242,32 @@ private:
 				return;
 			}
 
-			FFeedbackContext& Inner = Prepare();
-			TGuardValue<bool> Forwarding(bForwardingCountedLine, true);
+			UE::FLogRecord LoweredRecord;
+			const UE::FLogRecord* WriteRecord = &Record;
 			if (Action == ELineAction::WriteAsVerbose)
 			{
-				UE::FLogRecord LoweredRecord = Record;
+				LoweredRecord = Record;
 				LoweredRecord.SetVerbosity(LowerVerbosity(Record.GetVerbosity()));
-				Inner.SerializeRecord(LoweredRecord);
+				WriteRecord = &LoweredRecord;
 			}
-			else
-			{
-				Inner.SerializeRecord(Record);
-			}
+
+			TGuardValue<bool> Forwarding(bForwardingCountedLine, true);
+			Beneath.SerializeRecord(*WriteRecord);
 		}
 
 		virtual void Flush() override
 		{
-			GetDestination()->Flush();
+			Beneath.Flush();
+		}
+
+		virtual bool CanBeUsedOnAnyThread() const override
+		{
+			return true;
 		}
 
 		virtual bool CanBeUsedOnMultipleThreads() const override
 		{
-			return GetDestination()->CanBeUsedOnMultipleThreads();
-		}
-
-		virtual bool YesNof(const FText& Question) override
-		{
-			return GetDestination()->YesNof(Question);
-		}
-
-		virtual bool ReceivedUserCancel() override
-		{
-			return GetDestination()->ReceivedUserCancel();
-		}
-
-		virtual FContextSupplier* GetContext() const override
-		{
-			return GetDestination()->GetContext();
-		}
-
-		virtual void SetContext(FContextSupplier* InContext) override
-		{
-			GetDestination()->SetContext(InContext);
+			return true;
 		}
 
 	private:
@@ -296,36 +276,15 @@ private:
 			return ELogVerbosity::Type((Verbosity & ~ELogVerbosity::VerbosityMask) | ELogVerbosity::Verbose);
 		}
 
-		FFeedbackContext* GetDestination() const
-		{
-			return Destination.load(std::memory_order_acquire);
-		}
-
-		/**
-		 * Code which sets the flags through GWarn sets the wrapper's, while the wrapped context is the one which
-		 * applies them. History, slow tasks and the other state of FFeedbackContext stay the wrapper's own.
-		 */
-		void SyncFlags(FFeedbackContext& Inner) const
-		{
-			if (Inner.TreatWarningsAsErrors != TreatWarningsAsErrors)
-			{
-				Inner.TreatWarningsAsErrors = TreatWarningsAsErrors;
-			}
-			if (Inner.TreatErrorsAsWarnings != TreatErrorsAsWarnings)
-			{
-				Inner.TreatErrorsAsWarnings = TreatErrorsAsWarnings;
-			}
-		}
-
-		FFeedbackContext& Prepare() const
-		{
-			FFeedbackContext& Inner = *GetDestination();
-			SyncFlags(Inner);
-			return Inner;
-		}
-
 		FLogInterceptor& Interceptor;
-		std::atomic<FFeedbackContext*> Destination = nullptr;
+		/**
+		 * What the wrapper stands in front of, found as each line is written: the scope which put that context in use
+		 * may have been destroyed since the wrapper was installed. It writes to the context in use, or to GLog, when
+		 * the wrapper is called by code which read it from GWarn before the last scope was destroyed.
+		 */
+		UE::FOutputDeviceBeneathFeedbackContext Beneath{*this};
+		/** The wrapper only takes the lines: slow tasks, questions, the history and the flags stay with GWarn */
+		TOptional<UE::FFeedbackContextScope> Scope;
 	};
 
 	/**
@@ -391,11 +350,7 @@ private:
 			return;
 		}
 
-		bWrappedGWarn = GWarn != nullptr && GWarn != &Wrapper;
-		if (bWrappedGWarn)
-		{
-			Wrapper.WrapGWarn();
-		}
+		Wrapper.Wrap();
 		if (GLog)
 		{
 			GLog->AddOutputDevice(&CountingDevice);
@@ -414,32 +369,16 @@ private:
 		{
 			GLog->RemoveOutputDevice(&CountingDevice);
 		}
-		// The wrapper can only take itself out of the chain while it is GWarn. Code which replaces GWarn while a scope
-		// exists has to put it back before the last scope is destroyed: if it restored the context the wrapper wraps,
-		// the lines since then were neither counted nor filtered, and if it wrapped the wrapper, that context would
-		// keep forwarding to it.
-		if (bWrappedGWarn)
-		{
-			bWrappedGWarn = false;
-			if (GWarn == &Wrapper)
-			{
-				Wrapper.UnwrapGWarn();
-			}
-			else
-			{
-				ensureMsgf(false, TEXT("GWarn was replaced while a FWarnFilterScope or FExpectedLogScope existed, and was not restored before the last one was destroyed."));
-			}
-		}
+		// Scopes made since the wrapper was installed stay in place, and from now on replace what the wrapper did
+		Wrapper.Unwrap();
 	}
 
 	FFeedbackWrapper Wrapper;
 	FCountingDevice CountingDevice;
 
-	/** Guards NumScopes and bWrappedGWarn. GLog is never called while RegistryLock is held. */
+	/** Guards NumScopes and the scope of the wrapper. GLog is never called while RegistryLock is held. */
 	FCriticalSection InstallLock;
 	int32 NumScopes = 0;
-	/** Whether the first scope put the wrapper in front of GWarn */
-	bool bWrappedGWarn = false;
 
 	FCriticalSection RegistryLock;
 	TArray<FRegistered> Registered;

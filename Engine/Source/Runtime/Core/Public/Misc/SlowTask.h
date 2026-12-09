@@ -54,8 +54,11 @@ struct FSlowTask
 
 private:
 
-	/** Boolean flag to control whether this scope actually does anything (unset for quiet operations etc) */
-	bool bEnabled;
+	/**
+	 * Whether this scope does anything: unset for quiet operations, for scopes made off the game thread, and once the
+	 * scope has been destroyed
+	 */
+	bool bActive;
 
 	/** Flag that specifies whether this feedback scope created a new slow task dialog */
 	bool bCreatedDialog;

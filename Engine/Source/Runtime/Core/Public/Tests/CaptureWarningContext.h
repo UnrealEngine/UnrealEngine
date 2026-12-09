@@ -17,16 +17,14 @@
 class AUTORTFM_OPEN FCaptureWarningContext : private FFeedbackContext
 {
 public:
-	FCaptureWarningContext() : OldContext(GWarn)
+	FCaptureWarningContext()
 	{
 		checkf(!bCaptureAlreadyExists, TEXT("Only one FCaptureWarningContext is supported at a time"));
 		bCaptureAlreadyExists = true;
-		GWarn = this;
 	}
 
 	~FCaptureWarningContext()
 	{
-		GWarn = OldContext;
 		bCaptureAlreadyExists = false;
 	}
 
@@ -39,7 +37,7 @@ public:
 		}
 		else
 		{
-			OldContext->Serialize(V, Verbosity, Category);
+			Beneath.Serialize(V, Verbosity, Category);
 		}
 	}
 
@@ -52,7 +50,7 @@ public:
 		}
 		else
 		{
-			OldContext->Serialize(V, Verbosity, Category, Time);
+			Beneath.Serialize(V, Verbosity, Category, Time);
 		}
 	}
 
@@ -65,7 +63,7 @@ public:
 		}
 		else
 		{
-			OldContext->SerializeRecord(Record);
+			Beneath.SerializeRecord(Record);
 		}
 	}
 
@@ -111,8 +109,10 @@ private:
 	FCaptureWarningContext(const FCaptureWarningContext&) = delete;
 	FCaptureWarningContext& operator = (const FCaptureWarningContext&) = delete;
 
-	FFeedbackContext* OldContext = nullptr;
 	TArray<FString> Warnings;
 	mutable UE::FMutex Mutex;
+	UE::FOutputDeviceBeneathFeedbackContext Beneath{*this};
+	// Last member because destroying it waits for the threads which are logging to this.
+	UE::FFeedbackContextScope Scope{this, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output};
 	static inline bool bCaptureAlreadyExists = false;
 };

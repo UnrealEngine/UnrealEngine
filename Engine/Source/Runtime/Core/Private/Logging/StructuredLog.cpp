@@ -1554,19 +1554,18 @@ inline static void DispatchLogRecord(const FLogRecord& Record)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FMsgLogf);
 
-	FOutputDevice* OutputDevice = nullptr;
 	switch (Record.GetVerbosity())
 	{
 	case ELogVerbosity::Error:
 	case ELogVerbosity::Warning:
 	case ELogVerbosity::Display:
 	case ELogVerbosity::SetColor:
-		OutputDevice = GWarn;
+		GWarn->SerializeRecord(Record);
 		break;
 	default:
+		GLog->SerializeRecord(Record);
 		break;
 	}
-	(OutputDevice ? OutputDevice : GLog)->SerializeRecord(Record);
 
 	// Handle `Log <Category> Break`
 	if (const FLogCategoryBase* Category = Record.GetCategory(); Category && !(Record.GetVerbosity() & ELogVerbosity::SetColor))

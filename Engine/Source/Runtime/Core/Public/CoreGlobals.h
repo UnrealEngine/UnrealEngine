@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformTLS.h"
@@ -18,6 +19,7 @@ class Error;
 class FChunkedFixedUObjectArray;
 class FConfigCacheIni;
 class FExec;
+class FFeedbackContext;
 class FFixedUObjectArray;
 class FOutputDeviceConsole;
 class FOutputDeviceRedirector;
@@ -25,6 +27,8 @@ class FRunnableThread;
 class FText;
 class ITransaction;
 class UClass;
+
+namespace UE { class FFeedbackContextRouter; }
 
 CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogHAL, Log, All);
 CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogSerialization, Log, All);
@@ -97,7 +101,56 @@ extern CORE_API FConfigCacheIni* GConfig;
 extern CORE_API ITransaction* GUndo;
 extern CORE_API FOutputDeviceConsole* GLogConsole;
 CORE_API extern class FOutputDeviceError*			GError;
-CORE_API extern TSAN_ATOMIC(class FFeedbackContext*)	GWarn;
+
+namespace UE::Core::Private
+{
+
+/**
+ * Temporary adapter which keeps code written against the GWarn pointer compiling until GWarn is declared as the
+ * UE::FFeedbackContextRouter it wraps. See Misc/FeedbackContext.h.
+ *
+ * GWarn-> and *GWarn, and passing GWarn as a FFeedbackContext& or FOutputDevice&, use the router, which is never null and
+ * is safe to keep and to call from any thread. Code written this way keeps compiling, with GWarn. for GWarn->, once
+ * the adapter is gone.
+ *
+ * Assigning GWarn, and reading it as a pointer, are what goes away: use UE::FFeedbackContextScope to replace the
+ * context for a scope. The pointer is the context in use for the calling thread, or null, as it was: nothing keeps
+ * that context alive once the read returns, and what is called through it is not waited for by a scope.
+ */
+class FGlobalWarnAdapter
+{
+public:
+	constexpr FGlobalWarnAdapter() = default;
+
+	// A copy would be mistaken for a copy of the pointer: convert to FFeedbackContext* to take one.
+	FGlobalWarnAdapter(const FGlobalWarnAdapter&) = delete;
+	FGlobalWarnAdapter& operator=(const FGlobalWarnAdapter&) = delete;
+
+	/**
+	 * Replaces the context in use for the calling thread, in place and until it is assigned again: the context of its
+	 * innermost scope of the thread when it has one, of the innermost scope for every thread otherwise, or the one
+	 * beneath every scope.
+	 * The context takes the lines and interaction. Waits for the lines being written to the context which is replaced.
+	 */
+	AUTORTFM_OPEN CORE_API FGlobalWarnAdapter& operator=(FFeedbackContext* Context);
+
+	AUTORTFM_OPEN CORE_API operator UE::FFeedbackContextRouter&() const;
+
+	/** The context in use for the calling thread, to assign back later. Prefer the router for anything else. */
+	AUTORTFM_OPEN CORE_API operator FFeedbackContext*() const;
+
+	/** The router, as the FFeedbackContext it is, for code which only has the declaration of that class */
+	AUTORTFM_OPEN CORE_API FFeedbackContext& operator*() const;
+
+	FFeedbackContext* operator->() const
+	{
+		return &operator*();
+	}
+};
+
+} // UE::Core::Private
+
+CORE_API extern UE::Core::Private::FGlobalWarnAdapter GWarn;
 
 
 extern CORE_API TCHAR GErrorHist[16384];

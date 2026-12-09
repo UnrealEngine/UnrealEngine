@@ -5,15 +5,19 @@
 #include "TestHarness.h"
 #include "Tests/WarnFilterScope.h"
 #include "Async/Async.h"
+#include "Async/Future.h"
 #include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/FeedbackContext.h"
+#include "Misc/Optional.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/UniquePtr.h"
+
+#include <atomic>
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTesting, Log, All);
 DEFINE_LOG_CATEGORY(LogTesting);
@@ -151,6 +155,132 @@ TEST_CASE("UE::Testing::ExpectedLogScope::WrapsGWarnOnlyWhileAScopeExists")
 			FExpectedLogScope Second(LogTesting, ELogVerbosity::Error, TEXT("not logged"), FExpectedLogCount::AnyNumber());
 		}
 		CHECK(GWarn != OriginalWarn);
+	}
+	CHECK(GWarn == OriginalWarn);
+}
+
+namespace UE::Testing::WarnFilterScopeTest
+{
+
+/** Counts the lines it is given, and keeps them out of the log */
+class FCountingContext final : public FFeedbackContext
+{
+public:
+	virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+	{
+		++NumLines;
+	}
+
+	virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category, double Time) override
+	{
+		++NumLines;
+	}
+
+	virtual void SerializeRecord(const UE::FLogRecord& Record) override
+	{
+		++NumLines;
+	}
+
+	std::atomic<int32> NumLines = 0;
+};
+
+} // namespace UE::Testing::WarnFilterScopeTest
+
+TEST_CASE("UE::Testing::ExpectedLogScope::WritesToTheContextInUseWhenTheLineIsLogged")
+{
+	using namespace UE::Testing::WarnFilterScopeTest;
+
+	FCountingContext Sink;
+	UE::FFeedbackContextScope SinkScope(&Sink, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output);
+
+	// The scope is made while a context is in use which is destroyed before the scope is
+	TOptional<FCountingContext> Early(InPlace);
+	TOptional<UE::FFeedbackContextScope> EarlyScope(InPlace, &Early.GetValue(), UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output);
+	FExpectedLogScope Expected(LogTesting, ELogVerbosity::Warning, TEXT("expected warning"), FExpectedLogCount::AnyNumber());
+
+	UE_LOGF(LogTesting, Warning, "ExpectedLogScope test: written to the early context");
+	CHECK(Early->NumLines == 1);
+	CHECK(Sink.NumLines == 0);
+
+	EarlyScope.Reset();
+	Early.Reset();
+	UE_LOGF(LogTesting, Warning, "ExpectedLogScope test: written to the sink");
+	CHECK(Sink.NumLines == 1);
+
+	// A feedback context scope made after the scope sees the lines before the scope does
+	{
+		FCountingContext Late;
+		UE::FFeedbackContextScope LateScope(&Late, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output);
+		UE_LOGF(LogTesting, Warning, "ExpectedLogScope test: expected warning");
+		CHECK(Late.NumLines == 1);
+		CHECK(Expected.GetCount() == 0);
+	}
+
+	UE_LOGF(LogTesting, Warning, "ExpectedLogScope test: expected warning");
+	CHECK(Expected.GetCount() == 1);
+	CHECK(Sink.NumLines == 1);
+}
+
+TEST_CASE("UE::Testing::ExpectedLogScope::DestroyedBeforeAScopeMadeAfterIt")
+{
+	using namespace UE::Testing::WarnFilterScopeTest;
+
+	FFeedbackContext* const OriginalWarn = GWarn;
+	{
+		FCountingContext Sink;
+		UE::FFeedbackContextScope SinkScope(&Sink, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output);
+
+		TOptional<FExpectedLogScope> Expected(InPlace, LogTesting, ELogVerbosity::Warning, TEXT("not logged"), FExpectedLogCount::AnyNumber());
+		FCountingContext Late;
+		UE::FFeedbackContextScope LateScope(&Late, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output);
+
+		Expected.Reset();
+		CHECK(GWarn == &Late);
+
+		// The wrapper of the scope is gone from under the late context
+		UE::FOutputDeviceBeneathFeedbackContext BeneathLate(Late);
+		BeneathLate.Serialize(TEXT("ExpectedLogScope test: written beneath the late context"), ELogVerbosity::Display, NAME_None);
+		CHECK(Sink.NumLines == 1);
+		CHECK(Late.NumLines == 0);
+	}
+	CHECK(GWarn == OriginalWarn);
+}
+
+TEST_CASE("UE::Testing::ExpectedLogScope::ScopesOnSeveralThreads")
+{
+	using namespace UE::Testing::WarnFilterScopeTest;
+
+	FFeedbackContext* const OriginalWarn = GWarn;
+	{
+		FCountingContext Sink;
+		UE::FFeedbackContextScope SinkScope(&Sink, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output);
+
+		// The wrapper of the scopes is installed and removed many times, while lines are logged through it
+		constexpr int32 NumThreads = 4;
+		constexpr int32 NumScopesPerThread = 500;
+		std::atomic<int32> NumMiscounted = 0;
+		TArray<TFuture<void>> Threads;
+		for (int32 ThreadIndex = 0; ThreadIndex < NumThreads; ++ThreadIndex)
+		{
+			Threads.Add(Async(EAsyncExecution::Thread, [ThreadIndex, &NumMiscounted]
+				{
+					const FString Pattern = FString::Printf(TEXT("thread %d logs this"), ThreadIndex);
+					for (int32 Index = 0; Index < NumScopesPerThread; ++Index)
+					{
+						FExpectedLogScope Expected(LogTesting, ELogVerbosity::Warning, Pattern);
+						UE_LOGF(LogTesting, Warning, "ExpectedLogScope test: thread %d logs this", ThreadIndex);
+						NumMiscounted += Expected.GetCount() != 1;
+					}
+				}));
+		}
+		for (TFuture<void>& Thread : Threads)
+		{
+			Thread.Wait();
+		}
+
+		CHECK(NumMiscounted == 0);
+		CHECK(Sink.NumLines == 0);
+		CHECK(GWarn == &Sink);
 	}
 	CHECK(GWarn == OriginalWarn);
 }
@@ -301,17 +431,17 @@ TEST_CASE("UE::Testing::ExpectedLogScope::MovedScopeKeepsCounting")
 	CHECK(Original.HasExpectedCount());
 }
 
-TEST_CASE("UE::Testing::ExpectedLogScope::FlagsSetThroughGWarnReachTheWrappedContext")
+TEST_CASE("UE::Testing::ExpectedLogScope::FlagsOfGWarnStayWhileAScopeExists")
 {
-	FFeedbackContext* const OriginalWarn = GWarn;
-	const bool bOriginalTreatWarningsAsErrors = OriginalWarn->TreatWarningsAsErrors;
+	// The scope only takes the lines: the flags are the ones of GWarn before, during and after it
+	const bool bOriginalTreatWarningsAsErrors = GWarn->TreatWarningsAsErrors;
 	{
 		FExpectedLogScope Expected(LogTesting, ELogVerbosity::Warning, TEXT("not logged"), FExpectedLogCount::AnyNumber());
 		CHECK(GWarn->TreatWarningsAsErrors == bOriginalTreatWarningsAsErrors);
 		GWarn->TreatWarningsAsErrors = !bOriginalTreatWarningsAsErrors;
 	}
-	CHECK(OriginalWarn->TreatWarningsAsErrors == !bOriginalTreatWarningsAsErrors);
-	OriginalWarn->TreatWarningsAsErrors = bOriginalTreatWarningsAsErrors;
+	CHECK(GWarn->TreatWarningsAsErrors == !bOriginalTreatWarningsAsErrors);
+	GWarn->TreatWarningsAsErrors = bOriginalTreatWarningsAsErrors;
 }
 
 #endif

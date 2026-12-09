@@ -390,38 +390,33 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 
 namespace
 {
-	// Automation's GWarn captures logs but does not create editor slow-task dialogs.
-	// Use the editor progress implementation while retaining Automation's log filtering.
+	// Shows the slow tasks of the test in editor dialogs of its own, and passes lines on to the context it stands in
+	// front of, which filters them for Automation.
 	class FReentrantAddFeedbackContext final : public FFeedbackContextEditor
 	{
 	public:
-		explicit FReentrantAddFeedbackContext(FFeedbackContext& InAutomationContext)
-			: AutomationContext(InAutomationContext)
-		{
-		}
-
 		virtual void Serialize(const TCHAR* InMessage, ELogVerbosity::Type InVerbosity, const FName& InCategory) override
 		{
-			AutomationContext.Serialize(InMessage, InVerbosity, InCategory);
+			Beneath.Serialize(InMessage, InVerbosity, InCategory);
 		}
 
 		virtual void Serialize(const TCHAR* InMessage, ELogVerbosity::Type InVerbosity, const FName& InCategory, double InTime) override
 		{
-			AutomationContext.Serialize(InMessage, InVerbosity, InCategory, InTime);
+			Beneath.Serialize(InMessage, InVerbosity, InCategory, InTime);
 		}
 
 		virtual void SerializeRecord(const UE::FLogRecord& InRecord) override
 		{
-			AutomationContext.SerializeRecord(InRecord);
+			Beneath.SerializeRecord(InRecord);
 		}
 
 		virtual bool CanBeUsedOnMultipleThreads() const override
 		{
-			return AutomationContext.CanBeUsedOnMultipleThreads();
+			return true;
 		}
 
 	private:
-		FFeedbackContext& AutomationContext;
+		UE::FOutputDeviceBeneathFeedbackContext Beneath{*this};
 	};
 
 	class FReentrantAddAutomationTestBase : public FAutomationTestBase
@@ -511,8 +506,8 @@ bool FMetaHumanCharacterReentrantAddFromSlateTick::RunTest(const FString& InPara
 	bool bNestedAlreadyRegistered = false;
 	bool bOuterAccepted = false;
 	{
-		FReentrantAddFeedbackContext EditorFeedback(*GWarn);
-		TGuardValue<TSAN_ATOMIC(FFeedbackContext*), FFeedbackContext*> RestoreFeedback(GWarn, &EditorFeedback);
+		FReentrantAddFeedbackContext EditorFeedback;
+		UE::FFeedbackContextScope RestoreFeedback(&EditorFeedback, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::OutputAndInteraction);
 		FSlateApplication& SlateApplication = FSlateApplication::Get();
 		const FDelegateHandle PreTickDelegate = SlateApplication.OnPreTick().AddLambda([&](float InDeltaTime)
 		{

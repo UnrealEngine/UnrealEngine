@@ -683,7 +683,7 @@ TOptional<ECurrentState> FAutoReimportManager::ProcessAdditions(const DirectoryW
 	}
 
 	// Override the global feedback context while we do this to avoid popping up dialogs
-	TGuardValue<TSAN_ATOMIC(FFeedbackContext*), FFeedbackContext*> ScopedContextOverride(GWarn, FeedbackContextOverride.Get());
+	UE::FFeedbackContextScope ScopedContextOverride(FeedbackContextOverride.Get(), UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::OutputAndInteraction);
 	TGuardValue<bool> ScopedAssetChangesGuard(bGuardAssetChanges, true);
 
 	TMap<FString, TArray<UFactory*>> Factories;
@@ -738,7 +738,7 @@ TOptional<ECurrentState> FAutoReimportManager::ProcessModifications(const Direct
 	}
 
 	// Override the global feedback context while we do this to avoid popping up dialogs
-	TGuardValue<TSAN_ATOMIC(FFeedbackContext*), FFeedbackContext*> ScopedContextOverride(GWarn, FeedbackContextOverride.Get());
+	UE::FFeedbackContextScope ScopedContextOverride(FeedbackContextOverride.Get(), UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::OutputAndInteraction);
 	TGuardValue<bool> ScopedAssetChangesGuard(bGuardAssetChanges, true);
 
 	for (const TUniquePtr<FContentDirectoryMonitor>& Monitor : DirectoryMonitors)

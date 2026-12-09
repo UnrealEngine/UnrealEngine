@@ -11,7 +11,8 @@ void FUnixFeedbackContext::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosi
 
 void FUnixFeedbackContext::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time)
 {
-	if (Verbosity == ELogVerbosity::Error || (Verbosity == ELogVerbosity::Warning && TreatWarningsAsErrors))
+	// Warnings may be treated as errors by GWarn and not by this, which ResolveVerbosity accounts for
+	if (Verbosity == ELogVerbosity::Error || (Verbosity == ELogVerbosity::Warning && ResolveVerbosity(Verbosity) == ELogVerbosity::Error))
 	{
 		// send errors (warnings are too spammy) to syslog too (for zabbix etc)
 		LogErrorToSysLog(V, Category, Time);
@@ -23,7 +24,7 @@ void FUnixFeedbackContext::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosi
 void FUnixFeedbackContext::SerializeRecord(const UE::FLogRecord& Record)
 {
 	const ELogVerbosity::Type Verbosity = Record.GetVerbosity();
-	if (Verbosity == ELogVerbosity::Error || (Verbosity == ELogVerbosity::Warning && TreatWarningsAsErrors))
+	if (Verbosity == ELogVerbosity::Error || (Verbosity == ELogVerbosity::Warning && ResolveVerbosity(Verbosity) == ELogVerbosity::Error))
 	{
 		// send errors (warnings are too spammy) to syslog too (for zabbix etc)
 		LogErrorRecordToSysLog(Record);

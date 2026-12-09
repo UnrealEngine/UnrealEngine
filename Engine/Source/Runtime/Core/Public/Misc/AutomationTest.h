@@ -1491,12 +1491,10 @@ private:
 	 {
 	 public:
 		 FAutomationTestMessageFilter()
-			: CurTest(nullptr)
-			, DestinationContext(nullptr) {}
+			: CurTest(nullptr) {}
 
 		 ~FAutomationTestMessageFilter()
 		 {
-			 DestinationContext = nullptr;
 			 CurTest = nullptr;
 		 }
 
@@ -1534,19 +1532,31 @@ private:
 		 }
 
 		 /**
-		  * Set the destination associated with the feedback context. The automation test is where all warnings, errors, etc.
-		  * will be routed to.
-		  *
-		  * @param	InAutomationTest	Automation test to associate with the feedback context.
+		  * Put the filter in front of the feedback context, for every thread. The context it stands in front of is
+		  * where all warnings, errors, etc. will be routed to. Slow tasks and questions stay with that context.
 		  */
-		 void SetDestinationContext(FFeedbackContext* InDestinationContext)
+		 void BeginRouting()
 		 {
-			 DestinationContext = InDestinationContext;
+			 Scope.Emplace(this, UE::EFeedbackContextThreads::All, UE::EFeedbackContextReplace::Output);
+		 }
+
+		 /** Take the filter out. Waits for the threads which are logging to it. */
+		 void EndRouting()
+		 {
+			 Scope.Reset();
+		 }
+
+		 bool IsRouting() const
+		 {
+			 return Scope.IsSet();
 		 }
 
 	 private:
 		 std::atomic<FAutomationTestBase*> CurTest;
-		 std::atomic<FFeedbackContext*> DestinationContext;
+		 /** The context the filter stands in front of, or what has replaced that since */
+		 UE::FOutputDeviceBeneathFeedbackContext Destination{*this};
+		 /** Set and reset by the thread which runs the tests */
+		 TOptional<UE::FFeedbackContextScope> Scope;
 		 FTransactionallySafeCriticalSection ActionCS;
 	 };
 
@@ -1557,7 +1567,7 @@ private:
 	/** Helper method called after automation testing is complete to restore settings to how they should be */
 	CORE_API void ConcludeAutomationTests();
 
-	/** Routes GWarn and GLog to the current test and fires PreTestingEvent; shared by PrepForAutomationTests and BeginHostedTest */
+	/** Routes the feedback context and GLog to the current test and fires PreTestingEvent; shared by PrepForAutomationTests and BeginHostedTest */
 	void BeginTestLogRouting();
 
 	/** Undoes BeginTestLogRouting and fires PostTestingEvent; shared by ConcludeAutomationTests and EndHostedTest */
@@ -1602,8 +1612,6 @@ private:
 
 	/** Specialized feedback context used for message filtering during automated testing */
 	FAutomationTestMessageFilter AutomationTestMessageFilter;
-
-	FFeedbackContext* OriginalGWarn = nullptr;
 
 	/** Mapping of automation test names to their respective object instances */
 	TMap<FString, FAutomationTestBase*> AutomationTestClassNameToInstanceMap;

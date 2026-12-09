@@ -646,12 +646,13 @@ void FFeedbackContextEditor::ProgressReported( const float TotalProgressInterp, 
 	else if (FPlatformSplash::IsShown())
 	{
 		// look for important messages:
+		const FSlowTaskStack& Tasks = GetScopeStack();
 		bool bFoundImportantMessage = false;
-		for (int32 i = ScopeStack.Num() - 1; i > -1; --i)
+		for (int32 i = Tasks.Num() - 1; i > -1; --i)
 		{
-			if (ScopeStack[i]->Visibility == ESlowTaskVisibility::Important)
+			if (Tasks[i]->Visibility == ESlowTaskVisibility::Important)
 			{
-				const FText ThisMessage = ScopeStack[i]->GetCurrentMessage();
+				const FText ThisMessage = Tasks[i]->GetCurrentMessage();
 				if (!ThisMessage.IsEmpty())
 				{
 					bFoundImportantMessage = true;
@@ -664,9 +665,9 @@ void FFeedbackContextEditor::ProgressReported( const float TotalProgressInterp, 
 		// If nothing important, always show the top-most message
 		if (!bFoundImportantMessage)
 		{
-			for (int32 i = ScopeStack.Num() - 1; i > -1; --i)
+			for (int32 i = Tasks.Num() - 1; i > -1; --i)
 			{
-				const FText ThisMessage = ScopeStack[i]->GetCurrentMessage();
+				const FText ThisMessage = Tasks[i]->GetCurrentMessage();
 				if (!ThisMessage.IsEmpty())
 				{
 					DisplayMessage = ThisMessage;

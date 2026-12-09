@@ -243,9 +243,22 @@ private:
 	TOptional<float> GetProgressFraction() const
 	{
 		auto PinnedContext = FeedbackContext.Pin();
-		if (PinnedContext.IsValid() && PinnedContext->GetScopeStack().Num() >= 0 )
+		if (PinnedContext.IsValid())
 		{
-			return PinnedContext->GetScopeStack().GetProgressFraction(0);
+			const FSlowTask* const Task = PinnedContext->MainTask.Get();
+			if (!Task)
+			{
+				return 0.f;
+			}
+			const FSlowTaskStack& Stack = PinnedContext->GetScopeStack();
+			if (Stack.Num() != 0 && Stack[0] == Task)
+			{
+				return Stack.GetProgressFraction(0);
+			}
+			// While the context is in use through GWarn, the stack is the one of GWarn, which the main task is not in
+			// because it starts before the context is put in use. The tasks in it are within the frame of the main task.
+			const float FrameProgress = Stack.Num() != 0 ? Stack.GetProgressFraction(0) : 0.f;
+			return (Task->CompletedWork + Task->CurrentFrameScope * FrameProgress) / Task->TotalAmountOfWork;
 		}
 		return 1.f;
 	}

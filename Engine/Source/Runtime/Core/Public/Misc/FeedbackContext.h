@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
@@ -21,9 +22,14 @@
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
+#include <atomic>
+
 class FContextSupplier;
 class SBuildProgressWidget;
 struct FSlowTask;
+
+namespace UE { class FFeedbackContextRouter; }
+namespace UE::Core::Private { struct FFeedbackContextRouterState; }
 
 /** A context for displaying modal warning messages. */
 class FFeedbackContext
@@ -45,22 +51,19 @@ public:
 	virtual bool ReceivedUserCancel() { return false; }
 	
 	/** Public const access to the current state of the scope stack */
-	UE_FORCEINLINE_HINT const FSlowTaskStack& GetScopeStack() const
-	{
-		return ScopeStack;
-	}
+	CORE_API const FSlowTaskStack& GetScopeStack() const;
 
 	DECLARE_EVENT_OneParam(FFeedbackContext, FOnStartSlowTask, const FText& TaskName );
-	FOnStartSlowTask& OnStartSlowTask() { return StartSlowTaskEvent; }
+	FOnStartSlowTask& OnStartSlowTask() { return GetState().StartSlowTaskEvent; }
 
 	DECLARE_EVENT_TwoParams(FFeedbackContext, FOnFinalizeSlowTask, const FText& TaskName, double DurationInSeconds);
-	FOnFinalizeSlowTask& OnFinalizeSlowTask() { return FinalizeSlowTaskEvent; }
+	FOnFinalizeSlowTask& OnFinalizeSlowTask() { return GetState().FinalizeSlowTaskEvent; }
 
 	DECLARE_EVENT_TwoParams(FFeedbackContext, FOnStartSlowTaskWithGuid, FGuid Guid, const FText& TaskName);
-	FOnStartSlowTaskWithGuid& OnStartSlowTaskWithGuid() { return StartSlowTaskWithGuidEvent; }
+	FOnStartSlowTaskWithGuid& OnStartSlowTaskWithGuid() { return GetState().StartSlowTaskWithGuidEvent; }
 
 	DECLARE_EVENT_TwoParams(FFeedbackContext, FOnFinalizeSlowTaskWithGuid, FGuid Guid, const FText& TaskName);
-	FOnFinalizeSlowTaskWithGuid& OnFinalizeSlowTaskWithGuid() { return FinalizeSlowTaskWithGuidEvent; }
+	FOnFinalizeSlowTaskWithGuid& OnFinalizeSlowTaskWithGuid() { return GetState().FinalizeSlowTaskWithGuidEvent; }
 
 	/**** Legacy API - not deprecated as it's still in heavy use, but superceded by FScopedSlowTask ****/
 	CORE_API void BeginSlowTask( const FText& Task, bool ShowProgressDialog, bool bShowCancelButton=false );
@@ -72,29 +75,11 @@ public:
 
 protected:
 
-	/**
-	 * Called to create a slow task
-	 */
-	virtual void StartSlowTask( const FText& Task, bool bShowCancelButton=false )
-	{
-		TaskName = Task;
-		TaskGuid = FGuid::NewGuid();
-		TaskStartTime = FPlatformTime::Seconds();
-		GIsSlowTask = true;
-		StartSlowTaskEvent.Broadcast(TaskName);
-		StartSlowTaskWithGuidEvent.Broadcast(TaskGuid, TaskName);
-	}
+	/** Called to create a slow task */
+	CORE_API virtual void StartSlowTask(const FText& Task, bool bShowCancelButton=false);
 
-	/**
-	 * Called to destroy a slow task
-	 */
-	virtual void FinalizeSlowTask( )
-	{
-		const double TaskDuration = FPlatformTime::Seconds() - TaskStartTime;
-		FinalizeSlowTaskEvent.Broadcast(TaskName, TaskDuration);
-		FinalizeSlowTaskWithGuidEvent.Broadcast(TaskGuid, TaskName);
-		GIsSlowTask = false;
-	}
+	/**  Called to destroy a slow task */
+	CORE_API virtual void FinalizeSlowTask();
 
 	/**
 	 * Called when some progress has occurred
@@ -130,38 +115,42 @@ public:
 	/** Gets warnings history */
 	void GetWarnings(TArray<FString>& OutWarnings) const
 	{
-		FScopeLock WarningsAndErrorsLock(&WarningsAndErrorsCritical);
-		OutWarnings = Warnings;
+		FState& State = GetState();
+		FScopeLock WarningsAndErrorsLock(&State.WarningsAndErrorsCritical);
+		OutWarnings = State.Warnings;
 	}
 	int32 GetNumWarnings() const
 	{
-		return Warnings.Num();
+		return GetState().Warnings.Num();
 	}
 
 	/** Gets errors history */
 	void GetErrors(TArray<FString>& OutErrors) const
 	{
-		FScopeLock WarningsAndErrorsLock(&WarningsAndErrorsCritical);
-		OutErrors = Errors;
+		FState& State = GetState();
+		FScopeLock WarningsAndErrorsLock(&State.WarningsAndErrorsCritical);
+		OutErrors = State.Errors;
 	}
 	int32 GetNumErrors() const
 	{
-		return Errors.Num();
+		return GetState().Errors.Num();
 	}
 
 	/** Gets all errors and warnings and clears the history */
 	void GetErrorsAndWarningsAndEmpty(TArray<FString>& OutWarningsAndErrors)
 	{
-		FScopeLock WarningsAndErrorsLock(&WarningsAndErrorsCritical);
-		OutWarningsAndErrors = MoveTemp(Errors);
-		OutWarningsAndErrors += MoveTemp(Warnings);
+		FState& State = GetState();
+		FScopeLock WarningsAndErrorsLock(&State.WarningsAndErrorsCritical);
+		OutWarningsAndErrors = MoveTemp(State.Errors);
+		OutWarningsAndErrors += MoveTemp(State.Warnings);
 	}
 	/** Clears all history */
 	void ClearWarningsAndErrors()
 	{
-		FScopeLock WarningsAndErrorsLock(&WarningsAndErrorsCritical);
-		Errors.Empty();
-		Warnings.Empty();
+		FState& State = GetState();
+		FScopeLock WarningsAndErrorsLock(&State.WarningsAndErrorsCritical);
+		State.Errors.Empty();
+		State.Warnings.Empty();
 	}
 
 private:
@@ -171,47 +160,95 @@ private:
 	CORE_API FFeedbackContext(const FFeedbackContext&);
 	CORE_API FFeedbackContext& operator=(const FFeedbackContext&);
 
-	/** Warnings history */
-	TArray<FString> Warnings;
-	/** Errors history */
-	TArray<FString> Errors;
-	/** Guard for the errors and warnings history */
-	mutable FCriticalSection WarningsAndErrorsCritical;
-
-	/** The name of any task we are running */
-	FText TaskName;
-
-	double TaskStartTime;
-	FOnStartSlowTask StartSlowTaskEvent;
-	FOnFinalizeSlowTask FinalizeSlowTaskEvent;
-	
-	FGuid TaskGuid;
-	FOnStartSlowTaskWithGuid StartSlowTaskWithGuidEvent;
-	FOnFinalizeSlowTaskWithGuid FinalizeSlowTaskWithGuidEvent;
-
-protected:
-	
-	friend FSlowTask;
-
-	/** Stack of pointers to feedback scopes that are currently open */
-	FSlowTaskStack ScopeStack;
+	friend UE::FFeedbackContextRouter;
+	friend UE::Core::Private::FFeedbackContextRouterState;
 
 	/**
-	 * Points to the ScopeStack above when initialized - this is because Slate wants a TSharedPtr,
-	 * but we don't want to allocate
+	 * The slow tasks, history and events of a context.
+	 *
+	 * A context in use through GWarn uses the state of GWarn in place of its own,
+	 * to keep them the same when the context in use is replaced.
 	 */
-	mutable TSharedPtr<FSlowTaskStack> ScopeStackSharedPtr;
-
-	const TSharedPtr<FSlowTaskStack>& GetScopeStackSharedPtr() const
+	struct FState
 	{
-		if (!ScopeStackSharedPtr)
+		explicit FState(FFeedbackContext& InOwner)
+			: Owner(InOwner)
 		{
-			ScopeStackSharedPtr = MakeShareable(const_cast<FSlowTaskStack*>(&ScopeStack), [](FSlowTaskStack*){});
 		}
-		return ScopeStackSharedPtr;
+
+		/** The context this is the own state of, which is the one that shows its slow tasks */
+		FFeedbackContext& Owner;
+
+		/** Warnings history */
+		TArray<FString> Warnings;
+		/** Errors history */
+		TArray<FString> Errors;
+		/** Guard for the errors and warnings history */
+		FCriticalSection WarningsAndErrorsCritical;
+
+		/** The name of any task we are running */
+		FText TaskName;
+		double TaskStartTime = 0.0;
+		FGuid TaskGuid;
+
+		FOnStartSlowTask StartSlowTaskEvent;
+		FOnFinalizeSlowTask FinalizeSlowTaskEvent;
+		FOnStartSlowTaskWithGuid StartSlowTaskWithGuidEvent;
+		FOnFinalizeSlowTaskWithGuid FinalizeSlowTaskWithGuidEvent;
+
+		/**
+		 * Stack of pointers to open feedback scopes. Never null, and shared because the window which shows
+		 * the tasks holds on to it and may do so for longer than the context exists.
+		 */
+		TSharedPtr<FSlowTaskStack> ScopeStack;
+
+		/** The tasks of BeginSlowTask which EndSlowTask has not been called for */
+		TArray<TUniquePtr<FSlowTask>> LegacyAPIScopes;
+	};
+
+	/**
+	 * The state this context uses: the one of GWarn while this is in use through it, or its own.
+	 *
+	 * Read without the lock which guards replacement. Both states exist for as long as this does, so a thread which
+	 * reads this while the context is put in use, or taken out, uses one or the other, and no order is needed.
+	 */
+	FState& GetState() const
+	{
+		return *CurrentState.load(std::memory_order_relaxed);
 	}
 
-	TArray<TUniquePtr<FSlowTask>> LegacyAPIScopes;
+	/** The stack of slow tasks of the own state. Never null. */
+	const TSharedPtr<FSlowTaskStack>& GetOwnScopeStack() const
+	{
+		return OwnState.ScopeStack;
+	}
+
+	/** Ends the slow tasks of the own state which are still open, which takes them out of the stack */
+	void EndOpenSlowTasks();
+
+	FState OwnState{*this};
+
+	/** Written with the lock which guards replacement held exclusively. See GetState(). */
+	std::atomic<FState*> CurrentState = &OwnState;
+
+	/**
+	 * Set for good once this has been assigned to GWarn: code which saved the pointer may use this while it is not the
+	 * context in use, and expects the state it had. Guarded by the lock which guards replacement.
+	 */
+	bool bAssignedToGWarn = false;
+
+	/** Whether a FFeedbackContextScope has put this in use. Guarded by the lock which guards replacement. */
+	bool bInUseByScope = false;
+
+protected:
+
+	friend FSlowTask;
+
+	/** The stack of slow tasks that this context uses. Never null. */
+	const TSharedPtr<FSlowTaskStack>& GetScopeStackSharedPtr() const
+	{
+		return GetState().Owner.GetOwnScopeStack();
+	}
 
 	/** Ask that the UI be updated as a result of the scope stack changing */
 	CORE_API void RequestUpdateUI(bool bForceUpdate = false);
@@ -225,13 +262,15 @@ protected:
 	 */
 	void AddWarning(const FString& InWarning)
 	{
-		FScopeLock WarningsAndErrorsLock(&WarningsAndErrorsCritical);
-		Warnings.Add(InWarning);
+		FState& State = GetState();
+		FScopeLock WarningsAndErrorsLock(&State.WarningsAndErrorsCritical);
+		State.Warnings.Add(InWarning);
 	}
 	void AddWarning(FString&& InWarning)
 	{
-		FScopeLock WarningsAndErrorsLock(&WarningsAndErrorsCritical);
-		Warnings.Add(MoveTemp(InWarning));
+		FState& State = GetState();
+		FScopeLock WarningsAndErrorsLock(&State.WarningsAndErrorsCritical);
+		State.Warnings.Add(MoveTemp(InWarning));
 	}
 
 	/**
@@ -240,12 +279,150 @@ protected:
 	*/
 	void AddError(const FString& InError)
 	{
-		FScopeLock WarningsAndErrorsLock(&WarningsAndErrorsCritical);
-		Errors.Add(InError);
+		FState& State = GetState();
+		FScopeLock WarningsAndErrorsLock(&State.WarningsAndErrorsCritical);
+		State.Errors.Add(InError);
 	}
 	void AddError(FString&& InError)
 	{
-		FScopeLock WarningsAndErrorsLock(&WarningsAndErrorsCritical);
-		Errors.Add(MoveTemp(InError));
+		FState& State = GetState();
+		FScopeLock WarningsAndErrorsLock(&State.WarningsAndErrorsCritical);
+		State.Errors.Add(MoveTemp(InError));
 	}
 };
+
+namespace UE
+{
+
+/**
+ * A feedback context that routes to other feedback contexts.
+ *
+ * The context in use is either the global one assigned to GWarn, or the one of the innermost FFeedbackContextScope,
+ * from the calling thread if it has one, otherwise for every thread.
+ */
+class FFeedbackContextRouter final : public FFeedbackContext
+{
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
+public:
+	explicit FFeedbackContextRouter(FPrivateToken) {}
+
+	FFeedbackContextRouter(const FFeedbackContextRouter&) = delete;
+	FFeedbackContextRouter& operator=(const FFeedbackContextRouter&) = delete;
+
+	// FOutputDevice
+	CORE_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override;
+	CORE_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time) override;
+	CORE_API virtual void SerializeRecord(const UE::FLogRecord& Record) override;
+	CORE_API virtual void Flush() override;
+	virtual bool CanBeUsedOnAnyThread() const override { return true; }
+	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+
+	// FFeedbackContext
+	CORE_API virtual bool YesNof(const FText& Question) override;
+	CORE_API virtual bool ReceivedUserCancel() override;
+	CORE_API virtual FContextSupplier* GetContext() const override;
+	CORE_API virtual void SetContext(FContextSupplier* InContext) override;
+	CORE_API virtual TWeakPtr<class SBuildProgressWidget> ShowBuildProgressWindow() override;
+	CORE_API virtual void CloseBuildProgressWindow() override;
+
+protected:
+	CORE_API virtual void StartSlowTask(const FText& Task, bool bShowCancelButton = false) override;
+	CORE_API virtual void FinalizeSlowTask() override;
+	CORE_API virtual void ProgressReported(const float TotalProgressInterp, FText DisplayMessage) override;
+	CORE_API virtual bool IsPlayingInEditor() const override;
+
+private:
+	friend Core::Private::FFeedbackContextRouterState;
+};
+
+/**
+ * Output device which writes to what is beneath a feedback context.
+ *
+ * Routes to the context that would be in use if the provided context and later contexts had not been pushed,
+ * and to GLog if there is context beneath the provided context.
+ */
+class FOutputDeviceBeneathFeedbackContext final : public FOutputDevice
+{
+public:
+	explicit FOutputDeviceBeneathFeedbackContext(const FFeedbackContext& InContext)
+		: Context(&InContext)
+	{
+	}
+
+	CORE_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override;
+	CORE_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time) override;
+	CORE_API virtual void SerializeRecord(const UE::FLogRecord& Record) override;
+	CORE_API virtual void Flush() override;
+	virtual bool CanBeUsedOnAnyThread() const override { return true; }
+	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+
+private:
+	const FFeedbackContext* Context;
+};
+
+/** Threads on which to apply a FFeedbackContextScope. */
+enum class EFeedbackContextThreads : uint8
+{
+	/** Calling thread only. Takes precedence over the scopes of every thread, whenever they were made. */
+	Calling,
+	/** Every thread which has no scope of its own. */
+	All,
+};
+
+/** What a FFeedbackContextScope replaces */
+enum class EFeedbackContextReplace : uint8
+{
+	/** Where lines are written. */
+	Output,
+	/** Where lines are written, and what asks the questions and shows slow tasks. */
+	OutputAndInteraction,
+};
+
+/**
+ * Replaces the context in use for as long as the scope exists, for the calling thread or for every thread.
+ *
+ * Scopes nest, and may be destroyed in any order and, when for every thread, on any thread.
+ * Destroying a scope which is not the innermost takes it out from under the ones made after it.
+ * A context which passes lines on writes them to a FOutputDeviceBeneathFeedbackContext.
+ *
+ * Creating and destroying a scope waits for the lines being written through GWarn, on every thread,
+ * to allow the context to be destroyed once its scope has been.
+ * Declare the scope as the last member of a context which puts itself in use.
+ *
+ * Context is a FFeedbackContext, although only its FOutputDevice functions are used unless it replaces interaction,
+ * for as long as code which assigns GWarn directly has to be able to read it back.
+ */
+class FFeedbackContextScope
+{
+public:
+	/**
+	 * @param Context The context to use, which may be null for none. It is in use by one scope at a time.
+	 * @param Threads The threads to use it on. Lines logged by other threads, such as the tasks of the calling thread,
+	 *                only go to the context of a scope for every thread.
+	 * @param Replace Whether the context only takes the lines, or interaction too.
+	 */
+	AUTORTFM_OPEN CORE_API FFeedbackContextScope(FFeedbackContext* Context, EFeedbackContextThreads Threads,
+		EFeedbackContextReplace Replace);
+
+	FFeedbackContextScope(const FFeedbackContextScope&) = delete;
+	FFeedbackContextScope& operator=(const FFeedbackContextScope&) = delete;
+
+	/** A scope for the calling thread is destroyed by the thread which created it. */
+	AUTORTFM_OPEN CORE_API ~FFeedbackContextScope();
+
+private:
+	friend Core::Private::FFeedbackContextRouterState;
+
+	/** The context this scope installed, to detect that GWarn was assigned meanwhile and not restored. */
+	FFeedbackContext* Installed = nullptr;
+	/** The context in use before this scope; or null for the outermost scope of a thread. */
+	FFeedbackContext* Replaced = nullptr;
+	FFeedbackContextScope* Outer = nullptr;
+	FFeedbackContextScope* Inner = nullptr;
+	uint32 ThreadId = 0;
+	EFeedbackContextThreads Threads = EFeedbackContextThreads::Calling;
+	EFeedbackContextReplace Replace = EFeedbackContextReplace::Output;
+};
+
+} // namespace UE

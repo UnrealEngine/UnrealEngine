@@ -279,44 +279,34 @@ void FAutomationTestFramework::FAutomationTestMessageFilter::Serialize(const TCH
 
 void FAutomationTestFramework::FAutomationTestMessageFilter::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time)
 {
-	// Prevent null dereference if logging happens in async tasks while changing DestinationContext
-	FFeedbackContext* const LocalDestinationContext = DestinationContext.load(std::memory_order_relaxed);
 	FAutomationTestBase* const LocalCurTest = CurTest.load(std::memory_order_relaxed);
-	if (LocalDestinationContext)
+	if (LocalCurTest && LocalCurTest->IsExpectedMessage(FString(V), Verbosity))
 	{
-		if (LocalCurTest && LocalCurTest->IsExpectedMessage(FString(V), Verbosity))
-		{
-			Verbosity = ELogVerbosity::Verbose;
-		}
-		{
-			UE::TScopeLock CriticalSection(ActionCS);
-			LocalDestinationContext->Serialize(V, Verbosity, Category, Time);
-		}
+		Verbosity = ELogVerbosity::Verbose;
+	}
+	{
+		UE::TScopeLock CriticalSection(ActionCS);
+		Destination.Serialize(V, Verbosity, Category, Time);
 	}
 }
 
 void FAutomationTestFramework::FAutomationTestMessageFilter::SerializeRecord(const UE::FLogRecord& Record)
 {
-	// Prevent null dereference if logging happens in async tasks while changing DestinationContext
-	FFeedbackContext* const LocalDestinationContext = DestinationContext.load(std::memory_order_relaxed);
 	FAutomationTestBase* const LocalCurTest = CurTest.load(std::memory_order_relaxed);
-	if (LocalDestinationContext)
+	UE::FLogRecord LocalRecord = Record;
+	const ELogVerbosity::Type Verbosity = LocalRecord.GetVerbosity();
+	if ((Verbosity == ELogVerbosity::Warning) || (Verbosity == ELogVerbosity::Error))
 	{
-		UE::FLogRecord LocalRecord = Record;
-		const ELogVerbosity::Type Verbosity = LocalRecord.GetVerbosity();
-		if ((Verbosity == ELogVerbosity::Warning) || (Verbosity == ELogVerbosity::Error))
+		TStringBuilder<512> Line;
+		Record.FormatMessageTo(Line);
+		if (LocalCurTest && LocalCurTest->IsExpectedMessage(FString(Line), ELogVerbosity::Warning))
 		{
-			TStringBuilder<512> Line;
-			Record.FormatMessageTo(Line);
-			if (LocalCurTest && LocalCurTest->IsExpectedMessage(FString(Line), ELogVerbosity::Warning))
-			{
-				LocalRecord.SetVerbosity(ELogVerbosity::Verbose);
-			}
+			LocalRecord.SetVerbosity(ELogVerbosity::Verbose);
 		}
-		{
-			UE::TScopeLock CriticalSection(ActionCS);
-			LocalDestinationContext->SerializeRecord(LocalRecord);
-		}
+	}
+	{
+		UE::TScopeLock CriticalSection(ActionCS);
+		Destination.SerializeRecord(LocalRecord);
 	}
 }
 
@@ -697,8 +687,8 @@ bool FAutomationTestFramework::BeginHostedTest(const FString& InTestToRun, const
 		return false;
 	}
 
-	// Routing already installed means a native run owns GWarn; installing it again would point the message filter at itself.
-	if (OriginalGWarn != nullptr)
+	// Routing already installed means a native run owns the message filter, which is only installed once.
+	if (AutomationTestMessageFilter.IsRouting())
 	{
 		UE_LOGF(LogAutomationTest, Error, "BeginHostedTest refused %ls: the framework's log routing is already installed.", *InFullTestPath);
 		return false;
@@ -1519,9 +1509,7 @@ void FAutomationTestFramework::BeginTestLogRouting()
 	// about them.
 	PreTestingEvent.Broadcast();
 
-	OriginalGWarn = GWarn;
-	AutomationTestMessageFilter.SetDestinationContext(GWarn);
-	GWarn = &AutomationTestMessageFilter;
+	AutomationTestMessageFilter.BeginRouting();
 	GLog->AddOutputDevice(&AutomationTestOutputDevice);
 }
 
@@ -1538,9 +1526,7 @@ void FAutomationTestFramework::ConcludeAutomationTests()
 void FAutomationTestFramework::EndTestLogRouting()
 {
 	GLog->RemoveOutputDevice(&AutomationTestOutputDevice);
-	GWarn = OriginalGWarn;
-	AutomationTestMessageFilter.SetDestinationContext(nullptr);
-	OriginalGWarn = nullptr;
+	AutomationTestMessageFilter.EndRouting();
 
 	// Fire off callback signifying that unit testing has concluded.
 	PostTestingEvent.Broadcast();
