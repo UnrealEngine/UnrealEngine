@@ -183,6 +183,10 @@ public:
 	{
 		return Inner->GetPackageHashes();
 	}
+	virtual EIoErrorCode TryGetOplogEntry(FUtf8StringView KeyName, FCbObject& OutEntry) override
+	{
+		return Inner->TryGetOplogEntry(KeyName, OutEntry);
+	}
 
 protected:
 	// Stores differences found for a particular package

@@ -192,6 +192,7 @@ public:
 	IOSTOREUTILITIES_API virtual TFuture<FCbObject> WriteMPCookMessageForPackage(FName PackageName) override;
 	IOSTOREUTILITIES_API virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) override;
 	IOSTOREUTILITIES_API virtual void AppendOp(FName KeyName, FCbObject Payload) override;
+	IOSTOREUTILITIES_API virtual EIoErrorCode TryGetOplogEntry(FUtf8StringView KeyName, FCbObject& OutEntry) override;
 	/** Package-store shader dependencies from the authoritative package save. An empty array clears them. */
 	IOSTOREUTILITIES_API virtual bool SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes) override;
 	IOSTOREUTILITIES_API virtual TIoStatusOr<uint64> AppendCookArtifact(FCbPackage&& OpEntry) override;

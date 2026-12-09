@@ -74,6 +74,7 @@ public:
 	UE_API virtual void GetBaseGameOplogAttachments(TArrayView<FName> PackageNames,
 		TArrayView<FUtf8StringView> AttachmentKeys,
 		TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback) override;
+	UE_API virtual EIoErrorCode TryGetOplogEntry(FUtf8StringView KeyName, FCbObject& OutEntry) override;
 	UE_API virtual ECommitStatus GetCommitStatus(FName PackageName) override;
 	UE_API virtual void RemoveCookedPackages(TArrayView<const FName> PackageNamesToRemove) override;
 	UE_API virtual void RemoveCookedPackages() override;

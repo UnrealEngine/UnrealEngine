@@ -890,6 +890,24 @@ static bool IsGatewayError(int ResponseCode)
 	return ResponseCode == 502 || ResponseCode == 503 || ResponseCode == 504;
 }
 
+/** The error code for a request to the entries endpoint of an oplog that did not return an entry. */
+static EIoErrorCode GetOplogEntriesErrorCode(const Zen::FZenHttpRequest& Request)
+{
+	switch (Request.GetResponseCode())
+	{
+	case 0: // The request failed in transport; the server sent no response.
+		return EIoErrorCode::HttpReadError;
+	case 400: // A query parameter is malformed.
+		return EIoErrorCode::InvalidParameter;
+	case 500: // The server failed while it handled the request.
+		return EIoErrorCode::ReadError;
+	case 507: // The server ran out of disk space or out of memory; the response does not say which.
+		return EIoErrorCode::OutOfDiskSpace;
+	default: // 404: the project, the oplog or the entry does not exist. The other codes have no matching EIoErrorCode.
+		return EIoErrorCode::NotFound;
+	}
+}
+
 bool FZenStoreHttpClient::ShouldRetry(Zen::FZenHttpRequest& Request)
 {
 	const int TimeoutError = 28;
@@ -1578,7 +1596,7 @@ TFuture<TArray<TIoStatusOr<FCbObject>>> FZenStoreHttpClient::GetOplogEntries(FSt
 				}
 				else
 				{
-					Results.Add(TIoStatusOr<FCbObject>(FIoStatus(EIoErrorCode::NotFound)));
+					Results.Add(TIoStatusOr<FCbObject>(FIoStatus(GetOplogEntriesErrorCode(*Request))));
 				}
 			}
 			return Results;

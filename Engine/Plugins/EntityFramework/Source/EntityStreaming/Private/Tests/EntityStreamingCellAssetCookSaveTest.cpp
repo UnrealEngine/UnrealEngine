@@ -69,6 +69,7 @@ public:
 	virtual TFuture<FCbObject> WriteMPCookMessageForPackage(FName PackageName) override { return MakeFulfilledPromise<FCbObject>(FCbObject()).GetFuture(); }
 	virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) override { return true; }
 	virtual TMap<FName, TRefCountPtr<FPackageHashes>>& GetPackageHashes() override { return PackageHashes; }
+	virtual EIoErrorCode TryGetOplogEntry(FUtf8StringView KeyName, FCbObject& OutEntry) override { OutEntry = FCbObject(); return EIoErrorCode::NotFound; }
 
 	bool ContainsExportedObject(FName PackageName, FName ObjectName) const
 	{

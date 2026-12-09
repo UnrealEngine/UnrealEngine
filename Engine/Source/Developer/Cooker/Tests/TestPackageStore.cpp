@@ -129,6 +129,21 @@ public:
 	{
 		FScopeLock ScopeLock(&Store.Lock);
 		Store.Packages.Empty();
+		Store.Ops.Empty();
+	}
+
+	void AppendOp(FName KeyName, FCbObject Payload) override
+	{
+		FScopeLock ScopeLock(&Store.Lock);
+		Store.Ops.Add(KeyName, MoveTemp(Payload));
+	}
+
+	EIoErrorCode TryGetOplogEntry(FUtf8StringView KeyName, FCbObject& OutEntry) override
+	{
+		FScopeLock ScopeLock(&Store.Lock);
+		const FCbObject* Payload = Store.Ops.Find(FName(KeyName));
+		OutEntry = Payload ? *Payload : FCbObject();
+		return Payload ? EIoErrorCode::Ok : EIoErrorCode::NotFound;
 	}
 
 	TFuture<FCbObject> WriteMPCookMessageForPackage(FName PackageName) override

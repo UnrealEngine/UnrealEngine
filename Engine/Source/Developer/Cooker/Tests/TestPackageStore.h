@@ -36,6 +36,8 @@ public:
 
 	FCriticalSection Lock;
 	TMap<FName, FPackage> Packages;
+	// The values stored by AppendOp, keyed by KeyName.
+	TMap<FName, FCbObject> Ops;
 	TArray<FName> Committed;
 };
 

@@ -9,6 +9,7 @@
 #include "Containers/StringView.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoHash.h"
+#include "IO/IoStatus.h"
 #include "Memory/CompositeBuffer.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/DateTime.h"
@@ -693,6 +694,18 @@ public:
 	virtual void AppendOp(FName KeyName, FCbObject Payload)
 	{
 	}
+
+	/**
+	 * Read the entry for the given key from the oplog. Handles both entries whose data was written as CompactBinary
+	 * fields of the entry, for which OutEntry is the entry, and entries written by AppendOp as a single attachment
+	 * hash in OpEntry["value"], for which OutEntry is the Payload that was given to AppendOp. The key of a package's
+	 * entry is its package name in lower case.
+	 *
+	 * Returns EIoErrorCode::Ok if the entry was read, EIoErrorCode::NotFound if there is no entry with the given
+	 * key, and another error code if the entry could not be read. Sets OutEntry to an empty object unless it returns
+	 * EIoErrorCode::Ok.
+	 */
+	virtual EIoErrorCode TryGetOplogEntry(FUtf8StringView KeyName, FCbObject& OutEntry) = 0;
 };
 
 static inline const ANSICHAR* LexToString(IPackageWriter::FBulkDataInfo::EType Value)

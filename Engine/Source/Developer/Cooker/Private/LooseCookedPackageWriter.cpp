@@ -392,6 +392,14 @@ void FLooseCookedPackageWriter::GetBaseGameOplogAttachments(TArrayView<FName> Pa
 	}
 }
 
+EIoErrorCode FLooseCookedPackageWriter::TryGetOplogEntry(FUtf8StringView KeyName, FCbObject& OutEntry)
+{
+	// FLooseCookedPackageWriter has no oplog.
+	unimplemented();
+	OutEntry = FCbObject();
+	return EIoErrorCode::NotFound;
+}
+
 IPackageWriter::ECommitStatus FLooseCookedPackageWriter::GetCommitStatus(FName PackageName)
 {
 	// GetCommitStatus is not implemented by FLooseCookedPackageWriter

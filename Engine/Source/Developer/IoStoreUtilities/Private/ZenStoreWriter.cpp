@@ -2295,6 +2295,54 @@ void FZenStoreWriter::AppendOp(FName KeyName, FCbObject Payload)
 	UE_CLOGF(!Status.IsOk(), LogZenStoreWriter, Error, "Failed to append Op '%ls'. Reason: %ls", *KeyStr, *Status.Status().ToString());
 }
 
+EIoErrorCode FZenStoreWriter::TryGetOplogEntry(FUtf8StringView KeyName, FCbObject& OutEntry)
+{
+	OutEntry = FCbObject();
+
+	// The op is requested from the server on every call, so that ops appended by other processes are found.
+	TArray<FString> EntryKeys;
+	EntryKeys.Emplace(KeyName);
+	TArray<TIoStatusOr<FCbObject>> Ops = HttpClient->GetOplogEntries(FStringView() /* TargetProject */,
+		FStringView() /* TargetOplog */, MoveTemp(EntryKeys)).Get();
+	if (Ops.Num() != 1)
+	{
+		return EIoErrorCode::Unknown;
+	}
+	if (!Ops[0].IsOk())
+	{
+		return Ops[0].Status().GetErrorCode();
+	}
+	const FCbObject OpResponse = Ops[0].ConsumeValueOrDie();
+	FCbField EntryField = OpResponse["entry"];
+	if (!EntryField.IsObject())
+	{
+		return EIoErrorCode::ReadError;
+	}
+	FCbField PayloadField = EntryField["value"];
+	if (!PayloadField.IsHash())
+	{
+		// The op holds its data in its own fields, as package ops and the EndCook op do.
+		OutEntry = EntryField.AsObject();
+		return EIoErrorCode::Ok;
+	}
+
+	// The op holds only the hash of the payload, which was stored as an attachment; AppendOp writes this form.
+	TIoStatusOr<FIoBuffer> BufferResult = HttpClient->ReadChunk(PayloadField.AsHash());
+	if (!BufferResult.IsOk())
+	{
+		// NotFound is reserved for a missing entry; here the entry exists and its payload is what is missing.
+		const EIoErrorCode ChunkError = BufferResult.Status().GetErrorCode();
+		return ChunkError == EIoErrorCode::NotFound ? EIoErrorCode::ReadError : ChunkError;
+	}
+	FIoBuffer Buffer = BufferResult.ConsumeValueOrDie();
+	if (Buffer.DataSize() == 0)
+	{
+		return EIoErrorCode::ReadError;
+	}
+	OutEntry = FCbObject(IoBufferToSharedBuffer(Buffer));
+	return EIoErrorCode::Ok;
+}
+
 FZenStoreWriter::FPendingPackageState& FZenStoreWriter::AddPendingPackage(const FName& PackageName)
 {
 	FScopeLock _(&PackagesCriticalSection);
