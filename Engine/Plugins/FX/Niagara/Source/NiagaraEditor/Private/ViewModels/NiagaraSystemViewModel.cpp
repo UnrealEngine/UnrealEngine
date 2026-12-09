@@ -432,6 +432,7 @@ void FNiagaraSystemViewModel::Cleanup()
 		Sequencer->Close();
 		Sequencer.Reset();
 	}
+	MovieSceneEventHandler.Unlink();
 
 	RemoveSystemEventHandlers();
 	SystemScriptViewModel.Reset();
