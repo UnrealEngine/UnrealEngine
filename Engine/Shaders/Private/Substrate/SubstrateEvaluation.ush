@@ -1616,7 +1616,7 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 
 		case SUBSTRATE_BSDF_TYPE_HAIR:
 		{
-		#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_CHIANG
+		#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_DEON_2024
 			const FHairMaterialSample HairSample = SampleHairBsdf(
 				HAIR_BASECOLOR(BSDFContext.BSDF),
 				HAIR_ROUGHNESS(BSDFContext.BSDF),

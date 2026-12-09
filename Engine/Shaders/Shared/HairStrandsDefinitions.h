@@ -110,10 +110,15 @@
 
 // The selected real-time hair BCSDF (HairBsdf.ush). 
 // Chiang also switches from dual scattering to a volumetric approximation [Hu et al. 2026]
-#define HAIR_SHADING_MODEL_DEON				0	// legacy raster approximation
-#define HAIR_SHADING_MODEL_DEON_REFERENCE	1	// numerical integration
-#define HAIR_SHADING_MODEL_CHIANG			2	// far-field Chiang approximation, equivalent to PATH_TRACER_HAIR_SHADING_MODEL == 2
-#define HAIR_SHADING_MODEL_DEFAULT			HAIR_SHADING_MODEL_DEON
+// Relevant hair shading talks/publications:
+// [Karis 2016]:  "Physically based hair shading in Unreal"                                     - https://blog.selfshadow.com/publications/s2016-shading-course/karis/s2016_pbs_epic_hair.pdf
+// [d'Eon 2011]:  "An Energy-Conserving Hair Reflectance Model"                                 - https://eugenedeon.com/pdfs/egsrhair.pdf
+// [Chiang 2016]: "A Practical and Controllable Hair and Fur Model for Production Path Tracing" - https://benedikt-bitterli.me/pchfm/pchfm.pdf
+// [d'Eon 2024]:  "A new hair BCSDF for real-time rendering"                                    - https://github.com/NVIDIA-RTX/RTXCR/raw/refs/heads/main/docs/elliptic_hair.pdf
+#define HAIR_SHADING_MODEL_KARIS_2016       0   // legacy raster approximation
+#define HAIR_SHADING_MODEL_DEON_2011_REF    1 	// numerical integration
+#define HAIR_SHADING_MODEL_DEON_2024        2   // far-field approximation, equivalent to PATH_TRACER_HAIR_SHADING_MODEL == 2
+#define HAIR_SHADING_MODEL_DEFAULT			HAIR_SHADING_MODEL_DEON_2024
 
 #ifndef __cplusplus
 // PathTracingHair.ush redefines HAIR_SHADING_MODEL (#undef/#define) right before including HairBsdf.ush, so only the BCSDF follows the path tracer's own selection
@@ -127,7 +132,7 @@
 #else
 #define HAIR_VOLUMETRIC_SCATTERING_MODEL HAIR_SHADING_MODEL
 #endif
-#define HAIR_VOLUMETRIC_SCATTERING (HAIR_VOLUMETRIC_SCATTERING_MODEL == HAIR_SHADING_MODEL_CHIANG && 0)
+#define HAIR_VOLUMETRIC_SCATTERING (HAIR_VOLUMETRIC_SCATTERING_MODEL == HAIR_SHADING_MODEL_DEON_2024 && 0)
 
 // Hair instance flags 
 #define HAIR_FLAGS_SCATTER_SCENE_LIGHT 0x1u

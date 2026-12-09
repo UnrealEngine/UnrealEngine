@@ -798,6 +798,9 @@ struct FPathTracingPayload : FMinimalPayload
 	void SetHairSpecular(float Specular) { RoughnessData.z = Specular; }
 	float2 GetHairPrimitiveUV() { return SpecularEdgeColor.xy; }
 	void SetHairPrimitiveUV(float2 UV) { SpecularEdgeColor.xy = UV; }
+	float3 GetHairTangent() { return WorldSmoothNormal; }
+	void SetHairTangent(float3 T) { WorldSmoothNormal = T; }
+
 
 	// SHADINGMODELID_SOLID_GLASS
 	float3 GetExtinction() { return rcp(MeanFreePath); }

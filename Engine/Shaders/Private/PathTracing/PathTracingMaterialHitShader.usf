@@ -750,20 +750,30 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 					Payload.SetHairAzimuthalRoughness(HAIR_SCATTER(BSDF)); // SUBSTRATE_TODO: Map from scatter param to azimuthal roughness here instead of in the raygen
 					Payload.SetHairSpecular(HAIR_SPECULAR(BSDF));
 
-					#if HAIR_STRAND_MESH_FACTORY
+				#if HAIR_STRAND_MESH_FACTORY
+					// for hair, normal points roughly towards the viewer
 					Payload.WorldSmoothNormal = Payload.WorldNormal = Payload.WorldGeoNormal;
-					Payload.WorldTangent      = MaterialParameters.TangentToWorld[2];
+					Payload.WorldTangent = MaterialParameters.TangentToWorld[2];
+					
+					// Repurpose WorldSmoothNormal to encode hair strand direction
+					Payload.SetHairTangent(normalize(MaterialParameters.WorldNormal));
+
 					Payload.SetHairPrimitiveUV(MaterialParameters.HairPrimitiveUV);
-					#else
+					// replace 'v' with stochastic choice to avoid numerical issues and guarantee good coverage and far-field behavior for thin strands
+					Payload.SetHairPrimitiveUV(float2(MaterialParameters.HairPrimitiveUV.x, PackedPayload.GetStochasticSlabRand()));
+				#else
 					Payload.SetHairPrimitiveUV(0.5);
-					#endif
+					// NOTE: when not running on hair strands, we have a mesh, so capturing the exact position within the fiber is not possible
+					// in this case, we don't have a choice but to randomize the 'v' direction to obtain the far-field appearance
+					Payload.SetHairPrimitiveUV(float2(0.5, PackedPayload.GetStochasticSlabRand()));
+				#endif
 					Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_HAIR;
-					#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
+				#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
 					Payload.SpecularProfileId = 0;
-					#endif
-					#if SUBSTRATE_PATH_TRACING_GLINTS
+				#endif
+				#if SUBSTRATE_PATH_TRACING_GLINTS
 					Payload.GlintValue = 1.f;
-					#endif
+				#endif
 					break;
 				}
 				case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
@@ -892,11 +902,12 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #endif	
 
 #if HAIR_STRAND_MESH_FACTORY
-	Payload.WorldNormal = Payload.WorldGeoNormal;
+	// for hair, normal points roughly towards the viewer
+	Payload.WorldSmoothNormal = Payload.WorldNormal = Payload.WorldGeoNormal;
 	Payload.WorldTangent = MaterialParameters.TangentToWorld[2];
 
 	// Repurpose WorldSmoothNormal to encode hair strand direction
-	Payload.WorldSmoothNormal = normalize(MaterialParameters.WorldNormal);
+	Payload.SetHairTangent(normalize(MaterialParameters.WorldNormal));
 #endif
 
 #if PATH_TRACER_USE_VOLUMETRIC_SHADING_MODEL
@@ -1141,11 +1152,17 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		Payload.SetHairAzimuthalRoughness(Metallic); // SUBSTRATE_TODO: Map from scatter param to azimuthal roughness here instead of in the raygen
 		Payload.SetHairSpecular(Specular);
 
-#if HAIR_STRAND_MESH_FACTORY
+	#if HAIR_STRAND_MESH_FACTORY
 		Payload.SetHairPrimitiveUV(MaterialParameters.HairPrimitiveUV);
-#else
+		// replace 'v' with stochastic choice to avoid numerical issues and guarantee good coverage and far-field behavior for thin strands
+		Payload.SetHairPrimitiveUV(float2(MaterialParameters.HairPrimitiveUV.x, PackedPayload.GetStochasticSlabRand()));
+	#else
 		Payload.SetHairPrimitiveUV(0.5);
-#endif
+		// NOTE: when not running on hair strands, we have a mesh, so capturing the exact position within the fiber is not possible
+		// in this case, we don't have a choice but to randomize the 'v' direction to obtain the far-field appearance
+		Payload.SetHairPrimitiveUV(float2(0.5, PackedPayload.GetStochasticSlabRand()));
+	#endif
+		
 		Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_HAIR;
 	}
 	else

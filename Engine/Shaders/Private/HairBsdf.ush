@@ -64,7 +64,7 @@ float Hair_F(float CosTheta)
 }
 
 
-#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_DEON
+#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_KARIS_2016
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Legacy rasterization d'Eon BCSDF
@@ -198,7 +198,7 @@ float3 HairShading( FGBufferData GBuffer, float3 L, float3 V, half3 N, float Sha
 }
 
 
-#elif HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_DEON_REFERENCE
+#elif HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_DEON_2011_REF
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Reference d'Eon hair BCSDF
@@ -431,7 +431,7 @@ float3 HairShading( FGBufferData GBuffer, float3 L, float3 V, half3 N, float Sha
 }
 
 
-#elif HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_CHIANG
+#elif HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_DEON_2024
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Chiang far-field hair BCSDF
@@ -466,7 +466,8 @@ FHairData PrepareHairData(float3 V, float3 Color, float LongitudinalRoughness, f
 
 	// Specular to Eta
 	Result.F0 = Specular * 0.08;
-	Result.Eta = (1.0 + sqrt(Result.F0)) / (1.0 - sqrt(Result.F0));
+	const float SqrtF0 = sqrt(Result.F0);
+	Result.Eta = (1.0 + SqrtF0) / (1.0 - SqrtF0);
 	Result.Eta2 = Pow2(Result.Eta);
 
 	Result.Alpha = max(LongitudinalRoughness, 0.01); // avoid tiny values
@@ -482,7 +483,7 @@ FHairData PrepareHairData(float3 V, float3 Color, float LongitudinalRoughness, f
 
 	// Lobe selection weights at h = 0, and assuming that ThetaI == ThetaO.
 	float ASpec = Result.CosThetaO * rsqrt(Result.Eta2 - Pow2(Result.SinThetaO)); // 1 / eta'
-	float FSpec = F_Schlick(Result.F0, 1.0, Result.CosThetaO).x; // h = 0, so sqrt(1 - h*h) = 1
+	float FSpec = F_Schlick(Result.F0, Result.CosThetaO).x; // h = 0, so sqrt(1 - h*h) = 1
 	float CosThetaTSpec = Result.CosThetaO / (ASpec * Result.Eta);
 	float3 AbsorbTT = exp(-2.0 * Result.MuA / CosThetaTSpec);
 	float3 AbsorbTRT = exp(-3.75 * Result.MuA / CosThetaTSpec);
@@ -500,17 +501,19 @@ FHairData PrepareHairData(float3 V, float3 Color, float LongitudinalRoughness, f
 struct FHairAngles
 {
 	float CosThetaI;
+	float InvCosThetaI; // 1 / max(cos(ThetaI), 1e-3)
 	float ThetaI;
-	float SinThetaD;
 	float CosThetaD;
 	float ThetaD;
 	float ThetaH;
 	float Phi;
-	float CosPhiBy2;   // cos(Phi / 2)
-	float EtaPrime;    // Eq (10)
-	float InvEtaPrime;
-	float h;           // Eq (20)
+	float CosPhi;
+	float CosPhiBy2;    // cos(Phi / 2)
+	float SinPhiBy2;    // sin(|Phi| / 2)
+	float InvEtaPrime;  // Eq (10)
+	float InvCosThetaT; // Eq (16)
 	float VdotL;
+	bool bOutsideTTCaustic; // else Ntt == 0; Eq (20) has only a spurious root there
 };
 
 FHairAngles PrepareHairAngles(FHairData Data, float3 V, float3 L)
@@ -519,36 +522,49 @@ FHairAngles PrepareHairAngles(FHairData Data, float3 V, float3 L)
 
 	const float SinThetaI = L.z;
 	Result.CosThetaI = TrigInverse(SinThetaI);
+	Result.InvCosThetaI = rcp(max(Result.CosThetaI, 1e-3));
 	Result.ThetaI = FastASin(SinThetaI);
 	Result.ThetaD = (Data.ThetaO - Result.ThetaI) * 0.5;
 	Result.ThetaH = (Data.ThetaO + Result.ThetaI) * 0.5;
 
-	const float SinThetaD = sin(Result.ThetaD);
-	const float Sin2ThetaD = SinThetaD * SinThetaD;
-	Result.SinThetaD = SinThetaD;
-	Result.CosThetaD = sqrt(1.0 - Sin2ThetaD);
+	Result.CosThetaD = cos(Result.ThetaD);
+	const float Sin2ThetaD = saturate(1.0 - Result.CosThetaD * Result.CosThetaD);
 
-	Result.Phi = atan2(L.x, L.y); // NOTE: in our coordinate system, PhiO == 0, so we only need to account for L
-	Result.CosPhiBy2 = cos(Result.Phi * 0.5);
+	// NOTE: in our coordinate system, PhiO == 0, so we only need to account for L. Only the TRT lobe needs the angle itself.
+	Result.Phi = atan2(L.x, L.y);
+	// L projected on the plane normal to the fiber has length cos(ThetaI).
+	Result.CosPhi = fastClamp(L.y * Result.InvCosThetaI, -1.0, 1.0);
+	Result.CosPhiBy2 = sqrt(saturate(0.5 + 0.5 * Result.CosPhi)); // |Phi / 2| <= Pi / 2
 	Result.VdotL = dot(V, L);
 
-	Result.EtaPrime = sqrt(Data.Eta2 - Sin2ThetaD) / Result.CosThetaD; // Eq (10)
-	Result.InvEtaPrime = rcp(Result.EtaPrime);
+	// Eq (10) and (16): eta' cos(ThetaD) = sqrt(eta^2 - sin^2(ThetaD)), cos(ThetaT) = eta' cos(ThetaD) / eta.
+	const float InvEtaPrimeCosThetaD = rsqrt(Data.Eta2 - Sin2ThetaD);
+	Result.InvEtaPrime = Result.CosThetaD * InvEtaPrimeCosThetaD;
+	Result.InvCosThetaT = Data.Eta * InvEtaPrimeCosThetaD;
 
-	const float a = Result.InvEtaPrime;
-	const float HalfCosPhi = cos(Result.Phi) * 0.5;
-	Result.h = clamp(sqrt(saturate((HalfCosPhi + 0.5) / (a * a - 2.0 * a * sqrt(saturate(0.5 - HalfCosPhi)) + 1.0))), -1.0, 1.0); // Eq (20)
+	Result.SinPhiBy2 = sqrt(saturate(0.5 - 0.5 * Result.CosPhi));
+
+	// Eq (20) has no solution inside the TT caustic (Sec 1.4.3): |Phi| < 2 asin(a), i.e. cos(Phi) > 1 - 2 a^2. Ntt -> 0 at the edge;
+	// the 0.002 a^2 margin skips Ntt < 2e-4.
+	Result.bOutsideTTCaustic = Result.CosPhi <= 1.0 - 2.002 * Pow2(Result.InvEtaPrime);
 
 	return Result;
 }
 
-float Gaussian(float Theta, float Beta)
+// Theta in [-Pi, Pi]
+float GaussianNoWrap(float Theta, float Beta)
+{
+	// Eq (29), but converted to a logistic with Chiang Eq (12)
+	return TrimmedLogistic(Theta, rcp(Beta * GAUSSIAN_TO_LOGISTIC));
+}
+
+// Logistic of an azimuth, wrapped to [-Pi, Pi]; the width is passed as InvS = 1 / (Beta * GAUSSIAN_TO_LOGISTIC).
+float WrappedLogistic(float Theta, float InvS)
 {
 	Theta /= 2 * PI;
 	Theta -= round(Theta);
 	Theta *= 2 * PI;
-	// Eq (29), but converted to a logistic with Chiang Eq (12)
-	return TrimmedLogistic(Theta, rcp(Beta * GAUSSIAN_TO_LOGISTIC));
+	return TrimmedLogistic(Theta, InvS);
 }
 
 float SampleGaussian(float x, float Beta)
@@ -556,20 +572,12 @@ float SampleGaussian(float x, float Beta)
 	return SampleTrimmedLogistic(x, Beta * GAUSSIAN_TO_LOGISTIC);
 }
 
-void EvalA(FHairData Data, FHairAngles Angles, out float3 Ar, out float3 Att, out float3 Atrt)
+void EvalA(FHairData Data, FHairAngles Angles, out float3 Ar, out float3 Atrt)
 {
-	float h = Angles.h;
-	float F = F_Schlick(Data.F0, 1.0, TrigInverse(h) * Angles.CosThetaD).x; // Eq (13)
-	float OneMinusF = 1.0 - F;
-	float CosThetaT = Angles.EtaPrime * Angles.CosThetaD / Data.Eta; // Eq (16)
-	float3 MuAPrime = Data.MuA / CosThetaT; // Eq(15)
-	float SinGammaT = h * Angles.InvEtaPrime; // Eq (9)
-	float CosGammaT = TrigInverse(SinGammaT);
-
 	// Eq (18) - we want cos(x), where x is the half-angle between V and L
-	Ar = F_Schlick(Data.F0, 1.0, sqrt(saturate(0.5 + 0.5 * Angles.VdotL)));
-	Att = OneMinusF * OneMinusF * exp(-2.0 * MuAPrime * CosGammaT); // Eq (12)
-	Atrt = exp(-3.75 * MuAPrime);
+	Ar = F_Schlick(Data.F0, sqrt(saturate(0.5 + 0.5 * Angles.VdotL)));
+	// Eq (15): scalar path length first, one multiply per channel. MuA' = MuA / cos(ThetaT).
+	Atrt = exp2(Data.MuA * ((-3.75 * HAIR_LOG2E) * Angles.InvCosThetaT));
 }
 
 // Eqs (23), (24), (25), (26), (27) - the mixture parameters of the TRT azimuthal lobe.
@@ -580,11 +588,13 @@ void EvalNtrtParams(float Td, out float P1, out float W1, out float W2, out floa
 	float Td5 = Td3 * Td2;
 	if (Td < 0.525)
 	{
+		// W1, W2, V2: least-squares polynomial fits of Eqs (24), (25), (27) on [0, 0.525], max relative error 0.08%, 0.24%, 0.03%.
+		// The closed forms cost pow(Td, 15.7), pow(1.81 Td, 16.8), tan(Td) and tan(cos(2.121 Td)).
 		P1 = cos(Td) - 0.733;
-		W1 = -0.000111282 * (-0.103125 + Td) * Td + pow(Td, 15.7265) + 0.00023939;
-		W2 = 0.000322755 * ((Td - pow(1.80972 * Td, 16.7669)) * tan(Td) + 0.991977);
+		W1 = 0.000239504437 + Td * (-7.244690267e-06 + Td * (0.0006263811342 + Td * (-0.01213320518 + Td * (0.1019366103 + Td * (-0.4755884597 + Td * (1.248938165 + Td * (-1.731735841 + Td * 0.9895998259)))))));
+		W2 = 0.0003197584296 + Td * (6.601853929e-05 + Td * (-0.00225305481 + Td * (0.04189206751 + Td * (-0.3472943746 + Td * (1.596366826 + Td * (-4.117448452 + Td * (5.587081957 + Td * -3.109238111)))))));
 		V1 = 0.00597578 - (-0.000428897 * cos(5.41149 * Td));
-		V2 = 0.0181 * tan(cos(2.121 * Td));
+		V2 = 0.0281880494 + Td * (7.627064425e-05 + Td * (-0.1401608393 + Td * (-0.01270468922 + Td * (0.7710273179 + Td * (-1.331406977 + Td * 0.7319382446)))));
 	}
 	else if (Td < 1.1)
 	{
@@ -605,62 +615,92 @@ void EvalNtrtParams(float Td, out float P1, out float W1, out float W2, out floa
 	}
 }
 
-void EvalN(FHairData Data, FHairAngles Angles, out float Nr, out float Ntt, out float Ntrt)
+// Eq (21), Td = |ThetaD|
+float EvalNtrt(float Phi, float Td, float Alpha)
 {
-	float CosPhiBy2 = Angles.CosPhiBy2;
-	float Phi = Angles.Phi;
-	float a = Angles.InvEtaPrime;
-	float h = Angles.h;
-
-	float Td = abs(Angles.ThetaD);
 	float P1, W1, W2, V1, V2;
 	EvalNtrtParams(Td, P1, W1, W2, V1, V2);
 
-	float NtrtScale = Data.Alpha / 0.06; // Eq (22)
-	float TrtWidth1 = NtrtScale * sqrt(V1);
-	float TrtWidth2 = NtrtScale * sqrt(V2);
+	// Eq (22): widths Alpha / 0.06 * sqrt(V), taken as reciprocals: one rsqrt each instead of sqrt and rcp.
+	float InvNtrtScale = 0.06 / GAUSSIAN_TO_LOGISTIC * rcp(Alpha);
+	float TrtInvS1 = InvNtrtScale * rsqrt(V1);
+	float TrtInvS2 = InvNtrtScale * rsqrt(V2);
+
+	return 200.0 / PI * (W1 * (WrappedLogistic(Phi - P1, TrtInvS1) + WrappedLogistic(Phi + P1, TrtInvS1)) + W2 * WrappedLogistic(Phi, TrtInvS2));
+}
+
+void EvalN(FHairData Data, FHairAngles Angles, out float Nr, out float Ntrt)
+{
+	float CosPhiBy2 = Angles.CosPhiBy2;
+	float Td = abs(Angles.ThetaD);
 
 	Nr = 0.25 * abs(CosPhiBy2); // Eq (17)
 
-	// Eq (20) has no solution inside the TT caustic, so the lobe is cut off there (Sec 1.4.3).
-	const float TTClamp = abs(Phi) < 2.001 * FastASin(saturate(a)) ? 0.0 : 1.0;
-	Ntt = TTClamp * -rcp(2.0 * (2.0 * a * rsqrt(max(1.0 - a * a * h * h, 1e-14)) - 2.0 * rsqrt(max(1.0 - h * h, 1e-14)))); // Eq (19)
-
-	// Eq (21)
-	Ntrt = 200.0 / PI * (W1 * Gaussian(Phi - P1, TrtWidth1) + W1 * Gaussian(Phi + P1, TrtWidth1) + W2 * Gaussian(Phi, TrtWidth2));
+	Ntrt = EvalNtrt(Angles.Phi, Td, Data.Alpha);
 }
 
-void EvalM(FHairData Data, FHairAngles Angles, float Area, out float Mr, out float Mtt, out float Mtrt)
+// Rotate the M functions following what the near-field Chiang does.
+// ThetaH is in [-Pi/2, Pi/2] and the offsets are a few degrees, so no wrap is needed.
+void EvalM(FHairData Data, FHairAngles Angles, float Area, out float Mr, out float Mtrt)
 {
 	float ThetaH = Angles.ThetaH;
 	float BetaR = rsqrt(2.0) * Data.Alpha * max(0.01, Angles.CosPhiBy2); // Eq (30)
-	float BetaTT = 0.25 * Data.Alpha * sqrt(Data.Eta2 - 1.0) / max(Angles.CosThetaI, 1e-3); // Eq (31)
-	float BetaTRT = 0.5 * Data.Alpha * (2.0 + pow(abs(Angles.ThetaI), 1.5)); // Eq (32)
+	const float AbsThetaI = abs(Angles.ThetaI);
+	float BetaTRT = 0.5 * Data.Alpha * (2.0 + AbsThetaI * sqrt(AbsThetaI)); // Eq (32)
 
-	// Rotate the M functions following what the near-field Chiang does.
-	Mr = Gaussian(ThetaH - Data.ScaleAngle, BetaR + Area);
-	Mtt = Gaussian(ThetaH + 0.5 * Data.ScaleAngle, BetaTT + Area);
-	Mtrt = Gaussian(ThetaH + 2.0 * Data.ScaleAngle, BetaTRT + Area);
+	Mr = GaussianNoWrap(ThetaH - Data.ScaleAngle, BetaR + Area);
+	Mtrt = GaussianNoWrap(ThetaH + 2.0 * Data.ScaleAngle, BetaTRT + Area);
+}
+
+// The color-independent part of the TT lobe, a function of Phi and a = 1 / eta' only. Outside the TT caustic.
+void EvalTTGeometry(float CosPhiBy2, float SinPhiBy2, float a, out float CosGammaO, out float CosGammaT, out float Ntt)
+{
+	// Eq (20): h^2 = cos^2(Phi / 2) / (a^2 - 2 a sin(Phi / 2) + 1), with (1 + cos Phi) / 2 = cos^2(Phi / 2).
+	// The denominator is (a - sin)^2 + cos^2 >= cos^2, so h <= 1.
+	const float h = min(CosPhiBy2 * rsqrt(max(a * a - 2.0 * a * SinPhiBy2 + 1.0, 1e-8)), 1.0);
+	CosGammaO = max(TrigInverse(h), 1e-7); // Eq (9)
+	CosGammaT = max(TrigInverse(h * a), 1e-7);
+	// Eq (19): -1 / (4 (a / cos(GammaT) - 1 / cos(GammaO)))
+	Ntt = CosGammaO * CosGammaT * rcp(4.0 * (CosGammaT - a * CosGammaO));
+}
+
+// A, N and M of the TT lobe; Ntt is 0 inside the TT caustic.
+void EvalTT(FHairData Data, FHairAngles Angles, float Area, out float3 Att, out float Ntt, out float Mtt)
+{
+	const float a = Angles.InvEtaPrime;
+	float CosGammaO, CosGammaT;
+	EvalTTGeometry(Angles.CosPhiBy2, Angles.SinPhiBy2, a, CosGammaO, CosGammaT, Ntt);
+
+	const float OneMinusF = 1.0 - F_Schlick(Data.F0, 1.0, CosGammaO * Angles.CosThetaD).x; // Eq (13)
+	// Eq (12): scalar path length first, one multiply per channel.
+	Att = OneMinusF * OneMinusF * exp2(Data.MuA * ((-2.0 * HAIR_LOG2E) * CosGammaT * Angles.InvCosThetaT));
+
+	const float BetaTT = 0.25 * Data.Alpha * sqrt(Data.Eta2 - 1.0) * Angles.InvCosThetaI; // Eq (31)
+	Mtt = GaussianNoWrap(Angles.ThetaH + 0.5 * Data.ScaleAngle, BetaTT + Area);
+	Ntt = Angles.bOutsideTTCaustic ? Ntt : 0.0;
 }
 
 void EvalHairLobes(FHairData Data, FHairAngles Angles, uint ScatteringComponent, float Area, inout float3 Weight, inout float Pdf)
 {
-	float3 Ar, Att, Atrt;
-	EvalA(Data, Angles, Ar, Att, Atrt);
+	float3 Ar, Atrt;
+	EvalA(Data, Angles, Ar, Atrt);
 
-	float Nr, Ntt, Ntrt;
-	EvalN(Data, Angles, Nr, Ntt, Ntrt);
+	float Nr, Ntrt;
+	EvalN(Data, Angles, Nr, Ntrt);
 
-	float Mr, Mtt, Mtrt;
-	EvalM(Data, Angles, Area, Mr, Mtt, Mtrt);
+	float Mr, Mtrt;
+	EvalM(Data, Angles, Area, Mr, Mtrt);
 
 	float PdfScale = 0.5 * max(Angles.CosThetaI, 1e-4) / Pow2(Angles.CosThetaD);
 	if (ScatteringComponent & HAIR_COMPONENT_R)
 	{
 		AddLobeWithMIS(Weight, Pdf, Ar, Mr * Nr * PdfScale, Data.LobePdf.x);
 	}
-	if (ScatteringComponent & HAIR_COMPONENT_TT)
+	if ((ScatteringComponent & HAIR_COMPONENT_TT) && Angles.bOutsideTTCaustic)
 	{
+		float3 Att;
+		float Ntt, Mtt;
+		EvalTT(Data, Angles, Area, Att, Ntt, Mtt);
 		AddLobeWithMIS(Weight, Pdf, Att, Mtt * Ntt * PdfScale, Data.LobePdf.y);
 	}
 	if (ScatteringComponent & HAIR_COMPONENT_TRT)
@@ -672,31 +712,35 @@ void EvalHairLobes(FHairData Data, FHairAngles Angles, uint ScatteringComponent,
 
 float3 EvalHairLobes(FHairData Data, FHairAngles Angles, uint ScatteringComponent, float Area)
 {
-	float3 Ar, Att, Atrt;
-	EvalA(Data, Angles, Ar, Att, Atrt);
+	float3 Ar, Atrt;
+	EvalA(Data, Angles, Ar, Atrt);
 
-	float Nr, Ntt, Ntrt;
-	EvalN(Data, Angles, Nr, Ntt, Ntrt);
+	float Nr, Ntrt;
+	EvalN(Data, Angles, Nr, Ntrt);
 
-	float Mr, Mtt, Mtrt;
-	EvalM(Data, Angles, Area, Mr, Mtt, Mtrt);
+	float Mr, Mtrt;
+	EvalM(Data, Angles, Area, Mr, Mtrt);
 
+	// Scalar products first, so each lobe costs one multiply-add per channel.
+	float PdfScale = 0.5 * max(Angles.CosThetaI, 1e-4) / Pow2(Angles.CosThetaD);
 	float3 Output = 0;
 	if (ScatteringComponent & HAIR_COMPONENT_R)
 	{
-		Output += Ar * Mr * Nr;
+		Output += Ar * (Mr * Nr * PdfScale);
 	}
-	if (ScatteringComponent & HAIR_COMPONENT_TT)
+	[branch]
+	if ((ScatteringComponent & HAIR_COMPONENT_TT) && Angles.bOutsideTTCaustic)
 	{
-		Output += Att * Mtt * Ntt;
+		float3 Att;
+		float Ntt, Mtt;
+		EvalTT(Data, Angles, Area, Att, Ntt, Mtt);
+		Output += Att * (Mtt * Ntt * PdfScale);
 	}
 	if (ScatteringComponent & HAIR_COMPONENT_TRT)
 	{
-		Output += Atrt * Mtrt * Ntrt;
+		Output += Atrt * (Mtrt * Ntrt * PdfScale);
 	}
-	
-	float PdfScale = 0.5 * max(Angles.CosThetaI, 1e-4) / Pow2(Angles.CosThetaD);
-	return Output * PdfScale;
+	return Output;
 }
 
 // Picks a lobe, samples its longitudinal and azimuthal angles, and returns the direction in the hair basis.
@@ -722,7 +766,7 @@ float3 SampleHairDirection(FHairData Data, float3 RandSample)
 	else if (u < Data.LobeCdf.y)
 	{
 		float h = RescaleRandomNumber(u, Data.LobeCdf.x, Data.LobeCdf.y) * 2.0 - 1.0;
-		float BetaTT = 0.5 * Data.Alpha * sqrt(Data.Eta2 - 1.0) / max(Data.CosThetaO, 1e-3); // Eq (31)
+		float BetaTT = 0.5 * Data.Alpha * max(sqrt(Data.Eta2 - 1.0), 1e-6) / max(Data.CosThetaO, 1e-3); // Eq (31)
 		ThetaI = -Data.ThetaO - Data.ScaleAngle + SampleGaussian(RandSample.x, BetaTT);
 		float ThetaD = (ThetaI - Data.ThetaO) * 0.5;
 		float Sin2ThetaD = Pow2(sin(ThetaD));

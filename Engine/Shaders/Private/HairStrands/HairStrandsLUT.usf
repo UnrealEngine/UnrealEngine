@@ -146,7 +146,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const uint SampleIndex = SampleItX + SampleItY * LocalThetaSampleCount;
 		const float2 jitter = R2Sequence(SampleIndex); // float2(0.5f, 0.5f);
 		const float2 u = (float2(SampleItX, SampleItY) + jitter) / float2(LocalThetaSampleCount, LocalPhiSampleCount);
-		#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_CHIANG
+		#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_DEON_2024
 		// Importance sampling.
 		const FHairMaterialSample BsdfSample = SampleHairBsdf(GBufferData.BaseColor, GBufferData.Roughness, GBufferData.Specular, N, JitteredV, float3(u, radicalInverse_VdC(SampleIndex)));
 		const float3 L = BsdfSample.Direction;
@@ -179,7 +179,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		++SampleCount;
 	}
 
-	#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_CHIANG
+	#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_DEON_2024
 	const float4 OutValue = float4(
 		saturate(FrontHemisphereOutput / SampleCount),
 		saturate(BackHemisphereOutput / SampleCount),
@@ -281,7 +281,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const uint SampleIndex = SampleItX + SampleItY * LocalThetaSampleCount;
 		const float2 jitter = R2Sequence(SampleIndex); // float2(0.5f, 0.5f);
 		const float2 u = (float2(SampleItX, SampleItY) + jitter) / float2(LocalThetaSampleCount, LocalPhiSampleCount);
-		#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_CHIANG
+		#if HAIR_SHADING_MODEL == HAIR_SHADING_MODEL_DEON_2024
 		// Importance sampling
 		const FHairMaterialSample BsdfSample = SampleHairBsdf(GBufferData.BaseColor, GBufferData.Roughness, GBufferData.Specular, N, JitteredV, float3(u, radicalInverse_VdC(SampleIndex)));
 		const float3 L = BsdfSample.Direction;

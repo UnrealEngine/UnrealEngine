@@ -8,19 +8,13 @@
 
 #define PATH_TRACER_HAIR_SHADING_MODEL				1 // 0: zinke diffuse (a simple, cheap model for performance testing)
                                                       // 1: chiang principled hair (a sophisticated model with specular reflection/transmission)
-                                                      // 2: chiang far-field hair (a cheaper, far-field approximation of the above chiang model)
+                                                      // 2: d'Eon 2024 far-field hair (a cheaper, far-field approximation of the above chiang model)
 
 #define PATH_TRACER_HAIR_ANISOTROPIC_ROUGHNESS		0 // 0: drive the azimuthal roughness from the longitudinal one (matches the raster path)
-                                                      // 1: honor the material's azimuthal roughness input
+                                                      // 1: expose an indepdent control for azimuthal roughness (not supported in raster path)
 
 
 // Shared routines
-
-// wrapper function to get hair strand direction, it is encoded in `WorldSmoothNormal` in offline path tracer
-float3 GetHairTangent(in const FPathTracingPayload Payload)
-{
-	return Payload.WorldSmoothNormal;
-}
 
 float GetHairAzimuthalRoughness(float LongitudinalRoughness, float AzimuthalRoughness)
 {
@@ -59,7 +53,7 @@ FMaterialSample Hair_SampleMaterial(
 	FPathTracingPayload Payload,
 	float3 RandSample)
 {
-	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
+	const float3x3 HairBasis = GetHairBasis(Payload.GetHairTangent(), V_World);
 
 	// sample a random position across the width of the fiber
 	const float h = 2 * RandSample.x - 1;
@@ -85,7 +79,7 @@ FMaterialEval Hair_EvalMaterial(
 	float2 DiffuseSpecularScale
 )
 {
-	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
+	const float3x3 HairBasis = GetHairBasis(Payload.GetHairTangent(), V_World);
 
 	const float3 L = mul(HairBasis, L_World);
 
@@ -283,7 +277,7 @@ FMaterialSample Hair_SampleMaterial(
 	FPathTracingPayload Payload,
 	float3 RandSample)
 {
-	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
+	const float3x3 HairBasis = GetHairBasis(Payload.GetHairTangent(), V_World);
 
 	const float3 V = mul(HairBasis, V_World); // TODO: simplify this since HairBasis is already sort of aligned with V ?
 	const float h = 1 - 2 * Payload.GetHairPrimitiveUV().y; // remap back to [-1,1]
@@ -361,7 +355,7 @@ FMaterialEval Hair_EvalMaterial(
 	float2 DiffuseSpecularScale
 )
 {
-	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
+	const float3x3 HairBasis = GetHairBasis(Payload.GetHairTangent(), V_World);
 
 	const float3 V = mul(HairBasis, V_World);
 	const float3 L = mul(HairBasis, L_World);
@@ -404,7 +398,7 @@ FMaterialSample Hair_SampleMaterial(
 	FPathTracingPayload Payload,
 	float3 RandSample)
 {
-	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
+	const float3x3 HairBasis = GetHairBasis(Payload.GetHairTangent(), V_World);
 
 	const float3 V = mul(HairBasis, V_World); // TODO: simplify this since HairBasis is already sort of aligned with V ?
 	const float LongitudinalRoughness = Payload.GetHairLongitudinalRoughness();
@@ -426,7 +420,7 @@ FMaterialEval Hair_EvalMaterial(
 	float2 DiffuseSpecularScale
 )
 {
-	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
+	const float3x3 HairBasis = GetHairBasis(Payload.GetHairTangent(), V_World);
 	
 	const float3 V = mul(HairBasis, V_World);
 	const float3 L = mul(HairBasis, L_World);

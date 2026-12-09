@@ -409,7 +409,7 @@ float3 ReflectionEnvironmentUniformSampling(
 		const float4 Random4 = ComputeRandom4(PixelPosition, SampleIt, SampleCount, View.StateFrameIndexMod8);
 		#endif
 
-		#if HAIR_SHADING_MODEL_DEFAULT == HAIR_SHADING_MODEL_CHIANG
+		#if HAIR_SHADING_MODEL_DEFAULT == HAIR_SHADING_MODEL_DEON_2024
 		float Roughness = max(GBuffer.Roughness, 0.2);
 		const FHairMaterialSample BsdfSample = SampleHairBsdf(GBuffer.BaseColor, Roughness, GBuffer.Specular, T, V, Random4.xyz);
 		const float3 SampleL = BsdfSample.Direction;
