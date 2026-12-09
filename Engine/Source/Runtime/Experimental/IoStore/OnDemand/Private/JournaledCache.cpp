@@ -2445,14 +2445,6 @@ namespace UE::IoStore {
 // {{{1 journaled-cache ........................................................
 
 ////////////////////////////////////////////////////////////////////////////////
-#if UE_IAS_CACHE_LAYOUT_DEBUG
-// @todo: convert to debug member function
-// Live caches for GetIasCacheLayout(). A cache leaves the list before it is handed back to the service thread for deletion.
-static FRWLock GDebugCacheListLock;
-static TArray<const JournaledCache::FCache*> GDebugCacheList;
-#endif
-
-////////////////////////////////////////////////////////////////////////////////
 class FJournaledCache final
 	: public IIasCache
 	, public JournaledCache::FServiceThread::FReadSink
@@ -2471,6 +2463,9 @@ public:
 	virtual FIoStatus			Evict(const FIoHash& Key) override;
 	virtual void				UpdateMagicValue(uint32 MagicValue) override;
 	virtual void				UpdateWriteRate(const FIasCacheConfig::FRate& WriteRate, const FIasCacheConfig::FDemand& Demand) override;
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	virtual void				GetDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const override;
+#endif
 private:
 	struct FMaterialOp
 	{
@@ -2500,12 +2495,6 @@ FJournaledCache::~FJournaledCache()
 {
 	if (Cache != nullptr)
 	{
-#if UE_IAS_CACHE_LAYOUT_DEBUG
-		{
-			FWriteScopeLock _(GDebugCacheListLock);
-			GDebugCacheList.Remove(Cache);
-		}
-#endif
 		JournaledCache::FServiceThread::Get().UnregisterCache(Cache);
 	}
 	JournaledCache::FServiceThread::Get().SetGovernor(nullptr);
@@ -2557,13 +2546,6 @@ bool FJournaledCache::Initialize(const TCHAR* RootDir, const FIasCacheConfig& Co
 	FServiceThread& ServiceThread = FServiceThread::Get();
 	ServiceThread.SetGovernor(&DiskCacheGovernor);
 	ServiceThread.RegisterCache(MoveTemp(NewCache));
-
-#if UE_IAS_CACHE_LAYOUT_DEBUG
-	{
-		FWriteScopeLock _(GDebugCacheListLock);
-		GDebugCacheList.Add(Cache);
-	}
-#endif
 
 	return true;
 }
@@ -2718,6 +2700,15 @@ void FJournaledCache::UpdateWriteRate(const FIasCacheConfig::FRate& WriteRate, c
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+void FJournaledCache::GetDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const
+{
+	OutLayout = FOnDemandStreamingCacheLayout();
+	Cache->GetDebugLayout(OutLayout, NumRegions);
+}
+#endif // UE_IAS_CACHE_LAYOUT_DEBUG
+
+////////////////////////////////////////////////////////////////////////////////
 uint64 FJournaledCache::ReduceKey(const FIoHash& Key)
 {
 	const uint8* Bytes = Key.GetBytes();
@@ -2744,23 +2735,6 @@ TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootPath, const FIasCacheConfig&
 	delete Cache;
 	return nullptr;
 }
-
-////////////////////////////////////////////////////////////////////////////////
-#if UE_IAS_CACHE_LAYOUT_DEBUG
-bool GetIasCacheLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions)
-{
-	OutLayout = FOnDemandStreamingCacheLayout();
-
-	FReadScopeLock _(GDebugCacheListLock);
-	if (GDebugCacheList.IsEmpty())
-	{
-		return false;
-	}
-
-	GDebugCacheList[0]->GetDebugLayout(OutLayout, NumRegions);
-	return true;
-}
-#endif // UE_IAS_CACHE_LAYOUT_DEBUG
 
 
 

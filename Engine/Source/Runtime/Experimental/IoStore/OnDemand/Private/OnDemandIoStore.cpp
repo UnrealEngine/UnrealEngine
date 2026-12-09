@@ -686,6 +686,13 @@ FOnDemandIoStore::~FOnDemandIoStore()
 	}
 
 	Installer.Reset();
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	{
+		// Waits for any layout query, so none keeps the dispatcher alive past the shutdown below.
+		TUniqueLock Lock(DebugHttpDispatcherMutex);
+		DebugHttpDispatcher.Reset();
+	}
+#endif
 	if (FHttpIoDispatcher::IsInitialized())
 	{
 		FOnDemandHostGroupRegistry::Get().OnHostGroupRegistered().RemoveAll(this);
@@ -816,6 +823,12 @@ FIoStatus FOnDemandIoStore::Initialize()
 		}
 
 		TSharedPtr<IOnDemandHttpIoDispatcher> HttpDispatcher = MakeOnDemanHttpIoDispatcher(MoveTemp(HttpCache));
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+		{
+			TUniqueLock Lock(DebugHttpDispatcherMutex);
+			DebugHttpDispatcher = HttpDispatcher;
+		}
+#endif
 		if (FIoStatus Status = FHttpIoDispatcher::Initialize(HttpDispatcher); !Status.IsOk())
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize HTTP I/O dispatcher");
@@ -3162,7 +3175,11 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 #if UE_IAS_CACHE_LAYOUT_DEBUG
 	if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::IncludeLayout))
 	{
-		GetIasCacheLayout(CacheUsage.StreamingCache.Layout, Args.NumStreamingCacheRegions);
+		TSharedLock Lock(DebugHttpDispatcherMutex);
+		if (TSharedPtr<IOnDemandHttpIoDispatcher> HttpDispatcher = DebugHttpDispatcher.Pin())
+		{
+			HttpDispatcher->GetCacheDebugLayout(CacheUsage.StreamingCache.Layout, Args.NumStreamingCacheRegions);
+		}
 	}
 #endif
 

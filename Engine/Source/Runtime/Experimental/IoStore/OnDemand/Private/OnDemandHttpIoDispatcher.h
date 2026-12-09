@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IasCache.h"
 #include "IO/HttpIoDispatcher.h"
 #include "Templates/SharedPointer.h"
 
@@ -9,6 +10,8 @@
 
 namespace UE::IoStore
 {
+
+struct FOnDemandStreamingCacheLayout;
 
 /** Describes the system making the request */
 enum class EHttpRequestType : uint8
@@ -31,6 +34,14 @@ class IOnDemandHttpIoDispatcher
 {
 public:
 	virtual ~IOnDemandHttpIoDispatcher() = default;
+
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	/**
+	 * Fills OutLayout from the IAS cache, for debug displays.
+	 * @return False if there is no cache, in which case OutLayout is left invalid.
+	 */
+	virtual bool GetCacheDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const = 0;
+#endif
 };
 
 TSharedPtr<IOnDemandHttpIoDispatcher> MakeOnDemanHttpIoDispatcher(TUniquePtr<class IIasCache>&& Cache);

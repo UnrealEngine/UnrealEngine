@@ -94,16 +94,13 @@ public:
 
 	/** Re-apply the disk write budget initially provided by FIasCacheConfig::WriteRate/Demand, e.g. after a hotfix. */
 	virtual void UpdateWriteRate(const FIasCacheConfig::FRate& WriteRate, const FIasCacheConfig::FDemand& Demand) = 0;
+
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	/** Fills OutLayout for debug displays such as the IAX debug HUD. Walks every cache entry under the cache locks. */
+	virtual void GetDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const = 0;
+#endif
 };
 
 TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootDir, const FIasCacheConfig& Config, class IDiskCacheGovernor& Governor);
-
-#if UE_IAS_CACHE_LAYOUT_DEBUG
-/**
- * Fills OutLayout from the first live IAS cache, for debug displays. Walks every cache entry under the cache locks.
- * @return False if there is no live cache, in which case OutLayout is left invalid.
- */
-bool GetIasCacheLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions);
-#endif
 
 } // namespace UE::IoStore

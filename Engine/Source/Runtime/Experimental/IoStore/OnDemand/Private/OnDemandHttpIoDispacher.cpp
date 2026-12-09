@@ -1869,6 +1869,11 @@ private:
 	virtual FIoStatus				CacheResponse(const FIoHttpResponse& Response) override;
 	virtual FIoStatus				EvictFromCache(const FIoHttpResponse& Response) override;
 
+	// IOnDemandHttpIoDispatcher
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	virtual bool					GetCacheDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const override;
+#endif
+
 	void							PerformInitialConnectionCheck();
 	void							UpdateThreadPriorityIfNeeded();
 
@@ -2813,6 +2818,20 @@ FIoStatus FHttpDispatcher::EvictFromCache(const FIoHttpResponse& Response)
 
 	return Cache->Evict(Response.GetCacheKey());
 }
+
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+bool FHttpDispatcher::GetCacheDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const
+{
+	if (!Cache.IsValid())
+	{
+		OutLayout = FOnDemandStreamingCacheLayout();
+		return false;
+	}
+
+	Cache->GetDebugLayout(OutLayout, NumRegions);
+	return true;
+}
+#endif // UE_IAS_CACHE_LAYOUT_DEBUG
 
 bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 {

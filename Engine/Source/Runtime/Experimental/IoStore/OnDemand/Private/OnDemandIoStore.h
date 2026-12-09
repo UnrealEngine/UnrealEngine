@@ -12,6 +12,7 @@
 #include "Containers/BitArray.h"
 #include "Containers/StaticBitArray.h"
 #include "DiskCacheGovernor.h"
+#include "IasCache.h"
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkEncoding.h"
@@ -1112,6 +1113,12 @@ private:
 	
 	FSharedPackageStoreBackend				PackageStoreBackend;
 	FSharedHttpIoBackend					HttpIoBackend;
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	/** Weak, as FHttpIoDispatcher owns the dispatcher. Only read for the IAS cache debug layout. */
+	TWeakPtr<class IOnDemandHttpIoDispatcher>	DebugHttpDispatcher;
+	/** Held shared while the layout is read, and unique while the dispatcher is set or cleared, so a query cannot outlive the dispatcher shutdown. */
+	mutable UE::FSharedMutex				DebugHttpDispatcherMutex;
+#endif
 	TUniquePtr<IDiskCacheGovernor>			DiskCacheGovernor;
 
 	FDelegateHandle							OnMountPakHandle;
