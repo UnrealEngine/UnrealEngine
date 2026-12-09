@@ -1287,14 +1287,20 @@ namespace UE::VerseAssets::Fonts::Tests
 	/**
 	 * Compiles Source (semantic analysis only) as the one file of an InternalUser package that depends on the
 	 * editor's /Verse.org/Assets, uploaded at UploadedAt. Returns false when the build cannot be set up.
+	 * OutErrors gets the build failures of that package only, and OutNumOtherErrors counts the others. With
+	 * bAddBrokenSibling, the build also has a package whose dependency it leaves out, which fails the build without
+	 * touching the digest package.
 	 */
 	bool CompileWithVerseAssets(FAutomationTestBase& Test, const FString& Source, int32 UploadedAt,
-		TArray<FSolDiagnosticInfo>& OutErrors)
+		TArray<FSolDiagnosticInfo>& OutErrors, bool bAddBrokenSibling = false, int32* OutNumOtherErrors = nullptr)
 	{
 		// Builds a Verse project through ISolarisModule/ISolarisIde, which are AutoRTFM-disabled; never runs in a transaction.
 		AutoRTFM::UnreachableIfClosed();
-		const FString PackageName =
-			FString::Printf(TEXT("FontFamilyDigestCompileTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		const FString Guid = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FString PackageName = TEXT("FontFamilyDigestCompileTest_") + Guid;
+		// Neither name contains PackageName, so their diagnostics are not taken for the digest package's.
+		const FString SiblingName = TEXT("FontFamilyDigestSibling_") + Guid;
+		const FString MissingName = TEXT("FontFamilyDigestMissing_") + Guid;
 		FVerseProjectContainer Container;
 		FVersePackageContainer& Package = Container.Packages.AddDefaulted_GetRef();
 		Package.Name = PackageName;
@@ -1305,25 +1311,75 @@ namespace UE::VerseAssets::Fonts::Tests
 		Package.Settings.bAllowExperimental = true;
 		Package.Settings.DependencyPackages = { TEXT("VerseEngine/VerseAssets"), TEXT("Verse/Verse") };
 		FVerseSourceFile& SourceFile = Package.SourceFiles.AddDefaulted_GetRef();
-		SourceFile.Filename = Package.DirPath + TEXT("Digest.verse");
+		// Named after the package, so a diagnostic's file tells which package it belongs to.
+		SourceFile.Filename = Package.DirPath + PackageName + TEXT(".verse");
 		const FTCHARToUTF8 SourceUtf8(*Source);
 		SourceFile.SetSourceCode(MakeArrayView(reinterpret_cast<const uint8*>(SourceUtf8.Get()), SourceUtf8.Length()));
+		const FString PackageFilePath = SourceFile.Filename;
+
+		// The packages the build compiles. The dependency of the sibling is not among them, so the build leaves it
+		// out, as it does editor packages the editor has not compiled, and the sibling fails.
+		TArray<FString> PackageRoots = { PackageName };
+		TArray<FString> MountRoots = { PackageName };
+		if (bAddBrokenSibling)
+		{
+			const auto AddPackage =
+				[&Container](const FString& Name, const TCHAR* VersePath, const TArray<FString>& Dependencies)
+			{
+				FVersePackageContainer& Added = Container.Packages.AddDefaulted_GetRef();
+				Added.Name = Name;
+				Added.DirPath = TEXT("/generated_in_memory/");
+				Added.PackageType = EVersePackageType::Content;
+				Added.Settings.VersePath = VersePath;
+				Added.Settings.VerseScope = EVersePackageScope::InternalUser;
+				Added.Settings.DependencyPackages = Dependencies;
+				FVerseSourceFile& AddedFile = Added.SourceFiles.AddDefaulted_GetRef();
+				AddedFile.Filename = Added.DirPath + Name + TEXT(".verse");
+				static const ANSICHAR AddedSource[] = "Value:int = 0\n";
+				AddedFile.SetSourceCode(
+					MakeArrayView(reinterpret_cast<const uint8*>(AddedSource), UE_ARRAY_COUNT(AddedSource) - 1));
+			};
+			AddPackage(MissingName, TEXT("/localhost/FontFamilyDigestMissing"), { TEXT("Verse/Verse") });
+			AddPackage(SiblingName, TEXT("/localhost/FontFamilyDigestSibling"), { MissingName, TEXT("Verse/Verse") });
+			PackageRoots.Add(SiblingName);
+			MountRoots.Append({ SiblingName, MissingName });
+		}
 
 		// Editor code paths can fatal on a package root that has no mount point.
-		const FString MountRootPath = FString::Printf(TEXT("/%s/"), *PackageName);
-		const FString MountContentPath = FPaths::ProjectIntermediateDir() / PackageName / TEXT("");
-		FPackageName::RegisterMountPoint(MountRootPath, MountContentPath);
+		TArray<TPair<FString, FString>> MountPoints;
+		for (const FString& Root : MountRoots)
+		{
+			MountPoints.Emplace(
+				FString::Printf(TEXT("/%s/"), *Root), FPaths::ProjectIntermediateDir() / Root / TEXT(""));
+			FPackageName::RegisterMountPoint(MountPoints.Last().Key, MountPoints.Last().Value);
+		}
 		ON_SCOPE_EXIT
 		{
-			FPackageName::UnRegisterMountPoint(MountRootPath, MountContentPath);
+			for (const TPair<FString, FString>& MountPoint : MountPoints)
+			{
+				FPackageName::UnRegisterMountPoint(MountPoint.Key, MountPoint.Value);
+			}
 		};
 
+		// Other packages of the build can fail on their own, as editor packages do that depend on one the build
+		// leaves out.
+		const FString QuotedPackageName = TEXT("`") + PackageName + TEXT("`");
+		int32 NumOtherErrors = 0;
 		const TSharedRef<ISolarisIdeDiagnostics> Diagnostics = MakeIdeDiagnostics(
-			[&OutErrors](const FSolDiagnostic& Diagnostic)
+			[&OutErrors, &NumOtherErrors, &PackageFilePath, &QuotedPackageName](const FSolDiagnostic& Diagnostic)
 			{
-				if (Diagnostic.IsBuildFailure())
+				if (!Diagnostic.IsBuildFailure())
+				{
+					return;
+				}
+				if (Diagnostic.Location.FilePath == PackageFilePath
+					|| Diagnostic.Info.Message.Contains(QuotedPackageName, ESearchCase::CaseSensitive))
 				{
 					OutErrors.Add(Diagnostic.Info);
+				}
+				else
+				{
+					++NumOtherErrors;
 				}
 			});
 		ISolarisModule& Solaris = ISolarisModule::Get();
@@ -1346,9 +1402,10 @@ namespace UE::VerseAssets::Fonts::Tests
 		{
 			return false;
 		}
-		// Only the digest package is compiled; editor packages the editor has not compiled are left out.
+		// Only PackageRoots are compiled. Other packages the editor has not compiled are left out, which fails the
+		// editor packages that depend on them.
 		(*SourceProject)->GetProject()->_Packages.RemoveAll(
-			[&Outcome, PackageFName](const uLang::CSourceProject::SPackage& Entry)
+			[&Outcome, &PackageRoots](const uLang::CSourceProject::SPackage& Entry)
 			{
 				if (!Entry._Package.IsValid())
 				{
@@ -1356,7 +1413,7 @@ namespace UE::VerseAssets::Fonts::Tests
 				}
 				const FName EntryName(*Entry._Package->GetName());
 				const ISolarisModule::EPackageIncrementalOutcome* EntryOutcome = Outcome.PackageOutcomes.Find(EntryName);
-				return EntryName != PackageFName && EntryOutcome
+				return !PackageRoots.Contains(EntryName.ToString()) && EntryOutcome
 					&& *EntryOutcome == ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled;
 			});
 
@@ -1390,7 +1447,23 @@ namespace UE::VerseAssets::Fonts::Tests
 		{
 			Test.AddInfo(FString::Printf(TEXT("%d at %d: %s"), Error.ReferenceCode, UploadedAt, *Error.Message));
 		}
-		Test.TestEqual(TEXT("The build fails exactly when it reports errors"), bBuilt, OutErrors.IsEmpty());
+		if (NumOtherErrors > 0)
+		{
+			Test.AddInfo(FString::Printf(
+				TEXT("%d build errors at %d are outside %s"), NumOtherErrors, UploadedAt, *PackageName));
+		}
+		if (!OutErrors.IsEmpty())
+		{
+			Test.TestFalse(TEXT("Errors in the digest package fail the build"), bBuilt);
+		}
+		if (!bBuilt)
+		{
+			Test.TestTrue(TEXT("A failed build reports errors"), !OutErrors.IsEmpty() || NumOtherErrors > 0);
+		}
+		if (OutNumOtherErrors)
+		{
+			*OutNumOtherErrors = NumOtherErrors;
+		}
 		return true;
 	}
 
@@ -1501,6 +1574,28 @@ bool FVerseFontFamilyDigestCompilesTest::RunTest(const FString& Parameters)
 		if (CompileWithVerseAssets(*this, Uses + Value + TEXT("\n"), 4500, Errors))
 		{
 			TestTrue(TEXT("The digest's font_family value compiles at 45.00"), Errors.IsEmpty());
+		}
+	}
+
+	// A package elsewhere in the build that fails, as editor packages do when the build leaves out one they depend
+	// on, leaves the value's own package without errors, and the value is still checked.
+	{
+		TArray<FSolDiagnosticInfo> Errors;
+		int32 NumOtherErrors = 0;
+		if (CompileWithVerseAssets(*this, Uses + Value + TEXT("\n"), 4500, Errors, /*bAddBrokenSibling*/ true,
+			&NumOtherErrors))
+		{
+			TestTrue(TEXT("The sibling package fails the build"), NumOtherErrors > 0);
+			TestTrue(TEXT("The value compiles at 45.00 next to a package that fails"), Errors.IsEmpty());
+		}
+
+		const FString MissingTypeface = Value.Replace(TEXT("TypefaceName := \"Regular\", "), TEXT(""));
+		TArray<FSolDiagnosticInfo> MissingTypefaceErrors;
+		if (CompileWithVerseAssets(*this, Uses + MissingTypeface + TEXT("\n"), 4500, MissingTypefaceErrors,
+			/*bAddBrokenSibling*/ true))
+		{
+			TestTrue(TEXT("Next to a package that fails, a face without its TypefaceName still fails (3600)"),
+				HasErrorCode(MissingTypefaceErrors, 3600));
 		}
 	}
 
