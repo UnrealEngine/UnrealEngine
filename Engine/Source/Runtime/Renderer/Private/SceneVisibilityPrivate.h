@@ -1259,6 +1259,9 @@ public:
 	void Map(FRHICommandListImmediate& RHICmdListImmediate) override;
 	void Unmap(FRHICommandListImmediate& RHICmdListImmediate) override;
 
+	/** Render thread wait for the GPU results the occlusion cull tasks will read, excluded from the render thread critical path stat. */
+	void WaitForLastOcclusionQueryResults();
+
 private:
 	friend FGPUOcclusionParallelPacket;
 
@@ -1271,6 +1274,10 @@ private:
 	TArray<FGPUOcclusionParallelPacket*, SceneRenderingAllocator> Packets;
 	FPrimitiveIndexList NonOccludedPrimitives;
 	FRHICommandList* RHICmdList = nullptr;
+
+	/** The last occlusion query of the frame being read back, captured in Map before the cull tasks can overwrite its slot. */
+	FRHIRenderQuery* LastOcclusionQuery = nullptr;
+
 	UE::Tasks::FTaskEvent FinalizeTask{ UE_SOURCE_LOCATION };
 	bool bFinished = false;
 	bool bFinalized = false;

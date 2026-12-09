@@ -3797,6 +3797,24 @@ void FGPUOcclusionParallel::Map(FRHICommandListImmediate& RHICmdListImmediate)
 	RHICmdList = new FRHICommandList(RHICmdListImmediate.GetGPUMask());
 	RHICmdList->SwitchPipeline(ERHIPipeline::Graphics);
 	DynamicVertexBuffer.Init(*RHICmdList);
+
+	// Capture this before the cull tasks launch. They issue this frame's queries into the same slot.
+	LastOcclusionQuery = ViewState.Occlusion.LastOcclusionQueryArray[FOcclusionQueryHelpers::GetQueryLookupIndex(ViewState.OcclusionFrameCounter, State.NumBufferedFrames)];
+}
+
+void FGPUOcclusionParallel::WaitForLastOcclusionQueryResults()
+{
+	if (LastOcclusionQuery)
+	{
+		// Exclude GPU waits from the RT critical path stat, like WaitOnRHIThreadFence (these waits simply get longer if the RT is running faster).
+		UE::Stats::FThreadIdleStats::FScopeNonCriticalPath NonCriticalPathScope;
+		TRACE_CPUPROFILER_EVENT_SCOPE(GPUBound_WaitingForGPUForOcclusionQueries_SeeGPUTrack);
+
+		uint64 Result;
+		const bool bWait = true;
+		RHIGetRenderQueryResult(LastOcclusionQuery, Result, bWait);
+		LastOcclusionQuery = nullptr;
+	}
 }
 
 void FGPUOcclusionParallel::Unmap(FRHICommandListImmediate& RHICmdListImmediate)
@@ -5349,6 +5367,16 @@ void FVisibilityTaskData::ProcessRenderThreadTasks()
 	}
 	else
 	{
+		// The occlusion cull tasks block on these GPU results. Wait for them here first, so the render thread's
+		// share of that wait is excluded from its critical path stat.
+		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
+		{
+			if (ViewPacket.OcclusionCull.ContextIfParallel)
+			{
+				ViewPacket.OcclusionCull.ContextIfParallel->WaitForLastOcclusionQueryResults();
+			}
+		}
+
 		if (DynamicMeshElements.CommandPipe)
 		{
 			SCOPED_NAMED_EVENT(WaitForVisibilityTasks, FColor::Magenta);
