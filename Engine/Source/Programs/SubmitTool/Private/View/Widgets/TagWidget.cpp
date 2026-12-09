@@ -422,6 +422,44 @@ void STagWidget::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			[
 				SNew(SBox)
+				.MaxDesiredWidth(35)
+				[
+					SNew(SButton)
+					.ContentPadding(-5)
+					.IsEnabled_Lambda([this]{ return Tag->GetValues().ContainsByPredicate([](const FString& InValue) { return !InValue.Equals(TEXT("none"), ESearchCase::IgnoreCase) && !InValue.Equals(TEXT("nojira"), ESearchCase::IgnoreCase); }); })
+					.IsFocusable(true)
+					.ToolTipText(FText::FromString(TEXT("Open in browser")))
+					.OnClicked_Lambda([this]()
+					{
+						for (const FString& JiraValue : Tag->GetValues())
+						{
+							if (!JiraValue.Equals(TEXT("none"), ESearchCase::IgnoreCase) && !JiraValue.Equals(TEXT("nojira"), ESearchCase::IgnoreCase))
+							{
+								FPlatformProcess::LaunchURL(*FString::Printf(TEXT("https://%s/browse/%s"), *ModelInterface->GetParameters().JiraParameters.ServerAddress, *JiraValue), nullptr, nullptr);
+							}
+						}
+
+						return FReply::Handled();
+					})
+					[
+						SNew(SBox)
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Center)
+						.MaxDesiredHeight(12)
+						.MaxDesiredWidth(12)
+						[
+							SNew(SImage)
+							.Image(FSubmitToolStyle::Get().GetBrush("AppIcon.OpenExternal"))
+						]
+					]
+				]
+			];
+
+		HorizontalBox->AddSlot()
+			.Padding(3, 0, 0, 0)
+			.AutoWidth()
+			[
+				SNew(SBox)
 				.MinDesiredWidth(60)
 				[
 					SNew(SButton)
