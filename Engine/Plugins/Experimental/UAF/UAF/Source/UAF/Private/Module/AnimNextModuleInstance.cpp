@@ -379,6 +379,8 @@ void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 		{
 			// We should have released all external dependencies by now via RemoveAllTickDependencies
 			check(TickFunction.ExternalSubsequents.Num() == 0);
+			check(TickFunction.SystemSubsequents.Num() == 0);
+			check(TickFunction.SystemPrerequisites.Num() == 0);
 			TickFunction.UnRegisterTickFunction();
 		}
 
@@ -527,10 +529,67 @@ void FAnimNextModuleInstance::OnCompileJobFinished()
 	
 	UAF_CRASH_REPORTER_SCOPE(Object, GetSystem(), OnCompileJobFinished);
 
-	FGuardValue_Bitfield(bIsRecreatingOnCompile, true);
+	struct FSystemTickDependency
+	{
+		TWeakPtr<FAnimNextModuleInstance> OtherInstance;
+		FName EventName;
+		FName OtherEventName;
+		bool bIsEarlier = false;
+	};
 
-	ResetBindingsAndInstanceData();
-	Initialize(FUAFSystemFactoryParams());
+	// The recompile destroys the tick functions, so the tick dependencies to other systems are kept by event name only.
+	TArray<FSystemTickDependency> SystemTickDependencies;
+	for (FModuleEventTickFunction& TickFunction : TickFunctions)
+	{
+		TickFunction.ForEachSystemTickDependency([this, &SystemTickDependencies](const FModuleEventTickFunction& InEarlier, const FModuleEventTickFunction& InLater)
+		{
+			const bool bIsEarlier = InEarlier.ModuleInstance == this;
+			const FModuleEventTickFunction& Own = bIsEarlier ? InEarlier : InLater;
+			const FModuleEventTickFunction& Other = bIsEarlier ? InLater : InEarlier;
+			// A worker thread can end the last reference to the other system after the flush, so this narrows the window in which AsWeak fails its check.
+			if (!Other.ModuleInstance->DoesSharedInstanceExist())
+			{
+				return;
+			}
+			SystemTickDependencies.Add({ Other.ModuleInstance->AsWeak(), Own.Event.GetEventName(), Other.Event.GetEventName(), bIsEarlier });
+		});
+		TickFunction.RemoveAllSystemTickDependencies();
+	}
+
+	{
+		FGuardValue_Bitfield(bIsRecreatingOnCompile, true);
+
+		ResetBindingsAndInstanceData();
+		Initialize(FUAFSystemFactoryParams());
+	}
+
+	for (const FSystemTickDependency& SystemTickDependency : SystemTickDependencies)
+	{
+		const TSharedPtr<FAnimNextModuleInstance> OtherInstance = SystemTickDependency.OtherInstance.Pin();
+		if (!OtherInstance.IsValid())
+		{
+			// A released peer has already removed its side of the tick dependency, so nothing is dropped.
+			continue;
+		}
+
+		FModuleEventTickFunction* TickFunction = FindTickFunctionByName(SystemTickDependency.EventName);
+		FModuleEventTickFunction* OtherTickFunction = OtherInstance->FindTickFunctionByName(SystemTickDependency.OtherEventName);
+		if (TickFunction == nullptr || OtherTickFunction == nullptr)
+		{
+			UE_LOGFMT(LogAnimation, Warning, "OnCompileJobFinished: Dropped the tick dependency between event '{EventName}' of module '{ModuleName}' and event '{OtherEventName}' of another module, because an event no longer exists or the asset did not compile",
+				SystemTickDependency.EventName, GetAssetName(), SystemTickDependency.OtherEventName);
+			continue;
+		}
+
+		if (SystemTickDependency.bIsEarlier)
+		{
+			FModuleEventTickFunction::AddSystemTickDependency(*TickFunction, *OtherTickFunction);
+		}
+		else
+		{
+			FModuleEventTickFunction::AddSystemTickDependency(*OtherTickFunction, *TickFunction);
+		}
+	}
 }
 
 void FAnimNextModuleInstance::ReAddVariableSourceComponents()

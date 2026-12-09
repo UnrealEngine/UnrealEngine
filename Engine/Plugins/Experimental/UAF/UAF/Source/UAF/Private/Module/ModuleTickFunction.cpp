@@ -303,12 +303,30 @@ void FModuleEventTickFunction::RemoveSubsequent(UObject* InObject, FTickFunction
 		return InSubsequent.PrerequisiteObject == InObject && InSubsequent.PrerequisiteTickFunction == &InTickFunction;
 	};
 
-	InTickFunction.RemovePrerequisite(ModuleInstance->GetObject(), *this);
+	// The engine prerequisite of a system tick dependency belongs to that dependency, so a host removal must leave it.
+	if (!SystemSubsequents.Contains(&InTickFunction))
+	{
+		InTickFunction.RemovePrerequisite(ModuleInstance->GetObject(), *this);
+	}
+
 	ExternalSubsequents.RemoveAllSwap(FindExistingSubsequent, EAllowShrinking::No);
+}
+
+void FModuleEventTickFunction::RemoveHostPrerequisite(UObject* InObject, FTickFunction& InTickFunction)
+{
+	const bool bIsSystemTickDependency = SystemPrerequisites.ContainsByPredicate([InObject, &InTickFunction](const FModuleEventTickFunction* InEarlier) { return InEarlier == &InTickFunction && InEarlier->ModuleInstance->GetObject() == InObject; });
+
+	// The engine prerequisite of a system tick dependency belongs to that dependency, so a host removal must leave it.
+	if (!bIsSystemTickDependency)
+	{
+		RemovePrerequisite(InObject, InTickFunction);
+	}
 }
 
 void FModuleEventTickFunction::RemoveAllExternalSubsequents()
 {
+	RemoveAllSystemTickDependencies();
+
 	for(FTickPrerequisite& Subsequent : ExternalSubsequents)
 	{
 		if(FTickFunction* TickFunction = Subsequent.Get())
@@ -318,6 +336,62 @@ void FModuleEventTickFunction::RemoveAllExternalSubsequents()
 	}
 
 	ExternalSubsequents.Reset();
+}
+
+void FModuleEventTickFunction::AddSystemTickDependency(FModuleEventTickFunction& InEarlier, FModuleEventTickFunction& InLater)
+{
+	check(IsInGameThread());
+	check(InEarlier.ModuleInstance != nullptr && InLater.ModuleInstance != nullptr && InEarlier.ModuleInstance != InLater.ModuleInstance);
+
+	InLater.AddPrerequisite(InEarlier.ModuleInstance->GetObject(), InEarlier);
+	if (!InEarlier.SystemSubsequents.Contains(&InLater))
+	{
+		InEarlier.SystemSubsequents.Add(&InLater);
+		InLater.SystemPrerequisites.Add(&InEarlier);
+	}
+}
+
+void FModuleEventTickFunction::RemoveSystemTickDependency(FModuleEventTickFunction& InEarlier, FModuleEventTickFunction& InLater)
+{
+	check(IsInGameThread());
+
+	// The object of a prerequisite can be garbage at a release, so match a system tick dependency by its tick function only.
+	InLater.GetPrerequisites().RemoveAllSwap([&InEarlier](const FTickPrerequisite& InPrerequisite) { return InPrerequisite.PrerequisiteTickFunction == &InEarlier; }, EAllowShrinking::No);
+	InEarlier.SystemSubsequents.RemoveSwap(&InLater, EAllowShrinking::No);
+	InLater.SystemPrerequisites.RemoveSwap(&InEarlier, EAllowShrinking::No);
+}
+
+void FModuleEventTickFunction::RemoveAllSystemTickDependencies()
+{
+	check(IsInGameThread());
+
+	for (FModuleEventTickFunction* Later : SystemSubsequents)
+	{
+		// The object of a prerequisite can be garbage at a release, so match a system tick dependency by its tick function only.
+		Later->GetPrerequisites().RemoveAllSwap([this](const FTickPrerequisite& InPrerequisite) { return InPrerequisite.PrerequisiteTickFunction == this; }, EAllowShrinking::No);
+		Later->SystemPrerequisites.RemoveSwap(this, EAllowShrinking::No);
+	}
+	SystemSubsequents.Reset();
+
+	for (FModuleEventTickFunction* Earlier : SystemPrerequisites)
+	{
+		GetPrerequisites().RemoveAllSwap([Earlier](const FTickPrerequisite& InPrerequisite) { return InPrerequisite.PrerequisiteTickFunction == Earlier; }, EAllowShrinking::No);
+		Earlier->SystemSubsequents.RemoveSwap(this, EAllowShrinking::No);
+	}
+	SystemPrerequisites.Reset();
+}
+
+void FModuleEventTickFunction::ForEachSystemTickDependency(TFunctionRef<void(const FModuleEventTickFunction& InEarlier, const FModuleEventTickFunction& InLater)> InFunction) const
+{
+	for (const FModuleEventTickFunction* Later : SystemSubsequents)
+	{
+		InFunction(*this, *Later);
+	}
+
+	for (const FModuleEventTickFunction* Earlier : SystemPrerequisites)
+	{
+		InFunction(*Earlier, *this);
+	}
 }
 
 void FModuleEventTickFunction::InitializeBatchedWork(UWorld* World)
