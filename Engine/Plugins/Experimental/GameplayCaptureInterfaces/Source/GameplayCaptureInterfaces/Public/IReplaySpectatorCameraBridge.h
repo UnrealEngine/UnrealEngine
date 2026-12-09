@@ -58,6 +58,9 @@ public:
 	 */
 	virtual void SetReplayPaused(bool bPaused) = 0;
 
+	/** Whether replay playback is currently paused. False when no replay is playing. */
+	virtual bool IsReplayPaused() const = 0;
+
 	/**
 	 * Called when a camera recording is armed. The game starts watching the spectator and forwards its
 	 * pause changes to OnReplayPauseChanged and its camera-mode changes to OnCameraModeChanged.
