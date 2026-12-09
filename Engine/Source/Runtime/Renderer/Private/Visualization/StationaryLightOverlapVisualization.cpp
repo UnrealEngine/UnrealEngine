@@ -144,8 +144,8 @@ namespace UE::Renderer::StationaryLightOverlap::ViewModes
 			FColorizeComplexityInputs PassInputs;
 			PassInputs.OverrideOutput = FScreenPassRenderTarget(Colorized, FIntRect(FIntPoint::ZeroValue, ColorizedSize), ERenderTargetLoadAction::ENoAction);
 			PassInputs.SceneColor = CroppedOverlap;
-			// Not a debug view mode: pixels without overlap aren't marked as missing data.
-			PassInputs.DebugViewShaderMode = DVSM_None;
+			// To get the correct coloring behavior
+			PassInputs.DebugViewShaderMode = DVSM_ShaderComplexity;
 			PassInputs.Colors = GEngine->StationaryLightOverlapColors;
 			PassInputs.ColorSamplingMethod = FColorizeComplexityInputs::EColorSamplingMethod::Ramp;
 			// One light is a step of .04 along the color ramp.
