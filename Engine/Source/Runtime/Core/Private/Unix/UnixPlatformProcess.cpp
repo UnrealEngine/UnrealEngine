@@ -18,6 +18,7 @@
 #include "Unix/UnixPlatformRunnableThread.h"
 #include "Misc/EngineVersion.h"
 #include <dirent.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -610,6 +611,9 @@ bool FUnixPlatformProcess::CreatePipe(void*& ReadPipe, void*& WritePipe, bool bW
 			strerror(ErrNo));
 		return false;
 	}
+
+	// The end that is used locally is not inherited by the processes started after this
+	fcntl(PipeFd[bWritePipeLocal ? 1 : 0], F_SETFD, FD_CLOEXEC);
 
 	ReadPipe = new FPipeHandle(PipeFd[ 0 ], PipeFd[ 1 ]);
 	WritePipe = new FPipeHandle(PipeFd[ 1 ], PipeFd[ 0 ]);

@@ -1463,12 +1463,13 @@ bool FMacPlatformProcess::CreatePipe( void*& ReadPipe, void*& WritePipe, bool bW
 
 	if (bWritePipeLocal)
 	{
-		fcntl(pipefd[1], F_SETFL, O_CLOEXEC);
+		fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
 	}
 	else
 	{
 		// The read pipe should be non-blocking, but the write pipe SHOULD block
-		fcntl(pipefd[0], F_SETFL, O_CLOEXEC | O_NONBLOCK);
+		fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+		fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
 	}
 
 	// create an NSFileHandle from the descriptor
