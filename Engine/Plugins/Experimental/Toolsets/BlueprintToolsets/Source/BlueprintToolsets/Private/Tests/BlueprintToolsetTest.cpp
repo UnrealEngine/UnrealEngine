@@ -15,7 +15,12 @@
 #include "Components/Image.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
+#include "Curves/CurveFloat.h"
+#include "Curves/CurveLinearColor.h"
+#include "Curves/CurveVector.h"
+#include "Dom/JsonObject.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphNode_Comment.h"
@@ -25,12 +30,14 @@
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Engine.h"
+#include "Engine/InheritableComponentHandler.h"
 #include "Engine/Level.h"
 #include "Engine/LevelScriptActor.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/TimelineTemplate.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -43,18 +50,23 @@
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "Interfaces/NetworkPredictionInterface.h"
+#include "Internationalization/StringTableCore.h"
+#include "Internationalization/StringTableRegistry.h"
 #include "K2Node.h"
 #include "K2Node_AddDelegate.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CallDelegate.h"
 #include "K2Node_CallParentFunction.h"
 #include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_Composite.h"
+#include "K2Node_MathExpression.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_Event.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "K2Node_MacroInstance.h"
+#include "K2Node_MakeStruct.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -66,11 +78,15 @@
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Model.h"
 #include "ObjectTools.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Interface.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -3119,11 +3135,26 @@ void FBlueprintToolsetSpec::Define()
 			LocalOptions.Graph = TObjectPtr<UEdGraph>(FuncGraph);
 			UBlueprintToolset::AddStructVariable(Blueprint, TEXT("LocalHitResult"), TBaseStructure<FHitResult>::Get(), LocalOptions);
 			bool bFound = false;
+			FString LocalType;
 			for (const FBlueprintVariableInfo& V : UBlueprintToolset::ListVariables(Blueprint, EBlueprintVariableScope::Local, FuncGraph, false))
 			{
-				bFound |= (V.Name == TEXT("LocalHitResult"));
+				if (V.Name == TEXT("LocalHitResult"))
+				{
+					bFound = true;
+					LocalType = V.Type;
+				}
 			}
 			TestTrue(TEXT("Local struct variable listed"), bFound);
+			FString MemberType;
+			for (const FBlueprintVariableInfo& V : UBlueprintToolset::ListVariables(Blueprint, EBlueprintVariableScope::Member, nullptr, false))
+			{
+				if (V.Name == TEXT("MyHitResult"))
+				{
+					MemberType = V.Type;
+				}
+			}
+			TestFalse(TEXT("The member reports a type"), MemberType.IsEmpty());
+			TestEqual(TEXT("A local reports the type text a member of that type does"), LocalType, MemberType);
 		});
 
 		It(TEXT("adds an object reference member and local variable"), [this]()
@@ -4758,6 +4789,810 @@ void FBlueprintToolsetSpec::Define()
 			Error = CaptureError([Blueprint]() { UBlueprintToolset::RenameDispatcher(Blueprint, TEXT("OnDied"), TEXT("Health")); });
 			TestTrue(TEXT("A taken name is refused"), Error.Contains(TEXT("\"Health\" is already used")));
 			TestTrue(TEXT("The dispatcher keeps its name"), UBlueprintEditorLibrary::ListEventDispatchers(Blueprint).Contains(FName(TEXT("OnDied"))));
+		});
+	});
+
+	Describe(TEXT("Class settings, variable and graph reads"), [this]()
+	{
+		// Reads a variable type back out of its spelled form.
+		const auto TypeFromText = [](const FString& Text)
+		{
+			FEdGraphPinType PinType;
+			UBlueprintEditorLibrary::PinTypeFromText(Text, PinType);
+			return PinType;
+		};
+		const auto TypeOf = [](const TArray<FBlueprintVariableInfo>& Infos, const TCHAR* Name)
+		{
+			const FBlueprintVariableInfo* Info = Infos.FindByPredicate([Name](const FBlueprintVariableInfo& Candidate) { return Candidate.Name == Name; });
+			return Info ? Info->Type : FString();
+		};
+
+		It(TEXT("GetClassSettings reports BlueprintType and GeneratedClass"), [this]()
+		{
+			UBlueprint* Library = CreateTypedBlueprint(TEXT("TypeLibrary"), UBlueprintFunctionLibrary::StaticClass(), BPTYPE_FunctionLibrary);
+			const FBlueprintClassSettings Settings = UBlueprintToolset::GetClassSettings(Library);
+			TestEqual(TEXT("Function library"), Settings.BlueprintType.Get(EBlueprintAssetType::Normal), EBlueprintAssetType::FunctionLibrary);
+			if (TestTrue(TEXT("GeneratedClass set"), Settings.GeneratedClass.IsSet()))
+			{
+				TestEqual(TEXT("GeneratedClass path"), Settings.GeneratedClass->ToString(), FSoftClassPath(Library->GeneratedClass).ToString());
+			}
+			TestEqual(TEXT("Actor Blueprint is Normal"), UBlueprintToolset::GetClassSettings(CreateActorBlueprint()).BlueprintType.Get(EBlueprintAssetType::Interface), EBlueprintAssetType::Normal);
+		});
+
+		It(TEXT("SetClassSettings round-trips bConstClass and ignores output-only fields"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			TestFalse(TEXT("Not const by default"), UBlueprintToolset::GetClassSettings(Blueprint).bConstClass.Get(true));
+			const FString GeneratedBefore = UBlueprintToolset::GetClassSettings(Blueprint).GeneratedClass->ToString();
+			FBlueprintClassSettings Settings;
+			Settings.bConstClass = true;
+			Settings.BlueprintType = EBlueprintAssetType::Interface;
+			Settings.GeneratedClass = FSoftClassPath(AActor::StaticClass());
+			TestEqual(TEXT("Sets without raising"), CaptureError([Blueprint, Settings]() { UBlueprintToolset::SetClassSettings(Blueprint, Settings); }), FString());
+			const FBlueprintClassSettings Read = UBlueprintToolset::GetClassSettings(Blueprint);
+			TestTrue(TEXT("Const set"), Read.bConstClass.Get(false));
+			TestTrue(TEXT("Blueprint flag follows"), Blueprint->bGenerateConstClass != 0);
+			TestEqual(TEXT("BlueprintType unchanged"), Read.BlueprintType.Get(EBlueprintAssetType::Interface), EBlueprintAssetType::Normal);
+			TestEqual(TEXT("GeneratedClass unchanged"), Read.GeneratedClass->ToString(), GeneratedBefore);
+		});
+
+		It(TEXT("ListVariables reports Type"), [this, TypeFromText, TypeOf]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UBlueprint* Other = CreateActorBlueprint(TEXT("Referenced"));
+			UBlueprintToolset::CompileBlueprint(Other, false);
+			FEdGraphPinType IntType;
+			IntType.PinCategory = UEdGraphSchema_K2::PC_Int;
+			FEdGraphPinType StructArrayType;
+			StructArrayType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+			StructArrayType.PinSubCategoryObject = TBaseStructure<FVector>::Get();
+			StructArrayType.ContainerType = EPinContainerType::Array;
+			FEdGraphPinType ObjectType;
+			ObjectType.PinCategory = UEdGraphSchema_K2::PC_Object;
+			ObjectType.PinSubCategoryObject = Other->GeneratedClass;
+			UBlueprintEditorLibrary::AddMemberVariable(Blueprint, TEXT("Count"), IntType);
+			UBlueprintEditorLibrary::AddMemberVariable(Blueprint, TEXT("Points"), StructArrayType);
+			UBlueprintEditorLibrary::AddMemberVariable(Blueprint, TEXT("Target"), ObjectType);
+			const TArray<FBlueprintVariableInfo> Infos = UBlueprintToolset::ListVariables(Blueprint, {}, nullptr, false);
+			TestTrue(TEXT("Int"), TypeFromText(TypeOf(Infos, TEXT("Count"))) == IntType);
+			TestTrue(TEXT("Array of struct"), TypeFromText(TypeOf(Infos, TEXT("Points"))) == StructArrayType);
+			TestTrue(TEXT("Object reference to a Blueprint class"), TypeFromText(TypeOf(Infos, TEXT("Target"))) == ObjectType);
+			TestTrue(TEXT("Struct array spelled as an array"), TypeOf(Infos, TEXT("Points")).StartsWith(TEXT("Array of")));
+		});
+
+		It(TEXT("ListVariables Type tells apart same-named Blueprint classes"), [this, TypeFromText, TypeOf]()
+		{
+			const auto MakeSame = [this](const FString& Folder)
+			{
+				UPackage* Package = CreatePackage(*(Sandbox->Folder() / Folder / TEXT("BP_Same")));
+				return FKismetEditorUtilities::CreateBlueprint(AActor::StaticClass(), Package, TEXT("BP_Same"), BPTYPE_Normal,
+					UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+			};
+			UBlueprint* First = MakeSame(FTestAssetSandbox::UniqueName(TEXT("SameA")));
+			UBlueprint* Second = MakeSame(FTestAssetSandbox::UniqueName(TEXT("SameB")));
+			UBlueprint* Owner = CreateActorBlueprint();
+			FEdGraphPinType FirstType;
+			FirstType.PinCategory = UEdGraphSchema_K2::PC_Object;
+			FirstType.PinSubCategoryObject = First->GeneratedClass;
+			FEdGraphPinType SecondType = FirstType;
+			SecondType.PinSubCategoryObject = Second->GeneratedClass;
+			UBlueprintEditorLibrary::AddMemberVariable(Owner, TEXT("FromFirst"), FirstType);
+			UBlueprintEditorLibrary::AddMemberVariable(Owner, TEXT("FromSecond"), SecondType);
+			const TArray<FBlueprintVariableInfo> Infos = UBlueprintToolset::ListVariables(Owner, {}, nullptr, false);
+			TestNotEqual(TEXT("Spellings differ"), TypeOf(Infos, TEXT("FromFirst")), TypeOf(Infos, TEXT("FromSecond")));
+			TestTrue(TEXT("First resolves to its own class"), TypeFromText(TypeOf(Infos, TEXT("FromFirst"))) == FirstType);
+			TestTrue(TEXT("Second resolves to its own class"), TypeFromText(TypeOf(Infos, TEXT("FromSecond"))) == SecondType);
+		});
+
+		It(TEXT("ListVariables leaves DefaultValue unset unless bIncludeDefaults"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			FBlueprintAddVariableOptions MemberOptions;
+			MemberOptions.DefaultValue = FString(TEXT("5"));
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("Count"), TEXT("int"), MemberOptions);
+			UEdGraph* Function = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("WithLocal"), {});
+			FBlueprintAddVariableOptions LocalOptions;
+			LocalOptions.Graph = TObjectPtr<UEdGraph>(Function);
+			LocalOptions.DefaultValue = FString(TEXT("7"));
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("LocalCount"), TEXT("int"), LocalOptions);
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("Plain"), TEXT("string"), {});
+			FBlueprintAddVariableOptions PlainLocalOptions;
+			PlainLocalOptions.Graph = TObjectPtr<UEdGraph>(Function);
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("PlainLocal"), TEXT("string"), PlainLocalOptions);
+			const auto DefaultOf = [](const TArray<FBlueprintVariableInfo>& Infos, const TCHAR* Name)
+			{
+				const FBlueprintVariableInfo* Info = Infos.FindByPredicate([Name](const FBlueprintVariableInfo& Candidate) { return Candidate.Name == Name; });
+				return Info ? Info->DefaultValue : TOptional<FString>();
+			};
+
+			TestFalse(TEXT("Member default unset without the flag"), UBlueprintToolset::ListVariables(Blueprint, {}, nullptr, false)[0].DefaultValue.IsSet());
+			TestFalse(TEXT("Local default unset without the flag"), UBlueprintToolset::ListVariables(Blueprint, EBlueprintVariableScope::Local, Function, false)[0].DefaultValue.IsSet());
+			const TArray<FBlueprintVariableInfo> Members = UBlueprintToolset::ListVariables(Blueprint, {}, nullptr, false, true);
+			TestEqual(TEXT("Member default"), DefaultOf(Members, TEXT("Count")).Get(FString()), FString(TEXT("5")));
+			TestFalse(TEXT("Member with no default stays unset"), DefaultOf(Members, TEXT("Plain")).IsSet());
+			const TArray<FBlueprintVariableInfo> Locals = UBlueprintToolset::ListVariables(Blueprint, EBlueprintVariableScope::Local, Function, false, true);
+			TestEqual(TEXT("Local default"), DefaultOf(Locals, TEXT("LocalCount")).Get(FString()), FString(TEXT("7")));
+			TestFalse(TEXT("Local with no default stays unset"), DefaultOf(Locals, TEXT("PlainLocal")).IsSet());
+			const TArray<FBlueprintVariableInfo> WithInherited = UBlueprintToolset::ListVariables(Blueprint, EBlueprintVariableScope::Member, nullptr, true, true);
+			int32 InheritedChecked = 0;
+			for (const FBlueprintVariableInfo& Info : WithInherited)
+			{
+				if (Info.Name.StartsWith(TEXT("/Script/")))
+				{
+					++InheritedChecked;
+					TestFalse(*FString::Printf(TEXT("Inherited %s has no declared default"), *Info.Name), Info.DefaultValue.IsSet());
+				}
+			}
+			TestTrue(TEXT("Inherited members were checked"), InheritedChecked > 0);
+		});
+
+		It(TEXT("ListVariables reports the class of a component variable"), [this, TypeFromText, TypeOf]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			AddSphereComponent(Blueprint);
+			const TArray<FBlueprintVariableInfo> Infos = UBlueprintToolset::ListVariables(Blueprint, EBlueprintVariableScope::Component, nullptr, false);
+			const FEdGraphPinType Type = TypeFromText(TypeOf(Infos, TEXT("TestSphere")));
+			TestEqual(TEXT("Object reference"), Type.PinCategory, UEdGraphSchema_K2::PC_Object);
+			TestEqual(TEXT("Component class"), Type.PinSubCategoryObject.Get(), static_cast<UObject*>(USphereComponent::StaticClass()));
+		});
+
+		It(TEXT("GetVariableInstanceEditable follows SetVariableInstanceEditable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("Count"), TEXT("int"), {});
+			UBlueprintToolset::SetVariableInstanceEditable(Blueprint, TEXT("Count"), true);
+			TestTrue(TEXT("Editable"), UBlueprintToolset::GetVariableInstanceEditable(Blueprint, TEXT("Count")));
+			UBlueprintToolset::SetVariableInstanceEditable(Blueprint, TEXT("Count"), false);
+			TestFalse(TEXT("Not editable"), UBlueprintToolset::GetVariableInstanceEditable(Blueprint, TEXT("Count")));
+		});
+
+		It(TEXT("FriendlyName round-trips through Get/SetVariableFlags"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("Count"), TEXT("int"), {});
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+			TestEqual(TEXT("Auto-filled by default"), UBlueprintToolset::GetVariableFlags(Blueprint, TEXT("Count")).FriendlyName.Get(TEXT("unset")),
+				FName::NameToDisplayString(TEXT("Count"), false));
+			FBlueprintVariableFlags Flags;
+			Flags.FriendlyName = FString(TEXT("Item Count"));
+			UBlueprintToolset::SetVariableFlags(Blueprint, TEXT("Count"), Flags);
+			TestEqual(TEXT("Set"), UBlueprintToolset::GetVariableFlags(Blueprint, TEXT("Count")).FriendlyName.Get(FString()), FString(TEXT("Item Count")));
+			Flags.FriendlyName = FString();
+			UBlueprintToolset::SetVariableFlags(Blueprint, TEXT("Count"), Flags);
+			TestEqual(TEXT("Cleared"), UBlueprintToolset::GetVariableFlags(Blueprint, TEXT("Count")).FriendlyName.Get(TEXT("x")), FString());
+		});
+
+		It(TEXT("OtherMetaData lists an unclaimed key and leaves out tooltip and named-field keys"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			FBlueprintAddVariableOptions Options;
+			Options.Tooltip = FString(TEXT("A tip."));
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("Count"), TEXT("int"), Options);
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+			FBlueprintVariableFlags Flags;
+			Flags.bExposeOnSpawn = true;
+			Flags.SliderMin = FString(TEXT("0"));
+			UBlueprintToolset::SetVariableFlags(Blueprint, TEXT("Count"), Flags);
+			FBlueprintEditorUtils::SetBlueprintVariableMetaData(Blueprint, TEXT("Count"), nullptr, TEXT("MyCustomKey"), TEXT("MyValue"));
+			FBlueprintEditorUtils::SetBlueprintVariableMetaData(Blueprint, TEXT("Count"), nullptr, TEXT("AnotherKey"), TEXT("Other"));
+
+			const FBlueprintVariableFlags Read = UBlueprintToolset::GetVariableFlags(Blueprint, TEXT("Count"));
+			const TArray<FBlueprintMetaDataEntry> Entries = Read.OtherMetaData.Get({});
+			if (TestEqual(TEXT("Only the unclaimed keys"), Entries.Num(), 2))
+			{
+				TestEqual(TEXT("First stored key"), Entries[0].Key, FString(TEXT("MyCustomKey")));
+				TestEqual(TEXT("First value"), Entries[0].Value, FString(TEXT("MyValue")));
+				TestEqual(TEXT("Second stored key"), Entries[1].Key, FString(TEXT("AnotherKey")));
+			}
+		});
+
+		It(TEXT("GetGraphKind reports each kind"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Events = EventGraph(Blueprint);
+			UEdGraph* Function = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("Compute"), {});
+			UEdGraph* Macro = FBlueprintEditorUtils::CreateNewGraph(Blueprint, TEXT("Repeat"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+			FBlueprintEditorUtils::AddMacroGraph(Blueprint, Macro, /*bIsUserCreated*/ true, nullptr);
+			UEdGraph* Dispatcher = UBlueprintToolset::AddEventDispatcher(Blueprint, TEXT("OnDone"));
+			UBlueprint* Interface = CreateInterfaceBlueprint(TEXT("KindInterface"));
+			UEdGraph* InterfaceGraph = UBlueprintToolset::AddFunctionGraph(Interface, TEXT("GetValue"), {});
+			UBlueprintToolset::AddFunctionParam(InterfaceGraph, TEXT("Value"), TEXT("int"), false, {});
+			UBlueprintToolset::CompileBlueprint(Interface, false);
+			UBlueprintToolset::AddInterface(Blueprint, Interface->GeneratedClass);
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+			UEdGraph* Implemented = UBlueprintToolset::GetGraph(Blueprint, TEXT("GetValue"));
+			UK2Node_Composite* Composite = SpawnNode<UK2Node_Composite>(Events, [](UK2Node_Composite*) {});
+			UK2Node_MathExpression* MathExpression = SpawnNode<UK2Node_MathExpression>(Events, [](UK2Node_MathExpression*) {});
+
+			const auto ExpectKind = [this](const TCHAR* What, UEdGraph* Graph, EBlueprintGraphKind Kind)
+			{
+				const FBlueprintGraphKindInfo Info = UBlueprintToolset::GetGraphKind(Graph);
+				TestEqual(What, Info.Kind, Kind);
+				TestNull(*FString::Printf(TEXT("%s: no owner node"), What), Info.OwnerNode.Get());
+				TestNull(*FString::Printf(TEXT("%s: no owner graph"), What), Info.OwnerGraph.Get());
+			};
+			ExpectKind(TEXT("Event graph"), Events, EBlueprintGraphKind::EventGraph);
+			ExpectKind(TEXT("Function"), Function, EBlueprintGraphKind::Function);
+			ExpectKind(TEXT("Macro"), Macro, EBlueprintGraphKind::Macro);
+			ExpectKind(TEXT("Dispatcher"), Dispatcher, EBlueprintGraphKind::Dispatcher);
+			ExpectKind(TEXT("Implemented interface function"), Implemented, EBlueprintGraphKind::InterfaceFunction);
+			const FBlueprintGraphKindInfo Collapsed = UBlueprintToolset::GetGraphKind(Composite->BoundGraph);
+			TestTrue(TEXT("Collapsed graph is listed"), UBlueprintToolset::ListGraphs(Blueprint).Contains(Composite->BoundGraph));
+			TestEqual(TEXT("Collapsed"), Collapsed.Kind, EBlueprintGraphKind::Collapsed);
+			TestEqual(TEXT("Collapsed owner node"), Collapsed.OwnerNode.Get(), static_cast<UEdGraphNode*>(Composite));
+			TestEqual(TEXT("Collapsed owner graph"), Collapsed.OwnerGraph.Get(), Events);
+			if (TestNotNull(TEXT("Math expression spawned with a bound graph"), MathExpression) && TestNotNull(TEXT("Math expression graph"), MathExpression->BoundGraph.Get()))
+			{
+				const FBlueprintGraphKindInfo Math = UBlueprintToolset::GetGraphKind(MathExpression->BoundGraph);
+				TestNotEqual(TEXT("A math expression graph is not Collapsed"), Math.Kind, EBlueprintGraphKind::Collapsed);
+				TestEqual(TEXT("Math expression owner node"), Math.OwnerNode.Get(), static_cast<UEdGraphNode*>(MathExpression));
+				TestEqual(TEXT("Math expression owner graph"), Math.OwnerGraph.Get(), Events);
+			}
+		});
+	});
+
+	Describe(TEXT("Node details, components and timelines"), [this]()
+	{
+		const auto FindPinDetails = [](const FBlueprintNodeDetails& Details, const TCHAR* Name) -> const FBlueprintPinDetails*
+		{
+			return Details.Pins.FindByPredicate([Name](const FBlueprintPinDetails& Pin) { return Pin.Name == Name; });
+		};
+		const auto ParseSettings = [](const FString& Settings)
+		{
+			TSharedPtr<FJsonObject> Object;
+			FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Settings), Object);
+			return Object;
+		};
+		const auto SameId = [](const FBlueprintPinID& A, const FBlueprintPinID& B)
+		{
+			return A.Node == B.Node && A.Direction == B.Direction && A.IndexId == B.IndexId;
+		};
+
+		It(TEXT("GetNodeDetails includes hidden pins"), [this, FindPinDetails, SameId]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraphNode* Print = PlaceNode(EventGraph(Blueprint), TEXT("KismetSystemLibrary.PrintString"), FIntPoint(0, 0));
+			const TArray<FBlueprintNodeDetails> Details = UBlueprintToolset::GetNodeDetails({ Print });
+			if (!TestEqual(TEXT("One entry"), Details.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("Node"), Details[0].Node.Get(), Print);
+			TestEqual(TEXT("Every pin listed"), Details[0].Pins.Num(), Print->Pins.Num());
+			const FBlueprintPinDetails* Self = FindPinDetails(Details[0], TEXT("self"));
+			if (TestNotNull(TEXT("Hidden self pin listed"), Self))
+			{
+				TestTrue(TEXT("Self is hidden"), Self->bHidden);
+				TestEqual(TEXT("A hidden pin cannot be addressed"), Self->PinId.IndexId, static_cast<int32>(INDEX_NONE));
+			}
+			const FBlueprintPinDetails* InString = FindPinDetails(Details[0], TEXT("InString"));
+			if (TestNotNull(TEXT("InString listed"), InString))
+			{
+				TestFalse(TEXT("InString is visible"), InString->bHidden);
+				TestEqual(TEXT("Type in words"), InString->Type, FString(TEXT("String")));
+				TestEqual(TEXT("Default"), InString->DefaultValue, FString(TEXT("Hello")));
+				TestEqual(TEXT("Autogenerated default"), InString->AutogeneratedDefault, FString(TEXT("Hello")));
+				TestEqual(TEXT("Not a text pin"), InString->DefaultTextLoc, FString());
+				TestTrue(TEXT("PinId matches GetNodeInfos"), SameId(InString->PinId, FindPin(NodeInfo(Print), TEXT("InString"), true).PinId));
+			}
+			TestTrue(TEXT("CalledFunctionOwner set on a call"), Details[0].CalledFunctionOwner.IsSet());
+		});
+
+		It(TEXT("GetNodeDetails reports a split pin's parent"), [this, FindPinDetails]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UK2Node_CallFunction* SetLocation = SpawnNode<UK2Node_CallFunction>(EventGraph(Blueprint),
+				[](UK2Node_CallFunction* Node) { Node->FunctionReference.SetExternalMember(TEXT("K2_SetActorLocation"), AActor::StaticClass()); });
+			UEdGraphPin* NewLocation = SetLocation->FindPin(TEXT("NewLocation"), EGPD_Input);
+			if (!TestNotNull(TEXT("Vector pin"), NewLocation))
+			{
+				return;
+			}
+			GetDefault<UEdGraphSchema_K2>()->SplitPin(NewLocation);
+			const FBlueprintNodeDetails Details = UBlueprintToolset::GetNodeDetails({ SetLocation })[0];
+			const FBlueprintPinDetails* X = FindPinDetails(Details, TEXT("NewLocation_X"));
+			if (TestNotNull(TEXT("Sub-pin listed"), X))
+			{
+				TestEqual(TEXT("Sub-pin names its parent"), X->ParentPin, FString(TEXT("NewLocation")));
+			}
+			const FBlueprintPinDetails* Parent = FindPinDetails(Details, TEXT("NewLocation"));
+			if (TestNotNull(TEXT("Split pin still listed"), Parent))
+			{
+				TestTrue(TEXT("Split pin is hidden"), Parent->bHidden);
+				TestEqual(TEXT("Split pin has no parent"), Parent->ParentPin, FString());
+			}
+		});
+
+		It(TEXT("GetNodeDetails reports an orphaned pin"), [this, FindPinDetails]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Function = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("Scale"), {});
+			UBlueprintToolset::AddFunctionParam(Function, TEXT("Amount"), TEXT("int"), true, {});
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+			UK2Node* Call = Cast<UK2Node>(PlaceNode(EventGraph(Blueprint), TEXT("self.Scale"), FIntPoint(0, 300)));
+			if (!TestNotNull(TEXT("Call"), Call))
+			{
+				return;
+			}
+			// A call keeps a removed param's pin as an orphan while it holds a value. RemoveFunctionParam clears the
+			// callers' pins first, so the orphan is made the way the engine leaves one.
+			UEdGraphPin* Orphan = Call->CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Int, TEXT("Count"));
+			Orphan->bOrphanedPin = true;
+			Orphan->DefaultValue = TEXT("9");
+			const FBlueprintNodeDetails Details = UBlueprintToolset::GetNodeDetails({ Call })[0];
+			const FBlueprintPinDetails* Count = FindPinDetails(Details, TEXT("Count"));
+			if (TestNotNull(TEXT("Orphaned pin listed"), Count))
+			{
+				TestTrue(TEXT("Orphaned"), Count->bOrphaned);
+				TestEqual(TEXT("Keeps its value"), Count->DefaultValue, FString(TEXT("9")));
+			}
+			const FBlueprintPinDetails* Amount = FindPinDetails(Details, TEXT("Amount"));
+			if (TestNotNull(TEXT("Declared pin listed"), Amount))
+			{
+				TestFalse(TEXT("Declared pin is not orphaned"), Amount->bOrphaned);
+			}
+		});
+
+		It(TEXT("GetNodeDetails gives the loc form of a text default"), [this, FindPinDetails]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UEdGraphNode* Localized = PlaceNode(Graph, TEXT("KismetSystemLibrary.PrintText"), FIntPoint(0, 0));
+			UEdGraphNode* FromTable = PlaceNode(Graph, TEXT("KismetSystemLibrary.PrintText"), FIntPoint(0, 300));
+			UEdGraphPin* LocalizedText = Localized ? Localized->FindPin(TEXT("InText"), EGPD_Input) : nullptr;
+			UEdGraphPin* TableText = FromTable ? FromTable->FindPin(TEXT("InText"), EGPD_Input) : nullptr;
+			if (!TestNotNull(TEXT("Text pin"), LocalizedText) || !TestNotNull(TEXT("Second text pin"), TableText))
+			{
+				return;
+			}
+			LocalizedText->DefaultTextValue = FText::AsLocalizable_Advanced(TEXT("ToolsetTest"), TEXT("GreetingKey"), TEXT("Hi there"));
+			const FName TableId(*FTestAssetSandbox::UniqueName(TEXT("BlueprintToolsetTestTable")));
+			FStringTableRef Table = FStringTable::NewStringTable();
+			Table->SetNamespace(TEXT("ToolsetTest"));
+			Table->SetSourceString(TEXT("TableKey"), TEXT("From the table"), FString());
+			FStringTableRegistry::Get().RegisterStringTable(TableId, Table);
+			ON_SCOPE_EXIT { FStringTableRegistry::Get().UnregisterStringTable(TableId); };
+			TableText->DefaultTextValue = FText::FromStringTable(TableId, TEXT("TableKey"));
+
+			const TArray<FBlueprintNodeDetails> Details = UBlueprintToolset::GetNodeDetails({ Localized, FromTable });
+			const FBlueprintPinDetails* LocalizedPin = FindPinDetails(Details[0], TEXT("InText"));
+			if (TestNotNull(TEXT("Localized pin"), LocalizedPin))
+			{
+				TestEqual(TEXT("Display string"), LocalizedPin->DefaultValue, FString(TEXT("Hi there")));
+				TestTrue(*FString::Printf(TEXT("NSLOCTEXT form (got %s)"), *LocalizedPin->DefaultTextLoc), LocalizedPin->DefaultTextLoc.StartsWith(TEXT("NSLOCTEXT(")));
+				TestTrue(TEXT("Keeps the key"), LocalizedPin->DefaultTextLoc.Contains(TEXT("\"GreetingKey\"")));
+			}
+			const FBlueprintPinDetails* TablePin = FindPinDetails(Details[1], TEXT("InText"));
+			if (TestNotNull(TEXT("String table pin"), TablePin))
+			{
+				TestTrue(*FString::Printf(TEXT("LOCTABLE form (got %s)"), *TablePin->DefaultTextLoc), TablePin->DefaultTextLoc.StartsWith(TEXT("LOCTABLE(")));
+				TestTrue(TEXT("Names the table"), TablePin->DefaultTextLoc.Contains(TableId.ToString()));
+			}
+		});
+
+		It(TEXT("GetNodeDetails reports DefaultObject and links"), [this, FindPinDetails, SameId]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UEdGraphNode* Event = UBlueprintToolset::AddEvent(Blueprint, TEXT("Custom|Fire"), FIntPoint(0, 0));
+			UEdGraphNode* ClassName = PlaceNode(Graph, TEXT("KismetSystemLibrary.GetClassDisplayName"), FIntPoint(300, 200));
+			UEdGraphNode* Print = PlaceNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(600, 0));
+			UEdGraphPin* ClassPin = ClassName ? ClassName->FindPin(TEXT("Class"), EGPD_Input) : nullptr;
+			if (!TestNotNull(TEXT("Event"), Event) || !TestNotNull(TEXT("Class pin"), ClassPin) || !TestNotNull(TEXT("Print"), Print))
+			{
+				return;
+			}
+			ClassPin->DefaultObject = APawn::StaticClass();
+			const FBlueprintPinID Then = FindPin(NodeInfo(Event), TEXT("then"), false).PinId;
+			const FBlueprintPinID Execute = FindPin(NodeInfo(Print), TEXT("execute"), true).PinId;
+			const FBlueprintPinID ReturnValue = FindPin(NodeInfo(ClassName), TEXT("ReturnValue"), false).PinId;
+			const FBlueprintPinID InString = FindPin(NodeInfo(Print), TEXT("InString"), true).PinId;
+			Connect(Then, Execute);
+			Connect(ReturnValue, InString);
+
+			const TArray<FBlueprintNodeDetails> Details = UBlueprintToolset::GetNodeDetails({ Event, ClassName, Print });
+			const FBlueprintPinDetails* ClassDetails = FindPinDetails(Details[1], TEXT("Class"));
+			if (TestNotNull(TEXT("Class pin listed"), ClassDetails))
+			{
+				TestEqual(TEXT("DefaultObject"), ClassDetails->DefaultObject.Get(), static_cast<UObject*>(APawn::StaticClass()));
+			}
+			const FBlueprintPinDetails* ThenDetails = FindPinDetails(Details[0], TEXT("then"));
+			if (TestNotNull(TEXT("Then listed"), ThenDetails) && TestEqual(TEXT("Then has one link"), ThenDetails->LinkedTo.Num(), 1))
+			{
+				TestTrue(TEXT("Then links to execute"), SameId(ThenDetails->LinkedTo[0], Execute));
+			}
+			const FBlueprintPinDetails* InStringDetails = FindPinDetails(Details[2], TEXT("InString"));
+			if (TestNotNull(TEXT("InString listed"), InStringDetails) && TestEqual(TEXT("InString has one link"), InStringDetails->LinkedTo.Num(), 1))
+			{
+				TestTrue(TEXT("InString links back to the return value"), SameId(InStringDetails->LinkedTo[0], ReturnValue));
+				TestTrue(TEXT("InString's own id"), SameId(InStringDetails->PinId, InString));
+			}
+			TestFalse(TEXT("An event calls no function"), Details[0].CalledFunctionOwner.IsSet());
+			TestEqual(TEXT("Enabled"), Details[0].EnabledState, ENodeEnabledState::Enabled);
+		});
+
+		It(TEXT("Settings carries bCallInEditor and StructType and none of the bookkeeping"), [this, ParseSettings]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UK2Node_CustomEvent* Event = Cast<UK2Node_CustomEvent>(UBlueprintToolset::AddEvent(Blueprint, TEXT("Custom|InEditor"), FIntPoint(0, 0)));
+			if (!TestNotNull(TEXT("Custom event"), Event))
+			{
+				return;
+			}
+			Event->bCallInEditor = true;
+			Event->NodeComment = TEXT("A note");
+			Event->SetEnabledState(ENodeEnabledState::Disabled);
+			UK2Node_MakeStruct* Make = SpawnNode<UK2Node_MakeStruct>(Graph,
+				[](UK2Node_MakeStruct* Node) { Node->StructType = TBaseStructure<FVector>::Get(); });
+
+			const TArray<FBlueprintNodeDetails> Details = UBlueprintToolset::GetNodeDetails({ Event, Make });
+			TestEqual(TEXT("Disabled"), Details[0].EnabledState, ENodeEnabledState::Disabled);
+			const TSharedPtr<FJsonObject> EventSettings = ParseSettings(Details[0].Settings);
+			const TSharedPtr<FJsonObject> MakeSettings = ParseSettings(Details[1].Settings);
+			if (!TestTrue(*FString::Printf(TEXT("Event settings are JSON (got %s)"), *Details[0].Settings), EventSettings.IsValid())
+				|| !TestTrue(*FString::Printf(TEXT("Make settings are JSON (got %s)"), *Details[1].Settings), MakeSettings.IsValid()))
+			{
+				return;
+			}
+			bool bCallInEditor = false;
+			TestTrue(*FString::Printf(TEXT("bCallInEditor true (got %s)"), *Details[0].Settings),
+				EventSettings->TryGetBoolField(TEXT("bCallInEditor"), bCallInEditor) && bCallInEditor);
+			TestTrue(*FString::Printf(TEXT("StructType present (got %s)"), *Details[1].Settings), MakeSettings->HasField(TEXT("structType")));
+			for (const TSharedPtr<FJsonObject>& Settings : { EventSettings, MakeSettings })
+			{
+				for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Field : Settings->Values)
+				{
+					for (const TCHAR* Bookkeeping : { TEXT("NodeGuid"), TEXT("NodePosX"), TEXT("NodePosY"), TEXT("NodeComment"),
+						TEXT("EnabledState"), TEXT("ErrorType"), TEXT("ErrorMsg"), TEXT("bHasCompilerMessage") })
+					{
+						TestFalse(*FString::Printf(TEXT("No %s in settings"), Bookkeeping), FStringView(*Field.Key).Equals(Bookkeeping, ESearchCase::IgnoreCase));
+					}
+				}
+			}
+		});
+
+		It(TEXT("Settings leaves out function flags, local variables and bUserSetEnabledState"), [this, ParseSettings]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Function = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("WithLocal"), {});
+			FBlueprintAddVariableOptions LocalOptions;
+			LocalOptions.Graph = TObjectPtr<UEdGraph>(Function);
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("LocalCount"), TEXT("int"), LocalOptions);
+			UK2Node_FunctionEntry* Entry = Cast<UK2Node_FunctionEntry>(UBlueprintToolset::FindNodes(Function, FString(), UK2Node_FunctionEntry::StaticClass())[0]);
+			UK2Node_CustomEvent* Event = Cast<UK2Node_CustomEvent>(UBlueprintToolset::AddEvent(Blueprint, TEXT("Custom|Replicated"), FIntPoint(0, 0)));
+			if (!TestNotNull(TEXT("Entry"), Entry) || !TestNotNull(TEXT("Custom event"), Event)
+				|| !TestEqual(TEXT("The entry has the local variable"), Entry->LocalVariables.Num(), 1))
+			{
+				return;
+			}
+			TestTrue(TEXT("The entry has extra flags"), Entry->GetExtraFlags() != 0);
+			Event->FunctionFlags |= FUNC_Net | FUNC_NetMulticast;
+			Event->SetEnabledState(ENodeEnabledState::Disabled);
+			Event->AdvancedPinDisplay = ENodeAdvancedPins::Shown;
+
+			const TArray<FBlueprintNodeDetails> Details = UBlueprintToolset::GetNodeDetails({ Entry, Event });
+			for (const FBlueprintNodeDetails& Node : Details)
+			{
+				const TSharedPtr<FJsonObject> Settings = ParseSettings(Node.Settings);
+				if (!TestTrue(*FString::Printf(TEXT("Settings are JSON (got %s)"), *Node.Settings), Settings.IsValid()))
+				{
+					continue;
+				}
+				for (const TCHAR* Omitted : { TEXT("extraFlags"), TEXT("functionFlags"), TEXT("localVariables"), TEXT("bUserSetEnabledState"), TEXT("advancedPinDisplay") })
+				{
+					TestFalse(*FString::Printf(TEXT("No %s in %s"), Omitted, *Node.Settings), Settings->HasField(Omitted));
+				}
+			}
+		});
+
+		It(TEXT("UserDefinedPins lists a function param with its declared default"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Function = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("WithParam"), {});
+			UBlueprintToolset::AddFunctionParam(Function, TEXT("Count"), TEXT("int"), true, {});
+			UK2Node_FunctionEntry* Entry = Cast<UK2Node_FunctionEntry>(UBlueprintToolset::FindNodes(Function, FString(), UK2Node_FunctionEntry::StaticClass())[0]);
+			if (!TestNotNull(TEXT("Entry"), Entry) || !TestEqual(TEXT("One user pin"), Entry->UserDefinedPins.Num(), 1))
+			{
+				return;
+			}
+			Entry->ModifyUserDefinedPinDefaultValue(Entry->UserDefinedPins[0], TEXT("3"));
+			const FBlueprintNodeDetails Details = UBlueprintToolset::GetNodeDetails({ Entry })[0];
+			if (TestEqual(TEXT("One declared pin"), Details.UserDefinedPins.Num(), 1))
+			{
+				TestEqual(TEXT("Name"), Details.UserDefinedPins[0].Name, FString(TEXT("Count")));
+				TestTrue(TEXT("Direction"), Details.UserDefinedPins[0].Direction == EGPD_Output);
+				TestEqual(TEXT("Type"), Details.UserDefinedPins[0].Type, FString(TEXT("Integer")));
+				TestEqual(TEXT("Declared default"), Details.UserDefinedPins[0].DefaultValue, FString(TEXT("3")));
+			}
+			UEdGraphNode* Print = PlaceNode(EventGraph(Blueprint), TEXT("KismetSystemLibrary.PrintString"), FIntPoint(0, 0));
+			TestEqual(TEXT("Other nodes declare none"), UBlueprintToolset::GetNodeDetails({ Print })[0].UserDefinedPins.Num(), 0);
+		});
+
+		It(TEXT("CalledFunctionOwner names the generated class, not the skeleton"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("OwnFunction"), {});
+			UK2Node_CallFunction* Own = SpawnNode<UK2Node_CallFunction>(EventGraph(Blueprint),
+				[](UK2Node_CallFunction* Node) { Node->FunctionReference.SetSelfMember(TEXT("OwnFunction")); });
+			UK2Node_CallFunction* Inherited = SpawnNode<UK2Node_CallFunction>(EventGraph(Blueprint),
+				[](UK2Node_CallFunction* Node) { Node->FunctionReference.SetExternalMember(TEXT("K2_GetActorLocation"), APawn::StaticClass()); });
+			const TArray<FBlueprintNodeDetails> Details = UBlueprintToolset::GetNodeDetails({ Own, Inherited });
+			if (TestTrue(TEXT("Own call has an owner"), Details[0].CalledFunctionOwner.IsSet()))
+			{
+				TestEqual(TEXT("Own call names the generated class"), Details[0].CalledFunctionOwner->ToString(), FSoftClassPath(Blueprint->GeneratedClass).ToString());
+				TestFalse(TEXT("Not the skeleton"), Details[0].CalledFunctionOwner->ToString().Contains(TEXT("SKEL_")));
+			}
+			if (TestTrue(TEXT("Inherited call has an owner"), Details[1].CalledFunctionOwner.IsSet()))
+			{
+				TestEqual(TEXT("Inherited call names the declaring class"), Details[1].CalledFunctionOwner->ToString(), FSoftClassPath(AActor::StaticClass()).ToString());
+			}
+		});
+
+		It(TEXT("CalledFunctionOwner names the ancestor for a parent call"), [this]()
+		{
+			const auto AddParentCall = [this](UBlueprint* Child)
+			{
+				UClass* ParentClass = Child->ParentClass;
+				return SpawnNode<UK2Node_CallParentFunction>(EventGraph(Child),
+					[ParentClass](UK2Node_CallParentFunction* Node) { Node->FunctionReference.SetExternalMember(TEXT("ReceiveBeginPlay"), ParentClass); });
+			};
+			UBlueprint* Parent = CreateActorBlueprint(TEXT("ParentWithEvent"));
+			UEdGraphNode* ParentEvent = UBlueprintToolset::AddEvent(Parent, TEXT("ReceiveBeginPlay"), FIntPoint(0, 0));
+			// The compiler leaves out an event with nothing wired to it.
+			UEdGraphNode* ParentBody = PlaceNode(EventGraph(Parent), TEXT("KismetSystemLibrary.PrintString"), FIntPoint(300, 0));
+			Connect(FindPin(NodeInfo(ParentEvent), TEXT("then"), false).PinId, FindPin(NodeInfo(ParentBody), TEXT("execute"), true).PinId);
+			UBlueprintToolset::CompileBlueprint(Parent, false);
+			TestNotNull(TEXT("The parent's compiled class has the event"),
+				Parent->GeneratedClass->FindFunctionByName(TEXT("ReceiveBeginPlay"), EIncludeSuperFlag::ExcludeSuper));
+			UBlueprint* Child = CreateTestBlueprint(TEXT("ChildOfEvent"), Parent->GeneratedClass);
+			UBlueprintToolset::AddEvent(Child, TEXT("ReceiveBeginPlay"), FIntPoint(0, 0));
+			const FBlueprintNodeDetails Details = UBlueprintToolset::GetNodeDetails({ AddParentCall(Child) })[0];
+			if (TestTrue(TEXT("Parent call has an owner"), Details.CalledFunctionOwner.IsSet()))
+			{
+				TestEqual(TEXT("Names the parent Blueprint's class"), Details.CalledFunctionOwner->ToString(), FSoftClassPath(Parent->GeneratedClass).ToString());
+			}
+
+			UBlueprint* Pruned = CreateActorBlueprint(TEXT("ParentPruned"));
+			UEdGraphNode* PrunedEvent = UBlueprintToolset::AddEvent(Pruned, TEXT("ReceiveBeginPlay"), FIntPoint(0, 0));
+			PrunedEvent->SetEnabledState(ENodeEnabledState::Disabled);
+			UBlueprintToolset::CompileBlueprint(Pruned, false);
+			UBlueprint* PrunedChild = CreateTestBlueprint(TEXT("ChildOfPruned"), Pruned->GeneratedClass);
+			UBlueprintToolset::AddEvent(PrunedChild, TEXT("ReceiveBeginPlay"), FIntPoint(0, 0));
+			const FBlueprintNodeDetails PrunedDetails = UBlueprintToolset::GetNodeDetails({ AddParentCall(PrunedChild) })[0];
+			if (TestTrue(TEXT("Parent call past a pruned event has an owner"), PrunedDetails.CalledFunctionOwner.IsSet()))
+			{
+				TestEqual(TEXT("Names the ancestor that has the function"), PrunedDetails.CalledFunctionOwner->ToString(), FSoftClassPath(AActor::StaticClass()).ToString());
+			}
+		});
+
+		It(TEXT("GetNodeDetails errors on a null entry by index"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraphNode* Print = PlaceNode(EventGraph(Blueprint), TEXT("KismetSystemLibrary.PrintString"), FIntPoint(0, 0));
+			const FString Error = CaptureError([Print]() { UBlueprintToolset::GetNodeDetails({ Print, nullptr }); });
+			TestTrue(*FString::Printf(TEXT("Names index 1 (got: %s)"), *Error), Error.Contains(TEXT("Nodes[1]")));
+		});
+
+		It(TEXT("GetNodeDetails accepts nodes from two Blueprints"), [this]()
+		{
+			UEdGraphNode* First = PlaceNode(EventGraph(CreateActorBlueprint(TEXT("First"))), TEXT("KismetSystemLibrary.PrintString"), FIntPoint(0, 0));
+			UEdGraphNode* Second = PlaceNode(EventGraph(CreateActorBlueprint(TEXT("Second"))), TEXT("KismetSystemLibrary.PrintString"), FIntPoint(0, 0));
+			TArray<FBlueprintNodeDetails> Details;
+			TestEqual(TEXT("No error"), CaptureError([First, Second, &Details]() { Details = UBlueprintToolset::GetNodeDetails({ First, Second }); }), FString());
+			if (TestEqual(TEXT("Two entries"), Details.Num(), 2))
+			{
+				TestEqual(TEXT("First node"), Details[0].Node.Get(), First);
+				TestEqual(TEXT("Second node"), Details[1].Node.Get(), Second);
+			}
+		});
+
+		It(TEXT("GetNodeDetails accepts a comment box"), [this, ParseSettings]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraphNode_Comment* Box = AddBox(EventGraph(Blueprint), TEXT("Notes"), FBox2D(FVector2D(0, 0), FVector2D(200, 100)));
+			if (!TestNotNull(TEXT("Comment box"), Box))
+			{
+				return;
+			}
+			const TArray<FBlueprintNodeDetails> Details = UBlueprintToolset::GetNodeDetails({ Box });
+			if (TestEqual(TEXT("One entry"), Details.Num(), 1))
+			{
+				TestEqual(TEXT("No pins"), Details[0].Pins.Num(), 0);
+				TestTrue(*FString::Printf(TEXT("Settings is a JSON object (got %s)"), *Details[0].Settings), ParseSettings(Details[0].Settings).IsValid());
+				TestFalse(TEXT("No called function"), Details[0].CalledFunctionOwner.IsSet());
+			}
+		});
+
+		It(TEXT("ListComponents reports parent, root, default scene root and attach socket"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("Components"));
+			const TArray<FBlueprintComponentEntry> Initial = UBlueprintToolset::ListComponents(Blueprint);
+			if (TestEqual(TEXT("A new Actor Blueprint has its default root"), Initial.Num(), 1))
+			{
+				TestTrue(TEXT("Default root is a root"), Initial[0].bRoot);
+				TestTrue(TEXT("Default root"), Initial[0].bDefaultSceneRoot);
+				TestFalse(TEXT("Default root in use"), Initial[0].bUnusedDefaultSceneRoot);
+			}
+			USimpleConstructionScript* SCS = Blueprint->SimpleConstructionScript;
+			USCS_Node* Root = SCS->CreateNode(UStaticMeshComponent::StaticClass(), TEXT("MeshRoot"));
+			SCS->AddNode(Root);
+			USCS_Node* OnSocket = SCS->CreateNode(USphereComponent::StaticClass(), TEXT("OnSocket"));
+			Root->AddChildNode(OnSocket);
+			OnSocket->AttachToName = TEXT("Muzzle");
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+
+			const TArray<FBlueprintComponentEntry> Components = UBlueprintToolset::ListComponents(Blueprint);
+			const auto Find = [&Components](const TCHAR* Name)
+			{
+				return Components.FindByPredicate([Name](const FBlueprintComponentEntry& Entry) { return Entry.Name == Name; });
+			};
+			const FBlueprintComponentEntry* RootEntry = Find(TEXT("MeshRoot"));
+			if (TestNotNull(TEXT("Root listed"), RootEntry))
+			{
+				TestTrue(TEXT("Root"), RootEntry->bRoot);
+				TestFalse(TEXT("Not the default root"), RootEntry->bDefaultSceneRoot);
+				TestEqual(TEXT("No parent"), RootEntry->ParentComponent, FString());
+				TestEqual(TEXT("Class"), RootEntry->ComponentClass.ToString(), FSoftClassPath(UStaticMeshComponent::StaticClass()).ToString());
+				TestEqual(TEXT("Template"), RootEntry->Template.Get(), Root->ComponentTemplate.Get());
+			}
+			const FBlueprintComponentEntry* ChildEntry = Find(TEXT("OnSocket"));
+			if (TestNotNull(TEXT("Child listed"), ChildEntry))
+			{
+				TestFalse(TEXT("Child is not a root"), ChildEntry->bRoot);
+				TestEqual(TEXT("Parent"), ChildEntry->ParentComponent, FString(TEXT("MeshRoot")));
+				TestFalse(TEXT("Parent is this Blueprint's"), ChildEntry->ParentOwnerClass.IsSet());
+				TestEqual(TEXT("Socket"), ChildEntry->AttachSocket, FString(TEXT("Muzzle")));
+			}
+			const FBlueprintComponentEntry* DefaultRoot = Find(TEXT("DefaultSceneRoot"));
+			if (TestNotNull(TEXT("Default root still listed"), DefaultRoot))
+			{
+				TestTrue(TEXT("Default root"), DefaultRoot->bDefaultSceneRoot);
+				TestTrue(TEXT("Unused once a real root exists"), DefaultRoot->bUnusedDefaultSceneRoot);
+				TestFalse(TEXT("Unused default root is not a root"), DefaultRoot->bRoot);
+			}
+
+			UBlueprint* Child = CreateTestBlueprint(TEXT("ComponentsChild"), Blueprint->GeneratedClass);
+			USCS_Node* Attached = Child->SimpleConstructionScript->CreateNode(USphereComponent::StaticClass(), TEXT("OnInherited"));
+			Child->SimpleConstructionScript->AddNode(Attached);
+			Attached->SetParent(Root);
+			const TArray<FBlueprintComponentEntry> ChildComponents = UBlueprintToolset::ListComponents(Child);
+			const FBlueprintComponentEntry* AttachedEntry = ChildComponents.FindByPredicate([](const FBlueprintComponentEntry& Entry) { return Entry.Name == TEXT("OnInherited"); });
+			if (TestNotNull(TEXT("Child component listed"), AttachedEntry))
+			{
+				TestEqual(TEXT("Inherited parent"), AttachedEntry->ParentComponent, FString(TEXT("MeshRoot")));
+				if (TestTrue(TEXT("Parent owner class set"), AttachedEntry->ParentOwnerClass.IsSet()))
+				{
+					TestEqual(TEXT("Parent owner class"), AttachedEntry->ParentOwnerClass->ToString(), FSoftClassPath(Blueprint->GeneratedClass).ToString());
+				}
+			}
+			TestFalse(TEXT("Inherited components are not listed"), ChildComponents.ContainsByPredicate([](const FBlueprintComponentEntry& Entry) { return Entry.Name == TEXT("MeshRoot"); }));
+		});
+
+		It(TEXT("ListComponents names a native parent component and the native class that declares it"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("NativeParentComponent"), ACharacter::StaticClass());
+			const UCapsuleComponent* Capsule = GetDefault<ACharacter>()->GetCapsuleComponent();
+			if (!TestNotNull(TEXT("Blueprint created"), Blueprint) || !TestNotNull(TEXT("Native capsule"), Capsule))
+			{
+				return;
+			}
+			USCS_Node* Attached = Blueprint->SimpleConstructionScript->CreateNode(USphereComponent::StaticClass(), TEXT("OnCapsule"));
+			Blueprint->SimpleConstructionScript->AddNode(Attached);
+			Attached->SetParent(Capsule);
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+
+			const TArray<FBlueprintComponentEntry> Components = UBlueprintToolset::ListComponents(Blueprint);
+			const FBlueprintComponentEntry* Entry = Components.FindByPredicate([](const FBlueprintComponentEntry& Candidate) { return Candidate.Name == TEXT("OnCapsule"); });
+			if (TestNotNull(TEXT("Component listed"), Entry))
+			{
+				TestEqual(TEXT("Parent component"), Entry->ParentComponent, Capsule->GetName());
+				if (TestTrue(TEXT("Parent owner class set"), Entry->ParentOwnerClass.IsSet()))
+				{
+					TestEqual(TEXT("Parent owner class"), Entry->ParentOwnerClass->ToString(), FSoftClassPath(ACharacter::StaticClass()).ToString());
+				}
+			}
+		});
+
+		It(TEXT("ListComponents and ListInheritedComponentOverrides refuse a non-actor Blueprint"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTypedBlueprint(TEXT("NotAnActor"), UObject::StaticClass(), BPTYPE_Normal);
+			for (const FString& Error : {
+				CaptureError([Blueprint]() { UBlueprintToolset::ListComponents(Blueprint); }),
+				CaptureError([Blueprint]() { UBlueprintToolset::ListInheritedComponentOverrides(Blueprint); }) })
+			{
+				TestTrue(*FString::Printf(TEXT("Names the Blueprint and its parent class (got: %s)"), *Error),
+					Error.Contains(Blueprint->GetName()) && Error.Contains(UObject::StaticClass()->GetPathName()));
+			}
+		});
+
+		It(TEXT("ListInheritedComponentOverrides lists an overridden inherited template"), [this]()
+		{
+			UBlueprint* Parent = CreateActorBlueprint(TEXT("OverrideParent"));
+			USCS_Node* Sphere = Parent->SimpleConstructionScript->CreateNode(USphereComponent::StaticClass(), TEXT("InheritedSphere"));
+			Parent->SimpleConstructionScript->AddNode(Sphere);
+			UBlueprintToolset::CompileBlueprint(Parent, false);
+			TestEqual(TEXT("No overrides on the parent"), UBlueprintToolset::ListInheritedComponentOverrides(Parent).Num(), 0);
+
+			UBlueprint* Child = CreateTestBlueprint(TEXT("OverrideChild"), Parent->GeneratedClass);
+			UActorComponent* Override = Child->GetInheritableComponentHandler(true)->CreateOverridenComponentTemplate(FComponentKey(Sphere));
+			if (!TestNotNull(TEXT("Override created"), Override))
+			{
+				return;
+			}
+			Cast<USphereComponent>(Override)->SetSphereRadius(77.f, false);
+			const TArray<FBlueprintInheritedComponentOverride> Overrides = UBlueprintToolset::ListInheritedComponentOverrides(Child);
+			if (TestEqual(TEXT("One override"), Overrides.Num(), 1))
+			{
+				TestEqual(TEXT("Owner class"), Overrides[0].OwnerClass.ToString(), FSoftClassPath(Parent->GeneratedClass).ToString());
+				TestEqual(TEXT("Variable name"), Overrides[0].VariableName, FString(TEXT("InheritedSphere")));
+				TestEqual(TEXT("Component class"), Overrides[0].ComponentClass.ToString(), FSoftClassPath(USphereComponent::StaticClass()).ToString());
+				TestEqual(TEXT("Template"), Overrides[0].Template.Get(), Override);
+				const TArray<FString> Changed =
+					UToolsetLibrary::ListObjectPropertyNames(Overrides[0].Template, true, TEXT(""), TEXT(""), 1, true);
+				TestTrue(*FString::Printf(TEXT("Changed radius shows (got %s)"), *FString::Join(Changed, TEXT(", "))),
+					Changed.Contains(TEXT("sphereRadius")));
+			}
+		});
+
+		It(TEXT("ListTimelines reports settings and every track kind"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UTimelineTemplate* Timeline = FBlueprintEditorUtils::AddNewTimeline(Blueprint, TEXT("Fade"));
+			if (!TestNotNull(TEXT("Timeline created"), Timeline))
+			{
+				return;
+			}
+			Timeline->TimelineLength = 2.5f;
+			Timeline->LengthMode = TL_LastKeyFrame;
+			Timeline->bAutoPlay = true;
+			Timeline->bLoop = true;
+			Timeline->bReplicated = true;
+			Timeline->bIgnoreTimeDilation = true;
+			Timeline->TimelineTickGroup = TG_PostPhysics;
+			FTTFloatTrack Float;
+			Float.SetTrackName(TEXT("Alpha"), Timeline);
+			Float.CurveFloat = NewObject<UCurveFloat>(Timeline);
+			Timeline->FloatTracks.Add(Float);
+			FTTVectorTrack Vector;
+			Vector.SetTrackName(TEXT("Offset"), Timeline);
+			Vector.CurveVector = NewObject<UCurveVector>(Timeline);
+			Timeline->VectorTracks.Add(Vector);
+			FTTLinearColorTrack Color;
+			Color.SetTrackName(TEXT("Tint"), Timeline);
+			Color.CurveLinearColor = NewObject<UCurveLinearColor>(Timeline);
+			Timeline->LinearColorTracks.Add(Color);
+			FTTEventTrack Event;
+			Event.SetTrackName(TEXT("Halfway"), Timeline);
+			Event.CurveKeys = NewObject<UCurveFloat>(Timeline);
+			Timeline->EventTracks.Add(Event);
+
+			const TArray<FBlueprintTimelineInfo> Timelines = UBlueprintToolset::ListTimelines(Blueprint);
+			if (TestEqual(TEXT("One timeline"), Timelines.Num(), 1))
+			{
+				const FBlueprintTimelineInfo& Info = Timelines[0];
+				TestEqual(TEXT("Name"), Info.Name, FString(TEXT("Fade")));
+				TestEqual(TEXT("Template"), Info.Template.Get(), Timeline);
+				TestEqual(TEXT("Length"), Info.Length, 2.5f);
+				TestTrue(TEXT("Length mode"), Info.LengthMode == TL_LastKeyFrame);
+				TestTrue(TEXT("Auto play"), Info.bAutoPlay);
+				TestTrue(TEXT("Loop"), Info.bLoop);
+				TestTrue(TEXT("Replicated"), Info.bReplicated);
+				TestTrue(TEXT("Ignore time dilation"), Info.bIgnoreTimeDilation);
+				TestTrue(TEXT("Tick group"), Info.TickGroup == TG_PostPhysics);
+				TestEqual(TEXT("Float tracks"), Info.FloatTracks, TArray<FString>({ TEXT("Alpha") }));
+				TestEqual(TEXT("Vector tracks"), Info.VectorTracks, TArray<FString>({ TEXT("Offset") }));
+				TestEqual(TEXT("Color tracks"), Info.LinearColorTracks, TArray<FString>({ TEXT("Tint") }));
+				TestEqual(TEXT("Event tracks"), Info.EventTracks, TArray<FString>({ TEXT("Halfway") }));
+			}
+		});
+
+		It(TEXT("ListTimelines is empty without timelines"), [this]()
+		{
+			TestEqual(TEXT("Actor Blueprint"), UBlueprintToolset::ListTimelines(CreateActorBlueprint()).Num(), 0);
+			UBlueprint* Library = CreateTypedBlueprint(TEXT("NoTimelines"), UBlueprintFunctionLibrary::StaticClass(), BPTYPE_FunctionLibrary);
+			TestEqual(TEXT("Function library"), CaptureError([Library]() { UBlueprintToolset::ListTimelines(Library); }), FString());
+			TestEqual(TEXT("Function library has none"), UBlueprintToolset::ListTimelines(Library).Num(), 0);
 		});
 	});
 

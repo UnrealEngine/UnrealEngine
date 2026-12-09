@@ -2,6 +2,7 @@
 
 #include "BlueprintToolset.h"
 
+#include "Algo/Find.h"
 #include "Algo/LevenshteinDistance.h"
 #include "Animation/AnimBlueprint.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -20,7 +21,11 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
+#include "Engine/InheritableComponentHandler.h"
 #include "Engine/Level.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/TimelineTemplate.h"
 #include "Engine/World.h"
 #include "Factories/BlueprintInterfaceFactory.h"
 #include "Factories/BlueprintMacroFactory.h"
@@ -28,9 +33,13 @@
 #include "GraphDiffControl.h"
 #include "GraphDsl/DslNames.h"
 #include "IAssetTools.h"
+#include "Internationalization/Text.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CallParentFunction.h"
 #include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_Composite.h"
+#include "K2Node_MathExpression.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_EditablePinBase.h"
@@ -483,6 +492,173 @@ TArray<FBlueprintNodeInfo> UBlueprintToolset::GetNodeInfos(const TArray<UEdGraph
 	return Result;
 }
 
+namespace
+{
+	// Counts as UBlueprintEditorLibrary::ListAllPins does, which the pin tools index into.
+	FBlueprintPinID PinDetailsId(const UEdGraphPin& Pin)
+	{
+		UEdGraphNode* Node = Pin.GetOwningNodeUnchecked();
+		FBlueprintPinID Id;
+		Id.Node = Node;
+		Id.Direction = Pin.Direction;
+		Id.IndexId = INDEX_NONE;
+		if (Pin.bHidden || !Node)
+		{
+			return Id;
+		}
+		int32 Index = 0;
+		for (const UEdGraphPin* Sibling : Node->Pins)
+		{
+			if (Sibling == &Pin)
+			{
+				Id.IndexId = Index;
+				break;
+			}
+			if (!Sibling->bHidden && Sibling->Direction == Pin.Direction)
+			{
+				++Index;
+			}
+		}
+		return Id;
+	}
+
+	// GetTargetFunction resolves a Blueprint's own functions on its skeleton class, which also keeps stubs for functions
+	// the compiler leaves out, so the function is looked up again on the compiled classes.
+	const UClass* FindCalledFunctionOwner(const UK2Node_CallFunction& Call)
+	{
+		const UFunction* Function = Call.GetTargetFunction();
+		const UClass* DeclaringClass = Function ? Function->GetOwnerClass() : nullptr;
+		if (!DeclaringClass)
+		{
+			return nullptr;
+		}
+		const UClass* SearchClass = DeclaringClass;
+		if (Call.IsA<UK2Node_CallParentFunction>())
+		{
+			const UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(&Call);
+			if (Blueprint && Blueprint->ParentClass)
+			{
+				SearchClass = Blueprint->ParentClass;
+			}
+		}
+		if (const UFunction* Compiled = SearchClass->GetAuthoritativeClass()->FindFunctionByName(Function->GetFName()))
+		{
+			return Compiled->GetOwnerClass()->GetAuthoritativeClass();
+		}
+		// A function added since the Blueprint last compiled exists only on the skeleton.
+		return DeclaringClass->GetAuthoritativeClass();
+	}
+
+	FString NodeSettings(const UEdGraphNode& Node)
+	{
+		TArray<FString> Omitted = {
+			TEXT("NodeGuid"), TEXT("NodePosX"), TEXT("NodePosY"), TEXT("NodeWidth"), TEXT("NodeHeight"), TEXT("NodeComment"),
+			TEXT("bCommentBubblePinned"), TEXT("bCommentBubbleVisible"), TEXT("bCommentBubbleMakeVisible"), TEXT("ErrorType"),
+			TEXT("ErrorMsg"), TEXT("bHasCompilerMessage"), TEXT("EnabledState"), TEXT("bUserSetEnabledState"),
+			TEXT("AdvancedPinDisplay"),
+			// Raw function flags and local variables; GetFunctionFlags and ListVariables read these.
+			TEXT("ExtraFlags"), TEXT("FunctionFlags"), TEXT("LocalVariables") };
+		for (TFieldIterator<FProperty> It(Node.GetClass()); It; ++It)
+		{
+			if (It->HasAnyPropertyFlags(CPF_Transient))
+			{
+				Omitted.Add(It->GetAuthoredName());
+			}
+		}
+		// One top-level property per line at depth one, its name followed by any container bracket or " {...}".
+		const TArray<FString> Lines =
+			UToolsetLibrary::ListObjectPropertyNames(&Node, false, FString(), FString(), 1, /*bChangedOnly=*/true);
+		TArray<FName> Names;
+		for (const FString& Line : Lines)
+		{
+			int32 NameEnd = 0;
+			while (NameEnd < Line.Len() && Line[NameEnd] != TEXT('[') && Line[NameEnd] != TEXT(' '))
+			{
+				++NameEnd;
+			}
+			const FString Name = Line.Left(NameEnd);
+			// A wire key is the property's authored name with only its letter case changed.
+			if (!Omitted.ContainsByPredicate([&Name](const FString& OmittedName) { return Name.Equals(OmittedName, ESearchCase::IgnoreCase); }))
+			{
+				Names.Add(FName(Name));
+			}
+		}
+		return UToolsetLibrary::GetObjectProperties(&Node, Names, false);
+	}
+}
+
+TArray<FBlueprintNodeDetails> UBlueprintToolset::GetNodeDetails(const TArray<UEdGraphNode*>& Nodes)
+{
+	for (int32 Index = 0; Index < Nodes.Num(); ++Index)
+	{
+		if (!IsValid(Nodes[Index]))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Nodes[%d] is null or destroyed; every entry must be a graph node."), Index));
+			return {};
+		}
+	}
+	TArray<FBlueprintNodeDetails> Result;
+	Result.Reserve(Nodes.Num());
+	for (UEdGraphNode* Node : Nodes)
+	{
+		FBlueprintNodeDetails& Details = Result.AddDefaulted_GetRef();
+		Details.Node = Node;
+		Details.EnabledState = Node->GetDesiredEnabledState();
+		Details.Settings = NodeSettings(*Node);
+		if (const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node))
+		{
+			if (const UClass* Owner = FindCalledFunctionOwner(*Call))
+			{
+				Details.CalledFunctionOwner = FSoftClassPath(Owner);
+			}
+		}
+		Details.Pins.Reserve(Node->Pins.Num());
+		for (const UEdGraphPin* Pin : Node->Pins)
+		{
+			FBlueprintPinDetails& PinDetails = Details.Pins.AddDefaulted_GetRef();
+			PinDetails.Name = Pin->PinName.ToString();
+			PinDetails.FriendlyName = Pin->PinFriendlyName.ToString();
+			PinDetails.Direction = Pin->Direction;
+			PinDetails.Type = UBlueprintEditorLibrary::PinTypeToText(Pin->PinType);
+			if (Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Text)
+			{
+				PinDetails.DefaultValue = Pin->DefaultTextValue.ToString();
+				if (!Pin->DefaultTextValue.IsEmpty())
+				{
+					FTextStringHelper::WriteToBuffer(PinDetails.DefaultTextLoc, Pin->DefaultTextValue);
+				}
+			}
+			else
+			{
+				PinDetails.DefaultValue = Pin->DefaultValue;
+			}
+			PinDetails.DefaultObject = Pin->DefaultObject;
+			PinDetails.AutogeneratedDefault = Pin->AutogeneratedDefaultValue;
+			PinDetails.ParentPin = Pin->ParentPin ? Pin->ParentPin->PinName.ToString() : FString();
+			PinDetails.bHidden = Pin->bHidden;
+			PinDetails.bOrphaned = Pin->bOrphanedPin;
+			PinDetails.PinId = PinDetailsId(*Pin);
+			PinDetails.LinkedTo.Reserve(Pin->LinkedTo.Num());
+			for (const UEdGraphPin* Linked : Pin->LinkedTo)
+			{
+				PinDetails.LinkedTo.Add(PinDetailsId(*Linked));
+			}
+		}
+		if (const UK2Node_EditablePinBase* EditablePinNode = Cast<UK2Node_EditablePinBase>(Node))
+		{
+			for (const TSharedPtr<FUserPinInfo>& UserPin : EditablePinNode->UserDefinedPins)
+			{
+				FBlueprintUserDefinedPin& Declared = Details.UserDefinedPins.AddDefaulted_GetRef();
+				Declared.Name = UserPin->PinName.ToString();
+				Declared.Direction = UserPin->DesiredPinDirection;
+				Declared.Type = UBlueprintEditorLibrary::PinTypeToText(UserPin->PinType);
+				Declared.DefaultValue = UserPin->PinDefaultValue;
+			}
+		}
+	}
+	return Result;
+}
+
 bool UBlueprintToolset::RejectCommentBox(UEdGraphNode* Node, const FString& Verb, const FString& Instead)
 {
 	UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node);
@@ -897,6 +1073,21 @@ FBlueprintClassSettings UBlueprintToolset::GetClassSettings(UBlueprint* Blueprin
 	case EBlueprintCompileMode::Development: Settings.CompileMode = EBlueprintClassCompileMode::Development; break;
 	case EBlueprintCompileMode::FinalRelease: Settings.CompileMode = EBlueprintClassCompileMode::FinalRelease; break;
 	}
+	Settings.bConstClass = Blueprint->bGenerateConstClass != 0;
+	switch (Blueprint->BlueprintType)
+	{
+	// Const-ness is reported by bConstClass.
+	case BPTYPE_Normal:
+	case BPTYPE_Const: Settings.BlueprintType = EBlueprintAssetType::Normal; break;
+	case BPTYPE_MacroLibrary: Settings.BlueprintType = EBlueprintAssetType::MacroLibrary; break;
+	case BPTYPE_Interface: Settings.BlueprintType = EBlueprintAssetType::Interface; break;
+	case BPTYPE_LevelScript: Settings.BlueprintType = EBlueprintAssetType::LevelScript; break;
+	case BPTYPE_FunctionLibrary: Settings.BlueprintType = EBlueprintAssetType::FunctionLibrary; break;
+	}
+	if (Blueprint->GeneratedClass)
+	{
+		Settings.GeneratedClass = FSoftClassPath(Blueprint->GeneratedClass);
+	}
 	return Settings;
 }
 
@@ -917,6 +1108,7 @@ void UBlueprintToolset::SetClassSettings(UBlueprint* Blueprint, const FBlueprint
 	if (Settings.ImportedNamespaces.IsSet()) { Blueprint->ImportedNamespaces = TSet<FString>(Settings.ImportedNamespaces.GetValue()); }
 	if (Settings.bAbstract.IsSet()) { Blueprint->bGenerateAbstractClass = Settings.bAbstract.GetValue(); }
 	if (Settings.bDeprecated.IsSet()) { Blueprint->bDeprecate = Settings.bDeprecated.GetValue(); }
+	if (Settings.bConstClass.IsSet()) { Blueprint->bGenerateConstClass = Settings.bConstClass.GetValue(); }
 	if (Settings.CompileMode.IsSet())
 	{
 		switch (Settings.CompileMode.GetValue())
@@ -937,6 +1129,52 @@ TArray<UEdGraph*> UBlueprintToolset::ListGraphs(UBlueprint* Blueprint)
 		return {};
 	}
 	return UBlueprintEditorLibrary::ListGraphs(Blueprint);
+}
+
+FBlueprintGraphKindInfo UBlueprintToolset::GetGraphKind(UEdGraph* Graph)
+{
+	FBlueprintGraphKindInfo Info;
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
+		return Info;
+	}
+	if (UEdGraphNode* OwnerNode = Cast<UEdGraphNode>(Graph->GetOuter()))
+	{
+		Info.OwnerNode = OwnerNode;
+		Info.OwnerGraph = OwnerNode->GetGraph();
+		if (OwnerNode->IsA<UK2Node_Composite>() && !OwnerNode->IsA<UK2Node_MathExpression>())
+		{
+			Info.Kind = EBlueprintGraphKind::Collapsed;
+		}
+		return Info;
+	}
+	const UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph);
+	if (!Blueprint)
+	{
+		return Info;
+	}
+	if (Blueprint->UbergraphPages.Contains(Graph))
+	{
+		Info.Kind = EBlueprintGraphKind::EventGraph;
+	}
+	else if (Blueprint->FunctionGraphs.Contains(Graph))
+	{
+		Info.Kind = EBlueprintGraphKind::Function;
+	}
+	else if (Blueprint->MacroGraphs.Contains(Graph))
+	{
+		Info.Kind = EBlueprintGraphKind::Macro;
+	}
+	else if (Blueprint->DelegateSignatureGraphs.Contains(Graph))
+	{
+		Info.Kind = EBlueprintGraphKind::Dispatcher;
+	}
+	else if (Blueprint->ImplementedInterfaces.ContainsByPredicate([Graph](const FBPInterfaceDescription& Interface) { return Interface.Graphs.Contains(Graph); }))
+	{
+		Info.Kind = EBlueprintGraphKind::InterfaceFunction;
+	}
+	return Info;
 }
 
 UEdGraph* UBlueprintToolset::GetGraph(UBlueprint* Blueprint, const FString& GraphName)
@@ -2763,6 +3001,174 @@ UEdGraphNode* UBlueprintToolset::AddComponentBoundEvent(UActorComponent* Compone
 	return Node;
 }
 
+namespace
+{
+	bool AssertActorBlueprint(const UBlueprint* Blueprint)
+	{
+		if (!Blueprint)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
+			return false;
+		}
+		if (!Blueprint->ParentClass || !Blueprint->ParentClass->IsChildOf<AActor>())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not an Actor Blueprint (its parent class is %s), so it has no components."),
+				*Blueprint->GetName(), Blueprint->ParentClass ? *Blueprint->ParentClass->GetPathName() : TEXT("missing")));
+			return false;
+		}
+		return true;
+	}
+
+	// The ancestor of Blueprint's class that declares the inherited component Node attaches to.
+	const UClass* FindParentComponentOwner(const UBlueprint& Blueprint, const USCS_Node& Node)
+	{
+		const UClass* Owner = nullptr;
+		for (const UClass* Class = Blueprint.ParentClass; Class; Class = Class->GetSuperClass())
+		{
+			if (Node.bIsParentComponentNative)
+			{
+				// Every class below the declaring one also has the native component among its default subobjects.
+				if (!Class->GetDefaultObject()->GetDefaultSubobjectByName(Node.ParentComponentOrVariableName))
+				{
+					break;
+				}
+				Owner = Class;
+			}
+			else if (Class->GetFName() == Node.ParentComponentOwnerClassName)
+			{
+				return Class;
+			}
+		}
+		return Owner;
+	}
+}
+
+TArray<FBlueprintComponentEntry> UBlueprintToolset::ListComponents(UBlueprint* Blueprint)
+{
+	if (!AssertActorBlueprint(Blueprint))
+	{
+		return {};
+	}
+	TArray<FBlueprintComponentEntry> Result;
+	USimpleConstructionScript* SCS = Blueprint->SimpleConstructionScript;
+	if (!SCS)
+	{
+		return Result;
+	}
+	USCS_Node* DefaultRoot = SCS->GetDefaultSceneRootNode();
+	TArray<USCS_Node*> Nodes = SCS->GetAllNodes();
+	// A default scene root that another root has replaced is kept by the construction script but leaves its node list.
+	const bool bDefaultRootUnused = DefaultRoot && !Nodes.Contains(DefaultRoot);
+	if (bDefaultRootUnused)
+	{
+		Nodes.Add(DefaultRoot);
+	}
+	Result.Reserve(Nodes.Num());
+	for (USCS_Node* Node : Nodes)
+	{
+		if (!Node)
+		{
+			continue;
+		}
+		FBlueprintComponentEntry& Entry = Result.AddDefaulted_GetRef();
+		Entry.Name = Node->GetVariableName().ToString();
+		Entry.ComponentClass = FSoftClassPath(Node->ComponentClass.Get());
+		if (const USCS_Node* ParentNode = SCS->FindParentNode(Node))
+		{
+			Entry.ParentComponent = ParentNode->GetVariableName().ToString();
+		}
+		else if (!Node->ParentComponentOrVariableName.IsNone())
+		{
+			Entry.ParentComponent = Node->ParentComponentOrVariableName.ToString();
+			if (const UClass* Owner = FindParentComponentOwner(*Blueprint, *Node))
+			{
+				Entry.ParentOwnerClass = FSoftClassPath(Owner);
+			}
+		}
+		Entry.bRoot = SCS->GetRootNodes().Contains(Node);
+		Entry.bDefaultSceneRoot = Node == DefaultRoot;
+		Entry.bUnusedDefaultSceneRoot = Entry.bDefaultSceneRoot && bDefaultRootUnused;
+		Entry.AttachSocket = Node->AttachToName.IsNone() ? FString() : Node->AttachToName.ToString();
+		Entry.Template = Node->ComponentTemplate;
+	}
+	return Result;
+}
+
+TArray<FBlueprintInheritedComponentOverride> UBlueprintToolset::ListInheritedComponentOverrides(UBlueprint* Blueprint)
+{
+	if (!AssertActorBlueprint(Blueprint))
+	{
+		return {};
+	}
+	TArray<FBlueprintInheritedComponentOverride> Result;
+	UInheritableComponentHandler* Handler = Blueprint->GetInheritableComponentHandler(false);
+	if (!Handler)
+	{
+		return Result;
+	}
+	for (auto It = Handler->CreateRecordIterator(); It; ++It)
+	{
+		const FComponentOverrideRecord& Record = *It;
+		FBlueprintInheritedComponentOverride& Override = Result.AddDefaulted_GetRef();
+		Override.OwnerClass = FSoftClassPath(Record.ComponentKey.GetComponentOwner());
+		if (Record.ComponentKey.IsSCSKey())
+		{
+			Override.VariableName = Record.ComponentKey.GetSCSVariableName().ToString();
+		}
+		Override.ComponentClass = FSoftClassPath(Record.ComponentClass.Get());
+		Override.Template = Record.ComponentTemplate;
+	}
+	return Result;
+}
+
+namespace
+{
+	template <typename TrackType>
+	TArray<FString> TimelineTrackNames(const TArray<TrackType>& Tracks)
+	{
+		TArray<FString> Names;
+		Names.Reserve(Tracks.Num());
+		for (const FTTTrackBase& Track : Tracks)
+		{
+			Names.Add(Track.GetTrackName().ToString());
+		}
+		return Names;
+	}
+}
+
+TArray<FBlueprintTimelineInfo> UBlueprintToolset::ListTimelines(UBlueprint* Blueprint)
+{
+	if (!Blueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
+		return {};
+	}
+	TArray<FBlueprintTimelineInfo> Result;
+	Result.Reserve(Blueprint->Timelines.Num());
+	for (UTimelineTemplate* Timeline : Blueprint->Timelines)
+	{
+		if (!Timeline)
+		{
+			continue;
+		}
+		FBlueprintTimelineInfo& Info = Result.AddDefaulted_GetRef();
+		Info.Name = Timeline->GetVariableName().ToString();
+		Info.Template = Timeline;
+		Info.Length = Timeline->TimelineLength;
+		Info.LengthMode = Timeline->LengthMode;
+		Info.bAutoPlay = Timeline->bAutoPlay;
+		Info.bLoop = Timeline->bLoop;
+		Info.bReplicated = Timeline->bReplicated;
+		Info.bIgnoreTimeDilation = Timeline->bIgnoreTimeDilation;
+		Info.TickGroup = Timeline->TimelineTickGroup;
+		Info.FloatTracks = TimelineTrackNames(Timeline->FloatTracks);
+		Info.VectorTracks = TimelineTrackNames(Timeline->VectorTracks);
+		Info.LinearColorTracks = TimelineTrackNames(Timeline->LinearColorTracks);
+		Info.EventTracks = TimelineTrackNames(Timeline->EventTracks);
+	}
+	return Result;
+}
+
 // -------------------------------------------------------------------------
 // Node creation, deletion, layout
 // -------------------------------------------------------------------------
@@ -2796,6 +3202,32 @@ TArray<FString> UBlueprintToolset::ComponentVariableNames(UBlueprint* Blueprint)
 		}
 	}
 	return Result;
+}
+
+TOptional<FEdGraphPinType> UBlueprintToolset::ComponentVariableType(UBlueprint* Blueprint, const FString& ComponentName)
+{
+	const FName ComponentVariable(*ComponentName);
+	FEdGraphPinType Type;
+	Type.PinCategory = UEdGraphSchema_K2::PC_Object;
+	if (Blueprint->SimpleConstructionScript)
+	{
+		for (const USCS_Node* Node : Blueprint->SimpleConstructionScript->GetAllNodes())
+		{
+			if (Node->GetVariableName() == ComponentVariable && Node->ComponentClass)
+			{
+				Type.PinSubCategoryObject = Node->ComponentClass;
+				return Type;
+			}
+		}
+	}
+	// Inherited components are not in this Blueprint's construction script.
+	const UClass* Class = Blueprint->SkeletonGeneratedClass ? Blueprint->SkeletonGeneratedClass.Get() : Blueprint->ParentClass.Get();
+	if (const FObjectPropertyBase* Property = Class ? CastField<FObjectPropertyBase>(Class->FindPropertyByName(ComponentVariable)) : nullptr)
+	{
+		Type.PinSubCategoryObject = Property->PropertyClass;
+		return Type;
+	}
+	return {};
 }
 
 TOptional<TArray<FString>> UBlueprintToolset::VariableNames(UBlueprint* Blueprint, EBlueprintVariableScope Scope, UEdGraph* Graph, bool bIncludeInherited)
@@ -4166,7 +4598,7 @@ void UBlueprintToolset::RetypeLocalVariable(UBlueprint& Blueprint, UK2Node_Funct
 	}
 }
 
-TArray<FBlueprintVariableInfo> UBlueprintToolset::ListVariables(UBlueprint* Blueprint, TOptional<EBlueprintVariableScope> Scope, UEdGraph* Graph, bool bIncludeInherited)
+TArray<FBlueprintVariableInfo> UBlueprintToolset::ListVariables(UBlueprint* Blueprint, TOptional<EBlueprintVariableScope> Scope, UEdGraph* Graph, bool bIncludeInherited, bool bIncludeDefaults)
 {
 	if (!Blueprint)
 	{
@@ -4187,14 +4619,29 @@ TArray<FBlueprintVariableInfo> UBlueprintToolset::ListVariables(UBlueprint* Blue
 		return {};
 	}
 	const TArray<FString>& Names = NamesOpt.GetValue();
+	const auto TypeText = [](const TOptional<FEdGraphPinType>& PinType)
+	{
+		return PinType.IsSet() ? UBlueprintEditorLibrary::PinTypeToText(PinType.GetValue()) : FString();
+	};
 	TArray<FBlueprintVariableInfo> Result;
 	if (ResolvedScope == EBlueprintVariableScope::Local)
 	{
+		// VariableNames has already checked the graph.
+		UBlueprintGraphEditor* Editor = FunctionGraphEditor(Graph);
 		for (const FString& Name : Names)
 		{
 			FBlueprintVariableInfo Info;
 			Info.Name = Name;
 			Info.bWritable = true;
+			Info.Type = TypeText(Editor->GetLocalVariableType(Name));
+			if (bIncludeDefaults)
+			{
+				const TOptional<FString> Default = Editor->GetLocalVariableDefaultValue(Name);
+				if (Default.IsSet() && !Default->IsEmpty())
+				{
+					Info.DefaultValue = Default;
+				}
+			}
 			Result.Add(Info);
 		}
 		return Result;
@@ -4205,6 +4652,19 @@ TArray<FBlueprintVariableInfo> UBlueprintToolset::ListVariables(UBlueprint* Blue
 		FBlueprintVariableInfo Info;
 		Info.Name = Name;
 		Info.bWritable = UBlueprintEditorLibrary::CanUserAccessMemberVariable(Blueprint, FName(*Name), true);
+		if (ResolvedScope == EBlueprintVariableScope::Component)
+		{
+			Info.Type = TypeText(ComponentVariableType(Blueprint, Name));
+		}
+		else
+		{
+			Info.Type = TypeText(UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, Name));
+			const int32 VariableIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, FName(*Name));
+			if (bIncludeDefaults && VariableIndex != INDEX_NONE && !Blueprint->NewVariables[VariableIndex].DefaultValue.IsEmpty())
+			{
+				Info.DefaultValue = Blueprint->NewVariables[VariableIndex].DefaultValue;
+			}
+		}
 		Result.Add(Info);
 	}
 	return Result;
@@ -4220,6 +4680,25 @@ void UBlueprintToolset::SetVariableInstanceEditable(UBlueprint* Blueprint, const
 	}
 	if (!AssertDeclaredVariable(Blueprint, VariableName, TEXT("SetVariableInstanceEditable"))) { return; }
 	UBlueprintEditorLibrary::SetBlueprintVariableInstanceEditable(Blueprint, FName(*VariableName), bInstanceEditable);
+}
+
+bool UBlueprintToolset::GetVariableInstanceEditable(UBlueprint* Blueprint, const FString& VariableName)
+{
+	if (!Blueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
+		return false;
+	}
+	if (!AssertVariableExists(Blueprint, VariableName)) { return false; }
+	const int32 VariableIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, FName(*VariableName));
+	if (VariableIndex == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
+			"\"%s\" is not a member variable declared by %s, so its instance editability cannot be read here."),
+			*VariableName, *Blueprint->GetName()));
+		return false;
+	}
+	return (Blueprint->NewVariables[VariableIndex].PropertyFlags & CPF_DisableEditOnInstance) == 0;
 }
 
 bool UBlueprintToolset::GetVariableReadOnly(UBlueprint* Blueprint, const FString& VariableName)
@@ -4337,6 +4816,23 @@ FBlueprintVariableFlags UBlueprintToolset::GetVariableFlags(UBlueprint* Blueprin
 	Flags.bMultiLine = MetaData(VariableFlagKeys::MultiLine) == TEXT("true");
 	Flags.ReplicationCondition = static_cast<EBlueprintReplicationCondition>(Variable.ReplicationCondition.GetValue());
 	Flags.RepNotifyFunction = Variable.RepNotifyFunc.IsNone() ? FString() : Variable.RepNotifyFunc.ToString();
+	Flags.FriendlyName = Variable.FriendlyName;
+	const FName ClaimedKeys[] =
+	{
+		FBlueprintMetadata::MD_ExposeOnSpawn, FBlueprintMetadata::MD_Private, FBlueprintMetadata::MD_DeprecationMessage,
+		VariableFlagKeys::SliderMin, VariableFlagKeys::SliderMax, VariableFlagKeys::ValueMin, VariableFlagKeys::ValueMax,
+		VariableFlagKeys::Units, FBlueprintMetadata::MD_Bitmask, FBlueprintMetadata::MD_BitmaskEnum,
+		FBlueprintMetadata::MD_GetOptions, VariableFlagKeys::MultiLine, FBlueprintMetadata::MD_Tooltip,
+	};
+	TArray<FBlueprintMetaDataEntry> OtherMetaData;
+	for (const FBPVariableMetaDataEntry& Entry : Variable.MetaDataArray)
+	{
+		if (!Algo::Find(ClaimedKeys, Entry.DataKey))
+		{
+			OtherMetaData.Add({ Entry.DataKey.ToString(), Entry.DataValue });
+		}
+	}
+	Flags.OtherMetaData = MoveTemp(OtherMetaData);
 	return Flags;
 }
 
@@ -4540,6 +5036,7 @@ void UBlueprintToolset::SetVariableFlags(UBlueprint* Blueprint, const FString& V
 			Variable.PropertyFlags &= ~CPF_Config;
 		}
 	}
+	if (Flags.FriendlyName.IsSet()) { Variable.FriendlyName = Flags.FriendlyName.GetValue(); }
 	SetMetaDataText(FBlueprintMetadata::MD_DeprecationMessage, Flags.DeprecationMessage);
 	SetMetaDataText(VariableFlagKeys::SliderMin, Flags.SliderMin);
 	SetMetaDataText(VariableFlagKeys::SliderMax, Flags.SliderMax);
