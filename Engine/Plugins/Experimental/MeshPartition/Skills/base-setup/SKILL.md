@@ -1,6 +1,6 @@
 ---
 name: meshpartition-base-setup
-description: Set up a new MeshTerrain level - conventions, sizing, creating the Mesh Partition, project-owned Mesh Partition Definition, material, weight channels, transformer pipelines, priority layers and the first density remesh.
+description: Set up a new MeshTerrain level - conventions, sizing, creating the Mesh Partition, project-owned Mesh Partition Definition, material, weight channels, transformer pipelines, Material Cache requirements, priority layers and the first density remesh.
 ---
 
 # MeshTerrain base setup
@@ -107,6 +107,30 @@ Duplicate the four default pipelines beside the MPD and assign the copies, so bu
 | `previewSectionBuildVariant.transformerPipeline` | TP_<Name>_PreviewSection |
 
 Read the slots back after assignment. The platform runtime settings can stay as they are.
+
+### Material Cache requirements
+
+Material Cache on MeshTerrain (the terrain material written to a cache that other materials and PCG can sample) only works with the settings below. Skip this when the terrain does not use Material Cache. The feature is marked highly experimental.
+
+1. **MPD UV method.** Set `channel_uv_layout_method` to `VOLUME_ENCODED` (shown as Volumetric (VEUV)) and `channel_volumetric.joint_optimized_lattice` to true (shown as Joint Optimized Lattice (JOULE)). No other UV method works with Material Cache. `MPD_Default` already uses the volumetric method but has the lattice off.
+2. **Transformer pipelines.** Add the Joint Optimized Lattice transformer (`/Script/MeshPartitionEditor.JointOptimizedLatticeTransformer`) as the first entry of `transformers`, before the Static Mesh Transformer, in the preview pipeline and in each render-data pipeline. Without it the mesh build only takes a fast approximate solve. The gameplay-data (collision) pipeline was left without it in the reference setup.
+3. **Project.** `r.MaterialCache.Support=1` under `[/Script/Engine.RendererSettings]`, then restart the editor. It is read-only at runtime and off by default; `r.MaterialCache.Enabled` alone is not enough. Virtual textures must be enabled.
+4. **Material.** The terrain material writes through a Material Cache expression bound to a Material Cache tag asset. After changing the tag's attributes, open the tag and use Dependent Materials > Recompile & Save, or the cache renders a flat colour. The cache resolution is the MPD's `material_cache_texel_size`.
+
+```python
+vol = mpd.get_editor_property('channel_volumetric')
+vol.set_editor_property('joint_optimized_lattice', True)
+mpd.modify()
+mpd.set_editor_property('channel_uv_layout_method', unreal.ChannelCollectionUVLayoutMethod.VOLUME_ENCODED)
+mpd.set_editor_property('channel_volumetric', vol)
+
+lattice = unreal.InstancedStruct()
+lattice.import_text('/Script/MeshPartitionEditor.JointOptimizedLatticeTransformer()')
+tp.modify()                                    # tp = a project transformer pipeline
+tp.set_editor_property('transformers', [lattice] + list(tp.get_editor_property('transformers')))
+```
+
+Read both assets back, rebuild the terrain and check that a cache field was baked with the console command `r.MaterialCache.Field.Report`. A working reference is the map `/MeshPartitionExtras/Maps/Debug/Debug_MaterialCache`.
 
 ## 7. Priority layers
 
