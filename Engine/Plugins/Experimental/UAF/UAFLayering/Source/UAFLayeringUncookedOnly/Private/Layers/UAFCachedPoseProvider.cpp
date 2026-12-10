@@ -29,7 +29,7 @@ TSharedRef<SWidget> FUAFCachedPoseProvider::CreateLayerContentWidget(UUAFLayer* 
 {
 	return SNew(UE::UAF::Layering::SLayerMemberView)
 		.RowGenerator(LayerRowGenerator)
-		.Member(GET_MEMBER_NAME_CHECKED(FUAFCachedPoseProvider, CachedPoseName));
+		.Property(FUAFCachedPoseProvider::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFCachedPoseProvider, CachedPoseName)));
 }
 
 #if WITH_EDITORONLY_DATA

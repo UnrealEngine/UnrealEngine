@@ -40,7 +40,7 @@ TSharedRef<SWidget> FUAFExternalPoseProvider::CreateLayerContentWidget(UUAFLayer
 {
 	return SNew(UE::UAF::Layering::SLayerMemberView)
 		.RowGenerator(LayerRowGenerator)
-		.Member(GET_MEMBER_NAME_CHECKED(FUAFExternalPoseProvider, ExternalPose))
+		.Property(FUAFExternalPoseProvider::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFExternalPoseProvider, ExternalPose)))
 		.ToolTip(LOCTEXT("ExternalPoseTooltip", "The variable this layer reads its pose from"));
 }
 

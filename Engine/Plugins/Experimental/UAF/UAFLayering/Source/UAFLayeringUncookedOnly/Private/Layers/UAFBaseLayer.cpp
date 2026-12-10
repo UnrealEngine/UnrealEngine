@@ -89,7 +89,7 @@ TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget(TWeakPtr<const UE::UAF::Lay
 									[
 										SNew(UE::UAF::Layering::SLayerMemberView)
 										.RowGenerator(LayerRowGenerator)
-										.Member(GET_MEMBER_NAME_CHECKED(UUAFBaseLayer, LayerCachedPoseName))
+										.Property(UUAFBaseLayer::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UUAFBaseLayer, LayerCachedPoseName)))
 									]
 								]
 						]

@@ -153,7 +153,7 @@ TSharedRef<SWidget> FUAFLayerContentProviderWithInput::CreateLayerContentWidget(
 			[
 				SNew(UE::UAF::Layering::SLayerMemberView)
 				.RowGenerator(LayerRowGenerator)
-				.Member(GET_MEMBER_NAME_CHECKED(FUAFLayerContentProviderWithInput, InputSource))
+				.Property(FUAFLayerContentProviderWithInput::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFLayerContentProviderWithInput, InputSource)))
 				.ToolTip(LOCTEXT("InputSourceTooltip", "Where the content of this layer reads the input pose it consumes from."))
 			]
 			+ SHorizontalBox::Slot()
@@ -162,7 +162,7 @@ TSharedRef<SWidget> FUAFLayerContentProviderWithInput::CreateLayerContentWidget(
 			[
 				SNew(UE::UAF::Layering::SLayerMemberView)
 				.RowGenerator(LayerRowGenerator)
-				.Member(GET_MEMBER_NAME_CHECKED(FUAFLayerContentProviderWithInput, InputCachedPoseName))
+				.Property(FUAFLayerContentProviderWithInput::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFLayerContentProviderWithInput, InputCachedPoseName)))
 				.ToolTip(LOCTEXT("InputCachedPoseTooltip", "The cached pose to feed into the content of this layer."))
 				.Visibility_Lambda([this]() -> EVisibility
 				{

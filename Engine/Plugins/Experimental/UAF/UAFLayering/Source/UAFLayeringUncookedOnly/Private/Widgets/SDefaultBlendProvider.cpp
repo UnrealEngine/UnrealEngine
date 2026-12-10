@@ -25,6 +25,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 	}
 
 	const TSharedPtr<IPropertyRowGenerator> Generator = InArgs._RowGenerator;
+	const UScriptStruct* BlendProvider = FUAFDefaultBlendProvider::StaticStruct();
 
 	RowGenerator = Generator;
 	RefreshBlendModeHandle();
@@ -58,7 +59,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 				[
 					SNew(SLayerMemberView)
 						.RowGenerator(Generator)
-						.Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMode))
+						.Property(BlendProvider->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMode)))
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
@@ -69,7 +70,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 					[
 						SNew(SLayerMemberView)
 							.RowGenerator(Generator)
-							.Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMask))
+							.Property(BlendProvider->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMask)))
 							.ToolTip(LOCTEXT("BlendMaskToolTip", "An optional blend mask to apply when blending this layers pose result with the previous layers pose"))
 					]
 				]
@@ -82,7 +83,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 					[
 						SNew(SLayerMemberView)
 							.RowGenerator(Generator)
-							.Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendRotationSpace))
+							.Property(BlendProvider->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendRotationSpace)))
 							.bShowName(true)
 							.NameOverride(LOCTEXT("BlendRotationSpaceLabel", "Rotation Space"))
 							.ToolTip(LOCTEXT("BlendRotationSpaceToolTip", "The space to blend rotations in."))
@@ -116,7 +117,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 					[
 						SNew(SLayerMemberView)
 							.RowGenerator(Generator)
-							.Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerWeight))
+							.Property(BlendProvider->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerWeight)))
 							.ToolTip(LOCTEXT("LayerWeightTooltip", "The weight to use to apply this layer. 0 == this layer won't get applied at all, 1 == 100% of the layer gets applied"))
 					]
 				]
@@ -160,7 +161,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 						[
 							SNew(SLayerMemberView)
 								.RowGenerator(Generator)
-								.Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, bLayerEnabled))
+								.Property(BlendProvider->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, bLayerEnabled)))
 								.bShowName(true)
 								.NameOverride(LOCTEXT("LayerEnabledLabel", "Enabled"))
 						]
@@ -173,7 +174,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 						[
 							SNew(SLayerMemberView)
 								.RowGenerator(Generator)
-								.Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendCurve))
+								.Property(BlendProvider->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendCurve)))
 								.bShowName(true)
 								.ToolTip(LOCTEXT("BlendCurveToolTip", "The custom blend curve to use when blending this layer in or out"))
 						]
@@ -193,7 +194,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 						[
 							SNew(SLayerMemberView)
                                 .RowGenerator(Generator)
-                                .Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerBlendInTime))
+                                .Property(BlendProvider->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerBlendInTime)))
                                 .bShowName(true)
                                 .NameOverride(LOCTEXT("LayerBlendInTimeLabel", "Blend In Time"))
 						]
@@ -206,7 +207,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 						[
 							SNew(SLayerMemberView)
                                 .RowGenerator(Generator)
-                                .Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerBlendOutTime))
+                                .Property(BlendProvider->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerBlendOutTime)))
                                 .bShowName(true)
                                 .NameOverride(LOCTEXT("LayerBlendOutTimeLabel", "Blend Out Time"))
 						]
@@ -221,8 +222,9 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 
 void SDefaultBlendProvider::RefreshBlendModeHandle()
 {
-	BlendModeHandle = RowGenerator.IsValid()
-		? SLayerMemberView::FindMemberInNodes(RowGenerator->GetRootTreeNodes(), GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMode))
+	const FProperty* BlendModeProperty = FUAFDefaultBlendProvider::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMode));
+	BlendModeHandle = RowGenerator.IsValid() && BlendModeProperty
+		? SLayerMemberView::FindPropertyInNodes(RowGenerator->GetRootTreeNodes(), BlendModeProperty)
 		: nullptr;
 }
 
