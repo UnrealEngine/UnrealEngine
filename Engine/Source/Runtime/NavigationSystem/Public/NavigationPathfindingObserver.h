@@ -188,10 +188,12 @@ public:
 	{
 	}
 
+#if WITH_RECAST
 	virtual void OnPathInvalidated(const ANavigationData& NavData, const FNavigationPath& Path,
 		TConstArrayView<FNavTileRef> ChangedTiles)
 	{
 	}
+#endif
 };
 
 namespace UE::Navigation
@@ -228,8 +230,10 @@ namespace UE::Navigation
 	NAVIGATIONSYSTEM_API TFunction<void()> MakePathfindingRejectedAttemptCallback(const FNavigationPathfindingRejectedAttempt& Attempt);
 	NAVIGATIONSYSTEM_API void ObserveAsyncPathfinding(const FAsyncPathFindingQuery& Query,
 		ENavigationPathfindingAsyncStage Stage);
+#if WITH_RECAST
 	NAVIGATIONSYSTEM_API void ObservePathInvalidation(const ANavigationData& NavData,
 		const FNavigationPath& Path, TConstArrayView<FNavTileRef> ChangedTiles);
+#endif
 	/** Called only after the relaxed gate succeeds; returns the innermost solve's diagnostics. */
 	NAVIGATIONSYSTEM_API FNavigationPathfindingDiagnostics* GetPathfindingDiagnostics();
 	/** Whether postprocessing produced route points rather than unsmoothed endpoint placeholders. */

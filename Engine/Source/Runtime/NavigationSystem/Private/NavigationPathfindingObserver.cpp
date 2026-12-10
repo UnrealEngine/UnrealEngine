@@ -409,6 +409,7 @@ namespace UE::Navigation
 		}
 	}
 
+#if WITH_RECAST
 	void ObservePathInvalidation(const ANavigationData& NavData,
 		const FNavigationPath& Path, TConstArrayView<FNavTileRef> ChangedTiles)
 	{
@@ -437,6 +438,7 @@ namespace UE::Navigation
 			Observer->OnPathInvalidated(NavData, Path, ChangedTiles);
 		}
 	}
+#endif
 
 	FNavigationPathfindingDiagnostics* GetPathfindingDiagnostics()
 	{

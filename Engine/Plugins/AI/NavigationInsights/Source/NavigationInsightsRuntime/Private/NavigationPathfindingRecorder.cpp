@@ -975,6 +975,7 @@ namespace UE::Navigation
 			});
 		}
 
+#if WITH_RECAST
 		virtual void OnPathInvalidated(const ANavigationData& NavData, const FNavigationPath& Path,
 			TConstArrayView<FNavTileRef> ChangedTiles) override
 		{
@@ -1040,6 +1041,7 @@ namespace UE::Navigation
 					<< PathInvalidated.Coordinates(Coordinates.GetData(), Coordinates.Num());
 			});
 		}
+#endif
 	};
 
 	static FPathfindingRecorder PathfindingRecorder;
