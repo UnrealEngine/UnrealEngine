@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-// Keys, evaluates, compresses, saves and loads a linear color curve, in a process without Engine.
+// Keys, evaluates, compresses, saves and loads a linear color curve and a float curve, in a process without Engine.
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
+#include "Curves/CurveFloat.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/RichCurve.h"
 #include "HAL/FileManager.h"
@@ -55,7 +56,7 @@ static void CheckChannels(UCurveLinearColor& Curve)
 	CHECK(Mid.B == Catch::Approx(1.0f).margin(GTolerance));
 }
 
-TEST_CASE("Curves::A linear color curve keys, evaluates, compresses, saves and loads", "[Curves]")
+TEST_CASE("Curves::Linear color and float curves key, evaluate, compress, save and load", "[Curves]")
 {
 	const FString RootDir = FPaths::ProjectIntermediateDir() / TEXT("CurvesTests") / FGuid::NewGuid().ToString();
 	const FString ContentDir = RootDir / TEXT("Content/");
@@ -178,6 +179,22 @@ TEST_CASE("Curves::A linear color curve keys, evaluates, compresses, saves and l
 		CHECK(Moved.Eval(2.5f) == Catch::Approx(4.f));
 	}
 
+	// A float curve asset in the same package; a runtime float curve evaluates its own data until it points at an asset
+	UCurveFloat* Float = NewObject<UCurveFloat>(Package, TEXT("Falloff"), RF_Public | RF_Standalone);
+	Float->FloatCurve.AddKey(0.f, 1.f);
+	Float->FloatCurve.AddKey(1.f, 0.f);
+	Float->bIsEventCurve = true;
+	CHECK(Float->GetFloatValue(0.25f) == Catch::Approx(0.75f).margin(GTolerance));
+	REQUIRE(Float->GetCurves().Num() == 1);
+	CHECK(Float->IsValidCurve(Float->GetCurves()[0]));
+	{
+		FRuntimeFloatCurve Local;
+		Local.EditorCurveData.AddKey(0.f, 2.f);
+		CHECK(Local.GetRichCurveConst() == &Local.EditorCurveData);
+		Local.ExternalCurve = Float;
+		CHECK(Local.GetRichCurve() == &Float->FloatCurve);
+	}
+
 	const FString Filename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
 	FSavePackageArgs SaveArgs;
 	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
@@ -185,11 +202,16 @@ TEST_CASE("Curves::A linear color curve keys, evaluates, compresses, saves and l
 
 	// The load below has to come from the file
 	const TWeakObjectPtr<UCurveLinearColor> Saved = Curve;
-	Curve->ClearFlags(RF_Public | RF_Standalone);
-	Curve->MarkAsGarbage();
+	const TWeakObjectPtr<UCurveFloat> SavedFloat = Float;
+	for (UObject* Object : { static_cast<UObject*>(Curve), static_cast<UObject*>(Float) })
+	{
+		Object->ClearFlags(RF_Public | RF_Standalone);
+		Object->MarkAsGarbage();
+	}
 	Package->MarkAsGarbage();
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	REQUIRE(!Saved.IsValid());
+	REQUIRE(!SavedFloat.IsValid());
 
 	UPackage* LoadedPackage = LoadPackage(nullptr, TEXT("/CurvesTests/Gradient"), LOAD_None);
 	REQUIRE(LoadedPackage);
@@ -202,13 +224,26 @@ TEST_CASE("Curves::A linear color curve keys, evaluates, compresses, saves and l
 	Runtime.ExternalCurve = Loaded;
 	CHECK(Runtime.GetLinearColorValue(0.5f).Equals(Loaded->GetLinearColorValue(0.5f), GTolerance));
 
+	UCurveFloat* LoadedFloat = FindObject<UCurveFloat>(LoadedPackage, TEXT("Falloff"));
+	REQUIRE(LoadedFloat);
+	CHECK(LoadedFloat->bIsEventCurve);
+	CHECK(LoadedFloat->GetFloatValue(0.25f) == Catch::Approx(0.75f).margin(GTolerance));
+	{
+		UCurveFloat* Copy = NewObject<UCurveFloat>();
+		Copy->FloatCurve = LoadedFloat->FloatCurve;
+		CHECK(!(*Copy == *LoadedFloat));
+		Copy->bIsEventCurve = true;
+		CHECK(*Copy == *LoadedFloat);
+	}
+
 	// Every reflected Curves type keeps the /Script/Engine path it had before it moved out of Engine (ScriptPackage=Engine),
 	// so saved data, config and string lookups that name it need no redirects. Without Engine, Curves constructs that package.
 	CHECK(Loaded->GetClass()->GetPathName() == TEXT("/Script/Engine.CurveLinearColor"));
+	CHECK(LoadedFloat->GetClass()->GetPathName() == TEXT("/Script/Engine.CurveFloat"));
 	const TCHAR* const MovedTypes[] =
 	{
-		TEXT("CurveBase"), TEXT("CurveLinearColor"),
-		TEXT("RuntimeCurveLinearColor"), TEXT("IndexedCurve"), TEXT("KeyHandleMap"), TEXT("KeyHandleLookupTable"),
+		TEXT("CurveBase"), TEXT("CurveLinearColor"), TEXT("CurveFloat"),
+		TEXT("RuntimeCurveLinearColor"), TEXT("RuntimeFloatCurve"), TEXT("IndexedCurve"), TEXT("KeyHandleMap"), TEXT("KeyHandleLookupTable"),
 		TEXT("RealCurve"), TEXT("RichCurveKey"), TEXT("RichCurve"), TEXT("CompressedRichCurve"),
 		TEXT("ERichCurveInterpMode"), TEXT("ERichCurveExtrapolation"), TEXT("ERichCurveTangentMode"),
 		TEXT("ERichCurveTangentWeightMode"), TEXT("ERichCurveCompressionFormat"), TEXT("ERichCurveKeyTimeCompressionFormat"),

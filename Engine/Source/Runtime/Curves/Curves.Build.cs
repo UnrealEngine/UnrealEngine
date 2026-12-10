@@ -3,7 +3,7 @@
 
 using UnrealBuildTool;
 
-// Rich, real and indexed curves with their key handles, the curve asset base and the linear color curve, on the object system alone.
+// Rich, real and indexed curves with their key handles, the curve asset base and the linear color and float curves, on the object system alone.
 public class Curves : ModuleRules
 {
 	public Curves(ReadOnlyTargetRules Target) : base(Target)

@@ -9,7 +9,9 @@
 #include "Curves/CurveBase.h"
 #include "CurveFloat.generated.h"
 
-USTRUCT(BlueprintType)
+#define UE_API CURVES_API
+
+USTRUCT(BlueprintType, ScriptPackage=Engine)
 struct FRuntimeFloatCurve
 {
 	GENERATED_USTRUCT_BODY()
@@ -20,14 +22,14 @@ struct FRuntimeFloatCurve
 	UPROPERTY(EditAnywhere,Category=RuntimeFloatCurve)
 	TObjectPtr<class UCurveFloat> ExternalCurve;
 
-	ENGINE_API FRuntimeFloatCurve();
+	UE_API FRuntimeFloatCurve();
 
 	/** Get the current curve struct */
-	ENGINE_API FRichCurve* GetRichCurve();
-	ENGINE_API const FRichCurve* GetRichCurveConst() const;
+	UE_API FRichCurve* GetRichCurve();
+	UE_API const FRichCurve* GetRichCurveConst() const;
 };
 
-UCLASS(BlueprintType, MinimalAPI)
+UCLASS(BlueprintType, MinimalAPI, ScriptPackage=Engine)
 class UCurveFloat : public UCurveBase
 {
 	GENERATED_UCLASS_BODY()
@@ -42,16 +44,18 @@ class UCurveFloat : public UCurveBase
 
 	/** Evaluate this float curve at the specified time */
 	UFUNCTION(BlueprintCallable, Category="Math|Curves")
-	ENGINE_API float GetFloatValue(float InTime) const;
+	UE_API float GetFloatValue(float InTime) const;
 
 	// Begin FCurveOwnerInterface
 	UE_DEPRECATED_OVERRIDE(5.6, "Use version taking a TAdderReserverRef")
-	ENGINE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
-	ENGINE_API virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
-	ENGINE_API virtual TArray<FRichCurveEditInfo> GetCurves() override;
-	ENGINE_API virtual bool IsValidCurve( FRichCurveEditInfo CurveInfo ) override;
+	UE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
+	UE_API virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
+	UE_API virtual TArray<FRichCurveEditInfo> GetCurves() override;
+	UE_API virtual bool IsValidCurve( FRichCurveEditInfo CurveInfo ) override;
 
 	/** Determine if Curve is the same */
-	ENGINE_API bool operator == (const UCurveFloat& Curve) const;
+	UE_API bool operator == (const UCurveFloat& Curve) const;
 };
+
+#undef UE_API
 
