@@ -16,6 +16,8 @@
 #include "RHIFramePacing.h"
 #include "Windows/IDXGISwapchainProvider.h"
 
+#include <atomic>
+
 #include "Windows/AllowWindowsPlatformTypes.h"
 
 /**
@@ -394,7 +396,16 @@ FWindowsD3D12Viewport::FWindowsD3D12Viewport(class FD3D12Adapter* InParent, cons
 		{
 			VERIFYD3D12RESULT(SwapChain2->SetMaximumFrameLatency(MaximumFrameLatency));
 			FrameLatencyWaitableObject = SwapChain2->GetFrameLatencyWaitableObject();
-			UE_LOGF(LogD3D12RHI, Log, "Swap chain created with frame-latency waitable object, maximum frame latency %d", MaximumFrameLatency);
+			// Every Slate window (menus, tooltips) gets its own swap chain, so only report the first at Log
+			static std::atomic<bool> bLoggedFrameLatencyWaitableObject = false;
+			if (!bLoggedFrameLatencyWaitableObject.exchange(true))
+			{
+				UE_LOGF(LogD3D12RHI, Log, "Swap chain created with frame-latency waitable object, maximum frame latency %d", MaximumFrameLatency);
+			}
+			else
+			{
+				UE_LOGF(LogD3D12RHI, Verbose, "Swap chain created with frame-latency waitable object, maximum frame latency %d", MaximumFrameLatency);
+			}
 
 		#if UE_TASK_TIMING_ENABLE
 			StartFlipTracking();
