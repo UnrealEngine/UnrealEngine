@@ -4,7 +4,7 @@
 #include "VVMULangUtils.h"
 #include "Containers/UnrealString.h"
 #include "HAL/IConsoleManager.h"
-#include "IPlatformCrypto.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
@@ -454,24 +454,21 @@ static uLang::CUTF8String MakeValidFNameString(const uLang::CUTF8String& TypeNam
 		return TypeNameStr;
 	}
 
-	static TUniquePtr<FEncryptionContext> EncryptionContext = IPlatformCrypto::Get().CreateContext();
-
 	// x2 since each byte is represented in 2-byte hex character literal, add padding for the `VERSE_DEAD_` prefix that could be added
 	// when the type gets obliterated, along with padding for the prefix that the asset registry adds to the name as well,
 	// and add 1 to be safely under the limit.
-	const int32 NumCharsToTruncate = ExcessLen + (FSHA256Hasher::OutputByteLength * 2) + 1;
+	constexpr int32 Sha256ByteLength = sizeof(FSHA256Signature::Signature);
+	const int32 NumCharsToTruncate = ExcessLen + (Sha256ByteLength * 2) + 1;
 	const uLang::CUTF8StringView NameToHash = TypeNameStr.ToStringView().SubViewEnd(NumCharsToTruncate);
-	FSHA256Hasher Hasher = EncryptionContext->CreateSHA256Hasher();
-	Hasher.Init();
-	Hasher.Update(MakeArrayView(NameToHash.Data(), NameToHash.ByteLen()));
-	uint8 HashResult[FSHA256Hasher::OutputByteLength];
-	Hasher.Finalize(HashResult);
+	FSHA256Signature HashResult;
+	const bool bHashed = FPlatformMisc::GetSHA256Signature(NameToHash.Data(), static_cast<uint32>(NameToHash.ByteLen()), HashResult);
+	check(bHashed);
 
 	uLang::CUTF8StringBuilder TruncatedTypeName;
 	TruncatedTypeName.Append(TypeNameStr.ToStringView().SubViewTrimEnd(NumCharsToTruncate));
-	for (uint32 Index = 0; Index < FSHA256Hasher::OutputByteLength; ++Index)
+	for (uint8 Byte : HashResult.Signature)
 	{
-		TruncatedTypeName.AppendFormat("%02x", HashResult[Index]);
+		TruncatedTypeName.AppendFormat("%02x", Byte);
 	}
 	return TruncatedTypeName.MoveToString();
 }

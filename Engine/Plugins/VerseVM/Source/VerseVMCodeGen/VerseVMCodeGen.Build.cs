@@ -23,7 +23,6 @@ public class VerseVMCodeGen : ModuleRules
 				"uLangUE",
 				"VerseCompiler",
 				"uLangCore",
-				"PlatformCrypto",
 			}
 		);
 
@@ -31,7 +30,6 @@ public class VerseVMCodeGen : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
-				"PlatformCryptoContext",
 			}
 		);
 
