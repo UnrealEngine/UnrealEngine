@@ -61,7 +61,9 @@ namespace EpicGames.OIDC
 			}
 			else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
 			{
-				return new MacOSTokenStore();
+				return loggerFactory != null
+					? new MacOSTokenStore(loggerFactory.CreateLogger<MacOSTokenStore>())
+					: new MacOSTokenStore();
 			}
 			else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 			{
