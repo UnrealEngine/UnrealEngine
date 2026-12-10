@@ -44,6 +44,9 @@ namespace UE::Niagara::AssetOperations::Private
 	 */
 	bool SetLocalInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, FConstStructView Value, bool bShouldTransact, UNiagaraSystem* HandleSystem);
 	bool ResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact, UNiagaraSystem* HandleSystem);
+	bool CanResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bIncludeBranchesCulledBySwitch);
+	/** Without bIncludeBranchesCulledBySwitch an input the call's static switches cull has no default, so it cannot be reset: what the stack shows. */
+	bool CanResetInput(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input, bool bIncludeBranchesCulledBySwitch);
 	bool CanResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
 
 	bool ValidateInputLocalValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, FConstStructView Value);

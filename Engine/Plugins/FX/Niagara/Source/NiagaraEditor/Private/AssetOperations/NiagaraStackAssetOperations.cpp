@@ -1035,7 +1035,6 @@ namespace Private
 {
 	TOptional<FNiagaraVariableMetaData> GetInputMetaData(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
 	bool SetObjectInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, UObject* Object, bool bShouldTransact, UNiagaraSystem* HandleSystem);
-	bool CanResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
 	bool ResetInputToBase(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact, UNiagaraSystem* HandleSystem);
 
 	FNiagaraScriptCallInputHandle MakeInputHandle(const FNiagaraScriptCallHandle& ScriptCall, const FNiagaraVariableBase& Variable)
@@ -1184,8 +1183,8 @@ namespace Private
 		}
 	}
 
-	/** The value the called script gives the input when the stack sets none. Changes nothing. */
-	FNiagaraScriptCallInputValue ReadInputDefault(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, const FInputSite& Site)
+	/** The value the called script gives the input when the stack sets none; with bIncludeBranchesCulledBySwitch a culled input gets the first default its script declares. Changes nothing. */
+	FNiagaraScriptCallInputValue ReadInputDefault(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, const FInputSite& Site, bool bIncludeBranchesCulledBySwitch = true)
 	{
 		FNiagaraScriptCallInputValue Default;
 		const FNiagaraTypeDefinition& Type = Input.GetType();
@@ -1211,8 +1210,6 @@ namespace Private
 			return Default;
 		}
 
-		// An input the call's static switches cull is read by no selected branch, and its script still declares a default.
-		const bool bIncludeBranchesCulledBySwitch = true;
 		const UEdGraphPin* DefaultPin = FunctionCall.FindParameterMapDefaultValuePin(Input.GetName(), Site.Output->GetUsage(), Site.MakeConstantResolver(), bIncludeBranchesCulledBySwitch);
 		if (DefaultPin == nullptr)
 		{
@@ -1673,7 +1670,7 @@ bool Private::SetObjectInputValue(UNiagaraNodeFunctionCall& FunctionCall, const 
 	return true;
 }
 
-bool Private::CanResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+bool Private::CanResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bIncludeBranchesCulledBySwitch)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UE::Niagara::AssetOperations::CanResetInput, NiagaraChannel);
 
@@ -1683,7 +1680,7 @@ bool Private::CanResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiaga
 		return false;
 	}
 
-	const FNiagaraScriptCallInputValue Default = Private::ReadInputDefault(FunctionCall, Input, Site);
+	const FNiagaraScriptCallInputValue Default = Private::ReadInputDefault(FunctionCall, Input, Site, bIncludeBranchesCulledBySwitch);
 	return Private::CanReset(FunctionCall, Input, Site, Default);
 }
 
@@ -1835,8 +1832,14 @@ bool SetObjectInputValue(UNiagaraSystem& System, const FNiagaraScriptCallInputHa
 
 bool CanResetInput(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input)
 {
+	const bool bIncludeBranchesCulledBySwitch = true;
+	return Private::CanResetInput(System, Input, bIncludeBranchesCulledBySwitch);
+}
+
+bool Private::CanResetInput(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input, bool bIncludeBranchesCulledBySwitch)
+{
 	UNiagaraNodeFunctionCall* FunctionCall = Private::FindScriptCall(System, Input.GetScriptCall());
-	return FunctionCall != nullptr && Private::CanResetInput(*FunctionCall, Input.GetVariable());
+	return FunctionCall != nullptr && Private::CanResetInput(*FunctionCall, Input.GetVariable(), bIncludeBranchesCulledBySwitch);
 }
 
 bool ResetInput(UNiagaraSystem& System, const FNiagaraScriptCallInputHandle& Input, bool bShouldTransact)

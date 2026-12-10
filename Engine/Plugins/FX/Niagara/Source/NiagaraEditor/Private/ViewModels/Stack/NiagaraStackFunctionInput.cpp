@@ -2453,7 +2453,8 @@ bool UNiagaraStackFunctionInput::CanReset() const
 {
 	if (bCanResetCache.IsSet() == false)
 	{
-		bCanResetCache = UE::Niagara::AssetOperations::CanResetInput(GetSystemViewModel()->GetSystem(), InputHandle);
+		const bool bIncludeBranchesCulledBySwitch = false;
+		bCanResetCache = UE::Niagara::AssetOperations::Private::CanResetInput(GetSystemViewModel()->GetSystem(), InputHandle, bIncludeBranchesCulledBySwitch);
 	}
 
 	return bCanResetCache.GetValue();
