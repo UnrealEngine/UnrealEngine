@@ -2686,7 +2686,7 @@ namespace UnrealBuildTool
 		/// Determine whether optimization should be enabled for a given target
 		/// </summary>
 		/// <param name="setting">The optimization setting from the rules file</param>
-		/// <param name="configuration">The active target configuration</param>
+		/// <param name="configuration">The configuration that the module is built in</param>
 		/// <param name="isEngineModule">Whether the current module is an engine module</param>
 		/// <param name="codeCoverage">Whether the current module should be compiled with code coverage support</param>
 		/// <returns>True if optimization should be enabled</returns>
@@ -2736,7 +2736,7 @@ namespace UnrealBuildTool
 			result.CodeCoverageFilterFilesListPath = target.CodeCoverageFilterFiles;
 			result.CodeCoverageMethodOnly = target.bCodeCoverageMethodOnly;
 			result.CodeCoverageOptimized = target.bCodeCoverageOptimized;
-			result.OptimizeCode = ShouldEnableOptimization(Rules.OptimizeCode, target.Configuration, Rules.bTreatAsEngineModule, result.CodeCoverage);
+			result.OptimizeCode = ShouldEnableOptimization(Rules.OptimizeCode, UEBuildTarget.GetModuleConfiguration(target, Rules), Rules.bTreatAsEngineModule, result.CodeCoverage);
 			result.UseRTTI |= Rules.bUseRTTI;
 			result.VcRemoveUnreferencedComdat &= Rules.bVcRemoveUnreferencedComdat;
 			result.EnableBufferSecurityChecks = Rules.bEnableBufferSecurityChecks;
@@ -2977,7 +2977,7 @@ namespace UnrealBuildTool
 			CppCompileEnvironment compileEnvironment = new(baseCompileEnvironment);
 
 			// Use the default optimization setting for
-			compileEnvironment.OptimizeCode = ShouldEnableOptimization(ModuleRules.CodeOptimization.Default, target.Configuration, Rules.bTreatAsEngineModule, Rules.bCodeCoverage);
+			compileEnvironment.OptimizeCode = ShouldEnableOptimization(ModuleRules.CodeOptimization.Default, UEBuildTarget.GetModuleConfiguration(target.Rules, Rules), Rules.bTreatAsEngineModule, Rules.bCodeCoverage);
 			compileEnvironment.CodeCoverage = Rules.bCodeCoverage;
 			compileEnvironment.TreatAsEngineModule = Rules.bTreatAsEngineModule;
 			compileEnvironment.ValidateFormatStrings = Rules.bValidateFormatStrings;

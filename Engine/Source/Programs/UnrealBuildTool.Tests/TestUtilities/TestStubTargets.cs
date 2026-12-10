@@ -30,8 +30,9 @@ internal static class TestStubTargets
 	/// <param name="binaries">Type and module names of each binary; the first module is the primary module</param>
 	/// <param name="targetRules">Receives the rules of the target</param>
 	/// <param name="moduleRulesStatements">Statements to add to the rules constructor of each named module, or null to add none</param>
+	/// <param name="configuration">Configuration of the target</param>
 	/// <returns>The target</returns>
-	internal static UEBuildTarget CreateStubTarget(DirectoryReference rootDirectory, (UEBuildBinaryType Type, string[] ModuleNames)[] binaries, out TargetRules targetRules, IReadOnlyDictionary<string, string[]>? moduleRulesStatements = null)
+	internal static UEBuildTarget CreateStubTarget(DirectoryReference rootDirectory, (UEBuildBinaryType Type, string[] ModuleNames)[] binaries, out TargetRules targetRules, IReadOnlyDictionary<string, string[]>? moduleRulesStatements = null, UnrealTargetConfiguration configuration = UnrealTargetConfiguration.Development)
 	{
 		ILogger logger = new TestLogger();
 		DirectoryReference sourceDirectory = DirectoryReference.Combine(rootDirectory, "Source");
@@ -47,9 +48,9 @@ internal static class TestStubTargets
 		FileReference.Copy(FileReference.Combine(TestDirs.Stubs, "UprojectStubs", "TestStub.uproject.ubttest"), projectFile);
 
 		RulesAssembly rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(projectFile, "TestStubEditor", false, false, false, null, false, logger);
-		targetRules = rulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, projectFile, null, logger);
+		targetRules = rulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, configuration, null, projectFile, null, logger);
 		ReadOnlyTargetRules readOnlyTargetRules = new(targetRules);
-		UEBuildTarget target = new(new TargetDescriptor(projectFile, "TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null), readOnlyTargetRules, rulesAssembly);
+		UEBuildTarget target = new(new TargetDescriptor(projectFile, "TestStubEditor", UnrealTargetPlatform.Win64, configuration, new UnrealArchitectures(UnrealArch.X64), null), readOnlyTargetRules, rulesAssembly);
 
 		foreach ((UEBuildBinaryType binaryType, string[] moduleNames) in binaries)
 		{

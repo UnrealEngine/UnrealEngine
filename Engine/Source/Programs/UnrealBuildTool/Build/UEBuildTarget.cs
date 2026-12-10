@@ -6801,6 +6801,33 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Whether a module is compiled for a monolithic target alone, as a project module of a shared target
+		/// </summary>
+		/// <param name="targetRules">Rules of the target that builds the module</param>
+		/// <param name="moduleRules">Rules of the module</param>
+		/// <returns>True for a per-target module</returns>
+		private static bool IsPerTargetModule(ReadOnlyTargetRules targetRules, ModuleRules moduleRules)
+		{
+			// Not dependent on bUsePrecompiled, so a build against a precompiled engine reads a per-target module's manifest from the folder its precompile wrote it to
+			return moduleRules.bCompileAsProjectModuleForSharedMonolithic && targetRules.LinkType == TargetLinkType.Monolithic;
+		}
+
+		/// <summary>
+		/// Gets the configuration that a module is built in. Engine modules compiled in DebugGame use Development, unless compiled for this target alone.
+		/// </summary>
+		/// <param name="targetRules">Rules of the target that builds the module</param>
+		/// <param name="moduleRules">Rules of the module</param>
+		/// <returns>The configuration of the module</returns>
+		internal static UnrealTargetConfiguration GetModuleConfiguration(ReadOnlyTargetRules targetRules, ModuleRules moduleRules)
+		{
+			if (targetRules.Configuration == UnrealTargetConfiguration.DebugGame && !moduleRules.Context.CanBuildDebugGame && !moduleRules.Name.Equals(targetRules.LaunchModuleName, StringComparison.OrdinalIgnoreCase) && !IsPerTargetModule(targetRules, moduleRules))
+			{
+				return UnrealTargetConfiguration.Development;
+			}
+			return targetRules.Configuration;
+		}
+
+		/// <summary>
 		/// Finds the base output directory for a module
 		/// </summary>
 		/// <param name="moduleRules">The rules object created for this module</param>
@@ -6815,15 +6842,8 @@ namespace UnrealBuildTool
 				baseOutputDirectory = GetOutputDirectoryForExecutable(baseOutputDirectory, moduleRules.File);
 			}
 
-			// Not dependent on bUsePrecompiled, so a build against a precompiled engine reads a per-target module's manifest from the folder its precompile wrote it to
-			bool isPerTargetModule = moduleRules.bCompileAsProjectModuleForSharedMonolithic && CompileMonolithic;
-
-			// Get the configuration that this module will be built in. Engine modules compiled in DebugGame will use Development, unless compiled for this target alone.
-			UnrealTargetConfiguration moduleConfiguration = Configuration;
-			if (Configuration == UnrealTargetConfiguration.DebugGame && !moduleRules.Context.CanBuildDebugGame && !moduleRules.Name.Equals(Rules.LaunchModuleName, StringComparison.OrdinalIgnoreCase) && !isPerTargetModule)
-			{
-				moduleConfiguration = UnrealTargetConfiguration.Development;
-			}
+			bool isPerTargetModule = IsPerTargetModule(Rules, moduleRules);
+			UnrealTargetConfiguration moduleConfiguration = GetModuleConfiguration(Rules, moduleRules);
 
 			bool useExternalFolder = UsesExternalIntermediateFolder(moduleRules);
 
