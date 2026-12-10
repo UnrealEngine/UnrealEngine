@@ -287,7 +287,7 @@ namespace UnrealBuildTool
 			{
 				projects = [.. AllProjectFiles];
 			}
-			projects.Sort((a, b) => { return String.Compare(a.ProjectFilePath.GetFileName(), b.ProjectFilePath.GetFileName(), StringComparison.Ordinal); });
+			projects.Sort(CompareFileNames);
 
 			ProjectData projectData = GatherProjectData(projects);
 
@@ -299,10 +299,33 @@ namespace UnrealBuildTool
 			{
 				// for installed builds we need to write the cpp properties file under the installed engine as well for intellisense to work
 				DirectoryReference vsCodeDirectory = DirectoryReference.Combine(Unreal.RootDirectory, ".vscode");
-				WriteCppPropertiesFile(vsCodeDirectory, projectData);
+				WriteCppPropertiesFile(vsCodeDirectory, GatherProjectData(GetEngineRootProjects(projects)));
 			}
 
 			return true;
+		}
+
+		/// <summary>
+		/// Gets the projects of the C++ properties file under the engine root that a project outside the engine folder writes, so that engine source files get entries too
+		/// </summary>
+		/// <param name="gameProjects">The projects of the C++ properties file of the game</param>
+		/// <returns>The game projects and the engine project, in file name order</returns>
+		internal List<ProjectFile> GetEngineRootProjects(List<ProjectFile> gameProjects)
+		{
+			List<ProjectFile> projects = [.. gameProjects.Union(AllProjectFiles.Where(x => x.ProjectFilePath.GetFileNameWithoutAnyExtensions() == EngineProjectFileNameBase))];
+			projects.Sort(CompareFileNames);
+			return projects;
+		}
+
+		/// <summary>
+		/// Compares the file names of two projects ordinally
+		/// </summary>
+		/// <param name="a">The first project</param>
+		/// <param name="b">The second project</param>
+		/// <returns>The ordinal comparison of the file names</returns>
+		private static int CompareFileNames(ProjectFile a, ProjectFile b)
+		{
+			return String.Compare(a.ProjectFilePath.GetFileName(), b.ProjectFilePath.GetFileName(), StringComparison.Ordinal);
 		}
 		private class BuildTarget
 		{

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using UnrealBuildBase;
 using UnrealBuildTool.Tests.TestUtilities;
@@ -12,7 +13,7 @@ using UnrealBuildTool.Tests.TestUtilities;
 namespace UnrealBuildTool.Tests;
 
 /// <summary>
-/// Tests for the scripts and flag arguments that the Visual Studio Code generator takes from the build script resolver for its native tasks, and for the compile commands of its modules
+/// Tests for the scripts and flag arguments that the Visual Studio Code generator takes from the build script resolver for its native tasks, for the compile commands of its modules, and for the projects of its engine-root C++ properties
 /// </summary>
 [TestClass]
 public class VSCodeProjectFileGeneratorTests
@@ -88,6 +89,25 @@ public class VSCodeProjectFileGeneratorTests
 	}
 
 	/// <summary>
+	/// Checks that the engine-root C++ properties of the game project ZetaGame, written for a project outside the engine folder, take the engine project and ZetaGame, in file name order, and not the other project BetaProject
+	/// </summary>
+	[TestMethod]
+	public void EngineRootProjectsOfZetaGameAreTheEngineProjectThenZetaGameWithoutBetaProject()
+	{
+		using SafeTestDirectory testDirectory = TestDirs.Create();
+		DirectoryReference rootDirectory = new(testDirectory.TemporaryDirectory);
+		TestVSCodeProjectFileGenerator generator = new();
+		ProjectFile zetaGame = generator.AddProjectFile(rootDirectory, "ZetaGame");
+		ProjectFile engine = generator.AddProjectFile(rootDirectory, generator.EngineProjectFileNameBase);
+		generator.AddProjectFile(rootDirectory, "BetaProject");
+
+		List<ProjectFile> projects = generator.GetEngineRootProjects([zetaGame]);
+
+		ProjectFile[] expected = [engine, zetaGame];
+		CollectionAssert.AreEqual(expected, projects);
+	}
+
+	/// <summary>
 	/// Checks the compile command of a module with one forced include under a test directory, the module definition GAMMA=1, the toolchain machine option -mavx, the toolchain definition ALPHA=1 and the toolchain undefinition BETA
 	/// </summary>
 	/// <param name="usingClang">Whether the command takes the clang form</param>
@@ -145,5 +165,26 @@ public class VSCodeProjectFileGeneratorTests
 		string[] expected = [.. BuildScriptArguments.GetFlagArgumentList(flags)];
 		string[] actual = [.. flagArguments];
 		CollectionAssert.AreEqual(expected, actual, $"{flags} on {hostPlatform}");
+	}
+
+	/// <summary>
+	/// A Visual Studio Code generator whose project files the test adds
+	/// </summary>
+	private sealed class TestVSCodeProjectFileGenerator()
+		: VSCodeProjectFileGenerator(null, new CSharpProjectCache(NullLogger.Instance))
+	{
+		/// <summary>
+		/// Adds a generated project file
+		/// </summary>
+		/// <param name="rootDirectory">The directory of the project file</param>
+		/// <param name="projectName">The name of the project file</param>
+		/// <returns>The project file</returns>
+		public ProjectFile AddProjectFile(DirectoryReference rootDirectory, string projectName)
+		{
+			ProjectFile projectFile = AllocateProjectFile(FileReference.Combine(rootDirectory, projectName + ProjectFileExtension), rootDirectory);
+			GeneratedProjectFiles.Add(projectFile);
+			AllProjectFilesModified = true;
+			return projectFile;
+		}
 	}
 }
