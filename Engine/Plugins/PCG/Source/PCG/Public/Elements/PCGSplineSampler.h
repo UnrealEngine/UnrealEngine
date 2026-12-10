@@ -65,6 +65,14 @@ enum class EPCGSplineSamplingInteriorOrientation : uint8
 	FollowCurvature = 1
 };
 
+/** How the density falloff of the spline interior is computed. */
+UENUM()
+enum class EPCGSplineInteriorDensityFalloffMethod : uint8
+{
+	ControlPointVoronoi UMETA(DisplayName = "Control Point Voronoi (Legacy)", Tooltip = "Falls off towards a center line built from the Voronoi diagram of the control points. Only reliable on round, convex splines."),
+	Poisson UMETA(DisplayName = "Poisson", Tooltip = "Falls off smoothly towards the middle of every part of the interior, however concave or narrow the spline is.")
+};
+
 UENUM()
 enum class EPCGSplineSamplingSeedingMode : uint8
 {
@@ -143,6 +151,10 @@ struct FPCGSplineSamplerParams
 	/** Determines how the surface given by the spline boundary is computed. The interior orientation and the density falloff also rely on this surface, even when the sample points are not projected onto it. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Dimension==EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
 	EPCGSplineInteriorSurfaceProjectionMethod InteriorSurfaceProjectionMethod = EPCGSplineInteriorSurfaceProjectionMethod::InverseDistanceWeighting;
+
+	/** How the density falloff of the interior is computed. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Dimension==EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
+	EPCGSplineInteriorDensityFalloffMethod InteriorDensityFalloffMethod = EPCGSplineInteriorDensityFalloffMethod::ControlPointVoronoi;
 
 	// TODO: DirtyCache for OnDependencyChanged when this float curve is an external asset
 	/** Defines the density for each sample based on its distance from the spline. X axis is normalized distance to boundary (0-1), Y axis is density value. */

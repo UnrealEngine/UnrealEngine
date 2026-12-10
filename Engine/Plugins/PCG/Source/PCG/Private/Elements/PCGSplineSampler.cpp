@@ -14,6 +14,7 @@
 #include "Data/PCGSpatialData.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Helpers/PCGSplineInteriorPoissonField.h"
 
 #include "Async/ParallelFor.h"
 #include "Components/SplineComponent.h"
@@ -915,7 +916,9 @@ namespace PCGSplineSamplerHelpers
 
 		const FRichCurve* DensityFalloffCurve = Params.InteriorDensityFalloffCurve.GetRichCurveConst();
 		const bool bComputeDensityFalloff = DensityFalloffCurve != nullptr && DensityFalloffCurve->GetNumKeys() > 0 && NumSegments > 1;
-		const bool bFindNearestSplineKey = Params.InteriorOrientation == EPCGSplineSamplingInteriorOrientation::FollowCurvature || (bComputeDensityFalloff && !Params.bTreatSplineAsPolyline);
+		// The Poisson falloff is read from a field solved over the interior, and needs neither the distance to the spline nor a center line.
+		const bool bUsePoissonField = bComputeDensityFalloff && Params.InteriorDensityFalloffMethod == EPCGSplineInteriorDensityFalloffMethod::Poisson;
+		const bool bFindNearestSplineKey = Params.InteriorOrientation == EPCGSplineSamplingInteriorOrientation::FollowCurvature || (bComputeDensityFalloff && !bUsePoissonField && !Params.bTreatSplineAsPolyline);
 		const bool bProjectOntoSurface = Params.bProjectOntoSurface || bFindNearestSplineKey;
 
 		const FVector::FReal BoundExtents = Params.InteriorBorderSampleSpacing * 0.5f;
@@ -984,7 +987,16 @@ namespace PCGSplineSamplerHelpers
 		TArray<TTuple<FVector2D, FVector2D>> MedialAxisEdges;
 		FVector2D Centroid;
 
-		if (bComputeDensityFalloff)
+		FPCGSplineInteriorPoissonField InteriorPoissonField;
+
+		if (bUsePoissonField)
+		{
+			FPCGSplineInteriorPoissonField::FParams PoissonParams;
+			PoissonParams.SampleSpacing = Params.InteriorSampleSpacing;
+
+			InteriorPoissonField.Initialize(SplineSamplePoints, PoissonParams);
+		}
+		else if (bComputeDensityFalloff)
 		{
 			// Compute the Medial Axis as a subset of the Voronoi Diagram of the PolyLine points. Only works for >= 4 points.
 			if (NumSegments >= 4)
@@ -1212,7 +1224,13 @@ namespace PCGSplineSamplerHelpers
 						// Calculate density fall off
 						float Density = 1.0f;
 
-						if (bComputeDensityFalloff)
+						if (bUsePoissonField)
+						{
+							double Falloff = 1.0;
+							InteriorPoissonField.FindFalloff(SampleLocation, Falloff);
+							Density = DensityFalloffCurve->Eval(Falloff);
+						}
+						else if (bComputeDensityFalloff)
 						{
 							FVector::FReal SmallestDistSquared = MaxDimensionSquared;
 
@@ -1387,6 +1405,7 @@ UPCGSplineSamplerSettings::UPCGSplineSamplerSettings()
 	{
 		SamplerParams.PointSteepness = 1.0f;
 		SamplerParams.InteriorSurfaceProjectionMethod = EPCGSplineInteriorSurfaceProjectionMethod::MeanValueCoordinates;
+		SamplerParams.InteriorDensityFalloffMethod = EPCGSplineInteriorDensityFalloffMethod::Poisson;
 	}
 }
 
