@@ -16,6 +16,7 @@
 #include "PipelineStateCache.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderParameterStruct.h"
 
 // RHI
@@ -106,6 +107,8 @@ namespace UE::CharacterEditTools::Shaders
 			FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			TattooPasses::SetTattooDefines(OutEnvironment);
 			OutEnvironment.SetDefine(TEXT("TATTOO_ACCUMULATE_CS"), 1);
+			// Reads RWAccum (TattooAccumFormat): IsTattooBuilderShadersAvailable checks the RHI supports typed UAV loads of it.
+			OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 		}
 	};
 

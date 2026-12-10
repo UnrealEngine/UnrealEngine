@@ -15,6 +15,7 @@
 #include "PipelineStateCache.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderParameterStruct.h"
 
 // RHI
@@ -188,8 +189,10 @@ namespace UE::CharacterEditTools::Shaders
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWMax)
 		END_SHADER_PARAMETER_STRUCT()
 
-		static void ModifyStampEnvironment(FShaderCompilerEnvironment&)
+		static void ModifyStampEnvironment(FShaderCompilerEnvironment& OutEnvironment)
 		{
+			// Reads RWAccum (TattooAccumFormat): IsTattooBuilderShadersAvailable checks the RHI supports typed UAV loads of it.
+			OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 		}
 		TATTOO_STAMP_SHADER_BODY()
 	};
