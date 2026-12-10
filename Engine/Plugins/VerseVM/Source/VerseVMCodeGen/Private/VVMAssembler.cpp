@@ -139,6 +139,11 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 							DefinitionsPerPackage.FindOrAdd(Package).Add(Definition);
 							Definition = &SemanticClass->_Class;
 						}
+						else if (const uLang::CExprUnionDefinition* SemanticUnion = SemanticFunction.GetBodyUnionDefinitionIr())
+						{
+							DefinitionsPerPackage.FindOrAdd(Package).Add(Definition);
+							Definition = &SemanticUnion->_Union;
+						}
 					}
 
 					DefinitionsPerPackage.FindOrAdd(Package).Add(Definition);

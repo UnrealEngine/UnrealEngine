@@ -730,6 +730,27 @@ private:
         return true;
     }
 
+    Verse::Vst::TNodeRef<Verse::Vst::Macro> GenerateMacroForUnion(const CUnion& Union) const
+    {
+        using namespace Verse::Vst;
+
+        TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Union.GetAstNode());
+
+        TNodeRef<Clause> InnerClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
+        InnerClause->SetNewLineAfter(true);
+        GenerateForScope(Union, InnerClause);
+        SetLastChildNewLinesAfter(*InnerClause);
+        TNodeRef<Identifier> UnionIdentifierVst = GenerateUseOfIntrinsic("union");
+        GenerateForAttributes(
+            Union._EffectAttributable,
+            TOptional<SAccessLevel>{},
+            UnionIdentifierVst);
+        return TNodeRef<Macro>::New(
+            NullWhence(),
+            UnionIdentifierVst,
+            ClauseArray{ InnerClause });
+    }
+
     bool GenerateForUnion(const CUnion& Union, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
@@ -740,26 +761,11 @@ private:
             return false;
         }
 
-        TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Union.GetAstNode());
-
-        // Create union definition
-        TNodeRef<Clause> InnerClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
-        InnerClause->SetNewLineAfter(true);
-        GenerateForScope(Union, InnerClause);
-        SetLastChildNewLinesAfter(*InnerClause);
         TNodeRef<Identifier> Name = GenerateDefinitionIdentifier(Union);
-        TNodeRef<Identifier> UnionIdentifierVst = GenerateUseOfIntrinsic("union");
-        GenerateForAttributes(
-            Union._EffectAttributable,
-            TOptional<SAccessLevel>{},
-            UnionIdentifierVst);
         TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
             NullWhence(),
             Name,
-            TNodeRef<Macro>::New(
-                NullWhence(),
-                UnionIdentifierVst,
-                ClauseArray{ InnerClause }));
+            GenerateMacroForUnion(Union));
         DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
         GenerateForAttributes(Union, Name, DefinitionVst);
         Parent->AppendChild(DefinitionVst);
@@ -954,6 +960,17 @@ private:
                     Attributes.Push(Move(*NativeAttribute));
                 }
                 GenerateForAttributes(Attributes, Function, FunctionName, DefinitionVst);
+                Parent->AppendChild(DefinitionVst);
+            }
+            else if (Body->GetNodeType() == EAstNodeType::Definition_Union)
+            {
+                const CUnion& Union = static_cast<const CExprUnionDefinition&>(*Body)._Union;
+                TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
+                    NullWhence(),
+                    Call,
+                    GenerateMacroForUnion(Union));
+                DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
+                GenerateForAttributes(Function, FunctionName, DefinitionVst);
                 Parent->AppendChild(DefinitionVst);
             }
             else
@@ -1322,6 +1339,43 @@ private:
                 Clause::EForm::NoSemicolonOrNewline));
     }
 
+    // A class or union. An instantiation of a parametric type is written as an invocation of its type function, e.g. `t(int)`.
+    template <typename TNominalType>
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForNominalType(const TNominalType& Type) const
+    {
+        using namespace Verse::Vst;
+        const CScope& ParentScope = *Type.GetParentScope();
+        if (ParentScope.GetKind() != CScope::EKind::Function)
+        {
+            return GenerateUseOfDefinition(*Type.Definition());
+        }
+        TNodeRef<Identifier> Name = GenerateUseOfDefinition(static_cast<const CFunction&>(ParentScope));
+        Name->SetTag(PrePostCall::Expression);
+        TNodeRef<Clause> ArgumentsClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
+        for (const STypeVariableSubstitution& InstTypeVariable : Type._TypeVariableSubstitutions)
+        {
+            const CDataDefinition* ExplicitParam = InstTypeVariable._TypeVariable->_ExplicitParam;
+            if (ExplicitParam && InstTypeVariable._TypeVariable->_NegativeTypeVariable)
+            {
+                TNodeRef<Node> Argument = GenerateForType(InstTypeVariable._PositiveType);
+                if (ExplicitParam->_bNamed)
+                {
+                    TNodeRef<PrePostCall> QMarkNode = TNodeRef<PrePostCall>::New(
+                        TNodeRef<Identifier>::New(InstTypeVariable._TypeVariable->GetName().AsStringView(), NullWhence()),
+                        NullWhence());
+                    QMarkNode->PrependQMark(NullWhence());
+                    Argument = TNodeRef<Definition>::New(NullWhence(), Move(QMarkNode), Move(Argument));
+                }
+                ArgumentsClause->AppendChild(Move(Argument));
+            }
+        }
+        ArgumentsClause->SetTag(PrePostCall::SureCall);
+        TNodeRef<PrePostCall> Invocation = TNodeRef<PrePostCall>::New(NullWhence());
+        Invocation->AppendChild(Move(Name));
+        Invocation->AppendChild(Move(ArgumentsClause));
+        return Move(Invocation);
+    }
+
     Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForType(const CNormalType& Type) const
     {
         using namespace Verse::Vst;
@@ -1348,25 +1402,7 @@ private:
         case ETypeKind::Class:
         {
             const CClass& Class = Type.AsChecked<CClass>();
-            if (Class.GetParentScope()->GetKind() != CScope::EKind::Function)
-            {
-                return GenerateUseOfDefinition(*Class.Definition());
-            }
-            TNodeRef<Identifier> Name = GenerateUseOfDefinition(*static_cast<const CFunction*>(Class.GetParentScope()));
-            Name->SetTag(PrePostCall::Expression);
-            TNodeRef<Clause> ArgumentsClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
-            for (const STypeVariableSubstitution& InstTypeVariable : Class._TypeVariableSubstitutions)
-            {
-                if (InstTypeVariable._TypeVariable->_ExplicitParam && InstTypeVariable._TypeVariable->_NegativeTypeVariable)
-                {
-                    ArgumentsClause->AppendChild(GenerateForType(InstTypeVariable._PositiveType));
-                }
-            }
-            ArgumentsClause->SetTag(PrePostCall::SureCall);
-            TNodeRef<PrePostCall> Invocation = TNodeRef<PrePostCall>::New(NullWhence());
-            Invocation->AppendChild(Move(Name));
-            Invocation->AppendChild(Move(ArgumentsClause));
-            return Move(Invocation);
+            return GenerateForNominalType(Class);
         }
         case ETypeKind::Tuple:
             return GenerateForTupleType(Type.AsChecked<CTupleType>());
@@ -1378,7 +1414,7 @@ private:
         case ETypeKind::Union:
         {
             const CUnion& Union = Type.AsChecked<CUnion>();
-            return GenerateUseOfDefinition(Union);
+            return GenerateForNominalType(Union);
         }
         case ETypeKind::Option:
         {

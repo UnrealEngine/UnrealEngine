@@ -93,6 +93,16 @@ assert_semantic_error(3502):
     struct1(t:type) := struct<persistable>:
         X:int
 
+verse_vm_only
+{
+
+assert_semantic_error(3502):
+    union1(t:type) := union<persistable>:
+        A:int
+        N:void
+
+}
+
 assert_semantic_error(3665):
     interface1 := interface {}
     class1 := class<final><persistable>(interface1) {}

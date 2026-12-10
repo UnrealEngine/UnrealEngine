@@ -10,6 +10,7 @@
 #include "uLang/Common/Containers/UniquePointerSet.h"
 #include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/Effects.h"
+#include "uLang/Semantics/ParametricNominalType.h"
 #include "uLang/Semantics/Attributable.h"
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Semantics/SemanticScope.h"
@@ -32,7 +33,7 @@ class CVisitSet;
 /**
  *  Unified representation of a class, interface, or struct; distinguished by _ClassKind.
  **/
-class CClass : public CDefinition, public CNominalType, public CLogicalScope
+class CClass : public CDefinition, public TParametricNominalType<CClass>, public CLogicalScope
 {
 public:
     static const ETypeKind StaticTypeKind = ETypeKind::Class;
@@ -80,43 +81,6 @@ public:
     // We don't hold a shared reference to this because the Ir tree has to be
     // destroyed before the AST.
     TArray<CExprCodeBlock*> _IrBlockClauses;
-
-    CClass* _Generalized{this};
-
-    TArray<STypeVariableSubstitution> _TypeVariableSubstitutions;
-
-    struct Key final
-    {
-        const TArray<STypeVariableSubstitution>& _TypeVariableSubstitutions;
-
-        friend bool operator==(const Key& Left, const Key& Right)
-        {
-            return
-                Left._TypeVariableSubstitutions == Right._TypeVariableSubstitutions;
-        }
-
-        friend bool operator!=(const Key& Left, const Key& Right)
-        {
-            return
-                Left._TypeVariableSubstitutions != Right._TypeVariableSubstitutions;
-        }
-
-        friend bool operator<(const Key& Left, const Key& Right)
-        {
-            return Left._TypeVariableSubstitutions < Right._TypeVariableSubstitutions;
-        }
-    };
-
-    operator Key() const
-    {
-        return { _TypeVariableSubstitutions };
-    }
-
-    TURefSet<CClass, CClass::Key> _Instantiations;
-
-    TUPtr<CClass> _OwnedNegative;
-
-    CClass* _Negative{nullptr};
 
     // Specific versions that this class's direct super-types are available for as defined by
     // @available attributes on the super-type expression.
@@ -344,13 +308,6 @@ public:
     CAttributable& GetAttributes() { return const_cast<CDefinition*>(Definition())->CDefinition::GetAttributes(); }
 
     const CAttributable& GetEffectAttributable() const { return _Generalized->_EffectAttributable; }
-
-    bool IsParametric() const
-    {
-        return !!(IsPositiveType() ? _TypeVariableSubstitutions : _Negative->_TypeVariableSubstitutions).Num();
-    }
-
-    bool IsPositiveType() const { return !!_OwnedNegative; }
 
     const CClass* GetSuperClass() const { return _Superclass; }
 

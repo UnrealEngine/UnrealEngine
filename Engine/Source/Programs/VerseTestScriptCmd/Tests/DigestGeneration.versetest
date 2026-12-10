@@ -478,6 +478,31 @@ assert_digest_generated
             Data2<private>:class1(int) = external{}
 }
 
+# Uses of an instantiation of a parametric class with a named type parameter keep the name
+assert_digest_generated:
+    vpackage(P0, /Verse.org/Test, ?Scope := InternalUser):
+        snippet:
+            Module<public> := module:
+                c<public>(?t:type) := class{}
+                Use<public>(X:c(?t := int)):void = {}
+
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
+        # Verse path: /Verse.org/Test
+        # Module import path: /Verse.org/Test/Module
+        Module<public> := module:
+            c<public>(?t:type) := class:
+            Use<public>(X:c(?t := int)):void = external {}
+
+    expected_digest(Package := P0):
+        # Verse path: /Verse.org/Test
+        # Module import path: /Verse.org/Test/Module
+        Module<public> := module:
+            c<public>(?t:type) := class:
+            Use<public>(X:c(?t := int)):void = external {}
+
 # Var variance requirements
 assert_digest_generated
 {

@@ -74,30 +74,26 @@ CClass::CClass(
     CClass* Generalized,
     TArray<STypeVariableSubstitution>&& TypeVariableSubstitutions)
     : CDefinition(CDefinition::EKind::Class, EnclosingScope, Name)
-    , CNominalType(StaticTypeKind, EnclosingScope.GetProgram())
+    , TParametricNominalType(StaticTypeKind, EnclosingScope.GetProgram(), Generalized ? Generalized : this, Move(TypeVariableSubstitutions))
     , CLogicalScope(CScope::EKind::Class, &EnclosingScope, EnclosingScope.GetProgram())
     , _ClassKind(ClassKind)
     , _Superclass(Superclass)
     , _SuperInterfaces(Move(SuperInterfaces))
     , _ConstructorEffects(ConstructorEffects)
-    , _Generalized(Generalized ? Generalized : this)
-    , _TypeVariableSubstitutions(Move(TypeVariableSubstitutions))
-    , _OwnedNegative(TUPtr<CClass>::New(this))
-    , _Negative(_OwnedNegative.Get())
 {
     ULANG_ASSERTF(!_Superclass || IsClass(), "Only classes may have a superclass");
+    _OwnedNegative = TUPtr<CClass>::New(this);
+    _Negative = _OwnedNegative.Get();
 }
 
 CClass::CClass(CClass* PositiveClass)
     : CDefinition(CDefinition::EKind::Class, PositiveClass->_EnclosingScope, PositiveClass->GetName())
-    , CNominalType(StaticTypeKind, PositiveClass->GetProgram())
+    , TParametricNominalType(StaticTypeKind, PositiveClass->GetProgram(), PositiveClass)
     , CLogicalScope(CScope::EKind::Class, PositiveClass->GetParentScope(), PositiveClass->GetProgram())
     , _ClassKind(PositiveClass->_ClassKind)
     , _Superclass(PositiveClass->_Superclass ? PositiveClass->_Superclass->_Negative : nullptr)
     , _SuperInterfaces(GetNegativeInterfaces(PositiveClass->_SuperInterfaces))
     , _ConstructorEffects(PositiveClass->_ConstructorEffects)
-    , _Generalized(PositiveClass->_Generalized)
-    , _Negative(PositiveClass)
 {
 }
 

@@ -13,6 +13,7 @@
 #include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/SemanticClass.h"
+#include "uLang/Semantics/SemanticUnion.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
@@ -704,6 +705,7 @@ public:
     CFlowType& CreatePositiveFlowType() { return CreateFlowType(ETypePolarity::Positive, &_falseType); }
 
     UE_API CInstantiatedClass& CreateInstantiatedClass(const CClass&, ETypePolarity, TArray<STypeVariableSubstitution>);
+    UE_API CInstantiatedUnion& CreateInstantiatedUnion(const CUnion&, ETypePolarity, TArray<STypeVariableSubstitution>);
 
     struct SExplicitTypeParam
     {
@@ -809,6 +811,9 @@ private:
 
     // Instantiated CClasses (which may be classes, structs, or interfaces).
     TURefArray<CInstantiatedClass> _InstantiatedClasses;
+
+    // Instantiated CUnions.
+    TURefArray<CInstantiatedUnion> _InstantiatedUnions;
 
     // Default unknown type
     TUPtr<CUnknownType> _DefaultUnknownType;

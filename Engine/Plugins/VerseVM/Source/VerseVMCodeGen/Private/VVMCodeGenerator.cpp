@@ -214,7 +214,10 @@ AUTORTFM_DISABLE static CCodeResult GetLiteral(const FVmCodeGeneratorConfig& Con
 	}
 	else if (auto Variant = uLang::AsNullable<uLang::CExprUnionLiteral>(&IrNode))
 	{
-		return Env.Lookup(Variant->_Variant);
+		const uLang::CUnionVariant* SemVariant = Variant->_Variant;
+		const uLang::CUnionVariant* GeneralizedVariant = SemVariant->_Union->_Generalized->FindVariant(SemVariant->GetName());
+		V_DIE_UNLESS(GeneralizedVariant);
+		return Env.Lookup(GeneralizedVariant);
 	}
 	else
 	{
@@ -1213,6 +1216,8 @@ public:
 				return CompileEnumDefinition(static_cast<const uLang::CExprEnumDefinition&>(IrNode));
 			case uLang::EAstNodeType::Definition_Class:
 				return CompileClassDefinition(static_cast<const uLang::CExprClassDefinition&>(IrNode));
+			case uLang::EAstNodeType::Definition_Union: // CExprUnionDefinition
+				return CompileUnionDefinition(static_cast<const uLang::CExprUnionDefinition&>(IrNode));
 			case uLang::EAstNodeType::Definition_Data: // CExprDataDefinition
 				return CompileDataDefinition(static_cast<const uLang::CExprDataDefinition&>(IrNode));
 			case uLang::EAstNodeType::Definition_Function: // CExprFunctionDefinition
@@ -1578,6 +1583,7 @@ public:
 
 			case uLang::EAstNodeType::Definition_Enum:
 			case uLang::EAstNodeType::Definition_Class:
+			case uLang::EAstNodeType::Definition_Union:
 			case uLang::EAstNodeType::Definition_Function:
 			case uLang::EAstNodeType::Definition_Using:
 			case uLang::EAstNodeType::Invoke_MakeNamed:
@@ -1807,7 +1813,7 @@ public:
 				return SymbolToResult.Lookup(&NormalType.AsChecked<uLang::CEnumeration>());
 
 			case uLang::ETypeKind::Union:
-				return SymbolToResult.Lookup(&NormalType.AsChecked<uLang::CUnion>());
+				return SymbolToResult.Lookup(NormalType.AsChecked<uLang::CUnion>().Definition());
 
 			case uLang::ETypeKind::Array:
 			{
@@ -3148,6 +3154,11 @@ public:
 	CCodeResult CompileClassDefinition(const uLang::CExprClassDefinition& IrNode)
 	{
 		return SymbolToResult.Lookup(IrNode._Class._Generalized);
+	}
+
+	CCodeResult CompileUnionDefinition(const uLang::CExprUnionDefinition& IrNode)
+	{
+		return SymbolToResult.Lookup(IrNode._Union._Generalized);
 	}
 
 	FValueOperand CompileValueDomain(const uLang::CDataDefinition& Definition)

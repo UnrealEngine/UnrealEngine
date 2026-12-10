@@ -1288,6 +1288,13 @@ public:
             return;
         }
 
+        // A parametric union is as accessible as its type function.
+        if (Dependency.IsA<CUnion>() && Dependency._EnclosingScope.GetKind() == CScope::EKind::Function)
+        {
+            DetectInaccessibleDependency(Dependee, static_cast<const CFunction&>(Dependency._EnclosingScope), GlitchNode);
+            return;
+        }
+
         // Check function parameter default values.
         if (Dependency._EnclosingScope.GetKind() == CScope::EKind::Function)
         {
@@ -3681,8 +3688,9 @@ public:
         case ETypeKind::Union:
         {
             const CUnion& Union = NormalType.AsChecked<CUnion>();
-            const CDefinition* RemappedUnionDefinition = Union.GetConstrainedDefinition();
-            return RemappedTypeDefinitionAsType(Union, RemappedUnionDefinition);
+            const CUnion& UnionDefinition = *Union._Generalized;
+            const CDefinition* RemappedUnionDefinition = UnionDefinition.GetConstrainedDefinition();
+            return RemappedTypeDefinitionAsType(UnionDefinition, RemappedUnionDefinition);
         }
         default:
              ULANG_UNREACHABLE();
@@ -7063,8 +7071,17 @@ private:
                 AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
                 return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
             }
-            // Only allow unions at snippet scope.
-            if (!_Context._Scope->IsModuleOrSnippet())
+            CFunction* ParametricTypeFunction = nullptr;
+            if (_Context._Scope->GetKind() == CScope::EKind::Function)
+            {
+                CFunction* Function = static_cast<CFunction*>(_Context._Scope);
+                const CScope* FunctionParent = Function->GetParentScope();
+                if (!Function->GetReturnTypeAst() && FunctionParent && FunctionParent->IsModuleOrSnippet())
+                {
+                    ParametricTypeFunction = Function;
+                }
+            }
+            if (!_Context._Scope->IsModuleOrSnippet() && !ParametricTypeFunction)
             {
                 AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_Unimplemented, "Unions must be defined at module or snippet scope.");
                 return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
@@ -7073,6 +7090,15 @@ private:
             CExprMacroCall::CClause& MacroClause = MacroCallAst.Clauses()[0];
             const CSymbol UnionName = ExprArgs.MacroCallDefinitionContext->_Name;
             CUnion& Union = _Context._Scope->CreateUnion(UnionName);
+
+            if (ParametricTypeFunction)
+            {
+                ParametricTypeFunction->_bIsParametricTypeScope = true;
+                for (const CTypeVariable* TypeVariable : ParametricTypeFunction->GetDefinitionsOfKind<CTypeVariable>())
+                {
+                    Union._TypeVariableSubstitutions.Emplace(TypeVariable, TypeVariable, TypeVariable);
+                }
+            }
 
             TGuardValue<TDefinitionStack> DefinitionsGuard(_Context._EnclosingDefinitions);
             _Context._EnclosingDefinitions.Add(&Union);
@@ -7171,6 +7197,8 @@ private:
                 TSRef<CDataDefinition> AnonField = TSRef<CDataDefinition>::New(AnonName, *Variant._Union);
                 Variant._PayloadField = AnonField;
 
+                Variant.CreateNegativeDefinition(*Union._Negative);
+
                 TSRef<CExprUnionVariant> VariantAst = TSRef<CExprUnionVariant>::New(Variant);
                 TSRef<CExprUnionVariant> CapturedVariantAst = VariantAst;
 
@@ -7185,6 +7213,7 @@ private:
                                 TypeRef = Analyzed.AsRef();
                             }
                             STypeTypes TypeTypes = GetTypeTypes(*TypeRef);
+                            AnonField->_NegativeType = TypeTypes._NegativeType;
                             AnonField->SetType(TypeTypes._PositiveType);
                         }
 
@@ -7206,11 +7235,23 @@ private:
             TSRef<CExprUnionDefinition> UnionDefinitionAst = TSRef<CExprUnionDefinition>::New(Union, Move(Members));
             Union.SetAstNode(UnionDefinitionAst.Get());
 
+            EnqueueDeferredTask(Deferred_Type, [&Union]
+            {
+                Union.SetNegativeMemberTypes(*Union._Negative);
+            });
+
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Union] {
                     if (Union.IsNative())
                     {
                         AppendGlitch(*Union.GetAstNode(), EDiagnostic::ErrSemantic_Unimplemented,
                             "Native unions are not yet supported.");
+                    }
+
+                    if (Union._EffectAttributable.HasAttributeClassHack(_Program->_persistableClass, *_Program)
+                        && Union.GetParentScope()->GetKind() == CScope::EKind::Function)
+                    {
+                        AppendGlitch(*Union.GetAstNode(), EDiagnostic::ErrSemantic_Unimplemented,
+                            "`persistable` parametric unions are not supported.");
                     }
 
                     RequireNonDuplicateAttributes(*Union.GetAstNode(), Union._EffectAttributable, GetProgram()->_openClass, "Union", Union.AsCode().AsCString());
@@ -7256,17 +7297,27 @@ private:
                     });
             }
 
+            const Vst::Node* UnionVstNode = MacroCallAst.GetMappedVstNode();
+
             EnqueueDeferredTask(Deferred_AccessSpecifiers,
-                [this, &Union]() {
-                    Union.SetAccessLevel(GetAccessLevelFromAttributes(*Union.GetAstNode()->GetMappedVstNode(), Union.GetAttributes()));
+                [this, &Union, UnionVstNode, bIsParametric = ParametricTypeFunction != nullptr]() {
+                    if (bIsParametric)
+                    {
+                        ULANG_ASSERTF(Union.GetAttributes()._Attributes.IsEmpty(), "Expected parametric unions to be missing attributes");
+                        Union.SetAccessLevel(TOptional<SAccessLevel>{SAccessLevel::EKind::Public});
+                    }
+                    else
+                    {
+                        Union.SetAccessLevel(GetAccessLevelFromAttributes(*UnionVstNode, Union.GetAttributes()));
+                    }
                 });
 
             DeferredAnalyzeAttributes(Deferred_Attributes, &Union._EnclosingScope, Union._EffectAttributable._Attributes,
-                [this, &Union](TArray<SAttribute> Attributes) {
+                [this, &Union, UnionVstNode](TArray<SAttribute> Attributes) {
                     DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Union, EAttributeSource::UnionEffect);
                     Union._EffectAttributable._Attributes = Move(Attributes);
 
-                    GetAccessLevelFromAttributes(*Union.GetAstNode()->GetMappedVstNode(), Union._EffectAttributable);
+                    GetAccessLevelFromAttributes(*UnionVstNode, Union._EffectAttributable);
                 });
 
             ProcessQualifier(_Context._Scope, &Union, ExprArgs.MacroCallDefinitionContext->_Qualifier, ExprCtx);
@@ -9304,7 +9355,7 @@ private:
                 // parameter after a named one has already been reported, so treat the parameters before it as
                 // positional, as GetFirstNamedIndex does for tuple values.
                 FirstNamedIndex = NumSubExprs;
-            }
+        }
         }
         CTupleType& NegativeParamType = _Program->GetOrCreateTupleType(Move(NegativeElementTypes), FirstNamedIndex);
         CTupleType& PositiveParamType = _Program->GetOrCreateTupleType(Move(PositiveElementTypes), FirstNamedIndex);
@@ -15801,8 +15852,11 @@ private:
                         }
                     }
                 }
-                const CClass* NegativeClass = NegativeType->GetNormalType().AsNullable<CClass>();
-                if (bArgumentIsTypes && NegativeClass && !NegativeClass->IsParametric())
+                const CNormalType& NegativeNormalType = NegativeType->GetNormalType();
+                const CClass* NegativeClass = NegativeNormalType.AsNullable<CClass>();
+                const CUnion* NegativeUnion = NegativeNormalType.AsNullable<CUnion>();
+                const bool bIsNonParametricType = (NegativeClass && !NegativeClass->IsParametric()) || (NegativeUnion && !NegativeUnion->IsParametric());
+                if (bArgumentIsTypes && bIsNonParametricType)
                 {
                     AppendGlitch(
                         Invocation,
@@ -17522,6 +17576,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+
     struct SCasePayloadSubExpr { bool bIsBinding; const CTypeBase* BindingType; TSPtr<CExpressionBase> ValueExpr; bool bValueExprAnalyzed = false; TSPtr<CExprDataDefinition> BindingDef; };
 
     //-------------------------------------------------------------------------------------------------
@@ -17546,15 +17601,21 @@ private:
 
             TSRef<CDataDefinition> Binding = _Context._Scope->CreateDataDefinition(NameId->_Symbol);
             const CTypeBase* BoundType = _Program->GetDefaultUnknownType();
-            if (Def->ValueDomain())
+            TSPtr<CExpressionBase> TypeAst = Def->ValueDomain();
+            if (TypeAst)
             {
+                const int32_t NumErrors = _Diagnostics->GetErrorNum();
                 if (TSPtr<CExpressionBase> AnalyzedType = AnalyzeExpressionAst(
-                        Def->ValueDomain().AsRef(),
+                    TypeAst.AsRef(),
                         SExprCtx::Default().WithResultIsUsedAsType()))
                 {
-                    STypeTypes TypeTypes = GetTypeTypes(*AnalyzedType);
-                    // An ill-formed annotation's type can be owned by an error node inside `AnalyzedType`, which is freed below.
-                    if (TypeTypes._PositiveType && !SemanticTypeUtils::IsUnknownType(TypeTypes._PositiveType)){ BoundType = TypeTypes._PositiveType;}
+                    TypeAst = Move(AnalyzedType);
+                }
+                STypeTypes TypeTypes = GetTypeTypes(*TypeAst);
+                // An annotation that reported an error leaves the binding to take its payload's type, so it adds no further errors.
+                if (TypeTypes._PositiveType && _Diagnostics->GetErrorNum() == NumErrors)
+                {
+                    BoundType = TypeTypes._PositiveType;
                 }
             }
             Binding->SetType(BoundType);
@@ -17567,8 +17628,9 @@ private:
                 Extract->SetNonReciprocalMappedVstNode(DefVst);
             }
 
+            // The binding owns its analyzed annotation, as a parameter does: an ill-formed one's types belong to its error nodes.
             TSRef<CExprDataDefinition> InitDef = TSRef<CExprDataDefinition>::New(
-                Binding, nullptr, nullptr, Move(Extract));
+                Binding, nullptr, Move(TypeAst), Move(Extract));
             return InitDef;
         };
 
@@ -17723,11 +17785,6 @@ private:
                         PayloadSubExprs[SubExprIndex].bValueExprAnalyzed = true;
                         ElementType = PatternValueExpr->GetResultType(*_Program);
                     }
-                    if (PayloadSubExprs[SubExprIndex].bIsBinding && PayloadSubExprs[SubExprIndex].BindingType
-                        && !SemanticTypeUtils::IsUnknownType(PayloadSubExprs[SubExprIndex].BindingType))
-                    {
-                        ElementType = PayloadSubExprs[SubExprIndex].BindingType;
-                    }
                     if (SemanticTypeUtils::IsUnknownType(ElementType)) { ElementType = ExpectedTuple ? ExpectedTuple->GetElements()[SubExprIndex] : PayloadType; }
                     PatternElementTypes.Add(ElementType);
                 }
@@ -17740,6 +17797,25 @@ private:
                         CUTF8String("The pattern for variant `%s.%s` expects a payload of type %s, but matches %s.",
                             PatternVariant->_Union->AsCode().AsCString(), PatternVariant->AsCode().AsCString(),
                             PayloadType->AsCode().AsCString(), PatternPayloadType->AsCode().AsCString()));
+                }
+                else
+                {
+                for (int32_t SubExprIndex = 0; SubExprIndex < PayloadSubExprs.Num(); ++SubExprIndex)
+                {
+                        const CTypeBase* BindingType = PayloadSubExprs[SubExprIndex].BindingType;
+                        if (!PayloadSubExprs[SubExprIndex].bIsBinding || !BindingType || SemanticTypeUtils::IsUnknownType(BindingType))
+                        {
+                            continue;
+                        }
+                        const CTypeBase* SlotType = ExpectedTuple ? ExpectedTuple->GetElements()[SubExprIndex] : PayloadType;
+                        if (!IsSubtype(SlotType, BindingType))
+                        {
+                            AppendGlitch(*Expression, EDiagnostic::ErrSemantic_IncompatibleArgument,
+                                CUTF8String("The binding for variant `%s.%s` has type %s, which doesn't accept its payload of type %s.",
+                                    PatternVariant->_Union->AsCode().AsCString(), PatternVariant->AsCode().AsCString(),
+                                    BindingType->AsCode().AsCString(), SlotType->AsCode().AsCString()));
+                        }
+                    }
                 }
                 for (int32_t SubExprIndex = 0; SubExprIndex < PayloadSubExprs.Num(); ++SubExprIndex)
                 {
@@ -18106,6 +18182,7 @@ private:
                 // We're currently opting in only certain literals. In the future we can dramatically relax this
                 // filter.
                 const CUnionVariant* PatternVariant = nullptr;
+                bool bVariantArmMismatch = false;
                 if (!bIsVariantConstructionPattern && CaseDomain->GetNodeType() != Cases<
                     EAstNodeType::Literal_Logic,
                     EAstNodeType::Literal_Number,
@@ -18140,15 +18217,34 @@ private:
                         }
                     }
 
+                    if (PatternVariant && UnionValueType
+                        && PatternVariant->_Union != UnionValueType
+                        && PatternVariant->_Union->_Generalized == UnionValueType->_Generalized)
+                    {
+                        // An arm naming a wider instantiation (e.g. `u(comparable)` over a `u(int)` value) matches by tag, so
+                        // resolve it against the scrutinee's union. A narrower arm would need a runtime test of the payload's type.
+                        const CUnion* Generalized = PatternVariant->_Union->_Generalized;
+                        const bool bPatternIsGeneralized = PatternVariant->_Union == Generalized || PatternVariant->_Union == Generalized->_Negative;
+                        if (bPatternIsGeneralized || IsSubtype(UnionValueType, PatternVariant->_Union))
+                        {
+                            PatternVariant = UnionValueType->FindVariant(PatternVariant->GetName());
+                        }
+                        else
+                        {
+                            bVariantArmMismatch = true;
+                        }
+                    }
+
                     if (PatternVariant && PatternVariant->_Union == UnionValueType)
                     {
                         ResolveVariantArmPayloads(PatternVariant, CaseDomain, Expression, ExprCtx, ValueVar, ArmPayloadSubExprs[Index], RemainingVariants, KnownVariantPayloads, KnownBindingPayloadVariants);
                     }
                 }
+                const bool bVariantArmResolved = PatternVariant && UnionValueType && PatternVariant->_Union == UnionValueType;
                 // Even if the case domain is an unresolved identifier, we still want to process its sub-expressions.
                 if (!SemanticTypeUtils::IsUnknownType(ValueType) &&
                     !SemanticTypeUtils::IsUnknownType(CaseType) &&  // We check here as well so that we don't double up on adding this glitch.
-                    !IsSubtype(CaseType, ValueType))
+                    (bVariantArmMismatch || (!bVariantArmResolved && !IsSubtype(CaseType, ValueType))))
                 {
                     AppendGlitch(
                         *Callback, EDiagnostic::ErrSemantic_CaseTypeMismatch,
@@ -18325,17 +18421,19 @@ private:
                 {
                     ValueUse = Move(NewValueUse).AsRef();
                 }
-                if (TSPtr<CExpressionBase> NewCaseDomain = ApplyTypeToExpression(
-                        *ExpectedType, CaseDomain, EDiagnostic::ErrSemantic_CaseTypeMismatch,
-                        "This case expects", "the case pattern value"))
-                {
-                    CaseDomain = Move(NewCaseDomain).AsRef();
-                }
-                if (PatternVariant && CaseNormalType.IsA<CUnion>() && !bCompareFullValue)
+                // A tag-only arm's pattern is replaced by the tag, so it isn't converted to the comparison's parameter type.
+                const bool bCompareVariantTag = PatternVariant && CaseNormalType.IsA<CUnion>() && !bCompareFullValue;
+                if (bCompareVariantTag)
                 {
                     const CTypeBase* TagType = ValueUse->GetResultType(*_Program);
                     ValueUse = TSRef<CExprUnionTag>::New(Move(ValueUse), TagType);
                     CaseDomain = TSRef<CExprUnionLiteral>::New(PatternVariant, TagType);
+                }
+                else if (TSPtr<CExpressionBase> NewCaseDomain = ApplyTypeToExpression(
+                        *ExpectedType, CaseDomain, EDiagnostic::ErrSemantic_CaseTypeMismatch,
+                        "This case expects", "the case pattern value"))
+                {
+                    CaseDomain = Move(NewCaseDomain).AsRef();
                 }
                 CTupleType& ArgumentType = _Program->GetOrCreateTupleType({
                     ValueUse->GetResultType(*_Program),
@@ -22295,6 +22393,7 @@ private:
         case ETypeKind::Class:
         case ETypeKind::Module:
         case ETypeKind::Enumeration:
+        case ETypeKind::Union:
         case ETypeKind::Named:
             break;
 
@@ -22416,7 +22515,6 @@ private:
             break;
         }
 
-        case ETypeKind::Union:
         default:
             ULANG_UNREACHABLE();
         };
