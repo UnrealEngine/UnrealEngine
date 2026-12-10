@@ -498,7 +498,11 @@ FRayTracingGeometryManager::FRayTracingGeometryManager()
 	// Need to defer until RHI is initialized.
 	FCoreDelegates::GetOnPostEngineInit().AddLambda([]
 	{
-		CSV_METADATA(TEXT("RayTracing"), IsRayTracingEnabled() ? TEXT("1") : TEXT("0"));
+		// Processes without an RHI (e.g. commandlet workers) have no ray tracing state to report.
+		if (GIsRHIInitialized)
+		{
+			CSV_METADATA(TEXT("RayTracing"), IsRayTracingEnabled() ? TEXT("1") : TEXT("0"));
+		}
 	});
 #endif
 }
