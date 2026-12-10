@@ -10,6 +10,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendLiteral.h"
 #include "MetasoundLiteral.h"
+#include "MetasoundTrigger.h"
 #include "Misc/Char.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -187,6 +188,28 @@ FString Metasound::Editor::FormatLiteralValue(const FMetasoundFrontendLiteral& L
 	}
 }
 
+bool Metasound::Editor::CanDataTypeHaveDefault(FName DataType)
+{
+	using namespace Metasound;
+	return DataType != GetMetasoundDataTypeName<FTrigger>()
+		&& Frontend::IDataTypeRegistry::Get().GetDesiredLiteralType(DataType) != ELiteralType::None;
+}
+
+FString Metasound::Editor::FormatDefaultValue(FName DataType, const FMetasoundFrontendLiteral& Literal)
+{
+	if (!CanDataTypeHaveDefault(DataType))
+	{
+		return FString();
+	}
+	if (Literal.GetType() == EMetasoundFrontendLiteralType::None)
+	{
+		FMetasoundFrontendLiteral TypeDefault;
+		TypeDefault.SetFromLiteral(Frontend::IDataTypeRegistry::Get().CreateDefaultLiteral(DataType));
+		return FormatLiteralValue(TypeDefault);
+	}
+	return FormatLiteralValue(Literal);
+}
+
 bool Metasound::Editor::TryParseLiteralValue(const FString& Value, FName DataType, FMetasoundFrontendLiteral& OutLiteral,
 	FString& OutError)
 {
@@ -327,7 +350,9 @@ bool Metasound::Editor::TryParseLiteralValue(const FString& Value, FName DataTyp
 			for (const TSharedPtr<FJsonValue>& Item : Items)
 			{
 				UObject* Object = nullptr;
-				if (!LiteralValuePrivate::LoadObjectValue(Item->AsString(), ElementDataType, Object, OutError))
+				FString Path;
+				const bool bIsNoObject = Item->TryGetString(Path) && Path.IsEmpty();
+				if (!bIsNoObject && !LiteralValuePrivate::LoadObjectValue(Path, ElementDataType, Object, OutError))
 				{
 					return false;
 				}

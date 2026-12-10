@@ -217,10 +217,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 
 	bool RaiseIfTypeTakesNoValue(const TCHAR* FunctionName, const FString& Subject, FName DataType, const FString& Value)
 	{
-		using namespace Metasound;
-		const bool bTakesNoValue = DataType == GetMetasoundDataTypeName<FTrigger>()
-			|| Frontend::IDataTypeRegistry::Get().GetDesiredLiteralType(DataType) == ELiteralType::None;
-		if (bTakesNoValue && !Value.IsEmpty())
+		if (!Metasound::Editor::CanDataTypeHaveDefault(DataType) && !Value.IsEmpty())
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("%s takes no value. Its type, %s, has none"), *Subject, *DataType.ToString()));
 			return true;
@@ -285,7 +282,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		FMetaSoundGraphInputPageDefault Default;
 		Default.InputName = Input.Name;
 		Default.DataType = Input.TypeName;
-		Default.Value = Metasound::Editor::FormatLiteralValue(Value);
+		Default.Value = Metasound::Editor::FormatDefaultValue(Input.TypeName, Value);
 		Default.PageName = PageName;
 		return Default;
 	}
@@ -1112,6 +1109,16 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		return nullptr;
 	}
 
+	const FMetasoundFrontendLiteral* FindStoredInputValue(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FGuid& NodeID, const FMetasoundFrontendVertex& Input, const FGuid& PageID)
+	{
+		if (!Metasound::Editor::CanDataTypeHaveDefault(Input.TypeName))
+		{
+			return nullptr;
+		}
+		const FMetasoundFrontendVertexLiteral* Literal = DocBuilder.FindNodeInputDefault(NodeID, Input.VertexID, &PageID);
+		return Literal && Literal->Value.GetType() != EMetasoundFrontendLiteralType::None ? &Literal->Value : nullptr;
+	}
+
 	FMetaSoundNodeInstancePin MakePin(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FMetasoundFrontendNode& Node, const FMetasoundFrontendVertex& Vertex, const FGuid& PageID, EEdGraphPinDirection Direction)
 	{
 		FMetaSoundNodeInstancePin Pin;
@@ -1129,9 +1136,9 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		}
 		if (Direction == EGPD_Input)
 		{
-			if (const FMetasoundFrontendVertexLiteral* Literal = DocBuilder.FindNodeInputDefault(Node.GetID(), Vertex.VertexID, &PageID))
+			if (const FMetasoundFrontendLiteral* Literal = FindStoredInputValue(DocBuilder, Node.GetID(), Vertex, PageID))
 			{
-				Pin.Value = Metasound::Editor::FormatLiteralValue(Literal->Value);
+				Pin.Value = Metasound::Editor::FormatLiteralValue(*Literal);
 				Pin.bHasValue = true;
 			}
 			Pin.bIsConnected = DocBuilder.IsNodeInputConnected(Node.GetID(), Vertex.VertexID, &PageID);
@@ -2249,6 +2256,25 @@ void UMetaSoundEditorSubsystem::SetGraphVariableName(UObject* MetaSound, FName P
 	DocBuilder.SetGraphVariableName(VariableName, NewName, &Page.PageID);
 }
 
+FString UMetaSoundEditorSubsystem::GetGraphVariableDefault(UObject* MetaSound, FName PageName, FName VariableName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("GetGraphVariableDefault");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Read);
+	if (!Page.IsValid())
+	{
+		return FString();
+	}
+	const TValueOrError<const FMetasoundFrontendVariable*, FString> Found = FindVariable(Page.Builder->GetConstBuilder(), Page.PageID, PageName, VariableName);
+	if (Found.HasError())
+	{
+		RaiseError(FunctionName, Found.GetError());
+		return FString();
+	}
+	return Metasound::Editor::FormatDefaultValue(Found.GetValue()->TypeName, Found.GetValue()->Literal);
+}
+
 void UMetaSoundEditorSubsystem::SetGraphVariableDefault(UObject* MetaSound, FName PageName, FName VariableName, const FString& Value)
 {
 	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
@@ -2293,7 +2319,7 @@ void UMetaSoundEditorSubsystem::SetGraphVariableDefault(UObject* MetaSound, FNam
 		{
 			Literal.Set(static_cast<UObject*>(nullptr));
 		}
-		else if (DesiredType != Metasound::ELiteralType::None && DataType != Metasound::GetMetasoundDataTypeName<Metasound::FTrigger>())
+		else if (Metasound::Editor::CanDataTypeHaveDefault(DataType))
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("Value is empty, which variable '%s', a %s variable, can't store"), *VariableName.ToString(), *DataType.ToString()));
 			return;
@@ -2670,7 +2696,7 @@ TArray<FMetaSoundGraphInputPageDefault> UMetaSoundEditorSubsystem::GetGraphInput
 	return Defaults;
 }
 
-void UMetaSoundEditorSubsystem::SetGraphInputPageDefault(UObject* MetaSound, FName InputName, FName PageName, const FString& Value)
+void UMetaSoundEditorSubsystem::SetGraphInputPageDefault(UObject* MetaSound, FName PageName, FName InputName, const FString& Value)
 {
 	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
 
@@ -2727,7 +2753,7 @@ void UMetaSoundEditorSubsystem::SetGraphInputPageDefault(UObject* MetaSound, FNa
 	RegisterAfterGraphEdit(*MetaSound);
 }
 
-void UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(UObject* MetaSound, FName InputName, FName PageName)
+void UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(UObject* MetaSound, FName PageName, FName InputName)
 {
 	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
 
@@ -3535,7 +3561,7 @@ void UMetaSoundEditorSubsystem::RemoveNodeInputDefault(UObject* MetaSound, FName
 	{
 		return;
 	}
-	if (!DocBuilder.FindNodeInputDefault(Resolved->NodeID, Input->VertexID, &Page.PageID))
+	if (!FindStoredInputValue(DocBuilder, Resolved->NodeID, *Input, Page.PageID))
 	{
 		RaiseError(FunctionName, FString::Printf(TEXT("'%s' stores no value for input '%s'"), *Resolved->Ref, *Input->Name.ToString()));
 		return;

@@ -361,6 +361,14 @@ public:
 	static UE_API void SetGraphVariableName(UObject* MetaSound, FName PageName, FName VariableName, FName NewName);
 
 	/**
+	 * VariableName's default on PageName's graph, in the text SetGraphVariableDefault takes. Empty for a type with
+	 * no default, such as Trigger. A default stored with no value reads as the data type's default, which is what plays.
+	 * Raises if the page has no variable VariableName.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FString GetGraphVariableDefault(UObject* MetaSound, FName PageName, FName VariableName);
+
+	/**
 	 * Stores Value as VariableName's default on PageName's graph, and as its Set node's Value, as the Members panel
 	 * does. Raises if the page has no variable VariableName, or Value can't be read as the variable's data type.
 	 * Also raises on a value for a data type that takes none, such as Trigger. Raises on an enum value the enum
@@ -478,10 +486,10 @@ public:
 	 * overrides its parent's value, as the details panel does. Raises if the input or page doesn't exist, or Value
 	 * can't be read as the input's data type. On a preset, raises where SetGraphInputOverridesDefault raises.
 	 *
-	 * @param Value As FMetaSoundGraphInputPageDefault::Value reads back. Empty stores no value.
+	 * @param Value As FMetaSoundGraphInputPageDefault::Value reads back. Empty stores no value, so the data type's default plays.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
-	static UE_API void SetGraphInputPageDefault(UObject* MetaSound, FName InputName, FName PageName, const FString& Value);
+	static UE_API void SetGraphInputPageDefault(UObject* MetaSound, FName PageName, FName InputName, const FString& Value);
 
 	/**
 	 * Removes InputName's default on PageName, so the page falls back to another. Raises if the input or page
@@ -489,7 +497,7 @@ public:
 	 * overrides its parent's value.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
-	static UE_API void RemoveGraphInputPageDefault(UObject* MetaSound, FName InputName, FName PageName);
+	static UE_API void RemoveGraphInputPageDefault(UObject* MetaSound, FName PageName, FName InputName);
 
 	/**
 	 * Sets whether a preset's input keeps its own value or follows the parent's, as the details panel's Override

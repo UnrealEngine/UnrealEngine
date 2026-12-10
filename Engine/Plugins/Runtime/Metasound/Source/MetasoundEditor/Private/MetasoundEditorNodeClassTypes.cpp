@@ -27,7 +27,7 @@ namespace Metasound::Editor::NodeClassTypesPrivate
 	static FString FindClassVertexDefault(const FMetasoundFrontendClassInput& Input)
 	{
 		const FMetasoundFrontendLiteral* Literal = Input.FindConstDefault(Metasound::Frontend::DefaultPageID);
-		return Literal ? Metasound::Editor::FormatLiteralValue(*Literal) : FString();
+		return Literal ? Metasound::Editor::FormatDefaultValue(Input.TypeName, *Literal) : FString();
 	}
 }
 

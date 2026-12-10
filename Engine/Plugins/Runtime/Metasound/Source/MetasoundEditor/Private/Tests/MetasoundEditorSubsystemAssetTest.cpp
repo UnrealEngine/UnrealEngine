@@ -30,6 +30,7 @@
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphCommentNode.h"
 #include "MetasoundEditorGraphNode.h"
+#include "MetasoundEditorLiteralValue.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundEditorSubsystem.h"
@@ -252,7 +253,7 @@ BEGIN_DEFINE_SPEC(
 
 	void SetDefault(FName Page, float Value)
 	{
-		ExpectNoRaise([this, Page, Value]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), InputName, Page, FString::SanitizeFloat(Value)); });
+		ExpectNoRaise([this, Page, Value]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), Page, InputName, FString::SanitizeFloat(Value)); });
 	}
 
 	UMetaSoundBuilderBase& AssetBuilder()
@@ -332,12 +333,12 @@ BEGIN_DEFINE_SPEC(
 		{
 			return;
 		}
-		ExpectNoRaise([this, Name, &Written]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), Name, Metasound::Frontend::DefaultPageName, Written); });
+		ExpectNoRaise([this, Name, &Written]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), Metasound::Frontend::DefaultPageName, Name, Written); });
 		const FMetasoundFrontendLiteral Stored = ReadStoredDefault(Name);
 		const FString Read = ReadDefaultText(Name);
 		TestEqual(FString::Printf(TEXT("%s reads back"), *Type), Read, ExpectedText);
 
-		ExpectNoRaise([this, Name, &Read]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), Name, Metasound::Frontend::DefaultPageName, Read); });
+		ExpectNoRaise([this, Name, &Read]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), Metasound::Frontend::DefaultPageName, Name, Read); });
 		TestTrue(FString::Printf(TEXT("%s stores the same value from the text it read"), *Type), ReadStoredDefault(Name).IsEqual(Stored));
 		TestEqual(FString::Printf(TEXT("%s reads back the same text"), *Type), ReadDefaultText(Name), Read);
 	}
@@ -549,7 +550,7 @@ BEGIN_DEFINE_SPEC(
 
 	void SetPresetDefault(FName PageName, float Value)
 	{
-		ExpectNoRaise([this, PageName, Value]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(Preset.Get(), InputName, PageName, FString::SanitizeFloat(Value)); });
+		ExpectNoRaise([this, PageName, Value]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(Preset.Get(), PageName, InputName, FString::SanitizeFloat(Value)); });
 	}
 
 	void SetPresetOverridesDefault(FName Name, bool bOverridesDefault)
@@ -1736,9 +1737,9 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 				ExpectRaise(AudioError, [this, AudioInput, bOverridesDefault]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(Preset.Get(), AudioInput, bOverridesDefault); });
 				ExpectRaise(InterfaceError, [this, InterfaceInput, bOverridesDefault]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(Preset.Get(), InterfaceInput, bOverridesDefault); });
 			}
-			ExpectRaise(TriggerError, [this, TriggerInput]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(Preset.Get(), TriggerInput, DefaultPage, FString()); });
-			ExpectRaise(InterfaceError, [this, InterfaceInput]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(Preset.Get(), InterfaceInput, DefaultPage, TEXT("1")); });
-			ExpectRaise(InterfaceError, [this, InterfaceInput]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), InterfaceInput, LowPage); });
+			ExpectRaise(TriggerError, [this, TriggerInput]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(Preset.Get(), DefaultPage, TriggerInput, FString()); });
+			ExpectRaise(InterfaceError, [this, InterfaceInput]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(Preset.Get(), DefaultPage, InterfaceInput, TEXT("1")); });
+			ExpectRaise(InterfaceError, [this, InterfaceInput]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), LowPage, InterfaceInput); });
 			TestFalse(TEXT("Interface input follows the parent"), PresetOverridesDefault(InterfaceInput));
 		});
 
@@ -1781,7 +1782,7 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 		It(TEXT("RemoveGraphInputPageDefault on an overriding preset input removes the page and keeps the override"), [this]()
 		{
 			SetPresetDefault(LowPage, 3.0f);
-			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), InputName, LowPage); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), LowPage, InputName); });
 			TestEqual(TEXT("Pages"), UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(Preset.Get(), InputName).Num(), 1);
 			TestTrue(TEXT("Still overrides"), PresetOverridesDefault(InputName));
 		});
@@ -1791,7 +1792,7 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			SetDefault(LowPage, 3.0f);
 			RebuildPreset();
 			ExpectRaise(TEXT("'Gain' follows the parent's value on every page. Call SetGraphInputOverridesDefault with True first"),
-				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), InputName, LowPage); });
+				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), LowPage, InputName); });
 			TestEqual(TEXT("Pages"), UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(Preset.Get(), InputName).Num(), 2);
 		});
 
@@ -1799,7 +1800,7 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 		{
 			SetPresetOverridesDefault(InputName, true);
 			ExpectRaise(TEXT("Set it instead, or call SetGraphInputOverridesDefault with False to follow the parent's value"),
-				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), InputName, DefaultPage); });
+				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), DefaultPage, InputName); });
 		});
 
 		It(TEXT("preset input writes work in restricted (preset-only) mode, source input writes don't"), [this]()
@@ -1811,11 +1812,11 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			ON_SCOPE_EXIT { EditorModule.SetRestrictedMode(bWasRestricted); };
 
 			SetPresetDefault(LowPage, 3.0f);
-			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), InputName, LowPage); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), LowPage, InputName); });
 			SetPresetOverridesDefault(InputName, false);
 			const FString Expected = TEXT("MetaSound graphs can't be edited in restricted (preset-only) mode");
-			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), InputName, LowPage, TEXT("1")); });
-			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), InputName, LowPage); });
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), LowPage, InputName, TEXT("1")); });
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), LowPage, InputName); });
 		});
 
 		It(TEXT("GetMetaSoundPresetParent returns the parent, or None when the MetaSound isn't a preset"), [this]()
@@ -1856,6 +1857,47 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			}
 		});
 
+		It(TEXT("GetGraphInputPageDefaults reads no value for a type without a default, which writes back"), [this]()
+		{
+			for (const FName DataType : { FName("Trigger"), FName("Audio") })
+			{
+				const FName Input(FString::Printf(TEXT("In_%s"), *DataType.ToString().Replace(TEXT(":"), TEXT("_"))));
+				ExpectNoRaise([this, Input, DataType]() { UMetaSoundEditorSubsystem::CreateGraphInput(MetaSound.Get(), Input, DataType); });
+				const TArray<FMetaSoundGraphInputPageDefault> Defaults = UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), Input);
+				if (TestEqual(FString::Printf(TEXT("%s: one default"), *DataType.ToString()), Defaults.Num(), 1))
+				{
+					TestTrue(FString::Printf(TEXT("%s: no value"), *DataType.ToString()), Defaults[0].Value.IsEmpty());
+					ExpectNoRaise([this, &Defaults, Input]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), Defaults[0].PageName, Input, Defaults[0].Value); });
+				}
+			}
+		});
+
+		It(TEXT("CanDataTypeHaveDefault is false for Trigger and Audio, true for a NoneArray type"), [this]()
+		{
+			TestTrue(TEXT("Float"), Metasound::Editor::CanDataTypeHaveDefault("Float"));
+			TestFalse(TEXT("Trigger"), Metasound::Editor::CanDataTypeHaveDefault("Trigger"));
+			TestFalse(TEXT("Audio"), Metasound::Editor::CanDataTypeHaveDefault("Audio"));
+			TArray<FName> DataTypes;
+			Metasound::Frontend::IDataTypeRegistry::Get().GetRegisteredDataTypeNames(DataTypes);
+			const FName* NoneArrayType = DataTypes.FindByPredicate([](FName DataType)
+				{ return Metasound::Frontend::IDataTypeRegistry::Get().GetDesiredLiteralType(DataType) == Metasound::ELiteralType::NoneArray; });
+			if (TestNotNull(TEXT("A NoneArray type is registered"), NoneArrayType))
+			{
+				TestTrue(NoneArrayType->ToString(), Metasound::Editor::CanDataTypeHaveDefault(*NoneArrayType));
+			}
+		});
+
+		It(TEXT("GetGraphInputPageDefaults reads an empty literal as the type default, which writes back"), [this]()
+		{
+			AssetBuilder().GetBuilder().SetGraphInputDefault(InputName, FMetasoundFrontendLiteral(), &Metasound::Frontend::DefaultPageID);
+			const TArray<FMetaSoundGraphInputPageDefault> Defaults = UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), InputName);
+			if (TestEqual(TEXT("One default"), Defaults.Num(), 1))
+			{
+				TestEqual(TEXT("Reads the Float default"), Defaults[0].Value, FString(TEXT("0")));
+				ExpectNoRaise([this, &Defaults]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), Defaults[0].PageName, InputName, Defaults[0].Value); });
+			}
+		});
+
 		It(TEXT("SetGraphInputPageDefault adds and overwrites, listed in project page order"), [this]()
 		{
 			SetDefault(HighPage, 3.0f);
@@ -1873,7 +1915,7 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 		It(TEXT("RemoveGraphInputPageDefault removes one page's default"), [this]()
 		{
 			SetDefault(LowPage, 2.0f);
-			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), InputName, LowPage); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), LowPage, InputName); });
 			TestEqual(TEXT("Defaults left"), UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), InputName).Num(), 1);
 		});
 
@@ -1891,24 +1933,24 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 		{
 			ExpectRaise(TEXT("GetGraphInputPageDefaults: '"), [this]() { UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), "Missing"); });
 			ExpectRaise(TEXT("has no graph input 'Missing'"),
-				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), "Missing", LowPage, TEXT("1")); });
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), LowPage, "Missing", TEXT("1")); });
 		});
 
 		It(TEXT("SetGraphInputPageDefault raises on an undeclared page"), [this]()
 		{
 			ExpectRaise(TEXT("'Nowhere' is not a page declared"),
-				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), InputName, "Nowhere", TEXT("1")); });
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), "Nowhere", InputName, TEXT("1")); });
 		});
 
 		It(TEXT("SetGraphInputPageDefault raises on a value the input's type can't read"), [this]()
 		{
 			ExpectRaise(TEXT("'loud' can't be the default of 'Gain', a Float input: expected a number"),
-				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), InputName, LowPage, TEXT("loud")); });
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), LowPage, InputName, TEXT("loud")); });
 		});
 
 		It(TEXT("reads a value back as the text that sets it"), [this]()
 		{
-			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), InputName, LowPage, TEXT("0.1")); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), LowPage, InputName, TEXT("0.1")); });
 			const TArray<FMetaSoundGraphInputPageDefault> Defaults = UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), InputName);
 			const FMetaSoundGraphInputPageDefault* Low = Defaults.FindByPredicate([this](const FMetaSoundGraphInputPageDefault& Default) { return Default.PageName == LowPage; });
 			if (TestNotNull(TEXT("Low page default"), Low))
@@ -1951,7 +1993,7 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 				return;
 			}
 			ExpectRaise(FString::Printf(TEXT("9999 isn't a %s value. Values: "), *EnumType.ToString()),
-				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), "Mode", LowPage, TEXT("9999")); });
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), LowPage, "Mode", TEXT("9999")); });
 			TestEqual(TEXT("Defaults after the raise"), UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), "Mode").Num(), 1);
 		});
 
@@ -1962,7 +2004,7 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 				return;
 			}
 			ExpectRaise(TEXT("'Play' takes no value. Its type, Trigger, has none"),
-				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), "Play", LowPage, TEXT("true")); });
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), LowPage, "Play", TEXT("true")); });
 		});
 
 		It(TEXT("SetGraphInputPageDefault raises on an Audio input"), [this]()
@@ -1972,17 +2014,21 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 				return;
 			}
 			ExpectRaise(TEXT("'In' takes no value. Its type, Audio, has none"),
-				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), "In", LowPage, TEXT("1")); });
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), LowPage, "In", TEXT("1")); });
 		});
 
-		It(TEXT("SetGraphInputPageDefault with empty text stores no value"), [this]()
+		It(TEXT("SetGraphInputPageDefault with empty text stores no value, which reads as the type default"), [this]()
 		{
-			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), InputName, LowPage, FString()); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), LowPage, InputName, FString()); });
+			const FMetasoundFrontendClassInput* Input = AssetBuilder().GetConstBuilder().FindGraphInput(InputName);
+			const FMetaSoundPageSettings* LowSettings = GetDefault<UMetaSoundSettings>()->FindPageSettings(LowPage);
+			const FMetasoundFrontendLiteral* Stored = Input && LowSettings ? Input->FindConstDefault(LowSettings->UniqueId) : nullptr;
+			TestTrue(TEXT("Stores an empty literal"), Stored && Stored->GetType() == EMetasoundFrontendLiteralType::None);
 			const TArray<FMetaSoundGraphInputPageDefault> Defaults = UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), InputName);
 			const FMetaSoundGraphInputPageDefault* Low = Defaults.FindByPredicate([this](const FMetaSoundGraphInputPageDefault& Default) { return Default.PageName == LowPage; });
 			if (TestNotNull(TEXT("Low page default"), Low))
 			{
-				TestTrue(TEXT("Value empty"), Low->Value.IsEmpty());
+				TestEqual(TEXT("Reads the Float default"), Low->Value, FString(TEXT("0")));
 			}
 		});
 
@@ -2012,19 +2058,19 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 				return;
 			}
 			ExpectRaise(FString::Printf(TEXT("a %s input can't store an empty default"), *NeedsValueType->ToString()),
-				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), "NeedsValue", LowPage, FString()); });
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), LowPage, "NeedsValue", FString()); });
 		});
 
 		It(TEXT("RemoveGraphInputPageDefault raises on Default"), [this]()
 		{
 			ExpectRaise(TEXT("The Default page's value is what other pages fall back to"),
-				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), InputName, Metasound::Frontend::DefaultPageName); });
+				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), Metasound::Frontend::DefaultPageName, InputName); });
 		});
 
 		It(TEXT("RemoveGraphInputPageDefault raises when the page stores no default"), [this]()
 		{
 			ExpectRaise(FString::Printf(TEXT("'Gain' stores no default on page '%s'"), *LowPage.ToString()),
-				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), InputName, LowPage); });
+				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), LowPage, InputName); });
 		});
 	});
 
@@ -2300,6 +2346,65 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Count", TEXT("0")); });
 			TestEqual(TEXT("Variable default back to the type default"), ReadVariableInt("Count"), 0);
 			TestNull(TEXT("Set node value cleared at the type default"), FindSetNodeValue("Count"));
+		});
+
+		It(TEXT("GetGraphVariableDefault reads back what SetGraphVariableDefault stores"), [this]()
+		{
+			if (!AddVariable("Label", "String") || !AddVariable("Fire", "Trigger"))
+			{
+				return;
+			}
+			FString FireDefault = TEXT("unread");
+			ExpectNoRaise([this, &FireDefault]() { FireDefault = UMetaSoundEditorSubsystem::GetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Fire"); });
+			TestTrue(TEXT("A new Trigger variable reads no value"), FireDefault.IsEmpty());
+			const TArray<TPair<FName, FString>> Writes = { { "Count", TEXT("7") }, { "Label", FString() }, { "Label", TEXT("Hi") }, { "Fire", FString() } };
+			for (const TPair<FName, FString>& Write : Writes)
+			{
+				ExpectNoRaise([this, &Write]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, Write.Key, Write.Value); });
+				FString Read;
+				ExpectNoRaise([this, &Write, &Read]() { Read = UMetaSoundEditorSubsystem::GetGraphVariableDefault(MetaSound.Get(), DefaultPage, Write.Key); });
+				TestEqual(FString::Printf(TEXT("'%s' reads back"), *Write.Key.ToString()), Read, Write.Value);
+				ExpectNoRaise([this, &Write, &Read]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, Write.Key, Read); });
+			}
+		});
+
+		It(TEXT("GetGraphVariableDefault reads an empty literal as the type default, which writes back"), [this]()
+		{
+			TestEqual(TEXT("Count stores an empty literal"), ReadVariableLiteral("Count").GetType(), EMetasoundFrontendLiteralType::None);
+			FString Read;
+			ExpectNoRaise([this, &Read]() { Read = UMetaSoundEditorSubsystem::GetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Count"); });
+			TestEqual(TEXT("Reads the Int32 default"), Read, FString(TEXT("0")));
+			ExpectNoRaise([this, &Read]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Count", Read); });
+		});
+
+		It(TEXT("GetGraphVariableDefault reads back an object array with an empty entry"), [this]()
+		{
+			if (!AddVariable("Waves", "WaveAsset:Array"))
+			{
+				return;
+			}
+			const FString Written = TEXT("[\"\"]");
+			ExpectNoRaise([this, &Written]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Waves", Written); });
+			FString Read;
+			ExpectNoRaise([this, &Read]() { Read = UMetaSoundEditorSubsystem::GetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Waves"); });
+			TestEqual(TEXT("Reads back"), Read, Written);
+			TArray<UObject*> Stored;
+			TestTrue(TEXT("Stores one null entry"), ReadVariableLiteral("Waves").TryGet(Stored) && Stored.Num() == 1 && Stored[0] == nullptr);
+
+			ExpectRaise(TEXT("No asset at '' for 'WaveAsset'"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Waves", TEXT("[{}]")); });
+		});
+
+		It(TEXT("GetGraphVariableDefault raises on an unknown variable"), [this]()
+		{
+			ExpectRaise(TEXT("GetGraphVariableDefault: Page 'Default' has no variable 'Nope'. Variables: Count"),
+				[this]() { UMetaSoundEditorSubsystem::GetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Nope"); });
+		});
+
+		It(TEXT("GetGraphVariableDefault raises when the page has no graph"), [this]()
+		{
+			ExpectRaise(FString::Printf(TEXT("has no graph for page '%s'"), *LowPage.ToString()),
+				[this]() { UMetaSoundEditorSubsystem::GetGraphVariableDefault(MetaSound.Get(), LowPage, "Count"); });
 		});
 
 		It(TEXT("SetGraphVariableDefault works without a Set node"), [this]()
@@ -2904,6 +3009,55 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			const FMetaSoundNodeInstancePin* Frequency = FindPin(Pins.Inputs, "Frequency");
 			TestTrue(TEXT("No stored value"), Frequency && !Frequency->bHasValue && Frequency->Value.IsEmpty());
 
+			ExpectRaise(FString::Printf(TEXT("'%s' stores no value for input 'Frequency'"), *Sine.Ref),
+				[this, &Sine]() { UMetaSoundEditorSubsystem::RemoveNodeInputDefault(MetaSound.Get(), DefaultPage, Sine.Ref, "Frequency"); });
+		});
+
+		It(TEXT("GetNodePins and RemoveNodeInputDefault treat a value stored on a Trigger pin as no value"), [this]()
+		{
+			if (!AddVariable("Fire", "Trigger"))
+			{
+				return;
+			}
+			FMetaSoundNodeInstance Set;
+			ExpectNoRaise([this, &Set]() { Set = UMetaSoundEditorSubsystem::AddVariableSetNode(MetaSound.Get(), DefaultPage, "Fire"); });
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = AssetBuilder().GetBuilder();
+			const FMetasoundFrontendVertex* Input = DocBuilder.FindNodeInput(Set.NodeID, FName("Value"));
+			if (!TestNotNull(TEXT("Value input"), Input) || !TestEqual(TEXT("Value is a Trigger pin"), Input->TypeName, FName("Trigger")))
+			{
+				return;
+			}
+			FMetasoundFrontendLiteral Stored;
+			Stored.Set(true);
+			if (!TestTrue(TEXT("Bool stored on the Trigger pin"), DocBuilder.SetNodeInputDefault(Set.NodeID, Input->VertexID, Stored)))
+			{
+				return;
+			}
+
+			const FMetaSoundNodeInstancePins Pins = GetNodePins(Set.Ref);
+			const FMetaSoundNodeInstancePin* Value = FindPin(Pins.Inputs, "Value");
+			TestTrue(TEXT("No value reported"), Value && !Value->bHasValue && Value->Value.IsEmpty());
+			ExpectRaise(FString::Printf(TEXT("'%s' stores no value for input 'Value'"), *Set.Ref),
+				[this, &Set]() { UMetaSoundEditorSubsystem::RemoveNodeInputDefault(MetaSound.Get(), DefaultPage, Set.Ref, "Value"); });
+		});
+
+		It(TEXT("GetNodePins and RemoveNodeInputDefault treat a stored empty literal as no value"), [this]()
+		{
+			const FMetaSoundNodeInstance Sine = AddNode();
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = AssetBuilder().GetBuilder();
+			const FMetasoundFrontendVertex* Input = DocBuilder.FindNodeInput(Sine.NodeID, FName("Frequency"));
+			if (!TestNotNull(TEXT("Frequency input"), Input))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("Empty literal stored"), DocBuilder.SetNodeInputDefault(Sine.NodeID, Input->VertexID, FMetasoundFrontendLiteral())))
+			{
+				return;
+			}
+
+			const FMetaSoundNodeInstancePins Pins = GetNodePins(Sine.Ref);
+			const FMetaSoundNodeInstancePin* Frequency = FindPin(Pins.Inputs, "Frequency");
+			TestTrue(TEXT("No value reported"), Frequency && !Frequency->bHasValue && Frequency->Value.IsEmpty());
 			ExpectRaise(FString::Printf(TEXT("'%s' stores no value for input 'Frequency'"), *Sine.Ref),
 				[this, &Sine]() { UMetaSoundEditorSubsystem::RemoveNodeInputDefault(MetaSound.Get(), DefaultPage, Sine.Ref, "Frequency"); });
 		});
@@ -4284,7 +4438,7 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			SetDefault(LowPage, 0.25f);
 			TestReregisters(TEXT("RemoveGraphInputPageDefault"), [this]()
 			{
-				ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), InputName, LowPage); });
+				ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), LowPage, InputName); });
 			});
 		});
 

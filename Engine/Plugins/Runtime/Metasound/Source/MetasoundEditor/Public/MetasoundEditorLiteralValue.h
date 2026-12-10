@@ -21,6 +21,15 @@ namespace Metasound::Editor
 	 */
 	UE_API FString FormatLiteralValue(const FMetasoundFrontendLiteral& Literal);
 
+	/** False for a type that has no default: Trigger, and types with no literal such as Audio. */
+	UE_API bool CanDataTypeHaveDefault(FName DataType);
+
+	/**
+	 * A stored default as FormatLiteralValue writes it, read as DataType. Empty for a type that has no default. An
+	 * empty literal reads as the data type's default, which is the value that plays.
+	 */
+	UE_API FString FormatDefaultValue(FName DataType, const FMetasoundFrontendLiteral& Literal);
+
 	/**
 	 * A literal from a written value, read as DataType: "1" is an Int on an Int32 pin, a Float on a
 	 * Float pin. Empty yields an empty literal, clearing the default. False with OutError when the

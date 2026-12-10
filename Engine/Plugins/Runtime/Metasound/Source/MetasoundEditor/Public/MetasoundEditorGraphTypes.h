@@ -108,7 +108,8 @@ struct FMetaSoundGraphInputPageDefault
 
 	/**
 	 * Read as DataType. Scalars bare ("true", "440", "0.5", the string, an object's asset path), arrays as JSON.
-	 * Empty when the default stores no value. UMetaSoundEditorSubsystem::SetGraphInputPageDefault takes the same text.
+	 * Empty for a type with no default, such as Trigger. A default stored with no value reads as the data type's
+	 * default, which is what plays. UMetaSoundEditorSubsystem::SetGraphInputPageDefault takes the same text.
 	 */
 	UPROPERTY(meta = (PythonReadOnly))
 	FString Value;
@@ -203,7 +204,7 @@ struct FMetaSoundNodeInstancePin
 	UPROPERTY(meta = (PythonReadOnly))
 	FString Value;
 
-	/** True when the node stores Value for this input. Otherwise the class default applies. False on an output. */
+	/** True when the node stores a value its type can hold. Otherwise the class default applies. False on an output. */
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bHasValue = false;
 
