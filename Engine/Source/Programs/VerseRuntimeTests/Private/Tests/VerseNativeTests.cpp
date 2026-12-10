@@ -183,7 +183,7 @@ void FSourcePackageTestFixture::Define()
 						SOL_TEST_TRUE(!!FindSnippetInModule(*MyModule, TEXT("MyModuleHelper.verse"), FindSnippetInModule));
 						SOL_TEST_TRUE(!!FindSnippetInModule(*MyModule, TEXT("Test1.verse"), FindSnippetInModule));
 						SOL_TEST_TRUE(!!FindSnippetInModule(*MyModule, TEXT("Test2.verse"), FindSnippetInModule));
-						SOL_TEST_TRUE(ModuleFileHasContent(*MyModule, TEXT("MyModule.verse"), "# Copyright Epic Games, Inc. All Rights Reserved.\r\n\r\nmy_module := class {}"));
+						SOL_TEST_TRUE(ModuleFileHasContent(*MyModule, TEXT("MyModule.verse"), "# Copyright Epic Games, Inc. All Rights Reserved.\r\n# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.\r\n\r\nmy_module := class {}"));
 					}
 				}
 
