@@ -13,6 +13,8 @@
 #include "RHIStaticStates.h"
 #include "UnrealClient.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
+#include "InstanceUniformShaderParameters.h"
+#include "RenderTransform.h"
 
 #define SHOW_WIREFRAME_MESH 0
 
@@ -29,6 +31,18 @@ namespace UE::MaterialBaking::Private
 		{
 			const FMatrix LocalToWorld = PrimitiveData.IsSet() ? PrimitiveData->LocalToWorld : FMatrix::Identity;
 			Position = LocalToWorld.Inverse();
+
+			// The view origin is placed at the primitive's origin so PreViewTranslation cancels its world translation
+			// on the GPU. Invert only the linear part that the vertex factory actually applies to vertex positions,
+			// matching GPU Scene transform compression so vertices land at the intended render-target coordinates and
+			// depth even far from the origin or under anisotropic or sheared transforms.
+			FMatrix RenderTargetLocalToWorld = LocalToWorld;
+			RenderTargetLocalToWorld.SetOrigin(FVector::ZeroVector);
+			if (PrimitiveData.IsSet() && FInstanceSceneShaderData::SupportsCompressedTransforms())
+			{
+				RenderTargetLocalToWorld = FCompressedTransform(FRenderTransform(FMatrix44f(RenderTargetLocalToWorld))).ToRenderTransform().ToMatrix();
+			}
+			RenderTargetPosition = RenderTargetLocalToWorld.Inverse();
 
 			// The vertex factory rotates the tangent basis by LocalToWorld without its scale. Undoing the scale as well would
 			// leave the basis vectors with the inverse scale as length, which the packed normals they are stored in cannot hold.
@@ -53,7 +67,7 @@ namespace UE::MaterialBaking::Private
 		/** Returns the vertex position that the vertex factory brings to the given position of the bake's render target. */
 		FVector3f TransformRenderTargetPosition(double X, double Y) const
 		{
-			return TransformPosition(FVector(X, Y, RenderTargetDepth));
+			return FVector3f(FVector(RenderTargetPosition.TransformPosition(FVector(X, Y, RenderTargetDepth))));
 		}
 
 		FVector3f TransformTangentBasisVector(const FVector3f& WorldVector) const
@@ -62,6 +76,7 @@ namespace UE::MaterialBaking::Private
 		}
 
 		FMatrix Position;
+		FMatrix RenderTargetPosition;
 		FMatrix TangentBasis;
 		float BinormalSign;
 		double RenderTargetDepth;
@@ -100,7 +115,9 @@ bool FMeshMaterialRenderItem::Render_RenderThread_Impl(FCanvasRenderContext& Ren
 	FSceneViewInitOptions ViewInitOptions;
 	ViewInitOptions.ViewFamily = ViewFamily;
 	ViewInitOptions.SetViewRectangle(ViewRect);
-	ViewInitOptions.ViewOrigin = FVector::ZeroVector;
+	// Place the view origin at the primitive's origin so PreViewTranslation cancels its world translation on the GPU,
+	// matching FWorldToLocalTransforms::RenderTargetPosition.
+	ViewInitOptions.ViewOrigin = MeshSettings->PrimitiveData.IsSet() ? MeshSettings->PrimitiveData->LocalToWorld.GetOrigin() : FVector::ZeroVector;
 	ViewInitOptions.ViewRotationMatrix = FMatrix::Identity;
 	ViewInitOptions.ProjectionMatrix = ProjectionMatrix;
 	ViewInitOptions.BackgroundColor = FLinearColor::Black;

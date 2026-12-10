@@ -273,6 +273,13 @@ bool FMaterialBakingMeshDataLocalPositionTest::RunTest(const FString& Parameters
 	// As far from the origin as the edge of a large world, where single precision only resolves hundredths of a unit
 	TestPlacement(TEXT("far from origin"), FTransform(FRotator(0.0, 90.0, 0.0), FVector(200000.0, -150000.0, 10000.0), FVector(2.0)));
 
+	// Non-axis-aligned rotations far from the origin test quantization error when the vertex factory compresses LocalToWorld
+	TestPlacement(TEXT("far from origin, rotated"), FTransform(FRotator(30.0, 45.0, 60.0), FVector(200000.0, -150000.0, 10000.0), FVector(2.0)));
+	TestPlacement(TEXT("far from origin, pitched"), FTransform(FRotator(-51.055, 180.0, 180.0), FVector(-108360.4, -25710.0, -190.9), FVector(1.0)));
+
+	// Strongly anisotropic scale tests shared-exponent scale quantization in compressed transforms
+	TestPlacement(TEXT("anisotropic scale, rotated"), FTransform(FRotator(30.0, 45.0, 60.0), FVector(1000.0, 2000.0, 300.0), FVector(500.0, 500.0, 0.05)));
+
 	return true;
 }
 
@@ -413,6 +420,21 @@ bool FMaterialBakingQuadVertexNormalTest::RunTest(const FString& Parameters)
 			for (const FIntPoint& Texel : SampleTexels)
 			{
 				TestTexel(*this, TransformCase.Name, Texels, Texel, ExpectedColor);
+			}
+		}
+	}
+
+	{
+		FMeshData MeshData;
+		MeshData.PrimitiveData = FPrimitiveData();
+		MeshData.PrimitiveData->LocalToWorld = FTransform(FRotator(-51.055, 180.0, 180.0), FVector(-108360.4, -25710.0, -190.9), FVector(1.0)).ToMatrixWithScale();
+
+		TArray<FLinearColor> Texels;
+		if (BakeBaseColor(*this, TEXT("far from origin, pitched"), Material.Get(), MeshData, Texels))
+		{
+			for (const FIntPoint& Texel : SampleTexels)
+			{
+				TestTexel(*this, TEXT("far from origin, pitched"), Texels, Texel, ExpectedColor);
 			}
 		}
 	}
