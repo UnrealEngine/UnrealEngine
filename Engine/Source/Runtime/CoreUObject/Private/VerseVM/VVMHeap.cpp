@@ -815,7 +815,9 @@ void FHeap::EndCollection(FIOContext Context)
 	size_t SweptBytes = verse_heap_swept_bytes;
 	size_t SurvivingCellBytes = LiveCellBytesAtStart - SweptBytes;
 	size_t SurvivingBytes = SurvivingCellBytes + MarkedNativeBytes;
-	size_t LiveBytes = verse_heap_live_bytes + LiveNativeBytes;
+	size_t LiveCellBytes = verse_heap_live_bytes;
+	size_t CurrentLiveNativeBytes = LiveNativeBytes.load();
+	size_t LiveBytes = LiveCellBytes + CurrentLiveNativeBytes;
 
 	V_DIE_UNLESS((intptr_t)SurvivingCellBytes >= 0);
 	V_DIE_UNLESS((intptr_t)SurvivingBytes >= 0);
@@ -829,26 +831,26 @@ void FHeap::EndCollection(FIOContext Context)
 		{
 			RequestedCycleVersion++;
 			UE_LOGF(
-				LogVerseGC, Verbose,
-				"Swept bytes %zu, kept native %zu, survived %zu, new live %zu, beginning another GC immediately (due to new trigger %zu)",
-				SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes, NewTrigger);
+				LogVerseGC, Log,
+				"Swept bytes %zu, kept native %zu, survived %zu, new live %zu (cells %zu, native %zu), beginning another GC immediately (due to new trigger %zu)",
+				SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes, LiveCellBytes, CurrentLiveNativeBytes, NewTrigger);
 		}
 		else
 		{
 			LiveBytesAtLastQuiescence = LiveBytes;
 			verse_heap_live_bytes_trigger_threshold = NewTrigger;
 			UE_LOGF(
-				LogVerseGC, Verbose,
-				"Swept bytes %zu, kept native %zu, survived %zu, new live %zu, new trigger %zu",
-				SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes, verse_heap_live_bytes_trigger_threshold);
+				LogVerseGC, Log,
+				"Swept bytes %zu, kept native %zu, survived %zu, new live %zu (cells %zu, native %zu), new trigger %zu",
+				SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes, LiveCellBytes, CurrentLiveNativeBytes, verse_heap_live_bytes_trigger_threshold);
 		}
 	}
 	else
 	{
 		UE_LOGF(
-			LogVerseGC, Verbose,
-			"Swept bytes %zu, kept native %zu, survived %zu, new live %zu, beginning another GC immediately (per pending request)",
-			SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes);
+			LogVerseGC, Log,
+			"Swept bytes %zu, kept native %zu, survived %zu, new live %zu (cells %zu, native %zu), beginning another GC immediately (per pending request)",
+			SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes, LiveCellBytes, CurrentLiveNativeBytes);
 	}
 	CheckCycleTriggerInvariants();
 	State = EState::Idle;
