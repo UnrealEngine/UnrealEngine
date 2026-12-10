@@ -51,7 +51,7 @@ namespace UE::CharacterEditTools::Tattoo::OutputTargetsBenchmark
 			return -1.0;
 		}
 		Algo::Sort(In);
-		return In.Num() % 2 ? In[In.Num() / 2] : 0.5 * (In[In.Num() / 2 - 1] + In[In.Num() / 2]);
+		return (In.Num() % 2) ? In[In.Num() / 2] : 0.5 * (In[In.Num() / 2 - 1] + In[In.Num() / 2]);
 	}
 	static double P95(TArray<double> In)
 	{

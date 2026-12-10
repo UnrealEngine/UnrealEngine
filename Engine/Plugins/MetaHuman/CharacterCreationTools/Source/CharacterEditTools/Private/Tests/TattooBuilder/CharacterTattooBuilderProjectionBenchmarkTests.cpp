@@ -57,7 +57,7 @@ namespace UE::CharacterEditTools::Tattoo::ProjectionBenchmark
 			TArray<double> Sorted = Values;
 			Algo::Sort(Sorted);
 			const int32 Mid = Sorted.Num() / 2;
-			return Sorted.Num() % 2 ? Sorted[Mid] : 0.5 * (Sorted[Mid - 1] + Sorted[Mid]);
+			return (Sorted.Num() % 2) ? Sorted[Mid] : 0.5 * (Sorted[Mid - 1] + Sorted[Mid]);
 		}
 		double P95() const
 		{
