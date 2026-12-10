@@ -31,6 +31,19 @@ namespace UE::ToolsetRegistry
 
 	struct FToolsetRegistryTestFactory;
 
+	// What happened to the toolsets an OnToolsetRegistryChanged broadcast names. Each broadcast reports one kind.
+	// A toolset replaced under its name is reported as Unregistered for the old one, then Registered for the new one.
+	enum class EToolsetRegistryChange : uint8
+	{
+		// The toolsets joined the registry.
+		Registered,
+		// The toolsets left the registry.
+		Unregistered,
+		// The toolsets stay registered but expose different tools, or different definitions for them, such as after
+		// a name filter or permission change.
+		ToolsChanged,
+	};
+
 	// Descriptor for a tool within a toolset.
 	struct FToolDescriptor
 	{
@@ -127,20 +140,26 @@ namespace UE::ToolsetRegistry
 		UE_API void ForEachToolset(
 			TFunctionRef<void(const FString& Name, const FToolset& Toolset)> Callback) const;
 
+
 		// The schemas of all registered toolsets, omitting any toolset that describes nothing at all.
 		// A toolset that describes itself but declares no tools is still included, so a caller that
 		// cares about tools should check ListToolNames rather than assume a non-empty schema has any.
 		// Use ToJsonArrayString for a transport that needs the whole set as text.
 		UE_API TArray<FToolsetJsonSchema> GetToolsetJsonSchemas() const;
 		
-		// Delegate to be called when the toolset registry changes.
-		DECLARE_MULTICAST_DELEGATE(FOnToolsetRegistryChanged);
+		// Delegate broadcast when toolsets are registered, unregistered, or change the tools they expose.
+		DECLARE_MULTICAST_DELEGATE_TwoParams(
+			FOnToolsetRegistryChanged, EToolsetRegistryChange /*Change*/, TConstArrayView<FString> /*ToolsetNames*/);
 
-		// Get the delegate for toolset registry changes.
-		FOnToolsetRegistryChanged& OnToolsetRegistered()
+		// Get the delegate for toolset registry changes. Only the registry broadcasts it.
+		FOnToolsetRegistryChanged::RegistrationType& OnToolsetRegistryChanged()
 		{
-			return OnToolsetRegistryChanged;
+			return OnToolsetRegistryChangedDelegate;
 		}
+
+		// Refreshes a registered toolset whose tools, or their definitions, changed without the registry changing it:
+		// reapplies the name filters and broadcasts ToolsChanged. Does nothing for a toolset that is not registered here.
+		UE_API void RefreshToolset(const TSharedRef<FToolset>& Toolset);
 
 		// Delegate that listeners bind to add their own model instructions.
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnGatherInstructions, TArray<FString>& /*OutInstructions*/);
@@ -238,7 +257,7 @@ namespace UE::ToolsetRegistry
 		TArray<TWeakInterfacePtr<IToolsetPermissionProvider>> PermissionProviders;
 
 		// Callbacks to be called when the toolset registry changes.
-		FOnToolsetRegistryChanged OnToolsetRegistryChanged;
+		FOnToolsetRegistryChanged OnToolsetRegistryChangedDelegate;
 
 		// Callbacks that add model instructions.
 		FOnGatherInstructions OnGatherInstructionsDelegate;
@@ -270,7 +289,8 @@ namespace UE::ToolsetRegistry
 		TFuture<TValueOrError<FString, FString>> ExecuteTool(const FToolDescriptor& ToolDescriptor, const FString& JsonInput, FToolCallContext Context = {}) const { return FToolsetRegistry::Get()->ExecuteTool(ToolDescriptor, JsonInput, MoveTemp(Context)); }
 		void ForEachToolset(TFunctionRef<void(const FString& Name, const FToolset& Toolset)> Callback) const { FToolsetRegistry::Get()->ForEachToolset(Callback); }
 		TArray<FToolsetJsonSchema> GetToolsetJsonSchemas() const { return FToolsetRegistry::Get()->GetToolsetJsonSchemas(); }
-		FToolsetRegistry::FOnToolsetRegistryChanged& OnToolsetRegistered() const { return FToolsetRegistry::Get()->OnToolsetRegistered(); }
+		FToolsetRegistry::FOnToolsetRegistryChanged::RegistrationType& OnToolsetRegistryChanged() const { return FToolsetRegistry::Get()->OnToolsetRegistryChanged(); }
+		void RefreshToolset(const TSharedRef<FToolset>& Toolset) const { FToolsetRegistry::Get()->RefreshToolset(Toolset); }
 		bool RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter, const UClass* AcceptedObjectClass = nullptr) const { return FToolsetRegistry::Get()->RegisterConverter(JsonConverter, AcceptedObjectClass); }
 		bool UnregisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter) const { return FToolsetRegistry::Get()->UnregisterConverter(JsonConverter); }
 		TSharedPtr<FToolsetJsonConverter> GetConverterForProperty(TNotNull<const FProperty*> Property) const { return FToolsetRegistry::Get()->GetConverterForProperty(Property); }

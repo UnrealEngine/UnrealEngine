@@ -1982,10 +1982,10 @@ namespace UE::AIAssistant
 		// Register for toolset changes.
 		if (!OnToolsetRegisteredCallbackHandle.IsValid())
 		{
-			auto& Delegate = GetToolsetRegistry().OnToolsetRegistered();
+			auto& Delegate = GetToolsetRegistry().OnToolsetRegistryChanged();
 			OnToolsetRegisteredCallbackHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
 				Delegate,
-				Delegate.AddLambda([WeakThis = SharedThis(this).ToWeakPtr()]()
+				Delegate.AddLambda([WeakThis = SharedThis(this).ToWeakPtr()](UE::ToolsetRegistry::EToolsetRegistryChange, TConstArrayView<FString>)
 				{
 					if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
 					{

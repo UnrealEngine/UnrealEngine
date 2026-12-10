@@ -19,6 +19,7 @@
 #include "Misc/Guid.h"
 #include "Tasks/Task.h"
 #include "Templates/UnrealTemplate.h"
+#include "Tests/EnsureScope.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "ToolsetRegistryTestFlags.h"
@@ -1403,6 +1404,17 @@ namespace UE::ToolsetRegistry
 		});
 	}
 
+	// A fake that can stop being valid, as a toolset does when live coding reinstances its class.
+	class FInvalidatableFakeToolset : public FFakeToolset
+	{
+	public:
+		using FFakeToolset::FFakeToolset;
+
+		bool bValid = true;
+
+		bool IsValid() const override { return bValid; }
+	};
+
 	// A fake whose schema can vanish entirely, so the registry sees a toolset with no tool to advertise.
 	class FVanishingSchemaFakeToolset : public FFakeToolset
 	{
@@ -1674,8 +1686,8 @@ namespace UE::ToolsetRegistry
 			{
 				int32 CallCount = 0;
 				auto RaiiHandle = FDelegateHandleRaii::Create(
-					Registry->OnToolsetRegistered(),
-					Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
+					Registry->OnToolsetRegistryChanged(),
+					Registry->OnToolsetRegistryChanged().AddLambda([&](EToolsetRegistryChange, TConstArrayView<FString>) { ++CallCount; }));
 
 				TestEqual(TEXT("CallCount_Initial"), CallCount, 0);
 
@@ -1688,8 +1700,8 @@ namespace UE::ToolsetRegistry
 			{
 				int32 CallCount = 0;
 				auto RaiiHandle = FDelegateHandleRaii::Create(
-					Registry->OnToolsetRegistered(),
-					Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
+					Registry->OnToolsetRegistryChanged(),
+					Registry->OnToolsetRegistryChanged().AddLambda([&](EToolsetRegistryChange, TConstArrayView<FString>) { ++CallCount; }));
 
 				TSharedPtr<FToolset> Toolset =
 					MakeShared<FFakeToolset>(TEXT("Fake"));
@@ -1704,8 +1716,8 @@ namespace UE::ToolsetRegistry
 			{
 				int32 CallCount = 0;
 				auto RaiiHandle = FDelegateHandleRaii::Create(
-					Registry->OnToolsetRegistered(),
-					Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
+					Registry->OnToolsetRegistryChanged(),
+					Registry->OnToolsetRegistryChanged().AddLambda([&](EToolsetRegistryChange, TConstArrayView<FString>) { ++CallCount; }));
 
 				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
 				(void)Registry->RegisterToolsetPermissionProvider(Provider.Get());
@@ -1717,6 +1729,85 @@ namespace UE::ToolsetRegistry
 				TestEqual(TEXT("CallCount_AfterProviderUnregistered"), CallCount, 3);
 				Provider->OnPermissionsChanged.Broadcast();
 				TestEqual(TEXT("CallCount_AfterUnregisteredProviderBroadcast"), CallCount, 3);
+			});
+		});
+
+		Describe("OnToolsetRegistryChanged payload", [this]()
+		{
+			It("reports a registration, an unregistration and a filter change with the toolsets they affect", [this]()
+			{
+				TArray<TPair<EToolsetRegistryChange, TArray<FString>>> Changes;
+				auto RaiiHandle = FDelegateHandleRaii::Create(
+					Registry->OnToolsetRegistryChanged(),
+					Registry->OnToolsetRegistryChanged().AddLambda([&Changes](EToolsetRegistryChange Change, TConstArrayView<FString> ToolsetNames)
+					{
+						Changes.Emplace(Change, TArray<FString>(ToolsetNames));
+					}));
+
+				const TSharedPtr<FToolset> First = MakeShared<FFakeToolset>(TEXT("Fake"));
+				const TSharedPtr<FToolset> Second = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
+				(void)Registry->RegisterToolset(First);
+				(void)Registry->RegisterToolset(Second);
+				Registry->AddBlockedName(TEXT("Fake.SomeTool"));
+				(void)Registry->UnregisterToolset(First);
+
+				if (!TestEqual(TEXT("Changes"), Changes.Num(), 4))
+				{
+					return;
+				}
+				TestTrue(TEXT("First registration"), Changes[0].Key == EToolsetRegistryChange::Registered && Changes[0].Value == TArray<FString>({ TEXT("Fake") }));
+				TestTrue(TEXT("Second registration"), Changes[1].Key == EToolsetRegistryChange::Registered && Changes[1].Value == TArray<FString>({ TEXT("AnotherFake") }));
+				TestTrue(TEXT("Filter change reports every registered toolset"), Changes[2].Key == EToolsetRegistryChange::ToolsChanged
+					&& Changes[2].Value.Num() == 2 && Changes[2].Value.Contains(TEXT("Fake")) && Changes[2].Value.Contains(TEXT("AnotherFake")));
+				TestTrue(TEXT("Unregistration"), Changes[3].Key == EToolsetRegistryChange::Unregistered && Changes[3].Value == TArray<FString>({ TEXT("Fake") }));
+			});
+
+			It("reports an in-place change of a registered toolset and ignores toolsets registered elsewhere", [this]()
+			{
+				const TSharedRef<FToolset> Toolset = MakeShared<FFakeToolset>(TEXT("Fake"));
+				(void)Registry->RegisterToolset(Toolset);
+
+				TArray<TPair<EToolsetRegistryChange, int32>> Changes;
+				auto RaiiHandle = FDelegateHandleRaii::Create(
+					Registry->OnToolsetRegistryChanged(),
+					Registry->OnToolsetRegistryChanged().AddLambda([&Changes](EToolsetRegistryChange Change, TConstArrayView<FString> ToolsetNames)
+					{
+						Changes.Emplace(Change, ToolsetNames.Num());
+					}));
+
+				Registry->RefreshToolset(Toolset);
+				Registry->RefreshToolset(MakeShared<FFakeToolset>(TEXT("Fake")));
+				Registry->RefreshToolset(MakeShared<FFakeToolset>(TEXT("NotRegistered")));
+
+				if (TestEqual(TEXT("Only the registered toolset notifies"), Changes.Num(), 1))
+				{
+					TestTrue(TEXT("reported as a tools change of one toolset"), Changes[0].Key == EToolsetRegistryChange::ToolsChanged && Changes[0].Value == 1);
+				}
+			});
+
+			It("refuses a replacement when a listener takes the name while the toolset it replaces is unregistered", [this]()
+			{
+				const TSharedRef<FInvalidatableFakeToolset> Stale = MakeShared<FInvalidatableFakeToolset>(TEXT("Fake"));
+				(void)Registry->RegisterToolset(Stale);
+				Stale->bValid = false;
+
+				const TSharedRef<FFakeToolset> Interloper = MakeShared<FFakeToolset>(TEXT("Fake"));
+				auto RaiiHandle = FDelegateHandleRaii::Create(
+					Registry->OnToolsetRegistryChanged(),
+					Registry->OnToolsetRegistryChanged().AddLambda([this, Interloper](EToolsetRegistryChange Change, TConstArrayView<FString>)
+					{
+						if (Change == EToolsetRegistryChange::Unregistered)
+						{
+							(void)Registry->RegisterToolset(Interloper);
+						}
+					}));
+
+				FEnsureScope EnsureScope;
+				TestFalse(TEXT("the replacement is refused"), Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Fake"))));
+#if DO_ENSURE
+				TestEqual(TEXT("the listener's registration trips the ensure"), EnsureScope.GetCount(), 1);
+#endif
+				TestTrue(TEXT("the listener's toolset stays registered"), Registry->Find(TEXT("Fake")).Get() == &Interloper.Get());
 			});
 		});
 	}

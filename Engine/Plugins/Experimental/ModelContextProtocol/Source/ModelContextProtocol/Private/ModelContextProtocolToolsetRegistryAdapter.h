@@ -6,6 +6,7 @@
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocolSession.h"
 #include "ModelContextProtocolToolResults.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 
 namespace UE::ToolsetRegistry { struct FToolDescriptor; struct FToolsetJsonSchema; }
@@ -74,6 +75,12 @@ struct FToolsetRegistryToolAdapterManager
 	bool IsToolsetRegistrySubscriptionBound() const { return OnToolsetRegisteredHandle.IsValid(); }
 
 private:
+	/** Makes the tools registered for each reported toolset name match what the registry holds under that name now. */
+	void HandleRegistryChange(TConstArrayView<FString> ToolsetNames);
+
+	/** Removes the adapters and cached output schemas one toolset contributed. */
+	void RemoveToolset(const FString& ToolsetName);
+
 	/** Parses a toolset schema, caches `outputSchema` by qualified name for tools that resolve to the supplying toolset, and (when `bRegisterAsAdapter`) creates + registers an `FToolsetRegistryToolAdapter` per tool. Returns the number of adapters registered. */
 	int32 RegisterToolsFromSchema(const FString& ToolsetName, const UE::ToolsetRegistry::FToolsetJsonSchema& Schema, bool bRegisterAsAdapter);
 
@@ -88,11 +95,12 @@ private:
 	/** Tool-search mode needs direct registry dispatch because its toolset tools have no native MCP registration. */
 	TSharedPtr<IModelContextProtocolTool> ResolveToolsetTool(const FString& ToolsetName, const FString& ToolName) const;
 
-	TArray<TSharedRef<FToolsetRegistryToolAdapter>> RegisteredAdapters;
+	/** Adapters keyed by the name of the toolset that supplied them. */
+	TMap<FString, TArray<TSharedRef<FToolsetRegistryToolAdapter>>> RegisteredAdapters;
 	TArray<TSharedRef<IModelContextProtocolTool>> MetaTools;
 
-	/** Tool-search adapters need cached output schemas because their tools have no native MCP registration. */
-	TMultiMap<FString, TSharedPtr<FJsonObject>> CachedOutputSchemas;
+	/** Tool-search adapters need cached output schemas because their tools have no native MCP registration. Keyed by the supplying toolset; each entry pairs a qualified tool name with its output schema. */
+	TMap<FString, TArray<TPair<FString, TSharedPtr<FJsonObject>>>> CachedOutputSchemas;
 
 	FDelegateHandle OnRefreshToolsHandle;
 	FDelegateHandle OnGatherInstructionsHandle;

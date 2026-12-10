@@ -201,14 +201,18 @@ namespace UE::ToolsetRegistry
 				Registry->RegisterToolsetForPlugin(OriginalPlugin, Sibling));
 
 			int32 ChangeCount = 0;
-			const FDelegateHandle ChangeHandle =
-				Registry->OnToolsetRegistered().AddLambda([&ChangeCount]()
+			TOptional<EToolsetRegistryChange> LastChange;
+			int32 LastToolsetCount = 0;
+			const FDelegateHandle ChangeHandle = Registry->OnToolsetRegistryChanged().AddLambda(
+				[&ChangeCount, &LastChange, &LastToolsetCount](EToolsetRegistryChange Change, TConstArrayView<FString> ToolsetNames)
 				{
 					++ChangeCount;
+					LastChange = Change;
+					LastToolsetCount = ToolsetNames.Num();
 				});
 			ON_SCOPE_EXIT
 			{
-				Registry->OnToolsetRegistered().Remove(ChangeHandle);
+				Registry->OnToolsetRegistryChanged().Remove(ChangeHandle);
 			};
 
 			TArray<UObject*> UnrelatedObjects =
@@ -230,6 +234,9 @@ namespace UE::ToolsetRegistry
 			TestTrue(TEXT("Unrelated sibling remains registered"),
 				Registry->Find(TEXT("UnloadSibling")).IsValid());
 			TestEqual(TEXT("Cleanup broadcasts once despite duplicate objects"), ChangeCount, 1);
+			TestTrue(TEXT("Cleanup reports its toolsets as unregistered"),
+				LastChange == EToolsetRegistryChange::Unregistered);
+			TestEqual(TEXT("Cleanup reports each removed toolset once"), LastToolsetCount, 2);
 			FToolsetRegistryTestFactory::CleanupUnloadingObjectsForTesting(
 				*Registry, MakeArrayView(UnloadingObjects));
 			TestEqual(TEXT("Repeated cleanup does not notify"), ChangeCount, 1);
@@ -279,15 +286,18 @@ namespace UE::ToolsetRegistry
 			const FString UnregisteredName =
 				FFunctionLibraryToolset::GetToolsetClassName(UnregisteredClass);
 
-			int32 ChangeCount = 0;
-			const FDelegateHandle ChangeHandle =
-				Registry->OnToolsetRegistered().AddLambda([&ChangeCount]()
+			TArray<TPair<EToolsetRegistryChange, FString>> Changes;
+			const FDelegateHandle ChangeHandle = Registry->OnToolsetRegistryChanged().AddLambda(
+				[&Changes](EToolsetRegistryChange Change, TConstArrayView<FString> ToolsetNames)
 				{
-					++ChangeCount;
+					for (const FString& ToolsetName : ToolsetNames)
+					{
+						Changes.Emplace(Change, ToolsetName);
+					}
 				});
 			ON_SCOPE_EXIT
 			{
-				Registry->OnToolsetRegistered().Remove(ChangeHandle);
+				Registry->OnToolsetRegistryChanged().Remove(ChangeHandle);
 			};
 
 			// The registry only reads the new classes, so the old side just needs distinct keys.
@@ -325,7 +335,17 @@ namespace UE::ToolsetRegistry
 				Registry->Find(LiveName).Get() == &Live.Get());
 			TestFalse(TEXT("Unregistered class is not registered by reinstancing"),
 				Registry->Find(UnregisteredName).IsValid());
-			TestEqual(TEXT("Only the rebuilt toolset notifies"), ChangeCount, 1);
+			// The superseded toolset leaves before its rebuild arrives, and the one that could not be rebuilt reports that
+			// it no longer exposes its tools. Nothing else notifies.
+			const int32 UnregisteredIndex = Changes.IndexOfByKey(
+				TPair<EToolsetRegistryChange, FString>(EToolsetRegistryChange::Unregistered, ReplacedName));
+			const int32 RegisteredIndex = Changes.IndexOfByKey(
+				TPair<EToolsetRegistryChange, FString>(EToolsetRegistryChange::Registered, ReplacedName));
+			TestEqual(TEXT("Only the rebuilt and the unrebuildable toolsets notify"), Changes.Num(), 3);
+			TestTrue(TEXT("The superseded toolset is reported unregistered before its rebuild is registered"),
+				UnregisteredIndex != INDEX_NONE && RegisteredIndex != INDEX_NONE && UnregisteredIndex < RegisteredIndex);
+			TestTrue(TEXT("The toolset that could not be rebuilt reports a tools change"),
+				Changes.Contains(TPair<EToolsetRegistryChange, FString>(EToolsetRegistryChange::ToolsChanged, ToollessName)));
 		});
 	}
 

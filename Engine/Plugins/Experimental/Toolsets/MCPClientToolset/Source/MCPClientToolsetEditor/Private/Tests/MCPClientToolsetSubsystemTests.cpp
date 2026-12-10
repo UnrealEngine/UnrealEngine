@@ -209,7 +209,7 @@ void FMCPClientToolsetSubsystemSpec::Define()
 			TestTrue(TEXT("initial registration"), Registry->RegisterToolset(ActiveToolset));
 
 			bool bInjectedCollision = false;
-			FDelegateHandle DelegateHandle = Registry->OnToolsetRegistered().AddLambda([&Registry, &CollidingToolset, &bInjectedCollision]()
+			FDelegateHandle DelegateHandle = Registry->OnToolsetRegistryChanged().AddLambda([&Registry, &CollidingToolset, &bInjectedCollision](UE::ToolsetRegistry::EToolsetRegistryChange, TConstArrayView<FString>)
 			{
 				if (!bInjectedCollision)
 				{
@@ -219,7 +219,7 @@ void FMCPClientToolsetSubsystemSpec::Define()
 			});
 			ON_SCOPE_EXIT
 			{
-				Registry->OnToolsetRegistered().Remove(DelegateHandle);
+				Registry->OnToolsetRegistryChanged().Remove(DelegateHandle);
 				if (FSubsystem::FConnectionState* CleanupState = Subsystem->Connections.Find(Name); CleanupState && CleanupState->RetryTicker.IsValid())
 				{
 					FTSTicker::GetCoreTicker().RemoveTicker(CleanupState->RetryTicker);

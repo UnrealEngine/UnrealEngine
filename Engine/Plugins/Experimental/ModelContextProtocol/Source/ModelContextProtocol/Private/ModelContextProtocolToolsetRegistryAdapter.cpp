@@ -568,7 +568,7 @@ int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString&
 		const TValueOrError<UE::ToolsetRegistry::FToolDescriptor, FString> Descriptor = UE::ToolsetRegistry::FToolDescriptor::FromString(QualifiedName, false);
 		if (!Descriptor.HasError() && Descriptor.GetValue().ToolsetName.Equals(ToolsetName, ESearchCase::IgnoreCase))
 		{
-			CachedOutputSchemas.Add(UE::ToolsetRegistry::FToolDescriptor::MakeQualifiedName(ToolsetName, Descriptor.GetValue().ToolName), OutputSchema);
+			CachedOutputSchemas.FindOrAdd(ToolsetName).Emplace(UE::ToolsetRegistry::FToolDescriptor::MakeQualifiedName(ToolsetName, Descriptor.GetValue().ToolName), OutputSchema);
 		}
 
 		if (!bRegisterAsAdapter)
@@ -596,7 +596,7 @@ int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString&
 		TSharedRef<FToolsetRegistryToolAdapter> Adapter = MakeShared<FToolsetRegistryToolAdapter>(ToolName, ToolDescription, InputSchema, OutputSchema, Annotations);
 		if (Module->AddTool(Adapter))
 		{
-			RegisteredAdapters.Add(Adapter);
+			RegisteredAdapters.FindOrAdd(ToolsetName).Add(Adapter);
 			RegisteredCount++;
 		}
 	}
@@ -632,9 +632,10 @@ void FToolsetRegistryToolAdapterManager::Initialize()
 	//when new tools are added to toolset registry, rebuild bridge
 	if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
 	{
-		OnToolsetRegisteredHandle = Registry->OnToolsetRegistered().AddLambda([this]()
+		OnToolsetRegisteredHandle = Registry->OnToolsetRegistryChanged().AddLambda(
+			[this](UE::ToolsetRegistry::EToolsetRegistryChange, TConstArrayView<FString> ToolsetNames)
 		{
-			RegisterTools();
+			HandleRegistryChange(ToolsetNames);
 			NotifyClientsToolsListChanged();
 		});
 	}
@@ -663,7 +664,7 @@ void FToolsetRegistryToolAdapterManager::Shutdown()
 
 	if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
 	{
-		Registry->OnToolsetRegistered().Remove(OnToolsetRegisteredHandle);
+		Registry->OnToolsetRegistryChanged().Remove(OnToolsetRegisteredHandle);
 	}
 	OnToolsetRegisteredHandle.Reset();
 
@@ -745,17 +746,56 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 	}
 	else
 	{
-		UE_LOGF(LogModelContextProtocol, Log, "Tool search disabled: registered %d ToolsetRegistry tool adapters", RegisteredAdapters.Num());
+		int32 AdapterCount = 0;
+		for (const TPair<FString, TArray<TSharedRef<FToolsetRegistryToolAdapter>>>& Registered : RegisteredAdapters)
+		{
+			AdapterCount += Registered.Value.Num();
+		}
+		UE_LOGF(LogModelContextProtocol, Log, "Tool search disabled: registered %d ToolsetRegistry tool adapters", AdapterCount);
 	}
+}
+
+void FToolsetRegistryToolAdapterManager::HandleRegistryChange(TConstArrayView<FString> ToolsetNames)
+{
+	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
+	const bool bToolSearch = UE::ModelContextProtocol::IsToolSearchEnabled();
+	for (const FString& ToolsetName : ToolsetNames)
+	{
+		// Read the registry rather than trusting the change: an earlier listener can change the registry before this
+		// one sees the broadcast, and re-reading it makes a late or repeated change harmless.
+		RemoveToolset(ToolsetName);
+		const TSharedPtr<UE::ToolsetRegistry::FToolset> Current = ToolsetRegistry ? ToolsetRegistry->Find(ToolsetName) : nullptr;
+		if (Current.IsValid() && UE::ModelContextProtocol::Private::IsOfferedToClients(*Current))
+		{
+			RegisterToolsFromSchema(ToolsetName, Current->GetJsonSchema(), /*bRegisterAsAdapter=*/!bToolSearch);
+		}
+	}
+}
+
+void FToolsetRegistryToolAdapterManager::RemoveToolset(const FString& ToolsetName)
+{
+	TArray<TSharedRef<FToolsetRegistryToolAdapter>> Adapters;
+	RegisteredAdapters.RemoveAndCopyValue(ToolsetName, Adapters);
+	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+	{
+		for (const TSharedRef<FToolsetRegistryToolAdapter>& Adapter : Adapters)
+		{
+			Module->RemoveTool(Adapter);
+		}
+	}
+	CachedOutputSchemas.Remove(ToolsetName);
 }
 
 void FToolsetRegistryToolAdapterManager::DeregisterTools(bool bBroadcast)
 {
 	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 	{
-		for (const TSharedRef<FToolsetRegistryToolAdapter>& Adapter : RegisteredAdapters)
+		for (const TPair<FString, TArray<TSharedRef<FToolsetRegistryToolAdapter>>>& Registered : RegisteredAdapters)
 		{
-			Module->RemoveTool(Adapter);
+			for (const TSharedRef<FToolsetRegistryToolAdapter>& Adapter : Registered.Value)
+			{
+				Module->RemoveTool(Adapter);
+			}
 		}
 
 		for (const TSharedRef<IModelContextProtocolTool>& Tool : MetaTools)
@@ -804,11 +844,18 @@ TSharedPtr<IModelContextProtocolTool> FToolsetRegistryToolAdapterManager::Resolv
 	TSharedPtr<FJsonObject> DispatchedOutputSchema;
 	const TPair<FString, TSharedPtr<FJsonObject>>* CachedTool = nullptr;
 	int32 MatchCount = 0;
-	for (TMultiMap<FString, TSharedPtr<FJsonObject>>::TConstKeyIterator Candidate = CachedOutputSchemas.CreateConstKeyIterator(QualifiedName); Candidate; ++Candidate)
+	if (const TArray<TPair<FString, TSharedPtr<FJsonObject>>>* ToolsetOutputSchemas = CachedOutputSchemas.Find(ToolsetName))
 	{
-		++MatchCount;
-		CachedTool = &*Candidate;
-		if (Candidate.Key().Equals(QualifiedName, ESearchCase::CaseSensitive)) { MatchCount = 1; break; }
+		for (const TPair<FString, TSharedPtr<FJsonObject>>& Candidate : *ToolsetOutputSchemas)
+		{
+			if (!Candidate.Key.Equals(QualifiedName, ESearchCase::IgnoreCase))
+			{
+				continue;
+			}
+			++MatchCount;
+			CachedTool = &Candidate;
+			if (Candidate.Key.Equals(QualifiedName, ESearchCase::CaseSensitive)) { MatchCount = 1; break; }
+		}
 	}
 	if (MatchCount > 1) { return nullptr; }
 	if (CachedTool)

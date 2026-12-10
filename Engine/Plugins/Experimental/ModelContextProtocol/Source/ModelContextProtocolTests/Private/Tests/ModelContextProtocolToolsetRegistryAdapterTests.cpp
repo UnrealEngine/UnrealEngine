@@ -99,6 +99,52 @@ namespace UE::ModelContextProtocol::Tests
 		}
 	};
 
+	class FRebuildBurstTestToolset : public UE::ToolsetRegistry::FToolset
+	{
+	public:
+		/** OnSchemaGenerated runs each time the schema is generated, which an MCP tool list rebuild does once per offered toolset. */
+		explicit FRebuildBurstTestToolset(FString InToolsetName, TFunction<void()> InOnSchemaGenerated = {})
+			: ToolsetName(MoveTemp(InToolsetName))
+			, OnSchemaGenerated(MoveTemp(InOnSchemaGenerated))
+		{
+		}
+
+		virtual FString GetToolsetName() const override { return ToolsetName; }
+		virtual FString GetToolsetVersion() const override { return TEXT("1.0"); }
+		virtual FString GetToolsetDescription() const override { return TEXT("Placeholder toolset for registration bursts."); }
+		virtual bool IsValid() const override { return bValid; }
+
+		void SetValid(bool bInValid) { bValid = bInValid; }
+
+	protected:
+		virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(const FString& ToolName, const FString& JsonInput, UE::ToolsetRegistry::FToolCallContext Context) override
+		{
+			return MakeFulfilledPromise<TValueOrError<FString, FString>>(MakeValue(FString(TEXT("{}")))).GetFuture();
+		}
+
+		virtual UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override
+		{
+			if (OnSchemaGenerated)
+			{
+				OnSchemaGenerated();
+			}
+			const TSharedRef<FJsonObject> InputSchema = MakeShared<FJsonObject>();
+			InputSchema->SetStringField(TEXT("type"), TEXT("object"));
+			const TSharedRef<FJsonObject> Tool = MakeShared<FJsonObject>();
+			Tool->SetStringField(TEXT("name"), ToolsetName + TEXT(".Ping"));
+			Tool->SetObjectField(TEXT("inputSchema"), InputSchema);
+			const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+			Schema->SetStringField(TEXT("name"), ToolsetName);
+			Schema->SetArrayField(TEXT("tools"), {MakeShared<FJsonValueObject>(Tool)});
+			return UE::ToolsetRegistry::FToolsetJsonSchema(Schema);
+		}
+
+	private:
+		FString ToolsetName;
+		TFunction<void()> OnSchemaGenerated;
+		bool bValid = true;
+	};
+
 	TSharedPtr<FJsonObject> ParseObject(const FString& JsonString)
 	{
 		TSharedPtr<FJsonObject> Object;
@@ -2562,6 +2608,333 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			};
 
 			TestTrue(TEXT("MCP instructions contain the registry instruction"), Module->GatherInstructions().Contains(TEXT("Registry instruction")));
+		});
+	});
+
+	// Startup, plugin and GameFeature loads, and editor shutdown register or unregister many toolsets back to back through
+	// FToolsetRegistration; rebuilding the whole MCP tool list per change made shutdown measurably slower.
+	Describe(TEXT("IncrementalUpdates"), [this]
+	{
+		for (const bool bToolSearch : {false, true})
+		{
+			It(FString::Printf(TEXT("leaves other toolsets alone across a %ls registration burst"), bToolSearch ? TEXT("tool-search") : TEXT("eager")), [this, bToolSearch]
+			{
+				using namespace UE::ModelContextProtocol;
+				UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+				if (!TestNotNull(TEXT("toolset registry exists"), Registry))
+				{
+					return;
+				}
+				IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+				UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+				const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+				Settings->bEnableToolSearch = bToolSearch;
+				OnToolSearchEnabledChanged().Broadcast();
+				ON_SCOPE_EXIT
+				{
+					Settings->bEnableToolSearch = bPreviousToolSearch;
+					OnToolSearchEnabledChanged().Broadcast();
+				};
+
+				// Stays registered across both bursts; a full rebuild per change would generate its schema once per burst toolset.
+				int32 ObserverSchemaGenerations = 0;
+				const TSharedRef<FRebuildBurstTestToolset> Observer = MakeShared<FRebuildBurstTestToolset>(TEXT("McpIncrementalObserver"), [&ObserverSchemaGenerations]() { ++ObserverSchemaGenerations; });
+				if (!TestTrue(TEXT("observer toolset registers"), Registry->RegisterToolset(Observer)))
+				{
+					return;
+				}
+				ON_SCOPE_EXIT
+				{
+					Registry->UnregisterToolset(Observer);
+				};
+
+				constexpr int32 BurstSize = 10;
+				TArray<TSharedRef<FRebuildBurstTestToolset>> Toolsets;
+				for (int32 Index = 0; Index < BurstSize; ++Index)
+				{
+					Toolsets.Add(MakeShared<FRebuildBurstTestToolset>(FString::Printf(TEXT("McpIncrementalBurst%d"), Index)));
+				}
+				TArray<TSharedRef<FRebuildBurstTestToolset>> RegisteredToolsets;
+				ON_SCOPE_EXIT
+				{
+					for (const TSharedRef<FRebuildBurstTestToolset>& Toolset : RegisteredToolsets)
+					{
+						Registry->UnregisterToolset(Toolset);
+					}
+				};
+
+				const int32 GenerationsBeforeRegister = ObserverSchemaGenerations;
+				for (const TSharedRef<FRebuildBurstTestToolset>& Toolset : Toolsets)
+				{
+					if (!TestTrue(TEXT("burst toolset registers"), Registry->RegisterToolset(Toolset)))
+					{
+						return;
+					}
+					RegisteredToolsets.Add(Toolset);
+				}
+				TestEqual(TEXT("registering a burst of toolsets does not regenerate an unchanged toolset's schema"), ObserverSchemaGenerations - GenerationsBeforeRegister, 0);
+				if (!bToolSearch)
+				{
+					TestTrue(TEXT("a burst toolset's tool is served"), Module.FindTool(Toolsets.Last()->GetToolsetName() + TEXT(".Ping")).IsValid());
+				}
+
+				const int32 GenerationsBeforeUnregister = ObserverSchemaGenerations;
+				const TArray<TSharedRef<FRebuildBurstTestToolset>> ToolsetsToUnregister = MoveTemp(RegisteredToolsets);
+				for (const TSharedRef<FRebuildBurstTestToolset>& Toolset : ToolsetsToUnregister)
+				{
+					TestTrue(TEXT("burst toolset unregisters"), Registry->UnregisterToolset(Toolset));
+				}
+				TestEqual(TEXT("unregistering a burst of toolsets does not regenerate an unchanged toolset's schema"), ObserverSchemaGenerations - GenerationsBeforeUnregister, 0);
+				TestFalse(TEXT("an unregistered toolset's tool is gone"), Module.FindTool(Toolsets.Last()->GetToolsetName() + TEXT(".Ping")).IsValid());
+			});
+		}
+
+		It(TEXT("a filter change that disables a toolset removes its tools and restores them when lifted"), [this]
+		{
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("toolset registry exists"), Registry))
+			{
+				return;
+			}
+			IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = false;
+			UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT
+			{
+				Settings->bEnableToolSearch = bPreviousToolSearch;
+				UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			};
+
+			const TSharedRef<FRebuildBurstTestToolset> Toolset = MakeShared<FRebuildBurstTestToolset>(TEXT("McpIncrementalFilterTest"));
+			if (!TestTrue(TEXT("toolset registers"), Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				Registry->UnregisterToolset(Toolset);
+			};
+			const FString ToolName = Toolset->GetToolsetName() + TEXT(".Ping");
+			if (!TestTrue(TEXT("the tool is served before the filter"), Module.FindTool(ToolName).IsValid()))
+			{
+				return;
+			}
+
+			Registry->AddBlockedName(Toolset->GetToolsetName());
+			TestFalse(TEXT("blocking the toolset removes its tool"), Module.FindTool(ToolName).IsValid());
+			Registry->RemoveBlockedName(Toolset->GetToolsetName());
+			TestTrue(TEXT("lifting the block restores its tool"), Module.FindTool(ToolName).IsValid());
+		});
+
+		It(TEXT("a toolset replaced under the same name serves the replacement's tools"), [this]
+		{
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("toolset registry exists"), Registry))
+			{
+				return;
+			}
+			IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = false;
+			UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT
+			{
+				Settings->bEnableToolSearch = bPreviousToolSearch;
+				UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			};
+
+			const TSharedRef<FRebuildBurstTestToolset> Original = MakeShared<FRebuildBurstTestToolset>(TEXT("McpIncrementalReplaceTest"));
+			if (!TestTrue(TEXT("original toolset registers"), Registry->RegisterToolset(Original)))
+			{
+				return;
+			}
+			const FString ToolName = Original->GetToolsetName() + TEXT(".Ping");
+			const TSharedPtr<IModelContextProtocolTool> OriginalAdapter = Module.FindTool(ToolName);
+			if (!TestTrue(TEXT("the original's tool is served"), OriginalAdapter.IsValid()))
+			{
+				Registry->UnregisterToolset(Original);
+				return;
+			}
+
+			// The registry replaces a registered toolset that went invalid, as live coding does with a reinstanced class.
+			Original->SetValid(false);
+			const TSharedRef<FRebuildBurstTestToolset> Replacement = MakeShared<FRebuildBurstTestToolset>(Original->GetToolsetName());
+			if (!TestTrue(TEXT("replacement toolset registers"), Registry->RegisterToolset(Replacement)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				Registry->UnregisterToolset(Replacement);
+			};
+
+			const TSharedPtr<IModelContextProtocolTool> ReplacementAdapter = Module.FindTool(ToolName);
+			TestTrue(TEXT("the tool is still served"), ReplacementAdapter.IsValid());
+			TestTrue(TEXT("the tool comes from the replacement"), ReplacementAdapter != OriginalAdapter);
+		});
+
+		It(TEXT("serves a replacement that an earlier listener registered during the broadcast"), [this]
+		{
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("toolset registry exists"), Registry))
+			{
+				return;
+			}
+			IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = false;
+			UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT
+			{
+				Settings->bEnableToolSearch = bPreviousToolSearch;
+				UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			};
+
+			const TSharedRef<FRebuildBurstTestToolset> Original = MakeShared<FRebuildBurstTestToolset>(TEXT("McpIncrementalStaleEventTest"));
+			const TSharedRef<FRebuildBurstTestToolset> Replacement = MakeShared<FRebuildBurstTestToolset>(Original->GetToolsetName());
+			// Bound after the adapter manager, so it runs first: multicast delegates broadcast in reverse binding order.
+			bool bReplaced = false;
+			const FDelegateHandle ReplaceHandle = Registry->OnToolsetRegistryChanged().AddLambda(
+				[Registry, Original, Replacement, &bReplaced](UE::ToolsetRegistry::EToolsetRegistryChange Change, TConstArrayView<FString> ToolsetNames)
+			{
+				if (!bReplaced && Change == UE::ToolsetRegistry::EToolsetRegistryChange::Registered && ToolsetNames.Num() == 1 && ToolsetNames[0] == Original->GetToolsetName())
+				{
+					bReplaced = true;
+					Registry->UnregisterToolset(Original);
+					Registry->RegisterToolset(Replacement);
+				}
+			});
+			ON_SCOPE_EXIT
+			{
+				Registry->OnToolsetRegistryChanged().Remove(ReplaceHandle);
+				Registry->UnregisterToolset(Replacement);
+			};
+
+			TestTrue(TEXT("original toolset registers"), Registry->RegisterToolset(Original));
+			TestTrue(TEXT("the listener replaced it"), bReplaced);
+			TestTrue(TEXT("the replacement's tool is served"), Module.FindTool(Original->GetToolsetName() + TEXT(".Ping")).IsValid());
+		});
+
+		It(TEXT("a toolset reported changed after going invalid stops being served"), [this]
+		{
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("toolset registry exists"), Registry))
+			{
+				return;
+			}
+			IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = false;
+			UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT
+			{
+				Settings->bEnableToolSearch = bPreviousToolSearch;
+				UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			};
+
+			const TSharedRef<FRebuildBurstTestToolset> Toolset = MakeShared<FRebuildBurstTestToolset>(TEXT("McpIncrementalInvalidTest"));
+			if (!TestTrue(TEXT("toolset registers"), Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				Toolset->SetValid(true);
+				Registry->UnregisterToolset(Toolset);
+			};
+			const FString ToolName = Toolset->GetToolsetName() + TEXT(".Ping");
+			if (!TestTrue(TEXT("the tool is served while the toolset is valid"), Module.FindTool(ToolName).IsValid()))
+			{
+				return;
+			}
+
+			Toolset->SetValid(false);
+			Registry->RefreshToolset(Toolset);
+			TestFalse(TEXT("the invalid toolset's tool is no longer served"), Module.FindTool(ToolName).IsValid());
+		});
+
+		It(TEXT("a tool can take the name of an adapter whose toolset was just unregistered"), [this]
+		{
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("toolset registry exists"), Registry))
+			{
+				return;
+			}
+			IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = false;
+			UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT
+			{
+				Settings->bEnableToolSearch = bPreviousToolSearch;
+				UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			};
+
+			const TSharedRef<FRebuildBurstTestToolset> Toolset = MakeShared<FRebuildBurstTestToolset>(TEXT("McpIncrementalStaleTest"));
+			if (!TestTrue(TEXT("toolset registers"), Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			const TSharedRef<FMockModelContextProtocolTool> Replacement = MakeShared<FMockModelContextProtocolTool>();
+			Replacement->Name = Toolset->GetToolsetName() + TEXT(".Ping");
+			if (!TestTrue(TEXT("the adapter is registered before the toolset goes away"), Module.FindTool(Replacement->Name).IsValid()))
+			{
+				Registry->UnregisterToolset(Toolset);
+				return;
+			}
+
+			TestTrue(TEXT("toolset unregisters"), Registry->UnregisterToolset(Toolset));
+			TestTrue(TEXT("a same-named tool is accepted"), Module.AddTool(Replacement));
+			ON_SCOPE_EXIT
+			{
+				Module.RemoveTool(Replacement);
+			};
+			TestTrue(TEXT("the replacement tool keeps the name"), Module.FindTool(Replacement->Name) == Replacement);
+		});
+
+		It(TEXT("a just-registered toolset keeps its tool names against a later tool"), [this]
+		{
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("toolset registry exists"), Registry))
+			{
+				return;
+			}
+			IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = false;
+			UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT
+			{
+				Settings->bEnableToolSearch = bPreviousToolSearch;
+				UE::ModelContextProtocol::OnToolSearchEnabledChanged().Broadcast();
+			};
+
+			const TSharedRef<FRebuildBurstTestToolset> Toolset = MakeShared<FRebuildBurstTestToolset>(TEXT("McpIncrementalPrecedenceTest"));
+			const TSharedRef<FMockModelContextProtocolTool> Competitor = MakeShared<FMockModelContextProtocolTool>();
+			Competitor->Name = Toolset->GetToolsetName() + TEXT(".Ping");
+			if (!TestTrue(TEXT("toolset registers"), Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				Module.RemoveTool(Competitor);
+				Registry->UnregisterToolset(Toolset);
+			};
+
+#if !NO_LOGGING
+			AddExpectedMessagePlain(TEXT("is already registered"), ELogVerbosity::Warning);
+#endif
+			TestFalse(TEXT("a same-named tool is rejected"), Module.AddTool(Competitor));
+			const TSharedPtr<IModelContextProtocolTool> Registered = Module.FindTool(Competitor->Name);
+			TestTrue(TEXT("the toolset adapter owns the name"), Registered.IsValid() && Registered != Competitor);
 		});
 	});
 }

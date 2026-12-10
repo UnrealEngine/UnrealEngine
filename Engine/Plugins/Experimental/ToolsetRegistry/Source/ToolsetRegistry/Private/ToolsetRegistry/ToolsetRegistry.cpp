@@ -208,11 +208,26 @@ namespace UE::ToolsetRegistry
 
 	void FToolsetRegistry::ApplyFiltersToAllToolsets()
 	{
+		TArray<FString> ToolsetNames;
+		ToolsetNames.Reserve(ToolsetHandlers.Num());
 		for (const auto& [ToolsetName, Toolset] : ToolsetHandlers)
 		{
 			Toolset->SetNameFilters(BlockedNames, AllowedNames);
+			ToolsetNames.Add(ToolsetName);
 		}
-		OnToolsetRegistryChanged.Broadcast();
+		OnToolsetRegistryChangedDelegate.Broadcast(EToolsetRegistryChange::ToolsChanged, ToolsetNames);
+	}
+
+	void FToolsetRegistry::RefreshToolset(const TSharedRef<FToolset>& Toolset)
+	{
+		const FString ToolsetName = Toolset->GetToolsetName();
+		const TSharedPtr<FToolset>* Registered = ToolsetHandlers.Find(ToolsetName);
+		if (!Registered || Registered->Get() != &Toolset.Get())
+		{
+			return;
+		}
+		Toolset->SetNameFilters(BlockedNames, AllowedNames);
+		OnToolsetRegistryChangedDelegate.Broadcast(EToolsetRegistryChange::ToolsChanged, MakeArrayView(&ToolsetName, 1));
 	}
 
 	void FToolsetRegistry::AddBlockedName(const FString& Name)
@@ -299,7 +314,7 @@ namespace UE::ToolsetRegistry
 			}
 		}
 
-		OnToolsetRegistryChanged.Broadcast();
+		OnToolsetRegistryChangedDelegate.Broadcast(EToolsetRegistryChange::Unregistered, RemovedToolsetNames.Array());
 	}
 
 	void FToolsetRegistry::OnReloadReinstancingComplete()
@@ -347,6 +362,11 @@ namespace UE::ToolsetRegistry
 				UE_LOGF(LogToolsetRegistry, Warning,
 					"Toolset %ls could not be rebuilt after its class was reinstanced and stays "
 					"unavailable until it is registered again", *ToolsetName);
+				// Still registered, but invalid now, so it exposes nothing.
+				if (ToolsetHandlers.Contains(ToolsetName))
+				{
+					OnToolsetRegistryChangedDelegate.Broadcast(EToolsetRegistryChange::ToolsChanged, MakeArrayView(&ToolsetName, 1));
+				}
 			}
 		}
 	}
@@ -376,13 +396,19 @@ namespace UE::ToolsetRegistry
 				return false;
 			}
 
+			// Listeners see the old toolset gone before the replacement arrives.
 			ToolsetHandlers.Remove(ToolsetName);
+			OnToolsetRegistryChangedDelegate.Broadcast(EToolsetRegistryChange::Unregistered, MakeArrayView(&ToolsetName, 1));
+			if (!ensureAlwaysMsgf(!ToolsetHandlers.Contains(ToolsetName), TEXT("Toolset '%s' was registered by a listener while the toolset it replaces was unregistered."), *ToolsetName))
+			{
+				return false;
+			}
 		}
-		ToolsetHandlers.Add(MoveTemp(ToolsetName), ToolsetHandler);
+		ToolsetHandlers.Add(ToolsetName, ToolsetHandler);
 
 		ToolsetHandler->SetNameFilters(BlockedNames, AllowedNames);
 
-		OnToolsetRegistryChanged.Broadcast();
+		OnToolsetRegistryChangedDelegate.Broadcast(EToolsetRegistryChange::Registered, MakeArrayView(&ToolsetName, 1));
 		return true;
 	}
 
@@ -393,14 +419,15 @@ namespace UE::ToolsetRegistry
 			UE_LOGF(LogToolsetRegistry, Warning, "Toolset must not be null");
 			return false;
 		}
-		if (ToolsetHandlers.Remove(ToolsetHandler->GetToolsetName()) == 0)
+		const FString ToolsetName = ToolsetHandler->GetToolsetName();
+		if (ToolsetHandlers.Remove(ToolsetName) == 0)
 		{
 			UE_LOGF(
 				LogToolsetRegistry, Warning, "Toolset '%ls' not registered",
-				*ToolsetHandler->GetToolsetName());
+				*ToolsetName);
 			return false;
 		}
-		OnToolsetRegistryChanged.Broadcast();
+		OnToolsetRegistryChangedDelegate.Broadcast(EToolsetRegistryChange::Unregistered, MakeArrayView(&ToolsetName, 1));
 		return true;
 	}
 
