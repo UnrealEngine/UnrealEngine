@@ -62,13 +62,13 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		protected override void CollectHeadersInternal(UhtHeaders headers, UhtPropertyHeaderMode mode)
 		{
 			if (mode.HasAnyFlags(UhtPropertyHeaderMode.ClassPropertyClassReferences) && RootProperty == this)
 			{
 				headers.ReferencedHeaders.Add(Class.HeaderFile);
 			}
-			base.CollectHeaders(headers, mode);
+			base.CollectHeadersInternal(headers, mode);
 		}
 
 		/// <inheritdoc/>

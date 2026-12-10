@@ -103,7 +103,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override IEnumerable<UhtType> EnumerateReferencedTypes()
+		protected override IEnumerable<UhtType> EnumerateReferencedTypesInternal()
 		{
 			yield return InterfaceClass;
 		}

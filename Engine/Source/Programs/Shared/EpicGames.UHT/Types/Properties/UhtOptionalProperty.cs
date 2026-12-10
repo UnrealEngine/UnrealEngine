@@ -90,15 +90,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override IEnumerable<UhtType> EnumerateReferencedTypes()
-		{
-			foreach (UhtType type in ValueProperty.EnumerateReferencedTypes())
-			{
-				yield return type;
-			}
-		}
-
-		/// <inheritdoc/>
 		public override bool TryFormatText(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 
 		{
@@ -121,6 +112,12 @@ namespace EpicGames.UHT.Types
 		public override IEnumerable<UhtChildProperty> EnumerateChildProperties(UhtCppIdentifier identifier, UhtChildPropertyOrder order)
 		{
 			yield return new(ValueProperty, identifier.AppendSuffix("_Inner"), "0");
+		}
+
+		/// <inheritdoc/>
+		protected override IEnumerable<UhtProperty> EnumerateChildPropertiesInternal()
+		{
+			yield return ValueProperty;
 		}
 
 		/// <inheritdoc/>

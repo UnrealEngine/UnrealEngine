@@ -92,7 +92,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override IEnumerable<UhtType> EnumerateReferencedTypes()
+		protected override IEnumerable<UhtType> EnumerateReferencedTypesInternal()
 		{
 			yield return Enum;
 		}
@@ -207,6 +207,15 @@ namespace EpicGames.UHT.Types
 			if (Enum.CppForm == UhtEnumCppForm.EnumClass && UnderlyingProperty != null)
 			{
 				yield return new(UnderlyingProperty, identifier.AppendSuffix("_Underlying"));
+			}
+		}
+
+		/// <inheritdoc/>
+		protected override IEnumerable<UhtProperty> EnumerateChildPropertiesInternal()
+		{
+			if (UnderlyingProperty != null)
+			{
+				yield return UnderlyingProperty;
 			}
 		}
 

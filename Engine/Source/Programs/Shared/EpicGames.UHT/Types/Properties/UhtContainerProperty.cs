@@ -34,26 +34,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
-		{
-			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			ValueProperty.CollectReferencesInternal(collector, addForwardDeclarations, true);
-		}
-
-		/// <inheritdoc/>
-		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
-		{
-			base.CollectHeaders(headers, mode);
-			ValueProperty.CollectHeaders(headers, mode);
-		}
-
-		/// <inheritdoc/>
-		protected override bool NeedsGCBarrierWhenPassedToFunctionInternal()
-		{
-			return ValueProperty.NeedsGCBarrierWhenPassedToFunction();
-		}
-
-		/// <inheritdoc/>
 		public override void Validate(UhtStruct outerStruct, UhtProperty outermostProperty, UhtValidationOptions options)
 		{
 			base.Validate(outerStruct, outermostProperty, options);

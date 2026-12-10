@@ -169,7 +169,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		protected override void CollectHeadersInternal(UhtHeaders headers, UhtPropertyHeaderMode mode)
 		{
 			if (mode.HasAnyFlags(UhtPropertyHeaderMode.ObjectPropertyClassGCArgReferences))
 			{
@@ -180,7 +180,7 @@ namespace EpicGames.UHT.Types
 					headers.ReferencedHeaders.Add(Class.HeaderFile);
 				}
 			}
-			base.CollectHeaders(headers, mode);
+			base.CollectHeadersInternal(headers, mode);
 		}
 
 		/// <inheritdoc/>

@@ -721,7 +721,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override IEnumerable<UhtType> EnumerateReferencedTypes()
+		protected override IEnumerable<UhtType> EnumerateReferencedTypesInternal()
 		{
 			yield return Class;
 			if (MetaClass != null)
@@ -747,13 +747,6 @@ namespace EpicGames.UHT.Types
 				return true;
 			}
 			return false;
-		}
-
-		/// <inheritdoc/>
-		public override void ValidateDeprecated()
-		{
-			ValidateDeprecatedClass(Class);
-			ValidateDeprecatedClass(MetaClass);
 		}
 
 		/// <inheritdoc/>

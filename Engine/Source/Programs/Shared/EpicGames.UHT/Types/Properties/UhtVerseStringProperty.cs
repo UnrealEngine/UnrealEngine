@@ -68,12 +68,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool NeedsGCBarrierWhenPassedToFunctionInternal()
-		{
-			return CharTypeProperty.NeedsGCBarrierWhenPassedToFunction();
-		}
-
-		/// <inheritdoc/>
 		public override void Validate(UhtStruct outerStruct, UhtProperty outermostProperty, UhtValidationOptions options)
 		{
 			base.Validate(outerStruct, outermostProperty, options);
@@ -93,15 +87,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override IEnumerable<UhtType> EnumerateReferencedTypes()
-		{
-			foreach (UhtType type in CharTypeProperty.EnumerateReferencedTypes())
-			{
-				yield return type;
-			}
-		}
-
-		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
 			return builder.Append($"{TypeText.Construction}()");
@@ -114,10 +99,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		protected override IEnumerable<UhtProperty> EnumerateChildPropertiesInternal()
 		{
-			base.CollectHeaders(headers, mode);
-			CharTypeProperty.CollectHeaders(headers, mode);
+			yield return CharTypeProperty;
+		}
+
+		/// <inheritdoc/>
+		protected override void CollectHeadersInternal(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			base.CollectHeadersInternal(headers, mode);
 			headers.VerseStringProperty = true;
 		}
 

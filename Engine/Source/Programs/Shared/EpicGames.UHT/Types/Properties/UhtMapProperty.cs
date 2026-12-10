@@ -123,33 +123,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
-		{
-			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			KeyProperty.CollectReferencesInternal(collector, addForwardDeclarations, true);
-		}
-
-		/// <inheritdoc/>
-		public override IEnumerable<UhtType> EnumerateReferencedTypes()
-		{
-			foreach (UhtType type in KeyProperty.EnumerateReferencedTypes())
-			{
-				yield return type;
-			}
-			foreach (UhtType type in ValueProperty.EnumerateReferencedTypes())
-			{
-				yield return type;
-			}
-		}
-
-		/// <inheritdoc/>
-		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
-		{
-			base.CollectHeaders(headers, mode);
-			KeyProperty.CollectHeaders(headers, mode);
-		}
-
-		/// <inheritdoc/>
 		public override bool TryFormatText(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 
 		{
@@ -180,6 +153,13 @@ namespace EpicGames.UHT.Types
 				yield return new(ValueProperty, identifier.AppendSuffix("_ValueProp"), "1");
 				yield return new(KeyProperty, identifier.AppendSuffix("_Key_KeyProp"), "0");
 			}
+		}
+
+		/// <inheritdoc/>
+		protected override IEnumerable<UhtProperty> EnumerateChildPropertiesInternal()
+		{
+			yield return KeyProperty;
+			yield return ValueProperty;
 		}
 
 		/// <inheritdoc/>
@@ -214,19 +194,6 @@ namespace EpicGames.UHT.Types
 					KeyProperty.IsSameType(otherMap.KeyProperty);
 			}
 			return false;
-		}
-
-		/// <inheritdoc/>
-		public override void ValidateDeprecated()
-		{
-			base.ValidateDeprecated();
-			KeyProperty.ValidateDeprecated();
-		}
-
-		/// <inheritdoc/>
-		protected override bool NeedsGCBarrierWhenPassedToFunctionInternal()
-		{
-			return base.NeedsGCBarrierWhenPassedToFunctionInternal() || KeyProperty.NeedsGCBarrierWhenPassedToFunction();
 		}
 
 		/// <inheritdoc/>

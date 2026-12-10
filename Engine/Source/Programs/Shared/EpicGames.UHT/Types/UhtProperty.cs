@@ -781,6 +781,22 @@ namespace EpicGames.UHT.Types
 	public record struct UhtChildProperty(UhtProperty Property, UhtCppIdentifier Identifier, string Offset = "0");
 
 	/// <summary>
+	/// Specifies how deeply enumerations are to go
+	/// </summary>
+	public enum UhtDepth
+	{
+		/// <summary>
+		/// Only self and the children of self
+		/// </summary>
+		Shallow,
+
+		/// <summary>
+		/// All elements of the tree
+		/// </summary>
+		Deep,
+	}
+
+	/// <summary>
 	/// Property settings is a transient object used during the parsing of properties
 	/// </summary>
 	[DebuggerDisplay("Type = {TypeTokens}")]
@@ -1529,25 +1545,7 @@ namespace EpicGames.UHT.Types
 		}
 		#endregion
 
-		#region Metadata support
-		/// <summary>
-		/// Append the required code to declare the properties meta data
-		/// </summary>
-		/// <param name="builder">Output builder</param>
-		/// <param name="context">Current context</param>
-		/// <param name="identifier">Identifier of the property.</param>
-		/// <param name="tabs">Number of tabs prefix the line with</param>
-		/// <returns>Output builder</returns>
-		public virtual StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
-			{
-				builder.AppendMetaData(child.Property, child.Identifier, tabs);
-			}
-			return builder.AppendMetaData(this, identifier, tabs);
-		}
-		#endregion     
-		
+		#region Enumeration support
 		/// <summary>                   
 		/// Specifies the order that the child properties are to be returned
 		/// </summary>
@@ -1574,6 +1572,91 @@ namespace EpicGames.UHT.Types
 		{
 			return [];
 		}
+
+		/// <summary>
+		/// Enumerate all reference types.  This method is used exclusively by FindNoExportStructsRecursive
+		/// </summary>
+		/// <returns>Type enumerator</returns>
+		public IEnumerable<UhtType> EnumerateReferencedTypes()
+		{
+			foreach (UhtProperty property in EnumerateChildProperties(UhtDepth.Deep))
+			{
+				foreach (UhtType type in property.EnumerateReferencedTypesInternal())
+				{
+					yield return type;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Enumerate all reference types.  This method is used exclusively by FindNoExportStructsRecursive
+		/// </summary>
+		/// <returns>Type enumerator</returns>
+		protected virtual IEnumerable<UhtType> EnumerateReferencedTypesInternal()
+		{
+			return [];
+		}
+
+		/// <summary>
+		/// Enumerate the properties
+		/// </summary>
+		/// <param name="depth">The depth to enumerate</param>
+		/// <returns></returns>
+		public IEnumerable<UhtProperty> EnumerateChildProperties(UhtDepth depth)
+		{
+			yield return this;
+			switch (depth)
+			{
+				case UhtDepth.Shallow:
+					foreach (UhtProperty property in EnumerateChildPropertiesInternal())
+					{
+						yield return property;
+					}
+					break;
+
+				case UhtDepth.Deep:
+					foreach (UhtProperty property in EnumerateChildPropertiesInternal())
+					{
+						foreach (UhtProperty child in property.EnumerateChildProperties(depth))
+						{
+							yield return child;
+						}
+					}
+					break;
+
+				default:
+					throw new NotImplementedException("Invalid depth value");
+			}
+		}
+
+		/// <summary>
+		/// Return the child properties
+		/// </summary>
+		/// <returns></returns>
+		protected virtual IEnumerable<UhtProperty> EnumerateChildPropertiesInternal()
+		{
+			return [];
+		}
+		#endregion
+
+		#region Metadata support
+		/// <summary>
+		/// Append the required code to declare the properties meta data
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Current context</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <returns>Output builder</returns>
+		public virtual StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		{
+			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
+			{
+				builder.AppendMetaData(child.Property, child.Identifier, tabs);
+			}
+			return builder.AppendMetaData(this, identifier, tabs);
+		}
+		#endregion
 
 		//
 		// Working with property declaration and definition support:
@@ -2572,8 +2655,41 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Validate that we don't reference any deprecated classes
 		/// </summary>
-		public virtual void ValidateDeprecated()
+		public void ValidateDeprecated()
 		{
+			foreach (UhtType type in EnumerateReferencedTypes())
+			{
+				if (type is UhtClass classObj)
+				{
+					ValidateDeprecatedClass(classObj);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Generate an error if the class has been deprecated
+		/// </summary>
+		/// <param name="classObj">Class to check</param>
+		protected void ValidateDeprecatedClass(UhtClass? classObj)
+		{
+			if (classObj == null)
+			{
+				return;
+			}
+
+			if (!classObj.Deprecated)
+			{
+				return;
+			}
+
+			if (PropertyCategory == UhtPropertyCategory.Member)
+			{
+				this.LogError($"Property is using a deprecated class: '{classObj.SourceName}'.  Property should be marked deprecated as well.");
+			}
+			else
+			{
+				this.LogError($"Function is using a deprecated class: '{classObj.SourceName}'.  Function should be marked deprecated as well.");
+			}
 		}
 
 		/// <summary>
@@ -2689,32 +2805,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Generate an error if the class has been deprecated
-		/// </summary>
-		/// <param name="classObj">Class to check</param>
-		protected void ValidateDeprecatedClass(UhtClass? classObj)
-		{
-			if (classObj == null)
-			{
-				return;
-			}
-
-			if (!classObj.Deprecated)
-			{
-				return;
-			}
-
-			if (PropertyCategory == UhtPropertyCategory.Member)
-			{
-				this.LogError($"Property is using a deprecated class: '{classObj.SourceName}'.  Property should be marked deprecated as well.");
-			}
-			else
-			{
-				this.LogError($"Function is using a deprecated class: '{classObj.SourceName}'.  Function should be marked deprecated as well.");
-			}
-		}
-
-		/// <summary>
 		/// Check to see if the property is valid as a member of a networked structure
 		/// </summary>
 		/// <param name="referencingProperty">The property referencing the structure property.  All error should be logged on the referencing property.</param>
@@ -2756,7 +2846,13 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override void CollectReferences(IUhtReferenceCollector collector)
 		{
-			CollectReferencesInternal(collector, PropertyFlags.HasAnyFlags(EPropertyFlags.ParmFlags) || (Outer is UhtClass classObj && classObj.IsAutoGenerated), false);
+			bool addForwardDeclarations = PropertyFlags.HasAnyFlags(EPropertyFlags.ParmFlags) || (Outer is UhtClass classObj && classObj.IsAutoGenerated);
+			bool isTemplateProperty = false;
+			foreach (UhtProperty property in EnumerateChildProperties(UhtDepth.Deep))
+			{
+				property.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
+				isTemplateProperty = true;
+			}
 			if (Outer is UhtObject outerObject)
 			{
 				collector.AddObjectReference(outerObject, UhtSingletonType.ConstInit);
@@ -2774,17 +2870,22 @@ namespace EpicGames.UHT.Types
 		{
 		}
 
-		/// <summary>
-		/// Enumerate all reference types.  This method is used exclusively by FindNoExportStructsRecursive
-		/// </summary>
-		/// <returns>Type enumerator</returns>
-		public virtual IEnumerable<UhtType> EnumerateReferencedTypes()
-		{
-			return [];
-		}
-
 		/// <inheritdoc/>
 		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			foreach (UhtProperty property in EnumerateChildProperties(UhtDepth.Deep))
+			{
+				property.CollectHeadersInternal(headers, mode);
+			}
+			// We don't forward to UhtType...
+		}
+
+		/// <summary>
+		/// Collect all the required headers needed during code generation
+		/// </summary>
+		/// <param name="headers">Destination headers object</param>
+		/// <param name="mode">Controls how referenced property types are added</param>
+		protected virtual void CollectHeadersInternal(UhtHeaders headers, UhtPropertyHeaderMode mode)
 		{
 			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
 			{
@@ -2802,7 +2903,6 @@ namespace EpicGames.UHT.Types
 			{
 				headers.VerseCoroutine = true;
 			}
-			// We don't forward to UhtType...
 		}
 		#endregion
 
@@ -2813,11 +2913,20 @@ namespace EpicGames.UHT.Types
 		/// <returns>True if GC barriers need to run</returns>				
 		public bool NeedsGCBarrierWhenPassedToFunction()
 		{
+			// Quick out on the root property
 			if (RefQualifier != UhtPropertyRefQualifier.NonConstRef)
 			{
 				return false;
 			}
-			return NeedsGCBarrierWhenPassedToFunctionInternal();
+
+			foreach (UhtProperty property in EnumerateChildProperties(UhtDepth.Deep))
+			{
+				if (property.RefQualifier == UhtPropertyRefQualifier.NonConstRef && NeedsGCBarrierWhenPassedToFunctionInternal())
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 
 		/// <summary>

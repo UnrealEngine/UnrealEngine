@@ -126,7 +126,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override IEnumerable<UhtType> EnumerateReferencedTypes()
+		protected override IEnumerable<UhtType> EnumerateReferencedTypesInternal()
 		{
 			if (Enum != null)
 			{

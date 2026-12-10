@@ -345,9 +345,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		protected override void CollectHeadersInternal(UhtHeaders headers, UhtPropertyHeaderMode mode)
 		{
-			base.CollectHeaders(headers, mode);
+			base.CollectHeadersInternal(headers, mode);
 			_delegate?.CollectHeaders(headers, mode);
 			headers.VerseFunctionProperty = true;
 		}

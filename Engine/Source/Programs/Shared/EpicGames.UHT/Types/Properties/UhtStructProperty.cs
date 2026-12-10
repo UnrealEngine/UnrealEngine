@@ -139,17 +139,17 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		protected override void CollectHeadersInternal(UhtHeaders headers, UhtPropertyHeaderMode mode)
 		{
 			if (IsStruct && mode.HasAnyFlags(UhtPropertyHeaderMode.StructPropertyRererences))
 			{
 				headers.ReferencedHeaders.Add(ScriptStruct.HeaderFile);
 			}
-			base.CollectHeaders(headers, mode);
+			base.CollectHeadersInternal(headers, mode);
 		}
 
 		/// <inheritdoc/>
-		public override IEnumerable<UhtType> EnumerateReferencedTypes()
+		protected override IEnumerable<UhtType> EnumerateReferencedTypesInternal()
 		{
 			yield return ScriptStruct;
 		}
