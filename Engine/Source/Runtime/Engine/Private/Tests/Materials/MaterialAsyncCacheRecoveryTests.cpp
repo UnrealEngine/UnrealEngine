@@ -143,6 +143,15 @@ namespace MaterialAsyncCacheRecoveryTests
 		return ShaderMapId;
 	}
 
+	/** The key the resource's current inputs give for ShaderMapId, computed through an untracked probe so no tracked lookup can be reused. */
+	static FIoHash ComputeUntrackedTranslationKey(const FMaterialResource& Resource, const FMaterialShaderMapId& ShaderMapId)
+	{
+		UMaterialInterface* Interface = Resource.GetMaterialInterface();
+		FMaterialResource Probe;
+		Probe.SetMaterial(Interface->GetMaterial(), Cast<UMaterialInstance>(Interface), Resource.GetShaderPlatform(), Resource.GetQualityLevel());
+		return MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(Probe, ShaderMapId);
+	}
+
 	/**
 	 * Brings the tracker back to its baseline for Material whatever state a failed check left it in: caches its cancelled resources again,
 	 * finishes the pending ones and updates its deferred derived data, then drops its compilation and publishes what was queued.
@@ -944,10 +953,17 @@ bool FMaterialAsyncCacheTranslationKeyReuseTest::RunTest(const FString& Paramete
 	const FMaterialShaderMapId ShaderMapId = BuildCurrentShaderMapId(*Resource, &LookupKey);
 	UTEST_TRUE(TEXT("Unchanged inputs give the lookup's key"), MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Resource, ShaderMapId) == LookupKey);
 
-	// The blend mode is a shader parameter of the key. Written raw, so no edit hook sees it: only comparing the parameters can.
+	// The blend mode is a shader parameter. Written raw, so no edit hook sees it: only comparing the parameters can.
+	// Parameters only enter the key through the shader types of the shader map id, so on some shader platforms the
+	// blend mode leaves the key unchanged. Compare against the key the current inputs build, not against the lookup's.
 	Material->BlendMode = OriginalBlendMode == BLEND_Opaque ? BLEND_Translucent : BLEND_Opaque;
-	UTEST_FALSE(TEXT("A changed shader parameter rebuilds the key instead of reusing it"),
-		MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Resource, ShaderMapId) == LookupKey);
+	const FIoHash ChangedKey = ComputeUntrackedTranslationKey(*Resource, ShaderMapId);
+	if (ChangedKey == LookupKey)
+	{
+		AddInfo(TEXT("The blend mode is not part of the translation key on this shader platform."));
+	}
+	UTEST_TRUE(TEXT("A changed shader parameter gives the key the current inputs build"),
+		MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Resource, ShaderMapId) == ChangedKey);
 	Material->BlendMode = OriginalBlendMode;
 	UTEST_TRUE(TEXT("The restored parameter gives the lookup's key again"), MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Resource, ShaderMapId) == LookupKey);
 	// Else the keys above were rebuilt, not reused, and would match anyway.
