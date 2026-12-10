@@ -1033,14 +1033,6 @@ FAutoConsoleCommand DumpLLM(
 		FLowLevelMemTracker::Get().DumpToLog(DumpFormat, &Ar, SizeParams, TagSet);
 	}));
 
-#if !PLATFORM_HAS_MULTITHREADED_PREMAIN
-bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock, UE::LLMPrivate::EEnabled& OutEnabledState)
-{
-	OutEnabledState = EnabledState;
-	return IsEnabled();
-}
-#else // !PLATFORM_HAS_MULTITHREADED_PREMAIN
-
 namespace UE::LLMPrivate
 {
 
@@ -1056,13 +1048,13 @@ bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock&
 {
 	using namespace UE::LLMPrivate;
 
-	switch ((OutEnabledState = EnabledState))
+	switch ((OutEnabledState = EnabledState.load(std::memory_order_relaxed)))
 	{
 	case EEnabled::NotYetKnown:
 		ScopeLock.Inner.Emplace(UE::LLMPrivate::GetEnableStateLock());
 		// Evaluate EnabledState again since it may have changed under ProcessCommandLine's WriteLock.
-		OutEnabledState = EnabledState;
-		return IsEnabled();
+		OutEnabledState = EnabledState.load(std::memory_order_relaxed);
+		return OutEnabledState != EEnabled::Disabled;
 	case EEnabled::Disabled:
 		return false;
 	case EEnabled::Enabled:
@@ -1072,7 +1064,6 @@ bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock&
 		return false;
 	}
 }
-#endif // !PLATFORM_HAS_MULTITHREADED_PREMAIN
 
 bool FLowLevelMemTracker::TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock)
 {
@@ -1514,7 +1505,7 @@ FLowLevelMemTracker& FLowLevelMemTracker::Construct()
 }
 
 FLowLevelMemTracker* FLowLevelMemTracker::TrackerInstance = nullptr;
-UE::LLMPrivate::EEnabled FLowLevelMemTracker::EnabledState = UE::LLMPrivate::EEnabled::NotYetKnown;
+std::atomic<UE::LLMPrivate::EEnabled> FLowLevelMemTracker::EnabledState = UE::LLMPrivate::EEnabled::NotYetKnown;
 
 static const TCHAR* InvalidLLMTagName = TEXT("?");
 
@@ -2530,14 +2521,12 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 		}
 
 		{
-#if PLATFORM_HAS_MULTITHREADED_PREMAIN
 			// The EnableStateLock must be limited in scope because other code in the function
 			// allocates memory and would block on the readlock. Trying to take it around the write of the
 			// EnabledState is sufficient; this will cause us to wait until threads already in OnLowLevelAlloc exit the
 			// function and clear their readlock, and will cause new calls to those functions to block while we're waiting
 			// and call IsEnabled again after we release the lock.
 			FWriteScopeLock EnableStateLock(GetEnableStateLock());
-#endif
 
 			EnabledState = EEnabled::Disabled;
 		}
@@ -2600,7 +2589,6 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 	}
 
 	{
-#if PLATFORM_HAS_MULTITHREADED_PREMAIN
 		// The EnableStateLock must be limited in scope because other code in the function
 		// allocates memory and would block on the readlock. Trying to take it around the write of the
 		// EnabledState and ActiveSets is sufficient; this will cause us to wait until threads already in
@@ -2608,7 +2596,6 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 		// those functions to block while we're modifying IsEnabled and ActiveSets
 		// and call IsEnabled again after we release the lock.
 		FWriteScopeLock EnableStateLock(GetEnableStateLock());
-#endif
 		EnabledState = EEnabled::Enabled;
 		FMemory::Memcpy(ActiveSets, LocalActiveSets, sizeof(ActiveSets));
 		OnActiveSetsInitialized(DefaultTags);
@@ -2678,8 +2665,7 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 
 void FLLMGlobals::OnActiveSetsInitialized(const FTagData* DefaultTags[static_cast<uint8>(ELLMTagSet::Max)])
 {
-	// Called within write scope of EnableStateLock, #if PLATFORM_HAS_MULTITHREADED_PREMAIN
-	// Otherwise, called only before multithreading begins
+	// Called within write scope of EnableStateLock
 
 	// Satisfy our contract for thread synchronization of tags (even if not technically necessary because there
 	// are no threads currently): prevent threads from reading AllocationGroups or Tags while we are mutating
