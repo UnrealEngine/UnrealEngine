@@ -345,7 +345,7 @@ bool FStreamingBuildWorker::ReadAction(
 	// may be uniform. Runners before zen d0f566eae also included the field name, which is accepted
 	// too, as is an object without a field type.
 	const void* ConstantsData = nullptr;
-	uint64 ConstantsSize = 0;
+	uint64_t ConstantsSize = 0;
 	if (Api.ActionParameters(Handle, &ConstantsData, &ConstantsSize) != ZCC_OK)
 	{
 		OutError << ANSITEXTVIEW("failed to get the action constants: ") << GetLastError();
@@ -418,7 +418,7 @@ bool FStreamingBuildWorker::ReadInput(ZccAction* Handle, uint32 Index, uint64 Ra
 	// Inputs are copied into memory owned by the build rather than used in place, because releasing
 	// a cancelled action, which can happen while its build is running, unmaps its mapped inputs.
 	const void* MappedData = nullptr;
-	uint64 MappedSize = 0;
+	uint64_t MappedSize = 0;
 	if (Api.ActionMapInput(Handle, Index, &MappedData, &MappedSize) == ZCC_OK)
 	{
 		ON_SCOPE_EXIT { Api.ActionUnmapInput(Handle, Index); };
@@ -444,7 +444,7 @@ bool FStreamingBuildWorker::ReadInput(ZccAction* Handle, uint32 Index, uint64 Ra
 	uint64 Offset = 0;
 	while (Offset < RawSize)
 	{
-		uint64 BytesRead = 0;
+		uint64_t BytesRead = 0;
 		const ZccResult Result = Api.StreamRead(Stream, static_cast<uint8*>(Data.GetData()) + Offset, RawSize - Offset, &BytesRead);
 		if (Result == ZCC_END_OF_STREAM)
 		{
@@ -459,7 +459,7 @@ bool FStreamingBuildWorker::ReadInput(ZccAction* Handle, uint32 Index, uint64 Ra
 	}
 
 	uint8 Extra = 0;
-	uint64 ExtraRead = 0;
+	uint64_t ExtraRead = 0;
 	if (Offset != RawSize || Api.StreamRead(Stream, &Extra, 1, &ExtraRead) != ZCC_END_OF_STREAM)
 	{
 		OutError << ANSITEXTVIEW("input ") << Key << ANSITEXTVIEW(" does not have its declared size of ") << RawSize << ANSITEXTVIEW(" bytes");
