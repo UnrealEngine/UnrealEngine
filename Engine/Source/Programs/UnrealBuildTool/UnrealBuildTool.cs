@@ -221,6 +221,9 @@ namespace UnrealBuildTool
 					traceFileRef = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Trace.uba");
 				}
 				DirectoryReference.CreateDirectory(traceFileRef.Directory);
+
+				// Claim the name first, so instances running at the same time never back up or overwrite each other's traces
+				traceFileRef = Log.GetFreeLogFile(traceFileRef);
 				Log.BackupLogFile(traceFileRef);
 
 				traceChannel = "Default";

@@ -95,5 +95,39 @@ public class LogTests
 		}
 	}
 
+	[TestMethod]
+	public void GetFreeLogFileReturnsUnclaimedNameUnchanged()
+	{
+		FileReference logFile = GetUniqueLogFile("Loglog.txt");
+
+		Assert.AreEqual(logFile, Log.GetFreeLogFile(logFile));
+	}
+
+	[TestMethod]
+	public void GetFreeLogFileAddsSuffixWhileNameIsClaimed()
+	{
+		FileReference logFile = GetUniqueLogFile("Frog.txt");
+
+		Assert.AreEqual(logFile, Log.GetFreeLogFile(logFile));
+		Assert.AreEqual(FileReference.Combine(logFile.Directory, "Frog_1.txt"), Log.GetFreeLogFile(logFile));
+		Assert.AreEqual(FileReference.Combine(logFile.Directory, "Frog_2.txt"), Log.GetFreeLogFile(logFile));
+	}
+
+	[TestMethod]
+	public void GetFreeLogFileClaimCoversEveryExtension()
+	{
+		FileReference logFile = GetUniqueLogFile("Log.txt");
+
+		Assert.AreEqual(logFile, Log.GetFreeLogFile(logFile));
+		Assert.AreEqual(FileReference.Combine(logFile.Directory, "Log_1.json"), Log.GetFreeLogFile(logFile.ChangeExtension(".json")));
+	}
+
 	public TestContext TestContext { get; set; }
+
+	/// <summary>
+	/// Gets a log file in a folder of its own, since claims last until the test process exits
+	/// </summary>
+	/// <param name="fileName">Name of the log file</param>
+	/// <returns>The log file, which isn't created</returns>
+	private static FileReference GetUniqueLogFile(string fileName) => FileReference.Combine(DirectoryReference.GetTempPath(), Guid.NewGuid().ToString("N"), fileName);
 }

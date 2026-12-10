@@ -226,6 +226,18 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Claims a log file name for this process, adding a numerical suffix while another process holds the name.
+		/// </summary>
+		/// <param name="baseLogFile">The preferred log file, such as Log.txt</param>
+		/// <returns>The claimed file, either <paramref name="baseLogFile"/> or a suffixed name such as Log_1.txt</returns>
+		/// <exception cref="Exception">Thrown if no free name is found after 256 attempts</exception>
+		/// <remarks>
+		/// The claim covers the name with any extension and is held until the process exits. Back up and write only the
+		/// returned file, so processes that run at the same time never touch each other's files.
+		/// </remarks>
+		public static FileReference GetFreeLogFile(FileReference baseLogFile) => DefaultLogger.GetFreeLogFile(baseLogFile);
+
+		/// <summary>
 		/// Backup an existing log file if it already exists at the output path
 		/// </summary>
 		/// <param name="outputFile">The file to back up</param>
@@ -1486,7 +1498,7 @@ namespace EpicGames.Core
 		}
 
 #pragma warning disable CA2000 // Dispose objects before losing scope - mutexes are added to a static collection
-		private static FileReference GetFreeLogFile(FileReference baseLogFile)
+		internal static FileReference GetFreeLogFile(FileReference baseLogFile)
 		{
 			static string GetMutexName(FileReference logFile) =>
 				$"Global\\EpicGames_Log_{StringUtils.FormatHexString(SHA256.HashData(Encoding.Default.GetBytes(logFile.FullName)))}";
