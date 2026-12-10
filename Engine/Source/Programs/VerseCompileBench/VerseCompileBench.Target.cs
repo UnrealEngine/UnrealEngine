@@ -52,5 +52,9 @@ public class VerseCompileBenchTarget : TargetRules
 
 		// The shared benchmark driver lives in the VerseCompileBenchCore plugin (UncookedOnly, not enabled by default).
 		EnablePlugins.Add("VerseCompileBenchCore");
+
+		// VerseCompileBenchCore depends on Solaris and Verse modules; enabling those plugins would pull editor modules into this program.
+		InternalPluginDependencies.Add("Solaris");
+		InternalPluginDependencies.Add("Verse");
 	}
 }
