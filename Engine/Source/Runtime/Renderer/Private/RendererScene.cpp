@@ -69,7 +69,7 @@
 #include "Velocity/VelocitySceneExtension.h"
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "SkyAtmosphereSceneProxy.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "RendererModule.h"
 #include "StaticMeshResources.h"
 #include "ParameterCollection.h"

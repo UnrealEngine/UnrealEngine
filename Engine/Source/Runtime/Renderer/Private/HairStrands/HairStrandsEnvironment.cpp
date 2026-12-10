@@ -20,7 +20,7 @@
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "VolumetricLightmapSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "RenderGraphEvent.h"
 #include "PostProcess/PostProcessing.h"
 #include "ShaderPrint.h"

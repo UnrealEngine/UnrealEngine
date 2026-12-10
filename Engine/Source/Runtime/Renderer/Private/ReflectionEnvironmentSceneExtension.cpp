@@ -17,7 +17,7 @@
 #include "RHIResourceUtils.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "StateStream/AmbientLightingVolumeStateStream.h"
 #include "StateStream/StateStreamSceneExtension.h"
 

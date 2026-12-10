@@ -24,7 +24,7 @@
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderBroker.h"
 #include "ScenePrivate.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"
 

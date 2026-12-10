@@ -87,8 +87,8 @@ struct FSkyLightRenderState
 	bool bHasLight = false;
 	/** Resolved from the per-light tag the test world writes into SamplesPerPixel. */
 	const USkyLightComponent* ActiveComponent = nullptr;
-	/** Changes when the renderer gets a new object for the light. */
-	const void* ProxyId = nullptr;
+	/** Changes when the renderer gets a new object for the light: its entity's serial, as a freed proxy's address can be reused. */
+	uint64 ProxyId = 0;
 	FLinearColor EffectiveColor = FLinearColor::Black;
 	bool bMovable = false;
 	/** Editor only. */

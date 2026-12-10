@@ -17,7 +17,6 @@
 #include "StateStream/SkyLightStateStream.h"
 #include "SkyLightComponent.generated.h"
 
-class FSkyLightSceneProxy;
 class UTextureCube;
 
 /** 
@@ -210,8 +209,6 @@ class USkyLightComponent : public ULightComponentBase
 	/** Controls how occlusion from Distance Field Ambient Occlusion is combined with Screen Space Ambient Occlusion. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=DistanceFieldAmbientOcclusion)
 	TEnumAsByte<enum EOcclusionCombineMode> OcclusionCombineMode;
-		
-	ENGINE_API class FSkyLightSceneProxy* CreateSceneProxy() const;
 
 	//~ Begin UObject Interface
 	ENGINE_API virtual void PostInitProperties() override;
@@ -386,8 +383,6 @@ protected:
 
 	/** A light that never captured and does not capture in real time has nothing to render. */
 	bool HasRenderData() const { return CaptureResult || IsRealTimeCaptureEnabled(); }
-
-	friend class FSkyLightSceneProxy;
 };
 
 

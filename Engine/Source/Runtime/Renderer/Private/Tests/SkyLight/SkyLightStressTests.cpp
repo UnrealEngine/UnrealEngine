@@ -108,7 +108,7 @@ private:
 		FVector Location = FVector::ZeroVector;
 		/** Its render state is re-created at the end of the frame, if it is still there and visible. */
 		bool bPendingRecreate = false;
-		/** Captured light not captured yet: USkyLightComponent::CreateSceneProxy returns null without a processed texture. */
+		/** Captured light not captured yet: USkyLightComponent creates no entity without a processed texture. */
 		bool bAwaitingCapture = false;
 		/** A capture is queued: TickCaptures processes it (visible or not) and re-creates the render state. A GC does not. */
 		bool bRecreateOnCapture = false;

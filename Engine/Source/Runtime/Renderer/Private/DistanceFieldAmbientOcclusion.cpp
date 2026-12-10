@@ -24,7 +24,7 @@
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "CapsuleShadowRendering.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "Substrate/Substrate.h"
 #include "Visualization/DistanceFieldVisualization.h"
 

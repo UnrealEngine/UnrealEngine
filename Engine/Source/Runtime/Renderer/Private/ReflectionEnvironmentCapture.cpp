@@ -81,7 +81,7 @@
 #include "SceneInterface.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneRenderBuilder.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"

@@ -9,7 +9,7 @@
 #include "ScenePrivate.h"
 #include "DirectionalLightSceneExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PipelineStateCache.h"

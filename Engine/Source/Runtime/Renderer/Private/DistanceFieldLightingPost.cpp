@@ -14,7 +14,7 @@
 #include "PipelineStateCache.h"
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RenderTargetPool.h"
 #include "Substrate/Substrate.h"

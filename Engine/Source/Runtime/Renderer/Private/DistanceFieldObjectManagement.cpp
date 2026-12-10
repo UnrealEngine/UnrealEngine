@@ -17,7 +17,7 @@
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "DistanceFieldAtlas.h"
 #include "DistanceFieldLightingShared.h"
 #include "DistanceFieldAmbientOcclusion.h"

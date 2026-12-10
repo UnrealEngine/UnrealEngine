@@ -113,7 +113,7 @@ bool FSkyLightStateStreamSetterBeforeFirstUpdateTest::RunTest(const FString& Par
 	}
 
 	USkyLightComponent* Light = TestWorld.SpawnCapturedLight(0);
-	const void* FirstProxy = TestWorld.ReadState().ProxyId;
+	const uint64 FirstProxy = TestWorld.ReadState().ProxyId;
 
 	Light->MarkRenderStateDirty();
 	TestWorld.EndFrame();
@@ -123,6 +123,56 @@ bool FSkyLightStateStreamSetterBeforeFirstUpdateTest::RunTest(const FString& Par
 	TestTrue(TEXT("Recreate builds another proxy"), State.ProxyId != FirstProxy);
 	TestEqual(TEXT("IndirectLightingIntensity"), State.Light.IndirectLightingIntensity, 7.0f);
 	TestEqual(TEXT("VolumetricScatteringIntensity"), State.Light.VolumetricScatteringIntensity, 3.0f);
+	return true;
+}
+
+// The creation values are clamped, a setter's are not, also when the setter lands in the creation's scene update.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamSetterValuesUnclampedTest, "StateStream.SetterValuesUnclamped")
+bool FSkyLightStateStreamSetterValuesUnclampedTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+
+	USkyLightComponent* Light = TestWorld.SpawnCapturedLight(0);
+	Light->SetVolumetricScatteringIntensity(-1.0f);
+	Light->SetOcclusionExponent(50.0f);
+	Light->SetMinOcclusion(2.0f);
+	FSkyLightRenderState State = TestWorld.ReadState();
+	TestEqual(TEXT("Setter: VolumetricScatteringIntensity"), State.Light.VolumetricScatteringIntensity, -1.0f);
+	// Occlusion setters are not sent to a mobile scene.
+	if (TestWorld.GetWorld()->Scene->GetFeatureLevel() > ERHIFeatureLevel::ES3_1)
+	{
+		TestEqual(TEXT("Setter: OcclusionExponent"), State.Light.OcclusionExponent, 50.0f);
+		TestEqual(TEXT("Setter: MinOcclusion"), State.Light.MinOcclusion, 2.0f);
+	}
+
+	const uint64 FirstProxy = State.ProxyId;
+	Light->MarkRenderStateDirty();
+	TestWorld.EndFrame();
+	State = TestWorld.ReadState();
+	TestTrue(TEXT("Recreate builds another proxy"), State.ProxyId != FirstProxy);
+	TestEqual(TEXT("Recreated: VolumetricScatteringIntensity clamped"), State.Light.VolumetricScatteringIntensity, 0.0f);
+	TestEqual(TEXT("Recreated: OcclusionExponent clamped"), State.Light.OcclusionExponent, 10.0f);
+	TestEqual(TEXT("Recreated: MinOcclusion clamped"), State.Light.MinOcclusion, 1.0f);
+
+	// EndFrame runs no scene update: the recreate and the setter reach the renderer in one window.
+	const uint64 SecondProxy = State.ProxyId;
+	Light->MarkRenderStateDirty();
+	TestWorld.EndFrame();
+	Light->SetVolumetricScatteringIntensity(-2.0f);
+	State = TestWorld.ReadState();
+	TestTrue(TEXT("Setter in the creation's update: recreated"), State.ProxyId != SecondProxy);
+	TestEqual(TEXT("Setter in the creation's update: VolumetricScatteringIntensity"), State.Light.VolumetricScatteringIntensity, -2.0f);
+	TestEqual(TEXT("Setter in the creation's update: OcclusionExponent still clamped"), State.Light.OcclusionExponent, 10.0f);
 	return true;
 }
 

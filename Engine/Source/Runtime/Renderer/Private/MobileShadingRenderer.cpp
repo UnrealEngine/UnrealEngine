@@ -121,7 +121,7 @@
 #include "IndirectLightingSceneExtension.h"
 #include "VolumetricLightmapSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneTextureReductions.h"

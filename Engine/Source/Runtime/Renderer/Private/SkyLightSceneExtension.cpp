@@ -4,7 +4,6 @@
 #include "SkyLightSceneExtension.h"
 
 #include "ReflectionEnvironmentSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
 #include "ScenePrivate.h"
 #include "StateStream/StateStreamRenderInterface.h"
 #include "StateStream/StateStreamSceneExtension.h"
@@ -13,15 +12,6 @@ IMPLEMENT_SCENE_EXTENSION(FSkyLightSceneExtension);
 
 using FSkyLightEntity = UE::StateStream::SkyLight::FEntity;
 using FSkyLightContext = UE::StateStream::TRenderConsumerContext<FSkyLightEntity>;
-
-FSkyLightSceneExtension::~FSkyLightSceneExtension()
-{
-	// Entities the scene's last update did not see deleted: the scene owns their proxies.
-	for (const FSkyLight& SkyLight : SkyLights)
-	{
-		delete SkyLight.Proxy;
-	}
-}
 
 void FSkyLightSceneExtension::InitExtension(FScene& InScene)
 {
@@ -47,11 +37,18 @@ void FSkyLightSceneExtension::UpdateSceneSkyLights()
 
 	if (bAdded || bRemoved)
 	{
-		Scene.GetExtension<FReflectionEnvironmentSceneExtension>().SetSkyLight(FindMostRecentlyRegistered(), bAdded);
+		const FSkyLight* MostRecent = FindMostRecentlyRegistered();
+		Scene.GetExtension<FReflectionEnvironmentSceneExtension>().SetSkyLight(MostRecent ? MostRecent->Proxy.Get() : nullptr, bAdded);
 	}
 }
 
-FSkyLightSceneProxy* FSkyLightSceneExtension::FindMostRecentlyRegistered() const
+uint64 FSkyLightSceneExtension::GetActiveSerial() const
+{
+	const FSkyLight* MostRecent = FindMostRecentlyRegistered();
+	return MostRecent ? MostRecent->Serial : 0;
+}
+
+const FSkyLightSceneExtension::FSkyLight* FSkyLightSceneExtension::FindMostRecentlyRegistered() const
 {
 	const FSkyLight* MostRecent = nullptr;
 	for (const FSkyLight& SkyLight : SkyLights)
@@ -61,7 +58,7 @@ FSkyLightSceneProxy* FSkyLightSceneExtension::FindMostRecentlyRegistered() const
 			MostRecent = &SkyLight;
 		}
 	}
-	return MostRecent ? MostRecent->Proxy : nullptr;
+	return MostRecent;
 }
 
 void FSkyLightSceneExtension::RemoveSceneSkyLights(UE::StateStream::FRenderStateStreamConsumer& Consumer, bool& bAdded, bool& bRemoved)
@@ -69,47 +66,50 @@ void FSkyLightSceneExtension::RemoveSceneSkyLights(UE::StateStream::FRenderState
 	Consumer.ForeachDeletedEntities([this, &Consumer, &bRemoved](const FSkyLightEntity&, const FSkyLightContext& Context)
 	{
 		const int32 SkyLightId = Context.SceneDataId;
-		// Never added (created and deleted within one window): the created walk below deletes its proxy.
+		// Never added (created and deleted within one window): reported below.
 		if (SkyLightId == INDEX_NONE)
 		{
 			return;
 		}
-		delete SkyLights[SkyLightId].Proxy;
 		SkyLights.RemoveAt(SkyLightId);
 		bRemoved = true;
 		// Its id is freed: a stale binding would hide a recreated entity from the created walk.
 		Consumer.RemoveRenderData<FSkyLightEntity>(Context.EntityIndex);
 	});
 
-	// Created and deleted within one window: never added, and the scene owns its proxy.
-	// Still reported as added and removed, as the sky light registered and unregistered between two scene updates was.
-	Consumer.ForeachCreatedEntities([&Consumer, &bAdded, &bRemoved](const FSkyLightEntity&, const FSkyLightContext& Context)
+	// Created and deleted within one window: never added, still reported as added and removed, as the sky light registered and
+	// unregistered between two scene updates was. Without settings it was an aborted (AutoRTFM) creation, which never registered.
+	Consumer.ForeachFilteredComponents(UE::StateStream::Filter::Created && UE::StateStream::Filter::Deleted && UE::StateStream::Filter::Valid<UE::StateStream::SkyLight::FSettingsComponent>,
+		[&bAdded, &bRemoved](const UE::StateStream::TComponentIterator<FSkyLightEntity>&, const FSkyLightContext&)
 	{
-		UE::StateStream::SkyLight::FProxyComponent ProxyComponent;
-		if (Context.bIsDeleted && Consumer.ExtractComponentData<FSkyLightEntity>(Context.EntityIndex, ProxyComponent) && ProxyComponent.SceneProxy)
-		{
-			delete ProxyComponent.SceneProxy;
-			bAdded = true;
-			bRemoved = true;
-		}
+		bAdded = true;
+		bRemoved = true;
 	});
 }
 
 bool FSkyLightSceneExtension::AddSceneSkyLights(UE::StateStream::FRenderStateStreamConsumer& Consumer)
 {
+	using namespace UE::StateStream::SkyLight;
 	bool bAdded = false;
 
-	// Created walks only report unbound entities, so each sky light is added once.
-	Consumer.ForeachCreatedEntities([this, &Consumer, &bAdded](const FSkyLightEntity& Entity, const FSkyLightContext& Context)
+	// Created walks only report unbound entities, so each sky light is added once. The component writes all of these at creation.
+	Consumer.ForeachFilteredComponents(
+		UE::StateStream::Filter::Created && UE::StateStream::Filter::Valid<FSettingsComponent> && UE::StateStream::Filter::Valid<FColorComponent> && UE::StateStream::Filter::Valid<FOcclusionComponent> && UE::StateStream::Filter::Valid<FTransformComponent> && UE::StateStream::Filter::Valid<FBlendComponent>,
+		[this, &Consumer, &bAdded](const UE::StateStream::TComponentIterator<FSkyLightEntity>& ComponentIterator, const FSkyLightContext& Context)
 	{
-		UE::StateStream::SkyLight::FProxyComponent ProxyComponent;
-		if (Context.bIsDeleted || !Consumer.ExtractComponentData<FSkyLightEntity>(Context.EntityIndex, ProxyComponent) || !ProxyComponent.SceneProxy)
+		if (Context.bIsDeleted)
 		{
 			return;
 		}
-		ProxyComponent.SceneProxy->Initialize(ProxyComponent.SceneProxy->BlendFraction);
+		TUniquePtr<FSkyLightSceneProxy> Proxy = MakeUnique<FSkyLightSceneProxy>(
+			ComponentIterator.GetComponentData<FSettingsComponent>(),
+			ComponentIterator.GetComponentData<FColorComponent>(), 
+			ComponentIterator.GetComponentData<FOcclusionComponent>(),
+			ComponentIterator.GetComponentData<FTransformComponent>());
+		// On the render thread: the capture commands queued before this update wrote the results it blends.
+		Proxy->Initialize(ComponentIterator.GetComponentData<FBlendComponent>().BlendFraction);
 		// The walk follows entity indices, which are reused: the serial keeps the registration order.
-		const int32 SkyLightId = SkyLights.Add({ ProxyComponent.SceneProxy, Entity.Serial });
+		const int32 SkyLightId = SkyLights.Add({ MoveTemp(Proxy), ComponentIterator.GetEntityData().Serial });
 		Consumer.AddRenderData<FSkyLightEntity>(Context.EntityIndex, SkyLightId);
 		bAdded = true;
 	});
@@ -119,10 +119,14 @@ bool FSkyLightSceneExtension::AddSceneSkyLights(UE::StateStream::FRenderStateStr
 
 void FSkyLightSceneExtension::TransferStateStream(UE::StateStream::FRenderStateStreamConsumer& Consumer)
 {
-	// Dirty walks only report bound entities.
+	// Dirty walks only report bound entities. bIsCreated: the add pass already read the latest values (Blend would re-run Initialize).
 	Consumer.ForeachDirtyComponents([this](const UE::StateStream::SkyLight::FColorComponent& ComponentData, const FSkyLightContext& Context)
 	{
-		FSkyLightSceneProxy* Proxy = SkyLights[Context.SceneDataId].Proxy;
+		if (Context.bIsCreated)
+		{
+			return;
+		}
+		FSkyLightSceneProxy* Proxy = SkyLights[Context.SceneDataId].Proxy.Get();
 		Proxy->LightColor = ComponentData.LightColor;
 		Proxy->IndirectLightingIntensity = ComponentData.IndirectLightingIntensity;
 		Proxy->VolumetricScatteringIntensity = ComponentData.VolumetricScatteringIntensity;
@@ -131,7 +135,11 @@ void FSkyLightSceneExtension::TransferStateStream(UE::StateStream::FRenderStateS
 
 	Consumer.ForeachDirtyComponents([this](const UE::StateStream::SkyLight::FOcclusionComponent& ComponentData, const FSkyLightContext& Context)
 	{
-		FSkyLightSceneProxy* Proxy = SkyLights[Context.SceneDataId].Proxy;
+		if (Context.bIsCreated)
+		{
+			return;
+		}
+		FSkyLightSceneProxy* Proxy = SkyLights[Context.SceneDataId].Proxy.Get();
 		Proxy->Contrast = ComponentData.Contrast;
 		Proxy->OcclusionExponent = ComponentData.OcclusionExponent;
 		Proxy->MinOcclusion = ComponentData.MinOcclusion;
@@ -140,18 +148,27 @@ void FSkyLightSceneExtension::TransferStateStream(UE::StateStream::FRenderStateS
 
 	Consumer.ForeachDirtyComponents([this](const UE::StateStream::SkyLight::FTransformComponent& ComponentData, const FSkyLightContext& Context)
 	{
+		if (Context.bIsCreated)
+		{
+			return;
+		}
 		SkyLights[Context.SceneDataId].Proxy->CapturePosition = ComponentData.CapturePosition;
 	});
 
 	Consumer.ForeachDirtyComponents([this](const UE::StateStream::SkyLight::FBlendComponent& ComponentData, const FSkyLightContext& Context)
 	{
+		if (Context.bIsCreated)
+		{
+			return;
+		}
 		SkyLights[Context.SceneDataId].Proxy->Initialize(ComponentData.BlendFraction);
 	});
 
 #if WITH_EDITOR
+	// Also on creation: the proxy is built without it.
 	Consumer.ForeachDirtyComponents([this](const UE::StateStream::SkyLight::FEditorStatusComponent& ComponentData, const FSkyLightContext& Context)
 	{
-		FSkyLightSceneProxy* Proxy = SkyLights[Context.SceneDataId].Proxy;
+		FSkyLightSceneProxy* Proxy = SkyLights[Context.SceneDataId].Proxy.Get();
 		Proxy->SecondsToNextIncompleteCapture = ComponentData.SecondsToNextIncompleteCapture;
 		Proxy->bCubemapSkyLightWaitingForCubeMapTexture = ComponentData.bCubemapSkyLightWaitingForCubeMapTexture;
 		Proxy->bCaptureSkyLightWaitingForShaders = ComponentData.bCaptureSkyLightWaitingForShaders;

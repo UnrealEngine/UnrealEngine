@@ -21,7 +21,7 @@
 #include "VolumetricLightmapSceneExtension.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneUtils.h"
 #include "RHIStaticStates.h"
 #include "PostProcess/SceneRenderTargets.h"

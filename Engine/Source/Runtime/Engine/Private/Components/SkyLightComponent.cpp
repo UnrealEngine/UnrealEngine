@@ -12,6 +12,7 @@
 #include "GameFramework/Info.h"
 #include "SceneManagement.h"
 #include "Misc/QueuedThreadPool.h"
+#include "Async/Async.h"
 #include "UObject/ConstructorHelpers.h"
 #include "RenderUtils.h"
 #include "UObject/UObjectIterator.h"
@@ -22,7 +23,6 @@
 #include "Misc/MapErrors.h"
 #include "Misc/ScopeLock.h"
 #include "SceneInterface.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
 #include "ShaderCompiler.h"
 #include "SkyLightRegistration.h"
 #include "StateStream/StateStreamSceneProxyUtils.h"
@@ -83,14 +83,6 @@ FAutoConsoleVariableRef CVarUpdateSkylightsEveryFrame(
 	GUpdateSkylightsEveryFrame,
 	TEXT("Whether to update all skylights every frame.  Useful for debugging."),
 	ECVF_Default
-	);
-
-float GSkylightIntensityMultiplier = 1.0f;
-FAutoConsoleVariableRef CVarSkylightIntensityMultiplier(
-	TEXT("r.SkylightIntensityMultiplier"),
-	GSkylightIntensityMultiplier,
-	TEXT("Intensity scale on Stationary and Movable skylights.  This is useful to control overall lighting contrast in dynamically lit games with scalability levels which disable Ambient Occlusion.  For example, if medium quality disables SSAO and DFAO, reduce skylight intensity."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
 // The project setting for the sky light component to affect the height fog in scattering (disable runtime and shader code)
@@ -182,11 +174,30 @@ void FSkyTextureCubeResource::ReleaseAndCleanup(const FRefCount* RefCount)
 	{
 		BeginReleaseResource(Resource);
 	}
-	else
+	else if (IsInRenderingThread())
 	{
 		// BeginReleaseResource reads game thread state.
-		check(IsInRenderingThread());
 		Resource->ReleaseResource();
+	}
+	else if (GIsThreadedRendering)
+	{
+		// A state stream tick holding the last reference can retire on a worker.
+		ENQUEUE_RENDER_COMMAND(ReleaseSkyTextureCubeResource)([Resource](FRHICommandListImmediate&)
+		{
+			Resource->ReleaseResource();
+			BeginCleanup(Resource);
+		});
+		return;
+	}
+	else
+	{
+		// Without a render thread the command would run inline on this worker.
+		AsyncTask(ENamedThreads::GameThread, [Resource]()
+		{
+			BeginReleaseResource(Resource);
+			BeginCleanup(Resource);
+		});
+		return;
 	}
 	// Have to defer actual deletion until above rendering command has been processed, we will use the deferred cleanup interface for that
 	BeginCleanup(Resource);
@@ -228,94 +239,23 @@ void UWorld::UpdateAllSkyCaptures()
 	USkyLightComponent::UpdateSkyCaptureContents(this);
 }
 
-void FSkyLightSceneProxy::Initialize(float InBlendFraction)
+static UE::StateStream::SkyLight::FColorComponent MakeColorComponent(const USkyLightComponent& Light)
 {
-	static const FSkyLightCaptureResult NoCapture;
-	const FSkyLightCaptureResult& Source = CaptureResult ? *CaptureResult : NoCapture;
-	SpecifiedCubemapColorScale = ColorScale ? ColorScale->Value : FLinearColor::White;
-	BlendFraction = FMath::Clamp(InBlendFraction, 0.0f, 1.0f);
-	if (BlendFraction > 0 && BlendDestinationProcessedTexture != NULL)
-	{
-		const FSkyLightCaptureResult& Destination = *BlendDestinationCaptureResult;
-		if (BlendFraction < 1)
-		{
-			IrradianceEnvironmentMap = Source.IrradianceEnvironmentMap * (1 - BlendFraction) + Destination.IrradianceEnvironmentMap * BlendFraction;
-			AverageBrightness = Source.AverageBrightness * (1 - BlendFraction) + Destination.AverageBrightness * BlendFraction;
-		}
-		else
-		{
-			// Blend is full destination, treat as source to avoid blend overhead in shaders
-			IrradianceEnvironmentMap = Destination.IrradianceEnvironmentMap;
-			AverageBrightness = Destination.AverageBrightness;
-		}
-	}
-	else
-	{
-		// Blend is full source
-		IrradianceEnvironmentMap = Source.IrradianceEnvironmentMap;
-		AverageBrightness = Source.AverageBrightness;
-		BlendFraction = 0;
-	}
+	return UE::StateStream::SkyLight::FColorComponent{
+		.LightColor = FLinearColor(Light.LightColor) * Light.Intensity,
+		.IndirectLightingIntensity = Light.IndirectLightingIntensity,
+		.VolumetricScatteringIntensity = Light.VolumetricScatteringIntensity,
+		.LowerHemisphereColor = Light.LowerHemisphereColor };
 }
 
-static FTexture* GetProcessedTexture(const FSkyLightCaptureResult* Result)
+static UE::StateStream::SkyLight::FOcclusionComponent MakeOcclusionComponent(const USkyLightComponent& Light)
 {
-	return Result ? Result->ProcessedTexture.GetReference() : nullptr;
+	return UE::StateStream::SkyLight::FOcclusionComponent{
+		.Contrast = Light.Contrast,
+		.OcclusionExponent = Light.OcclusionExponent,
+		.MinOcclusion = Light.MinOcclusion,
+		.OcclusionTint = FLinearColor(Light.OcclusionTint) };
 }
-
-FLinearColor FSkyLightSceneProxy::GetEffectiveLightColor() const
-{
-	return LightColor * GSkylightIntensityMultiplier * SpecifiedCubemapColorScale;
-}
-
-FSkyLightSceneProxy::FSkyLightSceneProxy(const USkyLightComponent* InLightComponent)
-	: CaptureResult(InLightComponent->CaptureResult)
-	, BlendDestinationCaptureResult(InLightComponent->BlendDestinationCaptureResult)
-	, ColorScale(InLightComponent->ColorScale)
-	, ProcessedTexture(GetProcessedTexture(CaptureResult))
-	, SkyDistanceThreshold(FMath::Max(InLightComponent->SkyDistanceThreshold, 5.0f))
-	, BlendDestinationProcessedTexture(GetProcessedTexture(BlendDestinationCaptureResult))
-	, bCastShadows(InLightComponent->CastShadows)
-	, bWantsStaticShadowing(InLightComponent->Mobility == EComponentMobility::Stationary)
-	, bHasStaticLighting(InLightComponent->HasStaticLighting())
-	, bCastVolumetricShadow(InLightComponent->bCastVolumetricShadow)
-	, CastRayTracedShadow(InLightComponent->CastRaytracedShadow)
-	, bAffectReflection(InLightComponent->bAffectReflection)
-	, bAffectGlobalIllumination(InLightComponent->bAffectGlobalIllumination)
-	, bTransmission(InLightComponent->bTransmission)
-	, OcclusionCombineMode(InLightComponent->OcclusionCombineMode)
-	, IndirectLightingIntensity(InLightComponent->IndirectLightingIntensity)
-	, VolumetricScatteringIntensity(FMath::Max(InLightComponent->VolumetricScatteringIntensity, 0.0f))
-	, OcclusionMaxDistance(InLightComponent->OcclusionMaxDistance)
-	, Contrast(InLightComponent->Contrast)
-	, OcclusionExponent(FMath::Clamp(InLightComponent->OcclusionExponent, .1f, 10.0f))
-	, MinOcclusion(FMath::Clamp(InLightComponent->MinOcclusion, 0.0f, 1.0f))
-	, OcclusionTint(InLightComponent->OcclusionTint)
-	, bCloudAmbientOcclusion(InLightComponent->bCloudAmbientOcclusion)
-	, CloudAmbientOcclusionExtent(InLightComponent->CloudAmbientOcclusionExtent)
-	, CloudAmbientOcclusionStrength(InLightComponent->CloudAmbientOcclusionStrength)
-	, CloudAmbientOcclusionMapResolutionScale(InLightComponent->CloudAmbientOcclusionMapResolutionScale)
-	, CloudAmbientOcclusionApertureScale(InLightComponent->CloudAmbientOcclusionApertureScale)
-	, SamplesPerPixel(InLightComponent->SamplesPerPixel)
-	, bRealTimeCaptureEnabled(InLightComponent->IsRealTimeCaptureEnabled())
-	, CapturePosition(InLightComponent->GetComponentTransform().GetLocation())
-	, CaptureCubeMapResolution(InLightComponent->CubemapResolution)
-	, LowerHemisphereColor(InLightComponent->LowerHemisphereColor)
-	, bLowerHemisphereIsSolidColor(InLightComponent->bLowerHemisphereIsBlack)
-#if WITH_EDITOR
-	, SecondsToNextIncompleteCapture(InLightComponent->PendingEditorStatus.SecondsToNextIncompleteCapture)
-	, bCubemapSkyLightWaitingForCubeMapTexture(InLightComponent->PendingEditorStatus.bCubemapSkyLightWaitingForCubeMapTexture)
-	, bCaptureSkyLightWaitingForShaders(InLightComponent->PendingEditorStatus.bCaptureSkyLightWaitingForShaders)
-	, bCaptureSkyLightWaitingForMeshesOrTextures(InLightComponent->PendingEditorStatus.bCaptureSkyLightWaitingForMeshesOrTextures)
-#endif
-	, LightColor(FLinearColor(InLightComponent->LightColor) * InLightComponent->Intensity)
-	, bMovable(InLightComponent->IsMovable())
-{
-	// Initialize runs on the render thread when the proxy is added: the capture writes could still be in flight here.
-	BlendFraction = InLightComponent->BlendFraction;
-}
-
-FSkyLightSceneProxy::~FSkyLightSceneProxy() = default;
 
 USkyLightComponent::USkyLightComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -362,16 +302,6 @@ USkyLightComponent::USkyLightComponent(const FObjectInitializer& ObjectInitializ
 	CaptureStatus = ESkyLightCaptureStatus::SLCS_Uninitialized;
 	SecondsSinceLastCapture = 0.0f;
 #endif
-}
-
-FSkyLightSceneProxy* USkyLightComponent::CreateSceneProxy() const
-{
-	if (HasRenderData())
-	{
-		return new FSkyLightSceneProxy(this);
-	}
-
-	return NULL;
 }
 
 void USkyLightComponent::SetCaptureIsDirty()
@@ -519,18 +449,61 @@ void USkyLightComponent::CreateRenderState_Concurrent(FRegisterComponentContext*
 
 	const bool bIsValid = SourceType != SLS_SpecifiedCubemap || Cubemap != NULL || IsRealTimeCaptureEnabled();
 
-	if (bAffectsWorld && bIsValid && ShouldComponentAddToScene() && ShouldRender())
+	UWorld* World = GetWorld();
+	UE::StateStream::FStateStreamProducer* GameProducer = nullptr;
+	if (HasRenderData() && bAffectsWorld && bIsValid && ShouldComponentAddToScene() && ShouldRender() && (GameProducer = UE::StateStream::GetGameProducer(World)) != nullptr)
 	{
-		UWorld* World = GetWorld();
-
+		// The renderer adds the light only once all its components are valid: a tick closing before the last write ensures.
+		UE::StateStream::FEntityCreationScope CreationScope(GameProducer);
 		const uint64 Serial = UE::StateStream::MakeEntitySerial();
-
-		UE::StateStream::BuildSceneProxy<UE::StateStream::SkyLight::FProxyComponent>(World, SkyLightStateStreamHandle,
-			UE::StateStream::SkyLight::FEntity{ .Serial = Serial }, [this]() { return CreateSceneProxy(); },
-			UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
+		GameProducer->CreateEntityData(SkyLightStateStreamHandle, 
+			UE::StateStream::SkyLight::FEntity{ .Serial = Serial },
+			UE::StateStream::GetClassTypeId(GetClass()), 
+			UE::StateStream::GetEntityMobility(Mobility));
 
 		if (SkyLightStateStreamHandle.IsHandleValid())
 		{
+			SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FSettingsComponent{
+				.CaptureResult = CaptureResult,
+				.BlendDestinationCaptureResult = BlendDestinationCaptureResult,
+				.ColorScale = ColorScale,
+				.SkyDistanceThreshold = SkyDistanceThreshold,
+				.OcclusionMaxDistance = OcclusionMaxDistance,
+				.CloudAmbientOcclusionExtent = CloudAmbientOcclusionExtent,
+				.CloudAmbientOcclusionStrength = CloudAmbientOcclusionStrength,
+				.CloudAmbientOcclusionMapResolutionScale = CloudAmbientOcclusionMapResolutionScale,
+				.CloudAmbientOcclusionApertureScale = CloudAmbientOcclusionApertureScale,
+				.SamplesPerPixel = SamplesPerPixel,
+				.CaptureCubeMapResolution = static_cast<uint32>(CubemapResolution),
+				.CastRayTracedShadow = static_cast<uint8>(CastRaytracedShadow.GetValue()),
+				.OcclusionCombineMode = static_cast<uint8>(OcclusionCombineMode.GetValue()),
+				.bCastShadows = CastShadows != 0,
+				.bWantsStaticShadowing = Mobility == EComponentMobility::Stationary,
+				.bHasStaticLighting = HasStaticLighting(),
+				.bCastVolumetricShadow = bCastVolumetricShadow != 0,
+				.bAffectReflection = bAffectReflection != 0,
+				.bAffectGlobalIllumination = bAffectGlobalIllumination != 0,
+				.bTransmission = bTransmission != 0,
+				.bCloudAmbientOcclusion = bCloudAmbientOcclusion != 0,
+				.bRealTimeCaptureEnabled = IsRealTimeCaptureEnabled(),
+				.bLowerHemisphereIsSolidColor = bLowerHemisphereIsBlack,
+				.bMovable = IsMovable() });
+
+			// Clamped at creation only, as the proxy always was: the setters write their values unclamped.
+			UE::StateStream::SkyLight::FColorComponent Color = MakeColorComponent(*this);
+			Color.VolumetricScatteringIntensity = FMath::Max(Color.VolumetricScatteringIntensity, 0.0f);
+			SkyLightStateStreamHandle.SetComponentData(MoveTemp(Color));
+			
+			UE::StateStream::SkyLight::FOcclusionComponent Occlusion = MakeOcclusionComponent(*this);
+			Occlusion.OcclusionExponent = FMath::Clamp(Occlusion.OcclusionExponent, .1f, 10.0f);
+			Occlusion.MinOcclusion = FMath::Clamp(Occlusion.MinOcclusion, 0.0f, 1.0f);
+			SkyLightStateStreamHandle.SetComponentData(MoveTemp(Occlusion));
+			SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FTransformComponent{ .CapturePosition = GetComponentTransform().GetLocation() });
+			SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FBlendComponent{ .BlendFraction = BlendFraction });
+#if WITH_EDITOR
+			SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FEditorStatusComponent(PendingEditorStatus));
+#endif
+
 			RegisteredSerial = Serial;
 			// Recorded as it registers, as the lights are counted: the renderer adds it at a later scene update.
 			AutoRTFM::OnCommit([World, Scene = World->Scene, Serial, bRequiresLightingBuild = !IsMovable()]()
@@ -585,12 +558,7 @@ void USkyLightComponent::UpdateLimitedRenderingStateFast()
 {
 	if (SkyLightStateStreamHandle.IsHandleValid())
 	{
-		UE::StateStream::SkyLight::FColorComponent Color;
-		Color.LightColor = FLinearColor(LightColor) * Intensity;
-		Color.IndirectLightingIntensity = IndirectLightingIntensity;
-		Color.VolumetricScatteringIntensity = VolumetricScatteringIntensity;
-		Color.LowerHemisphereColor = LowerHemisphereColor;
-		SkyLightStateStreamHandle.SetComponentData(MoveTemp(Color));
+		SkyLightStateStreamHandle.SetComponentData(MakeColorComponent(*this));
 	}
 }
 
@@ -598,12 +566,7 @@ void USkyLightComponent::UpdateOcclusionRenderingStateFast()
 {
 	if (SkyLightStateStreamHandle.IsHandleValid() && IsOcclusionSupported())
 	{
-		UE::StateStream::SkyLight::FOcclusionComponent Occlusion;
-		Occlusion.Contrast = Contrast;
-		Occlusion.OcclusionExponent = OcclusionExponent;
-		Occlusion.MinOcclusion = MinOcclusion;
-		Occlusion.OcclusionTint = FLinearColor(OcclusionTint);
-		SkyLightStateStreamHandle.SetComponentData(MoveTemp(Occlusion));
+		SkyLightStateStreamHandle.SetComponentData(MakeOcclusionComponent(*this));
 	}
 }
 

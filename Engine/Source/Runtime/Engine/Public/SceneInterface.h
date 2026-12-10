@@ -45,7 +45,6 @@ class FSceneViewStateInterface;
 class FSkyAtmosphereRenderSceneInfo;
 class FSkyLightCaptureResult;
 class FSkyLightColorScale;
-class FSkyLightSceneProxy;
 class FSparseVolumeTextureViewerSceneProxy;
 class FTexture;
 class FVertexFactory;

@@ -72,7 +72,7 @@
 #include "ScenePrivate.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneTextureParameters.h"
 #include "SceneTextures.h"

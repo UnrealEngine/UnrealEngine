@@ -21,7 +21,7 @@
 #include "TextureResource.h"
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
 #include "EnvironmentComponentsFlags.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "FogSeparateComposition.h"
 #include "PostProcess/TemporalAA.h"
 #include "SceneViewState.h"

@@ -6,13 +6,13 @@
 #include "CoreTypes.h"
 #include "Math/Color.h"
 #include "Math/Vector.h"
+#include "SkyLightCaptureResult.h"
 #include "StateStreamGameInterface.h"
-
-class FSkyLightSceneProxy;
+#include "Templates/RefCounting.h"
 
 /**
- * The sky light state stream: its entity and the components USkyLightComponent publishes on it.
- * Each component carries what FSkyLightSceneExtension writes onto the sky light's proxy when the component changes.
+ * The sky light state stream: its entity and the components USkyLightComponent publishes on it, all written at creation.
+ * FSkyLightSceneExtension builds the sky light's proxy from them, and writes a component's later changes onto it.
  */
 namespace UE::StateStream::SkyLight
 {
@@ -25,10 +25,36 @@ namespace UE::StateStream::SkyLight
 		DECLARE_ENTITY_REGISTERED_NAME(SkyLightEntity);
 	};
 
-	/** The proxy the component built; the scene owns it once the renderer consumes the entity. */
-	struct FProxyComponent
+	/** Fixed for the render state: a change recreates it. */
+	struct FSettingsComponent
 	{
-		FSkyLightSceneProxy* SceneProxy = nullptr;
+		/** Shared with the component; the capture render commands write them. */
+		TRefCountPtr<FSkyLightCaptureResult> CaptureResult;
+		TRefCountPtr<FSkyLightCaptureResult> BlendDestinationCaptureResult;
+		TRefCountPtr<FSkyLightColorScale> ColorScale;
+		float SkyDistanceThreshold = 0.0f;
+		float OcclusionMaxDistance = 0.0f;
+		float CloudAmbientOcclusionExtent = 0.0f;
+		float CloudAmbientOcclusionStrength = 0.0f;
+		float CloudAmbientOcclusionMapResolutionScale = 0.0f;
+		float CloudAmbientOcclusionApertureScale = 0.0f;
+		int32 SamplesPerPixel = 0;
+		uint32 CaptureCubeMapResolution = 0;
+		/** ECastRayTracedShadow::Type */
+		uint8 CastRayTracedShadow = 0;
+		/** EOcclusionCombineMode */
+		uint8 OcclusionCombineMode = 0;
+		bool bCastShadows = false;
+		bool bWantsStaticShadowing = false;
+		bool bHasStaticLighting = false;
+		bool bCastVolumetricShadow = false;
+		bool bAffectReflection = false;
+		bool bAffectGlobalIllumination = false;
+		bool bTransmission = false;
+		bool bCloudAmbientOcclusion = false;
+		bool bRealTimeCaptureEnabled = false;
+		bool bLowerHemisphereIsSolidColor = false;
+		bool bMovable = false;
 	};
 
 	struct FColorComponent

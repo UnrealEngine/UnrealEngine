@@ -12,7 +12,7 @@
 #include "ScenePrivate.h"
 #include "DirectionalLightSceneExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneTextureParameters.h"
 #include "ShaderPlatformQualitySettings.h"
 #include "MaterialShaderQualitySettings.h"

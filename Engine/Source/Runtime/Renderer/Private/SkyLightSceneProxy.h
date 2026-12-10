@@ -6,31 +6,34 @@
 #include "Containers/EnumAsByte.h"
 #include "Math/Color.h"
 #include "Math/SHMath.h"
+#include "StateStream/SkyLightStateStream.h"
 #include "Templates/RefCounting.h"
 
-class FSkyLightCaptureResult;
-class FSkyLightColorScale;
 class FTexture;
-class USkyLightComponent;
 enum EOcclusionCombineMode : int;
 namespace ECastRayTracedShadow { enum Type : int; };
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+/** Built by FSkyLightSceneExtension from a sky light entity's components. */
 class FSkyLightSceneProxy
 {
 public:
 
-	/** Game thread: takes the component's values. The blended capture values are derived when the renderer adds the proxy. */
-	ENGINE_API FSkyLightSceneProxy(const class USkyLightComponent* InLightComponent);
-	ENGINE_API ~FSkyLightSceneProxy();
+	/** The blended capture values are derived by Initialize. */
+	FSkyLightSceneProxy(
+		const UE::StateStream::SkyLight::FSettingsComponent& Settings, 
+		const UE::StateStream::SkyLight::FColorComponent& Color,
+		const UE::StateStream::SkyLight::FOcclusionComponent& Occlusion, 
+		const UE::StateStream::SkyLight::FTransformComponent& Transform);
+	~FSkyLightSceneProxy();
 
 	const TRefCountPtr<FSkyLightCaptureResult> CaptureResult;
 	const TRefCountPtr<FSkyLightCaptureResult> BlendDestinationCaptureResult;
 	const TRefCountPtr<FSkyLightColorScale> ColorScale;
 	FTexture* ProcessedTexture;
-	float BlendFraction;
+	float BlendFraction = 0.0f;
 	float SkyDistanceThreshold;
 	FTexture* BlendDestinationProcessedTexture;
 	uint8 bCastShadows:1;
@@ -66,20 +69,20 @@ public:
 
 	bool IsMovable() const { return bMovable; }
 
-	ENGINE_API FLinearColor GetEffectiveLightColor() const;
+	FLinearColor GetEffectiveLightColor() const;
 
 #if WITH_EDITOR
-	float SecondsToNextIncompleteCapture;
-	bool bCubemapSkyLightWaitingForCubeMapTexture;
-	bool bCaptureSkyLightWaitingForShaders;
-	bool bCaptureSkyLightWaitingForMeshesOrTextures;
+	float SecondsToNextIncompleteCapture = 0.0f;
+	bool bCubemapSkyLightWaitingForCubeMapTexture = false;
+	bool bCaptureSkyLightWaitingForShaders = false;
+	bool bCaptureSkyLightWaitingForMeshesOrTextures = false;
 #endif
 
 private:
 	friend class FSkyLightSceneExtension;
 
 	/** Render thread: derives the blended values from the capture results, which the capture render commands write. */
-	ENGINE_API void Initialize(float InBlendFraction);
+	void Initialize(float InBlendFraction);
 
 	FLinearColor LightColor;
 	const uint8 bMovable : 1;

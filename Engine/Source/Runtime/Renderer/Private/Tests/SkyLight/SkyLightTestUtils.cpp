@@ -37,8 +37,8 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "RHIGPUReadback.h"
 #include "ScenePrivate.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneView.h"
+#include "SkyLightSceneExtension.h"
 #include "StateStream/StateStreamGameInterface.h"
 #include "Tests/SceneSystemTestUtils.h"
 #include "TextureResource.h"
@@ -442,7 +442,7 @@ FSkyLightRenderState FSkyLightTestWorld::ReadState(bool bUpdateScene) const
 
 				State.bHasLight = true;
 				State.ActiveComponent = Tags.FindRef(Proxy->SamplesPerPixel);
-				State.ProxyId = Proxy;
+				State.ProxyId = RenderScene->GetExtension<FSkyLightSceneExtension>().GetActiveSerial();
 				State.EffectiveColor = Proxy->GetEffectiveLightColor();
 				State.bMovable = Proxy->IsMovable();
 #if WITH_EDITOR

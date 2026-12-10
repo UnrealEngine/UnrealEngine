@@ -6,9 +6,9 @@
 #include "Misc/AutomationTest.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderingThread.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
 #include "ScenePrivate.h"
 #include "SceneUniformBuffer.h"
+#include "SkyLightSceneProxy.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
@@ -21,9 +21,13 @@ bool FSkyLightNoRendererSceneUniformFillTest::RunTest(const FString& Parameters)
 	FScene* Scene = World && World->Scene ? World->Scene->GetRenderScene() : nullptr;
 	if (TestNotNull(TEXT("The test world has a renderer scene"), Scene))
 	{
-		USkyLightComponent* SkyLightComponent = NewObject<USkyLightComponent>(World);
-		SkyLightComponent->VolumetricScatteringIntensity = 2.5f;
-		FSkyLightSceneProxy* SkyLightProxy = new FSkyLightSceneProxy(SkyLightComponent);
+		UE::StateStream::SkyLight::FSettingsComponent Settings;
+		Settings.bCastShadows = true;
+		Settings.bWantsStaticShadowing = true;
+		Settings.bAffectReflection = true;
+		Settings.bAffectGlobalIllumination = true;
+		FSkyLightSceneProxy* SkyLightProxy = new FSkyLightSceneProxy(Settings, UE::StateStream::SkyLight::FColorComponent{ .VolumetricScatteringIntensity = 2.5f },
+			UE::StateStream::SkyLight::FOcclusionComponent(), UE::StateStream::SkyLight::FTransformComponent());
 
 		FSkyLightSceneParameters Expected;
 		Expected.ApplyPrecomputedBentNormalShadowingFlag = SkyLightProxy->bCastShadows && SkyLightProxy->bWantsStaticShadowing ? 1.0f : 0.0f;
@@ -55,12 +59,11 @@ bool FSkyLightNoRendererSceneUniformFillTest::RunTest(const FString& Parameters)
 		FlushRenderingCommands();
 
 		TestTrue(TEXT("The intensity under test is not the default"), Expected.VolumetricScatteringIntensity != 0.0f);
+		TestEqual(TEXT("The flags under test are set"), Expected.AffectGlobalIlluminationFlag * Expected.AffectReflectionFlag * Expected.ApplyPrecomputedBentNormalShadowingFlag, 1.0f);
 		TestEqual(TEXT("No-renderer fill: VolumetricScatteringIntensity"), Bound.VolumetricScatteringIntensity, Expected.VolumetricScatteringIntensity);
 		TestEqual(TEXT("No-renderer fill: AffectReflectionFlag"), Bound.AffectReflectionFlag, Expected.AffectReflectionFlag);
 		TestEqual(TEXT("No-renderer fill: AffectGlobalIlluminationFlag"), Bound.AffectGlobalIlluminationFlag, Expected.AffectGlobalIlluminationFlag);
 		TestEqual(TEXT("No-renderer fill: ApplyPrecomputedBentNormalShadowingFlag"), Bound.ApplyPrecomputedBentNormalShadowingFlag, Expected.ApplyPrecomputedBentNormalShadowingFlag);
-
-		SkyLightComponent->DestroyComponent();
 	}
 
 	if (World)

@@ -14,7 +14,7 @@
 #include "IndirectLightingSceneExtension.h"
 #include "VolumetricLightmapSceneExtension.h"
 #include "ReflectionEnvironmentSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
 #include "ShaderPlatformQualitySettings.h"
 #include "MaterialShaderQualitySettings.h"

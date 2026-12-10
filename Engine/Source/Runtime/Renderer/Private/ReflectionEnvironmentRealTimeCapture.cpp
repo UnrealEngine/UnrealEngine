@@ -14,7 +14,7 @@
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "SkyAtmosphereSceneProxy.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SkyPassRendering.h"
 #include "RenderGraphUtils.h"
 #include "VolumetricCloudRendering.h"

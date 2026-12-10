@@ -10,7 +10,7 @@
 #include "ShowFlags/LightingShowFlags.h"
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "PostProcess/PostProcessing.h"
 #include "CompositionLighting/PostProcessAmbientOcclusion.h"
 #include "Decals/DecalRendering.h"

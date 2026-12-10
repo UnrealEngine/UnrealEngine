@@ -21,7 +21,7 @@
 #include "RenderGraphUtils.h"
 #include "RHIResources.h"
 #include "RHIShaderPlatform.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "ShaderCompiler.h"
 #include "ShaderPrint.h"

@@ -9,7 +9,7 @@
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneViewState.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LumenSceneData.h"

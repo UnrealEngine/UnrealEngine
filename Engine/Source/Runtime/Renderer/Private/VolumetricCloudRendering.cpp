@@ -21,7 +21,7 @@
 #include "SceneCore.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "SkyAtmosphereSceneProxy.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "MeshPassProcessor.inl"
 #include "StaticMeshResources.h"
 #include "DynamicMeshBuilder.h"

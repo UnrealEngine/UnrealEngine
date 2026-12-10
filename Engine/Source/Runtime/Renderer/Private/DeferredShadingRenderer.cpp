@@ -172,7 +172,7 @@
 #include "CapsuleShadowRendering.h"
 #include "PhysicsFieldSceneExtension.h"
 #include "VolumetricLightmapSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneTextureReductions.h"

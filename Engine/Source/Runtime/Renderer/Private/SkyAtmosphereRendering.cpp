@@ -56,7 +56,7 @@
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "SkyAtmosphereSceneProxy.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "StateStream/RenderStateStreamConsumer.h"
 #include "StateStream/SkyAtmosphereStateStream.h"
 #include "StateStream/StateStreamRenderInterface.h"

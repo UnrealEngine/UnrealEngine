@@ -499,4 +499,39 @@ bool FSkyLightResultReleasedOnRenderThreadTest::RunTest(const FString& Parameter
 	return true;
 }
 
+// The last reference can go on a worker, as a retired state stream tick drops it: the texture is released by a later render command.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightResultReleasedOnWorkerTest, "Capture.ResultReleasedOnWorker")
+bool FSkyLightResultReleasedOnWorkerTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+
+	TRefCountPtr<FSkyLightCaptureResult> Result = new FSkyLightCaptureResult(32);
+	FTexture* Texture = Result->ProcessedTexture;
+	FlushRenderingCommands();
+	UTEST_TRUE(TEXT("Texture initialized"), Texture->IsInitialized());
+
+	bool bOnWorker = false;
+	Async(EAsyncExecution::Thread, [Result = MoveTemp(Result), &bOnWorker]() mutable
+		{
+			bOnWorker = !IsInGameThread() && !IsInRenderingThread();
+			Result = nullptr;
+		}).Wait();
+	UTEST_TRUE(TEXT("Last reference dropped on a worker"), bOnWorker);
+	// Without a render thread the release is queued to the game thread.
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
+	bool bReleased = false;
+	ENQUEUE_RENDER_COMMAND(SkyLightTestCheckReleased)([Texture, &bReleased](FRHICommandListImmediate&)
+		{
+			bReleased = !Texture->IsInitialized();
+		});
+	FlushRenderingCommands();
+	TestTrue(TEXT("Released after the last reference went on a worker"), bReleased);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

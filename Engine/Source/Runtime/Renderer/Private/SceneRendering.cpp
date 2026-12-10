@@ -203,7 +203,7 @@
 #include "CapsuleShadowRendering.h"
 #include "PhysicsFieldSceneExtension.h"
 #include "SkyAtmosphereSceneProxy.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneRenderBuilder.h"
 #include "SceneRenderBuilderInterface.h"
 #include "SceneRendererInterface.h"

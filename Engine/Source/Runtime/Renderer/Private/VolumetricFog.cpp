@@ -70,7 +70,7 @@ VolumetricFog.cpp
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "DirectionalLightSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SkyLightSceneProxy.h"
 #include "SceneRendererInterface.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
