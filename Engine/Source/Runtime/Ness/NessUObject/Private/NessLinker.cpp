@@ -24,19 +24,19 @@ COREUOBJECT_API UObject* ResolveResource(FLinkerLoad&, FPackageIndex);
 namespace Ness::UE
 {
 
-FLinkerPropertyBatch::FLinkerPropertyBatch(FPackageBatchSaveState& InSaveState)
-: SaveState(&InSaveState)
+EPackageBatchKind GetPackageBatchKind(const FLinkerSave& Linker)
 {
-}
-
-FLinkerPropertyBatch::FLinkerPropertyBatch(FPackageBatchLoadState& InLoadState)
-: LoadState(&InLoadState)
-{
+	return Linker.IsCooking() ? EPackageBatchKind::Cooked : EPackageBatchKind::Source;
 }
 
 FLinkerResolver::FLinkerResolver(FLinkerLoad& InLinker)
 : Linker(InLinker)
 {
+}
+
+EPackageBatchKind FLinkerResolver::GetBatchKind() const
+{
+	return EPackageBatchKind::Source;
 }
 
 FName FLinkerResolver::ResolveName(uint32 Index, uint32 Number) const
@@ -65,12 +65,22 @@ FSoftObjectPath FLinkerResolver::ResolveSoftObjectPath(int32 Index) const
 	return Linker.SoftObjectPathList[Index];
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FName>, FDeclId Id)
+FPackagePropertyBatch::FPackagePropertyBatch(FPackageBatchSaveState& InSaveState)
+: SaveState(&InSaveState)
+{
+}
+
+FPackagePropertyBatch::FPackagePropertyBatch(FPackageBatchLoadState& InLoadState)
+: LoadState(&InLoadState)
+{
+}
+
+FSoleMemberSpec FPackagePropertyBatch::Spec(Tag<FName>, FDeclId Id)
 {
 	return {Id, GIds.Members.Id, Specify<uint64>()};
 }
 
-void FLinkerPropertyBatch::Save(FMemberBuilder& Out, FName In, const FSaveContext&)
+void FPackagePropertyBatch::Save(FMemberBuilder& Out, FName In, const FSaveContext&)
 {
 	// see FLinkerSave::MapName
 	int32 Index = SaveState->Linker.NameIndices.FindRef(In.GetDisplayIndex(), INDEX_NONE);
@@ -88,7 +98,7 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, FName In, const FSaveContex
 	Out.Add(GIds.Members.Id, Id);
 }
 
-void FLinkerPropertyBatch::Load(FName& Out, FStructLoadView In)
+void FPackagePropertyBatch::Load(FName& Out, FStructLoadView In)
 {
 	uint64 Id;
 	LoadSole<uint64>(&Id, In);
@@ -104,12 +114,12 @@ void FLinkerPropertyBatch::Load(FName& Out, FStructLoadView In)
 	}
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FObjectHandle>, FDeclId Id)
+FSoleMemberSpec FPackagePropertyBatch::Spec(Tag<FObjectHandle>, FDeclId Id)
 {
 	return {Id, GIds.Members.Id, Specify<int32>()};
 }
 
-int32 FLinkerPropertyBatch::MapObject(TObjectPtr<const UObject> Object) const
+int32 FPackagePropertyBatch::MapObject(TObjectPtr<const UObject> Object) const
 {
 	// see FLinkerSave::MapObject. Looked up by handle to negate the need to trigger lazy loading.
 	FPackageIndex Index = SaveState->Linker.ObjectIndicesMap.FindRef(Object);
@@ -145,37 +155,37 @@ int32 FLinkerPropertyBatch::MapObject(TObjectPtr<const UObject> Object) const
 	return Idx;
 }
 
-UObject* FLinkerPropertyBatch::ResolveObject(int32 Idx) const
+UObject* FPackagePropertyBatch::ResolveObject(int32 Idx) const
 {
 	Idx = (Idx == 9999999) ? 0 : Idx; // todo: 9999999 is prototype code
 	return LoadState->Resolver.ResolveObject(Idx);
 }
 
-void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&)
+void FPackagePropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&)
 {
 	Out.Add(GIds.Members.Id, MapObject(TObjectPtr<const UObject>(FObjectPtr(In))));
 }
 
-void FLinkerPropertyBatch::Load(FObjectHandle& Out, FStructLoadView In)
+void FPackagePropertyBatch::Load(FObjectHandle& Out, FStructLoadView In)
 {
 	int32 Idx;
 	LoadSole<int32>(&Idx, In);
 	Out = ::UE::CoreUObject::Private::MakeObjectHandle(ResolveObject(Idx));
 }
 
-int32 FLinkerPropertyBatch::MapPropertyBag(const UPropertyBag* PropertyBag)
+int32 FPackagePropertyBatch::MapPropertyBag(const UPropertyBag* PropertyBag)
 {
 	return SaveState->PropertyBags.FindOrAdd(PropertyBag);
 }
 
-const UPropertyBag* FLinkerPropertyBatch::ResolvePropertyBag(int32 Idx) const
+const UPropertyBag* FPackagePropertyBatch::ResolvePropertyBag(int32 Idx) const
 {
 	const TArray<const UPropertyBag*>& PropertyBags = LoadState->PropertyBags;
 	checkf(PropertyBags.IsValidIndex(Idx), TEXT("Ness PropertyBag index %d out of range (%d)."), Idx, PropertyBags.Num());
 	return PropertyBags[Idx];
 }
 
-FStructSpec FLinkerPropertyBatch::Spec(Tag<TObjectPtr<const UScriptStruct>>, FDeclId Id)
+FStructSpec FPackagePropertyBatch::Spec(Tag<TObjectPtr<const UScriptStruct>>, FDeclId Id)
 {
 	// Use same 'Id' member as ObjectPtr and ClassPtr for a normal export/import reference
 	static const FMemberId		Names[] = { GIds.Members.Id, GIds.Members.PropertyBag };
@@ -183,7 +193,7 @@ FStructSpec FLinkerPropertyBatch::Spec(Tag<TObjectPtr<const UScriptStruct>>, FDe
 	return { Id, NoId, 0, EMemberPresence::AllowSparse, Names, Types };
 }
 
-void FLinkerPropertyBatch::Save(FMemberBuilder& Out, TObjectPtr<const UScriptStruct> In, const FSaveContext&)
+void FPackagePropertyBatch::Save(FMemberBuilder& Out, TObjectPtr<const UScriptStruct> In, const FSaveContext&)
 {
 	// Property bags are transient so the bags should always be resolved.
 	const UPropertyBag* PropertyBag = In.IsResolved() ? Cast<UPropertyBag>(In.Get()) : nullptr;
@@ -197,7 +207,7 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, TObjectPtr<const UScriptStr
 	}
 }
 
-void FLinkerPropertyBatch::Load(TObjectPtr<const UScriptStruct>& Out, FStructLoadView In)
+void FPackagePropertyBatch::Load(TObjectPtr<const UScriptStruct>& Out, FStructLoadView In)
 {
 	FMemberLoader It(In);
 	checkSlow(It.HasMore()); // Sparse without a default struct
@@ -206,30 +216,47 @@ void FLinkerPropertyBatch::Load(TObjectPtr<const UScriptStruct>& Out, FStructLoa
 	Out = bPropertyBag ? ResolvePropertyBag(Index) : Cast<UScriptStruct>(ResolveObject(Index));
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FWeakObjectPtr>, FDeclId Id)
+FSoleMemberSpec FPackagePropertyBatch::Spec(Tag<FWeakObjectPtr>, FDeclId Id)
 {
 	return Spec(Tag<FObjectHandle>{}, Id);
 }
 
-void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx)
+void FPackagePropertyBatch::Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx)
 {
 	UObject* Object = In.Get(true);
 	Save(Out, ::UE::CoreUObject::Private::MakeObjectHandle(Object), Ctx);
 }
 
-void FLinkerPropertyBatch::Load(FWeakObjectPtr& Out, FStructLoadView In)
+void FPackagePropertyBatch::Load(FWeakObjectPtr& Out, FStructLoadView In)
 {
 	FObjectHandle Handle;
 	Load(Handle, In);
 	Out = ::UE::CoreUObject::Private::ResolveObjectHandle(Handle);
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FSoftObjectPath>, FDeclId Id)
+FSoleMemberSpec FPackagePropertyBatch::Spec(Tag<FLazyObjectPtr>, FDeclId Id)
+{
+	return {Id, GIds.Members.Id, FMemberSpec(GIds.Structs.Guid)};
+}
+
+void FPackagePropertyBatch::Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx)
+{
+	FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GIds.Structs.Guid, Ctx);
+	Out.AddStruct(GIds.Members.Id, GIds.Structs.Guid, Guid);
+}
+
+void FPackagePropertyBatch::Load(FLazyObjectPtr& Out, FStructLoadView In)
+{
+	Out.ResetWeakPtr();
+	LoadSoleStruct(&Out.GetUniqueID(), In);
+}
+
+FSoleMemberSpec FSourcePropertyBatch::Spec(Tag<FSoftObjectPath>, FDeclId Id)
 {
 	return {Id, GIds.Members.Id, Specify<int32>()};
 }
 
-void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx)
+void FSourcePropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx)
 {
 	// We assume IsUsingSoftObjectPathTable and call GetIndexInSoftObjectPathTable without checking for
 	// it, which will assert if not valid. LinkerSaves not configured to use IsUsingSoftObjectPathTable
@@ -242,7 +269,7 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPath& In, 
 	Out.Add(GIds.Members.Id, Idx);
 }
 
-void FLinkerPropertyBatch::Load(FSoftObjectPath& Out, FStructLoadView In)
+void FSourcePropertyBatch::Load(FSoftObjectPath& Out, FStructLoadView In)
 {
 	int32 Idx;
 	LoadSole<int32>(&Idx, In);
@@ -256,37 +283,37 @@ void FLinkerPropertyBatch::Load(FSoftObjectPath& Out, FStructLoadView In)
 	}
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FSoftObjectPtr>, FDeclId Id)
+FSoleMemberSpec FSourcePropertyBatch::Spec(Tag<FSoftObjectPtr>, FDeclId Id)
 {
 	return Spec(Tag<FSoftObjectPath>{}, Id);
 }
 
-void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
+void FSourcePropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
 {
 	return Save(Out, In.ToSoftObjectPath(), Ctx);
 }
 
-void FLinkerPropertyBatch::Load(FSoftObjectPtr& Out, FStructLoadView In)
+void FSourcePropertyBatch::Load(FSoftObjectPtr& Out, FStructLoadView In)
 {
 	FSoftObjectPath Temp;
 	Load(Temp, In);
 	Out = Temp;
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FLazyObjectPtr>, FDeclId Id)
+FSoleMemberSpec FCookedPropertyBatch::Spec(Tag<FSoftObjectPtr>, FDeclId Id)
 {
-	return {Id, GIds.Members.Id, FMemberSpec(GIds.Structs.Guid)};
+	return {Id, GIds.Members.Id, FMemberSpec(GIds.Structs.SoftObjectPath)};
 }
 
-void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx)
+void FCookedPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
 {
-	FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GIds.Structs.Guid, Ctx);
-	Out.AddStruct(GIds.Members.Id, GIds.Structs.Guid, Guid);
+	FBuiltStruct* SoftPath = SaveStruct(&In.GetUniqueID(), GIds.Structs.SoftObjectPath, Ctx);
+	Out.AddStruct(GIds.Members.Id, GIds.Structs.SoftObjectPath, SoftPath);
 }
 
-void FLinkerPropertyBatch::Load(FLazyObjectPtr& Out, FStructLoadView In)
+void FCookedPropertyBatch::Load(FSoftObjectPtr& Out, FStructLoadView In)
 {
-	Out.ResetWeakPtr();
+	Out.Reset();
 	LoadSoleStruct(&Out.GetUniqueID(), In);
 }
 

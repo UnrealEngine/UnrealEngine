@@ -12,6 +12,8 @@
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/PropertyBag.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "NessTestTypes.generated.h"
 
@@ -237,6 +239,27 @@ public:
 	// which the scalar properties above never hit.
 	UPROPERTY(EditAnywhere, Category = "Default")
 	TArray<FText> TextArray;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FSoftObjectPath SoftPath;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FSoftObjectPath SoftPathWithSubPath;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FSoftObjectPath ClearedSoftPath = FSoftObjectPath(TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TSoftObjectPtr<UObject> SoftPtr;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TSoftObjectPtr<UObject> ClearedSoftPtr{ClearedSoftPath};
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TArray<FSoftObjectPath> SoftPathArray;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TArray<TSoftObjectPtr<UObject>> SoftPtrArray;
 };
 
 #endif // WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)

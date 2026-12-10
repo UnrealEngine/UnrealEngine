@@ -144,8 +144,8 @@ FLinkerBatchSaver::~FLinkerBatchSaver() = default;
 
 FLinkerBatchSaver::FLinkerBatchSaver(const FLinkerSave& InLinkerSave, const FCustomBindings& InCustoms, const IDynamicIds& InDynamicIds)
 : SaveState{InLinkerSave}
-, Customs(InCustoms, SaveState)
-, Bindings(GUE.Schemas, Customs.Overlay)
+, Customs(GetPackageBatchKind(InLinkerSave), InCustoms, SaveState)
+, Bindings(GUE.Schemas, Customs.GetOverlay())
 , DeltaCtx{FBindContext{Bindings, InDynamicIds}, Scratch, &GUE.Defaults}
 {
 	const int32 NumReserve = InLinkerSave.ExportMap.Num();

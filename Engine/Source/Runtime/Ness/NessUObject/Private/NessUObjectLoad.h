@@ -92,7 +92,7 @@ private:
 	const FUObjectPacket							Packet;
 	const FUObjectBatch								Batch;
 	FPackageBatchLoadState							LoadState;
-	FLinkerPropertyBindings							BatchCustoms;
+	FPackagePropertyBindings						BatchCustoms;
 	FBindings										Bindings;
 	TArray<FStructView>								Objects;
 	TConstArrayView<uint32>							ObjectMap;

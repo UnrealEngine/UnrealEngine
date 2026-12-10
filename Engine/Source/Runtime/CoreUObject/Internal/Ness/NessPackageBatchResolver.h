@@ -9,12 +9,15 @@
 class UObject;
 struct FSoftObjectPath;
 
+enum class EPackageBatchKind : uint8 { Source, Cooked };
+
 class IPackageBatchResolver
 {
 public:
-	virtual FName			ResolveName(uint32 Index, uint32 Number) const = 0;
-	virtual UObject*		ResolveObject(int32 Index) const = 0;
-	virtual FSoftObjectPath	ResolveSoftObjectPath(int32 Index) const = 0;
+	virtual EPackageBatchKind	GetBatchKind() const = 0;
+	virtual FName				ResolveName(uint32 Index, uint32 Number) const = 0;
+	virtual UObject*			ResolveObject(int32 Index) const = 0;
+	virtual FSoftObjectPath		ResolveSoftObjectPath(int32 Index) const = 0;
 
 protected:
 	~IPackageBatchResolver() = default;

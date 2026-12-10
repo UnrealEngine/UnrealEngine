@@ -217,8 +217,8 @@ FPackageBatchLoader::FPackageBatchLoader(const IPackageBatchResolver& InResolver
 : Packet(MoveTemp(InPacket))
 , Batch(Packet, NameRemap)
 , LoadState{InResolver}
-, BatchCustoms(InCustoms, LoadState)
-, Bindings(GUE.Schemas, BatchCustoms.Overlay)
+, BatchCustoms(InResolver.GetBatchKind(), InCustoms, LoadState)
+, Bindings(GUE.Schemas, BatchCustoms.GetOverlay())
 {
 	// Read objects
 	{
@@ -269,7 +269,7 @@ FPackageBatchLoader::FPackageBatchLoader(const IPackageBatchResolver& InResolver
 
 bool FPackageBatchLoader::MatchSchemas() const
 {
-	return MatchBatchSchemas(*Batch.TranslatedSchemas, Batch.LoadStructIds, BatchCustoms.Overlay);
+	return MatchBatchSchemas(*Batch.TranslatedSchemas, Batch.LoadStructIds, BatchCustoms.GetOverlay());
 }
 
 void FPackageBatchLoader::Prepare()

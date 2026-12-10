@@ -108,7 +108,7 @@ public:
 	void Skip(FBindId Id, const UObject* Object);
 	void MarkIncomplete(int32 ExportIndex);
 	const FBindings& GetBindings() const { return Bindings; }
-	const FCustomBindings& GetCustoms() const { return Customs.Overlay; }
+	const FCustomBindings& GetCustoms() const { return Customs.GetOverlay(); }
 	void FinalizeSave();
 	FUObjectPacket Write() const;
 
@@ -124,8 +124,8 @@ private:
 
 	mutable FScratchAllocator					Scratch;
 	FPackageBatchSaveState						SaveState;
-	FLinkerPropertyBindings						Customs;	// Wraps InCustoms
-	FBindings									Bindings;	// Wraps Customs.Overlay
+	FPackagePropertyBindings					Customs;	// Wraps InCustoms
+	FBindings									Bindings;	// Wraps Customs.GetOverlay()
 	FSaveContext								DeltaCtx;	// Wraps Bindings
 	TArray<FSavedObject>						SavedObjects;
 	TArray<uint32>								ObjectMap;

@@ -16,6 +16,9 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectGlobalsInternal.h"
 #include "UObject/UObjectHash.h"
@@ -386,6 +389,18 @@ TArray<UObject*> CreateTestAssets()
 			TestAsset->DateTimeText,
 			TestAsset->TransformText
 		};
+
+		const FTopLevelAssetPath SoftAssetPath(TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+		const FSoftObjectPath SoftPath(SoftAssetPath);
+		const FSoftObjectPath SoftPathWithSubPath(SoftAssetPath, TEXT("Outer.Inner"));
+
+		TestAsset->SoftPath = SoftPath;
+		TestAsset->SoftPathWithSubPath = SoftPathWithSubPath;
+		TestAsset->ClearedSoftPath.Reset();
+		TestAsset->SoftPtr = SoftPath;
+		TestAsset->ClearedSoftPtr.Reset();
+		TestAsset->SoftPathArray = { SoftPath, FSoftObjectPath(), SoftPathWithSubPath };
+		TestAsset->SoftPtrArray = { TSoftObjectPtr<UObject>(SoftPath), TSoftObjectPtr<UObject>(), TSoftObjectPtr<UObject>(SoftPathWithSubPath) };
 
 		Assets.Add(TestAsset);
 

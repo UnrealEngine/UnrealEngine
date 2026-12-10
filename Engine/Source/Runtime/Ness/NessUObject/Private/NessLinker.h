@@ -8,6 +8,7 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Optional.h"
 #include "Ness/NessPackageBatchResolver.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/ObjectHandle.h"
@@ -64,6 +65,8 @@ private:
 	TSet<T>			Values;
 };
 
+EPackageBatchKind GetPackageBatchKind(const FLinkerSave& Linker);
+
 struct FPackageBatchSaveState
 {
 	const FLinkerSave&						Linker;
@@ -81,9 +84,10 @@ class FLinkerResolver final : public IPackageBatchResolver
 public:
 	explicit FLinkerResolver(FLinkerLoad& InLinker);
 
-	virtual FName			ResolveName(uint32 Index, uint32 Number) const override;
-	virtual UObject*		ResolveObject(int32 Index) const override;
-	virtual FSoftObjectPath	ResolveSoftObjectPath(int32 Index) const override;
+	virtual EPackageBatchKind	GetBatchKind() const override;
+	virtual FName				ResolveName(uint32 Index, uint32 Number) const override;
+	virtual UObject*			ResolveObject(int32 Index) const override;
+	virtual FSoftObjectPath		ResolveSoftObjectPath(int32 Index) const override;
 
 private:
 	FLinkerLoad&			Linker;
@@ -91,51 +95,99 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////
 
-// Saves the property types that reference linker tables as indices into those tables and resolves them on load
-struct FLinkerPropertyBatch
+struct FPackagePropertyBatch
 {
 	template<typename T> using Tag = TId<T>;
 
-	explicit FLinkerPropertyBatch(FPackageBatchSaveState& InSaveState);
-	explicit FLinkerPropertyBatch(FPackageBatchLoadState& InLoadState);
+	explicit FPackagePropertyBatch(FPackageBatchSaveState& InSaveState);
+	explicit FPackagePropertyBatch(FPackageBatchLoadState& InLoadState);
 
 	static FSoleMemberSpec Spec(Tag<FLazyObjectPtr>, FDeclId Id);
 	static FSoleMemberSpec Spec(Tag<FName>, FDeclId Id);
 	static FSoleMemberSpec Spec(Tag<FObjectHandle>, FDeclId Id);
 	static FStructSpec Spec(Tag<TObjectPtr<const UScriptStruct>>, FDeclId Id);
-	static FSoleMemberSpec Spec(Tag<FSoftObjectPath>, FDeclId Id);
-	static FSoleMemberSpec Spec(Tag<FSoftObjectPtr>, FDeclId Id);
 	static FSoleMemberSpec Spec(Tag<FWeakObjectPtr>, FDeclId Id);
 
 	static void Load(FLazyObjectPtr& Out, FStructLoadView In);
 	void Load(FName& Out, FStructLoadView In);
 	void Load(FObjectHandle& Out, FStructLoadView In);
 	void Load(TObjectPtr<const UScriptStruct>& Out, FStructLoadView In);
-	void Load(FSoftObjectPath& Out, FStructLoadView In);
-	void Load(FSoftObjectPtr& Out, FStructLoadView In);
 	void Load(FWeakObjectPtr& Out, FStructLoadView In);
 
 	static void Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx);
 	void Save(FMemberBuilder& Out, FName In, const FSaveContext&);
 	void Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&);
 	void Save(FMemberBuilder& Out, TObjectPtr<const UScriptStruct> In, const FSaveContext&);
-	void Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx);
-	void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx);
 	void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx);
+
+protected:
+	FPackageBatchSaveState*			SaveState = nullptr;
+	FPackageBatchLoadState*			LoadState = nullptr;
 
 private:
 	int32					MapObject(TObjectPtr<const UObject> Object) const;
 	UObject*				ResolveObject(int32 Idx) const;
 	int32					MapPropertyBag(const UPropertyBag* PropertyBag);
 	const UPropertyBag*		ResolvePropertyBag(int32 Idx) const;
-
-	FPackageBatchSaveState*			SaveState = nullptr;
-	FPackageBatchLoadState*			LoadState = nullptr;
 };
 
-struct FLinkerPropertyBindings : TCustomPropertyBindings<FLinkerPropertyBatch>
+// Saves the property types that reference linker tables as indices into those tables and resolves them on load
+struct FSourcePropertyBatch : FPackagePropertyBatch
 {
-	using TCustomPropertyBindings<FLinkerPropertyBatch>::TCustomPropertyBindings;
+	using FPackagePropertyBatch::FPackagePropertyBatch;
+	using FPackagePropertyBatch::Spec;
+	using FPackagePropertyBatch::Load;
+	using FPackagePropertyBatch::Save;
+
+	static FSoleMemberSpec Spec(Tag<FSoftObjectPath>, FDeclId Id);
+	static FSoleMemberSpec Spec(Tag<FSoftObjectPtr>, FDeclId Id);
+
+	void Load(FSoftObjectPath& Out, FStructLoadView In);
+	void Load(FSoftObjectPtr& Out, FStructLoadView In);
+
+	void Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx);
+	void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx);
+};
+
+struct FCookedPropertyBatch : FPackagePropertyBatch
+{
+	using FPackagePropertyBatch::FPackagePropertyBatch;
+	using FPackagePropertyBatch::Spec;
+	using FPackagePropertyBatch::Load;
+	using FPackagePropertyBatch::Save;
+
+	static FSoleMemberSpec Spec(Tag<FSoftObjectPtr>, FDeclId Id);
+	static void Load(FSoftObjectPtr& Out, FStructLoadView In);
+	static void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx);
+};
+
+struct FSourcePropertyBindings : TCustomPropertyBindings<FSourcePropertyBatch>
+{
+	using TCustomPropertyBindings<FSourcePropertyBatch>::TCustomPropertyBindings;
+};
+
+struct FCookedPropertyBindings : TCustomPropertyBindings<FCookedPropertyBatch>
+{
+	using TCustomPropertyBindings<FCookedPropertyBatch>::TCustomPropertyBindings;
+};
+
+struct FPackagePropertyBindings
+{
+	template<typename StateType>
+	FPackagePropertyBindings(EPackageBatchKind Kind, const FCustomBindings& Customs, StateType& State)
+	{
+		switch (Kind)
+		{
+		case EPackageBatchKind::Source:	Source.Emplace(Customs, State); break;
+		case EPackageBatchKind::Cooked:	Cooked.Emplace(Customs, State); break;
+		}
+	}
+
+	const FCustomBindings& GetOverlay() const { return Source ? Source->Overlay : Cooked->Overlay; }
+
+private:
+	TOptional<FSourcePropertyBindings>	Source;
+	TOptional<FCookedPropertyBindings>	Cooked;
 };
 
 } // namespace Ness::UE
