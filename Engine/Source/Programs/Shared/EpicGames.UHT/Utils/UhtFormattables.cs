@@ -557,10 +557,22 @@ namespace EpicGames.UHT.Utils
 				charsWritten = 0;
 				return false;
 			}
-			charsWritten = Package.SourceName.Length;
-			Span<char> strippedName = destination[..charsWritten];
+			int nameLength = Package.SourceName.Length;
+			Span<char> strippedName = destination[..nameLength];
 			Package.SourceName.CopyTo(strippedName);
 			strippedName.Replace('/', '_');
+
+			// The owning module defines symbols with the plain name, so a module sharing the package adds its own name
+			if (Package.IsSharedScriptPackage)
+			{
+				if (!destination[nameLength..].TryWrite($"__{Package.Module.ShortName}", out int suffixLength))
+				{
+					charsWritten = 0;
+					return false;
+				}
+				nameLength += suffixLength;
+			}
+			charsWritten = nameLength;
 			return true;
 		}
 	}

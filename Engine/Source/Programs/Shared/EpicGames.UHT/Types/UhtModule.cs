@@ -370,6 +370,65 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Get the /Script/ package of another module, to add types to it. Its only flags are this module's kind (editor,
+		/// developer, uncooked or runtime), which the ScriptPackage specifier requires to be the owning module's kind, so
+		/// the package has that kind without the owner and adding types never changes the owner's flags.
+		/// </summary>
+		/// <param name="moduleName">Short name of the module whose package it is, or its /Script/ path</param>
+		/// <returns>The shared package, or this module's own package when the name is this module's</returns>
+		public UhtPackage GetSharedScriptPackage(string moduleName)
+		{
+			const string ScriptPrefix = "/Script/";
+			string packageName = moduleName.StartsWith(ScriptPrefix, StringComparison.Ordinal) ? moduleName : $"{ScriptPrefix}{moduleName}";
+			// Package names are case-insensitive at runtime, so a name that differs only in case is the same package
+			if (String.Equals(packageName, ScriptPackage.SourceName, StringComparison.OrdinalIgnoreCase))
+			{
+				return ScriptPackage;
+			}
+			lock (_packagesLock)
+			{
+				if (_packages.TryGetValue(packageName, out UhtPackage? cachedPackage))
+				{
+					return cachedPackage;
+				}
+			}
+			// Once per shared package of the module (per spelling of its name), so the scan for the owner costs nothing
+			// next to parsing
+			UhtModule? owner = Session.Modules.FirstOrDefault(m => String.Equals(m.ScriptPackage.SourceName, packageName, StringComparison.OrdinalIgnoreCase));
+			if (owner != null)
+			{
+				packageName = owner.ScriptPackage.SourceName;
+			}
+			lock (_packagesLock)
+			{
+				if (_packages.TryGetValue(packageName, out UhtPackage? package))
+				{
+					return package;
+				}
+				EPackageFlags kindFlags = ScriptPackage.PackageFlags & (EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly);
+				package = new(this, packageName, kindFlags) { IsSharedScriptPackage = true, OwnerPackageFlags = owner?.ScriptPackage.PackageFlags };
+				_packages.Add(packageName, package);
+				return package;
+			}
+		}
+
+		/// <summary>
+		/// The package keeps the owner's flags, which tell the cooker and loader whether its types exist in a cooked game,
+		/// so a module may only add types to the package of a module of the same kind
+		/// </summary>
+		/// <param name="package">A package from GetSharedScriptPackage</param>
+		/// <returns>The error when the kinds differ, otherwise null</returns>
+		public string? GetSharedScriptPackageKindError(UhtPackage package)
+		{
+			const EPackageFlags KindFlags = EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly;
+			if (package.OwnerPackageFlags is EPackageFlags ownerFlags && (ownerFlags & KindFlags) != (ScriptPackage.PackageFlags & KindFlags))
+			{
+				return $"ScriptPackage={package.SourceName} needs module {ShortName} to be of the same kind as module {package.SourceName["/Script/".Length..]} (editor, developer, uncooked or runtime)";
+			}
+			return null;
+		}
+
+		/// <summary>
 		/// Try to fetch a cached version of the file from the input cache
 		/// </summary>
 		/// <param name="fileName"></param>

@@ -4190,6 +4190,8 @@ namespace UECodeGen_Private
 	COREUOBJECT_API void ConstructUEnum(UEnum*& OutEnum, const FEnumParams& Params);
 	COREUOBJECT_API void ConstructUScriptStruct(UScriptStruct*& OutStruct, const FStructParams& Params);
 	COREUOBJECT_API void ConstructUPackage(UPackage*& OutPackage, const FPackageParams& Params);
+	/** Constructs the /Script/ package of another module that this module adds types to; that module's settings win */
+	COREUOBJECT_API void ConstructSharedUPackage(UPackage*& OutPackage, const FPackageParams& Params);
 	COREUOBJECT_API void ConstructUClass(UClass*& OutClass, const FClassParams& Params);
 }
 /// @endcond
@@ -4536,6 +4538,7 @@ namespace UE::CodeGen::ConstInit
 	};
 }
 #endif // UE_WITH_CONSTINIT_UOBJECT
+
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"

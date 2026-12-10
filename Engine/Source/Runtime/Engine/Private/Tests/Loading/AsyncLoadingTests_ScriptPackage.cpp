@@ -1,0 +1,97 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
+#include "Engine/Engine.h"
+#include "Engine/Texture.h"
+#include "Misc/AutomationTest.h"
+#include "Tests/Loading/AsyncLoadingTests_Shared.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#undef TEST_NAME_ROOT
+#define TEST_NAME_ROOT "System.Engine.Loading"
+
+namespace UE::Engine::Tests::ScriptPackage
+{
+	static const TCHAR* ClassPath = TEXT("/Script/Engine.ScriptPackageTestObject");
+
+	/** Sets an int property of an object by name; RenderAssets' test types aren't exported */
+	static void SetIntProperty(void* Container, const UStruct* Struct, FName Name, int32 Value)
+	{
+		if (const FIntProperty* Property = CastField<FIntProperty>(Struct->FindPropertyByName(Name)))
+		{
+			Property->SetPropertyValue_InContainer(Container, Value);
+		}
+	}
+
+	static int32 GetIntProperty(const void* Container, const UStruct* Struct, FName Name)
+	{
+		const FIntProperty* Property = CastField<FIntProperty>(Struct->FindPropertyByName(Name));
+		return Property ? Property->GetPropertyValue_InContainer(Container) : INDEX_NONE;
+	}
+}
+
+/**
+ * Types of RenderAssets with ScriptPackage=Engine are in the same /Script/Engine package as Engine's types,
+ * and an object of them saves and loads with that path.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLoadingTests_ScriptPackage_TypesKeepEnginePath, TEXT(TEST_NAME_ROOT ".ScriptPackage.TypesKeepEnginePath"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLoadingTests_ScriptPackage_TypesKeepEnginePath::RunTest(const FString& Parameters)
+{
+	using namespace UE::Engine::Tests::ScriptPackage;
+
+	UClass* Class = FindObject<UClass>(nullptr, ClassPath);
+	if (!TestNotNull(TEXT("RenderAssets' class is found at its Engine path"), Class))
+	{
+		return false;
+	}
+	UPackage* EnginePackage = UEngine::StaticClass()->GetOutermost();
+	TestTrue(TEXT("RenderAssets' class is in Engine's package object"), Class->GetOutermost() == EnginePackage);
+	TestEqual(TEXT("RenderAssets' own types stay in its package"), UTexture::StaticClass()->GetOutermost()->GetFName(), FName(TEXT("/Script/RenderAssets")));
+	TestNotNull(TEXT("Struct at the Engine path"), FindObject<UScriptStruct>(nullptr, TEXT("/Script/Engine.ScriptPackageTestStruct")));
+	TestNotNull(TEXT("Enum at the Engine path"), FindObject<UEnum>(nullptr, TEXT("/Script/Engine.EScriptPackageTestEnum")));
+	TestNotNull(TEXT("Interface at the Engine path"), FindObject<UClass>(nullptr, TEXT("/Script/Engine.ScriptPackageTestInterface")));
+	TestFalse(TEXT("Engine's package keeps its flags"), EnginePackage->HasAnyPackageFlags(PKG_EditorOnly | PKG_Developer | PKG_UncookedOnly));
+#if WITH_EDITORONLY_DATA
+	// The GUID Engine's registration sets; RenderAssets' registration must not replace it
+	const FGuid PackageGuid = EnginePackage->GetPersistentGuid();
+	TestTrue(TEXT("Engine's package has a deterministic GUID"), PackageGuid.C == 0u && PackageGuid.D == 0u);
+#endif
+
+	const FStructProperty* StructProperty = CastField<FStructProperty>(Class->FindPropertyByName(TEXT("Struct")));
+	if (!TestNotNull(TEXT("Struct property"), StructProperty))
+	{
+		return false;
+	}
+
+	FLoadingTestsScope LoadingTestScope(this,
+		[Class, StructProperty](FLoadingTestsScope& Scope)
+		{
+			UObject* Inner = NewObject<UObject>(Scope.Object1, Class, TEXT("ScriptPackageObject"));
+			SetIntProperty(StructProperty->ContainerPtrToValuePtr<void>(Inner), StructProperty->Struct, TEXT("Value"), 42);
+			Scope.Object1->HardReference = Inner;
+		});
+
+	LoadingTestScope.LoadObjects();
+
+	// The scope's object pointers are from before the garbage collection that unloaded them
+	UAsyncLoadingTests_Shared* LoadedOuter = FindObject<UAsyncLoadingTests_Shared>(nullptr, FLoadingTestsScope::ObjectPath1);
+	UObject* Loaded = LoadedOuter ? LoadedOuter->HardReference.Get() : nullptr;
+	if (!TestNotNull(TEXT("The object of RenderAssets' class loads"), Loaded))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("It loads with the class at the Engine path"), Loaded->GetClass() == Class))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Its struct value loads"), GetIntProperty(StructProperty->ContainerPtrToValuePtr<void>(Loaded), StructProperty->Struct, TEXT("Value")), 42);
+#if WITH_EDITORONLY_DATA
+	TestEqual(TEXT("Engine's package GUID is unchanged"), EnginePackage->GetPersistentGuid(), PackageGuid);
+#endif
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

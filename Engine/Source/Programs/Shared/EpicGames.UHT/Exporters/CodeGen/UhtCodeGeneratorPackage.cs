@@ -22,6 +22,15 @@ static class UhtClassGeneratorPackage
 			UhtUsedDefineScopes<UhtField> packageSingletons = new([.. singletons.Where(x => x.Package == package)]);
 			EPackageFlags flags = package.PackageFlags & (EPackageFlags.ClientOptional | EPackageFlags.ServerSideOnly | EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly);
 
+			// A shared package exists only where one of its types is compiled, so a module whose types are all scoped
+			// out (for example test types without WITH_TESTS) doesn't register the other module's package
+			List<UhtType>? sharedTypes = package.IsSharedScriptPackage ? [.. RegisteredTypes(package)] : null;
+			bool wrapPackage = sharedTypes != null && AreAllScoped(sharedTypes);
+			if (wrapPackage)
+			{
+				AppendIfAnyTypeScope(builder, sharedTypes!);
+			}
+
 			// Entire loop body is #if/#else/#endif
 			builder.AppendConstInitBlock(session, () =>
 			{
@@ -60,16 +69,28 @@ static class UhtClassGeneratorPackage
 				builder.Append($"\t\t\t0x{(uint)declarationsHash:X8},\r\n");
 				builder.Append("\t\t\t").AppendMetaDataParams(package, UhtNames.TypeId).Append("\r\n");
 				builder.Append("\t\t};\r\n");
-				builder.Append($"\t\tUECodeGen_Private::ConstructUPackage(Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton, PackageParams);\r\n");
+				// A shared package is the package of another module: that module's construction owns the package settings
+				string constructFunction = package.IsSharedScriptPackage ? "ConstructSharedUPackage" : "ConstructUPackage";
+				builder.Append($"\t\tUECodeGen_Private::{constructFunction}(Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton, PackageParams);\r\n");
 				builder.Append("\t}\r\n");
 				builder.Append($"\treturn Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton;\r\n");
 				builder.Append("}\r\n");
 
 				// Do not change the Z_CompiledInDeferPackage_UPackage_ without changing LC_SymbolPatterns
 				builder.Append($"static FRegisterCompiledInInfo Z_CompiledInDeferPackage_UPackage_{package.StrippedName}({package.RegisteredSingletonName}")
-					.Append($", TEXT(\"{package.SourceName}\"), Z_Registration_Info_UPackage_{package.StrippedName}, CONSTRUCT_RELOAD_VERSION_INFO(FPackageReloadVersionInfo, ")
+					.Append($", TEXT(\"{package.SourceName}\")");
+				if (package.IsSharedScriptPackage)
+				{
+					// Keeps the reload registration of each module that constructs the package apart
+					builder.Append($", TEXT(\"{package.Module.ShortName}\")");
+				}
+				builder.Append($", Z_Registration_Info_UPackage_{package.StrippedName}, CONSTRUCT_RELOAD_VERSION_INFO(FPackageReloadVersionInfo, ")
 					.Append($"0x{(uint)bodiesHash:X8}, 0x{(uint)declarationsHash:X8}").Append("));\r\n");
 			});
+			if (wrapPackage)
+			{
+				builder.Append("#endif\r\n");
+			}
 			return builder;
 		}
 
@@ -196,9 +217,24 @@ static class UhtClassGeneratorPackage
 				}
 			});
 
+			// Registering types in a shared package records the sharing module, so it must not happen where none of
+			// those types is compiled
+			List<UhtType>? sharedTypes = package.IsSharedScriptPackage ? [.. packageRegistrations.Classes, .. packageRegistrations.ScriptStructs, .. packageRegistrations.Enumerations] : null;
+			bool wrapRegistration = sharedTypes != null && AreAllScoped(sharedTypes);
+
 			builder.AppendParamsBlock(session, () =>
 			{
-				builder.Append($"static FRegisterCompiledInInfo {name}_{combinedHash}{{\r\n\tTEXT(\"{package.EngineName}\"),\r\n")
+				if (wrapRegistration)
+				{
+					AppendIfAnyTypeScope(builder, sharedTypes!);
+				}
+				builder.Append($"static FRegisterCompiledInInfo {name}_{combinedHash}{{\r\n\tTEXT(\"{package.EngineName}\"),\r\n");
+				if (package.IsSharedScriptPackage)
+				{
+					// The package name doesn't give the module of these types
+					builder.Append($"\tTEXT(\"{package.Module.ShortName}\"),\r\n");
+				}
+				builder
 					.AppendArrayPtrAndCountLine(classScopes, UhtNames.StaticsClassInfoId, 1, ",\r\n")
 					.AppendArrayPtrAndCountLine(scriptStructScopes, UhtNames.StaticsScriptStructInfoId, 1, ",\r\n")
 					.AppendArrayPtrAndCountLine(enumScopes, UhtNames.StaticsEnumInfoId, 1, ",\r\n");
@@ -215,6 +251,10 @@ static class UhtClassGeneratorPackage
 					builder.AppendArrayPtrAndCountLine(partialScopes, UhtNames.StaticsPartialInfoId, 1, ",\r\n");
 				}
 				builder.Append("};\r\n");
+				if (wrapRegistration)
+				{
+					builder.Append("#endif\r\n");
+				}
 			});
 		}
 
@@ -227,11 +267,56 @@ static class UhtClassGeneratorPackage
 			builder.AppendConstInitBlock(session, () =>
 			{
 				builder.AppendLine($"static UPackage* const Z_Packages_{module.ShortName}[] = {{");
+				// Almost no module adds types to another module's package, so the list exists only when one does
+				List<UhtPackage>? sharedPackages = null;
 				foreach (UhtPackage package in module.Packages)
 				{
+					if (package.IsSharedScriptPackage)
+					{
+						(sharedPackages ??= []).Add(package);
+						continue;
+					}
 					builder.AppendLine($"\t{linker.ConstInitSingletonRef(package)}, ");
 				}
 				builder.AppendLine($"}};");
+
+				// The packages of other modules that this module adds types to are this module's own objects with the
+				// same name: registration keeps one package per name and moves the types of the others into it. Each
+				// exists only where one of its types is compiled, as AppendPackage emits it.
+				string sharedPackagesInit = String.Empty;
+				if (sharedPackages != null)
+				{
+					List<UhtType> allSharedTypes = [.. sharedPackages.SelectMany(RegisteredTypes)];
+					bool wrapSharedArray = AreAllScoped(allSharedTypes);
+					string sharedPackagesIf = wrapSharedArray ? AppendIfAnyTypeScope(new StringBuilder(), allSharedTypes).ToString() : String.Empty;
+					builder.Append(sharedPackagesIf);
+					builder.AppendLine($"static UPackage* const Z_SharedPackages_{module.ShortName}[] = {{");
+					foreach (UhtPackage package in sharedPackages)
+					{
+						List<UhtType> packageTypes = [.. RegisteredTypes(package)];
+						// The #if around the array already covers a sole package
+						bool scopePackage = sharedPackages.Count > 1 && AreAllScoped(packageTypes);
+						if (scopePackage)
+						{
+							AppendIfAnyTypeScope(builder, packageTypes);
+						}
+						builder.AppendLine($"\t{linker.ConstInitSingletonRef(package)}, ");
+						if (scopePackage)
+						{
+							builder.Append("#endif\r\n");
+						}
+					}
+					builder.AppendLine($"}};");
+					if (wrapSharedArray)
+					{
+						builder.Append("#endif\r\n");
+					}
+					sharedPackagesInit = $".SharedPackages = MakeConstArrayView(Z_SharedPackages_{module.ShortName}), .SharingModuleName = TEXT(\"{module.ShortName}\"),";
+					if (wrapSharedArray)
+					{
+						sharedPackagesInit = $"\r\n{sharedPackagesIf}\t{sharedPackagesInit}\r\n#endif";
+					}
+				}
 
 				// UhtSession orders types according to UhtObject.LinkOrder to guarantee this ordering
 				(int classesStart, int classesEnd) = GetTypeRange<UhtClass>(linkableObjectsOrdered.AsReadOnly(), 0);
@@ -247,6 +332,7 @@ static class UhtClassGeneratorPackage
 								.LinkableObjects = {{linkableObjects}},
 							#endif // !IS_MONOLITHIC
 								.Packages = MakeConstArrayView(Z_Packages_{{module.ShortName}}),
+								{{sharedPackagesInit}}
 								.Classes = {{linkableObjects}}.Mid({{classesStart}}, {{classesEnd - classesStart}}),
 								.Structs = {{linkableObjects}}.Mid({{structsStart}}, {{structsEnd - structsStart}}),
 								.Enums = {{linkableObjects}}.Mid({{enumsStart}}, {{enumsEnd - enumsStart}}),
@@ -260,6 +346,38 @@ static class UhtClassGeneratorPackage
 			});
 			return builder;
 		}
+	}
+
+	/// <summary>
+	/// True if there are types and each is inside a define scope, so code that exists only for them goes inside an #if
+	/// that is true when one of those scopes is active
+	/// </summary>
+	private static bool AreAllScoped(IReadOnlyCollection<UhtType> types)
+	{
+		return types.Count != 0 && types.All(x => x.DefineScope != UhtDefineScope.None);
+	}
+
+	/// <summary>
+	/// Append an #if line that is true when one of the types is compiled. Each type's whole scope is one term, so a type
+	/// under WITH_EDITOR and WITH_TESTS gives (WITH_EDITOR &amp;&amp; WITH_TESTS), not either of them alone.
+	/// </summary>
+	private static StringBuilder AppendIfAnyTypeScope(StringBuilder builder, IEnumerable<UhtType> types)
+	{
+		builder.Append("#if ");
+		UhtFirstCheck firstCheck = new();
+		foreach (UhtDefineScope defineScope in types.Select(x => x.DefineScope).Distinct())
+		{
+			builder.Append($"{(firstCheck.CheckNotFirst() ? " || " : null)}({defineScope.Expression})");
+		}
+		return builder.Append("\r\n");
+	}
+
+	/// <summary>
+	/// The package's types that register with it: its classes, structs and enums, not the native C++ side of interfaces
+	/// </summary>
+	private static IEnumerable<UhtType> RegisteredTypes(UhtPackage package)
+	{
+		return package.Children.Where(x => x is UhtEnum or UhtScriptStruct or UhtClass { ClassType: not UhtClassType.NativeInterface });
 	}
 
 	private static (int Start, int End) GetTypeRange<T>(ReadOnlyCollection<UhtObject> objects, int start) where T : UhtObject

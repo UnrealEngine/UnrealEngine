@@ -1101,6 +1101,12 @@ namespace EpicGames.UHT.Types
 		{
 			options = base.Validate(options);
 
+			// A NoExport struct is constructed by its package, and the package of another module constructs none of them
+			if (ScriptStructFlags.HasAnyFlags(EStructFlags.NoExport) && Package.IsSharedScriptPackage)
+			{
+				this.LogError("ScriptPackage can't be used on a NoExport struct");
+			}
+
 			if (ScriptStructFlags.HasAnyFlags(EStructFlags.Immutable))
 			{
 				if (HeaderFile != Session.NoExportTypesHeader)

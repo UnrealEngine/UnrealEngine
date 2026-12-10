@@ -378,7 +378,19 @@ namespace EpicGames.UHT.Utils
 			/// <param name="symbolIndex">Index of the symbol name</param>
 			/// <returns>Collection of found symbols</returns>
 			public UhtValueFastList<UhtType> FindTypesInPackage(UhtPackage package, UhtFindOptions options, int symbolIndex)
-				=> typeTable.TryGetTypeList(symbolIndex, out UhtValueFastList<UhtTypeRef> typeList) ? typeList.FindTypesWithOuter(package, options) : new();
+			{
+				if (!typeTable.TryGetTypeList(symbolIndex, out UhtValueFastList<UhtTypeRef> typeList))
+				{
+					return new();
+				}
+
+				// Types that ScriptPackage puts in another module's package have their own package object with that
+				// package's name. They are in the same package at runtime, so they match by name, which at runtime ignores case.
+				return typeList.FindTypes((typeRef) => typeRef.MatchOptions.HasAnyFlags(options) &&
+					(typeRef.Type.Outer == package || (typeRef.Type.Outer is UhtPackage outerPackage &&
+					(outerPackage.IsSharedScriptPackage || package.IsSharedScriptPackage) &&
+					String.Equals(outerPackage.SourceName, package.SourceName, StringComparison.OrdinalIgnoreCase))));
+			}
 
 			/// <summary>
 			/// Search the source symbols for a match that exists in the given namespace
