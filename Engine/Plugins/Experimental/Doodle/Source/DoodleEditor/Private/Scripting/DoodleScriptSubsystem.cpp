@@ -41,6 +41,7 @@
 #include "Templates/Function.h"
 #include "UObject/Stack.h"
 #include "Viewport/DoodleEditorViewportFunctions.h"
+#include "Viewport/DoodleEditorViewportRayFunctions.h"
 #include "Widgets/SDoodleEditorOverlay.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DoodleScriptSubsystem)
@@ -538,6 +539,106 @@ void SortCoveredObjects(TArray<FDoodleScriptCoveredObject>& InOutObjects)
 			}
 			return InA.PrimitiveCoverage > InB.PrimitiveCoverage;
 		});
+}
+
+/** Why the objects under primitives were not found */
+enum class ECoveredObjectsError : uint8
+{
+	None,
+	/** The host has no pixels to look under the scene in */
+	NoPixels,
+	/** The areas of the primitives could not be built */
+	NoCoverages,
+	/** The host can't tell what it shows under the scene */
+	NotVisited,
+};
+
+/**
+ * Finds the objects that the host of the context shows under the primitives with the given ids, in the order of the ids.
+ * InMakeTransform makes the transform from the scene's view box space to the host's pixels of the given size.
+ */
+ECoveredObjectsError FindObjectsUnderPrimitives(const IEditorContext& InContext, const FDoodleScene& InScene, TConstArrayView<FGuid> InPrimitiveIds, TFunctionRef<FViewTransform(FVector2f)> InMakeTransform, TArray<FDoodleScriptPrimitiveObjects>& OutObjects)
+{
+	OutObjects.Reset();
+
+	const TOptional<FIntPoint> CaptureSize = InContext.GetCaptureSize();
+	if (!CaptureSize.IsSet() || CaptureSize->X <= 0 || CaptureSize->Y <= 0)
+	{
+		return ECoveredObjectsError::NoPixels;
+	}
+
+	TArray<FPrimitiveCoverage> Coverages;
+	if (!BuildPrimitiveCoverages(Coverages, InScene, InPrimitiveIds))
+	{
+		return ECoveredObjectsError::NoCoverages;
+	}
+
+	const FViewTransform Transform = InMakeTransform(FVector2f(*CaptureSize));
+
+	struct FMaskEntry
+	{
+		int32 ResultIndex = INDEX_NONE;
+		bool bTips = false;
+		int32 CoveredCount = 0;
+	};
+
+	TArray<FDoodleScriptPrimitiveObjects> Results;
+	Results.Reserve(InPrimitiveIds.Num());
+
+	// Each primitive has a mask of its area, and an arrow has a second one of its tips
+	TArray<FPixelMask> Masks;
+	Masks.Reserve(InPrimitiveIds.Num() * 2);
+
+	TArray<FMaskEntry> MaskEntries;
+	MaskEntries.Reserve(InPrimitiveIds.Num() * 2);
+
+	// The primitives are rasterized together, because some enclose an area only together
+	TArray<bool> CoversInside;
+	TArray<FPixelMask> AreaMasks = RasterizeCoverages(Coverages, Transform, *CaptureSize, CoversInside);
+
+	for (int32 Index = 0; Index < InPrimitiveIds.Num(); ++Index)
+	{
+		const FPrimitiveCoverage& Coverage = Coverages[Index];
+
+		FDoodleScriptPrimitiveObjects& Result = Results.AddDefaulted_GetRef();
+		Result.Id = InPrimitiveIds[Index];
+		Result.bCoversInside = CoversInside[Index];
+
+		MaskEntries.Add({ .ResultIndex = Index, .CoveredCount = AreaMasks[Index].GetCoveredCount() });
+		Masks.Add(MoveTemp(AreaMasks[Index]));
+
+		if (!Coverage.Tips.IsEmpty())
+		{
+			FPixelMask TipMask = RasterizeCoverageTips(Coverage, Transform, *CaptureSize);
+			MaskEntries.Add({ .ResultIndex = Index, .bTips = true, .CoveredCount = TipMask.GetCoveredCount() });
+			Masks.Add(MoveTemp(TipMask));
+		}
+	}
+
+	const bool bVisited = InContext.VisitCoveredObjects(Masks,
+		[&Results, &MaskEntries](int32 InMaskIndex, const FEditorContextCoveredObject& InObject)
+		{
+			const FMaskEntry& MaskEntry = MaskEntries[InMaskIndex];
+			FDoodleScriptPrimitiveObjects& Result = Results[MaskEntry.ResultIndex];
+			TArray<FDoodleScriptCoveredObject>& Objects = MaskEntry.bTips
+				? Result.PointedObjects
+				: Result.Objects;
+			Objects.Add(MakeCoveredObject(InObject, MaskEntry.CoveredCount));
+		});
+
+	if (!bVisited)
+	{
+		return ECoveredObjectsError::NotVisited;
+	}
+
+	for (FDoodleScriptPrimitiveObjects& Result : Results)
+	{
+		SortCoveredObjects(Result.Objects);
+		SortCoveredObjects(Result.PointedObjects);
+	}
+
+	OutObjects = MoveTemp(Results);
+	return ECoveredObjectsError::None;
 }
 
 /** Resets the draw order of the canvases of the level editor overlay and of the debug canvas tab, for those that are open */
@@ -1151,87 +1252,44 @@ TArray<FDoodleScriptPrimitiveObjects> UDoodleScriptSubsystem::GetObjectsUnderPri
 		return {};
 	}
 
-	const TSharedRef<IEditorContext> Context = Overlay->GetOverlayContext();
-	const TOptional<FIntPoint> CaptureSize = Context->GetCaptureSize();
-	if (!CaptureSize.IsSet() || CaptureSize->X <= 0 || CaptureSize->Y <= 0)
+	// The canvas covers the viewport, so the canvas at the size of the viewport's pixels places the scene on them
+	TArray<FDoodleScriptPrimitiveObjects> Results;
+	const Private::ECoveredObjectsError Error = Private::FindObjectsUnderPrimitives(*Overlay->GetOverlayContext(), Scene->GetScene(), PrimitiveIds,
+		[&DefaultMode](FVector2f InCaptureSize)
+		{
+			return DefaultMode->MakeCanvasTransform(InCaptureSize);
+		},
+		Results);
+
+	switch (Error)
 	{
+	case Private::ECoveredObjectsError::None:
+		break;
+
+	case Private::ECoveredObjectsError::NoPixels:
 		Private::RaiseError(Private::ErrorCode::OperationFailed, TEXT("Viewport"), TEXT("The level editor viewport has no pixels to look under the scene in."));
 		return {};
-	}
 
-	TArray<FPrimitiveCoverage> Coverages;
-	if (!BuildPrimitiveCoverages(Coverages, Scene->GetScene(), PrimitiveIds))
-	{
+	case Private::ECoveredObjectsError::NoCoverages:
 		Private::RaiseError(Private::ErrorCode::OperationFailed, TEXT("PrimitiveIds"), TEXT("The areas of the primitives could not be built."));
 		return {};
-	}
 
-	// The canvas covers the viewport, so the canvas at the size of the viewport's pixels places the scene on them
-	const FViewTransform Transform = DefaultMode->MakeCanvasTransform(FVector2f(*CaptureSize));
-
-	struct FMaskEntry
-	{
-		int32 ResultIndex = INDEX_NONE;
-		bool bTips = false;
-		int32 CoveredCount = 0;
-	};
-
-	TArray<FDoodleScriptPrimitiveObjects> Results;
-	Results.Reserve(PrimitiveIds.Num());
-
-	// Each primitive has a mask of its area, and an arrow has a second one of its tips
-	TArray<FPixelMask> Masks;
-	Masks.Reserve(PrimitiveIds.Num() * 2);
-
-	TArray<FMaskEntry> MaskEntries;
-	MaskEntries.Reserve(PrimitiveIds.Num() * 2);
-
-	// The primitives are rasterized together, because some enclose an area only together
-	TArray<bool> CoversInside;
-	TArray<FPixelMask> AreaMasks = RasterizeCoverages(Coverages, Transform, *CaptureSize, CoversInside);
-
-	for (int32 Index = 0; Index < PrimitiveIds.Num(); ++Index)
-	{
-		const FPrimitiveCoverage& Coverage = Coverages[Index];
-
-		FDoodleScriptPrimitiveObjects& Result = Results.AddDefaulted_GetRef();
-		Result.Id = PrimitiveIds[Index];
-		Result.bCoversInside = CoversInside[Index];
-
-		MaskEntries.Add({ .ResultIndex = Index, .CoveredCount = AreaMasks[Index].GetCoveredCount() });
-		Masks.Add(MoveTemp(AreaMasks[Index]));
-
-		if (!Coverage.Tips.IsEmpty())
-		{
-			FPixelMask TipMask = RasterizeCoverageTips(Coverage, Transform, *CaptureSize);
-			MaskEntries.Add({ .ResultIndex = Index, .bTips = true, .CoveredCount = TipMask.GetCoveredCount() });
-			Masks.Add(MoveTemp(TipMask));
-		}
-	}
-
-	const bool bVisited = Context->VisitCoveredObjects(Masks,
-		[&Results, &MaskEntries](int32 InMaskIndex, const FEditorContextCoveredObject& InObject)
-		{
-			const FMaskEntry& MaskEntry = MaskEntries[InMaskIndex];
-			FDoodleScriptPrimitiveObjects& Result = Results[MaskEntry.ResultIndex];
-			TArray<FDoodleScriptCoveredObject>& Objects = MaskEntry.bTips
-				? Result.PointedObjects
-				: Result.Objects;
-			Objects.Add(Private::MakeCoveredObject(InObject, MaskEntry.CoveredCount));
-		});
-
-	if (!bVisited)
-	{
+	case Private::ECoveredObjectsError::NotVisited:
 		Private::RaiseError(Private::ErrorCode::NotSupported, TEXT("Scene"), TEXT("The level editor viewport can't tell what it shows under the scene."));
 		return {};
 	}
-
-	for (FDoodleScriptPrimitiveObjects& Result : Results)
-	{
-		Private::SortCoveredObjects(Result.Objects);
-		Private::SortCoveredObjects(Result.PointedObjects);
-	}
 	return Results;
+}
+
+bool GetObjectsUnderPrimitives(const IEditorContext& InContext, const FDoodleScene& InScene, TConstArrayView<FGuid> InPrimitiveIds, TArray<FDoodleScriptPrimitiveObjects>& OutObjects)
+{
+	const Private::ECoveredObjectsError Error = Private::FindObjectsUnderPrimitives(InContext, InScene, InPrimitiveIds,
+		[&InContext](FVector2f InCaptureSize)
+		{
+			return MakeCaptureTransform(InContext, InCaptureSize);
+		},
+		OutObjects);
+	return Error == Private::ECoveredObjectsError::None;
 }
 
 void UDoodleScriptSubsystem::ModifyScene(UDoodleSceneObject& InScene, const FText& InDescription, TFunctionRef<bool(FDoodleScene&)> InModify)

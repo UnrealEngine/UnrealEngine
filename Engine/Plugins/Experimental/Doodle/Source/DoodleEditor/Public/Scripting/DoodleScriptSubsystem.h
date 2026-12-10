@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "EditorSubsystem.h"
@@ -24,6 +25,7 @@ class FText;
 namespace UE::Doodle
 {
 
+class IEditorContext;
 class UDoodleSceneObject;
 struct FDoodleScene;
 struct FPrimitiveDesc;
@@ -247,6 +249,13 @@ private:
 	/** Scenes whose undo is stored in the transaction above, holding their scene from before it */
 	TSet<FObjectKey> UndoStoredScenes;
 };
+
+/**
+ * Finds the objects that primitives of a scene are drawn over, as the host of the given context shows them, in the order of the ids.
+ * The same as UDoodleScriptSubsystem::GetObjectsUnderPrimitives, for a scene that any host draws, for example the viewport of an asset editor.
+ * Returns false if the host has no pixels, if the scene has no primitive for one of the ids, or if the host can't tell what it shows under the scene.
+ */
+UE_API bool GetObjectsUnderPrimitives(const IEditorContext& InContext, const FDoodleScene& InScene, TConstArrayView<FGuid> InPrimitiveIds, TArray<FDoodleScriptPrimitiveObjects>& OutObjects);
 
 } // UE::Doodle
 

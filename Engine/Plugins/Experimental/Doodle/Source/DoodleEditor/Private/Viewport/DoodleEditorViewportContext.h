@@ -3,9 +3,11 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
 #include "Modes/DoodleEditorContext.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
 class FSceneViewport;
@@ -19,6 +21,9 @@ class FViewportContext : public IEditorContext
 {
 public:
 	explicit FViewportContext(UUnrealEdViewportToolbarContext* InToolbarContext);
+
+	/** Scopes the overlay's drawings by the given object rather than by the world of the viewport */
+	FViewportContext(UUnrealEdViewportToolbarContext* InToolbarContext, UObject* InProviderScope);
 
 	//~ Begin IEditorContext
 	virtual UObject* GetProviderScope() const override;
@@ -43,6 +48,9 @@ private:
 
 	/** The viewport the overlay is in */
 	TWeakPtr<SEditorViewport> ViewportWeak;
+
+	/** The object that scopes the drawings, when it is not the world of the viewport. Once set, the world is never the scope, even after the object is gone. */
+	TOptional<TWeakObjectPtr<UObject>> ProviderScopeOverride;
 };
 
 } // UE::Doodle

@@ -4,11 +4,16 @@
 #include "Viewport/DoodleEditorViewportFunctions.h"
 #include "DoodleEditorModule.h"
 #include "DoodleEditorToolboxContext.h"
+#include "DoodleEditorViewportContext.h"
 #include "DoodleEditorViewportIntegration.h"
+#include "Engine/EngineTypes.h"
+#include "Misc/AssertionMacros.h"
 #include "Modes/DoodleEditorContext.h"
 #include "Modes/DoodleEditorDefaultMode.h"
 #include "Modules/ModuleManager.h"
+#include "SEditorViewport.h"
 #include "Share/DoodleEditorShareRequest.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/SDoodleEditorOverlay.h"
 
@@ -28,6 +33,16 @@ TSharedPtr<FEditorViewportIntegration> GetEditorViewportIntegration()
 } // Anonymous namespace
 } // Private
 
+TSharedRef<IEditorContext> MakeViewportEditorContext(TSharedRef<SEditorViewport> InEditorViewport, UObject* InProviderScope)
+{
+	UUnrealEdViewportToolbarContext* const ToolbarContext = UE::UnrealEd::CreateViewportToolbarDefaultContext(InEditorViewport);
+	if (InProviderScope)
+	{
+		return MakeShared<FViewportContext>(ToolbarContext, InProviderScope);
+	}
+	return MakeShared<FViewportContext>(ToolbarContext);
+}
+
 TSharedPtr<SEditorOverlay> OpenViewportOverlay(TSharedPtr<SEditorViewport> InEditorViewport)
 {
 	if (const TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration = Private::GetEditorViewportIntegration())
@@ -35,6 +50,40 @@ TSharedPtr<SEditorOverlay> OpenViewportOverlay(TSharedPtr<SEditorViewport> InEdi
 		return EditorViewportIntegration->OpenOverlay(InEditorViewport);
 	}
 	return nullptr;
+}
+
+TSharedPtr<SEditorOverlay> OpenViewportOverlay(TSharedPtr<SEditorViewport> InEditorViewport, FViewportOverlayArgs InArgs)
+{
+	if (const TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration = Private::GetEditorViewportIntegration())
+	{
+		return EditorViewportIntegration->OpenOverlay(InEditorViewport, MoveTemp(InArgs));
+	}
+	return nullptr;
+}
+
+void SetViewportOverlayHost(TSharedPtr<SEditorViewport> InEditorViewport, FViewportOverlayArgs InArgs)
+{
+	if (const TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration = Private::GetEditorViewportIntegration())
+	{
+		EditorViewportIntegration->SetOverlayHost(InEditorViewport, MoveTemp(InArgs));
+	}
+}
+
+void ClearViewportOverlayHost(TSharedPtr<SEditorViewport> InEditorViewport)
+{
+	if (const TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration = Private::GetEditorViewportIntegration())
+	{
+		EditorViewportIntegration->ClearOverlayHost(InEditorViewport);
+	}
+}
+
+bool CloseViewportOverlay(TSharedPtr<SEditorViewport> InEditorViewport)
+{
+	if (const TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration = Private::GetEditorViewportIntegration())
+	{
+		return EditorViewportIntegration->CloseOverlay(InEditorViewport);
+	}
+	return false;
 }
 
 TSharedPtr<SEditorOverlay> FindViewportOverlay(TSharedPtr<const SEditorViewport> InEditorViewport)
@@ -77,6 +126,29 @@ TSharedPtr<SEditorViewport> FindEditorViewport(const IEditorContext& InContext)
 		return ViewportContext->Viewport.Pin();
 	}
 	return nullptr;
+}
+
+ESizeMode GetViewportSizeMode(EAspectRatioAxisConstraint InAxisConstraint, FIntPoint InViewportSize)
+{
+	switch (InAxisConstraint)
+	{
+	case AspectRatio_MaintainYFOV:
+		return ESizeMode::FitHeight;
+
+	case AspectRatio_MaintainXFOV:
+		return ESizeMode::FitWidth;
+
+	case AspectRatio_MajorAxisFOV:
+		return InViewportSize.X > InViewportSize.Y
+			? ESizeMode::FitWidth
+			: ESizeMode::FitHeight;
+
+	default:
+		break;
+	}
+
+	ensureMsgf(0, TEXT("Unable to determine the Doodle Canvas size mode. Is there an unhandled AspectRatioAxisConstraint entry?"));
+	return ESizeMode::Fit;
 }
 
 } // UE::Doodle

@@ -37,6 +37,7 @@
 #include "Templates/Tuple.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
+#include "Viewport/DoodleEditorViewportFunctions.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
 namespace UE::Doodle
@@ -157,8 +158,19 @@ FViewportContext::FViewportContext(UUnrealEdViewportToolbarContext* InToolbarCon
 {
 }
 
+FViewportContext::FViewportContext(UUnrealEdViewportToolbarContext* InToolbarContext, UObject* InProviderScope)
+	: FViewportContext(InToolbarContext)
+{
+	ProviderScopeOverride.Emplace(InProviderScope);
+}
+
 UObject* FViewportContext::GetProviderScope() const
 {
+	if (ProviderScopeOverride.IsSet())
+	{
+		return ProviderScopeOverride->Get();
+	}
+
 	if (const TSharedPtr<const SEditorViewport> Viewport = ViewportWeak.Pin())
 	{
 		if (const TSharedPtr<const FEditorViewportClient> ViewportClient = Viewport->GetViewportClient())
@@ -191,37 +203,16 @@ ESizeMode FViewportContext::GetSizeMode() const
 	// Also, other Viewports might have different axis constraint rules. But there's no generic way of knowing the axis constraint each SEditorViewport is using.
 	const EAspectRatioAxisConstraint AxisConstraint = GetDefault<ULevelEditorViewportSettings>()->AspectRatioAxisConstraint;
 
-	switch (AxisConstraint)
+	FIntPoint ViewportSize = FIntPoint::ZeroValue;
+	if (const TSharedPtr<const SEditorViewport> Viewport = ViewportWeak.Pin())
 	{
-	case AspectRatio_MaintainYFOV:
-		return ESizeMode::FitHeight;
-
-	case AspectRatio_MaintainXFOV:
-		return ESizeMode::FitWidth;
-
-	case AspectRatio_MajorAxisFOV:
-		if (const TSharedPtr<const SEditorViewport> Viewport = ViewportWeak.Pin())
+		if (const TSharedPtr<FEditorViewportClient> ViewportClient = Viewport->GetViewportClient())
 		{
-			if (const TSharedPtr<FEditorViewportClient> ViewportClient = Viewport->GetViewportClient())
-			{
-				FIntPoint ViewportOrigin = FIntPoint::ZeroValue;
-				FIntPoint ViewportSize = FIntPoint::ZeroValue;
-
-				ViewportClient->GetViewportDimensions(ViewportOrigin, ViewportSize);
-
-				return ViewportSize.X > ViewportSize.Y
-					? ESizeMode::FitWidth
-					: ESizeMode::FitHeight;
-			}
+			FIntPoint ViewportOrigin = FIntPoint::ZeroValue;
+			ViewportClient->GetViewportDimensions(ViewportOrigin, ViewportSize);
 		}
-		return ESizeMode::FitWidth;
-
-	default:
-		break;
 	}
-
-	ensureMsgf(0, TEXT("Unable to determine the Doodle Canvas size mode. Is there an unhandled AspectRatioAxisConstraint entry?"));
-	return ESizeMode::Fit;
+	return GetViewportSizeMode(AxisConstraint, ViewportSize);
 }
 
 TOptional<FIntPoint> FViewportContext::GetCaptureSize() const

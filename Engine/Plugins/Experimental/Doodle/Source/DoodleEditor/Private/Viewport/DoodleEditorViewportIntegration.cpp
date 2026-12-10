@@ -16,8 +16,10 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Modes/DoodleEditorContext.h"
 #include "SEditorViewport.h"
+#include "Templates/UnrealTemplate.h"
 #include "ToolMenus.h"
 #include "UObject/UObjectGlobals.h"
+#include "Viewport/DoodleEditorViewportFunctions.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/SDoodleEditorOverlay.h"
@@ -164,6 +166,9 @@ void FEditorViewportIntegration::RemoveExtension(FName InViewportToolbarName)
 
 void FEditorViewportIntegration::CloseAllActiveOverlays()
 {
+	// An OnClosed delegate could open an overlay that this would then stop tracking
+	const TGuardValue<bool> ClosingAllGuard(bIsClosingAllOverlays, true);
+
 	const TArray<FActiveOverlay> ActiveOverlaysCopy = ActiveOverlays;
 	for (const FActiveOverlay& ActiveOverlay : ActiveOverlaysCopy)
 	{
@@ -184,9 +189,51 @@ TSharedPtr<SEditorOverlay> FEditorViewportIntegration::FindOverlay(TSharedPtr<co
 	return nullptr;
 }
 
-TSharedPtr<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedPtr<SEditorViewport> InEditorViewport)
+void FEditorViewportIntegration::SetOverlayHost(TSharedPtr<SEditorViewport> InEditorViewport, FViewportOverlayArgs InArgs)
+{
+	if (!InEditorViewport.IsValid() || !ensure(InArgs.Context.IsValid()))
+	{
+		return;
+	}
+
+	ClearOverlayHost(InEditorViewport);
+	CleanupStaleActiveOverlays();
+
+	OverlayHosts.Add({
+		.ViewportWeak = InEditorViewport,
+		.Context = InArgs.Context.ToSharedRef(),
+		.OnClosed = MoveTemp(InArgs.OnClosed),
+	});
+}
+
+void FEditorViewportIntegration::ClearOverlayHost(TSharedPtr<SEditorViewport> InEditorViewport)
 {
 	if (!InEditorViewport.IsValid())
+	{
+		return;
+	}
+
+	OverlayHosts.RemoveAll(
+		[&InEditorViewport](const FOverlayHost& InOverlayHost)
+		{
+			return InOverlayHost.ViewportWeak == InEditorViewport;
+		});
+}
+
+TSharedPtr<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedPtr<SEditorViewport> InEditorViewport)
+{
+	FViewportOverlayArgs Args;
+	if (const FOverlayHost* const OverlayHost = FindOverlayHost(InEditorViewport))
+	{
+		Args.Context = OverlayHost->Context;
+		Args.OnClosed = OverlayHost->OnClosed;
+	}
+	return OpenOverlay(MoveTemp(InEditorViewport), MoveTemp(Args));
+}
+
+TSharedPtr<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedPtr<SEditorViewport> InEditorViewport, FViewportOverlayArgs InArgs)
+{
+	if (!InEditorViewport.IsValid() || bIsClosingAllOverlays)
 	{
 		return nullptr;
 	}
@@ -198,16 +245,30 @@ TSharedPtr<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedPtr<SE
 		return ActiveOverlay->OverlayWeak.Pin();
 	}
 
-	// Make a viewport context to open the overlay with
-	UUnrealEdViewportToolbarContext* const Context = UE::UnrealEd::CreateViewportToolbarDefaultContext(InEditorViewport);
-	check(Context);
-	return OpenOverlay(InEditorViewport.ToSharedRef(), Context);
+	const TSharedRef<SEditorViewport> EditorViewport = InEditorViewport.ToSharedRef();
+	const TSharedRef<IEditorContext> Context = InArgs.Context.IsValid()
+		? InArgs.Context.ToSharedRef()
+		: MakeViewportEditorContext(EditorViewport);
+	return OpenOverlay(EditorViewport, Context, MoveTemp(InArgs.OnClosed));
+}
+
+bool FEditorViewportIntegration::CloseOverlay(TSharedPtr<SEditorViewport> InEditorViewport)
+{
+	const FActiveOverlay* const ActiveOverlay = FindActiveOverlay(InEditorViewport);
+	const TSharedPtr<SEditorOverlay> Overlay = ActiveOverlay ? ActiveOverlay->OverlayWeak.Pin() : nullptr;
+	if (!Overlay.IsValid())
+	{
+		return false;
+	}
+
+	CloseOverlay(InEditorViewport, Overlay.ToSharedRef());
+	return true;
 }
 
 FToggleOverlayButtonArgs FEditorViewportIntegration::MakeToggleOverlayButtonArgs(UUnrealEdViewportToolbarContext* InContext)
 {
 	const TWeakPtr<SEditorViewport> ViewportWeak = InContext->Viewport;
-	const TSharedRef<const IEditorContext> OverlayContext = MakeShared<FViewportContext>(InContext);
+	const TSharedRef<const IEditorContext> ViewportContext = MakeShared<FViewportContext>(InContext);
 
 	return
 		{
@@ -219,10 +280,20 @@ FToggleOverlayButtonArgs FEditorViewportIntegration::MakeToggleOverlayButtonArgs
 					{
 						return !!FindActiveOverlay(ViewportWeak.Pin());
 					})),
-			.GetContext = TDelegate<TSharedPtr<const IEditorContext>()>::CreateLambda(
-				[OverlayContext]()->TSharedPtr<const IEditorContext>
+			// The modes the button offers are those of the host the overlay has, or opens with
+			.GetContext = TDelegate<TSharedPtr<const IEditorContext>()>::CreateSPLambda(this,
+				[this, ViewportWeak, ViewportContext]()->TSharedPtr<const IEditorContext>
 				{
-					return OverlayContext;
+					const TSharedPtr<SEditorViewport> Viewport = ViewportWeak.Pin();
+					if (const TSharedPtr<SEditorOverlay> Overlay = FindOverlay(Viewport))
+					{
+						return Overlay->GetOverlayContext();
+					}
+					if (const FOverlayHost* const OverlayHost = FindOverlayHost(Viewport))
+					{
+						return OverlayHost->Context;
+					}
+					return ViewportContext;
 				}),
 			.GetOpenOverlay = TDelegate<TSharedPtr<SEditorOverlay>()>::CreateSPLambda(this,
 				[this, ViewportWeak]
@@ -235,7 +306,7 @@ FToggleOverlayButtonArgs FEditorViewportIntegration::MakeToggleOverlayButtonArgs
 void FEditorViewportIntegration::ToggleOpenOverlay(TWeakObjectPtr<UUnrealEdViewportToolbarContext> InContextWeak)
 {
 	UUnrealEdViewportToolbarContext* const Context = InContextWeak.Get();
-	if (!Context)
+	if (!Context || bIsClosingAllOverlays)
 	{
 		return;
 	}
@@ -254,18 +325,22 @@ void FEditorViewportIntegration::ToggleOpenOverlay(TWeakObjectPtr<UUnrealEdViewp
 			CloseOverlay(ActiveOverlay->ViewportWeak.Pin(), OverlayWidget.ToSharedRef());
 		}
 	}
+	else if (const FOverlayHost* const OverlayHost = FindOverlayHost(Viewport))
+	{
+		OpenOverlay(Viewport.ToSharedRef(), OverlayHost->Context, OverlayHost->OnClosed);
+	}
 	else
 	{
-		OpenOverlay(Viewport.ToSharedRef(), Context);
+		OpenOverlay(Viewport.ToSharedRef(), MakeShared<FViewportContext>(Context), FSimpleDelegate());
 	}
 }
 
-TSharedRef<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedRef<SEditorViewport> InEditorViewport, UUnrealEdViewportToolbarContext* InContext)
+TSharedRef<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedRef<SEditorViewport> InEditorViewport, TSharedRef<IEditorContext> InContext, FSimpleDelegate InOnClosed)
 {
 	const TSharedRef<SEditorOverlay> Overlay = SNew(SEditorOverlay)
-		.Context(MakeShared<FViewportContext>(InContext))
+		.Context(InContext)
 		.OnRequestExit(TDelegate<void(TSharedRef<SEditorOverlay>)>::CreateSPLambda(this,
-			[this, ViewportWeak=InContext->Viewport](TSharedRef<SEditorOverlay> InOverlay)
+			[this, ViewportWeak = TWeakPtr<SEditorViewport>(InEditorViewport)](TSharedRef<SEditorOverlay> InOverlay)
 			{
 				CloseOverlay(ViewportWeak.Pin(), InOverlay);
 			}));
@@ -273,6 +348,7 @@ TSharedRef<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedRef<SE
 	ActiveOverlays.Add({
 		.ViewportWeak = InEditorViewport,
 		.OverlayWeak = Overlay,
+		.OnClosed = MoveTemp(InOnClosed),
 	});
 
 	InEditorViewport->AddOverlayWidget(Overlay, Private::GetViewportOverlayZOrder());
@@ -311,6 +387,15 @@ const FEditorViewportIntegration::FActiveOverlay* FEditorViewportIntegration::Fi
 	return Algo::FindBy(ActiveOverlays, InEditorViewport, &FActiveOverlay::ViewportWeak);
 }
 
+const FEditorViewportIntegration::FOverlayHost* FEditorViewportIntegration::FindOverlayHost(TSharedPtr<const SEditorViewport> InEditorViewport) const
+{
+	if (!InEditorViewport.IsValid())
+	{
+		return nullptr;
+	}
+	return Algo::FindBy(OverlayHosts, InEditorViewport, &FOverlayHost::ViewportWeak);
+}
+
 void FEditorViewportIntegration::CloseOverlay(TSharedPtr<SEditorViewport> InEditorViewport, TSharedRef<SEditorOverlay> InOverlay)
 {
 	if (!InEditorViewport.IsValid())
@@ -325,7 +410,11 @@ void FEditorViewportIntegration::CloseOverlay(TSharedPtr<SEditorViewport> InEdit
 	}
 
 	const FActiveOverlay& ActiveOverlay = ActiveOverlays[ActiveOverlayIndex];
-	ensure(ActiveOverlay.OverlayWeak.HasSameObject(&InOverlay.Get()));
+	// A late request from an overlay that was already replaced must not close its replacement
+	if (!ActiveOverlay.OverlayWeak.HasSameObject(&InOverlay.Get()))
+	{
+		return;
+	}
 
 	if (TSharedPtr<SEditorViewport> EditorViewport = ActiveOverlay.ViewportWeak.Pin())
 	{
@@ -337,7 +426,10 @@ void FEditorViewportIntegration::CloseOverlay(TSharedPtr<SEditorViewport> InEdit
 		EditorViewport->RemoveOverlayWidget(InOverlay);
 	}
 
+	// The delegate can open or close overlays, so it runs once the overlay is no longer active
+	const FSimpleDelegate OnClosed = ActiveOverlay.OnClosed;
 	ActiveOverlays.RemoveAt(ActiveOverlayIndex);
+	OnClosed.ExecuteIfBound();
 }
 
 void FEditorViewportIntegration::CleanupStaleActiveOverlays()
@@ -346,6 +438,12 @@ void FEditorViewportIntegration::CleanupStaleActiveOverlays()
 		[](const FActiveOverlay& InActiveOverlay)
 		{
 			return !InActiveOverlay.ViewportWeak.IsValid() || !InActiveOverlay.OverlayWeak.IsValid();
+		});
+
+	OverlayHosts.RemoveAll(
+		[](const FOverlayHost& InOverlayHost)
+		{
+			return !InOverlayHost.ViewportWeak.IsValid();
 		});
 }
 
