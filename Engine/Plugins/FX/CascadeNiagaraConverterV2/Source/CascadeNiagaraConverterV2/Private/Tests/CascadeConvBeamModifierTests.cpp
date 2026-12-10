@@ -19,6 +19,7 @@
 #include "Particles/Beam/ParticleModuleBeamTarget.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
@@ -176,6 +177,70 @@ bool FCascadeConvBeamModifierWorldSpaceTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: the beam has particles"), Case.Name), Positions.Num() > 0);
 		TestTrue(FString::Printf(TEXT("%s: the beam starts at the component plus the world-space change"), Case.Name), ToExpected < 1.0);
 		TestTrue(FString::Printf(TEXT("%s: the change is not turned with the component"), Case.Name), ToRotated > 10.0);
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvBeamRelativeTargetTest, "CascadeConvV2.Beam.RelativeTargetInComponentFrame",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvBeamRelativeTargetTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvBeamModifierTestsPrivate;
+
+	// Cascade places a relative target at ComponentTransform.TransformPosition(Target): turned, scaled and moved with the component.
+	const FTransform ComponentTransform(FRotator(0.0, 90.0, 0.0), FVector(1000.0, 200.0, 0.0), FVector(2.0));
+	const FVector TargetLocal(300.0, 0.0, 100.0);
+	const FVector ExpectedEnd = ComponentTransform.TransformPosition(TargetLocal);
+
+	for (const bool bLocalSpace : { false, true })
+	{
+		const TCHAR* SpaceName = bLocalSpace ? TEXT("Local space") : TEXT("World space");
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = MakeBeamSource(Folder, true, true, TargetLocal, FVector::ZeroVector);
+		UParticleLODLevel* Lod = Source->Emitters[0]->GetLODLevel(0);
+		Lod->RequiredModule->bUseLocalSpace = bLocalSpace;
+		// The converted ribbon spreads a burst along the beam; rate-spawned points all sit at its start.
+		CastChecked<UDistributionFloatConstant>(Lod->SpawnModule->Rate.Distribution)->Constant = 0.0f;
+		FParticleBurst& Burst = Lod->SpawnModule->BurstList.AddDefaulted_GetRef();
+		Burst.Count = 10;
+		Burst.CountLow = -1;
+		Burst.Time = 0.0f;
+		for (UParticleModule* Module : Lod->Modules)
+		{
+			if (UParticleModuleBeamTarget* BeamTarget = Cast<UParticleModuleBeamTarget>(Module))
+			{
+				BeamTarget->bTargetAbsolute = false;
+			}
+			if (UParticleModuleBeamModifier* Modifier = Cast<UParticleModuleBeamModifier>(Module))
+			{
+				Modifier->bEnabled = false;
+			}
+		}
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_BeamTarget"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), SpaceName), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		const TArray<FVector> Positions = SimulateBeam(Converted, ComponentTransform);
+		const double ToExpected = ClosestDistance(Positions, ExpectedEnd);
+		const double ToStart = ClosestDistance(Positions, ComponentTransform.GetLocation());
+		FVector Farthest = ComponentTransform.GetLocation();
+		for (const FVector& Position : Positions)
+		{
+			Farthest = FVector::Dist(Position, ComponentTransform.GetLocation()) > FVector::Dist(Farthest, ComponentTransform.GetLocation()) ? Position : Farthest;
+		}
+		TestTrue(FString::Printf(TEXT("%s: the beam has particles"), SpaceName), Positions.Num() > 0);
+		TestTrue(FString::Printf(TEXT("%s: the beam starts at the component"), SpaceName), ToStart < 1.0);
+		TestTrue(FString::Printf(TEXT("%s: the beam ends at the target in the component frame %s, not %s"), SpaceName, *ExpectedEnd.ToString(), *Farthest.ToString()), ToExpected < 1.0 && FVector::Dist(Farthest, ExpectedEnd) < 1.0);
 
 		CascadeConvMaterialTests::CleanupAssets(Folder);
 	}

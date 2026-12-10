@@ -13,6 +13,7 @@
 #include "Particles/Beam/ParticleModuleBeamNoise.h"
 #include "Particles/Beam/ParticleModuleBeamSource.h"
 #include "Particles/Beam/ParticleModuleBeamTarget.h"
+#include "Particles/TypeData/ParticleModuleTypeDataBeam2.h"
 
 namespace CascadeBeamModifierConvertersPrivate
 {
@@ -60,6 +61,20 @@ namespace CascadeBeamModifierConvertersPrivate
 		return CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Vec3);
 	}
 
+	// A position through the full component transform, scale included, as Cascade's FContext::GetTransform applies it.
+	UCascadeConvScriptInput* TransformScaledPosition(UCascadeConvScriptInput* Input, const TCHAR* SourceSpace, const TCHAR* DestinationSpace)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* TransformScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformVector)));
+		TransformScript->SetParameter(TEXT("Vector"), Input);
+		TransformScript->SetParameter(TEXT("Source Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, SourceSpace));
+		TransformScript->SetParameter(TEXT("Destination Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, DestinationSpace));
+		TransformScript->SetParameter(TEXT("Transform Vector as Position"), CreateScriptInputBool(true));
+		TransformScript->SetParameter(TEXT("Apply Scale"), CreateScriptInputBool(true));
+		return CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Vec3);
+	}
+
 	UCascadeConvScriptInput* CombineVectors(const TCHAR* ScriptPath, UCascadeConvScriptInput* A, UCascadeConvScriptInput* B)
 	{
 		using namespace CascadeConv;
@@ -84,11 +99,17 @@ namespace CascadeBeamModifierConvertersPrivate
 			ECascadeConvScriptExecutionCategory::EmitterUpdate);
 
 		UCascadeConvScriptInput* Endpoint = Distribution != nullptr ? CreateScriptInputForDistribution(Distribution, CascadeConvPaths::Attr_EmitterLoopedAge) : CreateScriptInputVector(FVector::ZeroVector);
+		// Cascade places a relative target with the component's scaled TransformPosition; Niagara's relative Beam End does not move with the component.
+		const bool bComponentFrameTarget = !bAbsolute && ModifierType == PEB2MT_Target;
+		if (bComponentFrameTarget)
+		{
+			Endpoint = TransformScaledPosition(Endpoint, TEXT("Local"), TEXT("World"));
+		}
 		const UParticleModuleBeamModifier* Modifier = FindBeamModifier(Args, ModifierType);
 		if (Modifier != nullptr && Modifier->PositionOptions.bModify)
 		{
 			UCascadeConvScriptInput* Change = CreateScriptInputForDistribution(Modifier->Position.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
-			if (bAbsolute)
+			if (bAbsolute || bComponentFrameTarget)
 			{
 				Endpoint = CombineVectors(Modifier->PositionOptions.bScale ? CascadeConvPaths::DI_MultiplyVector : CascadeConvPaths::DI_AddVector, Endpoint, Change);
 			}
@@ -111,11 +132,16 @@ namespace CascadeBeamModifierConvertersPrivate
 			}
 		}
 
+		if (bComponentFrameTarget)
+		{
+			Endpoint = TransformScaledPosition(Endpoint, TEXT("World"), TEXT("Simulation"));
+		}
+
 		UCascadeConvScriptContext* VecToPosScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VecToPos)));
 		VecToPosScript->SetParameter(TEXT("Input Position"), Endpoint);
 
 		BeamSetupScript->SetParameter(PositionParam, CreateScriptInputDynamic(VecToPosScript, ECascadeConvScriptInputType::Position));
-		BeamSetupScript->SetParameter(AbsoluteParam, CreateScriptInputBool(bAbsolute));
+		BeamSetupScript->SetParameter(AbsoluteParam, CreateScriptInputBool(bAbsolute || bComponentFrameTarget));
 	}
 }
 
@@ -154,6 +180,18 @@ public:
 			return;
 		}
 		SetBeamEndpoint(Args, Module->Target.Distribution, Module->bTargetAbsolute != 0, PEB2MT_Target, TEXT("Beam End"), TEXT("Absolute Beam End"));
+		ECascadeConvDistributionType DistributionType = ECascadeConvDistributionType::NONE;
+		ECascadeConvDistributionValueType ValueType;
+		CascadeConv::GetDistributionType(Module->Target.Distribution, DistributionType, ValueType);
+		if (Module->bLockTarget && (!Module->bTargetAbsolute || DistributionType != ECascadeConvDistributionType::Const))
+		{
+			Args.EmitterContext->Log(TEXT("Beam Target Lock keeps each beam's target from when it spawned; the converted target follows the component and the target over emitter time."), ENiagaraMessageSeverity::Warning, true);
+		}
+		const UParticleModuleTypeDataBeam2* Beam = Cast<UParticleModuleTypeDataBeam2>(Args.TypeDataModule);
+		if (Beam != nullptr && Beam->BeamMethod == PEB2M_Distance)
+		{
+			Args.EmitterContext->Log(TEXT("Distance beams ignore their Beam Target and run Distance along the component's X axis; the converted beam runs to the target."), ENiagaraMessageSeverity::Warning, true);
+		}
 	}
 };
 
