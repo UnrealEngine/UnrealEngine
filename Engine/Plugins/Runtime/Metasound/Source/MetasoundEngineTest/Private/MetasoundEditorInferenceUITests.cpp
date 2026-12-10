@@ -1569,24 +1569,35 @@ TEST_CLASS_WITH_FLAGS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.I
 				ASSERT_THAT(IsTrue(InferenceFixtures::GetConnectabilityWithInference(Builder, Edge).ConnectsByInference(),
 					TEXT("The edge connects once the probe takes float")));
 				const int32 NumInferenceCalls = InferenceFixtures::GetProbeState().NumCanSetCalls;
-				InferenceFixtures::ResetProbeState();
-				InferenceFixtures::GetProbeState().ResolveDataTypeAfterNumCanSetCalls = 2 * NumInferenceCalls;
-				InferenceFixtures::GetProbeState().ResolvedDataType = GetInt32DataTypeName();
-
 				const FString ExpectedRaise = TEXT("Can't set the data types that connect");
 				TestRunner->AddExpectedErrorPlain(TEXT("the edge is not valid once the inferred data types are set"),
-					EAutomationExpectedErrorFlags::Contains, 1);
+					EAutomationExpectedErrorFlags::Contains, 2);
 				TestRunner->AddExpectedMessagePlain(ExpectedRaise, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
-				const FString Raised = ConnectNodesAsScript(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), Nodes.TargetID,
-					InferenceFixtures::GetProbeInputName());
+				const auto ConnectRefused = [this, NumInferenceCalls]()
+				{
+					InferenceFixtures::ResetProbeState();
+					InferenceFixtures::GetProbeState().ResolveDataTypeAfterNumCanSetCalls = 2 * NumInferenceCalls;
+					InferenceFixtures::GetProbeState().ResolvedDataType = GetInt32DataTypeName();
+					return ConnectNodesAsScript(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), Nodes.TargetID,
+						InferenceFixtures::GetProbeInputName());
+				};
+
+				Context.AssetPackage->SetDirtyFlag(false);
+				const FString Raised = ConnectRefused();
 				ASSERT_THAT(IsTrue(Raised.Contains(ExpectedRaise), FString::Printf(TEXT("ConnectNodes raises (raised '%s')"), *Raised)));
 				ASSERT_THAT(AreEqual(1, InferenceFixtures::GetProbeState().NumTrySetCalls, TEXT("The builder set the data type before it refused")));
+				ASSERT_THAT(IsFalse(Context.AssetPackage->IsDirty(), TEXT("The refused connection left a clean package clean")));
 
 				FMetaSoundFrontendDocumentBuilder& BuilderAfter = GetAssetBuilder(Context);
 				const TArray<FString> Differences = InferenceFixtures::DiffNodeSnapshot(BuilderAfter, Nodes.TargetID, UnsetSnapshot);
 				ASSERT_THAT(IsTrue(Differences.IsEmpty(), FString::Printf(TEXT("The target is unchanged: %s"), *JoinLines(Differences))));
 				ASSERT_THAT(IsTrue(InferenceFixtures::GetSortedEdges(BuilderAfter) == UnsetEdges, TEXT("The edges are unchanged")));
 				ASSERT_THAT(AreEqual(GetUndoableCount(), UndoableCount, TEXT("The refused connection left no undo entry")));
+
+				Context.AssetPackage->SetDirtyFlag(true);
+				const FString RaisedWhenDirty = ConnectRefused();
+				ASSERT_THAT(IsTrue(RaisedWhenDirty.Contains(ExpectedRaise), FString::Printf(TEXT("ConnectNodes raises on a dirty package (raised '%s')"), *RaisedWhenDirty)));
+				ASSERT_THAT(IsTrue(Context.AssetPackage->IsDirty(), TEXT("The refused connection left a dirty package dirty")));
 			});
 	}
 };

@@ -1111,6 +1111,24 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			TestTrue(TEXT("Neighbour modified"), AssetBase->GetConstModifyContext().GetNodeIDsModified().Contains(Sine.NodeID));
 		});
 
+		It(TEXT("RemoveGraphInput leaves the package dirty when the document refuses after removing nodes"), [this]()
+		{
+			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+			constexpr bool bDuplicateLastGraph = false;
+			constexpr bool bSetAsBuildGraph = false;
+			AssetBuilder().AddGraphPage(LowPage, bDuplicateLastGraph, bSetAsBuildGraph, Result);
+			if (!TestEqual(TEXT("Empty page added"), Result, EMetaSoundBuilderResult::Succeeded))
+			{
+				return;
+			}
+			MetaSound->GetPackage()->SetDirtyFlag(false);
+
+			ExpectRaise(FString::Printf(TEXT("The document refused to remove graph input '%s'"), *InputName.ToString()),
+				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInput(MetaSound.Get(), InputName); });
+			TestTrue(TEXT("Still listed"), HasMember(UMetaSoundEditorSubsystem::GetGraphInputs(MetaSound.Get()), InputName));
+			TestTrue(TEXT("The refusal removed nodes, so the package stays dirty"), MetaSound->GetPackage()->IsDirty());
+		});
+
 		It(TEXT("RemoveGraphInput undoes in one step"), [this]()
 		{
 			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInput(MetaSound.Get(), InputName); });
@@ -2498,6 +2516,15 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			PlaceUnplacedNodes();
 			TestEqual(TEXT("Undo queue length"), GEditor->Trans->GetQueueLength(), QueueLength);
 			TestFalse(TEXT("Package dirty"), Package->IsDirty());
+		});
+
+		It(TEXT("leaves a dirty package dirty when nothing needs a location"), [this]()
+		{
+			PlaceUnplacedNodes();
+			Package->SetDirtyFlag(true);
+
+			PlaceUnplacedNodes();
+			TestTrue(TEXT("Package dirty"), Package->IsDirty());
 		});
 
 		It(TEXT("PlaceUnplacedNodes edits only the named page"), [this]()

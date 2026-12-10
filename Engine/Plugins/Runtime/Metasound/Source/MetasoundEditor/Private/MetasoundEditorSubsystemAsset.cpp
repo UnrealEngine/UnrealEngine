@@ -88,6 +88,38 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		WritePresetInputDefault,
 	};
 
+	class FAssetEditTransaction
+	{
+	public:
+		FAssetEditTransaction(const UObject& Asset, const FText& Description)
+			: Package(Asset.GetPackage())
+			, bWasPackageDirty(Package->IsDirty())
+			, bOwnsTransaction(GEditor && !GEditor->IsTransactionActive())
+			, Transaction(Description)
+		{
+		}
+
+		void Cancel()
+		{
+			CancelAfterPartialEdit();
+			Package->SetDirtyFlag(bWasPackageDirty);
+		}
+
+		void CancelAfterPartialEdit()
+		{
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+		}
+
+	private:
+		UPackage* const Package;
+		const bool bWasPackageDirty;
+		const bool bOwnsTransaction;
+		FScopedTransaction Transaction;
+	};
+
 	UMetaSoundBuilderBase* FindAssetBuilder(const TCHAR* FunctionName, UObject* MetaSound, EAssetAccess Access)
 	{
 		if (!MetaSound)
@@ -460,8 +492,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			GEditor->ResetPreviewAudioComponent();
 		}
 		const FGuid MemberNodeID = Vertex->NodeID;
-		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-		FScopedTransaction Transaction(bIsInput
+		FAssetEditTransaction Transaction(MetaSound, bIsInput
 			? LOCTEXT("SetGraphInputDataType", "Set MetaSound Graph Input DataType")
 			: LOCTEXT("SetGraphOutputDataType", "Set MetaSound Graph Output DataType"));
 		MetaSound.Modify();
@@ -470,10 +501,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			: DocBuilder.SetGraphOutputDataType(MemberName, DataTypeName);
 		if (!bRetyped)
 		{
-			if (bOwnsTransaction)
-			{
-				Transaction.Cancel();
-			}
+			Transaction.CancelAfterPartialEdit();
 			return MakeError(FString::Printf(TEXT("The document refused data type '%s' for '%s'. The output log has the reason"),
 				*DataTypeName.ToString(), *MemberName.ToString()));
 		}
@@ -737,8 +765,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			return;
 		}
 
-		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-		FScopedTransaction Transaction(TransactionName);
+		FAssetEditTransaction Transaction(*MetaSound, TransactionName);
 		// Modify without dirtying, so a call that places nothing cancels cleanly: no undo entry, no unsaved change.
 		constexpr bool bAlwaysMarkDirty = false;
 		MetaSound->Modify(bAlwaysMarkDirty);
@@ -751,10 +778,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		const TOptional<TArray<FGuid>> PositionedNodeIDs = Metasound::Editor::LayoutPage(DocBuilder, PageSettings->UniqueId, Mode);
 		if (!PositionedNodeIDs.IsSet() || PositionedNodeIDs->IsEmpty())
 		{
-			if (bOwnsTransaction)
-			{
-				Transaction.Cancel();
-			}
+			Transaction.Cancel();
 			return;
 		}
 
@@ -1407,8 +1431,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			return { };
 		}
 
-		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-		FScopedTransaction Transaction(FText::Format(LOCTEXT("AddVariableNode", "Add MetaSound Variable Node '{0}'"), FText::FromName(VariableName)));
+		FAssetEditTransaction Transaction(*MetaSound, FText::Format(LOCTEXT("AddVariableNode", "Add MetaSound Variable Node '{0}'"), FText::FromName(VariableName)));
 		MetaSound->Modify();
 		const FMetasoundFrontendNode* NewNode = nullptr;
 		switch (ClassType)
@@ -1428,10 +1451,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		}
 		if (!NewNode)
 		{
-			if (bOwnsTransaction)
-			{
-				Transaction.Cancel();
-			}
+			Transaction.CancelAfterPartialEdit();
 			RaiseError(FunctionName, FString::Printf(TEXT("The document refused a node for variable '%s'. The output log has the reason"), *VariableName.ToString()));
 			return { };
 		}
@@ -1584,8 +1604,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 				*DataTypeName.ToString(), bIsInput ? TEXT("input") : TEXT("output")));
 		}
 
-		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-		FScopedTransaction Transaction(FText::Format(bIsInput
+		FAssetEditTransaction Transaction(MetaSound, FText::Format(bIsInput
 			? LOCTEXT("CreateGraphInput", "Create MetaSound Graph Input '{0}'")
 			: LOCTEXT("CreateGraphOutput", "Create MetaSound Graph Output '{0}'"), FText::FromName(MemberName)));
 		MetaSound.Modify();
@@ -1615,10 +1634,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		}
 		if (!NewNode)
 		{
-			if (bOwnsTransaction)
-			{
-				Transaction.Cancel();
-			}
+			Transaction.CancelAfterPartialEdit();
 			return MakeError(FString::Printf(TEXT("The document refused %s '%s'. The output log has the reason"), MemberKind, *MemberName.ToString()));
 		}
 		RegisterWithViewSync(MetaSound);
@@ -1658,18 +1674,14 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			ModifiedNodeIDs.Append(MoveTemp(PageNodeIDs));
 		});
 
-		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-		FScopedTransaction Transaction(FText::Format(bIsInput
+		FAssetEditTransaction Transaction(MetaSound, FText::Format(bIsInput
 			? LOCTEXT("RemoveGraphInput", "Remove MetaSound Graph Input '{0}'")
 			: LOCTEXT("RemoveGraphOutput", "Remove MetaSound Graph Output '{0}'"), FText::FromName(MemberName)));
 		MetaSound.Modify();
 		const bool bRemoved = bIsInput ? DocBuilder.RemoveGraphInput(MemberName) : DocBuilder.RemoveGraphOutput(MemberName);
 		if (!bRemoved)
 		{
-			if (bOwnsTransaction)
-			{
-				Transaction.Cancel();
-			}
+			Transaction.CancelAfterPartialEdit();
 			return MakeError(FString::Printf(TEXT("The document refused to remove graph %s '%s'. The output log has the reason"),
 				bIsInput ? TEXT("input") : TEXT("output"), *MemberName.ToString()));
 		}
@@ -1692,16 +1704,12 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			return MakeError(Check.StealError());
 		}
 
-		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-		FScopedTransaction Transaction(FText::Format(LOCTEXT("CreateGraphVariable", "Create MetaSound Variable '{0}'"), FText::FromName(VariableName)));
+		FAssetEditTransaction Transaction(MetaSound, FText::Format(LOCTEXT("CreateGraphVariable", "Create MetaSound Variable '{0}'"), FText::FromName(VariableName)));
 		MetaSound.Modify();
 		const FMetasoundFrontendVariable* Variable = DocBuilder.AddGraphVariable(VariableName, DataTypeName, nullptr, nullptr, nullptr, &PageID);
 		if (!Variable)
 		{
-			if (bOwnsTransaction)
-			{
-				Transaction.Cancel();
-			}
+			Transaction.CancelAfterPartialEdit();
 			return MakeError(FString::Printf(TEXT("The document refused variable '%s'. The output log has the reason"), *VariableName.ToString()));
 		}
 		const FMetaSoundGraphMember Member = MakeVariableMember(*Variable);
@@ -1724,15 +1732,11 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		ModifiedNodeIDs.Remove(FGuid());
 		AddNeighbourNodeIDs(DocBuilder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(PageID), ModifiedNodeIDs);
 
-		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-		FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveGraphVariable", "Remove MetaSound Variable '{0}'"), FText::FromName(VariableName)));
+		FAssetEditTransaction Transaction(MetaSound, FText::Format(LOCTEXT("RemoveGraphVariable", "Remove MetaSound Variable '{0}'"), FText::FromName(VariableName)));
 		MetaSound.Modify();
 		if (!DocBuilder.RemoveGraphVariable(VariableName, &PageID))
 		{
-			if (bOwnsTransaction)
-			{
-				Transaction.Cancel();
-			}
+			Transaction.Cancel();
 			return MakeError(FString::Printf(TEXT("The document refused to remove variable '%s'. The output log has the reason"), *VariableName.ToString()));
 		}
 		bool bOtherPageHasVariable = false;
@@ -1832,17 +1836,13 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 	TValueOrError<void, FString> ModifyMetaSoundInterfaces(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, const FText& TransactionName,
 		TArray<FMetasoundFrontendInterface> InterfacesToRemove, TArray<FMetasoundFrontendInterface> InterfacesToAdd)
 	{
-		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-		FScopedTransaction Transaction(TransactionName);
+		FAssetEditTransaction Transaction(MetaSound, TransactionName);
 		MetaSound.Modify();
 		Metasound::Frontend::FModifyInterfaceOptions Options(MoveTemp(InterfacesToRemove), MoveTemp(InterfacesToAdd));
 		Options.bSetDefaultNodeLocations = false;
 		if (!DocBuilder.ModifyInterfaces(MoveTemp(Options)))
 		{
-			if (bOwnsTransaction)
-			{
-				Transaction.Cancel();
-			}
+			Transaction.Cancel();
 			return MakeError(FString(TEXT("The document refused the interface change. The output log has the reason")));
 		}
 		MarkDocumentModified(MetaSound);
@@ -1961,8 +1961,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		{
 			Editor->Stop();
 		}
-		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-		FScopedTransaction Transaction(LOCTEXT("SetMetaSoundOutputFormat", "Set MetaSound Output Format"));
+		FAssetEditTransaction Transaction(Source, LOCTEXT("SetMetaSoundOutputFormat", "Set MetaSound Output Format"));
 		Source.Modify();
 		const EMetaSoundOutputAudioFormat PreviousFormat = Source.OutputFormat;
 		Source.OutputFormat = OutputFormat;
@@ -1971,10 +1970,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		if (Result != EMetaSoundBuilderResult::Succeeded)
 		{
 			Source.OutputFormat = PreviousFormat;
-			if (bOwnsTransaction)
-			{
-				Transaction.Cancel();
-			}
+			Transaction.CancelAfterPartialEdit();
 			return MakeError(FString(TEXT("The document refused the output format change. The output log has the reason")));
 		}
 		Source.ConformObjectToDocument();
@@ -3203,16 +3199,12 @@ FMetaSoundNodeInstance UMetaSoundEditorSubsystem::AddNode(UObject* MetaSound, FN
 	}
 
 	FMetaSoundFrontendDocumentBuilder& DocBuilder = Page.Builder->GetBuilder();
-	const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-	FScopedTransaction Transaction(FText::Format(LOCTEXT("AddNode", "Add MetaSound Node '{0}'"), FText::FromName(ClassName.Name)));
+	FAssetEditTransaction Transaction(*MetaSound, FText::Format(LOCTEXT("AddNode", "Add MetaSound Node '{0}'"), FText::FromName(ClassName.Name)));
 	MetaSound->Modify();
 	const FMetasoundFrontendNode* NewNode = DocBuilder.AddNodeByClassName(ClassName, Class->Metadata.GetVersion().Major, FGuid::NewGuid(), &Page.PageID);
 	if (!NewNode)
 	{
-		if (bOwnsTransaction)
-		{
-			Transaction.Cancel();
-		}
+		Transaction.CancelAfterPartialEdit();
 		RaiseError(FunctionName, FString::Printf(TEXT("The document refused a '%s' node. The output log has the reason"), *ClassName.ToString()));
 		return { };
 	}
@@ -3258,16 +3250,12 @@ FMetaSoundNodeInstance UMetaSoundEditorSubsystem::AddGraphInputNode(UObject* Met
 		return { };
 	}
 
-	const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-	FScopedTransaction Transaction(FText::Format(LOCTEXT("AddGraphInputNode", "Add MetaSound Graph Input Node '{0}'"), FText::FromName(InputName)));
+	FAssetEditTransaction Transaction(*MetaSound, FText::Format(LOCTEXT("AddGraphInputNode", "Add MetaSound Graph Input Node '{0}'"), FText::FromName(InputName)));
 	MetaSound->Modify();
 	const FMetasoundFrontendNode* TemplateNode = Metasound::Frontend::FInputNodeTemplate::CreateNode(DocBuilder, InputName, &Page.PageID);
 	if (!TemplateNode)
 	{
-		if (bOwnsTransaction)
-		{
-			Transaction.Cancel();
-		}
+		Transaction.Cancel();
 		RaiseError(FunctionName, FString::Printf(TEXT("The document refused a node for graph input '%s'. The output log has the reason"), *InputName.ToString()));
 		return { };
 	}
@@ -3372,8 +3360,7 @@ void UMetaSoundEditorSubsystem::ConnectNodes(UObject* MetaSound, FName PageName,
 		return;
 	}
 
-	const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
-	FScopedTransaction Transaction(FText::Format(LOCTEXT("ConnectNodes", "Connect MetaSound Nodes '{0}' and '{1}'"), FText::FromString(From->Ref), FText::FromString(To->Ref)));
+	FAssetEditTransaction Transaction(*MetaSound, FText::Format(LOCTEXT("ConnectNodes", "Connect MetaSound Nodes '{0}' and '{1}'"), FText::FromString(From->Ref), FText::FromString(To->Ref)));
 	MetaSound->Modify();
 	TSet<FGuid> ModifiedNodeIDs = { From->NodeID, To->NodeID };
 	const FMetasoundFrontendNode* ReplacedFromNode = nullptr;
@@ -3418,10 +3405,7 @@ void UMetaSoundEditorSubsystem::ConnectNodes(UObject* MetaSound, FName PageName,
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		if (!bAdded)
 		{
-			if (bOwnsTransaction)
-			{
-				Transaction.Cancel();
-			}
+			Transaction.Cancel();
 			RaiseError(FunctionName, FString::Printf(TEXT("Can't set the data types that connect '%s' output '%s' to '%s' input '%s'. The output log has the reason"),
 				*From->Ref, *OutputName.ToString(), *To->Ref, *InputName.ToString()));
 			return;
