@@ -576,9 +576,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Extensions for working with the macro type
 	/// </summary>
-#pragma warning disable CA1708 // Identifiers should differ by more than case
-	public static class UhtPropertyMacroTypeExtensions
-#pragma warning restore CA1708 // Identifiers should differ by more than case
+	static class UhtPropertyMacroTypeExtensions
 	{
 #pragma warning disable IDE0052 // (False positive) Private member 'UhtPropertyMacroTypeExtensions.s_macroTypes' can be removed as the value assigned to it is never read
 		private static readonly Dictionary<StringView, UhtPropertyMacroType> s_macroTypes = new(
@@ -592,11 +590,9 @@ namespace EpicGames.UHT.Types
 			UhtPropertyMacroType.LayoutFieldInitialized.MacroNameAndValue,
 			UhtPropertyMacroType.VerseField.MacroNameAndValue,
 		]);
-#pragma warning disable IDE0052 // (False positive) Private member 'UhtPropertyMacroTypeExtensions.s_macroTypes' can be removed as the value assigned to it is never read
+#pragma warning restore IDE0052 // (False positive) Private member 'UhtPropertyMacroTypeExtensions.s_macroTypes' can be removed as the value assigned to it is never read
 
-#pragma warning disable CA1034 // Nested types should not be visible
 		extension(UhtPropertyMacroType propertyMacroType)
-#pragma warning restore CA1034 // Nested types should not be visible
 		{
 			/// <summary>
 			/// Return true if the type is editor only
@@ -1289,6 +1285,12 @@ namespace EpicGames.UHT.Types
 		public override bool Deprecated => PropertyFlags.HasAnyFlags(EPropertyFlags.Deprecated);
 
 		/// <summary>
+		/// The property type text collection of properties
+		/// </summary>
+		[JsonIgnore]
+		public UhtPropertyTypeTextCollection TypeText => new(this);
+
+		/// <summary>
 		/// Return the engine name without and 'b' prefixes
 		/// </summary>
 		[JsonIgnore]
@@ -1467,7 +1469,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="textType">Text type of where the property is being referenced</param>
 		/// <param name="isTemplateArgument">If true, this property is a template arguments</param>
 		/// <returns>True if there was room in the destination</returns>
-		public virtual bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		public virtual bool TryFormatText(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 		{
 			// By default, we assume it will be just the simple text
 			return destination.TryWrite($"{CppTypeText}", out charsWritten);
@@ -1770,7 +1772,7 @@ namespace EpicGames.UHT.Types
 				}
 				else
 				{
-					builder.Append($"STRUCT_OFFSET({context.OuterIdentifier}, {property.OffsetMemberDesignator}), ");
+					builder.Append($"STRUCT_OFFSET({context.OuterIdentifier}, {property.SourceName}), ");
 				}
 			}
 			return builder;
@@ -2046,7 +2048,7 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				builder.Append($".Offset = STRUCT_OFFSET({context.OuterIdentifier}, {property.OffsetMemberDesignator}), ");
+				builder.Append($".Offset = STRUCT_OFFSET({context.OuterIdentifier}, {property.SourceName}), ");
 			}
 			builder.Append(".ElementSize = 0, "); // At present this is overridden by properties with reference to cpp type info. In future this can be used to provide size for e.g. optional properties by referencing inner property type.
 
@@ -2124,7 +2126,7 @@ namespace EpicGames.UHT.Types
 			builder.Append('(');
 			if (ArrayDimensions != null)
 			{
-				builder.Append($"{this.TypeText.FunctionThunkParameterArgType},");
+				builder.Append($"{TypeText.FunctionThunkParameterArgType},");
 			}
 			else
 			{
@@ -2138,7 +2140,7 @@ namespace EpicGames.UHT.Types
 						break;
 
 					case UhtPGetArgumentType.TypeText:
-						builder.Append($"{this.TypeText.FunctionThunkParameterArgType},");
+						builder.Append($"{TypeText.FunctionThunkParameterArgType},");
 						break;
 				}
 			}
@@ -2187,7 +2189,7 @@ namespace EpicGames.UHT.Types
 		/// <exception cref="UhtIceException"></exception>
 		protected virtual StringBuilder AppendTypedVerseArgumentUnmarshal(StringBuilder builder)
 		{
-			return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED({this.TypeText.VerseFunctionThunkParameterArgType}))");
+			return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED({TypeText.VerseFunctionThunkParameterArgType}))");
 		}
 
 		/// <summary>
@@ -2197,24 +2199,6 @@ namespace EpicGames.UHT.Types
 		/// <param name="isInitializer"></param>
 		/// <returns></returns>
 		public abstract StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer);
-
-		/// <summary>
-		/// Return the basic declaration type text for user facing messages
-		/// </summary>
-		/// <returns></returns>
-		public string GetUserFacingDecl()
-		{
-			return this.TypeText.Generic.ToString();
-		}
-
-		/// <summary>
-		/// Return the RigVM type
-		/// </summary>
-		/// <returns></returns>
-		public string GetRigVMType()
-		{
-			return this.TypeText.RigVMType.ToString();
-		}
 
 		/// <summary>
 		/// Fetch the mangled name for a property
@@ -2248,14 +2232,6 @@ namespace EpicGames.UHT.Types
 		#endregion
 
 		#region Resolution support
-
-		/// <summary>
-		/// The member designator used to compute the offset of the property in its outer (STRUCT_OFFSET), which is the source
-		/// name.  The elements of a Verse tuple (Elem0, Elem1, ...) are the data members of the flat mirror of its native type,
-		/// Verse::TNativeTuple, which has the same layout (see AppendMirrorsForNoExportStruct).
-		/// </summary>
-		[JsonIgnore]
-		public string OffsetMemberDesignator => SourceName;
 
 		/// <summary>
 		/// Handle having the owner's verse engine name changing.  
@@ -2828,7 +2804,6 @@ namespace EpicGames.UHT.Types
 			}
 			// We don't forward to UhtType...
 		}
-
 		#endregion
 
 		#region Incremental GC Support

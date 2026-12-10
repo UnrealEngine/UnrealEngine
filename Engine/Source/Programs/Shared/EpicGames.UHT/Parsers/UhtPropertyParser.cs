@@ -231,7 +231,7 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		/// <inheritdoc/>
-		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		public override bool TryFormatText(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 
 		{
 			throw new NotImplementedException();
@@ -366,7 +366,7 @@ namespace EpicGames.UHT.Parsers
 			// Check for unexpected '*'
 			if (args.TokenReader.TryOptional('*'))
 			{
-				args.TokenReader.LogError($"Inappropriate '*' on variable of type '{outProperty.GetUserFacingDecl()}', cannot have an exposed pointer to this type.");
+				args.TokenReader.LogError($"Inappropriate '*' on variable of type '{outProperty.TypeText.UserFacingDecl}', cannot have an exposed pointer to this type.");
 			}
 
 			// Arrays are passed by reference but are only implicitly so; setting it explicitly could cause a problem with replicated functions

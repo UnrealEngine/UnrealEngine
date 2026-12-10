@@ -131,7 +131,7 @@ namespace EpicGames.UHT.Utils
 			{
 				return Property.TryFormatFullDecl(destination, out charsWritten, TextType, true);
 			}
-			return Property.TryFormat(destination, out charsWritten, TextType, IsTemplateArgument);
+			return Property.TryFormatText(destination, out charsWritten, TextType, IsTemplateArgument);
 		}
 	}
 
@@ -227,6 +227,9 @@ namespace EpicGames.UHT.Utils
 
 		/// <summary>If the V_MARSHAL_PARAM_ macro requires an argument, this is used to fetch that argument</summary>
 		public UhtPropertyTypeText VerseFunctionThunkParameterArgType => new(Property, UhtPropertyTextType.VerseFunctionThunkParameterArgType, true, false);
+
+		/// <summary>Meaningful description of the type for using facing text</summary>
+		public UhtPropertyTypeText UserFacingDecl => Property.TypeText.Generic;
 	}
 
 	/// <summary>
@@ -906,11 +909,6 @@ namespace EpicGames.UHT.Utils
 			/// <param name="skipParameterName">If true, do not include the property name</param>
 			/// <returns>Formattable of the declaration</returns>
 			public UhtPropertyFullDecl GetFullDecl(UhtPropertyTextType textType, bool skipParameterName = false) => new(property, textType, skipParameterName);
-
-			/// <summary>
-			/// The property type text collection of properties
-			/// </summary>
-			public UhtPropertyTypeTextCollection TypeText => new(property);
 
 			/// <summary>
 			/// Name of the variable holding the function thunk parameter

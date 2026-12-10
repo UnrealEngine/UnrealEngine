@@ -244,7 +244,7 @@ namespace EpicGames.UHT.Types
 
 			if (property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.SupportsRigVM))
 			{
-				Type = property.GetRigVMType();
+				Type = property.TypeText.RigVMType.ToString();
 				if (property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.IsRigVMEnum))
 				{
 					ParameterFlags |= UhtRigVMParameterFlags.IsEnum;
@@ -267,7 +267,7 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' type '{Property.GetUserFacingDecl()}' not supported by RigVM.");
+				property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' type '{Property.TypeText.UserFacingDecl}' not supported by RigVM.");
 			}
 		}
 
@@ -1164,7 +1164,7 @@ namespace EpicGames.UHT.Types
 
 						if (!property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.IsMemberSupportedByBlueprint))
 						{
-							property.LogError($"Type '{property.GetUserFacingDecl()}' is not supported by blueprint. Struct: {SourceName} Property: {property.SourceName}");
+							property.LogError($"Type '{property.TypeText.UserFacingDecl}' is not supported by blueprint. Struct: {SourceName} Property: {property.SourceName}");
 						}
 					}
 				}

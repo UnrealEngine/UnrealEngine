@@ -2255,7 +2255,7 @@ namespace EpicGames.UHT.Types
 			UhtProperty? returnProperty = targetFunction.ReturnProperty;
 			if (returnProperty == null || !property.IsSameType(returnProperty))
 			{
-				targetFunction.LogError($"Blueprint Property getter function '{targetFunction.SourceName}' must have return value of type '{property.GetUserFacingDecl()}'.");
+				targetFunction.LogError($"Blueprint Property getter function '{targetFunction.SourceName}' must have return value of type '{property.TypeText.UserFacingDecl}'.");
 			}
 
 			if (targetFunction.FunctionFlags.HasAnyFlags(EFunctionFlags.Event))
@@ -2284,7 +2284,7 @@ namespace EpicGames.UHT.Types
 
 			if (targetFunction.ParameterProperties.Length != 1 || !property.IsSameType((UhtProperty)targetFunction.ParameterProperties.Span[0]))
 			{
-				targetFunction.LogError($"Blueprint Property setter function '{targetFunction.SourceName}' must have exactly one parameter of type '{property.GetUserFacingDecl()}'.");
+				targetFunction.LogError($"Blueprint Property setter function '{targetFunction.SourceName}' must have exactly one parameter of type '{property.TypeText.UserFacingDecl}'.");
 			}
 
 			if (targetFunction.FunctionFlags.HasAnyFlags(EFunctionFlags.Event))
@@ -2331,7 +2331,7 @@ namespace EpicGames.UHT.Types
 				// First parameter is always the old value:
 				if (!property.IsSameType(parm))
 				{
-					targetFunction.LogError($"Replication notification function '{targetFunction.SourceName}' first (optional) parameter must be of type '{property.GetUserFacingDecl()}'.");
+					targetFunction.LogError($"Replication notification function '{targetFunction.SourceName}' first (optional) parameter must be of type '{property.TypeText.UserFacingDecl}'.");
 				}
 			}
 
@@ -2454,7 +2454,7 @@ namespace EpicGames.UHT.Types
 
 						if (!property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.IsMemberSupportedByBlueprint))
 						{
-							property.LogError($"Type '{property.GetUserFacingDecl()}' is not supported by blueprint. Class: {SourceName} Property: {property.SourceName}");
+							property.LogError($"Type '{property.TypeText.UserFacingDecl}' is not supported by blueprint. Class: {SourceName} Property: {property.SourceName}");
 						}
 					}
 				}

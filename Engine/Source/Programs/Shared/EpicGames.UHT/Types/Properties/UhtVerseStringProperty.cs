@@ -59,12 +59,12 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		public override bool TryFormatText(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 
 		{
 			return textType == UhtPropertyTextType.VerseMangledType
 				? destination.TryWrite($"[]char", out charsWritten)
-				: base.TryFormat(destination, out charsWritten, textType, isTemplateArgument);
+				: base.TryFormatText(destination, out charsWritten, textType, isTemplateArgument);
 		}
 
 		/// <inheritdoc/>
@@ -104,7 +104,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
-			return builder.Append($"{this.TypeText.Construction}()");
+			return builder.Append($"{TypeText.Construction}()");
 		}
 
 		/// <inheritdoc/>

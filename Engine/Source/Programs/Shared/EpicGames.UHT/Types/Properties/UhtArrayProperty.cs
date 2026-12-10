@@ -100,13 +100,13 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		public override bool TryFormatText(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 
 		{
 			switch (textType)
 			{
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
-					return ValueProperty.TryFormat(destination, out charsWritten, UhtPropertyTextType.FunctionThunkParameterArrayType, true);
+					return ValueProperty.TryFormatText(destination, out charsWritten, UhtPropertyTextType.FunctionThunkParameterArrayType, true);
 
 				case UhtPropertyTextType.VerseMangledType:
 					return destination.TryWrite($"[]{ValueProperty.GetTypeText(textType, true)}", out charsWritten);
@@ -125,7 +125,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
-			return builder.Append($"{this.TypeText.Construction}()");
+			return builder.Append($"{TypeText.Construction}()");
 		}
 
 		/// <inheritdoc/>
@@ -199,7 +199,7 @@ namespace EpicGames.UHT.Types
 
 			if (!value.PropertyCaps.HasAnyFlags(UhtPropertyCaps.CanBeContainerValue))
 			{
-				tokenReader.LogError($"The type \'{value.GetUserFacingDecl()}\' can not be used as a value in a TArray");
+				tokenReader.LogError($"The type \'{value.TypeText.UserFacingDecl}\' can not be used as a value in a TArray");
 			}
 
 			if (tokenReader.TryOptional(','))

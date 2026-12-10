@@ -142,7 +142,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		public override bool TryFormatText(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 
 		{
 			if (Enum != null)
@@ -153,7 +153,7 @@ namespace EpicGames.UHT.Types
 			{
 				return destination.TryWrite($"char", out charsWritten);
 			}
-			return base.TryFormat(destination, out charsWritten, textType, isTemplateArgument);
+			return base.TryFormatText(destination, out charsWritten, textType, isTemplateArgument);
 		}
 
 		/// <inheritdoc/>

@@ -53,7 +53,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		public override bool TryFormatText(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 
 		{
 			return destination.TryWrite($"Verse::TWriteBarrier<{Cell}>", out charsWritten);
@@ -62,7 +62,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
-			return builder.Append($"{this.TypeText.Construction}()");
+			return builder.Append($"{TypeText.Construction}()");
 		}
 
 		/// <inheritdoc/>

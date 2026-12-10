@@ -155,7 +155,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		public override bool TryFormatText(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 		{
 			switch (textType)
 			{
@@ -197,7 +197,7 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				builder.Append($"{this.TypeText.Construction}");
+				builder.Append($"{TypeText.Construction}");
 				if (hasNoOpConstructor)
 				{
 					builder.Append("(ForceInit)");
@@ -578,7 +578,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override bool TryFormat(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		public override bool TryFormatText(Span<char> destination, out int charsWritten, UhtPropertyTextType textType, bool isTemplateArgument = false)
 		{
 			return textType == UhtPropertyTextType.GetterSetterArg
 				? destination.TryWrite($"{TemplateWrapperName}<{TemplateArgumentStruct.SourceName}>", out charsWritten)

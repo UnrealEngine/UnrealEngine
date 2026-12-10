@@ -1223,7 +1223,7 @@ namespace EpicGames.UHT.Types
 					}
 					if (!property.PropertyCaps.HasAnyFlags(UhtPropertyCaps.IsParameterSupportedByBlueprint))
 					{
-						this.LogError($"Type '{property.GetUserFacingDecl()}' is not supported by blueprint. Function:  {SourceName} Parameter {property.SourceName}");
+						this.LogError($"Type '{property.TypeText.UserFacingDecl}' is not supported by blueprint. Function:  {SourceName} Parameter {property.SourceName}");
 					}
 				}
 			}
