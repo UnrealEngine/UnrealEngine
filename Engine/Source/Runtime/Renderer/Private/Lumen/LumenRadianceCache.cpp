@@ -152,7 +152,8 @@ namespace LumenRadianceCache
 	}
 
 	void GetInterpolationParametersNoResources(
-		FRDGBuilder& GraphBuilder, 
+		const FViewInfo& View,
+		FRDGBuilder& GraphBuilder,
 		const FRadianceCacheState& RadianceCacheState,
 		const LumenRadianceCache::FRadianceCacheInputs& RadianceCacheInputs, 
 		FRadianceCacheInterpolationParameters& OutParameters)
@@ -176,7 +177,7 @@ namespace LumenRadianceCache
 			const FRadianceCacheClipmap& Clipmap = RadianceCacheState.Clipmaps[ClipmapIndex];
 
 			SetRadianceProbeClipmapTMin(OutParameters, ClipmapIndex, Clipmap.ProbeTMin);
-			SetClipmapCornerTWS(OutParameters, ClipmapIndex, Clipmap.CornerTranslatedWorldSpace);
+			SetClipmapCornerTWS(OutParameters, ClipmapIndex, FVector3f(Clipmap.CornerWorldSpace + View.ViewMatrices.GetPreViewTranslation()));
 			SetClipmapCellSize(OutParameters, ClipmapIndex, Clipmap.CellSize);
 		}
 
@@ -200,7 +201,7 @@ namespace LumenRadianceCache
 		const LumenRadianceCache::FRadianceCacheInputs& RadianceCacheInputs,
 		FRadianceCacheInterpolationParameters& OutParameters)
 	{
-		GetInterpolationParametersNoResources(GraphBuilder, RadianceCacheState, RadianceCacheInputs, OutParameters);
+		GetInterpolationParametersNoResources(View, GraphBuilder, RadianceCacheState, RadianceCacheInputs, OutParameters);
 
 		OutParameters.RadianceProbeIndirectionTexture = RadianceCacheState.RadianceProbeIndirectionTexture ? GraphBuilder.RegisterExternalTexture(RadianceCacheState.RadianceProbeIndirectionTexture, TEXT("Lumen.RadianceCacheIndirectionTexture")) : nullptr;
 		OutParameters.RadianceCacheFinalRadianceAtlas = RadianceCacheState.FinalRadianceAtlas ? GraphBuilder.RegisterExternalTexture(RadianceCacheState.FinalRadianceAtlas, TEXT("Lumen.RadianceCacheFinalRadianceAtlas")) : nullptr;
@@ -214,7 +215,8 @@ namespace LumenRadianceCache
 	}
 
 	FRadianceCacheMarkParameters GetMarkParameters(
-		FRDGTextureUAVRef RadianceProbeIndirectionTextureUAV, 
+		const FViewInfo& View,
+		FRDGTextureUAVRef RadianceProbeIndirectionTextureUAV,
 		const FRadianceCacheState& RadianceCacheState, 
 		const LumenRadianceCache::FRadianceCacheInputs& RadianceCacheInputs)
 	{
@@ -225,7 +227,7 @@ namespace LumenRadianceCache
 		{
 			const FRadianceCacheClipmap& Clipmap = RadianceCacheState.Clipmaps[ClipmapIndex];
 
-			MarkParameters.ClipmapCornerTWSAndCellSizeForMark[ClipmapIndex] = FVector4f(Clipmap.CornerTranslatedWorldSpace, Clipmap.CellSize);
+			MarkParameters.ClipmapCornerTWSAndCellSizeForMark[ClipmapIndex] = FVector4f(FVector3f(Clipmap.CornerWorldSpace + View.ViewMatrices.GetPreViewTranslation()), Clipmap.CellSize);
 		}
 
 		MarkParameters.RadianceProbeClipmapResolutionForMark = RadianceCacheInputs.RadianceProbeClipmapResolution;
@@ -1406,16 +1408,10 @@ bool UpdateRadianceCacheState(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 		FClipmapLevelGeometry LevelGeometry = ClipmapGeometry.GetLevel(LevelIndex);
 
 		const FVector WorldspaceCorner = LevelGeometry.GetCenterAlignedOrigin() - (LevelGeometry.Size / 2.0);
-		const FVector3f Corner = (FVector3f)(WorldspaceCorner + View.ViewMatrices.GetPreViewTranslation());
-		const float ClipmapExtent = LevelGeometry.Size.X / 2.0;
 		const float CellSize = LevelGeometry.CellSize.X;
 
 		FRadianceCacheClipmap& Clipmap = CacheState.Clipmaps[LevelIndex];
-		Clipmap.Center = LevelGeometry.SnappedOrigin;
-		Clipmap.Extent = ClipmapExtent;
-		Clipmap.VolumeUVOffset = FVector(0.0f, 0.0f, 0.0f);
 		Clipmap.CornerWorldSpace = WorldspaceCorner;
-		Clipmap.CornerTranslatedWorldSpace = Corner;
 		Clipmap.CellSize = CellSize;
 		
 		Clipmap.ProbeTMin = RadianceCacheInputs.CalculateIrradiance ? 0.0f : FVector(CellSize, CellSize, CellSize).Size() * RadianceCacheInputs.ProbeTMinScale;
@@ -1568,7 +1564,7 @@ FRDGTextureRef MarkForTranslucencyReflections(
 	ClearRadianceProbeIndirectionTexture(GraphBuilder, View, RadianceProbeIndirectionTexture, RadianceCacheInputs, RadianceCacheState, ERDGPassFlags::Compute);
 
 	FRDGTextureUAVRef RadianceProbeIndirectionTextureUAV = GraphBuilder.CreateUAV(RadianceProbeIndirectionTexture);
-	const FRadianceCacheMarkParameters RadianceCacheMarkParameters = GetMarkParameters(RadianceProbeIndirectionTextureUAV, RadianceCacheState, RadianceCacheInputs);
+	const FRadianceCacheMarkParameters RadianceCacheMarkParameters = GetMarkParameters(View, RadianceProbeIndirectionTextureUAV, RadianceCacheState, RadianceCacheInputs);
 
 	LumenTranslucencyReflectionsMarkUsedProbes(
 		GraphBuilder,
@@ -1846,7 +1842,7 @@ void UpdateRadianceCaches(
 			const bool bRGBA16fBufferSupported = UE::PixelFormat::HasCapabilities(PF_FloatRGBA, EPixelFormatCapabilities::TypedUAVLoad) && UE::PixelFormat::HasCapabilities(PF_FloatRGBA, EPixelFormatCapabilities::TypedUAVStore);
 			RadianceCacheState.ProbeWorldOffsetFormat = bRGBA16fBufferSupported ? PF_FloatRGBA : PF_A32B32G32R32F;
 
-			GetInterpolationParametersNoResources(GraphBuilder, RadianceCacheState, RadianceCacheInputs, RadianceCacheParameters);
+			GetInterpolationParametersNoResources(View, GraphBuilder, RadianceCacheState, RadianceCacheInputs, RadianceCacheParameters);
 
 			// Don't throttle on one-time updates
 			if (bResizedHistoryState || bPropagateGlobalLightingChange || GRadianceCacheForceFullUpdate)
@@ -1903,7 +1899,7 @@ void UpdateRadianceCaches(
 			FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
 
 			FRDGTextureUAVRef RadianceProbeIndirectionTextureMarkUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Outputs.RadianceCacheParameters.RadianceProbeIndirectionTexture), ERDGUnorderedAccessViewFlags::SkipBarrier);
-			FRadianceCacheMarkParameters RadianceCacheMarkParameters = GetMarkParameters(RadianceProbeIndirectionTextureMarkUAV, Outputs.RadianceCacheState, Inputs.RadianceCacheInputs);
+			FRadianceCacheMarkParameters RadianceCacheMarkParameters = GetMarkParameters(Inputs.View, RadianceProbeIndirectionTextureMarkUAV, Outputs.RadianceCacheState, Inputs.RadianceCacheInputs);
 
 			// Mark indirection entries around positions that will be sampled by dependent features as used
 			Inputs.GraphicsMarkUsedRadianceCacheProbes.Broadcast(GraphBuilder, Inputs.View, RadianceCacheMarkParameters);
@@ -2103,8 +2099,7 @@ void UpdateRadianceCaches(
 					for (int32 ClipmapIndex = 0; ClipmapIndex < Setup.LastFrameClipmaps.Num(); ++ClipmapIndex)
 					{
 						const FRadianceCacheClipmap& Clipmap = Setup.LastFrameClipmaps[ClipmapIndex];
-
-						PassParameters->LastFrameClipmapCornerTWSAndCellSize[ClipmapIndex] = FVector4f(Clipmap.CornerTranslatedWorldSpace, Clipmap.CellSize);
+						PassParameters->LastFrameClipmapCornerTWSAndCellSize[ClipmapIndex] = FVector4f(FVector3f(Clipmap.CornerWorldSpace + View.ViewMatrices.GetPreViewTranslation()), Clipmap.CellSize);
 					}
 
 					FUpdateCacheForUsedProbesCS::FPermutationDomain PermutationVector;
@@ -3074,14 +3069,6 @@ void UpdateRadianceCaches(
 		{
 			const FUpdateInputs& Inputs = InputArray[RadianceCacheIndex];
 			FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
-
-			// Only update CornerTranslatedWorldSpace based on the current camera position, so that freezing updates works correctly
-			FRadianceCacheState& RadianceCacheState = Outputs.RadianceCacheState;
-			for (uint32 LevelIndex = 0; LevelIndex < Inputs.RadianceCacheInputs.NumRadianceProbeClipmaps; ++LevelIndex)
-			{
-				FRadianceCacheClipmap& Clipmap = RadianceCacheState.Clipmaps[LevelIndex];
-				Clipmap.CornerTranslatedWorldSpace = (FVector3f)(Clipmap.CornerWorldSpace + Inputs.View.ViewMatrices.GetPreViewTranslation());
-			}
 
 			GetInterpolationParameters(Inputs.View, GraphBuilder, Outputs.RadianceCacheState, Inputs.RadianceCacheInputs, Outputs.RadianceCacheParameters);
 		}
