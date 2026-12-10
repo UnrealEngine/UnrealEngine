@@ -1482,7 +1482,7 @@ void FPVGrower::ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<
 			Sprout->NextAxillaryDirection = NextAxillaryDirection;
 
 			float ApicalPhototropism = PhototropismLocal.Apical;
-			float ApicalPhototropismBias = InGrowerParams.Phototropism.ApicalBias;
+			float ApicalPhototropismBias = PhototropismLocal.ApicalBias;
 
 			FVector BudLightOptimalDirection = Sprout->Bud.Direction.LightOptimal;
 			FVector BudLightSubOptimalDirection = Sprout->Bud.Direction.LightSubOptimal;
