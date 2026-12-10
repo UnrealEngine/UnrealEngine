@@ -5,9 +5,9 @@ using AutomationTool;
 using Gauntlet;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Gauntlet.TestTracking;
 using UnrealBuildTool;
 
 namespace UE
@@ -17,108 +17,130 @@ namespace UE
 	/// </summary>
 	public class PackagedSmokeTestConfiguration : UnrealTestConfiguration
 	{
-		/// Host platform that packaged the build (Win64, Linux or Mac). Selects the install/uninstall script extension that must exist. Required.
+		/// Package verifier that checks the package output, by name. Optional: when not set, the engine verifier that supports the client
+		/// platform is used (selection rules: PackageVerifiers in Gauntlet.PackageVerifier.cs). Verifiers live in the platforms' Gauntlet
+		/// folders and read their own options from the test's arguments; see the verifier's own documentation.
 		[AutoParam]
-		public string PackageHost = "";
+		public string PackageVerifier = "";
 
-		/// How many seconds the client must stay running (after the expected map loads, or after launch for Shipping)
+		/// How many seconds the client must stay running (after the expected map loads, or after launch for Shipping).
+		/// 30 s outlasts post-load streaming and the first GC; raise it for heavy projects.
 		[AutoParam]
 		public int AliveSeconds = 30;
 
-		/// Seconds a non-Shipping client gets from launch to load the expected map. The client is launched with -seconds=BootBudgetSeconds+AliveSeconds so it exits on its own.
+		/// Extra -seconds= time a non-Shipping client gets before the alive window; it is launched with -seconds=BootBudgetSeconds+AliveSeconds so it exits on its own.
+		/// The engine timer starts counting after init and the startup map load, so this does not bound boot.
 		[AutoParam]
 		public int BootBudgetSeconds = 60;
 
-		/// Map the client must load before the alive window starts, e.g. Lvl_FirstPerson. Optional: when not set, the project's
-		/// GameDefaultMap (Android Engine config) is used, and when that can't be read the first map load is accepted. Not used for Shipping (no log).
+		/// Map the client must load before the alive window starts, e.g. Lvl_FirstPerson. Optional: when not set, the client's launch map
+		/// (-Map or the role's MapOverride) is used, else the project's GameDefaultMap (client platform's Engine config), and when that
+		/// can't be read the first map load is accepted with a warning. Not used for Shipping (no log).
 		[AutoParam]
 		public string ExpectedMap = "";
+
+		/// Seconds on top of the -seconds= timer a non-Shipping client gets to exit on its own before the test fails; the expected map
+		/// must also load within BootBudgetSeconds plus this margin of launch. -seconds= does not count init, the first frames or
+		/// shutdown, so slow first launches (obb mount, shader cache) may need more.
+		[AutoParam]
+		public int ExitGraceSeconds = 60;
 	}
 
 	/// <summary>
-	/// Smoke test for any packaged Android project, run after the build is installed:
-	/// checks the package output folder (apk, obb, host install/uninstall scripts), checks GameVer reports the expected configuration,
-	/// waits for the expected map (-ExpectedMap, else the project's GameDefaultMap), keeps the client alive for AliveSeconds,
-	/// checks it then exits on its own (engine -seconds= timer), then uninstalls it and checks it is gone.
-	/// Shipping has no log or console, so it only checks the client stays alive for AliveSeconds before it is stopped and uninstalled.
+	/// Smoke test for a packaged project, run after the build is installed. A boot test (<see cref="BootTest{TConfigClass}"/>: parameter
+	/// check before start, log idle timeout, client log present, GameVer from GetVerificationCommands) whose client does not quit once
+	/// booted: it waits for the expected map (-ExpectedMap, else the launch map, else the project's GameDefaultMap), keeps the client alive
+	/// for AliveSeconds and checks it then exits on its own (engine -seconds= timer) with a clean exit verdict (the base class log
+	/// classification, plus process exit code 0 where the device reports a real one, IProcessExitCodeSource).
+	/// After the run, the client platform's package verifier (IPackageVerifier, one per platform in its Gauntlet folder) checks the package
+	/// output, and after the last pass its removal check (IPackageRemovalCheck) removes the installed package, where there is one.
+	/// GameVer is checked after the run, before the package check. Shipping and Test clients write no engine log by default, so for
+	/// them it only checks the client stays alive for AliveSeconds before it is stopped.
 	/// </summary>
-	public class PackagedSmokeTest : UnrealTestNode<PackagedSmokeTestConfiguration>
+	public class PackagedSmokeTest : BootTest<PackagedSmokeTestConfiguration>
 	{
-		enum EPhase
-		{
-			Booting,
-			Alive,
-			AwaitingExit,
-		}
+		/// Steps of the run, each a framework phase, so a failure is attributed to its step in the report: waiting for the expected map,
+		/// the alive window, waiting for the client's own timed exit, then the package checks after the run
+		private const string BootStep = "Boot";
+		private const string AliveStep = "Alive";
+		private const string AwaitingExitStep = "Awaiting exit";
+		private const string PackageCheckStep = "Package check";
 
-		/// Seconds on top of the -seconds= timer the client gets to exit on its own before the test fails
-		private const int ExitGraceSeconds = 60;
-
-		/// Raw client lines kept for the failure diagnosis, and how many of them are printed
+		/// Recent raw client lines kept for the failure printout; must be >= RecentLinesToPrint
 		private const int RecentLineCapacity = 200;
+
+		/// Enough to show the last frames before an exit without flooding the Horde step log
 		private const int RecentLinesToPrint = 80;
 
-		/// Prefix of the AFS server apk that Gauntlet installs in place of the game apk (Gauntlet.AndroidBuildSource.cs)
-		private const string AFSApkPrefix = "AFS_";
-
-		/// Where the project's default map is set (DefaultEngine.ini, Android Engine config hierarchy)
+		/// Where the project's default map is set, in the client platform's Engine config hierarchy
 		private const string GameMapsSettingsSection = "/Script/EngineSettings.GameMapsSettings";
 		private const string GameDefaultMapKey = "GameDefaultMap";
 
-		/// Logged by the engine after every map load (UnrealEngine.cpp UEngine::LoadMap). Used when no expected map is known.
+		/// GameVer logs the branch and configuration
+		private const string GameVerCommand = "GameVer";
+
+		/// Logged by the engine after every map load. Used when no expected map is known.
 		private static readonly Regex FirstMapLoadPattern = new Regex(@"Took \S+ seconds to LoadMap\(([^)]*)\)");
 
-		private static readonly Regex GameVersionPattern = new Regex(@"GameVersion Branch: .*, Configuration: (\w+), Build: ");
+		/// Logged by the platform's F...Misc::RequestExit when the engine's -seconds= timer ends the run. If the engine logs another
+		/// reason for the timer exit, this pattern must match it too.
+		private static readonly Regex TimedExitPattern = new Regex(@"F\w*Misc::RequestExit\(0, FEngineLoop::Tick\.Benchmarking\)");
 
-		/// Logged when the engine's -seconds= timer ends the run (LaunchEngineLoop.cpp FEngineLoop::Tick, AndroidPlatformMisc.cpp RequestExit)
-		private static readonly Regex TimedExitPattern = new Regex(@"FAndroidMisc::RequestExit\(0, FEngineLoop::Tick\.Benchmarking\)");
-
-		/// Logged when the engine accepts the exit request (CoreGlobals.cpp RequestEngineExit)
+		/// Logged when the engine accepts the exit request
 		private static readonly Regex EngineExitPattern = new Regex(@"Engine exit requested \(reason: ");
 
-		/// Raw lines printed in the failure diagnosis on top of the last RecentLinesToPrint lines
+		/// Raw lines printed in the failure diagnosis on top of the last RecentLinesToPrint lines:
+		/// GameVer output, map loads, exit requests, the command line, and fatal errors or error lines
 		private static readonly Regex DiagnosisPattern = new Regex(@"GameVer|Branch: |Configuration: |LoadMap|RequestExit|Engine exit requested|LogAutomationCommandLine|Fatal|Error:");
 
-		private static readonly Regex IpAddressPattern = new Regex(@"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b");
-		private static readonly Regex DeviceTagPattern = new Regex(@"-DeviceTag=\S+", RegexOptions.IgnoreCase);
+		/// Matching lines kept for the failure printout (the last ones win): enough for GameVer, the map loads and the exit lines plus a burst of errors
+		private const int DiagnosisLineCapacity = 200;
 
-		private AndroidAppInstall Install;
+		/// The client process's own exit code where the device reports one; the default reads it from local processes only
+		private readonly IProcessExitCodeSource ExitCodeSource = new LocalProcessExitCodeSource();
+
+		private IPackageVerifier Verifier;
 		private ILogStreamReader LogReader;
 		private Regex ExpectedMapPattern;
 		private string ExpectedMapName;
 		private string LoadedMapName;
-		private string ExpectedConfiguration;
-		private bool bIsShipping;
+		private bool bNoLog;
 
-		private EPhase Phase;
-		private DateTime PhaseStartTime;
 		private DateTime LaunchTime;
 
-		private string ReportedConfiguration;
 		private bool bSawExpectedMap;
+		private double MapSeenSeconds;
 		private bool bSawTimedExit;
 		private bool bSawEngineExit;
 		private bool bSelfExitChecksPassed;
+		private bool bClientExitVerified;
 
 		private readonly Queue<string> RecentLines = new Queue<string>();
-		private readonly List<string> DiagnosisLines = new List<string>();
+		private readonly Queue<string> DiagnosisLines = new Queue<string>();
 		private bool bDiagnosisPrinted;
 
 		private bool bAliveWindowMet;
 		private bool bStepFailed;
+		private bool bStepInterrupted;
 		private bool bResultDecided;
 
 		/// <summary>
 		/// Default constructor
 		/// </summary>
-		/// <param name="InContext"></param>
+		/// <param name="InContext">Test context: build, options and the role contexts</param>
 		public PackagedSmokeTest(Gauntlet.UnrealTestContext InContext)
 			: base(InContext)
 		{
 		}
 
-		protected override string HordeReportTestKey => $"UE.PackagedSmokeTest({Suite})";
-		protected override string HordeReportTestName => "PackagedSmokeTest";
+		// The base Type is the same "UE.PackagedSmokeTest(Suite)" key, built from the class name
+		protected override string HordeReportTestKey => Type;
+		protected override string HordeReportTestName => nameof(PackagedSmokeTest);
+
+		private bool IsNoLogClient()
+		{
+			return PackagedSmokeTestRules.HasNoEngineLog(Context.GetRoleContext(UnrealTargetRole.Client).Configuration);
+		}
 
 		/// <summary>
 		/// Returns the configuration description for this test
@@ -126,21 +148,112 @@ namespace UE
 		/// <returns></returns>
 		public override PackagedSmokeTestConfiguration GetConfiguration()
 		{
+			// BootTest requires the client role and adds GameVer (GetVerificationCommands) to its ExecCmds
 			PackagedSmokeTestConfiguration Config = base.GetConfiguration();
 
-			UnrealTestRole Client = Config.RequireRole(UnrealTargetRole.Client);
-
-			// Shipping has no console or log, so GameVer and the timed exit only apply to the other configurations
-			if (Context.GetRoleContext(UnrealTargetRole.Client).Configuration != UnrealTargetConfiguration.Shipping)
+			// Shipping and Test write no log (HasNoEngineLog), so the timed exit only applies to the other configurations
+			if (!IsNoLogClient())
 			{
-				Client.CommandLineParams.Add("ExecCmds", "GameVer");
-
-				// The engine ends the run itself after this many seconds of ticking (LaunchEngineLoop.cpp, MaxTickTime in FEngineLoop::Tick).
-				// FParse::Value reads SECONDS= as a substring match, so no other argument on this command line may end in "seconds=".
-				Client.CommandLineParams.Add("seconds", GetTimedExitSeconds(Config));
+				// The engine ends the run itself after this many seconds of ticking. It reads SECONDS= as a substring match, so no other
+				// argument on this command line may end in "seconds=".
+				Config.RequireRole(UnrealTargetRole.Client).CommandLineParams.Add("seconds", GetTimedExitSeconds(Config));
 			}
 
 			return Config;
+		}
+
+		/// <summary>
+		/// The client must stay running for the alive window and end through its own -seconds= timer, so it does not quit once booted
+		/// </summary>
+		protected override bool ShouldQuitAfterBoot()
+		{
+			return false;
+		}
+
+		/// <summary>
+		/// GameVer for the configuration check. It also copies the version string to the clipboard on desktop; the base class clears the
+		/// clipboard on build machines before and after each test. None without an engine log (Shipping, Test). The output is checked in
+		/// OnRoleResultsSettled, before the package check, not in VerifyBootLog: BootTest calls that only on a passing result, so a
+		/// package check that could not run (an interrupt) would hide a wrong configuration.
+		/// </summary>
+		protected override IEnumerable<string> GetVerificationCommands()
+		{
+			if (!IsNoLogClient())
+			{
+				yield return GameVerCommand;
+			}
+		}
+
+		/// <summary>
+		/// Checks the parameters and chooses the package verifier. A problem here is a setup problem, not the behaviour under test, so it is
+		/// reported as an interrupt; BootTest then fails the test at start (the executor records that as Interrupted too).
+		/// </summary>
+		protected override bool ValidateParams()
+		{
+			PackagedSmokeTestConfiguration Config = GetCachedConfiguration();
+			UnrealTargetPlatform ClientPlatform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
+			bool bValid = true;
+
+			// The package check is the platform's: -PackageVerifier= names the verifier, else the client platform picks it
+			Verifier = null;
+			try
+			{
+				IPackageVerifier Selected = PackageVerifiers.Select(PackageVerifiers.FindAll(), ClientPlatform, Config.PackageVerifier);
+				Selected.ApplyArguments(Context.TestParams.AllArguments);
+				Verifier = Selected;
+				Log.Info("Package verifier: {Name} for {Platform}", Verifier.Name, ClientPlatform);
+			}
+			catch (PackageVerifierException Ex)
+			{
+				Reporter.Instance.Interrupt("UE.PackagedSmokeTest can't check this package: {Message}", Ex.Message);
+				bValid = false;
+			}
+
+			// A cook-on-the-fly client reads its content from the cook server, so there is no packaged content to check
+			// (staging skips the UFS files, CopyBuildToStagingDirectory.Automation.cs CopyUsingStagingManifest)
+			if (Context.BuildInfo.IsCookOnTheFly)
+			{
+				Reporter.Instance.Interrupt("UE.PackagedSmokeTest needs a packaged build; cook on the fly is not supported");
+				bValid = false;
+			}
+
+			if (Config.AliveSeconds <= 0)
+			{
+				Reporter.Instance.Interrupt("UE.PackagedSmokeTest requires -AliveSeconds greater than 0 (got {Seconds})", Config.AliveSeconds);
+				bValid = false;
+			}
+
+			if (Config.BootBudgetSeconds <= 0)
+			{
+				Reporter.Instance.Interrupt("UE.PackagedSmokeTest requires -BootBudgetSeconds greater than 0 (got {Seconds})", Config.BootBudgetSeconds);
+				bValid = false;
+			}
+
+			if (Config.ExitGraceSeconds <= 0)
+			{
+				Reporter.Instance.Interrupt("UE.PackagedSmokeTest requires -ExitGraceSeconds greater than 0 (got {Seconds})", Config.ExitGraceSeconds);
+				bValid = false;
+			}
+
+			// The executor stops the test at MaxDuration (default 600, UnrealTestConfiguration.cs), so it must outlast the test's own deadline
+			int RequiredSeconds = PackagedSmokeTestRules.GetRequiredMaxDurationSeconds(IsNoLogClient(), Config.AliveSeconds, Config.BootBudgetSeconds, Config.ExitGraceSeconds);
+			if (Config.MaxDuration > 0 && Config.MaxDuration <= RequiredSeconds)
+			{
+				Reporter.Instance.Interrupt("UE.PackagedSmokeTest requires -MaxDuration above {Required}s for these settings (got {MaxDuration})", RequiredSeconds, Config.MaxDuration);
+				bValid = false;
+			}
+
+			// BootTest ends a run whose log shows no editor-busy activity for -LogIdleTimeout (600 s unless set, UE.BootTest.cs GetConfiguration),
+			// and a game client may log none of it, so that timeout must outlast the test's own deadline too
+			float LogIdleSeconds = Globals.Params.ParseValue("LogIdleTimeout", 0.0f);
+			LogIdleSeconds = LogIdleSeconds > 0 ? LogIdleSeconds : 600;
+			if (LogIdleSeconds <= RequiredSeconds)
+			{
+				Reporter.Instance.Interrupt("UE.PackagedSmokeTest requires -LogIdleTimeout above {Required}s for these settings (got {Seconds})", RequiredSeconds, LogIdleSeconds);
+				bValid = false;
+			}
+
+			return bValid;
 		}
 
 		/// <summary>
@@ -151,74 +264,51 @@ namespace UE
 		/// <returns></returns>
 		public override bool StartTest(int Pass, int InNumPasses)
 		{
-			PackagedSmokeTestConfiguration Config = GetConfiguration();
-			UnrealTestRoleContext ClientContext = Context.GetRoleContext(UnrealTargetRole.Client);
+			bNoLog = IsNoLogClient();
 
-			if (ClientContext.Platform != UnrealTargetPlatform.Android)
-			{
-				throw new AutomationException("UE.PackagedSmokeTest is not supported on {0}. Only Android is supported.", ClientContext.Platform);
-			}
-
-			string ScriptExtension = GetScriptExtension(Config.PackageHost);
-			if (ScriptExtension == null)
-			{
-				throw new AutomationException("UE.PackagedSmokeTest requires -PackageHost=Win64, Linux or Mac (got '{0}').", Config.PackageHost);
-			}
-
-			bIsShipping = ClientContext.Configuration == UnrealTargetConfiguration.Shipping;
-			ExpectedConfiguration = ClientContext.Configuration.ToString();
-
-			if (Config.AliveSeconds <= 0)
-			{
-				throw new AutomationException("UE.PackagedSmokeTest requires -AliveSeconds greater than 0 (got {0}).", Config.AliveSeconds);
-			}
-
-			if (Config.BootBudgetSeconds <= 0)
-			{
-				throw new AutomationException("UE.PackagedSmokeTest requires -BootBudgetSeconds greater than 0 (got {0}).", Config.BootBudgetSeconds);
-			}
-
-			// Call the base class to actually start the test running
+			// BootTest returns false when ValidateParams failed, before anything is launched
 			if (!base.StartTest(Pass, InNumPasses))
 			{
 				return false;
 			}
 
+			PackagedSmokeTestConfiguration Config = GetCachedConfiguration();
+
 			LaunchTime = DateTime.Now;
 			LogReader = null;
-			ReportedConfiguration = null;
 			bSawExpectedMap = false;
+			MapSeenSeconds = 0;
 			bSawTimedExit = false;
 			bSawEngineExit = false;
 			bSelfExitChecksPassed = false;
+			bClientExitVerified = false;
 			RecentLines.Clear();
 			DiagnosisLines.Clear();
 			bDiagnosisPrinted = false;
 			bAliveWindowMet = false;
 			bStepFailed = false;
+			bStepInterrupted = false;
 			bResultDecided = false;
 			LoadedMapName = null;
 
-			Install = UnrealApp.RolesToInstalls.Values.OfType<AndroidAppInstall>().FirstOrDefault();
-			if (Install == null)
-			{
-				throw new AutomationException("UE.PackagedSmokeTest could not find the Android install for the client role.");
-			}
+			BeginSteps();
 
 			ExpectedMapName = null;
 			ExpectedMapPattern = null;
-			if (!bIsShipping)
+			if (!bNoLog)
 			{
 				ExpectedMapName = ResolveExpectedMap(Config);
+				// Matches the long package name in the engine's "Took ... seconds to LoadMap(...)" line
 				ExpectedMapPattern = ExpectedMapName != null
 					? new Regex(@"LoadMap\((?:[^)]*/)?" + Regex.Escape(ExpectedMapName) + @"\)")
 					: FirstMapLoadPattern;
+
+				CheckTimedExitArgument();
 			}
-
-			// Steps 7-8: the package output folder holds the apk, the obb and the host's install and uninstall scripts
-			CheckPackageOutput(Install.AppConfig.Build as AndroidBuild, Install.AndroidPackageName, Config.PackageHost, ScriptExtension);
-
-			SetPhase(bIsShipping ? EPhase.Alive : EPhase.Booting);
+			else if (!string.IsNullOrEmpty(Config.ExpectedMap))
+			{
+				Reporter.Instance.Warning("-ExpectedMap={Map} is ignored: a {Configuration} client has no log to show the map load", Config.ExpectedMap, Context.GetRoleContext(UnrealTargetRole.Client).Configuration);
+			}
 
 			return true;
 		}
@@ -228,7 +318,8 @@ namespace UE
 		/// </summary>
 		public override void TickTest()
 		{
-			// run the base class tick; it marks the test complete when the client has exited
+			// BootTest's tick: the base class marks the test complete when the client has exited, and BootTest ends it as TimedOut
+			// when the log stays idle for -LogIdleTimeout
 			base.TickTest();
 
 			if (bResultDecided)
@@ -236,75 +327,97 @@ namespace UE
 				return;
 			}
 
-			if (!bIsShipping)
+			if (!bNoLog)
 			{
 				ReadClientLog();
 			}
 
 			if (GetTestStatus() == TestStatus.Complete)
 			{
+				if (GetTestResult() == TestResult.TimedOut)
+				{
+					// Ended by BootTest's log idle timeout or the platform's app watch, which reported why
+					bResultDecided = true;
+					PrintDiagnosis();
+					return;
+				}
+
 				OnClientExited();
 				return;
 			}
 
-			PackagedSmokeTestConfiguration Config = GetConfiguration();
+			PackagedSmokeTestConfiguration Config = GetCachedConfiguration();
 
-			AdvancePhase(Config);
+			AdvanceStep(Config);
 
-			if (bResultDecided || bIsShipping)
+			if (bResultDecided || bNoLog)
 			{
 				return;
 			}
 
 			// The client must end itself through the -seconds= timer; the test never kills it to pass
-			int ExitDeadlineSeconds = GetTimedExitSeconds(Config) + ExitGraceSeconds;
+			int ExitDeadlineSeconds = GetTimedExitSeconds(Config) + Config.ExitGraceSeconds;
 			double SecondsSinceLaunch = (DateTime.Now - LaunchTime).TotalSeconds;
 			if (SecondsSinceLaunch > ExitDeadlineSeconds)
 			{
-				if (Phase == EPhase.AwaitingExit)
+				if (PackagedSmokeTestRules.IsSlowBoot(MapSeenSeconds, GetTimedExitSeconds(Config), ExitDeadlineSeconds))
+				{
+					FailTest("Client booted too slowly to exit by {Deadline}s: it loaded the map {MapSeen:0}s after launch, and its -seconds={Seconds} timer counts from about then",
+						ExitDeadlineSeconds, MapSeenSeconds, GetTimedExitSeconds(Config));
+				}
+				else if (CurrentStep == AwaitingExitStep)
 				{
 					FailTest("Client did not exit on its own within {Deadline}s (-seconds={Seconds})", ExitDeadlineSeconds, GetTimedExitSeconds(Config));
 				}
 				else
 				{
-					FailTest("Client did not exit on its own within {Deadline}s (-seconds={Seconds}); still in phase {Phase}", ExitDeadlineSeconds, GetTimedExitSeconds(Config), Phase);
+					FailTest("Client did not exit on its own within {Deadline}s (-seconds={Seconds}); still in phase {Phase}", ExitDeadlineSeconds, GetTimedExitSeconds(Config), CurrentStep);
 				}
 			}
 		}
 
 		/// <summary>
-		/// Moves Booting to Alive when the expected map loads, and ends the alive window after AliveSeconds
+		/// Moves from the boot step to the alive step when the expected map loads, and ends the alive window after AliveSeconds
 		/// </summary>
-		private void AdvancePhase(PackagedSmokeTestConfiguration Config)
+		private void AdvanceStep(PackagedSmokeTestConfiguration Config)
 		{
-			double SecondsInPhase = (DateTime.Now - PhaseStartTime).TotalSeconds;
-
-			switch (Phase)
+			switch (CurrentStep)
 			{
-				case EPhase.Booting:
+				case BootStep:
 					if (bSawExpectedMap)
 					{
-						Log.Info("Client loaded {Map}. Checking it stays running for {Seconds}s", ExpectedMapName ?? LoadedMapName, Config.AliveSeconds);
-						SetPhase(EPhase.Alive);
+						Log.Info("Client loaded {Map} {Seconds:0}s after launch. Checking it stays running for {Alive}s", ExpectedMapName ?? LoadedMapName, MapSeenSeconds, Config.AliveSeconds);
+						StartStep(AliveStep);
+					}
+					else
+					{
+						// A map seen later can't fit the alive window before the exit deadline (timer + grace), so the run would fail anyway;
+						// failing here names the slow boot instead of a missed exit
+						int BootDeadlineSeconds = PackagedSmokeTestRules.GetBootDeadlineSeconds(Config.BootBudgetSeconds, Config.ExitGraceSeconds);
+						double SecondsSinceLaunch = (DateTime.Now - LaunchTime).TotalSeconds;
+						if (SecondsSinceLaunch > BootDeadlineSeconds)
+						{
+							FailTest("Client did not load {Map} within {Deadline}s of launch (BootBudgetSeconds {Boot} + ExitGraceSeconds {Grace})",
+								ExpectedMapName ?? "a map", BootDeadlineSeconds, Config.BootBudgetSeconds, Config.ExitGraceSeconds);
+						}
 					}
 					break;
 
-				case EPhase.Alive:
-					if (SecondsInPhase >= Config.AliveSeconds)
+				case AliveStep:
+					if (GetSecondsInStep() >= Config.AliveSeconds)
 					{
 						bAliveWindowMet = true;
 						Log.Info("Client stayed running for {Seconds}s", Config.AliveSeconds);
 
-						if (bIsShipping)
+						if (bNoLog)
 						{
-							// Shipping has no console or timed exit; the test stops the client and GetExitCodeAndReason accounts for it
+							// No log to show a timed exit; the test stops the client and GetExitCodeAndReason accounts for it
 							CompleteTest();
 						}
 						else
 						{
-							CheckGameVersion();
 							Log.Info("Waiting for the client to exit on its own (-seconds={Seconds})", GetTimedExitSeconds(Config));
-							SetPhase(EPhase.AwaitingExit);
+							StartStep(AwaitingExitStep);
 						}
 					}
 					break;
@@ -313,7 +426,32 @@ namespace UE
 
 		private static int GetTimedExitSeconds(PackagedSmokeTestConfiguration Config)
 		{
-			return Config.BootBudgetSeconds + Config.AliveSeconds;
+			return PackagedSmokeTestRules.GetTimedExitSeconds(Config.BootBudgetSeconds, Config.AliveSeconds);
+		}
+
+		/// <summary>
+		/// The client's command line as launched (job arguments included) must carry exactly one -seconds= and no other argument
+		/// ending in "seconds=", or the engine may read a different timer value than the one this test waits for. A clash comes from
+		/// the job's arguments, a setup problem, so the test ends at once as an interrupt (it can't be checked in ValidateParams: the
+		/// command line exists only after launch).
+		/// </summary>
+		private void CheckTimedExitArgument()
+		{
+			string CommandLine = TestInstance?.ClientApps?.FirstOrDefault()?.CommandLine;
+			if (CommandLine == null)
+			{
+				Log.Info("-seconds= check: the client's command line is not available, so it is not checked");
+				return;
+			}
+
+			(int TimerArgCount, bool bOtherSecondsArg) = PackagedSmokeTestRules.CountTimerArguments(CommandLine);
+			if (TimerArgCount != 1 || bOtherSecondsArg)
+			{
+				InterruptStep("-seconds= check: the client command line has {Count} -seconds= arguments{Other}; it must have exactly the one this test adds",
+					TimerArgCount, bOtherSecondsArg ? " and another argument ending in 'seconds='" : "");
+				// Nothing timed after this can be trusted, so the run ends here as an interrupt instead of failing later on the wrong timer
+				CompleteTest();
+			}
 		}
 
 		/// <summary>
@@ -325,7 +463,7 @@ namespace UE
 			if (!bResultDecided)
 			{
 				DecideResult(InReason == StopReason.MaxDuration ? TestResult.TimedOut : TestResult.Failed);
-				ReportError("Test stopped ({Reason}) in phase {Phase} before it finished", InReason, Phase);
+				Reporter.Instance.Failure("Test stopped ({Reason}) in phase {Phase} before it finished", InReason, CurrentStep ?? "none");
 				PrintDiagnosis();
 			}
 
@@ -333,25 +471,7 @@ namespace UE
 		}
 
 		/// <summary>
-		/// Saves the role artifacts, then uninstalls the app and checks it is gone (step 13)
-		/// </summary>
-		/// <param name="OutputPath"></param>
-		/// <returns></returns>
-		public override IEnumerable<UnrealRoleArtifacts> SaveRoleArtifacts(string OutputPath)
-		{
-			// Pull everything off the device before the uninstall removes the app's data
-			List<UnrealRoleArtifacts> Artifacts = base.SaveRoleArtifacts(OutputPath).ToList();
-
-			if (Install != null)
-			{
-				UninstallAndVerify(Install.AndroidDevice, Install.AndroidPackageName);
-			}
-
-			return Artifacts;
-		}
-
-		/// <summary>
-		/// A Shipping client has no log, so the base class reads its stop as an engine init failure.
+		/// A client without an engine log (Shipping, Test) gives the base class nothing to read, so it reads its stop as an engine init failure.
 		/// That is turned into a clean exit only when this test stopped a client that stayed running for the whole alive window.
 		/// Other configurations pass only if the client exited on its own and the base class reads that exit as clean (fatal errors and ensures are checked first).
 		/// </summary>
@@ -359,27 +479,32 @@ namespace UE
 		{
 			UnrealProcessResult Result = base.GetExitCodeAndReason(InReason, InLog, InArtifacts, out ExitReason, out ExitCode);
 
-			if (!bIsShipping && bSelfExitChecksPassed && InArtifacts.SessionRole.RoleType.IsClient())
+			if (!bNoLog && bSelfExitChecksPassed && InArtifacts.SessionRole.RoleType.IsClient())
 			{
-				if (InArtifacts.AppInstance.WasKilled || Result != UnrealProcessResult.ExitOk || ExitCode != 0)
+				bClientExitVerified = true;
+
+				// The base class reports 0 for any requested exit, so the process's own exit code is checked too where the device reports
+				// a real one. Where it doesn't, the exit code is reported as not checked, never as 0.
+				PackagedSmokeTestRules.ClientExitVerdict Verdict = PackagedSmokeTestRules.EvaluateClientExit(Result, ExitCode, InArtifacts.AppInstance.WasKilled, ExitCodeSource.GetProcessExitCode(InArtifacts.AppInstance));
+				if (!Verdict.bClean)
 				{
 					bSelfExitChecksPassed = false;
-					FailTest("Client exit was not clean: {Result}, ExitCode={Code}, WasKilled={Killed} ({Reason})", Result, ExitCode, InArtifacts.AppInstance.WasKilled, ExitReason);
+					FailTest("Client exit was not clean: {Result}, process exit code {Code}, WasKilled={Killed} ({Reason})", Result, Verdict.ProcessExitCodeText, InArtifacts.AppInstance.WasKilled, ExitReason);
 				}
 				else
 				{
-					Log.Info("Client exit verdict: {Result}, ExitCode={Code} ({Reason})", Result, ExitCode, ExitReason);
+					Log.Info("Client exit verdict: {Result}, process exit code {Code} ({Reason})", Result, Verdict.ProcessExitCodeText, ExitReason);
 				}
 			}
 
 			if (Result == UnrealProcessResult.InitializationFailure
-				&& bIsShipping
+				&& bNoLog
 				&& bAliveWindowMet
 				&& InReason == StopReason.Completed
 				&& InArtifacts.SessionRole.RoleType.IsClient()
 				&& InArtifacts.AppInstance.WasKilled)
 			{
-				ExitReason = string.Format("Shipping client has no engine log; it stayed running for {0}s and was stopped by the test", GetConfiguration().AliveSeconds);
+				ExitReason = $"{Context.GetRoleContext(UnrealTargetRole.Client).Configuration} client has no engine log; it stayed running for {GetCachedConfiguration().AliveSeconds}s and was stopped by the test";
 				ExitCode = 0;
 				return UnrealProcessResult.ExitOk;
 			}
@@ -387,33 +512,124 @@ namespace UE
 			return Result;
 		}
 
-		private static string GetScriptExtension(string PackageHost)
+		/// <summary>
+		/// After the run, with the client's artifacts saved and before the report, so what these checks report decides the result
+		/// (order and rules: PackagedSmokeTestRules.RunAfterRunChecks). The package output on the host does not change during the run, so
+		/// it is checked here, outside the client's timed run. The session installs once and reuses the install on later passes unless
+		/// ReinstallPerPass is set (Gauntlet.UnrealSession.cs RoleNeedsInstall), so the removal check runs after the last pass only.
+		/// The run step stays open until here, so the exit verdict and GameVer are reported in it; the package checks get their own step.
+		/// </summary>
+		protected override void OnRoleResultsSettled()
 		{
-			// Matches AndroidPlatform.Automation.cs GetFinalBatchName
-			switch ((PackageHost ?? "").ToLowerInvariant())
+			base.OnRoleResultsSettled();
+
+			List<PackagedSmokeTestRules.PackageCheck> PackageChecks = new List<PackagedSmokeTestRules.PackageCheck>();
+			if (Verifier != null)
 			{
-				case "win64": return ".bat";
-				case "linux": return ".sh";
-				case "mac": return ".command";
-				default: return null;
+				IPackageVerifier Checked = Verifier;
+				PackageChecks.Add(new PackagedSmokeTestRules.PackageCheck("Package output check",
+					() => PackageVerifiers.RequireFindings(Checked.VerifyPackageOutput(GetClientAppConfig()), "Package output check", Checked.Name),
+					Result => ReportPackageCheck(Result, false)));
+
+				if (PackagedSmokeTestRules.ShouldRemovePackage(GetCurrentPass(), GetNumPasses(), UnrealApp != null && UnrealApp.ReinstallPerPass))
+				{
+					// The removal check's messages carry device output, so they are masked like the client log
+					PackageChecks.Add(new PackagedSmokeTestRules.PackageCheck("Package removal check",
+						() => PackageVerifiers.RequireFindings(Checked.RemovalCheck.RemoveAndVerify(GetClientInstall()), "Package removal check", Checked.Name),
+						Result => ReportPackageCheck(Result, true)));
+				}
+			}
+
+			PackagedSmokeTestRules.RunAfterRunChecks(bNoLog, bClientExitVerified, GetTestResult,
+				Message => Reporter.Instance.Interrupt("{Message}", Message), CheckGameVersion, PackageChecks, () => StartStep(PackageCheckStep));
+			EndOpenStep();
+		}
+
+		/// <summary>
+		/// GameVer must report the client's configuration
+		/// </summary>
+		private void CheckGameVersion()
+		{
+			UnrealLogParser Parser = RoleResults?.FirstOrDefault(RoleResult => RoleResult.Artifacts.SessionRole.RoleType.IsClient())?.LogSummary?.GetParser();
+			string Reported = Parser?.GetAllMatches(PackagedSmokeTestRules.GameVersionPattern).Select(GameVersion => PackagedSmokeTestRules.GetReportedConfiguration(GameVersion.Value)).FirstOrDefault();
+			string Problem = PackagedSmokeTestRules.DescribeConfigurationProblem(Reported, Context.GetRoleContext(UnrealTargetRole.Client).Configuration.ToString());
+			if (Problem != null)
+			{
+				Reporter.Instance.Failure("GameVer: {Problem}", Problem);
+				PrintDiagnosis();
+			}
+			else
+			{
+				Log.Info("GameVer: client reported Configuration: {Reported}", Reported);
 			}
 		}
 
 		/// <summary>
-		/// Returns the short name of the map the client must load: -ExpectedMap if given, else the project's GameDefaultMap
-		/// from its Android Engine config. Returns null when neither is available; the first map load is then accepted.
+		/// The client role's install, or null when the session has none
+		/// </summary>
+		private IAppInstall GetClientInstall()
+		{
+			return UnrealApp?.RolesToInstalls.Where(Pair => Pair.Key.RoleType.IsClient()).Select(Pair => Pair.Value).FirstOrDefault();
+		}
+
+		/// <summary>
+		/// The client role's app config (build and project), or null before the session has one
+		/// </summary>
+		private UnrealAppConfig GetClientAppConfig()
+		{
+			return UnrealApp?.RolesToConfigs.Where(Pair => Pair.Key.RoleType.IsClient()).Select(Pair => Pair.Value).FirstOrDefault();
+		}
+
+		/// <summary>
+		/// Reports a package check in the order it was found: failures and warnings through the Reporter, details as log lines. A failure
+		/// fails the test, also one already ended as an interrupt (a package problem outranks a harness one). With bMaskArguments, text
+		/// arguments are masked like the client log (device output).
+		/// </summary>
+		private void ReportPackageCheck(PackageCheckResult Result, bool bMaskArguments)
+		{
+			foreach (PackageCheckMessage Message in Result.Messages)
+			{
+				object[] Args = bMaskArguments ? Message.Args.Select(Arg => Arg is string Text ? PackagedSmokeTestRules.Redact(Text) : Arg).ToArray() : Message.Args;
+				switch (Message.Severity)
+				{
+					case PackageCheckSeverity.Failure:
+						Reporter.Instance.Failure(Message.Format, Args);
+						break;
+					case PackageCheckSeverity.Warning:
+						Reporter.Instance.Warning(Message.Format, Args);
+						break;
+					default:
+						Log.Info(Message.Format, Args);
+						break;
+				}
+			}
+
+			SetUnrealTestResult(PackagedSmokeTestRules.GetResultAfterPackageCheck(Result, GetTestResult()));
+			if (!Result.Passed)
+			{
+				PrintDiagnosis();
+			}
+		}
+
+		/// <summary>
+		/// Returns the short name of the map the client must load: -ExpectedMap if given, else the map Gauntlet launches the client on
+		/// (the client role's MapOverride, else -Map), else the project's GameDefaultMap from its Engine config for the client platform.
+		/// Returns null when none is available; the first map load is then accepted.
 		/// </summary>
 		private string ResolveExpectedMap(PackagedSmokeTestConfiguration Config)
 		{
-			if (!string.IsNullOrEmpty(Config.ExpectedMap))
+			UnrealTestRole Client = Config.RequireRole(UnrealTargetRole.Client);
+			(string ChosenMap, string Source) = PackagedSmokeTestRules.ChooseExpectedMap(Config.ExpectedMap, Client.MapOverride, Config.Map);
+			if (ChosenMap != null)
 			{
-				Log.Info("ExpectedMap: {Map} (from -ExpectedMap)", Config.ExpectedMap);
-				return Config.ExpectedMap;
+				Log.Info("ExpectedMap: {Map} (from {Source})", ChosenMap, Source);
+				return ChosenMap;
 			}
 
 			// Same config read Gauntlet does for the Android File Server settings (Gauntlet.TargetDeviceAndroid.cs UsingAndroidFileServer).
-			// Log.Info only: a missing project or config is not a test failure, the first map load is accepted instead.
-			EpicGames.Core.FileReference ProjectFile = Install.ProjectFile ?? Context.BuildInfo.ProjectPath;
+			// A missing project or config is not a test failure: the first map load is accepted instead, with a warning.
+			EpicGames.Core.FileReference ProjectFile = GetClientAppConfig()?.ProjectFile ?? Context.BuildInfo.ProjectPath;
+			UnrealTargetPlatform ClientPlatform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
 			string DefaultMap = null;
 			if (ProjectFile == null || !EpicGames.Core.FileReference.Exists(ProjectFile))
 			{
@@ -423,21 +639,22 @@ namespace UE
 			{
 				try
 				{
-					ConfigHierarchy EngineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile.Directory, UnrealTargetPlatform.Android);
+					ConfigHierarchy EngineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile.Directory, ClientPlatform);
 					if (EngineConfig.GetString(GameMapsSettingsSection, GameDefaultMapKey, out string Value))
 					{
-						DefaultMap = GetShortMapName(Value);
+						DefaultMap = PackagedSmokeTestRules.GetShortMapName(Value);
 					}
 				}
 				catch (Exception Ex)
 				{
-					Log.Info("ExpectedMap: could not read the Android Engine config of {Project}: {Message}", ProjectFile.GetFileNameWithoutExtension(), Ex.Message);
+					Log.Info("ExpectedMap: could not read the {Platform} Engine config of {Project}: {Message}", ClientPlatform, ProjectFile.GetFileNameWithoutExtension(), Ex.Message);
 				}
 			}
 
 			if (string.IsNullOrEmpty(DefaultMap))
 			{
-				Log.Info("ExpectedMap: not set and no GameDefaultMap; accepting the first map load");
+				// A report-visible warning, so a run that only proves "some map loaded" is told apart from a full run
+				Reporter.Instance.Warning("ExpectedMap: not set and no GameDefaultMap could be read; accepting the first map load. Pass -ExpectedMap to check the map.");
 				return null;
 			}
 
@@ -446,75 +663,54 @@ namespace UE
 		}
 
 		/// <summary>
-		/// "/Game/FirstPerson/Lvl_FirstPerson.Lvl_FirstPerson" -> "Lvl_FirstPerson". Returns null for an empty value or "None".
+		/// Adds the run's steps in order, so a step the run never reaches is reported as not run, and starts the first one. Shipping and
+		/// Test have no log to show the map load, so they start in the alive window.
 		/// </summary>
-		private static string GetShortMapName(string MapPath)
+		private void BeginSteps()
 		{
-			string Name = (MapPath ?? "").Trim().Trim('"');
-			Name = Name.Substring(Name.LastIndexOf('/') + 1);
-			int ObjectNameStart = Name.IndexOf('.');
-			if (ObjectNameStart >= 0)
+			if (!bNoLog)
 			{
-				Name = Name.Substring(0, ObjectNameStart);
+				Phases.Add(BootStep);
 			}
+			Phases.Add(AliveStep);
+			if (!bNoLog)
+			{
+				Phases.Add(AwaitingExitStep);
+			}
+			Phases.Add(PackageCheckStep);
 
-			return string.IsNullOrEmpty(Name) || string.Equals(Name, "None", StringComparison.OrdinalIgnoreCase) ? null : Name;
+			StartStep(bNoLog ? AliveStep : BootStep);
 		}
 
-		private void SetPhase(EPhase InPhase)
+		/// <summary>
+		/// The step the run is in: the last one started, or null before the first
+		/// </summary>
+		private string CurrentStep => Phases.Current?.Name;
+
+		private double GetSecondsInStep()
 		{
-			Phase = InPhase;
-			PhaseStartTime = DateTime.Now;
+			DateTime? StartedAt = Phases.Current?.StartedAt;
+			return StartedAt.HasValue ? (DateTime.UtcNow - StartedAt.Value).TotalSeconds : 0;
 		}
 
-		private void CheckPackageOutput(AndroidBuild Build, string PackageName, string PackageHost, string ScriptExtension)
+		/// <summary>
+		/// Ends the open step and starts the next one
+		/// </summary>
+		private void StartStep(string Step)
 		{
-			if (Build == null || string.IsNullOrEmpty(Build.SourceApkPath))
-			{
-				FailStep("Package output check: no Android build was resolved for the client");
-				return;
-			}
+			EndOpenStep();
+			Phases.Start(Step);
+		}
 
-			string BuildDir = Path.GetDirectoryName(Build.SourceApkPath);
-			string ApkName = Path.GetFileName(Build.SourceApkPath);
-			if (ApkName.StartsWith(AFSApkPrefix, StringComparison.Ordinal))
+		/// <summary>
+		/// Ends the current step if it is still open; its outcome comes from what was reported in it
+		/// </summary>
+		private void EndOpenStep()
+		{
+			Phase Open = Phases.Current;
+			if (Open != null && Open.Outcome == HordeReport.AutomatedTestSessionData.TestPhaseOutcome.Unknown)
 			{
-				ApkName = ApkName.Substring(AFSApkPrefix.Length);
-			}
-			string ExecutableName = Path.GetFileNameWithoutExtension(ApkName);
-
-			Log.Info("Package output check in {Dir} (PackageHost={Host})", BuildDir, PackageHost);
-
-			// File names only. The scripts themselves are never read or logged.
-			string[] ExpectedFiles = new string[]
-			{
-				ApkName,
-				"Install_" + ExecutableName + ScriptExtension,
-				"Uninstall_" + ExecutableName + ScriptExtension,
-			};
-
-			foreach (string FileName in ExpectedFiles)
-			{
-				if (File.Exists(Path.Combine(BuildDir, FileName)))
-				{
-					Log.Info("Package output check: found {File}", FileName);
-				}
-				else
-				{
-					FailStep("Package output check: {File} is missing from {Dir}", FileName, BuildDir);
-				}
-			}
-
-			// main.<version>.<package>[.<apptype>].obb, see AndroidPlatform.Automation.cs GetFinalObbName
-			Regex ObbPattern = new Regex(@"^main\.\d+\." + Regex.Escape(PackageName) + @"\.(?:[^.]+\.)?obb$", RegexOptions.IgnoreCase);
-			string ObbName = Directory.Exists(BuildDir) ? Directory.EnumerateFiles(BuildDir, "*.obb").Select(Path.GetFileName).FirstOrDefault(F => ObbPattern.IsMatch(F)) : null;
-			if (ObbName != null)
-			{
-				Log.Info("Package output check: found {File}", ObbName);
-			}
-			else
-			{
-				FailStep("Package output check: no main.<version>.{Package}.obb in {Dir}", PackageName, BuildDir);
+				Open.End();
 			}
 		}
 
@@ -523,17 +719,16 @@ namespace UE
 			if (LogReader == null)
 			{
 				LogReader = TestInstance.RunningRoles.First().AppInstance.GetLogBufferReader();
+				if (LogReader == null)
+				{
+					// No log buffer yet; the next tick asks again
+					return;
+				}
 			}
 
-			// Raw lines, not UnrealLogStreamParser: its channel regex is unanchored and rewrites uncategorized lines,
-			// so 'GameVersion Branch: X, ...' would come back as 'Branch: X, ...'. Each call returns only the new lines.
+			// Raw lines, not UnrealLogStreamParser: its channel regex is unanchored and rewrites uncategorized lines. Each call returns only the new lines.
 			foreach (string Line in LogReader.EnumerateNextLines())
 			{
-				if (Line == null)
-				{
-					continue;
-				}
-
 				RecentLines.Enqueue(Line);
 				while (RecentLines.Count > RecentLineCapacity)
 				{
@@ -542,15 +737,10 @@ namespace UE
 
 				if (DiagnosisPattern.IsMatch(Line))
 				{
-					DiagnosisLines.Add(Line);
-				}
-
-				if (ReportedConfiguration == null)
-				{
-					Match GameVersion = GameVersionPattern.Match(Line);
-					if (GameVersion.Success)
+					DiagnosisLines.Enqueue(Line);
+					while (DiagnosisLines.Count > DiagnosisLineCapacity)
 					{
-						ReportedConfiguration = GameVersion.Groups[1].Value;
+						DiagnosisLines.Dequeue();
 					}
 				}
 
@@ -560,6 +750,8 @@ namespace UE
 					if (MapLoad.Success)
 					{
 						bSawExpectedMap = true;
+						// Host time, so it can trail the client's own load by up to a tick (500 ms) plus log latency
+						MapSeenSeconds = (DateTime.Now - LaunchTime).TotalSeconds;
 						// Only the first-map-load fallback captures the map name
 						LoadedMapName = MapLoad.Groups.Count > 1 ? MapLoad.Groups[1].Value : null;
 					}
@@ -578,11 +770,13 @@ namespace UE
 		}
 
 		/// <summary>
-		/// Prints the client log lines that explain a failure, once per run. Log.Info only; IP addresses and device tags are redacted.
+		/// Prints the client log lines that explain a failure, once per run. Log.Info only. IP addresses, device tags and the agent's
+		/// machine and user name are masked; other text (paths, the command line) is printed as logged, and the full client log is
+		/// saved as an artifact anyway.
 		/// </summary>
 		private void PrintDiagnosis()
 		{
-			if (bIsShipping || bDiagnosisPrinted || LogReader == null)
+			if (bNoLog || bDiagnosisPrinted || LogReader == null)
 			{
 				return;
 			}
@@ -595,35 +789,13 @@ namespace UE
 			Log.Info("Last {Count} client log lines:", LastLines.Count);
 			foreach (string Line in LastLines)
 			{
-				Log.Info("  {Line}", Redact(Line));
+				Log.Info("  {Line}", PackagedSmokeTestRules.Redact(Line));
 			}
 
-			Log.Info("Client log lines matching GameVer, LoadMap, exit or error markers ({Count}):", DiagnosisLines.Count);
+			Log.Info("Client log lines matching GameVer, LoadMap, exit or error markers (last {Count}, up to {Capacity}):", DiagnosisLines.Count, DiagnosisLineCapacity);
 			foreach (string Line in DiagnosisLines)
 			{
-				Log.Info("  {Line}", Redact(Line));
-			}
-		}
-
-		private static string Redact(string Line)
-		{
-			string Result = IpAddressPattern.Replace(Line, "<ip>");
-			return DeviceTagPattern.Replace(Result, "-DeviceTag=<redacted>");
-		}
-
-		private void CheckGameVersion()
-		{
-			if (ReportedConfiguration == null)
-			{
-				FailStep("GameVer: no 'GameVersion Branch: ..., Configuration: ...' line in the client log");
-			}
-			else if (!string.Equals(ReportedConfiguration, ExpectedConfiguration, StringComparison.Ordinal))
-			{
-				FailStep("GameVer: client reported Configuration: {Reported}, expected {Expected}", ReportedConfiguration, ExpectedConfiguration);
-			}
-			else
-			{
-				Log.Info("GameVer: client reported Configuration: {Reported}", ReportedConfiguration);
+				Log.Info("  {Line}", PackagedSmokeTestRules.Redact(Line));
 			}
 		}
 
@@ -632,16 +804,26 @@ namespace UE
 			double SecondsSinceLaunch = (DateTime.Now - LaunchTime).TotalSeconds;
 
 			// The alive window may have ended in the same tick the client exited
-			if (!bIsShipping && Phase == EPhase.Alive)
+			if (!bNoLog && CurrentStep == AliveStep)
 			{
-				AdvancePhase(GetConfiguration());
+				AdvanceStep(GetCachedConfiguration());
 			}
 
-			if (Phase != EPhase.AwaitingExit)
+			if (CurrentStep == BootStep)
 			{
-				FailTest("Client exited in phase {Phase} after {Seconds:0}s, before it stayed running for {Alive}s after loading the map", Phase, SecondsSinceLaunch, GetConfiguration().AliveSeconds);
+				FailTest("Client exited after {Seconds:0}s before loading {Map}", SecondsSinceLaunch, ExpectedMapName ?? "a map");
 			}
-			else if (!bSawTimedExit || !bSawEngineExit)
+			else if (bNoLog)
+			{
+				FailTest("Client exited after {Seconds:0}s, before it stayed running for {Alive}s", SecondsSinceLaunch, GetCachedConfiguration().AliveSeconds);
+			}
+			else if (CurrentStep != AwaitingExitStep)
+			{
+				// The alive window is timed on the host from when it read the map load, which is never earlier than the client's own load
+				FailTest("Client exited in phase {Phase} after {Seconds:0}s, before it stayed running for {Alive}s after loading the map (map seen {MapSeen:0}s after launch)",
+					CurrentStep, SecondsSinceLaunch, GetCachedConfiguration().AliveSeconds, MapSeenSeconds);
+			}
+			else if ((!bSawTimedExit || !bSawEngineExit) && !ReadClientLogForExitLines())
 			{
 				FailTest("Client exited after {Seconds:0}s without the timed exit lines (RequestExit from FEngineLoop::Tick.Benchmarking: {Timed}, 'Engine exit requested': {Engine})", SecondsSinceLaunch, bSawTimedExit, bSawEngineExit);
 			}
@@ -654,42 +836,24 @@ namespace UE
 			}
 		}
 
-		private void UninstallAndVerify(TargetDeviceAndroid Device, string PackageName)
+		/// <summary>
+		/// The log reader can trail the exit check (on Android the exit is seen by polling the activity, the log comes through logcat), so
+		/// the log is read once more before the exit lines are called missing. True when both lines are there after that read.
+		/// </summary>
+		private bool ReadClientLogForExitLines()
 		{
-			IProcessResult UninstallResult = Device.RunAdbDeviceCommand(string.Format("uninstall {0}", PackageName), bShouldLogCommand: true);
-			if (UninstallResult.ExitCode != 0 || !UninstallResult.Output.Contains("Success"))
-			{
-				FailStep("Uninstall of {Package} failed (adb exit code {Code}): {Output}", PackageName, UninstallResult.ExitCode, UninstallResult.Output.Trim());
-				return;
-			}
-
-			IProcessResult ListResult = Device.RunAdbDeviceCommand("shell pm list packages");
-			if (ListResult.ExitCode != 0)
-			{
-				FailStep("Could not list packages to confirm {Package} was removed (adb exit code {Code})", PackageName, ListResult.ExitCode);
-				return;
-			}
-
-			string InstalledLine = "package:" + PackageName;
-			bool bStillInstalled = ListResult.Output.Split('\n').Any(L => string.Equals(L.Trim(), InstalledLine, StringComparison.Ordinal));
-			if (bStillInstalled)
-			{
-				FailStep("{Package} is still installed after uninstall", PackageName);
-			}
-			else
-			{
-				Log.Info("Uninstalled {Package}; it is no longer listed by pm list packages", PackageName);
-			}
+			ReadClientLog();
+			return bSawTimedExit && bSawEngineExit;
 		}
 
 		/// <summary>
-		/// A step failed; the test keeps going so the other steps still report, and ends as Failed
+		/// A step hit a setup or harness problem, not the behaviour under test; the test keeps going and ends as an interrupt unless a
+		/// step also failed
 		/// </summary>
-		private void FailStep(string Message, params object[] Args)
+		private void InterruptStep(string Message, params object[] Args)
 		{
-			bStepFailed = true;
-			ReportError(Message, Args);
-			PrintDiagnosis();
+			bStepInterrupted = true;
+			Reporter.Instance.Interrupt(Message, Args);
 		}
 
 		/// <summary>
@@ -700,13 +864,17 @@ namespace UE
 			bStepFailed = true;
 			// Set the result before reporting so the reporter never has to work one out from role results that don't exist yet
 			DecideResult(TestResult.Failed);
-			ReportError(Message, Args);
+			Reporter.Instance.Failure(Message, Args);
 			PrintDiagnosis();
 		}
 
 		private void CompleteTest()
 		{
-			DecideResult(bStepFailed ? TestResult.Failed : TestResult.Passed);
+			DecideResult(PackagedSmokeTestRules.GetCompletedResult(bStepFailed, bStepInterrupted));
+			if (bStepFailed)
+			{
+				PrintDiagnosis();
+			}
 		}
 
 		private void DecideResult(TestResult Result)

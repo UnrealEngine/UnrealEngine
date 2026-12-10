@@ -81,7 +81,7 @@ namespace UE
 			TConfigClass Config = base.GetConfiguration();
 
 			UnrealTestRole Client = Config.RequireRole(UnrealTargetRole.Client);
-			if (string.IsNullOrEmpty(GetCompletionString()))
+			if (string.IsNullOrEmpty(GetCompletionString()) && ShouldQuitAfterBoot())
 			{
 				Client.CommandLineParams.Add("ExecCmds", "Automation SoftQuit");
 			}
@@ -150,6 +150,16 @@ namespace UE
 		{
 			// Intentionally setup with no completion string as UnrealTestNode verified initialization string already
 			return null;
+		}
+
+		/// <summary>
+		/// Whether the client quits once booted (Automation SoftQuit) when there is no completion string. True by default; a test that
+		/// keeps the client running and ends it its own way returns false.
+		/// </summary>
+		/// <returns>True when the client gets Automation SoftQuit</returns>
+		protected virtual bool ShouldQuitAfterBoot()
+		{
+			return true;
 		}
 
 		/// <summary>
