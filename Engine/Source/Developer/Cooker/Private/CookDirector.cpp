@@ -9973,7 +9973,7 @@ FCookSavePackageContext* FCookDirector::CreateSaveContext(const ITargetPlatform*
 			FParse::Bool(FCommandLine::Get(), TEXT("-Cook.AllowLooseCookedPackageWriter="), bAllowLooseCookedPackageWriter);
 			if (!bAllowLooseCookedPackageWriter)
 			{
-				UE_LOGF(LogCook, Verbose,
+				UE_LOGF(LogCook, Fatal,
 					"This cook is configured to write loose files with LooseCookedPackageWriter rather than writing to ZenStore. "
 					"LooseCookedPackageWriter is soft-deprecated and will be removed in a future release. "
 					"To cook to ZenStore, remove -SkipZenStore from the commandline and either pass -ZenStore or set bUseZenStore=true and "
