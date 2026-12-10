@@ -200,6 +200,16 @@ bool HasSerializer(const UClass* Class)
 	return Class->HasAnyClassFlags(CLASS_HasSerializer);
 }
 
+bool HasNessCompatibleSerializer(const UClass* Class)
+{
+#if WITH_EDITOR
+	const ICppClassTypeInfo* TypeInfo = Class->GetCppTypeInfo();
+	return TypeInfo && TypeInfo->HasNessCompatibleSerializer();
+#else
+	return false;
+#endif
+}
+
 static EMemberPresence GetOccupancy(const UStruct* Struct)
 {
 	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))

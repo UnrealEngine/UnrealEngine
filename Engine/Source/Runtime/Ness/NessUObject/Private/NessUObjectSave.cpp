@@ -122,13 +122,14 @@ const FSerializeMethod& FExportClassifier::GetSerializeMethod(const UClass* Clas
 		return *Found;
 	}
 
+	// Defaults to ESerializeMethod::Schema, kept when no class in the super chain picks another method
 	FSerializeMethod Method;
 	// Meta types load through their meta binding whatever Serialize overrides their classes declare
 	if (Class->IsChildOf<UStruct>() || Class->IsChildOf<UEnum>() || Customs.FindStruct(Id))
 	{
 		Method = { ESerializeMethod::Binding, Class };
 	}
-	else if (HasSerializer(Class))
+	else if (HasSerializer(Class) && !HasNessCompatibleSerializer(Class))
 	{
 		Method = { ESerializeMethod::Serialize, Class };
 	}
