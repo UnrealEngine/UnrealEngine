@@ -28,23 +28,6 @@ namespace UE::Editor::Private
 class FEditorMaterialGraphProviderImpl final : public IEditorMaterialGraphProvider
 {
 public:
-	virtual FName GetPinSubCategory(EMaterialGraphPinSubCategory InSubCategory) const override
-	{
-		switch (InSubCategory)
-		{
-		case EMaterialGraphPinSubCategory::Red:     return UMaterialGraphSchema::PSC_Red;
-		case EMaterialGraphPinSubCategory::RGB:     return UMaterialGraphSchema::PSC_RGB;
-		case EMaterialGraphPinSubCategory::RGBA:    return UMaterialGraphSchema::PSC_RGBA;
-		case EMaterialGraphPinSubCategory::RG:      return UMaterialGraphSchema::PSC_RG;
-		case EMaterialGraphPinSubCategory::Int:     return UMaterialGraphSchema::PSC_Int;
-		case EMaterialGraphPinSubCategory::Byte:    return UMaterialGraphSchema::PSC_Byte;
-		case EMaterialGraphPinSubCategory::Bool:    return UMaterialGraphSchema::PSC_Bool;
-		case EMaterialGraphPinSubCategory::Name:    return UMaterialGraphSchema::PSC_Name;
-		case EMaterialGraphPinSubCategory::Vector4: return UMaterialGraphSchema::PSC_Vector4;
-		default:                                    return NAME_None;
-		}
-	}
-
 	virtual void RefreshMaterialGraphNode(UEdGraphNode* GraphNode, bool bUpdatePreview) const override
 	{
 		const UMaterialGraphSchema* Schema = CastChecked<const UMaterialGraphSchema>(GraphNode->GetSchema());
@@ -73,22 +56,6 @@ public:
 	virtual void RecreateAndLinkMaterialGraphNode(UEdGraphNode* GraphNode) const override
 	{
 		CastChecked<UMaterialGraphNode>(GraphNode)->RecreateAndLinkNode();
-	}
-
-	virtual bool MaterialGraphNodeHasConnectedOutputs(const UEdGraphNode* GraphNode) const override
-	{
-		const UMaterialGraphNode* MatGraphNode = Cast<const UMaterialGraphNode>(GraphNode);
-		if (MatGraphNode)
-		{
-			for (const UEdGraphPin* Pin : MatGraphNode->Pins)
-			{
-				if (Pin->Direction == EGPD_Output && Pin->LinkedTo.Num() > 0)
-				{
-					return true;
-				}
-			}
-		}
-		return false;
 	}
 
 	virtual void SetMaterialCommentNodeColor(UEdGraphNode* GraphNode, const FLinearColor& InColor) const override

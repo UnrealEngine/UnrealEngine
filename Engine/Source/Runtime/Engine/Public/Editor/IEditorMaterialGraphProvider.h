@@ -22,21 +22,6 @@ struct FGraphActionMenuBuilder;
 struct FLinearColor;
 class FText;
 
-/** Engine-side identifiers for the UMaterialGraphSchema::PSC_* pin sub-category FNames. */
-enum class EMaterialGraphPinSubCategory : uint8
-{
-	None,
-	Red,
-	RGB,
-	RGBA,
-	RG,
-	Int,
-	Byte,
-	Bool,
-	Name,
-	Vector4,
-};
-
 /**
  * Editor-side material-graph operations callable from the runtime Engine module
  * (used by UMaterialExpression / UMaterialFunction edit-time code).
@@ -46,17 +31,11 @@ class IEditorMaterialGraphProvider
 public:
 	virtual ~IEditorMaterialGraphProvider() = default;
 
-	/** Maps an Engine pin sub-category id to the matching UMaterialGraphSchema::PSC_* FName. */
-	virtual FName GetPinSubCategory(EMaterialGraphPinSubCategory InSubCategory) const = 0;
-
 	/** UMaterialExpression::RefreshNode body: propagate change / clear visualization cache / update material+detail view (or mark dirty). */
 	virtual void RefreshMaterialGraphNode(UEdGraphNode* GraphNode, bool bUpdatePreview) const = 0;
 
 	/** CastChecked<UMaterialGraphNode>(GraphNode)->RecreateAndLinkNode(). */
 	virtual void RecreateAndLinkMaterialGraphNode(UEdGraphNode* GraphNode) const = 0;
-
-	/** Whether GraphNode IsA UMaterialGraphNode with at least one connected output pin. */
-	virtual bool MaterialGraphNodeHasConnectedOutputs(const UEdGraphNode* GraphNode) const = 0;
 
 	/** Sets UMaterialGraphNode_Comment::CommentColor. */
 	virtual void SetMaterialCommentNodeColor(UEdGraphNode* GraphNode, const FLinearColor& InColor) const = 0;

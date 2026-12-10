@@ -2939,6 +2939,125 @@ void Material_RecursiveUpdateRealtimePreviewImpl(UMaterial& Material, UMaterialE
 	}
 }
 
+// The root material inputs compiled with the property default: an inline constant where the property allows one, else
+// the connected expression, else the attribute default cast to the input's type.
+static int32 CompileRootInputWithDefault(FColorMaterialInput& Input, FMaterialCompiler& Compiler, EMaterialProperty Property)
+{
+	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
+
+	if (Input.UseConstant && bValidPropertyForInlineConstant)
+	{
+		// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
+		// For TwoSidedFoliage we default SubsurfaceColor to (0,0,0).
+		// When the inline constant is the generic SubsurfaceColor default (1,1,1) then apply the modified default value.
+		if (Property == MP_SubsurfaceColor &&
+			Compiler.GetCompiledShadingModels().HasShadingModel(MSM_TwoSidedFoliage) &&
+			FLinearColor(Input.Constant.R, Input.Constant.G, Input.Constant.B, 0.f) == FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SubsurfaceColor)))
+		{
+			return Compiler.Constant3(0.f, 0.f, 0.f);
+		}
+
+		return Compiler.Constant3(Input.Constant.R, Input.Constant.G, Input.Constant.B);
+	}
+	else if (Input.Expression)
+	{
+		int32 ResultIndex = Input.Compile(&Compiler);
+		if (ResultIndex != INDEX_NONE)
+		{
+			return ResultIndex;
+		}
+	}
+
+	return Compiler.ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(&Compiler, Property), MCT_Float3);
+}
+
+static int32 CompileRootInputWithDefault(FScalarMaterialInput& Input, FMaterialCompiler& Compiler, EMaterialProperty Property)
+{
+	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
+
+	if (Input.UseConstant && bValidPropertyForInlineConstant)
+	{
+		return Compiler.Constant(Input.Constant);
+	}
+	else if (Input.Expression)
+	{
+		int32 ResultIndex = Input.Compile(&Compiler);
+		if (ResultIndex != INDEX_NONE)
+		{
+			return ResultIndex;
+		}
+	}
+
+	return Compiler.ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(&Compiler, Property), MCT_Float1);
+}
+
+static int32 CompileRootInputWithDefault(FShadingModelMaterialInput& Input, FMaterialCompiler& Compiler, EMaterialProperty Property)
+{
+	if (Input.Expression)
+	{
+		int32 ResultIndex = Input.Compile(&Compiler);
+		if (ResultIndex != INDEX_NONE)
+		{
+			return ResultIndex;
+		}
+	}
+
+	return Compiler.ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(&Compiler, Property), MCT_ShadingModel, MFCF_ExactMatch);
+}
+
+static int32 CompileRootInputWithDefault(FSubstrateMaterialInput& Input, FMaterialCompiler& Compiler, EMaterialProperty Property)
+{
+	if (Input.Expression)
+	{
+		int32 ResultIndex = Input.Compile(&Compiler);
+		if (ResultIndex != INDEX_NONE)
+		{
+			return ResultIndex;
+		}
+	}
+
+	return Compiler.ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(&Compiler, Property), MCT_Substrate);
+}
+
+static int32 CompileRootInputWithDefault(FVectorMaterialInput& Input, FMaterialCompiler& Compiler, EMaterialProperty Property)
+{
+	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
+
+	if (Input.UseConstant && bValidPropertyForInlineConstant)
+	{
+		return Compiler.Constant3(Input.Constant.X, Input.Constant.Y, Input.Constant.Z);
+	}
+	else if (Input.Expression)
+	{
+		int32 ResultIndex = Input.Compile(&Compiler);
+		if (ResultIndex != INDEX_NONE)
+		{
+			return ResultIndex;
+		}
+	}
+	return Compiler.ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(&Compiler, Property), MCT_Float3);
+}
+
+static int32 CompileRootInputWithDefault(FVector2MaterialInput& Input, FMaterialCompiler& Compiler, EMaterialProperty Property)
+{
+	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
+
+	if (Input.UseConstant && bValidPropertyForInlineConstant)
+	{
+		return Compiler.Constant2(Input.Constant.X, Input.Constant.Y);
+	}
+	else if (Input.Expression)
+	{
+		int32 ResultIndex = Input.Compile(&Compiler);
+		if (ResultIndex != INDEX_NONE)
+		{
+			return ResultIndex;
+		}
+	}
+
+	return Compiler.ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(&Compiler, Property), MCT_Float2);
+}
+
 int32 Material_CompilePropertyExImpl(UMaterial& Material, FMaterialCompiler* Compiler, const FGuid& AttributeID)
 {
 	const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeID);
@@ -2951,26 +3070,26 @@ int32 Material_CompilePropertyExImpl(UMaterial& Material, FMaterialCompiler* Com
 
 	switch (Property)
 	{
-		case MP_Opacity:				return EditorOnly->Opacity.CompileWithDefault(Compiler, Property);
-		case MP_OpacityMask:			return EditorOnly->OpacityMask.CompileWithDefault(Compiler, Property);
-		case MP_Metallic:				return EditorOnly->Metallic.CompileWithDefault(Compiler, Property);
-		case MP_Specular:				return EditorOnly->Specular.CompileWithDefault(Compiler, Property);
-		case MP_Roughness:				return EditorOnly->Roughness.CompileWithDefault(Compiler, Property);
-		case MP_Anisotropy:				return EditorOnly->Anisotropy.CompileWithDefault(Compiler, Property);
-		case MP_CustomData0:			return EditorOnly->ClearCoat.CompileWithDefault(Compiler, Property);
-		case MP_CustomData1:			return EditorOnly->ClearCoatRoughness.CompileWithDefault(Compiler, Property);
-		case MP_AmbientOcclusion:		return EditorOnly->AmbientOcclusion.CompileWithDefault(Compiler, Property);
-		case MP_Refraction:				return EditorOnly->Refraction.CompileWithDefault(Compiler, Property);
-		case MP_EmissiveColor:			return EditorOnly->EmissiveColor.CompileWithDefault(Compiler, Property);
-		case MP_BaseColor:				return EditorOnly->BaseColor.CompileWithDefault(Compiler, Property);
-		case MP_SubsurfaceColor:		return EditorOnly->SubsurfaceColor.CompileWithDefault(Compiler, Property);
-		case MP_Tangent:				return EditorOnly->Tangent.CompileWithDefault(Compiler, Property);
-		case MP_WorldPositionOffset:	return EditorOnly->WorldPositionOffset.CompileWithDefault(Compiler, Property);
-		case MP_Displacement:			return EditorOnly->Displacement.CompileWithDefault(Compiler, Property);
-		case MP_PixelDepthOffset:		return EditorOnly->PixelDepthOffset.CompileWithDefault(Compiler, Property);
-		case MP_ShadingModel:			return EditorOnly->ShadingModelFromMaterialExpression.CompileWithDefault(Compiler, Property);
-		case MP_SurfaceThickness:		return EditorOnly->SurfaceThickness.CompileWithDefault(Compiler, Property);
-		case MP_FrontMaterial:			return EditorOnly->FrontMaterial.CompileWithDefault(Compiler, Property);
+		case MP_Opacity:				return CompileRootInputWithDefault(EditorOnly->Opacity, *Compiler, Property);
+		case MP_OpacityMask:			return CompileRootInputWithDefault(EditorOnly->OpacityMask, *Compiler, Property);
+		case MP_Metallic:				return CompileRootInputWithDefault(EditorOnly->Metallic, *Compiler, Property);
+		case MP_Specular:				return CompileRootInputWithDefault(EditorOnly->Specular, *Compiler, Property);
+		case MP_Roughness:				return CompileRootInputWithDefault(EditorOnly->Roughness, *Compiler, Property);
+		case MP_Anisotropy:				return CompileRootInputWithDefault(EditorOnly->Anisotropy, *Compiler, Property);
+		case MP_CustomData0:			return CompileRootInputWithDefault(EditorOnly->ClearCoat, *Compiler, Property);
+		case MP_CustomData1:			return CompileRootInputWithDefault(EditorOnly->ClearCoatRoughness, *Compiler, Property);
+		case MP_AmbientOcclusion:		return CompileRootInputWithDefault(EditorOnly->AmbientOcclusion, *Compiler, Property);
+		case MP_Refraction:				return CompileRootInputWithDefault(EditorOnly->Refraction, *Compiler, Property);
+		case MP_EmissiveColor:			return CompileRootInputWithDefault(EditorOnly->EmissiveColor, *Compiler, Property);
+		case MP_BaseColor:				return CompileRootInputWithDefault(EditorOnly->BaseColor, *Compiler, Property);
+		case MP_SubsurfaceColor:		return CompileRootInputWithDefault(EditorOnly->SubsurfaceColor, *Compiler, Property);
+		case MP_Tangent:				return CompileRootInputWithDefault(EditorOnly->Tangent, *Compiler, Property);
+		case MP_WorldPositionOffset:	return CompileRootInputWithDefault(EditorOnly->WorldPositionOffset, *Compiler, Property);
+		case MP_Displacement:			return CompileRootInputWithDefault(EditorOnly->Displacement, *Compiler, Property);
+		case MP_PixelDepthOffset:		return CompileRootInputWithDefault(EditorOnly->PixelDepthOffset, *Compiler, Property);
+		case MP_ShadingModel:			return CompileRootInputWithDefault(EditorOnly->ShadingModelFromMaterialExpression, *Compiler, Property);
+		case MP_SurfaceThickness:		return CompileRootInputWithDefault(EditorOnly->SurfaceThickness, *Compiler, Property);
+		case MP_FrontMaterial:			return CompileRootInputWithDefault(EditorOnly->FrontMaterial, *Compiler, Property);
 
 		case MP_Normal:
 			// If material is not using tangent space normals, and nothing is connected to the normal pin,
@@ -2979,7 +3098,7 @@ int32 Material_CompilePropertyExImpl(UMaterial& Material, FMaterialCompiler* Com
 			{
 				return Compiler->VertexNormal();
 			}
-			return EditorOnly->Normal.CompileWithDefault(Compiler, Property);
+			return CompileRootInputWithDefault(EditorOnly->Normal, *Compiler, Property);
 
 		default:
 			if (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)
@@ -2988,7 +3107,7 @@ int32 Material_CompilePropertyExImpl(UMaterial& Material, FMaterialCompiler* Com
 
 				if (TextureCoordinateIndex < Material.NumCustomizedUVs && EditorOnly->CustomizedUVs[TextureCoordinateIndex].Expression)
 				{
-					return EditorOnly->CustomizedUVs[TextureCoordinateIndex].CompileWithDefault(Compiler, Property);
+					return CompileRootInputWithDefault(EditorOnly->CustomizedUVs[TextureCoordinateIndex], *Compiler, Property);
 				}
 				else
 				{

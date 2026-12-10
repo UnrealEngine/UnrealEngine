@@ -4,6 +4,7 @@
 #include "Materials/MaterialExpressionRerouteBase.h"
 
 #include "MaterialShared.h"
+#include "Materials/MaterialExpressionInputLoop.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRerouteBase)
 
@@ -102,7 +103,7 @@ UMaterialExpression* UMaterialExpressionRerouteBase::ResolveRerouteTarget(int32 
 		if (Input.IsConnected() && Input.Expression != nullptr && OutputIndex == 0)
 		{
 			// Guard against cycles that pass through non-reroute expressions (e.g. Reroute -> StaticSwitch -> Reroute).
-			if (ContainsInputLoop())
+			if (UE::Materials::ContainsInputLoop(*this))
 			{
 				return nullptr;
 			}

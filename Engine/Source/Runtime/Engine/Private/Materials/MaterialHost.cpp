@@ -31,6 +31,7 @@
 #include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialCookDeterminism.h"
 #include "Materials/MaterialEngineData.h"
+#include "Materials/MaterialExpressionHostImpl.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionHostImpl.h"
 #include "Materials/MaterialFunctionInterface.h"
@@ -1371,6 +1372,7 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 	virtual bool MaterialFunction_IsDependent(UMaterialFunction& Function, UMaterialFunctionInterface* OtherFunction) override { return MaterialFunction_IsDependentImpl(Function, OtherFunction); }
 	virtual bool MaterialFunction_IterateDependentFunctions(const UMaterialFunction& Function, TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) override { return MaterialFunction_IterateDependentFunctionsImpl(Function, Predicate); }
 	virtual void MaterialFunctionLayerBlend_PostLoadEditorOnly(UMaterialFunctionMaterialLayerBlend& Blend) override { MaterialFunctionLayerBlend_PostLoadEditorOnlyImpl(Blend); }
+	virtual void MaterialExpression_ReorderMaterialAttributeInputs(UMaterialExpression& Expression, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer) override { MaterialExpression_ReorderMaterialAttributeInputsImpl(Expression, UEVer, RenderObjVer, UE5MainVer); }
 
 #endif
 #if WITH_EDITOR
@@ -2108,6 +2110,16 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 		return FCrc::TypeCrc32(MIC.GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId, CurrentCRC);
 	}
 
+	virtual int32 MaterialCompiler_Error(FMaterialCompiler& Compiler, const TCHAR* Message) override { return MaterialCompiler_ErrorImpl(Compiler, Message); }
+	virtual FSubstrateOperator* MaterialExpression_SubstrateTopologyFromCompiler(UMaterialExpression& Expression, FMaterialCompiler& Compiler, UMaterialExpression* Parent, int32 OutputIndex) override { return MaterialExpression_SubstrateTopologyFromCompilerImpl(Expression, Compiler, Parent, OutputIndex); }
+	virtual void MaterialExpression_BuildUnsupported(UMaterialExpression& Expression, FMaterialEmitter& Emitter) override { MaterialExpression_BuildUnsupportedImpl(Expression, Emitter); }
+	virtual int32 ExpressionInput_Compile(FExpressionInput& Input, FMaterialCompiler& Compiler) override { return ExpressionInput_CompileImpl(Input, Compiler); }
+	virtual int32 MaterialInput_CompileWithDefault(FMaterialAttributesInput& Input, FMaterialCompiler& Compiler, const FGuid& AttributeID) override { return MaterialInput_CompileWithDefaultImpl(Input, Compiler, AttributeID); }
+	virtual bool IsExpressionClassPermitted(const UClass& Class) override { return IsExpressionClassPermittedImpl(Class); }
+	virtual bool MaterialExpression_TraceReroute(const UMaterialExpression& Expression, FExpressionInput& OutInput) override { return MaterialExpression_TraceRerouteImpl(Expression, OutInput); }
+	virtual void MaterialExpression_RefreshGraphNode(UMaterialExpression& Expression, bool bUpdatePreview) override { MaterialExpression_RefreshGraphNodeImpl(Expression, bUpdatePreview); }
+	virtual void MaterialExpression_PostEditChangeProperty(UMaterialExpression& Expression, FPropertyChangedEvent& PropertyChangedEvent) override { MaterialExpression_PostEditChangePropertyImpl(Expression, PropertyChangedEvent); }
+	virtual bool MaterialExpression_GetGraphNodeTitle(const UMaterialExpression& Expression, FString& OutTitle) override { return MaterialExpression_GetGraphNodeTitleImpl(Expression, OutTitle); }
 #endif
 } GEngineMaterialBuildHost;
 

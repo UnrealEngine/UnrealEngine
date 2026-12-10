@@ -829,6 +829,71 @@ FText UMaterialGraphNode::GetVisualWarningTooltipText() const
 	return MaterialExpression ? MaterialExpression->GetConfigurationWarning() : FText::GetEmpty();
 }
 
+/**
+ * The pin sub-category for input pin PinIndex of Expression, from the type of the properties the pin shows: a colour,
+ * vector, scalar, integer, byte, bool or name pin, or NAME_None if the pin shows no property or one of another type.
+ * Several scalar properties shown as one pin give a vector pin of that size.
+ */
+static FName GetInputPinSubCategory(UMaterialExpression& Expression, int32 PinIndex)
+{
+	const TArray<FProperty*> Properties = Expression.GetInputPinProperty(PinIndex);
+	if (Properties.Num() == 1)
+	{
+		const FProperty* Property = Properties[0];
+		const FFieldClass* PropertyClass = Property->GetClass();
+		if (PropertyClass == FFloatProperty::StaticClass() || PropertyClass == FDoubleProperty::StaticClass())
+		{
+			return UMaterialGraphSchema::PSC_Red;
+		}
+		if (PropertyClass == FIntProperty::StaticClass() || PropertyClass == FUInt32Property::StaticClass())
+		{
+			return UMaterialGraphSchema::PSC_Int;
+		}
+		if (PropertyClass == FByteProperty::StaticClass())
+		{
+			return UMaterialGraphSchema::PSC_Byte;
+		}
+		if (PropertyClass == FBoolProperty::StaticClass())
+		{
+			return UMaterialGraphSchema::PSC_Bool;
+		}
+		if (PropertyClass == FNameProperty::StaticClass())
+		{
+			return UMaterialGraphSchema::PSC_Name;
+		}
+		if (PropertyClass == FStructProperty::StaticClass())
+		{
+			const UScriptStruct* Struct = CastField<FStructProperty>(Property)->Struct;
+			if (Struct == TBaseStructure<FLinearColor>::Get())
+			{
+				return Property->HasMetaData(TEXT("HideAlphaChannel")) ? UMaterialGraphSchema::PSC_RGB : UMaterialGraphSchema::PSC_RGBA;
+			}
+			if (Struct == TBaseStructure<FVector4>::Get() || Struct == TVariantStructure<FVector4d>::Get())
+			{
+				return UMaterialGraphSchema::PSC_Vector4;
+			}
+			if (Struct == TBaseStructure<FVector>::Get() || Struct == TVariantStructure<FVector3f>::Get())
+			{
+				return UMaterialGraphSchema::PSC_RGB;
+			}
+			if (Struct == TBaseStructure<FVector2D>::Get())
+			{
+				return UMaterialGraphSchema::PSC_RG;
+			}
+		}
+		return NAME_None;
+	}
+
+	// Several scalar properties can together form one vector pin.
+	switch (Properties.Num())
+	{
+	case 2: return UMaterialGraphSchema::PSC_RG;
+	case 3: return UMaterialGraphSchema::PSC_RGB;
+	case 4: return UMaterialGraphSchema::PSC_Vector4;
+	default: return NAME_None;
+	}
+}
+
 void UMaterialGraphNode::CreateInputPins()
 {
 	int32 InputIndex = 0;
@@ -847,7 +912,7 @@ void UMaterialGraphNode::CreateInputPins()
 			PinCategory = UMaterialGraphSchema::PC_Optional;
 		}
 
-		FName PinSubCategory = MaterialExpression->GetInputPinSubCategory(InputIndex);
+		FName PinSubCategory = GetInputPinSubCategory(*MaterialExpression, InputIndex);
 		UObject* PinSubCategoryObject = MaterialExpression->GetInputPinSubCategoryObject(InputIndex);
 
 		UEdGraphPin* NewPin = CreatePin(EGPD_Input, PinCategory, PinSubCategory, PinSubCategoryObject, InputName);
@@ -874,7 +939,7 @@ void UMaterialGraphNode::CreateInputPins()
 		FName PinCategory = UMaterialGraphSchema::PC_Optional;
 
 		int32 PinIndex = InputIndex + i;
-		FName PinSubCategory = MaterialExpression->GetInputPinSubCategory(PinIndex);
+		FName PinSubCategory = GetInputPinSubCategory(*MaterialExpression, PinIndex);
 		UObject* PinSubCategoryObject = MaterialExpression->GetInputPinSubCategoryObject(PinIndex);
 
 		UEdGraphPin* NewPin = CreatePin(EGPD_Input, PinCategory, PinSubCategory, PinSubCategoryObject, FName(InputName));

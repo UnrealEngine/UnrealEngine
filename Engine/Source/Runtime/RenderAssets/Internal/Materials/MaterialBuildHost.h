@@ -30,6 +30,7 @@ class FDataValidationContext;
 class FMaterial;
 class FMaterialCompilationOutput;
 class FMaterialCompiler;
+class FMaterialEmitter;
 class FMaterialResource;
 class FMaterialShaderMap;
 class FMaterialShaderMapId;
@@ -75,20 +76,24 @@ namespace EMaterialQualityLevel { enum Type : uint8; }
 
 struct FAppendToClassSchemaContext;
 struct FConservativeShaderParameters;
+struct FExpressionInput;
 struct FFunctionExpressionInput;
 struct FFunctionExpressionOutput;
 struct FMaterialAnalysisResult;
+struct FMaterialAttributesInput;
 struct FMaterialCachedExpressionData;
 struct FMaterialInstanceBasePropertyOverrides;
 struct FMaterialLayersFunctions;
 struct FMaterialParameterInfo;
 struct FMaterialResourceForCooking;
 struct FMaterialShaderParameters;
+struct FPackageFileVersion;
 struct FPreshaderStats;
 struct FPropertyChangedEvent;
 struct FShaderCompilerEnvironment;
 struct FSharedShaderCompilerEnvironment;
 struct FStaticParameterSet;
+struct FSubstrateOperator;
 
 namespace UE::Cook { class FCookEventContext; }
 
@@ -154,6 +159,12 @@ public:
 	virtual bool MaterialFunction_IsDependent(UMaterialFunction& Function, UMaterialFunctionInterface* OtherFunction) = 0;
 	virtual bool MaterialFunction_IterateDependentFunctions(const UMaterialFunction& Function, TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) = 0;
 	virtual void MaterialFunctionLayerBlend_PostLoadEditorOnly(UMaterialFunctionMaterialLayerBlend& Blend) = 0;
+
+	/**
+	 * Fixes up the connections of Expression's inputs to Break Material Attributes expressions in data saved before the
+	 * attribute order changed.
+	 */
+	virtual void MaterialExpression_ReorderMaterialAttributeInputs(UMaterialExpression& Expression, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer) = 0;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -390,6 +401,47 @@ public:
 
 	virtual void RegenerateMICParameterStateId(UMaterialInstanceConstant& MIC) = 0;
 	virtual uint32 GetMICParameterStateIdCRC(const UMaterialInstanceConstant& MIC, uint32 CurrentCRC) = 0;
+
+	// UMaterialExpression and expression input bodies that need the legacy material compiler, the material IR emitter, the
+	// material editor graph, the expression settings or a concrete expression class. Without Engine nothing compiles or
+	// builds, no graph node exists and every expression class is permitted.
+
+	/** Reports Message as a compile error to Compiler and returns the error code chunk (INDEX_NONE). */
+	virtual int32 MaterialCompiler_Error(FMaterialCompiler& Compiler, const TCHAR* Message) = 0;
+
+	/** UMaterialExpression::SubstrateGenerateMaterialTopologyTree for the deprecated overload taking the compiler. */
+	virtual FSubstrateOperator* MaterialExpression_SubstrateTopologyFromCompiler(UMaterialExpression& Expression, FMaterialCompiler& Compiler, UMaterialExpression* Parent, int32 OutputIndex) = 0;
+
+	/** UMaterialExpression::Build when the expression class doesn't implement it: reports it as unsupported. */
+	virtual void MaterialExpression_BuildUnsupported(UMaterialExpression& Expression, FMaterialEmitter& Emitter) = 0;
+
+	/** FExpressionInput::Compile of an input that is connected to an expression. */
+	virtual int32 ExpressionInput_Compile(FExpressionInput& Input, FMaterialCompiler& Compiler) = 0;
+
+	/** FMaterialAttributesInput::CompileWithDefault: compiles attribute AttributeID of the connected attributes, or its default. */
+	virtual int32 MaterialInput_CompileWithDefault(FMaterialAttributesInput& Input, FMaterialCompiler& Compiler, const FGuid& AttributeID) = 0;
+
+	/** Whether the expression settings permit creating expressions of Class. */
+	virtual bool IsExpressionClassPermitted(const UClass& Class) = 0;
+
+	/**
+	 * If Expression is a reroute, sets OutInput to the first input upstream of it that isn't connected to a reroute and
+	 * returns true. Returns false for any other expression.
+	 */
+	virtual bool MaterialExpression_TraceReroute(const UMaterialExpression& Expression, FExpressionInput& OutInput) = 0;
+
+	/** Refreshes the graph node of Expression in the material editor, and its preview if bUpdatePreview. */
+	virtual void MaterialExpression_RefreshGraphNode(UMaterialExpression& Expression, bool bUpdatePreview) = 0;
+
+	/**
+	 * The edit-time part of UMaterialExpression::PostEditChangeProperty, after the owning material or function has been
+	 * told to recompile: updates the graph node pins that show the changed property, validates a changed parameter name,
+	 * shows a changed Desc as the comment bubble, and flags the node's preview for an update.
+	 */
+	virtual void MaterialExpression_PostEditChangeProperty(UMaterialExpression& Expression, FPropertyChangedEvent& PropertyChangedEvent) = 0;
+
+	/** Sets OutTitle to the full title of Expression's graph node and returns true, or returns false if it has none. */
+	virtual bool MaterialExpression_GetGraphNodeTitle(const UMaterialExpression& Expression, FString& OutTitle) = 0;
 #endif // WITH_EDITOR
 
 protected:

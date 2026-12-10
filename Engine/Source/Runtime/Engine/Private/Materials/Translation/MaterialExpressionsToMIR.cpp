@@ -372,16 +372,6 @@ static void BuildMaterialExpressionExternalCodeBase(FMaterialEmitter& Em, UMater
 	}
 }
 
-UMaterialExpression::FBuildParams UMaterialExpression::GetBuildParams() const
-{
-	return {};
-}
-
-void UMaterialExpression::Build(FMaterialEmitter& Em)
-{
-	UE_MIR_ERROR(Em, TEXT("Unsupported material expression."));
-}
-
 // Em is only needed to resolve MaterialAttributes, whose aggregate is declared in the module being built.
 static MIR::FType GetMaterialExpressionErrorType(FMaterialEmitter* Em, EMaterialExpressionErrorType Type)
 {

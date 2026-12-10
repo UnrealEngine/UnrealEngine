@@ -383,7 +383,6 @@ class UMaterialExpression : public UObject
 
 	/** Find the property that is associated with the input pin. */
 	UE_API virtual TArray<FProperty*> GetInputPinProperty(int32 PinIndex);
-	UE_API virtual FName GetInputPinSubCategory(int32 PinIndex);
 	UE_API virtual UObject* GetInputPinSubCategoryObject(int32 PinIndex);
 	UE_API virtual void PinDefaultValueChanged(int32 PinIndex, const FString& DefaultValue);
 	UE_API virtual void ForcePropertyValueChanged(FProperty* Property, bool bUpdatePreview = true);
@@ -626,14 +625,6 @@ class UMaterialExpression : public UObject
 	 */
 	virtual void PostCopyNode(const TArray<UMaterialExpression*>& CopiedExpressions) {}
 
-	UE_API virtual bool HasConnectedOutputs() const;
-
-	/** Checks whether any inputs to this expression create a loop */
-	bool ContainsInputLoop(const bool bStopOnFunctionCall = true);
-
-	/** This overload accepts the set of visited expressions to avoid visiting them again when checking at once whether multiple expressions contain a loop. */
-	UE_API bool ContainsInputLoop(TSet<UMaterialExpression*>& VisitedExpressions, const bool bStopOnFunctionCall = true);
-
 	/** 
 	 * Checks if a pin of specified PinDirection and PinIndex can be deleted 
 	 * @param PinDirection direction of the pin
@@ -659,23 +650,6 @@ class UMaterialExpression : public UObject
 protected:
 	/** Caches the list of fixed expression inputs this expression has. */
 	TArray<FExpressionInput*> CachedInputs;
-
-private:
-	/**
-	 * Helper struct to represent nodes the trail of nodes we're coming from when visiting a new
-	 * expression input node.
-	 */
-	struct FContainsInputLoopInternalExpressionStack;
-
-	/**
-	 * Checks whether any inputs to this expression create a loop by recursively
-	 * calling itself and keeping a list of inputs as expression keys.
-	 *
-	 * @param ExpressionStack    Stack of expressions that have been checked already
-	 * @param VisitedExpressions List of all expression keys that have been visited
-	 */
-	bool ContainsInputLoopInternal(const FContainsInputLoopInternalExpressionStack& ExpressionStack, TSet<UMaterialExpression*>& VisitedExpressions, const bool bStopOnFunctionCall);
-
 #endif // WITH_EDITOR
 };
 

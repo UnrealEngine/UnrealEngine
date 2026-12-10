@@ -7,40 +7,21 @@
 
 #include "Materials/MaterialExpression.h"
 
-#include "Editor/IEditorMaterialGraphProvider.h"
-#include "MaterialCompiler.h"
-#include "MaterialExpressionSettings.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialCookDeterminism.h"
-#include "Materials/MaterialExpressionBreakMaterialAttributes.h"
-#include "Materials/MaterialExpressionComment.h"
-#include "Materials/MaterialExpressionGraphData.h"
-#include "Materials/MaterialExpressionMaterialAttributeLayers.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
-#include "Materials/MaterialExpressionParameter.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInterface.h"
-#include "Materials/MaterialSharedBuild.h"
 #include "Materials/SubstrateTranslatorDataInterface.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "UObject/Package.h"
 #include "UObject/RenderingObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
-#if WITH_EDITOR
-#include "EdGraph/EdGraphNode.h"
-#include "EdGraph/EdGraphPin.h"
-#endif
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpression)
 
 #define LOCTEXT_NAMESPACE "MaterialExpression"
-
-#if WITH_EDITOR
-IEditorMaterialGraphProvider* GEditorMaterialGraphProvider = nullptr;
-#endif
 
 /** Parses a string into multiple lines, for use with tooltips. */
 void ConvertToMultilineToolTip(const FString& InToolTip, const int32 TargetLineLength, TArray<FString>& OutToolTip)
@@ -263,9 +244,19 @@ int32 UMaterialExpression::Compile(class FMaterialCompiler* Compiler, int32 Outp
 {
 	if (GetClass()->HasMetaData("NewMaterialTranslator"))
 	{
-		Compiler->Errorf(TEXT("Unsupported expression '%s'."), *GetName());
+		UE::Materials::GetMaterialBuildHost().MaterialCompiler_Error(*Compiler, *FString::Printf(TEXT("Unsupported expression '%s'."), *GetName()));
 	}
 	return INDEX_NONE;
+}
+
+UMaterialExpression::FBuildParams UMaterialExpression::GetBuildParams() const
+{
+	return {};
+}
+
+void UMaterialExpression::Build(FMaterialEmitter& Emitter)
+{
+	UE::Materials::GetMaterialBuildHost().MaterialExpression_BuildUnsupported(*this, Emitter);
 }
 
 EMaterialValueType UMaterialExpression::GetCompositeOutput(int32 OutputIndex)
@@ -285,71 +276,6 @@ EMaterialValueType UMaterialExpression::GetCompositeOutput(int32 OutputIndex)
 }
 #endif // WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
-//Reorder the output index for any FExpressionInput connected to a UMaterialExpressionBreakMaterialAttributes.
-//If the order of pins in the material results or the make/break attributes nodes changes
-//then the OutputIndex stored in any FExpressionInput coming from UMaterialExpressionBreakMaterialAttributes will be wrong and needs reordering.
-void DoMaterialAttributeReorder(FExpressionInput* Input, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer)
-{
-	if (Input && Input->Expression && Input->Expression->IsA(UMaterialExpressionBreakMaterialAttributes::StaticClass()))
-	{
-		if (UEVer < VER_UE4_MATERIAL_ATTRIBUTES_REORDERING)
-		{
-			switch (Input->OutputIndex)
-			{
-			case 4: Input->OutputIndex = 7; break;
-			case 5: Input->OutputIndex = 4; break;
-			case 6: Input->OutputIndex = 5; break;
-			case 7: Input->OutputIndex = 6; break;
-			}
-		}
-
-		if (UEVer < VER_UE4_FIX_REFRACTION_INPUT_MASKING && Input->OutputIndex == 13)
-		{
-			Input->Mask = 1;
-			Input->MaskR = 1;
-			Input->MaskG = 1;
-			Input->MaskB = 1;
-			Input->MaskA = 0;
-		}
-
-		// closest version to the clear coat change
-		if (UEVer < VER_UE4_ADD_ROOTCOMPONENT_TO_FOLIAGEACTOR && Input->OutputIndex >= 12)
-		{
-			Input->OutputIndex += 2;
-		}
-
-		if (RenderObjVer < FRenderingObjectVersion::AnisotropicMaterial)
-		{
-			int32 OutputIdx = Input->OutputIndex;
-
-			if (OutputIdx >= 4)
-			{
-				++Input->OutputIndex;
-			}
-
-			if (OutputIdx >= 8)
-			{
-				++Input->OutputIndex;
-			}
-		}
-
-		if (UE5MainVer < FUE5MainStreamObjectVersion::RemovingTessellationParameters)
-		{
-			// Removing MP_WorldDisplacement (11) and MP_TessellationMultiplier (12)
-			if (Input->OutputIndex == 11 || Input->OutputIndex == 12)
-			{
-				Input->Expression = nullptr;
-			}
-			else if (Input->OutputIndex >= 13)
-			{
-				Input->OutputIndex -= 2;
-			}
-		}
-	}
-}
-#endif // WITH_EDITORONLY_DATA
-
 void UMaterialExpression::Serialize(FStructuredArchive::FRecord Record)
 {
 	SCOPED_LOADTIMER(UMaterialExpression_Serialize);
@@ -365,10 +291,7 @@ void UMaterialExpression::Serialize(FStructuredArchive::FRecord Record)
 	const int32 RenderVer = Archive.CustomVer(FRenderingObjectVersion::GUID);
 	const int32 UE5Ver = Archive.CustomVer(FUE5MainStreamObjectVersion::GUID);
 
-	for (FExpressionInputIterator It{ this }; It; ++It)
-	{
-		DoMaterialAttributeReorder(It.Input, UEVer, RenderVer, UE5Ver);
-	}
+	UE::Materials::GetMaterialBuildHost().MaterialExpression_ReorderMaterialAttributeInputs(*this, UEVer, RenderVer, UE5Ver);
 #endif // WITH_EDITORONLY_DATA
 }
 
@@ -464,83 +387,6 @@ TArray<FProperty*> UMaterialExpression::GetInputPinProperty(int32 PinIndex)
 		}
 	}
 	return Properties;
-}
-
-FName UMaterialExpression::GetInputPinSubCategory(int32 PinIndex)
-{
-	EMaterialGraphPinSubCategory PinSubCategory = EMaterialGraphPinSubCategory::None;
-
-	// Find the UPROPERTY associated with the pin
-	TArray<FProperty*> Properties = GetInputPinProperty(PinIndex);
-	if (Properties.Num() == 1)
-	{
-		// This is the UPROPERTY matching with the target input
-		FProperty* Property = Properties[0];
-		FFieldClass* PropertyClass = Property->GetClass();
-		if (PropertyClass == FFloatProperty::StaticClass())
-		{
-			PinSubCategory = EMaterialGraphPinSubCategory::Red;
-		}
-		else if (PropertyClass == FDoubleProperty::StaticClass())
-		{
-			PinSubCategory = EMaterialGraphPinSubCategory::Red;
-		}
-		else if (PropertyClass == FIntProperty::StaticClass())
-		{
-			PinSubCategory = EMaterialGraphPinSubCategory::Int;
-		}
-		else if (PropertyClass == FUInt32Property::StaticClass())
-		{
-			PinSubCategory = EMaterialGraphPinSubCategory::Int;
-		}
-		else if (PropertyClass == FByteProperty::StaticClass())
-		{
-			PinSubCategory = EMaterialGraphPinSubCategory::Byte;
-		}
-		else if (PropertyClass == FBoolProperty::StaticClass())
-		{
-			PinSubCategory = EMaterialGraphPinSubCategory::Bool;
-		}
-		else if (PropertyClass == FNameProperty::StaticClass())
-		{
-			PinSubCategory = EMaterialGraphPinSubCategory::Name;
-		}
-		else if (PropertyClass == FStructProperty::StaticClass())
-		{
-			UScriptStruct* Struct = CastField<FStructProperty>(Property)->Struct;
-			if (Struct == TBaseStructure<FLinearColor>::Get())
-			{
-				PinSubCategory = Property->HasMetaData(TEXT("HideAlphaChannel")) ? EMaterialGraphPinSubCategory::RGB : EMaterialGraphPinSubCategory::RGBA;
-			}
-			else if (Struct == TBaseStructure<FVector4>::Get() || Struct == TVariantStructure<FVector4d>::Get())
-			{
-				PinSubCategory = EMaterialGraphPinSubCategory::Vector4;
-			}
-			else if (Struct == TBaseStructure<FVector>::Get() || Struct == TVariantStructure<FVector3f>::Get())
-			{
-				PinSubCategory = EMaterialGraphPinSubCategory::RGB;
-			}
-			else if (Struct == TBaseStructure<FVector2D>::Get())
-			{
-				PinSubCategory = EMaterialGraphPinSubCategory::RG;
-			}
-		}
-	}
-	// There can be multiple scalar entries together forming a vector2/3/4.
-	else if (Properties.Num() == 2)
-	{
-		PinSubCategory = EMaterialGraphPinSubCategory::RG;
-	}
-	else if (Properties.Num() == 3)
-	{
-		PinSubCategory = EMaterialGraphPinSubCategory::RGB;
-	}
-	else if (Properties.Num() == 4)
-	{
-		PinSubCategory = EMaterialGraphPinSubCategory::Vector4;
-	}
-
-	return GEditorMaterialGraphProvider->GetPinSubCategory(PinSubCategory);
 }
 
 UObject* UMaterialExpression::GetInputPinSubCategoryObject(int32 PinIndex)
@@ -751,7 +597,7 @@ void UMaterialExpression::ForcePropertyValueChanged(FProperty* Property, bool bU
 
 void UMaterialExpression::RefreshNode(bool bUpdatePreview)
 {
-	GEditorMaterialGraphProvider->RefreshMaterialGraphNode(GetPartial<FMaterialExpressionGraphData>().GraphNode, bUpdatePreview);
+	UE::Materials::GetMaterialBuildHost().MaterialExpression_RefreshGraphNode(*this, bUpdatePreview);
 }
 
 FString UMaterialExpression::GetInputPinDefaultValue(int32 PinIndex)
@@ -966,130 +812,7 @@ void UMaterialExpression::PostEditChangeProperty(FPropertyChangedEvent& Property
 		}
 	}
 
-	UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
-
-	// PropertyChangedEvent.MemberProperty is the owner of PropertyChangedEvent.Property so check for MemberProperty
-	FProperty* MemberPropertyThatChanged = PropertyChangedEvent.MemberProperty;
-	if (MemberPropertyThatChanged != nullptr && GraphNode)
-	{
-		int32 PinIndex = -1;
-
-		// Find the expression input this UPROPERTY points to with OverridingInputProperty meta data
-		static FName OverridingInputPropertyMetaData("OverridingInputProperty");
-		if (MemberPropertyThatChanged->HasMetaData(OverridingInputPropertyMetaData))
-		{
-			const FString& OverridingPropertyName = MemberPropertyThatChanged->GetMetaData(OverridingInputPropertyMetaData);
-			FStructProperty* StructProp = FindFProperty<FStructProperty>(GetClass(), *OverridingPropertyName);
-			if (StructProp)
-			{
-				const FExpressionInput* TargetInput = StructProp->ContainerPtrToValuePtr<FExpressionInput>(this);
-				for (FExpressionInputIterator It{ this }; It; ++It)
-				{
-					if (TargetInput == It.Input)
-					{
-						PinIndex = It.Index;
-						break;
-					}
-				}
-			}
-		}
-		else
-		{
-			// Not found in explicit expression inputs, so search in property inputs.
-			const int32 NumInputs = CountInputs();
-			TArray<FProperty*> PropertyInputs = GetPropertyInputs();
-			for (int32 i = 0; i < PropertyInputs.Num(); ++i)
-			{
-				if (MemberPropertyThatChanged->GetFName() == PropertyInputs[i]->GetFName())
-				{
-					PinIndex = NumInputs + i;
-				}
-			}
-		}
-
-		if (PinIndex > -1)
-		{
-			const FString& NewDefaultValue = GetInputPinDefaultValue(PinIndex);
-
-			// Update the pin value of the expression input
-			if (UEdGraphPin* Pin = GraphNode->GetPinAt(PinIndex))
-			{
-				Pin->Modify();
-				Pin->DefaultValue = NewDefaultValue;
-
-				// If this expression refers to a parameter, we need to keep the pin state in sync with all other nodes of the same type as this node.
-				if (IsA<UMaterialExpressionParameter>())
-				{
-					// Remember this expression parameter name.
-					const FName& ParameterName = static_cast<UMaterialExpressionParameter*>(this)->ParameterName;
-
-					// Fetch all nodes in the material that refer to a parameter.
-					TArray<UMaterialExpressionParameter*> ParameterExpressions;
-					Material->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionParameter>(ParameterExpressions);
-
-					for (UMaterialExpressionParameter* ExpressionParameter : ParameterExpressions)
-					{
-						// If the other expression type and parameter name are the same as this expression's...
-						UEdGraphNode* ParameterGraphNode = ExpressionParameter->GetPartial<FMaterialExpressionGraphData>().GraphNode;
-						if (ParameterGraphNode && ExpressionParameter->GetArchetype() == GetArchetype() && ExpressionParameter->ParameterName == ParameterName)
-						{
-							// ...modify the pin on other parameter expression node with the new value.
-							UEdGraphPin* OtherPin = ParameterGraphNode->GetPinAt(PinIndex);
-							if (ensure(OtherPin && Pin && OtherPin->GetName() == Pin->GetName()))
-							{
-								OtherPin->Modify();
-								OtherPin->DefaultValue = NewDefaultValue;
-							}
-						}
-					}
-
-					// Propagate he parameter value change so that it updates the other caches.
-					// Note: since this could create a transaction, avoid creating a secondary nested transition.
-					if (!GIsTransacting)
-					{
-						Material->GetPartial<FMaterialBuildData>().PropagateExpressionParameterChanges(this);
-					}
-				}
-			}
-
-			// If the property is linked as inline toggle to another property, both pins need updating to reflect the change.
-			bool bInlineEditConditionToggle = MemberPropertyThatChanged->HasMetaData(TEXT("InlineEditConditionToggle"));
-			bool bEditCondition = MemberPropertyThatChanged->HasMetaData(TEXT("EditCondition"));
-			if (bInlineEditConditionToggle || bEditCondition)
-			{
-				GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
-			}
-		}
-	}
-
-	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
-	if( PropertyThatChanged != nullptr )
-	{
-		// Update the preview for this node if we adjusted a property
-		bNeedToUpdatePreview = true;
-
-		const FName PropertyName = PropertyThatChanged->GetFName();
-
-		const FName ParameterName = "ParameterName";
-		if (PropertyName == ParameterName)
-		{
-			ValidateParameterName();
-		}
-
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterialExpression, Desc) && !IsA(UMaterialExpressionComment::StaticClass()))
-		{
-			// Match the Material Editor, which shows the bubble whenever a note is typed and hides it when cleared.
-			bCommentBubbleVisible = !Desc.IsEmpty();
-			if (GraphNode)
-			{
-				GraphNode->Modify();
-				GraphNode->NodeComment = Desc;
-				GraphNode->bCommentBubbleVisible = bCommentBubbleVisible;
-			}
-			// Don't need to update preview after changing description
-			bNeedToUpdatePreview = false;
-		}
-	}
+	UE::Materials::GetMaterialBuildHost().MaterialExpression_PostEditChangeProperty(*this, PropertyChangedEvent);
 }
 
 void UMaterialExpression::PostEditImport()
@@ -1239,9 +962,10 @@ void UMaterialExpression::GetExpressionToolTip(TArray<FString>& OutToolTip)
 {
 	if (Desc.Len() > 0)
 	{
-		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
+		FString GraphNodeTitle;
+		if (UE::Materials::GetMaterialBuildHost().MaterialExpression_GetGraphNodeTitle(*this, GraphNodeTitle))
 		{
-			GraphNode->GetNodeTitle(ENodeTitleType::FullTitle).ToString().ParseIntoArrayLines(OutToolTip, false);
+			GraphNodeTitle.ParseIntoArrayLines(OutToolTip, false);
 		}
 
 		TArray<FString> Multiline = TArray<FString>();
@@ -1433,7 +1157,7 @@ int32 UMaterialExpression::CompilerError(FMaterialCompiler* Compiler, const TCHA
 {
 	TArray<FString> Captions;
 	GetCaption(Captions);
-	return Compiler->Errorf(TEXT("%s> %s"), Desc.Len() > 0 ? *Desc : *Captions[0], pcMessage);
+	return UE::Materials::GetMaterialBuildHost().MaterialCompiler_Error(*Compiler, *FString::Printf(TEXT("%s> %s"), Desc.Len() > 0 ? *Desc : *Captions[0], pcMessage));
 }
 
 bool UMaterialExpression::Modify( bool bAlwaysMarkDirty/*=true*/ )
@@ -1651,103 +1375,6 @@ bool UMaterialExpression::HasClassAndNameCollision(UMaterialExpression* OtherExp
 }
 
 
-bool UMaterialExpression::HasConnectedOutputs() const
-{
-	UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
-	bool bIsConnected = !GraphNode;
-	if (GraphNode)
-	{
-		bIsConnected = GEditorMaterialGraphProvider->MaterialGraphNodeHasConnectedOutputs(GraphNode);
-	}
-	return bIsConnected;
-}
-
-struct UMaterialExpression::FContainsInputLoopInternalExpressionStack
-{
-	const UMaterialExpression* Expression;
-	const FContainsInputLoopInternalExpressionStack* Previous;
-
-	FContainsInputLoopInternalExpressionStack(const UMaterialExpression* Expression, const FContainsInputLoopInternalExpressionStack* Previous)
-		: Expression{ Expression }
-		, Previous{ Previous }
-	{}
-
-	bool Contains(const UMaterialExpression* OtherExpression) const
-	{
-		const FContainsInputLoopInternalExpressionStack* Node = this;
-		while (Node->Expression)
-		{
-			if (Node->Expression == OtherExpression)
-			{
-				return true;
-			}
-			Node = Node->Previous;
-		}
-		return false;
-	}
-};
-
-bool UMaterialExpression::ContainsInputLoop(const bool bStopOnFunctionCall /*= true*/)
-{
-	FContainsInputLoopInternalExpressionStack ExpressionStack{ nullptr, nullptr };
-	TSet<UMaterialExpression*> VisitedExpressions;
-	return ContainsInputLoopInternal(ExpressionStack, VisitedExpressions, bStopOnFunctionCall);
-}
-
-bool UMaterialExpression::ContainsInputLoop(TSet<UMaterialExpression*>& VisitedExpressions, const bool bStopOnFunctionCall)
-{
-	if (VisitedExpressions.Contains(this))
-	{
-		return false;
-	}
-	FContainsInputLoopInternalExpressionStack ExpressionStack{ nullptr, nullptr };
-	return ContainsInputLoopInternal(ExpressionStack, VisitedExpressions, bStopOnFunctionCall);
-}
-
-bool UMaterialExpression::ContainsInputLoopInternal(const FContainsInputLoopInternalExpressionStack& ExpressionStack, TSet<UMaterialExpression*>& VisitedExpressions, const bool bStopOnFunctionCall)
-{
-	for (FExpressionInputIterator It{ this }; It; ++It)
-	{
-		UMaterialExpression* InputExpression = It->Expression;
-		if (!InputExpression)
-		{
-			continue;
-		}
-
-		// ContainsInputLoop primarily used to detect safe traversal path for IsResultMaterialAttributes.
-		// In those cases we can bail on a function as the inputs are strongly typed
-		UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(InputExpression);
-		UMaterialExpressionMaterialAttributeLayers* Layers = Cast<UMaterialExpressionMaterialAttributeLayers>(InputExpression);
-		if (bStopOnFunctionCall && (FunctionCall || Layers))
-		{
-			continue;
-		}
-
-		// A cycle is detected if one of this node's inputs leads back to a node we're coming from.
-		if (ExpressionStack.Contains(InputExpression))
-		{
-			return true;
-		}
-
-		// Add this expression to the visited set. If it was already there, we do not need to explore it again.
-		bool bAlreadyVisited = false;
-		VisitedExpressions.Add(InputExpression, &bAlreadyVisited);
-		if (bAlreadyVisited)
-		{
-			continue;
-		}
-
-		// Push this expression onto the stack and carry on crawling through this expression.
-		FContainsInputLoopInternalExpressionStack ExpressionStackWithThisInput{ InputExpression, &ExpressionStack };
-		if (InputExpression->ContainsInputLoopInternal(ExpressionStackWithThisInput, VisitedExpressions, bStopOnFunctionCall))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
 bool UMaterialExpression::IsUsingNewHLSLGenerator() const
 {
 	if (Material)
@@ -1764,7 +1391,7 @@ bool UMaterialExpression::IsUsingNewHLSLGenerator() const
 FSubstrateOperator* UMaterialExpression::SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex)
 {
 	// Deprecated so call the general version.
-	return SubstrateGenerateMaterialTopologyTree(Compiler->GetSubstrateTranslatorData(), Parent, OutputIndex);
+	return UE::Materials::GetMaterialBuildHost().MaterialExpression_SubstrateTopologyFromCompiler(*this, *Compiler, Parent, OutputIndex);
 }
 
 FSubstrateOperator* UMaterialExpression::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
@@ -1776,7 +1403,7 @@ FSubstrateOperator* UMaterialExpression::SubstrateGenerateMaterialTopologyTree(s
 bool UMaterialExpression::IsAllowedIn(const UObject* MaterialOrFunction) const
 {
 	// Custom HLSL expressions are not allowed for client generated materials in certain UE editor configuration
-	return IsExpressionClassPermitted(GetClass());
+	return UE::Materials::GetMaterialBuildHost().IsExpressionClassPermitted(*GetClass());
 }
 #endif // WITH_EDITOR
 

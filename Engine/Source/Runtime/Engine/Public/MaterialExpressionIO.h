@@ -180,9 +180,6 @@ template<class InputType> struct FMaterialInput : FExpressionInput
 
 struct FColorMaterialInput : FMaterialInput<FLinearColor>
 {
-#if WITH_EDITOR
-	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
-#endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
 	bool Serialize(FArchive& Ar);
 	UE_API void DefaultValueChanged(const FString& DefaultValue);
@@ -204,9 +201,6 @@ struct TStructOpsTypeTraits<FColorMaterialInput>
 
 struct FScalarMaterialInput : FMaterialInput<float>
 {
-#if WITH_EDITOR
-	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
-#endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
 	bool Serialize(FArchive& Ar);
 	UE_API void DefaultValueChanged(const FString& DefaultValue);
@@ -227,9 +221,6 @@ struct TStructOpsTypeTraits<FScalarMaterialInput>
 
 struct FShadingModelMaterialInput : FMaterialInput<uint32>
 {
-#if WITH_EDITOR
-	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
-#endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
 	bool Serialize(FArchive& Ar);
 	void DefaultValueChanged(const FString& DefaultValue);
@@ -248,9 +239,6 @@ struct TStructOpsTypeTraits<FShadingModelMaterialInput>
 
 struct FSubstrateMaterialInput : FMaterialInput<uint32> // Still giving it a default type
 {
-#if WITH_EDITOR
-	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
-#endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
 	bool Serialize(FArchive& Ar);
 	void DefaultValueChanged(const FString& DefaultValue);
@@ -269,9 +257,6 @@ struct TStructOpsTypeTraits<FSubstrateMaterialInput>
 
 struct FVectorMaterialInput : FMaterialInput<FVector3f>
 {
-#if WITH_EDITOR
-	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
-#endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
 	bool Serialize(FArchive& Ar);
 	UE_API void DefaultValueChanged(const FString& DefaultValue);
@@ -292,9 +277,6 @@ struct TStructOpsTypeTraits<FVectorMaterialInput>
 
 struct FVector2MaterialInput : FMaterialInput<FVector2f>
 {
-#if WITH_EDITOR
-	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
-#endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
 	bool Serialize(FArchive& Ar);
 	UE_API void DefaultValueChanged(const FString& DefaultValue);

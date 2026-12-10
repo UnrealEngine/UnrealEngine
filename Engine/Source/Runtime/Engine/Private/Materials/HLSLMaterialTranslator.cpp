@@ -25,6 +25,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialExpressionInputLoop.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #if WITH_EDITOR
 #include "Materials/MaterialBuildData.h"
@@ -1376,7 +1377,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		for (UMaterialExpression* Expression : UMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-			if (Expression && Expression->ContainsInputLoop(VisitedExpressions))
+			if (Expression && UE::Materials::ContainsInputLoop(*Expression, VisitedExpressions))
 			{
 				AppendExpressionError(Expression, TEXT("Expression is part of a cycle. Please make sure the material graph is acyclic."));
 				TranslationResult = EHLSLMaterialTranslatorResult::Failure;

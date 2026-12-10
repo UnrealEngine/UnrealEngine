@@ -261,6 +261,7 @@ static struct FDefaultMaterialBuildHost final : IMaterialBuildHost
 	virtual bool MaterialFunction_IsDependent(UMaterialFunction& Function, UMaterialFunctionInterface* OtherFunction) override { return OtherFunction == &Function; }
 	virtual bool MaterialFunction_IterateDependentFunctions(const UMaterialFunction&, TFunctionRef<bool(UMaterialFunctionInterface*)>) override { return true; }
 	virtual void MaterialFunctionLayerBlend_PostLoadEditorOnly(UMaterialFunctionMaterialLayerBlend&) override {}
+	virtual void MaterialExpression_ReorderMaterialAttributeInputs(UMaterialExpression&, const FPackageFileVersion&, int32, int32) override {}
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -516,6 +517,18 @@ static struct FDefaultMaterialBuildHost final : IMaterialBuildHost
 
 	virtual void RegenerateMICParameterStateId(UMaterialInstanceConstant&) override {}
 	virtual uint32 GetMICParameterStateIdCRC(const UMaterialInstanceConstant&, uint32 CurrentCRC) override { return CurrentCRC; }
+
+	// A material compiler, an emitter and graph nodes only exist with Engine, so the calls that take one are never made here.
+	virtual int32 MaterialCompiler_Error(FMaterialCompiler&, const TCHAR*) override { return INDEX_NONE; }
+	virtual FSubstrateOperator* MaterialExpression_SubstrateTopologyFromCompiler(UMaterialExpression&, FMaterialCompiler&, UMaterialExpression*, int32) override { return nullptr; }
+	virtual void MaterialExpression_BuildUnsupported(UMaterialExpression&, FMaterialEmitter&) override {}
+	virtual int32 ExpressionInput_Compile(FExpressionInput&, FMaterialCompiler&) override { return INDEX_NONE; }
+	virtual int32 MaterialInput_CompileWithDefault(FMaterialAttributesInput&, FMaterialCompiler&, const FGuid&) override { return INDEX_NONE; }
+	virtual bool IsExpressionClassPermitted(const UClass&) override { return true; }
+	virtual bool MaterialExpression_TraceReroute(const UMaterialExpression&, FExpressionInput&) override { return false; }
+	virtual void MaterialExpression_RefreshGraphNode(UMaterialExpression&, bool) override {}
+	virtual void MaterialExpression_PostEditChangeProperty(UMaterialExpression&, FPropertyChangedEvent&) override {}
+	virtual bool MaterialExpression_GetGraphNodeTitle(const UMaterialExpression&, FString&) override { return false; }
 #endif // WITH_EDITOR
 } GDefaultMaterialBuildHost;
 

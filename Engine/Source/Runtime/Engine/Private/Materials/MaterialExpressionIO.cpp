@@ -7,12 +7,8 @@
 
 #include "MaterialExpressionIO.h"
 
-#include "MaterialCompiler.h"
-#include "MaterialShared.h"
-#include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialExpression.h"
-#include "Materials/MaterialExpressionRerouteBase.h"
-#include "Materials/MaterialSharedPrivate.h"
 #include "UObject/CoreObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/FrameworkObjectVersion.h"
@@ -26,39 +22,6 @@ UE_IMPLEMENT_STRUCT("/Script/Engine", MaterialAttributesInput);
 
 #if WITH_EDITOR
 
-struct FConnectionMask
-{
-	bool Mask;
-	bool MaskR;
-	bool MaskG;
-	bool MaskB;
-	bool MaskA;
-};
-
-/** Helper function that returns the most restrictive components mask between specified input and its connected output. */
-static FConnectionMask GetConnectionMask(const FExpressionInput* Input)
-{
-	FConnectionMask CM = {
-		(bool)Input->Mask,
-		(bool)Input->MaskR,
-		(bool)Input->MaskG,
-		(bool)Input->MaskB,
-		(bool)Input->MaskA,
-	};
-
-	if (!Input->Mask && Input->Expression->GetOutputs().IsValidIndex(Input->OutputIndex))
-	{
-		FExpressionOutput& Output = Input->Expression->GetOutputs()[Input->OutputIndex];
-		CM.Mask = (bool)Output.Mask;
-		CM.MaskR = (bool)Output.MaskR;
-		CM.MaskG = (bool)Output.MaskG;
-		CM.MaskB = (bool)Output.MaskB;
-		CM.MaskA = (bool)Output.MaskA;
-	}
-
-	return CM;
-}
-
 int32 FExpressionInput::Compile(class FMaterialCompiler* Compiler)
 {
 	if (!Expression)
@@ -66,26 +29,7 @@ int32 FExpressionInput::Compile(class FMaterialCompiler* Compiler)
 		return INDEX_NONE;
 	}
 
-	Expression->ValidateState();
-	int32 ExpressionResult = Compiler->CallExpression(FMaterialExpressionKey(Expression, OutputIndex, Compiler->GetMaterialAttribute(), Compiler->IsCurrentlyCompilingForPreviousFrame()), Compiler);
-
-	// Early out if compiling expression failed
-	if (ExpressionResult == INDEX_NONE)
-	{
-		return INDEX_NONE;
-	}
-
-	// Use the most restrictive components mask between this input and connected output.
-	// We do this to make sure that an out-of-date expression input (that most likely caches the mask from its
-	// connected output) gets the correct mask if the output mask has changed (for instance because now it
-	// specifies a mask where it didn't before when the material was saved)
-	FConnectionMask CM = GetConnectionMask(this);
-	if (CM.Mask)
-	{
-		ExpressionResult = Compiler->ComponentMask(ExpressionResult, CM.MaskR, CM.MaskG, CM.MaskB, CM.MaskA);
-	}
-
-	return ExpressionResult;
+	return UE::Materials::GetMaterialBuildHost().ExpressionInput_Compile(*this, *Compiler);
 }
 
 void FExpressionInput::Connect(int32 InOutputIndex, class UMaterialExpression* InExpression)
@@ -95,10 +39,10 @@ void FExpressionInput::Connect(int32 InOutputIndex, class UMaterialExpression* I
 
 FExpressionInput FExpressionInput::GetTracedInput() const
 {
-	if (Expression != nullptr && Expression->IsA(UMaterialExpressionRerouteBase::StaticClass()))
+	FExpressionInput TracedInput;
+	if (Expression != nullptr && UE::Materials::GetMaterialBuildHost().MaterialExpression_TraceReroute(*Expression, TracedInput))
 	{
-		UMaterialExpressionRerouteBase* Reroute = CastChecked<UMaterialExpressionRerouteBase>(Expression);
-		return Reroute->TraceInputsToRealInput();
+		return TracedInput;
 	}
 	return *this;
 }
@@ -337,146 +281,9 @@ FString FVectorMaterialInput::GetDefaultValue() const
 
 #if WITH_EDITOR
 
-int32 FColorMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property)
-{
-	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
-
-	if (UseConstant && bValidPropertyForInlineConstant)
-	{
-		// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
-		// For TwoSidedFoliage we default SubsurfaceColor to (0,0,0).
-		// When the inline constant is the generic SubsurfaceColor default (1,1,1) then apply the modified default value.
-		if (Property == MP_SubsurfaceColor &&
-			Compiler->GetCompiledShadingModels().HasShadingModel(MSM_TwoSidedFoliage) &&
-			FLinearColor(Constant.R, Constant.G, Constant.B, 0.f) == FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SubsurfaceColor)))
-		{
-			return Compiler->Constant3(0.f, 0.f, 0.f);
-		}
-
-		return Compiler->Constant3(Constant.R, Constant.G, Constant.B);
-	}
-	else if (Expression)
-	{
-		int32 ResultIndex = FExpressionInput::Compile(Compiler);
-		if (ResultIndex != INDEX_NONE)
-		{
-			return ResultIndex;
-		}
-	}
-
-	return Compiler->ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Property), MCT_Float3);
-}
-
-int32 FScalarMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property)
-{
-	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
-
-	if (UseConstant && bValidPropertyForInlineConstant)
-	{
-		return Compiler->Constant(Constant);
-	}
-	else if (Expression)
-	{
-		int32 ResultIndex = FExpressionInput::Compile(Compiler);
-		if (ResultIndex != INDEX_NONE)
-		{
-			return ResultIndex;
-		}
-	}
-
-	return Compiler->ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Property), MCT_Float1);
-}
-
-int32 FShadingModelMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property)
-{
-	if (Expression)
-	{
-		int32 ResultIndex = FExpressionInput::Compile(Compiler);
-		if (ResultIndex != INDEX_NONE)
-		{
-			return ResultIndex;
-		}
-	}
-
-	return Compiler->ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Property), MCT_ShadingModel, MFCF_ExactMatch);
-}
-
-int32 FSubstrateMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property)
-{
-	if (Expression)
-	{
-		int32 ResultIndex = FExpressionInput::Compile(Compiler);
-		if (ResultIndex != INDEX_NONE)
-		{
-			return ResultIndex;
-		}
-	}
-
-	return Compiler->ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Property), MCT_Substrate);
-}
-
-int32 FVectorMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property)
-{
-	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
-
-	if (UseConstant && bValidPropertyForInlineConstant)
-	{
-		return Compiler->Constant3(Constant.X, Constant.Y, Constant.Z);
-	}
-	else if (Expression)
-	{
-		int32 ResultIndex = FExpressionInput::Compile(Compiler);
-		if (ResultIndex != INDEX_NONE)
-		{
-			return ResultIndex;
-		}
-	}
-	return Compiler->ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Property), MCT_Float3);
-}
-
-int32 FVector2MaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property)
-{
-	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
-
-	if (UseConstant && bValidPropertyForInlineConstant)
-	{
-		return Compiler->Constant2(Constant.X, Constant.Y);
-	}
-	else if (Expression)
-	{
-		int32 ResultIndex = FExpressionInput::Compile(Compiler);
-		if (ResultIndex != INDEX_NONE)
-		{
-			return ResultIndex;
-		}
-	}
-
-	return Compiler->ForceCast(FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Property), MCT_Float2);
-}
-
 int32 FMaterialAttributesInput::CompileWithDefault(class FMaterialCompiler* Compiler, const FGuid& AttributeID)
 {
-	int32 Ret = INDEX_NONE;
-	if (Expression)
-	{
-		FScopedMaterialCompilerAttribute ScopedMaterialCompilerAttribute(Compiler, AttributeID);
-		Ret = FExpressionInput::Compile(Compiler);
-
-		if (Ret != INDEX_NONE && !Expression->IsResultMaterialAttributes(OutputIndex, {}))
-		{
-			Compiler->Error(TEXT("Cannot connect a non MaterialAttributes node to a MaterialAttributes pin."));
-		}
-	}
-
-	EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeID);
-	SetConnectedProperty(Property, Ret != INDEX_NONE);
-
-	if (Ret == INDEX_NONE)
-	{
-		Ret = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, AttributeID);
-	}
-
-	return Ret;
+	return UE::Materials::GetMaterialBuildHost().MaterialInput_CompileWithDefault(*this, *Compiler, AttributeID);
 }
 
 #endif // WITH_EDITOR
