@@ -1632,6 +1632,20 @@ bool FLiveCodingModule::CreateAgent()
 	}
 	ON_SCOPE_EXIT { ReleaseMutex(AgentStartupMutex); };
 
+	// The Broker resets its ready event before its idle shutdown, and a Bridge started against it fails with a message box.
+	HANDLE BrokerReadyEvent = OpenEventW(SYNCHRONIZE, false, L"LPP_BrokerReadyForConnections");
+	bool bBrokerReady = false;
+	if (BrokerReadyEvent)
+	{
+		bBrokerReady = (WaitForSingleObject(BrokerReadyEvent, 0) == WAIT_OBJECT_0);
+		CloseHandle(BrokerReadyEvent);
+	}
+	if (!bBrokerReady)
+	{
+		UE_LOGF(LogLiveCoding, Display, "The LiveCoding Broker is shutting down, restarting it before creating the Agent.");
+		return false;
+	}
+
 	Agent = new LppSynchronizedAgent(LppCreateSynchronizedAgentWithPreferences(&LocalPreferences, *LivePlusPlusPath, &ProjectPreferences));
 
 	if (!LppIsValidSynchronizedAgent(Agent))
