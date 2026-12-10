@@ -425,20 +425,6 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 		const uint32 BatchSize = FMath::Min(LumenRadianceCache::MaxBatchSize, InputArray.Num() - BaseRadianceCacheIndex);
 		const EDiffuseIndirectMethod DiffuseIndirectMethod = EDiffuseIndirectMethod::Lumen;
 
-		// Compute max number of trace tiles
-		int32 MaxNumTraceTiles = 0;
-		for (uint32 IndexInBatch = 0; IndexInBatch < BatchSize; ++IndexInBatch)
-		{
-			const FUpdateInputs& Inputs = InputArray[BaseRadianceCacheIndex + IndexInBatch];
-			const FRadianceCacheSetup& Setup = SetupOutputArray[BaseRadianceCacheIndex + IndexInBatch];
-			const FRadianceCacheInputs& RadianceCacheInputs = Inputs.RadianceCacheInputs;
-
-			// Full update budget is only going to be used with probe downsampling so divide resolution by 2
-			const int32 MinProbeTraceTileResolution = FMath::DivideAndRoundUp<uint32>(RadianceCacheInputs.RadianceProbeResolution, 2 * LumenRadianceCache::TRACE_TILE_SIZE_2D);
-			const int32 NumTraceTilesPerProbe = MinProbeTraceTileResolution * MinProbeTraceTileResolution;
-			MaxNumTraceTiles += Setup.UpdateParameters.TempProbeAtlasSizeInProbes.X * Setup.UpdateParameters.TempProbeAtlasSizeInProbes.Y * NumTraceTilesPerProbe;
-		}
-
 		FLumenCardTracingParameters TracingParameters;
 		GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
@@ -545,7 +531,14 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 				CompactedTraceTexelAllocatorArray[IndexInBatch] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 2), TEXT("Lumen.RadianceCache.CompactedTraceTexelAllocator"));;
 				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CompactedTraceTexelAllocatorArray[IndexInBatch], PF_R32_UINT), 0, ComputePassFlags);
 
-				const int32 NumCompactedTraceTexelDataElements = MaxNumTraceTiles * LumenRadianceCache::TRACE_TILE_SIZE_2D * LumenRadianceCache::TRACE_TILE_SIZE_2D;
+				int32 NumCompactedTraceTexelDataElements = 1;
+				if (BatchTracingParameters.RadianceCache[IndexInBatch].FarField != 0)
+				{
+					const FRadianceCacheSetup& Setup = SetupOutputArray[BaseRadianceCacheIndex + IndexInBatch];
+					const FIntPoint TempProbeAtlasSizeInTexels = Setup.UpdateParameters.TempProbeAtlasSizeInProbes * InputArray[BaseRadianceCacheIndex + IndexInBatch].RadianceCacheInputs.RadianceProbeResolution;
+					NumCompactedTraceTexelDataElements = TempProbeAtlasSizeInTexels.X * TempProbeAtlasSizeInTexels.Y;
+				}
+
 				CompactedTraceTexelDataArray[IndexInBatch] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumCompactedTraceTexelDataElements), TEXT("Lumen.RadianceCache.CompactedTraceTexelData"));
 			}
 
