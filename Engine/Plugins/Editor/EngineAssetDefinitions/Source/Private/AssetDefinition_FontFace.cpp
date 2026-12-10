@@ -59,7 +59,8 @@ namespace MenuExtension_FontFace
 			FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
 			Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 			{
-				if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
+				const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection);
+				if (Context && Context->bCanBeModified)
 				{
 					// TODO NDarnell Having reimporting as a right click option for something like fonts is probably a
 					// bit much, I think for something more complex that isn't always re-importable maybe they shouldn't
