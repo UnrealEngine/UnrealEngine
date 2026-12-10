@@ -9,7 +9,7 @@
 #include "Async/Mutex.h"
 #include "Async/SharedLock.h"
 #include "Async/SharedMutex.h"
-#include "Async/SharedRecursiveMutex.h"
+#include "Async/TransactionallySafeSharedRecursiveMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
@@ -236,7 +236,7 @@ private:
 		mutable std::atomic<int32> AsyncTaskCounter = 0;
 	};
 
-	mutable FSharedRecursiveMutex NodesMutex;
+	mutable FTransactionallySafeSharedRecursiveMutex NodesMutex;
 	std::atomic<ECacheStoreNodeFlags> CombinedNodeFlags{};
 	TArray<FCacheStoreNode, TInlineAllocator<8>> Nodes;
 	IMemoryCacheStore* MemoryCache = nullptr;

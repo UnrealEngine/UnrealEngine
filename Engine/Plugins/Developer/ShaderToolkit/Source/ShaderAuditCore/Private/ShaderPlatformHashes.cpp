@@ -397,7 +397,7 @@ bool FShaderAuditSessionHashReadsTest::RunTest(const FString& Parameters)
 		AddInfo(TEXT("Skipping SessionHashReads: PCD3D_SM6 is unavailable in this editor configuration."));
 		return true;
 	}
-	class FCountingInput final : public IShaderLibraryInput
+	class AUTORTFM_ENABLE FCountingInput final : public IShaderLibraryInput
 	{
 	public:
 		FSerializedShaderArchive Metadata;
@@ -468,7 +468,7 @@ bool FShaderAuditSessionHashReadsTest::RunTest(const FString& Parameters)
 	ReadSession({99});
 	ReadSession({});
 
-	class FOrderRecordingExtension final : public IShaderAuditExtension
+	class AUTORTFM_ENABLE FOrderRecordingExtension final : public IShaderAuditExtension
 	{
 	public:
 		TArray<FString> Events;

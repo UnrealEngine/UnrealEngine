@@ -9,6 +9,9 @@ public class CaptureManagerEditorSettings : ModuleRules
 {
 	public CaptureManagerEditorSettings(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Callbacks bound to the IModularFeatures registration and unregistration events require AutoRTFM instrumentation.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[]

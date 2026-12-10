@@ -89,6 +89,8 @@ public:
 	}
 
 	// Calls Callback for every modular feature registration. The callback runs under the modular feature lock and must filter on GetModularFeatureName().
+	// The template lets translation units include this header without instantiating the delegate binding.
+	template <typename = void>
 	static FDelegateHandle ListenForInterfaceCreation(TFunction<void(const FName&, IModularFeature*)> Callback)
 	{
 		if (!Callback.IsSet())

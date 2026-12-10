@@ -296,7 +296,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShaderAuditBytecodeStatsTest,
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FShaderAuditBytecodeStatsTest::RunTest(const FString& Parameters)
 {
-	class FMetadataInput final : public IShaderLibraryInput
+	class AUTORTFM_ENABLE FMetadataInput final : public IShaderLibraryInput
 	{
 	public:
 		FSerializedShaderArchive Metadata;

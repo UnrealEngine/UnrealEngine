@@ -7,6 +7,9 @@ public class ArtifactInstaller : ModuleRules
 {
 	public ArtifactInstaller(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Callbacks bound to the IModularFeatures registration and unregistration events require AutoRTFM instrumentation.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "ArtifactDownloader" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "UnrealEd" });

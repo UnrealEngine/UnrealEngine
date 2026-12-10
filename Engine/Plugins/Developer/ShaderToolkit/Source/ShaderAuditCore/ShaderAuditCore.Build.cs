@@ -7,6 +7,9 @@ public class ShaderAuditCore : ModuleRules
 {
 	public ShaderAuditCore(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Callbacks bound to the IModularFeatures registration and unregistration events require AutoRTFM instrumentation.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateIncludePathModuleNames.Add("TargetPlatform");
 

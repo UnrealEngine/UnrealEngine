@@ -14,5 +14,8 @@ public class DerivedDataCache : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(new string[] { "Analytics" });
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
+		// Callbacks bound to the IModularFeatures registration and unregistration events require AutoRTFM instrumentation.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }
