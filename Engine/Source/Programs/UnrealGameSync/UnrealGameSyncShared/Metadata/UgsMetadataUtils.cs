@@ -423,5 +423,175 @@ namespace UnrealGameSync.Metadata
 			}
 			return null;
 		}
+
+		/// <summary>
+		/// Resolves the depot directory path to pass to the metadata service for a project. When
+		/// <paramref name="cloudArchivesProjectOverride"/> is a depot path (eg. "//Fortnite/Dev-Stream/FortniteGame/FortniteGame.uproject"
+		/// on a virtual stream), its directory is used; bare cloud artifact identifiers (eg. "unreal-engine") are ignored so they
+		/// do not strip the stream name and produce an empty stream query.
+		/// </summary>
+		/// <param name="selectedProjectIdentifier">Stream path of the selected project or .uprojectdirs file</param>
+		/// <param name="cloudArchivesProjectOverride">Value of CloudArchivesProjectOverride for the project, if any</param>
+		public static string ResolveMetadataProjectDirectory(string selectedProjectIdentifier, string? cloudArchivesProjectOverride)
+		{
+			if (!String.IsNullOrWhiteSpace(cloudArchivesProjectOverride))
+			{
+				string trimmed = cloudArchivesProjectOverride.Trim();
+				if (trimmed.StartsWith("//", StringComparison.Ordinal))
+				{
+					string overrideDir = EpicGames.Perforce.PerforceUtils.GetClientOrDepotDirectoryName(trimmed);
+					if (overrideDir.StartsWith("//", StringComparison.Ordinal) && overrideDir.IndexOf('/', 2) > 2)
+					{
+						return overrideDir;
+					}
+				}
+			}
+			return EpicGames.Perforce.PerforceUtils.GetClientOrDepotDirectoryName(selectedProjectIdentifier);
+		}
+
+		/// <summary>
+		/// Summarizes non-empty projects that have published badges in <paramref name="items"/>, ordered by most badged changes
+		/// first, then newest badged change descending, then project name case-insensitively. Stream-wide items (empty project)
+		/// and items with only user votes/syncs (no badges) are excluded.
+		/// </summary>
+		public static IReadOnlyList<UgsBadgeProjectActivity> GetBadgeProjectActivities(IEnumerable<(int Change, string? Project, int BadgeCount)> items)
+		{
+			Dictionary<string, (string Name, HashSet<int> Changes, int Newest)> byProject = new Dictionary<string, (string, HashSet<int>, int)>(StringComparer.OrdinalIgnoreCase);
+			foreach ((int change, string? rawProject, int badgeCount) in items)
+			{
+				if (badgeCount <= 0 || String.IsNullOrWhiteSpace(rawProject))
+				{
+					continue;
+				}
+
+				string normalized = rawProject.Trim().Replace('\\', '/').Trim('/').ToLowerInvariant();
+				if (normalized.Length == 0)
+				{
+					continue;
+				}
+
+				if (!byProject.TryGetValue(normalized, out (string Name, HashSet<int> Changes, int Newest) entry))
+				{
+					entry = (normalized, new HashSet<int>(), change);
+				}
+				entry.Changes.Add(change);
+				if (change > entry.Newest)
+				{
+					entry.Newest = change;
+				}
+				byProject[normalized] = entry;
+			}
+
+			return byProject.Values
+				.Select(x => new UgsBadgeProjectActivity(x.Name, x.Changes.Count, x.Newest))
+				.OrderByDescending(x => x.BadgedChangeCount)
+				.ThenByDescending(x => x.NewestBadgedChange)
+				.ThenBy(x => x.Project, StringComparer.OrdinalIgnoreCase)
+				.ToList();
+		}
+
+		/// <summary>
+		/// Picks the authoritative badge project for a .uprojectdirs workspace. A null <paramref name="configuredBadgeProject"/>
+		/// means automatic selection (the project with the highest <see cref="UgsBadgeProjectActivity.BadgedChangeCount"/>, or
+		/// empty string for stream-wide only when no project publishes badges); an empty string means stream-wide badges only;
+		/// any non-empty value is normalized and used verbatim.
+		/// </summary>
+		public static string SelectBadgeProject(string? configuredBadgeProject, IReadOnlyList<UgsBadgeProjectActivity> activities)
+		{
+			if (configuredBadgeProject != null)
+			{
+				return configuredBadgeProject.Trim().Replace('\\', '/').Trim('/').ToLowerInvariant();
+			}
+			return (activities.Count > 0) ? activities[0].Project : String.Empty;
+		}
+
+		/// <summary>
+		/// Builds a <see cref="FileFilter"/> controlling which relative project directories are eligible for automatic badge
+		/// project discovery on .uprojectdirs workspaces. Rules are gathered in order from <see cref="DeploymentSettings.BadgeExcludeProjects"/>,
+		/// <c>[Badges] +ExcludeProjects=...</c>, and per-section <c>+BadgeExcludeProjects=...</c> (most general to most specific,
+		/// so later rules can re-include a specific path with <c>+/Samples/Games/Lyra/...</c>). Plain patterns exclude; patterns
+		/// starting with <c>+</c> re-include.
+		/// </summary>
+		public static FileFilter CreateBadgeProjectFilter(ConfigFile? projectConfig, string selectedProjectIdentifier, DeploymentSettings? deployment)
+		{
+			FileFilter filter = new FileFilter(FileFilterType.Include);
+			List<string> rules = new List<string>();
+
+			if (deployment?.BadgeExcludeProjects != null)
+			{
+				rules.AddRange(deployment.BadgeExcludeProjects);
+			}
+
+			if (projectConfig != null)
+			{
+				rules.AddRange(projectConfig.GetValues("Badges.ExcludeProjects", Array.Empty<string>()));
+				ConfigUtils.GetProjectSettingsLeastToMostSpecific(projectConfig, selectedProjectIdentifier, "BadgeExcludeProjects", rules);
+			}
+
+			foreach (string rawRule in rules)
+			{
+				foreach (string entry in rawRule.Split(new[] { '\n', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+				{
+					if (entry.StartsWith("+", StringComparison.Ordinal))
+					{
+						string pattern = entry.Substring(1).Trim();
+						if (pattern.Length > 0)
+						{
+							filter.Include(NormalizeGlobPattern(pattern));
+						}
+					}
+					else
+					{
+						string pattern = entry.StartsWith("-", StringComparison.Ordinal) ? entry.Substring(1).Trim() : entry;
+						if (pattern.Length > 0)
+						{
+							filter.Exclude(NormalizeGlobPattern(pattern));
+						}
+					}
+				}
+			}
+
+			return filter;
+		}
+
+		static string NormalizeGlobPattern(string pattern)
+		{
+			string normalized = pattern.Replace('\\', '/').Trim();
+			if (!normalized.StartsWith("/", StringComparison.Ordinal) && !normalized.StartsWith("...", StringComparison.Ordinal))
+			{
+				normalized = "/" + normalized;
+			}
+			return normalized;
+		}
+
+		/// <summary>
+		/// Returns true if a relative project directory (eg. "fortnitegame" or "samples/games/lyra") is allowed by a filter
+		/// returned from <see cref="CreateBadgeProjectFilter"/>.
+		/// </summary>
+		public static bool IsBadgeProjectIncluded(FileFilter filter, string relativeProjectDir, string? knownRelativeUProjectFile = null)
+		{
+			string normalized = relativeProjectDir.Trim().Replace('\\', '/').Trim('/');
+			if (normalized.Length == 0)
+			{
+				return false;
+			}
+			string trimmedFile = (knownRelativeUProjectFile ?? String.Empty).Trim().Replace('\\', '/').Trim('/');
+			if (trimmedFile.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+			{
+				return filter.Matches($"/{trimmedFile}");
+			}
+			int lastSlash = normalized.LastIndexOf('/');
+			string leaf = (lastSlash >= 0) ? normalized.Substring(lastSlash + 1) : normalized;
+			return filter.Matches($"/{normalized}/{leaf}.uproject");
+		}
 	}
+
+	/// <summary>
+	/// Summary of a project's badge activity in a metadata window, used by .uprojectdirs tabs to auto-select and list
+	/// authoritative badge projects.
+	/// </summary>
+	/// <param name="Project">Normalized project identifier relative to the stream root (eg. "fortnitegame" or "samples/games/lyra")</param>
+	/// <param name="BadgedChangeCount">Number of distinct changes in the window with at least one badge for this project</param>
+	/// <param name="NewestBadgedChange">Highest changelist number with at least one badge for this project</param>
+	public readonly record struct UgsBadgeProjectActivity(string Project, int BadgedChangeCount, int NewestBadgedChange);
 }

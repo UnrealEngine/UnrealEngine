@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using UnrealGameSync.Metadata;
 
 namespace UnrealGameSync
 {
@@ -252,19 +253,39 @@ namespace UnrealGameSync
 
 		// MetadataV2
 		readonly string _metadataStream;
-		readonly string _metadataProject;
+		readonly string _writeMetadataProject;
+		readonly bool _discoverBadgeProjects;
+		readonly object _metadataProjectsLock = new object();
+		List<string> _candidateProjects = new List<string>();
+		string? _configuredBadgeProject;
+		string _metadataProject;
+		bool _activeProjectDirty;
+		readonly SortedDictionary<int, Dictionary<string, GetMetadataResponseV2>> _rawMetadataByChange = new SortedDictionary<int, Dictionary<string, GetMetadataResponseV2>>();
+		IReadOnlyList<UgsBadgeProjectActivity> _discoveredBadgeProjects = Array.Empty<UgsBadgeProjectActivity>();
 		readonly ConcurrentQueue<GetMetadataResponseV2> _incomingMetadata = new ConcurrentQueue<GetMetadataResponseV2>();
+		readonly Dictionary<string, long> _batchSequenceNumbers = new Dictionary<string, long>(StringComparer.Ordinal);
 		int _minChange;
 		int _newMinChange;
-		long _metadataSequenceNumber;
+		int _resetQueryRequested;
+		int _isLoadingBadges;
 
 		public Action? OnUpdatesReady;
+		public Action? OnActiveBadgeProjectChanged;
+		public Action? OnLoadingStateChanged;
 
-		public EventMonitor(string? inApiUrl, string inProject, string inCurrentUserName, IServiceProvider serviceProvider)
+		public bool IsLoadingBadges => _apiUrl != null && Volatile.Read(ref _isLoadingBadges) != 0;
+
+		public string ActiveBadgeProject => _metadataProject;
+
+		public IReadOnlyList<UgsBadgeProjectActivity> DiscoveredBadgeProjects => _discoveredBadgeProjects;
+
+		public EventMonitor(string? inApiUrl, string inProject, string inCurrentUserName, IServiceProvider serviceProvider, bool discoverBadgeProjects = false, string? configuredBadgeProject = null, IEnumerable<string>? candidateProjects = null)
 		{
 			_apiUrl = inApiUrl;
 			_project = inProject;
 			_currentUserName = inCurrentUserName;
+			_discoverBadgeProjects = discoverBadgeProjects;
+			_configuredBadgeProject = configuredBadgeProject;
 			_logger = serviceProvider.GetRequiredService<ILogger<EventMonitor>>();
 			_asyncDisposer = serviceProvider.GetRequiredService<IAsyncDisposer>();
 			_synchronizationContext = SynchronizationContext.Current!;
@@ -288,12 +309,28 @@ namespace UnrealGameSync
 				}
 			}
 
+			_writeMetadataProject = _discoverBadgeProjects ? String.Empty : _metadataProject;
+
+			if (_discoverBadgeProjects)
+			{
+				if (candidateProjects != null)
+				{
+					SetCandidateProjectsInternal(candidateProjects);
+				}
+				if (_configuredBadgeProject != null)
+				{
+					_metadataProject = UgsMetadataUtils.SelectBadgeProject(_configuredBadgeProject, _discoveredBadgeProjects);
+					EnsureCandidateProjectInternal(_metadataProject);
+				}
+			}
+
 			if (_apiUrl == null)
 			{
 				LastStatusMessage = "Database functionality disabled due to empty ApiUrl.";
 			}
 			else
 			{
+				_isLoadingBadges = 1;
 				_logger.LogInformation("Using connection string: {ApiUrl}", _apiUrl);
 			}
 		}
@@ -306,12 +343,150 @@ namespace UnrealGameSync
 		public void Dispose()
 		{
 			OnUpdatesReady = null;
+			OnActiveBadgeProjectChanged = null;
+			OnLoadingStateChanged = null;
 
 			if (_workerTask != null)
 			{
 				_cancellationSource.Cancel();
 				_asyncDisposer.Add(_workerTask.ContinueWith(_ => _cancellationSource.Dispose(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default));
 				_workerTask = null;
+			}
+		}
+
+		void SetCandidateProjectsInternal(IEnumerable<string> projects)
+		{
+			HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			List<string> next = new List<string>();
+			foreach (string project in projects)
+			{
+				string normalized = project.Trim().Replace('\\', '/').Trim('/').ToLowerInvariant();
+				if (normalized.Length > 0 && seen.Add(normalized))
+				{
+					next.Add(normalized);
+				}
+			}
+			_candidateProjects = next;
+		}
+
+		bool EnsureCandidateProjectInternal(string project)
+		{
+			string normalized = project.Trim().Replace('\\', '/').Trim('/').ToLowerInvariant();
+			if (normalized.Length == 0 || _candidateProjects.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+			{
+				return false;
+			}
+			_candidateProjects.Add(normalized);
+			return true;
+		}
+
+		public void SetCandidateProjects(IEnumerable<string> projects)
+		{
+			if (!_discoverBadgeProjects)
+			{
+				return;
+			}
+
+			bool addedNew = false;
+			HashSet<string>? allowedSet = null;
+			lock (_metadataProjectsLock)
+			{
+				HashSet<string> previous = new HashSet<string>(_candidateProjects, StringComparer.OrdinalIgnoreCase);
+				SetCandidateProjectsInternal(projects);
+				if (_configuredBadgeProject != null && !String.IsNullOrEmpty(_metadataProject))
+				{
+					EnsureCandidateProjectInternal(_metadataProject);
+				}
+				addedNew = _candidateProjects.Any(x => !previous.Contains(x));
+				if (previous.Any(x => !_candidateProjects.Contains(x, StringComparer.OrdinalIgnoreCase)))
+				{
+					allowedSet = new HashSet<string>(_candidateProjects, StringComparer.OrdinalIgnoreCase);
+				}
+			}
+
+			if (allowedSet != null)
+			{
+				_synchronizationContext.Post(_ => PruneExcludedCandidateProjects(allowedSet), null);
+			}
+
+			if (addedNew && _newMinChange != 0)
+			{
+				SetLoadingBadges(true);
+				Interlocked.Exchange(ref _resetQueryRequested, 1);
+				_refreshEvent.Set();
+			}
+		}
+
+		void PruneExcludedCandidateProjects(HashSet<string> allowedProjects)
+		{
+			bool removedAny = false;
+			foreach (Dictionary<string, GetMetadataResponseV2> perProject in _rawMetadataByChange.Values)
+			{
+				foreach (string key in perProject.Keys.Where(k => k.Length > 0 && !allowedProjects.Contains(k)).ToList())
+				{
+					perProject.Remove(key);
+					removedAny = true;
+				}
+			}
+			if (removedAny)
+			{
+				RecomputeDiscoveredProjectsAndActiveSelection(out bool activeChanged);
+				if (activeChanged)
+				{
+					RebuildSummariesFromRawCache();
+					OnActiveBadgeProjectChanged?.Invoke();
+				}
+			}
+		}
+
+		void SetLoadingBadges(bool loading)
+		{
+			if (_apiUrl == null)
+			{
+				return;
+			}
+			int next = loading ? 1 : 0;
+			if (Interlocked.Exchange(ref _isLoadingBadges, next) != next)
+			{
+				_synchronizationContext.Post(_ => OnLoadingStateChanged?.Invoke(), null);
+			}
+		}
+
+		public void SetConfiguredBadgeProject(string? configuredBadgeProject)
+		{
+			if (!_discoverBadgeProjects)
+			{
+				return;
+			}
+
+			bool needServerFetch = false;
+			bool changedActive = false;
+			lock (_metadataProjectsLock)
+			{
+				_configuredBadgeProject = configuredBadgeProject;
+				string nextProject = UgsMetadataUtils.SelectBadgeProject(_configuredBadgeProject, _discoveredBadgeProjects);
+				if (!String.IsNullOrEmpty(nextProject) && EnsureCandidateProjectInternal(nextProject))
+				{
+					needServerFetch = true;
+				}
+				if (!String.Equals(_metadataProject, nextProject, StringComparison.OrdinalIgnoreCase))
+				{
+					_metadataProject = nextProject;
+					changedActive = true;
+				}
+			}
+
+			if (changedActive)
+			{
+				RebuildSummariesFromRawCache();
+				OnActiveBadgeProjectChanged?.Invoke();
+			}
+
+			if (needServerFetch && _newMinChange != 0)
+			{
+				SetLoadingBadges(true);
+				Interlocked.Exchange(ref _resetQueryRequested, 1);
+				_refreshEvent.Set();
 			}
 		}
 
@@ -329,6 +504,7 @@ namespace UnrealGameSync
 			else
 			{
 				_newMinChange = 0;
+				SetLoadingBadges(false);
 			}
 
 			// Remove any changes which are no longer relevant
@@ -342,6 +518,30 @@ namespace UnrealGameSync
 						break;
 					}
 					_changeNumberToSummary.Remove(firstChange);
+				}
+
+				if (_discoverBadgeProjects)
+				{
+					bool removedAny = false;
+					while (_rawMetadataByChange.Count > 0)
+					{
+						int firstChange = _rawMetadataByChange.Keys.First();
+						if (firstChange >= _newMinChange)
+						{
+							break;
+						}
+						_rawMetadataByChange.Remove(firstChange);
+						removedAny = true;
+					}
+					if (removedAny)
+					{
+						RecomputeDiscoveredProjectsAndActiveSelection(out bool activeChanged);
+						if (activeChanged)
+						{
+							RebuildSummariesFromRawCache();
+							OnActiveBadgeProjectChanged?.Invoke();
+						}
+					}
 				}
 			}
 
@@ -391,12 +591,39 @@ namespace UnrealGameSync
 
 		public void ApplyUpdates()
 		{
+			bool hadIncomingMetadata = false;
 			GetMetadataResponseV2? metadata;
 			while (_incomingMetadata.TryDequeue(out metadata))
 			{
+				hadIncomingMetadata = true;
+				if (_discoverBadgeProjects)
+				{
+					RecordRawMetadata(metadata);
+				}
 				ConvertMetadataToEvents(metadata);
 			}
 
+			if (_discoverBadgeProjects && hadIncomingMetadata)
+			{
+				RecomputeDiscoveredProjectsAndActiveSelection(out bool activeChanged);
+				if (activeChanged)
+				{
+					RebuildSummariesFromRawCache();
+					_activeProjectDirty = true;
+				}
+			}
+
+			DrainQueues();
+
+			if (_activeProjectDirty)
+			{
+				_activeProjectDirty = false;
+				OnActiveBadgeProjectChanged?.Invoke();
+			}
+		}
+
+		void DrainQueues()
+		{
 			EventData? evt;
 			while (_incomingEvents.TryDequeue(out evt))
 			{
@@ -414,6 +641,84 @@ namespace UnrealGameSync
 			{
 				ApplyCommentUpdate(comment);
 			}
+		}
+
+		void RecordRawMetadata(GetMetadataResponseV2 metadata)
+		{
+			string normalizedProject = (metadata.Project ?? String.Empty).Trim().Replace('\\', '/').Trim('/').ToLowerInvariant();
+			if (!_rawMetadataByChange.TryGetValue(metadata.Change, out Dictionary<string, GetMetadataResponseV2>? perProject))
+			{
+				perProject = new Dictionary<string, GetMetadataResponseV2>(StringComparer.OrdinalIgnoreCase);
+				_rawMetadataByChange[metadata.Change] = perProject;
+			}
+			perProject[normalizedProject] = metadata;
+		}
+
+		void RecomputeDiscoveredProjectsAndActiveSelection(out bool activeChanged)
+		{
+			List<(int Change, string? Project, int BadgeCount)> entries = new List<(int, string?, int)>();
+			foreach ((int change, Dictionary<string, GetMetadataResponseV2> perProject) in _rawMetadataByChange)
+			{
+				foreach ((string project, GetMetadataResponseV2 item) in perProject)
+				{
+					if (!String.IsNullOrEmpty(project))
+					{
+						entries.Add((change, project, item.Badges?.Count ?? 0));
+					}
+				}
+			}
+
+			IReadOnlyList<UgsBadgeProjectActivity> activities = UgsMetadataUtils.GetBadgeProjectActivities(entries);
+			lock (_metadataProjectsLock)
+			{
+				_discoveredBadgeProjects = activities;
+				string nextProject = UgsMetadataUtils.SelectBadgeProject(_configuredBadgeProject, _discoveredBadgeProjects);
+				EnsureCandidateProjectInternal(nextProject);
+				activeChanged = !String.Equals(_metadataProject, nextProject, StringComparison.OrdinalIgnoreCase);
+				if (activeChanged)
+				{
+					_metadataProject = nextProject;
+				}
+			}
+		}
+
+		void RebuildSummariesFromRawCache()
+		{
+			if (_apiVersion == 1)
+			{
+				return;
+			}
+
+			while (_incomingEvents.TryDequeue(out _))
+			{
+			}
+			while (_incomingBadges.TryDequeue(out _))
+			{
+			}
+			while (_incomingComments.TryDequeue(out _))
+			{
+			}
+
+			_changeNumberToSummary.Clear();
+			_userNameToLastSyncEvent.Clear();
+			_badgeNameToLatestData.Clear();
+			_investigationEvents.Clear();
+			_activeInvestigations = null;
+
+			string activeProject = _metadataProject;
+			foreach ((int _, Dictionary<string, GetMetadataResponseV2> perProject) in _rawMetadataByChange)
+			{
+				if (perProject.TryGetValue(String.Empty, out GetMetadataResponseV2? sharedMetadata))
+				{
+					ConvertMetadataToEvents(sharedMetadata);
+				}
+				if (!String.IsNullOrEmpty(activeProject) && perProject.TryGetValue(activeProject, out GetMetadataResponseV2? projectMetadata))
+				{
+					ConvertMetadataToEvents(projectMetadata);
+				}
+			}
+
+			DrainQueues();
 		}
 
 		void ApplyEventUpdate(EventData evt)
@@ -549,6 +854,15 @@ namespace UnrealGameSync
 
 		void ConvertMetadataToEvents(GetMetadataResponseV2 metadata)
 		{
+			if (!String.IsNullOrEmpty(metadata.Project))
+			{
+				string normalizedItemProject = metadata.Project.Trim().Replace('\\', '/').Trim('/').ToLowerInvariant();
+				if (!String.Equals(normalizedItemProject, _metadataProject, StringComparison.OrdinalIgnoreCase))
+				{
+					return;
+				}
+			}
+
 			EventSummary newSummary = new EventSummary();
 			newSummary.ChangeNumber = metadata.Change;
 
@@ -828,7 +1142,7 @@ namespace UnrealGameSync
 		{
 			UpdateMetadataRequestV2 update = new UpdateMetadataRequestV2();
 			update.Stream = _metadataStream;
-			update.Project = _metadataProject;
+			update.Project = _writeMetadataProject;
 			update.Change = change;
 			update.UserName = userName;
 
@@ -873,6 +1187,51 @@ namespace UnrealGameSync
 			await RestApi.PostAsync($"{_apiUrl}/api/metadata", JsonSerializer.Serialize(update), cancellationToken);
 		}
 
+		List<string> BuildMetadataQueryBatches()
+		{
+			const int MaxQueryArgsLength = 2500;
+			string streamPrefix = $"stream={Uri.EscapeDataString(_metadataStream)}";
+
+			if (!_discoverBadgeProjects)
+			{
+				if (_metadataProject != null)
+				{
+					return new List<string> { $"{streamPrefix}&project={Uri.EscapeDataString(_metadataProject)}" };
+				}
+				return new List<string> { streamPrefix };
+			}
+
+			List<string> queryProjects;
+			lock (_metadataProjectsLock)
+			{
+				queryProjects = new List<string>(_candidateProjects);
+			}
+
+			if (queryProjects.Count == 0)
+			{
+				return new List<string> { streamPrefix };
+			}
+
+			List<string> batches = new List<string>();
+			System.Text.StringBuilder current = new System.Text.StringBuilder(streamPrefix);
+			int currentProjects = 0;
+			foreach (string queryProject in queryProjects)
+			{
+				string fragment = $"&project={Uri.EscapeDataString(queryProject)}";
+				if (currentProjects > 0 && current.Length + fragment.Length > MaxQueryArgsLength)
+				{
+					batches.Add(current.ToString());
+					current.Clear();
+					current.Append(streamPrefix);
+					currentProjects = 0;
+				}
+				current.Append(fragment);
+				currentProjects++;
+			}
+			batches.Add(current.ToString());
+			return batches;
+		}
+
 		async Task<bool> ReadEventsFromBackendAsync(bool fireThrottledRequests, CancellationToken cancellationToken)
 		{
 			try
@@ -892,39 +1251,58 @@ namespace UnrealGameSync
 					_latestIds.LastEventId = initialIds.LastEventId;
 				}
 
+				bool completedInitialFetch = false;
 				if (_apiVersion == 2)
 				{
+					if (Interlocked.Exchange(ref _resetQueryRequested, 0) != 0)
+					{
+						_minChange = 0;
+						_batchSequenceNumbers.Clear();
+					}
+
 					int newMinChangeCopy = _newMinChange;
 					if (newMinChangeCopy != 0)
 					{
+						completedInitialFetch = true;
 						// If the range of changes has decreased, update the MinChange value before we fetch anything
 						_minChange = Math.Max(_minChange, newMinChangeCopy);
 
-						// Get the first part of the query
-						string commonArgs = String.Format("stream={0}", _metadataStream);
-						if (_metadataProject != null)
+						// Build one or more bounded query strings so large workspaces never exceed proxy/ALB URI limits (~4 KB)
+						List<string> commonArgsBatches = BuildMetadataQueryBatches();
+						if (_batchSequenceNumbers.Count > commonArgsBatches.Count)
 						{
-							commonArgs += String.Format("&project={0}", _metadataProject);
+							HashSet<string> activeBatches = new HashSet<string>(commonArgsBatches, StringComparer.Ordinal);
+							foreach (string staleKey in _batchSequenceNumbers.Keys.Where(k => !activeBatches.Contains(k)).ToList())
+							{
+								_batchSequenceNumbers.Remove(staleKey);
+							}
 						}
 
 						// Fetch any updates in the current range of changes
 						if (_minChange != 0)
 						{
-							GetMetadataListResponseV2 newEventList = await RestApi.GetAsync<GetMetadataListResponseV2>($"{_apiUrl}/api/metadata?{commonArgs}&minchange={_minChange}&sequence={_metadataSequenceNumber}", cancellationToken);
-							foreach (GetMetadataResponseV2 newEvent in newEventList.Items)
+							foreach (string commonArgs in commonArgsBatches)
 							{
-								_incomingMetadata.Enqueue(newEvent);
+								long batchSequence = _batchSequenceNumbers.GetValueOrDefault(commonArgs, 0);
+								GetMetadataListResponseV2 newEventList = await RestApi.GetAsync<GetMetadataListResponseV2>($"{_apiUrl}/api/metadata?{commonArgs}&minchange={_minChange}&sequence={batchSequence}", cancellationToken);
+								foreach (GetMetadataResponseV2 newEvent in newEventList.Items)
+								{
+									_incomingMetadata.Enqueue(newEvent);
+								}
+								_batchSequenceNumbers[commonArgs] = Math.Max(newEventList.SequenceNumber, batchSequence);
 							}
-							_metadataSequenceNumber = Math.Max(newEventList.SequenceNumber, _metadataSequenceNumber);
 						}
 
 						// Fetch any new changes
 						if (newMinChangeCopy < _minChange)
 						{
-							GetMetadataListResponseV2 newEvents = await RestApi.GetAsync<GetMetadataListResponseV2>($"{_apiUrl}/api/metadata?{commonArgs}&minchange={newMinChangeCopy}&maxchange={_minChange}", cancellationToken);
-							foreach (GetMetadataResponseV2 newEvent in newEvents.Items)
+							foreach (string commonArgs in commonArgsBatches)
 							{
-								_incomingMetadata.Enqueue(newEvent);
+								GetMetadataListResponseV2 newEvents = await RestApi.GetAsync<GetMetadataListResponseV2>($"{_apiUrl}/api/metadata?{commonArgs}&minchange={newMinChangeCopy}&maxchange={_minChange}", cancellationToken);
+								foreach (GetMetadataResponseV2 newEvent in newEvents.Items)
+								{
+									_incomingMetadata.Enqueue(newEvent);
+								}
 							}
 							_minChange = newMinChangeCopy;
 						}
@@ -932,6 +1310,7 @@ namespace UnrealGameSync
 				}
 				else
 				{
+					completedInitialFetch = true;
 					//////////////
 					// Builds
 					//////////////
@@ -969,12 +1348,18 @@ namespace UnrealGameSync
 					}
 				}
 
+				if (completedInitialFetch)
+				{
+					SetLoadingBadges(false);
+				}
+
 				LastStatusMessage = String.Format("Last update took {0}ms", timer.ElapsedMilliseconds);
 				_logger.LogInformation("Done in {Time}ms.", timer.ElapsedMilliseconds);
 				return true;
 			}
 			catch (Exception ex)
 			{
+				SetLoadingBadges(false);
 				_logger.LogError(ex, "Failed with exception.");
 				LastStatusMessage = String.Format("Last update failed: ({0})", ex.ToString());
 				return false;

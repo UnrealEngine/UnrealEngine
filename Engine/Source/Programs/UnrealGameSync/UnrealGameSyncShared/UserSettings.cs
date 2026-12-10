@@ -639,6 +639,9 @@ namespace UnrealGameSync
 		[JsonPropertyName("ArchivesDeactivated")]
 		public bool ArchivesDeactivated { get; set; } = false;
 
+		[JsonPropertyName("BadgeProject")]
+		public string? BadgeProject { get; set; }
+
 		[JsonPropertyName("Version")]
 		public string Version { get; set; } = String.Empty;
 

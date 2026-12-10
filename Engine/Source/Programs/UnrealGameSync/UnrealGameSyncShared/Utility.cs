@@ -49,6 +49,8 @@ namespace UnrealGameSync
 
 		public bool ContainsUgsConfig { get; }
 
+		public bool ContainsUProjectOrDirs { get; }
+
 		public PerforceChangeDetails(DescribeRecord describeRecord, Func<string, bool>? isCodeFile = null, Func<string, bool>? isUEFNFile = null)
 		{
 			isCodeFile ??= IsCodeFile;
@@ -77,6 +79,12 @@ namespace UnrealGameSync
 				if (file.DepotFile.EndsWith("/UnrealGameSync.ini", StringComparison.OrdinalIgnoreCase))
 				{
 					ContainsUgsConfig = true;
+				}
+
+				if (file.DepotFile.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)
+					|| file.DepotFile.EndsWith(".uprojectdirs", StringComparison.OrdinalIgnoreCase))
+				{
+					ContainsUProjectOrDirs = true;
 				}
 			}
 		}
@@ -749,6 +757,13 @@ namespace UnrealGameSync
 			return searchPaths;
 		}
 
+		public static List<FileInfo> GetLocalProjectBuildConfigPaths(DirectoryInfo projectDir)
+		{
+			List<FileInfo> searchPaths = new List<FileInfo>();
+			AddLocalConfigPaths_WithExtensionDirs(projectDir, "Build", "UnrealGameSync.ini", searchPaths);
+			return searchPaths;
+		}
+
 		private static void AddDepotConfigPaths_PlatformFolders(string basePath, string fileName, List<string> searchPaths)
 		{
 			searchPaths.Add($"{basePath}/{fileName}");
@@ -793,6 +808,13 @@ namespace UnrealGameSync
 			{
 				AddDepotConfigPaths_PlatformExtensions(enginePath, "/Programs/UnrealGameSync", "DefaultEngine.ini", searchPaths);
 			}
+			return searchPaths;
+		}
+
+		public static List<string> GetDepotProjectBuildConfigPaths(string projectClientDirectory)
+		{
+			List<string> searchPaths = new List<string>();
+			AddDepotConfigPaths_PlatformExtensions(projectClientDirectory.TrimEnd('/'), "/Build", "UnrealGameSync.ini", searchPaths);
 			return searchPaths;
 		}
 

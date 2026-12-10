@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -146,6 +147,154 @@ namespace UnrealGameSync
 			await ExecuteConfigInjectionScriptsAsync(perforce, branchClientPath, selectedClientFileName, projectIdentifier, cacheFolder, projectConfig, localConfigFiles, logger, cancellationToken);
 
 			return projectConfig;
+		}
+
+		/// <summary>
+		/// Resolves the branch/stream root prefix (eg. "//Fortnite/Main") for <paramref name="projectInfo"/>.
+		/// </summary>
+		public static string GetBranchIdentifierRoot(ProjectInfo projectInfo)
+		{
+			string projectPath = projectInfo.ProjectPath.Trim().Replace('\\', '/');
+			if (projectPath.Length > 0 && projectInfo.ProjectIdentifier.EndsWith(projectPath, StringComparison.OrdinalIgnoreCase))
+			{
+				return projectInfo.ProjectIdentifier.Substring(0, projectInfo.ProjectIdentifier.Length - projectPath.Length).TrimEnd('/');
+			}
+			return PerforceUtils.GetClientOrDepotDirectoryName(projectInfo.ProjectIdentifier);
+		}
+
+		/// <summary>
+		/// Constructs the canonical .uproject identifier (eg. "//Fortnite/Main/FortniteGame/FortniteGame.uproject") for a
+		/// relative badge project directory or .uproject file path.
+		/// </summary>
+		public static string ResolveBadgeProjectIdentifier(string branchIdentifierRoot, string badgeProjectRelativePath, string? knownRelativeUProjectFile = null)
+		{
+			string trimmedRoot = branchIdentifierRoot.TrimEnd('/');
+			string trimmedFile = (knownRelativeUProjectFile ?? String.Empty).Trim().Replace('\\', '/').Trim('/');
+			if (trimmedFile.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+			{
+				return $"{trimmedRoot}/{trimmedFile}";
+			}
+
+			string normalizedDir = badgeProjectRelativePath.Trim().Replace('\\', '/').Trim('/');
+			if (normalizedDir.Length == 0)
+			{
+				return trimmedRoot;
+			}
+			if (normalizedDir.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+			{
+				return $"{trimmedRoot}/{normalizedDir}";
+			}
+
+			int lastSlash = normalizedDir.LastIndexOf('/');
+			string leaf = (lastSlash >= 0) ? normalizedDir.Substring(lastSlash + 1) : normalizedDir;
+			return $"{trimmedRoot}/{normalizedDir}/{leaf}.uproject";
+		}
+
+		/// <summary>
+		/// Reads a badge project's Build/UnrealGameSync.ini files (from the depot, or from local files on failure/Lore mode)
+		/// overlaid on top of <paramref name="baseConfig"/>, so .uprojectdirs tabs can adopt that project's badge layout
+		/// (Columns, ColumnWidth_*, BadgeGroups, ServiceBadges) without changing the workspace's own sync or build configuration.
+		/// </summary>
+		public static async Task<ConfigFile> ReadBadgeProjectConfigFileAsync(IPerforceConnection? perforce, ConfigFile baseConfig, ProjectInfo projectInfo, string badgeProjectRelativePath, DirectoryReference cacheFolder, ILogger logger, CancellationToken cancellationToken, string? knownRelativeUProjectFile = null)
+		{
+			string normalizedBadgeProject = badgeProjectRelativePath.Trim().Replace('\\', '/').Trim('/');
+			if (normalizedBadgeProject.Length == 0)
+			{
+				return CloneConfigFile(baseConfig);
+			}
+
+			string branchIdentifierRoot = GetBranchIdentifierRoot(projectInfo);
+			string badgeProjectIdentifier = ResolveBadgeProjectIdentifier(branchIdentifierRoot, normalizedBadgeProject, knownRelativeUProjectFile);
+			ConfigFile overlayConfig = CloneConfigFile(baseConfig, badgeProjectIdentifier);
+
+			string casedProjectDir = normalizedBadgeProject;
+			string trimmedKnownFile = (knownRelativeUProjectFile ?? String.Empty).Trim().Replace('\\', '/').Trim('/');
+			if (trimmedKnownFile.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+			{
+				int lastSlash = trimmedKnownFile.LastIndexOf('/');
+				if (lastSlash > 0)
+				{
+					casedProjectDir = trimmedKnownFile.Substring(0, lastSlash);
+				}
+			}
+
+			List<string[]>? fileContents = null;
+			if (perforce != null)
+			{
+				try
+				{
+					string clientDir = $"{projectInfo.ClientRootPath}/{PerforceUtils.EscapePath(casedProjectDir)}";
+					List<string> depotPaths = Utility.GetDepotProjectBuildConfigPaths(clientDir);
+					List<KeyValuePair<FileReference, DateTime>> unusedLocalFiles = new List<KeyValuePair<FileReference, DateTime>>();
+					fileContents = await ReadConfigFiles(perforce, depotPaths, unusedLocalFiles, cacheFolder, logger, cancellationToken);
+				}
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+					logger.LogDebug(ex, "Unable to read badge project config from Perforce for {BadgeProject}; falling back to local files", casedProjectDir);
+				}
+			}
+
+			// Only fall back to local files when Perforce was unavailable (Lore mode or transient P4 failure).
+			// When Perforce succeeded and skipped files from another branch (HeadAction == None), keep the empty result.
+			if (fileContents == null)
+			{
+				fileContents = new List<string[]>();
+				DirectoryInfo localProjectDir = new DirectoryInfo(Path.Combine(projectInfo.LocalRootPath.FullName, casedProjectDir.Replace('/', Path.DirectorySeparatorChar)));
+				foreach (FileInfo localFile in Utility.GetLocalProjectBuildConfigPaths(localProjectDir))
+				{
+					try
+					{
+						fileContents.Add(await File.ReadAllLinesAsync(localFile.FullName, cancellationToken));
+					}
+					catch (Exception ex) when (ex is not OperationCanceledException)
+					{
+						logger.LogDebug(ex, "Failed to read local badge project config file {Path}", localFile.FullName);
+					}
+				}
+			}
+
+			foreach (string[] lines in fileContents)
+			{
+				try
+				{
+					overlayConfig.Parse(lines, badgeProjectIdentifier);
+				}
+				catch (Exception ex)
+				{
+					logger.LogInformation(ex, "Failed to parse badge project config for {BadgeProject}", normalizedBadgeProject);
+				}
+			}
+
+			return overlayConfig;
+		}
+
+		public static ConfigFile CloneConfigFile(ConfigFile source, string? project = null)
+		{
+			ConfigFile clone = new ConfigFile();
+			foreach (ConfigSection section in source.Sections)
+			{
+				string targetSectionName = section.Name;
+				bool wildCardMatch = false;
+				if (!String.IsNullOrEmpty(project)
+					&& targetSectionName.StartsWith("//", StringComparison.Ordinal)
+					&& targetSectionName.Contains('*', StringComparison.Ordinal)
+					&& FileSystemName.MatchesSimpleExpression(targetSectionName, project))
+				{
+					targetSectionName = project;
+					wildCardMatch = true;
+				}
+
+				ConfigSection clonedSection = clone.FindOrAddSection(targetSectionName);
+				foreach (KeyValuePair<string, string> pair in section.Pairs)
+				{
+					bool fromWildCard = wildCardMatch || section.HasWildCardValue(pair.Key);
+					if (!fromWildCard || clonedSection.GetValue(pair.Key) == null || clonedSection.HasWildCardValue(pair.Key))
+					{
+						clonedSection.SetValue(pair.Key, pair.Value, fromWildCard);
+					}
+				}
+			}
+			return clone;
 		}
 
 		public static async Task<List<string[]>> ReadConfigFiles(IPerforceConnection perforce, IEnumerable<string> depotPaths, List<KeyValuePair<FileReference, DateTime>> localFiles, DirectoryReference cacheFolder, ILogger logger, CancellationToken cancellationToken)
@@ -510,6 +659,69 @@ namespace UnrealGameSync
 			{
 				values.AddRange(defaultSection.GetValues(name, Array.Empty<string>()));
 			}
+		}
+
+		public static void GetProjectSettingsLeastToMostSpecific(ConfigFile projectConfigFile, string selectedProjectIdentifier, string name, List<string> values)
+		{
+			List<string[]> perSection = new List<string[]>();
+			string path = selectedProjectIdentifier;
+			for (; ; )
+			{
+				ConfigSection? projectSection = projectConfigFile.FindSection(path);
+				if (projectSection != null)
+				{
+					perSection.Add(projectSection.GetValues(name, Array.Empty<string>()));
+				}
+
+				int lastSlash = path.LastIndexOf('/');
+				if (lastSlash < 2)
+				{
+					break;
+				}
+
+				path = path.Substring(0, lastSlash);
+			}
+
+			ConfigSection? defaultSection = projectConfigFile.FindSection("Default");
+			if (defaultSection != null)
+			{
+				values.AddRange(defaultSection.GetValues(name, Array.Empty<string>()));
+			}
+
+			for (int idx = perSection.Count - 1; idx >= 0; idx--)
+			{
+				values.AddRange(perSection[idx]);
+			}
+		}
+
+		public static bool TryGetProjectSettingWithoutDefault(ConfigFile projectConfigFile, string selectedProjectIdentifier, string stopAtRoot, string name, [NotNullWhen(true)] out string? value)
+		{
+			string trimmedStop = stopAtRoot.TrimEnd('/');
+			string path = selectedProjectIdentifier;
+			while (path.Length > trimmedStop.Length)
+			{
+				ConfigSection? projectSection = projectConfigFile.FindSection(path);
+				if (projectSection != null)
+				{
+					string? newValue = projectSection.GetValue(name, null);
+					if (newValue != null)
+					{
+						value = newValue;
+						return true;
+					}
+				}
+
+				int lastSlash = path.LastIndexOf('/');
+				if (lastSlash < 2)
+				{
+					break;
+				}
+
+				path = path.Substring(0, lastSlash);
+			}
+
+			value = null;
+			return false;
 		}
 
 		public static Dictionary<Guid, WorkspaceSyncCategory> GetSyncCategories(ConfigFile projectConfigFile)

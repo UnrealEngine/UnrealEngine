@@ -28,7 +28,7 @@ namespace UnrealGameSync
 	{
 		static readonly HttpClient s_httpClient = new HttpClient();
 
-		private static async Task<string> SendRequestInternalAsync(string url, HttpMethod method, string? requestBody, CancellationToken cancellationToken)
+		private static async Task<string> SendRequestInternalAsync(string url, HttpMethod method, string? requestBody, bool ensureSuccessStatusCode, CancellationToken cancellationToken)
 		{
 			using (HttpRequestMessage request = new HttpRequestMessage(method, url))
 			{
@@ -46,6 +46,10 @@ namespace UnrealGameSync
 				{
 					using (HttpResponseMessage response = await s_httpClient.SendAsync(request, cancellationToken))
 					{
+						if (ensureSuccessStatusCode)
+						{
+							response.EnsureSuccessStatusCode();
+						}
 						return await response.Content.ReadAsStringAsync(cancellationToken);
 					}
 				}
@@ -58,12 +62,12 @@ namespace UnrealGameSync
 
 		public static Task<string> PostAsync(string url, string requestBody, CancellationToken cancellationToken)
 		{
-			return SendRequestInternalAsync(url, HttpMethod.Post, requestBody, cancellationToken);
+			return SendRequestInternalAsync(url, HttpMethod.Post, requestBody, true, cancellationToken);
 		}
 
 		public static Task<string> GetAsync(string url, CancellationToken cancellationToken)
 		{
-			return SendRequestInternalAsync(url, HttpMethod.Get, null, cancellationToken);
+			return SendRequestInternalAsync(url, HttpMethod.Get, null, true, cancellationToken);
 		}
 
 		public static async Task<T> GetAsync<T>(string url, CancellationToken cancellationToken)
@@ -73,7 +77,7 @@ namespace UnrealGameSync
 
 		public static Task<string> PutAsync<T>(string url, T obj, CancellationToken cancellationToken)
 		{
-			return SendRequestInternalAsync(url, HttpMethod.Put, JsonSerializer.Serialize(obj), cancellationToken);
+			return SendRequestInternalAsync(url, HttpMethod.Put, JsonSerializer.Serialize(obj), false, cancellationToken);
 		}
 	}
 }

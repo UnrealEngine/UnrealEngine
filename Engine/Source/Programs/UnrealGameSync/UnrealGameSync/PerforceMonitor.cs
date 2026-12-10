@@ -15,6 +15,7 @@ using EpicGames.Horde;
 using EpicGames.Perforce;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using UnrealGameSync.Metadata;
 
 namespace UnrealGameSync
 {
@@ -64,10 +65,12 @@ namespace UnrealGameSync
 		public bool ShowChangesForAllProjects { get; set; } = true;
 
 		readonly IPerforceSettings _perforceSettings;
+		readonly FileReference _localSelectedFile;
 		readonly string _branchClientPath;
 		readonly string _selectedClientFileName;
 		readonly string _selectedProjectIdentifier;
 		Task? _workerTask;
+		Task? _badgeProjectsTask;
 #pragma warning disable CA2213 //  warning CA2213: 'PerforceMonitor' contains field '_cancellationSource' that is of IDisposable type 'CancellationTokenSource', but it is never disposed. Change the Dispose method on 'PerforceMonitor' to call Close or Dispose on this field.
 		readonly CancellationTokenSource _cancellationSource;
 #pragma warning restore CA2213
@@ -97,6 +100,11 @@ namespace UnrealGameSync
 		public event Action? OnStreamChange;
 		public event Action? OnStreamViewChange;
 		public event Action? OnLoginExpired;
+		public event Action? OnAvailableProjectsUpdated;
+
+		IReadOnlyList<string> _availableBadgeProjects = Array.Empty<string>();
+		IReadOnlyDictionary<string, string> _availableBadgeProjectFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		int _badgeProjectsRescanRequested;
 
 		readonly object _lockObject = new object();
 
@@ -109,6 +117,7 @@ namespace UnrealGameSync
 		public PerforceMonitor(IPerforceSettings perforceSettings, ProjectInfo projectInfo, Workspace workspace, ConfigFile projectConfigFile, DirectoryReference cacheFolder, List<KeyValuePair<FileReference, DateTime>> localConfigFiles, IServiceProvider serviceProvider)
 		{
 			_perforceSettings = perforceSettings;
+			_localSelectedFile = projectInfo.LocalFileName;
 			_branchClientPath = projectInfo.ClientRootPath;
 			_selectedClientFileName = projectInfo.ClientFileName;
 			_selectedProjectIdentifier = projectInfo.ProjectIdentifier;
@@ -144,12 +153,15 @@ namespace UnrealGameSync
 			OnStreamChange = null;
 			OnStreamViewChange = null;
 			OnLoginExpired = null;
+			OnAvailableProjectsUpdated = null;
 
 			if (_workerTask != null)
 			{
 				_cancellationSource.Cancel();
-				_asyncDisposeTasks.Add(_workerTask.ContinueWith(_ => _cancellationSource.Dispose(), TaskScheduler.Default));
+				Task[] tasks = (_badgeProjectsTask != null) ? new[] { _workerTask, _badgeProjectsTask } : new[] { _workerTask };
+				_asyncDisposeTasks.Add(Task.WhenAll(tasks).ContinueWith(_ => _cancellationSource.Dispose(), TaskScheduler.Default));
 				_workerTask = null;
+				_badgeProjectsTask = null;
 			}
 		}
 
@@ -232,6 +244,13 @@ namespace UnrealGameSync
 
 				// Try to update the zipped binaries list before anything else, because it causes a state change in the UI
 				await UpdateArchivesAsync(perforce, cancellationToken);
+			}
+
+			// Discover candidate badge projects on a separate Perforce connection in the background so the initial changelist
+			// poll (UpdateChangesAsync) starts immediately instead of waiting on depot file enumeration.
+			if (_selectedClientFileName.EndsWith(".uprojectdirs", StringComparison.OrdinalIgnoreCase))
+			{
+				StartAvailableBadgeProjectsUpdate(cancellationToken);
 			}
 
 			while (!cancellationToken.IsCancellationRequested)
@@ -539,9 +558,11 @@ namespace UnrealGameSync
 			}
 
 			// Find the changes we need to query
+			bool hadExistingChangeDetails;
 			List<int> queryChangeNumbers = new List<int>();
 			lock (_lockObject)
 			{
+				hadExistingChangeDetails = _changeDetails.Count > 0;
 				foreach (ChangesRecord change in _changes)
 				{
 					if (!_changeDetails.ContainsKey(change.Number))
@@ -553,6 +574,7 @@ namespace UnrealGameSync
 
 			// Update them in batches
 			bool updatedConfigFile = false;
+			bool refreshedBadgeProjects = false;
 			using (CancellationTokenSource cancellationSource = new CancellationTokenSource())
 			{
 				Task notifyTask = Task.CompletedTask;
@@ -580,6 +602,13 @@ namespace UnrealGameSync
 					{
 						await UpdateProjectConfigFileAsync(perforce, cancellationToken);
 						updatedConfigFile = true;
+					}
+
+					// Refresh candidate badge projects when a .uproject or .uprojectdirs file changes after initial startup
+					if (details.ContainsUProjectOrDirs && hadExistingChangeDetails && !refreshedBadgeProjects && _selectedClientFileName.EndsWith(".uprojectdirs", StringComparison.OrdinalIgnoreCase))
+					{
+						StartAvailableBadgeProjectsUpdate(cancellationToken);
+						refreshedBadgeProjects = true;
 					}
 
 					// Notify the caller after a fixed period of time, in case further updates are slow to arrive
@@ -642,6 +671,10 @@ namespace UnrealGameSync
 		{
 			_localConfigFiles.Clear();
 			LatestProjectConfigFile = await ConfigUtils.ReadProjectConfigFileAsync(perforce, _branchClientPath, _selectedClientFileName, _selectedProjectIdentifier, _cacheFolder, _localConfigFiles, _logger, cancellationToken);
+			if (_selectedClientFileName.EndsWith(".uprojectdirs", StringComparison.OrdinalIgnoreCase))
+			{
+				StartAvailableBadgeProjectsUpdate(cancellationToken);
+			}
 		}
 
 		public List<ChangesRecord> GetChanges()
@@ -697,8 +730,155 @@ namespace UnrealGameSync
 			private set;
 		}
 
+		public IReadOnlyList<string> AvailableBadgeProjects => _availableBadgeProjects;
+
+		public IReadOnlyDictionary<string, string> AvailableBadgeProjectFiles => _availableBadgeProjectFiles;
+
+		void StartAvailableBadgeProjectsUpdate(CancellationToken cancellationToken)
+		{
+			Interlocked.Exchange(ref _badgeProjectsRescanRequested, 1);
+			if (_badgeProjectsTask != null && !_badgeProjectsTask.IsCompleted)
+			{
+				return;
+			}
+			_badgeProjectsTask = Task.Run(async () =>
+			{
+				while (Interlocked.Exchange(ref _badgeProjectsRescanRequested, 0) != 0 && !cancellationToken.IsCancellationRequested)
+				{
+					await UpdateAvailableBadgeProjectsAsync(cancellationToken);
+				}
+			}, cancellationToken);
+		}
+
+		async Task UpdateAvailableBadgeProjectsAsync(CancellationToken cancellationToken)
+		{
+			try
+			{
+				FileFilter badgeProjectFilter = UgsMetadataUtils.CreateBadgeProjectFilter(LatestProjectConfigFile, _selectedProjectIdentifier, DeploymentSettings.Instance);
+				string branchPrefix = _branchClientPath.TrimEnd('/') + "/";
+				string searchBasePrefix = PerforceUtils.GetClientOrDepotDirectoryName(_selectedClientFileName).TrimEnd('/') + "/";
+				string searchBaseSubPath = searchBasePrefix.StartsWith(branchPrefix, StringComparison.OrdinalIgnoreCase)
+					? searchBasePrefix.Substring(branchPrefix.Length).Trim('/')
+					: String.Empty;
+
+				using IPerforceConnection perforce = await PerforceConnection.CreateAsync(_perforceSettings, _logger);
+
+				// Read search directories from the .uprojectdirs file (local copy if synced, else p4 print) so we query shallow
+				// 1-level '*/*.uproject' patterns with 'p4 files -e' (~1.5s) instead of a full workspace 'p4 fstat ....uproject' (~25s).
+				string[]? uprojectDirsLines = null;
+				if (FileReference.Exists(_localSelectedFile))
+				{
+					uprojectDirsLines = await FileReference.ReadAllLinesAsync(_localSelectedFile, cancellationToken);
+				}
+				else
+				{
+					PerforceResponse<PrintRecord<string[]>> printResponse = await perforce.TryPrintLinesAsync(_selectedClientFileName, cancellationToken);
+					if (printResponse.Succeeded)
+					{
+						uprojectDirsLines = printResponse.Data.Contents;
+					}
+				}
+
+				List<string> queryPatterns = new List<string>();
+				if (uprojectDirsLines != null)
+				{
+					HashSet<string> seenPatterns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+					foreach (string rawLine in uprojectDirsLines)
+					{
+						int commentIdx = rawLine.IndexOf(';', StringComparison.Ordinal);
+						string entry = ((commentIdx >= 0) ? rawLine.Substring(0, commentIdx) : rawLine).Trim().Replace('\\', '/').Trim('/');
+						if (entry == ".")
+						{
+							entry = String.Empty;
+						}
+						else if (entry.Length == 0 && !rawLine.TrimStart().StartsWith(".", StringComparison.Ordinal))
+						{
+							continue;
+						}
+
+						string relEntry = (searchBaseSubPath.Length == 0)
+							? entry
+							: ((entry.Length == 0) ? searchBaseSubPath : $"{searchBaseSubPath}/{entry}");
+						if (relEntry.Length > 0 && !badgeProjectFilter.PossiblyMatches("/" + relEntry))
+						{
+							continue;
+						}
+
+						string pattern = (entry.Length == 0) ? $"{searchBasePrefix}*/*.uproject" : $"{searchBasePrefix}{entry}/*/*.uproject";
+						if (seenPatterns.Add(pattern))
+						{
+							queryPatterns.Add(pattern);
+						}
+					}
+				}
+				else
+				{
+					queryPatterns.Add($"{searchBasePrefix}*/*.uproject");
+				}
+
+				HashSet<string> projectDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				Dictionary<string, string> projectFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+				if (queryPatterns.Count > 0)
+				{
+					PerforceResponseList<FilesRecord> filesResponses = await perforce.TryFilesAsync(FilesOptions.ExcludeDeleted, queryPatterns, cancellationToken);
+					List<string> matchedDepotFiles = new List<string>();
+					foreach (PerforceResponse<FilesRecord> response in filesResponses)
+					{
+						if (response.Succeeded && !String.IsNullOrEmpty(response.Data.DepotFile))
+						{
+							matchedDepotFiles.Add(response.Data.DepotFile);
+						}
+					}
+
+					if (matchedDepotFiles.Count > 0)
+					{
+						List<PerforceResponse<WhereRecord>> whereResponses = await perforce.TryWhereAsync(matchedDepotFiles, cancellationToken).ToListAsync(cancellationToken);
+						foreach (PerforceResponse<WhereRecord> whereResponse in whereResponses)
+						{
+							if (!whereResponse.Succeeded || whereResponse.Data.Unmap || String.IsNullOrEmpty(whereResponse.Data.ClientFile))
+							{
+								continue;
+							}
+
+							string clientFile = PerforceUtils.UnescapePath(whereResponse.Data.ClientFile);
+							if (clientFile.StartsWith(branchPrefix, StringComparison.OrdinalIgnoreCase))
+							{
+								string relFile = clientFile.Substring(branchPrefix.Length).Trim('/');
+								int lastSlash = relFile.LastIndexOf('/');
+								if (lastSlash > 0)
+								{
+									string relDir = relFile.Substring(0, lastSlash).ToLowerInvariant();
+									if (UgsMetadataUtils.IsBadgeProjectIncluded(badgeProjectFilter, relDir, relFile))
+									{
+										projectDirs.Add(relDir);
+										projectFiles.TryAdd(relDir, relFile);
+									}
+								}
+							}
+						}
+					}
+				}
+
+				List<string> sorted = projectDirs.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+				_availableBadgeProjectFiles = projectFiles;
+				if (!Enumerable.SequenceEqual(_availableBadgeProjects, sorted, StringComparer.OrdinalIgnoreCase))
+				{
+					_availableBadgeProjects = sorted;
+					_synchronizationContext.Post(_ => OnAvailableProjectsUpdated?.Invoke(), null);
+				}
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				_logger.LogDebug(ex, "Unable to enumerate workspace .uproject files for badge project selection");
+			}
+		}
+
 		public void Refresh()
 		{
+			if (_selectedClientFileName.EndsWith(".uprojectdirs", StringComparison.OrdinalIgnoreCase))
+			{
+				StartAvailableBadgeProjectsUpdate(_cancellationSource.Token);
+			}
 			_refreshEvent.Set();
 		}
 	}

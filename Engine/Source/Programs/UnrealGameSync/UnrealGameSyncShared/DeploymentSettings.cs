@@ -123,6 +123,14 @@ namespace UnrealGameSync
 		/// Links to other programs inside a tool's folder ask the user first. Links to programs outside a tool's folder are refused unless they are listed here.
 		/// </summary>
 		public Dictionary<string, List<UriToolCommandRule>> UriToolCommands { get; set; } = new Dictionary<string, List<UriToolCommandRule>>();
+
+		/// <summary>
+		/// Glob patterns (Perforce/UGS FileFilter syntax relative to the stream root, eg. "/Sandbox/..." or ".../Plugins/...")
+		/// of project directories to exclude when discovering candidate badge projects for .uprojectdirs workspaces. Prefix a
+		/// pattern with '+' (or omit '-') to re-include a specific path under an excluded folder. Additional stream or project
+		/// rules can also be specified in UnrealGameSync.ini via [Badges] +ExcludeProjects=... or per-section +BadgeExcludeProjects=...
+		/// </summary>
+		public List<string> BadgeExcludeProjects { get; set; } = new List<string>();
 #pragma warning restore CA2227 // Collection properties should be read only
 
 		static DeploymentSettings? s_instance;

@@ -542,6 +542,8 @@ namespace UnrealGameSync
 	{
 		private readonly List<ConfigSection> _sections = new List<ConfigSection>();
 
+		public IReadOnlyList<ConfigSection> Sections => _sections;
+
 		public ConfigFile()
 		{
 		}

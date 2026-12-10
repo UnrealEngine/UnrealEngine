@@ -363,5 +363,168 @@ namespace UnrealGameSync.Tests
 			Assert.Equal(("//ue5/main", ""), UgsMetadataClient.SplitStreamAndProject("//UE5/Main"));
 			Assert.Equal(("fortnite/main", ""), UgsMetadataClient.SplitStreamAndProject("Fortnite/Main"));
 		}
+
+		[Theory]
+		[InlineData("//Fortnite/Main/Default.uprojectdirs", null, "//Fortnite/Main")]
+		[InlineData("//Fortnite/Main/Default.uprojectdirs", "", "//Fortnite/Main")]
+		[InlineData("//Fortnite/Main/Default.uprojectdirs", "unreal-engine", "//Fortnite/Main")]
+		[InlineData("//UEFNProjects/Main/_/_/FortniteGame/FortniteGame.uproject", "//Fortnite/Dev-Coronado-Stable/FortniteGame/FortniteGame.uproject", "//Fortnite/Dev-Coronado-Stable/FortniteGame")]
+		[InlineData("//Fortnite/Main/FortniteGame/FortniteGame.uproject", null, "//Fortnite/Main/FortniteGame")]
+		public void ResolveMetadataProjectDirectoryIgnoresNonDepotCloudOverrides(string selectedProjectIdentifier, string? cloudOverride, string expected)
+		{
+			Assert.Equal(expected, UgsMetadataUtils.ResolveMetadataProjectDirectory(selectedProjectIdentifier, cloudOverride));
+		}
+
+		[Fact]
+		public void GetBadgeProjectActivitiesOrdersByBadgedChangeCountThenNewestChange()
+		{
+			(int Change, string? Project, int BadgeCount)[] items =
+			{
+				(100, "", 5), // stream-wide ignored
+				(101, "qagame", 0), // votes/syncs only ignored
+				(102, "Samples/Games/Lyra", 2),
+				(102, "samples/games/lyra", 3), // duplicate change for same project counts once
+				(105, "FortniteGame", 4),
+				(110, "fortnitegame", 1),
+				(112, "EngineTest", 2),
+				(108, "QAGame", 2),
+			};
+
+			IReadOnlyList<UgsBadgeProjectActivity> activities = UgsMetadataUtils.GetBadgeProjectActivities(items);
+
+			Assert.Equal(
+				new[]
+				{
+					new UgsBadgeProjectActivity("fortnitegame", 2, 110),
+					new UgsBadgeProjectActivity("enginetest", 1, 112),
+					new UgsBadgeProjectActivity("qagame", 1, 108),
+					new UgsBadgeProjectActivity("samples/games/lyra", 1, 102),
+				},
+				activities);
+		}
+
+		[Fact]
+		public void SelectBadgeProjectHonorsAutoStreamOnlyAndExplicitChoices()
+		{
+			UgsBadgeProjectActivity[] activities =
+			{
+				new UgsBadgeProjectActivity("fortnitegame", 12, 500),
+				new UgsBadgeProjectActivity("qagame", 2, 490),
+			};
+
+			Assert.Equal("fortnitegame", UgsMetadataUtils.SelectBadgeProject(null, activities));
+			Assert.Equal(String.Empty, UgsMetadataUtils.SelectBadgeProject(null, Array.Empty<UgsBadgeProjectActivity>()));
+			Assert.Equal(String.Empty, UgsMetadataUtils.SelectBadgeProject(String.Empty, activities));
+			Assert.Equal("samples/games/lyra", UgsMetadataUtils.SelectBadgeProject(" /Samples\\Games\\Lyra/ ", activities));
+		}
+
+		[Fact]
+		public void CloneConfigFileCopiesSectionsIndependentlyAndResolvesWildcards()
+		{
+			ConfigFile baseConfig = new ConfigFile();
+			baseConfig.Parse(new[]
+			{
+				"[Default]",
+				"ColumnWidth_CIS=8",
+				"+Columns=(Name=\"Editor\",Index=6)",
+				"[//Fortnite/Main/Default.uprojectdirs]",
+				"+ServiceBadges=RoboMerge",
+				"[//Fortnite/Main/*/*.uproject]",
+				"StatusPanelColor=#112233",
+			}, "//Fortnite/Main/Default.uprojectdirs");
+
+			string badgeIdentifier = ConfigUtils.ResolveBadgeProjectIdentifier("//Fortnite/Main", "fortnitegame", "FortniteGame/FortniteGame.uproject");
+			Assert.Equal("//Fortnite/Main/FortniteGame/FortniteGame.uproject", badgeIdentifier);
+
+			ConfigFile overlaid = ConfigUtils.CloneConfigFile(baseConfig, badgeIdentifier);
+			overlaid.Parse(new[]
+			{
+				"[Default]",
+				"ColumnWidth_CIS=780",
+				"Columns=(Name=\"RoboMerge\",Index=6)",
+				"+Columns=(Name=\"CIS\",Index=7)",
+				"[//Fortnite/Main/FortniteGame/*.uproject]",
+				"BadgeGroups=Editor, Mac",
+			}, badgeIdentifier);
+
+			Assert.True(ConfigUtils.TryGetProjectSetting(baseConfig, "//Fortnite/Main/Default.uprojectdirs", "ColumnWidth_CIS", out string? baseWidth));
+			Assert.Equal("8", baseWidth);
+
+			Assert.True(ConfigUtils.TryGetProjectSetting(overlaid, "//Fortnite/Main/Default.uprojectdirs", "ColumnWidth_CIS", out string? overlaidWidth));
+			Assert.Equal("780", overlaidWidth);
+
+			// Wildcards in both baseConfig and overlaid config match the .uproject identifier
+			Assert.True(ConfigUtils.TryGetProjectSettingWithoutDefault(overlaid, badgeIdentifier, "//Fortnite/Main", "BadgeGroups", out string? groups));
+			Assert.Equal("Editor, Mac", groups);
+			Assert.True(ConfigUtils.TryGetProjectSettingWithoutDefault(overlaid, badgeIdentifier, "//Fortnite/Main", "StatusPanelColor", out string? color));
+			Assert.Equal("#112233", color);
+
+			// Settings defined on the .uprojectdirs section remain available via fallback when the badge project does not override them
+			Assert.False(ConfigUtils.TryGetProjectSettingWithoutDefault(overlaid, badgeIdentifier, "//Fortnite/Main", "ServiceBadges", out _));
+			Assert.True(ConfigUtils.TryGetProjectSetting(overlaid, "//Fortnite/Main/Default.uprojectdirs", "ServiceBadges", out string? serviceBadges));
+			Assert.Equal("RoboMerge", serviceBadges);
+		}
+
+		[Fact]
+		public void GetBranchIdentifierRootAndResolveBadgeProjectIdentifierHandleCustomAndNestedPaths()
+		{
+			EpicGames.Core.DirectoryReference rootDir = new EpicGames.Core.DirectoryReference(System.IO.Path.GetTempPath());
+			string localFile = System.IO.Path.Combine(rootDir.FullName, "Sub", "Default.uprojectdirs");
+			ProjectInfo nested = new ProjectInfo(rootDir, "ws", "", "/Sub/Default.uprojectdirs", localFile, "//Depot/Main", "//Depot/Main/Sub/Default.uprojectdirs", false);
+			Assert.Equal("//Depot/Main", ConfigUtils.GetBranchIdentifierRoot(nested));
+			Assert.Equal("//Depot/Main/Sandbox/Worldbuilding/PCG/PCGSample.uproject", ConfigUtils.ResolveBadgeProjectIdentifier(ConfigUtils.GetBranchIdentifierRoot(nested), "sandbox/worldbuilding/pcg", "Sandbox/Worldbuilding/PCG/PCGSample.uproject"));
+		}
+
+		[Fact]
+		public void CreateBadgeProjectFilterAppliesDeploymentAndIniGlobsWithStreamReInclude()
+		{
+			DeploymentSettings deployment = new DeploymentSettings
+			{
+				BadgeExcludeProjects = new List<string>
+				{
+					"/Engine/...",
+					"/Templates/...",
+					".../Plugins/...",
+				},
+			};
+
+			ConfigFile config = new ConfigFile();
+			config.Parse(new[]
+			{
+				"[Badges]",
+				"+ExcludeProjects=/Samples/...",
+				"+ExcludeProjects=/Sandbox/...",
+				"[//UE5/Main]",
+				"+BadgeExcludeProjects=/ExtraSamples/...",
+				"[//UE5/Main/Default.uprojectdirs]",
+				"+BadgeExcludeProjects=/SameSectionExcluded/...",
+				"+BadgeExcludeProjects=+/SameSectionExcluded/AllowedGame/...",
+				"+BadgeExcludeProjects=+/ExtraSamples/StreamAllowed/...",
+				"+BadgeExcludeProjects=+/Samples/Games/Lyra/...",
+				"+BadgeExcludeProjects=/Collaboration/Worldbuilding/PCG/PCGSample.uproject",
+			});
+
+			FileFilter fnFilter = UgsMetadataUtils.CreateBadgeProjectFilter(config, "//Fortnite/Main/Default.uprojectdirs", deployment);
+			Assert.True(UgsMetadataUtils.IsBadgeProjectIncluded(fnFilter, "fortnitegame"));
+			Assert.True(UgsMetadataUtils.IsBadgeProjectIncluded(fnFilter, "qagame"));
+			Assert.False(UgsMetadataUtils.IsBadgeProjectIncluded(fnFilter, "engine/programs/submittool"));
+			Assert.False(UgsMetadataUtils.IsBadgeProjectIncluded(fnFilter, "templates/tp_blank"));
+			Assert.False(UgsMetadataUtils.IsBadgeProjectIncluded(fnFilter, "samples/games/lyra"));
+			Assert.False(UgsMetadataUtils.IsBadgeProjectIncluded(fnFilter, "sandbox/anim/animsandbox"));
+			Assert.False(UgsMetadataUtils.IsBadgeProjectIncluded(fnFilter, "fortnitegame/plugins/online/verserpc/tests/verserpctests"));
+
+			// Stream-specific +BadgeExcludeProjects=+/Samples/Games/Lyra/... re-includes Lyra on //UE5/Main while keeping other samples excluded,
+			// and repeated rules inside the same section preserve forward order.
+			FileFilter ueFilter = UgsMetadataUtils.CreateBadgeProjectFilter(config, "//UE5/Main/Default.uprojectdirs", deployment);
+			Assert.True(UgsMetadataUtils.IsBadgeProjectIncluded(ueFilter, "samples/games/lyra"));
+			Assert.True(UgsMetadataUtils.IsBadgeProjectIncluded(ueFilter, "samesectionexcluded/allowedgame"));
+			Assert.False(UgsMetadataUtils.IsBadgeProjectIncluded(ueFilter, "samesectionexcluded/othergame"));
+			Assert.True(UgsMetadataUtils.IsBadgeProjectIncluded(ueFilter, "extrasamples/streamallowed"));
+			Assert.False(UgsMetadataUtils.IsBadgeProjectIncluded(ueFilter, "extrasamples/othergame"));
+			Assert.False(UgsMetadataUtils.IsBadgeProjectIncluded(ueFilter, "collaboration/worldbuilding/pcg", "Collaboration/Worldbuilding/PCG/PCGSample.uproject"));
+			Assert.True(UgsMetadataUtils.IsBadgeProjectIncluded(ueFilter, "collaboration/worldbuilding/pcg", "Collaboration/Worldbuilding/PCG/Other.uproject"));
+			Assert.False(UgsMetadataUtils.IsBadgeProjectIncluded(ueFilter, "samples/showcases/citysample"));
+			Assert.False(UgsMetadataUtils.IsBadgeProjectIncluded(ueFilter, "sandbox/anim/animsandbox"));
+		}
 	}
 }

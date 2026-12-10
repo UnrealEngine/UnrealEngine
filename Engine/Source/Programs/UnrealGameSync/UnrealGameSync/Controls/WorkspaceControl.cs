@@ -28,6 +28,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using UnrealGameSync.Forms;
 using UnrealGameSync.Lore;
+using UnrealGameSync.Metadata;
 
 namespace UnrealGameSync
 {
@@ -272,6 +273,16 @@ namespace UnrealGameSync
 		// Options > Lore Mirror: Lore mode's commands (see LoreModeCommands)
 		ToolStripMenuItem _loreMenu = null!;
 
+		// Options > Badge Project: authoritative project for Horde badges on .uprojectdirs tabs
+		ToolStripMenuItem _badgeProjectMenu = null!;
+		ConfigFile? _badgeProjectConfigFile;
+		string _loadedBadgeProjectConfigName = String.Empty;
+		ConfigFile? _loadedBadgeProjectBaseConfig;
+		string _inFlightBadgeProjectConfigName = String.Empty;
+		ConfigFile? _inFlightBadgeProjectBaseConfig;
+		int _badgeProjectConfigLoadVersion;
+		readonly Dictionary<string, string> _localBadgeProjectFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
 		public Tuple<TaskbarState, float> DesiredTaskbarState
 		{
 			get;
@@ -318,6 +329,7 @@ namespace UnrealGameSync
 			InitializeComponent();
 			BuildListToolTip.Popup += BuildListToolTip_Popup;
 			CreateLoreMenu();
+			CreateBadgeProjectMenu();
 
 			FilterContextMenu_Type_UEFN.Enabled = openProjectInfo.ProjectInfo.IsUEFNProject;
 			FilterContextMenu_Type_UEFN.Visible = openProjectInfo.ProjectInfo.IsUEFNProject;
@@ -572,6 +584,7 @@ namespace UnrealGameSync
 			_perforceMonitor.OnStreamChange += ClientStreamChanged;
 			_perforceMonitor.OnStreamViewChange += StreamViewChanged;
 			_perforceMonitor.OnLoginExpired += LoginExpired;
+			_perforceMonitor.OnAvailableProjectsUpdated += AvailableBadgeProjectsUpdated;
 
 			string projectOverride = String.Empty;
 
@@ -581,16 +594,25 @@ namespace UnrealGameSync
 				projectOverride = projectConfigSection.GetValue("CloudArchivesProjectOverride", String.Empty);
 			}
 
-			if (String.IsNullOrEmpty(projectOverride))
-			{
-				_eventMonitor = new EventMonitor(_apiUrl, PerforceUtils.GetClientOrDepotDirectoryName(SelectedProjectIdentifier), openProjectInfo.PerforceSettings.UserName, _serviceProvider);
-			}
-			else
-			{
-				_eventMonitor = new EventMonitor(_apiUrl, PerforceUtils.GetClientOrDepotDirectoryName(projectOverride), openProjectInfo.PerforceSettings.UserName, _serviceProvider);
-			}
+			string metadataProjectDirectory = UgsMetadataUtils.ResolveMetadataProjectDirectory(SelectedProjectIdentifier, projectOverride);
+			bool isProjectDirs = SelectedFileName.HasExtension(".uprojectdirs");
+
+			_eventMonitor = new EventMonitor(
+				_apiUrl,
+				metadataProjectDirectory,
+				openProjectInfo.PerforceSettings.UserName,
+				_serviceProvider,
+				discoverBadgeProjects: isProjectDirs,
+				configuredBadgeProject: isProjectDirs ? _projectSettings.BadgeProject : null,
+				candidateProjects: isProjectDirs ? GetLocalCandidateBadgeProjects(openProjectInfo.LatestProjectConfigFile) : null);
 
 			_eventMonitor.OnUpdatesReady += UpdateReviewsCallback;
+			_eventMonitor.OnActiveBadgeProjectChanged += ActiveBadgeProjectChanged;
+			_eventMonitor.OnLoadingStateChanged += EventMonitorLoadingStateChanged;
+			if (isProjectDirs && !String.IsNullOrEmpty(_eventMonitor.ActiveBadgeProject))
+			{
+				RefreshBadgeProjectConfig();
+			}
 
 			UpdateColumnSettings(true);
 			Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point);
@@ -745,10 +767,11 @@ namespace UnrealGameSync
 		private void UpdateColumnSettings(bool forceUpdate)
 		{
 			string? nextColumnSettings;
-			TryGetProjectSetting(_perforceMonitor.LatestProjectConfigFile, "Columns", out nextColumnSettings);
+			TryGetBadgeProjectSetting("Columns", out nextColumnSettings);
 
 			if (forceUpdate || nextColumnSettings != _lastColumnSettings)
 			{
+				bool columnSettingsChanged = nextColumnSettings != _lastColumnSettings;
 				_lastColumnSettings = nextColumnSettings;
 
 				foreach (ColumnHeader customColumn in _customColumns)
@@ -882,13 +905,12 @@ namespace UnrealGameSync
 					}
 				}
 
-				ConfigFile projectConfigFile = _perforceMonitor.LatestProjectConfigFile;
 				for (int idx = 0; idx < BuildList.Columns.Count; idx++)
 				{
 					if (!String.IsNullOrEmpty(BuildList.Columns[idx].Text))
 					{
 						string? stringValue;
-						if (TryGetProjectSetting(projectConfigFile, String.Format("ColumnWidth_{0}", BuildList.Columns[idx].Text), out stringValue))
+						if (TryGetBadgeProjectSetting(String.Format("ColumnWidth_{0}", BuildList.Columns[idx].Text), out stringValue))
 						{
 							int intValue;
 							if (Int32.TryParse(stringValue, out intValue))
@@ -899,9 +921,49 @@ namespace UnrealGameSync
 					}
 				}
 
+				if (columnSettingsChanged && BuildList.Items.Count > 0)
+				{
+					BuildList.BeginUpdate();
+					foreach (ListViewItem? item in BuildList.Items)
+					{
+						if (item == null)
+						{
+							continue;
+						}
+						while (item.SubItems.Count > BuildList.Columns.Count)
+						{
+							item.SubItems.RemoveAt(item.SubItems.Count - 1);
+						}
+						while (item.SubItems.Count < BuildList.Columns.Count)
+						{
+							item.SubItems.Add(new ListViewItem.ListViewSubItem(item, ""));
+						}
+						if (item.Tag is ChangesRecord itemChange)
+						{
+							string[] columns = FormatChangeColumnTexts(itemChange, out _);
+							for (int colIdx = 1; colIdx < BuildList.Columns.Count; colIdx++)
+							{
+								item.SubItems[colIdx].Text = columns[colIdx] ?? "";
+							}
+						}
+					}
+					BuildList.EndUpdate();
+				}
+
 				if (_columnWidths != null)
 				{
-					ResizeColumns(_columnWidths.Sum());
+					if (columnSettingsChanged && IsHandleCreated && BuildList.Width > 32)
+					{
+						for (int idx = 0; idx < BuildList.Columns.Count; idx++)
+						{
+							_columnWidths[idx] = (_desiredColumnWidths[idx] > 0) ? _desiredColumnWidths[idx] : BuildList.Columns[idx].Width;
+						}
+						ResizeColumns(BuildList.Width - 32);
+					}
+					else
+					{
+						ResizeColumns(_columnWidths.Sum());
+					}
 				}
 			}
 		}
@@ -909,7 +971,7 @@ namespace UnrealGameSync
 		private bool UpdateServiceBadges()
 		{
 			string[]? serviceBadgeNames;
-			if (!TryGetProjectSetting(_perforceMonitor.LatestProjectConfigFile, "ServiceBadges", out serviceBadgeNames))
+			if (!TryGetBadgeProjectSetting("ServiceBadges", out serviceBadgeNames))
 			{
 				serviceBadgeNames = Array.Empty<string>();
 			}
@@ -988,6 +1050,7 @@ namespace UnrealGameSync
 			_loreMirrorTimer?.Dispose();
 			_p4xOfflineTimer?.Dispose();
 			_loreMenu?.Dispose();
+			_badgeProjectMenu?.Dispose();
 			_loreLinkMenu?.Dispose();
 			StopBatchFileWatchers();
 
@@ -1517,6 +1580,396 @@ namespace UnrealGameSync
 			};
 			OptionsContextMenu.Items.Insert(OptionsContextMenu.Items.IndexOf(OptionsContextMenu_PostSyncTools) + 1, _loreMenu);
 		}
+
+		#region Badge project selection (.uprojectdirs)
+
+		void CreateBadgeProjectMenu()
+		{
+			_badgeProjectMenu = new ToolStripMenuItem("Badge Project");
+			_badgeProjectMenu.DropDownItems.Add(new ToolStripMenuItem("Auto"));
+			_badgeProjectMenu.DropDownOpening += (s, e) =>
+			{
+				ReloadSettingsFromDisk();
+				PopulateBadgeProjectMenuItems();
+			};
+			int insertIndex = OptionsContextMenu.Items.IndexOf(OptionsContextMenu_SyncPrecompiledBinariesProjectOverride);
+			OptionsContextMenu.Items.Insert((insertIndex >= 0) ? (insertIndex + 1) : 0, _badgeProjectMenu);
+		}
+
+		bool IsBadgeProjectMenuVisible() => ProjectInfo != null && SelectedFileName.HasExtension(".uprojectdirs");
+
+		List<string> GetLocalCandidateBadgeProjects(ConfigFile? initialProjectConfig = null)
+		{
+			ConfigFile? projectConfig = _perforceMonitor?.LatestProjectConfigFile ?? initialProjectConfig;
+			FileFilter badgeProjectFilter = UgsMetadataUtils.CreateBadgeProjectFilter(projectConfig, SelectedProjectIdentifier, DeploymentSettings.Instance);
+
+			HashSet<string> candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			if (_projectSettings != null && !String.IsNullOrWhiteSpace(_projectSettings.BadgeProject))
+			{
+				candidates.Add(_projectSettings.BadgeProject.Trim().Replace('\\', '/').Trim('/').ToLowerInvariant());
+			}
+
+			try
+			{
+				string rootPrefix = BranchRootPrefix.Replace('\\', '/');
+				foreach (string projectRoot in GetProjectRoots(SelectedFileName.FullName))
+				{
+					if (!Directory.Exists(projectRoot))
+					{
+						continue;
+					}
+
+					string? firstUProject = Directory.EnumerateFiles(projectRoot, "*.uproject", SearchOption.TopDirectoryOnly).FirstOrDefault();
+					if (firstUProject == null)
+					{
+						continue;
+					}
+
+					string normalizedRoot = Path.GetFullPath(projectRoot).Replace('\\', '/').TrimEnd('/');
+					if (normalizedRoot.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+					{
+						string relative = normalizedRoot.Substring(rootPrefix.Length).Trim('/').ToLowerInvariant();
+						string relativeFile = Path.GetFullPath(firstUProject).Replace('\\', '/').Substring(rootPrefix.Length).Trim('/');
+						if (relative.Length > 0 && UgsMetadataUtils.IsBadgeProjectIncluded(badgeProjectFilter, relative, relativeFile))
+						{
+							candidates.Add(relative);
+							_localBadgeProjectFiles[relative] = relativeFile;
+						}
+					}
+				}
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+			{
+				_logger.LogDebug(ex, "Unable to scan local .uprojectdirs roots for badge projects");
+			}
+
+			if (_perforceMonitor != null)
+			{
+				foreach (string project in _perforceMonitor.AvailableBadgeProjects)
+				{
+					candidates.Add(project);
+				}
+			}
+
+			return candidates.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+		}
+
+		void AvailableBadgeProjectsUpdated()
+		{
+			if (!IsDisposed && !_isDisposing && IsBadgeProjectMenuVisible())
+			{
+				_eventMonitor?.SetCandidateProjects(GetLocalCandidateBadgeProjects());
+			}
+		}
+
+		void ActiveBadgeProjectChanged()
+		{
+			if (!IsDisposed && !_isDisposing && IsBadgeProjectMenuVisible())
+			{
+				RefreshBadgeProjectConfig();
+				UpdateColumnSettings(true);
+				UpdateBuildList();
+				UpdateBuildMetadata();
+			}
+		}
+
+		void EventMonitorLoadingStateChanged()
+		{
+			if (!IsDisposed && !_isDisposing)
+			{
+				UpdateSelectedArchivesLabel();
+				BuildList.Invalidate();
+			}
+		}
+
+		void SetConfiguredBadgeProject(string? badgeProject)
+		{
+			if (!IsBadgeProjectMenuVisible())
+			{
+				return;
+			}
+
+			string prevActive = _eventMonitor.ActiveBadgeProject;
+			_projectSettings.BadgeProject = badgeProject;
+			_projectSettings.Save(_logger);
+			_eventMonitor.SetConfiguredBadgeProject(badgeProject);
+			if (String.Equals(prevActive, _eventMonitor.ActiveBadgeProject, StringComparison.OrdinalIgnoreCase))
+			{
+				RefreshBadgeProjectConfig();
+				UpdateBuildMetadata();
+			}
+		}
+
+		void PopulateBadgeProjectMenuItems()
+		{
+			foreach (ToolStripItem existing in _badgeProjectMenu.DropDownItems.Cast<ToolStripItem>().ToList())
+			{
+				existing.Dispose();
+			}
+			_badgeProjectMenu.DropDownItems.Clear();
+
+			if (!IsBadgeProjectMenuVisible() || _eventMonitor == null)
+			{
+				return;
+			}
+
+			IReadOnlyList<UgsBadgeProjectActivity> discovered = _eventMonitor.DiscoveredBadgeProjects;
+			string autoSelected = UgsMetadataUtils.SelectBadgeProject(null, discovered);
+			string autoSuffix = String.IsNullOrEmpty(autoSelected) ? "Stream Only" : FormatBadgeProjectDisplayName(autoSelected);
+			string? configured = _projectSettings.BadgeProject;
+
+			ToolStripMenuItem autoItem = new ToolStripMenuItem($"Auto ({autoSuffix})")
+			{
+				Checked = (configured == null),
+				ToolTipText = "Automatically pick the project publishing the most Horde badges in the visible changelist window, falling back to stream-wide badges",
+			};
+			autoItem.Click += (s, e) => SetConfiguredBadgeProject(null);
+			_badgeProjectMenu.DropDownItems.Add(autoItem);
+
+			ToolStripMenuItem streamOnlyItem = new ToolStripMenuItem("Stream Only")
+			{
+				Checked = (configured != null && configured.Length == 0),
+				ToolTipText = "Show only stream-wide badges (do not include project-specific badges)",
+			};
+			streamOnlyItem.Click += (s, e) => SetConfiguredBadgeProject(String.Empty);
+			_badgeProjectMenu.DropDownItems.Add(streamOnlyItem);
+
+			Dictionary<string, int> activityByProject = discovered.ToDictionary(x => x.Project, x => x.BadgedChangeCount, StringComparer.OrdinalIgnoreCase);
+
+			List<string> discoveredNames = discovered.Select(x => x.Project).ToList();
+			List<string> otherWorkspaceProjects = GetLocalCandidateBadgeProjects()
+				.Where(x => !activityByProject.ContainsKey(x))
+				.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+				.ToList();
+
+			if (configured != null && configured.Length > 0 && !activityByProject.ContainsKey(configured) && !otherWorkspaceProjects.Contains(configured, StringComparer.OrdinalIgnoreCase))
+			{
+				otherWorkspaceProjects.Insert(0, configured);
+			}
+
+			if (discoveredNames.Count > 0)
+			{
+				_badgeProjectMenu.DropDownItems.Add(new ToolStripSeparator());
+				foreach (string proj in discoveredNames)
+				{
+					int count = activityByProject[proj];
+					string noun = (count == 1) ? "change" : "changes";
+					ToolStripMenuItem item = new ToolStripMenuItem($"{FormatBadgeProjectDisplayName(proj)} ({count} {noun})")
+					{
+						Checked = (configured != null && String.Equals(configured, proj, StringComparison.OrdinalIgnoreCase)),
+						ToolTipText = proj,
+					};
+					string capturedProj = proj;
+					item.Click += (s, e) => SetConfiguredBadgeProject(capturedProj);
+					_badgeProjectMenu.DropDownItems.Add(item);
+				}
+			}
+
+			if (otherWorkspaceProjects.Count > 0)
+			{
+				_badgeProjectMenu.DropDownItems.Add(new ToolStripSeparator());
+				const int MaxDirectProjects = 15;
+				if (discoveredNames.Count == 0 && otherWorkspaceProjects.Count <= MaxDirectProjects)
+				{
+					foreach (string proj in otherWorkspaceProjects)
+					{
+						ToolStripMenuItem item = new ToolStripMenuItem(FormatBadgeProjectDisplayName(proj))
+						{
+							Checked = (configured != null && String.Equals(configured, proj, StringComparison.OrdinalIgnoreCase)),
+							ToolTipText = proj,
+						};
+						string capturedProj = proj;
+						item.Click += (s, e) => SetConfiguredBadgeProject(capturedProj);
+						_badgeProjectMenu.DropDownItems.Add(item);
+					}
+				}
+				else
+				{
+					ToolStripMenuItem otherSubMenu = new ToolStripMenuItem("Other Workspace Projects");
+					bool anyChecked = false;
+					foreach (string proj in otherWorkspaceProjects)
+					{
+						bool isChecked = configured != null && String.Equals(configured, proj, StringComparison.OrdinalIgnoreCase);
+						anyChecked |= isChecked;
+						ToolStripMenuItem item = new ToolStripMenuItem(FormatBadgeProjectDisplayName(proj))
+						{
+							Checked = isChecked,
+							ToolTipText = proj,
+						};
+						string capturedProj = proj;
+						item.Click += (s, e) => SetConfiguredBadgeProject(capturedProj);
+						otherSubMenu.DropDownItems.Add(item);
+					}
+					otherSubMenu.Checked = anyChecked;
+					_badgeProjectMenu.DropDownItems.Add(otherSubMenu);
+				}
+			}
+
+			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(_badgeProjectMenu.DropDown);
+		}
+
+		string FormatBadgeProjectDisplayName(string normalizedProject)
+		{
+			string? knownFile = TryGetKnownBadgeProjectRelativeFile(normalizedProject);
+			if (!String.IsNullOrEmpty(knownFile))
+			{
+				int lastSlash = knownFile.LastIndexOf('/');
+				if (lastSlash > 0)
+				{
+					return knownFile.Substring(0, lastSlash);
+				}
+			}
+			return normalizedProject;
+		}
+
+		string? TryGetKnownBadgeProjectRelativeFile(string activeProject)
+		{
+			if (_perforceMonitor != null && _perforceMonitor.AvailableBadgeProjectFiles.TryGetValue(activeProject, out string? p4File))
+			{
+				return p4File;
+			}
+			if (_localBadgeProjectFiles.TryGetValue(activeProject, out string? localFile))
+			{
+				return localFile;
+			}
+			return null;
+		}
+
+		void RefreshBadgeProjectConfig()
+		{
+			if (!IsBadgeProjectMenuVisible() || _perforceMonitor == null || _eventMonitor == null)
+			{
+				return;
+			}
+
+			string activeProject = _eventMonitor.ActiveBadgeProject;
+			ConfigFile baseConfig = _perforceMonitor.LatestProjectConfigFile;
+			if (String.IsNullOrEmpty(activeProject))
+			{
+				Interlocked.Increment(ref _badgeProjectConfigLoadVersion);
+				_inFlightBadgeProjectConfigName = String.Empty;
+				_inFlightBadgeProjectBaseConfig = null;
+				bool hadOverlay = _badgeProjectConfigFile != null;
+				_badgeProjectConfigFile = null;
+				_loadedBadgeProjectConfigName = String.Empty;
+				_loadedBadgeProjectBaseConfig = baseConfig;
+				if (hadOverlay)
+				{
+					UpdateColumnSettings(true);
+					UpdateBuildMetadataCallback();
+				}
+				return;
+			}
+
+			if (_badgeProjectConfigFile != null
+				&& String.Equals(_loadedBadgeProjectConfigName, activeProject, StringComparison.OrdinalIgnoreCase)
+				&& ReferenceEquals(_loadedBadgeProjectBaseConfig, baseConfig))
+			{
+				if (_inFlightBadgeProjectConfigName.Length > 0)
+				{
+					Interlocked.Increment(ref _badgeProjectConfigLoadVersion);
+					_inFlightBadgeProjectConfigName = String.Empty;
+					_inFlightBadgeProjectBaseConfig = null;
+				}
+				return;
+			}
+
+			if (String.Equals(_inFlightBadgeProjectConfigName, activeProject, StringComparison.OrdinalIgnoreCase)
+				&& ReferenceEquals(_inFlightBadgeProjectBaseConfig, baseConfig))
+			{
+				return;
+			}
+
+			int version = Interlocked.Increment(ref _badgeProjectConfigLoadVersion);
+			_inFlightBadgeProjectConfigName = activeProject;
+			_inFlightBadgeProjectBaseConfig = baseConfig;
+			IPerforceSettings perforceSettings = _perforceSettings;
+			ProjectInfo projectInfo = ProjectInfo;
+			DirectoryReference cacheFolder = ProjectInfo.CacheFolder;
+			bool loreMode = LoreWorkspace.IsLoreMode(_workspaceSettings);
+			string? knownRelativeUProjectFile = TryGetKnownBadgeProjectRelativeFile(activeProject);
+			ILogger logger = _logger;
+
+			_ = Task.Run(async () =>
+			{
+				ConfigFile overlay;
+				if (loreMode)
+				{
+					overlay = await ConfigUtils.ReadBadgeProjectConfigFileAsync(null, baseConfig, projectInfo, activeProject, cacheFolder, logger, CancellationToken.None, knownRelativeUProjectFile);
+				}
+				else
+				{
+					IPerforceConnection? perforce = null;
+					try
+					{
+						perforce = await PerforceConnection.CreateAsync(perforceSettings, logger);
+					}
+					catch (Exception ex)
+					{
+						logger.LogDebug(ex, "Unable to connect to Perforce for badge project config ({BadgeProject}); falling back to local files", activeProject);
+					}
+
+					using (perforce)
+					{
+						overlay = await ConfigUtils.ReadBadgeProjectConfigFileAsync(perforce, baseConfig, projectInfo, activeProject, cacheFolder, logger, CancellationToken.None, knownRelativeUProjectFile);
+					}
+				}
+
+				_mainThreadSynchronizationContext.Post(_ =>
+				{
+					if (!IsDisposed && !_isDisposing && _badgeProjectConfigLoadVersion == version)
+					{
+						_inFlightBadgeProjectConfigName = String.Empty;
+						_inFlightBadgeProjectBaseConfig = null;
+						_badgeProjectConfigFile = overlay;
+						_loadedBadgeProjectConfigName = activeProject;
+						_loadedBadgeProjectBaseConfig = baseConfig;
+						UpdateColumnSettings(true);
+						UpdateBuildMetadata();
+					}
+				}, null);
+			});
+		}
+
+		bool TryGetBadgeProjectSetting(string name, [NotNullWhen(true)] out string? value)
+		{
+			bool hasMatchingOverlay = IsBadgeProjectMenuVisible()
+				&& _badgeProjectConfigFile != null
+				&& _eventMonitor != null
+				&& String.Equals(_loadedBadgeProjectConfigName, _eventMonitor.ActiveBadgeProject, StringComparison.OrdinalIgnoreCase);
+			ConfigFile? badgeConfig = hasMatchingOverlay ? _badgeProjectConfigFile : _perforceMonitor?.LatestProjectConfigFile;
+			if (badgeConfig == null)
+			{
+				value = null;
+				return false;
+			}
+
+			if (IsBadgeProjectMenuVisible() && _eventMonitor != null && !String.IsNullOrEmpty(_eventMonitor.ActiveBadgeProject) && ProjectInfo != null)
+			{
+				string branchRoot = ConfigUtils.GetBranchIdentifierRoot(ProjectInfo);
+				string? knownFile = TryGetKnownBadgeProjectRelativeFile(_eventMonitor.ActiveBadgeProject);
+				string badgeIdentifier = ConfigUtils.ResolveBadgeProjectIdentifier(branchRoot, _eventMonitor.ActiveBadgeProject, knownFile);
+				if (ConfigUtils.TryGetProjectSettingWithoutDefault(badgeConfig, badgeIdentifier, branchRoot, name, out value))
+				{
+					return true;
+				}
+			}
+
+			return ConfigUtils.TryGetProjectSetting(badgeConfig, SelectedProjectIdentifier, name, out value);
+		}
+
+		bool TryGetBadgeProjectSetting(string name, [NotNullWhen(true)] out string[]? values)
+		{
+			if (TryGetBadgeProjectSetting(name, out string? valueList))
+			{
+				values = valueList.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+				return true;
+			}
+			values = null;
+			return false;
+		}
+
+		#endregion
 
 		// Lore mode is behind a feature flag (Application Settings); a workspace already in Lore mode keeps its commands, eg. to switch back
 		bool IsLoreModeOffered() => _settings.Global.EnableLoreMode || LoreWorkspace.IsLoreMode(_workspaceSettings);
@@ -2258,6 +2711,10 @@ namespace UnrealGameSync
 			if (reloaded.Count > 0)
 			{
 				_logger.LogInformation("Another program changed the {Settings} settings; reloaded them (backend: {Backend}).", String.Join(", ", reloaded), _workspaceSettings.Backend);
+				if (reloaded.Contains("project") && IsBadgeProjectMenuVisible())
+				{
+					_eventMonitor?.SetConfiguredBadgeProject(_projectSettings.BadgeProject);
+				}
 				ShowLoreSettingsRecovery();
 				UpdateStatusPanel();
 				UpdateSyncActionCheckboxes();
@@ -2734,10 +3191,8 @@ namespace UnrealGameSync
 			return group;
 		}
 
-		void BuildList_AddItem(ChangesRecord change)
+		string[] FormatChangeColumnTexts(ChangesRecord change, out DateTime displayTime)
 		{
-			// Get the display time for this item
-			DateTime displayTime;
 			if (_settings.ShowLocalTimes)
 			{
 				displayTime = change.Time.ToLocalTime();
@@ -2747,21 +3202,11 @@ namespace UnrealGameSync
 				displayTime = new DateTime(change.Time.Ticks + _perforceMonitor.ServerTimeZone.Ticks, DateTimeKind.Local);
 			}
 
-			// Find or add the new group
-			ListViewGroup group = BuildList_FindOrAddGroup(change, displayTime.ToString("D"));
-
-			// Create the new item
-			ListViewItem item = new ListViewItem();
-			item.Tag = change;
-
-			// Get the new text for each column
 			string[] columns = new string[BuildList.Columns.Count];
 			columns[ChangeColumn.Index] = String.Format("{0}", change.Number);
-
 			columns[TimeColumn.Index] = displayTime.ToShortTimeString();
 			string userName = FormatUserName(change.User!);
 
-			// If annotate robomerge is on, add a prefix to the user name
 			if (_settings.AnnotateRobmergeChanges && IsRobomergeChange(change))
 			{
 				userName += " (robo)";
@@ -2828,6 +3273,20 @@ namespace UnrealGameSync
 					}
 				}
 			}
+
+			return columns;
+		}
+
+		void BuildList_AddItem(ChangesRecord change)
+		{
+			string[] columns = FormatChangeColumnTexts(change, out DateTime displayTime);
+
+			// Find or add the new group
+			ListViewGroup group = BuildList_FindOrAddGroup(change, displayTime.ToString("D"));
+
+			// Create the new item
+			ListViewItem item = new ListViewItem();
+			item.Tag = change;
 
 			for (int columnIdx = 1; columnIdx < BuildList.Columns.Count; columnIdx++)
 			{
@@ -2968,6 +3427,11 @@ namespace UnrealGameSync
 
 		void UpdateBuildMetadata()
 		{
+			if (IsBadgeProjectMenuVisible())
+			{
+				RefreshBadgeProjectConfig();
+			}
+
 			// Refresh the issue monitor if it's changed
 			string? issuesApiUrl = GetIssuesApiUrl();
 			if (issuesApiUrl != _issueMonitor.ApiUrl)
@@ -2989,7 +3453,7 @@ namespace UnrealGameSync
 
 			// Read the group mappings from the config file
 			string? groupDefinitions;
-			if (TryGetProjectSetting(_perforceMonitor.LatestProjectConfigFile, "BadgeGroups", out groupDefinitions))
+			if (TryGetBadgeProjectSetting("BadgeGroups", out groupDefinitions))
 			{
 				string[] groupDefinitionsArray = groupDefinitions.Split('\n');
 				for (int idx = 0; idx < groupDefinitionsArray.Length; idx++)
@@ -3022,6 +3486,9 @@ namespace UnrealGameSync
 				}
 			}
 
+			// Update service badges first so newly configured service badges are excluded from CIS badge groups below
+			UpdateServiceBadges();
+
 			// Remove anything that's a service badge
 			foreach (ServiceBadgeInfo serviceBadge in _serviceBadges)
 			{
@@ -3048,7 +3515,6 @@ namespace UnrealGameSync
 			_archiveToChangeNumberToArchiveKey.Clear();
 			_changeNumberToLayoutInfo.Clear();
 			BuildList.Invalidate();
-			UpdateServiceBadges();
 			UpdateStatusPanel();
 			UpdateBuildFailureNotification();
 			CheckForStartupComplete();
@@ -3357,14 +3823,7 @@ namespace UnrealGameSync
 			_changeNumberToLayoutInfo.Clear();
 			_eventMonitor.ApplyUpdates();
 
-			if (UpdateServiceBadges())
-			{
-				UpdateStatusPanel();
-			}
-
-			Refresh();
-			UpdateBuildFailureNotification();
-			CheckForStartupComplete();
+			UpdateBuildMetadata();
 		}
 
 		void UpdateBuildFailureNotification()
@@ -4086,6 +4545,11 @@ namespace UnrealGameSync
 
 					DrawBadges(e.Graphics, buildsLocation, layout._buildBadges, badgeAlpha);
 				}
+				else if (e.ItemIndex == 0 && _eventMonitor != null && _eventMonitor.IsLoadingBadges && CISColumn.Width >= (int)(90 * dpiScaleX))
+				{
+					Color loadingColor = ProgramApplicationContext.GetTheme().DimmedText;
+					TextRenderer.DrawText(e.Graphics, "Loading badges...", _buildFont, e.Bounds, loadingColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+				}
 			}
 			else if (e.ColumnIndex == StatusColumn.Index)
 			{
@@ -4178,6 +4642,11 @@ namespace UnrealGameSync
 
 						Point buildsLocation = GetBadgeListLocation(badges, e.Bounds, HorizontalAlign.Center, VerticalAlignment.Middle);
 						DrawBadges(e.Graphics, buildsLocation, badges, badgeAlpha);
+					}
+					else if (e.ItemIndex == 0 && _eventMonitor != null && _eventMonitor.IsLoadingBadges && CISColumn.Width < (int)(90 * dpiScaleX) && _customColumns.Count > 0 && column == _customColumns[0] && column.Width >= (int)(90 * dpiScaleX))
+					{
+						Color loadingColor = ProgramApplicationContext.GetTheme().DimmedText;
+						TextRenderer.DrawText(e.Graphics, "Loading badges...", _buildFont, e.Bounds, loadingColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 					}
 				}
 			}
@@ -6848,6 +7317,11 @@ namespace UnrealGameSync
 				}
 			}
 
+			if (_eventMonitor != null && _eventMonitor.IsLoadingBadges)
+			{
+				text = $"Loading badges...  |  {text}";
+			}
+
 			PCBLabel.Enabled = true;
 			PCBLabel.Text = text;
 		}
@@ -6861,6 +7335,8 @@ namespace UnrealGameSync
 			OptionsContextMenu_PreferSlnf.Checked = _settings.Global.PreferSlnf;
 			UpdatePreferSolutionFileTypeText();
 			_loreMenu.Visible = IsLoreModeOffered();
+			_badgeProjectMenu.Visible = IsBadgeProjectMenuVisible();
+			_badgeProjectMenu.Checked = IsBadgeProjectMenuVisible() && _projectSettings.BadgeProject != null;
 
 			OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Clear();
 			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Clear();
@@ -8987,6 +9463,12 @@ namespace UnrealGameSync
 			}
 			diagnosticsText.AppendFormat("Perforce monitor: {0}\n", (_perforceMonitor == null) ? "(inactive)" : _perforceMonitor.LastStatusMessage);
 			diagnosticsText.AppendFormat("Event monitor: {0}\n", (_eventMonitor == null) ? "(inactive)" : _eventMonitor.LastStatusMessage);
+			if (IsBadgeProjectMenuVisible() && _eventMonitor != null)
+			{
+				string activeBadgeProject = String.IsNullOrEmpty(_eventMonitor.ActiveBadgeProject) ? "(stream only)" : _eventMonitor.ActiveBadgeProject;
+				string mode = (_projectSettings.BadgeProject == null) ? "auto" : "manual";
+				diagnosticsText.AppendFormat("Badge project: {0} ({1})\n", activeBadgeProject, mode);
+			}
 			diagnosticsText.AppendFormat("Issue monitor: {0}\n", (_issueMonitor == null) ? "(inactive)" : _issueMonitor.LastStatusMessage);
 			diagnosticsText.AppendFormat("Tool update monitor: {0}\n", _owner.ToolUpdateMonitor.LastStatus.Item2);
 
