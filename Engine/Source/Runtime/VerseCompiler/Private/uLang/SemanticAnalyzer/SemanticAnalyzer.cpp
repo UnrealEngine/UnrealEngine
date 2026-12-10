@@ -1280,6 +1280,14 @@ public:
     // Note: This will _not_ check if the dependency is accessible from the definition as that is already done elsewhere
     void DetectInaccessibleDependency(const CDefinition& Dependee, const CDefinition& Dependency, const Vst::Node* GlitchNode)
     {
+        // If this is a parametric type, check for accessibility of the parametric type definition instead.
+        if (VerseFN::UploadedAtFNVersion::DetectInaccessibleParametricTypeDependencies(_Context._Package->_UploadedAtFNVersion)
+            && Dependency.IsA<CClass>() && Dependency._EnclosingScope.GetKind() == CScope::EKind::Function)
+        {
+            DetectInaccessibleDependency(Dependee, static_cast<const CFunction&>(Dependency._EnclosingScope), GlitchNode);
+            return;
+        }
+
         // Check function parameter default values.
         if (Dependency._EnclosingScope.GetKind() == CScope::EKind::Function)
         {
@@ -1299,13 +1307,6 @@ public:
                 return;
             }
             DetectInaccessibleDependency(Dependee, *Value, GlitchNode);
-            return;
-        }
-
-        // If this is a parametric type, check for accessibility of the parametric type definition instead.
-        if (Dependency.IsA<CClass>() && Dependency._EnclosingScope.GetKind() == CScope::EKind::Function)
-        {
-            DetectInaccessibleDependency(Dependee, static_cast<const CFunction&>(Dependency._EnclosingScope), GlitchNode);
             return;
         }
 

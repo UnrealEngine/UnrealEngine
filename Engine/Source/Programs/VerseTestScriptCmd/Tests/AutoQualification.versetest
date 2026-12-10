@@ -643,7 +643,7 @@ assert_auto_qualification(
 assert_auto_qualification(
     vpackage(P0, /A):
       snippet:
-        queue(t:type) := class:
+        queue<public>(t:type) := class:
             Capacity : ?type {X:int where 1 <= X, X <= 100} = false
             Elements:[]t = array{}
             IsCircular : logic = false    
@@ -653,7 +653,7 @@ assert_auto_qualification(
            Capacity := Capacity
            IsCircular := IsCircular
 ){
-(/A:)queue((local:)t:(/Verse.org/Verse:)type) := 
+(/A:)queue<public>((local:)t:(/Verse.org/Verse:)type) := 
         class{
             (/A/queue:)Capacity:?type{X:(/Verse.org/Verse:)int where 1 <= X, X <= 100 } = 
                     false

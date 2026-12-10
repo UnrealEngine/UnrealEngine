@@ -95,5 +95,6 @@ namespace VerseFN
         inline bool DecayControlFlowResultReferences(const uint32_t CurrentVersion) { return CurrentVersion >= 4410; }
         inline bool RequireCastableTypeForDynamicCast(const uint32_t CurrentVersion) { return CurrentVersion >= 4500; }
         inline bool EnforceCastableAndConcreteSubtype(const uint32_t CurrentVersion) { return CurrentVersion >= 4500; }
+        inline bool DetectInaccessibleParametricTypeDependencies(const uint32_t CurrentVersion) { return CurrentVersion >= 4430; }
     }
 }

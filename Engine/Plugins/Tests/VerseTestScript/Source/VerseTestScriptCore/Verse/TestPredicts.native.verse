@@ -10,7 +10,7 @@ TestPredictsManagedObjects<public> := module:
         TestField2<predicts>:int = 3
         TestField3<predicts><native>:int = 4
 
-        NativeEvent<public><predicts><native>:subscribable_event_intrnl(int) = subscribable_event_intrnl(int){}
+        NativeEvent<epic_internal><predicts><native>:subscribable_event_intrnl(int) = subscribable_event_intrnl(int){}
 
         CheckContentScopeWorldContext<public><native>()<predicts>:void
 
@@ -46,7 +46,7 @@ TestPredictsManagedObjects<public> := module:
         var Mirror<public><native>:int = 0
 
     func_listener_test_class<public><native> := class:
-        Event<public><predicts><native>:subscribable_event_intrnl(int) = subscribable_event_intrnl(int){}
+        Event<epic_internal><predicts><native>:subscribable_event_intrnl(int) = subscribable_event_intrnl(int){}
         FireCount<public><native>()<transacts>:int
         FireSelfAt<public><native>(Index:int)<transacts><decides>:any
         FireFuncIDAt<public><native>(Index:int)<transacts><decides>:int

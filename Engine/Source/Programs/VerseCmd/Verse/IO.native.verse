@@ -8,7 +8,9 @@ access_error<native> := class(io_error){}
 not_found_error<native> := class(io_error){}
 
 # File I/O
+@available{MinUploadedAtFNVersion := 3800}
 LoadTextFile<native><public>(Filename:string)<suspends>:result(string, io_error)
+@available{MinUploadedAtFNVersion := 3800}
 SaveTextFile<native><public>(Filename:string, Contents:string)<suspends>:result(void, io_error)
 
 # Console I/O

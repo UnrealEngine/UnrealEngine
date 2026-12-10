@@ -457,6 +457,31 @@ assert_semantic_error(3593):
             @available{MinUploadedAtFNVersion := 1}
             F<public>(:c):void = false
 
+# An error should also be produced if the less available dependency is a parametric type.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            parametric_type<public>(t:type) := class {}
+            @available{MinUploadedAtFNVersion := 2}
+            F<public>(:parametric_type(int)):void = false
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            parametric_type<public>(t:type) := class {}
+            @available{MinUploadedAtFNVersion := 1}
+            F<public>(:parametric_type(int)):void = false
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            parametric_type<public>(t:type) := class {}
+            F<public>(:parametric_type(int)):void = false
+
 # Only produce the error for InternalAPI/PublicAPI packages.
 assert_semantic_error(3593){vpackage(P0,/Verse.org/A,?Scope:=PublicAPI  ){snippet{using { /Verse.org/Native }; @available{MinUploadedAtFNVersion := 2} c<public> := class {}}}; vpackage(P1,/A,?Scope:=PublicAPI  , ?Dependencies:=(P0)){snippet{using{/Verse.org/A}; X<public>:?c = false}}}
 assert_semantic_error(3593){vpackage(P0,/Verse.org/A,?Scope:=InternalAPI){snippet{using { /Verse.org/Native }; @available{MinUploadedAtFNVersion := 2} c<public> := class {}}}; vpackage(P1,/A,?Scope:=InternalAPI, ?Dependencies:=(P0)){snippet{using{/Verse.org/A}; X<public>:?c = false}}}
