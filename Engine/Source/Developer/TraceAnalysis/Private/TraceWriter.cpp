@@ -536,10 +536,8 @@ void FTraceWriter::Begin(ETraceWriterBeginOptions Options)
 	FHandshake Handshake;
 	FMemory::Memcpy(&Handshake.SessionGuid, &SessionGuid, sizeof(FTraceGuid));
 	FMemory::Memcpy(&Handshake.TraceGuid, &TraceGuid, sizeof(FTraceGuid));
-	int32 Ret = Stream.Write(&Handshake, FHandshake::Size);
-	if (Ret != FHandshake::Size)
+	if (!WriteToStream(&Handshake, FHandshake::Size, TEXT("Failed to write trace header!")))
 	{
-		SetError(TEXT("Failed to write trace header!"));
 		return;
 	}
 
@@ -550,10 +548,8 @@ void FTraceWriter::Begin(ETraceWriterBeginOptions Options)
 		uint8 ProtocolVersion = Private::WriterProtocol::EProtocol::Id;
 	};
 	FVersions Versions;
-	Ret = Stream.Write(&Versions, sizeof(FVersions));
-	if (Ret != sizeof(FVersions))
+	if (!WriteToStream(&Versions, sizeof(FVersions), TEXT("Failed to write trace header!")))
 	{
-		SetError(TEXT("Failed to write trace header!"));
 		return;
 	}
 
@@ -1737,7 +1733,7 @@ void FTraceWriter::WritePacket()
 			Packet.ThreadId = FTidPacketBase::EncodedMarker;
 			Packet.ThreadId |= uint16(CurrentThreadId & FTidPacketBase::ThreadIdMask);
 			Packet.DecodedSize = uint16(Size);
-			Stream.Write(&Packet, Packet.PacketSize);
+			WriteToStream(&Packet, Packet.PacketSize, TEXT("Failed to write trace packet!"));
 		}
 		else
 		{
@@ -1756,7 +1752,7 @@ void FTraceWriter::WritePacket()
 		FTidPacket& Packet = *(FTidPacket*)Data;
 		Packet.PacketSize = uint16(Size);
 		Packet.ThreadId = uint16(CurrentThreadId & FTidPacketBase::ThreadIdMask);
-		Stream.Write(Data, Size);
+		WriteToStream(Data, Size, TEXT("Failed to write trace packet!"));
 	}
 
 	check(EventBufferDataSize >= CompletedEventsDataSize);
@@ -1767,6 +1763,28 @@ void FTraceWriter::WritePacket()
 	}
 
 	CompletedEventsDataSize = 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FTraceWriter::WriteToStream(void* Data, uint32 Size, const TCHAR* ErrorMessage)
+{
+	if (bStreamWriteFailed)
+	{
+		// A previous write has failed, so the stream has a missing or incomplete part and the trace is not valid.
+		// Nothing else is written to the stream. The error was already reported.
+		return false;
+	}
+
+	const int32 WrittenSize = Stream.Write(Data, Size);
+	if (WrittenSize != int32(Size)) // a negative value for an error, less than Size for a partial write
+	{
+		bStreamWriteFailed = true;
+		SetError(FString(ErrorMessage));
+		return false;
+	}
+
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

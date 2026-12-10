@@ -674,7 +674,8 @@ public:
 	 * Ends the trace stream.
 	 *
 	 * \details
-	 * Calls Close() for the stream.
+	 * Writes the last packet and calls Close() for the stream.
+	 * A failed write to the stream (by this or by a previous call) is reported as an error; see GetLastError().
 	 */
 	UE_API void End();
 
@@ -1088,11 +1089,20 @@ private:
 	void EndEvent();
 	void WritePacket();
 
+	/**
+	 * Writes data to the stream. If the write fails (an error or a partial write), it reports ErrorMessage as an error.
+	 * After a failed write, nothing else is written to the stream and no other error is reported for it.
+	 *
+	 * @returns true if the data was written to the stream
+	 */
+	bool WriteToStream(void* Data, uint32 Size, const TCHAR* ErrorMessage);
+
 	void InitDefaultClock();
 	void SetError(FString&& InError);
 
 private:
 	IOutDataStream& Stream;
+	bool bStreamWriteFailed = false; // true after a write to the stream has failed
 
 	FTraceGuid TraceGuid;
 	FTraceGuid SessionGuid;
