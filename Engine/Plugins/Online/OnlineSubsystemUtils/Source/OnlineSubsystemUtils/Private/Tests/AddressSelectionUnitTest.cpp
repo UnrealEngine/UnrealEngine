@@ -70,14 +70,15 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FAddressSelectionRaceSlowFirstAddress,
 // off, a demoted candidate, a loser that answers in time, a lead whose first datagram is lost, a race IPv6 wins, a client whose net driver
 // reads its socket on a receive thread, a
 // client destroyed before the first send, mid-race or inside the grace period, a datagram from a stranger, a race no candidate answers within
-// the resolution timeout, and a race whose candidates are all unreachable, which stays open until that timeout.
+// the resolution timeout, a race whose candidates are all unreachable, which stays open until that timeout, and a lone candidate that answers
+// after an ICMP error dropped it.
 void FAddressSelectionRaceSlowFirstAddress::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
 {
 	for (const TCHAR* Case : { TEXT("HostList"), TEXT("Hostname"), TEXT("AsyncLookupOffThread"), TEXT("Literal"), TEXT("LoneAddress"), TEXT("IPv4OnlyClient"),
 		TEXT("PerFamilyCap"), TEXT("TableMode"), TEXT("FamilyHint"), TEXT("ResolutionDisabledHostList"), TEXT("DemotedCandidateSentLast"),
 		TEXT("LosingFamilyRtt"), TEXT("LostLeadDatagram"), TEXT("IPv6Wins"), TEXT("WrongSourceDatagram"), TEXT("ReceiveThread"), TEXT("ReceiveThreadLoneAddress"),
 		TEXT("AbandonBeforeFirstSend"), TEXT("AbandonWithWinner"), TEXT("TeardownMidRace"), TEXT("ReceiveThreadTeardownMidRace"), TEXT("RaceTimeout"),
-		TEXT("AllCandidatesUnreachable") })
+		TEXT("AllCandidatesUnreachable"), TEXT("AnswerAfterUnreachableLoneAddress") })
 	{
 		OutBeautifiedNames.Add(Case);
 		OutTestCommands.Add(Case);
@@ -97,6 +98,7 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 	const bool bTeardownMidRace = Parameters.EndsWith(TEXT("TeardownMidRace"));
 	const bool bRaceTimeout = Parameters == TEXT("RaceTimeout");
 	const bool bAllCandidatesUnreachable = Parameters == TEXT("AllCandidatesUnreachable");
+	const bool bAnswerAfterUnreachable = Parameters == TEXT("AnswerAfterUnreachableLoneAddress");
 	const bool bNoAnswer = bTeardownMidRace || bRaceTimeout || bAllCandidatesUnreachable;
 	const bool bPerFamilyCap = Parameters == TEXT("PerFamilyCap");
 	const bool bTableMode = Parameters == TEXT("TableMode");
@@ -181,6 +183,11 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 		// Room for a stranger's datagram to reach the IPv4 candidate's socket ahead of the server's answer.
 		IPv4DelaySeconds = 0.1;
 	}
+	else if (bAnswerAfterUnreachable)
+	{
+		// Put several ticks between the ICMP error, which the candidate's next read reports, and the server's answer.
+		IPv4DelaySeconds = 0.05;
+	}
 	SocketSubsystem->DeliveryDelaySecondsByProtocol.Add(FNetworkProtocolTypes::IPv6, IPv6DelaySeconds);
 	SocketSubsystem->DeliveryDelaySecondsByProtocol.Add(FNetworkProtocolTypes::IPv4, IPv4DelaySeconds);
 	if (bLostLeadDatagram)
@@ -204,6 +211,13 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 		SocketSubsystem->ClientRecvErrorByProtocol.Add(FNetworkProtocolTypes::IPv6, SE_UDP_ERR_PORT_UNREACH);
 		SocketSubsystem->ClientRecvErrorByProtocol.Add(FNetworkProtocolTypes::IPv4, SE_UDP_ERR_PORT_UNREACH);
 	}
+	if (bAnswerAfterUnreachable)
+	{
+		// Report an ICMP error for the candidate's first send only. The server answers that send.
+		SocketSubsystem->ClientRecvErrorByProtocol.Add(FNetworkProtocolTypes::IPv4, SE_UDP_ERR_PORT_UNREACH);
+		SocketSubsystem->ClientRecvErrorLimitByProtocol.Add(FNetworkProtocolTypes::IPv4, 1);
+	}
+	SocketSubsystem->ClientSendsByProtocol.Reset();
 	// The table is process-wide: start from nothing so this race is in handshake mode whatever ran before, unless the case seeds it.
 	FAddressRttTable& Table = FAddressRttTable::Get();
 	Table.Flush(VirtualNow());
@@ -217,6 +231,8 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 		SocketSubsystem->HostnameFamily.Reset();
 		SocketSubsystem->BindFamily.Reset();
 		SocketSubsystem->ClientRecvErrorByProtocol.Reset();
+		SocketSubsystem->ClientRecvErrorLimitByProtocol.Reset();
+		SocketSubsystem->ClientSendsByProtocol.Reset();
 		SocketSubsystem->Now = MoveTemp(PlatformClock);
 		UE::Net::Private::SetRaceClock(nullptr);
 		FAddressRttTable::Get().Flush(FPlatformTime::Seconds());
@@ -262,6 +278,13 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 	TGuardConsoleVariable<float> TableConnectionAttemptDelayGuard(TEXT("net.AddressSelection.TableConnectionAttemptDelay"), 0.010f);
 	TGuardConsoleVariable<float> GracePeriodGuard(TEXT("net.AddressSelection.GracePeriod"), static_cast<float>(GraceSeconds));
 	TGuardConsoleVariable<int32> MaxAddressesPerFamilyGuard(TEXT("net.AddressSelection.MaxAddressesPerFamily"), 4);
+
+	// Shorten the handshake resend interval in the unreachable case. The case waits for a resend to each candidate.
+	TUniquePtr<TGuardConsoleVariable<float>> HandshakeResendIntervalGuard;
+	if (bAllCandidatesUnreachable)
+	{
+		HandshakeResendIntervalGuard = MakeUnique<TGuardConsoleVariable<float>>(TEXT("net.HandshakeResendInterval"), 0.1f);
+	}
 
 	// Advances the clock a tick step, then ticks the world. A receive thread's wait, a pool thread's lookup and the connection's receive timeout
 	// (UNetConnection::Tick, on LastReceiveRealtime) run in real time, so those cases sleep the step as well. A ticked world does not drain the
@@ -458,6 +481,20 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 			UTEST_TRUE_EXPR(TickWorld());
 		}
 		UTEST_TRUE_EXPR(BeaconClient->GetConnectionState() == EBeaconConnectionState::Pending);
+
+		if (bAllCandidatesUnreachable)
+		{
+			// Tick until each candidate has had its first send and a resend. A resend returns the dropped candidates to the race.
+			const int32 ResendTicks = TickUntil(4 * TicksFor(0.1), [SocketSubsystem]()
+			{
+				return SocketSubsystem->ClientSendsByProtocol.FindRef(FNetworkProtocolTypes::IPv6) >= 2
+					&& SocketSubsystem->ClientSendsByProtocol.FindRef(FNetworkProtocolTypes::IPv4) >= 2;
+			});
+			AddInfo(FString::Printf(TEXT("Resent to both candidates after %d ticks"), ResendTicks));
+			UTEST_NOT_EQUAL_EXPR(ResendTicks, static_cast<int32>(INDEX_NONE));
+			UTEST_TRUE_EXPR(BeaconClient->GetConnectionState() == EBeaconConnectionState::Pending);
+		}
+
 		// The timeout is a config property without a setter.
 		const FFloatProperty* const TimeoutProperty = CastField<FFloatProperty>(UIpNetDriver::StaticClass()->FindPropertyByName(TEXT("ResolutionConnectionTimeout")));
 		UTEST_NOT_NULL_EXPR(TimeoutProperty);
@@ -555,7 +592,8 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 	UTEST_TRUE_EXPR(Result.WinnerHandshakeRttSeconds.GetValue() <= 2.0 * (WinnerDelaySeconds + LegOverheadSeconds));
 	// The table's preference applies only to a race of both families with nothing measured.
 	UTEST_EQUAL_EXPR(Result.FamilyHint.IsSet(), bFamilyHint);
-	UTEST_EQUAL_EXPR(Result.HardFailures, 0);
+	// An ICMP error dropped the lone candidate, which then answered its first send before a resend.
+	UTEST_EQUAL_EXPR(Result.HardFailures, bAnswerAfterUnreachable ? 1 : 0);
 	if (bSingleFamily)
 	{
 		// A race of one candidate: no other family took part, so none lost.

@@ -173,6 +173,73 @@ TEST_CASE("Net::AddressSelection::Race::AResendReturnsAFailedCandidateWhileAnoth
 	CHECK(Race.Tick(1.040).Winner.GetValue() == 1);
 }
 
+TEST_CASE("Net::AddressSelection::Race::AnAnswerReturnsAFailedCandidateToTheRace", "[Net][AddressSelection]")
+{
+	// The ICMP error of a send that reached the port before the server bound it arrives after the resend, and before the challenge that
+	// answers the resend.
+	FAddressRace Race({ V4(0) }, EAddressFamily::IPv4, DefaultConfig());
+	(void)Race.Tick(0.0);
+	Race.OnHardFailure(0);
+	(void)Race.OnResend();
+	Race.OnHardFailure(0);
+	CHECK(Race.HasFailed(0));
+	CHECK(Race.CanReturnToRace(0));
+
+	Race.OnAnswer(0, 1.010);
+	CHECK_FALSE(Race.HasFailed(0));
+	CHECK_FALSE(Race.CanReturnToRace(0));
+	CHECK(Race.Tick(1.010).Winner.GetValue() == 0);
+	CHECK_FALSE(Race.GetHandshakeRttSeconds(0).IsSet());
+}
+
+TEST_CASE("Net::AddressSelection::Race::AnAnswerToTheFirstSendOfAFailedCandidateYieldsAnRtt", "[Net][AddressSelection]")
+{
+	FAddressRace Race({ V4(0) }, EAddressFamily::IPv4, DefaultConfig());
+	(void)Race.Tick(0.0);
+	Race.OnHardFailure(0);
+	Race.OnAnswer(0, 0.020);
+	CHECK(Race.Tick(0.020).Winner.GetValue() == 0);
+	CHECK(Race.GetHandshakeRttSeconds(0) == TOptional<double>(0.020));
+	CHECK(Race.HadHardFailure(0));
+}
+
+TEST_CASE("Net::AddressSelection::Race::AnAnswerAfterTheWinLeavesAFailedCandidateOut", "[Net][AddressSelection]")
+{
+	FAddressRace Race({ V6(0), V4(1) }, EAddressFamily::IPv6, DefaultConfig());
+	(void)Race.Tick(0.0);
+	(void)Race.Tick(0.030);
+	Race.OnAnswer(1, 0.040);
+	Race.OnHardFailure(0);
+	CHECK_FALSE(Race.CanReturnToRace(0));
+	Race.OnAnswer(0, 0.050);
+	CHECK(Race.HasFailed(0));
+	CHECK_FALSE(Race.HasAnswered(0));
+}
+
+TEST_CASE("Net::AddressSelection::Race::WithoutRetriesAnAnswerLeavesAFailedCandidateOut", "[Net][AddressSelection]")
+{
+	FRaceConfig Config = DefaultConfig();
+	Config.bRetryHardFailures = false;
+	FAddressRace Race({ V6(0), V4(1) }, EAddressFamily::IPv6, Config);
+	(void)Race.Tick(0.0);
+	Race.OnHardFailure(0);
+	CHECK_FALSE(Race.CanReturnToRace(0));
+	Race.OnAnswer(0, 0.004);
+	CHECK(Race.HasFailed(0));
+	CHECK_FALSE(Race.Tick(0.004).Winner.IsSet());
+}
+
+TEST_CASE("Net::AddressSelection::Race::AnAnswerLeavesACandidateThatFailedBeforeItsFirstSendOut", "[Net][AddressSelection]")
+{
+	FAddressRace Race({ V6(0), V4(1) }, EAddressFamily::IPv6, DefaultConfig());
+	(void)Race.Tick(0.0);
+	Race.OnHardFailure(1);
+	CHECK_FALSE(Race.CanReturnToRace(1));
+	Race.OnAnswer(1, 0.004);
+	CHECK(Race.HasFailed(1));
+	CHECK_FALSE(Race.Tick(0.004).Winner.IsSet());
+}
+
 TEST_CASE("Net::AddressSelection::Race::ACandidateThatHadAHardFailureIsNotDemoted", "[Net][AddressSelection]")
 {
 	// The lead fails, a resend returns it to the race, and it stays silent while the other family wins.

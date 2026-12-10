@@ -612,9 +612,9 @@ void FNetConnectionAddressResolution::OnCandidateHardFailure(const int32 Candida
 	{
 		Outcome = TEXT("ignored, the candidate has answered");
 	}
-	else if (Race->RetriesHardFailures() && !Race->GetWinner().IsSet())
+	else if (Race->CanReturnToRace(CandidateId))
 	{
-		Outcome = TEXT("candidate dropped until the next resend");
+		Outcome = TEXT("candidate dropped until it answers or the next resend");
 	}
 
 	if (!Io.bHardFailureLogged)
@@ -638,7 +638,11 @@ void FNetConnectionAddressResolution::SendInitialPacketTo(const int32 CandidateI
 		return;
 	}
 	int32 BytesSent = 0;
-	if (!Io.Socket->SendTo(InitialPacketBytes.GetData(), InitialPacketBytes.Num(), BytesSent, *Io.Address))
+	if (Io.Socket->SendTo(InitialPacketBytes.GetData(), InitialPacketBytes.Num(), BytesSent, *Io.Address))
+	{
+		Io.bSent = true;
+	}
+	else
 	{
 		const ESocketErrors Error = RaceSocketSubsystem->GetLastErrorCode();
 		if (Error != SE_EWOULDBLOCK)
@@ -654,13 +658,17 @@ void FNetConnectionAddressResolution::ReceiveFromCandidates(const double Now)
 	TArray<int32, TInlineAllocator<4>> Answered;
 	TSharedRef<FInternetAddr> From = RaceSocketSubsystem->CreateInternetAddr();
 
+	// Read a dropped candidate's socket and count its challenge while the candidate can return to the race. A challenge can arrive after the
+	// ICMP error that dropped the candidate.
+	const auto IsOutOfRace = [this](const int32 Id) { return Race->HasFailed(Id) && !Race->CanReturnToRace(Id); };
+
 	const TSharedPtr<FSocket> WinnerSocket = Race->GetWinner().IsSet() ? RaceCandidates[Race->GetWinner().GetValue()].Socket : nullptr;
 	TArray<const FSocket*, TInlineAllocator<4>> ReadSockets;
 	for (int32 Id = 0; Id < RaceCandidates.Num(); ++Id)
 	{
 		FRaceCandidateIo& Io = RaceCandidates[Id];
 		// The winner's socket is the connection's now and the driver reads it; a socket candidates share is read once.
-		if (Race->HasFailed(Id) || !Io.Socket.IsValid() || Io.Socket == WinnerSocket || ReadSockets.Contains(Io.Socket.Get()))
+		if (IsOutOfRace(Id) || !Io.Socket.IsValid() || Io.Socket == WinnerSocket || ReadSockets.Contains(Io.Socket.Get()))
 		{
 			continue;
 		}
@@ -695,15 +703,16 @@ void FNetConnectionAddressResolution::ReceiveFromCandidates(const double Now)
 				const uint32 ScopeId = Other.Address->GetScopeId();
 				return Other.Socket == Io.Socket && From->CompareEndpoints(*Other.Address) && (ScopeId == 0 || ScopeId == From->GetScopeId());
 			});
-			if (BytesRead > 0 && AnsweredId != INDEX_NONE && !Race->HasFailed(AnsweredId))
+			if (BytesRead > 0 && AnsweredId != INDEX_NONE && !IsOutOfRace(AnsweredId))
 			{
 				Answered.AddUnique(AnsweredId);
 				RaceCandidates[AnsweredId].LatestDatagram.SetNumUninitialized(BytesRead);
 				FMemory::Memcpy(RaceCandidates[AnsweredId].LatestDatagram.GetData(), Buffer, BytesRead);
 			}
 		}
-		// An ICMP error on a shared socket names no candidate; the timers absorb it.
-		if (Unreachable != SE_NO_ERROR && !bSharedSocket && !Answered.Contains(Id))
+		// Report the error for a candidate that has its own socket, that the race has sent to, and that is still in the race. An ICMP error on
+		// a shared socket names no candidate, and an ICMP error answers a datagram that the socket sent.
+		if (Unreachable != SE_NO_ERROR && !bSharedSocket && !Answered.Contains(Id) && !Race->HasFailed(Id) && Io.bSent)
 		{
 			// Drop the candidate without demoting it. An ICMP error is a datagram anyone who knows the ports can send, and a demotion sends the
 			// candidate's family last for DemotionSeconds. Connections to a server with a dead address of one family therefore race in Handshake
@@ -827,12 +836,13 @@ void FNetConnectionAddressResolution::FinishRace(UIpConnection* Connection, cons
 		Result.WinnerFamily = FamilyOf(*RaceCandidates[WinnerId].Address);
 		Result.WinnerHandshakeRttSeconds = Race->GetHandshakeRttSeconds(WinnerId);
 
-		// The winner's copies on other interfaces (a link-local address expanded per interface) are the same server, unreachable that way:
-		// demoted, however the race ended, so the next race to this server runs in table mode instead of waiting on them again.
+		// Demote the copies of the winner's address on other interfaces that did not answer. A link-local address has one candidate per
+		// interface, and demotion lets the next race to this server start without waiting on them. Leave a copy that had a hard failure.
+		// The race stops reading a failed candidate once it has a winner, and a reply that reaches that copy afterwards goes unseen.
 		const FInternetAddr& Winner = *RaceCandidates[WinnerId].Address;
 		for (int32 Id = 0; Id < RaceCandidates.Num(); ++Id)
 		{
-			if (Id != WinnerId && !Race->HasAnswered(Id) && RaceCandidates[Id].Address->CompareEndpoints(Winner))
+			if (Id != WinnerId && !Race->HasAnswered(Id) && !Race->HadHardFailure(Id) && RaceCandidates[Id].Address->CompareEndpoints(Winner))
 			{
 				FAddressRttTable::Get().Demote(*RaceCandidates[Id].Address, FirstSendAt.Get(Now), Now);
 				IncrementMetric(Connection, EMetric::Demotions);

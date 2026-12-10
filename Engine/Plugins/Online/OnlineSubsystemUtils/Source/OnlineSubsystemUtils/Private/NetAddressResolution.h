@@ -317,6 +317,8 @@ private:
 		TSharedPtr<FSocket> Socket;
 		TArray<uint8> LatestDatagram;
 		bool bHardFailureLogged = false;
+		/** Whether the race has sent the candidate a datagram. */
+		bool bSent = false;
 	};
 
 	/** Returns the bind socket of Protocol's family, or null when the driver bound none. */

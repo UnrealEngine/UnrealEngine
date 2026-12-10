@@ -133,8 +133,8 @@ public:
 	/** Our local address; session/port will be invalid when not bound */
 	FInternetAddrBeaconUnitTest LocalAddress;
 
-	/** Whether a datagram has left this socket: ClientRecvErrorByProtocol answers a send, as an ICMP error does. */
-	bool bHasSent = false;
+	/** Counts the datagrams this socket has sent that ClientRecvErrorByProtocol has yet to answer with an error. */
+	int32 NumSendsAwaitingRecvError = 0;
 
 	BeaconUnitTest::ESocketFlags UnitTestFlags = BeaconUnitTest::ESocketFlags::Default;
 
@@ -216,10 +216,16 @@ public:
 	bool bAsyncLookupOffThread = false;
 
 	/**
-	 * RecvFrom on a client socket of this family fails with the error once the socket has sent, as an ICMP unreachable surfaces on a connected
-	 * datagram socket; client sockets are the ones bound to an ephemeral port. Unlisted families receive as usual.
+	 * RecvFrom on a client socket of this family fails with the error once per datagram the socket has sent, which is how a socket reports
+	 * ICMP unreachable errors. Client sockets are the ones bound to an ephemeral port. Unlisted families receive as usual.
 	 */
 	TMap<FName, ESocketErrors> ClientRecvErrorByProtocol;
+
+	/** The number of errors ClientRecvErrorByProtocol still reports for a family. A family not listed here has no limit. */
+	TMap<FName, int32> ClientRecvErrorLimitByProtocol;
+
+	/** Counts the datagrams that client sockets have sent to each family. */
+	TMap<FName, int32> ClientSendsByProtocol;
 
 	int32 NumDelayedPackets() const { return DelayedPackets.Num(); }
 	/** Counts the delayed packets addressed to this family. */

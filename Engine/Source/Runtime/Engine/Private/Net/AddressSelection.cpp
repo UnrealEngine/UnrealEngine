@@ -352,6 +352,18 @@ namespace UE::Net::AddressSelection
 		return State != nullptr && State->State == EState::Failed;
 	}
 
+	bool FAddressRace::CanReturnToRace(const int32 CandidateId) const
+	{
+		const FCandidateState* State = Find(CandidateId);
+		return State != nullptr && CanReturnToRace(*State);
+	}
+
+	bool FAddressRace::CanReturnToRace(const FCandidateState& State) const
+	{
+		// A candidate that failed before its first send stays dropped.
+		return State.State == EState::Failed && State.FirstSendTime >= 0.0 && Config.bRetryHardFailures && !Winner.IsSet();
+	}
+
 	TOptional<double> FAddressRace::GetFirstSendTime() const
 	{
 		TOptional<double> Earliest;
@@ -481,7 +493,7 @@ namespace UE::Net::AddressSelection
 	void FAddressRace::OnAnswer(const int32 CandidateId, const double Now)
 	{
 		FCandidateState* State = Find(CandidateId);
-		if (State == nullptr || State->State != EState::Sent)
+		if (State == nullptr || (State->State != EState::Sent && !CanReturnToRace(*State)))
 		{
 			return;
 		}
@@ -510,9 +522,7 @@ namespace UE::Net::AddressSelection
 		TArray<int32> Targets;
 		for (FCandidateState& State : States)
 		{
-			// Return a dropped candidate to the race while no candidate has answered. A candidate that failed before its first send stays
-			// dropped.
-			if (State.State == EState::Failed && State.FirstSendTime >= 0.0 && Config.bRetryHardFailures && !Winner.IsSet())
+			if (CanReturnToRace(State))
 			{
 				State.State = EState::Sent;
 			}

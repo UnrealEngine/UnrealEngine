@@ -233,7 +233,17 @@ bool FSocketBeaconUnitTest::SendTo(const uint8* Data, int32 Count, int32& OutByt
 	UE_LOGF(LogUnitTestSocketSubsystem, VeryVerbose, "[%s] Outbound message queued. Socket: %p, FromPort: %d, ToPort: %d", __FUNCTION__, this, LocalAddress.GetPort(), Destination.GetPort());
 
 	SendBuffer.Enqueue(MoveTemp(SendPacket));
-	bHasSent = true;
+
+	if (SocketSubsystem->ClientRecvErrorByProtocol.Contains(GetProtocol()))
+	{
+		++NumSendsAwaitingRecvError;
+	}
+
+	if (FOnlineBeaconUnitTestSocketSubsystem::IsEphemeralPort(LocalAddress.GetPort()))
+	{
+		++SocketSubsystem->ClientSendsByProtocol.FindOrAdd(DestAddress.GetProtocolType());
+	}
+
 	return true;
 }
 
@@ -275,10 +285,20 @@ bool FSocketBeaconUnitTest::RecvFrom(uint8* Data, int32 BufferSize, int32& Bytes
 	}
 
 	if (const ESocketErrors* ClientError = SocketSubsystem->ClientRecvErrorByProtocol.Find(GetProtocol());
-		ClientError != nullptr && bHasSent && FOnlineBeaconUnitTestSocketSubsystem::IsEphemeralPort(LocalAddress.GetPort()))
+		ClientError != nullptr && NumSendsAwaitingRecvError > 0 && FOnlineBeaconUnitTestSocketSubsystem::IsEphemeralPort(LocalAddress.GetPort()))
 	{
-		SocketSubsystem->SetLastSocketError(*ClientError);
-		return false;
+		int32* const Limit = SocketSubsystem->ClientRecvErrorLimitByProtocol.Find(GetProtocol());
+		if (Limit == nullptr || *Limit > 0)
+		{
+			--NumSendsAwaitingRecvError;
+			if (Limit != nullptr)
+			{
+				--*Limit;
+			}
+
+			SocketSubsystem->SetLastSocketError(*ClientError);
+			return false;
+		}
 	}
 
 	const FUnitTestNetworkPacket* ReceivePacket = ReceiveBuffer.Peek();
