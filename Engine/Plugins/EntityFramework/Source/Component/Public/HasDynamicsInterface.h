@@ -22,7 +22,7 @@ namespace verse
 
 		// called when the owning mesh component is initialized
 		friend class mesh_part;
-		void UE_API OnInitializedInternal(TNonNullPtr<verse::mesh_part> InOwner);
+		void UE_API OnInitializedInternal();
 		void UE_API OnBeginSimulationInternal();
 
 		// Boilerplate to have in order to make replication work
@@ -51,17 +51,23 @@ namespace verse
 		void UE_API SetMaxAngularVelocityImpl(double MaxAngularVelocity);
 		void UE_API GetCenterOfMassPositionImpl(::FVVector3& Out) const;
 
-		TObjectPtr<mesh_part> GetOwner();
-		const TObjectPtr<mesh_part> GetOwner() const;
-
 	private:
 
 		// Apply the IsDynamicInternal state to this part's actual bodies,
 		// making them dynamic or kinematic.
 		void ApplyIsDynamicToBodies();
 
-		UPROPERTY()
-		TObjectPtr<verse::mesh_part> Owner;
+		// The owning mesh_part, set in Verse by its field initializer (InitializerSelf).
+		TVal<TNonNullPtr<verse::mesh_part>> Owner{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+
+		// Set by OnInitializedInternal. Until then the part has no bodies, so only SetDynamicImpl has an effect: it
+		// stores its value for OnInitializedInternal to apply.
+		bool bInitialized = false;
+
+		// True once OnInitializedInternal has run. As a precaution, ensures and returns false while Owner or its
+		// mesh_component is null, which InitializerSelf should prevent.
+		// TODO: Remove the Owner check once the ensure has stayed silent in production for a while.
+		bool IsInitialized() const;
 
 		// On server: set to true the first time a value is manually set with SetDynamicImpl
 		// On client: Set to true the first time a replicated value is received

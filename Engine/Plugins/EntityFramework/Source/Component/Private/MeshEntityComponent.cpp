@@ -1872,7 +1872,12 @@ namespace verse {
 		{
 			bHasMeshParts = true;
 			const FName MeshPartName = *Property.GetAuthoredName();
-			MeshPart.OnInitializedInternal(this, MeshPartName);
+			// Owner is set in Verse by this component's field initializer (InitializerSelf), so only check it here.
+			const TNonNullPtr<mesh_component>& PartOwner = MeshPart.Owner.Get();
+			const mesh_component* PartOwnerPtr = PartOwner.IsInitialized() ? PartOwner.Get() : nullptr;
+			ensureMsgf(PartOwnerPtr == this, TEXT("Mesh part %s has owner %s, expected %s"),
+				*GetFullNameSafe(&MeshPart), *GetFullNameSafe(PartOwnerPtr), *GetFullNameSafe(this));
+			MeshPart.OnInitializedInternal(MeshPartName);
 			return EVisitResult::Continue;
 		});
 

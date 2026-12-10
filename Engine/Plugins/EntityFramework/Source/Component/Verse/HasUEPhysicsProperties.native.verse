@@ -3,6 +3,7 @@
 
 using { /Verse.org/SpatialMath }
 using { /Verse.org/Native }
+using { /Verse.org/Simulation }
 using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 # PLEASE NOTE: Everything here is <epic_internal> forever. 
@@ -202,6 +203,11 @@ has_ue_physics_properties<epic_internal><native> := interface<epic_internal>:
 # Temp workaround for no support for <native> interface members:
 @available{MinUploadedAtFNVersion := 4100}
 has_ue_physics_properties_impl<epic_internal><native> := class<final><predicts>():
+    # The mesh_part that owns this impl, set by mesh_part's field initializer with InitializerSelf(mesh_part)
+    @allow_self_reference
+    @experimental
+    Owner<native><epic_internal>:mesh_part
+
     GetGravityEnabledImpl<epic_internal><native>()<reads>:logic
     SetGravityEnabledImpl<epic_internal><native>(In:logic)<predicts><transacts>:void
     GetGravityGroupIndexImpl<epic_internal><native>()<reads>:int

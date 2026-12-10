@@ -35,7 +35,7 @@ namespace verse
 
 		// called when the owning mesh component is initialized
 		friend class mesh_part;
-		UE_API void OnInitializedInternal(TNonNullPtr<mesh_part> InOwner);
+		UE_API void OnInitializedInternal();
 		UE_API void OnBeginSimulationInternal();
 
 		// Boilerplate to have in order to make replication work
@@ -80,8 +80,17 @@ namespace verse
 
 	private:
 
-		UPROPERTY()
-		TObjectPtr<mesh_part> Owner;
+		// The owning mesh_part, set in Verse by its field initializer (InitializerSelf).
+		TVal<TNonNullPtr<verse::mesh_part>> Owner{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+
+		// Set by OnInitializedInternal. Until then the part has no bodies: property setters store their values for
+		// OnInitializedInternal to apply, and the transform and velocity setters do nothing.
+		bool bInitialized = false;
+
+		// True once OnInitializedInternal has run. As a precaution, ensures and returns false while Owner or its
+		// mesh_component is null, which InitializerSelf should prevent.
+		// TODO: Remove the Owner check once the ensure has stayed silent in production for a while.
+		bool IsInitialized() const;
 
 		// Like has_collision_impl's ChaosMaterialHandle. If has_collision_impl changes how it handles material handles, this should change too. 
 		TUniquePtr<Chaos::FMaterialHandle> ChaosMaterialHandle;

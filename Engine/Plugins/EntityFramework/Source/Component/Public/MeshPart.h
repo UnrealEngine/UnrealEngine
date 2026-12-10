@@ -24,17 +24,13 @@ namespace verse
 		friend class mesh_component;
 
 		// Initialization function called by mesh_component when it is initialized
-		void OnInitializedInternal(TObjectPtr<mesh_component> InOwner, const FName InName);
+		void OnInitializedInternal(const FName InName);
 		void OnBeginSimulationInternal();
 		void OnEndSimulationInternal();
 
 		bool UE_API IsSupportedForNetworking() const override;
 
 	public:
-
-		// The mesh_component who owns this mesh part instance
-		TObjectPtr<mesh_component> GetOwner();
-		const TObjectPtr<mesh_component> GetOwner() const;
 
 		// Name of this mesh part
 		// NOTE: This is useful to have, but is mostly for debug info.
@@ -43,6 +39,9 @@ namespace verse
 
 		// Verse API
 		void UE_API GetMeshPartTransform(::FVTransform&) const;
+
+		// The owning mesh_component, set in Verse by its field initializer (InitializerSelf).
+		TVal<TNonNullPtr<verse::mesh_component>> Owner{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TVal<TNonNullPtr<verse::has_collision_impl>> HasCollisionImpl{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TVal<TNonNullPtr<verse::has_dynamics_impl>> HasDynamicsImpl{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TVal<TNonNullPtr<verse::has_ue_physics_properties_impl>> HasUEPhysicsPropertiesImpl{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
@@ -58,9 +57,6 @@ namespace verse
 		TArray<FName> HideMaterialSlotNames;
 
 	protected:
-
-		UPROPERTY()
-		TObjectPtr<mesh_component> Owner;
 
 		const UMeshPartAssetUserData* GetAssetUserData() const;
 

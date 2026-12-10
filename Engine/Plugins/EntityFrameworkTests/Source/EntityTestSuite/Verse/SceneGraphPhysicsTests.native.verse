@@ -352,7 +352,7 @@ TestPhysicsHook<epic_internal> := module:
     test_physics_cube_mesh_component<native><epic_internal> := class<final_super><epic_internal>(mesh_component):
         Mesh<override>:mesh = MakeAsset(mesh, "/VerseEngineAssets/Cube.Cube")
         @experimental
-        Body<native><epic_internal>:test_physics_cube_part = test_physics_cube_part{}
+        Body<native><epic_internal>:test_physics_cube_part = test_physics_cube_part{ Owner := InitializerSelf(mesh_component) }
  
     # UE-386237: a cube whose mesh_part carries has_dynamics. test_physics_cube_part is collision-only and
     # test_physics_sphere_part rolls once it lands, so neither can hold a fixed spot on the sweep line.
@@ -367,7 +367,7 @@ TestPhysicsHook<epic_internal> := module:
     test_physics_dynamic_cube_mesh_component<epic_internal> := class<final_super><epic_internal>(mesh_component):
         Mesh<override>:mesh = MakeAsset(mesh, "/VerseEngineAssets/Cube.Cube")
         @experimental
-        Body<epic_internal>:test_physics_dynamic_cube_part = test_physics_dynamic_cube_part{}
+        Body<epic_internal>:test_physics_dynamic_cube_part = test_physics_dynamic_cube_part{ Owner := InitializerSelf(mesh_component) }
 
     @hide_in_editor
     @experimental
@@ -379,7 +379,7 @@ TestPhysicsHook<epic_internal> := module:
     test_physics_sphere_mesh_component<native><epic_internal> := class<final_super><epic_internal>(mesh_component):
         Mesh<override>:mesh = MakeAsset(mesh, "/VerseEngineAssets/Sphere.Sphere")
         @experimental
-        Body<native><epic_internal>:test_physics_sphere_part = test_physics_sphere_part{}
+        Body<native><epic_internal>:test_physics_sphere_part = test_physics_sphere_part{ Owner := InitializerSelf(mesh_component) }
  
     @hide_in_editor
     @experimental
@@ -395,9 +395,9 @@ TestPhysicsHook<epic_internal> := module:
     left_right_cube_mesh_component<epic_internal> := class<final_super><epic_internal>(mesh_component):
         Mesh<override>:mesh = MakeAsset(mesh, "/EntityFrameworkTests/PhysicsTest/LeftRightCube.LeftRightCube")
         @experimental
-        Left<epic_internal>:left_cube_mesh_part = left_cube_mesh_part{}
+        Left<epic_internal>:left_cube_mesh_part = left_cube_mesh_part{ Owner := InitializerSelf(mesh_component) }
         @experimental
-        Right<epic_internal>:right_cube_mesh_part = right_cube_mesh_part{}
+        Right<epic_internal>:right_cube_mesh_part = right_cube_mesh_part{ Owner := InitializerSelf(mesh_component) }
 
     @hide_in_editor
     @experimental
@@ -413,9 +413,9 @@ TestPhysicsHook<epic_internal> := module:
     association_noop_cube_mesh_component<epic_internal> := class<final_super><epic_internal>(mesh_component):
         Mesh<override>:mesh = MakeAsset(mesh, "/EntityFrameworkTests/PhysicsTest/AssociationNOOPCube.AssociationNOOPCube")
         @experimental
-        Bodies<epic_internal>:association_noop_cube_bodies_mesh_part = association_noop_cube_bodies_mesh_part{}
+        Bodies<epic_internal>:association_noop_cube_bodies_mesh_part = association_noop_cube_bodies_mesh_part{ Owner := InitializerSelf(mesh_component) }
         @experimental
-        Shapes<epic_internal>:association_noop_cube_shapes_mesh_part = association_noop_cube_shapes_mesh_part{}
+        Shapes<epic_internal>:association_noop_cube_shapes_mesh_part = association_noop_cube_shapes_mesh_part{ Owner := InitializerSelf(mesh_component) }
 
     # UE-386246: counts one has_collision event, and how many arrived after the owner's simulation ended.
     @experimental
@@ -2114,6 +2114,36 @@ TestPhysicsHook<epic_internal> := module:
                 if(DistToInitialPosition < DistToTeleportedPosition):
                     return Fail("SetDynamic wiped out the transform update applied during teleportation. Physics stomped this value with the prior translation (where it was before teleportation)")
                 return Succeed(?AdditionalInfo := "DistToOrigin: {DistToOrigin}, DistToInitialPosition: {DistToInitialPosition}, DistToTeleportedPosition: {DistToTeleportedPosition}")
+            return Fail("Failed to find simulation entity")
+
+        # A has_ue_physics_properties setter called before the mesh_part is initialized must keep its value: the impl stores
+        # it and has_ue_physics_properties_impl::OnInitializedInternal applies it. Sets gravity off before the entity enters
+        # the simulation, then reads it back once the part is simulating.
+        # Note: Not in physics_test, so only the C++ spec in SceneGraphPhysicsTests.cpp runs it.
+        @experimental
+        Test_SetGravityEnabledBeforeInit<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init: not Init_Sphere, which adds the entity to the simulation before returning
+                SphereEntity:entity = entity{}
+                SphereEntity.SetLocalTransform(transform{Translation := vector3{Left:=0.0,Up:=150.0,Forward:=0.0} + LocationOffset})
+                SphereMesh:test_physics_sphere_mesh_component = test_physics_sphere_mesh_component{Entity := SphereEntity}
+                SphereMesh.Body.SetGravityEnabled(false)
+                SphereEntity.AddComponents(array{SphereMesh})
+                Sim.AddEntities(array{SphereEntity})
+                set TestEntities += array{SphereEntity}
+                # Run: wait for the part's body. Without one, gravity also reads as off.
+                var Waited:float = 0.0
+                loop:
+                    Mass:float = SphereMesh.Body.GetMass()
+                    if (Mass.IsFinite[] and Mass > 0.0) then break
+                    if (Waited >= PhysicsResultTimeoutSeconds) then return Fail("The sphere has no physics body after {Waited} seconds")
+                    Sleep(0.1)
+                    set Waited += 0.1
+                GravityEnabled:logic = SphereMesh.Body.GetGravityEnabled()
+                if (GravityEnabled = true) then return Fail("SetGravityEnabled(false) called before the mesh_part was initialized was lost")
+                return Succeed()
             return Fail("Failed to find simulation entity")
 
         # ----------------------------------------------------------------------

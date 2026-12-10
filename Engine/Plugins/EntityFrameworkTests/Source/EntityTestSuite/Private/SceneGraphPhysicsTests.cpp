@@ -3348,6 +3348,15 @@ namespace FEntityTest
 						}
 					});
 
+				It("SetGravityEnabled before init", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_SetGravityEnabledBeforeInit(verse::FExecutionContext::GetActiveContext());
+						// Longer than the test's own wait for the body (PhysicsResultTimeoutSeconds), so its failure message wins
+						TEST_PHYS_TASK(Task, 3.0f);
+					});
+
 				It("MaxAngularVelocity", [this]()
 					{
 						{

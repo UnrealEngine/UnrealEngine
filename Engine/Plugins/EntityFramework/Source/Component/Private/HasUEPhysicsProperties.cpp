@@ -39,15 +39,18 @@ namespace verse
 {
 	HAS_UE_PHYSICS_PROPERTIES_IMPL_IMPL();
 
-	void has_ue_physics_properties_impl::OnInitializedInternal(TNonNullPtr<mesh_part> InOwner)
+	bool has_ue_physics_properties_impl::IsInitialized() const
 	{
-		Owner = InOwner;
+		return ensure(Owner.Get().IsInitialized() && Owner->Owner.Get().IsInitialized()) && bInitialized;
+	}
+
+	void has_ue_physics_properties_impl::OnInitializedInternal()
+	{
+		bInitialized = true;
 
 		// Replicate ourselves
-		if (TObjectPtr<mesh_component> MeshComponent = Owner->GetOwner())
-		{
-			UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(MeshComponent, this);
-		}
+		mesh_component* MeshComponent = Owner->Owner;
+		UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(MeshComponent, this);
 
 		if (bPendingCollisionProfileNameRep)
 		{
@@ -166,7 +169,7 @@ namespace verse
 		{
 			// Ensure gravity setting is in sync for clients
 			// TODO: Remove this during refactor. Ensure both server and client data between Internal and physics data are always in-sync.
-			const bool bIsClient = Owner->GetOwner()->GetWorld()->GetNetMode() == NM_Client;
+			const bool bIsClient = Owner->Owner->GetWorld()->GetNetMode() == NM_Client;
 			if (bIsClient)
 			{
 				OnRep_GravityEnabledInternal();
@@ -180,7 +183,7 @@ namespace verse
 		// Server only, and never over a creator's value. A client body may carry its own default by now
 		// (FVerseRigidBody::ApplySleepType), and a local write would shadow the server's value, which
 		// replication does not resend while it is unchanged.
-		if (!SleepTypeSetInternal.Get() && UE::Net::EntityReplicationUtil::IsServerWorld(Owner->GetOwner()->GetWorld()))
+		if (!SleepTypeSetInternal.Get() && UE::Net::EntityReplicationUtil::IsServerWorld(Owner->Owner->GetWorld()))
 		{
 			SleepTypeInternal.Set(GetSleepTypeImpl(), this);
 		}
@@ -210,7 +213,7 @@ namespace verse
 
 	bool has_ue_physics_properties_impl::GetGravityEnabledImpl() const
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			return GravityEnabledInternal.Get();
 		}
@@ -237,7 +240,7 @@ namespace verse
 		// Always keep the replicated value current: it is what late joiners, OnRep and the pending replays below read.
 		GravityEnabledInternal.Set(In, this);
 
-		if (IsValid(Owner) == false || Owner->GetOwner() == nullptr)
+		if (!IsInitialized())
 		{
 			// Not initialized yet. Applied in OnInitializedInternal.
 			OnRep_GravityEnabledInternal();
@@ -268,7 +271,7 @@ namespace verse
 					}
 
 					//Someone triggered a verse mechanic that needs synchronization on a predicts callstack on a client
-					EnqueuePhysicsCommand(Proxy, Owner->GetOwner()->GetWorld(),
+					EnqueuePhysicsCommand(Proxy, Owner->Owner->GetWorld(),
 						[In](Chaos::FPBDRigidParticleHandle* Rigid)
 						{
 							Rigid->SetGravityEnabled(In);
@@ -285,7 +288,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_GravityEnabledInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingGravityEnabledRep = true;
 			return;
@@ -310,7 +313,7 @@ namespace verse
 
 	int64 has_ue_physics_properties_impl::GetGravityGroupIndexImpl()  const
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			return GravityGroupIndexInternal.Get();
 		}
@@ -340,7 +343,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_GravityGroupIndexInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingGravityGroupIndexRep = true;
 			return;
@@ -365,7 +368,7 @@ namespace verse
 
 	string has_ue_physics_properties_impl::GetCollisionProfileNameImpl()  const
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			return CollisionProfileNameInternal.Get();
 		}
@@ -390,7 +393,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_CollisionProfileNameInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingCollisionProfileNameRep = true;
 			return;
@@ -418,16 +421,13 @@ namespace verse
 		// The new profile changes what collision queries hit
 		if (bChangedBodyProfile)
 		{
-			if (mesh_component* MeshComponent = Owner->GetOwner())
-			{
-				MeshComponent->SignalMeshChanged();
-			}
+			Owner->Owner->SignalMeshChanged();
 		}
 	}
 
 	Eue_phys_sleep_type has_ue_physics_properties_impl::GetSleepTypeImpl() const
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			return SleepTypeInternal.Get();
 		}
@@ -472,7 +472,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_SleepTypeInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingSleepTypeRep = true;
 			return;
@@ -501,7 +501,7 @@ namespace verse
 
 	double has_ue_physics_properties_impl::GetLinearEtherDragImpl() const
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			return LinearEtherDragInternal.Get();
 		}
@@ -529,7 +529,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_LinearEtherDragInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingLinearEtherDragRep = true;
 			return;
@@ -553,7 +553,7 @@ namespace verse
 
 	bool has_ue_physics_properties_impl::GetStartAwakeImpl()  const
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			return StartAwakeInternal.Get();
 		}
@@ -578,7 +578,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_StartAwakeInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingStartAwakeRep = true;
 			return;
@@ -596,7 +596,7 @@ namespace verse
 
 	double has_ue_physics_properties_impl::GetMassOverrideImpl()  const
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			return MassOverrideInternal.Get();
 		}
@@ -621,7 +621,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_MassOverrideInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingMassOverrideRep = true;
 			return;
@@ -640,7 +640,7 @@ namespace verse
 
 	double has_ue_physics_properties_impl::GetMaxAngularVelocityDegsImpl()  const
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			return MaxAngularVelocityDegsInternal.Get();
 		}
@@ -665,7 +665,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_MaxAngularVelocityDegsInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingMaxAngularVelocityDegsRep = true;
 			return;
@@ -689,7 +689,7 @@ namespace verse
 
 	bool has_ue_physics_properties_impl::GetOverridesMaxAngularVelocityImpl()  const
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			return OverridesMaxAngularVelocityInternal.Get();
 		}
@@ -714,7 +714,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_OverridesMaxAngularVelocityInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingOverridesMaxAngularVelocityRep = true;
 			return;
@@ -732,7 +732,7 @@ namespace verse
 
 	bool has_ue_physics_properties_impl::GetUseCCDImpl()  const
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			return UseCCDInternal.Get();
 		}
@@ -757,7 +757,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_UseCCDInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingUseCCDRep = true;
 			return;
@@ -789,7 +789,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::OnRep_UE_CollisionMaterialInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingUECollisionMaterialRep = true;
 			return;
@@ -813,7 +813,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::UpdateMassPropertiesImpl()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingUpdateMassProperties = true;
 			return;
@@ -877,7 +877,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::SetPhysicsTransformImpl(const FVVector3& InTranslation, const FVRotation& InRotation)
 	{
-		if (IsValid(Owner) == false || Owner->GetOwner() == nullptr)
+		if (!IsInitialized())
 		{
 			return;
 		}
@@ -891,7 +891,7 @@ namespace verse
 			{
 				if (Chaos::FSingleParticlePhysicsProxy* Proxy = Body->GetBodyInstance().GetPhysicsActor())
 				{
-					UWorld* World = Owner->GetOwner()->GetWorld();
+					UWorld* World = Owner->Owner->GetWorld();
 					FOverridePhysicsTransformWrite& OverrideWrite = OnOverridePhysicsTransformWrite();
 					if (World != nullptr && OverrideWrite.IsBound() && OverrideWrite.Execute(*World, *Proxy, Translation, Rotation))
 					{
@@ -914,7 +914,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::SetLinearVelocityImpl(const FVVector3& InVelocity)
 	{
-		if (IsValid(Owner) == false || Owner->GetOwner() == nullptr)
+		if (!IsInitialized())
 		{
 			return;
 		}
@@ -927,7 +927,7 @@ namespace verse
 			{
 				if (Chaos::FSingleParticlePhysicsProxy* Proxy = Body->GetBodyInstance().GetPhysicsActor())
 				{
-					EnqueuePhysicsCommand(Proxy, Owner->GetOwner()->GetWorld(),
+					EnqueuePhysicsCommand(Proxy, Owner->Owner->GetWorld(),
 						[Velocity](Chaos::FPBDRigidParticleHandle* Rigid)
 						{
 							Rigid->SetV(Velocity);
@@ -939,7 +939,7 @@ namespace verse
 
 	void has_ue_physics_properties_impl::SetAngularVelocityImpl(const FVVector3& InVelocity)
 	{
-		if (IsValid(Owner) == false || Owner->GetOwner() == nullptr)
+		if (!IsInitialized())
 		{
 			return;
 		}
@@ -952,7 +952,7 @@ namespace verse
 			{
 				if (Chaos::FSingleParticlePhysicsProxy* Proxy = Body->GetBodyInstance().GetPhysicsActor())
 				{
-					EnqueuePhysicsCommand(Proxy, Owner->GetOwner()->GetWorld(),
+					EnqueuePhysicsCommand(Proxy, Owner->Owner->GetWorld(),
 						[AngularVelocity](Chaos::FPBDRigidParticleHandle* Rigid)
 						{
 							Rigid->SetW(AngularVelocity);

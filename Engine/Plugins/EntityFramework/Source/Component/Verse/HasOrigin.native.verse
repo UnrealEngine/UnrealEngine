@@ -3,6 +3,7 @@
 
 using { /Verse.org/SpatialMath }
 using { /Verse.org/Native }
+using { /Verse.org/Simulation }
 
 @experimental
 @available{MinUploadedAtFNVersion := 4200}
@@ -20,4 +21,9 @@ has_origin<epic_internal><native> := interface<epic_internal>(has_mesh_part_supp
 @experimental
 @available{MinUploadedAtFNVersion := 4200}
 has_origin_impl<epic_internal><native> := class<final><epic_internal>():
+    # The mesh_part that owns this impl, set by mesh_part's field initializer with InitializerSelf(mesh_part)
+    @allow_self_reference
+    @experimental
+    Owner<native><epic_internal>:mesh_part
+
     GetOriginImpl<epic_internal><native>()<reads><decides>:presentation_origin

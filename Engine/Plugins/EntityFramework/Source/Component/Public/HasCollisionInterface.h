@@ -68,7 +68,7 @@ namespace verse
 
 		// called when the owning mesh component is initialized
 		friend class mesh_part;
-		UE_API void OnInitializedInternal(TNonNullPtr<mesh_part> InOwner);
+		UE_API void OnInitializedInternal();
 		UE_API void OnBeginSimulationInternal();
 		UE_API void OnEndSimulationInternal();
 
@@ -144,8 +144,17 @@ namespace verse
 		bool bSignallingContacts = false;
 		bool bResetTrackedContactsPending = false;
 
-		UPROPERTY()
-		TObjectPtr<mesh_part> Owner;
+		// The owning mesh_part, set in Verse by its field initializer (InitializerSelf).
+		TVal<TNonNullPtr<verse::mesh_part>> Owner{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+
+		// Set by OnInitializedInternal. Before that the part has no physics association, so the OnRep_ functions
+		// defer their work to OnInitializedInternal.
+		bool bInitialized = false;
+
+		// True once OnInitializedInternal has run. As a precaution, ensures and returns false while Owner or its
+		// mesh_component is null, which InitializerSelf should prevent.
+		// TODO: Remove the Owner check once the ensure has stayed silent in production for a while.
+		bool IsInitialized() const;
 
 		bool bPendingIsCollidableRep = false;
 		bool bPendingCollisionMaterialRep = false;

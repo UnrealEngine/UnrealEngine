@@ -19,29 +19,23 @@ namespace verse
 {
 	HAS_ORIGIN_IMPL_IMPL();
 
-	void has_origin_impl::OnInitializedInternal(TNonNullPtr<mesh_part> InOwner)
-	{
-		Owner = InOwner;
-	}
-
 	presentation_origin* has_origin_impl::ResolveOrigin() const
 	{
-		if (IsValid(Owner) == false)
+		// A precaution: InitializerSelf should never leave Owner or its mesh_component null.
+		// TODO: Remove this check once the ensure has stayed silent in production for a while.
+		if (!ensure(Owner.Get().IsInitialized() && Owner->Owner.Get().IsInitialized()))
 		{
 			return nullptr;
 		}
 
+		// None until mesh_part::OnInitializedInternal reads the part's socket from the mesh asset
 		const FName SocketName = Owner->OriginSocketName;
 		if (SocketName.IsNone())
 		{
 			return nullptr;
 		}
 
-		mesh_component* MeshComp = Owner->GetOwner();
-		if (!MeshComp)
-		{
-			return nullptr;
-		}
+		mesh_component* MeshComp = Owner->Owner;
 
 		// Validate the socket actually exists on the mesh so GetOrigin() reports false for stale/removed sockets.
 		FMeshEntityComponentImpl* Impl = MeshComp->GetImplementationAs<FMeshEntityComponentImpl>();
@@ -63,15 +57,5 @@ namespace verse
 		}
 
 		return {};
-	}
-
-	TObjectPtr<mesh_part> has_origin_impl::GetOwner()
-	{
-		return Owner;
-	}
-
-	const TObjectPtr<mesh_part> has_origin_impl::GetOwner() const
-	{
-		return Owner;
 	}
 }

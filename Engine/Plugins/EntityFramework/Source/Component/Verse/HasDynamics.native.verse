@@ -3,6 +3,7 @@
 
 using { /Verse.org/SpatialMath }
 using { /Verse.org/Native }
+using { /Verse.org/Simulation }
 using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 @doc("Gives access to the motion of the physics bodies of a mesh part.\n{
@@ -240,6 +241,11 @@ has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_su
 # Temp workaround for no support for <native> interface members:
 @available{MinUploadedAtFNVersion := 4100}
 has_dynamics_impl<epic_internal><native> := class<final><epic_internal>():
+    # The mesh_part that owns this impl, set by mesh_part's field initializer with InitializerSelf(mesh_part)
+    @allow_self_reference
+    @experimental
+    Owner<native><epic_internal>:mesh_part
+
     GetDynamicImpl<epic_internal><native>()<reads>:logic
     SetDynamicImpl<epic_internal><native>(In:logic):void
     ApplyLinearImpulseImpl<epic_internal><native>(LinearImpulse:vector3):void

@@ -35,18 +35,20 @@ namespace verse
 {
 	HAS_COLLISION_IMPL_IMPL();
 
-	void has_collision_impl::OnInitializedInternal(TNonNullPtr<mesh_part> InOwner)
+	bool has_collision_impl::IsInitialized() const
 	{
-		// Store the owning mesh part
-		Owner = InOwner;
+		return ensure(Owner.Get().IsInitialized() && Owner->Owner.Get().IsInitialized()) && bInitialized;
+	}
+
+	void has_collision_impl::OnInitializedInternal()
+	{
+		bInitialized = true;
 
 		// Mark ourself as a replicated object
-		if (TObjectPtr<mesh_component> MeshComponent = Owner->GetOwner())
+		mesh_component* MeshComponent = Owner->Owner;
+		if (TVal<TNonNullPtr<entity>> Entity = MeshComponent->Entity)
 		{
-			if (TVal<TNonNullPtr<entity>> Entity = MeshComponent->Entity)
-			{
-				UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(MeshComponent, this);
-			}
+			UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(MeshComponent, this);
 		}
 
 		// Create physics callbacks with underlying bodies
@@ -119,7 +121,6 @@ namespace verse
 		return true;
 	}
 
-
 	void has_collision_impl::FindOverlaps(float)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(has_collision_impl::FindOverlaps);
@@ -144,16 +145,13 @@ namespace verse
 		NewOverlaps.Reserve(OldOverlaps.Num());
 		[&]()
 		{
-			if (!Owner)
+			if (!IsInitialized())
 			{
 				return;
 			}
 
-			mesh_component* MeshComponent = Owner->GetOwner();
-			if (!MeshComponent)
-			{
-				return;
-			}
+			mesh_part* MeshPart = Owner;
+			mesh_component* MeshComponent = MeshPart->Owner;
 
 			// TODO: Note this won't make sense anymore with multi-body
 			// We're going to use this rigid body to get the scene and extract the trace channel
@@ -193,7 +191,7 @@ namespace verse
 			// TODO: Use ImplicitObject and go straight to Chaos query API
 
 			// For each body in the mesh part...
-			for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Owner))
+			for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(MeshPart))
 			{
 				FVerseRigidBody* Body = PerRigidBody.RigidBody;
 				if (!Body)
@@ -281,9 +279,9 @@ namespace verse
 
 					for (const FOverlapResult& ShapeHit : ShapeHits)
 					{
-						// Owner is the source mesh_part. Target data comes back per hit to key the enter/exit diff.
+						// MeshPart is the source mesh_part. Target data comes back per hit to key the enter/exit diff.
 						TArray<mesh_part_handle_data, TInlineAllocator<2>> HitTargetMeshPartHandleData;
-						TArray<overlap_hit, TInlineAllocator<2>> ShapeOverlapHits = FromFOverlapResult(ShapeHit, MeshComponent, Owner, ComponentToQuery, QueryConverter, HitPlaceholders, &HitTargetMeshPartHandleData);
+						TArray<overlap_hit, TInlineAllocator<2>> ShapeOverlapHits = FromFOverlapResult(ShapeHit, MeshComponent, MeshPart, ComponentToQuery, QueryConverter, HitPlaceholders, &HitTargetMeshPartHandleData);
 
 						for (int32 HitIndex = 0; HitIndex < ShapeOverlapHits.Num(); ++HitIndex)
 						{
@@ -400,12 +398,12 @@ namespace verse
 
 	void has_collision_impl::OnRep_IsCollidableInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingIsCollidableRep = true;
 			return;
 		}
-		
+
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Owner))
 		{
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
@@ -509,12 +507,12 @@ namespace verse
 
 	void has_collision_impl::OnRep_CollisionMaterialInternal()
 	{
-		if (IsValid(Owner) == false)
+		if (!IsInitialized())
 		{
 			bPendingCollisionMaterialRep = true;
 			return;
 		}
-		
+
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Owner))
 		{
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
@@ -935,7 +933,13 @@ namespace verse
 
 	void has_collision_impl::SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollisionTargetId& TargetId, const FCollision& Collision, const FHitPlaceholders& Placeholders) const
 	{
-		component* SourceComponent = Owner ? Owner->GetOwner().Get() : nullptr;
+		if (!IsInitialized())
+		{
+			return;
+		}
+
+		mesh_part* MeshPart = Owner;
+		component* SourceComponent = MeshPart->Owner;
 
 		// Checked once rather than per part: MakeCollisionExitHit would reject every one of them.
 		if (!IsValid(SourceComponent))
@@ -945,7 +949,7 @@ namespace verse
 
 		for (const TPair<TObjectPtr<mesh_part>, FPartCollision>& PartHits : Collision.MeshPartHits)
 		{
-			TOptional<collision_hit> ExitHit = MakeCollisionExitHit(SourceComponent, FCollisionTargetKey{ TargetId, PartHits.Value.TargetMeshPartHandleData }, Placeholders, Owner);
+			TOptional<collision_hit> ExitHit = MakeCollisionExitHit(SourceComponent, FCollisionTargetKey{ TargetId, PartHits.Value.TargetMeshPartHandleData }, Placeholders, MeshPart);
 			if (!ExitHit.IsSet())
 			{
 				continue;

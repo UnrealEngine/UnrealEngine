@@ -23,11 +23,8 @@ namespace verse
 {
 	MESH_PART_IMPL();
 
-	void mesh_part::OnInitializedInternal(TObjectPtr<mesh_component> InOwner, const FName InName)
+	void mesh_part::OnInitializedInternal(const FName InName)
 	{
-		// Store the mesh_component that owns this part
-		Owner = InOwner;
-
 		// Store the name of the part on the owning component
 		Name = InName;
 
@@ -55,30 +52,35 @@ namespace verse
 			}
 		}
 
-		if (Owner)
+		// Make the mesh part a replicated sub object of the owning entity
+		mesh_component* MeshComponent = Owner;
+		UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(MeshComponent, this);
+
+		// Run initialization on all interface impls. Their Owner is set in Verse (InitializerSelf), so only check it here.
+		auto EnsureImplOwner = [this](const UObject* Impl, const TNonNullPtr<mesh_part>& ImplOwner)
 		{
-			// Build the association from the mesh's mesh_part user data
-
-			// Make the mesh part a replicated sub object of the owning entity
-			UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(Owner, this);
-		}
-
-		// Run initialization on all interface impls
+			const mesh_part* ImplOwnerPtr = ImplOwner.IsInitialized() ? ImplOwner.Get() : nullptr;
+			ensureMsgf(ImplOwnerPtr == this, TEXT("Mesh part impl %s has owner %s, expected %s"),
+				*GetFullNameSafe(Impl), *GetFullNameSafe(ImplOwnerPtr), *GetFullNameSafe(this));
+		};
 		if (GetClass()->ImplementsInterface(verse::has_collision::StaticClass()))
 		{
-			HasCollisionImpl.Get()->OnInitializedInternal(this);
+			EnsureImplOwner(HasCollisionImpl.Get().Get(), HasCollisionImpl->Owner.Get());
+			HasCollisionImpl.Get()->OnInitializedInternal();
 		}
 		if (GetClass()->ImplementsInterface(verse::has_dynamics::StaticClass()))
 		{
-			HasDynamicsImpl.Get()->OnInitializedInternal(this);
+			EnsureImplOwner(HasDynamicsImpl.Get().Get(), HasDynamicsImpl->Owner.Get());
+			HasDynamicsImpl.Get()->OnInitializedInternal();
 		}
 		if (GetClass()->ImplementsInterface(verse::has_ue_physics_properties::StaticClass()))
 		{
-			HasUEPhysicsPropertiesImpl.Get()->OnInitializedInternal(this);
+			EnsureImplOwner(HasUEPhysicsPropertiesImpl.Get().Get(), HasUEPhysicsPropertiesImpl->Owner.Get());
+			HasUEPhysicsPropertiesImpl.Get()->OnInitializedInternal();
 		}
 		if (GetClass()->ImplementsInterface(verse::has_origin::StaticClass()))
 		{
-			HasOriginImpl.Get()->OnInitializedInternal(this);
+			EnsureImplOwner(HasOriginImpl.Get().Get(), HasOriginImpl->Owner.Get());
 		}
 	}
 
@@ -111,28 +113,15 @@ namespace verse
 		return true;
 	}
 
-	TObjectPtr<mesh_component> mesh_part::GetOwner()
-	{
-		return Owner;
-	}
-
-	const TObjectPtr<mesh_component> mesh_part::GetOwner() const
-	{
-		return Owner;
-	}
-
 	const UMeshPartAssetUserData* mesh_part::GetAssetUserData() const
 	{
-		if (Owner)
+		if (UObject* AssetObject = Owner->GetUEAsset())
 		{
-			if (UObject* AssetObject = Owner->GetUEAsset())
+			if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(AssetObject))
 			{
-				if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(AssetObject))
+				if (UMeshPartAssetUserData* UserData = Cast<UMeshPartAssetUserData>(AssetUserDataInterface->GetAssetUserDataOfClass(UMeshPartAssetUserData::StaticClass())))
 				{
-					if (UMeshPartAssetUserData* UserData = Cast<UMeshPartAssetUserData>(AssetUserDataInterface->GetAssetUserDataOfClass(UMeshPartAssetUserData::StaticClass())))
-					{
-						return UserData;
-					}
+					return UserData;
 				}
 			}
 		}
@@ -143,15 +132,12 @@ namespace verse
 	void mesh_part::GetMeshPartTransform(FVTransform& Result) const
 	{
 		// Because only single-body is supported for now, any mesh_part's origin would just be the entity's origin
-		if (Owner)
+		if (const TVal<TNonNullPtr<entity>> Entity = Owner->Entity)
 		{
-			if (const TVal<TNonNullPtr<entity>> Entity = Owner->Entity)
+			if (const transform_component* TransformComponent = Entity->GetComponentByType<transform_component>())
 			{
-				if (const transform_component* TransformComponent = Entity->GetComponentByType<transform_component>())
-				{
-					Result = TransformComponent->GetGlobalTransform();
-					return;
-				}
+				Result = TransformComponent->GetGlobalTransform();
+				return;
 			}
 		}
 
@@ -163,17 +149,14 @@ namespace verse
 		const bool bHidden = !bNewShown;
 		for (const FName& SlotName : HideMaterialSlotNames)
 		{
-			if (mesh_component* MeshComp = GetOwner())
+			// TEMP DISABLE TO UNBLOCK MERGING
+			#if 0
+			IPrimitiveComponent* Prim = Owner->GetPrimitiveComponentInterface();
+			if (FMeshEntityComponentBaseImpl* Impl = Prim ? Cast<FMeshEntityComponentBaseImpl>(Prim->GetUObject()) : nullptr)
 			{
-				// TEMP DISABLE TO UNBLOCK MERGING
-				#if 0 
-				IPrimitiveComponent* Prim = MeshComp->GetPrimitiveComponentInterface();
-				if (FMeshEntityComponentBaseImpl* Impl = Prim ? Cast<FMeshEntityComponentBaseImpl>(Prim->GetUObject()) : nullptr)
-				{
-					Impl->SetMaterialSlotHidden(SlotName, bHidden);
-				}
-				#endif
+				Impl->SetMaterialSlotHidden(SlotName, bHidden);
 			}
+			#endif
 		}
 	}
 

@@ -103,6 +103,10 @@ namespace MeshReflection
 		bPreloadAsset = true;
 	}
 
+	// Part of GetReflectionConfigHash, which keys the cached reflection output. Bump it when the generated Verse changes.
+	// 1: generated mesh_part fields set Owner with InitializerSelf.
+	static constexpr uint32 kMeshReflectionVersion = 1;
+
 	uint32 MeshInstancedReflection::GetReflectionConfigHash() const
 	{
 		const uint32 MeshConfigBits =
@@ -125,7 +129,8 @@ namespace MeshReflection
 			}
 #endif
 		}
-		return HashCombine(HashCombine(IPropertyReflection::InstancedReflection::GetReflectionConfigHash(), MeshConfigBits), DefaultSurfaceMaterialHash);
+		const uint32 Hash = HashCombine(HashCombine(IPropertyReflection::InstancedReflection::GetReflectionConfigHash(), MeshConfigBits), DefaultSurfaceMaterialHash);
+		return HashCombine(Hash, kMeshReflectionVersion);
 	}
 
 	bool MeshInstancedReflection::BeginAssetQuery(const FInstancedAssetQueryInput& Input) const
@@ -273,7 +278,7 @@ namespace MeshReflection
 			FVerseProperty NewProp;
 			NewProp.Type            = uLang::CUTF8String("mesh_part");
 			NewProp.Name            = FULangConversionUtils::FStringToULangStr(MeshPartStringName);
-			NewProp.Value           = uLang::CUTF8String("%s{}", *MeshPartClassName);
+			NewProp.Value           = uLang::CUTF8String("%s{ Owner := InitializerSelf(mesh_component) }", *MeshPartClassName);
 			NewProp.AccessLevel     = Verse::AssetReflection::EAccessLevel::EpicInternal;
 			NewProp.bIsVar          = false;
 			NewProp.bIsReplicated   = false;

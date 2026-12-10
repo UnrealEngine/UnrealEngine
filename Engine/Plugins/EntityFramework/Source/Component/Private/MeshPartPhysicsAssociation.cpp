@@ -81,16 +81,12 @@ namespace verse
 
 	FMeshPartPhysicsAssociation::FBodyRange FMeshPartPhysicsAssociation::GetBodies(TObjectPtr<mesh_part> Part)
 	{
-		if (Part)
+		// PhysicsAssociation is null until mesh_part::OnInitializedInternal, so a part has no bodies before that
+		if (Part && Part->PhysicsAssociation.Get())
 		{
-			if (TObjectPtr<mesh_component> MeshComp = Part->GetOwner())
-			{
-				if (Part->PhysicsAssociation.Get())
-				{
-					const FMeshPartPhysicsAssociation& Association = *Part->PhysicsAssociation.Get();
-					return FBodyRange(MeshComp.Get(), &Association, Association.PerBodyData.Num());
-				}
-			}
+			const FMeshPartPhysicsAssociation& Association = *Part->PhysicsAssociation.Get();
+			mesh_component* MeshComp = Part->Owner;
+			return FBodyRange(MeshComp, &Association, Association.PerBodyData.Num());
 		}
 
 		return { nullptr, nullptr, 0 };

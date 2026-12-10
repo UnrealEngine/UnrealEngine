@@ -3,6 +3,7 @@
 
 using { /Verse.org/SpatialMath }
 using { /Verse.org/Native }
+using { /Verse.org/Simulation }
 using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 # Temp workaround: Once <native> can be written in interfaces, this can be deleted; Construct these in-place in C++ in each <native> function, hiding this detail from Verse.
@@ -124,6 +125,11 @@ has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_s
 
 @available{MinUploadedAtFNVersion := 4100}
 has_collision_impl<epic_internal><native> := class<final><epic_internal>():
+    # The mesh_part that owns this impl, set by mesh_part's field initializer with InitializerSelf(mesh_part)
+    @allow_self_reference
+    @experimental
+    Owner<native><epic_internal>:mesh_part
+
     GetCollidableImpl<epic_internal><native>()<reads>:logic
     SetCollidableImpl<epic_internal><native>(In:logic):void
     GetCollisionMaterialImpl<epic_internal><native>()<reads>:collision_material

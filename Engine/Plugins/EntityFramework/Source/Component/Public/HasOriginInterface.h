@@ -20,22 +20,19 @@ namespace verse
 
 	protected:
 
+		// mesh_part::OnInitializedInternal checks Owner
 		friend class mesh_part;
-		UE_API void OnInitializedInternal(TNonNullPtr<verse::mesh_part> InOwner);
 
 	public:
 
 		UE_API TOptional<TNonNullPtr<presentation_origin>> GetOriginImpl() const;
 
-		TObjectPtr<mesh_part> GetOwner();
-		const TObjectPtr<mesh_part> GetOwner() const;
-
 	private:
 
 		presentation_origin* ResolveOrigin() const;
 
-		UPROPERTY()
-		TObjectPtr<verse::mesh_part> Owner;
+		// Set in Verse by mesh_part's field initializer (InitializerSelf), so it is valid from construction.
+		TVal<TNonNullPtr<verse::mesh_part>> Owner{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 	};
 }
 
