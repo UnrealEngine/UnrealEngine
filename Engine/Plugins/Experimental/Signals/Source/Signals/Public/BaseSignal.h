@@ -22,7 +22,7 @@ DECLARE_MULTICAST_DELEGATE(FSignalEvent);
 using FCallback = FSignalEvent::FDelegate;
 
 // Used to keep some of the logic powering the signal internal to the module
-class SIGNALS_API FBaseSignal : public TSharedFromThis<FBaseSignal>
+class FBaseSignal : public TSharedFromThis<FBaseSignal>
 {
 public: 
 	using FPtr = TSharedPtr<FBaseSignal>;
@@ -79,15 +79,15 @@ protected:
 	FBaseSignal& operator=(FBaseSignal&&) = default;
 	virtual ~FBaseSignal() = default;
 
-	virtual void OnValueGet();
+	SIGNALS_API virtual void OnValueGet();
 
-	struct SIGNALS_API FTrackSignalGetOnScope
+	struct FTrackSignalGetOnScope
 	{
 	public:
 		DECLARE_DELEGATE_OneParam(FOnScopeEnd, Private::FCapturedSignals&&);
 
-		FTrackSignalGetOnScope(FOnScopeEnd&& InCallback);
-		~FTrackSignalGetOnScope();
+		SIGNALS_API FTrackSignalGetOnScope(FOnScopeEnd&& InCallback);
+		SIGNALS_API ~FTrackSignalGetOnScope();
 
 
 		FTrackSignalGetOnScope(FTrackSignalGetOnScope&&) = default;
