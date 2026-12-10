@@ -10,11 +10,9 @@
 
 #define PROBE_TRACE_COST_DOWNSAMPLED	1
 #define PROBE_TRACE_COST_NORMAL			4
-#define PROBE_TRACE_COST_SUPERSAMPLED	16
 
 uint NumProbesToTraceBudget;
 float DownsampleDistanceFromCameraSq;
-float SupersampleDistanceFromCameraSq;
 
 uint GetProbeTraceCostBudget()
 {
@@ -27,26 +25,17 @@ uint GetProbeTraceCost(float3 ProbeTranslatedWorldPosition)
 	float CameraDistance = GetDistanceToCameraFromViewVector(PrimaryView.TranslatedWorldCameraOrigin - ProbeTranslatedWorldPosition);
 	float DistanceFromCameraSq = CameraDistance * CameraDistance;
 
-	if (DistanceFromCameraSq >= DownsampleDistanceFromCameraSq)
-	{
-		return PROBE_TRACE_COST_DOWNSAMPLED;
-	}
-	else if (DistanceFromCameraSq < SupersampleDistanceFromCameraSq)
-	{
-		return PROBE_TRACE_COST_SUPERSAMPLED;
-	}
-
-	return PROBE_TRACE_COST_NORMAL;
+	return DistanceFromCameraSq >= DownsampleDistanceFromCameraSq ? PROBE_TRACE_COST_DOWNSAMPLED : PROBE_TRACE_COST_NORMAL;
 }
 
 uint EncodeProbeTraceCost(uint In)
 {
-	return In == PROBE_TRACE_COST_DOWNSAMPLED ? 0 : (In == PROBE_TRACE_COST_NORMAL ? 1 : 2);
+	return In == PROBE_TRACE_COST_DOWNSAMPLED ? 0 : 1;
 }
 
 uint DecodeProbeTraceCost(uint In)
 {
-	return In == 0 ? PROBE_TRACE_COST_DOWNSAMPLED : (In == 1 ? PROBE_TRACE_COST_NORMAL : PROBE_TRACE_COST_SUPERSAMPLED);
+	return In == 0 ? PROBE_TRACE_COST_DOWNSAMPLED : PROBE_TRACE_COST_NORMAL;
 }
 
 struct FAllocatedProbeData
@@ -74,7 +63,7 @@ uint2 EncodeAllocatedProbeData(FAllocatedProbeData In)
 	BitFieldSetU32(Out[0], In.NumAdaptiveProbes, 3, 27);
 	BitFieldSetU32(Out[0], In.bValid ? 1 : 0, 1, 31);
 	BitFieldSetU32(Out[1], In.PriorityBucketIndex, 4, 0);
-	BitFieldSetU32(Out[1], EncodeProbeTraceCost(In.ProbeTraceCost), 2, 4);
+	BitFieldSetU32(Out[1], EncodeProbeTraceCost(In.ProbeTraceCost), 1, 4);
 	return Out;
 }
 
@@ -86,7 +75,7 @@ FAllocatedProbeData DecodeAllocatedProbeData(uint2 In)
 	Out.NumAdaptiveProbes = BitFieldExtractU32(In[0], 3, 27);
 	Out.bValid = (In[0] & (1u << 31)) != 0;
 	Out.PriorityBucketIndex = BitFieldExtractU32(In[1], 4, 0);
-	Out.ProbeTraceCost = DecodeProbeTraceCost(BitFieldExtractU32(In[1], 2, 4));
+	Out.ProbeTraceCost = DecodeProbeTraceCost(BitFieldExtractU32(In[1], 1, 4));
 	return Out;
 }
 

@@ -392,16 +392,7 @@ void GenerateUniformProbeTraceTilesCS(
 		uint UniformLevel = DEBUG_UNIFORM_TRACES ? 1 : ForcedUniformLevel;
 
 	#if !DEBUG_UNIFORM_TRACES
-		if (DistanceFromCameraSq >= DownsampleDistanceFromCameraSq)
-		{
-			UniformLevel = 0;
-		}
-		else if (DistanceFromCameraSq < SupersampleDistanceFromCameraSq)
-		{
-			UniformLevel = 2;
-		}
-
-		if (TraceData.bForceDownsample)
+		if (DistanceFromCameraSq >= DownsampleDistanceFromCameraSq || TraceData.bForceDownsample)
 		{
 			UniformLevel = 0;
 		}
@@ -432,25 +423,20 @@ void GenerateUniformProbeTraceTilesCS(
 
 #ifdef GenerateAdaptiveProbeTraceTilesCS
 
-bool ShouldRefineTraceTile(uint2 TraceTileCoord, uint NumTraceTilesXY, float LevelPDFThreshold, FThreeBandSHVector BRDF)
+// Refine a half res trace tile to full res if any BRDF which sampled this probe can see its direction
+bool ShouldRefineTraceTile(uint2 TraceTileCoord, uint NumTraceTilesXY, FThreeBandSHVector BRDF)
 {
 	float2 ProbeUV = (TraceTileCoord + float2(.5f, .5f)) / float(NumTraceTilesXY);
 	float3 WorldConeDirection = EquiAreaSphericalMapping(ProbeUV);
 	FThreeBandSHVector DirectionSH = SHBasisFunction3(WorldConeDirection);
-	float PDF = max(DotSH3(BRDF, DirectionSH), 0);
-
-	bool bRefineTraceTile = PDF > LevelPDFThreshold;
-	return bRefineTraceTile;
+	float PDF = DotSH3(BRDF, DirectionSH);
+	return PDF > 0.0f;
 }
 
 Buffer<int> RadianceProbeSH_PDF;
-float SupersampleTileBRDFThreshold;
 
 RWTexture2D<float> RWDebugBRDFProbabilityDensityFunction;
 uint DebugProbeBRDFOctahedronResolution;
-
-groupshared uint SharedNumPendingTraceTiles;
-groupshared uint2 PendingTraceTileList[THREADGROUP_SIZE * THREADGROUP_SIZE * 4];
 
 groupshared uint SharedNumCompletedTraceTiles;
 groupshared uint2 CompletedTraceTileList[THREADGROUP_SIZE * THREADGROUP_SIZE * 4];
@@ -483,67 +469,6 @@ FThreeBandSHVector GetBRDF_PDF(uint ProbeIndex)
 	return BRDF;
 }
 
-void SubdivideTraceTileTreeOneStep(
-	uint ThreadIndex,
-	uint BaseNumTraceTilesXY,
-	uint Level,
-	uint NumLevels,
-	uint ProbeTraceIndex,
-	FThreeBandSHVector BRDF,
-	inout uint PendingTraceListStartIndex)
-{
-	uint NumTraceTilesXY = BaseNumTraceTilesXY << Level;
-	uint NumPendingTraceTiles = SharedNumPendingTraceTiles;
-
-	for (uint PendingTraceTileIndex = PendingTraceListStartIndex + ThreadIndex; PendingTraceTileIndex < NumPendingTraceTiles; PendingTraceTileIndex += THREADGROUP_SIZE * THREADGROUP_SIZE)
-	{
-		uint2 TraceTileCoord = UnpackTraceTileInfo(PendingTraceTileList[PendingTraceTileIndex]);
-
-		if (Level < (NumLevels - 1) && ShouldRefineTraceTile(TraceTileCoord, NumTraceTilesXY, SupersampleTileBRDFThreshold, BRDF))
-		{
-			uint TileBaseIndex;
-			InterlockedAdd(SharedNumPendingTraceTiles, 4, TileBaseIndex);
-			PendingTraceTileList[TileBaseIndex + 0] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(0, 0), Level + 1, ProbeTraceIndex);
-			PendingTraceTileList[TileBaseIndex + 1] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(1, 0), Level + 1, ProbeTraceIndex);
-			PendingTraceTileList[TileBaseIndex + 2] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(0, 1), Level + 1, ProbeTraceIndex);
-			PendingTraceTileList[TileBaseIndex + 3] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(1, 1), Level + 1, ProbeTraceIndex);
-		}
-		else
-		{
-			uint TileIndex;
-			InterlockedAdd(SharedNumCompletedTraceTiles, 1, TileIndex);
-			CompletedTraceTileList[TileIndex] = PackTraceTileInfo(TraceTileCoord, Level, ProbeTraceIndex);
-		}
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	PendingTraceListStartIndex = NumPendingTraceTiles;
-}
-
-void SubdivideTraceTileTree(
-	uint ThreadIndex,
-	uint BaseTraceTileResolution,
-	uint NumLevels,
-	uint ProbeTraceIndex,
-	FThreeBandSHVector BRDF)
-{
-	uint PendingTraceListStartIndex = 0;
-
-	// NumLevels must be a literal to allow the loop to unroll, otherwise we get this incorrect compile error from the DXC compiler:
-	// error X3663: thread sync operation found in varying flow control, consider reformulating your algorithm so all threads will hit the sync simultaneously	
-	// Manual unrolling to avoid error X3663 with FXC compiler on certain platforms preview
-	if (NumLevels == 3)
-	{
-		SubdivideTraceTileTreeOneStep(ThreadIndex, BaseTraceTileResolution, 1, 3, ProbeTraceIndex, BRDF, PendingTraceListStartIndex);
-		SubdivideTraceTileTreeOneStep(ThreadIndex, BaseTraceTileResolution, 2, 3, ProbeTraceIndex, BRDF, PendingTraceListStartIndex);
-	}
-	else if (NumLevels == 2)
-	{
-		SubdivideTraceTileTreeOneStep(ThreadIndex, BaseTraceTileResolution, 1, 2, ProbeTraceIndex, BRDF, PendingTraceListStartIndex);
-	}
-}
-
 Buffer<float4> ProbeTraceData;
 
 // Note: should match GetProbeTraceCost as closely as possible
@@ -560,51 +485,37 @@ void GenerateAdaptiveProbeTraceTilesCS(
 
 	// Ray gen pass:
 	// 	Clear trace tile list
-	// 	For each level [0 - 2] test PDF at tile center, issue trace tile if below threshold, otherwise subdivide and queue for next level
+	// 	For each half res tile test PDF at tile center, issue it as is or split it into 4 full res tiles
 	// 	Write out all trace tiles for indirect dispatch
 
 	if (all(GroupThreadId.xy == 0))
 	{
 		SharedNumCompletedTraceTiles = 0;
-		SharedNumPendingTraceTiles = 0;
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
-	uint NumLevels = 1;
-
-	// Calculate subdivision level for the probe
-	// Level 0 is half of RadianceProbeResolution
-	if (DistanceFromCameraSq < DownsampleDistanceFromCameraSq)
-	{
-		NumLevels = DistanceFromCameraSq < SupersampleDistanceFromCameraSq ? 3 : 2;
-	}
-
-	if (TraceData.bForceDownsample)
-	{
-		NumLevels = 1;
-	}
+	// Level 0 is half of RadianceProbeResolution and level 1 is full RadianceProbeResolution
+	bool bAllowFullRes = DistanceFromCameraSq < DownsampleDistanceFromCameraSq && !TraceData.bForceDownsample;
 
 	FThreeBandSHVector BRDF = GetBRDF_PDF(TraceData.ProbeIndex);
 
 	uint TraceTileSize = 8;
 	uint NumTraceTilesXY = RadianceProbeResolution / TraceTileSize / 2;
 
-	// Queue trace tiles for level 0
 	if (all(GroupThreadId.xy < NumTraceTilesXY))
 	{
 		uint2 TraceTileCoord = GroupThreadId.xy;
-		uint Level = 0;
 
-		if (Level < (NumLevels - 1) && ShouldRefineTraceTile(TraceTileCoord, NumTraceTilesXY, 0.0f, BRDF))
+		if (bAllowFullRes && ShouldRefineTraceTile(TraceTileCoord, NumTraceTilesXY, BRDF))
 		{
 			uint TileBaseIndex;
-			InterlockedAdd(SharedNumPendingTraceTiles, 4, TileBaseIndex);
+			InterlockedAdd(SharedNumCompletedTraceTiles, 4, TileBaseIndex);
 
-			PendingTraceTileList[TileBaseIndex + 0] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(0, 0), 1, ProbeTraceIndex);
-			PendingTraceTileList[TileBaseIndex + 1] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(1, 0), 1, ProbeTraceIndex);
-			PendingTraceTileList[TileBaseIndex + 2] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(0, 1), 1, ProbeTraceIndex);
-			PendingTraceTileList[TileBaseIndex + 3] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(1, 1), 1, ProbeTraceIndex);
+			CompletedTraceTileList[TileBaseIndex + 0] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(0, 0), 1, ProbeTraceIndex);
+			CompletedTraceTileList[TileBaseIndex + 1] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(1, 0), 1, ProbeTraceIndex);
+			CompletedTraceTileList[TileBaseIndex + 2] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(0, 1), 1, ProbeTraceIndex);
+			CompletedTraceTileList[TileBaseIndex + 3] = PackTraceTileInfo(TraceTileCoord * 2 + uint2(1, 1), 1, ProbeTraceIndex);
 		}
 		else
 		{
@@ -617,9 +528,6 @@ void GenerateAdaptiveProbeTraceTilesCS(
 	GroupMemoryBarrierWithGroupSync();
 
 	uint ThreadIndex = GroupThreadId.y * THREADGROUP_SIZE + GroupThreadId.x;
-
-	// Queue trace tiles for remaining levels
-	SubdivideTraceTileTree(ThreadIndex, NumTraceTilesXY, NumLevels, ProbeTraceIndex, BRDF);
 
 	if (ThreadIndex == 0)
 	{
@@ -809,10 +717,6 @@ RWTexture2D<float3> RWRadianceProbeAtlasTexture;
 #endif
 RWTexture2D<uint> RWDepthProbeAtlasTexture;
 
-groupshared float3 SharedTraceRadiance[RADIANCE_CACHE_TRACE_TILE_SIZE_2D][RADIANCE_CACHE_TRACE_TILE_SIZE_2D];
-groupshared float SharedTraceSkyVisibility[RADIANCE_CACHE_TRACE_TILE_SIZE_2D][RADIANCE_CACHE_TRACE_TILE_SIZE_2D];
-groupshared float SharedTraceHitDistance[RADIANCE_CACHE_TRACE_TILE_SIZE_2D][RADIANCE_CACHE_TRACE_TILE_SIZE_2D];
-
 [numthreads(RADIANCE_CACHE_TRACE_TILE_SIZE_2D, RADIANCE_CACHE_TRACE_TILE_SIZE_2D, 1)]
 void TraceFromProbesCS(
 	uint3 GroupId : SV_GroupID,
@@ -880,100 +784,27 @@ void TraceFromProbesCS(
 			#define DEBUG_VISUALIZE_SAMPLING_RESOLUTION 0
 			#if DEBUG_VISUALIZE_SAMPLING_RESOLUTION
 				// Set r.Lumen.RadianceCache.SpatialFilterProbes 0 for raw output
-				TraceResult.Lighting = TraceTileLevel == 0 ? float3(0, 1, 0) : (TraceTileLevel == 1 ? float3(1, 0, 0) : float3(1, 0, 1));
+				TraceResult.Lighting = TraceTileLevel == 0 ? float3(0, 1, 0) : float3(1, 0, 0);
 			#endif
 
-			SharedTraceRadiance[GroupThreadId.y][GroupThreadId.x] = TraceResult.Lighting * CachedLightingPreExposure;
-#if RADIANCE_CACHE_SKY_VISIBILITY
-			SharedTraceSkyVisibility[GroupThreadId.y][GroupThreadId.x] = TraceResult.Transparency;
-#endif
-			SharedTraceHitDistance[GroupThreadId.y][GroupThreadId.x] = EncodeProbeDepth(InitProbeDepth(TraceResult.OpaqueHitDistance, TraceResult.Transparency < .5f, true, false));
-		}
+			float3 Lighting = TraceResult.Lighting * CachedLightingPreExposure;
+			float SkyVisibility = TraceResult.Transparency;
+			uint EncodedDepth = EncodeProbeDepth(InitProbeDepth(TraceResult.OpaqueHitDistance, TraceResult.Transparency < .5f, true, false));
 
-		GroupMemoryBarrierWithGroupSync();
-
-		uint2 ProbeAtlasBaseCoord = RadianceProbeResolution * uint2(TraceData.ProbeIndex & ProbeAtlasResolutionModuloMask, TraceData.ProbeIndex >> ProbeAtlasResolutionDivideShift);
-
-		if (TraceResolution < RadianceProbeResolution)
-		{
+			// Half res traces are upsampled to a 2x2 quad
 			uint UpsampleFactor = RadianceProbeResolution / TraceResolution;
-			ProbeAtlasBaseCoord += (RADIANCE_CACHE_TRACE_TILE_SIZE_2D * TraceTileCoord + GroupThreadId.xy) * UpsampleFactor;
-
-			float3 Lighting = SharedTraceRadiance[GroupThreadId.y][GroupThreadId.x];
-#if RADIANCE_CACHE_SKY_VISIBILITY
-			float SkyVisibility = SharedTraceSkyVisibility[GroupThreadId.y][GroupThreadId.x];
-#endif
-
-			{
-				for (uint Y = 0; Y < UpsampleFactor; Y++)
-				{
-					for (uint X = 0; X < UpsampleFactor; X++)
-					{
-						RWRadianceProbeAtlasTexture[ProbeAtlasBaseCoord + uint2(X, Y)] = Lighting;
-#if RADIANCE_CACHE_SKY_VISIBILITY
-						RWSkyVisibilityProbeAtlasTexture[ProbeAtlasBaseCoord + uint2(X, Y)] = SkyVisibility;
-#endif
-					}
-				}
-			}
-
-			uint EncodedDepth = SharedTraceHitDistance[GroupThreadId.y][GroupThreadId.x];
+			uint2 ProbeAtlasCoord = RadianceProbeResolution * uint2(TraceData.ProbeIndex & ProbeAtlasResolutionModuloMask, TraceData.ProbeIndex >> ProbeAtlasResolutionDivideShift) + ProbeTexelCoord * UpsampleFactor;
 
 			for (uint Y = 0; Y < UpsampleFactor; Y++)
 			{
 				for (uint X = 0; X < UpsampleFactor; X++)
 				{
-					RWDepthProbeAtlasTexture[ProbeAtlasBaseCoord + uint2(X, Y)] = EncodedDepth;
-				}
-			}
-		}
-		else
-		{
-			uint DownsampleFactor = TraceResolution / RadianceProbeResolution;
-			uint WriteTileSize = RADIANCE_CACHE_TRACE_TILE_SIZE_2D / DownsampleFactor;
-
-			if (all(GroupThreadId.xy < WriteTileSize))
-			{
-				float3 Lighting = 0;
-				float SkyVisibility = 0.0f;
-
-				{
-					for (uint Y = 0; Y < DownsampleFactor; Y++)
-					{
-						for (uint X = 0; X < DownsampleFactor; X++)
-						{
-							Lighting += SharedTraceRadiance[GroupThreadId.y * DownsampleFactor + Y][GroupThreadId.x * DownsampleFactor + X];
+					RWRadianceProbeAtlasTexture[ProbeAtlasCoord + uint2(X, Y)] = Lighting;
 #if RADIANCE_CACHE_SKY_VISIBILITY
-							SkyVisibility += SharedTraceSkyVisibility[GroupThreadId.y * DownsampleFactor + Y][GroupThreadId.x * DownsampleFactor + X];
+					RWSkyVisibilityProbeAtlasTexture[ProbeAtlasCoord + uint2(X, Y)] = SkyVisibility;
 #endif
-						}
-					}
+					RWDepthProbeAtlasTexture[ProbeAtlasCoord + uint2(X, Y)] = EncodedDepth;
 				}
-
-				ProbeAtlasBaseCoord += WriteTileSize * TraceTileCoord + GroupThreadId.xy;
-				RWRadianceProbeAtlasTexture[ProbeAtlasBaseCoord] = Lighting / (float)(DownsampleFactor * DownsampleFactor);
-#if RADIANCE_CACHE_SKY_VISIBILITY
-				RWSkyVisibilityProbeAtlasTexture[ProbeAtlasBaseCoord] = SkyVisibility / (float)(DownsampleFactor * DownsampleFactor);
-#endif
-				FProbeDepth ProbeDepth;
-				ProbeDepth.HitDistance = MaxHalfFloat;
-				ProbeDepth.bHit = false;
-				ProbeDepth.bFrontface = false;
-				ProbeDepth.bTwoSided = false;
-
-				for (uint Y = 0; Y < DownsampleFactor; Y++)
-				{
-					for (uint X = 0; X < DownsampleFactor; X++)
-					{
-						FProbeDepth OtherProbeDepth = DecodeProbeDepth(SharedTraceHitDistance[GroupThreadId.y * DownsampleFactor + Y][GroupThreadId.x * DownsampleFactor + X]);
-						ProbeDepth.HitDistance = min(ProbeDepth.HitDistance, OtherProbeDepth.HitDistance);
-						ProbeDepth.bHit = ProbeDepth.bHit || OtherProbeDepth.bHit;
-						ProbeDepth.bFrontface = ProbeDepth.bFrontface || OtherProbeDepth.bFrontface;
-						ProbeDepth.bTwoSided = ProbeDepth.bTwoSided || OtherProbeDepth.bTwoSided;
-					}
-				}
-
-				RWDepthProbeAtlasTexture[ProbeAtlasBaseCoord] = EncodeProbeDepth(ProbeDepth);
 			}
 		}
 	}
