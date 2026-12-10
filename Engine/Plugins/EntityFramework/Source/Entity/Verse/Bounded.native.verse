@@ -7,7 +7,7 @@ using { /Verse.org/Simulation }
 
 @doc("3-dimensional box.")
 @import_as("/*.FBoundedBox")
-bounded_box<native><epic_internal> := struct<concrete>:
+bounded_box<native><epic_internal> := struct<concrete><computes><predicts>:
     BoxMin<predicts><native>:vector3 = vector3{}
     BoxMax<predicts><native>:vector3 = vector3{}
     Valid<native>:logic = false
