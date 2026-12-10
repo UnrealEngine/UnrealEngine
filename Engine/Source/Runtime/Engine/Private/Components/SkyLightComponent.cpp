@@ -499,7 +499,7 @@ void USkyLightComponent::CreateRenderState_Concurrent(FRegisterComponentContext*
 			Occlusion.MinOcclusion = FMath::Clamp(Occlusion.MinOcclusion, 0.0f, 1.0f);
 			SkyLightStateStreamHandle.SetComponentData(MoveTemp(Occlusion));
 			SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FTransformComponent{ .CapturePosition = GetComponentTransform().GetLocation() });
-			SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FBlendComponent{ .BlendFraction = BlendFraction });
+			SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FBlendComponent{ .BlendFraction = FMath::Clamp(BlendFraction, 0.0f, 1.0f) });
 #if WITH_EDITOR
 			SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FEditorStatusComponent(PendingEditorStatus));
 #endif
@@ -1118,6 +1118,7 @@ void USkyLightComponent::SetCubemapBlend(UTextureCube* SourceCubemap, UTextureCu
 		&& (Cubemap != SourceCubemap || BlendDestinationCubemap != DestinationCubemap || BlendFraction != InBlendFraction)
 		&& SourceType == SLS_SpecifiedCubemap)
 	{
+		const bool bCubemapChanged = Cubemap != SourceCubemap || BlendDestinationCubemap != DestinationCubemap;
 		if (Cubemap != SourceCubemap)
 		{
 			Cubemap = SourceCubemap;
@@ -1136,8 +1137,15 @@ void USkyLightComponent::SetCubemapBlend(UTextureCube* SourceCubemap, UTextureCu
 
 			if (SkyLightStateStreamHandle.IsHandleValid())
 			{
-				SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FBlendComponent{ .BlendFraction = InBlendFraction });
+				// Clamped as the proxy renders it, so the blend between two ticks stays within the rendered range.
+				SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FBlendComponent{ .BlendFraction = FMath::Clamp(InBlendFraction, 0.0f, 1.0f) });
 			}
+		}
+
+		// When Cubemap change, issue a "snap" event to avoid BlendFraction to be applied on the wrong cubemaps
+		if (bCubemapChanged && SkyLightStateStreamHandle.IsHandleValid())
+		{
+			SkyLightStateStreamHandle.TriggerTagData<UE::StateStream::SkyLight::FSnapBlendTag>();
 		}
 	}
 }

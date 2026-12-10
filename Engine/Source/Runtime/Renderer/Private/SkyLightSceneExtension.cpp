@@ -32,6 +32,13 @@ void FSkyLightSceneExtension::UpdateSceneSkyLights()
 	bool bAdded = false;
 	bool bRemoved = false;
 	RemoveSceneSkyLights(*Consumer, bAdded, bRemoved);
+
+	// Before the add pass and the blend walk read it, on every frame blending toward the tagged tick. The tag walk goes by entity, bound or not.
+	Consumer->ForeachTaggedEntities<UE::StateStream::SkyLight::FSnapBlendTag>([Consumer](const FSkyLightEntity&, const FSkyLightContext& Context)
+	{
+		Consumer->SnapComponentData<FSkyLightEntity, UE::StateStream::SkyLight::FBlendComponent>(Context.EntityIndex);
+	}, UE::StateStream::ETagWindow::Blended);
+
 	bAdded |= AddSceneSkyLights(*Consumer);
 	TransferStateStream(*Consumer);
 

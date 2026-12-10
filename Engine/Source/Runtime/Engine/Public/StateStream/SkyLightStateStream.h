@@ -64,6 +64,8 @@ namespace UE::StateStream::SkyLight
 		float IndirectLightingIntensity = 1.0f;
 		float VolumetricScatteringIntensity = 1.0f;
 		FLinearColor LowerHemisphereColor = FLinearColor::Black;
+
+		DECLARE_COMPONENT_INTERPOLATED_MEMBERS(LightColor, IndirectLightingIntensity, VolumetricScatteringIntensity, LowerHemisphereColor);
 	};
 
 	struct FOcclusionComponent
@@ -72,6 +74,8 @@ namespace UE::StateStream::SkyLight
 		float OcclusionExponent = 1.0f;
 		float MinOcclusion = 0.0f;
 		FLinearColor OcclusionTint = FLinearColor::Black;
+
+		DECLARE_COMPONENT_INTERPOLATED_MEMBERS(Contrast, OcclusionExponent, MinOcclusion, OcclusionTint);
 	};
 
 	struct FTransformComponent
@@ -83,6 +87,17 @@ namespace UE::StateStream::SkyLight
 	{
 		/** 0 renders the source capture only, 1 the blend destination only. */
 		float BlendFraction = 0.0f;
+
+		DECLARE_COMPONENT_INTERPOLATED_MEMBERS(BlendFraction);
+	};
+
+	/**
+	 * One-shot tag: the renderer shows this tick's BlendFraction as written instead of blending from the previous tick's.
+	 * SetCubemapBlend sends it when a cubemap changes. After (A, B, 1) then (B, C, 0), the capture has already replaced the proxy's
+	 * textures with B and C, so blending the fraction from 1 to 0 would show C fading back to B.
+	 */
+	struct FSnapBlendTag
+	{
 	};
 
 #if WITH_EDITOR

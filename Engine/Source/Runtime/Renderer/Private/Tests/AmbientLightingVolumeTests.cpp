@@ -29,9 +29,6 @@
 #include "SceneProxies/ReflectionCaptureProxy.h"
 #include "ScenePrivate.h"
 #include "SceneSystemTestUtils.h"
-#include "StateStream/RenderStateStreamConsumer.h"
-#include "StateStream/StateStreamRenderInterface.h"
-#include "StateStream/StateStreamSubsystem.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -978,15 +975,6 @@ bool HasEntity(const UAmbientLightingVolumeComponent& Volume)
 	return Volume.GetStateStreamHandle().IsHandleValid();
 }
 
-/** Closes the game tick without a scene update, so the renderer later consumes several ticks at once. */
-void CloseTick(const FSceneSystemTestWorld& World)
-{
-	if (UStateStreamSubsystem* Subsystem = World.GetWorld()->GetSubsystem<UStateStreamSubsystem>())
-	{
-		Subsystem->SubmitProducerTicks();
-	}
-}
-
 UAmbientLightingVolumeComponent* SpawnRuntimeCapture(const FSceneSystemTestWorld& World, const FVector& Location = FVector::ZeroVector)
 {
 	return SpawnVolume(World, Location, [](UAmbientLightingVolumeComponent& Volume) { Volume.CaptureSource = EAmbientLightingVolumeCaptureSource::RuntimeCapture; });
@@ -1157,24 +1145,12 @@ bool FAmbientLightingVolumeStreamInterpolationTest::RunTest(const FString& Param
 	}
 	FSceneSystemTestWorld World(*this);
 	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
-	UWorld* GameWorld = World.GetWorld();
-	const auto EndTick = [&World, GameWorld](double Time)
-	{
-		GameWorld->TimeSeconds = Time;
-		GameWorld->SendAllEndOfFrameUpdates();
-		CloseTick(World);
-	};
+	UWorld& GameWorld = *World.GetWorld();
 	const auto RenderAt = [&World](TOptional<double> Time)
 	{
 		if (Time)
 		{
-			ENQUEUE_RENDER_COMMAND(AmbientLightingVolumeTestInterpolationTime)([RenderScene = &World.GetScene(), Value = *Time](FRHICommandListImmediate&)
-			{
-				if (UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(RenderScene))
-				{
-					Consumer->RequestInterpolationTime(Value);
-				}
-			});
+			RequestStateStreamInterpolationTime(World.GetScene(), *Time);
 		}
 		World.UpdateSceneWithoutEndOfFrameUpdates();
 	};
@@ -1182,13 +1158,13 @@ bool FAmbientLightingVolumeStreamInterpolationTest::RunTest(const FString& Param
 	UAmbientLightingVolumeComponent* Volume = SpawnVolume(World);
 	UTEST_NOT_NULL(TEXT("The volume actor spawns"), Volume);
 	Volume->SetDiffuseTint(FLinearColor(0.2f, 0.2f, 0.2f));
-	EndTick(1.0);
+	EndStateStreamTick(GameWorld, 1.0);
 	RenderAt({});
 	const FAmbientLightingVolumeCaptureId Id = GetCaptureId(*Volume);
 
 	Volume->SetDiffuseTint(FLinearColor(0.6f, 0.6f, 0.6f));
 	Volume->SetWorldLocation(FVector(1000.0, 0.0, 0.0));
-	EndTick(2.0);
+	EndStateStreamTick(GameWorld, 2.0);
 	RenderAt(1.5);
 	FStreamVolume State = ReadStreamVolume(World, Id);
 	UTEST_NOT_NULL(TEXT("The renderer has the volume"), State.Proxy);
@@ -1332,10 +1308,10 @@ bool FAmbientLightingVolumeStreamCreatedAndReleasedTest::RunTest(const FString& 
 	UAmbientLightingVolumeComponent* ThreeTicks = SpawnRuntimeCapture(World);
 	UTEST_NOT_NULL(TEXT("A second volume actor spawns"), ThreeTicks);
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	ThreeTicks->SetDiffuseTint(FLinearColor::Red);
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	World.GetWorld()->DestroyActor(ThreeTicks->GetOwner());
 	TestTrue(TEXT("A capture volume created and destroyed in ticks consumed together leaves nothing"), UpdateAndReadStream(World).IsEmpty());
 
@@ -1344,7 +1320,7 @@ bool FAmbientLightingVolumeStreamCreatedAndReleasedTest::RunTest(const FString& 
 	UTEST_NOT_NULL(TEXT("A third volume actor spawns"), Kept);
 	World.UpdateScene();
 	Kept->ReregisterComponent();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	Kept->ReregisterComponent();
 	const FStreamState State = UpdateAndReadStream(World);
 	TestTrue(TEXT("Recreations consumed together leave one registered proxy under the last id"), State.NumProxies == 1 && State.NumPending == 0
@@ -1388,7 +1364,7 @@ bool FAmbientLightingVolumeStreamReleaseBehindQueuedUpdateTest::RunTest(const FS
 		});
 		World.GetWorld()->DestroyActor(Volume->GetOwner());
 		World.GetWorld()->SendAllEndOfFrameUpdates();
-		CloseTick(World);
+		CloseStateStreamTick(*World.GetWorld());
 		Gate.Release();
 	}
 	// The release is published by a render command behind the deactivation: the queued scene update ran before both.

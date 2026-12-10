@@ -16,10 +16,8 @@
 #include "RenderingThread.h"
 #include "RHI.h"
 #include "ScenePrivate.h"
-#include "StateStream/RenderStateStreamConsumer.h"
+#include "SceneSystemTestUtils.h"
 #include "StateStream/StateStreamGameInterface.h"
-#include "StateStream/StateStreamRenderInterface.h"
-#include "StateStream/StateStreamSubsystem.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -106,29 +104,6 @@ struct FFogWorld
 			GraphBuilder.Execute();
 		});
 		FlushRenderingCommands();
-	}
-
-	/** Ends a game frame at Time: its updates close in a tick stamped with it, which the next scene update consumes with any later ones. */
-	void CloseTick(const double Time)
-	{
-		World->TimeSeconds = Time;
-		World->SendAllEndOfFrameUpdates();
-		if (UStateStreamSubsystem* Subsystem = World->GetSubsystem<UStateStreamSubsystem>())
-		{
-			Subsystem->SubmitProducerTicks();
-		}
-	}
-
-	/** The next scene update interpolates at Time instead of landing on the newest tick. */
-	void RequestInterpolationTime(const double Time)
-	{
-		ENQUEUE_RENDER_COMMAND(LocalFogVolumeTestInterpolationTime)([SceneToUpdate = Scene, Time](FRHICommandListImmediate&)
-		{
-			if (UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(SceneToUpdate))
-			{
-				Consumer->RequestInterpolationTime(Time);
-			}
-		});
 	}
 
 	ULocalFogVolumeComponent* NewVolume(const float RadialFogExtinction)
@@ -349,7 +324,7 @@ bool FLocalFogVolumeStateStreamInterpolatedBetweenTicksTest::RunTest(const FStri
 	ULocalFogVolumeComponent* Volume = FogWorld.NewVolume(2.0f);
 	Volume->FogAlbedo = FLinearColor(0.2f, 0.2f, 0.2f, 1.0f);
 	Volume->RegisterComponentWithWorld(FogWorld.World.Get());
-	FogWorld.CloseTick(1.0);
+	UE::Renderer::Tests::EndStateStreamTick(*FogWorld.World, 1.0);
 	FogWorld.UpdateScene();
 
 	Volume->SetRadialFogExtinction(4.0f);
@@ -359,8 +334,8 @@ bool FLocalFogVolumeStateStreamInterpolatedBetweenTicksTest::RunTest(const FStri
 	Volume->SetWorldLocation(FVector(100.0, 0.0, 0.0));
 	// Mirrored and non-uniform: the largest axis blends from 1 to 3, a blend of the signed axes would give 1.
 	Volume->SetWorldScale3D(FVector(-3.0, 1.0, 1.0));
-	FogWorld.CloseTick(2.0);
-	FogWorld.RequestInterpolationTime(1.5);
+	UE::Renderer::Tests::EndStateStreamTick(*FogWorld.World, 2.0);
+	UE::Renderer::Tests::RequestStateStreamInterpolationTime(*FogWorld.Scene, 1.5);
 	FogWorld.UpdateScene();
 	TArray<FLocalFogVolumeSceneProxy> Proxies = FogWorld.ReadProxies();
 	UTEST_EQUAL(TEXT("The volume is in the scene"), Proxies.Num(), 1);

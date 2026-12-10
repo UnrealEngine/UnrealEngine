@@ -33,7 +33,10 @@
 #include "ScenePrivate.h"
 #include "SceneView.h"
 #include "ShaderCompiler.h"
+#include "StateStream/RenderStateStreamConsumer.h"
 #include "StateStream/StateStreamGameInterface.h"
+#include "StateStream/StateStreamRenderInterface.h"
+#include "StateStream/StateStreamSubsystem.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -62,6 +65,32 @@ void RestoreRenderTargetReadAccess(FTextureRenderTargetResource* Resource)
 		{
 			RHICmdList.Transition(FRHITransitionInfo(Resource->GetRenderTargetTexture(), ERHIAccess::RTV, ERHIAccess::SRVMask));
 		});
+}
+
+void CloseStateStreamTick(UWorld& World)
+{
+	if (UStateStreamSubsystem* Subsystem = World.GetSubsystem<UStateStreamSubsystem>())
+	{
+		Subsystem->SubmitProducerTicks();
+	}
+}
+
+void EndStateStreamTick(UWorld& World, const double Time)
+{
+	World.TimeSeconds = Time;
+	World.SendAllEndOfFrameUpdates();
+	CloseStateStreamTick(World);
+}
+
+void RequestStateStreamInterpolationTime(FScene& Scene, const double Time)
+{
+	ENQUEUE_RENDER_COMMAND(SceneSystemTestInterpolationTime)([RenderScene = &Scene, Time](FRHICommandListImmediate&)
+	{
+		if (UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(RenderScene))
+		{
+			Consumer->RequestInterpolationTime(Time);
+		}
+	});
 }
 
 FSceneSystemTestWorld::FSceneSystemTestWorld(FAutomationTestBase& InTest)

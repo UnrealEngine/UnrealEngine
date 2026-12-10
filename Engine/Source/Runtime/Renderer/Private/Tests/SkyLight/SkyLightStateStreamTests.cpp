@@ -19,6 +19,7 @@
 #include "SkyLightTestUtils.h"
 #include "StateStream/SkyLightStateStream.h"
 #include "StateStream/StateStreamSceneProxyUtils.h"
+#include "Tests/SceneSystemTestUtils.h"
 
 // Several registrations consumed by one scene update: the scene's sky light is the last one registered, and falls back in registration order.
 IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamSerialOrderTest, "StateStream.SerialOrderWithinOneUpdate")
@@ -362,6 +363,164 @@ bool FSkyLightStateStreamEqualTimeTicksTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("Tick %d: intensity"), Index), State.Light.IndirectLightingIntensity, float(Index));
 		TestEqual(FString::Printf(TEXT("Tick %d: capture position"), Index), State.Light.CapturePosition, FVector(double(Index), 0.0, 0.0));
 	}
+	return true;
+}
+
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamInterpolatedBetweenTicksTest, "StateStream.InterpolatedBetweenTicks")
+bool FSkyLightStateStreamInterpolatedBetweenTicksTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	using namespace UE::Renderer::Tests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+	UWorld& World = *TestWorld.GetWorld();
+	FScene& Scene = *World.Scene->GetRenderScene();
+
+	USkyLightComponent* Light = TestWorld.SpawnCapturedLight(0);
+	Light->SetCubemapBlend(LoadGrayCubemap(0), LoadGrayCubemap(2), 0.2f);
+	TestWorld.CaptureAndPump();
+	EndStateStreamTick(World, 1.0);
+	const FSkyLightRenderState Older = TestWorld.ReadState();
+	UTEST_TRUE(TEXT("The sky light is in the scene"), Older.HasLight());
+
+	Light->SetIntensity(Light->Intensity * 3.0f);
+	Light->SetIndirectLightingIntensity(3.0f);
+	Light->SetVolumetricScatteringIntensity(3.0f);
+	Light->SetCubemapBlend(LoadGrayCubemap(0), LoadGrayCubemap(2), 0.6f);
+	const FLinearColor LowerHemisphereColor(0.5f, 0.25f, 0.125f);
+	Light->SetLowerHemisphereColor(LowerHemisphereColor);
+	Light->GetOwner()->SetActorLocation(FVector(100.0, 0.0, 0.0));
+	Light->SetOcclusionContrast(Older.Light.Contrast + 0.4f);
+	Light->SetOcclusionExponent(Older.Light.OcclusionExponent + 2.0f);
+	Light->SetMinOcclusion(Older.Light.MinOcclusion + 0.5f);
+	Light->SetOcclusionTint(FColor::White);
+	EndStateStreamTick(World, 2.0);
+	RequestStateStreamInterpolationTime(Scene, 1.5);
+	const FSkyLightRenderState Halfway = TestWorld.ReadState();
+	const FSkyLightRenderState Newer = TestWorld.ReadState();
+
+	// The occlusion component is not written where sky occlusion is unsupported (ES3.1).
+	if (Light->IsOcclusionSupported())
+	{
+		TestEqual(TEXT("Halfway between two ticks the occlusion contrast blends"), Halfway.Light.Contrast, Older.Light.Contrast + 0.2f, 1.e-5f);
+		TestEqual(TEXT("Halfway between two ticks the occlusion exponent blends"), Halfway.Light.OcclusionExponent, Older.Light.OcclusionExponent + 1.0f, 1.e-5f);
+		TestEqual(TEXT("Halfway between two ticks the min occlusion blends"), Halfway.Light.MinOcclusion, Older.Light.MinOcclusion + 0.25f, 1.e-5f);
+		TestEqual(TEXT("At the newer tick the occlusion tint is the tick's"), Newer.Light.OcclusionTint, FLinearColor(FColor::White));
+		TestEqual(TEXT("Halfway between two ticks the occlusion tint blends"), Halfway.Light.OcclusionTint.R, 0.5f * (Older.Light.OcclusionTint.R + 1.0f), 1.e-5f);
+	}
+
+	UTEST_TRUE(TEXT("The sky light is still in the scene"), Halfway.HasLight() && Newer.HasLight());
+	TestTrue(TEXT("No setter recreates the render state"), Halfway.ProxyId == Older.ProxyId);
+	TestEqual(TEXT("At the newer tick the color is the tick's"), Newer.EffectiveColor.R, 3.0f * Older.EffectiveColor.R, 1.e-5f);
+	TestEqual(TEXT("Halfway between two ticks the color blends"), Halfway.EffectiveColor.R, 2.0f * Older.EffectiveColor.R, 1.e-5f);
+	TestEqual(TEXT("Halfway between two ticks the indirect lighting intensity blends"), Halfway.Light.IndirectLightingIntensity, 2.0f, 1.e-5f);
+	TestEqual(TEXT("Halfway between two ticks the volumetric scattering intensity blends"), Halfway.Light.VolumetricScatteringIntensity, 2.0f, 1.e-5f);
+	TestEqual(TEXT("Halfway between two ticks the cubemap blend fraction blends"), Halfway.Light.BlendFraction, 0.4f, 1.e-5f);
+	TestEqual(TEXT("At the newer tick the lower hemisphere color is the tick's"), Newer.Light.LowerHemisphereColor, LowerHemisphereColor);
+	TestEqual(TEXT("Halfway between two ticks the lower hemisphere color blends"), Halfway.Light.LowerHemisphereColor, FMath::Lerp(Older.Light.LowerHemisphereColor, LowerHemisphereColor, 0.5f));
+	TestEqual(TEXT("The capture position snaps to the newer tick"), Halfway.Light.CapturePosition, FVector(100.0, 0.0, 0.0));
+	TestEqual(TEXT("At the newer tick the indirect lighting intensity is the tick's"), Newer.Light.IndirectLightingIntensity, 3.0f);
+	TestEqual(TEXT("At the newer tick the cubemap blend fraction is the tick's"), Newer.Light.BlendFraction, 0.6f);
+	return true;
+}
+
+// Chained blends, A to B then B to C: the captures rewrite the old proxy's textures in place, so a blend from the old fraction would
+// fade the new textures backwards.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamCubemapChangeSnapsBlendTest, "StateStream.CubemapChangeSnapsBlend")
+bool FSkyLightStateStreamCubemapChangeSnapsBlendTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	using namespace UE::Renderer::Tests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+	UWorld& World = *TestWorld.GetWorld();
+	FScene& Scene = *World.Scene->GetRenderScene();
+
+	USkyLightComponent* Light = TestWorld.SpawnCapturedLight(0);
+	Light->SetCubemapBlend(LoadGrayCubemap(0), LoadGrayCubemap(1), 1.0f);
+	TestWorld.CaptureAndPump();
+	EndStateStreamTick(World, 1.0);
+	const FSkyLightRenderState Older = TestWorld.ReadState();
+	UTEST_TRUE(TEXT("The sky light is in the scene"), Older.HasLight());
+	TestEqual(TEXT("The first blend is complete"), Older.Light.BlendFraction, 1.0f);
+
+	Light->SetCubemapBlend(LoadGrayCubemap(1), LoadGrayCubemap(2), 0.0f);
+	EndStateStreamTick(World, 2.0);
+	RequestStateStreamInterpolationTime(Scene, 1.25);
+	const FSkyLightRenderState Early = TestWorld.ReadState();
+	RequestStateStreamInterpolationTime(Scene, 1.75);
+	const FSkyLightRenderState Late = TestWorld.ReadState();
+	UTEST_TRUE(TEXT("The sky light is still in the scene"), Early.HasLight() && Late.HasLight());
+	TestTrue(TEXT("The old proxy is still the scene's"), Late.ProxyId == Older.ProxyId);
+	TestEqual(TEXT("Early between two ticks a cubemap change shows its fraction as written"), Early.Light.BlendFraction, 0.0f);
+	TestEqual(TEXT("Late between two ticks a cubemap change shows its fraction as written"), Late.Light.BlendFraction, 0.0f);
+
+	// The snap ends with its tick.
+	Light->SetCubemapBlend(LoadGrayCubemap(1), LoadGrayCubemap(2), 0.5f);
+	EndStateStreamTick(World, 3.0);
+	RequestStateStreamInterpolationTime(Scene, 2.5);
+	TestEqual(TEXT("Without a cubemap change the fraction blends"), TestWorld.ReadState().Light.BlendFraction, 0.25f, 1.e-5f);
+
+	// The cubemap and the fraction change in separate calls of one tick.
+	Light->SetCubemapBlend(LoadGrayCubemap(2), LoadGrayCubemap(0), 0.5f);
+	Light->SetCubemapBlend(LoadGrayCubemap(2), LoadGrayCubemap(0), 1.0f);
+	EndStateStreamTick(World, 4.0);
+	RequestStateStreamInterpolationTime(Scene, 3.5);
+	TestEqual(TEXT("A fraction written in the tick of a cubemap change shows as written"), TestWorld.ReadState().Light.BlendFraction, 1.0f);
+
+	// Unclamped, the blend from 1 to -1 would reach 0 halfway.
+	Light->SetCubemapBlend(LoadGrayCubemap(2), LoadGrayCubemap(0), -1.0f);
+	EndStateStreamTick(World, 5.0);
+	RequestStateStreamInterpolationTime(Scene, 4.5);
+	TestEqual(TEXT("An out of range fraction blends from its rendered value"), TestWorld.ReadState().Light.BlendFraction, 0.5f, 1.e-5f);
+	return true;
+}
+
+// A light the renderer first consumes while the frame blends toward a cubemap change is built with the fraction as written.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamCreatedDuringSnapTest, "StateStream.CreatedDuringCubemapChangeSnaps")
+bool FSkyLightStateStreamCreatedDuringSnapTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	using namespace UE::Renderer::Tests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+	UWorld& World = *TestWorld.GetWorld();
+
+	// No scene update until both ticks are closed.
+	USkyLightComponent* Light = TestWorld.SpawnCubemapLight(LoadGrayCubemap(0));
+	Light->SetCubemapBlend(LoadGrayCubemap(0), LoadGrayCubemap(1), 1.0f);
+	TestWorld.TickCaptures();
+	EndStateStreamTick(World, 1.0);
+	Light->SetCubemapBlend(LoadGrayCubemap(1), LoadGrayCubemap(2), 0.0f);
+	EndStateStreamTick(World, 2.0);
+	RequestStateStreamInterpolationTime(*World.Scene->GetRenderScene(), 1.5);
+	const FSkyLightRenderState Halfway = TestWorld.ReadState();
+	UTEST_TRUE(TEXT("The sky light is in the scene"), Halfway.HasLight());
+	TestEqual(TEXT("The first proxy shows the fraction of the cubemap change as written"), Halfway.Light.BlendFraction, 0.0f);
 	return true;
 }
 

@@ -40,10 +40,7 @@
 #include "ScenePrivate.h"
 #include "SceneSystemTestUtils.h"
 #include "SkyAtmosphereRendering.h"
-#include "StateStream/RenderStateStreamConsumer.h"
 #include "StateStream/StateStreamGameInterface.h"
-#include "StateStream/StateStreamRenderInterface.h"
-#include "StateStream/StateStreamSubsystem.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
@@ -69,14 +66,6 @@ constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext |
 constexpr float Exact = 0.0f;
 
 
-/** Closes the game tick without a scene update, so the renderer later consumes several ticks at once. */
-void CloseTick(const FSceneSystemTestWorld& World)
-{
-	if (UStateStreamSubsystem* Subsystem = World.GetWorld()->GetSubsystem<UStateStreamSubsystem>())
-	{
-		Subsystem->SubmitProducerTicks();
-	}
-}
 
 /** False, after reporting the error, when the registered component has no entity. */
 bool ExpectEntity(FAutomationTestBase& Test, const USkyAtmosphereComponent& Component)
@@ -1574,15 +1563,8 @@ bool FSkyAtmosphereInterpolatedBetweenTicksTest::RunTest(const FString& Paramete
 	}
 	FSceneSystemTestWorld World(*this);
 	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
-	UWorld* GameWorld = World.GetWorld();
+	UWorld& GameWorld = *World.GetWorld();
 
-	// Ticks are stamped with the world time.
-	const auto EndTick = [&World, GameWorld](double Time)
-	{
-		GameWorld->TimeSeconds = Time;
-		GameWorld->SendAllEndOfFrameUpdates();
-		CloseTick(World);
-	};
 	USkyAtmosphereComponent* Atmosphere = SpawnAtmosphere(World, 1.0f, FVector(100000.0, 0.0, 0.0), [](USkyAtmosphereComponent& C)
 	{
 		C.TransformMode = ESkyAtmosphereTransformMode::PlanetCenterAtComponentTransform;
@@ -1590,7 +1572,7 @@ bool FSkyAtmosphereInterpolatedBetweenTicksTest::RunTest(const FString& Paramete
 		C.AerialPerspectiveStartDepth = 0.1f;
 	});
 	UTEST_NOT_NULL(TEXT("The atmosphere actor spawns"), Atmosphere);
-	EndTick(1.0);
+	EndStateStreamTick(GameWorld, 1.0);
 	World.UpdateSceneWithoutEndOfFrameUpdates();
 
 	Atmosphere->SetMieAnisotropy(0.6f);
@@ -1599,14 +1581,8 @@ bool FSkyAtmosphereInterpolatedBetweenTicksTest::RunTest(const FString& Paramete
 	Atmosphere->SetHoldout(true);
 	const FVector OverrideDirection(0.0, 0.0, 2.0);
 	Atmosphere->OverrideAtmosphereLightDirection(0, OverrideDirection);
-	EndTick(2.0);
-	ENQUEUE_RENDER_COMMAND(SkyAtmosphereTestHalfway)([RenderScene = &World.GetScene()](FRHICommandListImmediate&)
-	{
-		if (UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(RenderScene))
-		{
-			Consumer->RequestInterpolationTime(1.5);
-		}
-	});
+	EndStateStreamTick(GameWorld, 2.0);
+	RequestStateStreamInterpolationTime(World.GetScene(), 1.5);
 	World.UpdateSceneWithoutEndOfFrameUpdates();
 	FAtmosphereState State = ReadAtmosphere(World);
 	UTEST_TRUE(TEXT("The atmosphere is in the scene"), State.Setup.IsSet());
@@ -1659,40 +1635,40 @@ bool FSkyAtmosphereCreatedAndReleasedTest::RunTest(const FString& Parameters)
 	USkyAtmosphereComponent* ShortLived = SpawnAtmosphere(World, 3.0f);
 	UTEST_NOT_NULL(TEXT("The short lived atmosphere spawns"), ShortLived);
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	ShortLived->SetMieAnisotropy(0.2f);
 	ShortLived->SetWorldLocation(FVector(0.0, 0.0, 100.0));
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	World.GetWorld()->DestroyActor(ShortLived->GetOwner());
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	UTEST_TRUE(TEXT("An atmosphere created, updated and destroyed over ticks consumed together leaves the kept one in use"), ExpectComponentSetup(*this, World, *Kept, TEXT("Several ticks"), State));
 	TestEqual(TEXT("An atmosphere created and destroyed over ticks consumed together holds no interaction"), State.NumUncachedStaticLightingInteractions, UncachedWithoutAtmosphere + 1);
 
 	// A move and an update in separate ticks consumed together, in both orders: the move uses the radius the update sent.
 	Kept->SetBottomRadius(5000.0f);
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	Kept->SetWorldLocation(FVector(0.0, 0.0, 100000.0));
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	UTEST_TRUE(TEXT("An update then a move consumed together"), ExpectComponentSetup(*this, World, *Kept, TEXT("Update then move"), State));
 	TestEqual(TEXT("An update then a move place the planet with the new radius"), State.Setup->PlanetCenterKm, FVector(0.0, 0.0, 1.0 - 5000.0));
 	Kept->SetWorldLocation(FVector(0.0, 0.0, 200000.0));
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	Kept->SetBottomRadius(4000.0f);
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	UTEST_TRUE(TEXT("A move then an update consumed together"), ExpectComponentSetup(*this, World, *Kept, TEXT("Move then update"), State));
 	TestEqual(TEXT("A move then an update place the planet with the new radius"), State.Setup->PlanetCenterKm, FVector(0.0, 0.0, 2.0 - 4000.0));
 
 	Kept->SetMieAnisotropy(0.5f);
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	Kept->SetMieAnisotropy(0.6f);
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	UTEST_TRUE(TEXT("Updated twice over ticks consumed together"), ExpectComponentSetup(*this, World, *Kept, TEXT("Updated twice"), State));
 	TestEqual(TEXT("The last update wins"), State.Setup->MiePhaseG, 0.6f, Exact);
 	TestEqual(TEXT("Updated twice, the atmosphere holds one interaction"), State.NumUncachedStaticLightingInteractions, UncachedWithoutAtmosphere + 1);
@@ -1911,11 +1887,11 @@ bool FSkyAtmosphereWrittenBeforeFirstSceneUpdateTest::RunTest(const FString& Par
 	Atmosphere->TransformMode = ESkyAtmosphereTransformMode::PlanetCenterAtComponentTransform;
 	Atmosphere->RegisterComponent();
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	Atmosphere->SetMieAnisotropy(0.4f);
 	Atmosphere->SetWorldLocation(FVector(100000.0, 0.0, 0.0));
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	Atmosphere->SetWorldLocation(FVector(200000.0, 0.0, 0.0));
 	Gate->Trigger();
 	FlushRenderingCommands();

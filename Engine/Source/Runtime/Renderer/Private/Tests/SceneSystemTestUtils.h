@@ -37,6 +37,15 @@ bool CanRunSceneSystemTests(FAutomationTestBase& Test);
 /** The scene renderer leaves a view family target in RTV; FRenderTarget readbacks expect SRVMask. Call after rendering into Resource. */
 void RestoreRenderTargetReadAccess(FTextureRenderTargetResource* Resource);
 
+/** Closes World's producer tick without a scene update, so the renderer later consumes several ticks at once. */
+void CloseStateStreamTick(UWorld& World);
+
+/** Sets World's time to Time, sends its end-of-frame updates and closes its producer tick, without a scene update. */
+void EndStateStreamTick(UWorld& World, double Time);
+
+/** Scene's next update shows the state at Time, blended between the ticks around it, instead of the newest tick. */
+void RequestStateStreamInterpolationTime(FScene& Scene, double Time);
+
 /**
  * Transient EditorPreview world with its own renderer scene. It is never ticked: tests end each game frame with UpdateScene,
  * then read the render thread state back.

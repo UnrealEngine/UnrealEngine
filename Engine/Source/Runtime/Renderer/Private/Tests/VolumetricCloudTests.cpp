@@ -32,10 +32,7 @@
 #include "RenderingThread.h"
 #include "ScenePrivate.h"
 #include "SceneSystemTestUtils.h"
-#include "StateStream/RenderStateStreamConsumer.h"
 #include "StateStream/StateStreamGameInterface.h"
-#include "StateStream/StateStreamRenderInterface.h"
-#include "StateStream/StateStreamSubsystem.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -59,15 +56,6 @@ const TCHAR* const DefaultMaterialPath = TEXT("/Engine/EngineSky/VolumetricCloud
 const FName MaterialParameterName(TEXT("Cloud_GlobalDensity"));
 /** Off at the lowest scalability level: the tests that check rendering pin it on. */
 const TCHAR* const CloudCVarName = TEXT("r.VolumetricCloud");
-
-/** Closes the game tick without a scene update, so the renderer later consumes several ticks at once. */
-void CloseTick(const FSceneSystemTestWorld& World)
-{
-	if (UStateStreamSubsystem* Subsystem = World.GetWorld()->GetSubsystem<UStateStreamSubsystem>())
-	{
-		Subsystem->SubmitProducerTicks();
-	}
-}
 
 /** What the renderer holds for the cloud it draws, copied out on the render thread. */
 struct FCloudState
@@ -1074,10 +1062,10 @@ bool FVolumetricCloudCreatedAndReleasedTest::RunTest(const FString& Parameters)
 	UVolumetricCloudComponent* ThreeTicks = SpawnCloud(*this, World, 3);
 	UTEST_NOT_NULL(TEXT("A third cloud actor spawns"), ThreeTicks);
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	ThreeTicks->SetLayerHeight(3.0f);
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	World.GetWorld()->DestroyActor(ThreeTicks->GetOwner());
 	TestEqual(TEXT("A cloud created and destroyed in ticks the renderer consumes together never reaches it"), ReadDrawnCloud(World, Names), FString(TEXT("Kept")));
 #if RHI_RAYTRACING
@@ -1087,7 +1075,7 @@ bool FVolumetricCloudCreatedAndReleasedTest::RunTest(const FString& Parameters)
 	// Released and created again within one tick, then again in the next tick before the renderer consumes either.
 	Kept->SetLayerHeight(4.0f);
 	Kept->ReregisterComponent();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	Kept->SetLayerHeight(5.0f);
 	Kept->ReregisterComponent();
 	const FCloudState State = ReadCloud(World);
@@ -1114,7 +1102,7 @@ bool FVolumetricCloudWrittenBeforeFirstSceneUpdateTest::RunTest(const FString& P
 	Cloud->SetLayerHeight(3.0f);
 	Cloud->SetMaterial(UMaterial::GetDefaultMaterial(MD_Surface));
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	Cloud->SetLayerBottomAltitude(2.0f);
 	const FCloudState State = ReadCloud(World);
 	UTEST_TRUE(TEXT("The cloud is added"), State.Proxy.IsSet());
@@ -1189,7 +1177,7 @@ bool FVolumetricCloudLowerIndexCreatedLaterTest::RunTest(const FString& Paramete
 	// X is created before the producer reclaims the released indices, Y and Z after it, and the renderer consumes the three together.
 	UVolumetricCloudComponent* X = SpawnCloud(*this, World, 4);
 	World.GetWorld()->SendAllEndOfFrameUpdates();
-	CloseTick(World);
+	CloseStateStreamTick(*World.GetWorld());
 	UVolumetricCloudComponent* Y = SpawnCloud(*this, World, 5);
 	UVolumetricCloudComponent* Z = SpawnCloud(*this, World, 6);
 	UTEST_NOT_NULL(TEXT("Cloud X spawns"), X);
@@ -1222,20 +1210,13 @@ bool FVolumetricCloudInterpolatedBetweenTicksTest::RunTest(const FString& Parame
 	}
 	FSceneSystemTestWorld World(*this);
 	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
-	UWorld* GameWorld = World.GetWorld();
+	UWorld& GameWorld = *World.GetWorld();
 
-	// Ticks are stamped with the world time.
-	const auto EndTick = [&World, GameWorld](double Time)
-	{
-		GameWorld->TimeSeconds = Time;
-		GameWorld->SendAllEndOfFrameUpdates();
-		CloseTick(World);
-	};
 	UVolumetricCloudComponent* Cloud = SpawnCloud(*this, World, 10);
 	UTEST_NOT_NULL(TEXT("The cloud actor spawns"), Cloud);
 	Cloud->SetLayerHeight(2.0f);
 	Cloud->SetTracingMaxDistance(10.0f);
-	EndTick(1.0);
+	EndStateStreamTick(GameWorld, 1.0);
 	World.UpdateSceneWithoutEndOfFrameUpdates();
 
 	Cloud->SetLayerHeight(4.0f);
@@ -1243,14 +1224,8 @@ bool FVolumetricCloudInterpolatedBetweenTicksTest::RunTest(const FString& Parame
 	Cloud->SetGroundAlbedo(GetTagAlbedo(20));
 	Cloud->SetHoldout(true);
 	Cloud->TracingMaxDistanceMode = EVolumetricCloudTracingMaxDistanceMode::DistanceFromPointOfView;
-	EndTick(2.0);
-	ENQUEUE_RENDER_COMMAND(VolumetricCloudTestHalfway)([RenderScene = &World.GetScene()](FRHICommandListImmediate&)
-	{
-		if (UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(RenderScene))
-		{
-			Consumer->RequestInterpolationTime(1.5);
-		}
-	});
+	EndStateStreamTick(GameWorld, 2.0);
+	RequestStateStreamInterpolationTime(World.GetScene(), 1.5);
 	World.UpdateSceneWithoutEndOfFrameUpdates();
 	FCloudState State = ReadRenderThreadCloud(World);
 	UTEST_TRUE(TEXT("The cloud is in the scene"), State.Proxy.IsSet());
@@ -1285,7 +1260,7 @@ bool FVolumetricCloudEqualTimeTicksTest::RunTest(const FString& Parameters)
 	{
 		Cloud->SetLayerHeight(Height);
 		World.GetWorld()->SendAllEndOfFrameUpdates();
-		CloseTick(World);
+		CloseStateStreamTick(*World.GetWorld());
 	}
 	FCloudState State = ReadCloud(World);
 	UTEST_TRUE(TEXT("The cloud is in the scene"), State.Proxy.IsSet());
