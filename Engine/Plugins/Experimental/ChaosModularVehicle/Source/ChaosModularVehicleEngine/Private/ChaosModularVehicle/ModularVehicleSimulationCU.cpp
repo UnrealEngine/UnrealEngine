@@ -111,19 +111,6 @@ namespace ModularVehicleGroundBodies
 
 namespace ModularVehicleSuspension
 {
-	/** An enabled raycast suspension and the data its raycast needs this step. */
-	struct FRaycastSuspension
-	{
-		int32 NodeIdx = INDEX_NONE;
-		Chaos::FSuspensionBaseInterface* Suspension = nullptr;
-		Chaos::FWheelBaseInterface* Wheel = nullptr;
-		/** WheelRadius and Trace are only filled on the trace path, by ComputeSuspensionTraces. */
-		float WheelRadius = 0.f;
-		Chaos::FSpringTrace Trace;
-	};
-	using FRaycastSuspensions = TArray<FRaycastSuspension, TInlineAllocator<8>>;
-	using FWheels = TArray<Chaos::FWheelBaseInterface*, TInlineAllocator<8>>;
-
 	/** Gathers the enabled wheels, and each enabled raycast suspension with its wheel, in node order. */
 	void GatherWheelsAndRaycastSuspensions(const TArray<Chaos::FSimModuleTree::FSimModuleNode>& ModuleArray, FWheels& OutWheels, FRaycastSuspensions& OutSuspensions)
 	{
@@ -456,7 +443,10 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 	if (SimModuleTree)
 	{
 		ModularVehicleSuspension::FWheels Wheels;
-		ModularVehicleSuspension::GatherWheelsAndRaycastSuspensions(SimModuleTree->GetSimulationModuleTree(), Wheels, RaycastSuspensions);
+		if (!GatherRaycastSuspensionsCallback.IsBound() || !GatherRaycastSuspensionsCallback.Execute(*this, RootParticle, Wheels, RaycastSuspensions))
+		{
+			ModularVehicleSuspension::GatherWheelsAndRaycastSuspensions(SimModuleTree->GetSimulationModuleTree(), Wheels, RaycastSuspensions);
+		}
 
 		// clear all ground interactions
 		for (FWheelBaseInterface* Wheel : Wheels)
@@ -955,7 +945,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 			// ground hit (before wheel-radius offset) so the resim path can
 			// recompute spring length from the vehicle's actual position via
 			// ray-plane intersection.
-			if (WriteCacheFrame != nullptr)
+			if (WriteCacheFrame != nullptr && WriteCacheFrame->Raycasts.IsValidIndex(NodeIdx))
 			{
 				FCachedSuspensionRaycast& Cache = WriteCacheFrame->Raycasts[NodeIdx];
 				Cache.bHasHit = bHasActualHit;

@@ -78,6 +78,22 @@ struct FCachedSuspensionRaycast
 	float SpringOffset = 0.f;
 };
 
+namespace ModularVehicleSuspension
+{
+	/** An enabled raycast suspension and the data its raycast needs this step. */
+	struct FRaycastSuspension
+	{
+		int32 NodeIdx = INDEX_NONE;
+		Chaos::FSuspensionBaseInterface* Suspension = nullptr;
+		Chaos::FWheelBaseInterface* Wheel = nullptr;
+		/** WheelRadius and Trace are only filled on the trace path, by ComputeSuspensionTraces. */
+		float WheelRadius = 0.f;
+		Chaos::FSpringTrace Trace;
+	};
+	using FRaycastSuspensions = TArray<FRaycastSuspension, TInlineAllocator<8>>;
+	using FWheels = TArray<Chaos::FWheelBaseInterface*, TInlineAllocator<8>>;
+}
+
 namespace ChaosInterface
 {
 	struct FPTRaycastHit;
@@ -93,6 +109,11 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FModularVehiclePreInputRecordCallback, FM
 DECLARE_DELEGATE_RetVal_SevenParams(bool, FModularVehicleSuspensionRaycastRefineCallback, Chaos::FReadPhysicsObjectInterface_Internal& /*Interface*/, TArrayView<const Chaos::FConstPhysicsObjectHandle> /*Candidates*/, const FVector& /*TraceStart*/, const FVector& /*TraceEnd*/, bool /*bTraceComplex*/, bool /*bHit*/, ChaosInterface::FPTRaycastHit& /*InOutHit*/);
 DECLARE_DELEGATE_SixParams(FModularVehiclePostSolveCallback, FModularVehicleSimulation*, float, Chaos::FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
 DECLARE_DELEGATE_FourParams(FModularVehicleContactModificationCallback, FModularVehicleSimulation*, Chaos::FCollisionContactModifier&, IPhysicsProxyBase*, Chaos::FSimModuleTree*);
+/**
+ * Fills the enabled wheels and the enabled raycast suspensions, each with its node index and wheel, from data the caller
+ * already holds, in place of the module tree walk. Returns false, with both arrays left empty, to fall back to the walk.
+ */
+DECLARE_DELEGATE_RetVal_FourParams(bool, FModularVehicleGatherRaycastSuspensionsCallback, const FModularVehicleSimulation& /*Simulation*/, Chaos::FPBDRigidParticleHandle* /*RootParticle*/, ModularVehicleSuspension::FWheels& /*OutWheels*/, ModularVehicleSuspension::FRaycastSuspensions& /*OutSuspensions*/);
 
 class FModularVehicleSimulation
 {
@@ -302,6 +323,9 @@ public:
 
 	/** Optional. Unbound, each suspension raycast uses the line trace result as is. */
 	FModularVehicleSuspensionRaycastRefineCallback SuspensionRaycastRefineCallback;
+
+	/** Optional. Unbound, the suspension raycast step walks the module tree for its wheels and suspensions. */
+	FModularVehicleGatherRaycastSuspensionsCallback GatherRaycastSuspensionsCallback;
 };
 
 #undef UE_API
