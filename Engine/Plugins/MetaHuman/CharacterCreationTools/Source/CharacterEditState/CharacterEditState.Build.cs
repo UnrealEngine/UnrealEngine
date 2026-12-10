@@ -13,6 +13,7 @@ public class CharacterEditState : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
+			"Engine",
 			"ImageCore",
 			"MetaHumanCharacterPalette",
 		});

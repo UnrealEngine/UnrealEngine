@@ -142,6 +142,19 @@ public:
 	 */
 	UE_API virtual void GetWrittenParameters(TArray<FCharacterMaterialEditParameterTarget>& OutTargets) const;
 
+	/**
+	 * Adds the slot parameters this kind writes while InAppearanceName is active. Defaults to every written parameter; kinds
+	 * scoped to appearances narrow it.
+	 */
+	UE_API virtual void GetWrittenParametersForAppearance(FName InAppearanceName, TArray<FCharacterMaterialEditParameterTarget>& OutTargets) const;
+
+	/**
+	 * Whether another tool writes this kind's parameters straight onto the slot MIDs (UCharacterMaterialEditTool::GetSlotMaterialInstances)
+	 * rather than through Apply(). The material edit tool then makes sure those slots hold MIDs, and withholds them when an override
+	 * excludes any of the parameters, since such writes bypass CanWriteParameter.
+	 */
+	UE_API virtual bool WritesSlotsOutsideApply() const;
+
 	/** Applies this group's entries onto their slots' MIDs. No-op base, for UI-only kinds that apply elsewhere. */
 	UE_API virtual void Apply(const FCharacterMaterialEditApplyContext& InContext) const;
 
@@ -158,6 +171,13 @@ protected:
 
 	/** The owning config set (carries the reference meshes), or null. */
 	const UCharacterMaterialEditConfigSet* GetOwningConfigSet() const;
+
+	/**
+	 * The parameters of InTypes on the reference materials of InSlots (from the owning config set), sorted. Backs parameter
+	 * comboboxes; loads the reference materials.
+	 */
+	TArray<FName> GetSlotParameterOptions(TConstArrayView<FCharacterMaterialMeshSlot> InSlots, TConstArrayView<EMaterialParameterType> InTypes,
+		bool bInGlobalParametersOnly = false) const;
 
 private:
 	/** Reference-mesh names for an entry's MeshName combobox (the set's ReferenceMeshes keys). */

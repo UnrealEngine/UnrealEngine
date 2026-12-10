@@ -45,42 +45,6 @@ namespace UE::CharacterEditTools::TextureSynthesisMappings::Private
 		}
 	}
 
-	/** The parameters of InTypes on the reference materials of InSlots, sorted. */
-	TArray<FName> GetSlotParameterNames(const UCharacterMaterialEditConfigSet* InConfigSet, TConstArrayView<FCharacterMaterialMeshSlot> InSlots,
-		TConstArrayView<EMaterialParameterType> InTypes)
-	{
-		TArray<FName> ParameterNames;
-		if (!IsValid(InConfigSet))
-		{
-			return ParameterNames;
-		}
-
-		for (const FCharacterMaterialMeshSlot& Slot : InSlots)
-		{
-			const FCharacterMaterialReferenceMesh* ReferenceMesh = InConfigSet->ReferenceMeshes.Find(Slot.MeshName);
-			const TSoftObjectPtr<UMaterialInterface>* SlotMaterial = ReferenceMesh ? ReferenceMesh->SlotMaterials.Find(Slot.MaterialSlotName) : nullptr;
-			const UMaterialInterface* Material = SlotMaterial ? SlotMaterial->LoadSynchronous() : nullptr;
-			if (!Material)
-			{
-				continue;
-			}
-
-			for (const EMaterialParameterType Type : InTypes)
-			{
-				TArray<FMaterialParameterInfo> ParameterInfos;
-				TArray<FGuid> ParameterIds;
-				Material->GetAllParameterInfoOfType(Type, ParameterInfos, ParameterIds);
-				for (const FMaterialParameterInfo& ParameterInfo : ParameterInfos)
-				{
-					ParameterNames.AddUnique(ParameterInfo.Name);
-				}
-			}
-		}
-
-		ParameterNames.Sort(FNameLexicalLess());
-		return ParameterNames;
-	}
-
 	/** The slots of every texture binding of InMappings. */
 	TArray<FCharacterMaterialMeshSlot> GetTextureBindingSlots(TConstArrayView<FCharacterMaterialEditTextureSynthesisMapping> InMappings)
 	{
@@ -644,13 +608,13 @@ TArray<FName> UCharacterMaterialEditTextureSynthesisMappings::GetTextureParamete
 {
 	// The combobox cannot tell which binding it edits, so it offers the parameters of every bound slot's material.
 	using namespace UE::CharacterEditTools::TextureSynthesisMappings::Private;
-	return GetSlotParameterNames(GetOwningConfigSet(), GetTextureBindingSlots(Mappings), { EMaterialParameterType::Texture });
+	return GetSlotParameterOptions(GetTextureBindingSlots(Mappings), { EMaterialParameterType::Texture });
 }
 
 TArray<FName> UCharacterMaterialEditTextureSynthesisMappings::GetScalarParameterOptions() const
 {
 	using namespace UE::CharacterEditTools::TextureSynthesisMappings::Private;
-	return GetSlotParameterNames(GetOwningConfigSet(), GetTextureBindingSlots(Mappings), { EMaterialParameterType::Scalar });
+	return GetSlotParameterOptions(GetTextureBindingSlots(Mappings), { EMaterialParameterType::Scalar });
 }
 
 TArray<FName> UCharacterMaterialEditTextureSynthesisMappings::GetInputFieldOptions() const
@@ -690,7 +654,7 @@ TArray<FName> UCharacterMaterialEditTextureSynthesisMappings::GetBindingParamete
 {
 	// The parameter type follows the field, which the combobox cannot see, so it offers every writable type.
 	using namespace UE::CharacterEditTools::TextureSynthesisMappings::Private;
-	return GetSlotParameterNames(GetOwningConfigSet(), GetParameterBindingSlots(Mappings),
+	return GetSlotParameterOptions(GetParameterBindingSlots(Mappings),
 		{ EMaterialParameterType::Scalar, EMaterialParameterType::Vector, EMaterialParameterType::Texture });
 }
 

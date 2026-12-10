@@ -14,6 +14,7 @@
 // Engine
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 
 // CharacterEditTools
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
@@ -69,6 +70,16 @@ TArray<FName> UCharacterMaterialEditMapping::GetMappedProperties() const
 
 void UCharacterMaterialEditMapping::GetWrittenParameters(TArray<FCharacterMaterialEditParameterTarget>& OutTargets) const
 {
+}
+
+void UCharacterMaterialEditMapping::GetWrittenParametersForAppearance(FName InAppearanceName, TArray<FCharacterMaterialEditParameterTarget>& OutTargets) const
+{
+	GetWrittenParameters(OutTargets);
+}
+
+bool UCharacterMaterialEditMapping::WritesSlotsOutsideApply() const
+{
+	return false;
 }
 
 void UCharacterMaterialEditMapping::Apply(const FCharacterMaterialEditApplyContext& InContext) const
@@ -340,6 +351,46 @@ const UCharacterMaterialEditConfig* UCharacterMaterialEditMapping::GetOwningConf
 const UCharacterMaterialEditConfigSet* UCharacterMaterialEditMapping::GetOwningConfigSet() const
 {
 	return GetTypedOuter<UCharacterMaterialEditConfigSet>();
+}
+
+TArray<FName> UCharacterMaterialEditMapping::GetSlotParameterOptions(TConstArrayView<FCharacterMaterialMeshSlot> InSlots,
+	TConstArrayView<EMaterialParameterType> InTypes, bool bInGlobalParametersOnly) const
+{
+	TArray<FName> ParameterNames;
+	const UCharacterMaterialEditConfigSet* ConfigSet = GetOwningConfigSet();
+	if (!IsValid(ConfigSet))
+	{
+		return ParameterNames;
+	}
+
+	for (const FCharacterMaterialMeshSlot& Slot : InSlots)
+	{
+		const FCharacterMaterialReferenceMesh* ReferenceMesh = ConfigSet->ReferenceMeshes.Find(Slot.MeshName);
+		const TSoftObjectPtr<UMaterialInterface>* SlotMaterial = ReferenceMesh ? ReferenceMesh->SlotMaterials.Find(Slot.MaterialSlotName) : nullptr;
+		const UMaterialInterface* Material = SlotMaterial ? SlotMaterial->LoadSynchronous() : nullptr;
+		if (!Material)
+		{
+			continue;
+		}
+
+		for (const EMaterialParameterType Type : InTypes)
+		{
+			TArray<FMaterialParameterInfo> ParameterInfos;
+			TArray<FGuid> ParameterIds;
+			Material->GetAllParameterInfoOfType(Type, ParameterInfos, ParameterIds);
+			for (const FMaterialParameterInfo& ParameterInfo : ParameterInfos)
+			{
+				// Name-only bindings cannot distinguish parameters with layer/blend associations.
+				if (!bInGlobalParametersOnly || ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter)
+				{
+					ParameterNames.AddUnique(ParameterInfo.Name);
+				}
+			}
+		}
+	}
+
+	ParameterNames.Sort(FNameLexicalLess());
+	return ParameterNames;
 }
 
 TArray<FName> UCharacterMaterialEditMapping::GetMeshNameOptions() const

@@ -16,6 +16,11 @@ ICharacterEditToolsEditorModule* ICharacterEditToolsEditorModule::Get()
 	return UE::CharacterEditTools::Private::EditorModule;
 }
 
+const ICharacterTattooBuilderEditorServices* ICharacterEditToolsEditorModule::GetTattooBuilderServices() const
+{
+	return nullptr;
+}
+
 void ICharacterEditToolsEditorModule::SetEditorModule(ICharacterEditToolsEditorModule* Module)
 {
 	UE::CharacterEditTools::Private::EditorModule = Module;

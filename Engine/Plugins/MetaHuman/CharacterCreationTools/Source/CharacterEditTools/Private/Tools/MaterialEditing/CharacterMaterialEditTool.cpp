@@ -3,6 +3,7 @@
 
 #include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "CharacterEditToolsLog.h"
 #include "Containers/UnrealString.h"
@@ -115,6 +116,46 @@ namespace
 		return StateStruct
 			&& ((InConfig && StateStruct == InConfig->GetPropertiesStruct())
 				|| (InCurrentState && StateStruct == InCurrentState->GetScriptStruct()));
+	}
+
+	/**
+	 * The slot parameters InConfigSet's mappings write outside Apply() while InAppearanceName is active. Those writes go straight
+	 * to the slot MIDs, bypassing CanWriteParameter.
+	 */
+	TArray<FCharacterMaterialEditParameterTarget> GetParametersWrittenOutsideApply(const UCharacterMaterialEditConfigSet* InConfigSet, FName InAppearanceName)
+	{
+		TArray<FCharacterMaterialEditParameterTarget> Targets;
+		if (!IsValid(InConfigSet))
+		{
+			return Targets;
+		}
+
+		for (const TPair<FName, TObjectPtr<UCharacterMaterialEditConfig>>& ConfigPair : InConfigSet->Configs)
+		{
+			if (!ConfigPair.Value)
+			{
+				continue;
+			}
+
+			for (const TObjectPtr<UCharacterMaterialEditMapping>& Mapping : ConfigPair.Value->Mappings)
+			{
+				if (Mapping && Mapping->WritesSlotsOutsideApply())
+				{
+					Mapping->GetWrittenParametersForAppearance(InAppearanceName, Targets);
+				}
+			}
+		}
+		return Targets;
+	}
+
+	/** Whether any of InTargets writes one of InSkippedParameters on InSlot. */
+	bool WritesSkippedParameter(TConstArrayView<FCharacterMaterialEditParameterTarget> InTargets, const FCharacterMaterialMeshSlot& InSlot,
+		const TArray<FName>& InSkippedParameters)
+	{
+		return Algo::AnyOf(InTargets, [&InSlot, &InSkippedParameters](const FCharacterMaterialEditParameterTarget& InTarget)
+		{
+			return InTarget.Slot == InSlot && InSkippedParameters.Contains(InTarget.Parameter);
+		});
 	}
 
 	/** Copies InConfigName's state from InStates into a bag, raising a script error when the tool edits no such bag-backed config. */
@@ -238,6 +279,35 @@ bool UCharacterMaterialEditTool::AreAllTargetMeshesAttached() const
 	return bAllTargetMeshesAttached;
 }
 
+TArray<UMaterialInstanceDynamic*> UCharacterMaterialEditTool::GetSlotMaterialInstances(const FCharacterMaterialMeshSlot& InSlot) const
+{
+	TArray<UMaterialInstanceDynamic*> Result;
+
+	// An override that doesn't inherit parameters accepts no edits from anyone, the same rule the mappings follow.
+	const FCharacterMaterialSlotRestriction* Restriction = Algo::FindBy(OverrideRestrictions, InSlot, &FCharacterMaterialSlotRestriction::Slot);
+	if (Restriction && !Restriction->bAcceptsEdits)
+	{
+		return Result;
+	}
+
+	// The caller writes the parameters of mappings that bypass Apply(), so a slot whose override skips any of them is withheld.
+	if (Restriction && !Restriction->SkippedParameters.IsEmpty()
+		&& WritesSkippedParameter(GetParametersWrittenOutsideApply(ConfigSet, GetActiveAppearance()), InSlot, Restriction->SkippedParameters))
+	{
+		return Result;
+	}
+
+	USkeletalMesh* Mesh = nullptr;
+	if (const FSkeletalMaterial* MaterialSlot = FindTargetSlot(InSlot, Mesh))
+	{
+		if (UMaterialInstanceDynamic* Material = Cast<UMaterialInstanceDynamic>(MaterialSlot->MaterialInterface))
+		{
+			Result.Add(Material);
+		}
+	}
+	return Result;
+}
+
 void UCharacterMaterialEditTool::Shutdown()
 {
 	// Restore slots without notifying hosts during registry teardown.
@@ -263,6 +333,8 @@ void UCharacterMaterialEditTool::ApplyToTargetsSilently()
 	RestoreMaterials();
 	ApplyAppearance();
 	ApplyMaterialOverrides();
+
+	EnsureDirectWriteMaterialInstances();
 	ApplyParameters();
 
 	// Parameters written by other tools have to be on the slot materials before a bake reads them.
@@ -273,8 +345,42 @@ void UCharacterMaterialEditTool::ApplyToTargetsSilently()
 	}
 
 	ApplyBakedMaterials();
+	// Baked materials are constant instances too; wrap them after baking so direct writes can still bind to their slots.
+	EnsureDirectWriteMaterialInstances();
 
 	OnMaterialsApplied.Broadcast();
+}
+
+void UCharacterMaterialEditTool::EnsureDirectWriteMaterialInstances()
+{
+	// Direct writes go straight to slot MIDs, even when an appearance leaves its original material in place.
+	const TArray<FCharacterMaterialEditParameterTarget> DirectTargets = GetParametersWrittenOutsideApply(ConfigSet, GetActiveAppearance());
+	TArray<FCharacterMaterialMeshSlot> DirectSlots;
+	for (const FCharacterMaterialEditParameterTarget& Target : DirectTargets)
+	{
+		DirectSlots.AddUnique(Target.Slot);
+	}
+
+	for (const FCharacterMaterialMeshSlot& Slot : DirectSlots)
+	{
+		const FCharacterMaterialSlotRestriction* Restriction = Algo::FindBy(OverrideRestrictions, Slot, &FCharacterMaterialSlotRestriction::Slot);
+		if (Restriction && (!Restriction->bAcceptsEdits || WritesSkippedParameter(DirectTargets, Slot, Restriction->SkippedParameters)))
+		{
+			continue;
+		}
+
+		USkeletalMesh* Mesh = nullptr;
+		FSkeletalMaterial* MaterialSlot = FindTargetSlot(Slot, Mesh);
+		if (!MaterialSlot || !MaterialSlot->MaterialInterface || Cast<UMaterialInstanceDynamic>(MaterialSlot->MaterialInterface))
+		{
+			continue;
+		}
+
+		if (UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(MaterialSlot->MaterialInterface, this))
+		{
+			ReplaceSlotMaterial(Mesh, *MaterialSlot, Material);
+		}
+	}
 }
 
 FSkeletalMaterial* UCharacterMaterialEditTool::FindTargetSlot(const FCharacterMaterialMeshSlot& InSlot, USkeletalMesh*& OutMesh) const

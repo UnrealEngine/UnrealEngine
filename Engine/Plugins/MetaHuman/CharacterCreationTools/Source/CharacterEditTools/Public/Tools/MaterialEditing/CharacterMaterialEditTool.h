@@ -205,6 +205,13 @@ public:
 	UE_API bool AreAllTargetMeshesAttached() const;
 
 	/**
+	 * The MIDs currently on InSlot's resolved target slot, skipping slots whose override does not accept edits or excludes
+	 * a tattoo binding parameter. Empty when unbound. Hosts bind other tools' outputs onto them (e.g. tattoo maps) and rebind after OnMaterialsApplied.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Material Edit")
+	UE_API TArray<UMaterialInstanceDynamic*> GetSlotMaterialInstances(const FCharacterMaterialMeshSlot& InSlot) const;
+
+	/**
 	 * Detaches the targets without notifying the host, restoring their original materials. The committed appearance
 	 * does not stay on the meshes; it is reapplied the next time targets are attached.
 	 */
@@ -502,6 +509,12 @@ private:
 
 	/** Replaces a slot's material, backing up the previous one so the next application or a detach restores it. */
 	void ReplaceSlotMaterial(TNotNull<USkeletalMesh*> InMesh, FSkeletalMaterial& InOutSlot, UMaterialInterface* InMaterial);
+
+	/**
+	 * Wraps the slots that mappings write outside Apply() (UCharacterMaterialEditMapping::WritesSlotsOutsideApply) in MIDs,
+	 * skipping slots whose override refuses those writes.
+	 */
+	void EnsureDirectWriteMaterialInstances();
 
 	/** Committed appearance; transactional so undo/redo snapshots it. */
 	UPROPERTY(VisibleAnywhere, Category = "State")

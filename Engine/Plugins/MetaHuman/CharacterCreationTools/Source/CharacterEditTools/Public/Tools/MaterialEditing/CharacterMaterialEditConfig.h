@@ -11,6 +11,7 @@
 #include "Internationalization/Text.h"
 #include "Materials/MaterialParameters.h"
 #include "StructUtils/PropertyBag.h"
+#include "Tools/MaterialEditing/CharacterTattooBuilderAppearanceSettings.h"
 #include "Tools/MaterialEditing/CharacterTextureSynthesisModelSettings.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
@@ -274,6 +275,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Texture Synthesis", meta = (EditCondition = "bUseTextureSynthesis", EditConditionHides))
 	FCharacterTextureSynthesisModelSettings TextureSynthesis;
 
+	/** Whether this appearance can have tattoos. Appearances without it never show the tattoo builder. */
+	UPROPERTY(EditAnywhere, Category = "Tattoo Builder")
+	bool bUseTattooBuilder = false;
+
+	/**
+	 * The tattoo builder config this appearance uses. The tattoo builder mapping configures which slots receive each
+	 * surface's maps and the material parameters they are written to.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Tattoo Builder", meta = (EditCondition = "bUseTattooBuilder", EditConditionHides))
+	FCharacterTattooBuilderAppearanceSettings TattooBuilder;
+
 	/** Whether baking is allowed and configured: a bake asset of the bake tool's class and at least one bound slot. Always false without the editor. */
 	UE_API bool CanBake() const;
 
@@ -406,6 +418,7 @@ public:
 	UE_API const UCharacterMaterialAppearance* FindAppearance(FName InName) const;
 
 	/** Logical slot names of a reference mesh (its SlotMaterials keys); empty for an unknown mesh. */
+	UFUNCTION(meta = (PythonCallable))
 	UE_API TArray<FName> GetReferenceMeshSlotNames(FName InMeshName) const;
 
 	/**

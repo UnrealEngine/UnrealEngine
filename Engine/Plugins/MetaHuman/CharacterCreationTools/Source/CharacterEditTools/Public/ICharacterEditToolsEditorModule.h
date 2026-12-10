@@ -8,6 +8,7 @@
 
 #define UE_API CHARACTEREDITTOOLS_API
 
+class ICharacterTattooBuilderEditorServices;
 class UCharacterMaterialEditConfig;
 
 #if WITH_EDITOR
@@ -20,6 +21,9 @@ public:
 
 	/** Creates the material config's editor-only property hierarchy if missing. */
 	virtual void InitializeHierarchy(TNotNull<UCharacterMaterialEditConfig*> Config) const = 0;
+
+	/** The editor-only Tattoo Builder services, or null when the editor module provides none; callers use ICharacterTattooBuilderEditorServices::Get(). */
+	UE_API virtual const ICharacterTattooBuilderEditorServices* GetTattooBuilderServices() const;
 
 protected:
 	UE_API static void SetEditorModule(ICharacterEditToolsEditorModule* Module);
