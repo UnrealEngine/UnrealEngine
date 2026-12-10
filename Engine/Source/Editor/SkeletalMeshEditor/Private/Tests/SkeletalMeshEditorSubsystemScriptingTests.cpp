@@ -3,21 +3,28 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Animation/SkeletalMeshActor.h"
 #include "Animation/Skeleton.h"
 #include "AssetExportTask.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetScriptingUtils.h"
 #include "BoneWeights.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Editor.h"
 #include "Editor/AssetReferenceFilter.h"
+#include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Exporters/Exporter.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "IMeshReductionManagerModule.h"
 #include "MeshDescription.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/Paths.h"
@@ -248,6 +255,132 @@ bool FSkeletalMeshEditorScriptingMeshTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshEditorScriptingConvertToStaticMeshTest, "Editor.SkeletalMeshEditor.Scripting.ConvertToStaticMesh", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkeletalMeshEditorScriptingConvertToStaticMeshTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkeletalMeshEditorScripting::Tests;
+	USkeletalMeshEditorSubsystem* Subsystem = GetSubsystem();
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !TestNotNull(TEXT("Editor world"), World))
+	{
+		return false;
+	}
+	// MeshUtilities does not convert a skinned component that has no render mesh object, which a run without rendering never makes
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("Skipped: converting skeletal meshes needs rendering, which this run does not have."));
+		return true;
+	}
+
+	TStrongObjectPtr<USkeletalMesh> Mesh(NewTestMesh());
+	// Transient actors, so that spawning and destroying them does not leave the open level needing a save
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.ObjectFlags = RF_Transient;
+	UPackage* LevelPackage = World->PersistentLevel->GetOutermost();
+	const bool bLevelWasDirty = LevelPackage->IsDirty();
+	ASkeletalMeshActor* Actor = World->SpawnActor<ASkeletalMeshActor>(SpawnParameters);
+	AActor* NoMeshActor = World->SpawnActor<AActor>(SpawnParameters);
+	ASkeletalMeshActor* Other = nullptr;
+	TArray<UStaticMesh*> Created;
+	ON_SCOPE_EXIT
+	{
+		if (Actor)
+		{
+			World->DestroyActor(Actor);
+		}
+		if (Other)
+		{
+			World->DestroyActor(Other);
+		}
+		if (NoMeshActor)
+		{
+			World->DestroyActor(NoMeshActor);
+		}
+		for (UStaticMesh* StaticMesh : Created)
+		{
+			DeleteAsset(StaticMesh);
+		}
+		TestTrue(TEXT("The test leaves the level as unmodified as it found it"), bLevelWasDirty || !LevelPackage->IsDirty());
+	};
+	if (!TestNotNull(TEXT("Actor"), Actor) || !TestNotNull(TEXT("Actor without meshes"), NoMeshActor))
+	{
+		return false;
+	}
+	Actor->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(Mesh.Get());
+
+	// The test mesh is two quads of 20 by 20, at heights 50 and 100
+	const FString Path = Subsystem->ConvertActorsToStaticMesh({ Actor }, TestFolder / TEXT("SM_Converted"));
+	UStaticMesh* StaticMesh = LoadObject<UStaticMesh>(nullptr, *(TestFolder / TEXT("SM_Converted.SM_Converted")));
+	Created.Add(StaticMesh);
+	if (!TestNotNull(TEXT("The static mesh exists"), StaticMesh))
+	{
+		return false;
+	}
+	TestEqual(TEXT("ConvertActorsToStaticMesh returns the virtual path of the new asset, as the other scripting functions do"), Path, AssetScriptingUtils::ConvertToVirtualPath(StaticMesh->GetPathName()));
+	TestEqual(TEXT("The static mesh keeps the LODs"), StaticMesh->GetNumSourceModels(), 1);
+	TestEqual(TEXT("The static mesh keeps the material slots"), StaticMesh->GetStaticMaterials().Num(), 2);
+	const FBox Box = StaticMesh->GetBoundingBox();
+	TestTrue(FString::Printf(TEXT("The static mesh has the shape of the skeletal mesh (box %s)"), *Box.ToString()),
+		Box.Min.Equals(FVector(-10.0, 0.0, 40.0), 1.0) && Box.Max.Equals(FVector(10.0, 0.0, 110.0), 1.0));
+
+	// The mesh is relative to the first actor, whose own transform, here the root component's, does not change it
+	Actor->SetActorLocation(FVector(1000.0, 0.0, 0.0));
+	Actor->SetActorScale3D(FVector(2.0));
+	Subsystem->ConvertActorsToStaticMesh({ Actor }, TestFolder / TEXT("SM_Moved"));
+	UStaticMesh* Moved = LoadObject<UStaticMesh>(nullptr, *(TestFolder / TEXT("SM_Moved.SM_Moved")));
+	Created.Add(Moved);
+	if (TestNotNull(TEXT("The static mesh of the moved actor exists"), Moved))
+	{
+		const FBox MovedBox = Moved->GetBoundingBox();
+		TestTrue(FString::Printf(TEXT("Moving and scaling the first actor does not change the mesh (box %s)"), *MovedBox.ToString()),
+			MovedBox.Min.Equals(Box.Min, 1.0) && MovedBox.Max.Equals(Box.Max, 1.0));
+	}
+
+	// An actor given twice is converted once
+	Subsystem->ConvertActorsToStaticMesh({ Actor, Actor }, TestFolder / TEXT("SM_Twice"));
+	UStaticMesh* Twice = LoadObject<UStaticMesh>(nullptr, *(TestFolder / TEXT("SM_Twice.SM_Twice")));
+	Created.Add(Twice);
+	if (TestNotNull(TEXT("The static mesh of the repeated actor exists"), Twice))
+	{
+		TestEqual(TEXT("A repeated actor adds its material slots once"), Twice->GetStaticMaterials().Num(), 2);
+	}
+
+	// Other actors keep their place relative to the first, in the pose and scale they have
+	Actor->SetActorTransform(FTransform::Identity);
+	Other = World->SpawnActor<ASkeletalMeshActor>(FVector(100.0, 0.0, 0.0), FRotator::ZeroRotator, SpawnParameters);
+	if (TestNotNull(TEXT("Second actor"), Other))
+	{
+		Other->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(Mesh.Get());
+		Subsystem->ConvertActorsToStaticMesh({ Actor, Other }, TestFolder / TEXT("SM_Both"));
+		UStaticMesh* Both = LoadObject<UStaticMesh>(nullptr, *(TestFolder / TEXT("SM_Both.SM_Both")));
+		Created.Add(Both);
+		if (TestNotNull(TEXT("The static mesh of both actors exists"), Both))
+		{
+			const FBox BothBox = Both->GetBoundingBox();
+			TestEqual(TEXT("The static mesh has the material slots of both"), Both->GetStaticMaterials().Num(), 4);
+			TestTrue(FString::Printf(TEXT("The static mesh holds both actors where they are (box %s)"), *BothBox.ToString()),
+				BothBox.Min.Equals(FVector(-10.0, 0.0, 40.0), 1.0) && BothBox.Max.Equals(FVector(110.0, 0.0, 110.0), 1.0));
+		}
+	}
+
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:Actors] No actors were given"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->ConvertActorsToStaticMesh({}, TestFolder / TEXT("SM_None"));
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:Actors] An actor is null"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->ConvertActorsToStaticMesh({ nullptr }, TestFolder / TEXT("SM_None"));
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:Actors] The actors have no static or skeletal mesh components"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->ConvertActorsToStaticMesh({ NoMeshActor }, TestFolder / TEXT("SM_None"));
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:AssetPath] An asset already exists"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->ConvertActorsToStaticMesh({ Actor }, TestFolder / TEXT("SM_Converted"));
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:AssetPath] Invalid asset path 'NotAPath'"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->ConvertActorsToStaticMesh({ Actor }, TEXT("NotAPath"));
+
+	Actor->GetSkeletalMeshComponent()->SetVisibility(false);
+	AddExpectedErrorPlain(TEXT("[OperationFailed:Actors] The meshes of the actors have nothing to convert"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->ConvertActorsToStaticMesh({ Actor }, TestFolder / TEXT("SM_Hidden"));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshEditorScriptingPermissionsTest, "Editor.SkeletalMeshEditor.Scripting.Permissions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FSkeletalMeshEditorScriptingPermissionsTest::RunTest(const FString& Parameters)
@@ -262,9 +395,21 @@ bool FSkeletalMeshEditorScriptingPermissionsTest::RunTest(const FString& Paramet
 	FTestMeshOptions Options;
 	Options.Package = CreatePackage(*(Folder / TEXT("SK_Permissions")));
 	USkeletalMesh* Asset = NewTestMesh(Options);
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.ObjectFlags = RF_Transient;
+	ASkeletalMeshActor* MeshActor = World ? World->SpawnActor<ASkeletalMeshActor>(SpawnParameters) : nullptr;
+	if (MeshActor)
+	{
+		MeshActor->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(Asset);
+	}
 	IAssetTools& AssetTools = IAssetTools::Get();
 	ON_SCOPE_EXIT
 	{
+		if (MeshActor)
+		{
+			World->DestroyActor(MeshActor);
+		}
 		AssetTools.GetFolderPermissionList()->UnregisterOwner(PermissionOwner);
 		AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(PermissionOwner);
 		AssetTools.UnregisterIsObjectPathAllowedDelegate(PermissionOwner);
@@ -288,6 +433,13 @@ bool FSkeletalMeshEditorScriptingPermissionsTest::RunTest(const FString& Paramet
 	Subsystem->GetMeshInfo(Asset);
 	AddExpectedErrorPlain(TEXT("[NotFound:AssetPath]"), EAutomationExpectedErrorFlags::Contains, 1);
 	Subsystem->CreatePhysicsAssetAtPath(NewTestMesh(), Folder / TEXT("PA_Hidden"));
+	// Converting copies the geometry of the mesh an actor shows, so a hidden mesh is refused whoever shows it
+	if (TestNotNull(TEXT("An actor showing the mesh"), MeshActor))
+	{
+		AddExpectedErrorPlain(TEXT("[NotFound:Actors]"), EAutomationExpectedErrorFlags::Contains, 1);
+		Subsystem->ConvertActorsToStaticMesh({ MeshActor }, TestFolder / TEXT("SM_FromHidden"));
+		TestNull(TEXT("A hidden mesh is not converted"), FindObject<UStaticMesh>(nullptr, *(TestFolder / TEXT("SM_FromHidden.SM_FromHidden"))));
+	}
 	AssetTools.GetFolderPermissionList()->UnregisterOwner(PermissionOwner);
 
 	AssetTools.RegisterIsObjectPathAllowedDelegate(PermissionOwner, FIsObjectPathAllowed::CreateLambda([Folder](const FString& ObjectPath, FText* OutErrorMessage)

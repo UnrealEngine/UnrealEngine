@@ -58,5 +58,9 @@ public class SkeletalMeshEditor : ModuleRules
 				"StaticMeshDescription"
 			}
 		);
+
+		// The interface of MeshUtilities, which is loaded when needed, as MeshUtilities does with this module
+		PrivateIncludePathModuleNames.Add("MeshUtilities");
+		DynamicallyLoadedModuleNames.Add("MeshUtilities");
 	}
 }

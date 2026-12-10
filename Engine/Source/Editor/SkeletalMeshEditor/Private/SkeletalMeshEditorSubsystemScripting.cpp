@@ -13,12 +13,16 @@
 #include "AssetScriptingUtils.h"
 #include "BoneProxy.h"
 #include "ClothingAssetBase.h"
+#include "Components/SkinnedMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
 #include "IEditableSkeleton.h"
 #include "IMeshReductionManagerModule.h"
@@ -31,6 +35,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "LODUtilities.h"
+#include "MeshUtilities.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -1023,6 +1028,63 @@ FString USkeletalMeshEditorSubsystem::CreatePhysicsAssetAtPath(USkeletalMesh* Sk
 		SkeletalMesh->SetPhysicsAsset(PhysicsAsset);
 	}
 	return GetObjectPath(PhysicsAsset);
+}
+
+FString USkeletalMeshEditorSubsystem::ConvertActorsToStaticMesh(const TArray<AActor*>& Actors, const FString& AssetPath)
+{
+	using namespace UE::SkeletalMeshEditorScripting::Private;
+	if (Actors.IsEmpty())
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("Actors"), TEXT("No actors were given."));
+		return FString();
+	}
+	TArray<UMeshComponent*> MeshComponents;
+	for (AActor* Actor : Actors)
+	{
+		if (!Actor)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Actors"), TEXT("An actor is null."));
+			return FString();
+		}
+		for (UMeshComponent* Component : TInlineComponentArray<UMeshComponent*>(Actor))
+		{
+			if (Component->IsA<USkinnedMeshComponent>() || Component->IsA<UStaticMeshComponent>())
+			{
+				// An actor given twice is converted once, not twice over itself
+				MeshComponents.AddUnique(Component);
+			}
+		}
+	}
+	if (MeshComponents.IsEmpty())
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("Actors"), TEXT("The actors have no static or skeletal mesh components."));
+		return FString();
+	}
+	// The geometry of the meshes is copied into the new asset, so they must be readable as they are for the other functions
+	for (const UMeshComponent* Component : MeshComponents)
+	{
+		const UObject* SourceMesh = Component->IsA<UStaticMeshComponent>()
+			? static_cast<const UObject*>(Cast<UStaticMeshComponent>(Component)->GetStaticMesh())
+			: static_cast<const UObject*>(Cast<USkinnedMeshComponent>(Component)->GetSkinnedAsset());
+		if (SourceMesh && !ValidateAsset(SourceMesh, TEXT("Actors"), /*bForWrite=*/false))
+		{
+			return FString();
+		}
+	}
+	FString PackageName;
+	if (!ValidateNewAssetPath(AssetPath, PackageName))
+	{
+		return FString();
+	}
+
+	IMeshUtilities& MeshUtilities = FModuleManager::LoadModuleChecked<IMeshUtilities>(TEXT("MeshUtilities"));
+	UStaticMesh* StaticMesh = MeshUtilities.ConvertMeshesToStaticMesh(MeshComponents, Actors[0]->GetActorTransform(), PackageName);
+	if (!StaticMesh)
+	{
+		RaiseError(ErrorCode::OperationFailed, TEXT("Actors"), TEXT("The meshes of the actors have nothing to convert. Their components may be hidden, or have no mesh data."));
+		return FString();
+	}
+	return GetObjectPath(StaticMesh);
 }
 
 // Bones

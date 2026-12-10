@@ -19,6 +19,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkeletalMeshEditorSubsystem, Log, All);
 
+class AActor;
 class UClothingAssetBase;
 class USkeletalMesh;
 class USkeleton;
@@ -536,6 +537,17 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Skeletal Mesh Editor")
 	UE_API FString CreatePhysicsAssetAtPath(USkeletalMesh* SkeletalMesh, const FString& AssetPath, bool bAssign = true);
+
+	/**
+	 * Makes a static mesh asset of the meshes of actors in their current pose, as the editor's Make Static Mesh does, with all
+	 * their LODs and materials. To make one of a skeletal mesh, spawn an actor with it and pose that, e.g. with
+	 * override_animation_data on its component, not playing, then convert the actor. Hidden components are left out.
+	 * @param Actors The actors whose static and skeletal mesh components to convert. The static mesh is relative to the first actor.
+	 * @param AssetPath The new asset, "/Path/Name".
+	 * @return The path of the new asset, in the same form as the other functions return.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Skeletal Mesh Editor")
+	UE_API FString ConvertActorsToStaticMesh(const TArray<AActor*>& Actors, const FString& AssetPath);
 
 	// Bones
 
