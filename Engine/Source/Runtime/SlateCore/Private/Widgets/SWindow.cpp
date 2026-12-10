@@ -545,22 +545,20 @@ void SWindow::ConstructWindowInternals()
 		SNew( SVerticalBox )
 		.Visibility( EVisibility::SelfHitTestInvisible );
 
-	FWindowTitleBarArgs Args(SharedThis(this));
-	Args.CenterContent = nullptr;
-	Args.CenterContentAlignment = GetTitleAlignment();
-	Args.CloseButtonToolTipText = CloseButtonToolTipText;
-
-	TSharedRef<SWidget> TitleBarWidget = FSlateApplicationBase::Get().MakeWindowTitleBar(Args, TitleBar);
-
 	if (bCreateTitleBar)
 	{
+		FWindowTitleBarArgs Args(SharedThis(this));
+		Args.CenterContent = nullptr;
+		Args.CenterContentAlignment = GetTitleAlignment();
+		Args.CloseButtonToolTipText = CloseButtonToolTipText;
+
 		// @todo mainframe: Should be measured from actual title bar content widgets.  Don't use a hard-coded size!
 		TitleBarSize = SWindowDefs::DefaultTitleBarSize;
 
 		MainWindowArea->AddSlot()
 		.AutoHeight()
 		[
-			TitleBarWidget
+			FSlateApplicationBase::Get().MakeWindowTitleBar(Args, TitleBar)
 		];
 	}
 	else
@@ -2042,6 +2040,7 @@ SWindow::SWindow()
 	, Opacity( 1.0f )
 	, SizingRule( ESizingRule::UserSized )
 	, TransparencySupport( EWindowTransparency::None )
+	, bCreateTitleBar( false )
 	, bIsPopupWindow( false )
 	, bIsTopmostWindow( false )
 	, bSizeWillChangeOften( false )

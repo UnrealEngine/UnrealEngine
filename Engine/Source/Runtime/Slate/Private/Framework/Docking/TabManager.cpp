@@ -1029,20 +1029,22 @@ void FTabManager::UpdateMainMenu(TSharedPtr<SDockTab> ForTab, const bool bForce)
 		ParentWindowOfOwningTab = MainNonCloseableTabPinned->GetParentWindow();
 	}
 
+	TSharedPtr<IWindowTitleBar> ParentWindowTitleBar = ParentWindowOfOwningTab ? ParentWindowOfOwningTab->GetTitleBar() : nullptr;
+
 	if (bAllowPerWindowMenu)
 	{
-		if (ParentWindowOfOwningTab)
+		if (ParentWindowTitleBar)
 		{
-			ParentWindowOfOwningTab->GetTitleBar()->UpdateWindowMenu(MenuWidget);
+			ParentWindowTitleBar->UpdateWindowMenu(MenuWidget);
 		}
 	}
 	else
 	{
 		MenuMultiBox.Reset();
 		MenuWidget.Reset();
-		if (ParentWindowOfOwningTab)
+		if (ParentWindowTitleBar)
 		{
-			ParentWindowOfOwningTab->GetTitleBar()->UpdateWindowMenu(nullptr);
+			ParentWindowTitleBar->UpdateWindowMenu(nullptr);
 		}
 	}
 }

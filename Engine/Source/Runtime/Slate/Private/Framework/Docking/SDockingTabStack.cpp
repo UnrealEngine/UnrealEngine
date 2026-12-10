@@ -537,7 +537,10 @@ void SDockingTabStack::SetNodeContent(const TSharedRef<SWidget>& InContent, cons
 	{
 		if (TSharedPtr<SWindow> ParentWindow = ForegroundTab->GetParentWindow())
 		{
-			ParentWindow->GetTitleBar()->UpdateBackgroundContent(OptionalContent.TitleBarContentRight);
+			if (TSharedPtr<IWindowTitleBar> TitleBar = ParentWindow->GetTitleBar())
+			{
+				TitleBar->UpdateBackgroundContent(OptionalContent.TitleBarContentRight);
+			}
 		}
 	}
 
