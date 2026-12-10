@@ -27,7 +27,7 @@ public:
 	int32 NumObjectsToLoadBeforeWarning;
 
 	/** Whether to render thumbnails for loaded assets in real-time in the Content Browser */
-	UPROPERTY(config)
+	UPROPERTY(config, meta=(PythonReadWrite))
 	bool RealTimeThumbnails;
 
 	/** Whether to display folders in the asset view of the content browser. Note that this implies 'Show Only Assets in Selected Folders'. */
