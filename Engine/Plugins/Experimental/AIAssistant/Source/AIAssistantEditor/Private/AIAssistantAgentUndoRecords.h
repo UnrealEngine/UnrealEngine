@@ -13,6 +13,7 @@
 #include "UObject/GCObject.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 namespace UE::AIAssistant
 {
@@ -39,16 +40,57 @@ enum class EAgentRecordRestoreOutcome : uint8
 	SkippedExcluded,
 	/** A deleted actor/component whose level membership can't be revived here; left removed. */
 	SkippedDeletedWorldObject,
+	/**
+	 * The editor reset undo while the call was capturing, which kept the
+	 * call's changes up to then for good; the record was dropped unrestored.
+	 */
+	SkippedKeptByEditorReset,
+	/**
+	 * An editor lifecycle event (PIE, a map change, a package reload)
+	 * discarded the call's capture before the call failed, so the record was
+	 * dropped unrestored.
+	 */
+	SkippedCaptureDiscarded,
 };
 
 /** Restore report for one record. */
 struct FAgentRecordRestoreReport
 {
-	/** Full path of the recorded object at capture time. */
+	/**
+	 * Full path of the recorded object as of the report, or as of its capture
+	 * when the object no longer resolves.
+	 */
 	FString ObjectPath;
 
 	/** What happened to the record during restore. */
 	EAgentRecordRestoreOutcome Outcome = EAgentRecordRestoreOutcome::SkippedInvalid;
+
+	/**
+	 * For a destroyed created object, whether its name is free for a new
+	 * object at once. A destroyed actor or component keeps its name in its
+	 * outer until garbage collection takes it.
+	 */
+	bool bNameReleased = false;
+
+	/**
+	 * Whether the agent could refer to the object on its own. False for an
+	 * object in the transient package, such as a factory, a call's result
+	 * object or a thumbnail world; for an object inside another object the
+	 * same call created, which goes with that object or is named by it; and
+	 * for a destroyed created package, which its asset names. Always true for
+	 * a record dropped before the restore, since no store is left to tell.
+	 */
+	bool bAddressableByAgent = true;
+};
+
+/** A record dropped without being restored, kept so a later rollback can still name its object. */
+struct FAgentUnrestoredRecord
+{
+	/** The recorded object, while it is still alive. */
+	TWeakObjectPtr<UObject> Object;
+
+	/** Full path of the object when its record was dropped, for when Object no longer resolves. */
+	FString ObjectPathWhenDropped;
 };
 
 /**
@@ -218,6 +260,15 @@ public:
 	void Reset();
 
 	/**
+	 * Every recorded object, for a caller about to discard the records without
+	 * restoring them, so the rollback that would have covered them can still
+	 * account for them.
+	 *
+	 * @return One entry per record, in capture order.
+	 */
+	TArray<FAgentUnrestoredRecord> CollectUnrestoredRecords() const;
+
+	/**
 	 * Check whether instances of a class are excluded from restore.
 	 *
 	 * @param Class Class to test; subclasses of an excluded class are excluded.
@@ -323,6 +374,12 @@ private:
 
 	/** Find an existing record for the object, or null. */
 	FAgentObjectRecord* FindRecord(const UObject* Object);
+
+	/**
+	 * Check whether the agent could refer to a recorded object on its own: it is
+	 * outside the transient package, and inside no object this store's call created.
+	 */
+	bool IsAddressableByAgent(const UObject& Object) const;
 
 	/** Records in capture order. */
 	TArray<TUniquePtr<FAgentObjectRecord>> Records;

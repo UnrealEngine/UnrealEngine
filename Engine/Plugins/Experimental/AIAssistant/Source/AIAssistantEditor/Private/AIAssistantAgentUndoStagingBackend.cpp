@@ -3,7 +3,9 @@
 
 #include "AIAssistantAgentUndoStagingBackend.h"
 
+#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/Optional.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
@@ -53,6 +55,148 @@ namespace UE::AIAssistant
 			}
 			return NumRolledBack;
 		}
+
+		// The most objects one list in a rollback note names; a Blueprint compile can
+		// touch hundreds, and the agent needs the shape of the rollback, not all of it.
+		static constexpr int32 MaxObjectsNamedPerList = 20;
+
+		// Join paths for a rollback note, naming at most MaxObjectsNamedPerList.
+		static FString JoinObjectPaths(const TArray<FString>& ObjectPaths)
+		{
+			const int32 NumNamed = FMath::Min(ObjectPaths.Num(), MaxObjectsNamedPerList);
+			FString Joined = FString::Join(
+				TConstArrayView<FString>(ObjectPaths.GetData(), NumNamed), TEXT(", "));
+			if (ObjectPaths.Num() > NumNamed)
+			{
+				Joined += FString::Printf(TEXT(" and %d more"), ObjectPaths.Num() - NumNamed);
+			}
+			return Joined;
+		}
+
+		// Why a skipped record was not rolled back.
+		static const TCHAR* DescribeSkippedOutcome(EAgentRecordRestoreOutcome Outcome)
+		{
+			switch (Outcome)
+			{
+			case EAgentRecordRestoreOutcome::SkippedExcluded:
+				return TEXT("its class is never rolled back");
+			case EAgentRecordRestoreOutcome::SkippedSuperseded:
+				return TEXT("a later tool call changed it too");
+			case EAgentRecordRestoreOutcome::SkippedDeletedWorldObject:
+				return TEXT("a deleted actor or component cannot be brought back");
+			case EAgentRecordRestoreOutcome::SkippedKeptByEditorReset:
+				return TEXT("the editor reset undo during the call, which kept the change");
+			case EAgentRecordRestoreOutcome::SkippedCaptureDiscarded:
+				return TEXT("the editor discarded the call's undo records");
+			case EAgentRecordRestoreOutcome::SkippedInvalid:
+			case EAgentRecordRestoreOutcome::Restored:
+			case EAgentRecordRestoreOutcome::DestroyedCreated:
+				break;
+			}
+			return TEXT("it could not be restored safely");
+		}
+
+		// Describe a failed call's rollback for the agent: how much was undone,
+		// which created objects it could refer to are gone and whether their
+		// names are free yet, what was not rolled back and why, and what the
+		// editor kept it from tracking at all.
+		static FString DescribeRollbackForAgent(const FAgentToolCallRollback& Rollback)
+		{
+			const TArray<FAgentRecordRestoreReport>& Reports = Rollback.Reports;
+			if (Reports.IsEmpty()
+				&& !Rollback.bEditorResetDuringCall
+				&& Rollback.CaptureDiscardedReason.IsEmpty())
+			{
+				return FString();
+			}
+			TArray<FString> DestroyedWithNameFree;
+			TArray<FString> DestroyedWithNameTaken;
+			TArray<FString> NotRolledBack;
+			for (const FAgentRecordRestoreReport& Report : Reports)
+			{
+				switch (Report.Outcome)
+				{
+				case EAgentRecordRestoreOutcome::Restored:
+					break;
+				case EAgentRecordRestoreOutcome::DestroyedCreated:
+					// Still counted as undone; naming them would only bury the ones
+					// the agent can act on.
+					if (!Report.bAddressableByAgent)
+					{
+						break;
+					}
+					if (Report.bNameReleased)
+					{
+						DestroyedWithNameFree.Add(Report.ObjectPath);
+					}
+					else
+					{
+						DestroyedWithNameTaken.Add(Report.ObjectPath);
+					}
+					break;
+				case EAgentRecordRestoreOutcome::SkippedInvalid:
+				case EAgentRecordRestoreOutcome::SkippedSuperseded:
+				case EAgentRecordRestoreOutcome::SkippedExcluded:
+				case EAgentRecordRestoreOutcome::SkippedDeletedWorldObject:
+				case EAgentRecordRestoreOutcome::SkippedKeptByEditorReset:
+				case EAgentRecordRestoreOutcome::SkippedCaptureDiscarded:
+					// Still counted in the total, as the destroyed ones are.
+					if (!Report.bAddressableByAgent)
+					{
+						break;
+					}
+					NotRolledBack.Add(FString::Printf(TEXT("%s (%s)"),
+						*Report.ObjectPath, DescribeSkippedOutcome(Report.Outcome)));
+					break;
+				}
+			}
+
+			FString Note;
+			if (!Rollback.CaptureDiscardedReason.IsEmpty())
+			{
+				Note = FString::Printf(
+					TEXT("The tool call failed, but the editor had discarded the call's undo "
+						"records first (%s), so none of its changes were undone and changes it "
+						"made after that were not tracked."),
+					*Rollback.CaptureDiscardedReason);
+			}
+			else if (Reports.IsEmpty())
+			{
+				// Only an editor reset during the call gets here, and the sentence for it
+				// below says why there was nothing to roll back.
+				Note = TEXT("The tool call failed, and the editor held no undo records of its "
+					"changes, so none of them were rolled back.");
+			}
+			else
+			{
+				Note = FString::Printf(
+					TEXT("Because the tool call failed, the editor rolled back its changes: "
+						"%d of %d change(s) were undone."),
+					CountRolledBack(Reports), Reports.Num());
+			}
+			if (Rollback.bEditorResetDuringCall)
+			{
+				Note += TEXT(" The editor reset undo during the call, so changes the call made "
+					"after that may not have been tracked and can still be in effect.");
+			}
+			if (!DestroyedWithNameFree.IsEmpty())
+			{
+				Note += TEXT(" Objects the call created were destroyed, and their names are "
+					"free to use again: ") + JoinObjectPaths(DestroyedWithNameFree) + TEXT(".");
+			}
+			if (!DestroyedWithNameTaken.IsEmpty())
+			{
+				Note += TEXT(" Objects the call created were destroyed but keep their names "
+					"until garbage collection: ") + JoinObjectPaths(DestroyedWithNameTaken)
+					+ TEXT(".");
+			}
+			if (!NotRolledBack.IsEmpty())
+			{
+				Note += TEXT(" These were not rolled back: ")
+					+ JoinObjectPaths(NotRolledBack) + TEXT(".");
+			}
+			return Note;
+		}
 	}
 
 // Tool-call scope pairing a capture window with the wrapped backend's scope.
@@ -66,11 +210,13 @@ public:
 		TWeakPtr<FAgentUndoStagingBackend> InBackend,
 		TUniquePtr<IToolCallScope> InInnerScope,
 		FString InCapturingToolCallId,
-		TWeakObjectPtr<UTransactor> InCaptureBuffer)
+		TWeakObjectPtr<UTransactor> InCaptureBuffer,
+		FString InCaptureUnavailableReason)
 		: Backend(MoveTemp(InBackend))
 		, InnerScope(MoveTemp(InInnerScope))
 		, CapturingToolCallId(MoveTemp(InCapturingToolCallId))
 		, CaptureBuffer(MoveTemp(InCaptureBuffer))
+		, CaptureUnavailableReason(MoveTemp(InCaptureUnavailableReason))
 	{
 	}
 
@@ -104,28 +250,49 @@ public:
 		}
 	}
 
-	virtual void Abort() override
+	virtual FString Abort() override
 	{
+		TArray<FString> Notes;
 		if (!CapturingToolCallId.IsEmpty())
 		{
 			if (TSharedPtr<FAgentUndoStagingBackend> PinnedBackend = Backend.Pin())
 			{
-				const TArray<FAgentRecordRestoreReport> Reports =
+				const FAgentToolCallRollback Rollback =
 					PinnedBackend->GetUndoManager().AbortToolCall(CapturingToolCallId);
-				if (!Reports.IsEmpty())
+				if (!Rollback.Reports.IsEmpty())
 				{
 					UE_LOGF(LogAIAssistant, Log,
 						"Agent undo: rolled back %d of %d change(s) from a failed tool call",
-						AgentUndoStagingBackend::CountRolledBack(Reports), Reports.Num());
+						AgentUndoStagingBackend::CountRolledBack(Rollback.Reports),
+						Rollback.Reports.Num());
+				}
+				FString RollbackNote = AgentUndoStagingBackend::DescribeRollbackForAgent(Rollback);
+				if (!RollbackNote.IsEmpty())
+				{
+					Notes.Add(MoveTemp(RollbackNote));
 				}
 			}
 			CapturingToolCallId.Reset();
 			CaptureBuffer.Reset();
 		}
+		else if (!CaptureUnavailableReason.IsEmpty())
+		{
+			// The tool ran all the same, so whatever it changed is still in effect.
+			Notes.Add(FString::Printf(
+				TEXT("The tool call failed, but the editor could not track its changes (%s), "
+					"so none of them were rolled back and any it made are still in effect."),
+				*CaptureUnavailableReason));
+			CaptureUnavailableReason.Reset();
+		}
 		if (InnerScope)
 		{
-			InnerScope->Abort();
+			FString InnerNote = InnerScope->Abort();
+			if (!InnerNote.IsEmpty())
+			{
+				Notes.Add(MoveTemp(InnerNote));
+			}
 		}
+		return FString::Join(Notes, TEXT("\n"));
 	}
 
 	virtual TWeakObjectPtr<UTransactor> GetCaptureBuffer() const override
@@ -142,6 +309,9 @@ private:
 
 	/** Buffer this call's edits are captured into; dropped when the call ends. */
 	TWeakObjectPtr<UTransactor> CaptureBuffer;
+
+	/** Why this call could not capture, when it could not; empty when it could. */
+	FString CaptureUnavailableReason;
 };
 
 FAgentUndoStagingBackend::FAgentUndoStagingBackend(
@@ -197,6 +367,7 @@ TValueOrError<TUniquePtr<IToolCallScope>, FString> FAgentUndoStagingBackend::Beg
 		: FString::Printf(TEXT("unnamed-%llu"), ++NextUnnamedToolCallSerial);
 
 	FString CapturingToolCallId;
+	FString CaptureUnavailableReason;
 	{
 		TValueOrError<void, FString> CaptureResult =
 			UndoManager->BeginToolCall(CaptureId, ConversationId, ToolCallName);
@@ -207,6 +378,7 @@ TValueOrError<TUniquePtr<IToolCallScope>, FString> FAgentUndoStagingBackend::Beg
 				"Agent undo: capture unavailable for tool call '%ls' (%ls); "
 				"the call runs without rollback support",
 				*ToolCallName, *CaptureResult.GetError());
+			CaptureUnavailableReason = CaptureResult.StealError();
 		}
 		else
 		{
@@ -239,7 +411,7 @@ TValueOrError<TUniquePtr<IToolCallScope>, FString> FAgentUndoStagingBackend::Beg
 
 	return MakeValue(TUniquePtr<IToolCallScope>(MakeUnique<FScope>(
 		AsWeak(), MoveTemp(InnerScope), MoveTemp(CapturingToolCallId),
-		MoveTemp(CaptureBuffer))));
+		MoveTemp(CaptureBuffer), MoveTemp(CaptureUnavailableReason))));
 }
 
 void FAgentUndoStagingBackend::OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options)

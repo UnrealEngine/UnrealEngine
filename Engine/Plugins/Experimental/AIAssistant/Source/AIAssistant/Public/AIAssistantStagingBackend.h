@@ -113,9 +113,16 @@ public:
 	 * call's attribution and may roll back state it captured for the call.
 	 * Default is a no-op for backends with nothing to roll back. Must be called
 	 * on the game thread; mutually exclusive with Complete().
+	 *
+	 * @return A note for the agent saying what was rolled back, what was left as
+	 *         the call made it, and which objects the call created were
+	 *         destroyed; empty when the backend recorded no changes for the call.
+	 *         The agent sees only the tool's error otherwise, and cannot tell
+	 *         which of the call's changes are still in effect.
 	 */
-	virtual void Abort()
+	virtual FString Abort()
 	{
+		return FString();
 	}
 
 	/**
