@@ -46,8 +46,42 @@ namespace UE::LineEditor
 	// Return true if the console is interactive (ie stdin not piped from a file)
 	bool IsInteractiveConsole();
 
-	// get a line of text, with optional cursor, etc handling if supported
-	bool ReadLine(FString& OutLine, const FString& Prompt, FHistory& History, FCompletionCallback CompleteFn);
+	// Blocking UTF-8 line reader for redirected stdin and platforms without raw console editing.
+	bool ReadLine(FString& OutLine);
+
+#if PLATFORM_WINDOWS
+	enum class EProcessInputResult : uint8
+	{
+		Pending,
+		LineComplete,
+		InputClosed
+	};
+
+	// Edits one console command incrementally. The host owns waiting and ticking; the editor owns console reads.
+	class FLineEditor
+	{
+	public:
+		explicit FLineEditor(const FHistory& History) : HistoryCursor(History.Num()) {}
+
+		// Process up to MaxRecords queued console events from InputHandle (Win32 HANDLE).
+		EProcessInputResult ProcessPendingInput(void* InputHandle, int32 MaxRecords, const FString& Prompt, const FHistory& History, FCompletionCallback CompleteFn);
+
+		const FString& GetLine() const { return Buffer; }
+
+	private:
+		bool HandleKey(uint32 VK, TCHAR Ch, const FString& Prompt, const FHistory& History, FCompletionCallback CompleteFn);
+		void InsertAtCursor(const FString& Text);
+		void Backspace();
+		void DeleteAtCursor();
+		void ReplaceRange(int32 Start, int32 Len, const FString& Replacement);
+		void ReplaceBuffer(const FString& NewContent);
+
+		FString Buffer;
+		int32 Cursor = 0;
+		int32 HistoryCursor;
+		FString DraftSnapshot;
+	};
+#endif
 
 	// scoped class to enable raw console mode for when we want cursor, tab, etc
 	class FRawModeScope

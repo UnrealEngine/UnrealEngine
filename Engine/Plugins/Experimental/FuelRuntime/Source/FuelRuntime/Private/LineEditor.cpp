@@ -24,7 +24,7 @@ namespace UE::LineEditor
 	// direct fgetc-loop reading method - used when piping stdin, or what on a platform doesn't
 	// support RawMode input (for cursor control, tab completion, etc).
 	// stdin is UTF-8 (mirroring WriteStdout); buffer raw bytes and decode the line via FUTF8ToTCHAR.
-	static bool ReadLineDirect(FString& OutLine)
+	bool ReadLine(FString& OutLine)
 	{
 		OutLine.Reset();
 		TArray<uint8> Utf8Bytes;
@@ -170,232 +170,264 @@ namespace UE::LineEditor
 		}
 	}
 
-	static bool ReadLineRaw(FString& Out, const FString& Prompt, FHistory& History, FCompletionCallback CompleteFn)
+	// Raw Windows VT cursor/erase support:
+	//   ESC [ N D  -> move cursor left N cols  (wraps to prev row)
+	//   ESC [ N C  -> move cursor right N cols (wraps to next row)
+	//   ESC [ K    -> erase from cursor to end of line
+	// NOTE: per-cell left/right wraps correctly on modern conhost, but erase-to-EOL only clears
+	// the current row. For buffers that fit in one row (the common case) everything works, may be ugly
+	// for multi-line.
+	static void MoveCursorLeft(int32 N)
 	{
-		Out.Reset();
-		HANDLE In = ::GetStdHandle(STD_INPUT_HANDLE);
-		if (In == INVALID_HANDLE_VALUE) return false;
+		if (N <= 0)
+		{
+			return;
+		}
 
-		// cursor pos can be [0, Out.Len()], this will match the visible location
-		int32 Cursor = 0;
-
-		int32 HistoryCursor = History.Num();
-		FString DraftSnapshot;
-
-		// raw windows code support:
-		//   ESC [ N D  → move cursor left N cols  (wraps to prev row)
-		//   ESC [ N C  → move cursor right N cols (wraps to next row)
-		//   ESC [ K    → erase from cursor to end of line
-		// NOTE: per-cell left/right wraps correctly on modern conhost, but erase-to-EOL only clears 
-		// the current row. For buffers that fit in one row (the common case) everything works, may be ugly
-		// for multi-line
-		auto MoveLeft = [](int32 N)
+		if (N == 1)
 		{
-			if (N <= 0)
-			{
-				return;
-			}
-			if (N == 1)
-			{
-				WriteStdout(TEXT("\b"));
-			}
-			else
-			{
-				WriteStdout(FString::Printf(TEXT("\033[%dD"), N));
-			}
-		};
-		auto MoveRight = [](int32 N)
-		{
-			if (N <= 0)
-			{
-				return;
-			}
-			WriteStdout(FString::Printf(TEXT("\033[%dC"), N));
-		};
-		auto EraseToEol = []()
-		{
-			WriteStdout(TEXT("\033[K"));
-		};
-
-		auto InsertAtCursor = [&](const FString& Text)
-		{
-			const FString Tail = Out.Mid(Cursor);
-			Out = Out.Left(Cursor) + Text + Tail;
-			WriteStdout(Text + Tail);
-			MoveLeft(Tail.Len());
-			Cursor += Text.Len();
-		};
-		auto Backspace = [&]()
-		{
-			if (Cursor == 0) return;
-			const FString Tail = Out.Mid(Cursor);
-			Out = Out.Left(Cursor - 1) + Tail;
 			WriteStdout(TEXT("\b"));
-			EraseToEol();
-			WriteStdout(Tail);
-			MoveLeft(Tail.Len());
-			--Cursor;
-		};
-		auto DeleteAtCursor = [&]()
+		}
+		else
 		{
-			if (Cursor >= Out.Len())
-			{
-				return;
-			}
-			const FString Tail = Out.Mid(Cursor + 1);
-			Out = Out.Left(Cursor) + Tail;
-			EraseToEol();
-			WriteStdout(Tail);
-			MoveLeft(Tail.Len());
-		};
-		// Replace [Start, Start+Len) with Replacement. Caller guarantees
-		// Cursor == Start + Len on entry (true for all Tab-completion flows
-		// which operate on the token whose end is the cursor).
-		auto ReplaceRange = [&](int32 Start, int32 Len, const FString& Replacement)
-		{
-			MoveLeft(Cursor - Start);
-			const FString Tail = Out.Mid(Start + Len);
-			Out = Out.Left(Start) + Replacement + Tail;
-			EraseToEol();
-			WriteStdout(Replacement + Tail);
-			MoveLeft(Tail.Len());
-			Cursor = Start + Replacement.Len();
-		};
-		auto ReplaceBuffer = [&](const FString& NewContent)
-		{
-			MoveLeft(Cursor);
-			EraseToEol();
-			WriteStdout(NewContent);
-			Out = NewContent;
-			Cursor = NewContent.Len();
-		};
-
-		while (true)
-		{
-			INPUT_RECORD Rec;
-			DWORD ReadCount = 0;
-			if (!::ReadConsoleInputW(In, &Rec, 1, &ReadCount) || ReadCount != 1)
-			{
-				return false;
-			}
-			if (Rec.EventType != KEY_EVENT || !Rec.Event.KeyEvent.bKeyDown)
-			{
-				continue;
-			}
-			const WORD VK = Rec.Event.KeyEvent.wVirtualKeyCode;
-			const WCHAR Ch = Rec.Event.KeyEvent.uChar.UnicodeChar;
-
-			if (VK == VK_RETURN)
-			{
-				WriteStdout(TEXT("\n"));
-				return true;
-			}
-			if (VK == VK_BACK)   { Backspace(); continue; }
-			if (VK == VK_DELETE) { DeleteAtCursor(); continue; }
-			if (VK == VK_LEFT)   { if (Cursor > 0) { MoveLeft(1); --Cursor; } continue; }
-			if (VK == VK_RIGHT)  { if (Cursor < Out.Len()) { MoveRight(1); ++Cursor; } continue; }
-			if (VK == VK_HOME)   { MoveLeft(Cursor); Cursor = 0; continue; }
-			if (VK == VK_END)    { MoveRight(Out.Len() - Cursor); Cursor = Out.Len(); continue; }
-
-			if (VK == VK_UP)
-			{
-				if (HistoryCursor > 0)
-				{
-					if (HistoryCursor == History.Num())
-					{
-						DraftSnapshot = Out;
-					}
-					--HistoryCursor;
-					ReplaceBuffer(History.Get(HistoryCursor));
-				}
-				continue;
-			}
-			if (VK == VK_DOWN)
-			{
-				if (HistoryCursor < History.Num())
-				{
-					++HistoryCursor;
-					ReplaceBuffer(HistoryCursor == History.Num()
-						? DraftSnapshot
-						: History.Get(HistoryCursor));
-				}
-				continue;
-			}
-			if (VK == VK_TAB)
-			{
-				int32 TokenStart = Cursor;
-				while (TokenStart > 0 && !FChar::IsWhitespace(Out[TokenStart - 1])) --TokenStart;
-				const int32 PrefixLen = Cursor - TokenStart;
-
-				TArray<FString> Candidates = CompleteFn(Out.Left(Cursor));
-				if (Candidates.Num() == 0)
-				{
-					continue;
-				}
-
-				// checking for first token are all chars before TokenStart whitespace?
-				// Used below to append a trailing space on a single-candidate
-				// command completion so the user can type args immediately.
-				bool bIsFirstToken = true;
-				for (int32 j = 0; j < TokenStart; ++j)
-				{
-					if (!FChar::IsWhitespace(Out[j]))
-					{
-						bIsFirstToken = false;
-						break;
-					}
-				}
-
-				if (Candidates.Num() == 1)
-				{
-					FString Replacement = Candidates[0];
-					if (bIsFirstToken && !Replacement.EndsWith(TEXT("/")))
-					{
-						Replacement += TEXT(' ');
-					}
-					ReplaceRange(TokenStart, PrefixLen, Replacement);
-				}
-				else
-				{
-					const FString Common = LongestCommonPrefix(Candidates);
-					const FString Prefix = Out.Mid(TokenStart, PrefixLen);
-					if (Common.Len() > Prefix.Len())
-					{
-						ReplaceRange(TokenStart, PrefixLen, Common);
-					}
-					else
-					{
-						MoveRight(Out.Len() - Cursor);
-						WriteStdout(TEXT("\n"));
-						for (const FString& C : Candidates)
-						{
-							WriteStdout(C + TEXT("\n"));
-						}
-						WriteStdout(TEXT("\n"));
-						WriteStdout(Prompt + Out);
-						Cursor = Out.Len();
-					}
-				}
-				continue;
-			}
-
-			if (Ch >= 0x20)
-			{
-				FString S; S.AppendChar((TCHAR)Ch);
-				InsertAtCursor(S);
-			}
+			WriteStdout(FString::Printf(TEXT("\033[%dD"), N));
 		}
 	}
 
-
-	// either do fancy raw mode, or plain stdin mode when not interactive
-	bool ReadLine(FString& Out, const FString& Prompt, FHistory& History, FCompletionCallback CompleteFn)
+	static void MoveCursorRight(int32 N)
 	{
-		if (IsInteractiveConsole())
+		if (N <= 0)
 		{
-			return ReadLineRaw(Out, Prompt, History, CompleteFn);
+			return;
 		}
-		return ReadLineDirect(Out);
+
+		WriteStdout(FString::Printf(TEXT("\033[%dC"), N));
+	}
+
+	static void EraseToEol()
+	{
+		WriteStdout(TEXT("\033[K"));
+	}
+
+	void FLineEditor::InsertAtCursor(const FString& Text)
+	{
+		const FString Tail = Buffer.Mid(Cursor);
+		Buffer = Buffer.Left(Cursor) + Text + Tail;
+		WriteStdout(Text + Tail);
+		MoveCursorLeft(Tail.Len());
+		Cursor += Text.Len();
+	}
+
+	void FLineEditor::Backspace()
+	{
+		if (Cursor == 0)
+		{
+			return;
+		}
+
+		const FString Tail = Buffer.Mid(Cursor);
+		Buffer = Buffer.Left(Cursor - 1) + Tail;
+		WriteStdout(TEXT("\b"));
+		EraseToEol();
+		WriteStdout(Tail);
+		MoveCursorLeft(Tail.Len());
+		--Cursor;
+	}
+
+	void FLineEditor::DeleteAtCursor()
+	{
+		if (Cursor >= Buffer.Len())
+		{
+			return;
+		}
+
+		const FString Tail = Buffer.Mid(Cursor + 1);
+		Buffer = Buffer.Left(Cursor) + Tail;
+		EraseToEol();
+		WriteStdout(Tail);
+		MoveCursorLeft(Tail.Len());
+	}
+
+	// Replace [Start, Start+Len) with Replacement. Caller guarantees
+	// Cursor == Start + Len on entry (true for all Tab-completion flows
+	// which operate on the token whose end is the cursor).
+	void FLineEditor::ReplaceRange(int32 Start, int32 Len, const FString& Replacement)
+	{
+		MoveCursorLeft(Cursor - Start);
+		const FString Tail = Buffer.Mid(Start + Len);
+		Buffer = Buffer.Left(Start) + Replacement + Tail;
+		EraseToEol();
+		WriteStdout(Replacement + Tail);
+		MoveCursorLeft(Tail.Len());
+		Cursor = Start + Replacement.Len();
+	}
+
+	void FLineEditor::ReplaceBuffer(const FString& NewContent)
+	{
+		MoveCursorLeft(Cursor);
+		EraseToEol();
+		WriteStdout(NewContent);
+		Buffer = NewContent;
+		Cursor = NewContent.Len();
+	}
+
+	EProcessInputResult FLineEditor::ProcessPendingInput(void* InputHandle, int32 MaxRecords, const FString& Prompt, const FHistory& History, FCompletionCallback CompleteFn)
+	{
+		HANDLE Input = static_cast<HANDLE>(InputHandle);
+		if (Input == INVALID_HANDLE_VALUE || Input == nullptr)
+		{
+			return EProcessInputResult::InputClosed;
+		}
+
+		// Read one record at a time so input after Enter remains queued for the next command.
+		for (int32 RecordIndex = 0; RecordIndex < MaxRecords; ++RecordIndex)
+		{
+			DWORD PendingRecords = 0;
+			if (::GetNumberOfConsoleInputEvents(Input, &PendingRecords) == 0)
+			{
+				return EProcessInputResult::InputClosed;
+			}
+
+			if (PendingRecords == 0)
+			{
+				break;
+			}
+
+			INPUT_RECORD Record;
+			DWORD ReadCount = 0;
+			if (::ReadConsoleInputW(Input, &Record, 1, &ReadCount) == 0 || ReadCount != 1)
+			{
+				return EProcessInputResult::InputClosed;
+			}
+
+			if (Record.EventType == KEY_EVENT && Record.Event.KeyEvent.bKeyDown)
+			{
+				if (HandleKey(Record.Event.KeyEvent.wVirtualKeyCode, Record.Event.KeyEvent.uChar.UnicodeChar, Prompt, History, CompleteFn))
+				{
+					return EProcessInputResult::LineComplete;
+				}
+			}
+		}
+
+		return EProcessInputResult::Pending;
+	}
+
+	bool FLineEditor::HandleKey(uint32 VK, TCHAR Ch, const FString& Prompt, const FHistory& History, FCompletionCallback CompleteFn)
+	{
+		if (VK == VK_RETURN)
+		{
+			WriteStdout(TEXT("\n"));
+			return true;
+		}
+
+		if (VK == VK_BACK)   { Backspace(); return false; }
+		if (VK == VK_DELETE) { DeleteAtCursor(); return false; }
+		if (VK == VK_LEFT)   { if (Cursor > 0) { MoveCursorLeft(1); --Cursor; } return false; }
+		if (VK == VK_RIGHT)  { if (Cursor < Buffer.Len()) { MoveCursorRight(1); ++Cursor; } return false; }
+		if (VK == VK_HOME)   { MoveCursorLeft(Cursor); Cursor = 0; return false; }
+		if (VK == VK_END)    { MoveCursorRight(Buffer.Len() - Cursor); Cursor = Buffer.Len(); return false; }
+
+		if (VK == VK_UP)
+		{
+			if (HistoryCursor > 0)
+			{
+				if (HistoryCursor == History.Num())
+				{
+					DraftSnapshot = Buffer;
+				}
+
+				--HistoryCursor;
+				ReplaceBuffer(History.Get(HistoryCursor));
+			}
+
+			return false;
+		}
+
+		if (VK == VK_DOWN)
+		{
+			if (HistoryCursor < History.Num())
+			{
+				++HistoryCursor;
+				ReplaceBuffer(HistoryCursor == History.Num()
+					? DraftSnapshot
+					: History.Get(HistoryCursor));
+			}
+
+			return false;
+		}
+
+		if (VK == VK_TAB)
+		{
+			int32 TokenStart = Cursor;
+			while (TokenStart > 0 && !FChar::IsWhitespace(Buffer[TokenStart - 1]))
+			{
+				--TokenStart;
+			}
+
+			const int32 PrefixLen = Cursor - TokenStart;
+
+			TArray<FString> Candidates = CompleteFn(Buffer.Left(Cursor));
+			if (Candidates.Num() == 0)
+			{
+				return false;
+			}
+
+			// checking for first token are all chars before TokenStart whitespace?
+			// Used below to append a trailing space on a single-candidate
+			// command completion so the user can type args immediately.
+			bool bIsFirstToken = true;
+			for (int32 j = 0; j < TokenStart; ++j)
+			{
+				if (!FChar::IsWhitespace(Buffer[j]))
+				{
+					bIsFirstToken = false;
+					break;
+				}
+			}
+
+			if (Candidates.Num() == 1)
+			{
+				FString Replacement = Candidates[0];
+				if (bIsFirstToken && !Replacement.EndsWith(TEXT("/")))
+				{
+					Replacement += TEXT(' ');
+				}
+
+				ReplaceRange(TokenStart, PrefixLen, Replacement);
+			}
+			else
+			{
+				const FString Common = LongestCommonPrefix(Candidates);
+				const FString Prefix = Buffer.Mid(TokenStart, PrefixLen);
+				if (Common.Len() > Prefix.Len())
+				{
+					ReplaceRange(TokenStart, PrefixLen, Common);
+				}
+				else
+				{
+					MoveCursorRight(Buffer.Len() - Cursor);
+					WriteStdout(TEXT("\n"));
+					for (const FString& C : Candidates)
+					{
+						WriteStdout(C + TEXT("\n"));
+					}
+
+					WriteStdout(TEXT("\n"));
+					WriteStdout(Prompt + Buffer);
+					Cursor = Buffer.Len();
+				}
+			}
+
+			return false;
+		}
+
+		if (Ch >= 0x20)
+		{
+			FString S; S.AppendChar((TCHAR)Ch);
+			InsertAtCursor(S);
+		}
+
+		return false;
 	}
 }
 
@@ -413,11 +445,6 @@ namespace UE::LineEditor
 	FRawModeScope::FRawModeScope()  {}
 	FRawModeScope::~FRawModeScope() {}
 
-	bool ReadLine(FString& Out, const FString& Prompt, FHistory& History, FCompletionCallback CompleteFn)
-	{
-		// standard read a line a character at a time until EOL
-		return ReadLineDirect(Out);
-	}
 }
 
 #endif

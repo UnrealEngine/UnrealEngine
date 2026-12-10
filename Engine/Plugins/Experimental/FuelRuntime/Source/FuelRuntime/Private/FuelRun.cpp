@@ -16,6 +16,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "IAssetTools.h"
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocolServer.h"
@@ -47,6 +48,10 @@
 #include "UObject/UObjectIterator.h"
 
 #include <cstdio>
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 namespace
 {
@@ -97,49 +102,6 @@ namespace
 			}
 		}
 		return Out;
-	}
-
-	// Read one newline-terminated line from the client. Returns true ONLY when
-	// a complete line was received. Returns false on error, idle timeout, EOF, or disconnect
-	bool DaemonReadLine(FSocket* Sock, FString& OutLine)
-	{
-		OutLine.Reset();
-		// Accumulate the raw wire bytes and decode them as UTF-8 once the line is complete. The wire
-		// protocol is UTF-8 (DaemonSendString / WriteStdout encode outgoing text with FTCHARToUTF8), so a
-		// per-byte cast to TCHAR would mangle any multi-byte sequence — e.g. a Unicode asset path argument.
-		TArray<uint8> LineBytes;
-		uint8 Byte;
-		int32 BytesRead = 0;
-		while (true)
-		{
-			if (!Sock->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(60)))
-			{
-				// Idle 60s with no data: assume client gave up.
-				return false;
-			}
-			if (!Sock->Recv(&Byte, 1, BytesRead) || BytesRead != 1)
-			{
-				// Recv error or clean EOF (BytesRead==0). Without a terminating
-				// newline we can't tell whether the message is complete, so
-				// treat it as an aborted request rather than dispatching the
-				// partial buffer.
-				return false;
-			}
-			if (Byte == '\n')
-			{
-				if (LineBytes.Num() > 0)
-				{
-					const FUTF8ToTCHAR Decoded(reinterpret_cast<const ANSICHAR*>(LineBytes.GetData()), LineBytes.Num());
-					OutLine.AppendChars(Decoded.Get(), Decoded.Length());
-				}
-				return true;
-			}
-			if (Byte == '\r')
-			{
-				continue;
-			}
-			LineBytes.Add(Byte);
-		}
 	}
 
 	bool DaemonSendString(FSocket* Sock, const FString& Str)
@@ -276,8 +238,8 @@ namespace
 	// process a command string, either a builtin or a commandlet name
 	FCommandResult DispatchCommand(const FString& Line, const FDispatchContext& Context, FRunCommandletFn RunCommandletFn)
 	{
-		// The interactive and daemon loops don't tick, so a built-in that loaded a module releases its plugin's
-		// held-back start-up script here, before the result goes back
+		// A built-in that loaded a module releases its plugin's held-back start-up script before the result goes back,
+		// without depending on a subsequent host tick.
 		ON_SCOPE_EXIT
 		{
 			UE::Fuel::PythonSupport::RunReadyStartupScripts();
@@ -1426,7 +1388,7 @@ int FFuel::RunDaemon(const FString& StartupCmdLine)
 	FModuleManager::Get().LoadModule(TEXT("Networking"));
 
 	FSocket* Listener = FTcpSocketBuilder(TEXT("FuelDaemon"))
-		.AsBlocking()
+		.AsNonBlocking()
 		.AsReusable()
 		.BoundToAddress(FIPv4Address(127, 0, 0, 1))
 		.BoundToPort(RequestedPort)
@@ -1493,55 +1455,174 @@ int FFuel::RunDaemon(const FString& StartupCmdLine)
 		return RunCommandletFromCmdLine(Cmd, Diags);
 	};
 
-	int32 ConsecutiveAcceptFailures = 0;
-	while (true)
+	FSocket* Client = nullptr;
+	ON_SCOPE_EXIT
 	{
-		// Pump the core ticker so the MCP HTTP server (registered via FTSTicker) can service
-		// requests when -mcp coexists with -daemon. Cheap when no work is pending.
-		FTSTicker::GetCoreTicker().Tick(0.05f);
-
-		// Short Wait so we return regularly to tick the ticker. Wait returns true when a client
-		// connection is pending; if it returns false there's nothing to accept this iteration.
-		if (!Listener->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(50)))
-		{
-			continue;
-		}
-
-		TSharedRef<FInternetAddr> RemoteAddr = SocketSubsystem->CreateInternetAddr();
-		FSocket* Client = Listener->Accept(*RemoteAddr, TEXT("FuelDaemonClient"));
-		if (!Client)
-		{
-			// Wait said a connection was ready but Accept returned null — error path (transient socket
-			// failure, fd exhaustion, etc.). Without backoff this is a tight 100% CPU loop. Log on
-			// the first failure of a run, and bail after a sustained burst.
-			static constexpr int32 MaxConsecutiveAcceptFailures = 100;
-			static constexpr float AcceptFailureBackoffSeconds = 0.1f;
-			++ConsecutiveAcceptFailures;
-			if (ConsecutiveAcceptFailures == 1)
-			{
-				const ESocketErrors LastErr = SocketSubsystem->GetLastErrorCode();
-				UE_LOGF(LogFuel, Warning,
-					"Daemon Accept() returned null (socket error %d); backing off and retrying.",
-					(int32)LastErr);
-			}
-			if (ConsecutiveAcceptFailures >= MaxConsecutiveAcceptFailures)
-			{
-				UE_LOGF(LogFuel, Error,
-					"Daemon Accept() failed %d times in a row; exiting.",
-					ConsecutiveAcceptFailures);
-				break;
-			}
-			FPlatformProcess::Sleep(AcceptFailureBackoffSeconds);
-			continue;
-		}
-		ConsecutiveAcceptFailures = 0;
-
-		FString Line;
-		if (!DaemonReadLine(Client, Line))
+		if (Client)
 		{
 			SocketSubsystem->DestroySocket(Client);
+		}
+	};
+
+	// One request per connection. Keep wire bytes until the newline so UTF-8 characters can span reads.
+	constexpr double CoreTickInterval = 0.05;
+	constexpr double MinSocketWaitSeconds = 0.001;
+	constexpr double ClientIdleTimeoutSeconds = 60.0;
+	TArray<uint8> LineBytes;
+	double ClientIdleDeadline = 0.0;
+	double NextCoreTickTime = 0.0;
+	int32 ConsecutiveAcceptFailures = 0;
+
+	while (!IsEngineExitRequested())
+	{
+		// Keep core services running while waiting for connections or an incomplete command.
+		double Now = FPlatformTime::Seconds();
+		if (Now >= NextCoreTickTime)
+		{
+			NextCoreTickTime = Now + CoreTickInterval;
+			FTSTicker::GetCoreTicker().Tick(static_cast<float>(CoreTickInterval));
+			Now = FPlatformTime::Seconds();
+		}
+
+		double WaitSeconds = FMath::Max(0.0, NextCoreTickTime - Now);
+		if (IsEngineExitRequested())
+		{
+			break;
+		}
+
+		if (Client)
+		{
+			const double RemainingSeconds = ClientIdleDeadline - Now;
+			// A long host tick can delay reads past the deadline even though the client sent data in time.
+			// Consume queued data before treating the connection as idle.
+			if (RemainingSeconds <= 0.0 && !Client->Wait(ESocketWaitConditions::WaitForRead, FTimespan::Zero()))
+			{
+				SocketSubsystem->DestroySocket(Client);
+				Client = nullptr;
+				continue;
+			}
+
+			WaitSeconds = FMath::Min(WaitSeconds, FMath::Max(0.0, RemainingSeconds));
+		}
+
+		// BSD socket waits truncate to whole milliseconds. Avoid spinning on positive sub-millisecond waits.
+		if (WaitSeconds > 0.0)
+		{
+			WaitSeconds = FMath::Max(WaitSeconds, MinSocketWaitSeconds);
+		}
+
+		FSocket* InputSocket = Client ? Client : Listener;
+		if (!InputSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(WaitSeconds)))
+		{
 			continue;
 		}
+
+		if (!Client)
+		{
+			TSharedRef<FInternetAddr> RemoteAddr = SocketSubsystem->CreateInternetAddr();
+			Client = Listener->Accept(*RemoteAddr, TEXT("FuelDaemonClient"));
+			if (!Client)
+			{
+				const ESocketErrors LastErr = SocketSubsystem->GetLastErrorCode();
+				if (LastErr == SE_EWOULDBLOCK)
+				{
+					continue;
+				}
+
+				// Wait said a connection was ready but Accept returned null - error path (transient socket
+				// failure, fd exhaustion, etc.). Without backoff this is a tight 100% CPU loop. Log on
+				// the first failure of a run, and bail after a sustained burst.
+				static constexpr int32 MaxConsecutiveAcceptFailures = 100;
+				static constexpr float AcceptFailureBackoffSeconds = 0.1f;
+				++ConsecutiveAcceptFailures;
+				if (ConsecutiveAcceptFailures == 1)
+				{
+					UE_LOGF(LogFuel, Warning,
+						"Daemon Accept() returned null (socket error %d); backing off and retrying.",
+						(int32)LastErr);
+				}
+
+				if (ConsecutiveAcceptFailures >= MaxConsecutiveAcceptFailures)
+				{
+					UE_LOGF(LogFuel, Error,
+						"Daemon Accept() failed %d times in a row; exiting.",
+						ConsecutiveAcceptFailures);
+					break;
+				}
+
+				FPlatformProcess::Sleep(AcceptFailureBackoffSeconds);
+				continue;
+			}
+
+			ConsecutiveAcceptFailures = 0;
+
+			if (!Client->SetNonBlocking(true))
+			{
+				SocketSubsystem->DestroySocket(Client);
+				Client = nullptr;
+				continue;
+			}
+
+			LineBytes.Reset();
+			ClientIdleDeadline = FPlatformTime::Seconds() + ClientIdleTimeoutSeconds;
+			continue;
+		}
+
+		// Bound work per iteration so a continuously sending client cannot starve host ticks.
+		uint8 Buffer[4096];
+		int32 BytesRead = 0;
+		const bool bReceived = Client->Recv(Buffer, sizeof(Buffer), BytesRead);
+		// Streaming Recv reports would-block as success with zero bytes; EOF is reported as failure.
+		if (bReceived && BytesRead == 0)
+		{
+			continue;
+		}
+
+		if (!bReceived)
+		{
+			// EOF without a newline is an aborted request, never a command to dispatch.
+			SocketSubsystem->DestroySocket(Client);
+			Client = nullptr;
+			continue;
+		}
+
+		ClientIdleDeadline = FPlatformTime::Seconds() + ClientIdleTimeoutSeconds;
+		bool bLineComplete = false;
+		for (int32 Index = 0; Index < BytesRead; ++Index)
+		{
+			const uint8 Byte = Buffer[Index];
+			if (Byte == '\n')
+			{
+				bLineComplete = true;
+				break;
+			}
+
+			if (Byte != '\r')
+			{
+				LineBytes.Add(Byte);
+			}
+		}
+
+		if (!bLineComplete || IsEngineExitRequested())
+		{
+			continue;
+		}
+
+		// Preserve the existing synchronous response path after the full request is available.
+		if (!Client->SetNonBlocking(false))
+		{
+			SocketSubsystem->DestroySocket(Client);
+			Client = nullptr;
+			continue;
+		}
+
+		FString Line;
+		if (!LineBytes.IsEmpty())
+		{
+			const FUTF8ToTCHAR Decoded(reinterpret_cast<const ANSICHAR*>(LineBytes.GetData()), LineBytes.Num());
+			Line.AppendChars(Decoded.Get(), Decoded.Length());
+		}
+
 		Line.TrimStartAndEndInline();
 
 		// Suppress the noisy `> %ls` echo for blank input lines so log files
@@ -1555,6 +1636,7 @@ int FFuel::RunDaemon(const FString& StartupCmdLine)
 		const FCommandResult Result = DispatchCommand(Line, DispatchCtx, RunCommandletFn);
 		DaemonSendString(Client, FormatResultAsJson(Result));
 		SocketSubsystem->DestroySocket(Client);
+		Client = nullptr;
 
 		if (Result.bShouldExit)
 		{
@@ -1569,6 +1651,9 @@ int FFuel::RunDaemon(const FString& StartupCmdLine)
 		{
 			CollectGarbage(RF_Standalone);
 		}
+
+		// Preserve a core tick between commands, even when the next connection is already waiting.
+		NextCoreTickTime = 0.0;
 	}
 
 	SocketSubsystem->DestroySocket(Listener);
@@ -1623,7 +1708,7 @@ int FFuel::RunInteractive(const FString& /*StartupCmdLine*/)
 	// stdin isn't a console (piped input keeps cooked-mode line behavior).
 	UE::LineEditor::FRawModeScope RawMode;
 
-	while (true)
+	while (!IsEngineExitRequested())
 	{
 		// Blank line before every prompt — gives breathing room after the
 		// preceding output (engine logs, command result, separator) and also
@@ -1632,7 +1717,48 @@ int FFuel::RunInteractive(const FString& /*StartupCmdLine*/)
 		WriteStdout(Prompt);
 
 		FString Line;
-		const bool bGotLine = UE::LineEditor::ReadLine(Line, Prompt, History, CompleteFn);
+		bool bGotLine = false;
+#if PLATFORM_WINDOWS
+		if (UE::LineEditor::IsInteractiveConsole())
+		{
+			UE::LineEditor::FLineEditor Editor(History);
+			HANDLE Input = ::GetStdHandle(STD_INPUT_HANDLE);
+			bool bInputValid = Input != INVALID_HANDLE_VALUE && Input != nullptr;
+			while (bInputValid && !bGotLine && !IsEngineExitRequested())
+			{
+				// Input waiting belongs to the host so future changes can multiplex console input with
+				// host ticks/messages. Keep INFINITE until the host has periodic work to service here.
+				const uint32 WaitResult = ::WaitForSingleObject(Input, INFINITE);
+				if (WaitResult != WAIT_OBJECT_0)
+				{
+					break;
+				}
+
+				// Process a bounded batch before returning control to the host loop.
+				constexpr int32 MaxInputRecordsPerIteration = 64;
+				const UE::LineEditor::EProcessInputResult InputResult = Editor.ProcessPendingInput(
+					Input, MaxInputRecordsPerIteration, Prompt, History, CompleteFn);
+				if (InputResult == UE::LineEditor::EProcessInputResult::LineComplete)
+				{
+					bGotLine = true;
+				}
+				else if (InputResult == UE::LineEditor::EProcessInputResult::InputClosed)
+				{
+					bInputValid = false;
+				}
+			}
+
+			if (bGotLine)
+			{
+				Line = Editor.GetLine();
+			}
+		}
+		else
+#endif
+		{
+			bGotLine = UE::LineEditor::ReadLine(Line);
+		}
+
 		if (!bGotLine)
 		{
 			// EOF (Ctrl-D / Ctrl-Z, or input file exhausted). Emit a newline
