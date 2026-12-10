@@ -1158,6 +1158,12 @@ namespace verse {
 		TEXT("Entity.AccelerateSceneEventSend"), bAccelerateSceneEventSend,
 		TEXT("Whether to use Entity Registry to accelerate Scene Event send functions."));
 
+	static bool bUseComponentOperationLinks = true;
+	static FAutoConsoleVariableRef CVarUseComponentOperationLinks(
+		TEXT("Entity.UseComponentOperationLinks"),
+		bUseComponentOperationLinks,
+		TEXT("Whether entity::GetComponentByClass and entity::GetComponents follow the links between the pending component operations of an entity, instead of visiting every pending operation."));
+
 /**
  * Types of operations that could be requested on the entity that could affect its life cycle.
  * Those operations rely on a queue when they are nested which gets flushed when leaving the highest scope.
@@ -1228,6 +1234,11 @@ static void GetRequiredNotifications(const EEntityNotificationState State, bool&
 		|| State == EEntityNotificationState::RemovedFromScene;
 }
 
+static bool IsComponentOperation(EEntityOperationType OperationType)
+{
+	return OperationType == EEntityOperationType::AddComponent || OperationType == EEntityOperationType::RemoveComponent;
+}
+
 /**
  * Struct holding pending operations for a given entity
  */
@@ -1258,6 +1269,8 @@ struct FEntityPendingOperation
 		, Object(Other.Object)
 		, Type(Other.Type)
 		, Mode(Other.Mode)
+		, NextPendingOperationIndex(Other.NextPendingOperationIndex)
+		, PrevPendingOperationIndex(Other.PrevPendingOperationIndex)
 	{
 	}
 
@@ -1273,6 +1286,12 @@ struct FEntityPendingOperation
 	UObject* Object = nullptr;
 	EEntityOperationType Type = EEntityOperationType::Unset;
 	EEntityOperationMode Mode = EEntityOperationMode::Single;
+
+	// Links between the component operations (AddComponent and RemoveComponent) of one FEntityOperationList: the index of the next and the
+	// previous component operation in PendingOperations, INDEX_NONE at either end. Lambda and entity operations are never linked.
+	// Set only by FEntityOperationList::Queue(); FEntityOperationList::StartNextOperation() reads them.
+	int32 NextPendingOperationIndex = INDEX_NONE;
+	int32 PrevPendingOperationIndex = INDEX_NONE;
 };
 
 /**
@@ -1281,16 +1300,50 @@ struct FEntityPendingOperation
 struct FEntityOperationList
 {
 	TNotNull<entity*> Entity;
-	int8 OpenScopeCount = 0;
 	TArray<FEntityPendingOperation> PendingOperations;
 
 	// Index of the first operation that has not started executing
 	int32 CurrOperationIndex = 0;
 
+	// Ends of the links between the component operations, maintained by Queue() and StartNextOperation().
+	// Index of the first component operation that has not started executing, or INDEX_NONE when there is none.
+	int32 FirstComponentOperationIndex = INDEX_NONE;
+	// Index of the most recently queued component operation, or INDEX_NONE before the first one.
+	// It may already have started: no component operation is pending when CurrOperationIndex is past it.
+	int32 LastComponentOperationIndex = INDEX_NONE;
+
+	int8 OpenScopeCount = 0;
+
 	void Queue(FEntityPendingOperation&& Operation)
 	{
 		UE_LOGF(LogEntity, Verbose, "Entity '%ls(0x%p)' --> Queuing '%ls'", *GetNameSafe(Entity), (entity*)Entity, LexToString(Operation.Type));
 		PendingOperations.Emplace(MoveTemp(Operation));
+
+		if (IsComponentOperation(Operation.Type))
+		{
+			FEntityPendingOperation& LastOperation = PendingOperations.Last();
+			const int32 LastOperationIndex = PendingOperations.Num() - 1;
+			if (FirstComponentOperationIndex == INDEX_NONE)
+			{
+				FirstComponentOperationIndex = LastOperationIndex;
+			}
+			else if (ensure(PendingOperations.IsValidIndex(LastComponentOperationIndex)))
+			{
+				PendingOperations[LastComponentOperationIndex].NextPendingOperationIndex = LastOperationIndex;
+			}
+			LastOperation.PrevPendingOperationIndex = LastComponentOperationIndex;
+			LastComponentOperationIndex = LastOperationIndex;
+		}
+	}
+
+	FEntityPendingOperation StartNextOperation()
+	{
+		FEntityPendingOperation Operation = MoveTemp(PendingOperations[CurrOperationIndex++]);
+		if (IsComponentOperation(Operation.Type))
+		{
+			FirstComponentOperationIndex = Operation.NextPendingOperationIndex;
+		}
+		return Operation;
 	}
 };
 
@@ -1370,13 +1423,17 @@ bool IsOperationPendingForEntity(const entity* Entity, FEntityPendingOperation&&
 }
 
 /**
- * Helper to execute a functor on all pending operations a given entity.
+ * Helper to execute a visitor on all pending operations for a given entity.
+ * The visitor takes a const FEntityPendingOperation& and returns EIteration::Continue to keep iterating or EIteration::Break to stop.
  */
-bool ForEachEntityOperation(const entity* Entity, TFunctionRef<bool(const FEntityPendingOperation&)> Functor)
+template<typename VisitorType>
+void ForEachEntityOperation(TNotNull<const entity*> Entity, VisitorType&& Visitor)
 {
+	static_assert(std::is_invocable_r_v<EIteration, VisitorType&, const FEntityPendingOperation&>, "Visitor must take a const FEntityPendingOperation& and return an EIteration.");
+
 	if (GEntityOperationLists == nullptr)
 	{
-		return false;
+		return;
 	}
 
 	for (TNotNull<const FEntityOperationList*> Operations : GEntityOperationLists->AllOperationLists)
@@ -1385,27 +1442,29 @@ bool ForEachEntityOperation(const entity* Entity, TFunctionRef<bool(const FEntit
 		{
 			for (int32 OperationIndex = Operations->CurrOperationIndex; OperationIndex < Operations->PendingOperations.Num(); ++OperationIndex)
 			{
-				const FEntityPendingOperation& Operation = Operations->PendingOperations[OperationIndex];
-				if (!Functor(Operation))
+				const FEntityPendingOperation& PendingOperation = Operations->PendingOperations[OperationIndex];
+				if (Visitor(PendingOperation) == EIteration::Break)
 				{
-					return false;
+					return;
 				}
 			}
 			break;
 		}
 	}
-	return true;
 }
 
 /**
- * Helper to execute a functor on all pending operations a given entity. Iterates back to front.
+ * Helper to execute a visitor on all pending operations in reverse for a given entity.
+ * The visitor takes a const FEntityPendingOperation& and returns EIteration::Continue to keep iterating or EIteration::Break to stop.
  */
 template<typename VisitorType>
-bool ForEachEntityOperationReverse(const entity* Entity, VisitorType&& Visitor)
+void ForEachEntityOperationReverse(TNotNull<const entity*> Entity, VisitorType&& Visitor)
 {
+	static_assert(std::is_invocable_r_v<EIteration, VisitorType&, const FEntityPendingOperation&>, "Visitor must take a const FEntityPendingOperation& and return an EIteration.");
+
 	if (GEntityOperationLists == nullptr)
 	{
-		return false;
+		return;
 	}
 
 	for (TNotNull<const FEntityOperationList*> Operations : GEntityOperationLists->AllOperationLists)
@@ -1415,15 +1474,165 @@ bool ForEachEntityOperationReverse(const entity* Entity, VisitorType&& Visitor)
 			for (int32 OperationIndex = Operations->PendingOperations.Num() - 1; OperationIndex >= Operations->CurrOperationIndex; --OperationIndex)
 			{
 				const FEntityPendingOperation& PendingOperation = Operations->PendingOperations[OperationIndex];
-				if (!Visitor(PendingOperation))
+				if (Visitor(PendingOperation) == EIteration::Break)
 				{
-					return false;
+					return;
 				}
 			}
 			break;
 		}
 	}
-	return true;
+}
+
+/**
+ * Helper to execute a visitor on all pending component operations for a given entity.
+ * Follows the Component Operation Links, or falls back to iterating over all the pending operations when Entity.UseComponentOperationLinks is off.
+ * The visitor takes a const FEntityPendingOperation& and returns EIteration::Continue to keep iterating or EIteration::Break to stop.
+ */
+template<typename VisitorType>
+void ForEachPendingComponentOperation(TNotNull<const entity*> Entity, VisitorType&& Visitor)
+{
+	static_assert(std::is_invocable_r_v<EIteration, VisitorType&, const FEntityPendingOperation&>, "Visitor must take a const FEntityPendingOperation& and return an EIteration.");
+
+	if (GEntityOperationLists == nullptr)
+	{
+		return;
+	}
+
+	// Fall back to visiting every pending operation when the links are off.
+	if (!bUseComponentOperationLinks)
+	{
+		ForEachEntityOperation(Entity, [&Visitor](const FEntityPendingOperation& PendingOperation) -> EIteration
+		{
+			if (IsComponentOperation(PendingOperation.Type))
+			{
+				return Visitor(PendingOperation);
+			}
+
+			return EIteration::Continue;
+		});
+		return;
+	}
+
+	for (TNotNull<const FEntityOperationList*> Operations : GEntityOperationLists->AllOperationLists)
+	{
+		if (Operations->Entity == Entity)
+		{
+			// If no component operation was ever queued, or the current operation index is past the last one queued,
+			// there is nothing to visit, return early
+			if (Operations->CurrOperationIndex > Operations->LastComponentOperationIndex)
+			{
+				break;
+			}
+
+			int32 OperationIndex = Operations->FirstComponentOperationIndex;
+			while (OperationIndex != INDEX_NONE)
+			{
+				const FEntityPendingOperation& PendingOperation = Operations->PendingOperations[OperationIndex];
+				if (ensure(IsComponentOperation(PendingOperation.Type)))
+				{
+					if (Visitor(PendingOperation) == EIteration::Break)
+					{
+						return;
+					}
+					OperationIndex = PendingOperation.NextPendingOperationIndex;
+				}
+				else
+				{
+					UE_LOGF(LogEntity, Warning, "Component Operation Links resolve to an invalid operation with type: %ls", LexToString(PendingOperation.Type));
+					break;
+				}
+			}
+			break;
+		}
+	}
+}
+
+/**
+ * Helper to execute a visitor on all pending component operations in reverse for a given entity.
+ * Follows the Component Operation Links, or falls back to iterating over all the pending operations when Entity.UseComponentOperationLinks is off.
+ * The visitor takes a const FEntityPendingOperation& and returns EIteration::Continue to keep iterating or EIteration::Break to stop.
+ */
+template<typename VisitorType>
+void ForEachPendingComponentOperationReverse(TNotNull<const entity*> Entity, VisitorType&& Visitor)
+{
+	static_assert(std::is_invocable_r_v<EIteration, VisitorType&, const FEntityPendingOperation&>, "Visitor must take a const FEntityPendingOperation& and return an EIteration.");
+
+	if (GEntityOperationLists == nullptr)
+	{
+		return;
+	}
+
+	// Fall back to visiting every pending operation when the links are off.
+	if (!bUseComponentOperationLinks)
+	{
+		ForEachEntityOperationReverse(Entity, [&Visitor](const FEntityPendingOperation& PendingOperation) -> EIteration
+		{
+			if (IsComponentOperation(PendingOperation.Type))
+			{
+				return Visitor(PendingOperation);
+			}
+
+			return EIteration::Continue;
+		});
+		return;
+	}
+
+	for (TNotNull<const FEntityOperationList*> Operations : GEntityOperationLists->AllOperationLists)
+	{
+		if (Operations->Entity == Entity)
+		{
+			// If no component operation was ever queued, or the current operation index is past the last one queued,
+			// there is nothing to visit, return early
+			if (Operations->CurrOperationIndex > Operations->LastComponentOperationIndex)
+			{
+				break;
+			}
+
+			int32 OperationIndex = Operations->LastComponentOperationIndex;
+			while (OperationIndex >= Operations->CurrOperationIndex)
+			{
+				const FEntityPendingOperation& PendingOperation = Operations->PendingOperations[OperationIndex];
+				if (ensure(IsComponentOperation(PendingOperation.Type)))
+				{
+					if (Visitor(PendingOperation) == EIteration::Break)
+					{
+						return;
+					}
+					OperationIndex = PendingOperation.PrevPendingOperationIndex;
+				}
+				else
+				{
+					UE_LOGF(LogEntity, Warning, "Component Operation Links resolve to an invalid operation with type: %ls", LexToString(PendingOperation.Type));
+					break;
+				}
+			}
+			break;
+		}
+	}
+}
+
+/**
+ * Helper to query if a given entity has a specific component operation queued that has not started executing.
+ * Follows the links between the component operations instead of visiting every pending operation, unless Entity.UseComponentOperationLinks is off.
+ */
+static bool IsComponentOperationPendingForEntity(TNotNull<const entity*> Entity, FEntityPendingOperation&& Operation)
+{
+	checkSlow(IsComponentOperation(Operation.Type));
+	if (!bUseComponentOperationLinks)
+	{
+		return IsOperationPendingForEntity(Entity, MoveTemp(Operation));
+	}
+
+	bool bIsPending = false;
+	ForEachPendingComponentOperation(Entity, [&Operation, &bIsPending](const FEntityPendingOperation& PendingOperation)
+	{
+		bIsPending = PendingOperation == Operation;
+
+		// Stop at the first match
+		return bIsPending ? EIteration::Break : EIteration::Continue;
+	});
+	return bIsPending;
 }
 
 /**
@@ -1448,8 +1657,7 @@ void ProcessEntityPendingOperations(const entity* EntityToProcess, TFunctionRef<
 			TArray<TNotNull<entity*>> BatchedEntities;
 			while (Operations->CurrOperationIndex < Operations->PendingOperations.Num())
 			{
-				const int32 OperationIndex = Operations->CurrOperationIndex++;
-				const FEntityPendingOperation PendingOperation = MoveTemp(Operations->PendingOperations[OperationIndex]);
+				const FEntityPendingOperation PendingOperation = Operations->StartNextOperation();
 				Functor(Operations->Entity, PendingOperation, BatchedEntities);
 			}
 
@@ -1478,8 +1686,7 @@ void ProcessEntityPendingOperations(const entity* EntityToProcess, TFunctionRef<
 			const int32 MaxOperationIndex = Operations->PendingOperations.Num();
 			while (Operations->CurrOperationIndex < MaxOperationIndex)
 			{
-				const int32 OperationIndex = Operations->CurrOperationIndex++;
-				const FEntityPendingOperation PendingOperation = MoveTemp(Operations->PendingOperations[OperationIndex]);
+				const FEntityPendingOperation PendingOperation = Operations->StartNextOperation();
 				Functor(Operations->Entity, PendingOperation, BatchedEntities);
 			}
 
@@ -1916,7 +2123,7 @@ void entity::GetEntitiesImpl(TArray<TNonNullPtr<entity>>& Results, EEntityIterat
 				break;
 			}
 			// Keep iterating to next pending operation
-			return true;
+			return EIteration::Continue;
 		});
 	}
 }
@@ -2033,33 +2240,41 @@ void entity::GetComponentsImpl(TArray<TNonNullPtr<component>>& Results, EEntityI
 	if (bIncludePending)
 	{
 		// Look for all pending operations that could affect the results
-		ForEachEntityOperation(this, [&Results, CallerPath, bEnforceAccessSpecifiers](const FEntityPendingOperation& Operation)
+		auto ApplyPendingOperation = [&Results, CallerPath, bEnforceAccessSpecifiers](const FEntityPendingOperation& Operation) -> EIteration
 		{
 			switch (Operation.Type)
 			{
 			case EEntityOperationType::AddComponent:
 			{
-				component* PendingComp = CastChecked<component>(Operation.Object);
-				
-				if (!bEnforceAccessSpecifiers || PendingComp->IsDirectlyAccessible(*CallerPath))
+				component* PendingComponent = CastChecked<component>(Operation.Object);
+
+				if (!bEnforceAccessSpecifiers || PendingComponent->IsDirectlyAccessible(*CallerPath))
 				{
-					Results.Emplace(PendingComp);
+					Results.Emplace(PendingComponent);
 				}
 			}
 			break;
 			case EEntityOperationType::RemoveComponent:
 			{
-				component* PendingComp = CastChecked<component>(Operation.Object);
-				Results.Remove(PendingComp);
+				component* PendingComponent = CastChecked<component>(Operation.Object);
+				Results.Remove(PendingComponent);
 			}
 			break;
 			default:
 				break;
 			}
 
-			// Keep iterating to next pending operation
-			return true;
-		});
+			return EIteration::Continue;
+		};
+
+		if (bUseComponentOperationLinks)
+		{
+			ForEachPendingComponentOperation(this, ApplyPendingOperation);
+		}
+		else
+		{
+			ForEachEntityOperation(this, ApplyPendingOperation);
+		}
 	}
 }
 
@@ -4150,7 +4365,7 @@ entity::EOperationResult entity::RemoveComponentsInternal(TArrayView<const TNotN
 		for (TNotNull<component*> Component : ComponentsToRemove)
 		{
 			if (FEntitySerializedDataAccess::ContainsComponent(this, Component)
-					|| IsOperationPendingForEntity(this, FEntityPendingOperation(Component, EEntityOperationType::AddComponent)))
+					|| IsComponentOperationPendingForEntity(this, FEntityPendingOperation(Component, EEntityOperationType::AddComponent)))
 			{
 				ComponentsToQueue.Add(Component);
 			}
@@ -4301,7 +4516,8 @@ component* entity::GetComponentByClass(const UClass* ComponentClass) const
 	if (GEntityOperationLists != nullptr)
 	{
 		TOptional<component*> Result;
-		ForEachEntityOperationReverse(this, [ComponentClass, &Result](const FEntityPendingOperation& Operation)
+
+		auto CheckOperation = [ComponentClass, &Result](const FEntityPendingOperation& Operation) -> EIteration
 		{
 			if (Operation.Object && Operation.Object->IsA(ComponentClass))
 			{
@@ -4314,8 +4530,19 @@ component* entity::GetComponentByClass(const UClass* ComponentClass) const
 					Result = CastChecked<component>(Operation.Object);
 				}
 			}
-			return !Result.IsSet();
-		});
+			return !Result.IsSet() ? EIteration::Continue : EIteration::Break;
+		};
+
+		// CheckOperation does not test the operation type. The links visit only component operations, and in the legacy walk
+		// an operation on an object that is not a component of ComponentClass fails the IsA test.
+		if (bUseComponentOperationLinks)
+		{
+			ForEachPendingComponentOperationReverse(this, CheckOperation);
+		}
+		else
+		{
+			ForEachEntityOperationReverse(this, CheckOperation);
+		}
 
 		if (Result)
 		{
