@@ -271,7 +271,7 @@ public:
 			{
 				TSharedRef<SWindow> Window = SNew( SWindow )
 					.CreateTitleBar( false )
-					.ClientSize( FVector2D( 640, 480 ) )
+					.ClientSize( FVector2f( 640.0f, 480.0f ) )
 					.AutoCenter( EAutoCenter::PrimaryWorkArea )
 					.SizingRule( ESizingRule::UserSized )
 					.FocusWhenFirstShown( true )
