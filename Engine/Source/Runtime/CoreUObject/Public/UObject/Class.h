@@ -52,6 +52,7 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/BaseStructure.h"
 #include "UObject/CoreNative.h"
+#include "UObject/CppClassTypeTraits.h"
 #include "UObject/Field.h"
 #include "UObject/FieldPath.h"
 #include "UObject/GarbageCollection.h"
@@ -3723,93 +3724,20 @@ private:
 	UClass.
 -----------------------------------------------------------------------------*/
 
-namespace UE::CoreUObject::Private
-{
-/** The UObject::Serialize overloads a class declares itself, befriended by DECLARE_CLASS2 to see non-public ones */
-struct FSerializerClassTraits
-{
-	template<typename C> static C* ArchiveOwner(void (C::*)(FArchive&));
-	template<typename C> static C* RecordOwner(void (C::*)(FStructuredArchive::FRecord));
-
-	template<typename T>
-	static constexpr bool DeclaresArchiveSerialize()
-	{
-		if constexpr (requires { ArchiveOwner(&T::Serialize); })
-		{
-			return std::is_same_v<decltype(ArchiveOwner(&T::Serialize)), T*>;
-		}
-		else
-		{
-			return false;
-		}
-	}
-
-	template<typename T>
-	static constexpr bool DeclaresRecordSerialize()
-	{
-		if constexpr (requires { RecordOwner(&T::Serialize); })
-		{
-			return std::is_same_v<decltype(RecordOwner(&T::Serialize)), T*>;
-		}
-		else
-		{
-			return false;
-		}
-	}
-
-	/** UObject declares the base functions, native interface classes are not UObjects */
-	template<typename T>
-	static constexpr bool HasSerializer()
-	{
-		return std::is_base_of_v<UObject, T> && !std::is_same_v<T, UObject> && (DeclaresArchiveSerialize<T>() || DeclaresRecordSerialize<T>());
-	}
-
-	/** Saving and loading pick either overload and only reach a class through the ones it declares, UHT generates the pair */
-	template<typename T>
-	static constexpr bool HasMatchedSerializers()
-	{
-		return !std::is_base_of_v<UObject, T> || DeclaresArchiveSerialize<T>() == DeclaresRecordSerialize<T>();
-	}
-};
-} // namespace UE::CoreUObject::Private
-
-
-/** Base definition for C++ class type traits, calculated from the type */
-template<class CPPCLASS>
-struct TCppClassTypeTraitsBase
-{
-	enum
-	{
-		IsAbstract = std::is_abstract_v<CPPCLASS>
-	};
-
-	static_assert(UE::CoreUObject::Private::FSerializerClassTraits::HasMatchedSerializers<CPPCLASS>(),
-		"A class declaring one UObject::Serialize overload has to declare the other, see DECLARE_FARCHIVE_SERIALIZER and DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
-
-	/** Class flags derived from the C++ type, added at registration to the flags UHT parsed */
-	static constexpr EClassFlags ClassFlags = UE::CoreUObject::Private::FSerializerClassTraits::HasSerializer<CPPCLASS>() ? CLASS_HasSerializer : CLASS_None;
-	static_assert((ClassFlags & ~CLASS_CppTypeTraits) == CLASS_None, "Class flags derived from the C++ type have to be listed in CLASS_CppTypeTraits");
-};
-
-
-/** Defines traits for specific C++ class types, specialize to override */
-template<class CPPCLASS>
-struct TCppClassTypeTraits : public TCppClassTypeTraitsBase<CPPCLASS>
-{
-};
-
-
 /** Interface for accessing attributes of the underlying C++ class, for native class types */
 struct ICppClassTypeInfo
 {
 	/** Return true if the underlying C++ class is abstract (i.e. declares at least one pure virtual function) */
 	virtual bool IsAbstract() const = 0;
+
+	virtual bool HasNessCompatibleSerializer() const = 0;
 };
 
 
 struct FCppClassTypeInfoStatic
 {
 	bool bIsAbstract;
+	bool bHasNessCompatibleSerializer;
 };
 
 
@@ -3829,6 +3757,11 @@ struct FCppClassTypeInfo : ICppClassTypeInfo
 	virtual bool IsAbstract() const override
 	{
 		return Info->bIsAbstract;
+	}
+
+	virtual bool HasNessCompatibleSerializer() const override
+	{
+		return Info->bHasNessCompatibleSerializer;
 	}
 
 private:

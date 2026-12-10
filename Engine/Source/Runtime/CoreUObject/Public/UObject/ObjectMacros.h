@@ -2479,6 +2479,7 @@ private:
 #define IMPLEMENT_INTRINSIC_CLASS_CONSTINIT(TClass, TRequiredAPI, TSuperClass, TSuperRequiredAPI, TPackage, InitCode) \
 	static constinit FCppClassTypeInfoStatic Z_StaticCppClassTypeInfo_##TClass = { \
 		TCppClassTypeTraits<TClass>::IsAbstract, \
+		TCppClassTypeTraits<TClass>::WithNessCompatibleSerializer, \
 	}; \
 	constinit extern UPackage Z_ConstInit_UPackage__Script_##TPackage; \
 	constinit extern TNoDestroy<UClass> Z_ConstInit_UClass_UClass; \

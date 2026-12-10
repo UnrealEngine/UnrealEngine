@@ -1343,6 +1343,7 @@ static class UhtCodeGeneratorClass
 
 				builder.Append("\tstatic constexpr FCppClassTypeInfoStatic StaticCppClassTypeInfo = {\r\n");
 				builder.Append($"\t\tTCppClassTypeTraits<{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}>::IsAbstract,\r\n");
+				builder.Append($"\t\tTCppClassTypeTraits<{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}>::WithNessCompatibleSerializer,\r\n");
 				builder.Append("\t};\r\n");
 
 				builder.AppendConstInitBlock(session, () =>

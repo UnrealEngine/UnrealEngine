@@ -5129,7 +5129,7 @@ bool FTestUndeclaredScriptStructObjectReferencesTest::Serialize(FArchive& Ar)
 -----------------------------------------------------------------------------*/
 
 /** Default C++ class type information, used for all new UClass objects. */
-static const FCppClassTypeInfoStatic DefaultCppClassTypeInfoStatic = { false };
+static const FCppClassTypeInfoStatic DefaultCppClassTypeInfoStatic = { false, false };
 
 void UClass::PostInitProperties()
 {
