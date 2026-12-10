@@ -93,7 +93,7 @@ FLiveLinkFbxProviderLoopInitArgs::FLiveLinkFbxProviderLoopInitArgs(int32 InArgC,
 		}
 		else if (ParsedRate.HasError())
 		{
-			UE_LOGFMT(LogLiveLinkFbxProvider, Error, "Error parsing -FrameRate= argument: %s",
+			UE_LOGFMT(LogLiveLinkFbxProvider, Error, "Error parsing -FrameRate= argument: {Error}",
 				*ParsedRate.GetError().Text.ToString());
 		}
 	}
