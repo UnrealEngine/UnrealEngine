@@ -751,7 +751,7 @@ namespace UE::Fuel::ToolsetCatalog
 		});
 		// Name filters apply to stand-ins as to any toolset, but what a permission provider hides is worked out by the
 		// real toolset, so a provider that registers after boot needs every covered plugin loaded
-		const FDelegateHandle RegistryChangedHandle = FToolsetRegistry::Get()->OnToolsetRegistered().AddLambda([]()
+		const FDelegateHandle RegistryChangedHandle = FToolsetRegistry::Get()->OnToolsetRegistryChanged().AddLambda([](UE::ToolsetRegistry::EToolsetRegistryChange, TConstArrayView<FString>)
 		{
 			if (FToolsetRegistry::Get()->GetToolsetPermissionProviders().IsEmpty())
 			{
@@ -767,7 +767,7 @@ namespace UE::Fuel::ToolsetCatalog
 		{
 			if (FToolsetRegistry* Registry = FToolsetRegistry::Get())
 			{
-				Registry->OnToolsetRegistered().Remove(RegistryChangedHandle);
+				Registry->OnToolsetRegistryChanged().Remove(RegistryChangedHandle);
 			}
 			FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
 			FModuleManager::Get().OnProcessLoadedObjectsCallback().Remove(ObjectsProcessedHandle);
