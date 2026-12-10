@@ -397,6 +397,12 @@ private:
 	/** Whether the breaker may trip in World: Verse.Predicts.NetBreaker.Mode 2, cut-offs on, and not a vkedit session. */
 	static bool CanNetBreakerCutOff(const UWorld* World);
 
+	/** Server: whether NetConn's parent connection carries splitscreen players, or carried them since it opened, while Verse.Predicts.EnableWithSplitScreen is off. */
+	bool ServerIsSplitScreenConnection(UNetConnection* NetConn);
+
+	/** Server: parent connections that carried splitscreen players. Their players get no <predicts> until they close. */
+	TSet<TWeakObjectPtr<UNetConnection>> SplitScreenConnections;
+
 	/** Server: parent connections that tripped for overload, until they close. */
 	TMap<uint32, FOverloadedConnection> OverloadedConnections;
 	TArray<FVersePredictsNode> PendingCutOffs;

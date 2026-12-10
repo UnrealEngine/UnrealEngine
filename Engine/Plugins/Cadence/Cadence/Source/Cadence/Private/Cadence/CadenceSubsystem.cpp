@@ -186,6 +186,13 @@ namespace
 		TEXT("Class the server spawns as the per-connection Cadence client manager. Must derive from ACadenceClientManager."),
 		ECVF_Default);
 
+	int32 GCadenceAllowSplitScreen = 0;
+	FAutoConsoleVariableRef CVarCadenceAllowSplitScreen(
+		TEXT("cadence.AllowSplitScreen"),
+		GCadenceAllowSplitScreen,
+		TEXT("Server: 0 gives a client connection that carries splitscreen players no Cadence client manager, so its client runs the stock tick, until the connection closes. 1 lets splitscreen connections run Cadence."),
+		ECVF_Default);
+
 	int32 GCadenceDebugLogClientManager = 0;
 	FAutoConsoleVariableRef CVarCadenceDebugLogClientManager(
 		TEXT("cadence.Debug.LogClientManager"),
@@ -7535,6 +7542,7 @@ void UCadenceSubsystem::Deinitialize()
 	UnsubscribeGameModeEvents();
 	FoldServerNetAnalytics();
 	SpawnedManagers.Reset();
+	SplitScreenConnections.Reset();
 	LocalPlayerManager.Reset();
 	LocalManager.Reset();
 
@@ -7732,6 +7740,15 @@ void UCadenceSubsystem::ReconcileSpawnedManagers()
 		Manager->Destroy();
 	}
 
+	for (TSet<TWeakObjectPtr<UNetConnection>>::TIterator It = SplitScreenConnections.CreateIterator(); It; ++It)
+	{
+		const UNetConnection* Connection = It->Get();
+		if (Connection == nullptr || Connection->Driver == nullptr)
+		{
+			It.RemoveCurrent();
+		}
+	}
+
 	if (NumDropped > 0 && GCadenceDebugLogClientManager != 0)
 	{
 		UE_CADENCE_LOG(Log, "Reconciled ClientManagers: dropped %d stale entry/entries [%ls]", NumDropped, *CadenceWorldTag(GetWorld()));
@@ -7748,12 +7765,15 @@ void UCadenceSubsystem::EnsureManagerForController(APlayerController* PC)
 	{
 		return;
 	}
+	UNetConnection* Parent = ResolveParentConnection(PC);
+	if (Parent != nullptr && ExcludeIfSplitScreenConnection(*Parent))
+	{
+		return;
+	}
 	if (!IsRunning(World))
 	{
 		return;
 	}
-
-	UNetConnection* Parent = ResolveParentConnection(PC);
 
 	/** Dedup: one manager per parent connection (split-screen children share); one for local player on listen-server. */
 	if (Parent != nullptr)
@@ -7818,6 +7838,34 @@ UNetConnection* UCadenceSubsystem::ResolveParentConnection(APlayerController* PC
 		Connection = Child->GetParentConnection();
 	}
 	return Connection;
+}
+
+bool UCadenceSubsystem::ExcludeIfSplitScreenConnection(UNetConnection& Parent)
+{
+	if (GCadenceAllowSplitScreen != 0)
+	{
+		return false;
+	}
+	if (Parent.Children.IsEmpty() && !SplitScreenConnections.Contains(&Parent))
+	{
+		return false;
+	}
+
+	bool bAlreadyExcluded = false;
+	SplitScreenConnections.Add(&Parent, &bAlreadyExcluded);
+	if (bAlreadyExcluded)
+	{
+		return true;
+	}
+
+	UE_CADENCE_LOG(Log, "Cadence off for %ls until it closes: it carries splitscreen players (cadence.AllowSplitScreen 0) [%ls]", *Parent.Describe(), *CadenceWorldTag(GetWorld()));
+	TObjectPtr<ACadenceClientManager> Manager;
+	/** Removed before Destroy, whose EndPlay edits SpawnedManagers. */
+	if (SpawnedManagers.RemoveAndCopyValue(&Parent, Manager) && Manager != nullptr)
+	{
+		Manager->Destroy();
+	}
+	return true;
 }
 
 UClass* UCadenceSubsystem::ResolveClientManagerClass() const

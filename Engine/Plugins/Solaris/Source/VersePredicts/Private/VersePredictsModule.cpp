@@ -2666,6 +2666,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			break;
 		case EClientCircuitBreakerTripReason::ConnectionOverload:
 		case EClientCircuitBreakerTripReason::InitialSyncOverflow:
+		case EClientCircuitBreakerTripReason::SplitScreen:
 			break;
 		}
 
@@ -2726,6 +2727,10 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			case EClientCircuitBreakerTripReason::InitialSyncOverflow:
 				Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_Internal;
 				Report.Message = "Client connection can't carry the server's <predicts> data streams";
+				break;
+			case EClientCircuitBreakerTripReason::SplitScreen:
+				Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_Internal;
+				Report.Message = "Client connection carries splitscreen players, who run without <predicts>";
 				break;
 			}
 			if (Frame && IVersePredictsModule::ClientGetRuntimeErrorCallstack.IsBound())
@@ -5406,9 +5411,21 @@ void PredictsHooks::ClientOnServerCutOff(FVersePredictsNode ClientNode)
 		return;
 	}
 
+	EClientCircuitBreakerTripReason Reason = EClientCircuitBreakerTripReason::ConnectionOverload;
+#if WITH_ENGINE
+	UNetConnection* NetConn = Client->Connection.IsValid() ? Client->Connection->GetNetConnection() : nullptr;
+	UChildConnection* ChildConn = NetConn ? NetConn->GetUChildConnection() : nullptr;
+	const UNetConnection* ParentConn = ChildConn ? ChildConn->GetParentConnection() : NetConn;
+	if (!Verse::GPredictsEnableWithSplitScreen && ParentConn && !ParentConn->Children.IsEmpty())
+	{
+		Reason = EClientCircuitBreakerTripReason::SplitScreen;
+		PREDICTS_LOG(Log, ClientNode, "<predicts> off for split screen: the server cut off <predicts> for this connection, which carries splitscreen players");
+	}
+#endif
+
 	if (Client->CircuitBreaker.Trip())
 	{
-		Client->ReportCircuitBreakerTrip(nullptr, EClientCircuitBreakerTripReason::ConnectionOverload);
+		Client->ReportCircuitBreakerTrip(nullptr, Reason);
 	}
 #if WITH_ENGINE
 	// The notice can come while a call runs on this state, such as a payload being applied.

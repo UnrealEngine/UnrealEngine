@@ -216,6 +216,23 @@ void FVersePredictsReplication::OnPlayerJoined(APlayerController* Player)
 	UChildConnection* ChildConn = NetConn ? NetConn->GetUChildConnection() : nullptr;
 	UNetConnection* ParentConn = ChildConn ? ChildConn->GetParentConnection() : NetConn;
 
+	const bool bSplitScreen = ServerIsSplitScreenConnection(NetConn);
+	if (bSplitScreen)
+	{
+		VersePredictsNet::FNodeSet SiblingNodes;
+		for (const TPair<FVersePredictsNode, FClientInfo>& Other : AllClients)
+		{
+			const APlayerController* OtherPlayer = Other.Value.Player.Get();
+			UNetConnection* OtherConn = OtherPlayer ? OtherPlayer->GetNetConnection() : nullptr;
+			UChildConnection* OtherChild = OtherConn ? OtherConn->GetUChildConnection() : nullptr;
+			if (OtherConn && (OtherChild ? OtherChild->GetParentConnection() : OtherConn) == ParentConn)
+			{
+				SiblingNodes.Add(Other.Key);
+			}
+		}
+		SiblingNodes.ForEach([this](FVersePredictsNode Node) { ServerCutOffClient(Node, EClientCircuitBreakerTripReason::SplitScreen); });
+	}
+
 	// Players on one connection share its transport: the client hands each copy of the shared state to every one of them.
 	bool bWantsStreams = Verse::GPredictsTransportUseDataStreams;
 	for (const TPair<FVersePredictsNode, FClientInfo>& Other : AllClients)
@@ -236,7 +253,14 @@ void FVersePredictsReplication::OnPlayerJoined(APlayerController* Player)
 	// Also a connection whose breaker just tripped and whose players' cut-offs are still pending.
 	const bool bJoinsOverloadedConnection = (Overloaded && Overloaded->NetConnection.Get() == ParentConn && !ExistingStreams)
 		|| (ExistingStreams && ExistingStreams->NetConnection.Get() == ParentConn && ExistingStreams->NetBreaker.IsTripped());
-	if (bJoinsOverloadedConnection && bWantsStreams)
+	if (bSplitScreen)
+	{
+		Info.State = FClientInfo::EState::CutOff;
+		Info.CutOffReason = EClientCircuitBreakerTripReason::SplitScreen;
+		Conn->Server_SetCutOff(true);
+		UE_LOGF(LogVersePredicts, Log, "%ls: <predicts> off for split screen: it joins a connection that carries splitscreen players", *DebugStr(Conn->NodeID()));
+	}
+	else if (bJoinsOverloadedConnection && bWantsStreams)
 	{
 		// The connection's <predicts> is off until a reset re-arms it, and the player is re-armed with it.
 		Info.bUsesStreams = true;
@@ -607,14 +631,18 @@ void FVersePredictsReplication::ServerCutOffClient(FVersePredictsNode ClientNode
 	{
 		return;
 	}
-	if (!Verse::GPredictsCircuitBreakerCutOffServerData)
+	if (!Verse::GPredictsCircuitBreakerCutOffServerData && Reason != EClientCircuitBreakerTripReason::SplitScreen)
 	{
 		Client->bCutOffPending = false;
 		return;
 	}
 
+	if (Reason == EClientCircuitBreakerTripReason::SplitScreen)
+	{
+		UE_LOGF(LogVersePredicts, Log, "%ls: <predicts> off for split screen: its connection now carries splitscreen players; the server sends this client no more <predicts> data", *DebugStr(ClientNode));
+	}
 	// The client already saw its own trip; an overload cut-off is the server's call alone.
-	if (IsServerTripReason(Reason))
+	else if (IsServerTripReason(Reason))
 	{
 		UE_LOGF(LogVersePredicts, Warning, "%ls: <predicts> circuit breaker tripped (%ls); the server sends this client no more <predicts> data", *DebugStr(ClientNode), LexToString(Reason));
 	}
@@ -672,6 +700,38 @@ void FVersePredictsReplication::ServerRequestRearm(FVersePredictsNode ClientNode
 }
 
 #if WITH_ENGINE
+bool FVersePredictsReplication::ServerIsSplitScreenConnection(UNetConnection* NetConn)
+{
+	if (Verse::GPredictsEnableWithSplitScreen || !NetConn)
+	{
+		return false;
+	}
+	UChildConnection* ChildConn = NetConn->GetUChildConnection();
+	UNetConnection* ParentConn = ChildConn ? ChildConn->GetParentConnection() : NetConn;
+	if (!ParentConn)
+	{
+		return false;
+	}
+	if (ParentConn->Children.IsEmpty())
+	{
+		return SplitScreenConnections.Contains(ParentConn);
+	}
+
+	bool bAlreadyKnown = false;
+	SplitScreenConnections.Add(ParentConn, &bAlreadyKnown);
+	if (!bAlreadyKnown)
+	{
+		for (auto It = SplitScreenConnections.CreateIterator(); It; ++It)
+		{
+			if (!It->IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	return true;
+}
+
 bool FVersePredictsReplication::ServerTryRearm(FVersePredictsNode ClientNode, FClientInfo& Client)
 {
 	AVersePredictsClientConnection* Connection = Client.Connection.Get();
@@ -679,6 +739,12 @@ bool FVersePredictsReplication::ServerTryRearm(FVersePredictsNode ClientNode, FC
 	const UNetDriver* Driver = NetConn ? NetConn->GetDriver() : nullptr;
 	if (!Client.bRearmRequested || Client.State != FClientInfo::EState::CutOff || !Driver)
 	{
+		return false;
+	}
+	if (ServerIsSplitScreenConnection(NetConn))
+	{
+		Client.bRearmRequested = false;
+		UE_LOGF(LogVersePredicts, Log, "%ls: <predicts> stays off until reconnect: its connection carries splitscreen players", *DebugStr(ClientNode));
 		return false;
 	}
 

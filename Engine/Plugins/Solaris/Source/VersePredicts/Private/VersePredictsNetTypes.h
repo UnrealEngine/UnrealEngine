@@ -25,12 +25,15 @@ enum class EClientCircuitBreakerTripReason : uint8
 	ConnectionOverload,
 	/** The definitions stream couldn't take a player's initial <predicts> sync: the state is too large for the stream, not the link too slow. */
 	InitialSyncOverflow,
+	/** The client's connection carries splitscreen players, who run without <predicts> (Verse.Predicts.EnableWithSplitScreen). Final until the connection closes. */
+	SplitScreen,
 };
 
 /** A reason only the server trips on: the client never reports it. */
 inline bool IsServerTripReason(EClientCircuitBreakerTripReason Reason)
 {
-	return Reason == EClientCircuitBreakerTripReason::ConnectionOverload || Reason == EClientCircuitBreakerTripReason::InitialSyncOverflow;
+	return Reason == EClientCircuitBreakerTripReason::ConnectionOverload || Reason == EClientCircuitBreakerTripReason::InitialSyncOverflow
+		|| Reason == EClientCircuitBreakerTripReason::SplitScreen;
 }
 
 inline const TCHAR* LexToString(EClientCircuitBreakerTripReason Reason)
@@ -45,6 +48,8 @@ inline const TCHAR* LexToString(EClientCircuitBreakerTripReason Reason)
 		return TEXT("ConnectionOverload");
 	case EClientCircuitBreakerTripReason::InitialSyncOverflow:
 		return TEXT("InitialSyncOverflow");
+	case EClientCircuitBreakerTripReason::SplitScreen:
+		return TEXT("SplitScreen");
 	}
 	return TEXT("Unknown");
 }

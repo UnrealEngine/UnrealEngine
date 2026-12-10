@@ -150,6 +150,13 @@ FAutoConsoleVariableRef CVarPredictsCircuitBreakerCutOffServerData(
 	TEXT("Server: a client whose <predicts> circuit breaker trips gets no more <predicts> data until a breaker reset re-arms it, and stops applying what is still on its way. ")
 	TEXT("0 keeps replicating to tripped clients."));
 
+bool GPredictsEnableWithSplitScreen = false;
+FAutoConsoleVariableRef CVarPredictsEnableWithSplitScreen(
+	TEXT("Verse.Predicts.EnableWithSplitScreen"),
+	GPredictsEnableWithSplitScreen,
+	TEXT("Server: false gives no <predicts> to the players of a client connection that carries splitscreen players, from the moment it does until the connection closes. ")
+	TEXT("true lets splitscreen connections run <predicts>."));
+
 float GPredictsCircuitBreakerMinRearmIntervalSeconds = 30.0f;
 FAutoConsoleVariableRef CVarPredictsCircuitBreakerMinRearmIntervalSeconds(
 	TEXT("Verse.Predicts.CircuitBreaker.MinRearmIntervalSeconds"),

@@ -1275,6 +1275,8 @@ private:
 	void EnsureManagerForController(APlayerController* PC);
 	/** Resolve a PC's parent UNetConnection (a UChildConnection dedups to its parent). Null for the local player. */
 	static UNetConnection* ResolveParentConnection(APlayerController* PC);
+	/** Server: whether Parent is kept off Cadence for carrying splitscreen players; the first time, destroys its manager, which returns its client to the stock tick. */
+	bool ExcludeIfSplitScreenConnection(UNetConnection& Parent);
 
 	/** Destroy the manager OWNED by PC, returning whether one was found; the teardown that still works after OnNetCleanup nulled the PC's connection, when connection-keyed lookup finds nothing. */
 	bool DestroyManagerOwnedBy(const APlayerController* PC);
@@ -1393,6 +1395,9 @@ private:
 	/** Server: one manager per parent UNetConnection. */
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UNetConnection>, TObjectPtr<ACadenceClientManager>> SpawnedManagers;
+
+	/** Server: parent connections that carried splitscreen players. Under cadence.AllowSplitScreen 0 they get no manager until they close, even after the extra players leave. */
+	TSet<TWeakObjectPtr<UNetConnection>> SplitScreenConnections;
 
 	/** Server: the local player's manager (listen server / standalone; null connection). */
 	TWeakObjectPtr<ACadenceClientManager> LocalPlayerManager;
