@@ -55,6 +55,26 @@ namespace CascadeMeshRotationRateConverterPrivate
 		return CreateScriptInputDynamic(ComposeScript, ECascadeConvScriptInputType::Quaternion);
 	}
 
+	UCascadeConvScriptInput* MakeAxisAngleQuat(const FVector& Axis, UCascadeConvScriptInput* AngleInDegrees)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* AxisAngleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_QuaternionFromAxisAngle)));
+		AxisAngleScript->SetParameter(TEXT("Axis"), CreateScriptInputVector(Axis));
+		AxisAngleScript->SetParameter(TEXT("AngleInDegrees"), AngleInDegrees);
+		return CreateScriptInputDynamic(AxisAngleScript, ECascadeConvScriptInputType::Quaternion);
+	}
+
+	UCascadeConvScriptInput* MakeQuatProduct(UCascadeConvScriptInput* A, UCascadeConvScriptInput* B)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyQuaternions)));
+		MultiplyScript->SetParameter(TEXT("Quaternion A"), A);
+		MultiplyScript->SetParameter(TEXT("Quaternion B"), B);
+		return CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Quaternion);
+	}
+
 	bool InheritsParentRotation(const FFXModuleConverterArgs& Args)
 	{
 		for (const UParticleModule* Module : Args.AllModules)
@@ -113,6 +133,56 @@ bool CascadeConvMeshRotation::SkipForMeshFacing(const FFXModuleConverterArgs& Ar
 	}
 	Args.EmitterContext->Log(FString::Printf(TEXT("%ls skipped: Cascade ignores mesh rotation on a camera-facing or axis-locked mesh."), *Args.CascadeModule->GetClass()->GetName()), ENiagaraMessageSeverity::Info, true);
 	return true;
+}
+
+bool CascadeConvMeshRotation::GetLockedAxis(const UParticleModuleTypeDataBase* TypeDataModule, FVector& OutLockedAxis)
+{
+	const UParticleModuleTypeDataMesh* Mesh = Cast<UParticleModuleTypeDataMesh>(TypeDataModule);
+	if (Mesh == nullptr || Mesh->bCameraFacing || Mesh->AxisLockOption < EPAL_X || Mesh->AxisLockOption > EPAL_NEGATIVE_Z)
+	{
+		return false;
+	}
+	const EParticleAxisLock Lock = Mesh->AxisLockOption.GetValue();
+	OutLockedAxis = FVector(Lock == EPAL_X ? 1.0 : (Lock == EPAL_NEGATIVE_X ? -1.0 : 0.0), Lock == EPAL_Y ? 1.0 : (Lock == EPAL_NEGATIVE_Y ? -1.0 : 0.0), Lock == EPAL_Z ? 1.0 : (Lock == EPAL_NEGATIVE_Z ? -1.0 : 0.0));
+	return true;
+}
+
+void CascadeConvMeshRotation::ApplyLockedAxisOrientation(UCascadeConvEmitterContext* Emitter, const FVector& LockedAxis, bool bPreRotation)
+{
+	using namespace CascadeConv;
+	using namespace CascadeMeshRotationRateConverterPrivate;
+
+	FVector PointToAxis;
+	double PointToAngle;
+	FQuat::FindBetweenNormals(FVector::XAxisVector, LockedAxis).ToAxisAndAngle(PointToAxis, PointToAngle);
+	UCascadeConvScriptInput* BaseInput = MakeAxisAngleQuat(PointToAxis, CreateScriptInputFloat(static_cast<float>(FMath::RadiansToDegrees(PointToAngle))));
+	if (bPreRotation)
+	{
+		BaseInput = MakeQuatProduct(BaseInput, CreateScriptInputLinkedParameter(TEXT("Particles.MeshOrientation"), ECascadeConvScriptInputType::Quaternion));
+	}
+
+	const FString BaseName = CascadeConvPaths::Attr_CascadeMeshLockedAxisBase.ToString();
+	Emitter->SetParameterAtEnd(BaseName, BaseInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
+	Emitter->SetParameterAtEnd(TEXT("Particles.MeshOrientation"), CreateScriptInputLinkedParameter(BaseName, ECascadeConvScriptInputType::Quaternion), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+}
+
+void CascadeConvMeshRotation::ApplyLockedAxisSpin(const FFXModuleConverterArgs& Args)
+{
+	using namespace CascadeConv;
+	using namespace CascadeMeshRotationRateConverterPrivate;
+
+	FVector LockedAxis;
+	if (!GetLockedAxis(Args.TypeDataModule, LockedAxis) || Args.EmitterContext->NextModuleInstanceIndex(TEXT("MeshLockedAxisSpin")) > 0)
+	{
+		return;
+	}
+
+	for (const ECascadeConvScriptExecutionCategory Category : { ECascadeConvScriptExecutionCategory::ParticleSpawn, ECascadeConvScriptExecutionCategory::ParticleUpdate })
+	{
+		UCascadeConvScriptInput* Spin = MakeAxisAngleQuat(LockedAxis, CreateScriptInputLinkedParameter(TEXT("Particles.SpriteRotation"), ECascadeConvScriptInputType::Float));
+		UCascadeConvScriptInput* Base = CreateScriptInputLinkedParameter(CascadeConvPaths::Attr_CascadeMeshLockedAxisBase.ToString(), ECascadeConvScriptInputType::Quaternion);
+		Args.EmitterContext->SetParameterAtEnd(TEXT("Particles.MeshOrientation"), MakeQuatProduct(Spin, Base), Category);
+	}
 }
 
 bool CascadeConvMeshRotation::HasMeshRotationRate(const FFXModuleConverterArgs& Args)

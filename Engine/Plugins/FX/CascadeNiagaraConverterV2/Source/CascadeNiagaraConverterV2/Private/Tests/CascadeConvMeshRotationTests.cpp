@@ -20,9 +20,11 @@
 #include "NiagaraSystem.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/Rotation/ParticleModuleMeshRotation.h"
+#include "Particles/Rotation/ParticleModuleRotation.h"
 #include "Particles/RotationRate/ParticleModuleMeshRotationRate.h"
 #include "Particles/RotationRate/ParticleModuleMeshRotationRateMultiplyLife.h"
 #include "Particles/RotationRate/ParticleModuleMeshRotationRateOverLife.h"
@@ -528,6 +530,133 @@ bool FCascadeConvMeshPreRotationScaleTest::RunTest(const FString& Parameters)
 				const FVector NiagaraDrawn = Orientations[Index].RotateVector(Vertex * Scales[Index]);
 				TestTrue(FString::Printf(TEXT("%s: mesh axis %s draws at %s as in Cascade (%s)"), *PreRotation.ToString(), *Vertex.ToString(), *NiagaraDrawn.ToString(), *CascadeDrawn.ToString()), NiagaraDrawn.Equals(CascadeDrawn, 0.01));
 			}
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvMeshLockedAxisTest, "CascadeConvV2.Rotation.MeshLockedAxisSpinsWithSpriteRotation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvMeshLockedAxisTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvMeshRotationTestsPrivate;
+
+	// Cascade draws an axis-locked mesh with FQuat(LockedAxis, Rotation) * FindBetweenNormals(X, LockedAxis), after the pre-rotation.
+	struct FLockedCase
+	{
+		const TCHAR* Name;
+		EParticleAxisLock Lock;
+		FVector LockedAxis;
+		FVector PreRotation;
+		bool bSpin;
+	};
+	const FLockedCase Cases[] = {
+		{ TEXT("Spin"), EPAL_Z, FVector(0.0, 0.0, 1.0), FVector::ZeroVector, true },
+		{ TEXT("Tilted"), EPAL_NEGATIVE_Y, FVector(0.0, -1.0, 0.0), FVector(90.0, 0.0, 0.0), false },
+	};
+	for (const FLockedCase& Case : Cases)
+	{
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+		UParticleSpriteEmitter* Bubble = NewObject<UParticleSpriteEmitter>(Source);
+		Bubble->SetEmitterName(TEXT("Bubble"));
+		Bubble->CreateLODLevel(0);
+		UParticleLODLevel* Lod = Bubble->GetLODLevel(0);
+		Lod->SpawnModule->Rate.Distribution = MakeConstant(Lod->SpawnModule, 30.0f);
+		// The locked axis wins over velocity alignment.
+		Lod->RequiredModule->ScreenAlignment = PSA_Velocity;
+		UParticleModuleTypeDataMesh* MeshTypeData = NewObject<UParticleModuleTypeDataMesh>(Source);
+		MeshTypeData->AxisLockOption = Case.Lock;
+		if (!Case.PreRotation.IsZero())
+		{
+			MeshTypeData->RollPitchYawRange.Distribution = MakeVectorConstant(MeshTypeData, Case.PreRotation);
+		}
+		Lod->TypeDataModule = MeshTypeData;
+		UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+		Lifetime->Lifetime.Distribution = MakeConstant(Lifetime, 2.0f);
+		Lod->Modules.Add(Lifetime);
+		if (Case.bSpin)
+		{
+			UParticleModuleRotation* Rotation = NewObject<UParticleModuleRotation>(Source);
+			Rotation->StartRotation.Distribution = MakeConstant(Rotation, 0.125f);
+			UParticleModuleRotationRate* RotationRate = NewObject<UParticleModuleRotationRate>(Source);
+			RotationRate->StartRotationRate.Distribution = MakeConstant(RotationRate, 0.25f);
+			Lod->Modules.Append({ Rotation, RotationRate });
+		}
+		Source->Emitters.Add(Bubble);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_LockedAxis"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), Case.Name), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		for (const UNiagaraRendererProperties* Renderer : Converted->GetEmitterHandle(0).GetEmitterData()->GetRenderers())
+		{
+			if (const UNiagaraMeshRendererProperties* MeshRenderer = Cast<UNiagaraMeshRendererProperties>(Renderer))
+			{
+				TestTrue(FString::Printf(TEXT("%s: the locked mesh does not face its velocity"), Case.Name), MeshRenderer->FacingMode == ENiagaraMeshFacingMode::Default);
+			}
+		}
+
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+		UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+		Component->SetAllowScalability(false);
+		Component->SetAsset(Converted);
+		Component->SetForceSolo(true);
+		PreviewScene.AddComponent(Component, FTransform::Identity);
+		Component->Activate(true);
+		Component->SetComponentTickEnabled(false);
+
+		TArray<FQuat> Orientations;
+		TArray<float> SpriteRotations;
+		for (int32 Frame = 0; Frame < 15; ++Frame)
+		{
+			Orientations.Reset();
+			SpriteRotations.Reset();
+			UNiagaraSimCache* CapturedCache = nullptr;
+			UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+			if (UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f) && CapturedCache != nullptr)
+			{
+				CapturedCache->ReadQuatAttribute(Orientations, TEXT("MeshOrientation"), TEXT("Bubble"), false);
+				if (Case.bSpin)
+				{
+					CapturedCache->ReadFloatAttribute(SpriteRotations, TEXT("SpriteRotation"), TEXT("Bubble"));
+				}
+			}
+		}
+		PreviewScene.RemoveComponent(Component);
+		Component->DestroyComponent();
+
+		const bool bSampled = Orientations.Num() > 5 && (!Case.bSpin || SpriteRotations.Num() == Orientations.Num());
+		TestTrue(FString::Printf(TEXT("%s: particles carry an orientation (%d, %d rotations)"), Case.Name, Orientations.Num(), SpriteRotations.Num()), bSampled);
+		const FQuat PointTo = FQuat::FindBetweenNormals(FVector::XAxisVector, Case.LockedAxis);
+		const FQuat PreRotation = FRotator::MakeFromEuler(Case.PreRotation).Quaternion();
+		float MinRotation = UE_BIG_NUMBER;
+		float MaxRotation = -UE_BIG_NUMBER;
+		for (int32 Index = 0; bSampled && Index < Orientations.Num(); ++Index)
+		{
+			const float SpriteRotation = Case.bSpin ? SpriteRotations[Index] : 0.0f;
+			MinRotation = FMath::Min(MinRotation, SpriteRotation);
+			MaxRotation = FMath::Max(MaxRotation, SpriteRotation);
+			const FQuat Cascade = FQuat(Case.LockedAxis, FMath::DegreesToRadians(SpriteRotation)) * PointTo * PreRotation;
+			for (const FVector& Axis : { FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector })
+			{
+				const FVector NiagaraDrawn = Orientations[Index].RotateVector(Axis);
+				const FVector CascadeDrawn = Cascade.RotateVector(Axis);
+				TestTrue(FString::Printf(TEXT("%s: particle %d mesh axis %s draws at %s as in Cascade (%s)"), Case.Name, Index, *Axis.ToString(), *NiagaraDrawn.ToString(), *CascadeDrawn.ToString()), NiagaraDrawn.Equals(CascadeDrawn, 0.01));
+			}
+		}
+		if (Case.bSpin)
+		{
+			TestTrue(FString::Printf(TEXT("%s: the rotation rate spins the particles (%f to %f degrees)"), Case.Name, MinRotation, MaxRotation), MaxRotation - MinRotation > 10.0f);
 		}
 
 		CascadeConvMaterialTests::CleanupAssets(Folder);

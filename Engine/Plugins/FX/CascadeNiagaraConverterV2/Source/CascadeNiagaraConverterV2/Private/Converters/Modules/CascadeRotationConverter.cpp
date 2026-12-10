@@ -3,6 +3,7 @@
 
 #include "Converters/IFXConverters.h"
 #include "Converters/FXConverterFactories.h"
+#include "Converters/Modules/CascadeMeshRotationRateShared.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
@@ -20,6 +21,7 @@ public:
 	{
 		using namespace CascadeConv;
 
+		CascadeConvMeshRotation::ApplyLockedAxisSpin(Args);
 		UParticleModuleRotation* Module = CastChecked<UParticleModuleRotation>(Args.CascadeModule);
 		UCascadeConvScriptContext* InitScript = Args.EmitterContext->FindOrAddModuleScript(
 			TEXT("InitializeParticle"),

@@ -204,7 +204,8 @@ public:
 		// Cascade bakes a mesh-local orientation (RollPitchYawRange, in degrees) into the mesh data itself; reproduce it
 		// as an initial MeshOrientation on spawn so it survives (and composes with any MeshRotation module). It can be a
 		// range, so this can't be a single constant on the renderer. Cascade reads an unset distribution as zero.
-		if (Mesh->RollPitchYawRange.Distribution != nullptr && !CascadeConv::DistributionAlwaysEqualsFloat(Mesh->RollPitchYawRange.Distribution, 0.0f))
+		const bool bPreRotation = Mesh->RollPitchYawRange.Distribution != nullptr && !CascadeConv::DistributionAlwaysEqualsFloat(Mesh->RollPitchYawRange.Distribution, 0.0f);
+		if (bPreRotation)
 		{
 			CascadeConvMeshRotation::ApplyInitialMeshOrientation(EmitterContext, Mesh->RollPitchYawRange.Distribution, /*bNormalizedAngle*/ false, /*bInheritParent*/ false);
 
@@ -217,6 +218,14 @@ public:
 			{
 				EmitterContext->Log(TEXT("Cascade scales a mesh after its RollPitchYaw pre-rotation and Niagara before it; only a constant pre-rotation in 90 degree steps keeps a non-uniform scale on the same mesh axes."), ENiagaraMessageSeverity::Info);
 			}
+		}
+
+		// Cascade's locked axis overrides the screen alignment, so a velocity-aligned locked mesh must not face its velocity.
+		FVector LockedAxis;
+		if (CascadeConvMeshRotation::GetLockedAxis(Mesh, LockedAxis))
+		{
+			Props->FacingMode = ENiagaraMeshFacingMode::Default;
+			CascadeConvMeshRotation::ApplyLockedAxisOrientation(EmitterContext, LockedAxis, bPreRotation);
 		}
 
 		if (bVelocityAligned)

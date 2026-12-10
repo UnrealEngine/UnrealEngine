@@ -3,8 +3,11 @@
 
 #pragma once
 
+#include "Math/MathFwd.h"
+
 class UCascadeConvEmitterContext;
 class UDistribution;
+class UParticleModuleTypeDataBase;
 struct FFXModuleConverterArgs;
 
 namespace CascadeConvMeshRotation
@@ -42,4 +45,16 @@ namespace CascadeConvMeshRotation
 	 * RollPitchYawRange. bInheritParent multiplies in the owner's rotation.
 	 */
 	void ApplyInitialMeshOrientation(UCascadeConvEmitterContext* Emitter, UDistribution* RollPitchYaw, bool bNormalizedAngle, bool bInheritParent);
+
+	/**
+	 * Cascade points an axis-locked mesh's X axis down the locked axis, after the type data's pre-rotation. Sets that orientation at
+	 * the end of spawn; bPreRotation composes the Particles.MeshOrientation already set by ApplyInitialMeshOrientation.
+	 */
+	void ApplyLockedAxisOrientation(UCascadeConvEmitterContext* Emitter, const FVector& LockedAxis, bool bPreRotation);
+
+	/** Spin an axis-locked mesh about its locked axis by Particles.SpriteRotation at the end of spawn and update, as Cascade does with a sprite rotation module. */
+	void ApplyLockedAxisSpin(const FFXModuleConverterArgs& Args);
+
+	/** The world or local axis a mesh type data locks to, when it is not camera facing; Cascade gives camera facing priority. */
+	bool GetLockedAxis(const UParticleModuleTypeDataBase* TypeDataModule, FVector& OutLockedAxis);
 }

@@ -3,6 +3,7 @@
 
 #include "Converters/IFXConverters.h"
 #include "Converters/FXConverterFactories.h"
+#include "Converters/Modules/CascadeMeshRotationRateShared.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
@@ -117,6 +118,7 @@ public:
 		{
 			LocationEmitterScript->SetParameter(TEXT("bInheritSourceRotation"), CreateScriptInputBool(true));
 			LocationEmitterScript->SetParameter(TEXT("InheritSourceRotationScale"), CreateScriptInputFloat(Module->InheritSourceRotationScale));
+			CascadeConvMeshRotation::ApplyLockedAxisSpin(Args);
 		}
 
 		if (bConvertSpace)

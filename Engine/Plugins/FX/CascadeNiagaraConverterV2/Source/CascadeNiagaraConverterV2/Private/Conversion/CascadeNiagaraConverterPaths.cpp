@@ -70,6 +70,7 @@ namespace CascadeConvPaths
 	const FName Attr_CascadeEventPreSetterPosition = FName("Particles.CascadeEventPreSetterPosition");
 	const FName Attr_CascadeSubUVRandomImageTime = FName("Particles.CascadeSubUVRandomImageTime");
 	const FName Attr_CascadeSystemDelay = FName("System.CascadeSystemDelay");
+	const FName Attr_CascadeMeshLockedAxisBase = FName("Particles.CascadeMeshLockedAxisBase");
 	const FName Attr_CascadeMeshOwnerRotation = FName("Particles.CascadeMeshOwnerRotation");
 	const FName Attr_CascadeMeshPreRotation = FName("Particles.CascadeMeshPreRotation");
 	const FName Attr_CascadeMeshRotationEuler = FName("Particles.CascadeMeshRotationEuler");

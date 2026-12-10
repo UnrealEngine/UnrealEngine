@@ -84,6 +84,9 @@ namespace CascadeConvPaths
 	// The particle system's ranged delay, drawn once in System Spawn and added to every emitter's Loop Delay.
 	extern const FName Attr_CascadeSystemDelay;
 
+	// An axis-locked mesh's orientation before its spin about the locked axis.
+	extern const FName Attr_CascadeMeshLockedAxisBase;
+
 	// A rotating mesh's Cascade euler rotation (normalized), the owner rotation it inherited and the type data's pre-rotation.
 	extern const FName Attr_CascadeMeshOwnerRotation;
 	extern const FName Attr_CascadeMeshPreRotation;
