@@ -132,7 +132,7 @@ bool FPresubmitHubClient::ParseSuggestions(const FString& InJson, TArray<FPresub
 		const TSharedPtr<FJsonObject>* ParameterObject = nullptr;
 		if ((*PickObject)->TryGetObjectField(TEXT("parameters"), ParameterObject))
 		{
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& Parameter : (*ParameterObject)->Values)
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Parameter : (*ParameterObject)->Values)
 			{
 				FString Value;
 				if (Parameter.Value.IsValid() && Parameter.Value->TryGetString(Value))
