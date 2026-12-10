@@ -7,6 +7,7 @@
 #include "Assets/AssetTypes.h"
 #include "Assets/MeshPartValidator.h"
 #include "Assets/VerseMeshReflection.h"
+#include "AutoRTFM.h"
 #include "Chaos/PhysicsObjectInterface.h"
 #include "Components/ComponentInterfaces.h"
 #include "Elements/Framework/TypedElementRegistry.h"
@@ -1465,8 +1466,9 @@ namespace verse {
 
 	void mesh_component::SetupOverlapConnector()
 	{
-		// By default, we always update overlaps if the object is queryable
-		bool bShouldUpdateOverlaps = QueryableInternal.Get();
+		// Overlap updates run only during simulation; OnEndSimulationInternal() is the lifecycle teardown for
+		// OverlapUpdateConnector and the overlap listener handles.
+		bool bShouldUpdateOverlaps = IsSimulating() && QueryableInternal.Get();
 
 		// If gating on nonzero subscription count is enabled via cvar, then this function might
 		// be getting called on a subscription change
@@ -1661,14 +1663,82 @@ namespace verse {
 
 	void mesh_component::OnPropertyChangedFromVerse(verse::string const& PropertyName)
 	{
-		if (const FProperty* Property = GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName))))
+		const FProperty* Property = GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName)));
+		if (Property == nullptr)
 		{
-			MARK_PROPERTY_DIRTY(this, Property);
+			return;
+		}
 
-			if (Impl)
+		MARK_PROPERTY_DIRTY(this, Property);
+
+		// Native properties declared on mesh_component are dispatched here rather than through Impl->SetParameterFromProperty,
+		// so all implementations stay consistent and unrelated Verse subclass vars do not trigger render-state rebuilds.
+		if (Property->GetOwnerStruct() == StaticClass())
+		{
+			const void* Member = Property->ContainerPtrToValuePtr<void>(this);
+			if (Member == &DetailMode)
 			{
-				Impl->SetParameterFromProperty(Property);
+				// RefreshWorldPresence() is non-transactional (actor spawn/destroy, streaming, delegate broadcasts);
+				// defer to commit when called inside a closed AutoRTFM transaction (runs immediately when open).
+				AutoRTFM::OnCommit([WeakThis = TWeakObjectPtr<mesh_component>(this)]()
+				{
+					if (mesh_component* This = WeakThis.Get())
+					{
+						This->RefreshWorldPresence();
+					}
+				});
+				return;
 			}
+			if (Member == &Enabled)
+			{
+				// OnEnableChanged() is non-transactional (world presence, physics scene add/remove, delegate broadcasts);
+				// defer to commit when called inside a closed AutoRTFM transaction (runs immediately when open).
+				AutoRTFM::OnCommit([WeakThis = TWeakObjectPtr<mesh_component>(this)]()
+				{
+					if (mesh_component* This = WeakThis.Get())
+					{
+						This->OnEnableChanged();
+					}
+				});
+				return;
+			}
+			if (Member == &CollidableInternal)
+			{
+				OnRep_CollidableInternal();
+				return;
+			}
+			if (Member == &QueryableInternal)
+			{
+				OnRep_QueryableInternal();
+				return;
+			}
+			if (Member == &CanAffectNavigationInternal)
+			{
+				CA_CONSTANT_IF(WITH_SERVER_CODE)
+				{
+					if (PhysicsImpl)
+					{
+						PhysicsImpl->SetCanAffectNavigation(CanAffectNavigationInternal.Get());
+					}
+				}
+				return;
+			}
+			if (Member == &Mesh || Member == &bWantsImplementation || Member == &CachedLocalBounds
+				|| Member == &EntityEnteredEvent || Member == &EntityExitedEvent
+				|| Member == &CollisionEnteredEvent || Member == &CollisionEvent || Member == &CollisionExitedEvent)
+			{
+				return;
+			}
+
+			// Remaining native members on mesh_component are visual properties (VisibleInternal, HiddenInGame, CastShadow, ...).
+			// Verse writes to <native> vars do not emit OnPropertyChangedFromVerse, so this serves external callers such as direct property writers.
+			OnVisualPropertyChanged();
+			return;
+		}
+
+		if (Impl)
+		{
+			Impl->SetParameterFromProperty(Property);
 		}
 	}
 

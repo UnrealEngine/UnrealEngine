@@ -177,12 +177,7 @@ void FMeshEntityComponentImpl_Mass::SetParameterFromProperty(const FProperty* In
 				MeshComponent->SetMaterial(Material, SlotIndex);
 			}
 		}
-		return;
 	}
-
-	// Every other property that reaches here is a visualization flag (Visible, HiddenInGame, CastShadow, ...) that Verse writes
-	// straight into its native backing var, bypassing the native setters; OnVisualPropertyChanged re-reads them all and absorbs same-value writes.
-	OnVisualPropertyChanged();
 }
 
 void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
