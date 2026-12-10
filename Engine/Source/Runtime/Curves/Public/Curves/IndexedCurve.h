@@ -8,13 +8,15 @@
 #include "Curves/KeyHandle.h"
 #include "IndexedCurve.generated.h"
 
+#define UE_API CURVES_API
+
 
 /**
  * A curve base class which enables key handles to index lookups.
  *
  * @todo sequencer: Some heavy refactoring can be done here. Much more stuff can go in this base class.
  */
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FIndexedCurve
 {
 	GENERATED_USTRUCT_BODY()
@@ -29,7 +31,7 @@ public:
 public:
 
 	/** Gets the index of a handle, checks if the key handle is valid first. */
-	ENGINE_API int32 GetIndexSafe(FKeyHandle KeyHandle) const;
+	UE_API int32 GetIndexSafe(FKeyHandle KeyHandle) const;
 
 	/** Const iterator for the handles. */
 	TArray<FKeyHandle>::TConstIterator GetKeyHandleIterator() const
@@ -51,7 +53,7 @@ public:
 	virtual FIndexedCurve* Duplicate() const PURE_VIRTUAL(FIndexedCurve::Duplicate, return nullptr;);
 
 	/** Checks to see if the key handle is valid for this curve. */
-	ENGINE_API bool IsKeyHandleValid(FKeyHandle KeyHandle) const;
+	UE_API bool IsKeyHandleValid(FKeyHandle KeyHandle) const;
 
 	/** Gets the key handle for the first key in the curve */
 	FKeyHandle GetFirstKeyHandle() const { return (GetNumKeys() > 0 ? GetKeyHandle(0) : FKeyHandle::Invalid()); }
@@ -60,18 +62,18 @@ public:
 	FKeyHandle GetLastKeyHandle() const { const int32 NumKeys = GetNumKeys(); return (NumKeys > 0 ? GetKeyHandle(NumKeys-1) : FKeyHandle::Invalid()); }
 
 	/** Get the next key given the key handle */
-	ENGINE_API FKeyHandle GetNextKey(FKeyHandle KeyHandle) const;
+	UE_API FKeyHandle GetNextKey(FKeyHandle KeyHandle) const;
 
 	/** Get the previous key given the key handle */
-	ENGINE_API FKeyHandle GetPreviousKey(FKeyHandle KeyHandle) const;
+	UE_API FKeyHandle GetPreviousKey(FKeyHandle KeyHandle) const;
 
 	/** Shifts all keys forwards or backwards in time by an even amount, preserving order */
-	ENGINE_API void ShiftCurve(float DeltaTime);
-	ENGINE_API void ShiftCurve(float DeltaTime, const TSet<FKeyHandle>& KeyHandles);
+	UE_API void ShiftCurve(float DeltaTime);
+	UE_API void ShiftCurve(float DeltaTime, const TSet<FKeyHandle>& KeyHandles);
 
 	/** Scales all keys about an origin, preserving order */
-	ENGINE_API void ScaleCurve(float ScaleOrigin, float ScaleFactor);
-	ENGINE_API void ScaleCurve(float ScaleOrigin, float ScaleFactor, const TSet<FKeyHandle>& KeyHandles);
+	UE_API void ScaleCurve(float ScaleOrigin, float ScaleFactor);
+	UE_API void ScaleCurve(float ScaleOrigin, float ScaleFactor, const TSet<FKeyHandle>& KeyHandles);
 
 protected:
 
@@ -80,7 +82,7 @@ protected:
 	void EnsureIndexHasAHandle(int32 KeyIndex) const { KeyHandlesToIndices.EnsureIndexHasAHandle(KeyIndex); }
 
 private:
-	ENGINE_API void EnsureAllIndicesHaveHandles_Internal(int32 NumKeys) const;
+	UE_API void EnsureAllIndicesHaveHandles_Internal(int32 NumKeys) const;
 
 protected:
 
@@ -88,10 +90,10 @@ protected:
 	const int32* FindIndex(FKeyHandle KeyHandle) const { return KeyHandlesToIndices.Find(KeyHandle); }
 
 	/** Gets the index of a handle. */
-	ENGINE_API int32 GetIndex(FKeyHandle KeyHandle) const;
+	UE_API int32 GetIndex(FKeyHandle KeyHandle) const;
 
 	/** Internal tool to get a handle from an index. */
-	ENGINE_API FKeyHandle GetKeyHandle(int32 KeyIndex) const;
+	UE_API FKeyHandle GetKeyHandle(int32 KeyIndex) const;
 
 protected:
 
@@ -108,3 +110,5 @@ struct TStructOpsTypeTraits<FIndexedCurve> : public TStructOpsTypeTraitsBase2<FI
 		WithPureVirtual = true,
 	};
 };
+
+#undef UE_API

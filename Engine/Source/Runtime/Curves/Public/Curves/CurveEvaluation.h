@@ -5,6 +5,8 @@
 
 #include "Curves/RichCurve.h"
 
+#define UE_API CURVES_API
+
 namespace UE
 {
 	namespace Curves
@@ -18,7 +20,7 @@ namespace UE
 		* @param Solution Up to 3 real solutions. We don't include imaginary solutions, would need a complex number objecct
 		* @return Returns the number of real solutions returned in the Solution array.
 		*/
-		ENGINE_API int32 SolveCubic(double Coeff[4], double Solution[3]);
+		UE_API int32 SolveCubic(double Coeff[4], double Solution[3]);
 
 		/**  Assuming that P0, P1, P2 and P3 are sequential control points of an N=4 Bezier curve, returns
 		 * the interpolated value for interpolation constant Alpha in [0, 1]
@@ -40,7 +42,7 @@ namespace UE
 		*   Convert the control values for a polynomial defined in the Bezier
 		*		basis to a polynomial defined in the power basis (t^3 t^2 t 1).
 		*/
-		ENGINE_API void BezierToPower(double A1, double B1, double C1, double D1, double* A2, double* B2, double* C2, double* D2);
+		UE_API void BezierToPower(double A1, double B1, double C1, double D1, double* A2, double* B2, double* C2, double* D2);
 		
 		float WeightedEvalForTwoKeys(float Key1Value, float Key1Time, float Key1LeaveTangent, float Key1LeaveTangentWeight, ERichCurveTangentWeightMode Key1TangentWeightMode, float Key2Value, float Key2Time, float Key2ArriveTangent, float Key2ArriveTangentWeight,  ERichCurveTangentWeightMode Key2TangentWeightMode, float InTime);
 
@@ -51,6 +53,8 @@ namespace UE
 		bool IsWeighted(const FRichCurveKey& Key1, const FRichCurveKey& Key2);
 
 		/** Evaluates and interpolates specific point, determined by InTime, between Key1 and Key2 */
-		ENGINE_API float EvalForTwoKeys(const FRichCurveKey& Key1, const FRichCurveKey& Key2, const float InTime);
+		UE_API float EvalForTwoKeys(const FRichCurveKey& Key1, const FRichCurveKey& Key2, const float InTime);
 	}
 }
+
+#undef UE_API

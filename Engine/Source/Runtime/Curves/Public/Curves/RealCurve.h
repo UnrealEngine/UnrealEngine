@@ -8,8 +8,10 @@
 #include "Misc/FrameRate.h"
 #include "RealCurve.generated.h"
 
+#define UE_API CURVES_API
+
 /** Method of interpolation between this key and the next. */
-UENUM(BlueprintType)
+UENUM(BlueprintType, ScriptPackage=Engine)
 enum ERichCurveInterpMode : int
 {
 	/** Use linear interpolation between values. */
@@ -23,7 +25,7 @@ enum ERichCurveInterpMode : int
 };
 
 /** Enumerates extrapolation options. */
-UENUM(BlueprintType)
+UENUM(BlueprintType, ScriptPackage=Engine)
 enum ERichCurveExtrapolation : int
 {
 	/** Repeat the curve without an offset. */
@@ -120,7 +122,7 @@ private:
 };
 
 /** A rich, editable float curve */
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FRealCurve
 	: public FIndexedCurve
 {
@@ -163,10 +165,10 @@ public:
 	virtual FKeyHandle UpdateOrAddKey(float InTime, float InValue, const bool bUnwindRotation = false, float KeyTimeTolerance = UE_KINDA_SMALL_NUMBER) PURE_VIRTUAL(FRealCurve::UpdateOrAddKey, return FKeyHandle::Invalid(););
 
 	/** Finds a key a the specified time */
-	ENGINE_API FKeyHandle FindKey(float KeyTime, float KeyTimeTolerance = UE_KINDA_SMALL_NUMBER) const;
+	UE_API FKeyHandle FindKey(float KeyTime, float KeyTimeTolerance = UE_KINDA_SMALL_NUMBER) const;
 
 	/** True if a key exists already, false otherwise */
-	ENGINE_API bool KeyExistsAtTime(float KeyTime, float KeyTimeTolerance = UE_KINDA_SMALL_NUMBER) const;
+	UE_API bool KeyExistsAtTime(float KeyTime, float KeyTimeTolerance = UE_KINDA_SMALL_NUMBER) const;
 
 	/** Set the value of the specified key */
 	virtual void SetKeyValue(FKeyHandle KeyHandle, float NewValue, bool bAutoSetTangents = true) PURE_VIRTUAL(FRealCurve::SetKeyValue,);
@@ -217,7 +219,7 @@ public:
 	virtual void RemoveRedundantKeys(float Tolerance, float FirstKeyTime, float LastKeyTime, FFrameRate SampleRate = FFrameRate(0,0)) PURE_VIRTUAL(FRealCurve::RemoveRedundantKeys, );
 
 protected:
-	static ENGINE_API void CycleTime(float MinTime, float MaxTime, float& InTime, int& CycleCount);
+	static UE_API void CycleTime(float MinTime, float MaxTime, float& InTime, int& CycleCount);
 	virtual int32 GetKeyIndex(float KeyTime, float KeyTimeTolerance) const PURE_VIRTUAL(FRealCurve::GetKeyIndex, return INDEX_NONE;);
 
 public:
@@ -243,3 +245,5 @@ struct TStructOpsTypeTraits<FRealCurve> : public TStructOpsTypeTraitsBase2<FReal
 		WithPureVirtual = true,
 	};
 };
+
+#undef UE_API

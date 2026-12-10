@@ -9,16 +9,12 @@
 #include "Curves/KeyHandle.h"
 #include "Curves/RealCurve.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
-#include "Chaos/Curve.h"
-#endif
-
 #include "RichCurve.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API CURVES_API
 
 /** If using RCIM_Cubic, this enum describes how the tangents should be controlled in editor. */
-UENUM(BlueprintType)
+UENUM(BlueprintType, ScriptPackage=Engine)
 enum ERichCurveTangentMode : int
 {
 	/** Automatically calculates tangents to create smooth curves between values. */
@@ -35,7 +31,7 @@ enum ERichCurveTangentMode : int
 
 
 /** Enumerates tangent weight modes. */
-UENUM(BlueprintType)
+UENUM(BlueprintType, ScriptPackage=Engine)
 enum ERichCurveTangentWeightMode : int
 {
 	/** Don't take tangent weights into account. */
@@ -49,7 +45,7 @@ enum ERichCurveTangentWeightMode : int
 };
 
 /** Enumerates curve compression options. */
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum ERichCurveCompressionFormat : int
 {
 	/** No keys are present */
@@ -72,7 +68,7 @@ enum ERichCurveCompressionFormat : int
 };
 
 /** Enumerates key time compression options. */
-UENUM()
+UENUM(ScriptPackage=Engine)
 enum ERichCurveKeyTimeCompressionFormat : int
 {
 	/** Key time is quantized to 16 bits */
@@ -83,7 +79,7 @@ enum ERichCurveKeyTimeCompressionFormat : int
 };
 
 /** One key in a rich, editable float curve */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, ScriptPackage=Engine)
 struct FRichCurveKey
 {
 	GENERATED_USTRUCT_BODY()
@@ -212,7 +208,7 @@ struct TStructOpsTypeTraits<FRichCurveKey>
 
 
 /** A rich, editable float curve */
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FRichCurve
 	: public FRealCurve
 {
@@ -374,7 +370,7 @@ public:
 /**
  * A runtime optimized representation of a FRichCurve. It consumes less memory and evaluates faster.
  */
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FCompressedRichCurve
 {
 	GENERATED_USTRUCT_BODY()

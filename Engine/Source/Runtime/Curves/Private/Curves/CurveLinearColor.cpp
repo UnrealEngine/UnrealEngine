@@ -238,7 +238,7 @@ void UCurveLinearColor::PushUnadjustedToSourceData(TArrayView<FFloat16Color>& Sr
 
 void UCurveLinearColor::OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos)
 {
-	// this triggers OnUpdateCurve delegate, which goes to UCurveLinearColorAtlas::OnCurveUpdated to redraw the atlas texture 
+	// Broadcasts OnUpdateCurve to whatever draws from this curve, such as color atlases
 	Super::OnCurveChanged(ChangedCurveEditInfos);
 }
 #endif

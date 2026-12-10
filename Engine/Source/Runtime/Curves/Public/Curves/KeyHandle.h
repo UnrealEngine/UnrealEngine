@@ -9,16 +9,18 @@
 #include "UObject/Class.h"
 #include "KeyHandle.generated.h"
 
+#define UE_API CURVES_API
+
 /**
  * Key handles are used to keep a handle to a key. They are completely transient.
  */
 struct FKeyHandle
 {
-	AUTORTFM_OPEN ENGINE_API FKeyHandle();
+	AUTORTFM_OPEN UE_API FKeyHandle();
 
-	static ENGINE_API FKeyHandle Invalid();
+	static UE_API FKeyHandle Invalid();
 
-	ENGINE_API bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	operator bool() const { return IsValid(); }
 
@@ -65,7 +67,7 @@ private:
 /**
  * Represents a mapping of key handles to key index that may be serialized 
  */
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FKeyHandleMap
 {
 	GENERATED_USTRUCT_BODY()
@@ -80,17 +82,17 @@ public:
 	void Initialize(TArrayView<const FKeyHandle> InKeyHandles);
 
 	/** TMap functionality */
-	void Add( const FKeyHandle& InHandle, int32 InIndex );
-	void Empty(int32 ExpectedNumElements = 0);
-	void Remove( const FKeyHandle& InHandle );
+	UE_API void Add( const FKeyHandle& InHandle, int32 InIndex );
+	UE_API void Empty(int32 ExpectedNumElements = 0);
+	UE_API void Remove( const FKeyHandle& InHandle );
 	void Reserve(int32 NumElements);
 	const int32* Find(const FKeyHandle& InHandle) const { return KeyHandlesToIndices.Find(InHandle); }
-	const FKeyHandle* FindKey( int32 KeyIndex ) const;
+	UE_API const FKeyHandle* FindKey( int32 KeyIndex ) const;
 	int32 Num() const { return KeyHandlesToIndices.Num(); }
 	TArray<FKeyHandle>::TConstIterator CreateConstIterator() const { return KeyHandles.CreateConstIterator(); }
 	const TMap<FKeyHandle, int32>& GetMap() const { return KeyHandlesToIndices; }
 
-	void SetKeyHandles(int32 Num);
+	UE_API void SetKeyHandles(int32 Num);
 
 	/** ICPPStructOps implementation */
 	bool Serialize(FArchive& Ar);
@@ -141,7 +143,7 @@ struct TStructOpsTypeTraits<FKeyHandleMap>
  * Maintains a map of key handle to last known index,
  * and an array of optional key handles that's used to validate map entries.
  */
-USTRUCT()
+USTRUCT(ScriptPackage=Engine)
 struct FKeyHandleLookupTable
 {
 	GENERATED_BODY()
@@ -152,7 +154,7 @@ public:
 	 * @param KeyHandle		The key handle to retrieve an up to date index for
 	 * @return The index that corresponds to this key handle, or INDEX_NONE if the key handle is invalid
 	 */
-	ENGINE_API int32 GetIndex(FKeyHandle KeyHandle);
+	UE_API int32 GetIndex(FKeyHandle KeyHandle);
 
 	/**
 	 * Attempt to find the handle for the specified index, or allocate a new one if it doesn't have one
@@ -160,7 +162,7 @@ public:
 	 * @param Index			The index to find or allocate a handle for
 	 * @return A valid key handle for the specified index
 	 */
-	ENGINE_API FKeyHandle FindOrAddKeyHandle(int32 Index);
+	UE_API FKeyHandle FindOrAddKeyHandle(int32 Index);
 
 	/**
 	 * Move the specified handle from its previous index, to its new index
@@ -168,7 +170,7 @@ public:
 	 * @param OldIndex		The previous index of the handle
 	 * @param NewIndex		The new index of the handle
 	 */
-	ENGINE_API void MoveHandle(int32 OldIndex, int32 NewIndex);
+	UE_API void MoveHandle(int32 OldIndex, int32 NewIndex);
 
 	/**
 	 * Allocate a new handle for the specified index
@@ -176,14 +178,14 @@ public:
 	 * @param Index			The index to associate a handle with
 	 * @return A new key handle that corresponds to the specified index
 	 */
-	ENGINE_API FKeyHandle AllocateHandle(int32 Index);
+	UE_API FKeyHandle AllocateHandle(int32 Index);
 
 	/**
 	 * Deallocate the specified index
 	 *
 	 * @param Index			The index to invalidate a handle for
 	 */
-	ENGINE_API void DeallocateHandle(int32 Index);
+	UE_API void DeallocateHandle(int32 Index);
 
 	/**
 	 *  Replaces the key handle at Index with HandleToReplace.
@@ -191,15 +193,15 @@ public:
 	 * @param Index				The index at which to replace the handle
 	 * @param HandleToReplace	The key handle to set at the index. Fails if this handle already is in the table.
 	 */
-	ENGINE_API void ReplaceHandle(int32 Index, FKeyHandle HandleToReplace);
+	UE_API void ReplaceHandle(int32 Index, FKeyHandle HandleToReplace);
 
 	/**
 	 * Reset this lookup table, forgetting all key handles and indices
 	 */
-	ENGINE_API void Reset();
+	UE_API void Reset();
 
 	/** ICPPStructOps implementation */
-	ENGINE_API bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FKeyHandleLookupTable& P)
 	{
 		P.Serialize(Ar);
@@ -230,3 +232,5 @@ struct TStructOpsTypeTraits<FKeyHandleLookupTable>
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
+
+#undef UE_API

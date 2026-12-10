@@ -10,20 +10,10 @@ class UCurveBase;
 
 #define UE_API ENGINE_API
 
-/**
- * Imports the curve data from a JSON string, rolling back on failure.
- *
- * @param Curve The curve to import into.
- * @param InString The input string to parse.
- * @param OutProblems Set of problems encountered while processing input
- */
+/** Replaces the curve's properties with the JSON's, restoring them if the import fails; adds what it could not parse to OutProblems */
 UE_API void ImportCurveFromJSONString(UCurveBase& Curve, const FString& InString, TArray<FString>& OutProblems);
 
-/**
- * Exports the curve as a JSON string
- *
- * @return The curve data as a JSON string
- */
+/** Pretty-printed JSON of the curve's properties, without deprecated and transient ones */
 UE_API FString ExportCurveAsJSONString(const UCurveBase& Curve);
 
 #undef UE_API

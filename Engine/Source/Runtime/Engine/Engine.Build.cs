@@ -84,6 +84,7 @@ public class Engine : ModuleRules
 				"Messaging",
 				"MessagingCommon",
 				"RenderCore",
+				"Curves",
 				"EngineCore",
 				"RenderAssets",
 				"ShaderCompiling",
@@ -115,6 +116,7 @@ public class Engine : ModuleRules
 
 		// Dependents of Engine keep linking what moved to these modules.
 		PublicLinkDependencyModuleNames.AddRange([
+			"Curves",
 			"EngineCore",
 			"RenderAssets",
 			"RenderCore", // FRenderTarget

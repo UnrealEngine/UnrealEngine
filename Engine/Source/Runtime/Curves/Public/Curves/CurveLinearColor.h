@@ -9,11 +9,11 @@
 #include "Curves/CurveBase.h"
 #include "CurveLinearColor.generated.h"
 
-#define UE_API ENGINE_API
+#define UE_API CURVES_API
 
 class UCurveLinearColor;
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, ScriptPackage=Engine)
 struct FRuntimeCurveLinearColor
 {
 	GENERATED_USTRUCT_BODY()
@@ -27,7 +27,7 @@ public:
 	UE_API FLinearColor GetLinearColorValue(float InTime) const;
 };
 
-UCLASS(BlueprintType, collapsecategories, hidecategories = (FilePath), MinimalAPI)
+UCLASS(BlueprintType, collapsecategories, hidecategories = (FilePath), MinimalAPI, ScriptPackage=Engine)
 class UCurveLinearColor : public UCurveBase
 {
 	GENERATED_UCLASS_BODY()
