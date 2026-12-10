@@ -11,7 +11,7 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 @available{MinUploadedAtFNVersion := 4100}
 has_skeletal_animation<epic_internal><native> := interface<epic_internal>:
     # TODO: This should be owned(modifier_stack(skeleton))
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @category("Animation")
     SkeletalAnimation<epic_internal>:modifier_stack(skeleton)
 

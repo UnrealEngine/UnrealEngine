@@ -23,6 +23,7 @@ skeletal_animation<public><native> := class<epic_internal><castable>(skeletal_an
     Play<epic_internal><native>()<transacts>:void
     Pause<epic_internal><native>()<transacts>:void
     Stop<epic_internal><native>()<transacts>:void
+    @validator_ignore_access_specifiers
     var<private> IsPlaying<epic_internal><native>:logic = false
     StopEvent<epic_internal><native>:listenable() = subscribable_event_intrnl(){}
     PlayEvent<epic_internal><native>:listenable() = subscribable_event_intrnl(){}
@@ -78,6 +79,7 @@ skeletal_animation<public><native> := class<epic_internal><castable>(skeletal_an
     var PreFinishEventTimeInternal<private><native>:?float = false
     
     @replicated("RepNotify")
+    @validator_ignore_access_specifiers
     var PlayCounter<private><native>:int = -1
     OnRep_PlayCounter<private><native>():void
 
