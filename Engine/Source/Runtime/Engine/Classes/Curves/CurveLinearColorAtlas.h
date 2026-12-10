@@ -13,11 +13,6 @@
 
 #define UE_API ENGINE_API
 
-static FName NAME_GradientTexture = FName("GradientTexture");
-static FName NAME_GradientBias = FName("GradientBias");
-static FName NAME_GradientScale = FName("GradientScale");
-static FName NAME_GradientCount = FName("GradientCount");
-
 class UCurveLinearColor;
 
 /**
