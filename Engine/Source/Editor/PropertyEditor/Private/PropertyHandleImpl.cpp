@@ -544,7 +544,9 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 			if (bIsInContainer)
 			{
 				uint8* Addr = ParentNode->GetValueBaseAddress(Cur.StructAddress, bIsSparseClassData, bIsStruct);
-				Property->ExportText_Direct(PreviousContainerValue, Addr, Addr, nullptr, 0);
+				// PPF_ForDiff tells properties to export in a form meant for comparison (e.g. texts without their package-specific
+				// localization keys), matching how PropagatePropertyChange exports each instance's current value.
+				Property->ExportText_Direct(PreviousContainerValue, Addr, Addr, nullptr, PPF_ForDiff);
 			}
 
 			//add on array index so we can tell which entry just changed
