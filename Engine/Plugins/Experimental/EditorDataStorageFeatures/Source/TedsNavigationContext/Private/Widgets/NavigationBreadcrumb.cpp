@@ -3,7 +3,13 @@
 
 #include "NavigationBreadcrumb.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Styling/StyleDefaults.h"
+#include "TedsNavigationContext.h"
+#include "TedsNavigationContextColumns.h"
+#include "TedsNavigationContextMenus.h"
+#include "TedsNavigationContextScopes.h"
+#include "ToolMenus.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
@@ -170,9 +176,15 @@ FReply SBreadcrumb::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 			bIsPressed = true;
 			// TODO Drag/Drop
 			return FReply::Handled().CaptureMouse(SharedThis(this));
-		}	
+		}
+
+		if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+		{
+			// Claim the press so the context menu opens on release, matching other editor context menus.
+			return FReply::Handled();
+		}
 	}
-	
+
 	return FReply::Unhandled();
 }
 
@@ -184,7 +196,68 @@ FReply SBreadcrumb::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerE
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
+	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && !bIsPressed)
+	{
+		OpenContextMenu(MouseEvent);
+		return FReply::Handled();
+	}
+
 	return FReply::Unhandled();
+}
+
+void SBreadcrumb::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
+
+	// The release that ends a press may never arrive (e.g. the window lost focus mid-click). Without this the crumb would
+	// stay drawn as pressed and ignore right-clicks.
+	bIsPressed = false;
+}
+
+void SBreadcrumb::OpenContextMenu(const FPointerEvent& MouseEvent)
+{
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	if (!ToolMenus || !DataStorage)
+	{
+		return;
+	}
+
+	// The navigation context, or any scope above it, can name the menu; anything else gets the default.
+	FName MenuName = UTedsNavigationBreadcrumbMenuContext::GetDefaultMenuName();
+	if (const FNavigationBreadcrumbMenuColumn* MenuColumn = FindScopeColumn<FNavigationBreadcrumbMenuColumn>(*DataStorage, NavigationContextRow,
+		[](const FNavigationBreadcrumbMenuColumn& Candidate) { return !Candidate.MenuName.IsNone(); }))
+	{
+		if (ToolMenus->IsMenuRegistered(MenuColumn->MenuName))
+		{
+			MenuName = MenuColumn->MenuName;
+		}
+		else
+		{
+			UE_LOGF(LogTedsNavigationContext, Warning, "Breadcrumb context menu '%ls' isn't registered; using the default menu.", *MenuColumn->MenuName.ToString());
+		}
+	}
+
+	if (!ToolMenus->IsMenuRegistered(MenuName))
+	{
+		return;
+	}
+
+	UTedsNavigationBreadcrumbMenuContext* MenuContext = NewObject<UTedsNavigationBreadcrumbMenuContext>();
+	MenuContext->DataStorage = DataStorage;
+	MenuContext->NavigationContextRow = NavigationContextRow;
+	MenuContext->TargetRow = TargetRow;
+	MenuContext->ViewRow = ViewRow;
+	MenuContext->PathInfo = PathInfo;
+
+	const TSharedRef<SWidget> MenuWidget = ToolMenus->GenerateWidget(MenuName, FToolMenuContext(MenuContext));
+
+	const FWidgetPath WidgetPath = MouseEvent.GetEventPath() ? *MouseEvent.GetEventPath() : FWidgetPath();
+	FSlateApplication::Get().PushMenu(
+		AsShared(),
+		WidgetPath,
+		MenuWidget,
+		MouseEvent.GetScreenSpacePosition(),
+		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 }
 
 void SBreadcrumb::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

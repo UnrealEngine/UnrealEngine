@@ -61,6 +61,7 @@ public:
 
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
@@ -77,6 +78,10 @@ private:
 	EActiveTimerReturnType OnDwellElapsed(double InCurrentTime, float InDeltaTime);
 
 	void SetPierceMode(bool bInPierceMode);
+
+	/** Opens the UToolMenus breadcrumb context menu at the mouse location. */
+	void OpenContextMenu(const FPointerEvent& MouseEvent);
+
 	void OnDirectoryStepClicked(const FString& TargetPath, ESubScopeMode SubScopeMode);
 	const FNavigationBreadcrumbStyle& GetCurrentCrumbStyle() const;
 	const FSlateBrush* GetBackgroundBrush() const;

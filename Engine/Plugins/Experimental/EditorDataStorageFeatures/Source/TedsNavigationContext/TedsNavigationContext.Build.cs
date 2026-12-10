@@ -29,7 +29,9 @@ public class TedsNavigationContext : ModuleRules
 					"UnrealEd",
 					"Slate",
 					"SlateCore",
-					"InputCore"
+					"InputCore",
+					"ApplicationCore",
+					"ToolMenus"
 				});
 
 			PublicDependencyModuleNames.AddRange(
