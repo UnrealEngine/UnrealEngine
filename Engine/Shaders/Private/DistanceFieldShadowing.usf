@@ -313,7 +313,7 @@ FObjectViewSpaceBox GetObjectViewSpaceBox(uint ObjectIndex)
 	float4x4 VolumeToShadow = mul(VolumeToTranslatedWorld, TranslatedWorldToShadow);
 #endif
 
-	float3 ShadowExtent = mul(float4(VolumeExtent, 0), abs(VolumeToShadow)).xyz;
+	float3 ShadowExtent = mul(VolumeExtent, abs((float3x3)VolumeToShadow));
 	float3 ShadowCenter = VolumeToShadow[3].xyz;
 
 	float3 MinViewSpacePosition = ShadowCenter - ShadowExtent;
