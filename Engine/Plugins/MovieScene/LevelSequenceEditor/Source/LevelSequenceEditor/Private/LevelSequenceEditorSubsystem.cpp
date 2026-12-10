@@ -2979,15 +2979,15 @@ namespace
 	 */
 	static bool TryResolveBoundObjects(const TSharedPtr<ISequencer>& InSequencer, const FMovieSceneBindingProxy& InBinding, const TCHAR* const InSubject, const TCHAR* const InSequenceDescription, TArray<UObject*>& OutObjects)
 	{
-		if (!IsReadableBindingOrRaise(InBinding, InSubject, InSequenceDescription))
-		{
-			return false;
-		}
-
-		// A binding whose cache entry is missing or stale is resolved again, which finds and can spawn objects.
+		// The asset access check can find objects, and a binding whose cache entry is missing or stale is resolved again, which finds and can spawn objects.
 		if (!UE::IsFindObjectAllowed())
 		{
 			RaiseScriptingError(FString::Printf(TEXT("%s cannot be resolved while a package is saving or garbage collection is running; retry when it finishes."), InSubject));
+			return false;
+		}
+
+		if (!IsReadableBindingOrRaise(InBinding, InSubject, InSequenceDescription))
+		{
 			return false;
 		}
 
