@@ -119,6 +119,7 @@ void FAssetDeleteModel::Tick( const float InDeltaTime )
 		PendingDeleteIndex = 0;
 
 		GatherExternalDeletionDetails();
+		GatherMemoryReferences();
 
 		SetState(Scanning);
 		break;
@@ -141,17 +142,11 @@ void FAssetDeleteModel::Tick( const float InDeltaTime )
 			}
 			PendingDelete->RemainingDiskReferences = NonPendingDeletedExternalOnDiskReferences;
 
-			// Count up all the external references
-			int32 NonPendingDeletedExternalInMemoryReferences = 0;
-
-			for ( const FReferencerInformation& Reference : PendingDelete->MemoryReferences.ExternalReferences )
+			// Count up all the external references, unless GatherMemoryReferences already did.
+			if (!PendingDelete->HasMemoryReferencesSet())
 			{
-				if ( !IsObjectInPendingDeletes( Reference.Referencer ) )
-				{
-					NonPendingDeletedExternalInMemoryReferences++;
-				}
+				PendingDelete->RemainingMemoryReferences = CountExternalMemoryReferences(*PendingDelete);
 			}
-			PendingDelete->RemainingMemoryReferences = NonPendingDeletedExternalInMemoryReferences;
 
 			DiscoverSourceFileReferences(*PendingDelete);
 
@@ -306,6 +301,60 @@ void FAssetDeleteModel::GatherDeletionDetails()
 		}
 	}
 	DeletionDetails.ReplacementFilters = ExternalDeletionDetails.ReplacementFilters;
+}
+
+void FAssetDeleteModel::GatherMemoryReferences()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDeleteModel::GatherMemoryReferences);
+
+	// The legacy path has its own per object handling in FPendingDelete::CheckForReferences.
+	IConsoleVariable* UseLegacyGetReferencersForDeletion = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.UseLegacyGetReferencersForDeletion"));
+	if (PendingDeletes.Num() < 2 || (UseLegacyGetReferencersForDeletion != nullptr && UseLegacyGetReferencersForDeletion->GetBool()))
+	{
+		return;
+	}
+
+	// Search for the referencers of all the pending deletes at once instead of once per pending delete.
+	TArray<TSharedPtr<FPendingDelete>> Unchecked;
+	TArray<UObject*> Objects;
+	Unchecked.Reserve(PendingDeletes.Num());
+	Objects.Reserve(PendingDeletes.Num());
+	for (const TSharedPtr<FPendingDelete>& PendingDelete : PendingDeletes)
+	{
+		if (!PendingDelete->HasCheckedReferences() && PendingDelete->GetObject())
+		{
+			Unchecked.Add(PendingDelete);
+			Objects.Add(PendingDelete->GetObject());
+		}
+	}
+
+	TArray<ObjectTools::FObjectDeletionReferencers> Referencers;
+	ObjectTools::GatherObjectReferencersForDeletion(Objects, Referencers);
+
+	for (int32 Index = 0; Index < Unchecked.Num(); ++Index)
+	{
+		ObjectTools::FObjectDeletionReferencers& Result = Referencers[Index];
+		Unchecked[Index]->SetMemoryReferences(Result.bIsReferenced, Result.bIsReferencedByUndo, MoveTemp(Result.MemoryReferences));
+	}
+
+	// Count now, while the referencers are known to be alive, since the scan continues over later ticks.
+	for (const TSharedPtr<FPendingDelete>& PendingDelete : Unchecked)
+	{
+		PendingDelete->RemainingMemoryReferences = CountExternalMemoryReferences(*PendingDelete);
+	}
+}
+
+int32 FAssetDeleteModel::CountExternalMemoryReferences(const FPendingDelete& PendingDelete) const
+{
+	int32 Count = 0;
+	for (const FReferencerInformation& Reference : PendingDelete.MemoryReferences.ExternalReferences)
+	{
+		if (!IsObjectInPendingDeletes(Reference.Referencer))
+		{
+			Count++;
+		}
+	}
+	return Count;
 }
 
 void FAssetDeleteModel::GatherExternalDeletionDetails()
@@ -731,6 +780,7 @@ FPendingDelete::FPendingDelete(UObject* InObject)
 	, RemainingMemoryReferences(0)
 	, Object(InObject)
 	, bReferencesChecked(false)
+	, bMemoryReferencesSet(false)
 	, bIsReferencedInMemoryByNonUndo(false)
 	, bIsReferencedInMemoryByUndo(false)
 	, bIsInternal(false)
@@ -804,6 +854,14 @@ bool FPendingDelete::IsAssetContained(const FName& PackageName) const
 }
 
 
+void FPendingDelete::SetMemoryReferences(bool bInReferencedInMemoryByNonUndo, bool bInReferencedInMemoryByUndo, FReferencerInformationList&& InMemoryReferences)
+{
+	bIsReferencedInMemoryByNonUndo = bInReferencedInMemoryByNonUndo;
+	bIsReferencedInMemoryByUndo = bInReferencedInMemoryByUndo;
+	MemoryReferences = MoveTemp(InMemoryReferences);
+	bMemoryReferencesSet = true;
+}
+
 void FPendingDelete::CheckForReferences()
 {
 	if (bReferencesChecked)
@@ -821,6 +879,11 @@ void FPendingDelete::CheckForReferences()
 	for (FName PackageName : ExternalDiskReferences)
 	{
 		DiskReferences.AddUnique(PackageName);
+	}
+
+	if (bMemoryReferencesSet)
+	{
+		return;
 	}
 
 	IConsoleVariable* UseLegacyGetReferencersForDeletion = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.UseLegacyGetReferencersForDeletion"));

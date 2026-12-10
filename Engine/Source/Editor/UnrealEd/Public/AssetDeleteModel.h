@@ -20,6 +20,15 @@ public:
 	/** Checks for references on disk and in memory for this object filling out all information. */
 	void CheckForReferences();
 
+	/** Whether CheckForReferences has been called. */
+	bool HasCheckedReferences() const { return bReferencesChecked; }
+
+	/** Provides the in memory references so that CheckForReferences does not search for them. */
+	void SetMemoryReferences(bool bInReferencedInMemoryByNonUndo, bool bInReferencedInMemoryByUndo, FReferencerInformationList&& InMemoryReferences);
+
+	/** Whether the in memory references were provided by SetMemoryReferences. */
+	bool HasMemoryReferencesSet() const { return bMemoryReferencesSet; }
+
 	/** Gets the object being deleted. */
 	UObject* GetObject() { return Object; }
 
@@ -29,10 +38,10 @@ public:
 	/** Checks if the package is contained in the asset package being deleted */
 	bool IsAssetContained(const FName& PackageName) const;
 
-	/** Is the pending deleted object referenced in memory by something other than the undo stack; INCLUDES PENDING DELETES */
+	/** Is the pending deleted object referenced in memory by something other than the undo stack; MAY EXCLUDE REFERENCES FROM OTHER PENDING DELETES */
 	bool IsReferencedInMemoryByNonUndo() const { return bIsReferencedInMemoryByNonUndo; }
 
-	/** Is the pending deleted object referenced in memory by the undo stack; INCLUDES PENDING DELETES */
+	/** Is the pending deleted object referenced in memory by the undo stack; MAY EXCLUDE REFERENCES FROM OTHER PENDING DELETES */
 	bool IsReferencedInMemoryByUndo() const { return bIsReferencedInMemoryByUndo; }
 
 	/** Returns if the pending delete is internal, and need not be shown to the user. */
@@ -67,6 +76,9 @@ private:
 
 	/** A flag indicating that references have been checked, so don't check again. */
 	bool bReferencesChecked;
+
+	/** A flag indicating that the in memory references were provided by SetMemoryReferences. */
+	bool bMemoryReferencesSet;
 
 	/** flag indicating if this object is referenced in memory by the engine (excluding the undo buffer). */
 	bool bIsReferencedInMemoryByNonUndo;
@@ -212,6 +224,12 @@ private:
 
 	/** Computes the value that should be used for CanReplaceReferences */
 	UNREALED_API bool ComputeCanReplaceReferences();
+
+	/** Gathers the in memory references of all pending deletes with a single search. */
+	void GatherMemoryReferences();
+
+	/** Counts the in memory external references of a pending delete that are not part of the pending deletes. */
+	int32 CountExternalMemoryReferences(const FPendingDelete& PendingDelete) const;
 
 	/** Discover source file references for the specified object */
 	UNREALED_API void DiscoverSourceFileReferences(FPendingDelete& PendingDelete);
