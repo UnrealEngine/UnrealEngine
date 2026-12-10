@@ -3,6 +3,7 @@
 
 #include "StreamingComponent.h"
 #include "Entity.h"
+#include "UObject/CoreNetTypes.h"
 #include "SceneGraph.streaming_component.gen.ipp"
 #include "SceneGraph.entity_streaming_policy.gen.ipp"
 #include "SceneGraph.children_streaming_policy.gen.ipp"
@@ -10,4 +11,9 @@
 namespace verse
 {
 	STREAMING_COMPONENT_IMPL()
+
+	ELifetimeCondition streaming_component::GetReplicationCondition() const
+	{
+		return COND_Never;
+	}
 }

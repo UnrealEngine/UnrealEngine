@@ -20,6 +20,9 @@ class streaming_component : public component
 	STREAMING_COMPONENT_DEF();
 
 public:
+	/** The streaming component is streaming configuration only and does not need to be replicated. */
+	ENTITYSTREAMING_API virtual ELifetimeCondition GetReplicationCondition() const override;
+
 	inline TOptional<EEntityStreamingPolicy> GetStreamingEntityPolicy() const
 	{
 		return EntityStreamingPolicy.Get();
