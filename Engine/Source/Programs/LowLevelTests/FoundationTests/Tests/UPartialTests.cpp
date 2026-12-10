@@ -1530,25 +1530,51 @@ TEST_CASE("Partials OverAligned", "[CoreUObject][Partials]")
 {
 	UClass* BaseClass = UAlignmentBasePartialObject::StaticClass();
 	UClass* DerivedClass = UAlignmentDerivedPartialObject::StaticClass();
+	UClass* MoreDerivedClass = UAlignmentMoreDerivedPartialObject::StaticClass();
 	const int32 PartialAlignment = (int32)alignof(FOverAlignedPartial);
-	REQUIRE(PartialAlignment > DerivedClass->GetMinAlignment()); // Otherwise this doesn't test anything
+	REQUIRE(PartialAlignment > BaseClass->GetMinAlignment()); // Otherwise this doesn't test anything
+	REQUIRE(sizeof(FAlignmentMoreDerivedPartial) % PartialAlignment != 0);
 
-	UAlignmentDerivedPartialObject* Obj = NewObject<UAlignmentDerivedPartialObject>();
-	FAlignmentBasePartial& BasePartial = Obj->GetPartial<FAlignmentBasePartial>();
-	FOverAlignedPartial& AlignedPartial = Obj->GetPartial<FOverAlignedPartial>();
+	SECTION("The partial block of the derived class starts aligned to its partials, so they're placed in front of the base class's partials")
+	{
+		UAlignmentDerivedPartialObject* Obj = NewObject<UAlignmentDerivedPartialObject>();
+		FAlignmentBasePartial& BasePartial = Obj->GetPartial<FAlignmentBasePartial>();
+		FOverAlignedPartial& AlignedPartial = Obj->GetPartial<FOverAlignedPartial>();
 
-	// The partial block of the derived class starts aligned to its partials, so they're placed in front of the base class's partials
-	CHECK((-DerivedClass->GetPropertiesStartOffset()) % PartialAlignment == 0);
-	CHECK(DerivedClass->GetPropertiesStartOffset() <= BaseClass->GetPropertiesStartOffset() - (int32)sizeof(FOverAlignedPartial));
-	CHECK(((UPTRINT)Obj - (UPTRINT)&AlignedPartial) % PartialAlignment == 0);
-	CHECK((uint8*)&AlignedPartial + sizeof(FOverAlignedPartial) <= (uint8*)&BasePartial);
+		CHECK(DerivedClass->GetMinAlignment() >= PartialAlignment);
+		CHECK((-DerivedClass->GetPropertiesStartOffset()) % PartialAlignment == 0);
+		CHECK(DerivedClass->GetPropertiesStartOffset() <= BaseClass->GetPropertiesStartOffset() - (int32)sizeof(FOverAlignedPartial));
+		CHECK(((UPTRINT)Obj - (UPTRINT)&AlignedPartial) % PartialAlignment == 0);
+		CHECK(IsAligned(&AlignedPartial, PartialAlignment));
+		CHECK((uint8*)&AlignedPartial + sizeof(FOverAlignedPartial) <= (uint8*)&BasePartial);
 
-	FMemory::Memset(AlignedPartial.Data, 0xff, sizeof(AlignedPartial.Data));
-	CHECK(BasePartial.BaseValue == 0x1234);
-	CHECK(Obj->OwnerValue == 4);
-	CHECK(&AlignedPartial.GetOwner() == Obj);
-	CHECK(&BasePartial.GetOwner() == Obj);
-	CHECK(Obj->IsValidLowLevel());
+		FMemory::Memset(AlignedPartial.Data, 0xff, sizeof(AlignedPartial.Data));
+		CHECK(BasePartial.BaseValue == 0x1234);
+		CHECK(Obj->OwnerValue == 4);
+		CHECK(&AlignedPartial.GetOwner() == Obj);
+		CHECK(&BasePartial.GetOwner() == Obj);
+		CHECK(Obj->IsValidLowLevel());
+	}
+
+	SECTION("A subclass inherits the alignment, so a smaller partial of its own keeps the over-aligned partial aligned")
+	{
+		UAlignmentMoreDerivedPartialObject* Obj = NewObject<UAlignmentMoreDerivedPartialObject>();
+		FOverAlignedPartial& AlignedPartial = Obj->GetPartial<FOverAlignedPartial>();
+		FAlignmentMoreDerivedPartial& MoreDerivedPartial = Obj->GetPartial<FAlignmentMoreDerivedPartial>();
+
+		CHECK(MoreDerivedClass->GetMinAlignment() >= PartialAlignment);
+		CHECK((-MoreDerivedClass->GetPropertiesStartOffset()) % PartialAlignment == 0);
+		CHECK(IsAligned(Obj, PartialAlignment));
+		CHECK(IsAligned(&AlignedPartial, PartialAlignment));
+		CHECK((uint8*)&MoreDerivedPartial + sizeof(FAlignmentMoreDerivedPartial) <= (uint8*)&AlignedPartial);
+
+		FMemory::Memset(AlignedPartial.Data, 0xff, sizeof(AlignedPartial.Data));
+		CHECK(MoreDerivedPartial.MoreDerivedValue == 0x5678);
+		CHECK(Obj->GetPartial<FAlignmentBasePartial>().BaseValue == 0x1234);
+		CHECK(Obj->OwnerValue == 4);
+		CHECK(&MoreDerivedPartial.GetOwner() == Obj);
+		CHECK(Obj->IsValidLowLevel());
+	}
 }
 
 TEST_CASE("Partials Interfaces", "[CoreUObject][Partials][Interfaces]")

@@ -448,6 +448,15 @@ struct FOverAlignedPartial
 	alignas(16) uint8 Data[16] = {};
 };
 
+UPARTIAL(UAlignmentMoreDerivedPartialObject)
+struct FAlignmentMoreDerivedPartial
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 MoreDerivedValue = 0x5678;
+};
+
 // Implements the interfaces on behalf of UOverridablePartialObject, with virtuals that partials of subclasses override
 UPARTIAL(UOverridablePartialObject)
 struct FOverridablePartial : public ITestPartialCallableInterface, public ITestPartialEventInterface

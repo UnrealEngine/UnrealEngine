@@ -184,6 +184,14 @@ class UAlignmentDerivedPartialObject : public UAlignmentBasePartialObject
 	GENERATED_BODY()
 };
 
+// Adds a partial smaller than the over-aligned one of its base class, so its partials only end on that alignment if the
+// class keeps it
+UCLASS(Partial)
+class UAlignmentMoreDerivedPartialObject : public UAlignmentDerivedPartialObject
+{
+	GENERATED_BODY()
+};
+
 // Owner of partials with bitfields and native bools, which must be reached through reflection at the partial's location
 UCLASS(Partial)
 class UBitfieldPartialObject : public UObject

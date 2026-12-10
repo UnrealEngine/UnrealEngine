@@ -236,7 +236,12 @@ namespace UE::CoreUObject::Private
 			Class.ChildProperties = OwnerProperties;
 		}
 
-		check(((-PropertiesStartOffset) % Class.MinAlignment) == 0);
+		// The partials live in front of the object in the same allocation, so the class needs the alignment of its most aligned
+		// partial. Otherwise a partial with more alignment than the class only lands on its alignment when the size of the
+		// partials happens to be a multiple of it
+		MemoryMinAlignment = (int16)PartialsAlignment;
+
+		check(((-PropertiesStartOffset) % MemoryMinAlignment) == 0);
 		check(PartialOffset <= SuperClass->PropertiesStartOffset);
 
 		Class.SetPropertiesSize(Class.GetPropertiesSize() - PropertiesStartOffset);
