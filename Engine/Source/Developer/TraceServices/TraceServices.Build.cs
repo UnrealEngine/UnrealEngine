@@ -36,5 +36,20 @@ public class TraceServices : ModuleRules
 
 		// The thread group tests record a trace of the running process through the TraceLog API.
 		PrivateDependencyModuleNames.Add("TraceLog");
+
+		// UnrealInsights runs the tests in Tests/ as automation tests, and its build settings leave that folder out
+		bForceIncludeTestsFolder = true;
+
+		// The low level test build compiles this module without WITH_TESTS, and the tests call Private/Tests/TraceServicesTestCommon.h from another module
+		if (Target.IsTestTarget)
+		{
+			PrivateDefinitions.Add("TRACESERVICES_WITH_TEST_COMMON=1");
+		}
+	}
+
+	// The low level tests run in the process Tests/TraceServicesTestSetup.cpp starts
+	public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
+	{
+		TestModule.PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "MainLoop" });
 	}
 }
