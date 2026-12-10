@@ -94,22 +94,7 @@ static TAutoConsoleVariable<float> CVarLumenRadianceCacheProbeOcclusionFilterCos
 static TAutoConsoleVariable<int32> CVarLumenRadianceCacheForceUniformTraceTileLevel(
 	TEXT("r.Lumen.RadianceCache.ForceUniformTraceTileLevel"),
 	-1,
-	TEXT("When set to >= 0, forces a uniform trace tile level for debugging, and overrides trace tile BRDF importance sampling.  Valid range is [0, 2].  0 = half res, 1 = full res, 2 = supersampled"),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-float GLumenRadianceCacheSupersampleTileBRDFThreshold = .1f;
-FAutoConsoleVariableRef CVarLumenRadianceCacheSupersampleTileBRDFThreshold(
-	TEXT("r.Lumen.RadianceCache.SupersampleTileBRDFThreshold"),
-	GLumenRadianceCacheSupersampleTileBRDFThreshold,
-	TEXT("Value of the BRDF [0-1] above which to trace more rays to supersample the probe radiance."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<float> CVarLumenRadianceCacheSupersampleDistanceFromCamera(
-	TEXT("r.Lumen.RadianceCache.SupersampleDistanceFromCamera"),
-	-1.0f,
-	TEXT("Only probes closer to the camera than this distance can be supersampled."),
+	TEXT("When set to >= 0, forces a uniform trace tile level for debugging, and overrides trace tile BRDF importance sampling.  Valid range is [0, 1].  0 = half res, 1 = full res"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -519,7 +504,6 @@ class FAllocateUsedProbesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, LastFrameProbeInterpolationMisses)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER(float, DownsampleDistanceFromCameraSq)
-		SHADER_PARAMETER(float, SupersampleDistanceFromCameraSq)
 		SHADER_PARAMETER(float, FirstClipmapWorldExtentRcp)
 		SHADER_PARAMETER(uint32, FrameNumber)
 		SHADER_PARAMETER(uint32, MaxNumProbes)
@@ -574,7 +558,6 @@ class FAllocateProbeTracesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER(float, FirstClipmapWorldExtentRcp)
 		SHADER_PARAMETER(float, DownsampleDistanceFromCameraSq)
-		SHADER_PARAMETER(float, SupersampleDistanceFromCameraSq)
 		SHADER_PARAMETER(uint32, FrameNumber)
 		SHADER_PARAMETER(uint32, MaxNumProbes)
 		SHADER_PARAMETER(uint32, MaxProbesToTrace)
@@ -852,7 +835,6 @@ class FGenerateUniformProbeTraceTilesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, RWProbeTraceData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, ProbeTraceData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, ProbeTraceAllocator)
-		SHADER_PARAMETER(float, SupersampleDistanceFromCameraSq)
 		SHADER_PARAMETER(float, DownsampleDistanceFromCameraSq)
 		SHADER_PARAMETER(uint32, ForcedUniformLevel)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -894,8 +876,6 @@ class FGenerateAdaptiveProbeTraceTilesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint2>, RWProbeTraceTileData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, ProbeTraceData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, RadianceProbeSH_PDF)
-		SHADER_PARAMETER(float, SupersampleTileBRDFThreshold)
-		SHADER_PARAMETER(float, SupersampleDistanceFromCameraSq)
 		SHADER_PARAMETER(float, DownsampleDistanceFromCameraSq)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDebugBRDFProbabilityDensityFunction)
@@ -1539,18 +1519,12 @@ bool ShouldForceUniformTraceTileLevel()
 int32 GetForcedUniformTraceTileLevel()
 {
 	const int32 ForcedLevel = CVarLumenRadianceCacheForceUniformTraceTileLevel.GetValueOnRenderThread();
-	return ForcedLevel >= 0 ? FMath::Min(ForcedLevel, 2) : 1;
+	return ForcedLevel >= 0 ? FMath::Min(ForcedLevel, 1) : 1;
 }
 
 bool ShouldImportanceSampleBRDF(const FUpdateInputs& Inputs)
 {
 	return Inputs.ScreenProbeParameters && Inputs.BRDFProbabilityDensityFunctionSH && !ShouldForceUniformTraceTileLevel();
-}
-
-float GetSupersampleDistanceFromCameraSq()
-{
-	const float Distance = FMath::Max(CVarLumenRadianceCacheSupersampleDistanceFromCamera.GetValueOnRenderThread(), 0.0f);
-	return Distance * Distance;
 }
 
 FRDGTextureRef MarkForTranslucencyReflections(
@@ -2221,7 +2195,6 @@ void UpdateRadianceCaches(
 				PassParameters->View = View.ViewUniformBuffer;
 				PassParameters->ProbeFreeList = Setup.bPersistentCache ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeFreeList[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
 				PassParameters->FirstClipmapWorldExtentRcp = 1.0f / FMath::Max(RadianceCacheInputs.ClipmapWorldExtent, 1.0f);
-				PassParameters->SupersampleDistanceFromCameraSq = GetSupersampleDistanceFromCameraSq();
 				PassParameters->DownsampleDistanceFromCameraSq = GLumenRadianceCacheDownsampleDistanceFromCamera * GLumenRadianceCacheDownsampleDistanceFromCamera;
 				PassParameters->FrameNumber = View.ViewState ? View.ViewState->GetFrameIndex() : View.Family->FrameNumber;
 				PassParameters->MaxNumProbes = MaxNumProbes;
@@ -2328,7 +2301,6 @@ void UpdateRadianceCaches(
 				PassParameters->AllocatedProbeDataBuffer = GraphBuilder.CreateSRV(AllocatedProbeData[RadianceCacheIndex], EncodedAllocatedProbeDataFormat);
 				PassParameters->View = View.ViewUniformBuffer;
 				PassParameters->ProbeFreeList = Setup.bPersistentCache ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeFreeList[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
-				PassParameters->SupersampleDistanceFromCameraSq = GetSupersampleDistanceFromCameraSq();
 				PassParameters->DownsampleDistanceFromCameraSq = GLumenRadianceCacheDownsampleDistanceFromCamera * GLumenRadianceCacheDownsampleDistanceFromCamera;
 				PassParameters->FirstClipmapWorldExtentRcp = 1.0f / FMath::Max(RadianceCacheInputs.ClipmapWorldExtent, 1.0f);
 				PassParameters->FrameNumber = View.ViewState ? View.ViewState->GetFrameIndex() : View.Family->FrameNumber;
@@ -2550,7 +2522,7 @@ void UpdateRadianceCaches(
 			FRadianceCacheInterpolationParameters& RadianceCacheParameters = Outputs.RadianceCacheParameters;
 
 			const int32 MaxNumProbes = RadianceCacheInputs.ProbeAtlasResolutionInProbes.X * RadianceCacheInputs.ProbeAtlasResolutionInProbes.Y;
-			const int32 MaxProbeTraceTileResolution = RadianceCacheInputs.RadianceProbeResolution / FRadianceCacheTraceFromProbesCS::GetGroupSize() * 2;
+			const int32 MaxProbeTraceTileResolution = FMath::DivideAndRoundUp<int32>(RadianceCacheInputs.RadianceProbeResolution, LumenRadianceCache::TRACE_TILE_SIZE_2D);
 			ProbeTraceTileData[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(FIntPoint), MaxNumProbes * MaxProbeTraceTileResolution * MaxProbeTraceTileResolution), TEXT("Lumen.RadianceCache.ProbeTraceTileData"));
 
 			if (RadianceProbeSH_PDF[RadianceCacheIndex] == nullptr)
@@ -2569,7 +2541,6 @@ void UpdateRadianceCaches(
 				PassParameters->RWProbeTraceData = ProbeTraceDataUAV;
 				PassParameters->ProbeTraceData = ProbeTraceDataUAV ? nullptr : GraphBuilder.CreateSRV(ProbeTraceData[RadianceCacheIndex], PF_A32B32G32R32F);
 				PassParameters->ProbeTraceAllocator = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceAllocator[RadianceCacheIndex], PF_R32_UINT));
-				PassParameters->SupersampleDistanceFromCameraSq = LumenRadianceCache::GetSupersampleDistanceFromCameraSq();
 				PassParameters->DownsampleDistanceFromCameraSq = GLumenRadianceCacheDownsampleDistanceFromCamera * GLumenRadianceCacheDownsampleDistanceFromCamera;
 				PassParameters->ForcedUniformLevel = GetForcedUniformTraceTileLevel();
 
@@ -2608,8 +2579,6 @@ void UpdateRadianceCaches(
 					PassParameters->RWProbeTraceTileData = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeTraceTileData[RadianceCacheIndex], PF_R32G32_UINT));
 					PassParameters->ProbeTraceData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceData[RadianceCacheIndex], PF_A32B32G32R32F));
 					PassParameters->RadianceProbeSH_PDF = RadianceProbeSH_PDF[RadianceCacheIndex] ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RadianceProbeSH_PDF[RadianceCacheIndex], PF_R32_SINT)) : nullptr;
-					PassParameters->SupersampleTileBRDFThreshold = GLumenRadianceCacheSupersampleTileBRDFThreshold;
-					PassParameters->SupersampleDistanceFromCameraSq = LumenRadianceCache::GetSupersampleDistanceFromCameraSq();
 					PassParameters->DownsampleDistanceFromCameraSq = GLumenRadianceCacheDownsampleDistanceFromCamera * GLumenRadianceCacheDownsampleDistanceFromCamera;
 
 					PassParameters->RWDebugBRDFProbabilityDensityFunction = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DebugBRDFProbabilityDensityFunction));
