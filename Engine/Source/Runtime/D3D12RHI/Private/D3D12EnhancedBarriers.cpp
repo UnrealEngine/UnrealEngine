@@ -3152,11 +3152,23 @@ bool FD3D12EnhancedBarriersForContext::AddBarriersForTransitionData(
 						Texture) :
 					D3D12_BARRIER_LAYOUT_UNDEFINED;
 
+			// An Unknown after state restores the tracked state, and the next transition derives its before layout from the
+			// tracked pipelines, so use them here when they include the destination pipes (otherwise the layout may be illegal on this queue).
+			ERHIPipeline LayoutAfterPipelines = ResourceState.DstPipelines;
+			if (Texture && Info.AccessAfter == ERHIAccess::Unknown)
+			{
+				const ERHIPipeline TrackedPipelines = Context.GetTrackedPipelines(GetViewableResource(Info));
+				if (EnumHasAllFlags(TrackedPipelines, ResourceState.DstPipelines))
+				{
+					LayoutAfterPipelines = TrackedPipelines;
+				}
+			}
+
 			D3D12_BARRIER_LAYOUT LayoutAfter =
 				Texture ?
 					GetEBLayout(
 						ResourceState.AccessAfter,
-						ResourceState.DstPipelines,
+						LayoutAfterPipelines,
 						Texture) :
 					D3D12_BARRIER_LAYOUT_UNDEFINED;
 

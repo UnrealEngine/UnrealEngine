@@ -97,6 +97,20 @@ public:
 		return ArrayIndex;
 	}
 
+	/**
+	 * Skips transitioning the source before the copy and restoring it after. The caller must keep the source in a copy-capable state.
+	 * RDG readback passes must set this and declare the source with CopySrc, since RDG owns its transitions and may merge CopySrc with other read states.
+	 */
+	void SetSkipSourceTransitions(bool Value)
+	{
+		bSkipSourceTransitions = Value;
+	}
+
+	bool GetSkipSourceTransitions() const
+	{
+		return bSkipSourceTransitions;
+	}
+
 private:
 
 	// @return SceneDepth
@@ -115,6 +129,7 @@ private:
 	bool bLinearToGamma = true;
 	float MaxDepthRange = 16000.0f;
 	bool bOutputStencil = false;
+	bool bSkipSourceTransitions = false;
 	uint8 MipLevel = 0;
 	int32 ArrayIndex = 0;
 	uint32 GPUIndex = 0;

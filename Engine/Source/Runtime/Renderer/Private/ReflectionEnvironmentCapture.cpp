@@ -3350,6 +3350,7 @@ void ComputeSpecifiedCubemapColorScale(
 		{
 			FReadSurfaceDataFlags ReadDataFlags(RCM_MinMax);
 			ReadDataFlags.SetLinearToGamma(false);
+			ReadDataFlags.SetSkipSourceTransitions(true);
 
 			FIntRect SourceRect = FIntRect(0, 0, 1, 1);
 

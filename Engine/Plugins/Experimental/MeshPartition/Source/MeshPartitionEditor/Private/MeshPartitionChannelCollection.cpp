@@ -1270,6 +1270,7 @@ void FChannelTextureRenderer::DownloadSectionTextureToAsset(UTexture* InAllocate
 			ETextureSourceFormat TSFormat = TSF_G8;
 			FReadSurfaceDataFlags ReadDataFlags;
 			ReadDataFlags.SetLinearToGamma(false);
+			ReadDataFlags.SetSkipSourceTransitions(true);
 
 			AssetSrcTexture->GetPartial<FTextureBuildData>().Source.Init(
 				RHISrcTexture->GetSizeX(),

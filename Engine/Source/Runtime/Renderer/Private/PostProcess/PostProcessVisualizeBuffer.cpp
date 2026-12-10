@@ -354,7 +354,9 @@ void AddDumpToColorArrayPass(FRDGBuilder& GraphBuilder, FScreenPassTexture Input
 		WholeSurfaceRect.Min = FIntPoint(0, 0);
 		WholeSurfaceRect.Max = Input.Texture->Desc.Extent;
 
-		RHICmdList.ReadSurfaceData(Input.Texture->GetRHI(), WholeSurfaceRect, *OutputColorArray, FReadSurfaceDataFlags());
+		FReadSurfaceDataFlags ReadDataFlags;
+		ReadDataFlags.SetSkipSourceTransitions(true);
+		RHICmdList.ReadSurfaceData(Input.Texture->GetRHI(), WholeSurfaceRect, *OutputColorArray, ReadDataFlags);
 		*OutputExtents = Input.Texture->Desc.Extent;
 	});
 }

@@ -1562,12 +1562,16 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 			{
 				if (ColorDataHDR)
 				{
-					RHICmdList.ReadSurfaceData(OutputTexture->GetRHI(), ViewRectClamped, *ColorDataHDR, FReadSurfaceDataFlags(RCM_MinMax));
+					FReadSurfaceDataFlags ReadDataFlags(RCM_MinMax);
+					ReadDataFlags.SetSkipSourceTransitions(true);
+					RHICmdList.ReadSurfaceData(OutputTexture->GetRHI(), ViewRectClamped, *ColorDataHDR, ReadDataFlags);
 				}
 				else
 				{
 					check(ColorData);
-					RHICmdList.ReadSurfaceData(OutputTexture->GetRHI(), ViewRectClamped, *ColorData, FReadSurfaceDataFlags());
+					FReadSurfaceDataFlags ReadDataFlags;
+					ReadDataFlags.SetSkipSourceTransitions(true);
+					RHICmdList.ReadSurfaceData(OutputTexture->GetRHI(), ViewRectClamped, *ColorData, ReadDataFlags);
 				}
 			});
 		}

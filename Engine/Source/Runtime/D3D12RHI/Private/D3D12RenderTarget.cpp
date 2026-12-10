@@ -451,8 +451,15 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 		// Remember the width, height, pitch, etc...
 		ReadbackHeapDesc = DestFootprint;
 
+		// The caller may own the source's state (e.g. an RDG readback pass), in which case it must not be transitioned here.
+		const bool bTransitionSource = !InFlags.GetSkipSourceTransitions();
+
 		// TODO: transition only subresource not the whole resource
-		RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState));
+		// Preserve tracked access so the return transition restores the original state.
+		if (bTransitionSource)
+		{
+			RHICmdList.TransitionInternal(FRHITransitionInfo(TextureRHI, ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState));
+		}
 
 		RHICmdList.EnqueueLambda(
 		[Texture, GPUIndex, Rect, bSubrect, DestCopyLocation = MoveTemp(DestCopyLocation), SourceCopyLocation = MoveTemp(SourceCopyLocation), TempTexture2D = CopyTemp(TempTexture2D)](FRHICommandList& ExecutingCmdList)
@@ -485,7 +492,10 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 			Context.UpdateResidency(TempTexture2D);
 		});
 
-		RHICmdList.TransitionInternal(FRHITransitionInfo(TextureRHI, ERHIAccess::CopySrc, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState));
+		if (bTransitionSource)
+		{
+			RHICmdList.TransitionInternal(FRHITransitionInfo(TextureRHI, ERHIAccess::CopySrc, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState));
+		}
 
 
 		// We need to execute the command list so we can read the data from readback heap
@@ -615,13 +625,14 @@ void FD3D12DynamicRHI::RHIReadSurfaceData(FRHITexture* InRHITexture, FIntRect In
 
 	check(TextureDesc.SampleDesc.Count >= 1);
 
+	// Pass the caller's texture so transitions resolve its tracked access, which may differ from the base texture's (e.g. back buffer references).
 	if (TextureDesc.SampleDesc.Count == 1)
 	{
-		ReadSurfaceDataNoMSAARaw(DestTexture2D, InRect, OutDataRaw, InFlags);
+		ReadSurfaceDataNoMSAARaw(InRHITexture, InRect, OutDataRaw, InFlags);
 	}
 	else
 	{
-		ReadSurfaceDataMSAARaw(DestTexture2D, InRect, OutDataRaw, InFlags);
+		ReadSurfaceDataMSAARaw(InRHITexture, InRect, OutDataRaw, InFlags);
 	}
 
 	const uint32 SizeX = InRect.Width() * TextureDesc.SampleDesc.Count;
