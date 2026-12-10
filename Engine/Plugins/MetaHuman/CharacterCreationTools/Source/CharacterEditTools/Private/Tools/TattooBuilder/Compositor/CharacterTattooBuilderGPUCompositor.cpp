@@ -1233,8 +1233,8 @@ namespace UE::CharacterEditTools::Tattoo::Private
 		{
 			using namespace UE::CharacterEditTools::Shaders;
 
-			FRHITexture* ColorTexture = InSurface.Color ? InSurface.Color->GetRenderTargetTexture() : nullptr;
-			FRHITexture* AlphaTexture = InSurface.Alpha ? InSurface.Alpha->GetRenderTargetTexture() : nullptr;
+			FRHITexture* ColorTexture = InSurface.Color ? InSurface.Color->GetRenderTargetTexture().GetReference() : nullptr;
+			FRHITexture* AlphaTexture = InSurface.Alpha ? InSurface.Alpha->GetRenderTargetTexture().GetReference() : nullptr;
 			if (!ColorTexture || !AlphaTexture)
 			{
 				UE_LOGF(LogCharacterTattooBuilderGPU, Verbose, "Tattoo GPU compositor: surface %ls has no initialised targets; skipped.", *InSurface.Surface.ToString());

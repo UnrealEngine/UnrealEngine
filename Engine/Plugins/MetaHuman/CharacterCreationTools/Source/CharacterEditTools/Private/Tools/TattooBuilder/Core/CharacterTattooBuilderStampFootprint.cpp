@@ -326,7 +326,7 @@ bool FCharacterTattooBuilderTransferInverse::MapTriangle(const FVector2f (&InTar
 		const int32 X1 = GridCell(Piece.High.X, TargetLow.X, TargetExtent.X);
 		const int32 Y0 = GridCell(Piece.Low.Y, TargetLow.Y, TargetExtent.Y);
 		const int32 Y1 = GridCell(Piece.High.Y, TargetLow.Y, TargetExtent.Y);
-		OverlapWork += int64(X1 - X0 + 1) * int64(Y1 - Y0 + 1);
+		OverlapWork += (int64(X1) - X0 + 1) * (int64(Y1) - Y0 + 1);
 		if (OverlapWork > InOverlapWorkBudget)
 		{
 			return false;

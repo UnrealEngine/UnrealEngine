@@ -855,7 +855,7 @@ namespace UE::CharacterEditTools::Tattoo::Private
 
 	static bool UploadMap(FRHICommandListImmediate& RHICmdList, FTextureRenderTargetResource* InTarget, const TArray<FLinearColor>& InPixels, int32 InResolution)
 	{
-		FRHITexture* Texture = InTarget ? InTarget->GetRenderTargetTexture() : nullptr;
+		FRHITexture* Texture = InTarget ? InTarget->GetRenderTargetTexture().GetReference() : nullptr;
 		if (!Texture)
 		{
 			return false;
