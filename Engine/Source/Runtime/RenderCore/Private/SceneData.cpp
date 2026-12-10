@@ -485,24 +485,30 @@ bool FDependencyManager::WaitForResoureRead(int32 ResourceId)
 	}
 
 	FResourceState& State = ResourceHeadState[ResourceId];
-	if (State.WaitState == EWaitState::None)
+	check(State.WaitState != EWaitState::Write || State.LastWriteEventId != INDEX_NONE);
+
+	// Only need to wait if there's a write event, reads are allowed to run in parallel.
+	if (State.WaitState == EWaitState::None || State.LastWriteEventId == INDEX_NONE)
 	{
 		return false;
 	}
 
-	// Only need to wait if there's a write event, reads are allowed to run in parallel.
-	const bool bNeedToWait = State.WaitState == EWaitState::Write;
-	if (bNeedToWait)
-	{
-		check(State.LastWriteEventId != INDEX_NONE);
-		FResourceEvent& LastWriteEvent = ResourceEvents[State.LastWriteEventId];
-		check(!LastWriteEvent.bReadEvent);
+	FResourceEvent& LastWriteEvent = ResourceEvents[State.LastWriteEventId];
+	check(!LastWriteEvent.bReadEvent);
 
+	// Async readers launched after the last writer leave the state Read while that writer may still run.
+	// The state stays Read, so the next writer still finds the pending readers.
+	if (State.WaitState == EWaitState::Read)
+	{
+		const UE::Tasks::FTask& WriterTask = Tasks[LastWriteEvent.TaskId];
+		const bool bWriterPending = WriterTask.IsValid() && !WriterTask.IsCompleted();
 		WaitAndClear(LastWriteEvent);
-		State.WaitState = EWaitState::None;
+		return bWriterPending;
 	}
 
-	return bNeedToWait;
+	WaitAndClear(LastWriteEvent);
+	State.WaitState = EWaitState::None;
+	return true;
 }
 
 
@@ -516,8 +522,8 @@ bool FDependencyManager::IsWaitRequiredForRead(int32 ResourceId) const
 		return false;
 	}
 	const FResourceState& State = ResourceHeadState[ResourceId];
-	// Reads only ever wait on a pending write.
-	if (State.WaitState != EWaitState::Write)
+	// Reads only ever wait on a pending write, which the Read state can still have (see WaitForResoureRead).
+	if (State.WaitState == EWaitState::None || State.LastWriteEventId == INDEX_NONE)
 	{
 		return false;
 	}
@@ -590,6 +596,7 @@ bool FDependencyManager::WaitForResoureWrite(int32 ResourceId)
 	{
 		check(State.LastReadEventId > State.LastWriteEventId);
 
+		// Relies on the readers having waited for the last writer, which holds only for readers declared with EAccessFlags::Dependency.
 		for (int32 EventId = State.LastReadEventId; EventId > State.LastWriteEventId; )
 		{
 			const FResourceEvent& Event = ResourceEvents[EventId];
