@@ -4,10 +4,12 @@
 #include "TextureBuildConversionCommandlet.h"
 
 #include "Algo/Accumulate.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Count.h"
 #include "Algo/Sort.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetRegistry/PackageReader.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -39,7 +41,10 @@
 #include "Misc/StringBuilder.h"
 #include "RenderCooker/TextureBuildConversionTools.h"
 #include "UObject/Class.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerEngineSubsystem.h"
@@ -421,6 +426,34 @@ int32 FTextureProcessor::ProcessPackageTextures(const UPackage* Package, const T
 	return Textures.Num();
 }
 
+/** Returns whether the file of the package has a texture. A file that cannot be read is taken to have one. */
+static bool HasTextureExport(FName PackageName)
+{
+	FString Filename;
+	FPackageReader Reader;
+	TMap<FSoftObjectPath, FPackageReader::FObjectData> Exports;
+	TMap<FSoftObjectPath, FPackageReader::FObjectData> Imports;
+	TMap<FName, bool> SoftPackageReferences;
+	if (!FPackageName::DoesPackageExist(PackageName.ToString(), &Filename)
+		|| !Reader.OpenPackageFile(Filename)
+		|| !Reader.ReadLinkerObjects(Exports, Imports, SoftPackageReferences))
+	{
+		return true;
+	}
+	return Algo::AnyOf(Exports, [](const TPair<FSoftObjectPath, FPackageReader::FObjectData>& Export)
+	{
+		// A texture class is native, so it is in memory, but a saved package can name it by a path that has since been redirected.
+		const FTopLevelAssetPath ClassPath = Export.Value.ClassPath.GetAssetPath();
+		const UClass* Class = FindObject<UClass>(ClassPath);
+		if (!Class)
+		{
+			const FString RedirectedPath = FLinkerLoad::FindNewPathNameForClass(ClassPath.ToString(), false /* bIsInstance */);
+			Class = RedirectedPath.IsEmpty() ? nullptr : FindObject<UClass>(nullptr, *RedirectedPath);
+		}
+		return Class && Class->IsChildOf<UTexture>();
+	});
+}
+
 void FTextureProcessor::ProcessMapTextures(const FString& MapPackage, const TSet<FCacheKey>& MapKeys, TArray<FString>& InOutInstancedMaps)
 {
 	UWorld::InitializationValues WorldValues;
@@ -453,29 +486,41 @@ void FTextureProcessor::ProcessMapTextures(const FString& MapPackage, const TSet
 
 	int32 NumPackages = 1;
 	int32 NumTextures = ProcessPackageTextures(World->GetPackage(), MapKeys);
-	const auto ProcessActor = [this, &MapKeys, &InOutInstancedMaps, &NumPackages, &NumTextures](const AActor* Actor)
+	const auto ProcessActorPackage = [this, &MapKeys, &NumPackages, &NumTextures](const AActor* Actor)
 	{
 		if (Actor->IsPackageExternal())
 		{
 			++NumPackages;
 			NumTextures += ProcessPackageTextures(Actor->GetExternalPackage(), MapKeys);
 		}
-		if (const ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Actor); LevelInstance && LevelInstance->IsWorldAssetValid())
-		{
-			InOutInstancedMaps.AddUnique(LevelInstance->GetWorldAssetPackage());
-		}
 	};
 
 	if (UWorldPartition* WorldPartition = World->GetWorldPartition())
 	{
-		FWorldPartitionHelpers::ForEachActorWithLoading(WorldPartition, [&ProcessActor](const FWorldPartitionActorDescInstance* ActorDesc)
+		// Only the actors that have a texture in their package are loaded, so the maps of level instances come from the descriptors.
+		FWorldPartitionHelpers::ForEachActorDescInstance(WorldPartition, AActor::StaticClass(), [&InOutInstancedMaps](const FWorldPartitionActorDescInstance* ActorDesc)
 		{
-			if (const AActor* Actor = ActorDesc->GetActor())
+			if (const FName InstancedMap = ActorDesc->GetChildContainerPackage(); !InstancedMap.IsNone() && FPackageName::DoesPackageExist(InstancedMap.ToString()))
 			{
-				ProcessActor(Actor);
+				InOutInstancedMaps.AddUnique(InstancedMap.ToString());
 			}
 			return true;
 		});
+		FWorldPartitionHelpers::FForEachActorWithLoadingParams LoadingParams;
+		LoadingParams.FilterActorDescInstance = [MapPackageName = World->GetPackage()->GetFName()](const FWorldPartitionActorDescInstance* ActorDesc)
+		{
+			// The textures in the package of the map are processed above.
+			const FName ActorPackage = ActorDesc->GetActorPackage();
+			return ActorPackage != MapPackageName && HasTextureExport(ActorPackage);
+		};
+		FWorldPartitionHelpers::ForEachActorWithLoading(WorldPartition, [&ProcessActorPackage](const FWorldPartitionActorDescInstance* ActorDesc)
+		{
+			if (const AActor* Actor = ActorDesc->GetActor())
+			{
+				ProcessActorPackage(Actor);
+			}
+			return true;
+		}, LoadingParams);
 	}
 	else
 	{
@@ -483,9 +528,14 @@ void FTextureProcessor::ProcessMapTextures(const FString& MapPackage, const TSet
 		{
 			for (const AActor* Actor : Level->Actors)
 			{
-				if (Actor)
+				if (!Actor)
 				{
-					ProcessActor(Actor);
+					continue;
+				}
+				ProcessActorPackage(Actor);
+				if (const ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Actor); LevelInstance && LevelInstance->IsWorldAssetValid())
+				{
+					InOutInstancedMaps.AddUnique(LevelInstance->GetWorldAssetPackage());
 				}
 			}
 		}
