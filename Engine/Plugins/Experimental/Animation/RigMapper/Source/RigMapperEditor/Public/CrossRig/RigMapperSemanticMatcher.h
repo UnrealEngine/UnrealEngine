@@ -158,8 +158,8 @@ struct FRigMapperCurveTokens
 
 	ERigMapperCurveSide Side = ERigMapperCurveSide::None;
 
-	// Trailing channel, without the dot ("ty", "tx"), or empty. Informational: rigs disagree on whether a
-	// control is one channel or many, so channels are reported but not required to agree.
+	// Trailing channel, without the dot ("ty", "tx"), or empty. Rigs disagree on whether a control is one
+	// channel or many, so a name without a channel matches any channel; two explicit channels must agree.
 	FString Channel;
 
 	bool HasTokens() const
@@ -210,7 +210,8 @@ public:
 
 	/**
 	 * Score one pair in [0,1]. Zero means "do not propose", and OutRejectionReason says why - either the
-	 * names simply disagree, or a rule refused the pair outright (mirrored side, opposed direction).
+	 * names simply disagree, or a rule refused the pair outright (mirrored side, different axes, opposed
+	 * direction).
 	 *
 	 * @param OutEvidenceSummary	Human-readable account of what matched, for the review UI.
 	 * @param OutRejectionReason	Set only when the score is zero.

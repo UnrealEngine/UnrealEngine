@@ -308,6 +308,28 @@ bool FRigMapperSemanticMatcherScoringTest::RunTest(const FString& Parameters)
 		Rejection);
 	TestTrue(TEXT("Unrelated anatomy scores below the default threshold"), UnrelatedScore < 0.5);
 
+	// UE-420305: the axis behind the dot is not a token, so without an explicit check every axis of one
+	// control scored 1.0 against every axis of the same control and collapsed onto a single target.
+	const FRigMapperCurveTokens JawTx = Matcher.Tokenize(TEXT("CTRL_C_jaw.tx"));
+	const FRigMapperCurveTokens JawTy = Matcher.Tokenize(TEXT("CTRL_C_jaw.ty"));
+
+	const double DifferentAxisScore = Matcher.ScorePair(JawTx, JawTy, Evidence, Rejection);
+	TestEqual(TEXT("The same control on a different axis scores zero"), DifferentAxisScore, 0.0);
+	TestTrue(TEXT("A different axis is a hard rejection that names both axes"),
+		Rejection.Contains(TEXT(".tx")) && Rejection.Contains(TEXT(".ty")));
+
+	const double SameAxisScore = Matcher.ScorePair(JawTx, Matcher.Tokenize(TEXT("CTRL_C_jaw.tx")), Evidence, Rejection);
+	TestTrue(TEXT("The same control on the same axis scores 1.0"), FMath::IsNearlyEqual(SameAxisScore, 1.0));
+	TestTrue(TEXT("The same axis is not rejected"), Rejection.IsEmpty());
+
+	// A name without an axis says nothing about it, so it stays comparable with any axis, in either direction.
+	const double AxisAgainstNoneScore = Matcher.ScorePair(JawTx, Matcher.Tokenize(TEXT("CTRL_C_jaw")), Evidence, Rejection);
+	TestTrue(TEXT("An axis against a name without one still matches"), FMath::IsNearlyEqual(AxisAgainstNoneScore, 1.0));
+	TestTrue(TEXT("An axis against a name without one is not rejected"), Rejection.IsEmpty());
+	const double NoneAgainstAxisScore = Matcher.ScorePair(Matcher.Tokenize(TEXT("CTRL_C_jaw")), JawTy, Evidence, Rejection);
+	TestTrue(TEXT("A name without an axis against an axis still matches"), FMath::IsNearlyEqual(NoneAgainstAxisScore, 1.0));
+	TestTrue(TEXT("A name without an axis is not rejected"), Rejection.IsEmpty());
+
 	return true;
 }
 
@@ -428,6 +450,37 @@ bool FRigMapperSemanticMatcherGenerateTest::RunTest(const FString& Parameters)
 			TestTrue(
 				FString::Printf(TEXT("MinConfidence 0.0 still does not cross sides on %s -> %s"), *Edge.SourceCurveName, *Edge.TargetCurveName),
 				FRigMapperSemanticMatcher::AreSidesCompatible(SourceSide, TargetSide));
+		}
+	}
+
+	// UE-420305: three axes of one source control must not all land on one target axis. Each target axis
+	// takes only the source axis it names, and the other two never show up as its alternatives either.
+	{
+		const FRigMapperRigDescriptor AxisSourceRig = MakeDescriptor(
+		{
+			TEXT("CTRL_C_jaw.tx"),
+			TEXT("CTRL_C_jaw.ty"),
+			TEXT("CTRL_C_jaw.tz")
+		});
+		const FRigMapperRigDescriptor AxisTargetRig = MakeDescriptor(
+		{
+			TEXT("CTRL_C_jaw.ty"),
+			TEXT("CTRL_C_jaw.tz")
+		});
+
+		for (const double MinConfidence : { 0.5, 0.0 })
+		{
+			FRigMapperSemanticMatcherConfig AxisConfig;
+			AxisConfig.MinConfidence = MinConfidence;
+			FRigMapperSemanticMatcher AxisMatcher(AxisConfig);
+			const FRigMapperCandidateSet AxisSet = AxisMatcher.GenerateCandidates(AxisSourceRig, AxisTargetRig);
+
+			TestEqual(FString::Printf(TEXT("Each target axis gets one edge at MinConfidence %.1f"), MinConfidence), AxisSet.Edges.Num(), 2);
+			for (const FRigMapperCandidateEdge& Edge : AxisSet.Edges)
+			{
+				TestEqual(TEXT("A target axis is driven by the same source axis"), Edge.SourceCurveName, Edge.TargetCurveName);
+				TestTrue(TEXT("Other axes of the control are not offered as alternatives"), Edge.AlternativeSourceCurveNames.IsEmpty());
+			}
 		}
 	}
 

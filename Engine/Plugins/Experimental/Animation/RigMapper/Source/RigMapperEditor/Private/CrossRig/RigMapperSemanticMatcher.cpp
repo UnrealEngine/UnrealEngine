@@ -792,6 +792,18 @@ double FRigMapperSemanticMatcher::ScorePair(
 		return 0.0;
 	}
 
+	// Channels are split off the name before tokenizing, so they never reach the token overlap below and
+	// "CTRL_C_mouth.tx" would otherwise score 1.0 against "CTRL_C_mouth.ty". Only two explicit, different
+	// axes are refused: a name without a channel says nothing about its axis, so it stays comparable.
+	if (!InSource.Channel.IsEmpty() && !InTarget.Channel.IsEmpty() && InSource.Channel != InTarget.Channel)
+	{
+		OutRejectionReason = FString::Printf(
+			TEXT("Different axes: source is .%s, target is .%s."),
+			*InSource.Channel,
+			*InTarget.Channel);
+		return 0.0;
+	}
+
 	/**
 	 * Greedy one-to-one token pairing, preferring the heaviest available match.
 	 *
