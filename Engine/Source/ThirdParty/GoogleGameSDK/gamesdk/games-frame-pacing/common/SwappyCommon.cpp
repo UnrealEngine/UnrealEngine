@@ -243,6 +243,7 @@ SwappyCommon::~SwappyCommon() {
     Settings::getInstance()->removeAllListeners();
     // destroy all threads first before the other members of this class
     mChoreographerThread.reset();
+    mDisplayManager.reset();
     mChoreographerFilter.reset();
 
     Settings::reset();

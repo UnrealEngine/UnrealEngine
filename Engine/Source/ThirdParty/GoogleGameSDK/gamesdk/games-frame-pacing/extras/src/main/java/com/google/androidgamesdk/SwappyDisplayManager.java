@@ -157,6 +157,9 @@ public class SwappyDisplayManager implements DisplayManager.DisplayListener {
     public void terminate() {
         mDisplayManager.unregisterDisplayListener(this);
         mLooper.mHandler.getLooper().quit();
+        synchronized(this) {
+            mCookie = 0;
+        }
     }
 
     @Override
@@ -172,6 +175,9 @@ public class SwappyDisplayManager implements DisplayManager.DisplayListener {
     @Override
     public void onDisplayChanged(int displayId) {
         synchronized(this) {
+            if (mCookie == 0) {
+                return;
+            }
             Display display = mWindowManager.getDefaultDisplay();
             float newRefreshRate = display.getRefreshRate();
             Display.Mode newMode = display.getMode();
