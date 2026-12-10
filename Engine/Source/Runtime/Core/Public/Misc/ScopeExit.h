@@ -20,13 +20,13 @@ namespace ScopeExitSupport
 
 	public:
 		// Given a lambda, constructs an RAII scope guard.
-		explicit TScopeGuard(FuncType&& InFunc)
+		explicit constexpr TScopeGuard(FuncType&& InFunc)
 			: Func((FuncType&&)InFunc)
 		{
 		}
 
 		// Causes the lambda to be executed.
-		~TScopeGuard()
+		constexpr ~TScopeGuard()
 		{
 			Func();
 		}
@@ -39,7 +39,7 @@ namespace ScopeExitSupport
 	struct FScopeGuardSyntaxSupport
 	{
 		template <typename FuncType>
-		TScopeGuard<FuncType> operator+(FuncType&& InFunc)
+		constexpr TScopeGuard<FuncType> operator+(FuncType&& InFunc)
 		{
 			return TScopeGuard<FuncType>((FuncType&&)InFunc);
 		}
