@@ -834,8 +834,6 @@ static FAutoConsoleCommand VerifyCacheCommand(
 } // namespace Commands
 #endif // !UE_BUILD_SHIPPING
 
-static const TCHAR* NotInitializedError = TEXT("I/O store on-demand not initialized");
-
 ////////////////////////////////////////////////////////////////////////////////
 FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FOnDemandInstallCacheUsage::FCasUsage& CasUsage)
 {

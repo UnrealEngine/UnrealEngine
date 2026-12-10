@@ -21,14 +21,6 @@
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogHttpIoDispatcher, Log, All);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-#if !defined(UE_HTTP_METADATA_ENABLED)
-	#if !UE_BUILD_SHIPPING
-		#define UE_HTTP_METADATA_ENABLED UE_TRACE_ENABLED
-	#else
-		#define UE_HTTP_METADATA_ENABLED 0
-	#endif
-#endif
-
 class IIoDispatcherPrioritizer;
 
 namespace UE
@@ -132,11 +124,9 @@ FIoHttpRange FIoHttpRange::FromOffsetAndLength(const FIoOffsetAndLength& OffsetA
 }
 
 /**
- * Per-request metadata. The ChunkId is stored unconditionally so the HTTP
- * backend's prioritizer hook can read it in all build configurations; the
- * trace machinery that historically lived behind UE_HTTP_METADATA_ENABLED
- * remains gated where it's emitted (TRACE_* macros), not where the data is
- * stored.
+ * Per-request metadata. The ChunkId is stored in all build configurations so
+ * the HTTP backend's prioritizer hook can read it. Trace output that uses it is
+ * gated where it is emitted (TRACE_* macros), not where the data is stored.
  */
 class FIoHttpMetadata
 {
