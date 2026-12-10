@@ -207,7 +207,8 @@ namespace UnrealBuildTool
 		CLion,
 		Rider,
 		AndroidStudio,
-		VProject
+		VProject,
+		CodePeak
 	}
 
 	/// <summary>
@@ -622,6 +623,11 @@ namespace UnrealBuildTool
 		readonly ProjectDescriptor? _onlyGameProjectDescriptor;
 
 		private FileHashCache? _fileHashCache;
+
+		/// <summary>
+		/// The file hash cache of the project discovery and writing in progress, or null outside it. Targets that share an intermediate folder write the same files, and writing through this cache keeps them from colliding.
+		/// </summary>
+		protected FileHashCache? GenerationFileHashCache => _fileHashCache;
 
 		/// <summary>
 		/// File extension for project files we'll be generating (e.g. ".vcxproj")

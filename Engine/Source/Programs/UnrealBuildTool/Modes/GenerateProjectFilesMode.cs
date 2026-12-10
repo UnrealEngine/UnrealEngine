@@ -12,7 +12,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Generates project files for one or more projects
 	/// </summary>
-	internal sealed class GenerateProjectFilesMode : IToolMode<GenerateProjectFilesMode>
+	internal sealed partial class GenerateProjectFilesMode : IToolMode<GenerateProjectFilesMode>
 	{
 		public static string Name => "GenerateProjectFiles";
 		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.UseStartupTraceListener | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
@@ -39,6 +39,7 @@ namespace UnrealBuildTool
 		[CommandLine("-Rider", Value = nameof(ProjectFileFormat.Rider))]
 		[CommandLine("-AndroidStudio", Value = nameof(ProjectFileFormat.AndroidStudio))]
 		[CommandLine("-VProject", Value = nameof(ProjectFileFormat.VProject))]
+		[CommandLine("-CodePeak", Value = nameof(ProjectFileFormat.CodePeak))]
 		HashSet<ProjectFileFormat> _projectFileFormats = [];
 
 		/// <summary>
@@ -238,6 +239,13 @@ namespace UnrealBuildTool
 					case ProjectFileFormat.VProject:
 						generator = new VProjectFileGenerator(projectFile, csharpProjCache);
 						break;
+					case ProjectFileFormat.CodePeak:
+						{
+							ProjectFileGenerator? codePeakGenerator = null;
+							CreateCodePeakProjectFileGenerator(projectFile, csharpProjCache, ref codePeakGenerator);
+							generator = codePeakGenerator ?? throw new BuildException("The CodePeak project file generator is not available in this branch");
+						}
+						break;
 					default:
 						throw new BuildException("Unhandled project file type '{0}'", projectFileFormat);
 				}
@@ -390,5 +398,13 @@ namespace UnrealBuildTool
 				_projectFileFormats.Remove(ProjectFileFormat.VisualStudio2022);
 			}
 		}
+
+		/// <summary>
+		/// Creates the CodePeak generator. Implemented next to the generator, which is not in every branch; without it the call is removed and the generator stays null.
+		/// </summary>
+		/// <param name="projectFile">The project to generate files for, or null for the engine</param>
+		/// <param name="csharpProjCache">Cache of C# project files</param>
+		/// <param name="generator">Receives the new generator; left unchanged when the generator is not available</param>
+		static partial void CreateCodePeakProjectFileGenerator(FileReference? projectFile, CSharpProjectCache csharpProjCache, ref ProjectFileGenerator? generator);
 	}
 }
