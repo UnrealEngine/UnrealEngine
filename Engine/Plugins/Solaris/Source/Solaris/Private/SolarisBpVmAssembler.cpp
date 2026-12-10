@@ -520,6 +520,7 @@ void FSolarisBlueprintAssembler::GenerateDigestForPackage(uLang::CSemanticProgra
 	static const struct
 	{
 		const FString EngineContentDir = FPaths::EngineContentDir();
+		const FString EngineRuntimeSourceDir = FPaths::EngineSourceDir() + TEXT("Runtime/");
 		const FString EnginePluginsDir = FPaths::EnginePluginsDir();
 		const FString EnginePluginsDirRestricted = FPaths::EngineDir() + TEXT("Restricted/NotForLicensees/Plugins/");
 		const FString ProjectContentDir = FPaths::ProjectContentDir();
@@ -532,6 +533,7 @@ void FSolarisBlueprintAssembler::GenerateDigestForPackage(uLang::CSemanticProgra
 	const FString ProjectName = FULangConversionUtils::ULangStrToFString(VstProject.GetName());
 	const bool IsEngineOrProjectPackage =
 		   FPaths::IsUnderDirectory(SourcePath, EngineOrProjectPaths.EngineContentDir)
+		|| FPaths::IsUnderDirectory(SourcePath, EngineOrProjectPaths.EngineRuntimeSourceDir)
 		|| FPaths::IsUnderDirectory(SourcePath, EngineOrProjectPaths.EnginePluginsDir)
 		|| FPaths::IsUnderDirectory(SourcePath, EngineOrProjectPaths.EnginePluginsDirRestricted)
 		|| FPaths::IsUnderDirectory(SourcePath, EngineOrProjectPaths.ProjectContentDir)
