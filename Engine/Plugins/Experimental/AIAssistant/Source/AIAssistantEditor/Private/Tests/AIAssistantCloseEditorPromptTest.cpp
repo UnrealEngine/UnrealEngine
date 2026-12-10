@@ -60,6 +60,9 @@ BEGIN_DEFINE_SPEC(
 	"AIAssistant.Assistant.CloseEditorPrompt",
 	AIAssistantTest::Flags)
 	UE::AIAssistant::CloseEditorPromptTest::FCloseEditorQuestionRecorder Recorder;
+	// The answer the close dialog's buttons write. A member rather than a local, because the
+	// static analyzer does not see the button delegates write a local through its reference.
+	EAppReturnType::Type DialogAnswer = EAppReturnType::Cancel;
 END_DEFINE_SPEC(FAIAssistantCloseEditorPromptSpec)
 
 void FAIAssistantCloseEditorPromptSpec::Define()
@@ -175,18 +178,18 @@ void FAIAssistantCloseEditorPromptSpec::Define()
 		It(TEXT("answers yes from one unfocused button that the Enter hotkey does not trigger"),
 			[this]() -> void
 		{
-			EAppReturnType::Type Answer = EAppReturnType::Cancel;
+			DialogAnswer = EAppReturnType::Cancel;
 			const TArray<SCustomDialog::FButton> Buttons =
-				UE::AIAssistant::MakeCloseEditorDialogButtons(Answer);
+				UE::AIAssistant::MakeCloseEditorDialogButtons(DialogAnswer);
 
 			int32 YesCount = 0;
 			for (const SCustomDialog::FButton& Button : Buttons)
 			{
 				TestFalse(TEXT("ButtonHasConfirmRole"),
 					Button.ButtonRole == SCustomDialog::EButtonRole::Confirm);
-				Answer = EAppReturnType::Cancel;
+				DialogAnswer = EAppReturnType::Cancel;
 				Button.OnClicked.ExecuteIfBound();
-				if (Answer == EAppReturnType::Yes)
+				if (DialogAnswer == EAppReturnType::Yes)
 				{
 					++YesCount;
 					TestFalse(TEXT("YesButtonFocused"), Button.bShouldFocus);
