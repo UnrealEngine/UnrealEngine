@@ -10,6 +10,7 @@
 #include "Data/PCGSplineData.h"
 #include "Elements/PCGSplineSampler.h"
 
+#include "HAL/IConsoleManager.h"
 #include "UObject/Package.h"
 
 namespace PCGSplineSamplerInteriorRowsTests
@@ -97,6 +98,45 @@ namespace PCGSplineSamplerInteriorRowsTests
 		SplineData->Initialize(SplinePoints, /*bInClosedLoop=*/true, FTransform::Identity);
 		return SplineData;
 	}
+
+	/**
+	 * Makes the splines created and read in its scope use the spline curves, or the spline which replaces them.
+	 * Projects choose one or the other, and the two do not give the same positions along a spline.
+	 */
+	class FScopedSplineBackend
+	{
+	public:
+		explicit FScopedSplineBackend(bool bInUseSplineCurves)
+			: UseSplineCurvesVariable(IConsoleManager::Get().FindConsoleVariable(TEXT("PCGSplineStruct.UseSplineCurves")))
+			, bUseSplineCurves(bInUseSplineCurves)
+		{
+			if (UseSplineCurvesVariable)
+			{
+				UseSplineCurvesVariable->Set(bUseSplineCurves, ECVF_SetByCode);
+			}
+		}
+
+		~FScopedSplineBackend()
+		{
+			if (UseSplineCurvesVariable)
+			{
+				UseSplineCurvesVariable->Unset(ECVF_SetByCode);
+			}
+		}
+
+		FScopedSplineBackend(const FScopedSplineBackend&) = delete;
+		FScopedSplineBackend& operator=(const FScopedSplineBackend&) = delete;
+
+		/** False when the variable is missing, or is held to the other value by a setter with a higher priority, such as the console. */
+		bool IsApplied() const
+		{
+			return UseSplineCurvesVariable && UseSplineCurvesVariable->GetBool() == bUseSplineCurves;
+		}
+
+	private:
+		IConsoleVariable* UseSplineCurvesVariable = nullptr;
+		bool bUseSplineCurves = false;
+	};
 }
 
 class FPCGSplineSamplerInteriorRowsTest : public FPCGTestBaseClass
@@ -104,10 +144,25 @@ class FPCGSplineSamplerInteriorRowsTest : public FPCGTestBaseClass
 	using FPCGTestBaseClass::FPCGTestBaseClass;
 
 protected:
-	/** Samples the interior of the shape and compares the number of points on each row of the sampling grid with the expected number. */
+	/** Samples the interior of the shape with each of the spline backends. */
 	bool TestShape(const PCGSplineSamplerInteriorRowsTests::FShape& Shape, bool bTreatSplineAsPolyline)
 	{
-		const TCHAR* ModeName = bTreatSplineAsPolyline ? TEXT("polyline") : TEXT("spline");
+		bool bAllBackendsMatch = true;
+		for (bool bUseSplineCurves : { true, false })
+		{
+			bAllBackendsMatch &= TestShapeWithSplineBackend(Shape, bTreatSplineAsPolyline, bUseSplineCurves);
+		}
+
+		return bAllBackendsMatch;
+	}
+
+	/** Samples the interior of the shape and compares the number of points on each row of the sampling grid with the expected number. */
+	bool TestShapeWithSplineBackend(const PCGSplineSamplerInteriorRowsTests::FShape& Shape, bool bTreatSplineAsPolyline, bool bUseSplineCurves)
+	{
+		const FString CaseName = FString::Printf(TEXT("%s, %s, %s"), Shape.Name, bTreatSplineAsPolyline ? TEXT("polyline") : TEXT("spline"), bUseSplineCurves ? TEXT("spline curves") : TEXT("tangent spline"));
+
+		const PCGSplineSamplerInteriorRowsTests::FScopedSplineBackend ScopedSplineBackend(bUseSplineCurves);
+		UTEST_TRUE(*FString::Printf(TEXT("%s: spline backend is in use"), *CaseName), ScopedSplineBackend.IsApplied());
 
 		UPCGSplineSamplerSettings* Settings = NewObject<UPCGSplineSamplerSettings>(GetTransientPackage(), NAME_None, RF_Transient);
 		Settings->SamplerParams.Dimension = EPCGSplineSamplingDimension::OnInterior;
@@ -129,10 +184,10 @@ protected:
 
 		while (!TestElement->Execute(Context.Get())) {}
 
-		UTEST_EQUAL(*FString::Printf(TEXT("%s, %s: sampler output has 1 data"), Shape.Name, ModeName), Context->OutputData.TaggedData.Num(), 1);
+		UTEST_EQUAL(*FString::Printf(TEXT("%s: sampler output has 1 data"), *CaseName), Context->OutputData.TaggedData.Num(), 1);
 
 		const UPCGBasePointData* PointData = Cast<const UPCGBasePointData>(Context->OutputData.TaggedData[0].Data);
-		UTEST_NOT_NULL(*FString::Printf(TEXT("%s, %s: sampler output is point data"), Shape.Name, ModeName), PointData);
+		UTEST_NOT_NULL(*FString::Printf(TEXT("%s: sampler output is point data"), *CaseName), PointData);
 
 		double MinY = TNumericLimits<double>::Max();
 		for (const FVector2D& Corner : Shape.Corners)
@@ -150,7 +205,7 @@ protected:
 		{
 			const FVector Location = Transform.GetLocation();
 			const int32 RowIndex = FMath::RoundToInt32((Location.Y - FirstRowY) / Spacing);
-			UTEST_TRUE(*FString::Printf(TEXT("%s, %s: point is on a row of the sampling grid"), Shape.Name, ModeName), NumPointsPerRow.IsValidIndex(RowIndex) && Location.Y == FirstRowY + RowIndex * Spacing);
+			UTEST_TRUE(*FString::Printf(TEXT("%s: point is on a row of the sampling grid"), *CaseName), NumPointsPerRow.IsValidIndex(RowIndex) && Location.Y == FirstRowY + RowIndex * Spacing);
 			++NumPointsPerRow[RowIndex];
 		}
 
@@ -158,7 +213,7 @@ protected:
 		bool bAllRowsMatch = true;
 		for (int32 RowIndex = 0; RowIndex < NumPointsPerRow.Num(); ++RowIndex)
 		{
-			bAllRowsMatch &= TestEqual(*FString::Printf(TEXT("%s, %s: number of points on the row at Y = %.0f"), Shape.Name, ModeName, FirstRowY + RowIndex * Spacing), NumPointsPerRow[RowIndex], Shape.NumPointsPerRow[RowIndex]);
+			bAllRowsMatch &= TestEqual(*FString::Printf(TEXT("%s: number of points on the row at Y = %.0f"), *CaseName, FirstRowY + RowIndex * Spacing), NumPointsPerRow[RowIndex], Shape.NumPointsPerRow[RowIndex]);
 		}
 
 		return bAllRowsMatch;

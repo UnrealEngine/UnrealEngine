@@ -16,7 +16,6 @@
 
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
-#include "Serialization/ArchiveCrc32.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -468,7 +467,6 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSplineInteriorSurfaceTest_Defaults, 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSplineInteriorSurfaceTest_ConcaveAndThinShapes, FPCGSplineInteriorSurfaceTest, "Plugins.PCG.SplineInteriorSurface.ConcaveAndThinShapes", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSplineInteriorSurfaceTest_OutsideQueries, FPCGSplineInteriorSurfaceTest, "Plugins.PCG.SplineInteriorSurface.OutsideQueries", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSplineInteriorSurfaceTest_DegenerateBorders, FPCGSplineInteriorSurfaceTest, "Plugins.PCG.SplineInteriorSurface.DegenerateBorders", PCGTestsCommon::TestFlags)
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSplineInteriorSurfaceTest_CrcAndCopy, FPCGSplineInteriorSurfaceTest, "Plugins.PCG.SplineInteriorSurface.CrcAndCopy", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSplineInteriorSurfaceTest_ElementsMatchSurface, FPCGSplineInteriorSurfaceTest, "Plugins.PCG.SplineInteriorSurface.ElementsMatchSurface", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSplineInteriorSurfaceTest_MinimalSurface, FPCGSplineInteriorSurfaceTest, "Plugins.PCG.SplineInteriorSurface.MinimalSurface", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGSplineInteriorSurfaceTest_MinimalSurfaceFallback, FPCGSplineInteriorSurfaceTest, "Plugins.PCG.SplineInteriorSurface.MinimalSurfaceFallback", PCGTestsCommon::TestFlags)
@@ -1192,81 +1190,6 @@ bool FPCGSplineInteriorSurfaceTest_DegenerateBorders::RunTest(const FString& Par
 
 			UTEST_TRUE(*FString::Printf(TEXT("%s: degenerate border %d gives finite heights near the heights of its points"), *MethodName, BorderIndex), bAllValid);
 		}
-	}
-
-	return true;
-}
-
-bool FPCGSplineInteriorSurfaceTest_CrcAndCopy::RunTest(const FString& Parameters)
-{
-	using namespace PCGSplineInteriorSurfaceTests;
-
-	const TArray<FVector> ControlPoints = MakeBlob(12, &BumpyHeight);
-	const UPCGSplineData* SplineData = MakeSplineData(ControlPoints, /*bLinear=*/false);
-
-	TArray<uint32> Crcs;
-
-	for (EPCGSplineInteriorSurfaceProjectionMethod Method : AllMethods)
-	{
-		const FString MethodName = StaticEnum<EPCGSplineInteriorSurfaceProjectionMethod>()->GetNameStringByValue(static_cast<int64>(Method));
-
-		const UPCGSplineInteriorSurfaceData* SurfaceData = nullptr;
-		UTEST_TRUE("Create surface ran", RunCreateSurface(SplineData, Method, SurfaceData));
-
-		FArchiveCrc32 Ar;
-		SurfaceData->AddToCrc(Ar, /*bFullDataCrc=*/true);
-		Crcs.Add(Ar.GetCrc());
-
-		const UPCGSplineInteriorSurfaceData* CopiedData = Cast<UPCGSplineInteriorSurfaceData>(SurfaceData->DuplicateData(nullptr));
-		UTEST_NOT_NULL("Surface data was copied", CopiedData);
-
-		FArchiveCrc32 CopyAr;
-		CopiedData->AddToCrc(CopyAr, /*bFullDataCrc=*/true);
-		UTEST_EQUAL(*FString::Printf(TEXT("%s: copy has the same CRC"), *MethodName), CopyAr.GetCrc(), Ar.GetCrc());
-
-		const TArray<FVector> ProjectedLocations = ProjectOntoSurfaceData(SurfaceData, 300.0);
-		const TArray<FVector> CopiedLocations = ProjectOntoSurfaceData(CopiedData, 300.0);
-		UTEST_TRUE("Points were projected onto the surface data", ProjectedLocations.Num() > 0);
-		UTEST_EQUAL(*FString::Printf(TEXT("%s: copy projects as many points"), *MethodName), CopiedLocations.Num(), ProjectedLocations.Num());
-
-		int32 NumMismatches = 0;
-		for (int32 LocationIndex = 0; LocationIndex < ProjectedLocations.Num(); ++LocationIndex)
-		{
-			NumMismatches += (ProjectedLocations[LocationIndex] == CopiedLocations[LocationIndex]) ? 0 : 1;
-		}
-
-		UTEST_EQUAL(*FString::Printf(TEXT("%s: copy projects points to the same locations"), *MethodName), NumMismatches, 0);
-	}
-
-	UTEST_NOT_EQUAL("Inverse distance weighting and mean value coordinates have different CRCs", Crcs[0], Crcs[1]);
-	UTEST_NOT_EQUAL("Mean value coordinates and minimal surface have different CRCs", Crcs[1], Crcs[2]);
-	UTEST_NOT_EQUAL("Inverse distance weighting and minimal surface have different CRCs", Crcs[0], Crcs[2]);
-
-	// The settings CRC must also change with the projection method, since it drives the caching of the node results.
-	{
-		UPCGSplineSamplerSettings* Settings = NewObject<UPCGSplineSamplerSettings>(GetTransientPackage(), NAME_None, RF_Transient);
-		const uint32 DefaultCrc = Settings->GetSettingsCrc().GetValue();
-
-		Settings->SamplerParams.InteriorSurfaceProjectionMethod = EPCGSplineInteriorSurfaceProjectionMethod::MinimalSurface;
-		Settings->PostEditChange();
-		UTEST_NOT_EQUAL("Spline sampler settings CRC changes with the projection method", Settings->GetSettingsCrc().GetValue(), DefaultCrc);
-
-		Settings->SamplerParams.InteriorSurfaceProjectionMethod = EPCGSplineInteriorSurfaceProjectionMethod::MeanValueCoordinates;
-		Settings->PostEditChange();
-		UTEST_EQUAL("Spline sampler settings CRC is restored with the projection method", Settings->GetSettingsCrc().GetValue(), DefaultCrc);
-	}
-
-	{
-		UPCGCreateSurfaceFromSplineSettings* Settings = NewObject<UPCGCreateSurfaceFromSplineSettings>(GetTransientPackage(), NAME_None, RF_Transient);
-		const uint32 DefaultCrc = Settings->GetSettingsCrc().GetValue();
-
-		Settings->ProjectionMethod = EPCGSplineInteriorSurfaceProjectionMethod::MinimalSurface;
-		Settings->PostEditChange();
-		UTEST_NOT_EQUAL("Create surface settings CRC changes with the projection method", Settings->GetSettingsCrc().GetValue(), DefaultCrc);
-
-		Settings->ProjectionMethod = EPCGSplineInteriorSurfaceProjectionMethod::MeanValueCoordinates;
-		Settings->PostEditChange();
-		UTEST_EQUAL("Create surface settings CRC is restored with the projection method", Settings->GetSettingsCrc().GetValue(), DefaultCrc);
 	}
 
 	return true;

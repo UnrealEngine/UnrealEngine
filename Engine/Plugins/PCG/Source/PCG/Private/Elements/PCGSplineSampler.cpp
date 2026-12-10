@@ -1177,8 +1177,9 @@ namespace PCGSplineSamplerHelpers
 
 				for (const FRowRange& RowRange : RowRanges)
 				{
-					const FVector::FReal MinX = FMath::CeilToDouble(RowRange.Get<0>() / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
-					const FVector::FReal MaxX = FMath::FloorToDouble(RowRange.Get<1>() / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
+					// The spline gives the border in single precision, which can put it just short of a point of the sampling grid that it goes through.
+					const FVector::FReal MinX = FMath::CeilToDouble((RowRange.Get<0>() - UE_DOUBLE_KINDA_SMALL_NUMBER) / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
+					const FVector::FReal MaxX = FMath::FloorToDouble((RowRange.Get<1>() + UE_DOUBLE_KINDA_SMALL_NUMBER) / Params.InteriorSampleSpacing) * Params.InteriorSampleSpacing;
 
 					if (MaxX - MinX < Params.InteriorSampleSpacing)
 					{
