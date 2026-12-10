@@ -68,6 +68,8 @@ public:
 	uint32 Allocate(FRHICommandListBase& RHICmdList, EVTUploadType InUploadType, EPixelFormat InFormat, uint32 InTileSize);
 	/** Free a tile. Sometimes does a free of the backing CPU/GPU block of memory. */
 	void Free(FRHICommandListBase& RHICmdList, uint32 InHandle);
+	/** Free the backing memory of every staging buffer that has no allocated tiles, including the ones kept alive by r.VT.UploadMemoryKeepEmptyPages. */
+	void ReleaseEmptyStagingBuffers(FRHICommandListBase& RHICmdList);
 
 	/** Get upload buffer description from handle. */
 	FVTUploadTileBuffer GetBufferFromHandle(uint32 InHandle) const;
@@ -108,6 +110,16 @@ private:
 
 		void Init(FRHICommandListBase& RHICmdList, EVTUploadType InUploadType, uint32 InBufferStrideBytes, uint32 InTileSizeBytes);
 		void Release(FRHICommandListBase* RHICmdList);
+
+		bool IsAllocated() const
+		{
+			return Memory != nullptr;
+		}
+
+		bool IsEmpty() const
+		{
+			return IsAllocated() && TileFreeList.Num() == (int32)NumTiles;
+		}
 
 		/** GPU buffer if used on platform. */
 		TRefCountPtr<FRHIBuffer> RHIBuffer;

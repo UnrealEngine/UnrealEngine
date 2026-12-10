@@ -19,6 +19,14 @@ static TAutoConsoleVariable<int32> CVarVTUploadMemoryPageSize(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarVTUploadMemoryKeepEmptyPages(
+	TEXT("r.VT.UploadMemoryKeepEmptyPages"),
+	0,
+	TEXT("Number of empty pages of virtual texture upload memory to keep allocated for each tile format, instead of freeing them when their last tile is released.\n")
+	TEXT("Creating a page can be a slow allocation on some platforms, and streaming bursts would otherwise create and free a page each time."),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarVTMaxUploadMemory(
 	TEXT("r.VT.MaxUploadMemory"),
 	64,
@@ -70,20 +78,32 @@ uint32 FVTUploadTileAllocator::Allocate(FRHICommandListBase& RHICmdList, EVTUplo
 	FSharedFormatBuffers& FormatBuffer = FormatBuffers[FormatIndex];
 
 	// Find available staging buffer.
+	// Prefer an allocated buffer with free tiles over re-initializing a released one, so that kept empty buffers are reused instead of paying for a new allocation.
 	int32 StagingBufferIndex = 0;
+	int32 ReleasedStagingBufferIndex = INDEX_NONE;
 	for (; StagingBufferIndex < FormatBuffer.StagingBuffers.Num(); ++StagingBufferIndex)
 	{
-		if (FormatBuffer.StagingBuffers[StagingBufferIndex].Memory == nullptr)
+		FStagingBuffer const& Candidate = FormatBuffer.StagingBuffers[StagingBufferIndex];
+		if (!Candidate.IsAllocated())
 		{
-			// Staging buffer was released so we can re-init and use it.
-			break;
+			if (ReleasedStagingBufferIndex == INDEX_NONE)
+			{
+				ReleasedStagingBufferIndex = StagingBufferIndex;
+			}
+			continue;
 		}
 
-		if (FormatBuffer.StagingBuffers[StagingBufferIndex].TileFreeList.Num())
+		if (Candidate.TileFreeList.Num())
 		{
 			// Staging buffer has free tiles available.
 			break;
 		}
+	}
+
+	if (StagingBufferIndex == FormatBuffer.StagingBuffers.Num() && ReleasedStagingBufferIndex != INDEX_NONE)
+	{
+		// Staging buffer was released so we can re-init and use it.
+		StagingBufferIndex = ReleasedStagingBufferIndex;
 	}
 
 	if (StagingBufferIndex == FormatBuffer.StagingBuffers.Num())
@@ -119,16 +139,55 @@ void FVTUploadTileAllocator::Free(FRHICommandListBase& RHICmdList, uint32 InHand
 	Handle.PackedValue = InHandle;
 
 	// Push tile back onto free list.
-	FStagingBuffer& StagingBuffer = FormatBuffers[Handle.FormatIndex].StagingBuffers[Handle.StagingBufferIndex];
+	TArray<FStagingBuffer>& StagingBuffers = FormatBuffers[Handle.FormatIndex].StagingBuffers;
+	FStagingBuffer& StagingBuffer = StagingBuffers[Handle.StagingBufferIndex];
 	StagingBuffer.TileFreeList.Push(Handle.TileIndex);
 
-	if (StagingBuffer.NumTiles == StagingBuffer.TileFreeList.Num())
+	if (!StagingBuffer.IsEmpty())
 	{
-		// All tiles are free, so release the underlying memory.
-		check(NumAllocatedBytes >= StagingBuffer.TileSizeAligned * StagingBuffer.NumTiles);
-		NumAllocatedBytes -= StagingBuffer.TileSizeAligned * StagingBuffer.NumTiles;
+		return;
+	}
 
-		StagingBuffer.Release(&RHICmdList);
+	// All tiles are free. Keep the buffer if this format has fewer empty buffers than requested, otherwise release the underlying memory.
+	const int32 NumEmptyToKeep = FMath::Max(CVarVTUploadMemoryKeepEmptyPages.GetValueOnRenderThread(), 0);
+	int32 NumOtherEmpty = 0;
+	for (int32 Index = 0; Index < StagingBuffers.Num(); ++Index)
+	{
+		if (Index != (int32)Handle.StagingBufferIndex && StagingBuffers[Index].IsEmpty())
+		{
+			++NumOtherEmpty;
+		}
+	}
+
+	if (NumOtherEmpty < NumEmptyToKeep)
+	{
+		return;
+	}
+
+	check(NumAllocatedBytes >= StagingBuffer.TileSizeAligned * StagingBuffer.NumTiles);
+	NumAllocatedBytes -= StagingBuffer.TileSizeAligned * StagingBuffer.NumTiles;
+
+	StagingBuffer.Release(&RHICmdList);
+}
+
+void FVTUploadTileAllocator::ReleaseEmptyStagingBuffers(FRHICommandListBase& RHICmdList)
+{
+	UE::TScopeLock Lock(Mutex);
+
+	for (FSharedFormatBuffers& FormatBuffer : FormatBuffers)
+	{
+		for (FStagingBuffer& StagingBuffer : FormatBuffer.StagingBuffers)
+		{
+			if (!StagingBuffer.IsEmpty())
+			{
+				continue;
+			}
+
+			check(NumAllocatedBytes >= StagingBuffer.TileSizeAligned * StagingBuffer.NumTiles);
+			NumAllocatedBytes -= StagingBuffer.TileSizeAligned * StagingBuffer.NumTiles;
+
+			StagingBuffer.Release(&RHICmdList);
+		}
 	}
 }
 
@@ -362,7 +421,8 @@ void FVirtualTextureUploadCache::ReleaseRHI()
 	{
 		CancelTile(RHICmdList, FVTUploadTileHandle(It.GetIndex()));
 	}
-	
+	TileAllocator.ReleaseEmptyStagingBuffers(RHICmdList);
+
 	// Release staging textures.
 	Pools.Empty();
 }
@@ -422,7 +482,7 @@ void FVirtualTextureUploadCache::UpdateFreeList(FRHICommandListBase& RHICmdList,
 
 	for (TSparseArray<FTileEntry>::TIterator It(PendingRelease); It; ++It)
 	{
-		if (CurrentFrame < It->FrameSubmitted + ReleaseFrameDelay)
+		if (!bForceFreeAll && CurrentFrame < It->FrameSubmitted + ReleaseFrameDelay)
 		{
 			continue;
 		}
