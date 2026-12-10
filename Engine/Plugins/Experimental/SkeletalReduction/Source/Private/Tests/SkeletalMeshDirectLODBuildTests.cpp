@@ -657,4 +657,85 @@ bool FSkeletalMeshDirectBuildVertexMapsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshDirectLODMaterialMapTest, "System.SkeletalMeshReduction.DirectLODMaterialMap", SkeletalSimplifier::Tests::DirectLODBuildTestFlags)
+bool FSkeletalMeshDirectLODMaterialMapTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
+	if (!TestNotNull(TEXT("The source mesh loads"), SourceMesh))
+	{
+		return false;
+	}
+
+	USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+	USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+	if (!TestNotNull(TEXT("LOD 0 has a mesh description"), SkeletalMesh->GetMeshDescription(0)))
+	{
+		return false;
+	}
+
+	// Add extra material slots so generated LOD sections can override to distinct slot indices.
+	const int32 OverrideSlotLOD1 = SkeletalMesh->GetMaterials().Add(FSkeletalMaterial(nullptr, true, false, FName("OverrideLOD1"), FName("OverrideLOD1")));
+	const int32 OverrideSlotLOD2 = SkeletalMesh->GetMaterials().Add(FSkeletalMaterial(nullptr, true, false, FName("OverrideLOD2"), FName("OverrideLOD2")));
+
+	USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+	CommitParams.bUpdateBuildVersion = true;
+	SkeletalMesh->CommitMeshDescription(0, CommitParams);
+
+	constexpr int32 NumLODs = 3;
+	FLODUtilities::RegenerateLOD(SkeletalMesh, GetTargetPlatformManagerRef().GetRunningTargetPlatform(), NumLODs, /*bRegenerateEvenIfImported*/ true, /*bGenerateBaseLOD*/ false);
+	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+	if (!TestEqual(TEXT("LOD count"), SkeletalMesh->GetLODNum(), NumLODs))
+	{
+		return false;
+	}
+
+	for (int32 LODIndex = 1; LODIndex < NumLODs; ++LODIndex)
+	{
+		FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(LODIndex);
+		LODInfo->ReductionSettings.TerminationCriterion = SMTC_NumOfTriangles;
+		LODInfo->ReductionSettings.NumOfTrianglesPercentage = (LODIndex == 1) ? 0.5f : 0.25f;
+		LODInfo->ReductionSettings.BaseLOD = 0;
+	}
+	RebuildAndWait(*SkeletalMesh);
+
+	FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
+	if (!TestTrue(TEXT("LOD 1 and LOD 2 have sections"), !ImportedModel->LODModels[1].Sections.IsEmpty() && !ImportedModel->LODModels[2].Sections.IsEmpty()))
+	{
+		return false;
+	}
+
+	// Case 1: Modern LODMaterialMap override (Section.MaterialIndex stays the base LOD's material index).
+	FSkeletalMeshLODInfo* LOD1Info = SkeletalMesh->GetLODInfo(1);
+	LOD1Info->LODMaterialMap.Init(INDEX_NONE, ImportedModel->LODModels[1].Sections.Num());
+	LOD1Info->LODMaterialMap[0] = OverrideSlotLOD1;
+
+	// Case 2: Legacy reconstructed LODMaterialMap override (PostLoadRecoverConvertLODModelsToMeshDescription
+	// populates LODMaterialMap from a serialized generated LODModel whose Section.MaterialIndex was itself set
+	// to the overridden slot index).
+	FSkeletalMeshLODInfo* LOD2Info = SkeletalMesh->GetLODInfo(2);
+	LOD2Info->LODMaterialMap.Init(INDEX_NONE, ImportedModel->LODModels[2].Sections.Num());
+	LOD2Info->LODMaterialMap[0] = OverrideSlotLOD2;
+	ImportedModel->LODModels[2].Sections[0].MaterialIndex = static_cast<uint16>(OverrideSlotLOD2);
+
+	RebuildAndWait(*SkeletalMesh);
+
+	TestTrue(TEXT("Modern generated LOD preserves LODMaterialMap"), LOD1Info->LODMaterialMap.IsValidIndex(0));
+	if (LOD1Info->LODMaterialMap.IsValidIndex(0))
+	{
+		TestEqual(TEXT("Modern generated LOD keeps override slot"), LOD1Info->LODMaterialMap[0], OverrideSlotLOD1);
+	}
+
+	TestTrue(TEXT("Legacy reconstructed generated LOD preserves LODMaterialMap"), LOD2Info->LODMaterialMap.IsValidIndex(0));
+	if (LOD2Info->LODMaterialMap.IsValidIndex(0))
+	{
+		TestEqual(TEXT("Legacy reconstructed generated LOD keeps override slot"), LOD2Info->LODMaterialMap[0], OverrideSlotLOD2);
+	}
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

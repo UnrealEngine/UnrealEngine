@@ -4057,14 +4057,34 @@ bool FSkeletalMeshBuilder::BuildLODs(FSkeletalMeshRenderData& OutRenderData, USk
 		{
 			const FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(LODIndex);
 			const TArray<FSkelMeshSection>& Sections = SkeletalMeshModel->LODModels[LODIndex].Sections;
+			const TArray<FSkelMeshSection>* BaseSections = (State.Kind == ELODBuildKind::Generated && SkeletalMeshModel->LODModels.IsValidIndex(State.BaseLODIndex))
+				? &SkeletalMeshModel->LODModels[State.BaseLODIndex].Sections
+				: nullptr;
 			State.PreviousSections.Reserve(Sections.Num());
 			for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
 			{
 				const FSkelMeshSection& Section = Sections[SectionIndex];
+				const int32 MaterialMapOverride = (LODInfo && LODInfo->LODMaterialMap.IsValidIndex(SectionIndex)) ? LODInfo->LODMaterialMap[SectionIndex] : INDEX_NONE;
+				int32 MaterialIndex = Section.MaterialIndex;
+
+				// Legacy assets whose LODMaterialMap was reconstructed from a serialized generated LODModel store the
+				// overridden material index directly in Section.MaterialIndex instead of the base LOD's material index.
+				if (BaseSections && MaterialMapOverride != INDEX_NONE && MaterialIndex == MaterialMapOverride)
+				{
+					if (BaseSections->Num() == Sections.Num())
+					{
+						MaterialIndex = (*BaseSections)[SectionIndex].MaterialIndex;
+					}
+					else if (BaseSections->IsValidIndex(Section.OriginalDataSectionIndex))
+					{
+						MaterialIndex = (*BaseSections)[Section.OriginalDataSectionIndex].MaterialIndex;
+					}
+				}
+
 				FPreviousSection& PreviousSection = State.PreviousSections.AddDefaulted_GetRef();
-				PreviousSection.MaterialIndex = Section.MaterialIndex;
+				PreviousSection.MaterialIndex = MaterialIndex;
 				PreviousSection.OriginalDataSectionIndex = Section.OriginalDataSectionIndex;
-				PreviousSection.MaterialMapOverride = (LODInfo && LODInfo->LODMaterialMap.IsValidIndex(SectionIndex)) ? LODInfo->LODMaterialMap[SectionIndex] : INDEX_NONE;
+				PreviousSection.MaterialMapOverride = MaterialMapOverride;
 				PreviousSection.bIsChunk = Section.ChunkedParentSectionIndex != INDEX_NONE;
 			}
 		}
