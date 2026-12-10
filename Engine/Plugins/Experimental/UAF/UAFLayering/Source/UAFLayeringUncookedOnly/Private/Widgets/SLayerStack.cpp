@@ -521,7 +521,8 @@ TSharedRef<SWidget> SLayerStack::BuildStackModifierPropertyRows(int32 ModifierIn
 		return PropertiesBox;
 	}
 
-	const TSharedPtr<IPropertyHandle> ArrayHandle = SLayerMemberView::FindMemberInNodes(StackModifiersRowGenerator->GetRootTreeNodes(), UUAFLayerStack_EditorData::GetStackModifiersPropertyName());
+	const FProperty* StackModifiersProperty = UUAFLayerStack_EditorData::StaticClass()->FindPropertyByName(UUAFLayerStack_EditorData::GetStackModifiersPropertyName());
+	const TSharedPtr<IPropertyHandle> ArrayHandle = StackModifiersProperty ? SLayerMemberView::FindPropertyInNodes(StackModifiersRowGenerator->GetRootTreeNodes(), StackModifiersProperty) : nullptr;
 	const TSharedPtr<IDetailTreeNode> ArrayNode = ArrayHandle.IsValid() ? StackModifiersRowGenerator->FindTreeNode(ArrayHandle) : nullptr;
 	if (!ArrayNode.IsValid())
 	{

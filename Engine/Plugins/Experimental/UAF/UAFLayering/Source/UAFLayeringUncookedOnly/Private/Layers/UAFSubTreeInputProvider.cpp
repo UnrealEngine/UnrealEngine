@@ -39,7 +39,7 @@ TSharedRef<SWidget> FUAFSubTreeInputProvider::CreateLayerContentWidget(UUAFLayer
 {
 	return SNew(UE::UAF::Layering::SLayerMemberView)
 		.RowGenerator(LayerRowGenerator)
-		.Member(GET_MEMBER_NAME_CHECKED(FUAFSubTreeInputProvider, Input))
+		.Property(FUAFSubTreeInputProvider::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFSubTreeInputProvider, Input)))
 		.ToolTip(LOCTEXT("SubTreeInputTooltip", "The UAF Sub Tree Input parameter variable supplying the pose for this layer"));
 }
 

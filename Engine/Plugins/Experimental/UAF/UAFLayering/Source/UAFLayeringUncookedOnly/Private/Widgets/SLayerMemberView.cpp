@@ -41,7 +41,7 @@ void SLayerMemberView::Construct(const FArguments& InArgs)
 
 void SLayerMemberView::RebuildContent()
 {
-	const TSharedPtr<IPropertyHandle> Handle = Args._RowGenerator.IsValid() ? FindMemberInNodes(Args._RowGenerator->GetRootTreeNodes(), Args._Member) : nullptr;
+	const TSharedPtr<IPropertyHandle> Handle = Args._RowGenerator.IsValid() && Args._Property ? FindPropertyInNodes(Args._RowGenerator->GetRootTreeNodes(), Args._Property) : nullptr;
 	if (Handle.IsValid())
 	{
 		const TSharedRef<SWidget> ValueWidget = Handle->CreatePropertyValueWidgetWithCustomization(nullptr);
@@ -92,13 +92,13 @@ void SLayerMemberView::RebuildContent()
 	}
 }
 
-TSharedPtr<IPropertyHandle> SLayerMemberView::FindMemberInNodes(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, FName MemberName)
+TSharedPtr<IPropertyHandle> SLayerMemberView::FindPropertyInNodes(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, TNotNull<const FProperty*> Property)
 {
 	for (const TSharedRef<IDetailTreeNode>& Node : Nodes)
 	{
 		if (const TSharedPtr<IPropertyHandle> Handle = Node->CreatePropertyHandle())
 		{
-			if (Handle->GetProperty() && Handle->GetProperty()->GetFName() == MemberName)
+			if (Handle->GetProperty() == Property)
 			{
 				return Handle;
 			}
@@ -106,7 +106,7 @@ TSharedPtr<IPropertyHandle> SLayerMemberView::FindMemberInNodes(const TArray<TSh
 
 		TArray<TSharedRef<IDetailTreeNode>> Children;
 		Node->GetChildren(Children, true);
-		if (const TSharedPtr<IPropertyHandle> Found = FindMemberInNodes(Children, MemberName))
+		if (const TSharedPtr<IPropertyHandle> Found = FindPropertyInNodes(Children, Property))
 		{
 			return Found;
 		}

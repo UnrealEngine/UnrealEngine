@@ -4,8 +4,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/NotNull.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FProperty;
 class IDetailTreeNode;
 class IPropertyHandle;
 class IPropertyRowGenerator;
@@ -21,10 +23,12 @@ class SLayerMemberView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SLayerMemberView)
-		: _bShowName(false)
+		: _Property(nullptr)
+		, _bShowName(false)
 		{}
 		SLATE_ARGUMENT(TSharedPtr<IPropertyRowGenerator>, RowGenerator)
-		SLATE_ARGUMENT(FName, Member)
+		// The reflected property to display, for example from UStruct::FindPropertyByName.
+		SLATE_ARGUMENT(const FProperty*, Property)
 		SLATE_ARGUMENT(bool, bShowName)
 		SLATE_ARGUMENT(FText, NameOverride)
 		SLATE_ARGUMENT(FText, ToolTip)
@@ -32,8 +36,8 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-	// Returns the handle of the first property named MemberName, searching the nodes depth first, or null if none has it.
-	static TSharedPtr<IPropertyHandle> FindMemberInNodes(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, FName MemberName);
+	// Returns the first handle to Property, searching the nodes depth first, or null if none has it.
+	static TSharedPtr<IPropertyHandle> FindPropertyInNodes(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, TNotNull<const FProperty*> Property);
 
 private:
 	void RebuildContent();

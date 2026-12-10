@@ -275,7 +275,7 @@ void SLayer::Construct(const FArguments& InArgs)
 									[
 										SNew(SLayerMemberView)
 										.RowGenerator(LayerRowGenerator)
-										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerCachedPoseName))
+										.Property(UUAFLayer::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerCachedPoseName)))
 									]
 								]
 							]
@@ -307,7 +307,7 @@ void SLayer::Construct(const FArguments& InArgs)
 										// Source / Base role selector for this layer's cached dynamic additive
 										SNew(SLayerMemberView)
 										.RowGenerator(LayerRowGenerator)
-										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerMakeDynamicAdditiveRole))
+										.Property(UUAFLayer::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerMakeDynamicAdditiveRole)))
 									]
 									+ SGridPanel::Slot(0, 1)
 									.VAlign(VAlign_Center)
@@ -334,7 +334,7 @@ void SLayer::Construct(const FArguments& InArgs)
 									[
 										SNew(SLayerMemberView)
 										.RowGenerator(LayerRowGenerator)
-										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveCounterCachedPoseName))
+										.Property(UUAFLayer::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveCounterCachedPoseName)))
 									]
 									+ SGridPanel::Slot(0, 2)
 									.VAlign(VAlign_Center)
@@ -351,7 +351,7 @@ void SLayer::Construct(const FArguments& InArgs)
 									[
 										SNew(SLayerMemberView)
 										.RowGenerator(LayerRowGenerator)
-										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, DynamicAdditiveSpace))
+										.Property(UUAFLayer::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UUAFLayer, DynamicAdditiveSpace)))
 									]
 								]
 								+ SHorizontalBox::Slot() // Cached additive pose output, centred against the full height of the settings rows
@@ -394,7 +394,7 @@ void SLayer::Construct(const FArguments& InArgs)
 												// Additive binding
 												SNew(SLayerMemberView)
 												.RowGenerator(LayerRowGenerator)
-												.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveLayerCachedPoseName))
+												.Property(UUAFLayer::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveLayerCachedPoseName)))
 											]
 										]
 									]

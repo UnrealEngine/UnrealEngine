@@ -88,14 +88,14 @@ TSharedRef<SWidget> FUAFOverrideAssetSlotProvider::CreateContentBodyWidget(UUAFL
 		[
 			SNew(UE::UAF::Layering::SLayerMemberView)
 			.RowGenerator(LayerRowGenerator)
-			.Member(GET_MEMBER_NAME_CHECKED(FUAFOverrideAssetSlotProvider, OverrideSlotBehavior))
+			.Property(FUAFOverrideAssetSlotProvider::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFOverrideAssetSlotProvider, OverrideSlotBehavior)))
 		]
 		+SVerticalBox::Slot()
 		.Padding(0.0f, 5.0f)
 		[
 			SNew(UE::UAF::Layering::SLayerMemberView)
 			.RowGenerator(LayerRowGenerator)
-			.Member(GET_MEMBER_NAME_CHECKED(FUAFOverrideAssetSlotProvider, Request))
+			.Property(FUAFOverrideAssetSlotProvider::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFOverrideAssetSlotProvider, Request)))
 			.ToolTip(LOCTEXT("OverrideRequestTooltip", "The override requests this layer plays. Bind this to a FUAFOverrideAssetRequest variable that gameplay writes."))
 		];
 }
