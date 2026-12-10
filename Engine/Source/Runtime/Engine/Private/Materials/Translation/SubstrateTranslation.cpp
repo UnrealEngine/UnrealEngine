@@ -769,7 +769,7 @@ static FValueRef EmitProfileIdParameter(FMaterialEmitter& Em, FName ParameterNam
 
 static FValueRef EmitSubsurfaceProfileParameter(FMaterialEmitter& Em, const USubsurfaceProfile* Profile)
 {
-	return EmitProfileIdParameter(Em, Profile ? SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Profile) : SubsurfaceProfile::GetSubsurfaceProfileParameterName());
+	return EmitProfileIdParameter(Em, Profile ? SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Profile) : UE::Materials::GetSubsurfaceProfileParameterName());
 }
 
 // Shading models of a material instance overriding the single shading model of its base material, unset otherwise. From

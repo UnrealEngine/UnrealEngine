@@ -7,6 +7,7 @@
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "MaterialShared.h"
 #include "Materials/MaterialProfileType.h"
 #include "Math/Float16.h"
 #include "Rendering/BurleyNormalizedSSS.h"
@@ -851,13 +852,12 @@ namespace SubsurfaceProfile
 
 FName GetSubsurfaceProfileParameterName()
 {
-	static FName NameSubsurfaceProfile("__SubsurfaceProfile");
-	return NameSubsurfaceProfile;
+	return UE::Materials::GetSubsurfaceProfileParameterName();
 }
 
 static FName CreateSubsurfaceProfileParameterName(const FGuid& InGuid)
 {
-	return FName(TEXT("__SubsurfaceProfile") + InGuid.ToString());
+	return FName(UE::Materials::GetSubsurfaceProfileParameterName().ToString() + InGuid.ToString());
 }
 
 FName CreateSubsurfaceProfileParameterName(const USubsurfaceProfile* InProfile)

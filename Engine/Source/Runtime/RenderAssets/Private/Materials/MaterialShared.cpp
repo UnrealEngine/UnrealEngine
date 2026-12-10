@@ -362,6 +362,12 @@ bool FMaterial::HasValidGameThreadShaderMap() const
 	return true;
 }
 
+FName UE::Materials::GetSubsurfaceProfileParameterName()
+{
+	static const FName Name(TEXT("__SubsurfaceProfile"));
+	return Name;
+}
+
 namespace UE::Materials::Private
 {
 	inline bool IsSubstrateEnabledForBlendMode()

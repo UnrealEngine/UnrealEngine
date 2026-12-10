@@ -14,7 +14,6 @@
 #include "Algo/StableSort.h"
 #include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "Engine/SubsurfaceProfile.h"
 #include "Engine/Texture.h"
 #include "GlobalBeginCompileShader.h"
 #include "HAL/IConsoleManager.h"
@@ -1027,7 +1026,7 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 			if (bCompilesSubsurface)
 			{
 				MIR::FValueRef ColorRGB = T.Emitter.Swizzle(PropertyValue, MIR::FSwizzleMask::XYZ());
-				MIR::FValueRef ProfileParam = T.Emitter.CastToFloat(T.Emitter.NamedPrimitiveUniform(SubsurfaceProfile::GetSubsurfaceProfileParameterName(), T.Emitter.ConstantFloat(1.0f)), 1);
+				MIR::FValueRef ProfileParam = T.Emitter.CastToFloat(T.Emitter.NamedPrimitiveUniform(UE::Materials::GetSubsurfaceProfileParameterName(), T.Emitter.ConstantFloat(1.0f)), 1);
 				PropertyValue = T.Emitter.Vector4(ColorRGB, ProfileParam);
 			}
 			else

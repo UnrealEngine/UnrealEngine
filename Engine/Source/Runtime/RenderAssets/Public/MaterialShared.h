@@ -3991,6 +3991,9 @@ UE_API bool DoesMaterialUseTexture(const UMaterialInterface* Material,const UTex
 namespace UE::Materials
 {
 	inline constexpr uint32 MaxPostProcessMaterialInputs = 5;
+
+	/** Name of the scalar parameter that carries the subsurface profile id of a material. */
+	UE_API FName GetSubsurfaceProfileParameterName();
 }
 
 struct FMaterialResourceLocOnDisk

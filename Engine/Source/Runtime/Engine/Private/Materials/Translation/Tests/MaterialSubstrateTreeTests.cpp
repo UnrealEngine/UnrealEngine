@@ -552,7 +552,7 @@ bool FMaterialSubstrateTreeEyeSubsurfaceProfileTest::RunTest(const FString& Para
 			UTEST_EQUAL(TEXT("Eyes, one per compilation context"), CountOccurrences(Translation.HLSL, TEXT("GetSubstrateEyeBSDF(")), 2);
 			UTEST_EQUAL(TEXT("Eyes reading the id of their subsurface profile from the uniforms"), CountOccurrences(Translation.HLSL, TEXT("ExtractSubsurfaceProfileInt(__Material_UB__.Preshader")), 2);
 
-			UTEST_TRUE(TEXT("The parameter of the profile of the material"), GetScalarParameterDefaults(Translation.Uniforms, SubsurfaceProfile::GetSubsurfaceProfileParameterName()) == OneParameterDefaultingToOne);
+			UTEST_TRUE(TEXT("The parameter of the profile of the material"), GetScalarParameterDefaults(Translation.Uniforms, UE::Materials::GetSubsurfaceProfileParameterName()) == OneParameterDefaultingToOne);
 			if (bHasProfile)
 			{
 				UTEST_TRUE(TEXT("The parameter of the profile of the eye"), GetScalarParameterDefaults(Translation.Uniforms, SubsurfaceProfile::CreateSubsurfaceProfileParameterName(EyeProfile.Get())) == OneParameterDefaultingToOne);

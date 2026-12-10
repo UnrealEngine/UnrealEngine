@@ -1678,7 +1678,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		int32 SubsurfaceColor = Material->CompilePropertyAndSetMaterialProperty(MP_SubsurfaceColor, this);
 		SubsurfaceColor = ForceCast(SubsurfaceColor, FMaterialAttributeDefinitionMap::GetValueType(MP_SubsurfaceColor), MFCF_ExactMatch | MFCF_ReplicateValue);
 
-		static FName NameSubsurfaceProfile = SubsurfaceProfile::GetSubsurfaceProfileParameterName();
+		static FName NameSubsurfaceProfile = UE::Materials::GetSubsurfaceProfileParameterName();
 
 		// 1.0f is is a not used profile - later this gets replaced with the actual profile
 		int32 CodeSubsurfaceProfile = ForceCast(ScalarParameter(NameSubsurfaceProfile, 1.0f), MCT_Float1);

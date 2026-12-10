@@ -172,7 +172,7 @@ static int32 CreateSubsurfaceProfileParameter(class FMaterialCompiler* Compiler,
 
 static int32 CreateDefaultSubsurfaceProfileParameter(class FMaterialCompiler* Compiler)
 {
-	const int32 SSSProfileCodeChunk = Compiler->ForceCast(Compiler->ScalarParameter(SubsurfaceProfile::GetSubsurfaceProfileParameterName(), 1.0f), MCT_Float1);
+	const int32 SSSProfileCodeChunk = Compiler->ForceCast(Compiler->ScalarParameter(UE::Materials::GetSubsurfaceProfileParameterName(), 1.0f), MCT_Float1);
 	return SSSProfileCodeChunk;
 }
 

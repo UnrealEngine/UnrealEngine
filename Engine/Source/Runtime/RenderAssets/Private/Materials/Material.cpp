@@ -325,7 +325,7 @@ public:
 		const FMaterialResource* MaterialResource = Material->GetMaterialResource(Context.Material.GetShaderPlatform());
 		if (MaterialResource && MaterialResource->GetRenderingThreadShaderMap())
 		{
-			static const FName NameSubsurfaceProfile(TEXT("__SubsurfaceProfile"));
+			static const FName NameSubsurfaceProfile = UE::Materials::GetSubsurfaceProfileParameterName();
 			if (Type == EMaterialParameterType::Scalar && ParameterInfo.Name == NameSubsurfaceProfile)
 			{
 				// When using Substrate with hidden conversion, this path can still be used. Since GetSubsurfaceProfileRT() won't be correct

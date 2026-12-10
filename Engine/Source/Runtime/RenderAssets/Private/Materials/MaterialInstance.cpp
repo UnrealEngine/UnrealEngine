@@ -473,7 +473,7 @@ bool FMaterialInstanceRenderProxy::GetParameterValue(EMaterialParameterType Type
 	bool bResult = false;
 
 	// Check for hard-coded parameters
-	static const FName NameSubsurfaceProfile(TEXT("__SubsurfaceProfile"));
+	static const FName NameSubsurfaceProfile = UE::Materials::GetSubsurfaceProfileParameterName();
 	if (Type == EMaterialParameterType::Scalar && ParameterInfo.Name == NameSubsurfaceProfile)
 	{
 		check(ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter);
