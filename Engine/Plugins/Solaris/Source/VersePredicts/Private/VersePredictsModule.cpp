@@ -4527,7 +4527,23 @@ void IVersePredictsModule::ClientAbortCurrentPredictsContext()
 FVersePredictsID IVersePredictsModule::ServerRegisterPredictsFuncInternal(const UWorld* World, UObject* Context, FVerseFunction Function)
 {
 	RETURN_UNLESS(IsRunnable(World), {});
-	ENSURE_OR_RETURN(IsServerWorld(World), {});
+	if (!IsServerWorld(World))
+	{
+		if (UE_LOG_ACTIVE(LogVersePredicts, Verbose))
+		{
+			FName FuncName;
+			if (Function.IsValid())
+			{
+#if WITH_VERSE_BPVM
+				FuncName = Function.CoercedOriginalFunctionName();
+#else
+				FuncName = Function.GetUFunctionName();
+#endif
+			}
+			UE_LOGF(LogVersePredicts, Verbose, "ServerRegisterPredictsFunc: %ls is not in a server world; function %ls is not registered", *DebugStr(Context), *FuncName.ToString());
+		}
+		return {};
+	}
 	return Server()->RegisterPredictsFunc(Context, ::MoveTemp(Function));
 }
 
