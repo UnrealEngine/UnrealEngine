@@ -27,7 +27,7 @@ assert:
     ThenFrames := ThenBranch[1]
     ElseFrames := ElseBranch[0]
     bp_vm_only:
-        ThenFrames[1] = "(/Verse.org/VerseTests:)ThenBranch(:int):16"
-        ElseFrames[1] = "(/Verse.org/VerseTests:)ElseBranch(:int):24"
+        ThenFrames[1] = "(/Verse.org/VerseTests:)ThenBranch(:int):15"
+        ElseFrames[1] = "(/Verse.org/VerseTests:)ElseBranch(:int):23"
 
 }

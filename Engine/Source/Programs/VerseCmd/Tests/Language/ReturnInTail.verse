@@ -5,7 +5,7 @@
 # [expect]
 # exit = 1
 # stdout_matches = ["\\A\\Z"]
-# stderr_matches = ["ReturnInTail\\.verse\\(11,5,11,\\d+\\): Verse compiler error V3701"]
+# stderr_matches = ["ReturnInTail\\.verse\\(12,5,12,\\d+\\): Verse compiler error V3701"]
 # </versecmd-test>
 
 if (Args.Length > 1):

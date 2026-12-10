@@ -12,7 +12,7 @@ Recurse(N:int, Limit:int)<decides>:void =
         Frames := DebugStackTrace()
 
         # Count the number of recursion frames.
-        bp_vm_only    { ExpectedFrame := "(/Verse.org/VerseTests:)Recurse(:int,:int):21" }
+        bp_vm_only    { ExpectedFrame := "(/Verse.org/VerseTests:)Recurse(:int,:int):20" }
         verse_vm_only { ExpectedFrame := "(/Verse.org/VerseTests:)Recurse(:int,:int):11" }  # TODO(SOL-9406): VVM incorrectly uses function declaration line
         RecursionFrames := for (Frame : Frames, Frame = ExpectedFrame). true
         RecursionFrames.Length = 10

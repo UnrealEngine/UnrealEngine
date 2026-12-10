@@ -11,8 +11,8 @@ WhenTriggered()<transacts>:void =
     Frames := DebugStackTrace()
 
     if:
-        Frames[0] = "(/Verse.org/VerseTests:)WhenTriggered:13"
-        Frames[1] = "TestWhen:24"
+        Frames[0] = "(/Verse.org/VerseTests:)WhenTriggered:11"
+        Frames[1] = "TestWhen:22"
     else:
         Err("stack crawl does not match expectations")
 

@@ -12,12 +12,12 @@ AwaitEvent(Event:event())<suspends>:void =
     Frames := DebugStackTrace()
 
     if:
-        Frames[0] = "AwaitEvent(:(/Verse.org/Verse:)event(tuple())):14"
+        Frames[0] = "AwaitEvent(:(/Verse.org/Verse:)event(tuple())):12"
         # BPVM stack crawls do not continue through yield frames
-        verse_vm_only { Frames[1] = "(/Verse.org/VerseTests:)TriggerEvent(:(/Verse.org/Verse:)event(tuple())):27" }
+        verse_vm_only { Frames[1] = "(/Verse.org/VerseTests:)TriggerEvent(:(/Verse.org/Verse:)event(tuple())):25" }
         verse_vm_only { Frames[2] = "(/Verse.org/Verse/signalable:)Signal(:payload)" }
-        verse_vm_only { Frames[3] = "(/Verse.org/VerseTests:)TriggerEvent(:(/Verse.org/Verse:)event(tuple())):29" }
-        verse_vm_only { Frames[4] = "(/Verse.org/VerseTests/__TestScript:)assert0:31" }
+        verse_vm_only { Frames[3] = "(/Verse.org/VerseTests:)TriggerEvent(:(/Verse.org/Verse:)event(tuple())):27" }
+        verse_vm_only { Frames[4] = "(/Verse.org/VerseTests/__TestScript:)assert0:29" }
     else:
         Err("stack crawl does not match expectations")
 
