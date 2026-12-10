@@ -3,9 +3,12 @@
 
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 
+#include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #if WITH_EDITOR
 #include "Framework/Notifications/NotificationManager.h"
@@ -276,6 +279,22 @@ UMovieGraphConfig* UMovieGraphSubgraphNode::GetSubgraphAsset() const
 
 void UMovieGraphSubgraphNode::RefreshOnSubgraphAssetSaved()
 {
+	// UPackage::PackageSavedWithContextEvent is not thread safe, and a node in a graph that is being loaded is constructed on the async loading thread.
+	// The registration is deferred to the game thread's next tick, so the node misses a save of its subgraph asset that happens in the same frame
+	// that the node is loaded in.
+	// @todo Register from an override of RegisterDelegates() instead, which PostLoad() calls on the game thread, so that no save is missed.
+	if (!IsInGameThread())
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = MakeWeakObjectPtr(this)]()
+		{
+			if (UMovieGraphSubgraphNode* This = WeakThis.Get())
+			{
+				This->RefreshOnSubgraphAssetSaved();
+			}
+		});
+		return;
+	}
+
 	UPackage::PackageSavedWithContextEvent.AddWeakLambda(this, [this](const FString& PackageFilename, const UPackage* Package, FObjectPostSaveContext Context)
 	{
 		// Ignore procedural saves (ie, saves not triggered by a user)
@@ -284,8 +303,15 @@ void UMovieGraphSubgraphNode::RefreshOnSubgraphAssetSaved()
 			return;
 		}
 
-		// Refresh the node if the subgraph asset was saved
-		if (const UMovieGraphConfig* Subgraph = GetSubgraphAsset())
+		// The loading thread may still be writing the properties of a node that hasn't finished loading
+		if (HasAnyFlags(RF_NeedPostLoad))
+		{
+			return;
+		}
+
+		// Refresh the node if the subgraph asset was saved. A package that was just saved is in memory, so the asset is never loaded here: a load
+		// would block on async loading in the middle of the save.
+		if (const UMovieGraphConfig* Subgraph = SubgraphAsset.Get())
 		{
 			if (Subgraph->GetPackage() == Package)
 			{
