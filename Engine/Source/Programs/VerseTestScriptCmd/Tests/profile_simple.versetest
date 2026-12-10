@@ -15,7 +15,7 @@ assert:
 	#DebugPrint("{ProfUtils.GetLastProfileFile()}")
 	#DebugPrint("{ProfUtils.GetLastProfileRow()}")
 	ProfUtils.GetLastProfileFile() = "profile_simple.versetest"
-	ProfUtils.GetLastProfileRow() = 11   # must match the line number for TEST0 above. 
+	ProfUtils.GetLastProfileRow() = 12   # must match the line number for TEST0 above. 
 
 
 # test that the cached util data is reset between tests
