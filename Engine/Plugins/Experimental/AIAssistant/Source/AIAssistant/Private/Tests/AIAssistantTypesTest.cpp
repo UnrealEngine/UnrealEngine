@@ -389,7 +389,7 @@ BEGIN_DEFINE_SPEC(AIAssistantTypesConversation, "AIAssistant.Assistant.Types.Con
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(AIAssistantTypesConversation)
 
-// Check how conversation JSON represents answered calls.
+// Check how conversation JSON represents answered calls and background work.
 void AIAssistantTypesConversation::Define()
 {
 	Describe(TEXT("answeredToolCallIds"), [this]
@@ -419,6 +419,33 @@ void AIAssistantTypesConversation::Define()
 				TEXT("AnsweredIds"),
 				FString::Join(*Conversation.AnsweredToolCallIds, TEXT(",")),
 				FString(TEXT("call-1,call-2")));
+		});
+	});
+
+	Describe(TEXT("background work"), [this]
+	{
+		It(TEXT("Reads the fields the page returns"), [this]
+		{
+			FConversation Conversation;
+			if (!TestTrue(
+				TEXT("FromJson succeeds"),
+				Conversation.FromJson(FString(TEXT(R"json({
+					"descriptor": {
+						"displayName": "Greeting",
+						"createdAt": "2026-11-08T12:00:00.000Z",
+						"updatedAt": "2026-11-08T12:00:00.000Z"
+					},
+					"messages": [],
+					"backgroundTurnPending": true,
+					"backgroundOutcomesHeld": false
+				})json")))))
+			{
+				return;
+			}
+			TestTrue(
+				TEXT("BackgroundTurnPending"), Conversation.BackgroundTurnPending.Get(false));
+			TestFalse(
+				TEXT("BackgroundOutcomesHeld"), Conversation.BackgroundOutcomesHeld.Get(true));
 		});
 	});
 }

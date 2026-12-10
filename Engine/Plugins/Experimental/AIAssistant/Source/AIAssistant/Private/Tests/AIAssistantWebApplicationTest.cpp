@@ -4820,6 +4820,86 @@ namespace UE::AIAssistant
 			});
 		});
 
+		Describe(TEXT("HasPendingBackgroundedCall"), [this]
+		{
+			BeforeEach([this]
+			{
+				WebApplication->ProcessMessage(
+					MakeAgentToolCallMessage(1, {
+						MakeToolCallContent(
+							TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+					TEXT("conv-1"));
+			});
+
+			It(TEXT("reports a backgrounded call pending until its outcome reaches the page"),
+				[this]
+			{
+				FTSTicker::GetCoreTicker().Tick(10.0f);
+
+				TestTrue(TEXT("PendingWhileTheToolRuns"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-1")));
+				TestFalse(TEXT("NotPendingForAnotherConversation"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-2")));
+
+				WebApplication->bHoldAddUserMessageToConversation = true;
+				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+				TestTrue(TEXT("PendingWhileTheOutcomeIsInFlight"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-1")));
+				TestFalse(TEXT("OutcomeInFlightIsNotPendingForAnotherConversation"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-2")));
+
+				WebApplication->DeliverHeldMessages();
+
+				TestFalse(TEXT("NotPendingOnceTheOutcomeArrived"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-1")));
+			});
+
+			It(TEXT("reports a backgrounded call that the agent cancelled until its tool stops"),
+				[this]
+			{
+				FTSTicker::GetCoreTicker().Tick(10.0f);
+
+				WebApplication->RequestCancelToolCall(MakeToolCallId(1, 1));
+
+				TestTrue(TEXT("PendingWhileTheToolStops"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-1")));
+
+				ToolCallPromise->SetValue(
+					MakeError(TEXT("CancelledError: the tool call was canceled")));
+
+				TestFalse(TEXT("NotPendingOnceTheToolStopped"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-1")));
+			});
+
+			It(TEXT("does not report a tool response that the page has not acknowledged"),
+				[this]
+			{
+				// An ordinary tool response is not counted: the page acknowledges it only when
+				// the next round starts, and after a stop no round starts.
+				WebApplication->bHoldAddUserMessageToConversation = true;
+				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+				TestTrue(TEXT("ResponseIsInFlight"), WebApplication->HasUndeliveredToolResults());
+				TestFalse(TEXT("NotPending"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-1")));
+
+				WebApplication->DeliverHeldMessages();
+			});
+
+			It(TEXT("does not report a call that the user stopped inside its blocking window"),
+				[this]
+			{
+				WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+				FTSTicker::GetCoreTicker().Tick(10.0f);
+
+				TestFalse(TEXT("NotPendingOnceStopped"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-1")));
+
+				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+			});
+		});
+
 		Describe(TEXT("when backgrounded outcomes land"), [this]
 		{
 			BeforeEach([this]
@@ -4847,6 +4927,33 @@ namespace UE::AIAssistant
 
 				TestEqual(TEXT("SecondSentOnLanding"),
 					WebApplication->AddUserMessageToConversationCalls.Num(), 2);
+			});
+
+			It(TEXT("reports the conversation pending until each outcome in flight arrives"),
+				[this]
+			{
+				WebApplication->bHoldAddUserMessageToConversation = true;
+				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+				FindToolCallPromise(TEXT("SpreadJelly"))->SetValue(
+					MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+				if (!TestEqual(TEXT("OutcomesInFlight"),
+					WebApplication->HeldAddUserMessageToConversationPromises.Num(), 2))
+				{
+					return;
+				}
+				const TSharedRef<TPromise<TValueOrError<FConversationId, FString>>> FirstOutcome =
+					WebApplication->HeldAddUserMessageToConversationPromises[0];
+				WebApplication->HeldAddUserMessageToConversationPromises.RemoveAt(0);
+				FirstOutcome->SetValue(MakeValue(FConversationId{}));
+
+				TestTrue(TEXT("PendingWhileTheSecondOutcomeIsInFlight"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-1")));
+
+				WebApplication->DeliverHeldMessages();
+
+				TestFalse(TEXT("NotPendingOnceBothArrived"),
+					WebApplication->HasPendingBackgroundedCall(TEXT("conv-1")));
 			});
 		});
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
@@ -71,16 +72,45 @@ namespace UE::AIAssistant
 		// of resolving immediately, letting tests drive async edges.
 		TSharedPtr<TPromise<TValueOrError<FConversationId, FString>>> PendingAddPromise;
 
-		// Record the lookup arguments and return the configured conversation.
+		// When set, GetConversation() resolves with this error.
+		TOptional<FString> GetConversationError;
+		// When set, GetConversation() returns this promise's future instead of resolving
+		// immediately, letting tests deliver an update event before the fetch result.
+		TSharedPtr<TPromise<TValueOrError<FConversation, FString>>> PendingGetConversationPromise;
+		// Number of GetConversation() calls.
+		int32 GetConversationCallCount = 0;
+		// The conversation that HasPendingBackgroundedCall() returns true for, if any.
+		TOptional<FString> ConversationWithPendingBackgroundedCall;
+
+		// Record the lookup arguments and return the configured conversation or error.
 		virtual TFuture<TValueOrError<FConversation, FString>> GetConversation(
 			const TOptional<FConversationId>& InConversationId,
 			const FGetConversationOptions& InOptions) override
 		{
+			++GetConversationCallCount;
 			LastGetConversationId = InConversationId;
 			LastGetConversationOptionsJson = InOptions.ToJson(false);
+			if (PendingGetConversationPromise.IsValid())
+			{
+				return PendingGetConversationPromise->GetFuture();
+			}
 			TPromise<TValueOrError<FConversation, FString>> Promise;
-			Promise.SetValue(MakeValue(GetConversationReturn));
+			if (GetConversationError.IsSet())
+			{
+				Promise.SetValue(MakeError(*GetConversationError));
+			}
+			else
+			{
+				Promise.SetValue(MakeValue(GetConversationReturn));
+			}
 			return Promise.GetFuture();
+		}
+
+		// Report pending background work for the configured conversation.
+		virtual bool HasPendingBackgroundedCall(const FString& ConversationId) const override
+		{
+			return ConversationWithPendingBackgroundedCall.IsSet()
+				&& *ConversationWithPendingBackgroundedCall == ConversationId;
 		}
 
 		virtual TFuture<TValueOrError<FConversationId, FString>> AddUserMessageToConversation(
@@ -218,7 +248,59 @@ namespace UE::AIAssistant
 		TSharedPtr<FFakeWebApplication> FakeWebApp;
 		TSharedPtr<FAIAssistantInstanceState> State;
 
+		// Start a reply session on a new conversation with this ID.
+		TStrongObjectPtr<UAsyncFunctionResultString> SendForReply(const FString& ConversationId);
+		// Fire a conversation update event for this conversation.
+		void FireUpdate(
+			const FString& ConversationId, EAIAssistantConversationUpdateType UpdateType);
+		// Start a reply session and end its first turn with this reply while a backgrounded
+		// tool call of the conversation runs, so the session keeps the reply.
+		TStrongObjectPtr<UAsyncFunctionResultString> SendAndKeepReply(
+			const FString& ConversationId, const FString& Reply);
+		// Check that the result resolved with this reply text and no error.
+		void TestReply(
+			const TStrongObjectPtr<UAsyncFunctionResultString>& Result, const FString& Reply);
+
 	END_DEFINE_SPEC(FAssistantInstanceTest)
+
+	TStrongObjectPtr<UAsyncFunctionResultString> FAssistantInstanceTest::SendForReply(
+		const FString& ConversationId)
+	{
+		FakeWebApp->MintedConversationId = ConversationId;
+		return State->SendTextMessageAndGetReply(TEXT(""), TEXT("build the level"), TEXT(""));
+	}
+
+	void FAssistantInstanceTest::FireUpdate(
+		const FString& ConversationId, const EAIAssistantConversationUpdateType UpdateType)
+	{
+		FakeWebApp->FireConversationUpdate(MakeConversationId(ConversationId), UpdateType);
+	}
+
+	TStrongObjectPtr<UAsyncFunctionResultString> FAssistantInstanceTest::SendAndKeepReply(
+		const FString& ConversationId, const FString& Reply)
+	{
+		TStrongObjectPtr<UAsyncFunctionResultString> Result = SendForReply(ConversationId);
+		FakeWebApp->GetConversationReturn = MakeAgentReplyConversation(Reply);
+		FakeWebApp->ConversationWithPendingBackgroundedCall = ConversationId;
+		FireUpdate(ConversationId, EAIAssistantConversationUpdateType::Complete);
+		return Result;
+	}
+
+	void FAssistantInstanceTest::TestReply(
+		const TStrongObjectPtr<UAsyncFunctionResultString>& Result, const FString& Reply)
+	{
+		if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete))
+		{
+			return;
+		}
+		TestEqual(TEXT("NoError"), Result->Error, FString());
+		FSendTextMessageReply Parsed;
+		if (!TestTrue(TEXT("ResultParses"), Parsed.FromJson(Result->Value)))
+		{
+			return;
+		}
+		TestEqual(TEXT("Reply"), Parsed.Reply, Reply);
+	}
 
 	void FAssistantInstanceTest::Define()
 	{
@@ -805,6 +887,377 @@ namespace UE::AIAssistant
 
 				if (!TestTrue(TEXT("IsCompleteAfterShutdown"), Result->bIsComplete)) return;
 				(void)TestFalse(TEXT("HasError"), Result->Error.IsEmpty());
+			});
+
+			It(TEXT("should resolve with the error when the fetch after generation completes fails"),
+				[this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendForReply(TEXT("conv-fetch-error"));
+				FakeWebApp->GetConversationError = FString(TEXT("canceled"));
+
+				FireUpdate(TEXT("conv-fetch-error"), EAIAssistantConversationUpdateType::Complete);
+
+				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete))
+				{
+					return;
+				}
+				TestTrue(TEXT("Error"), Result->Error.Contains(TEXT("canceled")));
+			});
+
+			It(TEXT("should not resolve with text fetched after another turn started"), [this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendForReply(TEXT("conv-next-turn"));
+				FakeWebApp->PendingGetConversationPromise =
+					MakeShared<TPromise<TValueOrError<FConversation, FString>>>();
+				FireUpdate(TEXT("conv-next-turn"), EAIAssistantConversationUpdateType::Complete);
+
+				// The page starts a turn from a queued outcome before it serves the fetch.
+				FireUpdate(TEXT("conv-next-turn"), EAIAssistantConversationUpdateType::Started);
+				FakeWebApp->PendingGetConversationPromise->SetValue(
+					MakeValue(MakeAgentReplyConversation(TEXT("The build"))));
+
+				TestFalse(TEXT("PendingWhileTheTurnRuns"), Result->bIsComplete);
+
+				FakeWebApp->PendingGetConversationPromise.Reset();
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("The build finished"));
+				FireUpdate(TEXT("conv-next-turn"), EAIAssistantConversationUpdateType::Complete);
+
+				TestReply(Result, TEXT("The build finished"));
+			});
+
+			It(TEXT("should wait for a backgrounded tool call and resolve once a check finds "
+				"no background work"), [this]()
+			{
+				// The page kept the outcome of the call, so no turn follows the call.
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendAndKeepReply(TEXT("conv-bg-kept"), TEXT("Waiting for the build"));
+				FTSTicker::GetCoreTicker().Tick(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestFalse(TEXT("PendingWhileTheCallRuns"), Result->bIsComplete);
+				TestEqual(
+					TEXT("NoFetchWhileTheCallRuns"), FakeWebApp->GetConversationCallCount, 1);
+
+				FakeWebApp->ConversationWithPendingBackgroundedCall.Reset();
+				FTSTicker::GetCoreTicker().Tick(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestReply(Result, TEXT("Waiting for the build"));
+			});
+
+			It(TEXT("should resolve with the reply of the turn that an outcome starts"), [this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendAndKeepReply(TEXT("conv-bg-turn"), TEXT("Waiting for the build"));
+
+				// The outcome reached the page, and the page started a turn with it.
+				FakeWebApp->ConversationWithPendingBackgroundedCall.Reset();
+				FireUpdate(TEXT("conv-bg-turn"), EAIAssistantConversationUpdateType::Started);
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("The build"));
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestFalse(TEXT("PendingWhileTheTurnRuns"), Result->bIsComplete);
+				TestEqual(
+					TEXT("NoFetchWhileTheTurnRuns"), FakeWebApp->GetConversationCallCount, 1);
+
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("The build finished"));
+				FireUpdate(TEXT("conv-bg-turn"), EAIAssistantConversationUpdateType::Complete);
+
+				TestReply(Result, TEXT("The build finished"));
+			});
+
+			It(TEXT("should check once in each interval while the page reports a pending "
+				"background turn"), [this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendForReply(TEXT("conv-bg-interval"));
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("The sub-agent is working"));
+				FakeWebApp->GetConversationReturn.BackgroundTurnPending = true;
+				FireUpdate(TEXT("conv-bg-interval"), EAIAssistantConversationUpdateType::Complete);
+
+				FTSTicker::GetCoreTicker().Tick(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+				FTSTicker::GetCoreTicker().Tick(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestFalse(TEXT("PendingWhileTheTurnIsPending"), Result->bIsComplete);
+				TestEqual(
+					TEXT("OneFetchInEachInterval"), FakeWebApp->GetConversationCallCount, 3);
+
+				// The page dropped the background work without starting a turn.
+				FakeWebApp->GetConversationReturn.BackgroundTurnPending = false;
+				FTSTicker::GetCoreTicker().Tick(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestReply(Result, TEXT("The sub-agent is working"));
+			});
+
+			It(TEXT("should not fetch again while a fetch from a check is in flight"), [this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendForReply(TEXT("conv-bg-slow-fetch"));
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("The sub-agent is working"));
+				FakeWebApp->GetConversationReturn.BackgroundTurnPending = true;
+				FireUpdate(
+					TEXT("conv-bg-slow-fetch"), EAIAssistantConversationUpdateType::Complete);
+
+				const TSharedPtr<TPromise<TValueOrError<FConversation, FString>>> SlowFetch =
+					MakeShared<TPromise<TValueOrError<FConversation, FString>>>();
+				FakeWebApp->PendingGetConversationPromise = SlowFetch;
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+				// The fake serves any further fetch at once, which raises the count.
+				FakeWebApp->PendingGetConversationPromise.Reset();
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestEqual(TEXT("OneFetchInFlight"), FakeWebApp->GetConversationCallCount, 2);
+
+				SlowFetch->SetValue(
+					MakeValue(MakeAgentReplyConversation(TEXT("The sub-agent is working"))));
+
+				TestReply(Result, TEXT("The sub-agent is working"));
+			});
+
+			It(TEXT("should check for a later call after the check for an earlier call ended"),
+				[this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> First =
+					SendAndKeepReply(TEXT("conv-bg-first"), TEXT("Waiting for the build"));
+				FakeWebApp->ConversationWithPendingBackgroundedCall.Reset();
+				FTSTicker::GetCoreTicker().Tick(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestTrue(TEXT("FirstResolved"), First->bIsComplete);
+
+				TStrongObjectPtr<UAsyncFunctionResultString> Second =
+					SendAndKeepReply(TEXT("conv-bg-second"), TEXT("Waiting for the next build"));
+				FakeWebApp->ConversationWithPendingBackgroundedCall.Reset();
+				FTSTicker::GetCoreTicker().Tick(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestReply(Second, TEXT("Waiting for the next build"));
+			});
+
+			It(TEXT("should not wait for a backgrounded tool call while the page holds outcomes"),
+				[this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendForReply(TEXT("conv-bg-held"));
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("The turn failed"));
+				FakeWebApp->GetConversationReturn.BackgroundOutcomesHeld = true;
+				FakeWebApp->ConversationWithPendingBackgroundedCall = FString(TEXT("conv-bg-held"));
+
+				FireUpdate(TEXT("conv-bg-held"), EAIAssistantConversationUpdateType::Complete);
+
+				TestReply(Result, TEXT("The turn failed"));
+			});
+
+			It(TEXT("should resolve with the kept reply once the background wait reaches its limit"),
+				[this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendAndKeepReply(TEXT("conv-bg-limit"), TEXT("Waiting for the build"));
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkWaitLimitSeconds - 1.0f);
+
+				// The start of a turn restarts the count.
+				FireUpdate(TEXT("conv-bg-limit"), EAIAssistantConversationUpdateType::Started);
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkWaitLimitSeconds - 1.0f);
+
+				TestFalse(TEXT("PendingWhileTheTurnRuns"), Result->bIsComplete);
+
+				// The turn that the outcome started ended with no agent text. The end of a
+				// turn restarts the count as well.
+				FakeWebApp->GetConversationReturn = FConversation{};
+				FireUpdate(TEXT("conv-bg-limit"), EAIAssistantConversationUpdateType::Complete);
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkWaitLimitSeconds - 1.0f);
+
+				TestFalse(TEXT("PendingBeforeTheLimit"), Result->bIsComplete);
+
+				State->CheckBackgroundWork(1.0f);
+
+				TestReply(Result, TEXT("Waiting for the build"));
+			});
+
+			It(TEXT("should resolve with the kept reply when a turn stays open for the limit"),
+				[this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendAndKeepReply(TEXT("conv-bg-reload-turn"), TEXT("Waiting for the build"));
+
+				// A page reload during the turn that the outcome started sends no Complete.
+				FireUpdate(
+					TEXT("conv-bg-reload-turn"), EAIAssistantConversationUpdateType::Started);
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkWaitLimitSeconds
+					- FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestFalse(TEXT("PendingBeforeTheLimit"), Result->bIsComplete);
+
+				// The ticker counts one interval for each check.
+				FTSTicker::GetCoreTicker().Tick(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestReply(Result, TEXT("Waiting for the build"));
+			});
+
+			It(TEXT("should resolve at the limit with the reply of the last turn that ended"),
+				[this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendAndKeepReply(TEXT("conv-bg-two-calls"), TEXT("Waiting for two builds"));
+
+				// The outcome of one call started a turn, and the other call still runs.
+				FireUpdate(
+					TEXT("conv-bg-two-calls"), EAIAssistantConversationUpdateType::Started);
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("One build finished"));
+				FireUpdate(
+					TEXT("conv-bg-two-calls"), EAIAssistantConversationUpdateType::Complete);
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkWaitLimitSeconds);
+
+				TestReply(Result, TEXT("One build finished"));
+			});
+
+			It(TEXT("should resolve with the kept reply when the turn that an outcome starts "
+				"fails with no text"), [this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendAndKeepReply(TEXT("conv-bg-failed-turn"), TEXT("Waiting for the build"));
+
+				// After a failed turn the page keeps outcomes for the next prompt.
+				FakeWebApp->ConversationWithPendingBackgroundedCall.Reset();
+				FireUpdate(
+					TEXT("conv-bg-failed-turn"), EAIAssistantConversationUpdateType::Started);
+				FakeWebApp->GetConversationReturn = FConversation{};
+				FakeWebApp->GetConversationReturn.BackgroundOutcomesHeld = true;
+				FireUpdate(
+					TEXT("conv-bg-failed-turn"), EAIAssistantConversationUpdateType::Complete);
+
+				TestReply(Result, TEXT("Waiting for the build"));
+			});
+
+			It(TEXT("should resolve with the kept reply when a background check finds the "
+				"conversation deleted"), [this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendForReply(TEXT("conv-bg-deleted"));
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("The sub-agent is working"));
+				FakeWebApp->GetConversationReturn.BackgroundTurnPending = true;
+				FireUpdate(TEXT("conv-bg-deleted"), EAIAssistantConversationUpdateType::Complete);
+
+				FakeWebApp->GetConversationError = FString(
+					TEXT(R"(Model {"id":"conv-bg-deleted","type":"ConversationId"} not found.)"));
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestReply(Result, TEXT("The sub-agent is working"));
+			});
+
+			It(TEXT("should stay pending when a fetch from a background check fails"), [this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendForReply(TEXT("conv-bg-reload"));
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("The sub-agent is working"));
+				FakeWebApp->GetConversationReturn.BackgroundTurnPending = true;
+				FireUpdate(TEXT("conv-bg-reload"), EAIAssistantConversationUpdateType::Complete);
+
+				FakeWebApp->GetConversationError = FString(TEXT("canceled"));
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestFalse(TEXT("PendingAfterTheFailedFetch"), Result->bIsComplete);
+
+				FakeWebApp->GetConversationError.Reset();
+				FakeWebApp->GetConversationReturn.BackgroundTurnPending = false;
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestReply(Result, TEXT("The sub-agent is working"));
+			});
+
+			It(TEXT("should fetch again from a check when the fetch after a later turn fails"),
+				[this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendAndKeepReply(TEXT("conv-bg-retry"), TEXT("Waiting for the build"));
+
+				// The outcome started a turn, and the fetch at the end of that turn failed.
+				FakeWebApp->ConversationWithPendingBackgroundedCall.Reset();
+				FireUpdate(TEXT("conv-bg-retry"), EAIAssistantConversationUpdateType::Started);
+				FakeWebApp->GetConversationError = FString(TEXT("canceled"));
+				FireUpdate(TEXT("conv-bg-retry"), EAIAssistantConversationUpdateType::Complete);
+
+				TestFalse(TEXT("PendingAfterTheFailedFetch"), Result->bIsComplete);
+
+				FakeWebApp->GetConversationError.Reset();
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("The build finished"));
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				TestReply(Result, TEXT("The build finished"));
+			});
+
+			It(TEXT("should resolve with the kept reply when generation is stopped after a "
+				"reply was kept"), [this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendAndKeepReply(TEXT("conv-bg-stop"), TEXT("Waiting for the build"));
+
+				// The user stops the turn that the outcome started.
+				FireUpdate(TEXT("conv-bg-stop"), EAIAssistantConversationUpdateType::Started);
+				FireUpdate(TEXT("conv-bg-stop"), EAIAssistantConversationUpdateType::Stopped);
+
+				TestReply(Result, TEXT("Waiting for the build"));
+			});
+
+			It(TEXT("should not resolve with a check's fetch that returns after a later turn "
+				"ended"), [this]()
+			{
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					SendForReply(TEXT("conv-bg-stale"));
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("Waiting for the build"));
+				FakeWebApp->GetConversationReturn.BackgroundTurnPending = true;
+				FireUpdate(TEXT("conv-bg-stale"), EAIAssistantConversationUpdateType::Complete);
+
+				const TSharedPtr<TPromise<TValueOrError<FConversation, FString>>> CheckFetch =
+					MakeShared<TPromise<TValueOrError<FConversation, FString>>>();
+				FakeWebApp->PendingGetConversationPromise = CheckFetch;
+				State->CheckBackgroundWork(
+					FAIAssistantInstanceState::BackgroundWorkCheckIntervalSeconds);
+
+				// The outcome's turn starts and ends before the check's fetch returns.
+				const TSharedPtr<TPromise<TValueOrError<FConversation, FString>>> TurnFetch =
+					MakeShared<TPromise<TValueOrError<FConversation, FString>>>();
+				FakeWebApp->PendingGetConversationPromise = TurnFetch;
+				FireUpdate(TEXT("conv-bg-stale"), EAIAssistantConversationUpdateType::Started);
+				FireUpdate(TEXT("conv-bg-stale"), EAIAssistantConversationUpdateType::Complete);
+				CheckFetch->SetValue(
+					MakeValue(MakeAgentReplyConversation(TEXT("Waiting for the build"))));
+
+				TestFalse(TEXT("PendingAfterTheOlderFetch"), Result->bIsComplete);
+
+				TurnFetch->SetValue(
+					MakeValue(MakeAgentReplyConversation(TEXT("The build finished"))));
+
+				TestReply(Result, TEXT("The build finished"));
 			});
 		});
 

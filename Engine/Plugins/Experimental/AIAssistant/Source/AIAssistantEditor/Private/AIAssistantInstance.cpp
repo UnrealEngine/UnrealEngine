@@ -6,6 +6,7 @@
 
 #include "Async/Future.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Containers/Ticker.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
@@ -197,6 +198,11 @@ namespace UE::AIAssistant
 	// multicast forwarding lambda) and resolves its promise when the agent
 	// text reply arrives, when generation is stopped, or when the owning
 	// FAIAssistantInstanceState is destroyed (via CancelWithShutdown).
+	//
+	// The session keeps a reply that it reads while background work can still
+	// start a turn. The session then waits for the Complete event of that turn, and
+	// FAIAssistantInstanceState calls CheckBackgroundWork about once a second for
+	// background work that ends without a turn and for the limit of the wait.
 	class FSendAndReplySession : public TSharedFromThis<FSendAndReplySession>
 	{
 	public:
@@ -242,12 +248,29 @@ namespace UE::AIAssistant
 			}
 			switch (Event.UpdateType)
 			{
+			case EAIAssistantConversationUpdateType::Started:
+				bTurnOpen = true;
+				++TurnEventCount;
+				QuietSeconds = 0.0f;
+				break;
 			case EAIAssistantConversationUpdateType::Complete:
-				HandleGenerationComplete(InWebApplication);
+				bTurnOpen = false;
+				++TurnEventCount;
+				QuietSeconds = 0.0f;
+				FetchConversation(InWebApplication, /*bIsBackgroundCheck=*/false);
 				break;
 			case EAIAssistantConversationUpdateType::Stopped:
-				ResolveWithError(
-					FString(TEXT("AI Assistant generation stopped before reply")));
+				if (KeptReply.IsSet())
+				{
+					// After a stop the page keeps outcomes for the next prompt, so no
+					// background work starts another turn.
+					ResolveWithReply(MoveTemp(*KeptReply));
+				}
+				else
+				{
+					ResolveWithError(
+						FString(TEXT("AI Assistant generation stopped before reply")));
+				}
 				break;
 			default:
 				break;
@@ -257,6 +280,38 @@ namespace UE::AIAssistant
 		void CancelWithShutdown()
 		{
 			ResolveWithError(AIAssistantShutDownMessage);
+		}
+
+		// Whether this session read a reply and kept it because background work can still
+		// start a turn.
+		bool IsWaitingOnBackgroundWork() const
+		{
+			return !bCompleted && KeptReply.IsSet();
+		}
+
+		// Advance the wait budget and return the kept reply at the limit, including when a
+		// page reload interrupted an open turn. Otherwise fetch again when no turn or host
+		// background work is pending.
+		void CheckBackgroundWork(FWebApplication& InWebApplication, const float ElapsedSeconds)
+		{
+			if (!IsWaitingOnBackgroundWork())
+			{
+				return;
+			}
+			QuietSeconds += ElapsedSeconds;
+			if (QuietSeconds >= FAIAssistantInstanceState::BackgroundWorkWaitLimitSeconds)
+			{
+				ResolveWithReply(MoveTemp(*KeptReply));
+				return;
+			}
+			if (bTurnOpen
+				|| bBackgroundCheckFetching
+				|| InWebApplication.HasPendingBackgroundedCall(BoundConversationId->Id))
+			{
+				return;
+			}
+			bBackgroundCheckFetching = true;
+			FetchConversation(InWebApplication, /*bIsBackgroundCheck=*/true);
 		}
 
 	private:
@@ -271,26 +326,54 @@ namespace UE::AIAssistant
 			BoundConversationId = Result.StealValue();
 		}
 
-		// Fetch the reply range when generation completes.
-		void HandleGenerationComplete(FWebApplication& InWebApplication)
+		// Fetch messages from the last user message to evaluate the reply and background work.
+		void FetchConversation(FWebApplication& InWebApplication, const bool bIsBackgroundCheck)
 		{
 			FGetConversationOptions Options;
 			Options.FromLastUserMessage = true;
 			InWebApplication.GetConversation(BoundConversationId, Options).Next(
-				[WeakThis = AsWeak()](TValueOrError<FConversation, FString> Result)
+				[WeakThis = AsWeak(),
+				 WeakWebApplication = InWebApplication.AsWeak(),
+				 bIsBackgroundCheck,
+				 SentAtTurnEventCount = TurnEventCount](
+					TValueOrError<FConversation, FString> Result)
 				{
 					TSharedPtr<FSendAndReplySession> This = WeakThis.Pin();
 					if (!This) return;
-					This->OnConversationFetched(MoveTemp(Result));
+					This->OnConversationFetched(
+						WeakWebApplication.Pin().Get(),
+						MoveTemp(Result),
+						bIsBackgroundCheck,
+						SentAtTurnEventCount);
 				});
 		}
 
-		void OnConversationFetched(TValueOrError<FConversation, FString> Result)
+		// Resolve with the fetched reply, or keep it while background work can still start a
+		// turn. WebApplication is null once the application that served the fetch is gone.
+		void OnConversationFetched(
+			const FWebApplication* WebApplication,
+			TValueOrError<FConversation, FString> Result,
+			const bool bIsBackgroundCheck,
+			const int32 SentAtTurnEventCount)
 		{
 			if (bCompleted) return;
+			if (bIsBackgroundCheck)
+			{
+				bBackgroundCheckFetching = false;
+			}
 			if (Result.HasError())
 			{
-				ResolveWithError(Result.StealError());
+				if (!KeptReply.IsSet())
+				{
+					ResolveWithError(Result.StealError());
+				}
+				else if (FWebApplication::IsConversationNotFoundError(Result.GetError()))
+				{
+					// The page cannot find this conversation. End the wait with the kept reply.
+					ResolveWithReply(MoveTemp(*KeptReply));
+				}
+				// With a kept reply, a later check retries any other fetch error, including
+				// cancellation by a reload.
 				return;
 			}
 			const FConversation& Conversation = Result.GetValue();
@@ -304,15 +387,49 @@ namespace UE::AIAssistant
 					"Conversation %ls replied under the conversation ID %ls",
 					*BoundConversationId->Id, *Conversation.Descriptor.ConversationId->Id);
 			}
+			if (SentAtTurnEventCount != TurnEventCount)
+			{
+				// A turn started or ended after the fetch was sent, so the fetched text can be
+				// partial or older than that turn. The Complete event of that turn fetches
+				// again.
+				return;
+			}
+			// While the page keeps outcomes for the next prompt, no background work starts a
+			// turn, so a call that still runs does not delay the reply.
+			const bool bOutcomesHeld = Conversation.BackgroundOutcomesHeld.Get(false);
 			TOptional<FString> AgentText = ExtractLatestAgentText(Conversation);
 			if (!AgentText.IsSet())
 			{
-				// Tool-call round or generation still in progress; wait for the next event.
+				if (bOutcomesHeld && KeptReply.IsSet())
+				{
+					// The turn that an outcome started failed before any agent text.
+					ResolveWithReply(MoveTemp(*KeptReply));
+				}
+				// Without final text, wait for another update or the background wait limit.
 				return;
 			}
+			const bool bAwaitsBackgroundWork = !bOutcomesHeld
+				&& (Conversation.BackgroundTurnPending.Get(false)
+					|| (WebApplication
+						&& WebApplication->HasPendingBackgroundedCall(BoundConversationId->Id)));
+			if (bAwaitsBackgroundWork)
+			{
+				KeptReply = MoveTemp(AgentText);
+				if (TSharedPtr<FAIAssistantInstanceState> Pinned = State.Pin())
+				{
+					Pinned->StartBackgroundWorkCheck();
+				}
+				return;
+			}
+			ResolveWithReply(MoveTemp(*AgentText));
+		}
+
+		// Serialize the conversation id and reply, then complete the session.
+		void ResolveWithReply(FString Reply)
+		{
 			FSendTextMessageReply Payload;
 			Payload.ConversationId = BoundConversationId->Id;
-			Payload.Reply = MoveTemp(*AgentText);
+			Payload.Reply = MoveTemp(Reply);
 			ResolveWithValue(Payload.ToJson(/*bPrettyPrint=*/false));
 		}
 
@@ -341,6 +458,18 @@ namespace UE::AIAssistant
 		TPromise<TValueOrError<FString, FString>> Promise;
 		TOptional<FConversationId> BoundConversationId;
 		bool bCompleted = false;
+		// True from a Started event to the Complete event that follows it.
+		bool bTurnOpen = false;
+		// Number of Started and Complete events received. A fetch result is used only when
+		// no such event arrived after the fetch was sent.
+		int32 TurnEventCount = 0;
+		// The last reply read while background work could still start a turn.
+		TOptional<FString> KeptReply;
+		// Time that CheckBackgroundWork counted with a kept reply since the last Started or
+		// Complete event.
+		float QuietSeconds = 0.0f;
+		// True while a fetch from CheckBackgroundWork is in flight.
+		bool bBackgroundCheckFetching = false;
 	};
 
 	// One queued FAIAssistantInstanceState::CreateConversation request.
@@ -381,6 +510,7 @@ namespace UE::AIAssistant
 
 	FAIAssistantInstanceState::~FAIAssistantInstanceState()
 	{
+		FTSTicker::GetCoreTicker().RemoveTicker(BackgroundWorkCheckHandle);
 		HandleWebApplicationShutdown();
 	}
 
@@ -624,6 +754,43 @@ namespace UE::AIAssistant
 			Target->OnConversationUpdated.Broadcast(
 				Event.ConversationId.Id, Event.UpdateType);
 		}
+	}
+
+	void FAIAssistantInstanceState::StartBackgroundWorkCheck()
+	{
+		if (BackgroundWorkCheckHandle.IsValid())
+		{
+			return;
+		}
+		BackgroundWorkCheckHandle = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateLambda(
+				[WeakThis = AsWeak()](float) -> bool
+				{
+					const TSharedPtr<FAIAssistantInstanceState> This = WeakThis.Pin();
+					// The ticker passes the frame time, not the time since it last fired.
+					return This.IsValid()
+						&& This->CheckBackgroundWork(BackgroundWorkCheckIntervalSeconds);
+				}),
+			BackgroundWorkCheckIntervalSeconds);
+	}
+
+	bool FAIAssistantInstanceState::CheckBackgroundWork(const float ElapsedSeconds)
+	{
+		if (const TSharedPtr<FWebApplication> WebApplication = CurrentWebApplication.Pin())
+		{
+			// The loop runs over a copy, because a session that resolves removes itself from
+			// InFlightSessions.
+			const TArray<TSharedRef<FSendAndReplySession>> Snapshot = InFlightSessions;
+			for (const TSharedRef<FSendAndReplySession>& Session : Snapshot)
+			{
+				Session->CheckBackgroundWork(*WebApplication, ElapsedSeconds);
+			}
+		}
+		return InFlightSessions.ContainsByPredicate(
+			[](const TSharedRef<FSendAndReplySession>& Session)
+			{
+				return Session->IsWaitingOnBackgroundWork();
+			});
 	}
 
 	void FAIAssistantInstanceState::OnSessionFinished(FSendAndReplySession& Session)

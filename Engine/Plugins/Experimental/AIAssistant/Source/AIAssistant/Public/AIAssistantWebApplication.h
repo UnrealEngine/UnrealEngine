@@ -131,6 +131,28 @@ namespace UE::AIAssistant
 			const FString& ConversationId, const FString& ToolCallId) const;
 
 		/**
+		 * Whether a backgrounded tool call can still report an outcome to this conversation
+		 * that the page has not received.
+		 *
+		 * True while a backgrounded call of the conversation runs, including a call that the
+		 * agent cancelled and whose tool has not stopped yet. Also true while an outcome of
+		 * the conversation is on its way to the page, because OnToolCallSettled removes the
+		 * record of a call before it posts the outcome.
+		 *
+		 * @param ConversationId The conversation whose backgrounded calls to look up.
+		 */
+		virtual AIASSISTANT_API bool HasPendingBackgroundedCall(
+			const FString& ConversationId) const;
+
+		/**
+		 * Whether a GetConversation error reports that the page has no conversation with the
+		 * requested ID, as `Model {"id":...,"type":"ConversationId"} not found.` does.
+		 *
+		 * @param Error The error text of a failed GetConversation call.
+		 */
+		static AIASSISTANT_API bool IsConversationNotFoundError(const FString& Error);
+
+		/**
 		 * Whether a kept tool call result can actually be read back by id, which needs the
 		 * tool that reads it to be offered to the agent rather than filtered out of its
 		 * schema. False means a result has to travel in the message instead.
@@ -630,6 +652,11 @@ namespace UE::AIAssistant
 		// Tool responses posted through PostToolResponse whose delivery has not settled. Atomic
 		// because nothing guarantees which thread a delivery settles on.
 		std::atomic<int32> UndeliveredToolResponseCount = 0;
+		// For each conversation, the number of SendBackgroundedOutcomes posts whose delivery
+		// has not settled. This count is separate from UndeliveredToolResponseCount, because
+		// the page acknowledges an ordinary tool response only when the next round starts, and
+		// after a stop no round starts. Guarded by StateMutex.
+		TMap<FString, int32> UndeliveredOutcomeCounts;
 		// The toolset answering for this application's calls, shared with every other
 		// application on the same registry. Held so this one can detach from it; once the
 		// last application has, the toolset reads as invalid and the registry stops offering
@@ -660,6 +687,7 @@ namespace UE::AIAssistant
 		// * PageStateGeneration
 		// * CancelledConversationIds
 		// * CurrentConversationIdsByEarlierId
+		// * UndeliveredOutcomeCounts
 		mutable UE::FRecursiveMutex StateMutex;
 
 		// Interface for the assistant web application.

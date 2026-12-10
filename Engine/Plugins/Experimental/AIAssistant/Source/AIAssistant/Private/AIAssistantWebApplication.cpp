@@ -90,15 +90,6 @@ namespace UE::AIAssistant
 	namespace
 	{
 		/**
-		 * Whether a getConversation error reports that the page has no conversation with the
-		 * requested ID, as `Model {"id":...,"type":"ConversationId"} not found.` does.
-		 */
-		bool IsConversationNotFoundError(const FString& Error)
-		{
-			return Error.Contains(TEXT("ConversationId")) && Error.Contains(TEXT("} not found."));
-		}
-
-		/**
 		 * The result to report for a settled tool call, with what its staging scope rolled
 		 * back after the failure appended to the error.
 		 *
@@ -1466,10 +1457,22 @@ namespace UE::AIAssistant
 		Options.ConversationId.Emplace(MakeConversationId(ConversationId));
 		Options.Message.MessageRole = EMessageRole::User;
 		Options.Message.MessageContent = MoveTemp(Outcomes);
+		{
+			UE::TUniqueLock StateLock(StateMutex);
+			++UndeliveredOutcomeCounts.FindOrAdd(ConversationId);
+		}
 		PostToolResponse(MoveTemp(Options))
-			.Next([ConversationId, OutcomeCount](
+			.Next([WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, OutcomeCount](
 				const TValueOrError<FConversationId, FString>& Delivery)
 			{
+				if (TSharedPtr<FWebApplication> This = WeakThis.Pin())
+				{
+					UE::TUniqueLock StateLock(This->StateMutex);
+					if (--This->UndeliveredOutcomeCounts.FindChecked(ConversationId) == 0)
+					{
+						This->UndeliveredOutcomeCounts.Remove(ConversationId);
+					}
+				}
 				if (Delivery.HasError())
 				{
 					UE_LOGF(LogAIAssistant, Warning,
@@ -1780,6 +1783,33 @@ namespace UE::AIAssistant
 	{
 		const FDispatchedToolCall* DispatchedCall = DispatchedToolCalls.Find(ToolCallId);
 		return DispatchedCall && DispatchedCall->ConversationId == ConversationId;
+	}
+
+	bool FWebApplication::IsConversationNotFoundError(const FString& Error)
+	{
+		return Error.Contains(TEXT("ConversationId")) && Error.Contains(TEXT("} not found."));
+	}
+
+	bool FWebApplication::HasPendingBackgroundedCall(const FString& ConversationId) const
+	{
+		check(IsInGameThread());
+		{
+			UE::TUniqueLock StateLock(StateMutex);
+			if (UndeliveredOutcomeCounts.Contains(ConversationId))
+			{
+				return true;
+			}
+		}
+		for (const TPair<FString, FDispatchedToolCall>& DispatchedCall : DispatchedToolCalls)
+		{
+			const FDispatchedToolCall& Call = DispatchedCall.Value;
+			if (Call.ConversationId == ConversationId
+				&& Call.EarlyAnswer == EEarlyToolCallAnswer::Window)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	bool FWebApplication::HasToolCallWithoutSchedulerRecord() const

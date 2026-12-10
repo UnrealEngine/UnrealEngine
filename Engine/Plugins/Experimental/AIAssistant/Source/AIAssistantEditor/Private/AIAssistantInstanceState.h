@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Serialization/JsonSerializable.h"
@@ -49,6 +50,13 @@ namespace UE::AIAssistant
 		 *        May be nullptr; can be repointed later via SetOwner.
 		 */
 		explicit FAIAssistantInstanceState(UAIAssistantInstance* InOwner);
+
+		// Budget counted by the background checks, reset on Started and Complete. At the limit
+		// the session returns its most recent kept reply, even if a turn remains open. The
+		// limit is fixed and independent of dev options.
+		static constexpr float BackgroundWorkWaitLimitSeconds = 30.0f * 60.0f;
+		// Time between two checks of the sessions that wait on background work.
+		static constexpr float BackgroundWorkCheckIntervalSeconds = 1.0f;
 
 		/**
 		 * Resolves every in-flight FSendAndReplySession and every pending
@@ -110,10 +118,17 @@ namespace UE::AIAssistant
 			const FString& DevOptionsJson);
 
 		/**
-		 * Send a user message and resolve with the assistant's reply text once
-		 * generation completes. Tool-call rounds are transparent. Resolves with
-		 * an error if generation is stopped or the WebApplication shuts down
-		 * before the reply arrives.
+		 * Send a user message and resolve with a serialized FSendTextMessageReply.
+		 * Tool-call rounds are transparent. Resolves with an error if generation
+		 * stops or the WebApplication shuts down before the reply arrives.
+		 *
+		 * Keep each completed reply while background work can start another turn.
+		 * Background work includes running host calls, outcomes in flight, and
+		 * work reported by the page. When the page holds outcomes, return the
+		 * available reply. Once a reply has been kept, checks that accumulate
+		 * BackgroundWorkWaitLimitSeconds without Started or Complete return the
+		 * most recent kept reply. A stop after a reply has been kept also returns
+		 * that reply.
 		 *
 		 * @param InConversationId Existing conversation ID; empty to start a new one.
 		 * @param Message Visible prompt text.
@@ -125,9 +140,8 @@ namespace UE::AIAssistant
 			const FString& HiddenContext);
 
 		/**
-		 * Send an ordered list of content items (text and/or image) and resolve
-		 * with the assistant's reply text. Multi-modal analogue of
-		 * SendTextMessageAndGetReply.
+		 * Send ordered content items (text and/or image), using the same background
+		 * wait and serialized reply as SendTextMessageAndGetReply.
 		 *
 		 * @param InConversationId Existing conversation ID; empty to start a new one.
 		 * @param Content Ordered list of content items (text and/or image).
@@ -146,6 +160,17 @@ namespace UE::AIAssistant
 		 */
 		TStrongObjectPtr<UAsyncFunctionResultString> GetConversationJson(
 			const FString& InConversationId);
+
+		/**
+		 * Run the check of every reply session that waits on background work. The
+		 * core ticker calls this about once a second while such a session exists,
+		 * because no update event reports background work that ends without
+		 * starting a turn.
+		 *
+		 * @param ElapsedSeconds Seconds to count toward each session's wait limit.
+		 * @return Whether a session still waits on background work.
+		 */
+		bool CheckBackgroundWork(float ElapsedSeconds);
 
 		/**
 		 * Repoint the owner. Used by tests that construct the state with a
@@ -180,6 +205,12 @@ namespace UE::AIAssistant
 		 */
 		void StartNextPendingCreate();
 
+		/**
+		 * Add the ticker that calls CheckBackgroundWork. No-op while the ticker
+		 * runs. The ticker removes itself once no session waits.
+		 */
+		void StartBackgroundWorkCheck();
+
 		TWeakObjectPtr<UAIAssistantInstance> Owner;
 		TWeakPtr<FWebApplication> CurrentWebApplication;
 		// Owns sessions; HandleWebApplicationShutdown drains them with a shutdown error.
@@ -193,6 +224,8 @@ namespace UE::AIAssistant
 		// is novel by definition, so updates from previously observed conversations
 		// (e.g. another agent's in-flight generation) cannot steal the promise.
 		TSet<FString> KnownConversationIds;
+		// Valid while the ticker that calls CheckBackgroundWork runs.
+		FTSTicker::FDelegateHandle BackgroundWorkCheckHandle;
 
 		friend class FSendAndReplySession;
 	};

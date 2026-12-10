@@ -146,23 +146,42 @@ public:
 		const FString& HiddenContext);
 
 	/**
-	 * Send a text message and resolve with the assistant's reply text once
-	 * generation completes. Pass an empty InConversationId to start a new
-	 * conversation. Tool-call rounds are transparent: the result fires only
-	 * when an agent text message appears after the last user message.
+	 * Send a text message and wait for the assistant's reply. To start a new
+	 * conversation, pass an empty InConversationId. Tool-call rounds are
+	 * transparent: the result waits for the agent's reply after them.
 	 *
-	 * No timeout: if the agent never produces a follow-up text message and the
-	 * panel stays open, the result remains pending until generation is stopped
-	 * (whereupon it resolves with an error). Callers that need a bounded wait
-	 * should impose their own timeout.
+	 * While background work can start another turn, keep the completed reply
+	 * and wait for the reply from that turn. This includes backgrounded host
+	 * calls, outcomes in flight, and queued outcomes or sub-agents reported by
+	 * the page. The wait includes background work from earlier prompts in the
+	 * same conversation.
+	 *
+	 * When the page holds outcomes, return the available reply without waiting
+	 * for more background work. After a reply has been kept, a fetch that cannot
+	 * find the conversation in the page returns that kept reply, and a later
+	 * check retries any other failed fetch.
+	 * The most recent kept reply is also returned after about 30 minutes of
+	 * checks without a turn starting or ending, even if a turn remains open.
+	 * Editor tick delays can extend this wait.
+	 *
+	 * The reply answers the most recent prompt in the conversation. If the user
+	 * or another caller sends a prompt to the same conversation during the
+	 * wait, the call can return the reply to that prompt.
+	 *
+	 * There is no overall timeout. Before the session has kept a reply, the
+	 * background wait limit does not apply. To bound the whole call, impose a
+	 * timeout in the caller. A caller that stops waiting does not cancel the
+	 * call: the editor keeps the session until one of the rules above resolves
+	 * it. Stopping generation resolves with the kept reply when there is one,
+	 * and with an error otherwise.
 	 *
 	 * @param InConversationId Existing conversation ID to continue; empty to
 	 *        start a new conversation.
 	 * @param Message The user-visible prompt text to send.
 	 * @param HiddenContext Additional context appended to the message but not
 	 *        displayed to the user.
-	 * @return Async result resolving with the agent's reply text, or an error
-	 *         string on failure or stopped generation.
+	 * @return Async result containing JSON with conversationId and reply, or
+	 *         an error string on failure or stopped generation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
 	static UE_API UAsyncFunctionResultString* SendTextMessageAndGetReply(
@@ -171,17 +190,17 @@ public:
 		const FString& HiddenContext);
 
 	/**
-	 * Send an ordered list of content items (text and/or image) and resolve
-	 * with the assistant's reply text once generation completes. Multi-modal
-	 * analogue of SendTextMessageAndGetReply. The text-only path is unchanged.
+	 * Send an ordered list of content items (text and/or image) and await the
+	 * assistant's reply. Uses the same background wait and result format as
+	 * SendTextMessageAndGetReply.
 	 *
 	 * @param InConversationId Existing conversation ID to continue; empty to
 	 *        start a new conversation.
 	 * @param Content Ordered list of content items (text and/or image) to send.
 	 * @param HiddenContext Additional context appended to the message but not
 	 *        displayed to the user.
-	 * @return Async result resolving with the agent's reply text, or an error
-	 *         string on failure or stopped generation.
+	 * @return Async result containing JSON with conversationId and reply, or
+	 *         an error string on failure or stopped generation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
 	static UE_API UAsyncFunctionResultString* SendMessageAndGetReply(

@@ -327,11 +327,22 @@ namespace UE::AIAssistant
 		// IDs of the tool calls that have a response. The page sets this field only for
 		// FGetConversationOptions::PendingToolCallsOnly.
 		TOptional<TArray<FString>> AnsweredToolCallIds;
+		// True when a queued background outcome or a running sub-agent can start a turn without
+		// a prompt. A backgrounded tool call that still runs does not set this field, so ask
+		// FWebApplication::HasPendingBackgroundedCall as well. A page without the field leaves
+		// this value unset.
+		TOptional<bool> BackgroundTurnPending;
+		// True when the conversation's queue is held, including after a stop or a failed turn.
+		// While held, an outcome cannot start a turn by itself. The queue can be empty.
+		// A page without the field leaves this value unset.
+		TOptional<bool> BackgroundOutcomesHeld;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OBJECT_SERIALIZABLE("descriptor", Descriptor);
 			JSON_SERIALIZE_ARRAY_SERIALIZABLE("messages", Messages, FMessage);
 			JSON_SERIALIZE_OPTIONAL_ARRAY("answeredToolCallIds", AnsweredToolCallIds);
+			JSON_SERIALIZE_OPTIONAL("backgroundTurnPending", BackgroundTurnPending);
+			JSON_SERIALIZE_OPTIONAL("backgroundOutcomesHeld", BackgroundOutcomesHeld);
 		END_JSON_SERIALIZER
 	};
 
