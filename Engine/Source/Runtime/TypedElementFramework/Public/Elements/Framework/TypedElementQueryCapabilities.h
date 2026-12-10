@@ -163,6 +163,29 @@ namespace UE::Editor::DataStorage::Queries
 			VarType< ArgType Arg4 >(ArgName Arg4)) } -> UE::CSameAs< Return >; \
 	} &&
 
+#define Function5(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5) \
+	requires(Implementation& obj, ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4, ArgTypeName Arg5) \
+	{ \
+		{ obj. Function ( \
+			VarType< ArgType Arg1 >(ArgName Arg1), \
+			VarType< ArgType Arg2 >(ArgName Arg2), \
+			VarType< ArgType Arg3 >(ArgName Arg3), \
+			VarType< ArgType Arg4 >(ArgName Arg4), \
+			VarType< ArgType Arg5 >(ArgName Arg5)) } -> UE::CSameAs< Return >; \
+	} &&
+#define Function6(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6) \
+	requires(Implementation& obj, ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4, ArgTypeName Arg5, \
+		ArgTypeName Arg6) \
+	{ \
+		{ obj. Function ( \
+			VarType< ArgType Arg1 >(ArgName Arg1), \
+			VarType< ArgType Arg2 >(ArgName Arg2), \
+			VarType< ArgType Arg3 >(ArgName Arg3), \
+			VarType< ArgType Arg4 >(ArgName Arg4), \
+			VarType< ArgType Arg5 >(ArgName Arg5), \
+			VarType< ArgType Arg6 >(ArgName Arg6)) } -> UE::CSameAs< Return >; \
+	} &&
+
 #define ConstFunction0(Capability, Return, Function) \
 	requires(const Implementation& obj) \
 	{ \
@@ -212,6 +235,8 @@ namespace UE::Editor::DataStorage::Queries
 #undef Function2
 #undef Function3
 #undef Function4
+#undef Function5
+#undef Function6
 #undef ConstFunction0
 #undef ConstFunction1
 #undef ConstFunction2
@@ -243,6 +268,8 @@ namespace UE::Editor::DataStorage::Queries
 #define Function2(Capability, Return, Function, Arg1, Arg2) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 ) = 0;
 #define Function3(Capability, Return, Function, Arg1, Arg2, Arg3) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 ) = 0;
 #define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 ) = 0;
+#define Function5(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 , ArgTypeName Arg5 ) = 0;
+#define Function6(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 , ArgTypeName Arg5 , ArgTypeName Arg6 ) = 0;
 
 #define ConstFunction0(Capability, Return, Function) virtual Return Function() const = 0;
 #define ConstFunction1(Capability, Return, Function, Arg1) virtual Return Function(ArgTypeName Arg1 ) const = 0;
@@ -268,6 +295,8 @@ namespace UE::Editor::DataStorage::Queries
 #undef Function2
 #undef Function3
 #undef Function4
+#undef Function5
+#undef Function6
 #undef ConstFunction0
 #undef ConstFunction1
 #undef ConstFunction2

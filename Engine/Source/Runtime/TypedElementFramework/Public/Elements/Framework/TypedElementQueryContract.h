@@ -154,6 +154,8 @@ namespace UE::Editor::DataStorage::Queries
 #define Function2(Capability, Return, Function, Arg1, Arg2)
 #define Function3(Capability, Return, Function, Arg1, Arg2, Arg3)
 #define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4)
+#define Function5(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5)
+#define Function6(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6)
 #define ConstFunction0(Capability, Return, Function)
 #define ConstFunction1(Capability, Return, Function, Arg1)
 #define ConstFunction2(Capability, Return, Function, Arg1, Arg2)
@@ -203,6 +205,8 @@ namespace UE::Editor::DataStorage::Queries
 #undef Function2
 #undef Function3
 #undef Function4
+#undef Function5
+#undef Function6
 #undef ConstFunction0
 #undef ConstFunction1
 #undef ConstFunction2

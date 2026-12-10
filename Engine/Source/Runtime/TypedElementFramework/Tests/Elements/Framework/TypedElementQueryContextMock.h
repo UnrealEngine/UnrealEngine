@@ -72,6 +72,24 @@ namespace UE::Editor::DataStorage::Queries
 				MockFuncVar = MoveTemp(Callback); \
 			}
 
+#define Function5(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5) \
+		private: \
+			TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4, ArgTypeName Arg5 )> MockFuncVar; \
+		public: \
+			void Assign_##Function(TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4, ArgTypeName Arg5 )> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
+#define Function6(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6) \
+		private: \
+			TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4, ArgTypeName Arg5, ArgTypeName Arg6 )> MockFuncVar; \
+		public: \
+			void Assign_##Function(TFunction<Return (ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4, ArgTypeName Arg5, ArgTypeName Arg6 )> Callback) \
+			{ \
+				MockFuncVar = MoveTemp(Callback); \
+			}
+
 #define ConstFunction0(Capability, Return, Function) \
 		private: \
 			TFunction<Return ()> MockFuncVar; \
@@ -130,6 +148,8 @@ namespace UE::Editor::DataStorage::Queries
 #undef Function2
 #undef Function3
 #undef Function4
+#undef Function5
+#undef Function6
 #undef ConstFunction0
 #undef ConstFunction1
 #undef ConstFunction2
@@ -195,6 +215,20 @@ namespace UE::Editor::DataStorage::Queries
 				return MockFuncVar ? MockFuncVar(ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4) : UE::MakeDefault< Return >(); \
 			}
 
+#define Function5(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5) \
+			static Return Function (FMockContextEnvironment& Environment, ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4, ArgTypeName Arg5) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar(ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4, ForwardArg Arg5) : UE::MakeDefault< Return >(); \
+			}
+
+#define Function6(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6) \
+			static Return Function (FMockContextEnvironment& Environment, ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4, ArgTypeName Arg5, ArgTypeName Arg6) \
+			{ \
+				checkf(MockFuncVar, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); \
+				return MockFuncVar ? MockFuncVar(ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4, ForwardArg Arg5, ForwardArg Arg6) : UE::MakeDefault< Return >(); \
+			}
+
 #define ConstFunction0(Capability, Return, Function) \
 			static Return Function (const FMockContextEnvironment& Environment) \
 			{ \
@@ -244,6 +278,8 @@ namespace UE::Editor::DataStorage::Queries
 #undef Function2
 #undef Function3
 #undef Function4
+#undef Function5
+#undef Function6
 #undef ConstFunction0
 #undef ConstFunction1
 #undef ConstFunction2
@@ -269,6 +305,8 @@ using QueryContextMock = TQueryContextImpl<false, FMockContextEnvironment
 #define Function2(Capability, Return, Function, Arg1, Arg2)
 #define Function3(Capability, Return, Function, Arg1, Arg2, Arg3)
 #define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4)
+#define Function5(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5)
+#define Function6(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6)
 
 #define ConstFunction0(Capability, Return, Function)
 #define ConstFunction1(Capability, Return, Function, Arg1)
@@ -289,6 +327,8 @@ using QueryContextMock = TQueryContextImpl<false, FMockContextEnvironment
 #undef Function2
 #undef Function3
 #undef Function4
+#undef Function5
+#undef Function6
 #undef ConstFunction0
 #undef ConstFunction1
 #undef ConstFunction2

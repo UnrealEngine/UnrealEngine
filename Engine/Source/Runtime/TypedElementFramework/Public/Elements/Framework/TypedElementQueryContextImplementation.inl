@@ -136,6 +136,16 @@ namespace UE::Editor::DataStorage::Queries
 	{ \
 		CallFunction(false, Capability, Return, Function, (ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4), (ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4)) \
 	}
+#define Function5(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5) \
+	FunctionCommon(Return) Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4, ArgTypeName Arg5) \
+	{ \
+		CallFunction(false, Capability, Return, Function, (ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4, ArgName Arg5), (ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4, ForwardArg Arg5)) \
+	}
+#define Function6(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6) \
+	FunctionCommon(Return) Function(ArgTypeName Arg1, ArgTypeName Arg2, ArgTypeName Arg3, ArgTypeName Arg4, ArgTypeName Arg5, ArgTypeName Arg6) \
+	{ \
+		CallFunction(false, Capability, Return, Function, (ArgName Arg1, ArgName Arg2, ArgName Arg3, ArgName Arg4, ArgName Arg5, ArgName Arg6), (ForwardArg Arg1, ForwardArg Arg2, ForwardArg Arg3, ForwardArg Arg4, ForwardArg Arg5, ForwardArg Arg6)) \
+	}
 
 #define ConstFunction0(Capability, Return, Function) \
 	FunctionCommon(Return) Function() const \
@@ -181,6 +191,8 @@ namespace UE::Editor::DataStorage::Queries
 #undef Function2
 #undef Function3
 #undef Function4
+#undef Function5
+#undef Function6
 #undef ConstFunction0
 #undef ConstFunction1
 #undef ConstFunction2

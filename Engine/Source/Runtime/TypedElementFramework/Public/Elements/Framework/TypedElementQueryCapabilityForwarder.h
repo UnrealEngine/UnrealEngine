@@ -61,6 +61,10 @@ namespace UE::Editor::DataStorage::Queries::Private
 	{ return this->Contract-> Function (ForwardArg Arg1 , ForwardArg Arg2 , ForwardArg Arg3); }
 #define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 ) requires (!bIsConst) \
 	{ return this->Contract-> Function (ForwardArg Arg1 , ForwardArg Arg2 , ForwardArg Arg3 , ForwardArg Arg4); }
+#define Function5(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5) Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 , ArgTypeName Arg5 ) requires (!bIsConst) \
+	{ return this->Contract-> Function (ForwardArg Arg1 , ForwardArg Arg2 , ForwardArg Arg3 , ForwardArg Arg4 , ForwardArg Arg5); }
+#define Function6(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6) Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 , ArgTypeName Arg5 , ArgTypeName Arg6 ) requires (!bIsConst) \
+	{ return this->Contract-> Function (ForwardArg Arg1 , ForwardArg Arg2 , ForwardArg Arg3 , ForwardArg Arg4 , ForwardArg Arg5 , ForwardArg Arg6); }
 
 #define ConstFunction0(Capability, Return, Function) Return Function() const \
 	{ return this->Contract-> Function (); }
@@ -91,6 +95,8 @@ namespace UE::Editor::DataStorage::Queries::Private
 #undef Function2
 #undef Function3
 #undef Function4
+#undef Function5
+#undef Function6
 #undef ConstFunction0
 #undef ConstFunction1
 #undef ConstFunction2

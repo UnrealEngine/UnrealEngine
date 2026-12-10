@@ -94,6 +94,10 @@ namespace UE::Editor::DataStorage::Debug
 				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1, MakeArg Arg2, MakeArg Arg3 }, false });
 			#define Function4(Cap, Ret, Func, Arg1, Arg2, Arg3, Arg4) \
 				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1, MakeArg Arg2, MakeArg Arg3, MakeArg Arg4 }, false });
+			#define Function5(Cap, Ret, Func, Arg1, Arg2, Arg3, Arg4, Arg5) \
+				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1, MakeArg Arg2, MakeArg Arg3, MakeArg Arg4, MakeArg Arg5 }, false });
+			#define Function6(Cap, Ret, Func, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6) \
+				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1, MakeArg Arg2, MakeArg Arg3, MakeArg Arg4, MakeArg Arg5, MakeArg Arg6 }, false });
 
 			#define DeprecatedFunction(Version, Msg) bNextFunctionIsDeprecated = true;
 			#include "Elements/Framework/TypedElementQueryCapabilities.inl"
@@ -112,6 +116,8 @@ namespace UE::Editor::DataStorage::Debug
 			#undef Function2
 			#undef Function3
 			#undef Function4
+			#undef Function5
+			#undef Function6
 
 			return Items;
 		}
