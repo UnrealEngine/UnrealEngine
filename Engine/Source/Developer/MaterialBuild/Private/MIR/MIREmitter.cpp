@@ -22,17 +22,15 @@ static TAutoConsoleVariable<bool> CVarMaterialIRDebugBreakOnInvalid(
 	TEXT("Whether the material translator breaks in the debugger when emitting FInvalid.\n"),
 	ECVF_Default);
 
-static bool GAllowPreshaderOperators = true;
-static FAutoConsoleVariableRef CVarAllowPreshaderOperators(
+static TAutoConsoleVariable<bool> CVarAllowPreshaderOperators(
 	TEXT("r.Material.Translator.AllowPreshaderOperators"),
-	GAllowPreshaderOperators,
+	true,
 	TEXT("Chicken switch to disable preshader operator support, in case of stability issues."),
 	ECVF_Default);
 
-static bool GClampNearZeroDivisors = true;
-static FAutoConsoleVariableRef CVarClampNearZeroDivisors(
+static TAutoConsoleVariable<bool> CVarClampNearZeroDivisors(
 	TEXT("r.Material.Translator.ClampNearZeroDivisors"),
-	GClampNearZeroDivisors,
+	true,
 	TEXT("Whether the Standard profile clamps near-zero float divisors to UE_DELTA when divisions, fmods and reciprocals are evaluated on the CPU\n")
 	TEXT("(constant folding and preshaders). The Compatibility profile always clamps. It is part of the shader map key."),
 	ECVF_Default);
@@ -2266,7 +2264,7 @@ static bool IsDivisionOperator(EOperator Op)
 // Whether the CPU-side evaluation of the operator clamps near-zero float divisors (see EValueFlags::ClampDivisor).
 static bool ClampsDivisor(const FEmitter& Emitter, EOperator Op)
 {
-	return IsDivisionOperator(Op) && (Emitter.IsCompatibilityMode() || GClampNearZeroDivisors);
+	return IsDivisionOperator(Op) && (Emitter.IsCompatibilityMode() || CVarClampNearZeroDivisors.GetValueOnAnyThread());
 }
 
 // Keeps divisors at least UE_DELTA away from zero, like the clamping preshader opcodes. NaN is left as is, as they do, and an
@@ -3006,7 +3004,7 @@ static bool IsNonLegacyUniformOperator(EOperator Op)
 // Conditionally mark the given operator as uniform if it's supported in preshaders and all operands are uniform.
 static void MarkUniformIfSupportedPreshaderOperator(FOperator& Proto)
 {
-	if (!GAllowPreshaderOperators || !GetOperatorSignature(Proto.Op)->Uniform)
+	if (!CVarAllowPreshaderOperators.GetValueOnAnyThread() || !GetOperatorSignature(Proto.Op)->Uniform)
 	{
 		return;
 	}
