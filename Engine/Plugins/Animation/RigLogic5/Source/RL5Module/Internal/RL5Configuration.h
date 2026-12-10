@@ -34,8 +34,8 @@ enum class ERL5FloatingPointType : uint8
 	HalfFloat,
 };
 
-// Precise is the kernels' arithmetic in a fixed order without contraction; Fast fuses a * b + c
-// where the hardware fuses and relaxes nothing else. Default names no model and evaluates as Precise.
+// The model a rig requests and a cook carries. RL5Lib compiles one kernel set, under the target's floating point
+// flags: every request evaluates with it, and rl5::Stats reports Default.
 UENUM(BlueprintType)
 enum class ERL5FloatingPointModel : uint8
 {

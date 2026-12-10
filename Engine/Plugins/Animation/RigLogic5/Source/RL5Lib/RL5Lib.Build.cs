@@ -18,13 +18,10 @@ namespace UnrealBuildTool.Rules
 			Type = ModuleType.CPlusPlus;
 			IWYUSupport = IWYUSupport.None;
 			PCHUsage = PCHUsageMode.NoPCHs;
-			// A kernel TU opens its floating point model and instruction set regions ahead of every include,
-			// which a unity source that parsed the headers earlier would defeat.
+			// A kernel TU opens its instruction set region ahead of every include, which a unity source that parsed
+			// the headers earlier would defeat.
 			bUseUnity = false;
 			bDisableStaticAnalysis = true;
-			// The kernels pin their own model; the code around them compiles as the standalone library's does,
-			// whose outputs the plugin's are held to bit for bit.
-			FPSemantics = FPSemanticsMode.Precise;
 
 			PublicDependencyModuleNames.AddRange(
 				new string[]
@@ -78,10 +75,6 @@ namespace UnrealBuildTool.Rules
 				PrivateDefinitions.Add("RL5_BUILD_WITH_HALF_FLOATS");
 			}
 
-			// The Precise and the Fast kernels both, each pinned by its own scoped pragmas, which every compiler
-			// the engine builds with has. Without it one kernel set compiles as the module's flags set and
-			// neither model is the library's.
-			PrivateDefinitions.Add("RL5_BUILD_WITH_FP_REGIONS");
 			// Two rotation sequences: the import stores a rig authored XYZ as XZY in the engine's coordinate system, and
 			// as XYZ where it keeps the rig's axes.
 			PrivateDefinitions.Add("RL5_BUILD_WITH_XYZ_ROTATION_ORDER");

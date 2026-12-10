@@ -318,11 +318,13 @@ namespace UE::RL5Module::Tests
 
 		// A request is a ceiling the build and the machine resolve, and another resolution runs other kernels,
 		// whose bits differ by design. The scalar kernels resolve alike everywhere, so that case always compares.
+		// Default is RL5Lib's one kernel set, the Precise TUs under the editor's Precise flags, held to the standalone Precise bits.
 		const rl5::Stats Stats = Rig->GetStats(Instance.Get());
+		const rl5::FloatingPointModel RunModel = Stats.floatingPointModel == rl5::FloatingPointModel::Default ? rl5::FloatingPointModel::Precise : Stats.floatingPointModel;
 		const bool bSameKernels =
 			static_cast<uint8>(Stats.instructionSet) == Case.resolvedInstructionSet &&
 			static_cast<uint8>(Stats.floatingPointType) == Case.resolvedFloatingPointType &&
-			static_cast<uint8>(Stats.floatingPointModel) == Case.resolvedFloatingPointModel;
+			static_cast<uint8>(RunModel) == Case.resolvedFloatingPointModel;
 		if (!bSameKernels)
 		{
 			const FString Message = FString::Printf(TEXT("%s: resolves here to instruction set %d, floating point type %d, model %d; the expected outputs were generated with %d, %d, %d"),
@@ -705,7 +707,7 @@ bool FRL5DefaultConfigurationIsTheLibrarysDefault::RunTest(const FString& Parame
 		Stats.numControlSlots == LibraryStats.numControlSlots &&
 		Stats.numTransformSlots == LibraryStats.numTransformSlots;
 	TestTrue(TEXT("both rigs resolve alike"), bSameStats);
-	TestTrue(TEXT("the floating point model resolves to Precise"), Stats.floatingPointModel == rl5::FloatingPointModel::Precise);
+	TestTrue(TEXT("the floating point model resolves to Default: one kernel set, under RL5Lib's flags"), Stats.floatingPointModel == rl5::FloatingPointModel::Default);
 	// The scalar set loads floats alone.
 	const rl5::FloatingPointType ExpectedType = (Stats.instructionSet == rl5::InstructionSet::Scalar) ? rl5::FloatingPointType::Float : rl5::FloatingPointType::HalfFloat;
 	TestTrue(TEXT("half-float weights are resolved wherever a vector set runs"), Stats.floatingPointType == ExpectedType);

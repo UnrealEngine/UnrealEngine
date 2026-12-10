@@ -196,8 +196,8 @@ public:
 	FPerPlatformInt MaxLOD = FPerPlatformInt(FDNA3AssetSettings().MaxLOD);
 
 	/**
-	 * The kernels' floating point model, by platform: Precise, a fixed order without contraction; Fast, a * b + c
-	 * fused where the processor fuses. A game reads its own platform's; a change cooks no compiled unit again.
+	 * The floating point model a cook carries and a game requests, by platform: Precise; Fast. This build compiles one
+	 * kernel set, which every model runs. A change cooks no compiled unit again.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Rig")
 	FPerPlatformRL5FloatingPointModel FloatingPointModel;
