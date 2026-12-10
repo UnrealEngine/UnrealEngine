@@ -602,7 +602,8 @@ bool FPhysicsReplicationQuantizationAsync::VerifyTargetOnGrid_Internal(
 	const FVector& TargetPosition, const FQuat& TargetRotation,
 	const FVector& TargetLinVel, const FVector& TargetAngVelDeg)
 {
-	if (!PhysicsReplicationQuantizationCVars::bEnabled)
+	// A client stepping slower than the server moves the targets of other server frames back along their velocities, off the grid
+	if (!PhysicsReplicationQuantizationCVars::bEnabled || UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio() > 1)
 	{
 		return true;
 	}
@@ -627,7 +628,7 @@ bool FPhysicsReplicationQuantizationAsync::VerifyTargetOnGrid_Internal(
 		if (bLogP || bLogQ || bLogV || bLogW)
 		{
 			const int32 AlignedServerFrame = ServerFrame - 1;
-			const int32 LocalFrame = AlignedServerFrame - UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
+			const int32 LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(AlignedServerFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
 			const TCHAR* RoleStr = bIsServer_Internal ? TEXT("Server") : TEXT("Client");
 
 			if (bLogP)
@@ -831,7 +832,7 @@ void FPhysicsReplicationQuantizationAsync::EmitCallerHeaderLog_Internal(const TC
 	if (Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver()))
 	{
 		PhysicsFrame = RigidsSolver->GetCurrentFrame() + FrameLabelDelta;
-		ServerFrame = PhysicsFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(RigidsSolver);
+		ServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(PhysicsFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(RigidsSolver));
 		if (RigidsSolver->GetEvolution())
 		{
 			bResim = RigidsSolver->GetEvolution()->IsResimming();
@@ -887,7 +888,7 @@ void FPhysicsReplicationQuantizationAsync::ForceSnapAllRegistered_Internal(bool 
 		{
 			PhysicsFrame = RigidsSolver->GetCurrentFrame() + FrameLabelDelta;
 			// Server offset is 0. Adding it on the client aligns log lines to the server's CurrentFrame so the two ends can be matched on ServerFrame.
-			ServerFrame = PhysicsFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(RigidsSolver);
+			ServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(PhysicsFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(RigidsSolver));
 			if (RigidsSolver->GetEvolution())
 			{
 				bResim = RigidsSolver->GetEvolution()->IsResimming();

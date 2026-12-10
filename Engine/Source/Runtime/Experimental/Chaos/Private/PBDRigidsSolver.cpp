@@ -564,6 +564,7 @@ namespace Chaos
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				RewindData->ApplyInputs(MSolver->GetCurrentFrame(), MSolver->GetEvolution()->IsResetting());
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				RewindData->ReapplyInsideFrameTargets_Internal();
 			}
 
 			{

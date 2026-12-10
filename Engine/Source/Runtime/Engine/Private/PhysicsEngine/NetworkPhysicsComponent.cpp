@@ -28,6 +28,8 @@
 #include "UObject/UObjectMigrationContext.h"
 #endif
 
+#include <atomic>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkPhysicsComponent)
 
 namespace UE::Net
@@ -2230,7 +2232,7 @@ void UNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_External(TI
 	Action.SourceId = SourceId;
 
 	// If we have a LocalFrame passed in, convert that to ServerFrame, if INDEX_NONE set ServerFrame to that which indicates that the action should be applied ASAP
-	Action.ServerFrame = (LocalFrame == INDEX_NONE) ? INDEX_NONE : (LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_External(GetWorld()));
+	Action.ServerFrame = (LocalFrame == INDEX_NONE) ? INDEX_NONE : UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_External(GetWorld()));
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2752,6 +2754,25 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 					const bool bCompareDataForRewind = bCompareData && !bIsServer && bTriggerResim;
 					const int32 TryInjectAtFrame = bIsServer ? PhysicsStep : 0;
 					const int32 ResimFrame = History->ReceiveNewData(*ReceiveData, (bIsServer ? 0 : NetworkPhysicsTickOffset), bCompareDataForRewind, bImportant, TryInjectAtFrame);
+					{
+						Chaos::FPhysicsSolverBase* ReceiveSolver = GetSolver();
+						Chaos::FRewindData* ReceiveRewindData = ReceiveSolver ? ReceiveSolver->GetRewindData() : nullptr;
+						History->ConsumeResimStartRequests_Internal([ReceiveRewindData](const int32 LocalFrame, const int32 Step, const int32 NumSteps)
+							{
+								if (ReceiveRewindData == nullptr)
+								{
+									return;
+								}
+								if (Step == INDEX_NONE)
+								{
+									ReceiveRewindData->BlockResimStartInsideFrame_Internal(LocalFrame);
+								}
+								else
+								{
+									ReceiveRewindData->RequestResimStartInsideFrame_Internal(LocalFrame, Step, NumSteps);
+								}
+							});
+					}
 					if (bCompareDataForRewind)
 					{
 						TriggerResimulation(ResimFrame);
@@ -2785,7 +2806,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 			// Receive States
 			if (AsyncInput->StateData && AsyncInput->StateData->HasDataInHistory())
 			{
-				LastReceivedStateFrame = FMath::Max(LastReceivedStateFrame, AsyncInput->StateData->GetLatestFrame() - NetworkPhysicsTickOffset);
+				LastReceivedStateFrame = FMath::Max(LastReceivedStateFrame, UE::NetworkPhysicsUtils::ServerToLocalFrame(AsyncInput->StateData->GetLatestFrame(), NetworkPhysicsTickOffset));
 				ReceiveHelper(StateHistory.Get(), AsyncInput->StateData.Get(), /*bImportant*/false, bCompareState);
 			}
 
@@ -2796,7 +2817,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 				{
 					continue;
 				}
-				LastReceivedStateFrame = FMath::Max(LastReceivedStateFrame, StateImportant->GetLatestFrame() - NetworkPhysicsTickOffset);
+				LastReceivedStateFrame = FMath::Max(LastReceivedStateFrame, UE::NetworkPhysicsUtils::ServerToLocalFrame(StateImportant->GetLatestFrame(), NetworkPhysicsTickOffset));
 				ReceiveHelper(StateHistory.Get(), StateImportant.Get(), /*bImportant*/true, bCompareState);
 			}
 
@@ -2825,7 +2846,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 				// If setting is true, request resimulation for sim-proxies when receiving inputs that are newer than latest already received input
 				if (!bIsServer && ComponentSettings.GetTriggerResimOnInputReceive() && !IsLocallyControlled() && bTriggerResim)
 				{
-					const int32 LatestReceiveFrame = AsyncInput->InputData.Get()->GetLatestFrame() - NetworkPhysicsTickOffset;
+					const int32 LatestReceiveFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(AsyncInput->InputData.Get()->GetLatestFrame(), NetworkPhysicsTickOffset);
 					const int32 NextInputFrame = InputHistory.Get()->GetLatestFrame() + 1;
 					if (LatestReceiveFrame >= NextInputFrame)
 					{
@@ -2885,7 +2906,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 				if (NumRetired > 0 && PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
 				{
 					UE_LOGF(LogChaos, Log, "PT  ++ CLIENT ++  ConsumeAsyncInput - Retired %d unconfirmed predicted action(s) at or before ServerFrame: %d",
-						NumRetired, (LastSettledFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())));
+						NumRetired, UE::NetworkPhysicsUtils::LocalToServerFrame(LastSettledFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())));
 				}
 #endif
 			}
@@ -2953,7 +2974,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 	// Helper function to get the LocalFrame for an action, if an action does not have a ServerFrame set that means it should be applied ASAP, i.e. use current LocalFrame.
 	auto GetActionLocalFrameHelper = [](const FNetworkPhysicsActionPayload& Action, const bool bWasReceivedFromReplication, const int32 CurrentLocalFrame, const int32 TickOffset, const int32 LastAppliedActionLocalFrame) -> int32
 		{
-			int32 ActionLocalFrame = Action.ServerFrame != INDEX_NONE ? (Action.ServerFrame - TickOffset) : CurrentLocalFrame;
+			int32 ActionLocalFrame = Action.ServerFrame != INDEX_NONE ? UE::NetworkPhysicsUtils::ServerToLocalFrame(Action.ServerFrame, TickOffset) : CurrentLocalFrame;
 
 			// Local actions can be enqueued after this frame has already applied actions, LastAppliedActionLocalFrame gets set when we reach the point where we apply actions during the frame
 			// In that case they need to get registered for the next frame instead of the current one.
@@ -3091,7 +3112,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 					FNetworkPhysicsActionPayload& Action = Copy.GetMutable<FNetworkPhysicsActionPayload>();
 					if (Action.ServerFrame != INDEX_NONE)
 					{
-						Action.ServerFrame = LocalFrame + TickOffset;
+						Action.ServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, TickOffset);
 					}
 					return Copy;
 				};
@@ -3323,7 +3344,7 @@ void FAsyncNetworkPhysicsComponent::ApplyActionsForFrame(const int32 LocalFrame)
 				UE_LOGF(LogChaos, Log, "PT %ls ApplyActionsForFrame - Apply Confirmed Action - Type: %ls - ServerFrame: %d - bIsResim: %d"
 					, (IsServer() ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ "))
 					, ConfirmedActionEntry.ActionInstance.GetScriptStruct() ? *ConfirmedActionEntry.ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
-					, (LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())), bIsResim);
+					, UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())), bIsResim);
 			}
 #endif
 
@@ -3352,7 +3373,7 @@ void FAsyncNetworkPhysicsComponent::ApplyActionsForFrame(const int32 LocalFrame)
 				UE_LOGF(LogChaos, Log, "PT %ls ApplyActionsForFrame - Apply Predicted Action - Type: %ls - ServerFrame: %d - bIsResim: %d - bReplayUnconfirmed: %d"
 					, (IsServer() ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ "))
 					, PredictedActionEntry.ActionInstance.GetScriptStruct() ? *PredictedActionEntry.ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
-					, (LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())), bIsResim, bReplayUnconfirmed);
+					, UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())), bIsResim, bReplayUnconfirmed);
 			}
 #endif
 
@@ -4039,16 +4060,26 @@ void FAsyncNetworkPhysicsComponent::SendInputData_Internal(FAsyncNetworkPhysicsC
 		if (ComponentSettings.GetEnableUnreliableFlow())
 		{
 			const uint16 NumInputsToNetwork = bIsServer ? InputsToNetwork_Simulated : InputsToNetwork_Owner;
-			const int32 FromFrame = FMath::Max(0, ToFrame - NumInputsToNetwork - 1); // Remove 1 since both ToFrame and FromFrame are inclusive
+			int32 FromFrame = FMath::Max(0, ToFrame - NumInputsToNetwork - 1); // Remove 1 since both ToFrame and FromFrame are inclusive
 
-			AsyncOutput.InputData->ResizeDataHistory(NumInputsToNetwork);
+			// A client stepping slower than the server sends one input per server frame it covers (see TNetRewindHistory::CopyData), within
+			// what the serializer can carry: fewer local frames are sent so that all their copies fit
+			const int32 FrameRatio = UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
+			int32 NumInputsToMarshal = NumInputsToNetwork;
+			if (FrameRatio > 1)
+			{
+				const int32 MaxLocalFrames = FMath::Max(1, (NetworkPhysicsComponentConstants::MaxNumberOfElementsToNetwork - 1) / FrameRatio);
+				FromFrame = FMath::Max(FromFrame, ToFrame - MaxLocalFrames + 1);
+				NumInputsToMarshal = (ToFrame - FromFrame + 1) * FrameRatio;
+			}
+			AsyncOutput.InputData->ResizeDataHistory(NumInputsToMarshal);
 
 			if (InputHistory->CopyData(*AsyncOutput.InputData, FromFrame, ToFrame, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ ComponentSettings.GetEnableReliableFlow() == false))
 			{
 #if DEBUG_NETWORK_PHYSICS
 				{
 					const int32 LocalFrame = GetRigidSolver()->GetCurrentFrame();
-					const int32 ServerFrame = bIsServer ? LocalFrame : LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
+					const int32 ServerFrame = bIsServer ? LocalFrame : UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
 					FString NetRoleString = bIsServer ? FString("SERVER") : (IsLocallyControlled() ? FString("AUTONO") : FString("PROXY "));
 					AsyncOutput.InputData->DebugData(FString::Printf(TEXT("%s | PT | SendInputData_Internal | UNRELIABLE | CurrentLocalFrame = %d | CurrentServerFrame = %d | Name: %s"), *NetRoleString, LocalFrame, ServerFrame, *GetActorName()));
 				}
@@ -4070,7 +4101,9 @@ void FAsyncNetworkPhysicsComponent::SendInputData_Internal(FAsyncNetworkPhysicsC
 			{
 				// Create new data collection for marshaling
 				const int32 Idx = AsyncOutput.InputDataImportant.Add(InputHistory->CreateNew());
-				AsyncOutput.InputDataImportant[Idx]->ResizeDataHistory(Count);
+				const int32 FrameRatio = UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
+				// Above the array size, the copies of the oldest important inputs are overwritten by the newer ones
+				AsyncOutput.InputDataImportant[Idx]->ResizeDataHistory(FrameRatio > 1 ? FMath::Min<int32>(Count * FrameRatio, NetworkPhysicsComponentConstants::MaxNumberOfElementsToNetwork - 1) : Count);
 
 				// Copy over data
 				if (InputHistory->CopyData(*AsyncOutput.InputDataImportant[Idx], FromFrame, ToFrame, /*bIncludeUnimportant*/ false, /*bIncludeImportant*/ true))
@@ -4078,7 +4111,7 @@ void FAsyncNetworkPhysicsComponent::SendInputData_Internal(FAsyncNetworkPhysicsC
 #if DEBUG_NETWORK_PHYSICS
 					{
 						const int32 LocalFrame = GetRigidSolver()->GetCurrentFrame();
-						const int32 ServerFrame = bIsServer ? LocalFrame : LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
+						const int32 ServerFrame = bIsServer ? LocalFrame : UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
 						FString NetRoleString = bIsServer ? FString("SERVER") : (IsLocallyControlled() ? FString("AUTONO") : FString("PROXY "));
 						AsyncOutput.InputDataImportant[Idx]->DebugData(FString::Printf(TEXT("%s | PT | SendInputData_Internal | RELIABLE | CurrentLocalFrame = %d | CurrentServerFrame = %d | Name: %s"), *NetRoleString, LocalFrame, ServerFrame, *GetActorName()));
 					}
@@ -4113,7 +4146,7 @@ void FAsyncNetworkPhysicsComponent::SendStateData_Internal(FAsyncNetworkPhysicsC
 #if DEBUG_NETWORK_PHYSICS
 				{
 					const int32 LocalFrame = GetRigidSolver()->GetCurrentFrame();
-					const int32 ServerFrame = IsServer() ? LocalFrame : LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
+					const int32 ServerFrame = IsServer() ? LocalFrame : UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
 					AsyncOutput.StateData->DebugData(FString::Printf(TEXT("SERVER | PT | SendStateData_Internal | UNRELIABLE | CurrentLocalFrame = %d | CurrentServerFrame = %d | Name: %s"), LocalFrame, ServerFrame, *GetActorName()));
 				}
 #endif
@@ -4142,7 +4175,7 @@ void FAsyncNetworkPhysicsComponent::SendStateData_Internal(FAsyncNetworkPhysicsC
 #if DEBUG_NETWORK_PHYSICS
 					{
 						const int32 LocalFrame = GetRigidSolver()->GetCurrentFrame();
-						const int32 ServerFrame = IsServer() ? LocalFrame : LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
+						const int32 ServerFrame = IsServer() ? LocalFrame : UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
 						AsyncOutput.StateDataImportant[Idx]->DebugData(FString::Printf(TEXT("SERVER | PT | SendStateData_Internal | RELIABLE | CurrentLocalFrame = %d | CurrentServerFrame = %d | Name: %s"), LocalFrame, ServerFrame, *GetActorName()));
 					}
 #endif
@@ -4660,7 +4693,7 @@ void FAsyncNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_Intern
 	Action.SourceId = SourceId;
 
 	// If we have a frame passed in, convert that to ServerFrame, if INDEX_NONE set ServerFrame to that which indicates that the action should be applied ASAP
-	Action.ServerFrame = (LocalFrame == INDEX_NONE) ? INDEX_NONE : (LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
+	Action.ServerFrame = (LocalFrame == INDEX_NONE) ? INDEX_NONE : UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -4687,7 +4720,7 @@ namespace UE::NetworkPhysicsUtils
 				if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
 				{
 					int32 ServerFrame = Solver->GetMarshallingManager().GetInternalStep_External();
-					ServerFrame += GetNetworkPhysicsTickOffset_External(World);
+					ServerFrame = LocalToServerFrame(ServerFrame, GetNetworkPhysicsTickOffset_External(World));
 					return ServerFrame;
 				}
 			}
@@ -4711,6 +4744,62 @@ namespace UE::NetworkPhysicsUtils
 		}
 
 		return 0;
+	}
+
+	static std::atomic<int32> GNetworkPhysicsFrameRatio{ 1 };
+
+	int32 GetNetworkPhysicsFrameRatio()
+	{
+		return GNetworkPhysicsFrameRatio.load(std::memory_order_relaxed);
+	}
+
+	void SetNetworkPhysicsFrameRatio(const int32 Ratio)
+	{
+		ensureMsgf(Ratio <= MaxNetworkPhysicsFrameRatio, TEXT("Network physics frame ratio %d is above the supported maximum %d"), Ratio, MaxNetworkPhysicsFrameRatio);
+		GNetworkPhysicsFrameRatio.store(FMath::Clamp(Ratio, 1, MaxNetworkPhysicsFrameRatio), std::memory_order_relaxed);
+	}
+
+	static std::atomic<float> GNetworkPhysicsServerDeltaTime{ 0.0f };
+
+	float GetNetworkPhysicsServerDeltaTime()
+	{
+		return GNetworkPhysicsServerDeltaTime.load(std::memory_order_relaxed);
+	}
+
+	void SetNetworkPhysicsServerDeltaTime(const float ServerDeltaTime)
+	{
+		GNetworkPhysicsServerDeltaTime.store(FMath::Max(0.0f, ServerDeltaTime), std::memory_order_relaxed);
+	}
+
+	int32 LocalToServerFrame(const int32 LocalFrame, const int32 TickOffset)
+	{
+		return LocalFrame * GetNetworkPhysicsFrameRatio() + TickOffset;
+	}
+
+	int32 ServerToLocalFrame(const int32 ServerFrame, const int32 TickOffset)
+	{
+		const int32 Ratio = GetNetworkPhysicsFrameRatio();
+		const int32 Numerator = ServerFrame - TickOffset;
+		// Rounds towards the earlier frame for negative values as well
+		return (Numerator >= 0) ? (Numerator / Ratio) : -((-Numerator + Ratio - 1) / Ratio);
+	}
+
+	bool IsServerFrameOnLocalFrame(const int32 ServerFrame, const int32 TickOffset)
+	{
+		const int32 Ratio = GetNetworkPhysicsFrameRatio();
+		return Ratio <= 1 || ((ServerFrame - TickOffset) % Ratio) == 0;
+	}
+
+	/** Read on the physics thread while the console variable is set on the game thread */
+	static std::atomic<bool> GStartResimInsideFrame{ false };
+	static FAutoConsoleVariable CVarStartResimInsideFrame(TEXT("np2.Resim.StartResimInsideFrame"), false,
+		TEXT("On a client whose network physics frame ratio is 2, keep a received state or replication target on a server frame that does not start a local frame, compare it to the predicted states at the start and at the end of that local frame, and start a resimulation from that local frame at the time of that server frame. A state that starts the local frame replaces it. When off, such a state is dropped and a replication target is moved to the start of the local frame along its velocities."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable) { GStartResimInsideFrame.store(Variable->GetBool(), std::memory_order_relaxed); }));
+
+	bool ShouldStartResimInsideFrame()
+	{
+		// One resimulation has one start time: with a ratio of 2 a local frame has one server frame inside it
+		return GStartResimInsideFrame.load(std::memory_order_relaxed) && GetNetworkPhysicsFrameRatio() == 2;
 	}
 
 	const int32 GetNetworkPhysicsTickOffset_Internal(const Chaos::FPhysicsSolverBase* Solver)

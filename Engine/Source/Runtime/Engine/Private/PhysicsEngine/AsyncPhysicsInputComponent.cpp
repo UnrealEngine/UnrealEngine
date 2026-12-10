@@ -8,6 +8,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Physics/NetworkPhysicsComponent.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
@@ -33,7 +34,8 @@ struct FAsyncPhysicsInputRewindCallback : public Chaos::IRewindCallback
 
 	virtual void InjectInputs_External(int32 PhysicsStep, int32 NumSteps) override
 	{
-		int32 ServerFrame = PhysicsStep;
+		// Same frame basis as the stamping in OnDispatchPhysicsTick before the tick offset is assigned
+		int32 ServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(PhysicsStep, 0);
 		if (World->GetNetMode() == NM_Client)
 		{
 			if (APlayerController* PC = World->GetFirstPlayerController())
@@ -42,7 +44,7 @@ struct FAsyncPhysicsInputRewindCallback : public Chaos::IRewindCallback
 				if (PC->GetNetworkPhysicsTickOffsetAssigned())
 				{
 					const int32 LocalToServerOffset = PC->GetNetworkPhysicsTickOffset();
-					ServerFrame = PhysicsStep + LocalToServerOffset;
+					ServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(PhysicsStep, LocalToServerOffset);
 				}
 			}
 		}
@@ -62,7 +64,7 @@ struct FAsyncPhysicsInputRewindCallback : public Chaos::IRewindCallback
 
 	virtual void ProcessInputs_External(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbackInputs) override
 	{
-		CachedServerFrame = PhysicsStep;
+		CachedServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(PhysicsStep, 0);
 
 		if (World->GetNetMode() == NM_Client)
 		{
@@ -77,7 +79,7 @@ struct FAsyncPhysicsInputRewindCallback : public Chaos::IRewindCallback
 				if (PC->GetNetworkPhysicsTickOffsetAssigned())
 				{
 					const int32 LocalToServerOffset = PC->GetNetworkPhysicsTickOffset();
-					CachedServerFrame = PhysicsStep + LocalToServerOffset;
+					CachedServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(PhysicsStep, LocalToServerOffset);
 				}
 			}
 		}
@@ -214,7 +216,8 @@ void UAsyncPhysicsInputComponent::OnDispatchPhysicsTick(int32 PhysicsStep, int32
 					//TODO: should probably given user opportunity to modify this per sub-step. For example a jump instruction should only happen on first sub-step
 					DataToSend = DuplicateObject(DataToSend, nullptr);
 				}
-				DataToSend->ServerFrame = ServerFrame + 1 + Step;
+				// ServerFrame is the first server frame of local step PhysicsStep; each later local step starts Ratio server frames on
+				DataToSend->ServerFrame = ServerFrame + (1 + Step) * UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
 				BufferedData.Add(DataToSend);
 			}
 		}

@@ -784,6 +784,9 @@ private:
 	/** Set when this world's engagement must be re-evaluated for a reason local to it (the server config, a veto request). */
 	bool bEngagementReevaluationPending = false;
 
+	/** The network physics frame ratio TryEngage last saw: a change of it is not a Cadence cvar change, so the world compares it itself. */
+	int32 AppliedNetworkPhysicsFrameRatio = 1;
+
 	/** Set once the veto keeps this world off, for the world's life, with the reason it gave. */
 	bool bEngagementVetoed = false;
 	FString EngagementVetoReason;

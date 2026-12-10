@@ -1449,18 +1449,43 @@ namespace Chaos
 									// Scale dt and AsyncDt for coalesced frames so the solver and any code
 									// calling Solver.GetAsyncDeltaTime() see the actual dt being simulated.
 									const FReal OriginalDt = PushData->ExternalDt;
+
+									// A state received for a point inside the first frame: start the resimulation at that point and simulate only the rest of the frame.
+									// One resimulation has one start time. On a later frame of the resimulation, a state received inside that frame is used through
+									// its target at the frame start, moved back along its velocities: applying it at its own time would need two solver steps for one frame.
+									int32 InsideStartStep = 0;
+									int32 InsideStartNumSteps = 1;
+									const bool bStartInsideFrame = bFirst && ActualMultiplier == 1 && !bWriteCoalescedFrameHistory
+										&& Solver.MRewindData->GetResimStartInsideFrame(TargetStep, InsideStartStep, InsideStartNumSteps);
+
 									if (ActualMultiplier > 1)
 									{
 										PushData->ExternalDt *= ActualMultiplier;
 										Solver.SetResimStepDeltaTime_Internal(PushData->ExternalDt);
+									}
+									else if (bStartInsideFrame)
+									{
+										PushData->ExternalDt *= static_cast<FReal>(InsideStartNumSteps - InsideStartStep) / static_cast<FReal>(InsideStartNumSteps);
+										Solver.SetResimStepDeltaTime_Internal(PushData->ExternalDt);
+										// The commands of the push data run before the step sets its length
+										Solver.MLastDt = PushData->ExternalDt;
 									}
 
 									if (bFirst)
 									{
 										SCOPED_NAMED_EVENT(ChaosRewindAndResim_ResetCollisions, FColor::Red);
 										Solver.MTime = PushData->StartTime;	//not sure if sub-steps have proper StartTime so just do this once and let solver evolve remaining time
+										if (bStartInsideFrame)
+										{
+											Solver.MTime += OriginalDt * static_cast<FReal>(InsideStartStep) / static_cast<FReal>(InsideStartNumSteps);
+										}
 
 										Solver.GetEvolution()->ResetCollisions();
+									}
+
+									if (bStartInsideFrame)
+									{
+										Solver.MRewindData->MoveResimStartInsideFrame(TargetStep, InsideStartStep, InsideStartNumSteps, OriginalDt);
 									}
 
 									// On rewind, update the spacial acceleration after
@@ -1545,7 +1570,7 @@ namespace Chaos
 									// Restore dt state after the coalesced step. ExternalDt is written back in-place in
 									// the history queue (safe because nothing reads it between FreeDataToHistory and here).
 									// Solver.MLastDt and AsyncDt are reset to the base fixed dt for the next iteration.
-									if (ActualMultiplier > 1)
+									if (ActualMultiplier > 1 || bStartInsideFrame)
 									{
 										PushData->ExternalDt = OriginalDt;
 										Solver.SetResimStepDeltaTime_Internal(FixedDt);

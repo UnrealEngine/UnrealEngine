@@ -78,6 +78,8 @@ struct FPhysicsRepAsyncInputData
 	TOptional<FPhysicsRepErrorCorrectionData> ErrorCorrection;
 	EPhysicsReplicationMode RepMode;
 	int32 ServerFrame;
+	/** The server frame the target was sent for, when a client stepping slower than the server moved it to ServerFrame, the start of its local frame */
+	int32 ReceivedServerFrame = INDEX_NONE;
 	float LatencyOneWay;
 
 	FPhysicsRepAsyncInputData(Chaos::FConstPhysicsObjectHandle POHandle)
@@ -146,6 +148,13 @@ struct FReplicatedPhysicsTargetAsync
 
 	/** ServerFrame this target was replicated on. (LocalFrame = ServerFrame - FrameOffset) */
 	int32 ServerFrame;
+
+	/** The server frame the target was sent for, when it was moved to ServerFrame (see FPhysicsRepAsyncInputData::ReceivedServerFrame) */
+	int32 ReceivedServerFrame = INDEX_NONE;
+
+	/** The local frame of the last target recorded in the rewind history, and the server frame that target was sent for */
+	int32 RewindTargetLocalFrame = INDEX_NONE;
+	int32 RewindTargetReceivedServerFrame = INDEX_NONE;
 
 	/** The frame offset between local client and server. (LocalFrame = ServerFrame - FrameOffset) */
 	int32 FrameOffset;
@@ -302,6 +311,9 @@ private:
 	void RemoveTargetStatus(Chaos::FConstPhysicsObjectHandle PhysicsObject);
 	void WarnResimulationUnavailableOnce(const Chaos::FPBDRigidParticleHandle* RequestingParticle);
 	void UpdateAsyncTarget(const FPhysicsRepAsyncInputData& Input, Chaos::FPBDRigidsSolver* RigidsSolver);
+
+	/** The server frame of the latest target received for the object (the one it was sent for), INDEX_NONE without a target */
+	int32 GetLatestReceivedServerFrame(const Chaos::FConstPhysicsObjectHandle PhysicsObject) const;
 	void UpdateRewindDataTarget(const FPhysicsRepAsyncInputData& Input);
 	void CacheResimInteractions();
 

@@ -18,6 +18,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Physics/PhysicsFiltering.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/NetworkPhysicsComponent.h"
 #include "Physics/PhysicsReplicationCache.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "Physics/PhysicsInterfaceTypes.h"
@@ -3845,7 +3846,7 @@ void FBodyInstance::ApplyAsyncPhysicsCommand(FAsyncPhysicsTimestamp TimeStamp, c
 			OwnerComponent->GetWorld() ? OwnerComponent->GetWorld()->GetFirstPlayerController() : nullptr;
 		if (LocalController)
 		{
-			TimeStamp.LocalFrame = TimeStamp.ServerFrame - LocalController->GetNetworkPhysicsTickOffset();
+			TimeStamp.LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(TimeStamp.ServerFrame, LocalController->GetNetworkPhysicsTickOffset());
 			LocalController->ExecuteAsyncPhysicsCommand(TimeStamp, OwnerComponent.Get(), Command);
 		}
 	}
@@ -3856,6 +3857,13 @@ void FBodyInstance::ApplyAsyncPhysicsCommand(FAsyncPhysicsTimestamp TimeStamp, c
 				Command();
 			});
 	}
+}
+
+/** A timestamped force acts for one physics step of the frame it is stamped for. A client stepping slower than the server simulates that server
+ * step as part of a longer local step, so it divides the force by the frame ratio to give the body the same impulse as on the server. */
+static float GetTimestampedForceScale(const bool bIsInternal)
+{
+	return bIsInternal ? 1.0f / static_cast<float>(UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio()) : 1.0f;
 }
 
 static bool IsBodyDynamic(const FPhysicsActorHandle& ActorHandle, const bool bIsInternal)
@@ -3873,7 +3881,7 @@ void FBodyInstance::AddForce(const FVector& Force, bool bAllowSubstepping, bool 
 	{
 		if (FPhysicsInterface::IsInScene(GetPhysicsActor()) && IsBodyDynamic(GetPhysicsActor(), bIsInternal))
 		{
-			FPhysicsInterface::AddForce_AssumesLocked(GetPhysicsActor(), Force, bAllowSubstepping, bAccelChange, bIsInternal);
+			FPhysicsInterface::AddForce_AssumesLocked(GetPhysicsActor(), Force * GetTimestampedForceScale(bIsInternal), bAllowSubstepping, bAccelChange, bIsInternal);
 		}
 	});
 }
@@ -3885,7 +3893,7 @@ void FBodyInstance::AddForceAtPosition(const FVector& Force, const FVector& Posi
 	{
 		if (FPhysicsInterface::IsInScene(GetPhysicsActor()) && IsBodyDynamic(GetPhysicsActor(), bIsInternal))
 		{
-			FPhysicsInterface::AddForceAtPosition_AssumesLocked(GetPhysicsActor(), Force, Position, bAllowSubstepping, bIsLocalForce, bIsInternal);
+			FPhysicsInterface::AddForceAtPosition_AssumesLocked(GetPhysicsActor(), Force * GetTimestampedForceScale(bIsInternal), Position, bAllowSubstepping, bIsLocalForce, bIsInternal);
 		}
 	});
 }
@@ -3939,7 +3947,7 @@ void FBodyInstance::AddTorqueInRadians(const FVector& Torque, bool bAllowSubstep
 	{
 		if (FPhysicsInterface::IsInScene(GetPhysicsActor()) && IsBodyDynamic(GetPhysicsActor(), bIsInternal))
 		{
-			FPhysicsInterface::AddTorque_AssumesLocked(GetPhysicsActor(), Torque, bAllowSubstepping, bAccelChange, bIsInternal);
+			FPhysicsInterface::AddTorque_AssumesLocked(GetPhysicsActor(), Torque * GetTimestampedForceScale(bIsInternal), bAllowSubstepping, bAccelChange, bIsInternal);
 		}
 	});
 }

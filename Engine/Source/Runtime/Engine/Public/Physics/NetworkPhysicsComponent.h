@@ -102,6 +102,42 @@ namespace UE::NetworkPhysicsUtils
 	// Returns the network physics frame offset on the physics thread
 	ENGINE_API const int32 GetNetworkPhysicsTickOffset_Internal(const Chaos::FPhysicsSolverBase* Solver);
 
+	/**
+	 * Server physics frames per local physics frame: 1 on the server and on a client that steps its physics at the server's rate.
+	 * A client stepping at a divisor of the server's rate (half, for example) sets the ratio so that the frame numbers it exchanges
+	 * with the server are converted: one local frame covers Ratio consecutive server frames and maps to the first of them.
+	 * One value per process (a listen server shares it with its local client), read from both threads. Set it before the tick offset
+	 * handshake. A caller that changes the solver's fixed step at the same time should set it from a solver command, so that the
+	 * physics thread switches with the first step at the new rate instead of during the steps already dispatched at the previous rate.
+	 * A ratio above 1 converts the frames of network physics components, physics replication and timestamped physics commands.
+	 * It does not convert frames that other systems derive from the tick offset themselves (Mover, Cadence, AsyncPhysicsInputComponent),
+	 * and important inputs are repeated on each covered server frame, so one-shot inputs must not rely on them.
+	 */
+	ENGINE_API int32 GetNetworkPhysicsFrameRatio();
+	/** Ratio is clamped to [1, MaxNetworkPhysicsFrameRatio]. */
+	ENGINE_API void SetNetworkPhysicsFrameRatio(const int32 Ratio);
+
+	/** Duration in seconds of one server physics frame, set with the ratio by the game thread; 0 when unknown.
+	 * Game-thread code uses it instead of the solver's step, which the physics thread can scale while it resimulates. */
+	ENGINE_API float GetNetworkPhysicsServerDeltaTime();
+	ENGINE_API void SetNetworkPhysicsServerDeltaTime(const float ServerDeltaTime);
+
+	/** Largest ratio: one local input is sent as Ratio copies, which must fit in one replicated input array. */
+	inline constexpr int32 MaxNetworkPhysicsFrameRatio = NetworkPhysicsComponentConstants::MaxNumberOfElementsToNetwork - 1;
+
+	// The first server frame covered by a local frame: LocalFrame * Ratio + TickOffset
+	ENGINE_API int32 LocalToServerFrame(const int32 LocalFrame, const int32 TickOffset);
+
+	// The local frame covering a server frame: (ServerFrame - TickOffset) / Ratio, rounded towards the earlier frame
+	ENGINE_API int32 ServerToLocalFrame(const int32 ServerFrame, const int32 TickOffset);
+
+	// Whether a server frame is the first server frame covered by a local frame. Always true when the ratio is 1.
+	ENGINE_API bool IsServerFrameOnLocalFrame(const int32 ServerFrame, const int32 TickOffset);
+
+	/** np2.Resim.StartResimInsideFrame: whether a client whose ratio is 2 keeps a received state or replication target on a server frame
+	 * that does not start a local frame, and starts a resimulation from that local frame at the time of that server frame. */
+	ENGINE_API bool ShouldStartResimInsideFrame();
+
 	// Returns the owning UObject of a UObject
 	ENGINE_API const UObject* GetOwnerFromUObject_External(const UObject* SourceObject);
 
@@ -127,9 +163,142 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 
 	virtual ~TNetRewindHistory() = default;
 
+	/** A client stepping slower than the server receives data for server frames that fall between two of its own frames. An input history folds that
+	* data into the record of the local frame it belongs to (see ReceiveNewData); a state history keeps the server frames that start a local frame and
+	* skips the others, a state cannot be merged. */
+	void SetFoldOffFrameData(const bool bInFoldOffFrameData) { bFoldOffFrameData = bInFoldOffFrameData; }
+
+private:
+	bool bFoldOffFrameData = false;
+
+	/** The resimulation start requests of the last ReceiveNewData, until ConsumeResimStartRequests_Internal hands them out: the record of
+	* LocalFrame is a state for step Step of NumSteps inside that frame, or, with Step INDEX_NONE, a state that starts the frame or an input
+	* that changed the frame. */
+	struct FResimStartRequest
+	{
+		int32 LocalFrame = INDEX_NONE;
+		int32 Step = INDEX_NONE;
+		int32 NumSteps = 1;
+	};
+	TArray<FResimStartRequest, TInlineAllocator<4>> ResimStartRequests;
+
+	/** Per history slot, when input folding is on: the local frame of the slot and the tick offset it was mapped with, one bit per server frame
+	* of that local frame received so far with the data of each of them, and the locally predicted input the slot held before the first of them
+	* arrived. The record of the slot is rebuilt from these in the order of the server frames, so it does not depend on the order of arrival,
+	* and a server frame that arrives late replaces the prediction instead of being merged on top of it. */
+	struct FReceivedServerFrames
+	{
+		int32 LocalFrame = INDEX_NONE;
+		int32 FrameOffset = 0;
+		uint16 Mask = 0;
+		bool bHasPredictedData = false;
+		/** The slot held a received record of this local frame without the data per server frame, after a change of the tick offset */
+		bool bHasEarlierRecord = false;
+		/** By index of the server frame in the local frame */
+		TArray<DataType, TInlineAllocator<2>> ServerFrameData;
+		DataType EarlierRecord;
+		DataType PredictedData;
+	};
+	TArray<FReceivedServerFrames> ReceivedServerFrames;
+
+	/** The index of this data's server frame among the server frames of its local frame (LocalFrame must already be converted). */
+	static int32 GetIndexInLocalFrame(const DataType& Data, const int32 FrameOffset)
+	{
+		return Data.ServerFrame - UE::NetworkPhysicsUtils::LocalToServerFrame(Data.LocalFrame, FrameOffset);
+	}
+
+	/** The bit of this data's server frame among the server frames of its local frame (LocalFrame must already be converted). */
+	static uint16 GetServerFrameBit(const DataType& Data, const int32 FrameOffset)
+	{
+		const int32 IndexInLocalFrame = GetIndexInLocalFrame(Data, FrameOffset);
+		return (IndexInLocalFrame >= 0 && IndexInLocalFrame < 16) ? static_cast<uint16>(1u << IndexInLocalFrame) : 0;
+	}
+
+	/** The received server frames of the slot holding LocalFrame, reset when the slot holds another frame or when the tick offset changed, since
+	* the bits of the server frames depend on it. */
+	FReceivedServerFrames& GetReceivedServerFrames(const int32 LocalFrame, const int32 FrameOffset)
+	{
+		Super::LoadData(LocalFrame);
+		if (ReceivedServerFrames.Num() < Super::DataHistory.Num())
+		{
+			ReceivedServerFrames.SetNum(Super::DataHistory.Num());
+		}
+		FReceivedServerFrames& Received = ReceivedServerFrames[Super::CurrentIndex];
+		if (Received.LocalFrame != LocalFrame || Received.FrameOffset != FrameOffset)
+		{
+			const DataType& SlotData = Super::DataHistory[Super::CurrentIndex];
+			Received.LocalFrame = LocalFrame;
+			Received.FrameOffset = FrameOffset;
+			Received.Mask = 0;
+			Received.bHasPredictedData = false;
+			Received.bHasEarlierRecord = SlotData.LocalFrame == LocalFrame && SlotData.bReceivedData;
+			Received.ServerFrameData.Reset();
+			if (Received.bHasEarlierRecord)
+			{
+				Received.EarlierRecord = SlotData;
+			}
+		}
+		return Received;
+	}
+
+	/** Stores the data of new server frames of the local frame of Received. */
+	static void StoreServerFrames(FReceivedServerFrames& Received, const TConstArrayView<DataType> NewServerFrames)
+	{
+		for (const DataType& FrameData : NewServerFrames)
+		{
+			const int32 IndexInLocalFrame = GetIndexInLocalFrame(FrameData, Received.FrameOffset);
+			if (IndexInLocalFrame < 0 || IndexInLocalFrame >= 16)
+			{
+				continue;
+			}
+			if (Received.ServerFrameData.Num() <= IndexInLocalFrame)
+			{
+				Received.ServerFrameData.SetNum(IndexInLocalFrame + 1);
+			}
+			Received.ServerFrameData[IndexInLocalFrame] = FrameData;
+			Received.Mask |= static_cast<uint16>(1u << IndexInLocalFrame);
+		}
+	}
+
+	/** The record of a local frame: its received server frames merged from the oldest (MergeData treats the receiver as the newer data), plus the
+	* predicted input while some of its server frames have not arrived. */
+	static DataType ComposeReceivedRecord(const FReceivedServerFrames& Received)
+	{
+		DataType Record;
+		bool bHasRecord = Received.bHasEarlierRecord;
+		if (bHasRecord)
+		{
+			Record = Received.EarlierRecord;
+		}
+		for (int32 IndexInLocalFrame = 0; IndexInLocalFrame < Received.ServerFrameData.Num(); ++IndexInLocalFrame)
+		{
+			if ((Received.Mask & (1u << IndexInLocalFrame)) == 0)
+			{
+				continue;
+			}
+			DataType Newer = Received.ServerFrameData[IndexInLocalFrame];
+			if (bHasRecord)
+			{
+				Newer.MergeData(Record);
+				Newer.bDataAltered = Newer.bDataAltered || Record.bDataAltered;
+			}
+			Record = MoveTemp(Newer);
+			bHasRecord = true;
+		}
+		if (Received.bHasPredictedData && FPlatformMath::CountBits(static_cast<uint32>(Received.Mask)) < UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio())
+		{
+			Record.MergeData(Received.PredictedData);
+		}
+		Record.LocalFrame = Received.LocalFrame;
+		Record.bReceivedData = true;
+		return Record;
+	}
+
+public:
 	virtual TUniquePtr<Chaos::FBaseRewindHistory> CreateNew() const override
 	{
 		TUniquePtr<TNetRewindHistory> Copy = MakeUnique<TNetRewindHistory>(0, Super::bIsLocalHistory);
+		Copy->bFoldOffFrameData = bFoldOffFrameData;
 
 		return Copy;
 	}
@@ -276,6 +445,9 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 		bool bHasCopiedData = false;
 
 		DataType FrameData;
+		// The copies of a client stepping slower than the server go to consecutive slots: keyed by their server frames, sparse important inputs
+		// could share a slot or leave empty slots between them, and the receiver reads the slots in order from the earliest frame
+		int32 CopySlot = 0;
 		for (uint32 CopyFrame = StartFrame; CopyFrame <= EndFrame; ++CopyFrame)
 		{
 			const int32 CopyIndex = Super::GetFrameIndex(CopyFrame);
@@ -286,7 +458,23 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 				// Check if we should include unimportant and/or important data
 				if ((!FrameData.bImportant && bIncludeUnimportant) || (FrameData.bImportant && bIncludeImportant))
 				{
-					OutNetHistory.RecordData(CopyFrame, &FrameData);
+					// A client stepping slower than the server sends each input once per server frame it covers, keyed by server frame so the
+					// copies stay distinct and ordered. The receiver records them by ServerFrame.
+					const int32 FrameRatio = UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
+					if (FrameRatio > 1)
+					{
+						const int32 FirstServerFrame = FrameData.ServerFrame;
+						for (int32 Copy = 0; Copy < FrameRatio; ++Copy)
+						{
+							FrameData.ServerFrame = FirstServerFrame + Copy;
+							FrameData.LocalFrame = FrameData.ServerFrame;
+							OutNetHistory.RecordData(CopySlot++, &FrameData);
+						}
+					}
+					else
+					{
+						OutNetHistory.RecordData(CopyFrame, &FrameData);
+					}
 					bHasCopiedData = true;
 				}
 			}
@@ -307,7 +495,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 			if (CopyFrame == Super::DataHistory[CopyIndex].LocalFrame)
 			{
 				FrameData = Super::DataHistory[CopyIndex];
-				FrameData.ServerFrame = FrameData.LocalFrame + FrameOffset;
+				FrameData.ServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(FrameData.LocalFrame, FrameOffset);
 				Copy->RecordData(CopyFrame, &FrameData);
 			}
 		}
@@ -318,9 +506,14 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 	virtual int32 ReceiveNewData(Chaos::FBaseRewindHistory& NewData, const int32 FrameOffset, bool CompareDataForRewind = false, const bool bImportant = false, int32 TryInjectAtFrame = INDEX_NONE) override
 	{
 		TNetRewindHistory& NetNewData = static_cast<TNetRewindHistory&>(NewData);
+		ResimStartRequests.Reset();
 
 		int32 RewindFrame = INDEX_NONE;
 		DataType* ReceiveData = &NetNewData.GetAndLoadEarliestData();
+		// Input folding: the server frames of the current local frame that no earlier batch delivered, merged into the newest of them, and each of them
+		DataType* FoldedData = nullptr;
+		uint16 FoldedServerFrames = 0;
+		TArray<DataType, TInlineAllocator<4>> FoldedServerFrameData;
 
 		for (int32 Itr = 0; Itr < NetNewData.GetHistorySize(); Itr++)
 		{
@@ -329,17 +522,99 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 			ReceiveData->bImportant = bImportant;
 			ReceiveData->bReceivedData = true; // Received data is marked to differentiate from locally predicted data
 
-			ReceiveData->LocalFrame = ReceiveData->ServerFrame - FrameOffset;
+			// A client stepping slower than the server maps every server frame to the local frame that covers it. An input history folds the data of
+			// all the server frames of one local frame into one record (FoldReceivedDataIntoLocalFrame); a state history records the server frame that
+			// starts the local frame and skips the others.
+			const bool bOnLocalFrame = UE::NetworkPhysicsUtils::IsServerFrameOnLocalFrame(ReceiveData->ServerFrame, FrameOffset);
+			ReceiveData->LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(ReceiveData->ServerFrame, FrameOffset);
 
-			if (ShouldRecordReceivedDataOnFrame(*ReceiveData, NextReceiveData))
+			const bool bFoldInputs = bFoldOffFrameData && UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio() > 1;
+			if (bFoldInputs)
 			{
-				if (CompareDataForRewind && ReceiveData->LocalFrame > RewindFrame && TriggerRewindFromNewData(*ReceiveData))
+				// The server frames of one local frame are merged before anything is recorded, so that the rewind comparison and the record
+				// happen once per local frame. A server frame that the record from an earlier batch already holds is a resend and is left out.
+				if (!HasReceivedServerFrame(*ReceiveData, FrameOffset))
 				{
-					RewindFrame = ReceiveData->LocalFrame;
+					FoldedServerFrameData.Add(*ReceiveData);
+					if (FoldedData)
+					{
+						ReceiveData->MergeData(*FoldedData);
+						ReceiveData->bDataAltered = ReceiveData->bDataAltered || FoldedData->bDataAltered;
+					}
+					FoldedData = ReceiveData;
+					FoldedServerFrames |= GetServerFrameBit(*ReceiveData, FrameOffset);
+				}
+				if (NextReceiveData)
+				{
+					NextReceiveData->LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(NextReceiveData->ServerFrame, FrameOffset);
+					if (NextReceiveData->LocalFrame == ReceiveData->LocalFrame)
+					{
+						ReceiveData = NextReceiveData;
+						continue;
+					}
+				}
+			}
+
+			// With folding, the data of this local frame is the merge of its new server frames, and there is none when all were resends
+			DataType* LocalFrameData = bFoldInputs ? FoldedData : ReceiveData;
+			const uint16 ReceivedFrameMask = FoldedServerFrames;
+			FoldedData = nullptr;
+			FoldedServerFrames = 0;
+
+			// A state on another server frame is kept, on the local frame covering it, only to start a resimulation at its own time
+			const bool bInsideFrameState = !bOnLocalFrame && !bFoldOffFrameData;
+			const bool bStartInsideFrame = !bFoldOffFrameData && UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio() > 1
+				&& UE::NetworkPhysicsUtils::ShouldStartResimInsideFrame();
+			bool bHandled = (bInsideFrameState && !bStartInsideFrame) || LocalFrameData == nullptr;
+			if (!bHandled && bFoldInputs)
+			{
+				// Server frames of a local frame that already holds received data from an earlier batch
+				bool bFoldChangedData = false;
+				bHandled = FoldReceivedDataIntoLocalFrame(LocalFrameData->LocalFrame, FoldedServerFrameData, ReceivedFrameMask, FrameOffset, bFoldChangedData);
+				if (bFoldChangedData && CompareDataForRewind && LocalFrameData->LocalFrame > RewindFrame)
+				{
+					RewindFrame = LocalFrameData->LocalFrame;
+				}
+				if (bFoldChangedData)
+				{
+					NoteInputChangedOnLocalFrame(LocalFrameData->LocalFrame);
+				}
+			}
+
+			// A state that starts its local frame replaces a state recorded there from another server frame
+			const bool bReplacesInsideFrameState = bStartInsideFrame && bOnLocalFrame && LocalFrameData && HasInsideFrameStateRecorded(LocalFrameData->LocalFrame, FrameOffset);
+			if (!bHandled && (bReplacesInsideFrameState || ShouldRecordReceivedDataOnFrame(*LocalFrameData, NextReceiveData)))
+			{
+				// The record from the other server frame took the place of the predicted data of this frame, so there is nothing to compare with
+				if (CompareDataForRewind && LocalFrameData->LocalFrame > RewindFrame && (bReplacesInsideFrameState
+					|| (bInsideFrameState ? TriggerRewindFromInsideFrameData(*LocalFrameData) : TriggerRewindFromNewData(*LocalFrameData))))
+				{
+					RewindFrame = LocalFrameData->LocalFrame;
+					if (bFoldInputs)
+					{
+						NoteInputChangedOnLocalFrame(LocalFrameData->LocalFrame);
+					}
 				}
 
-				Super::RecordData(ReceiveData->LocalFrame, ReceiveData);
+				// The resimulation must start at the time of the recorded state, also when another history triggers it
+				if (bStartInsideFrame)
+				{
+					const int32 StepInLocalFrame = bInsideFrameState
+						? LocalFrameData->ServerFrame - UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrameData->LocalFrame, FrameOffset) : INDEX_NONE;
+					ResimStartRequests.Add({ LocalFrameData->LocalFrame, StepInLocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio() });
+				}
+
+				if (bFoldInputs)
+				{
+					RecordFirstReceivedData(LocalFrameData->LocalFrame, FoldedServerFrameData, FrameOffset);
+				}
+				else
+				{
+					Super::RecordData(LocalFrameData->LocalFrame, LocalFrameData);
+				}
 			}
+
+			FoldedServerFrameData.Reset();
 
 			if (NextReceiveData)
 			{
@@ -348,7 +623,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 			else
 			{
 				// Record a copy of the last data at specified frame if the history doesn't have data for that frame yet
-				if (TryInjectAtFrame > Super::GetLatestFrame())
+				if (TryInjectAtFrame > Super::GetLatestFrame() && ReceiveData != nullptr)
 				{
 #if DEBUG_NETWORK_PHYSICS
 					UE_LOGF(LogChaos, Log, "SERVER | PT | Input Buffer Empty, Injecting Received Input at frame %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || Data: %ls"
@@ -359,7 +634,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 					InjectData.bReceivedData = false;
 					InjectData.bDataAltered = true;
 					InjectData.LocalFrame = TryInjectAtFrame;
-					InjectData.ServerFrame = TryInjectAtFrame + FrameOffset;
+					InjectData.ServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(TryInjectAtFrame, FrameOffset);
 
 					Super::RecordData(TryInjectAtFrame, &InjectData);
 				}
@@ -369,6 +644,106 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 		}
 
 		return RewindFrame;
+	}
+
+	virtual void ConsumeResimStartRequests_Internal(TFunctionRef<void(int32 LocalFrame, int32 Step, int32 NumSteps)> Visitor) override
+	{
+		for (const FResimStartRequest& Request : ResimStartRequests)
+		{
+			Visitor(Request.LocalFrame, Request.Step, Request.NumSteps);
+		}
+		ResimStartRequests.Reset();
+	}
+
+	/** A received input that differs from the predicted one changes the whole local frame, so a resimulation from it starts at the frame start
+	* even when a state from inside that frame was received too. */
+	void NoteInputChangedOnLocalFrame(const int32 LocalFrame)
+	{
+		if (UE::NetworkPhysicsUtils::ShouldStartResimInsideFrame())
+		{
+			ResimStartRequests.Add({ LocalFrame, INDEX_NONE, 1 });
+		}
+	}
+
+	/** Whether the record of a local frame is a received state from a server frame that does not start that local frame. */
+	bool HasInsideFrameStateRecorded(const int32 LocalFrame, const int32 FrameOffset)
+	{
+		if (LocalFrame < 0 || !Super::EvalData(LocalFrame))
+		{
+			return false;
+		}
+		const DataType& Data = Super::DataHistory[Super::CurrentIndex];
+		return Data.LocalFrame == LocalFrame && Data.bReceivedData && !UE::NetworkPhysicsUtils::IsServerFrameOnLocalFrame(Data.ServerFrame, FrameOffset);
+	}
+
+	/** Whether the received record of the local frame covering this data already includes its server frame (from an earlier batch). */
+	bool HasReceivedServerFrame(const DataType& ReceivedData, const int32 FrameOffset)
+	{
+		if (ReceivedData.LocalFrame < 0)
+		{
+			return false;
+		}
+
+		Super::LoadData(ReceivedData.LocalFrame);
+		const DataType& Data = Super::DataHistory[Super::CurrentIndex];
+		if (Data.LocalFrame != ReceivedData.LocalFrame || !Data.bReceivedData)
+		{
+			return false;
+		}
+		return (GetReceivedServerFrames(ReceivedData.LocalFrame, FrameOffset).Mask & GetServerFrameBit(ReceivedData, FrameOffset)) != 0;
+	}
+
+	/** Records the first received server frames of a local frame, keeping the predicted input the history held for that frame so that server
+	* frames the server did not send keep it until they arrive. */
+	void RecordFirstReceivedData(const int32 LocalFrame, const TConstArrayView<DataType> NewServerFrames, const int32 FrameOffset)
+	{
+		FReceivedServerFrames& Received = GetReceivedServerFrames(LocalFrame, FrameOffset);
+		Received.Mask = 0;
+		Received.ServerFrameData.Reset();
+		Received.bHasEarlierRecord = false;
+		Received.bHasPredictedData = false;
+		if (Super::EvalData(LocalFrame) && !Super::DataHistory[Super::CurrentIndex].bReceivedData)
+		{
+			Received.PredictedData = Super::DataHistory[Super::CurrentIndex];
+			Received.bHasPredictedData = true;
+		}
+		StoreServerFrames(Received, NewServerFrames);
+
+		DataType Record = ComposeReceivedRecord(Received);
+		Super::RecordData(LocalFrame, &Record);
+	}
+
+	/** Fold newly received server frames (ReceivedFrameMask: their bits) into the record their local frame already holds, when the client steps
+	* slower than the server. Server frames the record already holds are redundant resends and are not merged again.
+	* Returns false when the local frame has no received record yet: the caller then records this data as the first one of the frame.
+	* bOutChangedData is true when the fold changed the content of the record, which then needs a rewind from that frame. */
+	bool FoldReceivedDataIntoLocalFrame(const int32 LocalFrame, const TConstArrayView<DataType> NewServerFrames, const uint16 ReceivedFrameMask,
+		const int32 FrameOffset, bool& bOutChangedData)
+	{
+		bOutChangedData = false;
+		if (LocalFrame < 0)
+		{
+			return false;
+		}
+
+		Super::LoadData(LocalFrame);
+		if (Super::DataHistory[Super::CurrentIndex].LocalFrame != LocalFrame || !Super::DataHistory[Super::CurrentIndex].bReceivedData)
+		{
+			return false;
+		}
+		const DataType PreviousRecord = Super::DataHistory[Super::CurrentIndex];
+
+		FReceivedServerFrames& Received = GetReceivedServerFrames(LocalFrame, FrameOffset);
+		if ((ReceivedFrameMask & ~Received.Mask) == 0)
+		{
+			return true;
+		}
+		StoreServerFrames(Received, NewServerFrames);
+
+		DataType Record = ComposeReceivedRecord(Received);
+		Super::RecordData(LocalFrame, &Record);
+		bOutChangedData = !Record.CompareData(PreviousRecord);
+		return true;
 	}
 
 	/** Check if we should record received data into history.
@@ -423,6 +798,26 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 		}
 
 		return false;
+	}
+
+	/** For received data on a time inside its local frame: the predicted state is not known there, so the data triggers a resimulation only
+	 * when it differs from the predicted data at the start of the frame and from the predicted data at the start of the next frame. */
+	bool TriggerRewindFromInsideFrameData(DataType& NewData)
+	{
+		if (!TriggerRewindFromNewData(NewData))
+		{
+			return false;
+		}
+		const int32 NextFrame = NewData.LocalFrame + 1;
+		if (Super::EvalData(NextFrame))
+		{
+			const DataType& NextFrameData = Super::DataHistory[Super::CurrentIndex];
+			if (NextFrameData.LocalFrame == NextFrame && !NextFrameData.bReceivedData)
+			{
+				return !NewData.CompareData(NextFrameData);
+			}
+		}
+		return true;
 	}
 
 	UE_DEPRECATED_OVERRIDE(5.6, "Deprecated, use the NetSerialize call with parameter that takes a function DataSetupFunction, pass in nullptr to opt out of implementing a function.")
@@ -908,7 +1303,7 @@ struct FActionHistory
 		// If no frame number is set, apply LocalFrame converted into ServerFrame (i.e. the Action will be applied ASAP)
 		if (ActionCopy.ServerFrame == INDEX_NONE)
 		{
-			ActionCopy.ServerFrame = LocalFrame + TickOffset;
+			ActionCopy.ServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, TickOffset);
 		}
 
 		if (OverrideActionId != 0u)
@@ -1760,7 +2155,7 @@ struct FNetworkPhysicsPayload
 	void PrepareFrame(int32 CurrentFrame, bool bIsServer, int32 ClientFrameOffset)
 	{
 		LocalFrame = CurrentFrame;
-		ServerFrame = bIsServer ? CurrentFrame : CurrentFrame + ClientFrameOffset;
+		ServerFrame = bIsServer ? CurrentFrame : UE::NetworkPhysicsUtils::LocalToServerFrame(CurrentFrame, ClientFrameOffset);
 		bDataAltered = false;
 		bReceivedData = false;
 		bImportant = false;
@@ -1804,6 +2199,8 @@ struct FNetworkPhysicsDataCollection
 		{
 			if (const FNetworkPhysicsPayload* Data = DataInstance.GetPtr<FNetworkPhysicsPayload>())
 			{
+				// Ordering key on the game thread only: the physics thread recomputes the local frame in ReceiveNewData, where a client
+				// stepping slower than the server folds or skips the server frames that fall between its own frames
 				Data->LocalFrame = Data->ServerFrame - ClientFrameOffset;
 			}
 		}
@@ -2158,10 +2555,21 @@ namespace UE::NetworkPhysicsUtils
 }
 
 /** Helper for the creation of state / input data and history with correct derived type */
+/** What a network physics data helper, and the histories it creates, hold */
+enum class ENetworkPhysicsDataRole : uint8
+{
+	State,
+	Input
+};
+
 template<typename DataType, bool bLegacyData = false>
 struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 {
+	explicit TNetworkPhysicsDataHelper(const ENetworkPhysicsDataRole InDataRole = ENetworkPhysicsDataRole::State) : bIsInputData(InDataRole == ENetworkPhysicsDataRole::Input) {}
 	~TNetworkPhysicsDataHelper() = default;
+
+	/** Input data can be folded across the server frames of one local frame when the client steps slower than the server, state data cannot */
+	bool bIsInputData = false;
 
 	// Implement a static type id, all structs with the same templated types will share the same address to this
 	inline static const int32 StaticTypeId = 0;
@@ -2171,7 +2579,12 @@ struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 
 	TUniquePtr<FNetworkPhysicsDataHelper> Clone() const override { return MakeUnique<TNetworkPhysicsDataHelper>(*this); }
 	TUniquePtr<FNetworkPhysicsPayload> CreateUniqueData() const override { return MakeUnique<DataType>(); }
-	TUniquePtr<Chaos::FBaseRewindHistory> CreateUniqueRewindHistory(const int32 Size) const override { return MakeUnique<TNetRewindHistory<DataType, bLegacyData>>(Size); }
+	TUniquePtr<Chaos::FBaseRewindHistory> CreateUniqueRewindHistory(const int32 Size) const override
+	{
+		TUniquePtr<TNetRewindHistory<DataType, bLegacyData>> History = MakeUnique<TNetRewindHistory<DataType, bLegacyData>>(Size);
+		History->SetFoldOffFrameData(bIsInputData);
+		return History;
+	}
 	bool IsUsingLegacyData() override { return bLegacyData; }
 
 	/** Copy data from the networked data collection to the rewind history */
@@ -2898,7 +3311,7 @@ void UNetworkPhysicsComponent::CreateDataHistory(TNetworkPhysicsInputState_Inter
 	ImplementationInterface_Internal = Implementation_Internal;
 	ImplementationInterface_External = Implementation_External;
 
-	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<Input, /*bLegacyData*/ false>>();
+	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<Input, /*bLegacyData*/ false>>(ENetworkPhysicsDataRole::Input);
 	StateHelper = MakeUnique<TNetworkPhysicsDataHelper<State, /*bLegacyData*/ false>>();
 
 	CreateAsyncDataHistory();
@@ -2910,7 +3323,7 @@ inline void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* History
 	bIsUsingLegacyData = true;
 	bHasRegisteredInputState = true;
 
-	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::InputsType, /*bLegacyData*/ true>>();
+	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::InputsType, /*bLegacyData*/ true>>(ENetworkPhysicsDataRole::Input);
 	StateHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::StatesType, /*bLegacyData*/ true>>();
 	SnapshotTypeId = UE::NetworkPhysics::GetSnapshotTypeId(PhysicsTraits::StatesType::StaticStruct()->GetName(), PhysicsTraits::InputsType::StaticStruct()->GetName());
 
@@ -2959,7 +3372,7 @@ inline void UNetworkPhysicsComponent::CreateInputHistory(UActorComponent* Histor
 	bIsUsingLegacyData = true;
 	bHasRegisteredInputState = true;
 
-	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<InputsType, /*bLegacyData*/ true>>();
+	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<InputsType, /*bLegacyData*/ true>>(ENetworkPhysicsDataRole::Input);
 	SnapshotTypeId = UE::NetworkPhysics::GetSnapshotTypeId(FString(), InputsType::StaticStruct()->GetName());
 
 	InputDataDefault_Legacy = MakeUnique<InputsType>();

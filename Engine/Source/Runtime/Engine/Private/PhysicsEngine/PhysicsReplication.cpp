@@ -8,6 +8,7 @@
 #include "PhysicsReplication.h"
 #include "PhysicsReplicationLOD.h"
 #include "Physics/PhysicsReplicationQuantization.h"
+#include "Physics/NetworkPhysicsComponent.h"
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -471,6 +472,121 @@ void FPhysicsReplication::Tick(float DeltaSeconds)
 	OnTick(DeltaSeconds, ComponentToTargets_DEPRECATED);
 }
 
+/** The length of a server physics step: the one the server sent, else the local step divided by the frame ratio. */
+static float GetServerStepDeltaTime(const float LocalDeltaTime, const int32 FrameRatio)
+{
+	const float ServerDeltaTime = UE::NetworkPhysicsUtils::GetNetworkPhysicsServerDeltaTime();
+	return ServerDeltaTime > 0.0f ? ServerDeltaTime : LocalDeltaTime / static_cast<float>(FMath::Max(1, FrameRatio));
+}
+
+/** Moves a replicated state along its own velocities by Time (negative: back). The velocities are kept, because subtracting a step of gravity
+ * is only right for a body in flight and gives a resting body a spurious vertical velocity. */
+static void MoveTargetStateAlongVelocities(FRigidBodyState& State, const float Time)
+{
+	State.Position = FVector(State.Position) + FVector(State.LinVel) * Time;
+
+	const FVector AngularVelocity = FMath::DegreesToRadians(FVector(State.AngVel));
+	const float Angle = static_cast<float>(AngularVelocity.Size()) * Time;
+	if (FMath::Abs(Angle) > UE_KINDA_SMALL_NUMBER)
+	{
+		const FQuat Rotation(AngularVelocity.GetSafeNormal(), Angle);
+		State.Quaternion = (Rotation * State.Quaternion).GetNormalized();
+	}
+}
+
+/**
+ * A client stepping slower than the server compares server states with its own history on the server frames that start one of its
+ * local frames. A state replicated for another server frame is moved back to the previous such frame along its own velocities.
+ * ReceivedServerFrame keeps the server frame it was sent for.
+ */
+static void AlignTargetToLocalFrame(FPhysicsRepAsyncInputData& Target, const int32 TickOffset, const int32 FrameRatio, const float ServerDeltaTime)
+{
+	if (Target.ServerFrame <= 0)
+	{
+		return;
+	}
+
+	int32 StepsBack = (Target.ServerFrame - TickOffset) % FrameRatio;
+	if (StepsBack < 0)
+	{
+		StepsBack += FrameRatio;
+	}
+	if (StepsBack == 0)
+	{
+		return;
+	}
+
+	Target.ReceivedServerFrame = Target.ServerFrame;
+	Target.ServerFrame -= StepsBack;
+	if (Target.TargetState.Flags & ERigidBodyFlags::Sleeping)
+	{
+		return;
+	}
+	MoveTargetStateAlongVelocities(Target.TargetState, -static_cast<float>(StepsBack) * ServerDeltaTime);
+}
+
+/**
+ * With np2.Resim.StartResimInsideFrame, stores a target on a server frame inside a local frame at its own time, where a resimulation from that
+ * local frame starts. A target that starts its local frame keeps that local frame from starting a resimulation inside it.
+ */
+static void StoreTargetInsideLocalFrame(const FPhysicsRepAsyncInputData& Target, Chaos::FRewindData* RewindData, const int32 TickOffset, const int32 FrameRatio)
+{
+	if (RewindData == nullptr)
+	{
+		return;
+	}
+
+	const int32 LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(Target.ServerFrame, TickOffset);
+	if (UE::NetworkPhysicsUtils::IsServerFrameOnLocalFrame(Target.ServerFrame, TickOffset))
+	{
+		RewindData->BlockResimStartInsideFrame_Internal(LocalFrame);
+		return;
+	}
+
+	if (!(Target.TargetState.Flags & ERigidBodyFlags::Sleeping))
+	{
+		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(Target.PhysicsObject))
+		{
+			const int32 StepInLocalFrame = Target.ServerFrame - UE::NetworkPhysicsUtils::LocalToServerFrame(LocalFrame, TickOffset);
+			RewindData->SetMidFrameTargetState(*Handle, LocalFrame, StepInLocalFrame, FrameRatio,
+				FVector(Target.TargetState.Position), Target.TargetState.Quaternion, FVector(Target.TargetState.LinVel), FMath::DegreesToRadians(FVector(Target.TargetState.AngVel)));
+			RewindData->RequestResimStartInsideFrame_Internal(LocalFrame, StepInLocalFrame, FrameRatio);
+		}
+	}
+}
+
+/**
+ * The target the physics thread replicates. A client stepping slower than the server moves a target of a server frame inside one of its local
+ * frames to the start of that local frame (stored in OutMovedTarget), after storing it at its own time when np2.Resim.StartResimInsideFrame is on.
+ * Default replication extrapolates the received state by the latency and never compares it with the local history, so it keeps the state as sent.
+ */
+static const FPhysicsRepAsyncInputData& GetTargetOnLocalFrame(const FPhysicsRepAsyncInputData& Input, TOptional<FPhysicsRepAsyncInputData>& OutMovedTarget,
+	Chaos::FRewindData* RewindData, const int32 TickOffset, const bool bTickOffsetAssigned, const float LocalDeltaTime, const int32 LatestReceivedServerFrame)
+{
+	const int32 FrameRatio = UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
+	if (FrameRatio <= 1 || Input.RepMode == EPhysicsReplicationMode::Default || Input.ServerFrame <= 0)
+	{
+		return Input;
+	}
+
+	// Before the tick offset is assigned, the local frame of a server frame is not known, and a target older than the latest one received is stale
+	if (bTickOffsetAssigned && Input.ServerFrame > LatestReceivedServerFrame && UE::NetworkPhysicsUtils::ShouldStartResimInsideFrame())
+	{
+		StoreTargetInsideLocalFrame(Input, RewindData, TickOffset, FrameRatio);
+	}
+	if (UE::NetworkPhysicsUtils::IsServerFrameOnLocalFrame(Input.ServerFrame, TickOffset))
+	{
+		return Input;
+	}
+
+	// The moved target is what the resimulation compares with the local frame start, and what a resimulation that starts on an earlier frame
+	// applies at this frame start: the state at its own time is used only when the resimulation starts inside this frame.
+	FPhysicsRepAsyncInputData& MovedTarget = OutMovedTarget.Emplace(Input);
+	AlignTargetToLocalFrame(MovedTarget, TickOffset, FrameRatio, GetServerStepDeltaTime(LocalDeltaTime, FrameRatio));
+	return MovedTarget;
+}
+
 void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimitiveComponent>, FReplicatedPhysicsTarget>& ComponentsToTargets)
 {
 	using namespace Chaos;
@@ -629,7 +745,7 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 
 							if (UpdatedState.Flags & ERigidBodyFlags::NeedsUpdate)
 							{
-								const int32 LocalFrame = PhysicsTarget.ServerFrame - NetworkPhysicsTickOffset;
+								const int32 LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(PhysicsTarget.ServerFrame, NetworkPhysicsTickOffset);
 								PhysicsTarget.LastResult.Reset();
 								const bool bRestoredState = ApplyRigidBodyState(DeltaSeconds, BI, PhysicsTarget, PhysicErrorCorrection, PingSecondsOneWay, LocalFrame, 0);
 
@@ -1178,8 +1294,11 @@ void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float Delta
 			continue;
 		}
 
-		UpdateRewindDataTarget(InputData);
-		UpdateAsyncTarget(InputData, RigidsSolver);
+		TOptional<FPhysicsRepAsyncInputData> MovedInputData;
+		const FPhysicsRepAsyncInputData& TargetInputData = GetTargetOnLocalFrame(InputData, MovedInputData, RewindData, NetworkPhysicsTickOffset,
+			NetworkPhysicsTickOffsetAssigned, RigidsSolver->GetAsyncDeltaTime(), GetLatestReceivedServerFrame(InputData.PhysicsObject));
+		UpdateRewindDataTarget(TargetInputData);
+		UpdateAsyncTarget(TargetInputData, RigidsSolver);
 	}
 
 	// Pass 2: per-particle LOD + resim trigger
@@ -1228,7 +1347,7 @@ void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float Delta
 		}
 
 		// Target->ServerFrame is the latest after pass 1.
-		const int32 LocalFrame = Target->ServerFrame - Target->FrameOffset;
+		const int32 LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(Target->ServerFrame, Target->FrameOffset);
 		if (ShouldResimulateParticle(RigidHandle, *Target, DeltaSeconds) && LocalFrame > RewindData->GetBlockedResimFrame())
 		{
 			RewindData->RequestResimulation(LocalFrame, RigidHandle);
@@ -1289,7 +1408,7 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 				// If final resim frame, mark interpolated targets as waiting for up to date data from the server.
 				if (Target.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
 				{
-					Target.SetWaiting(RigidsSolver->GetCurrentFrame() + Target.FrameOffset, Target.RepModeOverride);
+					Target.SetWaiting(UE::NetworkPhysicsUtils::LocalToServerFrame(RigidsSolver->GetCurrentFrame(), Target.FrameOffset), Target.RepModeOverride);
 				}
 			}
 		}
@@ -1327,8 +1446,11 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 				// When Chaos::RewindBeforeAdvance != 0 these writes are done inside AddResimulationRequest_Internal()'s Pass 1 instead. Running them again here would clobber Target state established by Pass 2's LOD (TickCount, SimDecayTimeScale, the cached helpers). RewindCapture is lazy-enabled at the RequestResimulation call sites, so UpdateRewindDataTarget may no-op until the first resim trigger forces it on.
 				if (Chaos::RewindBeforeAdvance == 0)
 				{
-					UpdateRewindDataTarget(Input);
-					UpdateAsyncTarget(Input, RigidsSolver);
+					TOptional<FPhysicsRepAsyncInputData> MovedInput;
+					const FPhysicsRepAsyncInputData& TargetInput = GetTargetOnLocalFrame(Input, MovedInput, RewindData, NetworkPhysicsTickOffset,
+						NetworkPhysicsTickOffsetAssigned, RigidsSolver->GetAsyncDeltaTime(), GetLatestReceivedServerFrame(Input.PhysicsObject));
+					UpdateRewindDataTarget(TargetInput);
+					UpdateAsyncTarget(TargetInput, RigidsSolver);
 				}
 			}
 
@@ -1596,13 +1718,39 @@ void FPhysicsReplicationAsync::UpdateRewindDataTarget(const FPhysicsRepAsyncInpu
 	if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(Input.PhysicsObject))
 	{
 		// Cache all target states inside RewindData
-		const int32 LocalFrame = Input.ServerFrame - NetworkPhysicsTickOffset;
+		const int32 LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(Input.ServerFrame, NetworkPhysicsTickOffset);
+		FReplicatedPhysicsTargetAsync* Target = ObjectToTarget.Find(Input.PhysicsObject);
+		const int32 ReceivedServerFrame = FMath::Max(Input.ReceivedServerFrame, Input.ServerFrame);
+		// A target moved to the start of its local frame along its velocities does not replace one received for that frame start, nor one moved
+		// from an earlier server frame, which is closer to the frame start. A sleeping one is not recorded there at all: the body may have come
+		// to rest during the frame, and the target of the next frame start carries the sleep.
+		if (Input.ReceivedServerFrame > Input.ServerFrame)
+		{
+			const bool bReplacesLaterServerFrame = Target != nullptr && Target->RewindTargetLocalFrame == LocalFrame
+				&& Target->RewindTargetReceivedServerFrame > ReceivedServerFrame;
+			if ((Input.TargetState.Flags & ERigidBodyFlags::Sleeping)
+				|| (RewindData->HasTargetStateAtFrame(*Handle, LocalFrame) && !bReplacesLaterServerFrame))
+			{
+				return;
+			}
+		}
 		RewindData->SetTargetStateAtFrame(*Handle, LocalFrame, Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData,
 			Input.TargetState.Position, Input.TargetState.Quaternion,
 			Input.TargetState.LinVel, FMath::DegreesToRadians(Input.TargetState.AngVel), (Input.TargetState.Flags & ERigidBodyFlags::Sleeping));
+		if (Target != nullptr)
+		{
+			Target->RewindTargetLocalFrame = LocalFrame;
+			Target->RewindTargetReceivedServerFrame = ReceivedServerFrame;
+		}
 
 		RewindData->ForceResimAsFollower(Handle, /*bForceResim*/ Input.RepMode == EPhysicsReplicationMode::None);
 	}
+}
+
+int32 FPhysicsReplicationAsync::GetLatestReceivedServerFrame(const Chaos::FConstPhysicsObjectHandle PhysicsObject) const
+{
+	const FReplicatedPhysicsTargetAsync* Target = ObjectToTarget.Find(PhysicsObject);
+	return Target ? FMath::Max(Target->ReceivedServerFrame, Target->ServerFrame) : INDEX_NONE;
 }
 
 void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData& Input, Chaos::FPBDRigidsSolver* RigidsSolver)
@@ -1652,8 +1800,13 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 	* NOTE: With perfect network conditions SendInterval, ReceiveInterval and Target.TickCount will be the same value.
 	*/
 
+	// A client stepping slower than the server moves the targets of the server frames of one local frame to that local frame (GetTargetOnLocalFrame),
+	// so the server frame each one was sent for tells which is newer
+	const bool bNewerInSameLocalFrame = !bFirstTarget && Input.ServerFrame == Target->ServerFrame
+		&& FMath::Max(Input.ReceivedServerFrame, Input.ServerFrame) > FMath::Max(Target->ReceivedServerFrame, Target->ServerFrame);
+
 	// Update target from input if input is newer than target or this is the first input received (target is empty)
-	if ((bFirstTarget || Input.ServerFrame == 0 || Input.ServerFrame > Target->ServerFrame))
+	if ((bFirstTarget || Input.ServerFrame == 0 || Input.ServerFrame > Target->ServerFrame || bNewerInSameLocalFrame))
 	{
 		// Get the current physics frame
 		const int32 CurrentFrame = RigidsSolver->GetCurrentFrame();
@@ -1662,7 +1815,8 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		const int32 PrevTickCount = (Target->ServerFrame < 0) ? 0 : Target->TickCount;
 
 		// Cache SendInterval, only calculate if we have a valid Target->ServerFrame, else leave at 0.
-		const int32 SendInterval = (Target->ServerFrame <= 0) ? 0 : Input.ServerFrame - Target->ServerFrame;
+		// In local frames: a client stepping slower than the server covers several server frames per local frame
+		const int32 SendInterval = (Target->ServerFrame <= 0) ? 0 : (Input.ServerFrame - Target->ServerFrame) / UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
 
 		// Cache if this target was previously allowed to be altered, before this update
 		const bool bPrevAllowTargetAltering = Target->bAllowTargetAltering;
@@ -1689,6 +1843,7 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 
 		// Update target from input and reset properties
 		Target->ServerFrame = Input.ServerFrame;
+		Target->ReceivedServerFrame = Input.ReceivedServerFrame;
 		Target->ReceiveFrame = CurrentFrame;
 		Target->TargetState = Input.TargetState;
 		Target->RepMode = Input.RepMode;
@@ -1728,7 +1883,7 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 				// accumulation if a resim window ever covers this teleport frame. Don't create RewindData here.
 				if (Chaos::FRewindData* RewindData = RigidsSolver ? RigidsSolver->GetRewindData() : nullptr)
 				{
-					const int32 LocalFrameOfTeleport = Input.ServerFrame - NetworkPhysicsTickOffset;
+					const int32 LocalFrameOfTeleport = UE::NetworkPhysicsUtils::ServerToLocalFrame(Input.ServerFrame, NetworkPhysicsTickOffset);
 
 					Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
 					if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(Input.PhysicsObject))
@@ -1767,7 +1922,7 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		}
 
 		// Update waiting state
-		Target->UpdateWaiting(Input.ServerFrame);
+		Target->UpdateWaiting(FMath::Max(Input.ReceivedServerFrame, Input.ServerFrame));
 
 		// Per-frame transient helper properties to continue Target update later in the frame
 		Target->bFrameOffsetCorrectedCached = bFrameOffsetCorrected;
@@ -1788,13 +1943,22 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 				{
 					// A teleport has most likely happened
 					Target->bTeleport = true;
+					bTeleportFound = true;
 				}
 			}
 		}
 
+		// A teleport is not continuous motion: the hard snap goes to the replicated destination, not to the state moved to the local frame
+		if (bTeleportFound && RigidsSolver != nullptr && Input.ReceivedServerFrame > Input.ServerFrame && !(Input.TargetState.Flags & ERigidBodyFlags::Sleeping))
+		{
+			const int32 FrameRatio = UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
+			MoveTargetStateAlongVelocities(Target->TargetState,
+				static_cast<float>(Input.ReceivedServerFrame - Input.ServerFrame) * GetServerStepDeltaTime(RigidsSolver->GetAsyncDeltaTime(), FrameRatio));
+		}
+
 		// Cache the position we received this target at, Predictive Interpolation will alter the target state but use this as the source position for reconciliation.
-		Target->PrevPosTarget = Input.TargetState.Position;
-		Target->PrevRotTarget = Input.TargetState.Quaternion;
+		Target->PrevPosTarget = Target->TargetState.Position;
+		Target->PrevRotTarget = Target->TargetState.Quaternion;
 	}
 
 	/** Cache the latest ping time */
@@ -2005,7 +2169,7 @@ void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTarget
 		return;
 	}
 
-	const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
+	const int32 LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(Target.ServerFrame, NetworkPhysicsTickOffset);
 	if (!RewindData->IsFrameWithinRewindHistory(LocalFrame))
 	{
 		if (LocalFrame < RewindData->GetEarliestFrame_Internal())
@@ -2185,7 +2349,7 @@ void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsOb
 		return;
 	}
 
-	const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
+	const int32 LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(Target.ServerFrame, NetworkPhysicsTickOffset);
 	const int32 FullPredictionFrames = CurrentFrame - LocalFrame;
 	const float DeltaTime = static_cast<float>(RigidsSolver->GetAsyncDeltaTime());
 	const float FullPredictionTime = FullPredictionFrames * DeltaTime;
@@ -2640,7 +2804,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 	if (PhysicsReplicationCVars::ResimulationCVars::bDisableReplicationOnInteraction && ParticlesInResimIslands.Contains(Handle->GetHandleIdx()))
 	{
 		// If particle is in an island with a resim object, don't run replication and wait for an up to date target (after leaving the island)
-		Target.SetWaiting(RigidsSolver->GetCurrentFrame() + NetworkPhysicsTickOffset, EPhysicsReplicationMode::Resimulation);
+		Target.SetWaiting(UE::NetworkPhysicsUtils::LocalToServerFrame(RigidsSolver->GetCurrentFrame(), NetworkPhysicsTickOffset), EPhysicsReplicationMode::Resimulation);
 		Target.LastResult = EPhysicsReplicationTargetResult::SkippedDuringInteraction;
 		return false;
 	}
@@ -3086,7 +3250,7 @@ bool FPhysicsReplicationAsync::IsTargetValidForResim(const FReplicatedPhysicsTar
 		return false;
 	}
 
-	const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
+	const int32 LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(Target.ServerFrame, NetworkPhysicsTickOffset);
 
 	if (!RewindData->IsFrameWithinRewindHistory(LocalFrame))
 	{
@@ -3101,7 +3265,7 @@ bool FPhysicsReplicationAsync::ShouldResimulateParticle(const Chaos::FPBDRigidPa
 	if (IsTargetValidForResim(Target))
 	{
 		const Chaos::FRewindData* RewindData = static_cast<const Chaos::FPBDRigidsSolver*>(GetSolver())->GetRewindData();
-		const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
+		const int32 LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(Target.ServerFrame, NetworkPhysicsTickOffset);
 		static constexpr Chaos::FFrameAndPhase::EParticleHistoryPhase RewindPhase = Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData;
 
 		// Get state from locally cached history for frame corresponding to received data
@@ -3274,7 +3438,7 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 	{ 
 		if(RigidsSolver->GetEvolution())
 		{ 
-			const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
+			const int32 LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(Target.ServerFrame, NetworkPhysicsTickOffset);
 			static constexpr Chaos::FFrameAndPhase::EParticleHistoryPhase RewindPhase = Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData;
 
 			// Get state from locally cached history for frame corresponding to received data

@@ -4,6 +4,7 @@
 #include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Physics/NetworkPhysicsComponent.h"
 #include "Engine/World.h"
 #include "Components/PrimitiveComponent.h"
 #include "PhysicsEngine/BodyInstance.h"
@@ -183,7 +184,7 @@ void UPawnMovementComponent::MulticastAsyncPhysicsStateAction_Implementation(con
 			if (GetController() == nullptr)
 			{
 				FAsyncPhysicsTimestamp LocalTimeStamp = Timestamp;
-				LocalTimeStamp.LocalFrame = LocalTimeStamp.ServerFrame - PlayerController->GetNetworkPhysicsTickOffset();
+				LocalTimeStamp.LocalFrame = UE::NetworkPhysicsUtils::ServerToLocalFrame(LocalTimeStamp.ServerFrame, PlayerController->GetNetworkPhysicsTickOffset());
 
 				ExecuteAsyncPhysicsStateAction(ActionComponent, BoneName, LocalTimeStamp, ActionType, ActionDatas, ActionPosition);
 			}

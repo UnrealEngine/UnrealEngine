@@ -11,6 +11,7 @@
 #include "GameFramework/ForceFeedbackEffect.h"
 #include "TimerManager.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/NetworkPhysicsComponent.h"
 #include "SceneView.h"
 #include "Camera/CameraActor.h"
 #include "UObject/Package.h"
@@ -6748,7 +6749,7 @@ FAsyncPhysicsTimestamp APlayerController::GetPhysicsTimestamp()
 			if (FPhysicsSolverBase* Solver = static_cast<FPhysicsSolverBase*>(PhysScene->GetSolver()))
 			{
 				Timestamp.LocalFrame = Solver->GetMarshallingManager().GetInternalStep_External();
-				Timestamp.ServerFrame = Timestamp.LocalFrame + NetworkPhysicsTickOffset; // On the server NetworkPhysicsTickOffset is always 0 so it's safe to always add on both client and server to convert LocalFrame to ServerFrame
+				Timestamp.ServerFrame = UE::NetworkPhysicsUtils::LocalToServerFrame(Timestamp.LocalFrame, NetworkPhysicsTickOffset); // On the server NetworkPhysicsTickOffset is always 0 so it's safe to always add on both client and server to convert LocalFrame to ServerFrame
 			}
 		}
 	}
@@ -6920,7 +6921,8 @@ void APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation(FAsync
 	// Assign async physics tick offset
 	bNetworkPhysicsTickOffsetAssigned = true;
 	const int32 OldOffset = NetworkPhysicsTickOffset;
-	NetworkPhysicsTickOffset = Timestamp.ServerFrame - Timestamp.LocalFrame;
+	// The offset is in server frames: a client stepping slower than the server scales its local frame first
+	NetworkPhysicsTickOffset = Timestamp.ServerFrame - UE::NetworkPhysicsUtils::LocalToServerFrame(Timestamp.LocalFrame, 0);
 	UWorld* World = GetWorld();
 	if (IsValid(World))
 	{

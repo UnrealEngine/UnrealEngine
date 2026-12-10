@@ -942,6 +942,13 @@ namespace
 			OutFailures.Add(TEXT("p.ForceDisableAsyncPhysics must be 0; it disables the fixed timestep the sub-tick loop and the resim both need"));
 		}
 
+		/** Cadence stamps frames in solver steps, which are server steps only at a ratio of 1. */
+		const int32 FrameRatio = UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
+		if (FrameRatio != 1)
+		{
+			OutFailures.Add(FString::Printf(TEXT("The network physics frame ratio must be 1 (is %d); Cadence stamps state and input in solver steps, which no longer match the server's"), FrameRatio));
+		}
+
 		const double MaxPhysicsDt = PhysicsSettings->MaxPhysicsDeltaTime;
 		if (bVariableFrame)
 		{
@@ -8126,7 +8133,10 @@ void UCadenceSubsystem::ApplyPendingEngagementChanges()
 		return;
 	}
 
-	if (bEngagementReevaluationPending || AppliedEngagementGeneration != GCadenceEngagementGeneration)
+	/** A world runs Cadence only at a ratio of 1, so a ratio change in either direction engages or disengages it again. */
+	const bool bNetworkPhysicsFrameRatioChanged = AppliedNetworkPhysicsFrameRatio != UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
+
+	if (bEngagementReevaluationPending || AppliedEngagementGeneration != GCadenceEngagementGeneration || bNetworkPhysicsFrameRatioChanged)
 	{
 		bEngagementReevaluationPending = false;
 		AppliedEngagementGeneration = GCadenceEngagementGeneration;
@@ -8517,6 +8527,7 @@ const FString& UCadenceSubsystem::GetEngagementVetoReason() const
 bool UCadenceSubsystem::TryEngage()
 {
 	LLM_SCOPE_BYTAG(Cadence_Simulation);
+	AppliedNetworkPhysicsFrameRatio = UE::NetworkPhysicsUtils::GetNetworkPhysicsFrameRatio();
 	const UWorld* World = GetWorld();
 	const bool bClientWorld = World != nullptr && World->GetNetMode() == NM_Client;
 	if (ShouldStopForPredictsCircuitBreaker(World))

@@ -7,6 +7,7 @@
 #include "Serialization/BufferArchive.h"
 #include "Containers/Set.h"
 #include "Containers/CircularBuffer.h"
+#include "Templates/Function.h"
 #include "Chaos/ResimCacheBase.h"
 #include "Chaos/PBDJointConstraints.h"
 #include "Chaos/AABB.h"
@@ -132,6 +133,11 @@ struct FBaseRewindHistory
 	{
 		return ReceiveNewData(NewData, FrameOffset, CompareDataForRewind, bImportant, INDEX_NONE);
 	}
+
+	/** Calls Visitor for each resimulation start request found by the last ReceiveNewData, then forgets them. A request asks that a resimulation
+	* from LocalFrame starts at step Step of NumSteps inside that frame; with Step INDEX_NONE it asks that it starts at the frame start
+	* (see FRewindData::RequestResimStartInsideFrame_Internal and FRewindData::BlockResimStartInsideFrame_Internal). */
+	virtual void ConsumeResimStartRequests_Internal(TFunctionRef<void(int32 LocalFrame, int32 Step, int32 NumSteps)> Visitor) {}
 
 	/** Serialize the data to or from a network archive */
 	UE_DEPRECATED(5.6, "Deprecated, use the NetSerialize call with parameter that takes a function DataSetupFunction, pass in nullptr to opt out of implementing a function.")
@@ -1820,6 +1826,9 @@ public:
 		DirtyParticles.Remove(Particle, AllowShrinking);
 		DirtyParticlePreResimState.Remove(Particle, AllowShrinking);
 		DirtyParticleErrors.Remove(Particle, AllowShrinking);
+		MidFrameTargets.Remove(Particle);
+		InsideFrameMovedParticles.Remove(Particle);
+		PendingInsideFrameTargets.RemoveAll([Particle](const TPair<FPBDRigidParticleHandle*, FMidFrameTarget>& Pending) { return Pending.Key == Particle; });
 	}
 
 	/** A destroyed particle also leaves the forced-classification sets: RewindToFrame dereferences them, and a reused address must not inherit the flag. */
@@ -2048,6 +2057,46 @@ public:
 
 	/** Find the first previous valid frame having received physics target from the server */
 	int32 CHAOS_API FindValidResimFrame(const int32 RequestedFrame);
+
+	/**
+	 * Stores a state for a particle inside a frame, at the start of step Step of NumSteps equal parts of that frame. A resimulation that
+	 * starts inside that frame (RequestResimStartInsideFrame_Internal) applies it at that point. A client stepping slower than its server uses it
+	 * for a server state that falls inside one of its frames.
+	 */
+	CHAOS_API void SetMidFrameTargetState(FGeometryParticleHandle& Handle, const int32 Frame, const int32 Step, const int32 NumSteps,
+		const FVector& Position, const FQuat& Quaternion, const FVector& LinVelocity, const FVector& AngVelocity);
+
+	/**
+	 * Requests that a resimulation starting at Frame starts inside that frame, at the start of step Step of NumSteps equal parts. A client
+	 * stepping slower than its server uses it when the state that triggers the resimulation is from a server frame inside a local frame.
+	 * A frame on which state from the start of the frame was received is blocked and keeps a normal start, and so is a frame that gets
+	 * requests for different steps: one resimulation has one start time.
+	 * Only the solver-driven resimulation reads the request; an externally driven resimulation starts at the frame start.
+	 */
+	CHAOS_API void RequestResimStartInsideFrame_Internal(const int32 Frame, const int32 Step, const int32 NumSteps);
+	CHAOS_API void BlockResimStartInsideFrame_Internal(const int32 Frame);
+
+	/** Whether a server target was stored for the particle at Frame (SetTargetStateAtFrame). */
+	CHAOS_API bool HasTargetStateAtFrame(const FGeometryParticleHandle& Handle, const int32 Frame) const;
+
+	/** Whether a resimulation starting at Frame starts inside it, and at which step. */
+	CHAOS_API bool GetResimStartInsideFrame(const int32 Frame, int32& OutStep, int32& OutNumSteps) const;
+
+	/**
+	 * Moves the particles of a resimulation that was rewound to Frame to the start of step Step of NumSteps of that frame: each one is placed
+	 * between its recorded states at Frame and at the next frame. A dynamic particle that received a target at Frame is moved forward from
+	 * that target with its own velocity instead. Then applies the mid-frame states stored for that point, waking a sleeping particle that has
+	 * one, or one that is awake in the recorded state of the next frame. The moved particles keep their recorded state at Frame: it is the state
+	 * at the start of the frame, not at that point. Call it after ApplyTargets. The caller simulates only the rest of the frame, and calls
+	 * ReapplyInsideFrameTargets_Internal after the push data of the frame.
+	 */
+	CHAOS_API void MoveResimStartInsideFrame(const int32 Frame, const int32 Step, const int32 NumSteps, const FReal FrameDt);
+
+	/**
+	 * Applies the mid-frame states of the last MoveResimStartInsideFrame again. The solver calls it at the start of the step, after the push
+	 * data of the frame, so that a state the push data writes for the frame start does not replace a server state received for later in the frame.
+	 */
+	CHAOS_API void ReapplyInsideFrameTargets_Internal();
 
 	/** Get and set the frame we resimulate from */
 	const int32 GetResimFrame() const { return ResimFrame; }
@@ -2384,6 +2433,29 @@ private:
 	const TSet<const IPhysicsProxyBase*>* GTDirtyRecordingSuppressedProxies = nullptr;	//See SetGTDirtyRecordingSuppressedProxies
 	bool bResimDrivenExternally = false;	//See SetResimDrivenExternally
 	int32 ResimFrame = INDEX_NONE;
+
+	struct FMidFrameTarget
+	{
+		int32 Frame = INDEX_NONE;
+		int32 Step = 0;
+		int32 NumSteps = 1;
+		FVec3 X;
+		FRotation3 R;
+		FVec3 V;
+		FVec3 W;
+	};
+	/** Per particle, the mid-frame states of the frames still in the history */
+	TMap<const FGeometryParticleHandle*, TArray<FMidFrameTarget, TInlineAllocator<2>>> MidFrameTargets;
+	/** Frame to (step, number of steps) of a resimulation start inside that frame; a step of INDEX_NONE blocks it */
+	TMap<int32, TPair<int32, int32>> ResimStartInsideFrameRequests;
+	/** The particles MoveResimStartInsideFrame moved, and the frame they were moved in: their history at that frame is not written again */
+	TSet<const FGeometryParticleHandle*> InsideFrameMovedParticles;
+	int32 InsideFrameMovedFrame = INDEX_NONE;
+	/** The mid-frame states MoveResimStartInsideFrame applied, until ReapplyInsideFrameTargets_Internal applies them after the push data */
+	TArray<TPair<FPBDRigidParticleHandle*, FMidFrameTarget>> PendingInsideFrameTargets;
+
+	/** Removes the requests of frames that left the history, so that the requests stay bounded by the history length. */
+	void PruneResimStartInsideFrameRequests();
 
 	struct FCoalescedStartState
 	{

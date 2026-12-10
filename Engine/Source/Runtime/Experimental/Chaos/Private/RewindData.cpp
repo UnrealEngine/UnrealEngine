@@ -1518,6 +1518,10 @@ void FRewindData::EndResim()
 	// Clear the array of resim bubbles
 	ResimBubbles.Empty();
 
+	InsideFrameMovedParticles.Reset();
+	InsideFrameMovedFrame = INDEX_NONE;
+	PendingInsideFrameTargets.Reset();
+
 	// Clear unconsumed past TeleportLocalFrame stamps. Future stamps (e.g. ahead-of-time inputs) are preserved until sim catches up and they become consumable
 	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
@@ -3225,6 +3229,12 @@ void FRewindData::CacheDirtyParticleData(FGeometryParticleHandle* Particle, cons
 		return;
 	}
 
+	// A particle moved inside its frame (MoveResimStartInsideFrame) does not hold the state of the frame start until the frame is solved
+	if (IsResim() && CurFrame == InsideFrameMovedFrame && InsideFrameMovedParticles.Contains(Particle))
+	{
+		return;
+	}
+
 	FDirtyParticleInfo& DirtyParticleInfo = FindOrAddDirtyObj(*Particle);
 	if (bDirty)
 	{
@@ -3486,6 +3496,238 @@ FAutoConsoleVariableRef CVarResimInterpolateTargetGaps(TEXT("p.Resim.Interpolate
 
 float AveragePredictedFramesScalar = 0.2f;
 static FAutoConsoleVariableRef CVarResimAveragePredictedFramesScalar(TEXT("p.Resim.AveragePredictedFramesScalar"), AveragePredictedFramesScalar, TEXT("Multiplier for how quickly the average number of predicted frames are updated when changed, clamped between 0.01 and 1.0."));
+
+void FRewindData::SetMidFrameTargetState(FGeometryParticleHandle& Handle, const int32 Frame, const int32 Step, const int32 NumSteps,
+	const FVector& Position, const FQuat& Quaternion, const FVector& LinVelocity, const FVector& AngVelocity)
+{
+	if (Step <= 0 || Step >= NumSteps)
+	{
+		return;
+	}
+
+	const int32 EarliestFrame = GetEarliestFrame_Internal();
+	TArray<FMidFrameTarget, TInlineAllocator<2>>& Targets = MidFrameTargets.FindOrAdd(&Handle);
+	Targets.RemoveAll([EarliestFrame, Frame](const FMidFrameTarget& Target) { return Target.Frame < EarliestFrame || Target.Frame == Frame; });
+
+	FMidFrameTarget& Target = Targets.AddDefaulted_GetRef();
+	Target.Frame = Frame;
+	Target.Step = Step;
+	Target.NumSteps = NumSteps;
+	Target.X = Position;
+	Target.R = Quaternion;
+	Target.V = LinVelocity;
+	Target.W = AngVelocity;
+}
+
+void FRewindData::RequestResimStartInsideFrame_Internal(const int32 Frame, const int32 Step, const int32 NumSteps)
+{
+	EnsureIsInPhysicsThreadContext();
+	if (Step <= 0 || Step >= NumSteps)
+	{
+		return;
+	}
+
+	PruneResimStartInsideFrameRequests();
+
+	TPair<int32, int32>& Request = ResimStartInsideFrameRequests.FindOrAdd(Frame, TPair<int32, int32>(Step, NumSteps));
+	if (Request.Key != Step || Request.Value != NumSteps)
+	{
+		// Another time in the same frame, or a block: the resimulation starts at the frame start
+		Request = TPair<int32, int32>(INDEX_NONE, 1);
+	}
+}
+
+bool FRewindData::HasTargetStateAtFrame(const FGeometryParticleHandle& Handle, const int32 Frame) const
+{
+	const FDirtyParticleInfo* Info = FindDirtyObj(Handle);
+	if (Info == nullptr)
+	{
+		return false;
+	}
+	const FFrameAndPhase FrameAndPhase{ Frame, FFrameAndPhase::PrePushData };
+	const FGeometryParticleStateBase& History = Info->GetHistory();
+	return !History.TargetPositions.IsClean(FrameAndPhase) || !History.TargetVelocities.IsClean(FrameAndPhase) || !History.TargetStates.IsClean(FrameAndPhase);
+}
+
+void FRewindData::BlockResimStartInsideFrame_Internal(const int32 Frame)
+{
+	EnsureIsInPhysicsThreadContext();
+	PruneResimStartInsideFrameRequests();
+	ResimStartInsideFrameRequests.Add(Frame, TPair<int32, int32>(INDEX_NONE, 1));
+}
+
+void FRewindData::PruneResimStartInsideFrameRequests()
+{
+	const int32 EarliestFrame = GetEarliestFrame_Internal();
+	for (auto It = ResimStartInsideFrameRequests.CreateIterator(); It; ++It)
+	{
+		if (It.Key() < EarliestFrame)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+bool FRewindData::GetResimStartInsideFrame(const int32 Frame, int32& OutStep, int32& OutNumSteps) const
+{
+	const TPair<int32, int32>* Request = ResimStartInsideFrameRequests.Find(Frame);
+	if (Request == nullptr || Request->Key == INDEX_NONE)
+	{
+		return false;
+	}
+	OutStep = Request->Key;
+	OutNumSteps = Request->Value;
+	return true;
+}
+
+void FRewindData::MoveResimStartInsideFrame(const int32 Frame, const int32 Step, const int32 NumSteps, const FReal FrameDt)
+{
+	if (Step <= 0 || Step >= NumSteps)
+	{
+		return;
+	}
+	const FReal Alpha = static_cast<FReal>(Step) / static_cast<FReal>(NumSteps);
+	static constexpr FFrameAndPhase::EParticleHistoryPhase Phase = FFrameAndPhase::EParticleHistoryPhase::PrePushData;
+	const FFrameAndPhase TargetFrameAndPhase{ Frame, FFrameAndPhase::PrePushData };
+	const FReal MoveDt = Alpha * FrameDt;
+
+	InsideFrameMovedParticles.Reset();
+	InsideFrameMovedFrame = Frame;
+	PendingInsideFrameTargets.Reset();
+
+	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
+	{
+		FGeometryParticleHandle* Handle = DirtyParticleInfo.GetObjectPtr();
+		FKinematicGeometryParticleHandle* Kinematic = Handle ? Handle->CastToKinematicParticle() : nullptr;
+		if (Kinematic == nullptr || Handle->ObjectState() == EObjectStateType::Static)
+		{
+			continue;
+		}
+		FPBDRigidParticleHandle* Rigid = Kinematic->CastToRigidParticle();
+		if (Rigid != nullptr && Rigid->Disabled())
+		{
+			continue;
+		}
+		// Bubble resimulation does not simulate this particle, so it stays where the rewind left it
+		if (ResimConsoleVars::bIsBubbleResimEnabled && Handle->ResimType() == EResimType::FrozenDuringResim)
+		{
+			continue;
+		}
+
+		// Looked up from the tracked particle, so a stored target of a destroyed particle is never dereferenced
+		const FMidFrameTarget* MidFrameTarget = nullptr;
+		if (const TArray<FMidFrameTarget, TInlineAllocator<2>>* Targets = MidFrameTargets.Find(Handle))
+		{
+			MidFrameTarget = Targets->FindByPredicate([Frame, Step, NumSteps](const FMidFrameTarget& Target)
+				{
+					return Target.Frame == Frame && Target.Step == Step && Target.NumSteps == NumSteps;
+				});
+		}
+
+		const FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory();
+		if (Rigid != nullptr && Rigid->IsSleeping())
+		{
+			// A particle that was woken during the part of the frame that is not simulated again is awake in the recorded next frame
+			const bool bAwakeAtFrameEnd = MidFrameTarget == nullptr
+				&& FGeometryParticleState(&History, *Handle, PropertiesPool, { Frame + 1, Phase }).ObjectState() == EObjectStateType::Dynamic;
+			if (MidFrameTarget == nullptr && !bAwakeAtFrameEnd)
+			{
+				continue;
+			}
+			Solver->GetEvolution()->SetParticleObjectState(Rigid, EObjectStateType::Dynamic);
+		}
+		const bool bDynamic = Rigid != nullptr && Rigid->IsDynamic();
+
+		// The recorded history at Frame does not contain the target, so blending between history points would drop it
+		const bool bHasTargetAtFrame = bDynamic && (!History.TargetPositions.IsClean(TargetFrameAndPhase) || !History.TargetVelocities.IsClean(TargetFrameAndPhase)
+			|| !History.TargetStates.IsClean(TargetFrameAndPhase));
+		FVec3 X;
+		FRotation3 R;
+		if (bHasTargetAtFrame)
+		{
+			X = Kinematic->GetX() + Kinematic->GetV() * MoveDt;
+			R = FRotation3::IntegrateRotationWithAngularVelocity(Kinematic->GetR(), Kinematic->GetW(), MoveDt);
+		}
+		else
+		{
+			// Read from the history directly: GetPastStateAtFrame is not meant for a resimulation, but the next frame is not recorded again yet
+			const FGeometryParticleState FrameStart(&History, *Handle, PropertiesPool, { Frame, Phase });
+			const FGeometryParticleState FrameEnd(&History, *Handle, PropertiesPool, { Frame + 1, Phase });
+			X = FMath::Lerp(FrameStart.GetX(), FrameEnd.GetX(), Alpha);
+			R = FRotation3::Slerp(FrameStart.GetR(), FrameEnd.GetR(), Alpha);
+			// A kinematic particle keeps its velocity: its kinematic target sets it for the rest of the frame
+			if (bDynamic)
+			{
+				Kinematic->SetV(FMath::Lerp(FrameStart.GetV(), FrameEnd.GetV(), Alpha));
+				Kinematic->SetW(FMath::Lerp(FrameStart.GetW(), FrameEnd.GetW(), Alpha));
+			}
+		}
+		if (MidFrameTarget != nullptr && Rigid != nullptr)
+		{
+			X = MidFrameTarget->X;
+			R = MidFrameTarget->R;
+			Rigid->SetV(MidFrameTarget->V);
+			Rigid->SetW(MidFrameTarget->W);
+			PendingInsideFrameTargets.Emplace(Rigid, *MidFrameTarget);
+		}
+		Kinematic->SetX(X);
+		Kinematic->SetR(R);
+		if (Rigid != nullptr)
+		{
+			Rigid->SetP(X);
+			Rigid->SetQ(R);
+		}
+		InsideFrameMovedParticles.Add(Handle);
+	}
+
+	// Targets of frames that left the history can no longer be used
+	const int32 EarliestFrame = GetEarliestFrame_Internal();
+	for (auto It = MidFrameTargets.CreateIterator(); It; ++It)
+	{
+		It.Value().RemoveAll([EarliestFrame](const FMidFrameTarget& Target) { return Target.Frame < EarliestFrame; });
+		if (It.Value().IsEmpty())
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void FRewindData::ReapplyInsideFrameTargets_Internal()
+{
+	if (PendingInsideFrameTargets.IsEmpty())
+	{
+		return;
+	}
+	if (IsResim())
+	{
+		const FVec3 BoundsExpansion(Solver->GetEvolution()->GetCollisionConstraints().GetDetectorSettings().BoundsExpansion);
+		for (const TPair<FPBDRigidParticleHandle*, FMidFrameTarget>& Pending : PendingInsideFrameTargets)
+		{
+			FPBDRigidParticleHandle* Rigid = Pending.Key;
+			if (Rigid->Disabled())
+			{
+				continue;
+			}
+			if (Rigid->IsSleeping())
+			{
+				Solver->GetEvolution()->SetParticleObjectState(Rigid, EObjectStateType::Dynamic);
+			}
+			const FMidFrameTarget& Target = Pending.Value;
+			Rigid->SetX(Target.X);
+			Rigid->SetR(Target.R);
+			Rigid->SetP(Target.X);
+			Rigid->SetQ(Target.R);
+			Rigid->SetV(Target.V);
+			Rigid->SetW(Target.W);
+			if (Rigid->HasCollision())
+			{
+				Rigid->UpdateWorldSpaceState(FRigidTransform3(Target.X, Target.R), BoundsExpansion);
+				Solver->GetEvolution()->DirtyParticle(*Rigid);
+			}
+		}
+	}
+	PendingInsideFrameTargets.Reset();
+}
 
 void FRewindData::SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const int32 Frame, FFrameAndPhase::EParticleHistoryPhase Phase,
 	const FVector& Position, const FQuat& Quaternion, const FVector& LinVelocity, const FVector& AngVelocity, const bool bShouldSleep)

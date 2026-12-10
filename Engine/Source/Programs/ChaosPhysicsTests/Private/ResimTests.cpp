@@ -9,6 +9,7 @@
 #include "Chaos/PhysicsResimulationManager.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Chaos/Sphere.h"
+#include "Framework/Threading.h"
 #include "ChaosSolversModule.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
@@ -3035,6 +3036,253 @@ namespace
 				INFO("History position at frame " << TargetsGroupStart + Index << ": " << HistoryX[Index].ToString());
 				CHECK((FVec3::Dist(HistoryX[Index], FMath::Lerp(StartX, EndX, FReal(Index) / NumIntervals))) < (UE_KINDA_SMALL_NUMBER));
 			}
+		}
+	}
+
+	/** A resimulation can start inside its first frame, at the time of a state received for that time (FRewindData::RequestResimStartInsideFrame_Internal).
+	  * One sphere moves without gravity at a constant velocity, so every point of its path is known. */
+	namespace ResimStartInsideFrameTest
+	{
+		using namespace ResimDriverTest;
+
+		/** The requests are made on the physics thread; the tests make them between two solver steps. */
+		void RequestStart(FRewindData& RewindData, const int32 Frame, const int32 Step, const int32 NumSteps)
+		{
+			FPhysicsThreadContextScope PhysicsThreadScope(/*InParentIsPhysicsSimContext=*/true);
+			RewindData.RequestResimStartInsideFrame_Internal(Frame, Step, NumSteps);
+		}
+
+		void BlockStart(FRewindData& RewindData, const int32 Frame)
+		{
+			FPhysicsThreadContextScope PhysicsThreadScope(/*InParentIsPhysicsSimContext=*/true);
+			RewindData.BlockResimStartInsideFrame_Internal(Frame);
+		}
+
+		constexpr int32 NumForwardSteps = 8;
+		constexpr int32 ResimFrame = 2;
+		constexpr FReal Tolerance = 1.e-4;
+		const FVec3 ForwardVelocity(1, 0, 0);
+
+		struct FScenario
+		{
+			FPBDRigidsSolver* Solver = nullptr;
+			FSingleParticlePhysicsProxy* Proxy = nullptr;
+			FCoalescedHistoryRewindCallback* Callback = nullptr;
+
+			FGeometryParticleHandle& Handle() const
+			{
+				return *Proxy->GetHandle_LowLevel();
+			}
+
+			FVec3 PastX(int32 Frame) const
+			{
+				return Solver->GetRewindData()->GetPastStateAtFrame(Handle(), Frame, FFrameAndPhase::PrePushData).GetX();
+			}
+		};
+
+		void SetCVars(FScopedConsoleVariables& CVars)
+		{
+			CVars.Set(TEXT("p.Resim.EnableAdaptiveCoalescing"), TEXT("0"));
+			CVars.Set(TEXT("p.Resim.CooldownFrames"), TEXT("0"));
+		}
+
+		/** Creates the solver and steps it forward; the resimulation runs in RunResim. With a frame, the game thread moves the sphere
+		  * to GameThreadX before that frame, so the push data of the frame holds the move. */
+		void StepForwardRun(FScenario& Out, const int32 GameThreadWriteFrame = INDEX_NONE, const FVec3& GameThreadX = FVec3(0))
+		{
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			Out.Solver = CreateResimSolverWithBodies(1, Proxies);
+			Out.Proxy = Proxies[0];
+			Out.Proxy->GetGameThreadAPI().SetGravityEnabled(false);
+			Out.Proxy->GetGameThreadAPI().SetV(ForwardVelocity);
+			TUniquePtr<FCoalescedHistoryRewindCallback> OwnedCallback = MakeUnique<FCoalescedHistoryRewindCallback>();
+			Out.Callback = OwnedCallback.Get();
+			Out.Callback->Proxy = Out.Proxy;
+			Out.Solver->SetRewindCallback(MoveTemp(OwnedCallback));
+			if (GameThreadWriteFrame == INDEX_NONE)
+			{
+				StepForward(Out.Solver, NumForwardSteps);
+				return;
+			}
+			StepForward(Out.Solver, GameThreadWriteFrame);
+			Out.Proxy->GetGameThreadAPI().SetX(GameThreadX);
+			StepForward(Out.Solver, NumForwardSteps - GameThreadWriteFrame);
+		}
+
+		[[nodiscard]] bool RunResim(FScenario& Scenario)
+		{
+			Scenario.Callback->Steps.Reset();
+			Scenario.Callback->RequestedFrame = ResimFrame;
+			StepForward(Scenario.Solver, 1);
+			const TArray<FCoalescedHistoryRewindCallback::FResimStepState>& Steps = Scenario.Callback->Steps;
+			if (Steps.Num() < 2 || Steps[0].Step != ResimFrame)
+			{
+				FAIL_CHECK("The resim did not start at frame " << ResimFrame);
+				return false;
+			}
+			return true;
+		}
+
+		/** A request on a frame where nothing else is stored: the bodies start at their history point of that time and simulate the rest of the
+		  * frame, so a body that was not corrected ends the frame where the forward run did. The history of the frame keeps the state of the
+		  * frame start, not the state at that point. */
+		TEST_CASE("Resim - StartInsideFrame_InterpolatesHistory", "[Chaos][Resim][unit]")
+		{
+			FScopedConsoleVariables CVars;
+			SetCVars(CVars);
+			FScenario Scenario;
+			ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+			StepForwardRun(Scenario);
+
+			const FVec3 FrameStartX = Scenario.PastX(ResimFrame);
+			const FVec3 FrameEndX = Scenario.PastX(ResimFrame + 1);
+			REQUIRE((FVec3::Dist(FrameStartX, FrameEndX)) > (0.5));
+
+			RequestStart(*Scenario.Solver->GetRewindData(), ResimFrame, /*Step=*/1, /*NumSteps=*/2);
+			REQUIRE((RunResim(Scenario)));
+			const TArray<FCoalescedHistoryRewindCallback::FResimStepState>& Steps = Scenario.Callback->Steps;
+
+			CHECK((FVec3::Dist(Steps[0].StartX, FMath::Lerp(FrameStartX, FrameEndX, FReal(0.5)))) < (Tolerance));
+			CHECK((FVec3::Dist(Steps[0].StartV, ForwardVelocity)) < (Tolerance));
+			CHECK((FVec3::Dist(Steps[0].EndX, FrameEndX)) < (Tolerance));
+			CHECK((FVec3::Dist(Steps[1].StartX, FrameEndX)) < (Tolerance));
+			CHECK((FVec3::Dist(Scenario.PastX(ResimFrame), FrameStartX)) < (Tolerance));
+		}
+
+		/** A mid-frame target of the requested time is applied after the move, and the body simulates only the rest of the frame from it. */
+		TEST_CASE("Resim - StartInsideFrame_AppliesMidFrameTarget", "[Chaos][Resim][unit]")
+		{
+			FScopedConsoleVariables CVars;
+			SetCVars(CVars);
+			FScenario Scenario;
+			ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+			StepForwardRun(Scenario);
+
+			const FVec3 TargetX = FMath::Lerp(Scenario.PastX(ResimFrame), Scenario.PastX(ResimFrame + 1), FReal(0.5)) + FVec3(0, 10, 0);
+			const FVec3 TargetV(0, 2, 0);
+			Scenario.Solver->GetRewindData()->SetMidFrameTargetState(Scenario.Handle(), ResimFrame, /*Step=*/1, /*NumSteps=*/2,
+				TargetX, FQuat::Identity, TargetV, FVector::ZeroVector);
+			RequestStart(*Scenario.Solver->GetRewindData(), ResimFrame, /*Step=*/1, /*NumSteps=*/2);
+			REQUIRE((RunResim(Scenario)));
+			const TArray<FCoalescedHistoryRewindCallback::FResimStepState>& Steps = Scenario.Callback->Steps;
+
+			CHECK((FVec3::Dist(Steps[0].StartX, TargetX)) < (Tolerance));
+			CHECK((FVec3::Dist(Steps[0].StartV, TargetV)) < (Tolerance));
+			const FVec3 ExpectedEndX = TargetX + TargetV * FReal(0.5) * FixedDt;
+			CHECK((FVec3::Dist(Steps[0].EndX, ExpectedEndX)) < (Tolerance));
+			CHECK((FVec3::Dist(Steps[1].StartX, ExpectedEndX)) < (Tolerance));
+		}
+
+		/** The push data of the frame is replayed after the move, and a position the game thread wrote for the frame start does not replace
+		  * the mid-frame target, which is later in the frame. */
+		TEST_CASE("Resim - StartInsideFrame_MidFrameTargetWinsOverPushData", "[Chaos][Resim][unit]")
+		{
+			FScopedConsoleVariables CVars;
+			SetCVars(CVars);
+			FScenario Scenario;
+			ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+			const FVec3 GameThreadX(0, 500, 100);
+			StepForwardRun(Scenario, ResimFrame, GameThreadX);
+			REQUIRE((FVec3::Dist(Scenario.PastX(ResimFrame + 1), GameThreadX + ForwardVelocity * FixedDt)) < (Tolerance));
+
+			const FVec3 TargetX(0, 0, 300);
+			const FVec3 TargetV(0, 2, 0);
+			Scenario.Solver->GetRewindData()->SetMidFrameTargetState(Scenario.Handle(), ResimFrame, /*Step=*/1, /*NumSteps=*/2,
+				TargetX, FQuat::Identity, TargetV, FVector::ZeroVector);
+			RequestStart(*Scenario.Solver->GetRewindData(), ResimFrame, /*Step=*/1, /*NumSteps=*/2);
+			REQUIRE((RunResim(Scenario)));
+			const TArray<FCoalescedHistoryRewindCallback::FResimStepState>& Steps = Scenario.Callback->Steps;
+
+			const FVec3 ExpectedEndX = TargetX + TargetV * FReal(0.5) * FixedDt;
+			CHECK((FVec3::Dist(Steps[0].EndX, ExpectedEndX)) < (Tolerance));
+			CHECK((FVec3::Dist(Steps[0].EndV, TargetV)) < (Tolerance));
+		}
+
+		/** A body with a target at the start of the frame is not on its history there, so it moves from the target along its velocity. */
+		TEST_CASE("Resim - StartInsideFrame_TargetAtFrameStartMovesAlongVelocity", "[Chaos][Resim][unit]")
+		{
+			FScopedConsoleVariables CVars;
+			SetCVars(CVars);
+			FScenario Scenario;
+			ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+			StepForwardRun(Scenario);
+
+			const FVec3 TargetX = Scenario.PastX(ResimFrame) + FVec3(0, 0, 20);
+			const FVec3 TargetV(0, 0, 4);
+			Scenario.Solver->GetRewindData()->SetTargetStateAtFrame(Scenario.Handle(), ResimFrame, FFrameAndPhase::PrePushData, TargetX,
+				FQuat::Identity, TargetV, FVector::ZeroVector, /*bShouldSleep=*/false);
+			RequestStart(*Scenario.Solver->GetRewindData(), ResimFrame, /*Step=*/1, /*NumSteps=*/2);
+			REQUIRE((RunResim(Scenario)));
+			const TArray<FCoalescedHistoryRewindCallback::FResimStepState>& Steps = Scenario.Callback->Steps;
+
+			const FVec3 ExpectedStartX = TargetX + TargetV * FReal(0.5) * FixedDt;
+			CHECK((FVec3::Dist(Steps[0].StartX, ExpectedStartX)) < (Tolerance));
+			CHECK((FVec3::Dist(Steps[0].EndX, ExpectedStartX + TargetV * FReal(0.5) * FixedDt)) < (Tolerance));
+		}
+
+		/** A state at the start of the frame wins over a state inside it, in both orders of arrival; the resimulation then starts normally. */
+		TEST_CASE("Resim - StartInsideFrame_BlockWins", "[Chaos][Resim][unit]")
+		{
+			FScopedConsoleVariables CVars;
+			SetCVars(CVars);
+			FScenario Scenario;
+			ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+			StepForwardRun(Scenario);
+
+			FRewindData& RewindData = *Scenario.Solver->GetRewindData();
+			int32 Step = INDEX_NONE;
+			int32 NumSteps = INDEX_NONE;
+			RequestStart(RewindData, ResimFrame, 1, 2);
+			CHECK((RewindData.GetResimStartInsideFrame(ResimFrame, Step, NumSteps)));
+			CHECK((Step) == (1));
+			CHECK((NumSteps) == (2));
+			BlockStart(RewindData, ResimFrame);
+			CHECK_FALSE((RewindData.GetResimStartInsideFrame(ResimFrame, Step, NumSteps)));
+
+			BlockStart(RewindData, ResimFrame + 1);
+			RequestStart(RewindData, ResimFrame + 1, 1, 2);
+			CHECK_FALSE((RewindData.GetResimStartInsideFrame(ResimFrame + 1, Step, NumSteps)));
+
+			/** Requests for two different times of one frame: one resimulation has one start time, so it starts at the frame start. */
+			RequestStart(RewindData, ResimFrame + 4, 1, 3);
+			RequestStart(RewindData, ResimFrame + 4, 2, 3);
+			CHECK_FALSE((RewindData.GetResimStartInsideFrame(ResimFrame + 4, Step, NumSteps)));
+
+			/** Steps that are not inside the frame are not requests. */
+			RequestStart(RewindData, ResimFrame + 2, 0, 2);
+			RequestStart(RewindData, ResimFrame + 3, 2, 2);
+			CHECK_FALSE((RewindData.GetResimStartInsideFrame(ResimFrame + 2, Step, NumSteps)));
+			CHECK_FALSE((RewindData.GetResimStartInsideFrame(ResimFrame + 3, Step, NumSteps)));
+
+			const FVec3 FrameStartX = Scenario.PastX(ResimFrame);
+			const FVec3 FrameEndX = Scenario.PastX(ResimFrame + 1);
+			REQUIRE((RunResim(Scenario)));
+			const TArray<FCoalescedHistoryRewindCallback::FResimStepState>& Steps = Scenario.Callback->Steps;
+			CHECK((FVec3::Dist(Steps[0].StartX, FrameStartX)) < (Tolerance));
+			CHECK((FVec3::Dist(Steps[0].EndX, FrameEndX)) < (Tolerance));
+		}
+
+		/** The requests of frames that left the history are removed, so the requests stay bounded by the history length. */
+		TEST_CASE("Resim - StartInsideFrame_RequestsLeaveWithHistory", "[Chaos][Resim][unit]")
+		{
+			FScopedConsoleVariables CVars;
+			SetCVars(CVars);
+			FScenario Scenario;
+			ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+			StepForwardRun(Scenario);
+
+			FRewindData& RewindData = *Scenario.Solver->GetRewindData();
+			RequestStart(RewindData, ResimFrame, 1, 2);
+			BlockStart(RewindData, ResimFrame + 1);
+			StepForward(Scenario.Solver, 30);
+			REQUIRE((RewindData.GetEarliestFrame_Internal()) > (ResimFrame + 1));
+
+			const int32 RecentFrame = RewindData.CurrentFrame() - 2;
+			RequestStart(RewindData, RecentFrame, 1, 2);
+			int32 Step = INDEX_NONE;
+			int32 NumSteps = INDEX_NONE;
+			CHECK_FALSE((RewindData.GetResimStartInsideFrame(ResimFrame, Step, NumSteps)));
+			CHECK((RewindData.GetResimStartInsideFrame(RecentFrame, Step, NumSteps)));
 		}
 	}
 
