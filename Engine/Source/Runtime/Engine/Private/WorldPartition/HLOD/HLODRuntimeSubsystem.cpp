@@ -68,7 +68,7 @@ static TAutoConsoleVariable<int32> CVarHLODWarmupVTSizeClamp(
 static TAutoConsoleVariable<int32> CVarHLODHideForPendingSourceCells(
 	TEXT("wp.Runtime.HLOD.HideForPendingSourceCells"),
 	0,
-	TEXT("Register a HLOD object hidden while its source cell is pending activation, so it never shows before the actors that replace it. Shown if the activation is cancelled before the cell is shown."));
+	TEXT("Register a HLOD object hidden while its source cell is pending activation, so it never shows before the actors that replace it. Shown if the activation is cancelled before the cell is shown. Shown when it has to take over from a higher level HLOD that gets hidden."));
 
 namespace FHLODRuntimeSubsystem
 {
@@ -637,10 +637,23 @@ void UWorldPartitionHLODRuntimeSubsystem::OnCellShown(const UWorldPartitionRunti
 		{
 			UE_LOGF(LogHLODRuntimeSubsystem, Verbose, "Cell shown - %ls - hiding %d HLOD objects", *InCell->GetGuid().ToString(), CellData->LoadedHLODs.Num());
 
+			//The shown cell replaces the HLOD objects standing in for it
+			bool bWasAnyHLODVisible = false;
 			for (IWorldPartitionHLODObject* HLODObject : CellData->LoadedHLODs)
 			{
 				UE_LOGF(LogHLODRuntimeSubsystem, Verbose, "\t\t* %ls", *HLODObject->GetHLODNameOrLabel());
+				bWasAnyHLODVisible |= HLODObject->IsVisible();
 				HLODObject->SetVisibility(false);
+			}
+
+			// CVarHLODHideForPendingSourceCells is not checked here because it can be turned off dynamically while SourceCellsPendingActivation has items,
+			// but for comprehension purposes ShowHLODObjectsOfPendingCells only does work when that CVar is or was enabled.
+			if (bWasAnyHLODVisible && InCell->GetIsHLOD())
+			{
+				// The HLOD objects living in this cell may have registered hidden, because the actor cell is activating.
+				// As an exemption, when something was drawn here until now, they are shown to avoid a sudden hole.
+				// Calling this without checking bWasAnyHLODVisible would effectively disable what CVarHLODHideForPendingSourceCells does
+				ShowHLODObjectsOfPendingCells(InCell);
 			}
 		}
 	}
@@ -685,6 +698,45 @@ void UWorldPartitionHLODRuntimeSubsystem::AttachHLODObjectToSourceCell(IWorldPar
 		}
 	}
 	InHLODObject->SetVisibility(bIsVisible);
+}
+
+void UWorldPartitionHLODRuntimeSubsystem::ShowHLODObjectsOfPendingCells(const UWorldPartitionRuntimeCell* InHLODCell)
+{
+	const ULevel* HLODCellLevel = InHLODCell->GetLevel();
+	if (!InHLODCell->GetIsHLOD() || !HLODCellLevel || SourceCellsPendingActivation.IsEmpty())
+	{
+		return;
+	}
+
+	// Show the hidden HLOD objects living in InHLODCell. The map is keyed by source cell, so they are found through the pending source cells they stand in for
+	for (const TPair<TWeakObjectPtr<const UWorldPartitionRuntimeCell>, uint32>& PendingSourceCell : SourceCellsPendingActivation)
+	{
+		const UWorldPartitionRuntimeCell* SourceCell = PendingSourceCell.Key.Get();
+		// An external streaming object cell outlives its world, which GetCellData needs
+		const FCellData* SourceCellData = (SourceCell && SourceCell->GetOuterWorld()) ? GetCellData(SourceCell) : nullptr;
+		if (SourceCellData && !SourceCellData->bIsCellVisible)
+		{
+			for (IWorldPartitionHLODObject* HLODObject : SourceCellData->LoadedHLODs)
+			{
+				const bool bLivesInHLODCell = HLODObject->GetHLODLevel() == HLODCellLevel;
+				if (bLivesInHLODCell)
+				{
+					HLODObject->SetVisibility(true);
+				}
+			}
+		}
+	}
+
+	// Cells shown out of order: a HLOD object living in InHLODCell whose source cell is already shown stays hidden. If that source cell is a HLOD cell, its own hidden HLOD objects fill the area instead
+	ForEachHLODObjectInCell(InHLODCell, [this](IWorldPartitionHLODObject* HLODObject)
+	{
+		const FCellData* SourceCellData = GetCellData(HLODObject);
+		const UWorldPartitionRuntimeCell* ShownSourceCell = (SourceCellData && SourceCellData->bIsCellVisible) ? SourceCellData->Cell.Get() : nullptr;
+		if (ShownSourceCell)
+		{
+			ShowHLODObjectsOfPendingCells(ShownSourceCell);
+		}
+	});
 }
 
 void UWorldPartitionHLODRuntimeSubsystem::OnStreamingStateUpdated()

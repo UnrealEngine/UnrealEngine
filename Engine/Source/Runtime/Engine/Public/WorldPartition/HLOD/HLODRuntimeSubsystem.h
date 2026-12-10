@@ -136,6 +136,8 @@ private:
 	// Source cells whose HLOD objects registered hidden because the cell was pending activation, with the streaming update counter at that time
 	TMap<TWeakObjectPtr<const UWorldPartitionRuntimeCell>, uint32> SourceCellsPendingActivation;
 	void OnStreamingStateUpdated();
+	// Call when a visible HLOD object standing in for the HLOD cell was just hidden. Shows the HLOD objects living in the cell that were hidden for their pending source cells, and those of every shown HLOD cell below it
+	void ShowHLODObjectsOfPendingCells(const UWorldPartitionRuntimeCell* InHLODCell);
 
 	// Keep track of the state of warmup for an HLOD object
 	struct FWorldPartitionHLODWarmupState
