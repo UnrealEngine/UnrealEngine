@@ -18,6 +18,7 @@
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Tests/TraceServicesTestNames.h"
 #include "Trace/Trace.h"
 
 // TraceAnalysis
@@ -31,8 +32,6 @@
 
 namespace UE::Insights::Automation
 {
-
-FString GetTraceServicesUnitTestBaseName();
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Thread groups
@@ -134,7 +133,10 @@ namespace ThreadGroupTestHelpers
 // Group name on the thread info event (current runtimes)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FThreadGroupOnThreadInfoTest, GetTraceServicesUnitTestBaseName() + TEXT("ThreadGroup.GroupNameOnThreadInfo"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FThreadGroupOnThreadInfoTest,
+	TRACESERVICES_TEST_NAME("ThreadGroup.GroupNameOnThreadInfo"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FThreadGroupOnThreadInfoTest::RunTest(const FString& Parameters)
 {
 	using namespace ThreadGroupTestHelpers;
@@ -199,7 +201,10 @@ bool FThreadGroupOnThreadInfoTest::RunTest(const FString& Parameters)
 // Thread group begin/end events (older runtimes)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FThreadGroupLegacyEventsTest, GetTraceServicesUnitTestBaseName() + TEXT("ThreadGroup.LegacyGroupEvents"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FThreadGroupLegacyEventsTest,
+	TRACESERVICES_TEST_NAME("ThreadGroup.LegacyGroupEvents"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FThreadGroupLegacyEventsTest::RunTest(const FString& Parameters)
 {
 	using namespace ThreadGroupTestHelpers;
@@ -446,7 +451,10 @@ namespace ThreadGroupTestHelpers
 	};
 } // namespace ThreadGroupTestHelpers
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FThreadGroupRuntimeRegistrationTest, GetTraceServicesUnitTestBaseName() + TEXT("ThreadGroup.RuntimeConcurrentRegistration"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FThreadGroupRuntimeRegistrationTest,
+	TRACESERVICES_TEST_NAME("ThreadGroup.RuntimeConcurrentRegistration"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FThreadGroupRuntimeRegistrationTest::RunTest(const FString& Parameters)
 {
 	using namespace ThreadGroupTestHelpers;

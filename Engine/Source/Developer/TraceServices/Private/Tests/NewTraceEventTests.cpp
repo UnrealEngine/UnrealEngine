@@ -7,6 +7,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AutomationTest.h"
+#include "Tests/TraceServicesTestNames.h"
 
 // TraceAnalysis
 #include "Trace/Analysis.h"
@@ -20,8 +21,6 @@
 
 namespace UE::Insights::Automation
 {
-
-FString GetTraceServicesUnitTestBaseName();
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // $Trace.NewTrace as a normal event
@@ -319,7 +318,10 @@ namespace NewTraceEventTestHelpers
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNewTraceAsNormalEventAnalysisTest, GetTraceServicesUnitTestBaseName() + TEXT("NewTraceEvent.AnalysisOrder"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNewTraceAsNormalEventAnalysisTest,
+	TRACESERVICES_TEST_NAME("NewTraceEvent.AnalysisOrder"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FNewTraceAsNormalEventAnalysisTest::RunTest(const FString& Parameters)
 {
 	using namespace NewTraceEventTestHelpers;
@@ -342,7 +344,10 @@ bool FNewTraceAsNormalEventAnalysisTest::RunTest(const FString& Parameters)
 // important events from the same chunk.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNewTraceAsNormalEventChunkedAnalysisTest, GetTraceServicesUnitTestBaseName() + TEXT("NewTraceEvent.ChunkedAnalysisOrder"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNewTraceAsNormalEventChunkedAnalysisTest,
+	TRACESERVICES_TEST_NAME("NewTraceEvent.ChunkedAnalysisOrder"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FNewTraceAsNormalEventChunkedAnalysisTest::RunTest(const FString& Parameters)
 {
 	using namespace NewTraceEventTestHelpers;
@@ -366,7 +371,10 @@ bool FNewTraceAsNormalEventChunkedAnalysisTest::RunTest(const FString& Parameter
 // of its thread.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNewTraceAfterOtherEventsAnalysisTest, GetTraceServicesUnitTestBaseName() + TEXT("NewTraceEvent.AfterOtherEvents"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNewTraceAfterOtherEventsAnalysisTest,
+	TRACESERVICES_TEST_NAME("NewTraceEvent.AfterOtherEvents"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FNewTraceAfterOtherEventsAnalysisTest::RunTest(const FString& Parameters)
 {
 	using namespace NewTraceEventTestHelpers;
@@ -418,7 +426,10 @@ bool FNewTraceAfterOtherEventsAnalysisTest::RunTest(const FString& Parameters)
 // error.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNewTraceNotWrittenAnalysisTest, GetTraceServicesUnitTestBaseName() + TEXT("NewTraceEvent.NotWritten"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNewTraceNotWrittenAnalysisTest,
+	TRACESERVICES_TEST_NAME("NewTraceEvent.NotWritten"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FNewTraceNotWrittenAnalysisTest::RunTest(const FString& Parameters)
 {
 	using namespace NewTraceEventTestHelpers;
@@ -458,7 +469,10 @@ bool FNewTraceNotWrittenAnalysisTest::RunTest(const FString& Parameters)
 // a gap in the serials and, without SYNC packets, the other Sync events would not be dispatched.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNewTraceAsSyncEventAnalysisTest, GetTraceServicesUnitTestBaseName() + TEXT("NewTraceEvent.SyncAnalysis"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNewTraceAsSyncEventAnalysisTest,
+	TRACESERVICES_TEST_NAME("NewTraceEvent.SyncAnalysis"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FNewTraceAsSyncEventAnalysisTest::RunTest(const FString& Parameters)
 {
 	using namespace NewTraceEventTestHelpers;
@@ -487,7 +501,10 @@ bool FNewTraceAsSyncEventAnalysisTest::RunTest(const FString& Parameters)
 // event is dispatched and the analysis reports an error.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNewTraceNotFirstOnThreadAnalysisTest, GetTraceServicesUnitTestBaseName() + TEXT("NewTraceEvent.NotFirstOnThread"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNewTraceNotFirstOnThreadAnalysisTest,
+	TRACESERVICES_TEST_NAME("NewTraceEvent.NotFirstOnThread"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FNewTraceNotFirstOnThreadAnalysisTest::RunTest(const FString& Parameters)
 {
 	using namespace NewTraceEventTestHelpers;
@@ -516,7 +533,10 @@ bool FNewTraceNotFirstOnThreadAnalysisTest::RunTest(const FString& Parameters)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNewTraceAsNormalEventTrimTest, GetTraceServicesUnitTestBaseName() + TEXT("NewTraceEvent.Trim"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNewTraceAsNormalEventTrimTest,
+	TRACESERVICES_TEST_NAME("NewTraceEvent.Trim"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FNewTraceAsNormalEventTrimTest::RunTest(const FString& Parameters)
 {
 	using namespace NewTraceEventTestHelpers;

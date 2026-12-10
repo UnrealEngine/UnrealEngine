@@ -10,6 +10,7 @@
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Tests/TraceServicesTestNames.h"
 
 // TraceAnalysis
 #include "Trace/Analysis.h"
@@ -23,8 +24,6 @@
 
 namespace UE::Insights::Automation
 {
-
-FString GetTraceServicesUnitTestBaseName();
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Trimming with a start time: on-connect and thread info events
@@ -405,14 +404,20 @@ namespace TrimAnalyzerTestHelpers
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrimOnConnectAndThreadInfoEventsTest, GetTraceServicesUnitTestBaseName() + TEXT("Trim.OnConnectAndThreadInfoEvents"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTrimOnConnectAndThreadInfoEventsTest,
+	TRACESERVICES_TEST_NAME("Trim.OnConnectAndThreadInfoEvents"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FTrimOnConnectAndThreadInfoEventsTest::RunTest(const FString& Parameters)
 {
 	using namespace TrimAnalyzerTestHelpers;
 	return RunTrimOnConnectAndThreadInfoEventsTest(*this, EThreadGroupFormat::GroupNameField);
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrimOnConnectAndLegacyThreadGroupEventsTest, GetTraceServicesUnitTestBaseName() + TEXT("Trim.OnConnectAndLegacyThreadGroupEvents"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTrimOnConnectAndLegacyThreadGroupEventsTest,
+	TRACESERVICES_TEST_NAME("Trim.OnConnectAndLegacyThreadGroupEvents"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FTrimOnConnectAndLegacyThreadGroupEventsTest::RunTest(const FString& Parameters)
 {
 	using namespace TrimAnalyzerTestHelpers;

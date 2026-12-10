@@ -9,13 +9,16 @@
 #include "CoreTypes.h"
 #include "Math/Interval.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "Tests/TraceServicesTestNames.h"
 #include "TraceServices/Containers/SlabAllocator.h"
-#include "TraceServicesTestNames.h"
 
 namespace UE::Insights::Tests
 {
 
-TEST_CASE_NAMED(FPagedArrayFilteringTest, TRACESERVICES_TEST_NAME("PagedArrayFiltering"), "[EditorContext][ProgramContext][EngineFilter]")
+TEST_CASE_NAMED(
+	FPagedArrayFilteringTest,
+	TRACESERVICES_TEST_NAME("PagedArrayFiltering"),
+	"[EditorContext][ProgramContext][EngineFilter]")
 {
 	using namespace TraceServices;
 

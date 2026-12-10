@@ -5,14 +5,10 @@
 #include "Common/ProviderLock.h"
 #include "Misc/AutomationTest.h"
 #include "Model/ObjectProviderPrivate.h"
+#include "Tests/TraceServicesTestNames.h"
 #include "TraceServices/Model/ObjectProvider.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-namespace UE::Insights::Automation
-{
-FString GetTraceServicesUnitTestBaseName();
-}
 
 namespace TraceServices
 {
@@ -118,7 +114,10 @@ namespace ObjectProviderTestHelpers
 // the order of their ids. Packages are roots, and the roots add up to the snapshot's exclusive sums.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectProviderRollUpTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("ObjectProvider.RollUp"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectProviderRollUpTest,
+	TRACESERVICES_TEST_NAME("ObjectProvider.RollUp"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FObjectProviderRollUpTest::RunTest(const FString& Parameters)
 {
@@ -166,7 +165,10 @@ bool FObjectProviderRollUpTest::RunTest(const FString& Parameters)
 // objects outered to it add to it as to any other object.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectProviderOuterMissingTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("ObjectProvider.OuterMissing"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectProviderOuterMissingTest,
+	TRACESERVICES_TEST_NAME("ObjectProvider.OuterMissing"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FObjectProviderOuterMissingTest::RunTest(const FString& Parameters)
 {
@@ -205,7 +207,10 @@ bool FObjectProviderOuterMissingTest::RunTest(const FString& Parameters)
 // An outer chain that loops (only a corrupt trace has one) ends the roll-up with an error; its objects become roots.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectProviderCycleTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("ObjectProvider.Cycle"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectProviderCycleTest,
+	TRACESERVICES_TEST_NAME("ObjectProvider.Cycle"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FObjectProviderCycleTest::RunTest(const FString& Parameters)
 {
@@ -243,7 +248,10 @@ bool FObjectProviderCycleTest::RunTest(const FString& Parameters)
 // object, is dropped.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectProviderTracedTotalsTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("ObjectProvider.TracedTotals"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectProviderTracedTotalsTest,
+	TRACESERVICES_TEST_NAME("ObjectProvider.TracedTotals"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FObjectProviderTracedTotalsTest::RunTest(const FString& Parameters)
 {

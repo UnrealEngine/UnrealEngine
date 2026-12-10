@@ -11,6 +11,7 @@
 #include "Model/CountersPrivate.h"
 #include "Model/FramesPrivate.h"
 #include "ProfilingDebugging/MiscTrace.h"
+#include "Tests/TraceServicesTestNames.h"
 
 // TraceAnalysis
 #include "Trace/Analysis.h"
@@ -22,11 +23,6 @@
 #include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-namespace UE::Insights::Automation
-{
-FString GetTraceServicesUnitTestBaseName();
-}
 
 namespace TraceServices
 {
@@ -442,7 +438,10 @@ namespace StatsCountersTestHelpers
 // were made in. This also holds for a batch that arrives after later ops of the stat.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStatsOpsWithSameTimeTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("Stats.OpsWithSameTime"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FStatsOpsWithSameTimeTest,
+	TRACESERVICES_TEST_NAME("Stats.OpsWithSameTime"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FStatsOpsWithSameTimeTest::RunTest(const FString& Parameters)
 {
@@ -523,7 +522,10 @@ bool FStatsOpsWithSameTimeTest::RunTest(const FString& Parameters)
 // after the BeginFrame event of the frame, nor on the later ops and frames that arrived before the batch.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStatsOpAtFrameStartTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("Stats.OpAtFrameStart"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FStatsOpAtFrameStartTest,
+	TRACESERVICES_TEST_NAME("Stats.OpAtFrameStart"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FStatsOpAtFrameStartTest::RunTest(const FString& Parameters)
 {
@@ -594,7 +596,10 @@ bool FStatsOpAtFrameStartTest::RunTest(const FString& Parameters)
 // add them to the counter: a stat without ops has no values.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStatsFrameResetsTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("Stats.FrameResets"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FStatsFrameResetsTest,
+	TRACESERVICES_TEST_NAME("Stats.FrameResets"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FStatsFrameResetsTest::RunTest(const FString& Parameters)
 {

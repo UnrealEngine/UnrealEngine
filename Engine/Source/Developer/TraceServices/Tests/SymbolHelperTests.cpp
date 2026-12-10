@@ -8,12 +8,15 @@
 #include "CoreTypes.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "Tests/TraceServicesTestCommon.h"
-#include "TraceServicesTestNames.h"
+#include "Tests/TraceServicesTestNames.h"
 
 namespace UE::Insights::Tests
 {
 
-TEST_CASE_NAMED(FSymbolBuildIdMatchTest, TRACESERVICES_TEST_NAME("SymbolBuildIdMatch"), "[EditorContext][ProgramContext][EngineFilter]")
+TEST_CASE_NAMED(
+	FSymbolBuildIdMatchTest,
+	TRACESERVICES_TEST_NAME("SymbolBuildIdMatch"),
+	"[EditorContext][ProgramContext][EngineFilter]")
 {
 	using namespace TraceServices;
 

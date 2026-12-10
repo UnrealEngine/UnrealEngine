@@ -4,18 +4,17 @@
 #include "AnalysisServicePrivate.h"
 #include "Misc/AutomationTest.h"
 #include "Model/NetProfilerProvider.h"
+#include "Tests/TraceServicesTestNames.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-namespace UE::Insights::Automation
-{
-FString GetTraceServicesUnitTestBaseName();
-}
 
 namespace TraceServices
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetPropertyStatsTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("NetProfiler.PropertyStats"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNetPropertyStatsTest,
+	TRACESERVICES_TEST_NAME("NetProfiler.PropertyStats"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FNetPropertyStatsTest::RunTest(const FString& Parameters)
 {
@@ -110,7 +109,10 @@ bool FNetPropertyStatsTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetFrameStatsRangeOrderTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("NetProfiler.FrameStatsRangeOrder"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNetFrameStatsRangeOrderTest,
+	TRACESERVICES_TEST_NAME("NetProfiler.FrameStatsRangeOrder"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FNetFrameStatsRangeOrderTest::RunTest(const FString& Parameters)
 {

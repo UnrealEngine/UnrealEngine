@@ -15,9 +15,9 @@
 #include "Templates/SharedPointer.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "Tests/TraceServicesTestCommon.h"
+#include "Tests/TraceServicesTestNames.h"
 #include "TraceServices/Containers/SlabAllocator.h"
 #include "TraceServices/Model/TimingProfiler.h"
-#include "TraceServicesTestNames.h"
 
 namespace UE::Insights::Tests
 {
@@ -343,7 +343,10 @@ namespace FrameStatsAggregationTestHelpers
 	}
 } // namespace FrameStatsAggregationTestHelpers
 
-TEST_CASE_NAMED(FFrameStatsAggregationTest, TRACESERVICES_TEST_NAME("FrameStatsAggregation"), "[EditorContext][ProgramContext][EngineFilter]")
+TEST_CASE_NAMED(
+	FFrameStatsAggregationTest,
+	TRACESERVICES_TEST_NAME("FrameStatsAggregation"),
+	"[EditorContext][ProgramContext][EngineFilter]")
 {
 	using namespace TraceServices;
 	using namespace FrameStatsAggregationTestHelpers;
@@ -539,7 +542,10 @@ TEST_CASE_NAMED(FFrameStatsAggregationTest, TRACESERVICES_TEST_NAME("FrameStatsA
 	}
 }
 
-TEST_CASE_NAMED(FFrameStatsAggregationFuzzTest, TRACESERVICES_TEST_NAME("FrameStatsAggregationFuzz"), "[EditorContext][ProgramContext][EngineFilter]")
+TEST_CASE_NAMED(
+	FFrameStatsAggregationFuzzTest,
+	TRACESERVICES_TEST_NAME("FrameStatsAggregationFuzz"),
+	"[EditorContext][ProgramContext][EngineFilter]")
 {
 	using namespace TraceServices;
 	using namespace FrameStatsAggregationTestHelpers;
@@ -633,7 +639,10 @@ TEST_CASE_NAMED(FFrameStatsAggregationFuzzTest, TRACESERVICES_TEST_NAME("FrameSt
 	}
 }
 
-TEST_CASE_NAMED(FFrameStatsAggregationBoundaryTest, TRACESERVICES_TEST_NAME("FrameStatsAggregationBoundary"), "[EditorContext][ProgramContext][EngineFilter]")
+TEST_CASE_NAMED(
+	FFrameStatsAggregationBoundaryTest,
+	TRACESERVICES_TEST_NAME("FrameStatsAggregationBoundary"),
+	"[EditorContext][ProgramContext][EngineFilter]")
 {
 	using namespace TraceServices;
 	using namespace FrameStatsAggregationTestHelpers;

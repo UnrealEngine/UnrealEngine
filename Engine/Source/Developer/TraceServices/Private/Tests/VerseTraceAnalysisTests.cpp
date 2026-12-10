@@ -4,11 +4,10 @@
 #include "Analyzers/VerseTraceAnalysis.h"
 #include "CoreTypes.h"
 #include "Misc/AutomationTest.h"
+#include "Tests/TraceServicesTestNames.h"
 
 namespace UE::Insights::Automation
 {
-
-FString GetTraceServicesUnitTestBaseName();
 
 namespace VerseTraceAnalysisTests
 {
@@ -51,7 +50,10 @@ namespace VerseTraceAnalysisTests
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseSampleGapTest, GetTraceServicesUnitTestBaseName() + TEXT("Verse.SampleGap"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FVerseSampleGapTest,
+	TRACESERVICES_TEST_NAME("Verse.SampleGap"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FVerseSampleGapTest::RunTest(const FString& Parameters)
 {
@@ -134,7 +136,10 @@ bool FVerseSampleGapTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseSharedStackTest, GetTraceServicesUnitTestBaseName() + TEXT("Verse.SharedStack"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FVerseSharedStackTest,
+	TRACESERVICES_TEST_NAME("Verse.SharedStack"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FVerseSharedStackTest::RunTest(const FString& Parameters)
 {

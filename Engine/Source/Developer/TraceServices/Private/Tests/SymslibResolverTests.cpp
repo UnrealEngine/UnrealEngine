@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Model/SymslibResolver.h"
+#include "Tests/TraceServicesTestNames.h"
 
 #if UE_SYMSLIB_AVAILABLE && WITH_DEV_AUTOMATION_TESTS
 
@@ -17,11 +18,6 @@
 // TraceServices
 #include "AnalysisServicePrivate.h"
 
-namespace UE::Insights::Automation
-{
-FString GetTraceServicesUnitTestBaseName();
-}
-
 namespace TraceServices
 {
 
@@ -31,7 +27,10 @@ public:
 	virtual void Update(FResolvedSymbol& InSymbol) const override {}
 };
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSymslibParallelLoadTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("Symslib.ParallelLoad"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::StressFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FSymslibParallelLoadTest,
+	TRACESERVICES_TEST_NAME("Symslib.ParallelLoad"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::StressFilter)
 bool FSymslibParallelLoadTest::RunTest(const FString& Parameters)
 {
 	// The modules of this process that have debug info next to them, each loaded several times at once, as a session

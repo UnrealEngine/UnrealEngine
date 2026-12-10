@@ -6,13 +6,9 @@
 #include "Model/CountersPrivate.h"
 #include "Model/FramesPrivate.h"
 #include "Model/TasksProfilerPrivate.h"
+#include "Tests/TraceServicesTestNames.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-namespace UE::Insights::Automation
-{
-FString GetTraceServicesUnitTestBaseName();
-}
 
 namespace TraceServices
 {
@@ -83,7 +79,10 @@ namespace TasksProviderTestHelpers
 // tasks (ex. Tasks::Wait). A WaitingFinished event has no wait id: it finishes the innermost unfinished wait of its thread.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTasksNestedWaitingTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("Tasks.NestedWaiting"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTasksNestedWaitingTest,
+	TRACESERVICES_TEST_NAME("Tasks.NestedWaiting"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FTasksNestedWaitingTest::RunTest(const FString& Parameters)
 {
@@ -125,7 +124,10 @@ bool FTasksNestedWaitingTest::RunTest(const FString& Parameters)
 // not finish another wait.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTasksUnmatchedWaitingFinishedTest, UE::Insights::Automation::GetTraceServicesUnitTestBaseName() + TEXT("Tasks.UnmatchedWaitingFinished"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTasksUnmatchedWaitingFinishedTest,
+	TRACESERVICES_TEST_NAME("Tasks.UnmatchedWaitingFinished"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FTasksUnmatchedWaitingFinishedTest::RunTest(const FString& Parameters)
 {

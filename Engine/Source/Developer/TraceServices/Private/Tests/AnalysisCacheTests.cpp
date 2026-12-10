@@ -12,14 +12,16 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Templates/UniquePtr.h"
+#include "Tests/TraceServicesTestNames.h"
 #include "TraceServices/Containers/SlabAllocator.h"
 
 namespace UE::Insights::Automation
 {
 
-FString GetTraceServicesUnitTestBaseName();
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnalysisCacheConcurrentSessionsTest, GetTraceServicesUnitTestBaseName() + TEXT("AnalysisCache.ConcurrentSessions"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnalysisCacheConcurrentSessionsTest,
+	TRACESERVICES_TEST_NAME("AnalysisCache.ConcurrentSessions"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FAnalysisCacheConcurrentSessionsTest::RunTest(const FString& Parameters)
 {
@@ -128,7 +130,10 @@ bool FAnalysisCacheConcurrentSessionsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnalysisCacheStableUserDataTest, GetTraceServicesUnitTestBaseName() + TEXT("AnalysisCache.StableUserData"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnalysisCacheStableUserDataTest,
+	TRACESERVICES_TEST_NAME("AnalysisCache.StableUserData"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FAnalysisCacheStableUserDataTest::RunTest(const FString& Parameters)
 {

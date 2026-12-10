@@ -4,15 +4,17 @@
 #include "AnalysisServicePrivate.h"
 #include "Misc/AutomationTest.h"
 #include "Model/ContextSwitchesPrivate.h"
+#include "Tests/TraceServicesTestNames.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::Insights::Automation
 {
 
-FString GetTraceServicesUnitTestBaseName();
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContextSwitchesEnumerateTest, GetTraceServicesUnitTestBaseName() + TEXT("ContextSwitches.Enumerate"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FContextSwitchesEnumerateTest,
+	TRACESERVICES_TEST_NAME("ContextSwitches.Enumerate"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 
 bool FContextSwitchesEnumerateTest::RunTest(const FString& Parameters)
 {

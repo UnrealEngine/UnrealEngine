@@ -8,14 +8,17 @@
 #include "Math/UnrealMathUtility.h"
 #include "Model/MonotonicTimeline.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "Tests/TraceServicesTestNames.h"
 #include "TraceServices/Containers/SlabAllocator.h"
 #include "TraceServices/Model/TimingProfiler.h"
-#include "TraceServicesTestNames.h"
 
 namespace UE::Insights::Tests
 {
 
-TEST_CASE_NAMED(FMonotonicTimelinePageGapTest, TRACESERVICES_TEST_NAME("MonotonicTimelinePageGap"), "[EditorContext][ProgramContext][EngineFilter]")
+TEST_CASE_NAMED(
+	FMonotonicTimelinePageGapTest,
+	TRACESERVICES_TEST_NAME("MonotonicTimelinePageGap"),
+	"[EditorContext][ProgramContext][EngineFilter]")
 {
 	using namespace TraceServices;
 	using FEventTimeline = TMonotonicTimeline<FTimingProfilerEvent>;
