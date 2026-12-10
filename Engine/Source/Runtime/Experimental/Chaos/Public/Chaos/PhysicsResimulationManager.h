@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Resimulation for one Chaos solver, owned by the solver but not implemented by it.
 // Holds the externally driven phase machinery and the driver claim.

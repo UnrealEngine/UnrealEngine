@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The doc comments in this file are the test data for GetColumnDescription, which reads them back through the metadata
 // the header tool generates. Changing their wording or their line breaks changes what the tests expect, and a comment

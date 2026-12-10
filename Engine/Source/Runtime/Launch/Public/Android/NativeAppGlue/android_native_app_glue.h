@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Engine glue header: the NDK's android_native_app_glue.h, unchanged, plus the engine extensions below.
 // UEBuildAndroid.cs puts this directory ahead of $NDKROOT/sources/android/native_app_glue on the system include path,

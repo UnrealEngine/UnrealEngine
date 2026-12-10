@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 /* date = January 18th 2022 1:40 pm */
 
 #ifndef SYMS_AGGREGATE_PROC_MAP_H

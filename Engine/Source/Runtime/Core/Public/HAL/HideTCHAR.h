@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // When third parties includes define or reference the 'system' TCHAR, it will clash with our
 // typedef in Platform.h when we're compiling in PLATFORM_TCHAR_IS_UTF8CHAR mode.

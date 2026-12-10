@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Frame-based packet delay emulation (PktFrameDelay / PktIncomingFrameDelay) must hold every packet for the same number
 // of frames. When a packet is sent every frame, the number of packets held back must stay flat; it grows without bound

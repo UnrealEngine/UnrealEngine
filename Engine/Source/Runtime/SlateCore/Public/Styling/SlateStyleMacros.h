@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /** 
  *  Provides the basic building blocks for taking a relative path and converting it to the style appropriate pathing to set style images, borders, fonts, etc

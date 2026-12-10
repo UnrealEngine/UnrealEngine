@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The MIR material translator. FTranslation holds all the data of the translation of a material to MIR, which the
 // static functions below operate on, in the order the pipeline invokes them: the build of the module, crawling the

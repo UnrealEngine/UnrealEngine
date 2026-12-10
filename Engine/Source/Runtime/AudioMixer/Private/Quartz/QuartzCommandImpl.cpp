@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Implementations of Engine-declared quartz command methods that touch AudioMixer-owned types
 // (FMixerDevice / FQuartzClockManager). They live in the AudioMixer module so the Engine module's

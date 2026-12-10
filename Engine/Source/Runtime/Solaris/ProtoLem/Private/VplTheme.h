@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 /**
  * @file   VplTheme.h
  * @brief  This file contains all data related to visual attributes of a given theme in Visual Verse.

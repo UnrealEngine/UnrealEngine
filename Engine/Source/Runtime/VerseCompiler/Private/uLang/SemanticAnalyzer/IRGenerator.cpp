@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Implements CIrGenerator, a class that generates an IR from an Ast.
 // It's possible to turn this class into a nop by modifying the method ProcessAst below.

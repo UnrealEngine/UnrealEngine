@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 static radaudio_rate_info radaudio_rateinfo[2][4] =
 {
   {

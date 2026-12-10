@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Runs both as a low-level test in FoundationTests and as a UE automation test in the editor, via
 // TestHarnessAdapter. WITH_EDITORONLY_DATA because the placeholder type API of FPropertyBagRepository is.

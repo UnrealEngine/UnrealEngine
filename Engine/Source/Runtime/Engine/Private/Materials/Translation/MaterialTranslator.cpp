@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Drives material translation: dispatches each translation to the MIR or the legacy translator, and gates MIR
 // translations behind an optional legacy compatibility pass.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // This code was moved from LogMacros.h in 6.0.
 // It should be moved into UnrealMathUtility.h when the deprecated include in LogMacros.h has been removed.

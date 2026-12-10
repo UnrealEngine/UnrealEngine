@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved. Global types header file
+// (C)2026 Epic Games, Inc. All rights reserved. Global types header file
 
 #if !defined(__RADRR_CORE2H__)
 #define __RADRR_CORE2H__

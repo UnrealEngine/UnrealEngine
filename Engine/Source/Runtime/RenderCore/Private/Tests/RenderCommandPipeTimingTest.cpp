@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Each render command carries its own timing node, hanging off the producer half that ended at its enqueue and nested inside the consumer when it runs.
 // Drives UE::RenderCommandPipe::FCommandList directly, not via ENQUEUE_RENDER_COMMAND: under -nullrhi the pipe mode is None and the dispatcher never touches a command list.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // UNetDriver::TickDispatchOutsideWorldTick runs an extra receive pass between two world ticks. It must receive the packets
 // that arrive after the world's dispatch, and continue the frame of that dispatch instead of starting a new frame.
