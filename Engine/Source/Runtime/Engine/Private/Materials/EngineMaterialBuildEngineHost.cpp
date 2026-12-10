@@ -7,8 +7,13 @@
 #include "Editor/IEditorMaterialGraphProvider.h"
 #include "EditorSupportDelegates.h"
 #include "EngineModule.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialBuildEngineHost.h"
 #include "Materials/MaterialEditorBridge.h"
+#include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
+#include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
+#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialUpdateContext.h"
 #include "RendererInterface.h"
 
@@ -108,6 +113,22 @@ public:
 	virtual void FlushVirtualTextureCache() override
 	{
 		GetRendererModule().FlushVirtualTextureCache();
+	}
+
+	virtual bool HasMaterialOutputExpression(const UMaterial& Material, EMaterialOutputExpression Output) const override
+	{
+		const FMaterialBuildData& BuildData = Material.GetPartial<FMaterialBuildData>();
+		switch (Output)
+		{
+		case EMaterialOutputExpression::SingleLayerWater:
+			return BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSingleLayerWaterMaterialOutput>();
+		case EMaterialOutputExpression::ThinTranslucent:
+			return BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionThinTranslucentMaterialOutput>();
+		case EMaterialOutputExpression::AbsorptionMedium:
+			return BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionAbsorptionMediumMaterialOutput>();
+		}
+		checkNoEntry();
+		return false;
 	}
 };
 

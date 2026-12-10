@@ -6,7 +6,6 @@
 #include "Containers/EnumAsByte.h"
 #include "Hash/xxhash.h"
 #include "MaterialDomain.h"
-#include "Materials/MaterialExternalCodeRegistry.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/Texture.h"

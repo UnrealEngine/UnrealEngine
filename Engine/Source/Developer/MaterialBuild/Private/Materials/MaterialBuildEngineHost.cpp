@@ -26,6 +26,7 @@ public:
 	virtual void OnMaterialUsageFlagsChanged(UMaterial&, int32) override {}
 	virtual TOptional<bool> IsUserModulePackage(const UPackage*) const override { return {}; }
 	virtual void FlushVirtualTextureCache() override {}
+	virtual bool HasMaterialOutputExpression(const UMaterial&, EMaterialOutputExpression) const override { return false; }
 };
 
 // Constant-initialized, so a host installed during another module's static initialization is kept.

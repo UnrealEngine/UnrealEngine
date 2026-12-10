@@ -18,6 +18,14 @@ class UMaterialInstance;
 class UPackage;
 struct FMaterialParameterInfo;
 
+/** Output expressions whose presence in a material's graph the material build checks through the host. */
+enum class EMaterialOutputExpression : uint8
+{
+	SingleLayerWater,
+	ThinTranslucent,
+	AbsorptionMedium,
+};
+
 /**
  * The editor and world services the material build uses. The module that owns the worlds and the material editors
  * implements it and installs it with UE::MaterialBuild::SetEngineHost. Without one, the build runs as if no world
@@ -64,6 +72,9 @@ public:
 
 	/** Flushes the renderer's virtual texture cache. Render thread only. */
 	virtual void FlushVirtualTextureCache() = 0;
+
+	/** Whether the graph of Material, or a material function or layer it uses, has an output expression of kind Output. */
+	virtual bool HasMaterialOutputExpression(const UMaterial& Material, EMaterialOutputExpression Output) const = 0;
 };
 
 namespace UE::MaterialBuild
