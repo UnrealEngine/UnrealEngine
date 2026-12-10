@@ -3,6 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ProfilingDebugging/CSVProfiler.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(ChaosPerf);

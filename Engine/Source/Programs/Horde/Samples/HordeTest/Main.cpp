@@ -20,8 +20,8 @@
 #include "Compute/ComputeTransport.h"
 #include "Compute/ComputeSocket.h"
 
-extern TCHAR GInternalProjectName[64] = { 0, };
-extern const TCHAR* GForeignEngineDir = nullptr;
+TCHAR GInternalProjectName[64] = { 0, };
+const TCHAR* GForeignEngineDir = nullptr;
 
 int main(int ArgC, const char* ArgV[])
 {
@@ -106,11 +106,11 @@ FFileEntry CreateFromFile(const std::filesystem::path& Path, FBlobWriter& Writer
 
 FDirectoryEntry CreateFromDirectory(const std::filesystem::path& Path, FBlobWriter& Writer)
 {
-	printf("Found %ws\n", Path.c_str());
+	printf("Found %ls\n", Path.wstring().c_str());
 	int64 Length = 0;
 
 	FDirectoryNode DirectoryNode;
-	for (const std::filesystem::directory_entry Entry : std::filesystem::directory_iterator(Path))
+	for (const std::filesystem::directory_entry& Entry : std::filesystem::directory_iterator(Path))
 	{
 		if (Entry.is_directory())
 		{
@@ -151,7 +151,7 @@ int CreateBundle(const std::filesystem::path& InputDir, const std::filesystem::p
 
 void ExtractFile(const std::filesystem::path& Path, const FBlobHandle& Handle)
 {
-	printf("Extracting %ws\n", Path.c_str());
+	printf("Extracting %ls\n", Path.wstring().c_str());
 
 	std::ofstream Stream(Path, std::ios::binary);
 
@@ -166,7 +166,7 @@ void ExtractFile(const std::filesystem::path& Path, const FBlobHandle& Handle)
 
 void ExtractDirectory(const std::filesystem::path& Path, const FBlobHandle& Handle)
 {
-	printf("Extracting %ws\n", Path.c_str());
+	printf("Extracting %ls\n", Path.wstring().c_str());
 	std::filesystem::create_directory(Path);
 
 	FBlob Blob = Handle->Read();

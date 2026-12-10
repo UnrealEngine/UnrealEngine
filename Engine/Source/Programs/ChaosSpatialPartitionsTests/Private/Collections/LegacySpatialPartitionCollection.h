@@ -52,8 +52,8 @@ namespace Chaos::SpatialPartition
 		virtual void Raycast(const FRaycastQueryData& QueryData, FRaycastVisitor& Visitor, ESpatialCategoryMask CategoryMask = ESpatialCategoryMask::All) const override;
 		virtual void Sweep(const FSweepQueryData& QueryData, FSweepVisitor& Visitor, ESpatialCategoryMask CategoryMask = ESpatialCategoryMask::All) const override;
 
-		virtual bool NeedsRebuilding() const;
-		virtual ERebuildStatus Rebuild();
+		virtual bool NeedsRebuilding() const override;
+		virtual ERebuildStatus Rebuild() override;
 
 	private:
 		struct FEntry
