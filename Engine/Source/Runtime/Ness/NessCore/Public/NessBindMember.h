@@ -963,6 +963,41 @@ inline bool TrackDiff(bool bDiff, FDiffContext& Ctx, FMemberBindType Type, FOpti
 	return bDiff;
 }
 
+template<class Serializer>
+inline constexpr auto MemberMetadata = []<uint16... Is>(TIntegerSequence<uint16, Is...>)
+{
+	return std::array{ Serializer::template TMemberAt<Is + TMemberwiseBase<Serializer>::bHasSuper>::Metadata_... };
+}(MakeMemberIndexSequence<TMemberwiseBase<Serializer>::NumNamed>{});
+
+template<class Serializer>
+consteval bool HasNonDefaultMetadata()
+{
+	if constexpr (TMemberwiseBase<Serializer>::NumNamed > 0)
+	{
+		for (const auto& Value : MemberMetadata<Serializer>)
+		{
+			if (Value != std::decay_t<decltype(Value)>{})
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+template<class Serializer>
+FMemberMetadataSpec GetMemberMetadata()
+{
+	if constexpr (HasNonDefaultMetadata<Serializer>())
+	{
+		return MakeMemberMetadata(MakeConstArrayView(MemberMetadata<Serializer>.data(), static_cast<int32>(MemberMetadata<Serializer>.size())));
+	}
+	else
+	{
+		return {};
+	}
+}
+
 } // namespace Private
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1693,46 +1728,6 @@ consteval bool HasRisingOffsets(const std::array<FMemberPlacement, N>& Members)
 	}
 	return true;
 }
-
-namespace Private
-{
-
-template<class Serializer>
-inline constexpr auto MemberMetadata = []<uint16... Is>(TIntegerSequence<uint16, Is...>)
-{
-	return std::array{ Serializer::template TMemberAt<Is + TMemberwiseBase<Serializer>::bHasSuper>::Metadata_... };
-}(MakeMemberIndexSequence<TMemberwiseBase<Serializer>::NumNamed>{});
-
-template<class Serializer>
-consteval bool HasNonDefaultMetadata()
-{
-	if constexpr (TMemberwiseBase<Serializer>::NumNamed > 0)
-	{
-		for (const auto& Value : MemberMetadata<Serializer>)
-		{
-			if (Value != std::decay_t<decltype(Value)>{})
-			{
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
-template<class Serializer>
-FMemberMetadataSpec GetMemberMetadata()
-{
-	if constexpr (HasNonDefaultMetadata<Serializer>())
-	{
-		return MakeMemberMetadata(MakeConstArrayView(MemberMetadata<Serializer>.data(), static_cast<int32>(MemberMetadata<Serializer>.size())));
-	}
-	else
-	{
-		return {};
-	}
-}
-
-} // namespace Private
 
 // Own members of an interlaced binding in member order
 struct FInterlacedMembers
