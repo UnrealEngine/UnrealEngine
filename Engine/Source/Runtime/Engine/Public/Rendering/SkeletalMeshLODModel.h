@@ -5,6 +5,7 @@
 
 #if WITH_EDITOR
 
+#include "Animation/MorphTarget.h"
 #include "Animation/SkeletalMeshVertexAttribute.h"
 #include "Rendering/SkinWeightProfile.h"
 #include "Async/Mutex.h"
@@ -351,12 +352,15 @@ public:
 
 	/** Set of vertex attributes identified by an FName */
 	TMap<FName, FSkeletalMeshModelVertexAttribute> VertexAttributes;
+	
+	/** Per-morph vertex deltas and metadata for this LOD, keyed by morph target name. */
+	TMap<FName, FMorphTargetLODModel> MorphTargets;
 
 	/** For each vertex, maps it back to the FVertexInstanceId on the original FMeshDescription that produced this
 	 *	LOD model. This is more precise than the obsolete MeshToImportVertexMap.
 	 */
 	TArray<int32> VertexToVertexInstanceMap;
-	
+
 	/** For each point in this LOD model that maps to its source point in the FMeshDescription that produced it.
 	 *  I.e. a linear map mapping the result of GetVertices() to its matching FVertexId entry in the original FMeshDescription.
 	 */
@@ -426,6 +430,7 @@ public:
 		RequiredBones = MoveTemp(InOther.RequiredBones);
 		SkinWeightProfiles = MoveTemp(InOther.SkinWeightProfiles);
 		VertexAttributes = MoveTemp(InOther.VertexAttributes);
+		MorphTargets = MoveTemp(InOther.MorphTargets);
 		VertexToVertexInstanceMap = MoveTemp(InOther.VertexToVertexInstanceMap);
 		MeshToImportVertexMap = MoveTemp(InOther.MeshToImportVertexMap);
 		MaxImportVertex = InOther.MaxImportVertex;

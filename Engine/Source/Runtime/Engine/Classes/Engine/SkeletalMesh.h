@@ -2101,6 +2101,9 @@ public:
 	ENGINE_API virtual int32 GetNumMorphTargets() const override;
 	ENGINE_API virtual int32 FindMorphTargetIndex(FName MorphTargetName) const override;
 
+	/** Replaces the ordered morph target name list and rebuilds the name-to-index lookup table. */
+	ENGINE_API void SetMorphTargetNames(TConstArrayView<FName> InMorphTargetNames);
+
 	/** A fence which is used to keep track of the rendering thread releasing the static mesh resources. */
 	FRenderCommandFence ReleaseResourcesFence;
 
@@ -2856,6 +2859,18 @@ public:
 	/** Rename the morph target named InOldName to InNewName */
 	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
 	ENGINE_API bool RenameMorphTarget(FName InOldName, FName InNewName);
+
+	/** Rebuilds MorphTargetNames and MorphTargetIndexMap from per-LOD FSkeletalMeshLODModel::MorphTargets maps, preserving existing relative order. */
+	ENGINE_API void RebuildMorphTargetNamesFromLODModels(bool bInKeepExistingNames = false);
+
+	/**
+	 * Replaces morph target deltas for a single LOD model and optionally refreshes render data in place from LODModel.MorphTargets.
+	 * Does not modify source MeshDescriptions; callers that want edits to persist across full mesh rebuilds should also commit to MeshDescription.
+	 */
+	ENGINE_API void SetMorphTargetsForLOD(int32 LODIndex, TMap<FName, struct FMorphTargetLODModel>&& InMorphTargets, bool bInRebuildRenderData = true);
+
+	/** Temporary transition helper keeping legacy UMorphTarget subobjects synchronized with LODModel.MorphTargets on the game thread. */
+	ENGINE_API void SyncLegacyMorphTargetObjects(bool bIsSerializeSaving = false);
 #endif
 
 	/** 

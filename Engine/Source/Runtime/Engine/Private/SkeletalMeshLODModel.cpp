@@ -1008,6 +1008,12 @@ void FSkeletalMeshLODModel::Serialize(FArchive& Ar, UObject* Owner, int32 Idx)
 	{
 		Ar << SkinWeightProfiles;
 	}
+
+	// Uncooked package serialization of LODModel.MorphTargets cuts over in Phase 5 under FFortniteMainBranchObjectVersion::MorphTargetNonUObjectStorage.
+	if ((!Ar.IsLoading() && !Ar.IsSaving() && !StripFlags.IsEditorDataStripped()) || Ar.IsTransacting() || Ar.HasAnyPortFlags(PPF_Duplicate))
+	{
+		Ar << MorphTargets;
+	}
 }
 
 void FSkeletalMeshLODModel::DeclareCustomVersions(FArchive& Ar)
@@ -1127,6 +1133,14 @@ void FSkeletalMeshLODModel::GetResourceSizeEx(FResourceSizeEx& CumulativeResourc
 	CumulativeResourceSize.AddUnknownMemoryBytes(RawPointIndices2.GetAllocatedSize());
 	CumulativeResourceSize.AddUnknownMemoryBytes(MeshToImportVertexMap.GetAllocatedSize());
 	CumulativeResourceSize.AddUnknownMemoryBytes(VertexToVertexInstanceMap.GetAllocatedSize());
+
+	CumulativeResourceSize.AddUnknownMemoryBytes(MorphTargets.GetAllocatedSize());
+	for (const TPair<FName, FMorphTargetLODModel>& MorphPair : MorphTargets)
+	{
+		CumulativeResourceSize.AddUnknownMemoryBytes(MorphPair.Value.Vertices.GetAllocatedSize());
+		CumulativeResourceSize.AddUnknownMemoryBytes(MorphPair.Value.SectionIndices.GetAllocatedSize());
+		CumulativeResourceSize.AddUnknownMemoryBytes(MorphPair.Value.SourceFilename.GetAllocatedSize());
+	}
 }
 
 bool FSkeletalMeshLODModel::HasClothData() const
@@ -1426,22 +1440,49 @@ void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMe
 	// this most likely came from a USD/Alembic import where the normals are set explicitly.
 	const bool bMorphTargetIncludeNormals = (RawPointIndices2.Num() == IndexBuffer.Num() && MeshToImportVertexMap.IsEmpty());
 	
-	TArray<TPair<FName, const FMorphTargetLODModel*>> MorphTargets;
-	for (UMorphTarget* MorphTargetSource: InSkeletalMesh->GetMorphTargets())
+	TArray<TPair<FName, const FMorphTargetLODModel*>> MorphTargetsForLOD;
+	const TConstArrayView<FName> OrderedMorphNames = InSkeletalMesh->GetMorphTargetNames();
+	if (!MorphTargets.IsEmpty())
 	{
-		if (!MorphTargetSource->HasDataForLOD(InLODIndex))
+		TSet<FName> RegisteredNames;
+		for (const FName OrderedName : OrderedMorphNames)
 		{
-			continue;
+			if (const FMorphTargetLODModel* MorphModel = MorphTargets.Find(OrderedName))
+			{
+				if (!MorphModel->Vertices.IsEmpty())
+				{
+					const FName AttributeName = OrderedName.IsNone() ? FName("Unnamed") : OrderedName;
+					MorphTargetsForLOD.Emplace(AttributeName, MorphModel);
+					MeshAttributes.RegisterMorphTargetAttribute(AttributeName, bMorphTargetIncludeNormals);
+					RegisteredNames.Add(OrderedName);
+				}
+			}
 		}
 
-		FName Name = MorphTargetSource->GetFName();
-		if (Name.IsNone())
+		for (const TPair<FName, FMorphTargetLODModel>& MorphPair : MorphTargets)
 		{
-			Name = TEXT("Unnamed");
+			if (!RegisteredNames.Contains(MorphPair.Key) && !MorphPair.Value.Vertices.IsEmpty())
+			{
+				const FName AttributeName = MorphPair.Key.IsNone() ? FName("Unnamed") : MorphPair.Key;
+				MorphTargetsForLOD.Emplace(AttributeName, &MorphPair.Value);
+				MeshAttributes.RegisterMorphTargetAttribute(AttributeName, bMorphTargetIncludeNormals);
+			}
 		}
-		
-		MorphTargets.Emplace(Name, &MorphTargetSource->GetMorphLODModels()[InLODIndex]);
-		MeshAttributes.RegisterMorphTargetAttribute(Name, bMorphTargetIncludeNormals);
+	}
+	else
+	{
+		for (UMorphTarget* MorphTargetSource : InSkeletalMesh->GetMorphTargets())
+		{
+			if (!MorphTargetSource || !MorphTargetSource->HasDataForLOD(InLODIndex))
+			{
+				continue;
+			}
+
+			const FName RawName = MorphTargetSource->GetFName();
+			const FName AttributeName = RawName.IsNone() ? FName("Unnamed") : RawName;
+			MorphTargetsForLOD.Emplace(AttributeName, &MorphTargetSource->GetMorphLODModels()[InLODIndex]);
+			MeshAttributes.RegisterMorphTargetAttribute(AttributeName, bMorphTargetIncludeNormals);
+		}
 	}
 
 	for (const TPair<FName, FImportedSkinWeightProfileData>& SkinWeightProfileInfo: SkinWeightProfiles)
@@ -1616,7 +1657,7 @@ void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMe
 	}
 
 	// Copy morph targets.
-	for (TPair<FName, const FMorphTargetLODModel*>& MorphSource: MorphTargets)
+	for (TPair<FName, const FMorphTargetLODModel*>& MorphSource : MorphTargetsForLOD)
 	{
 		TVertexAttributesRef<FVector3f> PositionDelta = MeshAttributes.GetVertexMorphPositionDelta(MorphSource.Key);
 		TVertexInstanceAttributesRef<FVector3f> NormalDelta = MeshAttributes.GetVertexInstanceMorphNormalDelta(MorphSource.Key);

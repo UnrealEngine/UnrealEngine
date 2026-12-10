@@ -500,6 +500,14 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 	TestTrue(TEXT("Smile has data on LOD 0 and LOD 1"), SmileMorph->HasDataForLOD(0) && SmileMorph->HasDataForLOD(1));
 	TestTrue(TEXT("Blink has data on LOD 0 only"), BlinkMorph->HasDataForLOD(0) && !BlinkMorph->HasDataForLOD(1));
 
+	const FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
+	if (!TestNotNull(TEXT("Mesh has imported model"), ImportedModel) || !TestEqual(TEXT("Imported model has 2 LODs"), ImportedModel->LODModels.Num(), 2))
+	{
+		return false;
+	}
+	TestTrue(TEXT("LODModel 0 contains Smile and Blink"), ImportedModel->LODModels[0].MorphTargets.Contains(FName("Smile")) && ImportedModel->LODModels[0].MorphTargets.Contains(FName("Blink")));
+	TestTrue(TEXT("LODModel 1 contains Smile and omits sparse Blink"), ImportedModel->LODModels[1].MorphTargets.Contains(FName("Smile")) && !ImportedModel->LODModels[1].MorphTargets.Contains(FName("Blink")));
+
 	TArray<uint8> OriginalDdcMorphBlock;
 	{
 		FLargeMemoryWriter Writer(0, true);
@@ -512,8 +520,27 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 		OriginalDdcMorphBlock.Append(Writer.GetData(), Writer.TotalSize());
 	}
 
+	TArray<uint8> InitialLodModelDdcMorphBlock;
+	{
+		FLargeMemoryWriter InitialWriter(0, true);
+		FFinishBuildMorphTargetData::SaveFromLODModels(InitialWriter, Mesh->GetMorphTargetNames(), *ImportedModel, Mesh->GetNumSourceModels());
+		InitialLodModelDdcMorphBlock.Append(InitialWriter.GetData(), InitialWriter.TotalSize());
+	}
+	if (!TestEqual(TEXT("Initial SaveFromLODModels byte length matches legacy SerializeMemoryArchive"), InitialLodModelDdcMorphBlock.Num(), OriginalDdcMorphBlock.Num()))
+	{
+		return false;
+	}
+	TestTrue(
+		TEXT("Initial SaveFromLODModels produces byte-identical DDC morph block to legacy SerializeMemoryArchive"),
+		FMemory::Memcmp(OriginalDdcMorphBlock.GetData(), InitialLodModelDdcMorphBlock.GetData(), OriginalDdcMorphBlock.Num()) == 0);
+
 	FFinishBuildMorphTargetData FinishData;
 	{
+		Mesh->SetMorphTargetNames({});
+		TestEqual(TEXT("MorphTargetNames cleared prior to ApplyEditorData"), Mesh->GetNumMorphTargets(), 0);
+		TestTrue(TEXT("LODModel 0 MorphTargets cleared prior to ApplyEditorData"), ImportedModel->LODModels[0].MorphTargets.IsEmpty());
+		TestTrue(TEXT("LODModel 1 MorphTargets cleared prior to ApplyEditorData"), ImportedModel->LODModels[1].MorphTargets.IsEmpty());
+
 		FLargeMemoryReader Reader(OriginalDdcMorphBlock.GetData(), OriginalDdcMorphBlock.Num(), ELargeMemoryReaderFlags::Persistent);
 		FinishData.LoadFromMemoryArchive(Reader);
 		FinishData.ApplyEditorData(Mesh, false);
@@ -522,22 +549,30 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 	TArray<uint8> ReSerializedDdcMorphBlock;
 	{
 		FLargeMemoryWriter Writer(0, true);
-		int32 NumMorphs = Mesh->GetMorphTargets().Num();
-		Writer << NumMorphs;
-		for (UMorphTarget* Morph : Mesh->GetMorphTargets())
-		{
-			Morph->SerializeMemoryArchive(Writer);
-		}
+		FFinishBuildMorphTargetData::SaveFromLODModels(Writer, Mesh->GetMorphTargetNames(), *ImportedModel, Mesh->GetNumSourceModels());
 		ReSerializedDdcMorphBlock.Append(Writer.GetData(), Writer.TotalSize());
 	}
 
-	if (!TestEqual(TEXT("DDC morph block byte length preserved"), ReSerializedDdcMorphBlock.Num(), OriginalDdcMorphBlock.Num()))
+	if (!TestEqual(TEXT("DDC morph block byte length preserved by SaveFromLODModels"), ReSerializedDdcMorphBlock.Num(), OriginalDdcMorphBlock.Num()))
 	{
 		return false;
 	}
 	TestTrue(
-		TEXT("DDC morph block is byte-for-byte identical after LoadFromMemoryArchive and ApplyEditorData"),
+		TEXT("SaveFromLODModels produces byte-identical DDC morph block to legacy UMorphTarget::SerializeMemoryArchive"),
 		FMemory::Memcmp(OriginalDdcMorphBlock.GetData(), ReSerializedDdcMorphBlock.GetData(), OriginalDdcMorphBlock.Num()) == 0);
+
+	{
+		FMeshDescription ExtractedLod0Description;
+		ImportedModel->LODModels[0].GetMeshDescription(Mesh, 0, ExtractedLod0Description);
+		FSkeletalMeshConstAttributes ExtractedAttributes(ExtractedLod0Description);
+		TestTrue(TEXT("GetMeshDescription reconstructed Smile attribute from LODModel"), ExtractedAttributes.HasMorphTargetPositionsAttribute(FName("Smile")));
+		TestTrue(TEXT("GetMeshDescription reconstructed Blink attribute from LODModel"), ExtractedAttributes.HasMorphTargetPositionsAttribute(FName("Blink")));
+		if (ExtractedAttributes.HasMorphTargetPositionsAttribute(FName("Smile")))
+		{
+			TVertexAttributesConstRef<FVector3f> ExtractedSmileDeltas = ExtractedAttributes.GetVertexMorphPositionDelta(FName("Smile"));
+			TestTrue(TEXT("Extracted Smile delta on vertex 0 matches authored delta"), ExtractedSmileDeltas[FVertexID(0)].Equals(FVector3f(1.5f, -2.0f, 3.0f), 1.0e-3f));
+		}
+	}
 
 	SmileMorph = Mesh->FindMorphTargetAndIndex(FName("Smile"), SmileIndex);
 	BlinkMorph = Mesh->FindMorphTargetAndIndex(FName("Blink"), BlinkIndex);
@@ -545,6 +580,39 @@ bool FMorphTargetDdcAndCpuSkinningCharacterizationTest::RunTest(const FString& P
 		!TestNotNull(TEXT("Blink morph found after ApplyEditorData"), BlinkMorph))
 	{
 		return false;
+	}
+	{
+		// Temporarily clear legacy UMorphTarget deltas to prove GetMeshDescription reads from LODModel.MorphTargets directly.
+		TArray<FMorphTargetLODModel> SavedLegacySmile = MoveTemp(SmileMorph->GetMorphLODModels());
+		SmileMorph->EmptyMorphLODModels();
+
+		FMeshDescription ExtractedLod0FromMapOnly;
+		ImportedModel->LODModels[0].GetMeshDescription(Mesh, 0, ExtractedLod0FromMapOnly);
+		SmileMorph->GetMorphLODModels() = MoveTemp(SavedLegacySmile);
+
+		FSkeletalMeshConstAttributes MapOnlyAttributes(ExtractedLod0FromMapOnly);
+		TestTrue(TEXT("GetMeshDescription reconstructed Smile from LODModel while legacy UMorphTarget was empty"), MapOnlyAttributes.HasMorphTargetPositionsAttribute(FName("Smile")));
+		if (MapOnlyAttributes.HasMorphTargetPositionsAttribute(FName("Smile")))
+		{
+			TVertexAttributesConstRef<FVector3f> MapOnlySmileDeltas = MapOnlyAttributes.GetVertexMorphPositionDelta(FName("Smile"));
+			TestTrue(TEXT("LODModel-only Smile delta on vertex 0 matches authored delta"), MapOnlySmileDeltas[FVertexID(0)].Equals(FVector3f(1.5f, -2.0f, 3.0f), 1.0e-3f));
+		}
+	}
+	{
+		FLargeMemoryWriter LegacyWriter(0, true);
+		int32 LegacyNumMorphs = Mesh->GetMorphTargets().Num();
+		LegacyWriter << LegacyNumMorphs;
+		for (UMorphTarget* Morph : Mesh->GetMorphTargets())
+		{
+			Morph->SerializeMemoryArchive(LegacyWriter);
+		}
+		TestEqual(TEXT("Legacy UMorphTarget::SerializeMemoryArchive byte length matches after ApplyEditorData"), static_cast<int32>(LegacyWriter.TotalSize()), OriginalDdcMorphBlock.Num());
+		if (static_cast<int32>(LegacyWriter.TotalSize()) == OriginalDdcMorphBlock.Num())
+		{
+			TestTrue(
+				TEXT("Legacy UMorphTarget::SerializeMemoryArchive remains byte-identical after ApplyEditorData"),
+				FMemory::Memcmp(OriginalDdcMorphBlock.GetData(), LegacyWriter.GetData(), OriginalDdcMorphBlock.Num()) == 0);
+		}
 	}
 	const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
 	if (!TestNotNull(TEXT("Mesh has render data"), RenderData) || !TestEqual(TEXT("Render data has 2 LODs"), RenderData->LODRenderData.Num(), 2))

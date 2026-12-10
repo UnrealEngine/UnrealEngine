@@ -578,18 +578,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			FSkeletalMeshModel* SkelMeshModel = Owner->GetImportedModel();
 			check(SkelMeshModel);
 
-			// Get the morph target data, we put it in the compilation context to apply them in the game thread before the InitResources
-			if (Owner->GetMorphTargets().Num() > 0)
-			{
-				ContextPtr->FinishBuildMorphTargetData = Owner->GetMorphTargets()[0]->CreateFinishBuildMorphTargetData();
-			}
-			else
-			{
-				// What UMorphTarget::CreateFinishBuildMorphTargetData makes, without asking its class default object:
-				// this runs on build workers, and creating a default object there is not thread-safe
-				ContextPtr->FinishBuildMorphTargetData = MakeUnique<FFinishBuildMorphTargetData>();
-			}
-			check(ContextPtr->FinishBuildMorphTargetData);
+			ContextPtr->FinishBuildMorphTargetData = MakeUnique<FFinishBuildMorphTargetData>();
 			ContextPtr->FinishBuildMorphTargetData->LoadFromMemoryArchive(Ar);
 
 			// Serialize the LODModel sections since they are dependent on the reduction
@@ -637,6 +626,73 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			{
 				UE_LOGF(LogSkeletalMesh, Error, "Failed to build the LOD models of skeletal mesh %ls.", *Owner->GetPathName());
 				bDirectBuildSucceeded = false;
+			}
+
+			// Until FSkeletalMeshBuilder::BuildLODs populates LODModel.MorphTargets directly, harvest legacy UMorphTarget deltas produced by direct conversion.
+			if (DirectConversionSkelMesh && bDirectBuildSucceeded)
+			{
+				for (FSkeletalMeshLODModel& BuiltLODModel : SkelMeshModel->LODModels)
+				{
+					BuiltLODModel.MorphTargets.Reset();
+				}
+				for (const UMorphTarget* LegacyMorph : DirectConversionSkelMesh->GetMorphTargets())
+				{
+					if (!LegacyMorph || LegacyMorph->GetFName() == NAME_None)
+					{
+						continue;
+					}
+					const FName MorphName = LegacyMorph->GetFName();
+					const TArray<FMorphTargetLODModel>& LegacyLODModels = LegacyMorph->GetMorphLODModels();
+					const int32 MaxLOD = FMath::Min(LegacyLODModels.Num(), SkelMeshModel->LODModels.Num());
+					for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+					{
+						if (!LegacyLODModels[LODIndex].Vertices.IsEmpty() || !LegacyLODModels[LODIndex].SourceFilename.IsEmpty() || LegacyLODModels[LODIndex].bGeneratedByEngine)
+						{
+							SkelMeshModel->LODModels[LODIndex].MorphTargets.Add(MorphName, LegacyLODModels[LODIndex]);
+						}
+					}
+				}
+			}
+
+			// Seed LODModel.MorphTargets from legacy UMorphTarget objects before non-direct builds for LODs that have no MeshDescription.
+			if (!DirectConversionSkelMesh)
+			{
+				if (USkeletalMesh* SkelMeshOwner = Cast<USkeletalMesh>(Owner))
+				{
+					const int32 NumBuildLODs = SkelMeshModel->LODModels.Num();
+					TBitArray<TInlineAllocator<1>> EmptyBeforeSeed(false, NumBuildLODs);
+					bool bAnyLODNeedsLegacySeed = false;
+					for (int32 LODIndex = 0; LODIndex < NumBuildLODs; ++LODIndex)
+					{
+						if (SkelMeshModel->LODModels[LODIndex].MorphTargets.IsEmpty())
+						{
+							EmptyBeforeSeed[LODIndex] = true;
+							bAnyLODNeedsLegacySeed = true;
+						}
+					}
+					if (bAnyLODNeedsLegacySeed && !SkelMeshOwner->GetMorphTargets().IsEmpty())
+					{
+						for (const UMorphTarget* LegacyMorph : SkelMeshOwner->GetMorphTargets())
+						{
+							if (!LegacyMorph || LegacyMorph->GetFName() == NAME_None)
+							{
+								continue;
+							}
+							const FName MorphName = LegacyMorph->GetFName();
+							const TArray<FMorphTargetLODModel>& LegacyLODModels = LegacyMorph->GetMorphLODModels();
+							const int32 MaxLOD = FMath::Min(LegacyLODModels.Num(), NumBuildLODs);
+							for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+							{
+								if (EmptyBeforeSeed[LODIndex] &&
+									(!LegacyLODModels[LODIndex].Vertices.IsEmpty() || !LegacyLODModels[LODIndex].SourceFilename.IsEmpty() || LegacyLODModels[LODIndex].bGeneratedByEngine))
+								{
+									SkelMeshModel->LODModels[LODIndex].MorphTargets.Add(MorphName, LegacyLODModels[LODIndex]);
+								}
+							}
+						}
+					}
+					SkelMeshOwner->RebuildMorphTargetNamesFromLODModels(true);
+				}
 			}
 
 			// If direct conversion is active with OptimizeForInstancing, append any bones introduced by direct LOD reduction
@@ -711,13 +767,16 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 
 			FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
 
-			int32 MorphTargetNumber = Owner->GetMorphTargets().Num();
-			Ar << MorphTargetNumber;
-			for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargetNumber; ++MorphTargetIndex)
+			int32 MinMorphLODCount = 0;
+			if (USkeletalMesh* SkelMeshOwner = Cast<USkeletalMesh>(Owner))
 			{
-				Owner->GetMorphTargets()[MorphTargetIndex]->SerializeMemoryArchive(Ar);
+				SkelMeshOwner->RebuildMorphTargetNamesFromLODModels(true);
+				MinMorphLODCount = DirectConversionSkelMesh ? SkelMeshModel->LODModels.Num() : SkelMeshOwner->GetNumSourceModels();
 			}
-			// No need to serialize the morph target mapping since we will rebuild the mapping when loading a ddc
+
+			FFinishBuildMorphTargetData::SaveFromLODModels(Ar, Owner->GetMorphTargetNames(), *SkelMeshModel, MinMorphLODCount);
+			ContextPtr->FinishBuildMorphTargetData = MakeUnique<FFinishBuildMorphTargetData>();
+			ContextPtr->FinishBuildMorphTargetData->SetSyncLegacyObjectsOnly();
 
 			// Serialize the LODModel sections since they are dependent on the reduction
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)

@@ -1905,8 +1905,8 @@ void USkeletalMesh::PostEditUndo()
 		}
 	}
 	
-	constexpr bool bKeepEmptyMorphTargets = true;
-	InitMorphTargets(bKeepEmptyMorphTargets);
+	RebuildMorphTargetIndexMap();
+	SyncLegacyMorphTargetObjects();
 
 	UpdateSkeletalMaterialsInfoCache(GetMaterials());
 
@@ -1972,6 +1972,28 @@ void USkeletalMesh::CheckForValidMinLODs(FPerQualityLevelInt& QualityLocalMinLOD
 
 void USkeletalMesh::EnsureMorphTargetsMatchSourceModelCount()
 {
+	if (IsInGameThread() && GetNumMorphTargets() > 0)
+	{
+		const TConstArrayView<FName> OrderedNames = GetMorphTargetNames();
+		const TArray<TObjectPtr<UMorphTarget>>& LegacyObjects = GetMorphTargets();
+		bool bNeedsLegacySync = LegacyObjects.Num() != OrderedNames.Num();
+		if (!bNeedsLegacySync)
+		{
+			for (int32 Index = 0; Index < OrderedNames.Num(); ++Index)
+			{
+				if (!LegacyObjects[Index] || LegacyObjects[Index]->GetFName() != OrderedNames[Index])
+				{
+					bNeedsLegacySync = true;
+					break;
+				}
+			}
+		}
+		if (bNeedsLegacySync)
+		{
+			SyncLegacyMorphTargetObjects();
+		}
+	}
+
 	// Make sure that all morph targets are sized appropriately to receive data for all LODs.
 	const int32 LODCount = GetNumSourceModels();
 
@@ -3202,80 +3224,77 @@ bool USkeletalMesh::CommitMeshDescription(
 		{
 			static FCriticalSection MorphTargetUpdateMutex;
 
-			// Since MorphTargets/MorphTargetIndexMap are USkeletalMesh members, we want to 
-			// avoid multiple threads all mutating them at the same time, in case we have a 
-			// geometry processor that is committing multiple meshes across differing LODs 
-			// simultaneously.
+			// Since MorphTargetNames/MorphTargetIndexMap are USkeletalMesh members, guard concurrent multi-LOD commits.
 			FScopeLock ScopeLock(&MorphTargetUpdateMutex);
 
-			TArray<TObjectPtr<UMorphTarget>>& ExistingMorphTargets = GetMorphTargets();
-			TSet<FName> ExistingMorphTargetNames;
-			for (TObjectPtr<UMorphTarget> MorphTarget: ExistingMorphTargets)
-			{
-				ExistingMorphTargetNames.Add(MorphTarget->GetFName());
-			}
-			
 			TSet<FName> ValidMorphTargetNames;
-			for (const FSkeletalMeshSourceModel& OtherSourceModels: GetAllSourceModels())
+			for (const FSkeletalMeshSourceModel& OtherSourceModel : GetAllSourceModels())
 			{
-				ValidMorphTargetNames.Append(OtherSourceModels.GetMorphTargetNames());
+				ValidMorphTargetNames.Append(OtherSourceModel.GetMorphTargetNames());
 			}
-
-			// Add in a dummy UMorphTarget placeholder for any morph target that is being added.
-			bool bMorphTargetsChanged = false;
-			for (const FName& MorphTargetName: ValidMorphTargetNames)
+			if (const FSkeletalMeshModel* ExistingModel = GetImportedModel())
 			{
-				if (!ExistingMorphTargetNames.Contains(MorphTargetName))
+				for (int32 ExistingLODIndex = 0; ExistingLODIndex < ExistingModel->LODModels.Num(); ++ExistingLODIndex)
 				{
-					UMorphTarget* MorphTarget = nullptr;
-					// See if object already exists.
-					UObject* Obj = StaticFindObjectFastInternal(nullptr, this, MorphTargetName, EFindObjectFlags::ExactClass);
-					if (Obj)
+					if (!HasMeshDescription(ExistingLODIndex))
 					{
-						MorphTarget = Cast<UMorphTarget>(Obj);
-						if (MorphTarget)
+						for (const TPair<FName, FMorphTargetLODModel>& Pair : ExistingModel->LODModels[ExistingLODIndex].MorphTargets)
 						{
-							//Make sure the UObject is not garbage anymore and there is no data
-							MorphTarget->ClearGarbage();
-							MorphTarget->EmptyMorphLODModels();
-							MorphTarget->SetFlags(RF_Standalone);
-						}
-						else
-						{
-							UE_LOGF(LogSkeletalMesh, Error, "Skeletal Mesh (%ls) : Commit mesh description, cannot create a morph target name %ls because a subobject of class %ls already exist", *GetPathName(), *(MorphTargetName.ToString()), *(Obj->GetClass()->GetName()));
+							if (Pair.Key != NAME_None)
+							{
+								ValidMorphTargetNames.Add(Pair.Key);
+							}
 						}
 					}
-					else
-					{
-						MorphTarget = NewObject<UMorphTarget>(this, MorphTargetName);
-					}
-
-					if (MorphTarget)
-					{
-						MorphTarget->BaseSkelMesh = this;
-						MorphTarget->ClearInternalFlags(EInternalObjectFlags::Async);
-						ExistingMorphTargets.Add(MorphTarget);
-					}
-					bMorphTargetsChanged = true;
 				}
 			}
 
-			// Remove any existing morph targets that don't have a corresponding representation on
-			// any of the source models.
-			if (ExistingMorphTargets.RemoveAll([&ValidMorphTargetNames](const TObjectPtr<UMorphTarget>& InMorphTarget)
-				{ return !ValidMorphTargetNames.Contains(InMorphTarget->GetFName()); }) != 0)
+			WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
+			bool bMorphTargetsChanged = false;
+			if (MorphTargetNames.RemoveAll([&ValidMorphTargetNames](FName InName)
+				{
+					return !ValidMorphTargetNames.Contains(InName);
+				}) != 0)
 			{
 				bMorphTargetsChanged = true;
 			}
 
+			TSet<FName> ExistingMorphTargetNames(MorphTargetNames);
+			for (const FName MorphTargetName : ValidMorphTargetNames)
+			{
+				if (!ExistingMorphTargetNames.Contains(MorphTargetName))
+				{
+					MorphTargetNames.Add(MorphTargetName);
+					ExistingMorphTargetNames.Add(MorphTargetName);
+					bMorphTargetsChanged = true;
+				}
+			}
+
+			if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+			{
+				for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
+				{
+					TMap<FName, FMorphTargetLODModel>& LodMorphs = SkelMeshModel->LODModels[LODIndex].MorphTargets;
+					for (TMap<FName, FMorphTargetLODModel>::TIterator It = LodMorphs.CreateIterator(); It; ++It)
+					{
+						if (!ValidMorphTargetNames.Contains(It.Key()))
+						{
+							It.RemoveCurrent();
+							bMorphTargetsChanged = true;
+						}
+					}
+				}
+			}
+
 			if (bMorphTargetsChanged)
 			{
-				constexpr bool bKeepEmptyMorphTargets = true;
-				InitMorphTargets(bKeepEmptyMorphTargets);
+				RebuildMorphTargetIndexMap();
 
-				// Ensure all components are working from the latest morph target data.
 				if (IsInGameThread())
 				{
+					const FSkinnedMeshComponentRecreateRenderStateContext RecreateContext(this);
+					SyncLegacyMorphTargetObjects();
+
 					for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
 					{
 						if (It->GetSkeletalMeshAsset() == this)
@@ -4180,6 +4199,28 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 
 	if (!GetOutermost()->bIsCookedForEditor)
 	{
+		// Seed LODModel.MorphTargets from serialized legacy UMorphTarget exports before any PostLoad MeshDescription recovery runs.
+		if (FSkeletalMeshModel* LoadedModel = GetImportedModel())
+		{
+			for (const UMorphTarget* LegacyMorph : GetMorphTargets())
+			{
+				if (!LegacyMorph || LegacyMorph->GetFName() == NAME_None)
+				{
+					continue;
+				}
+				const FName ShapeName = LegacyMorph->GetFName();
+				const TArray<FMorphTargetLODModel>& LegacyLODModels = LegacyMorph->GetMorphLODModels();
+				const int32 MaxLOD = FMath::Min(LegacyLODModels.Num(), LoadedModel->LODModels.Num());
+				for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+				{
+					if (!LegacyLODModels[LODIndex].Vertices.IsEmpty() || !LegacyLODModels[LODIndex].SourceFilename.IsEmpty() || LegacyLODModels[LODIndex].bGeneratedByEngine)
+					{
+						LoadedModel->LODModels[LODIndex].MorphTargets.Add(ShapeName, LegacyLODModels[LODIndex]);
+					}
+				}
+			}
+		}
+
 		// SetNumSourceModels only initializes the entries it adds, so a source model that was serialized without its bulk data sub-object
 		// stays uninitialized forever and faults the first time anything asks it for a mesh description.
 		// Repair those here, while we are still on the game thread and before the async build worker gets hold of the mesh.
@@ -5139,6 +5180,27 @@ bool USkeletalMesh::RegisterMorphTarget(UMorphTarget* MorphTarget, bool bInvalid
 
 		if (bRegistered)
 		{
+#if WITH_EDITOR
+			if (MorphTargetName != NAME_None)
+			{
+				if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+				{
+					const TArray<FMorphTargetLODModel>& SourceLODModels = MorphTarget->GetMorphLODModels();
+					for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
+					{
+						if (SourceLODModels.IsValidIndex(LODIndex) &&
+							(!SourceLODModels[LODIndex].Vertices.IsEmpty() || !SourceLODModels[LODIndex].SourceFilename.IsEmpty()))
+						{
+							SkelMeshModel->LODModels[LODIndex].MorphTargets.Add(MorphTargetName, SourceLODModels[LODIndex]);
+						}
+						else
+						{
+							SkelMeshModel->LODModels[LODIndex].MorphTargets.Remove(MorphTargetName);
+						}
+					}
+				}
+			}
+#endif
 			if (bInvalidateRenderData)
 			{
 				InitMorphTargetsAndRebuildRenderData();
@@ -5157,7 +5219,19 @@ bool USkeletalMesh::RegisterMorphTarget(UMorphTarget* MorphTarget, bool bInvalid
 
 void USkeletalMesh::UnregisterAllMorphTarget()
 {
+#if WITH_EDITOR
+	if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+	{
+		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
+		{
+			SkelMeshModel->LODModels[LODIndex].MorphTargets.Empty();
+		}
+	}
+#endif
 	GetMorphTargets().Empty();
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
+	MorphTargetNames.Empty();
+	RebuildMorphTargetIndexMap();
 	InitMorphTargetsAndRebuildRenderData();
 }
 
@@ -5166,13 +5240,37 @@ void USkeletalMesh::UnregisterMorphTarget(UMorphTarget* MorphTarget, bool bInval
 	if ( MorphTarget )
 	{
 		// Do not remove with MorphTarget->GetFName(). The name might have changed
-		// Search the value, and delete	
+		// Search the value, and delete
 		for ( int32 I=0; I< GetMorphTargets().Num(); ++I)
 		{
 			if (GetMorphTargets()[I] == MorphTarget )
 			{
+				const FName RegisteredName = (MorphTargetNames.Num() == GetMorphTargets().Num() && MorphTargetNames.IsValidIndex(I))
+					? MorphTargetNames[I]
+					: MorphTarget->GetFName();
+				const FName CurrentName = MorphTarget->GetFName();
 				GetMorphTargets().RemoveAt(I);
 				--I;
+#if WITH_EDITOR
+				if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+				{
+					for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
+					{
+						SkelMeshModel->LODModels[LODIndex].MorphTargets.Remove(RegisteredName);
+						if (CurrentName != RegisteredName)
+						{
+							SkelMeshModel->LODModels[LODIndex].MorphTargets.Remove(CurrentName);
+						}
+					}
+				}
+				WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
+				MorphTargetNames.Remove(RegisteredName);
+				if (CurrentName != RegisteredName)
+				{
+					MorphTargetNames.Remove(CurrentName);
+				}
+				RebuildMorphTargetIndexMap();
+#endif
 				if(bInvalidateRenderData)
 				{
 					InitMorphTargetsAndRebuildRenderData();
@@ -5230,10 +5328,118 @@ int32 USkeletalMesh::FindMorphTargetIndex(FName MorphTargetName) const
 	return INDEX_NONE;
 }
 
+void USkeletalMesh::SetMorphTargetNames(TConstArrayView<FName> InMorphTargetNames)
+{
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
+	MorphTargetNames.Reset(InMorphTargetNames.Num());
+	TSet<FName> SeenNames;
+	SeenNames.Reserve(InMorphTargetNames.Num());
+	for (const FName MorphName : InMorphTargetNames)
+	{
+		if (MorphName != NAME_None && !SeenNames.Contains(MorphName))
+		{
+			SeenNames.Add(MorphName);
+			MorphTargetNames.Add(MorphName);
+		}
+	}
+#if WITH_EDITOR
+	if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+	{
+		for (FSkeletalMeshLODModel& LODModel : SkelMeshModel->LODModels)
+		{
+			for (TMap<FName, FMorphTargetLODModel>::TIterator It = LODModel.MorphTargets.CreateIterator(); It; ++It)
+			{
+				if (!SeenNames.Contains(It.Key()))
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
+	}
+#endif
+	RebuildMorphTargetIndexMap();
+#if WITH_EDITOR
+	if (IsInGameThread() && !IsCompiling())
+	{
+		SyncLegacyMorphTargetObjects(UE::IsSavingPackage(this));
+	}
+#else
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargets);
+	TArray<TObjectPtr<UMorphTarget>>& LegacyObjects = GetMorphTargets();
+	if (!LegacyObjects.IsEmpty())
+	{
+		TMap<FName, TObjectPtr<UMorphTarget>> ObjectsByName;
+		ObjectsByName.Reserve(LegacyObjects.Num());
+		for (const TObjectPtr<UMorphTarget>& Existing : LegacyObjects)
+		{
+			if (Existing)
+			{
+				ObjectsByName.Add(Existing->GetFName(), Existing);
+			}
+		}
+		LegacyObjects.Reset(MorphTargetNames.Num());
+		for (const FName OrderedName : MorphTargetNames)
+		{
+			if (const TObjectPtr<UMorphTarget>* Found = ObjectsByName.Find(OrderedName))
+			{
+				LegacyObjects.Add(*Found);
+			}
+		}
+	}
+#endif
+}
+
 void USkeletalMesh::InitMorphTargets(bool bInKeepEmptyMorphTargets)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMesh::InitMorphTargets);
 	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
+
+#if WITH_EDITOR
+	if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+	{
+		bool bAnyLODModelHasMorphs = false;
+		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
+		{
+			bAnyLODModelHasMorphs |= !SkelMeshModel->LODModels[LODIndex].MorphTargets.IsEmpty();
+		}
+
+		// Sync LODModels from legacy UMorphTarget objects mutated or registered directly by unmigrated callers.
+		TArray<TObjectPtr<UMorphTarget>>& LegacyMorphTargets = GetMorphTargets();
+		for (UMorphTarget* LegacyMorph : LegacyMorphTargets)
+		{
+			if (!LegacyMorph || LegacyMorph->GetFName() == NAME_None)
+			{
+				continue;
+			}
+
+			const FName ShapeName = LegacyMorph->GetFName();
+			const TArray<FMorphTargetLODModel>& LegacyLODModels = LegacyMorph->GetMorphLODModels();
+			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
+			{
+				if (LegacyLODModels.IsValidIndex(LODIndex) &&
+					(!LegacyLODModels[LODIndex].Vertices.IsEmpty() || !LegacyLODModels[LODIndex].SourceFilename.IsEmpty() || LegacyLODModels[LODIndex].bGeneratedByEngine))
+				{
+					SkelMeshModel->LODModels[LODIndex].MorphTargets.Add(ShapeName, LegacyLODModels[LODIndex]);
+					bAnyLODModelHasMorphs = true;
+				}
+				else
+				{
+					SkelMeshModel->LODModels[LODIndex].MorphTargets.Remove(ShapeName);
+				}
+			}
+		}
+
+		if (bAnyLODModelHasMorphs)
+		{
+			RebuildMorphTargetNamesFromLODModels(bInKeepEmptyMorphTargets);
+			if (IsInGameThread())
+			{
+				SyncLegacyMorphTargetObjects();
+			}
+			return;
+		}
+	}
+#endif
 
 	TArray<TObjectPtr<UMorphTarget>>& MorphTargetsLocal = GetMorphTargets();
 	MorphTargetNames.Reset(MorphTargetsLocal.Num());
@@ -5266,9 +5472,16 @@ UMorphTarget* USkeletalMesh::FindMorphTargetAndIndex(FName MorphTargetName, int3
 	if (OutIndex != INDEX_NONE)
 	{
 		const TArray<TObjectPtr<UMorphTarget>>& MorphTargetsLocal = GetMorphTargets();
-		if (MorphTargetsLocal.IsValidIndex(OutIndex))
+		if (MorphTargetsLocal.IsValidIndex(OutIndex) && MorphTargetsLocal[OutIndex] && MorphTargetsLocal[OutIndex]->GetFName() == MorphTargetName)
 		{
 			return MorphTargetsLocal[OutIndex];
+		}
+		for (UMorphTarget* Candidate : MorphTargetsLocal)
+		{
+			if (Candidate && Candidate->GetFName() == MorphTargetName)
+			{
+				return Candidate;
+			}
 		}
 	}
 
@@ -5276,45 +5489,320 @@ UMorphTarget* USkeletalMesh::FindMorphTargetAndIndex(FName MorphTargetName, int3
 }
 
 #if WITH_EDITOR
+void USkeletalMesh::RebuildMorphTargetNamesFromLODModels(bool bInKeepExistingNames)
+{
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
+
+	TSet<FName> ValidLODModelNames;
+	TArray<FName> DiscoveredNamesInOrder;
+	if (const FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+	{
+		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
+		{
+			TArray<FName> LodKeys;
+			for (const TPair<FName, FMorphTargetLODModel>& Pair : SkelMeshModel->LODModels[LODIndex].MorphTargets)
+			{
+				if (Pair.Key != NAME_None && (!Pair.Value.Vertices.IsEmpty() || !Pair.Value.SourceFilename.IsEmpty()))
+				{
+					LodKeys.Add(Pair.Key);
+				}
+			}
+			LodKeys.Sort(FNameLexicalLess());
+			for (const FName Key : LodKeys)
+			{
+				if (!ValidLODModelNames.Contains(Key))
+				{
+					ValidLODModelNames.Add(Key);
+					DiscoveredNamesInOrder.Add(Key);
+				}
+			}
+		}
+	}
+
+	if (!bInKeepExistingNames)
+	{
+		for (const FSkeletalMeshSourceModel& SourceModel : GetAllSourceModels())
+		{
+			ValidLODModelNames.Append(SourceModel.GetMorphTargetNames());
+		}
+		MorphTargetNames.RemoveAll([&ValidLODModelNames](FName InName)
+		{
+			return !ValidLODModelNames.Contains(InName);
+		});
+	}
+
+	TSet<FName> ExistingSet(MorphTargetNames);
+	for (const FName DiscoveredName : DiscoveredNamesInOrder)
+	{
+		if (!ExistingSet.Contains(DiscoveredName))
+		{
+			MorphTargetNames.Add(DiscoveredName);
+			ExistingSet.Add(DiscoveredName);
+		}
+	}
+
+	RebuildMorphTargetIndexMap();
+}
+
+void USkeletalMesh::SetMorphTargetsForLOD(int32 LODIndex, TMap<FName, FMorphTargetLODModel>&& InMorphTargets, bool bInRebuildRenderData)
+{
+	FSkeletalMeshModel* SkelMeshModel = GetImportedModel();
+	if (!ensure(SkelMeshModel && SkelMeshModel->LODModels.IsValidIndex(LODIndex)))
+	{
+		return;
+	}
+
+	SkelMeshModel->LODModels[LODIndex].MorphTargets = MoveTemp(InMorphTargets);
+	RebuildMorphTargetNamesFromLODModels();
+
+	if (IsInGameThread())
+	{
+		SyncLegacyMorphTargetObjects();
+	}
+
+	if (bInRebuildRenderData)
+	{
+		if (FSkeletalMeshRenderData* CurrentRenderData = GetResourceForRendering())
+		{
+			const TOptional<FSkinnedMeshComponentRecreateRenderStateContext> RecreateContext =
+				IsInGameThread() ? TOptional<FSkinnedMeshComponentRecreateRenderStateContext>(InPlace, this) : NullOpt;
+
+			if (FApp::CanEverRender())
+			{
+				ReleaseResources();
+				ReleaseResourcesFence.Wait();
+			}
+
+			const TConstArrayView<FName> OrderedNames = GetMorphTargetNames();
+			for (int32 RenderLODIndex = 0; RenderLODIndex < CurrentRenderData->LODRenderData.Num(); ++RenderLODIndex)
+			{
+				FSkeletalMeshLODRenderData& LODData = CurrentRenderData->LODRenderData[RenderLODIndex];
+				LODData.MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
+
+				TArray<const FMorphTargetLODModel*, TInlineAllocator<64>> MorphModelPtrs;
+				if (!OrderedNames.IsEmpty() && SkelMeshModel->LODModels.IsValidIndex(RenderLODIndex))
+				{
+					const TMap<FName, FMorphTargetLODModel>& LodMorphs = SkelMeshModel->LODModels[RenderLODIndex].MorphTargets;
+					MorphModelPtrs.Reserve(OrderedNames.Num());
+					for (const FName MorphName : OrderedNames)
+					{
+						const FMorphTargetLODModel* Found = LodMorphs.Find(MorphName);
+						MorphModelPtrs.Add((Found && !Found->Vertices.IsEmpty()) ? Found : nullptr);
+					}
+				}
+
+				const FSkeletalMeshLODInfo* LODInfoEntry = GetLODInfo(RenderLODIndex);
+				const float ErrorTolerance = LODInfoEntry ? LODInfoEntry->MorphTargetPositionErrorTolerance : 20.0f;
+				LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
+					GMaxRHIShaderPlatform,
+					LODData.RenderSections,
+					MorphModelPtrs,
+					LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
+					ErrorTolerance);
+			}
+
+			if (FApp::CanEverRender())
+			{
+				InitResources();
+			}
+		}
+
+		if (IsInGameThread())
+		{
+			MarkPackageDirty();
+			for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+			{
+				if (It->GetSkeletalMeshAsset() == this)
+				{
+					It->RefreshMorphTargets();
+				}
+			}
+		}
+	}
+}
+
+void USkeletalMesh::SyncLegacyMorphTargetObjects(bool bIsSerializeSaving)
+{
+	if (HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+	{
+		return;
+	}
+
+	if (!IsInGameThread() && !IsInAsyncLoadingThread() && !IsRunningCookCommandlet())
+	{
+		return;
+	}
+
+	check(!IsGarbageCollectingAndLockingUObjectHashTables());
+
+	const FSkeletalMeshModel* SkelMeshModel = GetImportedModel();
+	if (!SkelMeshModel)
+	{
+		return;
+	}
+
+	const TConstArrayView<FName> OrderedNames = GetMorphTargetNames();
+	TArray<TObjectPtr<UMorphTarget>>& LegacyMorphTargets = GetMorphTargets();
+
+	TMap<FName, UMorphTarget*> ExistingByName;
+	ExistingByName.Reserve(LegacyMorphTargets.Num());
+	TSet<UMorphTarget*> UnusedObjects;
+	UnusedObjects.Reserve(LegacyMorphTargets.Num());
+	for (UMorphTarget* Existing : LegacyMorphTargets)
+	{
+		if (Existing)
+		{
+			ExistingByName.Add(Existing->GetFName(), Existing);
+			UnusedObjects.Add(Existing);
+		}
+	}
+
+	LegacyMorphTargets.Reset(OrderedNames.Num());
+	const int32 NumLODs = SkelMeshModel->LODModels.Num();
+	TArray<FName, TInlineAllocator<4>> SkippedSaveNames;
+
+	for (const FName MorphName : OrderedNames)
+	{
+		if (MorphName == NAME_None)
+		{
+			continue;
+		}
+
+		UMorphTarget* MorphTarget = ExistingByName.FindRef(MorphName);
+		if (MorphTarget)
+		{
+			UnusedObjects.Remove(MorphTarget);
+		}
+		else
+		{
+			UObject* ExistingSubobject = StaticFindObjectFastInternal(nullptr, this, MorphName, EFindObjectFlags::None);
+			MorphTarget = Cast<UMorphTarget>(ExistingSubobject);
+			if (MorphTarget && MorphTarget->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+			{
+				MorphTarget = nullptr;
+			}
+
+			if (!MorphTarget)
+			{
+				if (bIsSerializeSaving)
+				{
+					UE_ASSET_LOG(LogSkeletalMesh, Error, this, TEXT("Cannot cache skeletal mesh during save because legacy morph target '%s' was not pre-cached."), *MorphName.ToString());
+					SkippedSaveNames.Add(MorphName);
+					continue;
+				}
+				if (ExistingSubobject != nullptr)
+				{
+					UE_LOGF(LogSkeletalMesh, Error, "Skeletal Mesh (%ls) : Cannot create legacy morph target '%ls' because a subobject of class '%ls' already uses that name.", *GetPathName(), *MorphName.ToString(), *ExistingSubobject->GetClass()->GetName());
+					SkippedSaveNames.Add(MorphName);
+					continue;
+				}
+				MorphTarget = NewObject<UMorphTarget>(this, MorphName);
+			}
+			MorphTarget->ClearGarbage();
+		}
+
+		MorphTarget->BaseSkelMesh = this;
+		MorphTarget->ClearInternalFlags(EInternalObjectFlags::Async);
+		MorphTarget->EmptyMorphLODModels();
+
+		int32 HighestValidLOD = INDEX_NONE;
+		for (int32 LODIndex = NumLODs - 1; LODIndex >= 0; --LODIndex)
+		{
+			if (const FMorphTargetLODModel* Found = SkelMeshModel->LODModels[LODIndex].MorphTargets.Find(MorphName))
+			{
+				if (!Found->Vertices.IsEmpty() || !Found->SourceFilename.IsEmpty() || Found->bGeneratedByEngine)
+				{
+					HighestValidLOD = LODIndex;
+					break;
+				}
+			}
+		}
+
+		const int32 TargetNumLODModels = FMath::Max(HighestValidLOD + 1, NumLODs);
+		if (TargetNumLODModels > 0)
+		{
+			TArray<FMorphTargetLODModel>& DestLODModels = MorphTarget->GetMorphLODModels();
+			DestLODModels.AddDefaulted(TargetNumLODModels);
+			for (int32 LODIndex = 0; LODIndex <= HighestValidLOD; ++LODIndex)
+			{
+				if (const FMorphTargetLODModel* Found = SkelMeshModel->LODModels[LODIndex].MorphTargets.Find(MorphName))
+				{
+					if (!Found->Vertices.IsEmpty() || !Found->SourceFilename.IsEmpty() || Found->bGeneratedByEngine)
+					{
+						DestLODModels[LODIndex] = *Found;
+					}
+				}
+			}
+		}
+
+		LegacyMorphTargets.Add(MorphTarget);
+	}
+
+	if (!SkippedSaveNames.IsEmpty())
+	{
+		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
+		MorphTargetNames.RemoveAll([&SkippedSaveNames](FName InName)
+		{
+			return SkippedSaveNames.Contains(InName);
+		});
+		RebuildMorphTargetIndexMap();
+	}
+
+	for (UMorphTarget* Unused : UnusedObjects)
+	{
+		Unused->RemoveFromRoot();
+		Unused->ClearFlags(RF_Standalone);
+		Unused->BaseSkelMesh = nullptr;
+		Unused->EmptyMorphLODModels();
+		Unused->MarkAsGarbage();
+	}
+}
+
 bool USkeletalMesh::RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames, bool bInRebuildRenderMesh)
 {
-	if(InMorphTargetNames.Num() == 0)
+	if (InMorphTargetNames.IsEmpty())
 	{
 		return false;
 	}
 
+	const TArray<FName, TInlineAllocator<16>> NamesToRemove(InMorphTargetNames);
 	FScopedTransaction Transaction(LOCTEXT("DeleteMorphTargets", "Delete Morph Targets"));
 
 	bool bRemoved = false;
-	for(FName MorphTargetName : InMorphTargetNames)
+	for (const FName MorphTargetName : NamesToRemove)
 	{
-		UMorphTarget* MorphTarget = FindMorphTarget(MorphTargetName);
-		if(MorphTarget)
+		const bool bExistsInNames = FindMorphTargetIndex(MorphTargetName) != INDEX_NONE;
+		UMorphTarget* LegacyMorphTarget = FindMorphTarget(MorphTargetName);
+		if (bExistsInNames || LegacyMorphTarget != nullptr)
 		{
-			MorphTarget->RemoveFromRoot();
-			MorphTarget->ClearFlags(RF_Standalone);
-
 			Modify();
-			MorphTarget->Modify();
+			if (LegacyMorphTarget != nullptr)
+			{
+				LegacyMorphTarget->RemoveFromRoot();
+				LegacyMorphTarget->ClearFlags(RF_Standalone);
+				LegacyMorphTarget->Modify();
+			}
 
 			bool bMorphTargetRemovedFromMesh = false;
-			for (int32 LODIndex = 0; LODIndex < GetNumSourceModels(); LODIndex++)
+			for (int32 LODIndex = 0; LODIndex < GetNumSourceModels(); ++LODIndex)
 			{
 				if (HasMeshDescription(LODIndex))
 				{
-					//Remove the morph target from the raw import data
 					FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
+					if (!MeshDescription)
+					{
+						continue;
+					}
 					FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
 
 					if (MeshAttributes.GetMorphTargetNames().Contains(MorphTargetName))
 					{
-						// Only update morph target info.
 						FCommitMeshDescriptionParams CommitParams;
 						CommitParams.bUpdateMorphTargets = true;
 						CommitParams.bUpdateSkinWeightProfiles = false;
 						CommitParams.bUpdateVertexAttributes = false;
 						CommitParams.bUpdateVertexColors = false;
-						
+
 						ModifyMeshDescription(LODIndex);
 						MeshAttributes.UnregisterMorphTargetAttribute(MorphTargetName);
 						CommitMeshDescription(LODIndex, CommitParams);
@@ -5322,34 +5810,107 @@ bool USkeletalMesh::RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames
 					}
 				}
 			}
-			
+
+			if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+			{
+				for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
+				{
+					SkelMeshModel->LODModels[LODIndex].MorphTargets.Remove(MorphTargetName);
+				}
+			}
+
+			WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
+			MorphTargetNames.Remove(MorphTargetName);
+			RebuildMorphTargetIndexMap();
+
 			if (!bMorphTargetRemovedFromMesh)
 			{
-				// this means that MorphTargets and MeshDescription are not synchronized (which should not happen)
-				// if the DDC is not invalidated, the MorphTargets array will be reset to its previous value in the next build. 
 				InvalidateDeriveDataCacheGUID();
 			}
 
-			UnregisterMorphTarget(MorphTarget);
+			if (LegacyMorphTarget != nullptr)
+			{
+				GetMorphTargets().Remove(LegacyMorphTarget);
+				LegacyMorphTarget->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors);
+				LegacyMorphTarget->MarkAsGarbage();
+			}
 
-			MorphTarget->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors);
-			MorphTarget->MarkAsGarbage();
-			
+			SyncLegacyMorphTargetObjects();
 			bRemoved = true;
 		}
 
-		//Clean up the LodInfo Imported morph target source filename
 		for (int32 LODIndex = 0; LODIndex < GetLODNum(); ++LODIndex)
 		{
 			FSkeletalMeshLODInfo& LODInfoEntry = *GetLODInfo(LODIndex);
 			LODInfoEntry.ImportedMorphTargetSourceFilename.Remove(MorphTargetName.ToString());
 		}
 	}
-	
-	if (bRemoved && bInRebuildRenderMesh)
+
+	if (bRemoved)
 	{
-		PostEditChange();
-		FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });		
+		if (IsInGameThread())
+		{
+			MarkPackageDirty();
+			for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+			{
+				if (It->GetSkeletalMeshAsset() == this)
+				{
+					It->RefreshMorphTargets();
+				}
+			}
+		}
+
+		if (bInRebuildRenderMesh)
+		{
+			PostEditChange();
+			FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
+		}
+		else if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+		{
+			if (FSkeletalMeshRenderData* CurrentRenderData = GetResourceForRendering())
+			{
+				const TOptional<FSkinnedMeshComponentRecreateRenderStateContext> RecreateContext =
+					IsInGameThread() ? TOptional<FSkinnedMeshComponentRecreateRenderStateContext>(InPlace, this) : NullOpt;
+
+				if (FApp::CanEverRender())
+				{
+					ReleaseResources();
+					ReleaseResourcesFence.Wait();
+				}
+
+				const TConstArrayView<FName> OrderedNames = GetMorphTargetNames();
+				for (int32 RenderLODIndex = 0; RenderLODIndex < CurrentRenderData->LODRenderData.Num(); ++RenderLODIndex)
+				{
+					FSkeletalMeshLODRenderData& LODData = CurrentRenderData->LODRenderData[RenderLODIndex];
+					LODData.MorphTargetVertexInfoBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
+					TArray<const FMorphTargetLODModel*, TInlineAllocator<64>> MorphModelPtrs;
+					if (!OrderedNames.IsEmpty() && SkelMeshModel->LODModels.IsValidIndex(RenderLODIndex))
+					{
+						const TMap<FName, FMorphTargetLODModel>& LodMorphs = SkelMeshModel->LODModels[RenderLODIndex].MorphTargets;
+						MorphModelPtrs.Reserve(OrderedNames.Num());
+						for (const FName MorphName : OrderedNames)
+						{
+							const FMorphTargetLODModel* Found = LodMorphs.Find(MorphName);
+							MorphModelPtrs.Add((Found && !Found->Vertices.IsEmpty()) ? Found : nullptr);
+						}
+					}
+
+					const FSkeletalMeshLODInfo* LODInfoEntry = GetLODInfo(RenderLODIndex);
+					const float ErrorTolerance = LODInfoEntry ? LODInfoEntry->MorphTargetPositionErrorTolerance : 20.0f;
+					LODData.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(
+						GMaxRHIShaderPlatform,
+						LODData.RenderSections,
+						MorphModelPtrs,
+						LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(),
+						ErrorTolerance);
+				}
+
+				if (FApp::CanEverRender())
+				{
+					InitResources();
+				}
+			}
+		}
 	}
 
 	return bRemoved;
@@ -5358,32 +5919,52 @@ bool USkeletalMesh::RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames
 bool USkeletalMesh::RenameMorphTarget(FName InOldName, FName InNewName)
 {
 	FText Reason;
-	if(!InOldName.IsValidObjectName(Reason) || !InNewName.IsValidObjectName(Reason))
+	if (!InOldName.IsValidObjectName(Reason) || !InNewName.IsValidObjectName(Reason))
 	{
 		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. {Reason}", InOldName, InNewName, Reason.ToString());
 		return false;
 	}
 
-	if(FindObject<UObject>(this, *InNewName.ToString()))
+	if (FindMorphTargetIndex(InNewName) != INDEX_NONE || FindObject<UObject>(this, *InNewName.ToString()) != nullptr)
 	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. Destination object already exists.", InOldName, InNewName);
+		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. Destination morph target or subobject already exists.", InOldName, InNewName);
 		return false;
 	}
-	
-	UMorphTarget* MorphTarget = FindMorphTarget(InOldName);
-	if(MorphTarget == nullptr)
+
+	const int32 ExistingIndex = FindMorphTargetIndex(InOldName);
+	if (ExistingIndex == INDEX_NONE)
 	{
 		UE_LOGFMT(LogAnimation, Warning, "Could not rename morph target from {OldName} to {NewName}. Could not find morph target.", InOldName, InNewName);
 		return false;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("RenameMorphTarget", "Rename Morph Target"));
+	UMorphTarget* LegacyMorphTarget = FindMorphTarget(InOldName);
 
-	// Unregister the morph target (but dont invalidate render data yet, we will recreate it below in RegisterMorphTarget)
-	UnregisterMorphTarget(MorphTarget, false);
+	FScopedTransaction Transaction(LOCTEXT("RenameMorphTarget", "Rename Morph Target"));
+	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(this);
 
 	Modify();
-	MorphTarget->Modify();
+	if (LegacyMorphTarget != nullptr)
+	{
+		LegacyMorphTarget->Modify();
+	}
+
+	if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+	{
+		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
+		{
+			TMap<FName, FMorphTargetLODModel>& LodMorphs = SkelMeshModel->LODModels[LODIndex].MorphTargets;
+			FMorphTargetLODModel MovedModel;
+			if (LodMorphs.RemoveAndCopyValue(InOldName, MovedModel))
+			{
+				LodMorphs.Add(InNewName, MoveTemp(MovedModel));
+			}
+		}
+	}
+
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
+	MorphTargetNames[ExistingIndex] = InNewName;
+	RebuildMorphTargetIndexMap();
 
 	bool bMorphTargetRenamedOnMesh = false;
 	for (int32 LODIndex = 0; LODIndex < GetNumSourceModels(); ++LODIndex)
@@ -5435,10 +6016,11 @@ bool USkeletalMesh::RenameMorphTarget(FName InOldName, FName InNewName)
 		InvalidateDeriveDataCacheGUID();
 	}
 
-	// Rename the morph target itself
-	MorphTarget->Rename(*InNewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+	if (LegacyMorphTarget != nullptr)
+	{
+		LegacyMorphTarget->Rename(*InNewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+	}
 
-	//Clean up the LodInfo Imported morph target source filename we must also rename the entry
 	for (int32 InternalLodIndex = 0; InternalLodIndex < GetLODNum(); ++InternalLodIndex)
 	{
 		FSkeletalMeshLODInfo& LODInfoEntry = *GetLODInfo(InternalLodIndex);
@@ -5453,8 +6035,18 @@ bool USkeletalMesh::RenameMorphTarget(FName InOldName, FName InNewName)
 		}
 	}
 
-	// Re-register the morph target
-	RegisterMorphTarget(MorphTarget);
+	SyncLegacyMorphTargetObjects();
+	if (IsInGameThread())
+	{
+		MarkPackageDirty();
+		for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+		{
+			if (It->GetSkeletalMeshAsset() == this)
+			{
+				It->RefreshMorphTargets();
+			}
+		}
+	}
 
 	return true;
 }
@@ -7458,6 +8050,7 @@ void USkeletalMesh::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITa
 	if (!bIsGeneratedLodNotInline && HasMeshDescription(LODIndex))
 	{
 		LODInfoPtr->bHasBeenSimplified = false;
+		SkelMeshModel->LODModels[LODIndex].MorphTargets.Reset();
 		constexpr bool bRegenDepLODs = true;
 		const FSkeletalMeshBuildParameters BuildParameters(this, TargetPlatform, LODIndex, bRegenDepLODs);
 		GetEditorMeshBuilderProvider()->BuildSkeletalMesh(TargetPlatform, RenderData, BuildParameters);
@@ -8076,10 +8669,48 @@ UFUNCTION(BlueprintSetter)
 void USkeletalMesh::SetMorphTargets(const TArray<UMorphTarget*>& InMorphTargets)
 {
 	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargets);
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargetNames);
+
+	TArray<TObjectPtr<UMorphTarget>> FilteredMorphTargets;
+	FilteredMorphTargets.Reserve(InMorphTargets.Num());
+	MorphTargetNames.Reset(InMorphTargets.Num());
+	TSet<FName> SeenNames;
+	SeenNames.Reserve(InMorphTargets.Num());
+	for (UMorphTarget* LegacyMorph : InMorphTargets)
+	{
+		if (LegacyMorph && LegacyMorph->GetFName() != NAME_None && !SeenNames.Contains(LegacyMorph->GetFName()))
+		{
+			SeenNames.Add(LegacyMorph->GetFName());
+			FilteredMorphTargets.Add(LegacyMorph);
+			MorphTargetNames.Add(LegacyMorph->GetFName());
+		}
+	}
+
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MorphTargets = InMorphTargets;
+	MorphTargets = MoveTemp(FilteredMorphTargets);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	constexpr bool bKeepEmptyMorphTargets = true;
-	InitMorphTargets(bKeepEmptyMorphTargets);
+#if WITH_EDITOR
+	if (FSkeletalMeshModel* SkelMeshModel = GetImportedModel())
+	{
+		for (FSkeletalMeshLODModel& LODModel : SkelMeshModel->LODModels)
+		{
+			LODModel.MorphTargets.Reset();
+		}
+		for (const UMorphTarget* LegacyMorph : GetMorphTargets())
+		{
+			const FName ShapeName = LegacyMorph->GetFName();
+			const TArray<FMorphTargetLODModel>& LegacyLODModels = LegacyMorph->GetMorphLODModels();
+			const int32 MaxLOD = FMath::Min(LegacyLODModels.Num(), SkelMeshModel->LODModels.Num());
+			for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+			{
+				if (!LegacyLODModels[LODIndex].Vertices.IsEmpty() || !LegacyLODModels[LODIndex].SourceFilename.IsEmpty())
+				{
+					SkelMeshModel->LODModels[LODIndex].MorphTargets.Add(ShapeName, LegacyLODModels[LODIndex]);
+				}
+			}
+		}
+	}
+#endif
+	RebuildMorphTargetIndexMap();
 }

@@ -214,22 +214,45 @@ struct FMorphTargetLODModel
 
 
 #if WITH_EDITOR
+class FSkeletalMeshModel;
+
 /**
 * Data to cache serialization results for async asset building
 */
 struct FFinishBuildMorphTargetData
 {
+public:
+	struct FMorphBuildEntry
+	{
+		FName MorphTargetName = NAME_None;
+		TArray<FMorphTargetLODModel> MorphLODModels;
+	};
+
 	virtual ~FFinishBuildMorphTargetData() = default;
-	
-	/** Load morph target data */
-	ENGINE_API virtual void LoadFromMemoryArchive(FMemoryArchive & Ar);
-	
+
+	/** Load morph target data in exact DDC [0..N-1] order */
+	ENGINE_API virtual void LoadFromMemoryArchive(FMemoryArchive& Ar);
+
+	/** Save morph target data in exact DDC [0..N-1] order from MorphTargetNames and per-LOD MorphTargets maps */
+	ENGINE_API static void SaveFromLODModels(
+		FMemoryArchive& Ar,
+		TConstArrayView<FName> MorphTargetNames,
+		const FSkeletalMeshModel& SkelMeshModel,
+		int32 MinLODCount = 0);
+
+	/** Marks this finish-build payload to synchronize legacy UMorphTarget objects from already-built LODModels on the game thread. */
+	void SetSyncLegacyObjectsOnly()
+	{
+		bSyncLegacyObjectsOnly = true;
+	}
+
 	/** Apply serialized data to skeletal mesh in game thread */
-	ENGINE_API virtual void ApplyEditorData(USkeletalMesh * SkeletalMesh, bool bIsSerializeSaving) const;
-	
+	ENGINE_API virtual void ApplyEditorData(USkeletalMesh* SkeletalMesh, bool bIsSerializeSaving) const;
+
 protected:
 	bool bApplyMorphTargetsData = false;
-	TMap<FName, TArray<FMorphTargetLODModel>> MorphLODModelsPerTargetName;
+	bool bSyncLegacyObjectsOnly = false;
+	TArray<FMorphBuildEntry> MorphBuildEntries;
 };
 #endif
 

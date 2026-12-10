@@ -412,17 +412,13 @@ void FLODUtilities::RemoveLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 D
 			}
 		}
 
-		//remove all Morph target data for this LOD
-		for (UMorphTarget* MorphTarget : SkeletalMesh->GetMorphTargets())
-		{
-			if (MorphTarget->HasDataForLOD(DesiredLOD))
-			{
-				MorphTarget->GetMorphLODModels().RemoveAt(DesiredLOD);
-			}
-		}
-
 		SkelMeshModel->LODModels.RemoveAt(DesiredLOD);
 		SkeletalMesh->RemoveSourceModel(DesiredLOD);
+		SkeletalMesh->RebuildMorphTargetNamesFromLODModels();
+		if (IsInGameThread() && !SkeletalMesh->IsCompiling())
+		{
+			SkeletalMesh->SyncLegacyMorphTargetObjects();
+		}
 		RefreshLODChange(SkeletalMesh);
 
 		// Adjust the force LOD to point on the same one, if we are forcing a LOD greater then the one we delete, we want to continue pointing on it
@@ -1317,35 +1313,62 @@ void ProjectTargetOnBase(const TArray<FSoftSkinVertex>& BaseVertices, const TArr
 	}
 }
 
-void CreateLODMorphTarget(USkeletalMesh* SkeletalMesh, const FInlineReductionDataParameter& InlineReductionDataParameter, int32 SourceLOD, int32 DestinationLOD, const TMap<UMorphTarget *, TMap<uint32, uint32>>& PerMorphTargetBaseIndexToMorphTargetDelta, const TMap<uint32, TArray<uint32>>& BaseMorphIndexToTargetIndexList, const TArray<FSoftSkinVertex>& TargetVertices, const TArray<FTargetMatch>& TargetMatchData)
+void CreateLODMorphTarget(
+	USkeletalMesh* SkeletalMesh,
+	const FInlineReductionDataParameter& InlineReductionDataParameter,
+	int32 SourceLOD,
+	int32 DestinationLOD,
+	const TMap<FName, TMap<uint32, uint32>>& PerMorphTargetBaseIndexToMorphTargetDelta,
+	const TMap<uint32, TArray<uint32>>& BaseMorphIndexToTargetIndexList,
+	const TArray<FSoftSkinVertex>& TargetVertices,
+	const TArray<FTargetMatch>& TargetMatchData)
 {
 	FSkeletalMeshModel* SkeletalMeshModel = SkeletalMesh->GetImportedModel();
-	const FSkeletalMeshLODModel& TargetLODModel = SkeletalMeshModel->LODModels[DestinationLOD];
+	const bool bReduceBaseLOD = SourceLOD == DestinationLOD && InlineReductionDataParameter.bIsDataValid;
+	const FSkeletalMeshLODModel& BaseLODModel = bReduceBaseLOD ? InlineReductionDataParameter.InlineOriginalSrcModel : SkeletalMeshModel->LODModels[SourceLOD];
+	FSkeletalMeshLODModel& TargetLODModel = SkeletalMeshModel->LODModels[DestinationLOD];
 
-	bool bInitializeMorphData = false;
-
-	for (UMorphTarget *MorphTarget : SkeletalMesh->GetMorphTargets())
+	bool bModifiedMorphData = false;
+	const FSkeletalMeshLODInfo* TargetLODInfo = SkeletalMesh->GetLODInfo(DestinationLOD);
+	const TArray<FName> OrderedMorphNames(SkeletalMesh->GetMorphTargetNames());
+	for (const FName MorphName : OrderedMorphNames)
 	{
-		if (!MorphTarget->HasDataForLOD(SourceLOD))
+		const FMorphTargetLODModel* BaseMorphModel = BaseLODModel.MorphTargets.Find(MorphName);
+		const FString MorphNameString = MorphName.ToString();
+		const TArray<FMorphTargetDelta>* InlineDeltas = bReduceBaseLOD ? InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.Find(MorphNameString) : nullptr;
+		const TArray<FMorphTargetDelta>* SourceVerticesPtr = (InlineDeltas && !InlineDeltas->IsEmpty())
+			? InlineDeltas
+			: ((BaseMorphModel && !BaseMorphModel->Vertices.IsEmpty()) ? &BaseMorphModel->Vertices : nullptr);
+		if (!SourceVerticesPtr)
+		{
+			if (bReduceBaseLOD && BaseMorphModel && !BaseMorphModel->SourceFilename.IsEmpty())
+			{
+				FMorphTargetLODModel EmptyWithMetadata;
+				EmptyWithMetadata.SourceFilename = BaseMorphModel->SourceFilename;
+				EmptyWithMetadata.bGeneratedByEngine = true;
+				TargetLODModel.MorphTargets.Add(MorphName, MoveTemp(EmptyWithMetadata));
+				bModifiedMorphData = true;
+			}
+			else if (TargetLODModel.MorphTargets.Remove(MorphName) > 0)
+			{
+				bModifiedMorphData = true;
+			}
+			continue;
+		}
+
+		const TMap<uint32, uint32>* BaseIndexToMorphTargetDeltaPtr = PerMorphTargetBaseIndexToMorphTargetDelta.Find(MorphName);
+		if (!BaseIndexToMorphTargetDeltaPtr)
 		{
 			continue;
 		}
-		bool bUseBaseMorphDelta = SourceLOD == DestinationLOD && InlineReductionDataParameter.bIsDataValid && InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.Contains(MorphTarget->GetFullName());
+		const TMap<uint32, uint32>& BaseIndexToMorphTargetDelta = *BaseIndexToMorphTargetDeltaPtr;
+		const TArray<FMorphTargetDelta>& Vertices = *SourceVerticesPtr;
 
-		const TArray<FMorphTargetDelta> *BaseMorphDeltas = bUseBaseMorphDelta ? InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.Find(MorphTarget->GetFullName()) : nullptr;
-		if (BaseMorphDeltas == nullptr || BaseMorphDeltas->Num() <= 0)
-		{
-			bUseBaseMorphDelta = false;
-		}
-
-		const TMap<uint32, uint32>& BaseIndexToMorphTargetDelta = PerMorphTargetBaseIndexToMorphTargetDelta[MorphTarget];
 		TArray<FMorphTargetDelta> NewMorphTargetDeltas;
 		TSet<uint32> CreatedTargetIndex;
 		TMap<FVector3f, TArray<uint32>> MorphTargetPerPosition;
-		const FMorphTargetLODModel& BaseMorphModel = MorphTarget->GetMorphLODModels()[SourceLOD];
-		//Iterate each original morph target source index to fill the NewMorphTargetDeltas array with the TargetMatchData.
-		const TArray<FMorphTargetDelta>& Vertices = bUseBaseMorphDelta ? *BaseMorphDeltas : BaseMorphModel.Vertices;
-		for (uint32 MorphDeltaIndex = 0; MorphDeltaIndex < (uint32)(Vertices.Num()); ++MorphDeltaIndex)
+
+		for (uint32 MorphDeltaIndex = 0; MorphDeltaIndex < static_cast<uint32>(Vertices.Num()); ++MorphDeltaIndex)
 		{
 			const FMorphTargetDelta& MorphDelta = Vertices[MorphDeltaIndex];
 			const TArray<uint32>* TargetIndexesPtr = BaseMorphIndexToTargetIndexList.Find(MorphDelta.SourceIdx);
@@ -1368,7 +1391,6 @@ void CreateLODMorphTarget(USkeletalMesh* SkeletalMesh, const FInlineReductionDat
 
 				const FTargetMatch& TargetMatch = TargetMatchData[TargetIndex];
 
-				//Find the Position/tangent delta for the MatchMorphDelta using the barycentric weight
 				MatchMorphDelta.PositionDelta = FVector3f::ZeroVector;
 				MatchMorphDelta.TangentZDelta = FVector3f::ZeroVector;
 				for (int32 Corner = 0; Corner < 3; ++Corner)
@@ -1386,12 +1408,10 @@ void CreateLODMorphTarget(USkeletalMesh* SkeletalMesh, const FInlineReductionDat
 					ensure(!MatchMorphDelta.TangentZDelta.ContainsNaN());
 				}
 
-				//Make sure all morph delta that are at the same position use the same delta to avoid hole in the geometry
-				TArray<uint32> *MorphTargetsIndexUsingPosition = nullptr;
-				MorphTargetsIndexUsingPosition = MorphTargetPerPosition.Find(SearchPosition);
+				// Ensure split vertices sharing a position receive identical deltas to avoid cracks.
+				TArray<uint32>* MorphTargetsIndexUsingPosition = MorphTargetPerPosition.Find(SearchPosition);
 				if (MorphTargetsIndexUsingPosition != nullptr)
 				{
-					//Get the maximum position/tangent delta for the existing matched morph delta
 					FVector3f PositionDelta = MatchMorphDelta.PositionDelta;
 					FVector3f TangentZDelta = MatchMorphDelta.TangentZDelta;
 					for (uint32 ExistingMorphTargetIndex : *MorphTargetsIndexUsingPosition)
@@ -1400,7 +1420,6 @@ void CreateLODMorphTarget(USkeletalMesh* SkeletalMesh, const FInlineReductionDat
 						PositionDelta = PositionDelta.SizeSquared() > ExistingMorphDelta.PositionDelta.SizeSquared() ? PositionDelta : ExistingMorphDelta.PositionDelta;
 						TangentZDelta = TangentZDelta.SizeSquared() > ExistingMorphDelta.TangentZDelta.SizeSquared() ? TangentZDelta : ExistingMorphDelta.TangentZDelta;
 					}
-					//Update all MorphTarget that share the same position.
 					for (uint32 ExistingMorphTargetIndex : *MorphTargetsIndexUsingPosition)
 					{
 						FMorphTargetDelta& ExistingMorphDelta = NewMorphTargetDeltas[ExistingMorphTargetIndex];
@@ -1418,18 +1437,48 @@ void CreateLODMorphTarget(USkeletalMesh* SkeletalMesh, const FInlineReductionDat
 				NewMorphTargetDeltas.Add(MatchMorphDelta);
 			}
 		}
-		
-		//Register the new morph target on the target LOD
-		MorphTarget->PopulateDeltas(NewMorphTargetDeltas, DestinationLOD, TargetLODModel.Sections, false, true);
-		if (MorphTarget->HasValidData())
+
+		FMorphTargetLODModel TargetMorphModel;
+		if (const FMorphTargetLODModel* ExistingTargetMorph = TargetLODModel.MorphTargets.Find(MorphName))
 		{
-			bInitializeMorphData |= SkeletalMesh->RegisterMorphTarget(MorphTarget, false);
+			TargetMorphModel.SourceFilename = ExistingTargetMorph->SourceFilename;
+		}
+		else if (bReduceBaseLOD && BaseMorphModel)
+		{
+			TargetMorphModel.SourceFilename = BaseMorphModel->SourceFilename;
+		}
+		else if (TargetLODInfo)
+		{
+			if (const FMorphTargetImportedSourceFileInfo* ImportedInfo = TargetLODInfo->ImportedMorphTargetSourceFilename.Find(MorphNameString))
+			{
+				if (!ImportedInfo->IsGeneratedByEngine())
+				{
+					TargetMorphModel.SourceFilename = ImportedInfo->GetSourceFilename();
+				}
+			}
+		}
+
+		TargetMorphModel.PopulateDeltas(NewMorphTargetDeltas, TargetLODModel.Sections, false, true);
+		if (!TargetMorphModel.Vertices.IsEmpty() || !TargetMorphModel.SourceFilename.IsEmpty())
+		{
+			TargetLODModel.MorphTargets.Add(MorphName, MoveTemp(TargetMorphModel));
+			bModifiedMorphData = true;
+		}
+		else
+		{
+			TargetLODModel.MorphTargets.Remove(MorphName);
+			bModifiedMorphData = true;
 		}
 	}
 
-	if (bInitializeMorphData)
+	if (bModifiedMorphData)
 	{
-		SkeletalMesh->InitMorphTargetsAndRebuildRenderData();
+		SkeletalMesh->RebuildMorphTargetNamesFromLODModels(SkeletalMesh->IsCompiling());
+		if (IsInGameThread() && !SkeletalMesh->IsCompiling())
+		{
+			SkeletalMesh->SyncLegacyMorphTargetObjects();
+			SkeletalMesh->InitMorphTargetsAndRebuildRenderData();
+		}
 	}
 }
 
@@ -1440,29 +1489,15 @@ void FLODUtilities::ClearGeneratedMorphTarget(USkeletalMesh* SkeletalMesh, int32
 	if (!SkeletalMeshResource ||
 		!SkeletalMeshResource->LODModels.IsValidIndex(TargetLOD))
 	{
-		//Abort clearing 
 		return;
 	}
 
-	const FSkeletalMeshLODModel& TargetLODModel = SkeletalMeshResource->LODModels[TargetLOD];
-	//Make sure we have some morph for this LOD
-	for (UMorphTarget *MorphTarget : SkeletalMesh->GetMorphTargets())
+	FSkeletalMeshLODModel& TargetLODModel = SkeletalMeshResource->LODModels[TargetLOD];
+	TargetLODModel.MorphTargets.Empty();
+	SkeletalMesh->RebuildMorphTargetNamesFromLODModels(SkeletalMesh->IsCompiling());
+	if (IsInGameThread() && !SkeletalMesh->IsCompiling())
 	{
-		if (!MorphTarget->HasDataForLOD(TargetLOD))
-		{
-			continue;
-		}
-
-		//if (MorphTarget->MorphLODModels[TargetLOD].bGeneratedByEngine)
-		{
-			MorphTarget->GetMorphLODModels()[TargetLOD].Reset();
-
-			// if this is the last one, we can remove empty ones
-			if (TargetLOD == MorphTarget->GetMorphLODModels().Num() - 1)
-			{
-				MorphTarget->RemoveEmptyMorphTargets();
-			}
-		}
+		SkeletalMesh->SyncLegacyMorphTargetObjects();
 	}
 }
 
@@ -1475,34 +1510,41 @@ void FLODUtilities::ApplyMorphTargetsToLOD(USkeletalMesh* SkeletalMesh, int32 So
 		!SkeletalMeshResource->LODModels.IsValidIndex(DestinationLOD) ||
 		SourceLOD > DestinationLOD)
 	{
-		//Cannot reduce if the source model is missing or we reduce from a higher index LOD
 		return;
 	}
 
-	FSkeletalMeshLODModel& SourceLODModel = SkeletalMeshResource->LODModels[SourceLOD];
-	bool bReduceBaseLOD = DestinationLOD == SourceLOD && InlineReductionDataParameter.bIsDataValid;
+	const bool bReduceBaseLOD = DestinationLOD == SourceLOD && InlineReductionDataParameter.bIsDataValid;
 	if (!bReduceBaseLOD && SourceLOD == DestinationLOD)
 	{
-		//Abort remapping of morph target since the data is missing
-		return;
-	}
-
-	//Make sure we have some morph for this LOD
-	bool bContainsMorphTargets = false;
-	for (UMorphTarget* MorphTarget : SkeletalMesh->GetMorphTargets())
-	{
-		if (MorphTarget->HasDataForLOD(SourceLOD))
-		{
-			bContainsMorphTargets = true;
-		}
-	}
-	if (!bContainsMorphTargets)
-	{
-		//No morph target to remap
 		return;
 	}
 
 	const FSkeletalMeshLODModel& BaseLODModel = bReduceBaseLOD ? InlineReductionDataParameter.InlineOriginalSrcModel : SkeletalMeshResource->LODModels[SourceLOD];
+	bool bContainsMorphTargets = false;
+	for (const TPair<FName, FMorphTargetLODModel>& MorphPair : BaseLODModel.MorphTargets)
+	{
+		if (!MorphPair.Value.Vertices.IsEmpty())
+		{
+			bContainsMorphTargets = true;
+			break;
+		}
+	}
+	if (!bContainsMorphTargets && bReduceBaseLOD)
+	{
+		for (const TPair<FString, TArray<FMorphTargetDelta>>& Pair : InlineReductionDataParameter.InlineOriginalSrcMorphTargetData)
+		{
+			if (!Pair.Value.IsEmpty())
+			{
+				bContainsMorphTargets = true;
+				break;
+			}
+		}
+	}
+	if (!bContainsMorphTargets)
+	{
+		return;
+	}
+
 	const FSkeletalMeshLODInfo* BaseLODInfo = SkeletalMesh->GetLODInfo(SourceLOD);
 	const FSkeletalMeshLODModel& TargetLODModel = SkeletalMeshResource->LODModels[DestinationLOD];
 	const FSkeletalMeshLODInfo* TargetLODInfo = SkeletalMesh->GetLODInfo(DestinationLOD);
@@ -1591,38 +1633,35 @@ void FLODUtilities::ApplyMorphTargetsToLOD(USkeletalMesh* SkeletalMesh, int32 So
 	TargetMatchData.AddDefaulted(TargetVertices.Num());
 	//Match all target vertices to a Base triangle Using UVs.
 	ProjectTargetOnBase(BaseVertices, BaseTriangleIndices, TargetMatchData, TargetLODModel.Sections, TargetSectionMatchBaseIndex, *SkeletalMesh->GetName());
-	//Helper to retrieve the FMorphTargetDelta from the BaseIndex
-	TMap<UMorphTarget *, TMap<uint32, uint32>> PerMorphTargetBaseIndexToMorphTargetDelta;
-	//Create a map from BaseIndex to a list of match target index for all base morph target point
+
+	TMap<FName, TMap<uint32, uint32>> PerMorphTargetBaseIndexToMorphTargetDelta;
 	TMap<uint32, TArray<uint32>> BaseMorphIndexToTargetIndexList;
-	for (UMorphTarget *MorphTarget : SkeletalMesh->GetMorphTargets())
+	for (const FName MorphName : SkeletalMesh->GetMorphTargetNames())
 	{
-		if (!MorphTarget->HasDataForLOD(SourceLOD))
+		const FMorphTargetLODModel* BaseMorphModel = BaseLODModel.MorphTargets.Find(MorphName);
+		const FString MorphNameString = MorphName.ToString();
+		const TArray<FMorphTargetDelta>* InlineDeltas = (SourceLOD == DestinationLOD && bReduceBaseLOD)
+			? InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.Find(MorphNameString)
+			: nullptr;
+		const TArray<FMorphTargetDelta>* SourceVerticesPtr = (InlineDeltas && !InlineDeltas->IsEmpty())
+			? InlineDeltas
+			: ((BaseMorphModel && !BaseMorphModel->Vertices.IsEmpty()) ? &BaseMorphModel->Vertices : nullptr);
+		if (!SourceVerticesPtr)
 		{
 			continue;
 		}
 
-		bool bUseTempMorphDelta = SourceLOD == DestinationLOD && bReduceBaseLOD && InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.Contains(MorphTarget->GetFullName());
-		const TArray<FMorphTargetDelta> *TempMorphDeltas = bUseTempMorphDelta ? InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.Find(MorphTarget->GetFullName()) : nullptr;
-		if (TempMorphDeltas == nullptr || TempMorphDeltas->Num() <= 0)
-		{
-			bUseTempMorphDelta = false;
-		}
-
-		TMap<uint32, uint32>& BaseIndexToMorphTargetDelta = PerMorphTargetBaseIndexToMorphTargetDelta.FindOrAdd(MorphTarget);
-		const FMorphTargetLODModel& BaseMorphModel = MorphTarget->GetMorphLODModels()[SourceLOD];
-		const TArray<FMorphTargetDelta>& Vertices = bUseTempMorphDelta ? *TempMorphDeltas : BaseMorphModel.Vertices;
-		for (uint32 MorphDeltaIndex = 0; MorphDeltaIndex < (uint32)(Vertices.Num()); ++MorphDeltaIndex)
+		TMap<uint32, uint32>& BaseIndexToMorphTargetDelta = PerMorphTargetBaseIndexToMorphTargetDelta.FindOrAdd(MorphName);
+		const TArray<FMorphTargetDelta>& Vertices = *SourceVerticesPtr;
+		for (uint32 MorphDeltaIndex = 0; MorphDeltaIndex < static_cast<uint32>(Vertices.Num()); ++MorphDeltaIndex)
 		{
 			const FMorphTargetDelta& MorphDelta = Vertices[MorphDeltaIndex];
 			BaseIndexToMorphTargetDelta.Add(MorphDelta.SourceIdx, MorphDeltaIndex);
-			//Iterate the targetmatch data so we can store which target indexes is impacted by this morph delta.
 			for (int32 TargetIndex = 0; TargetIndex < TargetMatchData.Num(); ++TargetIndex)
 			{
 				const FTargetMatch& TargetMatch = TargetMatchData[TargetIndex];
 				if (TargetMatch.Indices[0] == INDEX_NONE)
 				{
-					//In case this vertex did not found a triangle match
 					continue;
 				}
 				if (TargetMatch.Indices[0] == MorphDelta.SourceIdx || TargetMatch.Indices[1] == MorphDelta.SourceIdx || TargetMatch.Indices[2] == MorphDelta.SourceIdx)
@@ -1633,7 +1672,7 @@ void FLODUtilities::ApplyMorphTargetsToLOD(USkeletalMesh* SkeletalMesh, int32 So
 			}
 		}
 	}
-	//Create the target morph target
+
 	CreateLODMorphTarget(SkeletalMesh, InlineReductionDataParameter, SourceLOD, DestinationLOD, PerMorphTargetBaseIndexToMorphTargetDelta, BaseMorphIndexToTargetIndexList, TargetVertices, TargetMatchData);
 }
 
@@ -1724,14 +1763,7 @@ void FLODUtilities::SimplifySkeletalMeshLOD(
 			check(SkeletalMeshResource->InlineReductionCacheDatas.IsValidIndex(DesiredLOD));
 			SkeletalMeshResource->InlineReductionCacheDatas[DesiredLOD].SetCacheGeometryInfo(SrcModel);
 
-			InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.Empty(SkeletalMesh->GetMorphTargets().Num());
-			for (const UMorphTarget* MorphTarget : SkeletalMesh->GetMorphTargets())
-			{
-				// Iterate each original morph target source index to fill the NewMorphTargetDeltas array with the TargetMatchData.
-				// If there's no morph data for the LOD, the returned array view is empty, and so nothing happens.
-				TArray<FMorphTargetDelta>& MorphDeltasArray = InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.FindOrAdd(MorphTarget->GetFullName());
-				MorphDeltasArray.Append(MorphTarget->GetMorphTargetDeltas(DesiredLOD));
-			}
+			InlineReductionDataParameter.InlineOriginalSrcMorphTargetData.Empty();
 
 			// Copy the original SkeletalMesh LODModel
 			// Unbind clothing before saving the original data, we must not restore clothing to do inline reduction
@@ -3545,12 +3577,11 @@ static void BuildMorphTargetsInternal(
 		}
 	}
 
-	// Temp arrays to keep track of data being used by threads
-	TArray< TArray< FMorphTargetDelta >* > Results;
-	TArray<UMorphTarget*> MorphTargets;
+	TArray<TArray<FMorphTargetDelta>*> Results;
+	TArray<FName> BuiltMorphNames;
 
 	// Array of pending tasks that are not complete
-	TIndirectArray<FAsyncTask<FAsyncImportMorphTargetWork> > PendingWork;
+	TIndirectArray<FAsyncTask<FAsyncImportMorphTargetWork>> PendingWork;
 
 	int32 NumCompleted = 0;
 	int32 NumTasks = 0;
@@ -3559,12 +3590,6 @@ static void BuildMorphTargetsInternal(
 	int32 ShapeIndex = 0;
 	int32 TotalShapeCount = BaseImportData.MorphTargetNames.Num();
 
-	TMap<FName, UMorphTarget*> ExistingMorphTargets;
-	for (UMorphTarget* MorphTarget : BaseSkelMesh->GetMorphTargets())
-	{
-		ExistingMorphTargets.Add(MorphTarget->GetFName(), MorphTarget);
-	}
-
 	// The tasks below look up vertex instances on this mesh description in parallel. Its indexers build lazily on first lookup
 	// and that build is not thread-safe, so build the vertex indexer here. The indexers are mutable for that lazy build.
 	if (SkeletalMeshModel)
@@ -3572,13 +3597,15 @@ static void BuildMorphTargetsInternal(
 		const_cast<FMeshDescription*>(SkeletalMeshModel)->BuildVertexIndexers();
 	}
 
-	// iterate through shapename, and create morphtarget
+	// Clear previously built morph entries for this LOD before repopulating from BaseImportData.
+	bool bModifiedMorphData = !BaseLODModel.MorphTargets.IsEmpty();
+	BaseLODModel.MorphTargets.Reset();
+
 	for (int32 MorphTargetIndex = 0; MorphTargetIndex < BaseImportData.MorphTargetNames.Num(); ++MorphTargetIndex)
 	{
 		int32 CurrentNumTasks = PendingWork.Num();
 		while (CurrentNumTasks >= MaxShapeInProcess)
 		{
-			//Wait until the first slot is available
 			PendingWork[0].EnsureCompletion();
 			for (int32 TaskIndex = PendingWork.Num() - 1; TaskIndex >= 0; --TaskIndex)
 			{
@@ -3606,49 +3633,15 @@ static void BuildMorphTargetsInternal(
 		FSkeletalMeshImportData& ShapeImportData = BaseImportData.MorphTargets[MorphTargetIndex];
 		TSet<uint32>& ModifiedPoints = BaseImportData.MorphTargetModifiedPoints[MorphTargetIndex];
 
-		UMorphTarget* MorphTarget = nullptr;
+		const FName MorphName(*ShapeName);
+		if (MorphName != NAME_None && (LODIndex == 0 || BaseSkelMesh->FindMorphTargetIndex(MorphName) != INDEX_NONE))
 		{
-			FName ObjectName = *ShapeName;
-			MorphTarget = ExistingMorphTargets.FindRef(ObjectName);
-
-			// we only create new one for LOD0, otherwise don't create new one
-			if (!MorphTarget)
-			{
-				if (LODIndex == 0)
-				{
-					FGCScopeGuard Guard;
-
-					// Check if there's an orphaned morph target object floating about. We use StaticFindObjectFastInternal
-					// rather than StaticFindObjectFast since we might have a situation where the orphaned morph target might
-					// still have the Async flag set, which StaticFindObjectFast will skip over.
-					MorphTarget = Cast<UMorphTarget>(StaticFindObjectFastInternal(UMorphTarget::StaticClass(), BaseSkelMesh, ObjectName, EFindObjectFlags::ExactClass));
-					if (MorphTarget)
-					{
-						// Temporarily set the async flag on it so that it doesn't vanish once we leave the GC scope.
-						MorphTarget->SetInternalFlags(EInternalObjectFlags::Async);
-						
-						// Eviscerate this morph target for 
-						MorphTarget->GetMorphLODModels().Reset();
-					}
-					else
-					{
-						// This will already have the async flag on it, since we're creating the object in a worker thread.
-						MorphTarget = NewObject<UMorphTarget>(BaseSkelMesh, ObjectName);
-					}
-				}
-			}
-		}
-
-		if (MorphTarget)
-		{
-			check(IsValid(MorphTarget));
-			MorphTargets.Add(MorphTarget);
-			int32 NewMorphDeltasIdx = Results.Add(new TArray< FMorphTargetDelta >());
-
-			TArray< FMorphTargetDelta >* Deltas = Results[NewMorphDeltasIdx];
+			BuiltMorphNames.Add(MorphName);
+			int32 NewMorphDeltasIdx = Results.Add(new TArray<FMorphTargetDelta>());
+			TArray<FMorphTargetDelta>* Deltas = Results[NewMorphDeltasIdx];
 
 			FAsyncTask<FAsyncImportMorphTargetWork>* NewWork = new FAsyncTask<FAsyncImportMorphTargetWork>(
-				MorphTarget->GetFName(),
+				MorphName,
 				&BaseLODModel,
 				BaseSkelMesh->GetRefSkeleton(),
 				BaseImportData,
@@ -3678,11 +3671,9 @@ static void BuildMorphTargetsInternal(
 		++ShapeIndex;
 	}
 
-	// Wait for all importing tasks to complete
 	for (int32 TaskIndex = 0; TaskIndex < PendingWork.Num(); ++TaskIndex)
 	{
 		PendingWork[TaskIndex].EnsureCompletion();
-
 		++NumCompleted;
 
 		if (IsInGameThread())
@@ -3694,62 +3685,60 @@ static void BuildMorphTargetsInternal(
 		}
 	}
 
-	bool bNeedToInvalidateRegisteredMorph = false;
-	// Create morph streams for each morph target we are importing.
-	// This has to happen on a single thread since the skeletal meshes' bulk data is locked and cant be accessed by multiple threads simultaneously
-	for (int32 Index = 0; Index < MorphTargets.Num(); Index++)
+	for (int32 Index = 0; Index < BuiltMorphNames.Num(); ++Index)
 	{
 		if (IsInGameThread())
 		{
 			FFormatNamedArguments Args;
 			Args.Add(TEXT("NumCompleted"), Index + 1);
-			Args.Add(TEXT("NumTasks"), MorphTargets.Num());
-			GWarn->StatusUpdate(Index + 1, MorphTargets.Num(), FText::Format(LOCTEXT("BuildingMorphTargetRenderDataStatus", "Building Morph Target Render Data: {NumCompleted} of {NumTasks}"), Args));
+			Args.Add(TEXT("NumTasks"), BuiltMorphNames.Num());
+			GWarn->StatusUpdate(Index + 1, BuiltMorphNames.Num(), FText::Format(LOCTEXT("BuildingMorphTargetRenderDataStatus", "Building Morph Target Render Data: {NumCompleted} of {NumTasks}"), Args));
 		}
 
-		UMorphTarget* MorphTarget = MorphTargets[Index];
-		check(IsValid(MorphTarget));
-		constexpr bool bCompareNormals = true;		// Ensure we include morphs that only modify normals and not positions. 
+		const FName MorphName = BuiltMorphNames[Index];
+		constexpr bool bCompareNormals = true;
 		constexpr bool bGeneratedByReduction = false;
-		MorphTarget->PopulateDeltas(*Results[Index], LODIndex, BaseLODModel.Sections, bCompareNormals, bGeneratedByReduction, Thresholds.MorphThresholdPosition);
 
-		// register does mark package as dirty
-		if (MorphTarget->HasValidData())
-		{
-			bNeedToInvalidateRegisteredMorph |= BaseSkelMesh->RegisterMorphTarget(MorphTarget, false);
-		}
+		FMorphTargetLODModel BuiltModel;
+		BuiltModel.PopulateDeltas(*Results[Index], BaseLODModel.Sections, bCompareNormals, bGeneratedByReduction, Thresholds.MorphThresholdPosition);
 
 		delete Results[Index];
 		Results[Index] = nullptr;
 
-		//Reset the morph target imported source filename
-		MorphTarget->SetCustomImportedSourceFilename(LODIndex, FString());
-		MorphTarget->SetGeneratedByEngine(LODIndex, false);
-		//Now set the imported source filename from the imported data
+		BuiltModel.SourceFilename.Empty();
+		BuiltModel.bGeneratedByEngine = false;
 		if (BaseLodInfo)
 		{
-			if (const FMorphTargetImportedSourceFileInfo* MorphTargetImportedSourceFileInfo = BaseLodInfo->ImportedMorphTargetSourceFilename.Find(MorphTarget->GetName()))
+			if (const FMorphTargetImportedSourceFileInfo* MorphTargetImportedSourceFileInfo = BaseLodInfo->ImportedMorphTargetSourceFilename.Find(MorphName.ToString()))
 			{
 				const FString& SourceFilename = MorphTargetImportedSourceFileInfo->GetSourceFilename();
 				if (MorphTargetImportedSourceFileInfo->IsGeneratedByEngine())
 				{
-					MorphTarget->SetGeneratedByEngine(LODIndex, true);
+					BuiltModel.bGeneratedByEngine = true;
 				}
 				else if (!SourceFilename.IsEmpty())
 				{
-					MorphTarget->SetCustomImportedSourceFilename(LODIndex, *SourceFilename);
+					BuiltModel.SourceFilename = SourceFilename;
 				}
 			}
 		}
 
-		// We might have created new MorphTarget in an async thread, so we need to remove the async flag so they can get
-		// garbage collected in the future now that their references are properly setup and reachable by the GC.
-		MorphTarget->ClearInternalFlags(EInternalObjectFlags::Async);
+		if (!BuiltModel.Vertices.IsEmpty() || !BuiltModel.SourceFilename.IsEmpty() || BuiltModel.bGeneratedByEngine)
+		{
+			BaseLODModel.MorphTargets.Add(MorphName, MoveTemp(BuiltModel));
+			bModifiedMorphData = true;
+		}
 	}
 
-	if (bNeedToInvalidateRegisteredMorph)
+	if (bModifiedMorphData)
 	{
-		BaseSkelMesh->InitMorphTargetsAndRebuildRenderData();
+		// Keep existing morph names registered on other LODs or source models during per-LOD import/build.
+		BaseSkelMesh->RebuildMorphTargetNamesFromLODModels(true);
+		if (IsInGameThread() && !BaseSkelMesh->IsCompiling())
+		{
+			BaseSkelMesh->SyncLegacyMorphTargetObjects();
+			BaseSkelMesh->InitMorphTargetsAndRebuildRenderData();
+		}
 	}
 }
 
@@ -3937,29 +3926,34 @@ bool FLODUtilities::RestoreCustomImportedMorphTargetData(USkeletalMesh* Skeletal
 	TMap<FString, FMorphTargetImportedSourceFileInfo> RemovedImportedMorphTargetInfo;
 	auto RemoveInvalidMorphTargetLOD = [SkeletalMesh, LodIndex, &RemovedImportedMorphTargetInfo](const FString& MorphTargetNameStr)
 		{
-			FName MorphTargetName(*MorphTargetNameStr);
-			if(UMorphTarget* MorphTarget = SkeletalMesh->FindMorphTarget(MorphTargetName))
+			const FName MorphTargetName(*MorphTargetNameStr);
+			if (SkeletalMesh->FindMorphTargetIndex(MorphTargetName) != INDEX_NONE)
 			{
-				if (MorphTarget)
+				if (FSkeletalMeshModel* SkelMeshModel = SkeletalMesh->GetImportedModel())
 				{
-					MorphTarget->RemoveFromRoot();
-					MorphTarget->ClearFlags(RF_Standalone);
-
-					if (SkeletalMesh->HasMeshDescription(LodIndex))
+					if (SkelMeshModel->LODModels.IsValidIndex(LodIndex))
 					{
-						//Remove the morph target from the raw import data
-						FMeshDescription* MeshDescription = SkeletalMesh->GetMeshDescription(LodIndex);
-						FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
-
-						if (MeshAttributes.GetMorphTargetNames().Contains(MorphTargetName))
-						{
-							SkeletalMesh->ModifyMeshDescription(LodIndex);
-							MeshAttributes.UnregisterMorphTargetAttribute(MorphTargetName);
-							SkeletalMesh->CommitMeshDescription(LodIndex);
-						}
+						SkelMeshModel->LODModels[LodIndex].MorphTargets.Remove(MorphTargetName);
 					}
+				}
 
-					SkeletalMesh->UnregisterMorphTarget(MorphTarget, false);
+				if (SkeletalMesh->HasMeshDescription(LodIndex))
+				{
+					FMeshDescription* MeshDescription = SkeletalMesh->GetMeshDescription(LodIndex);
+					FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
+
+					if (MeshAttributes.GetMorphTargetNames().Contains(MorphTargetName))
+					{
+						SkeletalMesh->ModifyMeshDescription(LodIndex);
+						MeshAttributes.UnregisterMorphTargetAttribute(MorphTargetName);
+						SkeletalMesh->CommitMeshDescription(LodIndex);
+					}
+				}
+
+				SkeletalMesh->RebuildMorphTargetNamesFromLODModels();
+				if (IsInGameThread() && !SkeletalMesh->IsCompiling())
+				{
+					SkeletalMesh->SyncLegacyMorphTargetObjects();
 				}
 			}
 			if (FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex))

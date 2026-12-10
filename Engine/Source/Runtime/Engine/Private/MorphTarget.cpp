@@ -260,26 +260,76 @@ void UMorphTarget::SerializeMemoryArchive(FMemoryArchive & Ar)
 }
 
 #if WITH_EDITOR
-void FFinishBuildMorphTargetData::LoadFromMemoryArchive(FMemoryArchive & Ar)
+void FFinishBuildMorphTargetData::LoadFromMemoryArchive(FMemoryArchive& Ar)
 {
 	check(Ar.IsLoading());
-	
+
 	if (!ensureMsgf(!bApplyMorphTargetsData, TEXT("Error in FFinishBuildMorphTargetData::LoadFromMemoryArchive. The compilation context morph targets data was already set.")))
 	{
-		MorphLODModelsPerTargetName.Empty();
+		MorphBuildEntries.Empty();
 		bApplyMorphTargetsData = false;
 	}
 	bApplyMorphTargetsData = true;
-	
+
 	int32 MorphTargetNumber = 0;
 	Ar << MorphTargetNumber;
-	MorphLODModelsPerTargetName.Reserve(MorphTargetNumber);
+	MorphBuildEntries.Reset(MorphTargetNumber);
 	for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargetNumber; ++MorphTargetIndex)
 	{
-		FName MorphTargetName = NAME_None;
+		FMorphBuildEntry& Entry = MorphBuildEntries.AddDefaulted_GetRef();
+		Ar << Entry.MorphTargetName;
+		SerializeMorphLODModels(Ar, Entry.MorphLODModels);
+	}
+}
+
+void FFinishBuildMorphTargetData::SaveFromLODModels(
+	FMemoryArchive& Ar,
+	TConstArrayView<FName> MorphTargetNames,
+	const FSkeletalMeshModel& SkelMeshModel,
+	int32 MinLODCount)
+{
+	check(Ar.IsSaving());
+
+	int32 MorphTargetNumber = MorphTargetNames.Num();
+	Ar << MorphTargetNumber;
+
+	const int32 NumLODs = SkelMeshModel.LODModels.Num();
+	const int32 ClampedMinLODCount = FMath::Clamp(MinLODCount, 0, NumLODs);
+	for (FName MorphTargetName : MorphTargetNames)
+	{
 		Ar << MorphTargetName;
-		TArray<FMorphTargetLODModel>&MorphLODModels = MorphLODModelsPerTargetName.FindOrAdd(MorphTargetName);
-		SerializeMorphLODModels(Ar, MorphLODModels);
+
+		int32 HighestValidLOD = INDEX_NONE;
+		for (int32 LODIndex = NumLODs - 1; LODIndex >= 0; --LODIndex)
+		{
+			if (const FMorphTargetLODModel* FoundModel = SkelMeshModel.LODModels[LODIndex].MorphTargets.Find(MorphTargetName))
+			{
+				if (!FoundModel->Vertices.IsEmpty() || !FoundModel->SourceFilename.IsEmpty() || FoundModel->bGeneratedByEngine)
+				{
+					HighestValidLOD = LODIndex;
+					break;
+				}
+			}
+		}
+
+		int32 MorphLODModelNumber = FMath::Max((HighestValidLOD != INDEX_NONE) ? (HighestValidLOD + 1) : 0, ClampedMinLODCount);
+		Ar << MorphLODModelNumber;
+
+		for (int32 LODIndex = 0; LODIndex < MorphLODModelNumber; ++LODIndex)
+		{
+			if (const FMorphTargetLODModel* FoundModel = SkelMeshModel.LODModels[LODIndex].MorphTargets.Find(MorphTargetName))
+			{
+				if (!FoundModel->Vertices.IsEmpty() || !FoundModel->SourceFilename.IsEmpty() || FoundModel->bGeneratedByEngine)
+				{
+					FMorphTargetLODModel MutableCopy = *FoundModel;
+					Ar << MutableCopy;
+					continue;
+				}
+			}
+
+			FMorphTargetLODModel EmptyModel;
+			Ar << EmptyModel;
+		}
 	}
 }
 #endif
@@ -555,7 +605,6 @@ void FMorphTargetLODModel::PopulateDeltas(
 		{
 			return A.SourceIdx < B.SourceIdx;
 		});
-
 	Vertices.Shrink();
 	NumVertices = Vertices.Num();
 }
@@ -601,141 +650,94 @@ TUniquePtr<FFinishBuildMorphTargetData> UMorphTarget::CreateFinishBuildMorphTarg
 	return MakeUnique<FFinishBuildMorphTargetData>();
 }
 
-void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh * SkeletalMesh, bool bIsSerializeSaving) const
+void FFinishBuildMorphTargetData::ApplyEditorData(USkeletalMesh* SkeletalMesh, bool bIsSerializeSaving) const
 {
-	//Return if we do not need to apply data
-	if (!bApplyMorphTargetsData)
+	if (!bApplyMorphTargetsData && !bSyncLegacyObjectsOnly)
 	{
 		return;
 	}
 
 	if (SkeletalMesh->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
 	{
-		//No need to apply the morph targets if the asset is being deleted.
-		//Also acquiring the GCScopeGuard when we are in the destruction process will create a deadlock, if there is code
-		//in the BeginDestroy function of the skeletalmesh that touch any property that is lock by the async build.
 		return;
 	}
 
-	//List of potential issue with this function
-	// -This function change the array USkeletalMesh::MorphTargets, if a find reference call happen in same time for this asset(on the game thread)
-	//  The find reference can crash because it is accessing this array to find UObject reference.
-	//
-	// -If this function is call in the pre garbage collector event (we do finish compilation in this event), the call to FindObjectSafe will acquire a GC lock
-	//  which will cause a dead lock since the garbage collector already have the gc lock.
-	//
-	// TODO: remove the UMorphTarget object and replace the data in the import data of the skeletal mesh.
-	// During async loading, GC is always inactive so concerns above do not apply. Also, objects aren't yet visible to the game thread so everything should be safe.
-	if (!IsInGameThread() && !IsInAsyncLoadingThread() && !IsRunningCookCommandlet())
+	if (bApplyMorphTargetsData)
 	{
-		UE_LOGF(LogSkeletalMesh, Log, "Calling function FFinishBuildMorphTargetData::ApplyEditorData outside of the game thread is not safe and can deadlock or crash.");
-	}
-	
-	//GC should not be active during the build since we force finish the skinned asset compilation during the pre garbage delegate
-	check(!IsGarbageCollectingAndLockingUObjectHashTables());
+		FSkeletalMeshModel* SkelMeshModel = SkeletalMesh->GetImportedModel();
+		check(SkelMeshModel);
 
-	FSkeletalMeshModel * SkelMeshModel = SkeletalMesh->GetImportedModel();
-	check(SkelMeshModel);
-	
-	TMap<FName, UMorphTarget*> ExistingMorphTargets;
-	for (UMorphTarget* MorphTarget : SkeletalMesh->GetMorphTargets())
-	{
-		ExistingMorphTargets.Add(MorphTarget->GetFName(), MorphTarget);
-	}
-	
-	TArray<UMorphTarget*> ToDeleteMorphTargets;
-	ToDeleteMorphTargets.Append(SkeletalMesh->GetMorphTargets());
-	SkeletalMesh->GetMorphTargets().Empty();
-	//Rebuild the MorphTarget object
-	for (const TPair<FName, TArray<FMorphTargetLODModel>>& TargetNameAndMorphLODModels : MorphLODModelsPerTargetName)
-	{
-		FName MorphTargetName = TargetNameAndMorphLODModels.Key;
-		const TArray<FMorphTargetLODModel>& MorphTargetLODModels = TargetNameAndMorphLODModels.Value;
-		int32 MorphLODModelNumber = MorphTargetLODModels.Num();
-
-		UMorphTarget * MorphTarget = ExistingMorphTargets.FindRef(MorphTargetName);
-		if (!MorphTarget)
+		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); ++LODIndex)
 		{
-			if (!Algo::AnyOf(MorphTargetLODModels, [](const FMorphTargetLODModel& Model) { return !Model.Vertices.IsEmpty();}))
+			SkelMeshModel->LODModels[LODIndex].MorphTargets.Reset();
+		}
+
+		TArray<FName> OrderedNames;
+		OrderedNames.Reserve(MorphBuildEntries.Num());
+		TSet<FName> SeenNames;
+		SeenNames.Reserve(MorphBuildEntries.Num());
+
+		const TConstArrayView<FName> ExistingMeshNames = SkeletalMesh->GetMorphTargetNames();
+		TSet<FName> ExistingRegisteredNames(ExistingMeshNames);
+		for (const UMorphTarget* ExistingLegacy : SkeletalMesh->GetMorphTargets())
+		{
+			if (ExistingLegacy && ExistingLegacy->GetFName() != NAME_None)
 			{
-				//Skip this empty morphtarget
+				ExistingRegisteredNames.Add(ExistingLegacy->GetFName());
+			}
+		}
+		bool bLoadedSourceModelNames = false;
+
+		for (const FMorphBuildEntry& Entry : MorphBuildEntries)
+		{
+			if (Entry.MorphTargetName == NAME_None || SeenNames.Contains(Entry.MorphTargetName))
+			{
 				continue;
 			}
 
-			//Reuse the morph target if it already exist and was not garbage collect (it can happen if we play with the morph target threshold build options)
-			MorphTarget = FindObjectSafe<UMorphTarget>(SkeletalMesh, *MorphTargetName.ToString(), EFindObjectFlags::ExactClass);
-			if (MorphTarget && MorphTarget->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+			const bool bHasAnyVertices = Algo::AnyOf(Entry.MorphLODModels, [](const FMorphTargetLODModel& Model)
 			{
-				MorphTarget = nullptr;
-			}
-
-			if (!MorphTarget)
+				return !Model.Vertices.IsEmpty();
+			});
+			if (!bHasAnyVertices && !ExistingRegisteredNames.Contains(Entry.MorphTargetName))
 			{
-				//When we save the cook result we should never have to build a new morph target
-				//When saving cook build, we call GetPlatformSkeletalMeshRenderData in USkeletalMesh::BeginCacheForCookedPlatformData
-				//which happen before the serialization of that cook skeletalmesh
-				if (!bIsSerializeSaving)
+				if (!bLoadedSourceModelNames)
 				{
-					//Avoid recycling morphtarget with NewObject it cannot be done asynchronously
-					//Find the UMorphTarget and simply clear the data if it exist.
-					TArray<UObject*> SubObjects;
-					GetObjectsWithOuter(SkeletalMesh, SubObjects, EGetObjectsFlags::IncludeNestedObjects);
-					for (UObject* SubObject : SubObjects)
+					bLoadedSourceModelNames = true;
+					for (const FSkeletalMeshSourceModel& SourceModel : SkeletalMesh->GetAllSourceModels())
 					{
-						if (SubObject->GetFName() == MorphTargetName)
-						{
-							if (UMorphTarget* SubMorphTarget = Cast<UMorphTarget>(SubObject))
-							{
-								MorphTarget = SubMorphTarget;
-								MorphTarget->EmptyMorphLODModels();
-								MorphTarget->ClearGarbage();
-								break;
-							}
-						}
+						ExistingRegisteredNames.Append(SourceModel.GetMorphTargetNames());
 					}
-					//Create a new morph target, if the object do not exist (creating a new uobject is ok to do asynchronously)
-					if (!MorphTarget)
-					{
-						MorphTarget = NewObject<UMorphTarget>(SkeletalMesh, MorphTargetName);
-					}
-					check(MorphTarget);
 				}
-				else
+				if (!ExistingRegisteredNames.Contains(Entry.MorphTargetName))
 				{
-					UE_ASSET_LOG(LogSkeletalMesh, Error, SkeletalMesh, TEXT("Cannot cache a skeletal mesh during a serialize if some morph targets need to be created. The solution is to Pre cache the skeletal mesh before the serialization so no morph target get created."));
 					continue;
 				}
 			}
+
+			SeenNames.Add(Entry.MorphTargetName);
+			OrderedNames.Add(Entry.MorphTargetName);
+
+			const int32 MaxLOD = FMath::Min(Entry.MorphLODModels.Num(), SkelMeshModel->LODModels.Num());
+			for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+			{
+				const FMorphTargetLODModel& SourceEntryModel = Entry.MorphLODModels[LODIndex];
+				if (!SourceEntryModel.Vertices.IsEmpty() || !SourceEntryModel.SourceFilename.IsEmpty() || SourceEntryModel.bGeneratedByEngine)
+				{
+					SkelMeshModel->LODModels[LODIndex].MorphTargets.Add(Entry.MorphTargetName, SourceEntryModel);
+				}
+			}
 		}
-		else
+
+		SkeletalMesh->SetMorphTargetNames(OrderedNames);
+		if (!IsInGameThread() || SkeletalMesh->IsCompiling())
 		{
-			ToDeleteMorphTargets.Remove(MorphTarget);
+			SkeletalMesh->SyncLegacyMorphTargetObjects(bIsSerializeSaving);
 		}
-		MorphTarget->EmptyMorphLODModels();
-		SkeletalMesh->GetMorphTargets().Add(MorphTarget);
-		
-		MorphTarget->GetMorphLODModels().AddDefaulted(MorphLODModelNumber);
-		for (int32 MorphDataIndex = 0; MorphDataIndex < MorphLODModelNumber; ++MorphDataIndex)
-		{
-			MorphTarget->GetMorphLODModels()[MorphDataIndex] = MorphTargetLODModels[MorphDataIndex];
-		}
-	}
-	//Rebuild the mapping and rehook the curve data
-	SkeletalMesh->InitMorphTargets();
-	
-	//Clear any async flags after the morphtargets have been set to the skeletalmesh
-	for (UMorphTarget* MorphTarget : SkeletalMesh->GetMorphTargets())
-	{
-		constexpr EInternalObjectFlags AsyncFlags = EInternalObjectFlags::Async;
-		MorphTarget->ClearInternalFlags(AsyncFlags);
+		return;
 	}
 
-	for (UMorphTarget* ToDeleteMorphTarget : ToDeleteMorphTargets)
-	{
-		ToDeleteMorphTarget->BaseSkelMesh = nullptr;
-		ToDeleteMorphTarget->EmptyMorphLODModels();
-		ToDeleteMorphTarget->MarkAsGarbage();
-	}
+	SkeletalMesh->SyncLegacyMorphTargetObjects(bIsSerializeSaving);
 }
 
 #endif // WITH_EDITOR
