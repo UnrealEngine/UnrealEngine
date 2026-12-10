@@ -999,68 +999,91 @@ AUTORTFM_DISABLE static bool Analyze(VProcedure& Procedure, FCFG&, FOp& Op, FFac
 // the current instruction.
 namespace DominatingResets
 {
+// Key 0 is the root, outside of any failure context.  Failure context `Id`s
+// are offset by one.
+AUTORTFM_DISABLE static uint32 GetRegistersKey(FFailureContextId Id)
+{
+	return Id.Id + 1;
+}
+
+AUTORTFM_DISABLE static uint32 GetRegistersKey(const FFailureContext* FailureContext)
+{
+	return FailureContext ? GetRegistersKey(FailureContext->Id) : 0;
+}
+
 // Registers of dominating `Reset`s, partitioned by failure context.
 struct AUTORTFM_DISABLE FFact
 {
+	struct FFailureContextRegisters
+	{
+		uint32 Key;
+		FBitArray Registers;
+	};
+
 	ReachingResumptions::FFact ReachingResumptions;
 
-	// Indexed by failure context `Id`.  The `FBitArray` represents registers
-	// from dominating `Reset`s.
-	mutable TArray<FBitArray> Registers;
+	// Only failure contexts enclosing the current instruction have an entry, so
+	// the size is bounded by the nesting depth rather than by the number of
+	// failure contexts in the procedure.  A missing entry has no dominating
+	// `Reset`s.
+	TArray<FFailureContextRegisters, TInlineAllocator<4>> Registers;
 
-	TArray<FBitArray>& GetRegisters(int32 Num)
+	const FBitArray* FindRegisters(uint32 Key) const
 	{
-		if (Num > Registers.Num())
-		{
-			Registers.SetNum(Num);
-		}
-		return Registers;
+		return FindRegistersImpl(*this, Key);
 	}
 
-	int32 GetRegistersIndex(FFailureContextId Id) const
+	FBitArray* FindRegisters(uint32 Key)
 	{
-		auto Index = Id.Id + 1;
-		if (Index >= Registers.Num())
-		{
-			Registers.SetNum(Index + 1);
-		}
-		return Index;
+		return FindRegistersImpl(*this, Key);
 	}
 
-	int32 GetRegistersIndex(const FFailureContext* FailureContext) const
+	// A failure context with no entry has no dominating `Reset`s.
+	const FBitArray& GetRegisters(uint32 Key) const
 	{
-		uint32 Index;
-		if (FailureContext)
+		static const FBitArray Empty;
+		const FBitArray* Found = FindRegisters(Key);
+		return Found ? *Found : Empty;
+	}
+
+	FBitArray& FindOrAddRegisters(uint32 Key)
+	{
+		if (FBitArray* Found = FindRegisters(Key))
 		{
-			Index = FailureContext->Id.Id + 1;
+			return *Found;
 		}
-		else
+		return Registers.Add_GetRef(FFailureContextRegisters{Key, FBitArray{}}).Registers;
+	}
+
+	FBitArray RemoveRegisters(uint32 Key)
+	{
+		for (int32 Index = 0; Index < Registers.Num(); ++Index)
 		{
-			Index = 0;
+			if (Registers[Index].Key == Key)
+			{
+				FBitArray Result = MoveTemp(Registers[Index].Registers);
+				Registers.RemoveAtSwap(Index, EAllowShrinking::No);
+				return Result;
+			}
 		}
-		if (Index >= Registers.Num())
+		return FBitArray{};
+	}
+
+private:
+	// Shared by the `const` and non-`const` overloads.
+	template <typename TSelf>
+	static auto FindRegistersImpl(TSelf& Self, uint32 Key) -> decltype(&Self.Registers[0].Registers)
+	{
+		for (auto& Entry : Self.Registers)
 		{
-			Registers.SetNum(Index + 1);
+			if (Entry.Key == Key)
+			{
+				return &Entry.Registers;
+			}
 		}
-		return Index;
+		return nullptr;
 	}
 };
-
-AUTORTFM_DISABLE static bool Intersection(FBitArray& Left, const FBitArray& Right)
-{
-	bool bChanged = false;
-	// See BitwiseOperatorImpl.  The passed function's parameters are flipped
-	// compared to BitwiseOperatorImpl's parameters.
-	UE::Core::Private::BitwiseOperatorImpl(Right, Left, EBitwiseOperatorFlags::MaxSize, [&](uint32 Left, uint32 Right) {
-		auto Result = Left & Right;
-		if (Result != Left)
-		{
-			bChanged = true;
-		}
-		return Result;
-	});
-	return bChanged;
-}
 
 AUTORTFM_DISABLE static void Add(FBitArray& This, int32 Index)
 {
@@ -1080,35 +1103,34 @@ AUTORTFM_DISABLE static bool Join(FFact& Left, const FFact& Right)
 {
 	bool bChanged = false;
 	bChanged |= Join(Left.ReachingResumptions, Right.ReachingResumptions);
-	const auto& RightRegisters = Right.Registers;
-	auto Last = RightRegisters.Num();
-	auto& LeftRegisters = Left.GetRegisters(Last);
-	for (decltype(Last) I = 0; I != Last; ++I)
-	{
-		bChanged |= Intersection(LeftRegisters[I], RightRegisters[I]);
-	}
+	// Block facts start with no entries, and intersecting with no entries
+	// leaves none, so dominating `Reset`s are never carried into a block.
+	V_DIE_UNLESS(Left.Registers.IsEmpty());
 	return bChanged;
 }
 
 AUTORTFM_DISABLE static void Analyze(VProcedure& Procedure, FCFG& CFG, FOp& Op, FFact& Fact)
 {
-	int32 FailureContextIndex = Fact.GetRegistersIndex(CFG.FindCurrentFailureContext(Procedure.BytecodeOffset(Op)));
+	uint32 FailureContextKey = GetRegistersKey(CFG.FindCurrentFailureContext(Procedure.BytecodeOffset(Op)));
 	if (Analyze(Procedure, CFG, Op, Fact.ReachingResumptions))
 	{
 		// The following instruction represents a resumption point.
-		Fact.Registers[FailureContextIndex].Empty();
+		if (FBitArray* Registers = Fact.FindRegisters(FailureContextKey))
+		{
+			Registers->Empty();
+		}
 	}
 	auto HandleOp = [](FOp&) {
 	};
 	// Add `Op.Dest` to this failure context's dominance information.
-	auto HandleOpReset = [&](FOpReset& Op) {
-		Add(Fact.Registers[FailureContextIndex], Op.Dest.Index);
+	auto HandleOpReset = [&Fact, FailureContextKey](FOpReset& Op) {
+		Add(Fact.FindOrAddRegisters(FailureContextKey), Op.Dest.Index);
 	};
 	// Commit out the dominance information from the ending failure context to
 	// the enclosing failure context.
-	auto HandleOpEndFailureContext = [&](FOpEndFailureContext& Op) {
-		int32 EndingFailureContextIndex = Fact.GetRegistersIndex(Op.Id);
-		Fact.Registers[FailureContextIndex] = Fact.Registers[EndingFailureContextIndex];
+	auto HandleOpEndFailureContext = [&Fact, FailureContextKey](FOpEndFailureContext& Op) {
+		FBitArray EndingRegisters = Fact.RemoveRegisters(GetRegistersKey(Op.Id));
+		Fact.FindOrAddRegisters(FailureContextKey) = MoveTemp(EndingRegisters);
 	};
 	DispatchOp(Op, FOverloaded{HandleOp, HandleOpReset, HandleOpEndFailureContext});
 }
@@ -1131,9 +1153,8 @@ AUTORTFM_DISABLE static bool Transform(VProcedure& Procedure, FCFG& CFG, FOp& Op
 		return false;
 	};
 	auto HandleOpReset = [&](FOpReset& Op) {
-		FFailureContext* FailureContext = CFG.FindCurrentFailureContext(Procedure.BytecodeOffset(Op));
-		int32 FailureContextIndex = Fact.GetRegistersIndex(FailureContext);
-		if (!Contains(Fact.Registers[FailureContextIndex], Op.Dest.Index))
+		const FBitArray& Registers = Fact.GetRegisters(GetRegistersKey(CFG.FindCurrentFailureContext(Procedure.BytecodeOffset(Op))));
+		if (!Contains(Registers, Op.Dest.Index))
 		{
 			for (uint32 BytecodeOffset : Fact.ReachingResumptions.BytecodeOffsets)
 			{
