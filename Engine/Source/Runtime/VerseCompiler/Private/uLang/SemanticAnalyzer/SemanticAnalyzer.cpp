@@ -5368,8 +5368,9 @@ private:
         {
             return;
         }
-        const EDeprecatedUsageStatus Status = ClassifyDeprecatedUsage(ResolveDeprecatedUsage(*Definition, *_Program), _BuildParams._CurrentFNVersion);
-        if (Status == EDeprecatedUsageStatus::None)
+        const SDeprecatedUsage Usage = ResolveDeprecatedUsage(*Definition, *_Program);
+        // Version-free. Each flag below checks one build version.
+        if (!Usage.IsDeprecated())
         {
             return;
         }
@@ -5400,7 +5401,8 @@ private:
              MakeQualifiedNameForUsageTelemetry(*Definition),
              Move(ImportAsPath),
              Package->_bAllowNative,
-             Status == EDeprecatedUsageStatus::Discontinued});
+             ClassifyDeprecatedUsage(Usage, _BuildParams._UploadedAtFNVersion) == EDeprecatedUsageStatus::Discontinued,
+             ClassifyDeprecatedUsage(Usage, _BuildParams._CurrentFNVersion) == EDeprecatedUsageStatus::Discontinued});
     }
 
     TSRef<CExpressionBase> AnalyzeMacroCall_Class(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs, EClassKind ClassKind)

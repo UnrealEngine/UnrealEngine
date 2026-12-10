@@ -110,11 +110,11 @@ namespace FObjectEditorUtils
 	ENGINE_API bool IsStructExperimentalForValkyrie(const UStruct& Struct);
 
 	/**
-	 * Check if this struct is deprecated for Valkyrie
+	 * Check if this struct is a Creative device deprecated for Valkyrie
 	 * @param Struct the struct to inspect
-	 * @return true if it is deprecated, otherwise false
+	 * @return true if it is a deprecated device, otherwise false
 	 */
-	ENGINE_API bool IsStructValkyrieDeprecatedForValkyrie(const UStruct& Struct);
+	ENGINE_API bool IsStructDeprecatedDeviceForValkyrie(const UStruct& Struct);
 
 	/**
 	 * Copy the value of a property from source object to a destination object.
@@ -220,4 +220,8 @@ public:
 	UPROPERTY(config)
 	FName DeprecationStatusKey{"Valkyrie_DeprecationStatus"};
 	FString DeprecationStatusValue_Deprecated{"Deprecated"};
+
+	UPROPERTY(config)
+	FName DeviceDeprecationStatusKey{"Valkyrie_DeviceDeprecationStatus"};
+	FString DeviceDeprecationStatusValue_Deprecated{"Deprecated"};
 };

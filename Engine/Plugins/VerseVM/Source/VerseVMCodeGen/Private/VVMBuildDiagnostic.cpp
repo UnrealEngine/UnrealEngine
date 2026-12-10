@@ -54,7 +54,8 @@ FBuildStatistics::FBuildStatistics(const uLang::SBuildStatistics& Other)
 			FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.QualifiedName)),
 			FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.ImportAsPath)),
 			Marker.bPackageAllowsNative,
-			Marker.bDiscontinued});
+			Marker.bDiscontinuedAtUploadVersion,
+			Marker.bDiscontinuedAtCurrentVersion});
 	}
 }
 

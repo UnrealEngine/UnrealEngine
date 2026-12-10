@@ -150,24 +150,17 @@ public:
 	 */
 	virtual void NotifyUseOfDeprecatedFeature(FUtf8String QualifiedDefinitionName) = 0;
 
-	/**
-	 * As NotifyUseOfDeprecatedFeature, but for a @deprecated definition whose DiscontinuedAtFNVersion cutoff
-	 * has been reached (i.e. it is discontinued, not merely deprecated; see
-	 * FDeprecatedVerseTypeUsageMarker::bDiscontinued for the version the cutoff is compared against).
-	 * Originates from outside Verse source - e.g. a serialized reference to a discontinued Verse type.
-	 * QualifiedDefinitionName is the fully-qualified Verse name.
-	 */
+	/** As NotifyUseOfDeprecatedFeature, for a definition discontinued at the build's CurrentFNVersion. */
 	virtual void NotifyUseOfDiscontinuedFeature(FUtf8String QualifiedDefinitionName) = 0;
 
-	/** Classification of a @deprecated/@discontinued Verse type definition, for the serialized-usage telemetry. */
+	/** Deprecation status of a Verse type definition. */
 	struct FDeprecatedVerseTypeUsageMarker
 	{
-		/** True when the definition's @deprecated DiscontinuedAtFNVersion cutoff has been reached for the
-		    defining package's UploadedAtFNVersion. Deliberate: a platform type whose published digest
-		    carries a reached cutoff reports as discontinued immediately, regardless of the referencing
-		    project's pinned version. (The Verse-source telemetry path instead resolves the cutoff against
-		    the referencing package's version, mirroring the compiler's warn-vs-error behavior.) */
-		bool bDiscontinued = false;
+		/** The cutoff is reached at Verse.UploadedAtFNVersion, which fails publishing. */
+		bool bDiscontinuedAtUploadVersion = false;
+
+		/** The cutoff is reached at Verse.CurrentFNVersion, which telemetry reports. */
+		bool bDiscontinuedAtCurrentVersion = false;
 
 		/** The canonical Verse identity (uLang::MakeQualifiedNameForUsageTelemetry) to report to telemetry. */
 		FUtf8String QualifiedDefinitionName;

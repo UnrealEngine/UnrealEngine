@@ -117,7 +117,8 @@ void FSolBuildResults::HandleBuildStatistic(const uLang::SBuildEventInfo& EventI
 			Entry.QualifiedName        = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->QualifiedName));
 			Entry.ImportAsPath         = FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Parsed->ImportAsPath));
 			Entry.bPackageAllowsNative = Parsed->bPackageAllowsNative;
-			Entry.bDiscontinued        = Parsed->bDiscontinued;
+			Entry.bDiscontinuedAtUploadVersion  = Parsed->bDiscontinuedAtUploadVersion;
+			Entry.bDiscontinuedAtCurrentVersion = Parsed->bDiscontinuedAtCurrentVersion;
 			BuildStatistics.DeprecatedTypeMarkers.Emplace(MoveTemp(Entry));
 		}
 		else

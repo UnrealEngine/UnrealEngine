@@ -195,17 +195,13 @@ namespace FObjectEditorUtils
 		return false;
 	}
 
-	bool IsStructValkyrieDeprecatedForValkyrie(const UStruct& Struct)
+	bool IsStructDeprecatedDeviceForValkyrie(const UStruct& Struct)
 	{
 		if (const UValkyrieMetaData* DefaultValkyrieMetaData = GetDefault<UValkyrieMetaData>())
 		{
-			if (const UStruct* MostDerivedStruct = Struct.HasMetaDataHierarchical(DefaultValkyrieMetaData->DeprecationStatusKey))
+			if (const UStruct* MostDerivedStruct = Struct.HasMetaDataHierarchical(DefaultValkyrieMetaData->DeviceDeprecationStatusKey))
 			{
-				const FString DeprecationStatus = MostDerivedStruct->GetMetaData(DefaultValkyrieMetaData->DeprecationStatusKey);
-				if (DeprecationStatus == DefaultValkyrieMetaData->DeprecationStatusValue_Deprecated)
-				{
-					return true;
-				}
+				return MostDerivedStruct->GetMetaData(DefaultValkyrieMetaData->DeviceDeprecationStatusKey) == DefaultValkyrieMetaData->DeviceDeprecationStatusValue_Deprecated;
 			}
 		}
 		return false;

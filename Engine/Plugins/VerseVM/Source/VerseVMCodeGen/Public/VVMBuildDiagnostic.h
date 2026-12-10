@@ -65,7 +65,8 @@ struct AUTORTFM_ENABLE FBuildStatistics
 		FUtf8String QualifiedName;
 		FUtf8String ImportAsPath;
 		bool bPackageAllowsNative = false;
-		bool bDiscontinued = false;
+		bool bDiscontinuedAtUploadVersion = false;
+		bool bDiscontinuedAtCurrentVersion = false;
 	};
 	TArray<FDeprecatedTypeMarkerEntry> DeprecatedTypeMarkers;
 };

@@ -1768,8 +1768,15 @@ void FSolarisLoadCompilerModule::ForEachDeprecatedVerseTypeUsageMarker(TFunction
 
 void FSolarisLoadCompilerModule::IngestDeprecatedVerseTypeUsageMarkers(const FSolBuildResults& BuildResults)
 {
+	const auto Classification = [](const Verse::FBuildStatistics::FDeprecatedTypeMarkerEntry& Entry)
+	{
+		return Entry.bDiscontinuedAtUploadVersion ? TEXT("Discontinued at the upload version")
+			: Entry.bDiscontinuedAtCurrentVersion ? TEXT("Discontinued at the current version")
+			: TEXT("Deprecated");
+	};
 	for (const Verse::FBuildStatistics::FDeprecatedTypeMarkerEntry& Entry : BuildResults.BuildStatistics.DeprecatedTypeMarkers)
 	{
+		const FDeprecatedVerseTypeUsageMarker Marker{Entry.bDiscontinuedAtUploadVersion, Entry.bDiscontinuedAtCurrentVersion, Entry.QualifiedName};
 		if (!Entry.ImportAsPath.IsEmpty())
 		{
 			// An @import_as type is reflected at the imported path itself. The attribute text is unvalidated
@@ -1783,9 +1790,8 @@ void FSolarisLoadCompilerModule::IngestDeprecatedVerseTypeUsageMarkers(const FSo
 					*QualifiedName, *ImportAsPath);
 				continue;
 			}
-			UE_LOGF(LogSolLoadCompiler, Verbose, "Deprecated-type marker: %ls (%ls, imported)",
-				*ImportAsPath, Entry.bDiscontinued ? TEXT("Discontinued") : TEXT("Deprecated"));
-			DeprecatedVerseTypeUsageMarkers.Add(ImportedTypePath, FDeprecatedVerseTypeUsageMarker{Entry.bDiscontinued, Entry.QualifiedName});
+			UE_LOGF(LogSolLoadCompiler, Verbose, "Deprecated-type marker: %ls (%ls, imported)", *ImportAsPath, Classification(Entry));
+			DeprecatedVerseTypeUsageMarkers.Add(ImportedTypePath, Marker);
 			continue;
 		}
 		const FString UPackagePath{Verse::Names::GetUPackagePath(FUtf8StringView{Entry.PackageName})};
@@ -1807,12 +1813,8 @@ void FSolarisLoadCompilerModule::IngestDeprecatedVerseTypeUsageMarkers(const FSo
 		{
 			continue;
 		}
-		UE_LOGF(LogSolLoadCompiler, Verbose, "Deprecated-type marker: %ls.%ls (%ls)",
-			*UPackagePath, *ObjectName,
-			Entry.bDiscontinued ? TEXT("Discontinued") : TEXT("Deprecated"));
-		DeprecatedVerseTypeUsageMarkers.Add(
-			FTopLevelAssetPath(FName(*UPackagePath), FName(*ObjectName)),
-			FDeprecatedVerseTypeUsageMarker{Entry.bDiscontinued, Entry.QualifiedName});
+		UE_LOGF(LogSolLoadCompiler, Verbose, "Deprecated-type marker: %ls.%ls (%ls)", *UPackagePath, *ObjectName, Classification(Entry));
+		DeprecatedVerseTypeUsageMarkers.Add(FTopLevelAssetPath(FName(*UPackagePath), FName(*ObjectName)), Marker);
 	}
 	// An empty set here is indistinguishable from "nothing deprecated is referenced" in the telemetry
 	// output, so log every build: a zero marker count in a cook log where deprecations exist is the
