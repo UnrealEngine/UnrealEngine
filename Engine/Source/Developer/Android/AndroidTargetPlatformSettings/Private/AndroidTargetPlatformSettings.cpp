@@ -80,9 +80,7 @@ bool FAndroidTargetPlatformSettings::SupportsES31() const
 {
 	// default no support for ES31
 	bool bBuildForES31 = false;
-#if WITH_ENGINE
-	GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bBuildForES31"), bBuildForES31, GEngineIni);
-#endif
+	GetConfigSystem()->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bBuildForES31"), bBuildForES31, GEngineIni);
 	return bBuildForES31;
 }
 
@@ -90,9 +88,7 @@ bool FAndroidTargetPlatformSettings::SupportsVulkan() const
 {
 	// default to not supporting Vulkan
 	bool bSupportsVulkan = false;
-#if WITH_ENGINE
-	GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkan"), bSupportsVulkan, GEngineIni);
-#endif
+	GetConfigSystem()->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkan"), bSupportsVulkan, GEngineIni);
 	return bSupportsVulkan;
 }
 
@@ -100,9 +96,7 @@ bool FAndroidTargetPlatformSettings::SupportsVulkanSM5() const
 {
 	// default to no support for VulkanSM5
 	bool bSupportsMobileVulkanSM5 = false;
-#if WITH_ENGINE
-	GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkanSM5"), bSupportsMobileVulkanSM5, GEngineIni);
-#endif
+	GetConfigSystem()->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkanSM5"), bSupportsMobileVulkanSM5, GEngineIni);
 	return bSupportsMobileVulkanSM5;
 }
 
@@ -110,9 +104,7 @@ bool FAndroidTargetPlatformSettings::SupportsVulkanSM6() const
 {
 	// default to no support for VulkanSM6
 	bool bSupportsMobileVulkanSM6 = false;
-#if WITH_ENGINE
-	GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkanSM6"), bSupportsMobileVulkanSM6, GEngineIni);
-#endif
+	GetConfigSystem()->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkanSM6"), bSupportsMobileVulkanSM6, GEngineIni);
 	return bSupportsMobileVulkanSM6;
 }
 

@@ -7,34 +7,37 @@
 #include "Misc/App.h"
 #include "Misc/OutputDeviceError.h"
 #include "LaunchEngineLoop.h"
-#include "IMessagingModule.h"
 #include "IOS/IOSAppDelegate.h"
 #include "IOS/IOSApplication.h"
 #include "IOS/IOSView.h"
 #include "IOS/IOSCommandLineHelper.h"
-#include "GameLaunchDaemonMessageHandler.h"
-#include "AudioDevice.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
-#include "AudioMixerPlatformAudioUnitUtils.h"
-#include "LocalNotification.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
 #include "Tasks/Task.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "Misc/ConfigCacheIni.h"
-#include "MoviePlayer.h"
 #include "Containers/Ticker.h"
 #include "HAL/ThreadManager.h"
-#include "PreLoadScreenManager.h"
-#include "TcpConsoleListener.h"
-#include "Interfaces/IPv4/IPv4Address.h"
-#include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Misc/EmbeddedCommunication.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FeedbackContext.h"
 #include "Stats/ThermalStats.h"
 #include "IOS/IOSPlatformCrashContext.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+
+#if WITH_ENGINE
+#include "IMessagingModule.h"
+#include "GameLaunchDaemonMessageHandler.h"
+#include "AudioDevice.h"
+#include "AudioMixerPlatformAudioUnitUtils.h"
+#include "LocalNotification.h"
+#include "MoviePlayer.h"
+#include "PreLoadScreenManager.h"
+#include "TcpConsoleListener.h"
+#include "Interfaces/IPv4/IPv4Address.h"
+#include "Interfaces/IPv4/IPv4Endpoint.h"
+#endif // WITH_ENGINE
 
 #import <Foundation/Foundation.h>
 #import <UserNotifications/UNUserNotificationCenter.h>
@@ -43,10 +46,17 @@
 #include "../Apple/SwiftMainBridge.h"
 #endif
 
+extern int32 EngineInit();
+extern void EngineTick();
+extern void EngineExit();
+
 FEngineLoop GEngineLoop;
-FGameLaunchDaemonMessageHandler GCommandSystem;
 
 static FEvent* GSwiftTriggerEvent = FPlatformProcess::GetSynchEventFromPool();
+
+#if WITH_ENGINE
+
+FGameLaunchDaemonMessageHandler GCommandSystem;
 
 static int32 DisableAudioSuspendOnAudioInterruptCvar = 1;
 FAutoConsoleVariableRef CVarDisableAudioSuspendOnAudioInterrupt(
@@ -59,13 +69,18 @@ FAutoConsoleVariableRef CVarDisableAudioSuspendOnAudioInterrupt(
 static const double cMaxAudioContextResumeDelay = 0.5;    // Setting this to be 0.5 seconds
 static double AudioContextResumeTime = 0;
 
+#endif // WITH_ENGINE
+
 void FAppEntry::ResetAudioContextResumeTime()
 {
+#if WITH_ENGINE
 	AudioContextResumeTime = 0;
+#endif // WITH_ENGINE
 }
 
 void FAppEntry::Suspend(bool bIsInterrupt)
 {
+#if WITH_ENGINE
 	// also treats interrupts BEFORE initializing the engine
 	// the movie player gets initialized on the preinit phase, ApplicationHasEnteredForegroundDelegate and ApplicationWillEnterBackgroundDelegate are not yet available
 	if (GetMoviePlayer())
@@ -159,7 +174,8 @@ void FAppEntry::Suspend(bool bIsInterrupt)
             IncrementAudioSuspendCounters();
 		}
 	}
-	
+#endif // WITH_ENGINE
+
 	if (FTaskGraphInterface::IsRunning())
 	{
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
@@ -171,6 +187,7 @@ void FAppEntry::Suspend(bool bIsInterrupt)
 
 void FAppEntry::Resume(bool bIsInterrupt)
 {
+#if WITH_ENGINE
 	if (GetMoviePlayer())
 	{
 		GetMoviePlayer()->Resume();
@@ -226,11 +243,13 @@ void FAppEntry::Resume(bool bIsInterrupt)
             DecrementAudioSuspendCounters();
 		}
 	}
+#endif // WITH_ENGINE
 }
 
 
 void FAppEntry::ResumeAudioContext()
 {
+#if WITH_ENGINE
 	if (GEngine && GEngine->GetMainAudioDevice())
 	{
 		FAudioDeviceHandle AudioDevice = GEngine->GetMainAudioDevice();
@@ -255,10 +274,12 @@ void FAppEntry::ResumeAudioContext()
 			}
 		}
 	}
+#endif // WITH_ENGINE
 }
 
 void FAppEntry::RestartAudio()
 {
+#if WITH_ENGINE
 	if (GEngine && GEngine->GetMainAudioDevice())
 	{
 		FAudioDeviceHandle AudioDevice = GEngine->GetMainAudioDevice();
@@ -284,22 +305,27 @@ void FAppEntry::RestartAudio()
 			AudioDevice->ResumeContext();
 		}
 	}
+#endif // WITH_ENGINE
 }
 
 void FAppEntry::IncrementAudioSuspendCounters()
 {
+#if WITH_ENGINE
     if(FModuleManager::Get().IsModuleLoaded("AudioMixerAudioUnit"))
     {
         Audio::IncrementIOSAudioMixerPlatformSuspendCounter();
     }
+#endif // WITH_ENGINE
 }
 
 void FAppEntry::DecrementAudioSuspendCounters()
 {
+#if WITH_ENGINE
     if(FModuleManager::Get().IsModuleLoaded("AudioMixerAudioUnit"))
     {
         Audio::DecrementIOSAudioMixerPlatformSuspendCounter();
     }
+#endif // WITH_ENGINE
 }
 
 void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
@@ -434,7 +460,11 @@ static void MainThreadInit()
 
 bool FAppEntry::IsStartupMoviePlaying()
 {
+#if WITH_ENGINE
 	return GEngine && GEngine->IsInitialized() && GetMoviePlayer() && GetMoviePlayer()->IsStartupMoviePlaying();
+#else // WITH_ENGINE
+	return false;
+#endif // WITH_ENGINE
 }
 
 
@@ -470,11 +500,13 @@ void FAppEntry::PlatformInit()
 		FPlatformProcess::Sleep(0.005f);
 	}
 #endif //UE_USE_SWIFT_UI_MAIN
+#if WITH_ENGINE
 	// Set GSystemResolution now that we have the size.
 	FDisplayMetrics DisplayMetrics;
 	FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
 	FSystemResolution::RequestResolutionChange(DisplayMetrics.PrimaryDisplayWidth, DisplayMetrics.PrimaryDisplayHeight, EWindowMode::Fullscreen);
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
+#endif // WITH_ENGINE
 
 	dispatch_async(dispatch_get_main_queue(), ^{
 		AppDelegate.bPlatformInit = true;
@@ -496,7 +528,9 @@ void FAppEntry::PlatformInit()
 	});
 }
 
+#if WITH_ENGINE
 extern TcpConsoleListener *ConsoleListener;
+#endif // WITH_ENGINE
 
 static void ApplyIOSCompatConfigRules()
 {
@@ -551,12 +585,14 @@ void FAppEntry::Init()
 	//extern TCHAR GCmdLine[16384];
 	GEngineLoop.PreInit(FCommandLine::Get());
 
+#if WITH_ENGINE
 	// initialize messaging subsystem
 	FModuleManager::LoadModuleChecked<IMessagingModule>("Messaging");
 
 	//Set up the message handling to interface with other endpoints on our end.
 	NSLog(@"%s", "Initializing ULD Communications in game mode\n");
 	GCommandSystem.Init();
+#endif // WITH_ENGINE
 
     // Detect low power mode 
     bool bLowPower = [[NSProcessInfo processInfo] isLowPowerModeEnabled];
@@ -567,6 +603,7 @@ void FAppEntry::Init()
 		GLog->SetCurrentThreadAsPrimaryThread();
 	}
 
+#if WITH_ENGINE
 	// Send the launch local notification to the local notification service now that the engine module system has been initialized
 	if(gAppLaunchedWithLocalNotification)
 	{
@@ -592,9 +629,10 @@ void FAppEntry::Init()
 			}
 		}
 	}
+#endif // WITH_ENGINE
 
 	// start up the engine
-	GEngineLoop.Init();
+	EngineInit();
 
 #if CSV_PROFILER
     // Add CSV metadata indicating if we're in low power mode at the end of each CSV capture
@@ -605,6 +643,7 @@ void FAppEntry::Init()
 #endif
 
 #if !UE_BUILD_SHIPPING
+#if WITH_ENGINE
 	FIPv4Endpoint ConsoleTCP(FIPv4Address::InternalLoopback, 8888); //TODO: read this from an .ini
 	if (ConsoleListener == nullptr)
 	{
@@ -626,6 +665,7 @@ void FAppEntry::Init()
 			ConsoleListener = new TcpConsoleListener(ConsoleTCP);
 		}
 	});
+#endif // WITH_ENGINE
 
 
 
@@ -643,7 +683,8 @@ void FAppEntry::Tick()
 	GWasTickSuspended = false;
 #endif
 	UE::ThermalStats::GetAndPushStats();
-    
+
+#if WITH_ENGINE
 	if (AudioContextResumeTime != 0)
 	{
 		if (FPlatformTime::Seconds() >= AudioContextResumeTime)
@@ -652,9 +693,10 @@ void FAppEntry::Tick()
 			AudioContextResumeTime = 0;
 		}
 	}
+#endif // WITH_ENGINE
 
 	// tick the engine
-	GEngineLoop.Tick();
+	EngineTick();
 }
 
 void FAppEntry::SuspendTick()
@@ -681,15 +723,19 @@ void FAppEntry::SuspendTick()
 
 void FAppEntry::Shutdown()
 {
+#if WITH_ENGINE
 	if (ConsoleListener)
 	{
 		delete ConsoleListener;
 	}
 	NSLog(@"%s", "Shutting down Game ULD Communications\n");
 	GCommandSystem.Shutdown();
-    
+
     // kill the engine
     GEngineLoop.Exit();
+#else // WITH_ENGINE
+	EngineExit();
+#endif // WITH_ENGINE
 }
 
 bool	FAppEntry::gAppLaunchedWithLocalNotification;

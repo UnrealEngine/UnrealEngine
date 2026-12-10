@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 				target.bChainPCHs = false;
 			}
 
-			if (target.bCompileAgainstEngine)
+			if (target.bCompileAgainstEngine || target.Type != TargetType.Program)
 			{
 				target.GlobalDefinitions.Add("HAS_METAL=1");
 				target.ExtraModuleNames.Add("MetalRHI");

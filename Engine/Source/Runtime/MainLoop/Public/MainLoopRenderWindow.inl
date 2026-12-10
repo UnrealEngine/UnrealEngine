@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -27,7 +28,12 @@ struct FRenderWindow
 	TSharedPtr<GenericApplication> Application;
 	TSharedPtr<FGenericWindow> Window;
 	FViewportRHIRef Viewport;
+	FDelegateHandle EnterBackgroundHandle;
+	FDelegateHandle EnterForegroundHandle;
 	FIntPoint ViewportSize = FIntPoint::ZeroValue;
+
+	// Nothing is drawn or presented between the platform's enter background and enter foreground notifications
+	bool bIsInBackground = false;
 };
 
 inline FRenderWindow& GetRenderWindow(FContext& Context)

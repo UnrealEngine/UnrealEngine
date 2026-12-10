@@ -354,6 +354,12 @@ namespace UnrealBuildTool
 					}
 				}
 			}
+
+			if (moduleName == CookerLaunchModuleName && target.Platform == UnrealTargetPlatform.Win64)
+			{
+				// Mac has no texture format module of its own. It uses the generic ones that the cooker target lists
+				rules.DynamicallyLoadedModuleNames.AddAll("MacTargetPlatformSettings", "MacTargetPlatformControls", "MacTargetPlatform", "MetalShaderFormat");
+			}
 		}
 
 		public override DirectoryReference? GetBundleDirectory(ReadOnlyTargetRules rules, List<FileReference> outputFiles)

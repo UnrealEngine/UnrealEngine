@@ -32,8 +32,10 @@
 #include "CoreGlobals.h"
 #include "RenderUtils.h"
 
+#if WITH_ENGINE
 #include "Input/HittestGrid.h"
 #include "Framework/Application/SlateApplication.h"
+#endif // WITH_ENGINE
 
 extern int32 GMetalSupportsIntermediateBackBuffer;
 extern float GMetalPresentFramePacing;
@@ -91,7 +93,8 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 	// preempt its input, and we need to have it go through due to the
 	// parent child relationship with the lowest layer being the parent
 	// of all the subsequent higher layers/native views
-	
+
+#if WITH_ENGINE
 	if(LayerRange.Min != std::numeric_limits<int32>::min())
 	{
 		// want to convert to screen coords as that's what 
@@ -136,6 +139,7 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 		return bSlateWidgetHit ? [super hitTest: point] : nil;
 	}
 	else
+#endif // WITH_ENGINE
 	{
 		return [super hitTest: point];
 	}
@@ -521,7 +525,7 @@ uint32 FMetalViewport::GetViewportIndex(EMetalViewportAccessFlag Accessor) const
 	}
 }
 
-#if PLATFORM_MAC
+#if PLATFORM_MAC && WITH_ENGINE
 TSharedPtr<SWindow> FMetalViewport::GetBackingSlateWindow()
 {
 	TSharedPtr<SWindow> BackingSlateWindowStrong = BackingSlateWindow.Pin();
@@ -545,7 +549,7 @@ TSharedPtr<SWindow> FMetalViewport::GetBackingSlateWindow()
 	
 	return BackingSlateWindowStrong;
 }
-#endif
+#endif // PLATFORM_MAC && WITH_ENGINE
 
 void FMetalViewport::ResizeBackBuffer(int32 DrawLayerKey, uint32 Index, uint32 InSizeX, uint32 InSizeY,
 									  EPixelFormat InFormat)
@@ -678,8 +682,12 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		}
 	}
 	
+#if WITH_ENGINE
 	float ContentScaleFactor = FSlateApplication::Get().GetApplicationScale() * WindowScaleDPIFactor;
-	
+#else // WITH_ENGINE
+	float ContentScaleFactor = WindowScaleDPIFactor;
+#endif // WITH_ENGINE
+
 	SizeX = ContentScaleFactor * InSizeX;
 	SizeY = ContentScaleFactor * InSizeY;
 	Format = InFormat;

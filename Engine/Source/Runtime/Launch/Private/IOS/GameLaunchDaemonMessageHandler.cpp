@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#if WITH_ENGINE
+
 #include "GameLaunchDaemonMessageHandler.h"
 
 #include "HAL/PlatformProcess.h"
@@ -83,3 +85,5 @@ void FGameLaunchDaemonMessageHandler::HandleLaunchRequest(const FIOSLaunchDaemon
 	// It's worth mentioning that exit(0) is not considered an appropriate way for shutting down a consumer app. But in this case, it works fine.
 	exit(0);
 }
+
+#endif // WITH_ENGINE

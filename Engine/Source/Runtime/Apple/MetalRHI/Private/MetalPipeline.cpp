@@ -28,7 +28,9 @@
 #include "Shaders/MetalCompiledShaderKey.h"
 #include "Misc/ScopeRWLock.h"
 #include "HAL/Event.h"
+#if WITH_ENGINE
 #include "PSOMetrics.h"
+#endif // WITH_ENGINE
 #include <objc/runtime.h>
 
 static FMetalRenderPipelineConfig BuildRenderPipelineConfig(
@@ -529,7 +531,9 @@ public:
 					Desc = CreateMTLRenderPipeline(Device, bSync, Key, Init, State);
 					const float CompilationDuration = static_cast<float>(FPlatformTime::Seconds() - CompilationStartTime);
 
+#if WITH_ENGINE
 					AccumulatePSOMetrics(CompilationDuration);
+#endif // WITH_ENGINE
 
 
 					if (Desc != nullptr)

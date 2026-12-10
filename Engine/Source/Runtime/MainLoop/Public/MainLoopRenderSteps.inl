@@ -11,14 +11,18 @@
 #pragma once
 
 #include "GenericPlatform/GenericApplication.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "GenericPlatform/GenericWindowDefinition.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HDRHelper.h"
 #include "MainLoop.h"
 #include "MainLoopRenderWindow.inl"
 #include "MainLoopStepIds.h"
 #include "MainLoopWindowSettings.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "PipelineStateCache.h"
 #include "PixelFormat.h"
 #include "RenderFrameBoundary.h"
@@ -37,6 +41,27 @@ static bool CanRender(const FContext&)
 	return FApp::CanEverRender();
 }
 
+// Engine does this from its user settings. A swap chain that switches to HDR needs the matching output device and color gamut
+static void ConfigureHDROutputSink()
+{
+	static const IConsoleVariable* MaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.MaxLuminance"));
+	static uint32 ConfiguredDisplayNits = 1000;
+
+	const bool bIsHDREnabled = IsHDREnabled();
+	const int32 MaxLuminanceNits = MaxLuminance->GetInt();
+	const uint32 DisplayNits = MaxLuminanceNits > 0 ? uint32(MaxLuminanceNits) : 1000;
+	if (!GIsRHIInitialized || (bIsHDREnabled == GRHIIsHDREnabled && DisplayNits == ConfiguredDisplayNits))
+	{
+		return;
+	}
+
+	HDRConfigureCVars(bIsHDREnabled, DisplayNits, false /*bFromGameSettings*/);
+	GRHIIsHDREnabled = bIsHDREnabled;
+	ConfiguredDisplayNits = DisplayNits;
+}
+
+static FAutoConsoleVariableSink ConfigureHDROutputSinkRegistration(FConsoleCommandDelegate::CreateStatic(&ConfigureHDROutputSink));
+
 static void InitPlatformApplicationStep(FContext& Context)
 {
 	FRenderWindow& RenderWindow = Context.Add<FRenderWindow>(Steps::PlatformApplication);
@@ -46,6 +71,7 @@ static void InitPlatformApplicationStep(FContext& Context)
 	}
 	RenderWindow.Application = MakeShareable(FPlatformApplicationMisc::CreateApplication());
 	RenderWindow.Application->SetMessageHandler(MakeShared<FRenderWindowMessageHandler>(Context));
+	FGenericPlatformInputPump::Get().SetApplication(RenderWindow.Application);
 }
 
 static void ExitPlatformApplicationStep(FContext& Context)
@@ -98,8 +124,10 @@ static void PumpWindowMessagesStep(FContext& Context)
 	const float DeltaTime = float(FApp::GetDeltaTime());
 	FPlatformApplicationMisc::PumpMessages(true);
 	Application.PumpMessages(DeltaTime);
+	Application.Tick(DeltaTime);
 	// Messages that arrive while the game thread waits for the render thread are deferred to here.
 	Application.ProcessDeferredEvents(DeltaTime);
+	Application.PollGameDeviceState(DeltaTime);
 }
 
 static void ExitWindowStep(FContext& Context)
@@ -158,6 +186,19 @@ static void InitViewportStep(FContext& Context)
 	RenderWindow.Viewport = RHICreateViewport(FRHIViewportCreateDesc(RenderWindow.Window->GetOSWindowHandle(), Settings.Size, Settings.PixelFormat, false, {}));
 	RenderWindow.ViewportSize = Settings.Size;
 
+	RenderWindow.EnterBackgroundHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddLambda([&RenderWindow]()
+	{
+		checkf(IsInGameThread(), TEXT("The platform broadcast ApplicationWillEnterBackgroundDelegate off the game thread, which owns the render window."));
+		RenderWindow.bIsInBackground = true;
+		// Let the frame that is already queued finish before the platform takes the display away
+		FlushRenderingCommands();
+	});
+	RenderWindow.EnterForegroundHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddLambda([&RenderWindow]()
+	{
+		checkf(IsInGameThread(), TEXT("The platform broadcast ApplicationHasEnteredForegroundDelegate off the game thread, which owns the render window."));
+		RenderWindow.bIsInBackground = false;
+	});
+
 	// PresentViewportStep ends the RHI frame that completes each stats frame
 	Context.Add<UE::Stats::FStats::FOnAdvanceRenderingThreadStats>(Steps::Stats).BindStatic(&AdvanceRenderingThreadStatsGT);
 }
@@ -166,13 +207,18 @@ static void ResizeViewport(FRenderWindow& RenderWindow)
 {
 	const FWindowSettings& Settings = RenderWindow.Settings;
 	FlushRenderingCommands();
-	RHIResizeViewport(RenderWindow.Viewport, Settings.Size.X, Settings.Size.Y, false, Settings.PixelFormat);
+	RHIReconfigureViewport(RenderWindow.Viewport, FRHIViewportDesc(Settings.Size, Settings.PixelFormat, false /*bIsFullscreen*/, RenderWindow.Viewport->GetDesc().HDR));
 	RenderWindow.ViewportSize = Settings.Size;
 }
 
 static void PresentViewportStep(FContext& Context)
 {
 	FRenderWindow& RenderWindow = GetRenderWindow(Context);
+	if (RenderWindow.bIsInBackground)
+	{
+		return;
+	}
+
 	if (RenderWindow.ViewportSize != RenderWindow.Settings.Size)
 	{
 		ResizeViewport(RenderWindow);
@@ -208,8 +254,12 @@ static void PresentViewportStep(FContext& Context)
 
 static void ExitViewportStep(FContext& Context)
 {
+	FRenderWindow& RenderWindow = GetRenderWindow(Context);
+	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(RenderWindow.EnterBackgroundHandle);
+	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(RenderWindow.EnterForegroundHandle);
+
 	FlushRenderingCommands();
-	GetRenderWindow(Context).Viewport.SafeRelease();
+	RenderWindow.Viewport.SafeRelease();
 	FlushRenderingCommands();
 }
 

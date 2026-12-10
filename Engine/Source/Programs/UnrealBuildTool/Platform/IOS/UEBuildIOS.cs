@@ -1052,6 +1052,18 @@ namespace UnrealBuildTool
 					}
 				}
 
+				if (moduleName == CookerLaunchModuleName)
+				{
+					rules.DynamicallyLoadedModuleNames.AddRange([
+						"IOSTargetPlatformSettings",
+						"IOSTargetPlatformControls",
+						"IOSTargetPlatform",
+						"MetalShaderFormat",
+						"TextureFormatASTC",
+						"TextureFormatETC2",
+					]);
+				}
+
 				if (moduleName == ShaderFormatAnchorModuleName && buildShaderFormats)
 				{
 					rules.DynamicallyLoadedModuleNames.Add("MetalShaderFormat");
@@ -1068,15 +1080,18 @@ namespace UnrealBuildTool
 		{
 			if (moduleName == "Launch")
 			{
-				rules.PrivateDependencyModuleNames.AddRange([
-					"AudioMixerAudioUnit",
-					"LaunchDaemonMessages",
-				]);
+				if (target.bCompileAgainstEngine)
+				{
+					rules.PrivateDependencyModuleNames.AddRange([
+						"AudioMixerAudioUnit",
+						"LaunchDaemonMessages",
+					]);
 
-				rules.DynamicallyLoadedModuleNames.AddRange([
-					"IOSLocalNotification",
-					"IOSRuntimeSettings",
-				]);
+					rules.DynamicallyLoadedModuleNames.AddRange([
+						"IOSLocalNotification",
+						"IOSRuntimeSettings",
+					]);
+				}
 
 				// needed for Metal layer
 				rules.PublicFrameworks.Add("QuartzCore");
@@ -1220,7 +1235,7 @@ namespace UnrealBuildTool
 		/// <param name="extraModuleNames"></param>
 		public override void AddExtraModules(ReadOnlyTargetRules target, List<string> extraModuleNames)
 		{
-			if (target.Type != TargetType.Program)
+			if (target.Type != TargetType.Program && target.bCompileAgainstEngine)
 			{
 				extraModuleNames.Add("IOSPlatformFeatures");
 			}

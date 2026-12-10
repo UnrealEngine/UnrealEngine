@@ -1983,6 +1983,11 @@ void FEngineLoop::AppPreExit( )
 #endif
 
 	UE::MainLoop::BroadcastExit();
+
+#if UE_LAUNCH_RENDER_STEPS
+	// Let the render thread finish the last frame before ExitIoThreadPool overwrites its frame number
+	FlushRenderingCommands();
+#endif // UE_LAUNCH_RENDER_STEPS
 	UE::MainLoop::ExitIoThreadPool();
 
 #if WITH_COREUOBJECT

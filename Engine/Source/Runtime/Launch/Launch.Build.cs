@@ -24,7 +24,8 @@ public class Launch : ModuleRules
 	protected virtual bool bAllowSwiftMain => Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) && Target.Type != TargetType.Editor;
 	
 	// Whether the platform's RHI modules build without Engine
-	protected virtual bool bAllowRenderStepsWithoutEngine => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Linux);
+	protected virtual bool bAllowRenderStepsWithoutEngine => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Linux)
+		|| (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) && Target.Platform != UnrealTargetPlatform.VisionOS);
 
 	public Launch(ReadOnlyTargetRules Target) : base(Target)
 	{

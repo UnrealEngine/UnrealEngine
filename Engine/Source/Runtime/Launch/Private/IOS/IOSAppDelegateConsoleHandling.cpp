@@ -2,8 +2,10 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IOSAppDelegateConsoleHandling.h"
+#if WITH_ENGINE
 #include "Engine/Engine.h"
 #include "EngineGlobals.h"
+#endif // WITH_ENGINE
 
 extern bool GShowSplashScreen;
 
@@ -106,6 +108,7 @@ static constexpr int32 AlertDismissWaitMaxRetries = 20;
 {
 	if ([ConsoleCommand length] > 0)
 	{
+#if WITH_ENGINE
 		if (self.bEngineInit && GEngine != nullptr)
 		{
 			TArray<TCHAR> Ch;
@@ -114,6 +117,7 @@ static constexpr int32 AlertDismissWaitMaxRetries = 20;
 			FPlatformString::CFStringToTCHAR((CFStringRef)ConsoleCommand, Ch.GetData());
 			GEngine->DeferredCommands.Add(FString(Ch.GetData()));
 		}
+#endif // WITH_ENGINE
 #if !PLATFORM_TVOS
 		NSUInteger ExistingCommand = [self.ConsoleHistoryValues indexOfObjectPassingTest:
 			^ BOOL (id obj, NSUInteger idx, BOOL *stop)

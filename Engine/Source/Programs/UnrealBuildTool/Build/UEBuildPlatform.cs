@@ -1757,6 +1757,12 @@ namespace UnrealBuildTool
 		protected const string ShaderFormatAnchorModuleName = "ShaderBuild";
 
 		/// <summary>
+		/// Name of the launch module of a cooker built without Engine. Platforms add their target platform, shader format
+		/// and texture format modules to it, and the cooker cooks for every platform whose modules it links.
+		/// </summary>
+		protected const string CookerLaunchModuleName = "CookerLaunch";
+
+		/// <summary>
 		/// Struct used to add platform static shaders
 		/// </summary>
 		public struct StaticShader

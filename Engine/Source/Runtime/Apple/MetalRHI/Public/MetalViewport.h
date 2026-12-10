@@ -13,7 +13,9 @@
 #include "RHIResources.h"
 #include "MetalResources.h"
 
+#if WITH_ENGINE
 #include "Widgets/SWindow.h"
+#endif // WITH_ENGINE
 
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
@@ -120,9 +122,11 @@ public:
 #endif
 	
 #if PLATFORM_MAC
+#if WITH_ENGINE
 	TSharedPtr<SWindow> GetBackingSlateWindow();
+#endif // WITH_ENGINE
 #endif
-	
+
 private:
 #if PLATFORM_MAC
 	FMetalView* CreateNewMetalView(bool bIsContentView, NSWindowOrderingMode ViewOrder, NSView* ViewRelativeTo,
@@ -234,8 +238,10 @@ private:
 #if PLATFORM_MAC || PLATFORM_VISIONOS
     FCustomPresentRHIRef CustomPresent;
 #endif
-	
+
+#if WITH_ENGINE
 	TWeakPtr<SWindow> BackingSlateWindow;
+#endif // WITH_ENGINE
 };
 
 template<>

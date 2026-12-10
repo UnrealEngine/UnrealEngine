@@ -35,7 +35,6 @@ public class RHI : ModuleRules
 
 		PublicDefinitions.AddDefinition("WITH_MGPU", Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop));
 
-		// A game without Engine gets NullDrv, D3D12 and Vulkan. The other drivers depend on Engine.
 		bool bWithEngine = Target.bCompileAgainstEngine;
 		if (bWithEngine || Target.Type != TargetRules.TargetType.Program)
 		{

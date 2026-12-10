@@ -157,11 +157,13 @@ bool FAndroidJavaMediaFrameData::ExtractToTextureVulkan(FRHICommandListImmediate
 				{
 					const UE::Color::FColorSpace& Working = UE::Color::FColorSpace::GetWorking();
 
+#if WITH_ENGINE
 					if (TextureSample->GetMediaTextureSampleColorConverter())
 					{
 						ColorSpaceMtx = FMatrix44f::Identity;
 					}
 					else
+#endif // WITH_ENGINE
 					{
 						ColorSpaceMtx = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(TextureSample->GetSourceColorSpace(), Working));
 					}

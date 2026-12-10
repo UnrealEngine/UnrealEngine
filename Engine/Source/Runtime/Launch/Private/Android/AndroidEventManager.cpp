@@ -7,14 +7,20 @@
 #include "Android/AndroidApplication.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericPlatformInputPump.h"
+#if WITH_ENGINE
 #include "AudioDevice.h"
+#endif // WITH_ENGINE
 #include "Misc/CallbackDevice.h"
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
+#if WITH_ENGINE
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
+#endif // WITH_ENGINE
 #include "RenderingThread.h"
+#if WITH_ENGINE
 #include "UnrealEngine.h"
+#endif // WITH_ENGINE
 #include "Android/AndroidDynamicRHI.h"
 
 DEFINE_LOG_CATEGORY(LogAndroidEvents);
@@ -352,8 +358,10 @@ void FAppEventManager::ExecWindowCreated()
 	UE_LOGF(LogAndroidEvents, Display, "ExecWindowCreated (using new behavior %d)", FAndroidMisc::UseNewWindowBehavior());
 	// When application launched while device is in sleep mode SystemResolution could be set to opposite orientation values
 	// Force to update SystemResolution to current values whenever we create a new window
+#if WITH_ENGINE
 	FPlatformRect ScreenRect = FAndroidWindow::GetScreenRect();
 	FSystemResolution::RequestResolutionChange(ScreenRect.Right - ScreenRect.Left, ScreenRect.Bottom - ScreenRect.Top, EWindowMode::Fullscreen);
+#endif // WITH_ENGINE
 
 	// ReInit with the new window handle
 	// this code has no knowledge of multiple windows.
@@ -391,6 +399,7 @@ void FAppEventManager::ExecWindowResized()
 
 void FAppEventManager::PauseAudio()
 {
+#if WITH_ENGINE
 	if (!GEngine || !GEngine->IsInitialized())
 	{
 		UE_LOGF(LogAndroidEvents, Log, "Engine not initialized, not pausing Android audio");
@@ -409,11 +418,13 @@ void FAppEventManager::PauseAudio()
 
 		AudioDevice->SuspendContext();
 	}
+#endif // WITH_ENGINE
 }
 
 
 void FAppEventManager::ResumeAudio()
 {
+#if WITH_ENGINE
 	if (!GEngine || !GEngine->IsInitialized())
 	{
 		UE_LOGF(LogAndroidEvents, Log, "Engine not initialized, not resuming Android audio");
@@ -428,6 +439,7 @@ void FAppEventManager::ResumeAudio()
 	{
 		AudioDevice->ResumeContext();
 	}
+#endif // WITH_ENGINE
 }
 
 

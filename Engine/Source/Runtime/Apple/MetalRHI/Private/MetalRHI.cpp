@@ -45,7 +45,9 @@
 #include "Math/UnrealMathUtility.h"
 #include "MetalShaderResources.h"
 #include "MetalLLM.h"
+#if WITH_ENGINE
 #include "Engine/RendererSettings.h"
+#endif // WITH_ENGINE
 #include "MetalTransitionData.h"
 #include "MetalBindlessDescriptors.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -611,7 +613,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	else
 	{
 		static const auto CVarStreamingTexturePoolSize = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Streaming.PoolSize"));
-		GTexturePoolSize = (int64)CVarStreamingTexturePoolSize->GetValueOnAnyThread() * 1024 * 1024;
+		GTexturePoolSize = CVarStreamingTexturePoolSize ? (int64)CVarStreamingTexturePoolSize->GetValueOnAnyThread() * 1024 * 1024 : 0;
 
 		UE_LOGF(LogRHI,Log,"Texture pool is %llu MB (of %llu MB total graphics mem)",
 			   GTexturePoolSize / 1024 / 1024,

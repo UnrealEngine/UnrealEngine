@@ -75,6 +75,17 @@ AUTORTFM_DISABLE LAUNCH_API void EngineTick( void )
 	}
 }
 
+AUTORTFM_DISABLE LAUNCH_API void EngineExit( void )
+{
+	RequestEngineExit(TEXT("EngineExit() was called"));
+	GIsRunning = false;
+
+	// Tickers can hold on to resources in their captures, so release them before anything shuts down.
+	FTSTicker::GetCoreTicker().Reset();
+	FEngineLoop::AppPreExit();
+	GLaunchLoop.Exit();
+}
+
 #endif // WITH_ENGINE
 
 #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_UNIX || PLATFORM_USE_GENERIC_LAUNCH_IMPLEMENTATION
@@ -119,17 +130,6 @@ void LaunchStaticShutdownAfterError()
 }
 
 #else // WITH_ENGINE
-
-AUTORTFM_DISABLE LAUNCH_API void EngineExit( void )
-{
-	RequestEngineExit(TEXT("EngineExit() was called"));
-	GIsRunning = false;
-
-	// Tickers can hold on to resources in their captures, so release them before anything shuts down.
-	FTSTicker::GetCoreTicker().Reset();
-	FEngineLoop::AppPreExit();
-	GLaunchLoop.Exit();
-}
 
 void LaunchStaticShutdownAfterError()
 {

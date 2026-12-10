@@ -22,7 +22,9 @@
 #include <sys/mman.h>
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Android/AndroidDynamicRHI.h"
+#if WITH_ENGINE
 #include "PSOMetrics.h"
+#endif // WITH_ENGINE
 #include "../VulkanContext.h"
 #include "../VulkanBindlessDescriptorManager.h"
 #include "VulkanSerialization.h"
@@ -1928,7 +1930,9 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 			{
 				const int ProgramResultSharedHandle = Env->GetIntField(*ProgramResponseObj, VKRemoteProgramCompileJNI.ProgramResponse_SHMOutputHandleField);
 				const float ProgramResultCompilationDuration = Env->GetFloatField(*ProgramResponseObj, VKRemoteProgramCompileJNI.ProgramResponse_CompilationDurationField);
+#if WITH_ENGINE
 				AccumulatePSOMetrics(ProgramResultCompilationDuration);
+#endif // WITH_ENGINE
 				if(ensure(ProgramResultSharedHandle > -1))
 				{
 					const uint32 ResultMemSize = (uint32)ASharedMemory_getSize(ProgramResultSharedHandle);

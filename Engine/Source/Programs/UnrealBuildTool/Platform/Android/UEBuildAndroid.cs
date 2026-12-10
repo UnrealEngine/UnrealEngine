@@ -357,6 +357,17 @@ namespace UnrealBuildTool
 					}
 				}
 
+				if (moduleName == CookerLaunchModuleName && target.Platform == UnrealTargetPlatform.Win64)
+				{
+					rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformSettings");
+					rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformControls");
+					rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatform");
+					rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
+					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
+					rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
+					rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");
+				}
+
 				if (moduleName == "UnrealEd")
 				{
 					rules.DynamicallyLoadedModuleNames.Add("AndroidPlatformEditor");

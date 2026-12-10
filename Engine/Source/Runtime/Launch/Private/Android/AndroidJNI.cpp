@@ -20,8 +20,10 @@
 #include "Misc/DateTime.h"
 #include "Misc/EmbeddedCommunication.h"
 #include "Misc/FeedbackContext.h"
+#if WITH_ENGINE
 #include "UnrealEngine.h"
 #include "Widgets/Input/IVirtualKeyboardEntry.h"
+#endif // WITH_ENGINE
 
 THIRD_PARTY_INCLUDES_START
 #include <android/asset_manager.h>
@@ -33,7 +35,9 @@ THIRD_PARTY_INCLUDES_END
 extern JavaVM* GJavaVM;
 
 // Pointer to target widget for virtual keyboard contents
+#if WITH_ENGINE
 static TWeakPtr<IVirtualKeyboardEntry> VirtualKeyboardWidget;
+#endif // WITH_ENGINE
 
 //virtualKeyboard shown
 static volatile bool GVirtualKeyboardShown = false;
@@ -670,7 +674,11 @@ void EngineCrashHandler(FGenericCrashContext& GenericContext)
 
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0, Context.Context);
+#if WITH_ENGINE
 		UE_LOGF(LogEngine, Error, "\n%s\n", StackTrace);
+#else // WITH_ENGINE
+		UE_LOGF(LogAndroid, Error, "\n%s\n", StackTrace);
+#endif // WITH_ENGINE
 
 		if (GLog)
 		{
@@ -1169,6 +1177,7 @@ void AndroidThunkCpp_ShowConsoleWindow()
 	}
 }
 
+#if WITH_ENGINE
 void AndroidThunkCpp_ShowVirtualKeyboardInputDialog(TSharedPtr<IVirtualKeyboardEntry> TextWidget, int32 InputType, const FString& Label, const FString& Contents)
 {
     if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
@@ -1200,6 +1209,7 @@ void AndroidThunkCpp_HideVirtualKeyboardInputDialog()
         FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_HideVirtualKeyboardInputDialog);
 	}
 }
+#endif // WITH_ENGINE
 
 // This is called from the ViewTreeObserver.OnGlobalLayoutListener in GameActivity
 void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardShown(JNIEnv* jenv, jobject thiz, jint left, jint top, jint right, jint bottom)
@@ -1215,6 +1225,7 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardShown(JNIEnv* jenv, jo
 	}
 }
 
+#if WITH_ENGINE
 void AndroidThunkCpp_HideVirtualKeyboardInput()
 {
 	// Make sure virtual keyboard currently open
@@ -1287,21 +1298,27 @@ static void nativeVirtualKeyboardResult(JNIEnv* jenv, jobject thiz, jboolean upd
 		VirtualKeyboardWidget.Reset();
 	}
 }
+#endif // WITH_ENGINE
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeVirtualKeyboardResult(bool update, String contents);"
 void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardResult(JNIEnv* jenv, jobject thiz, jboolean update, jstring contents)
 {
+#if WITH_ENGINE
 	::nativeVirtualKeyboardResult(jenv, thiz, update, contents, ETextEntryType::TextEntryAccepted);
+#endif // WITH_ENGINE
 }
 
 void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardDismissed(JNIEnv* jenv, jobject thiz, jboolean update, jstring contents)
 {
+#if WITH_ENGINE
 	::nativeVirtualKeyboardResult(jenv, thiz, update, contents, ETextEntryType::TextEntryCanceled);
+#endif // WITH_ENGINE
 }
 
 //This function is declared in the Java-defined class, GameActivity.java: "public native void nativeVirtualKeyboardChanged(String contents);"
 void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardChanged(JNIEnv* jenv, jobject thiz, jstring contents)
 {
+#if WITH_ENGINE
 	if (VirtualKeyboardWidget.IsValid())
 	{
 		FString Contents = FJavaHelper::FStringFromParam(jenv, contents);
@@ -1319,10 +1336,12 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardChanged(JNIEnv* jenv, 
 			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 	}
+#endif // WITH_ENGINE
 }
 
 void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendKey(JNIEnv* jenv, jobject thiz, jint keyCode)
 {
+#if WITH_ENGINE
 	if (FTaskGraphInterface::IsRunning())
 	{
 		// Dispatch when ready to delay the submit when the text is being changed by another task (e.g UE::Jni::FGameActivity::nativeVirtualKeyboardChanged)
@@ -1338,10 +1357,12 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendKey(JNIEnv* jenv, 
 			}
 		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
+#endif // WITH_ENGINE
 }
 
 void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendSelection(JNIEnv* jenv, jobject thiz, jint selStart, jint selEnd)
 {
+#if WITH_ENGINE
 	// call to set the widget selection on game thread
 	if (VirtualKeyboardWidget.IsValid())
 	{
@@ -1357,6 +1378,7 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendSelection(JNIEnv* 
 			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 	}
+#endif // WITH_ENGINE
 }
 
 void AndroidThunkCpp_OnAudioFocusChangedListenersUpdated(bool bInHasListeners)

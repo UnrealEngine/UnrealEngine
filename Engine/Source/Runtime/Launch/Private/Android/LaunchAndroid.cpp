@@ -31,19 +31,25 @@
 #include "Android/AndroidApplication.h"
 #include "Android/AndroidPlatformStackWalk.h"
 #include "HAL/PlatformApplicationMisc.h"
+#if WITH_ENGINE
 #include "IHeadMountedDisplayModule.h"
 #include "ISessionServicesModule.h"
 #include "ISessionService.h"
 #include "Engine/Engine.h"
+#endif // WITH_ENGINE
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformAffinity.h"
 #include "HAL/PlatformInput.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "Modules/ModuleManager.h"
+#if WITH_ENGINE
 #include "IMessagingModule.h"
+#endif // WITH_ENGINE
 #include "Android/AndroidStats.h"
+#if WITH_ENGINE
 #include "MoviePlayer.h"
 #include "PreLoadScreenManager.h"
+#endif // WITH_ENGINE
 #include "Misc/EmbeddedCommunication.h"
 #include "Async/Async.h"
 #include "Async/ManualResetEvent.h"
@@ -296,6 +302,7 @@ static FEvent* EventHandlerEvent = NULL;
 static volatile bool GResumeMainInit = false;
 volatile bool GEventHandlerInitialized = false;
 
+#if WITH_ENGINE
 static void IssueConsoleCommand(FString Command)
 {
 	static TArray<FString> GPendingConsoleCommands;
@@ -327,6 +334,7 @@ static void IssueConsoleCommand(FString Command)
 	}
 #endif
 }
+#endif // WITH_ENGINE
 
 // The event thread locks this whenever the window unavailable during early init, pause and resume.
 FCriticalSection GAndroidWindowLock;
@@ -380,6 +388,7 @@ void JNICALL UE::Jni::FGameActivity::nativeResumeMainInit(JNIEnv* jenv, jobject 
 	}
 }
 
+#if WITH_ENGINE
 static volatile bool GHMDsInitialized = false;
 static TArray<IHeadMountedDisplayModule*> GHMDImplementations;
 void InitHMDs()
@@ -404,9 +413,11 @@ void InitHMDs()
 		FPlatformMisc::MemoryBarrier();
 	}
 }
+#endif // WITH_ENGINE
 
 extern AAssetManager* AndroidThunkCpp_GetAssetManager();
 
+#if WITH_ENGINE
 /**
  * Shuts down the engine
  */
@@ -418,6 +429,12 @@ void EngineExit(void)
 	UE_LOGF(LogAndroid, Log, "Exiting is over");
 	FPlatformMisc::RequestExit(1);
 }
+#else // WITH_ENGINE
+extern void EngineExit();
+#endif // WITH_ENGINE
+
+extern int32 EngineInit();
+extern void EngineTick();
 
 static void InitCommandLine()
 {
@@ -787,11 +804,13 @@ int32 AndroidMain(struct android_app* state)
 
 	ApplyAndroidAppGlueConfig(state);
 
+#if WITH_ENGINE
 	// initialize HMDs
 	{
 		SCOPED_BOOT_TIMING("InitHMDs");
 		InitHMDs();
 	}
+#endif // WITH_ENGINE
 
 	UE_LOGF(LogAndroid, Display, "Passed PreInit()");
 
@@ -804,7 +823,7 @@ int32 AndroidMain(struct android_app* state)
 
 	FAppEventManager::GetInstance()->SetEmptyQueueHandlerEvent(FPlatformProcess::GetSynchEventFromPool(false));
 
-	ErrorLevel = GEngineLoop.Init();
+	ErrorLevel = EngineInit();
 
 	bDidCompleteEngineInit = true;
 
@@ -816,6 +835,7 @@ int32 AndroidMain(struct android_app* state)
 	AndroidThunkCpp_DismissSplashScreen();
 
 #if !UE_BUILD_SHIPPING
+#if WITH_ENGINE
 	if (FParse::Param(FCommandLine::Get(), TEXT("Messaging")))
 	{
 		// initialize messaging subsystem
@@ -826,6 +846,7 @@ int32 AndroidMain(struct android_app* state)
 		// Initialize functional testing
 		FModuleManager::Get().LoadModule("FunctionalTesting");
 	}
+#endif // WITH_ENGINE
 #endif
 
 	FAndroidStats::Init();
@@ -845,7 +866,7 @@ int32 AndroidMain(struct android_app* state)
 #endif
 			)
 		{
-			GEngineLoop.Tick();
+			EngineTick();
 		}
 		else
 		{
@@ -882,7 +903,11 @@ int32 AndroidMain(struct android_app* state)
 	}
 
 	// exit out!
+#if WITH_ENGINE
 	GEngineLoop.Exit();
+#else // WITH_ENGINE
+	EngineExit();
+#endif // WITH_ENGINE
 
 	UE_LOGF(LogAndroid, Log, "Exiting is over");
 
@@ -1779,6 +1804,7 @@ extern "C" void UE_AndroidAppGlue_GetInitialSettings(UE_AndroidAppGlueConfig* Ou
 	OutHooks->inputCopySize = sizeof(FAndroidInputEventCopy);
 }
 
+#if WITH_ENGINE
 static bool IsStartupMoviePlaying()
 {
 	return GEngine && GEngine->IsInitialized() && GetMoviePlayer() && GetMoviePlayer()->IsStartupMoviePlaying();
@@ -1789,6 +1815,7 @@ static bool IsPreLoadScreenPlaying()
     return IsStartupMoviePlaying() 
         || (FPreLoadScreenManager::Get() && (FPreLoadScreenManager::Get()->HasValidActivePreLoadScreen()));
 }
+#endif // WITH_ENGINE
 
 FAppEventData::FAppEventData(ANativeWindow* WindowIn)
 {
@@ -1865,7 +1892,9 @@ static void ActivateApp_EventThread()
 		ThreadHeartBeat->ResumeHeartBeat(true);
 	}
 
+#if WITH_ENGINE
 	FPreLoadScreenManager::EnableRendering(true);
+#endif // WITH_ENGINE
 
 	extern void AndroidThunkCpp_ShowHiddenAlertDialog();
 	AndroidThunkCpp_ShowHiddenAlertDialog();	
@@ -1980,7 +2009,9 @@ static void SuspendApp_EventThread()
 
 	FEmbeddedCommunication::WakeGameThread();
 
+#if WITH_ENGINE
 	FPreLoadScreenManager::EnableRendering(false);
+#endif // WITH_ENGINE
 
 	FThreadHeartBeat::Get().SuspendHeartBeat(true);
 
@@ -2281,11 +2312,13 @@ static void OnAppCommandCB(struct android_app* app, int32_t cmd)
 		 * On the initial loading the pause method must be called immediately
 		 * in order to stop the startup movie's sound
 		*/
+#if WITH_ENGINE
 		if (IsPreLoadScreenPlaying() && bAllowReboot)
 		{
 			UE_LOGF(LogAndroid, Log, "MoviePlayer force completion");
 			GetMoviePlayer()->ForceCompletion();
 		}
+#endif // WITH_ENGINE
 
 		SuspendApp_EventThread();
 
@@ -2395,6 +2428,7 @@ void JNICALL UE::Jni::FGameActivity::nativeConsoleCommand(JNIEnv* jenv, jobject 
 		return;
 	}
 
+#if WITH_ENGINE
 #if !USE_ANDROID_STANDALONE
 	if (GEngine != NULL)
 	{
@@ -2411,18 +2445,26 @@ void JNICALL UE::Jni::FGameActivity::nativeConsoleCommand(JNIEnv* jenv, jobject 
 #else
 	IssueConsoleCommand(Command);
 #endif
+#else // WITH_ENGINE
+	AsyncTask(ENamedThreads::GameThread, [Command]()
+	{
+		IConsoleManager::Get().ProcessUserConsoleInput(*Command, *GLog, nullptr /*InWorld*/);
+	});
+#endif // WITH_ENGINE
 
 }
 
 // This is called from the Java UI thread for initializing VR HMDs
 void JNICALL UE::Jni::FGameActivity::nativeInitHMDs(JNIEnv* jenv, jobject thiz)
 {
+#if WITH_ENGINE
 	for (auto HMDModuleIt = GHMDImplementations.CreateIterator(); HMDModuleIt; ++HMDModuleIt)
 	{
 		(*HMDModuleIt)->PreInit();
 	}
 
 	GHMDsInitialized = true;
+#endif // WITH_ENGINE
 }
 
 void JNICALL UE::Jni::FGameActivity::nativeSetAndroidVersionInformation(JNIEnv* jenv, jobject thiz, jstring androidVersion, jint targetSDKversion, jstring phoneMake, jstring phoneModel, jstring phoneBuildNumber, jstring osLanguage, jstring productName)
