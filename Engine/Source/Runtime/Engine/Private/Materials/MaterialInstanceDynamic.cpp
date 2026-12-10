@@ -597,7 +597,7 @@ namespace UE::MaterialInstance::Private
 			}
 
 			const UMaterialInstance* Instance = Cast<UMaterialInstance>(Material);
-			Material = Instance ? Instance->Parent : nullptr;
+			Material = Instance ? Instance->Parent.Get() : nullptr;
 		}
 		return false;
 	}
