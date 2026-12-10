@@ -20,6 +20,7 @@
 #include "Tests/AutomationEditorCommon.h"
 #include "Tests/AutomationCommon.h"
 #include "UObject/GCObject.h"
+#include "UObject/ReferencerFinder.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 
@@ -549,6 +550,337 @@ bool FObjectToolsTests_ForceDeleteExternalReferences_NoExternalReference::RunTes
 		TEXT("ForceDeleteObjects should delete an unreferenced asset"),
 		ObjectTools::ForceDeleteObjects({ AssetWithSubobject.Asset }, bShowDeleteConfirmation),
 		ExpectedNumDeletedObjects);
+
+	return true;
+}
+
+namespace UE::Editor::ObjectToolsTests::Private
+{
+	// Records the OnAssetsCanDelete queries made while it is alive
+	struct FCanDeleteQueryRecorder
+	{
+		int32 NumQueries = 0;
+		int32 NumObjectsQueried = 0;
+
+		// When bInRejectBatches is set, queries for more than one object are rejected starting from the InRejectFromQuery-th query
+		explicit FCanDeleteQueryRecorder(bool bInRejectBatches = false, int32 InRejectFromQuery = 1)
+		{
+			Handle = FEditorDelegates::OnAssetsCanDelete.AddLambda([this, bInRejectBatches, InRejectFromQuery](const TArray<UObject*>& Objects, FCanDeleteAssetResult& Result)
+			{
+				++NumQueries;
+				NumObjectsQueried += Objects.Num();
+				if (bInRejectBatches && NumQueries >= InRejectFromQuery && Objects.Num() > 1)
+				{
+					Result.Set(false);
+				}
+			});
+		}
+
+		~FCanDeleteQueryRecorder()
+		{
+			FEditorDelegates::OnAssetsCanDelete.Remove(Handle);
+		}
+
+	private:
+		FDelegateHandle Handle;
+	};
+
+	TArray<UObject*> CreateAssets(int32 Num, TArray<TWeakObjectPtr<UObject>>* OutWeakAssets = nullptr)
+	{
+		TArray<UObject*> Assets;
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			UObject* const Asset = CreateAssetWithSubobject().Asset;
+			Assets.Add(Asset);
+			if (OutWeakAssets)
+			{
+				OutWeakAssets->Add(Asset);
+			}
+		}
+		return Assets;
+	}
+
+	bool AnyValid(const TArray<TWeakObjectPtr<UObject>>& WeakObjects)
+	{
+		return WeakObjects.ContainsByPredicate([](const TWeakObjectPtr<UObject>& WeakObject) { return WeakObject.IsValid(); });
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_ForceDeleteObjects_Batch,
+	"Editor.ObjectTools.BatchedDelete.ForceDeleteObjects.Unreferenced",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_ForceDeleteObjects_Batch::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	constexpr int32 NumAssets = 20;
+	TArray<TWeakObjectPtr<UObject>> WeakAssets;
+	const TArray<UObject*> Assets = CreateAssets(NumAssets, &WeakAssets);
+
+	FCanDeleteQueryRecorder Recorder;
+	TestEqual(TEXT("ForceDeleteObjects should delete all of the unreferenced assets"), ObjectTools::ForceDeleteObjects(Assets, bShowDeleteConfirmation), NumAssets);
+	TestFalse(TEXT("The deleted assets should be gone"), AnyValid(WeakAssets));
+	TestEqual(TEXT("ForceDeleteObjects should ask OnAssetsCanDelete for the whole batch before and again just before deleting, not for each object"), Recorder.NumQueries, 2);
+	TestEqual(TEXT("Each OnAssetsCanDelete query should cover every asset"), Recorder.NumObjectsQueried, 2 * NumAssets);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_ForceDeleteObjects_BatchRevalidationRejected,
+	"Editor.ObjectTools.BatchedDelete.ForceDeleteObjects.RevalidationRejected",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_ForceDeleteObjects_BatchRevalidationRejected::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	constexpr int32 NumAssets = 5;
+	TArray<TWeakObjectPtr<UObject>> WeakAssets;
+	const TArray<UObject*> Assets = CreateAssets(NumAssets, &WeakAssets);
+
+	// The first batch query is accepted and the second, made just before deleting, is rejected, so each asset has to be queried on its own
+	FCanDeleteQueryRecorder Recorder(/*bInRejectBatches=*/true, /*InRejectFromQuery=*/2);
+	TestEqual(TEXT("ForceDeleteObjects should still delete the assets that can be deleted"), ObjectTools::ForceDeleteObjects(Assets, bShowDeleteConfirmation), NumAssets);
+	TestFalse(TEXT("The deleted assets should be gone"), AnyValid(WeakAssets));
+	TestEqual(TEXT("ForceDeleteObjects should query each asset on its own after the second batch query is rejected"), Recorder.NumQueries, 2 + NumAssets);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_GatherObjectReferencersForDeletion_Batch,
+	"Editor.ObjectTools.BatchedDelete.GatherObjectReferencersForDeletion",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_GatherObjectReferencersForDeletion_Batch::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	// Only the asset that is referenced from outside of the batch is reported as referenced
+	const TArray<UObject*> Assets = CreateAssets(5);
+
+	UObjectToolsTestObject* const Referencer = NewObject<UObjectToolsTestObject>(GetTransientPackage());
+	Referencer->AddToRoot();
+	ON_SCOPE_EXIT
+	{
+		Referencer->RemoveFromRoot();
+	};
+	Referencer->StrongReference = Assets[3];
+
+	TArray<ObjectTools::FObjectDeletionReferencers> Referencers;
+	ObjectTools::GatherObjectReferencersForDeletion(Assets, Referencers);
+
+	if (TestEqual(TEXT("There should be a result for each asset"), Referencers.Num(), Assets.Num()))
+	{
+		for (int32 Index = 0; Index < Assets.Num(); ++Index)
+		{
+			TestEqual(*FString::Printf(TEXT("Only the asset with an external referencer should be referenced (asset %d)"), Index), Referencers[Index].bIsReferenced, Index == 3);
+		}
+
+		const bool bFoundReferencer = Referencers[3].MemoryReferences.ExternalReferences.ContainsByPredicate([Referencer](const FReferencerInformation& Info) { return Info.Referencer == Referencer; });
+		TestTrue(TEXT("The external referencer should be reported for the referenced asset"), bFoundReferencer);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_ForceDeleteObjects_BatchWithExternalReferencer,
+	"Editor.ObjectTools.BatchedDelete.ForceDeleteObjects.ExternalReferencer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_ForceDeleteObjects_BatchWithExternalReferencer::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	// One asset of the batch is referenced from outside of it, it still has to be found among the unreferenced ones
+	TArray<TWeakObjectPtr<UObject>> WeakAssets;
+	const TArray<UObject*> Assets = CreateAssets(5, &WeakAssets);
+
+	UObjectToolsTestObject* const Referencer = NewObject<UObjectToolsTestObject>(GetTransientPackage());
+	Referencer->AddToRoot();
+	ON_SCOPE_EXIT
+	{
+		Referencer->RemoveFromRoot();
+	};
+	Referencer->StrongReference = Assets[3];
+
+	TestEqual(TEXT("ForceDeleteObjects should delete every asset of the batch"), ObjectTools::ForceDeleteObjects(Assets, bShowDeleteConfirmation), Assets.Num());
+	TestFalse(TEXT("The deleted assets should be gone"), AnyValid(WeakAssets));
+	TestTrue(TEXT("The referencer should survive the delete"), IsValid(Referencer));
+	TestNull(TEXT("The referencer's reference to the deleted asset should be nulled"), Referencer->StrongReference.Get());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_ForceDeleteObjects_BatchReferencedByUndo,
+	"Editor.ObjectTools.BatchedDelete.ForceDeleteObjects.ReferencedByUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_ForceDeleteObjects_BatchReferencedByUndo::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	const FText ResetReason = FText::FromString("Discard undo history during ObjectTools testing.");
+	GEditor->Trans->Reset(ResetReason);
+
+	TArray<TWeakObjectPtr<UObject>> WeakAssets;
+	const TArray<UObject*> Assets = CreateAssets(5, &WeakAssets);
+
+	// The only reference left to the asset is the one in the undo buffer
+	UObjectToolsTestObject* const Referencer = NewObject<UObjectToolsTestObject>(GetTransientPackage(), NAME_None, RF_Transactional);
+	Referencer->StrongReference = Assets[2];
+	{
+		FScopedTransaction Transaction(FText::FromString("ObjectTools testing."));
+		Referencer->PreEditChange(nullptr);
+		Referencer->StrongReference = nullptr;
+		Referencer->PostEditChange();
+	}
+	check(GEditor->Trans->IsObjectInTransactionBuffer(Referencer));
+	bool bIsReferenced = false;
+	bool bIsReferencedByUndo = false;
+	ObjectTools::GatherObjectReferencersForDeletion(Assets[2], bIsReferenced, bIsReferencedByUndo);
+	check(!bIsReferenced && bIsReferencedByUndo);
+
+	TestEqual(TEXT("ForceDeleteObjects should delete every asset of the batch when the undo buffer is the only referencer"), ObjectTools::ForceDeleteObjects(Assets, bShowDeleteConfirmation), Assets.Num());
+	TestFalse(TEXT("The deleted assets should be gone"), AnyValid(WeakAssets));
+	TestNull(TEXT("The referencer should not keep a reference to the deleted asset"), Referencer->StrongReference.Get());
+
+	GEditor->Trans->Reset(ResetReason);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_DeleteObjectsUnchecked_Batch,
+	"Editor.ObjectTools.BatchedDelete.DeleteObjectsUnchecked.Accepted",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_DeleteObjectsUnchecked_Batch::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	constexpr int32 NumAssets = 10;
+	TArray<TWeakObjectPtr<UObject>> WeakAssets;
+	const TArray<UObject*> Assets = CreateAssets(NumAssets, &WeakAssets);
+
+	FCanDeleteQueryRecorder Recorder;
+	TestEqual(TEXT("DeleteObjectsUnchecked should delete all of the assets"), ObjectTools::DeleteObjectsUnchecked(Assets), NumAssets);
+	TestEqual(TEXT("DeleteObjectsUnchecked should ask OnAssetsCanDelete once for the whole batch, not again for each object"), Recorder.NumQueries, 1);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FObjectToolsTests_DeleteObjectsUnchecked_RejectedBatch,
+	"Editor.ObjectTools.BatchedDelete.DeleteObjectsUnchecked.RejectedBatch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FObjectToolsTests_DeleteObjectsUnchecked_RejectedBatch::RunTest(const FString&)
+{
+	using namespace UE::Editor::ObjectToolsTests::Private;
+
+	// When the batch is rejected each object is asked about on its own, so objects that can be deleted still are
+	constexpr int32 NumAssets = 4;
+	TArray<TWeakObjectPtr<UObject>> WeakAssets;
+	const TArray<UObject*> Assets = CreateAssets(NumAssets, &WeakAssets);
+
+	constexpr bool bRejectBatches = true;
+	FCanDeleteQueryRecorder Recorder(bRejectBatches);
+	TestEqual(TEXT("DeleteObjectsUnchecked should still delete the objects that are individually allowed to be deleted"), ObjectTools::DeleteObjectsUnchecked(Assets), NumAssets);
+	TestFalse(TEXT("The deleted assets should be gone"), AnyValid(WeakAssets));
+	TestEqual(TEXT("DeleteObjectsUnchecked should ask about the batch, then about each object"), Recorder.NumQueries, 1 + NumAssets);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FReferencerFinderTests_GetReferencersByReferencee,
+	"Editor.ObjectTools.ReferencerFinder.GetReferencersByReferencee",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FReferencerFinderTests_GetReferencersByReferencee::RunTest(const FString&)
+{
+	const auto NewTestObject = [](UObject* Outer = GetTransientPackage())
+	{
+		return NewObject<UObjectToolsTestObject>(Outer);
+	};
+
+	UObjectToolsTestObject* const ReferencedByTwo = NewTestObject();
+	UObjectToolsTestObject* const ReferencedByOne = NewTestObject();
+	UObjectToolsTestObject* const ReferencedWeakly = NewTestObject();
+	UObjectToolsTestObject* const Unreferenced = NewTestObject();
+
+	UObjectToolsTestObject* const ReferencerA = NewTestObject();
+	UObjectToolsTestObject* const ReferencerB = NewTestObject();
+	UObjectToolsTestObject* const ReferencerC = NewTestObject();
+	UObjectToolsTestObject* const WeakReferencer = NewTestObject();
+	ReferencerA->StrongReference = ReferencedByTwo;
+	ReferencerB->StrongReference = ReferencedByTwo;
+	ReferencerC->StrongReference = ReferencedByOne;
+	WeakReferencer->WeakReference = ReferencedWeakly;
+
+	const TArray<UObject*> Referencees = { ReferencedByTwo, ReferencedByOne, ReferencedWeakly, Unreferenced };
+	const TMap<UObject*, TArray<UObject*>> Result = FReferencerFinder::GetReferencersByReferencee(Referencees, nullptr);
+
+	const TArray<UObject*>* const ReferencersOfTwo = Result.Find(ReferencedByTwo);
+	if (TestNotNull(TEXT("A referenced object should be in the result"), ReferencersOfTwo))
+	{
+		TestEqual(TEXT("An object referenced twice should have two referencers"), ReferencersOfTwo->Num(), 2);
+		TestTrue(TEXT("The first referencer should be found"), ReferencersOfTwo->Contains(ReferencerA));
+		TestTrue(TEXT("The second referencer should be found"), ReferencersOfTwo->Contains(ReferencerB));
+	}
+
+	const TArray<UObject*>* const ReferencersOfOne = Result.Find(ReferencedByOne);
+	if (TestNotNull(TEXT("A second referenced object should be in the result"), ReferencersOfOne))
+	{
+		TestEqual(TEXT("The referencers should be reported for the object they reference only"), ReferencersOfOne->Num(), 1);
+		TestTrue(TEXT("The referencer should be found"), ReferencersOfOne->Contains(ReferencerC));
+	}
+
+	TestFalse(TEXT("A weak reference should not be reported"), Result.Contains(ReferencedWeakly));
+	TestFalse(TEXT("An unreferenced object should not be in the result"), Result.Contains(Unreferenced));
+
+	TestTrue(TEXT("No referencees should give an empty result"), FReferencerFinder::GetReferencersByReferencee({}, nullptr).IsEmpty());
+
+	// Objects in the referencees are not searched for references to the other referencees
+	UObjectToolsTestObject* const ReferencerInReferencees = NewTestObject();
+	ReferencerInReferencees->StrongReference = ReferencedByOne;
+	const TMap<UObject*, TArray<UObject*>> ResultWithReferencerInReferencees = FReferencerFinder::GetReferencersByReferencee({ ReferencedByOne, ReferencerInReferencees }, nullptr);
+	const TArray<UObject*>* const ReferencersWithReferencerInReferencees = ResultWithReferencerInReferencees.Find(ReferencedByOne);
+	if (TestNotNull(TEXT("The referenced object should be in the result"), ReferencersWithReferencerInReferencees))
+	{
+		TestFalse(TEXT("An object that is one of the referencees should not be reported as a referencer"), ReferencersWithReferencerInReferencees->Contains(ReferencerInReferencees));
+	}
+
+	// Inner objects only referencing their outer
+	UObjectToolsTestObject* const Inner = NewTestObject(ReferencedByOne);
+	Inner->StrongReference = ReferencedByOne;
+	const TMap<UObject*, TArray<UObject*>> ResultWithInner = FReferencerFinder::GetReferencersByReferencee({ ReferencedByOne }, nullptr);
+	const TArray<UObject*>* const ReferencersWithInner = ResultWithInner.Find(ReferencedByOne);
+	if (TestNotNull(TEXT("The referenced object should be in the result"), ReferencersWithInner))
+	{
+		TestTrue(TEXT("An inner object referencing its outer should be reported by default"), ReferencersWithInner->Contains(Inner));
+	}
+	const TMap<UObject*, TArray<UObject*>> ResultSkippingInner = FReferencerFinder::GetReferencersByReferencee({ ReferencedByOne }, nullptr, EReferencerFinderFlags::SkipInnerReferences);
+	const TArray<UObject*>* const ReferencersSkippingInner = ResultSkippingInner.Find(ReferencedByOne);
+	if (TestNotNull(TEXT("The referenced object should still be in the result"), ReferencersSkippingInner))
+	{
+		TestFalse(TEXT("An inner object referencing its outer should not be reported with SkipInnerReferences"), ReferencersSkippingInner->Contains(Inner));
+	}
+
+	// Objects to ignore
+	const TSet<UObject*> ObjectsToIgnore = { ReferencerA };
+	const TMap<UObject*, TArray<UObject*>> ResultWithIgnored = FReferencerFinder::GetReferencersByReferencee({ ReferencedByTwo }, &ObjectsToIgnore);
+	const TArray<UObject*>* const ReferencersWithIgnored = ResultWithIgnored.Find(ReferencedByTwo);
+	if (TestNotNull(TEXT("The referenced object should still be in the result with an ignored referencer"), ReferencersWithIgnored))
+	{
+		TestFalse(TEXT("An ignored object should not be reported as a referencer"), ReferencersWithIgnored->Contains(ReferencerA));
+		TestTrue(TEXT("The other referencer should still be reported"), ReferencersWithIgnored->Contains(ReferencerB));
+	}
 
 	return true;
 }

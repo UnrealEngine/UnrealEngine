@@ -730,6 +730,27 @@ namespace ObjectTools
 	 */
 	UNREALED_API void GatherObjectReferencersForDeletion(UObject* InObject, bool& bOutIsReferenced, bool& bOutIsReferencedByUndo, FReferencerInformationList* OutMemoryReferences = nullptr, bool bInRequireReferencingProperties = false);
 
+	/** The result of GatherObjectReferencersForDeletion for one object of a batch. */
+	struct FObjectDeletionReferencers
+	{
+		/** Set if the object is currently referenced by something other than the undo transaction */
+		bool bIsReferenced = false;
+		/** Set if the object is currently referenced by an undo transaction */
+		bool bIsReferencedByUndo = false;
+		/** Specific information about the referencers */
+		FReferencerInformationList MemoryReferences;
+	};
+
+	/**
+	 * Find referencers of a set of objects to be deleted. OutReferencers has an entry for each of InObjects with the same results as
+	 * GatherObjectReferencersForDeletion, except that objects that are being deleted together, and their subobjects, are not reported
+	 * as referencers of each other.
+	 *
+	 * @param InObjects		The objects to be deleted.
+	 * @param OutReferencers	The referencers of each object in InObjects, in the same order.
+	 */
+	UNREALED_API void GatherObjectReferencersForDeletion(const TArray<UObject*>& InObjects, TArray<FObjectDeletionReferencers>& OutReferencers);
+
 	/** 
 	* Find any subobjects that might also need references replaced for a deep copy
 	* @param InObjects					The objects that are going to have their references replaced

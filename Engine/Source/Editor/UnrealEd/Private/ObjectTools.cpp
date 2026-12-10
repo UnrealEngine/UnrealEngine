@@ -103,6 +103,7 @@
 #include "EditorLevelUtils.h"
 #include "DesktopPlatformModule.h"
 #include "Engine/LevelStreaming.h"
+#include "LevelInstance/LevelInstanceLevelStreaming.h"
 #include "LevelUtils.h"
 #include "ContentStreaming.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -336,7 +337,8 @@ namespace ObjectTools
 		return MoveTemp(Roots);
 	}
 
-	void GatherObjectReferencersForDeletion(UObject* InObject, bool& bOutIsReferenced, bool& bOutIsReferencedInMemoryByUndo, FReferencerInformationList* OutMemoryReferences, bool bInRequireReferencingProperties)
+	// Uses InReferencersByReferencee, when set, instead of searching for the referencers of InObject and its subobjects
+	static void GatherObjectReferencersForDeletionImpl(UObject* InObject, bool& bOutIsReferenced, bool& bOutIsReferencedInMemoryByUndo, FReferencerInformationList* OutMemoryReferences, bool bInRequireReferencingProperties, const TMap<UObject*, TArray<UObject*>>* InReferencersByReferencee)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GatherObjectReferencersForDeletion)
 
@@ -391,8 +393,26 @@ namespace ObjectTools
 				ObjectsToDelete.Add(Blueprint->GeneratedClass);
 			}
 
+			TArray<UObject*> FoundReferencers;
+			if (InReferencersByReferencee)
+			{
+				TSet<UObject*> UniqueReferencers;
+				for (UObject* ObjectToFind : ObjectsToDelete)
+				{
+					if (const TArray<UObject*>* Found = InReferencersByReferencee->Find(ObjectToFind))
+					{
+						UniqueReferencers.Append(*Found);
+					}
+				}
+				FoundReferencers = UniqueReferencers.Array();
+			}
+			else
+			{
+				FoundReferencers = FReferencerFinder::GetAllReferencers(ObjectsToDelete, nullptr, EReferencerFinderFlags::SkipWeakReferences);
+			}
+
 			// Check and see whether we are referenced by any objects that won't be garbage collected (*including* the undo buffer)
-			for (UObject* Referencer : FReferencerFinder::GetAllReferencers(ObjectsToDelete, nullptr, EReferencerFinderFlags::SkipWeakReferences))
+			for (UObject* Referencer : FoundReferencers)
 			{
 				// Exclude any pendingkill or garbage object from counting as referencers
 				if (IsValid(Referencer))
@@ -520,6 +540,45 @@ namespace ObjectTools
 					bOutIsReferencedInMemoryByUndo = true;
 				}
 			}
+		}
+	}
+
+	void GatherObjectReferencersForDeletion(UObject* InObject, bool& bOutIsReferenced, bool& bOutIsReferencedInMemoryByUndo, FReferencerInformationList* OutMemoryReferences, bool bInRequireReferencingProperties)
+	{
+		GatherObjectReferencersForDeletionImpl(InObject, bOutIsReferenced, bOutIsReferencedInMemoryByUndo, OutMemoryReferences, bInRequireReferencingProperties, nullptr);
+	}
+
+	void GatherObjectReferencersForDeletion(const TArray<UObject*>& InObjects, TArray<FObjectDeletionReferencers>& OutReferencers)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GatherObjectReferencersForDeletionBatch)
+
+		// Blueprints and the legacy path are gathered per object
+		const bool bBatchable = !CVarUseLegacyGetReferencersForDeletion.GetValueOnAnyThread();
+		auto IsBatchable = [bBatchable](const UObject* Object) { return bBatchable && !Object->IsA<UBlueprint>(); };
+
+		TSet<UObject*> Referencees;
+		for (UObject* Object : InObjects)
+		{
+			if (IsBatchable(Object))
+			{
+				TArray<UObject*> SubObjects;
+				GetObjectsWithOuter(Object, SubObjects);
+				Referencees.Append(SubObjects);
+				Referencees.Add(Object);
+			}
+		}
+
+		TMap<UObject*, TArray<UObject*>> ReferencersByReferencee;
+		if (!Referencees.IsEmpty())
+		{
+			ReferencersByReferencee = FReferencerFinder::GetReferencersByReferencee(Referencees.Array(), nullptr);
+		}
+
+		OutReferencers.Reset(InObjects.Num());
+		for (UObject* Object : InObjects)
+		{
+			FObjectDeletionReferencers& Result = OutReferencers.AddDefaulted_GetRef();
+			GatherObjectReferencersForDeletionImpl(Object, Result.bIsReferenced, Result.bIsReferencedByUndo, &Result.MemoryReferences, false, IsBatchable(Object) ? &ReferencersByReferencee : nullptr);
 		}
 	}
 
@@ -2550,6 +2609,17 @@ namespace ObjectTools
 		// If we found any packages that we may delete
 		if ( PackagesToDelete.Num() )
 		{
+			// Nobody can answer the dialog in an unattended session. A script that asked for the delete is taken to have confirmed it.
+			if (UE::IsRunningUnattendedScript())
+			{
+				return true;
+			}
+
+			if (FApp::IsUnattended())
+			{
+				return false;
+			}
+
 			// Set up the delete package dialog
 			FPackagesDialogModule& PackagesDialogModule = FModuleManager::LoadModuleChecked<FPackagesDialogModule>( TEXT("PackagesDialog") );
 			PackagesDialogModule.CreatePackagesDialog(NSLOCTEXT("PackagesDialogModule", "DeleteAssetsDialogTitle", "Delete Assets"), NSLOCTEXT("PackagesDialogModule", "DeleteAssetsDialogMessage", "The following assets will be deleted."), /*InReadOnly=*/true);
@@ -2744,7 +2814,17 @@ namespace ObjectTools
 					if (bIsAdded)
 					{
 						// The file was open for add and reverted, this leaves the file on disk so here we delete it
-						IFileManager::Get().Delete(*PackageFilename);
+						const bool bRequireExists = false;
+						const bool bEvenReadOnly = true;
+						const bool bQuiet = true;
+						IFileManager::Get().Delete(*PackageFilename, bRequireExists, bEvenReadOnly, bQuiet);
+
+						// If the file couldn't be deleted (eg, something still has it open) leave it opened for add, reverting would try to delete it again
+						if (IFileManager::Get().FileExists(*PackageFilename))
+						{
+							UE_LOGF(LogObjectTools, Warning, "Unable to delete '%ls', it is probably still in use. It is left on disk and still opened for add in source control.", *PackageFilename);
+							SCCFilesToRevert.RemoveSingle(FullPackageFilename);
+						}
 					}
 					else if (SourceControlState->CanDelete())
 					{
@@ -3116,7 +3196,7 @@ namespace ObjectTools
 		return true;
 	}
 
-	bool ContainsWorldInUse(const TArray< UObject* >& ObjectsToDelete)
+	bool ContainsWorldInUse(const TArray< UObject* >& ObjectsToDelete, FText& OutReason)
 	{
 		TArray<const UWorld*> WorldsToDelete;
 
@@ -3146,6 +3226,12 @@ namespace ObjectTools
 
 		TArray<const UWorld*> ActiveWorlds;
 
+		// Worlds that streaming levels were loaded from. A level instance loads a copy of its source world, so the world being deleted may not be the one in use.
+		TSet<FName> StreamedWorldPackageNames;
+
+		// A level instance that is unloading no longer exposes the world it loaded, so which world is still in use can't be told
+		bool bLevelInstanceUnloading = false;
+
 		for (const FWorldContext& WorldContext : GEditor->GetWorldContexts())
 		{
 			if (const UWorld* World = WorldContext.World())
@@ -3154,11 +3240,28 @@ namespace ObjectTools
 
 				for (const ULevelStreaming* StreamingLevel : World->GetStreamingLevels())
 				{
+					if (StreamingLevel)
+					{
+						StreamedWorldPackageNames.Add(StreamingLevel->GetWorldAssetPackageFName());
+
+						if (StreamingLevel->IsA<ULevelStreamingLevelInstance>() && StreamingLevel->HasLoadedLevel() && !StreamingLevel->GetLoadedLevel())
+						{
+							bLevelInstanceUnloading = true;
+						}
+					}
+
 					if (StreamingLevel && StreamingLevel->GetLoadedLevel() && StreamingLevel->GetLoadedLevel()->GetOuter())
 					{
 						if (const UWorld* StreamingWorld = Cast<UWorld>(StreamingLevel->GetLoadedLevel()->GetOuter()))
 						{
 							ActiveWorlds.AddUnique(StreamingWorld);
+
+							// An instanced package was loaded from the original package's file
+							const FPackagePath& LoadedPath = StreamingWorld->GetPackage()->GetLoadedPath();
+							if (!LoadedPath.IsEmpty())
+							{
+								StreamedWorldPackageNames.Add(LoadedPath.GetPackageFName());
+							}
 						}
 					}
 				}
@@ -3169,10 +3272,17 @@ namespace ObjectTools
 
 		for (const UWorld* World : WorldsToDelete)
 		{
-			if (ActiveWorlds.Contains(World))
+			if (ActiveWorlds.Contains(World) || StreamedWorldPackageNames.Contains(World->GetPackage()->GetFName()))
 			{
+				OutReason = NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUse", "Unable to delete level while it is open");
 				return true;
 			}
+		}
+
+		if (bLevelInstanceUnloading)
+		{
+			OutReason = NSLOCTEXT("UnrealEd", "DeleteFailedLevelInstanceUnloading", "Unable to delete a level instance while it is unloading. Try again once it has finished.");
+			return true;
 		}
 
 		return false;
@@ -3251,11 +3361,12 @@ namespace ObjectTools
 				return MakeError(EDeleteError::AssetLoadingInProgress);
 			}
 
-			if (ContainsWorldInUse(ObjectsToDelete))
+			FText WorldInUseReason;
+			if (ContainsWorldInUse(ObjectsToDelete, WorldInUseReason))
 			{
 				FMessageDialog::Open(
 					EAppMsgType::Ok,
-					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUse", "Unable to delete level while it is open"),
+					WorldInUseReason,
 					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUseTitle", "Unable to delete level")
 				);
 
@@ -3495,6 +3606,8 @@ namespace ObjectTools
 		return true;
 	}
 
+	static bool DeleteSingleObjectImpl( UObject* ObjectToDelete, bool bPerformReferenceCheck, bool bSkipCanDeleteCheck );
+
 	int32 DeleteObjectsUnchecked(const TArray< UObject* >& InObjectsToDelete)
 	{
 		GWarn->BeginSlowTask( NSLOCTEXT( "UnrealEd", "Deleting", "Deleting" ), true );
@@ -3502,6 +3615,15 @@ namespace ObjectTools
 		TArray<UObject*> ObjectsDeletedSuccessfully;
 		TArray<UObject*> ObjectsToDelete = InObjectsToDelete;
 		AddExtraObjectsToDelete(ObjectsToDelete);
+
+		// Query OnAssetsCanDelete for the whole batch rather than once per object. If the batch is rejected, query each object so the ones that can be deleted still are.
+		bool bBatchValidated = false;
+		if (ObjectsToDelete.Num() > 1)
+		{
+			FCanDeleteAssetResult CanDeleteResult;
+			FEditorDelegates::OnAssetsCanDelete.Broadcast(ObjectsToDelete, CanDeleteResult);
+			bBatchValidated = CanDeleteResult.Get();
+		}
 
 		bool bSawSuccessfulDelete = false;
 		bool bMakeWritable = false;
@@ -3525,7 +3647,7 @@ namespace ObjectTools
 
 			// We already know it's not referenced or we wouldn't be performing the safe delete, so don't repeat the reference check.
 			bool bPerformReferenceCheck = false;
-			if ( DeleteSingleObject( ObjectToDelete, bPerformReferenceCheck ) )
+			if ( DeleteSingleObjectImpl( ObjectToDelete, bPerformReferenceCheck, bBatchValidated ) )
 			{
 				ObjectsDeletedSuccessfully.Push( ObjectToDelete );
 				bSawSuccessfulDelete = true;
@@ -3558,15 +3680,23 @@ namespace ObjectTools
 		return NumObjectsDeletedSuccessfully;
 	}
 
-	bool DeleteSingleObject( UObject* ObjectToDelete, bool bPerformReferenceCheck )
+	/**
+	 * Implementation of DeleteSingleObject.
+	 *
+	 * bSkipCanDeleteCheck skips the OnAssetsCanDelete query for this object, for callers that already validated it in a batched query.
+	 */
+	static bool DeleteSingleObjectImpl( UObject* ObjectToDelete, bool bPerformReferenceCheck, bool bSkipCanDeleteCheck )
 	{
-		// Query delegate hook to validate if the delete operation is available
-		FCanDeleteAssetResult CanDeleteResult;
-		FEditorDelegates::OnAssetsCanDelete.Broadcast(TArray<UObject*>{ ObjectToDelete }, CanDeleteResult);
-		if (!CanDeleteResult.Get())
+		if (!bSkipCanDeleteCheck)
 		{
-			FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "CannotDelete", "Cannot currently delete selected objects. See log for details."));
-			return false;
+			// Query delegate hook to validate if the delete operation is available
+			FCanDeleteAssetResult CanDeleteResult;
+			FEditorDelegates::OnAssetsCanDelete.Broadcast(TArray<UObject*>{ ObjectToDelete }, CanDeleteResult);
+			if (!CanDeleteResult.Get())
+			{
+				FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "CannotDelete", "Cannot currently delete selected objects. See log for details."));
+				return false;
+			}
 		}
 
 		if (GEditor)
@@ -3641,6 +3771,12 @@ namespace ObjectTools
 		ObjectToDelete->ClearFlags(RF_Standalone | RF_Public);
 
 		return true;
+	}
+
+	bool DeleteSingleObject( UObject* ObjectToDelete, bool bPerformReferenceCheck )
+	{
+		const bool bSkipCanDeleteCheck = false;
+		return DeleteSingleObjectImpl( ObjectToDelete, bPerformReferenceCheck, bSkipCanDeleteCheck );
 	}
 
 	/**
@@ -3834,6 +3970,9 @@ namespace ObjectTools
 			return 0;
 		}
 
+		// These objects were validated by the batched query above
+		TSet<UObject*> ValidatedObjects(ShownObjectsToDelete);
+
 		const bool bNullSubobjectReferences = CVarForceDeleteNullsSubobjectReferences.GetValueOnGameThread();
 
 		// Nulling the references to the subobjects of a level that a world still uses would break that world
@@ -3842,12 +3981,13 @@ namespace ObjectTools
 			// The editor world is allowed: it is unloaded by transitioning to a new map before the delete
 			TArray<UObject*> ObjectsToCheckForWorldsInUse = ShownObjectsToDelete;
 			ObjectsToCheckForWorldsInUse.Remove(GEditor->GetEditorWorldContext().World());
-			if (ContainsWorldInUse(ObjectsToCheckForWorldsInUse))
+			FText WorldInUseReason;
+			if (ContainsWorldInUse(ObjectsToCheckForWorldsInUse, WorldInUseReason))
 			{
-				UE_LOGF(LogObjectTools, Warning, "ForceDeleteObjects: unable to delete a level while it is open in a world. Remove it from that world first.");
+				UE_LOGF(LogObjectTools, Warning, "ForceDeleteObjects: %ls", *WorldInUseReason.ToString());
 				FMessageDialog::Open(
 					EAppMsgType::Ok,
-					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUse", "Unable to delete level while it is open"),
+					WorldInUseReason,
 					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUseTitle", "Unable to delete level")
 				);
 				return 0;
@@ -4264,6 +4404,69 @@ namespace ObjectTools
 			// Load the asset tools module to get access to the browser type maps
 			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
 
+			// Search for the referencers of all the objects at once, only objects that have referencers need the per-object check
+			bool bReferencedByUndo = false;
+			TSet<UObject*> ObjectsNeedingReferenceCheck;
+			{
+				TArray<UObject*> ObjectsToCheck;
+				for (const TWeakObjectPtr<UObject>& ObjectToDelete : ObjectsToDelete)
+				{
+					if (UObject* Object = ObjectToDelete.Get())
+					{
+						ObjectsToCheck.Add(Object);
+					}
+				}
+
+				TArray<FObjectDeletionReferencers> Referencers;
+				GatherObjectReferencersForDeletion(ObjectsToCheck, Referencers);
+				for (int32 Index = 0; Index < ObjectsToCheck.Num(); ++Index)
+				{
+					if (Referencers[Index].bIsReferenced)
+					{
+						ObjectsNeedingReferenceCheck.Add(ObjectsToCheck[Index]);
+					}
+					bReferencedByUndo |= Referencers[Index].bIsReferencedByUndo;
+				}
+			}
+			if (bReferencedByUndo)
+			{
+				// Clear the undo buffer once if it is the only thing referencing the objects, otherwise leave it to the per-object check
+				if (ObjectsNeedingReferenceCheck.IsEmpty())
+				{
+					GEditor->ResetTransaction(NSLOCTEXT("UnrealEd", "DeleteSelectedItem", "Delete Selected Item"));
+				}
+				else
+				{
+					for (const TWeakObjectPtr<UObject>& ObjectToDelete : ObjectsToDelete)
+					{
+						ObjectsNeedingReferenceCheck.Add(ObjectToDelete.Get());
+					}
+				}
+			}
+
+			// Query OnAssetsCanDelete again for the whole batch since the state may have changed since the first query. If it is rejected, query each object so the ones that can be deleted still are.
+			if (!ValidatedObjects.IsEmpty())
+			{
+				TArray<UObject*> ObjectsToValidate;
+				for (const TWeakObjectPtr<UObject>& ObjectToDelete : ObjectsToDelete)
+				{
+					if (UObject* Object = ObjectToDelete.Get())
+					{
+						if (ValidatedObjects.Contains(Object))
+						{
+							ObjectsToValidate.Add(Object);
+						}
+					}
+				}
+
+				FCanDeleteAssetResult RevalidateResult;
+				FEditorDelegates::OnAssetsCanDelete.Broadcast(ObjectsToValidate, RevalidateResult);
+				if (!RevalidateResult.Get())
+				{
+					ValidatedObjects.Reset();
+				}
+			}
+
 			int32 Count = 0;
 			const int32 OriginalNumObjectsToDelete = ObjectsToDelete.Num();
 			for(auto It = ObjectsToDelete.CreateIterator(); It; ++It)
@@ -4274,7 +4477,9 @@ namespace ObjectTools
 					continue;
 				}
 
-				if( DeleteSingleObject( CurObject ) )
+				const bool bPerformReferenceCheck = ObjectsNeedingReferenceCheck.Contains(CurObject);
+				const bool bSkipCanDeleteCheck = ValidatedObjects.Contains(CurObject);
+				if( DeleteSingleObjectImpl( CurObject, bPerformReferenceCheck, bSkipCanDeleteCheck ) )
 				{
 					// Only count the objects we were given to delete, as this function may have added more (eg, BP instances)
 					if (InObjectsToDelete.Contains(CurObject))

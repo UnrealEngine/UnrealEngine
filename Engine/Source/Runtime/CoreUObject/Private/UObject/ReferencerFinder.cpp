@@ -24,12 +24,15 @@ class FAllReferencesProcessor : public FSimpleReferenceProcessorBase
 	const TSparseSet<UObject*>& PotentiallyReferencedObjects;
 	TSparseSet<UObject*>& ReferencingObjects;
 	EReferencerFinderFlags Flags;
+	// Optional, when set the referencers of each referencee are recorded as well
+	TMap<UObject*, TSet<UObject*>>* ReferencersByReferencee;
 
 public:
-	FAllReferencesProcessor(const TSparseSet<UObject*>& InPotentiallyReferencedObjects, EReferencerFinderFlags InFlags, TSparseSet<UObject*>& OutReferencingObjects)
+	FAllReferencesProcessor(const TSparseSet<UObject*>& InPotentiallyReferencedObjects, EReferencerFinderFlags InFlags, TSparseSet<UObject*>& OutReferencingObjects, TMap<UObject*, TSet<UObject*>>* OutReferencersByReferencee = nullptr)
 		: PotentiallyReferencedObjects(InPotentiallyReferencedObjects)
 		, ReferencingObjects(OutReferencingObjects)
 		, Flags(InFlags)
+		, ReferencersByReferencee(OutReferencersByReferencee)
 	{
 	}
 	FORCEINLINE_DEBUGGABLE void HandleTokenStreamObjectReference(FGCArrayStruct& ObjectsToSerializeStruct, UObject* ReferencingObject, UObject*& Object, UE::GC::FTokenId, EGCTokenType, bool)
@@ -50,6 +53,10 @@ public:
 					}
 				}
 				ReferencingObjects.Add(ReferencingObject);
+				if (ReferencersByReferencee)
+				{
+					ReferencersByReferencee->FindOrAdd(Object).Add(ReferencingObject);
+				}
 			}
 		}
 	}
@@ -312,7 +319,8 @@ static TArray<UObject*> GetAllReferencersIncludingWeak(
 }
 
 static TArray<UObject*> GetAllReferencersExcludingWeak(
-	const TSparseSet<UObject*>& Referencees, const TSet<UObject*>* ObjectsToIgnore, const EReferencerFinderFlags Flags)
+	const TSparseSet<UObject*>& Referencees, const TSet<UObject*>* ObjectsToIgnore, const EReferencerFinderFlags Flags,
+	TMap<UObject*, TSet<UObject*>>* OutReferencersByReferencee = nullptr)
 {
 	// We can use the faster GC schema to find references when we don't need to include weak 
 	// references:
@@ -326,10 +334,11 @@ static TArray<UObject*> GetAllReferencersExcludingWeak(
 	const int32 NumThreads = GetNumCollectReferenceWorkers();
 	const int32 NumberOfObjectsPerThread = (MaxNumberOfObjects / NumThreads) + 1;
 
-	ParallelFor(NumThreads, [&Referencees, ObjectsToIgnore, &ResultCritical, &Ret, NumberOfObjectsPerThread, NumThreads, MaxNumberOfObjects, Flags](int32 ThreadIndex)
+	ParallelFor(NumThreads, [&Referencees, ObjectsToIgnore, &ResultCritical, &Ret, OutReferencersByReferencee, NumberOfObjectsPerThread, NumThreads, MaxNumberOfObjects, Flags](int32 ThreadIndex)
 	{
 		TSparseSet<UObject*> ThreadResult;
-		FAllReferencesProcessor Processor(Referencees, Flags, ThreadResult);
+		TMap<UObject*, TSet<UObject*>> ThreadReferencersByReferencee;
+		FAllReferencesProcessor Processor(Referencees, Flags, ThreadResult, OutReferencersByReferencee ? &ThreadReferencersByReferencee : nullptr);
 		TArray<UObject*> ObjectsToSerialize;
 		ObjectsToSerialize.Reserve(NumberOfObjectsPerThread);
 		
@@ -370,6 +379,13 @@ static TArray<UObject*> GetAllReferencersExcludingWeak(
 			// We found objects referencing some of the referencees so add them to the final results array
 			FScopeLock ResultLock(&ResultCritical);
 			Ret.Append(ThreadResult.Array());
+			if (OutReferencersByReferencee)
+			{
+				for (TPair<UObject*, TSet<UObject*>>& Pair : ThreadReferencersByReferencee)
+				{
+					OutReferencersByReferencee->FindOrAdd(Pair.Key).Append(MoveTemp(Pair.Value));
+				}
+			}
 		}
 	}, (GUObjectRegistrationComplete && GAllowParallelReferenceCollection) ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 
@@ -437,6 +453,27 @@ TArray<UObject*> FReferencerFinder::GetAllReferencers(
 	const TArray<UObject*>& Referencees, const TSet<UObject*>* ObjectsToIgnore, EReferencerFinderFlags Flags)
 {
 	return UE::Private::GetAllReferencers(TSparseSet<UObject*>(Referencees), ObjectsToIgnore, Flags);
+}
+
+TMap<UObject*, TArray<UObject*>> FReferencerFinder::GetReferencersByReferencee(
+	const TArray<UObject*>& Referencees, const TSet<UObject*>* ObjectsToIgnore, EReferencerFinderFlags Flags)
+{
+	TMap<UObject*, TArray<UObject*>> Result;
+	if (Referencees.IsEmpty())
+	{
+		return Result;
+	}
+
+	// Strong references only: that's what the faster GC schema based search finds
+	TMap<UObject*, TSet<UObject*>> ReferencersByReferencee;
+	UE::Private::GetAllReferencersExcludingWeak(TSparseSet<UObject*>(Referencees), ObjectsToIgnore, Flags, &ReferencersByReferencee);
+
+	Result.Reserve(ReferencersByReferencee.Num());
+	for (const TPair<UObject*, TSet<UObject*>>& Pair : ReferencersByReferencee)
+	{
+		Result.Add(Pair.Key, Pair.Value.Array());
+	}
+	return Result;
 }
 
 TArray<UObject*> FReferencerFinder::GetAllReferencers(

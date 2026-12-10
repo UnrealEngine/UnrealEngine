@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
@@ -30,6 +31,13 @@ class FReferencerFinder
 public:
 	static COREUOBJECT_API TArray<UObject*> GetAllReferencers(const TArray<UObject*>& Referencees, const TSet<UObject*>* ObjectsToIgnore, EReferencerFinderFlags Flags = EReferencerFinderFlags::None);
 	static COREUOBJECT_API TArray<UObject*> GetAllReferencers(const TSet<UObject*>& Referencees, const TSet<UObject*>* ObjectsToIgnore, EReferencerFinderFlags Flags = EReferencerFinderFlags::None);
+
+	/**
+	 * Returns the objects that reference each of the Referencees. Referencees that are not referenced are not in the result.
+	 * Only strong references are considered and objects in Referencees are not searched for references, like GetAllReferencers
+	 * with SkipWeakReferences. Only SkipInnerReferences is used from Flags.
+	 */
+	static COREUOBJECT_API TMap<UObject*, TArray<UObject*>> GetReferencersByReferencee(const TArray<UObject*>& Referencees, const TSet<UObject*>* ObjectsToIgnore, EReferencerFinderFlags Flags = EReferencerFinderFlags::None);
 
 	/** Called when the initial load phase is complete and we're done registering native UObject classes */
 	static COREUOBJECT_API void NotifyRegistrationComplete();
