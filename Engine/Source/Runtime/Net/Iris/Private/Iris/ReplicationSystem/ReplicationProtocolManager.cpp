@@ -259,15 +259,8 @@ bool FReplicationProtocolManager::ValidateReplicationProtocol(const FReplication
 
 const FReplicationProtocol* FReplicationProtocolManager::GetReplicationProtocol(FReplicationProtocolIdentifier ProtocolId, FObjectKey TemplateKey)
 {
-	for (auto It = RegisteredProtocols.CreateConstKeyIterator(ProtocolId); It; ++It)
-	{
-		const FRegisteredProtocolInfo& Info = It.Value();
-		if (Info.TemplateKey == TemplateKey)
-		{
-			return Info.Protocol;
-		}
-	}
-	return nullptr;
+	const FReplicationProtocol* const* Protocol = ProtocolByIdentifierAndTemplate.Find(MakeTuple(ProtocolId, TemplateKey));
+	return Protocol ? *Protocol : nullptr;
 }
 
 void FReplicationProtocolManager::FragmentListToString(FStringBuilderBase& StringBuilder, const FReplicationFragments& Fragments)
@@ -456,7 +449,11 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 		Descriptor->AddRef();
 
 		// We track all protocols using a descriptor in order to be able to detect when we have to invalidate a protocol due to the descriptor being unloaded
-		DescriptorToProtocolMap.AddUnique(Descriptor, Protocol);
+		// The protocol is new, so only an earlier fragment of this protocol can have added the pair. AddUnique would scan every protocol of a shared descriptor.
+		if (!MakeArrayView(Protocol->ReplicationStateDescriptors, FragmentIt).Contains(Descriptor))
+		{
+			DescriptorToProtocolMap.Add(Descriptor, Protocol);
+		}
 
 		MaxExternalSize = FMath::Max<uint32>(MaxExternalSize, Descriptor->ExternalSize);
 		MaxExternalAlign = FMath::Max<uint32>(MaxExternalAlign, Descriptor->ExternalAlignment);
@@ -549,8 +546,10 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 	Info.TemplateKey = Params.TemplateKey;
 	Info.Protocol = Protocol;
 
-	RegisteredProtocols.AddUnique(ProtocolId, Info);
+	// Protocol is a new allocation, so the pair cannot be registered yet. AddUnique would scan every protocol with this identifier.
+	RegisteredProtocols.Add(ProtocolId, Info);
 	ProtocolToInfoMap.Add(Protocol, Info);
+	ProtocolByIdentifierAndTemplate.Add(MakeTuple(ProtocolId, Info.TemplateKey), Protocol);
 
 #if UE_NET_ENABLE_PROTOCOLMANAGER_LOG
 	if (bIrisLogReplicationProtocols)
@@ -576,7 +575,13 @@ void FReplicationProtocolManager::DestroyReplicationProtocol(const FReplicationP
 	if (ProtocolToInfoMap.RemoveAndCopyValue(ReplicationProtocol, Info))
 	{
 		InternalDeferDestroyReplicationProtocol(Info.Protocol);
-		RegisteredProtocols.RemoveSingle(ReplicationProtocol->ProtocolIdentifier, Info);		
+		RegisteredProtocols.RemoveSingle(ReplicationProtocol->ProtocolIdentifier, Info);
+
+		const TTuple<FReplicationProtocolIdentifier, FObjectKey> LookupKey = MakeTuple(ReplicationProtocol->ProtocolIdentifier, Info.TemplateKey);
+		if (const FReplicationProtocol* const* RegisteredProtocol = ProtocolByIdentifierAndTemplate.Find(LookupKey); RegisteredProtocol && *RegisteredProtocol == ReplicationProtocol)
+		{
+			ProtocolByIdentifierAndTemplate.Remove(LookupKey);
+		}
 	}
 	
 	PruneProtocolsPendingDestroy();

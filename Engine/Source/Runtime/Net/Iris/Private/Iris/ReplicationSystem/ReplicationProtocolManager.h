@@ -5,6 +5,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/Map.h"
+#include "Templates/Tuple.h"
 #include "UObject/ObjectKey.h"
 
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
@@ -80,6 +81,10 @@ private:
 
 	TMultiMap<FReplicationProtocolIdentifier, FRegisteredProtocolInfo> RegisteredProtocols;
 	TMap<const FReplicationProtocol*, FRegisteredProtocolInfo> ProtocolToInfoMap;
+
+	// Every template, for example each prefab component archetype, gets its own protocol. Protocols with no replicated state share
+	// one identifier, so a scan of RegisteredProtocols for one identifier can visit thousands of entries.
+	TMap<TTuple<FReplicationProtocolIdentifier, FObjectKey>, const FReplicationProtocol*> ProtocolByIdentifierAndTemplate;
 	
 	// We use the pointer as key, we have full control over lifetime of descriptors so this should not be a problem
 	TMultiMap<const FReplicationStateDescriptor*, const FReplicationProtocol*> DescriptorToProtocolMap;
