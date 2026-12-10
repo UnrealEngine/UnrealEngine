@@ -233,6 +233,8 @@ public:
 	/**
 	 *  Populates the hosted coordinator's phases with Processors read from MassEntitySettings configuration.
 	 *  Calling this function overrides previous configuration of Phases.
+	 *  ProcessingPhasesConfig is copied during the call and no view of it is retained,
+	 *  so callers may pass storage that is later mutated in place, such as the settings CDO's phase configs.
 	 */
 	MASSENTITY_API void Initialize(UObject& InOwner, TConstArrayView<FMassProcessingPhaseConfig> ProcessingPhasesConfig, const FString& DependencyGraphFileName = TEXT(""));
 

@@ -63,8 +63,6 @@ protected:
 
 	TSharedRef<FMassProcessingPhaseManager> PhaseManager;
 
-	FMassProcessingPhaseConfig ProcessingPhasesConfig[(uint8)EMassProcessingPhase::MAX];
-
 	/** Gets broadcast right before issuing FMassProcessingPhaseManager's phases execution */
 	FOnPreTick OnPreTickDelegate;
 	/** Gets broadcast right after completing FMassProcessingPhaseManager's phases execution */

@@ -164,16 +164,10 @@ void UMassEntityEditorSubsystem::InitializeMassInternals()
 		});
 	EntityManager->Initialize(InitParams);
 
-	// set up ProcessingPhasesConfig
 	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
 	check(Settings);
-	TConstArrayView<FMassProcessingPhaseConfig> MainPhasesConfig = Settings->GetProcessingPhasesConfig();
-	for (int PhaseIndex = 0; PhaseIndex < (int)EMassProcessingPhase::MAX; ++PhaseIndex)
-	{
-		ProcessingPhasesConfig[PhaseIndex] = MainPhasesConfig[PhaseIndex];
-	}
-
-	PhaseManager->Initialize(*this, ProcessingPhasesConfig);
+	// Initialize copies the configs, so later in-place rebuilds and module-unload sweeps of the settings array do not reach this phase manager
+	PhaseManager->Initialize(*this, Settings->GetProcessingPhasesConfig());
 
 	PhaseManager->SetBlockMainThreadDuringProcessing(true);
 
