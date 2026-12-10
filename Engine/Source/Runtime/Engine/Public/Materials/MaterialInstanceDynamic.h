@@ -236,6 +236,9 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 	// This overrides does the remapping before looking at the parent data.
 	ENGINE_API virtual float GetTextureDensity(FName TextureName, const struct FMeshUVChannelInfo& UVChannelData) const override;
 
+	// Same remapping for the cached texture sampling info: a texture set on this instance inherits the sampling scales built for the textures it replaced.
+	ENGINE_API virtual bool CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const override;
+
 protected:
 
 	ENGINE_API void InitializeMID(class UMaterialInterface* ParentMaterial);

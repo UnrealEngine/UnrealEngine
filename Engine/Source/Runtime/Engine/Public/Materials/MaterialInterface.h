@@ -395,6 +395,11 @@ public:
 	ENGINE_API TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const;
 	ENGINE_API virtual bool CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const;
 
+	/** Folds the sampling scales that the texture streaming data of this material records for TextureName into
+	 *  InOutTextureSamplingInfo, keeping the smallest scale per UV channel. Does not look at parent materials.
+	 *  Returns false when there is no usable entry for that texture. */
+	ENGINE_API bool AccumulateTextureSamplingScales(FName TextureName, FTextureSamplingInfo& InOutTextureSamplingInfo) const;
+
 	UE_DEPRECATED(5.8, "CalculateTexturesSamplingInfo is now const, returns bool, and takes an FTextureSamplingInfo out-parameter. Override the new signature instead.")
 	virtual FTextureSamplingInfo CalculateTexturesSamplingInfo(UTexture* Texture) final { return FTextureSamplingInfo{}; }
 

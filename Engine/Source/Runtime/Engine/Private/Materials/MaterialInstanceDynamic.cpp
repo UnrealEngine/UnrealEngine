@@ -15,6 +15,7 @@
 #include "Misc/RuntimeErrors.h"
 #include "Misc/ScopeRWLock.h"
 #include "ObjectCacheEventSink.h"
+#include "Materials/MaterialTexturesSamplingCacheRefresh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceDynamic)
 
@@ -93,10 +94,16 @@ void UMaterialInstanceDynamic::InitializeMID(class UMaterialInterface* ParentMat
 		 *     picks up the new parent cache.
 		 * Long-lived MIDs that need to track parent edits must call CacheTexturesSamplingInfo()
 		 * manually after the parent edit. */
-		if (const TSharedPtr<const FMaterialCachedTexturesSamplingInfo> ParentCachedTexturesSamplingInfo = ParentMaterial ? ParentMaterial->GetCachedTexturesSamplingInfo() : TSharedPtr<const FMaterialCachedTexturesSamplingInfo>{})
+		// Copy from the parent SetParentInternal accepted. ParentMaterial can be refused (a dynamic instance is not a valid
+		// parent), in which case the instance does not use it and its cache must not be copied.
+		UE::MaterialInterface::Private::FTexturesSamplingCacheStaleState ParentStaleState;
+		const UMaterialInterface* AcceptedParent = (Parent == ParentMaterial) ? ParentMaterial : nullptr;
+		if (const TSharedPtr<const FMaterialCachedTexturesSamplingInfo> ParentCachedTexturesSamplingInfo = UE::MaterialInterface::Private::GetCachedTexturesSamplingInfoWithStaleState(AcceptedParent, ParentStaleState))
 		{
 			UE::TWriteScopeLock<UMaterialInterface::FCacheRWLock> WriteLock(CachedTexturesSamplingInfoLock);
 			CachedTexturesSamplingInfo = MakeShared<FMaterialCachedTexturesSamplingInfo>(*ParentCachedTexturesSamplingInfo);
+			// A copy of a cache built while the parent's shader map or textures were compiling is rebuilt like it.
+			UE::MaterialInterface::Private::SetCopiedTexturesSamplingCacheStaleState(this, ParentStaleState);
 		}
 		else
 		{
@@ -572,5 +579,42 @@ float UMaterialInstanceDynamic::GetTextureDensity(FName TextureName, const struc
 		}
 	}
 	return Density;
+}
+
+namespace UE::MaterialInstance::Private
+{
+	/**
+	 * Folds the sampling scales recorded for TextureName into InOutTextureSamplingInfo, reading them from the closest
+	 * material of the parent chain that has usable texture streaming data for it. Returns false when none does.
+	 */
+	static bool FindTextureSamplingScalesInParentChain(const UMaterialInterface* Material, FName TextureName, FTextureSamplingInfo& InOutTextureSamplingInfo)
+	{
+		while (Material)
+		{
+			if (Material->AccumulateTextureSamplingScales(TextureName, InOutTextureSamplingInfo))
+			{
+				return true;
+			}
+
+			const UMaterialInstance* Instance = Cast<UMaterialInstance>(Material);
+			Material = Instance ? Instance->Parent : nullptr;
+		}
+		return false;
+	}
+}
+
+bool UMaterialInstanceDynamic::CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const
+{
+	bool bIsSampled = Super::CalculateTexturesSamplingInfo(Texture, OutTextureSamplingInfo);
+
+	// Also try any renames. Note that even though it could be renamed, the texture could still be used by the parent.
+	if (const TArray<FName>* Renames = RenamedTextures.Find(Texture->GetFName()))
+	{
+		for (FName Rename : *Renames)
+		{
+			bIsSampled |= UE::MaterialInstance::Private::FindTextureSamplingScalesInParentChain(this, Rename, OutTextureSamplingInfo);
+		}
+	}
+	return bIsSampled;
 }
 
