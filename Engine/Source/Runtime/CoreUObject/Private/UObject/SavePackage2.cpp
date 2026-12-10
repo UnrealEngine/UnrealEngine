@@ -4525,7 +4525,15 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 
 				COOK_SAVEPACKAGE_SCOPE(SaveContext->GetPackage());
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+				// The save reads the Verse cells the package references, and a task worker has no Verse context of its own.
+				Verse::FRunningContext::RunWithAccess([&SaveContext](Verse::FRunningContext)
+					{
+						InnerSave(*SaveContext);
+					});
+#else
 				InnerSave(*SaveContext);
+#endif
 			}
 		};
 
@@ -4712,6 +4720,33 @@ ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPacka
 	}
 
 	return ESavePackageResult::Success;
+}
+
+void UE::SavePackageUtilities::PumpAsyncSavePipeUntilCompleted(const UE::Tasks::FTask& Task)
+{
+	AutoRTFM::UnreachableIfClosed("This should never get called under autortfm");
+
+	UE::Tasks::FTickingPipe& AsyncSavePipe = UPackage::GetAsyncSavePipe();
+	UE::FEventCount& AsyncSavePipeWorkEvent = GetAsyncSavePipeWorkEvent();
+	while (!Task.IsCompleted())
+	{
+		// GetAsyncSavePipeWorkEvent requires PrepareWait before PumpUntilIdle+WaitFor
+		const UE::FEventCountToken WorkToken = AsyncSavePipeWorkEvent.PrepareWait();
+		if (AsyncSavePipe.PumpUntilIdle() == 0 && !Task.IsCompleted())
+		{
+			// A short wait: once the pipe has no work, only a few instructions remain before Task is completed.
+			const auto WaitForWork = [&AsyncSavePipeWorkEvent, WorkToken]()
+				{
+					AsyncSavePipeWorkEvent.WaitFor(WorkToken, UE::FMonotonicTimeSpan::FromMilliseconds(1.0));
+				};
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+			// The save's worker task takes Verse heap access (see UPackage::SaveAsync).
+			Verse::FRunningContext::RunWithoutAccess(WaitForWork);
+#else
+			WaitForWork();
+#endif
+		}
+	}
 }
 
 #endif // UE_WITH_SAVEPACKAGE

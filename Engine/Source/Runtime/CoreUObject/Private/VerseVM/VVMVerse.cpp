@@ -5,6 +5,7 @@
 #include "AutoRTFM.h"
 #include "AutoRTFM/Defines.h"
 #include "Containers/VersePath.h"
+#include "CoreGlobals.h"
 #include "UObject/Stack.h"
 #include "UObject/VerseValueProperty.h"
 #include "Verse/VersePathRegistry.h"
@@ -70,6 +71,15 @@ void VerseVM::Startup()
 	FVCellProperty::StaticClass();
 	FVValueProperty::StaticClass();
 	FVRestValueProperty::StaticClass();
+
+#if WITH_EDITOR
+	// Only the cooker asks for the package of a cell. Leaving the map out elsewhere lets GC tests ignore it.
+	// Decided once, here, before the intrinsics, whose cells are the first to be recorded.
+	if (IsRunningCookCommandlet())
+	{
+		FContextImpl::CreateCellToPackage(Context);
+	}
+#endif
 
 	if (!GlobalProgram)
 	{

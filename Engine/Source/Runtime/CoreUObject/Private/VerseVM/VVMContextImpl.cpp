@@ -14,6 +14,7 @@
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFrame.h"
+#include "VerseVM/VVMGlobalHeapPtr.h"
 #include "VerseVM/VVMHardHandshakeContext.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMNativeProcedure.h"
@@ -38,6 +39,12 @@ TNeverDestroyed<TArray<FContextImpl*>> FContextImpl::FreeContexts;
 UE::FMutex FContextImpl::LiveAndFreeContextsMutex;
 UE::FMutex FContextImpl::ContextCreationMutex;
 UE::FMutex FContextImpl::StoppedWorldMutex;
+
+#if WITH_EDITOR
+// Shared by every context: a package save on one thread asks for the package of cells that another thread recorded.
+// Set once in VerseVM::Startup, before any other thread has a context. The map locks its own lookups and additions.
+static TGlobalHeapPtr<VWeakCellMap> CellToPackage;
+#endif
 
 FContextImpl* FContextImpl::GetCurrentImpl()
 {
@@ -655,7 +662,6 @@ V_NO_SANITIZE_ADDRESS void FContextImpl::MarkConservativeStack()
 void FContextImpl::MarkReferencedCells()
 {
 #if WITH_EDITOR
-	MarkStack.Mark(CellToPackage);
 	MarkStack.Mark(CurrentPackage);
 #endif
 }
@@ -1053,18 +1059,10 @@ void FContextImpl::StopComputationWatchdog()
 VPackage* FContextImpl::SetCurrentPackage(VPackage* Package)
 {
 #if WITH_EDITOR
-	// CellToPackage is currently only used by the cooker.
-	// Disabling it elsewhere enables GC tests to ignore this VWeakCellMap.
-	if (!IsRunningCookCommandlet())
+	// With no map nothing is recorded, so no current package is kept.
+	if (!CellToPackage)
 	{
 		return CurrentPackage;
-	}
-
-	if (CellToPackage == nullptr && Package != nullptr)
-	{
-		FAllocationContext Context(this, EIsInHandshake::No);
-		CellToPackage = &VWeakCellMap::New(Context);
-		RunWriteBarrierNonNull(CellToPackage);
 	}
 
 	VPackage* OldPackage = CurrentPackage;
@@ -1077,6 +1075,14 @@ VPackage* FContextImpl::SetCurrentPackage(VPackage* Package)
 }
 
 #if WITH_EDITOR
+void FContextImpl::CreateCellToPackage(FRunningContext Context)
+{
+	if (!CellToPackage)
+	{
+		CellToPackage.Set(Context, &VWeakCellMap::New(Context));
+	}
+}
+
 void FContextImpl::RecordCell(VCell* Cell)
 {
 	checkSlow(CurrentPackage != nullptr);
@@ -1091,7 +1097,7 @@ void FContextImpl::RecordCell(VCell* Cell)
 VPackage* FContextImpl::PackageForCell(VCell* Cell)
 {
 #if WITH_EDITOR
-	if (CellToPackage != nullptr)
+	if (CellToPackage)
 	{
 		FAccessContext Context(this, EIsInHandshake::No);
 		if (VCell* Package = CellToPackage->Find(Context, Cell))

@@ -59,7 +59,6 @@ struct VPackage;
 struct VProcedure;
 struct VTask;
 struct VTaskGroup;
-struct VWeakCellMap;
 
 template <typename T>
 struct TWriteBarrier;
@@ -215,6 +214,13 @@ struct AUTORTFM_DISABLE FContextImpl
 	AUTORTFM_ENABLE bool IsLive() const
 	{
 		return LifecycleState != EContextLifecycleState::Free;
+	}
+
+	// Whether the thread is beneath FIOContext::Create() or FRunningContext::Create(), or holds a context for
+	// manual stack scanning.
+	bool IsInUse() const
+	{
+		return LifecycleState == EContextLifecycleState::LiveAndInUse;
 	}
 
 	AUTORTFM_ENABLE bool HasAccess() const
@@ -436,6 +442,9 @@ struct AUTORTFM_DISABLE FContextImpl
 	}
 #if WITH_EDITOR
 	FORCENOINLINE void RecordCell(VCell* Cell);
+
+	// Creates the map of cells to their packages. Without it no cell is recorded and PackageForCell returns null.
+	static void CreateCellToPackage(FRunningContext Context);
 #endif
 	VPackage* PackageForCell(VCell* Cell);
 
@@ -685,7 +694,6 @@ private:
 	ERuntimeDiagnostic RequestedRuntimeError{};
 
 #if WITH_EDITOR
-	VWeakCellMap* CellToPackage = nullptr;
 	VPackage* CurrentPackage = nullptr;
 
 	// Single-element "queue" of @import_as paths requested by the compiler.

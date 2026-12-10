@@ -6,6 +6,7 @@
 #pragma once
 
 #include "Async/EventCount.h"
+#include "Tasks/Task.h"
 
 namespace UE::SavePackageUtilities
 {
@@ -17,5 +18,12 @@ namespace UE::SavePackageUtilities
  * wait is not missed.
  */
 COREUOBJECT_API UE::FEventCount& GetAsyncSavePipeWorkEvent();
+
+/**
+ * Pumps UPackage::GetAsyncSavePipe() on the game thread until Task completes, sleeping while the pipe has no work.
+ * Task is a UPackage::SaveAsync task or one that follows it. Prefer this to a loop of your own: on the Verse VM a
+ * thread must give up its Verse heap access while it waits for a save, and this does.
+ */
+COREUOBJECT_API void PumpAsyncSavePipeUntilCompleted(const UE::Tasks::FTask& Task);
 
 } // namespace UE::SavePackageUtilities

@@ -4912,21 +4912,9 @@ void FCookDirector::PumpRuntimeSaves(FTickStackData& StackData, uint32 DesiredQu
 	ON_SCOPE_EXIT
 	{
 		// Drain the engine-wide async-save pipe until every launched save task is done.
-		UE::Tasks::FTickingPipe& AsyncSavePipe = UPackage::GetAsyncSavePipe();
-		UE::FEventCount& AsyncSavePipeWorkEvent = UE::SavePackageUtilities::GetAsyncSavePipeWorkEvent();
 		for (auto& Task : SaveTasks)
 		{
-			while (!Task.IsCompleted())
-			{
-				// GetAsyncSavePipeWorkEvent requires PrepareWait before PumpUntilIdle+WaitFor
-				const UE::FEventCountToken WorkToken = AsyncSavePipeWorkEvent.PrepareWait();
-				if (AsyncSavePipe.PumpUntilIdle() == 0 && !Task.IsCompleted())
-				{
-					// Wait on the AsyncSavePipeWorkEvent for a tiny amount of time. Once AsyncSavePipe has no work to
-					// do we only have a few instructions remaining before our Task returns IsCompleted==true.
-					AsyncSavePipeWorkEvent.WaitFor(WorkToken, UE::FMonotonicTimeSpan::FromMilliseconds(1.0));
-				}
-			}
+			UE::SavePackageUtilities::PumpAsyncSavePipeUntilCompleted(Task);
 			FinishPackage(*Task.GetResult());
 		}
 

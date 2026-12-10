@@ -696,6 +696,63 @@ struct AUTORTFM_DISABLE FRunningContext : FAccessContext
 		});
 	}
 
+	// Whether this thread has a context with heap access, which is what FRunningContextPromise takes for granted.
+	AUTORTFM_ENABLE static bool CurrentThreadHasAccess()
+	{
+		const FContextImpl* Impl = FContextImpl::GetCurrentImpl();
+		return Impl != nullptr && Impl->HasAccess();
+	}
+
+	// Runs Func with heap access on the current thread, whether or not it already has a context or access.
+	// A thread that blocks on a task using this must block inside RunWithoutAccess.
+	template <typename TFunc>
+	static void RunWithAccess(AUTORTFM_IMPLICIT_DISABLE const TFunc& Func)
+	{
+		const FContextImpl* Impl = FContextImpl::GetCurrentImpl();
+		if (Impl == nullptr || !Impl->IsInUse())
+		{
+			Create(Func);
+		}
+		else if (Impl->HasAccess())
+		{
+			Func(FRunningContext(FRunningContextPromise{}));
+		}
+		else if (Impl->UsesManualStackScanning())
+		{
+			FIOContext Context = FIOContextPromise{};
+			FRunningContext RunningContext = Context.AcquireAccessForManualStackScanning();
+			Func(RunningContext);
+			RunningContext.RelinquishAccessForManualStackScanning();
+		}
+		else
+		{
+			FIOContext(FIOContextPromise{}).AcquireAccess(Func);
+		}
+	}
+
+	// Runs Func without this thread's heap access, restoring it afterwards. Func must not touch the heap.
+	// A thread that keeps access while blocked on a task that takes access can deadlock with the garbage collector.
+	template <typename TFunc>
+	static void RunWithoutAccess(AUTORTFM_IMPLICIT_DISABLE const TFunc& Func)
+	{
+		if (!CurrentThreadHasAccess())
+		{
+			Func();
+			return;
+		}
+		FRunningContext RunningContext = FRunningContextPromise{};
+		if (RunningContext.UsesManualStackScanning())
+		{
+			FIOContext Context = RunningContext.RelinquishAccessForManualStackScanning();
+			Func();
+			Context.AcquireAccessForManualStackScanning();
+		}
+		else
+		{
+			RunningContext.RelinquishAccess([&Func](FIOContext) { Func(); });
+		}
+	}
+
 	template <typename TFunc>
 	void RelinquishAccess(const TFunc& Func) const
 	{
