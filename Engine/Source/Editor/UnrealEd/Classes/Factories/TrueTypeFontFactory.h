@@ -8,13 +8,29 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
 #include "EditorReimportHandler.h"
+#include "Engine/FontImportOptions.h"
 #include "Factories/TextureFactory.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
 #include "TrueTypeFontFactory.generated.h"
+
+#define UE_API UNREALED_API
 
 class UFont;
 class UTexture2D;
+
+/** Options for importing a TrueType font into an offline cached UFont. Owned by UTrueTypeFontFactory; the font dialog edits them and an import or reimport copies them to and from UFont::ImportOptions. */
+UCLASS(hidecategories=Object, transient, MinimalAPI)
+class UFontImportOptions : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** The actual data for this object. It is a struct so that it can be copied to and from UFont::ImportOptions. */
+	UPROPERTY(EditAnywhere, Category=FontImportOptions, meta=(FullyExpand = "true"))
+	FFontImportOptionsData Data;
+};
 
 UCLASS(hidecategories=Object, collapsecategories, MinimalAPI)
 class UTrueTypeFontFactory : public UTextureFactory, public FReimportHandler
@@ -23,7 +39,7 @@ class UTrueTypeFontFactory : public UTextureFactory, public FReimportHandler
 
 	/** Import options for this font */
 	UPROPERTY(EditAnywhere, Instanced, Category = TrueTypeFontFactory, meta = (ToolTip = "Import options for the font"))
-	TObjectPtr<class UFontImportOptions> ImportOptions;
+	TObjectPtr<UFontImportOptions> ImportOptions;
 
 	/** True when the font dialog was shown for this factory during the non-legacy creation process */
 	UPROPERTY()
@@ -34,12 +50,12 @@ class UTrueTypeFontFactory : public UTextureFactory, public FReimportHandler
 	bool bFontSelected;
 
 	//~ Begin UObject Interface
-	UNREALED_API virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 	//~ End UObject Interface
 
 	//~ Begin UFactory Interface
-	UNREALED_API virtual bool ConfigureProperties() override;
-	UNREALED_API virtual UObject* FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn) override;
+	UE_API virtual bool ConfigureProperties() override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn) override;
 	virtual bool ShouldShowInNewMenu() const override
 	{
 		// Don't show this factory in the content browser menu; it's invoked manually when changing the UFont cache type to "Offline" 
@@ -48,14 +64,14 @@ class UTrueTypeFontFactory : public UTextureFactory, public FReimportHandler
 	//~ Begin UFactory Interface	
 
 	//~ Begin FReimportHandler Interface
-	UNREALED_API virtual bool CanReimport( UObject* Obj, TArray<FString>& OutFilenames ) override;
-	UNREALED_API virtual void SetReimportPaths( UObject* Obj, const TArray<FString>& NewReimportPaths ) override;
-	UNREALED_API virtual EReimportResult::Type Reimport( UObject* Obj ) override;
-	UNREALED_API virtual int32 GetPriority() const override;
+	UE_API virtual bool CanReimport( UObject* Obj, TArray<FString>& OutFilenames ) override;
+	UE_API virtual void SetReimportPaths( UObject* Obj, const TArray<FString>& NewReimportPaths ) override;
+	UE_API virtual EReimportResult::Type Reimport( UObject* Obj ) override;
+	UE_API virtual int32 GetPriority() const override;
 	//~ End FReimportHandler Interface
 
 	/** Creates the import options structure for this font */
-	UNREALED_API void SetupFontImportOptions();
+	UE_API void SetupFontImportOptions();
 
 #if PLATFORM_WINDOWS
 	/**
@@ -68,17 +84,17 @@ class UTrueTypeFontFactory : public UTextureFactory, public FReimportHandler
 	 *
 	 * @return Returns the newly created texture, if successful, otherwise NULL
 	 */
-	UNREALED_API UTexture2D* CreateTextureFromDC( UFont* Font, Windows::HDC dc, int32 BitmapWidth, int32 BitmapHeight, int32 TextureNum );
+	UE_API UTexture2D* CreateTextureFromDC( UFont* Font, Windows::HDC dc, int32 BitmapWidth, int32 BitmapHeight, int32 TextureNum );
 #endif
 
 #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX
-	UNREALED_API void* LoadFontFace( void* FTLibrary, int32 Height, FFeedbackContext* Warn, void** OutFontData );
-	UNREALED_API UTexture2D* CreateTextureFromBitmap( UFont* Font, uint8* BitmapData, int32 BitmapWidth, int32 BitmapHeight, int32 TextureNum );
-	UNREALED_API bool CreateFontTexture( UFont* Font, FFeedbackContext* Warn, const int32 NumResolutions, const int32 CharsPerPage,
+	UE_API void* LoadFontFace( void* FTLibrary, int32 Height, FFeedbackContext* Warn, void** OutFontData );
+	UE_API UTexture2D* CreateTextureFromBitmap( UFont* Font, uint8* BitmapData, int32 BitmapWidth, int32 BitmapHeight, int32 TextureNum );
+	UE_API bool CreateFontTexture( UFont* Font, FFeedbackContext* Warn, const int32 NumResolutions, const int32 CharsPerPage,
 		const TMap<TCHAR,TCHAR>& InverseMap, const TArray< float >& ResHeights );
 
 #if PLATFORM_WINDOWS
-	UNREALED_API FString FindBitmapFontFile();
+	UE_API FString FindBitmapFontFile();
 #endif
 
 	/**
@@ -91,9 +107,8 @@ class UTrueTypeFontFactory : public UTextureFactory, public FReimportHandler
 	 *
 	 * @return true if successful
 	 */
-	UNREALED_API bool ImportTrueTypeFont( UFont* Font, FFeedbackContext* Warn, const int32 NumResolutions, const TArray< float >& ResHeights );
+	UE_API bool ImportTrueTypeFont( UFont* Font, FFeedbackContext* Warn, const int32 NumResolutions, const TArray< float >& ResHeights );
 #endif
 };
 
-
-
+#undef UE_API

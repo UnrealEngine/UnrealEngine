@@ -13,6 +13,8 @@
 #include "Fonts/FontProviderInterface.h"
 #include "Font.generated.h"
 
+#define UE_API ENGINE_API
+
 /** Enumerates supported font caching types. */
 UENUM()
 enum class EFontCacheType : uint8
@@ -197,7 +199,7 @@ public:
 	TMap<uint16,uint16> CharRemap;
 
 	/** IFontProviderInterface */
-	ENGINE_API virtual const FCompositeFont* GetCompositeFont() const override;
+	UE_API virtual const FCompositeFont* GetCompositeFont() const override;
 
 	inline const FCompositeFont& GetInternalCompositeFont() const
 	{
@@ -221,7 +223,7 @@ public:
 	}
 
 	/** Get the info needed to use this UFont with Slate, using the fallback data for legacy Canvas APIs */
-	ENGINE_API FSlateFontInfo GetLegacySlateFontInfo() const;
+	UE_API FSlateFontInfo GetLegacySlateFontInfo() const;
 
 	/**
 	 * Returns the size of the object/ resource for display to artists/ LDs in the Editor.
@@ -231,7 +233,7 @@ public:
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	//~ Begin UFont Interface
-	ENGINE_API TCHAR RemapChar(TCHAR CharCode) const;
+	UE_API TCHAR RemapChar(TCHAR CharCode) const;
 
 	/**
 	 * Calculate the width and height of a single character using this font's default size and scale.
@@ -240,7 +242,7 @@ public:
 	 * @param	Width					the width of the character (in pixels)
 	 * @param	Height					the height of the character (in pixels)
 	 */
-	ENGINE_API void GetCharSize(TCHAR InCh, float& Width, float& Height) const;
+	UE_API void GetCharSize(TCHAR InCh, float& Width, float& Height) const;
 
 	/**
 	 * Gets the kerning value for a pair of characters
@@ -250,7 +252,7 @@ public:
 	 *
 	 * @return The kerning value
 	 */
-	ENGINE_API int8 GetCharKerning(TCHAR First, TCHAR Second) const;
+	UE_API int8 GetCharKerning(TCHAR First, TCHAR Second) const;
 
 	/**
 	 * Gets the horizontal distance from the origin to the left most border of the given character
@@ -259,7 +261,7 @@ public:
 	 *
 	 * @return The offset value
 	 */
-	ENGINE_API int16 GetCharHorizontalOffset(TCHAR InCh) const;
+	UE_API int16 GetCharHorizontalOffset(TCHAR InCh) const;
 
 	/**
 	 * Calculate the width of the string using this font's default size and scale.
@@ -268,7 +270,7 @@ public:
 	 *
 	 * @return	the width (in pixels) of the specified text, or 0 if Text was nullptr.
 	 */
-	ENGINE_API int32 GetStringSize( const TCHAR *Text ) const;
+	UE_API int32 GetStringSize( const TCHAR *Text ) const;
 
 	/**
 	 * Calculate the height of the string using this font's default size and scale.
@@ -277,7 +279,7 @@ public:
 	 *
 	 * @return	the height (in pixels) of the specified text, or 0 if Text was nullptr.
 	 */
-	ENGINE_API int32 GetStringHeightSize( const TCHAR *Text ) const;
+	UE_API int32 GetStringHeightSize( const TCHAR *Text ) const;
 
 	//~ Begin UObject Interface
 	virtual void Serialize( FArchive& Ar ) override;
@@ -288,7 +290,7 @@ public:
 	/**
 	 * Caches the character count and maximum character height for this font (as well as sub-fonts, in the multi-font case)
 	 */
-	ENGINE_API void CacheCharacterCountAndMaxCharHeight();
+	UE_API void CacheCharacterCountAndMaxCharHeight();
 
 	/**
 	 *	Set the scaling factor
@@ -311,9 +313,11 @@ public:
 	}
 
 	/** Returns the maximum height for any character in this font using this font's default size and scale. */
-	ENGINE_API float GetMaxCharHeight() const;
+	UE_API float GetMaxCharHeight() const;
 	
 	/** Determines the height and width for the passed in string. */
-	ENGINE_API void GetStringHeightAndWidth( const FString& InString, int32& Height, int32& Width ) const;
-	ENGINE_API void GetStringHeightAndWidth( const TCHAR *Text, int32& Height, int32& Width ) const;
+	UE_API void GetStringHeightAndWidth( const FString& InString, int32& Height, int32& Width ) const;
+	UE_API void GetStringHeightAndWidth( const TCHAR *Text, int32& Height, int32& Width ) const;
 };
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Fonts/FontRasterizationMode.h"
 #include "FontFace.generated.h"
 
+#define UE_API ENGINE_API
+
 class ITargetPlatform;
 struct FPropertyChangedEvent;
 
@@ -57,7 +59,7 @@ public:
 	//~ End UObject Interface
 
 #if WITH_EDITORONLY_DATA
-	ENGINE_API void CacheSubFaces();
+	UE_API void CacheSubFaces();
 #endif // WITH_EDITORONLY_DATA
 
 	//~ Begin IFontFaceInterface Interface
@@ -179,3 +181,5 @@ private:
 	FFontRasterizationSettings DeviceRasterizationSettings;
 
 };
+
+#undef UE_API

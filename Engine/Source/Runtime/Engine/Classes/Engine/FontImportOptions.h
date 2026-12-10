@@ -5,7 +5,6 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "UObject/Object.h"
 #include "FontImportOptions.generated.h"
 
 
@@ -172,21 +171,5 @@ struct FFontImportOptionsData
 		, bUseDistanceFieldAlpha(false)
 		, DistanceFieldScaleFactor(16)
 		, DistanceFieldScanRadiusScale(1.0f)
-	{ }	
-};
-
-
-/**
- * Holds options for importing fonts.
- */
-UCLASS(hidecategories=Object, transient, MinimalAPI)
-class UFontImportOptions
-	: public UObject
-{
-	GENERATED_UCLASS_BODY()
-
-	/** The actual data for this object.  We wrap it in a struct so that we can copy it around between objects. */
-	UPROPERTY(EditAnywhere, Category=FontImportOptions, meta=(FullyExpand = "true"))
-	struct FFontImportOptionsData Data;
-
+	{ }
 };

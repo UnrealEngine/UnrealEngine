@@ -26,11 +26,6 @@ namespace UE::Font::Private
 	}
 }
 
-UFontImportOptions::UFontImportOptions(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 UFont::UFont(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
