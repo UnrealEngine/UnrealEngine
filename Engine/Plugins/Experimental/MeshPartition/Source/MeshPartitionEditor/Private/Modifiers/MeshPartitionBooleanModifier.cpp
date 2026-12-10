@@ -15,6 +15,7 @@
 #include "SegmentTypes.h"
 #include "Containers/Set.h"
 #include "PrimitiveDrawingUtils.h"
+#include "UObject/ICookInfo.h"
 #include "UObject/Package.h"
 
 #include "ToolSetupUtil.h" // For standard ModelingComponents materials
@@ -709,7 +710,11 @@ void UBooleanModifier::RefreshToolPreviewMesh(const FDynamicMesh3& MeshInstanceD
 		ToolPreviewComponent->SetMesh(FDynamicMesh3(MeshInstanceData));
 		ToolPreviewComponent->SetVisibility(ShouldDrawSolidPreview());
 		// Mesh has stripped UVs, but can transfer vertex colors, so default to vertex color sculpt material for visualization
-		UMaterialInterface* UseMaterial = ToolSetupUtil::GetVertexColorSculptMaterial(nullptr);
+		UMaterialInterface* UseMaterial = nullptr;
+		{
+			FCookLoadScope EditorOnlyScope(ECookLoadType::EditorOnly);
+			UseMaterial = ToolSetupUtil::GetVertexColorSculptMaterial(nullptr);
+		}
 		if (UseMaterial)
 		{
 			ToolPreviewComponent->SetOverrideRenderMaterial(UseMaterial);
