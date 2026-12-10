@@ -3348,7 +3348,7 @@ bool UCharacterEditTattooBuilderTool::GenerateOutputs(int32 InResolution, UObjec
 		return false;
 	}
 #if WITH_DEV_AUTOMATION_TESTS
-	if (ObservedRequest.IsSet())
+	if (BakeObserver && ObservedRequest.IsSet())
 	{
 		BakeObserver->OnGenerateOutputs(this, *ObservedRequest, *Compositor);
 	}
