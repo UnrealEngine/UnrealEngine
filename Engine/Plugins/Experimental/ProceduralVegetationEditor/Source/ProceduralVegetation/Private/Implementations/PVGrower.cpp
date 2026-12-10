@@ -1895,6 +1895,9 @@ void FPVGrower::CodominantSprouting(const FPVGrowerParams& InGrowerParams, UPVGr
 
 	FPVGrowerBifurcationParams BifurcationLocal;
 	InGrowerParams.GetBifurcation(BifurcationLocal, Generation);
+
+	FPVDirectionalParams DirectionalParamsLocal;
+	InGrowerParams.GetDirectionalParams(DirectionalParamsLocal, Generation);
     
     int32 NumTriggered = Bud.Status.NumTriggered;
 
@@ -1932,6 +1935,20 @@ void FPVGrower::CodominantSprouting(const FPVGrowerParams& InGrowerParams, UPVGr
         FVector BaseApicalDirection = BiasAdjustedApicalDirection;
         FVector BaseAxillaryDirection = CodominantAxillaryDirection;
         FVector BaseUpVector = CodominantUpVecDirection;
+
+        // Codominant Random Angle: randomize the fork direction inside a cone, the same way Apical Random Angle does for the leader.
+        const float CodominantRandomAngle = FMath::DegreesToRadians(DirectionalParamsLocal.CodominentRandomAngle);
+        if (CodominantRandomAngle > UE_KINDA_SMALL_NUMBER)
+        {
+            FRandomStream CodominantRandomStream(Bud.BudNumber + InGrowerParams.RandomSeed + 28777 + i);
+            const float RandomX = CodominantRandomStream.FRand();
+            const float RandomY = CodominantRandomStream.FRand();
+            const FVector RandomizedApicalDirection = SampleDirectionCone(BaseApicalDirection, CodominantRandomAngle, RandomX, RandomY).GetSafeNormal();
+            const FQuat RandomizationRotation = FQuat::FindBetweenNormals(BaseApicalDirection.GetSafeNormal(), RandomizedApicalDirection);
+            BaseApicalDirection = RandomizedApicalDirection;
+            BaseAxillaryDirection = RandomizationRotation.RotateVector(BaseAxillaryDirection);
+            BaseUpVector = RandomizationRotation.RotateVector(BaseUpVector);
+        }
 
     	check(Sprout->NextAxialElongations.IsValidIndex(i));
 		
