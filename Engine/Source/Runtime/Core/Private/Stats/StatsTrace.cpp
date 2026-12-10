@@ -7,6 +7,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformTLS.h"
+#include "HAL/TlsAutoCleanup.h"
 #include "Trace/Trace.inl"
 #include "UObject/NameTypes.h"
 
@@ -48,31 +49,57 @@ public:
 		SetFloat = 5,
 	};
 
+	/** The ops of a thread that are not sent yet. It is destroyed when the thread ends. */
 	struct FThreadState
+		: public FTlsAutoCleanup
 	{
-		uint64 LastCycle;
-		uint16 BufferSize;
+		virtual ~FThreadState() override;
+
+		uint64 LastCycle = 0;
+		uint16 BufferSize = 0;
 		uint8 Buffer[MaxBufferSize];
 	};
 
 	static FThreadState* GetThreadState() { return ThreadLocalThreadState; }
 	FORCENOINLINE static FThreadState* InitThreadState();
 	FORCENOINLINE static void FlushThreadBuffer(FThreadState* ThreadState);
-	static void BeginEncodeOp(const FName& Stat, EOpType Op, FStatsTraceInternal::FThreadState*& OutThreadState, uint8*& OutBufferPtr);
+	static bool BeginEncodeOp(const FName& Stat, EOpType Op, FStatsTraceInternal::FThreadState*& OutThreadState, uint8*& OutBufferPtr);
 	static void EndEncodeOp(FStatsTraceInternal::FThreadState* ThreadState, uint8* BufferPtr);
 
 private:
 	static thread_local FThreadState* ThreadLocalThreadState;
+
+	/** True once the state of this thread was destroyed (the thread ends). It has no destructor, so it can be read after that. */
+	static thread_local bool bIsThreadStateDestroyed;
 };
 
 thread_local FStatsTraceInternal::FThreadState* FStatsTraceInternal::ThreadLocalThreadState = nullptr;
+thread_local bool FStatsTraceInternal::bIsThreadStateDestroyed = false;
+
+FStatsTraceInternal::FThreadState::~FThreadState()
+{
+	// The thread ends. Only a full buffer is sent while the thread runs, so the ops still in the buffer are sent now.
+	if (BufferSize > 0)
+	{
+		FStatsTraceInternal::FlushThreadBuffer(this);
+	}
+
+	// The destructors of other FTlsAutoCleanup instances and of static objects can still trace ops on this thread.
+	// These ops are dropped: a new state could not be destroyed anymore, so its buffer would never be sent.
+	FStatsTraceInternal::ThreadLocalThreadState = nullptr;
+	FStatsTraceInternal::bIsThreadStateDestroyed = true;
+}
 
 FStatsTraceInternal::FThreadState* FStatsTraceInternal::InitThreadState()
 {
+	if (bIsThreadStateDestroyed)
+	{
+		return nullptr;
+	}
+
 	LLM_SCOPE_BYNAME(TEXT("Trace/Stats"));
 	ThreadLocalThreadState = new FThreadState();
-	ThreadLocalThreadState->LastCycle = 0;
-	ThreadLocalThreadState->BufferSize = 0;
+	ThreadLocalThreadState->Register();
 	return ThreadLocalThreadState;
 }
 
@@ -85,13 +112,17 @@ void FStatsTraceInternal::FlushThreadBuffer(FThreadState* ThreadState)
 	ThreadState->BufferSize = 0;
 }
 
-void FStatsTraceInternal::BeginEncodeOp(const FName& Stat, EOpType Op, FThreadState*& OutThreadState, uint8*& OutBufferPtr)
+bool FStatsTraceInternal::BeginEncodeOp(const FName& Stat, EOpType Op, FThreadState*& OutThreadState, uint8*& OutBufferPtr)
 {
 	uint64 Cycle = FPlatformTime::Cycles64();
 	OutThreadState = GetThreadState();
 	if (!OutThreadState)
 	{
 		OutThreadState = InitThreadState();
+		if (!OutThreadState)
+		{
+			return false; // the thread ends and its state is destroyed: the op is dropped
+		}
 	}
 	if (OutThreadState->BufferSize >= FullBufferThreshold)
 	{
@@ -102,6 +133,7 @@ void FStatsTraceInternal::BeginEncodeOp(const FName& Stat, EOpType Op, FThreadSt
 	OutBufferPtr = OutThreadState->Buffer + OutThreadState->BufferSize;
 	FTraceUtils::Encode7bit((uint64(Stat.GetComparisonIndex().ToUnstableInt()) << 3) | uint64(Op), OutBufferPtr);
 	FTraceUtils::Encode7bit(CycleDiff, OutBufferPtr);
+	return true;
 }
 
 void FStatsTraceInternal::EndEncodeOp(FThreadState* ThreadState, uint8* BufferPtr)
@@ -134,8 +166,10 @@ void FStatsTrace::Increment(const FName& Stat)
 	{
 		FStatsTraceInternal::FThreadState* ThreadState;
 		uint8* BufferPtr;
-		FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::Increment, ThreadState, BufferPtr);
-		FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		if (FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::Increment, ThreadState, BufferPtr))
+		{
+			FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		}
 	}
 }
 
@@ -145,8 +179,10 @@ void FStatsTrace::Decrement(const FName& Stat)
 	{
 		FStatsTraceInternal::FThreadState* ThreadState;
 		uint8* BufferPtr;
-		FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::Decrement, ThreadState, BufferPtr);
-		FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		if (FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::Decrement, ThreadState, BufferPtr))
+		{
+			FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		}
 	}
 }
 
@@ -156,9 +192,11 @@ void FStatsTrace::Add(const FName& Stat, int64 Amount)
 	{
 		FStatsTraceInternal::FThreadState* ThreadState;
 		uint8* BufferPtr;
-		FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::AddInteger, ThreadState, BufferPtr);
-		FTraceUtils::EncodeZigZag(Amount, BufferPtr);
-		FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		if (FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::AddInteger, ThreadState, BufferPtr))
+		{
+			FTraceUtils::EncodeZigZag(Amount, BufferPtr);
+			FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		}
 	}
 }
 
@@ -168,10 +206,12 @@ void FStatsTrace::Add(const FName& Stat, double Amount)
 	{
 		FStatsTraceInternal::FThreadState* ThreadState;
 		uint8* BufferPtr;
-		FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::AddFloat, ThreadState, BufferPtr);
-		memcpy(BufferPtr, &Amount, sizeof(double));
-		BufferPtr += sizeof(double);
-		FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		if (FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::AddFloat, ThreadState, BufferPtr))
+		{
+			memcpy(BufferPtr, &Amount, sizeof(double));
+			BufferPtr += sizeof(double);
+			FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		}
 	}
 }
 
@@ -181,9 +221,11 @@ void FStatsTrace::Set(const FName& Stat, int64 Value)
 	{
 		FStatsTraceInternal::FThreadState* ThreadState;
 		uint8* BufferPtr;
-		FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::SetInteger, ThreadState, BufferPtr);
-		FTraceUtils::EncodeZigZag(Value, BufferPtr);
-		FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		if (FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::SetInteger, ThreadState, BufferPtr))
+		{
+			FTraceUtils::EncodeZigZag(Value, BufferPtr);
+			FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		}
 	}
 }
 
@@ -193,10 +235,12 @@ void FStatsTrace::Set(const FName& Stat, double Value)
 	{
 		FStatsTraceInternal::FThreadState* ThreadState;
 		uint8* BufferPtr;
-		FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::SetFloat, ThreadState, BufferPtr);
-		memcpy(BufferPtr, &Value, sizeof(double));
-		BufferPtr += sizeof(double);
-		FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		if (FStatsTraceInternal::BeginEncodeOp(Stat, FStatsTraceInternal::SetFloat, ThreadState, BufferPtr))
+		{
+			memcpy(BufferPtr, &Value, sizeof(double));
+			BufferPtr += sizeof(double);
+			FStatsTraceInternal::EndEncodeOp(ThreadState, BufferPtr);
+		}
 	}
 }
 
