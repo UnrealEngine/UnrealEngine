@@ -421,12 +421,11 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 
 		// check if there's already a time signature point at the bar we're trying to update
 		// the metronome clock increases monotonically, so we just have to check the _last_ point
-		FTimeSignaturePoint* Point = SongMaps->GetMutableTimeSignaturePoint(NumTimeSigPoints - 1);
-		check(Point);
-		if (Point->BarIndex == AtBar)
+		check(NumTimeSigPoints > 0);
+		if (SongMaps->GetBarMap().GetTimeSignaturePoint(NumTimeSigPoints - 1).BarIndex == AtBar)
 		{
 			// update that instead of adding a new one
-			Point->TimeSignature = InTimeSignature;
+			SongMaps->GetBarMap().SetLastTimeSignature(InTimeSignature);
 		}
 		else
 		{

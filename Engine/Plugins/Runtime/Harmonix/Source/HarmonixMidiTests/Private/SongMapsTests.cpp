@@ -576,17 +576,33 @@ namespace HarmonixMidiTests::SongMaps
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FTestSongMapsSubdivisionWithZeroTimeSignature::RunTest(const FString&)
 	{
-		// A time signature with a zero in it sizes subdivisions as 4/4.
+		// A zero in a time signature is filled in with 4, for subdivisions and through the bare constant.
 		constexpr int32 TicksPerQuarterNote = 480;
-		const FTimeSignature Meters[] = { { 0, 4 }, { 4, 0 }, { 0, 0 } };
-		for (const FTimeSignature& Meter : Meters)
+		struct FCase
+		{
+			FTimeSignature Meter;
+			int32 BarTicks;
+			int32 BeatTicks;
+		};
+		const FCase Cases[] =
+		{
+			{ { 0, 4 }, 4 * TicksPerQuarterNote, TicksPerQuarterNote },
+			{ { 4, 0 }, 4 * TicksPerQuarterNote, TicksPerQuarterNote },
+			{ { 0, 0 }, 4 * TicksPerQuarterNote, TicksPerQuarterNote },
+			{ { 0, 8 }, 2 * TicksPerQuarterNote, TicksPerQuarterNote / 2 },
+			{ { 3, 0 }, 3 * TicksPerQuarterNote, TicksPerQuarterNote },
+		};
+		for (const FCase& Case : Cases)
 		{
 			FSongMaps SongMaps;
 			SongMaps.Init(TicksPerQuarterNote);
-			SongMaps.AddTimeSignatureAtBarIncludingCountIn(0, Meter.Numerator, Meter.Denominator);
-			const FString What = FString::Printf(TEXT("%d/%d"), Meter.Numerator, Meter.Denominator);
-			UTEST_EQUAL(*(What + TEXT(": bar")), SongMaps.SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Bar, 0), 4 * TicksPerQuarterNote);
-			UTEST_EQUAL(*(What + TEXT(": beat")), SongMaps.SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Beat, 0), TicksPerQuarterNote);
+			SongMaps.AddTimeSignatureAtBarIncludingCountIn(0, Case.Meter.Numerator, Case.Meter.Denominator);
+			const FString What = FString::Printf(TEXT("%d/%d"), Case.Meter.Numerator, Case.Meter.Denominator);
+			UTEST_EQUAL(*(What + TEXT(": bar")), SongMaps.SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Bar, 0), Case.BarTicks);
+			UTEST_EQUAL(*(What + TEXT(": beat")), SongMaps.SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Beat, 0), Case.BeatTicks);
+			UTEST_EQUAL(*(What + TEXT(": bare bar")),
+				Harmonix::Midi::Constants::SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Bar, Case.Meter, TicksPerQuarterNote), Case.BarTicks);
+			UTEST_TRUE(*(What + TEXT(": stored filled in")), *SongMaps.GetTimeSignatureAtTick(0) == Case.Meter.WithZerosFilled());
 		}
 		return true;
 	}

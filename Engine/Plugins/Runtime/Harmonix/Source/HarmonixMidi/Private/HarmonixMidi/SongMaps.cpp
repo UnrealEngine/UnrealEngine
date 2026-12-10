@@ -22,7 +22,7 @@ FSongMaps::FSongMaps()
 FSongMaps::FSongMaps(float Bpm, int32 TimeSigNumerator, int32 TimeSigDenominator)
 {
 	TempoMap.AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(Bpm), 0);
-	BarMap.AddTimeSignatureAtBarIncludingCountIn(0, TimeSigNumerator == 0 ? 4 : TimeSigNumerator, TimeSigDenominator == 0 ? 4 : TimeSigDenominator);
+	BarMap.AddTimeSignatureAtBarIncludingCountIn(0, TimeSigNumerator, TimeSigDenominator);
 }
 
 FSongMaps::FSongMaps(const ISongMapEvaluator& Other)
@@ -244,15 +244,6 @@ bool FSongMaps::AddTempoInfoPoint(int32 MicrosecondsPerQuarterNote, int32 Tick, 
 bool FSongMaps::AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 InNumerator, int32 InDenominator, bool SortNow, bool FailOnError)
 {
 	return BarMap.AddTimeSignatureAtBarIncludingCountIn(BarIndex, InNumerator, InDenominator, SortNow, FailOnError);
-}
-
-FTimeSignaturePoint* FSongMaps::GetMutableTimeSignaturePoint(int32 PointIndex)
-{
-	if (!BarMap.GetTimeSignaturePoints().IsValidIndex(PointIndex))
-	{
-		return nullptr;
-	}
-	return &BarMap.GetTimeSignaturePoint(PointIndex);
 }
 
 void FSongMaps::StringLengthToMT(const FString& LengthString, int32& OutBars, int32& OutTicks)

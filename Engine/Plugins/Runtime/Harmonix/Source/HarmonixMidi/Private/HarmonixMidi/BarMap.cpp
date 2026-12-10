@@ -49,6 +49,39 @@ bool FBarMap::operator==(const FBarMap& Other) const
 	return true;
 }
 
+void FBarMap::PostSerialize(const FArchive& Ar)
+{
+	if (!Ar.IsLoading())
+	{
+		return;
+	}
+
+	bool bFilledAny = false;
+	for (FTimeSignaturePoint& Point : Points)
+	{
+		const FTimeSignature Filled = Point.TimeSignature.WithZerosFilled();
+		if (Filled != Point.TimeSignature)
+		{
+			Point.TimeSignature = Filled;
+			bFilledAny = true;
+		}
+	}
+	if (!bFilledAny)
+	{
+		return;
+	}
+
+	// A point's tick and beat were counted through the zero, so place each point after it again, as adding them now would.
+	for (int32 Index = 1; Index < Points.Num(); ++Index)
+	{
+		const FTimeSignaturePoint& Previous = Points[Index - 1];
+		const int32 BarsPassed = Points[Index].BarIndex - Previous.BarIndex;
+		Points[Index].StartTick = Previous.StartTick + BarsPassed * GetTicksInBarAfterPoint(Index - 1);
+		Points[Index].BeatIndex = Previous.BeatIndex + BarsPassed * GetTimeSignature(Index - 1).Numerator;
+	}
+	UE_LOGF(LogMIDI, Display, "%ls: Filled in a zero in a saved time signature, as 4.", *Ar.GetArchiveName());
+}
+
 void FBarMap::Empty()
 {
 	Points.Empty();
@@ -93,14 +126,7 @@ int32 FBarMap::CalculateMidiTick(const FMusicTimestamp& Timestamp, const EMidiCl
 
 int32 FBarMap::SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const
 {
-	FTimeSignature TimeSignature(4, 4);
-	int32 BarMapPointIndex = GetPointIndexForTick(AtTick);
-	if (BarMapPointIndex >= 0)
-	{
-		const FTimeSignaturePoint& TimeSignaturePoint = GetTimeSignaturePoint(BarMapPointIndex);
-		TimeSignature = TimeSignaturePoint.TimeSignature;
-	}
-	return Harmonix::Midi::Constants::SubdivisionToMidiTicks(Division, TimeSignature, TicksPerQuarterNote);
+	return Harmonix::Midi::Constants::SubdivisionToMidiTicks(Division, GetTimeSignature(GetPointIndexForTick(AtTick)), TicksPerQuarterNote);
 }
 
 float FBarMap::MusicTimestampToTick(const FMusicTimestamp& Timestamp) const
@@ -181,7 +207,7 @@ int32 FBarMap::BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar, 
 
 	if (OutBeatsPerBar)
 	{
-		*OutBeatsPerBar = Points[TimeSigIndex].TimeSignature.Numerator;
+		*OutBeatsPerBar = GetTimeSignature(TimeSigIndex).Numerator;
 	}
 	if (OutTicksPerBeat)
 	{
@@ -231,7 +257,7 @@ int32 FBarMap::BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar
 
 	int32 BarDelta = BarIndex - Points[TimeSigIndex].BarIndex;
 	int32 TicksPerBeat = GetTicksInBeatAfterPoint(TimeSigIndex);
-	if (BeatInBar >= Points[TimeSigIndex].TimeSignature.Numerator)
+	if (BeatInBar >= GetTimeSignature(TimeSigIndex).Numerator)
 	{
 		UE_LOGF(LogMIDI, Warning, "BarBeatTickToAbsoluteTick: Supplied 'BeatInBar' is greater than the number of beats in the specified bar!");
 	}
@@ -282,7 +308,7 @@ void FBarMap::TickToBarBeatTickIncludingCountIn(int32 InTick, int32& OutBarIndex
 	OutBeatInBar++; // Beat is one based to be consistent with BarBeatTickIncludingCountInToTick
 	if (OutBeatsPerBar)
 	{
-		*OutBeatsPerBar = Points[TimeSigIndex].TimeSignature.Numerator;
+		*OutBeatsPerBar = GetTimeSignature(TimeSigIndex).Numerator;
 	}
 	if (OutTicksPerBeat)
 	{
@@ -316,23 +342,6 @@ FMusicTimestamp FBarMap::TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar)
 		TimeSigIndex = 0;
 	}
 
-	if (Points[TimeSigIndex].TimeSignature.Numerator == 0 || Points[TimeSigIndex].TimeSignature.Denominator == 0)
-	{
-		// Assume 4/4 time.
-		Result.Bar = int32(Tick) / (TicksPerQuarterNote * 4);
-		Tick -= (Result.Bar * TicksPerQuarterNote * 4);
-		if (Tick < 0)
-		{
-			Result.Bar--;
-			Tick += TicksPerQuarterNote * 4;
-		}
-		Result.Beat = Tick / TicksPerQuarterNote;
-		Result.Bar += StartBar;
-		Result.Beat += 1.0f; // 1 based
-		if (OutBeatsPerBar) *OutBeatsPerBar = 4;
-		return Result;
-	}
-
 	int32 TicksPerBar = GetTicksInBarAfterPoint(TimeSigIndex);
 	float TicksPassed = Tick - Points[TimeSigIndex].StartTick;
 	if (TicksPassed < 0)
@@ -341,7 +350,7 @@ FMusicTimestamp FBarMap::TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar)
 		int32 BarsPassed = -FMath::FloorToInt32(TicksPassed / float(TicksPerBar));
 		TicksPassed += BarsPassed * TicksPerBar;
 		float BeatsPassed = TicksPassed / GetTicksInBeatAfterPoint(TimeSigIndex);
-		Result.Bar = -BarsPassed + StartBar; // already - 1 based
+		Result.Bar = Points[TimeSigIndex].BarIndex - BarsPassed + StartBar; // 1 based
 		Result.Beat = BeatsPassed + 1.0f; // 1 based
 	}
 	else
@@ -352,7 +361,7 @@ FMusicTimestamp FBarMap::TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar)
 		Result.Bar = Points[TimeSigIndex].BarIndex + BarsPassed + StartBar; // 1 based
 		Result.Beat = BeatsPassed + 1.0f; // 1 based
 	}
-	if (OutBeatsPerBar) *OutBeatsPerBar = Points[TimeSigIndex].TimeSignature.Numerator;
+	if (OutBeatsPerBar) *OutBeatsPerBar = GetTimeSignature(TimeSigIndex).Numerator;
 	return Result;
 }
 
@@ -503,11 +512,13 @@ bool FBarMap::AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 Numera
 		BarIndex = 0;
 	}
 
+	const FTimeSignature TimeSignature = FTimeSignature{Numerator, Denominator}.WithZerosFilled();
+
 	if (BarIndex == 0)
 	{
 		if (!Points.IsEmpty())
 		{
-			if (Points[0].BarIndex == 0 && Points[0].TimeSignature.Numerator == Numerator && Points[0].TimeSignature.Denominator == Denominator)
+			if (Points[0].BarIndex == 0 && Points[0].TimeSignature == TimeSignature)
 			{
 				// Some DAWs are exporting midi with multiple duplicate time signatures in the file. (Looking at you Ableton!)
 				UE_LOGF(LogMIDI, VeryVerbose, "Ignoring duplicate time signature at beginning of the MIDI data.");
@@ -520,7 +531,7 @@ bool FBarMap::AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 Numera
 			}
 			return false;
 		}
-		FMusicMapUtl::AddPoint<FTimeSignaturePoint, int32, int32, const FTimeSignature&>(0, 0, FTimeSignature(Numerator, Denominator), Points, 0, SortNow);
+		FMusicMapUtl::AddPoint<FTimeSignaturePoint, int32, int32, const FTimeSignature&>(0, 0, TimeSignature, Points, 0, SortNow);
 	}
 	else
 	{
@@ -543,9 +554,9 @@ bool FBarMap::AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 Numera
 		}
 		int32 TicksPassed  = BarsPassed * GetTicksInBarAfterPoint(Points.Num()-1);
 		int32 ThisTick     = LastSig.StartTick + TicksPassed;
-		int32 BeatsPassed = BarsPassed * LastSig.TimeSignature.Numerator;
+		int32 BeatsPassed = BarsPassed * GetTimeSignature(Points.Num() - 1).Numerator;
 		int32 ThisBeat    = LastSig.BeatIndex + BeatsPassed;
-		FMusicMapUtl::AddPoint<FTimeSignaturePoint, int32, int32, const FTimeSignature&>(BarIndex, ThisBeat, FTimeSignature(Numerator, Denominator), Points, ThisTick, SortNow);
+		FMusicMapUtl::AddPoint<FTimeSignaturePoint, int32, int32, const FTimeSignature&>(BarIndex, ThisBeat, TimeSignature, Points, ThisTick, SortNow);
 	}
 	return true;
 }
@@ -580,33 +591,16 @@ const FTimeSignaturePoint& FBarMap::GetTimeSignaturePoint(int32 Index) const
 	return Points[Index];
 }
 
-FTimeSignaturePoint& FBarMap::GetTimeSignaturePoint(int32 Index)
+void FBarMap::SetLastTimeSignature(const FTimeSignature& TimeSignature)
 {
 	check(!Points.IsEmpty());
-
-	if (!Points.IsValidIndex(Index))
-	{
-		Index = 0;
-	}
-
-	return Points[Index];
+	Points.Last().TimeSignature = TimeSignature.WithZerosFilled();
 }
 
 const FTimeSignature& FBarMap::GetTimeSignatureAtTick(int32 Tick) const
 {
-	if (Points.IsEmpty())
-	{
-		return sDefaultTimeSignature.TimeSignature;
-	}
-	
-	int32 Index = FMusicMapUtl::GetPointIndexForTick(Points, Tick);
-
-	if (!Points.IsValidIndex(Index))
-	{
-		Index = 0;
-	}
-
-	return Points[Index].TimeSignature;
+	// A count-in tick comes before the first point, so the lookup returns INDEX_NONE, which is -1, and the clamp gives it the first time signature.
+	return GetTimeSignature(FMath::Max(FMusicMapUtl::GetPointIndexForTick(Points, Tick), 0));
 }
 
 const FTimeSignaturePoint* FBarMap::GetTimeSignaturePointForTick(int32 Tick) const
@@ -626,26 +620,9 @@ const FTimeSignaturePoint* FBarMap::GetTimeSignaturePointForTick(int32 Tick) con
 
 const FTimeSignature& FBarMap::GetTimeSignatureAtBar(int32 Bar) const
 {
-	if (Points.IsEmpty())
-	{
-		return sDefaultTimeSignature.TimeSignature;
-	}
-
-	Bar -= StartBar;
-
-	int32 Index = Algo::UpperBound(Points, Bar, FTimeSignaturePoint::BarLessThan());
-
-	if (Index > 0)
-	{
-		--Index;
-	}
-
-	if (!Points.IsValidIndex(Index))
-	{
-		Index = 0;
-	}
-
-	return Points[Index].TimeSignature;
+	const int32 Index = Algo::UpperBound(Points, Bar - StartBar, FTimeSignaturePoint::BarLessThan()) - 1;
+	// A count-in bar comes before the first point, so the clamp gives it the first time signature.
+	return GetTimeSignature(FMath::Max(Index, 0));
 }
 
 void FBarMap::Finalize(int32 InLastTick)

@@ -134,6 +134,12 @@ public:
 		return Numerator * GetQuarterNotesPerBeat();
 	}
 
+	/** Any part that is not positive becomes 4, so 0/8 is 4/8 and 0/0 is 4/4. */
+	FTimeSignature WithZerosFilled() const
+	{
+		return FTimeSignature{Numerator > 0 ? Numerator : 4, Denominator > 0 ? Denominator : 4};
+	}
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TimeSignature", meta=(ClampMin=1, ClampMax=99))
 	int32 Numerator = 4;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TimeSignature", meta=(ClampMin=1, ClampMax=99))
@@ -212,6 +218,9 @@ public:
 		: TicksPerQuarterNote(Harmonix::Midi::Constants::GTicksPerQuarterNoteInt)
 	{}
 	UE_API bool operator==(const FBarMap& Other) const;
+
+	/** Loading fills zeros in time signatures, as adding a point does. */
+	UE_API void PostSerialize(const FArchive& Ar);
 
 	UE_API void Empty();
 	UE_API void Copy(const FBarMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
@@ -428,7 +437,9 @@ public:
 	UE_API int32 GetPointIndexForTick(int32 Tick) const;
 
 	UE_API const FTimeSignaturePoint& GetTimeSignaturePoint(int32 Index) const;
-	UE_API FTimeSignaturePoint& GetTimeSignaturePoint(int32 Index);
+
+	/** Changes the last point's time signature, filling in zeros as adding one does. The map must have a point. */
+	UE_API void SetLastTimeSignature(const FTimeSignature& TimeSignature);
 
 	UE_API const FTimeSignature& GetTimeSignatureAtTick(int32 InTick) const;
 
@@ -438,20 +449,12 @@ public:
 
 	FORCEINLINE int32 GetTicksInBeatAfterPoint(int32 Index) const
 	{
-		if (!Points.IsValidIndex(Index) || Points[Index].TimeSignature.Denominator == 0)
-		{
-			return TicksPerQuarterNote;
-		}
-		return (TicksPerQuarterNote * 4) / Points[Index].TimeSignature.Denominator;
+		return (TicksPerQuarterNote * 4) / GetTimeSignature(Index).Denominator;
 	}
 
 	FORCEINLINE int32 GetTicksInBarAfterPoint(int32 Index) const
 	{
-		if (!Points.IsValidIndex(Index))
-		{
-			return 4 * TicksPerQuarterNote;
-		}
-		return Points[Index].TimeSignature.Numerator * GetTicksInBeatAfterPoint(Index);
+		return GetTimeSignature(Index).Numerator * GetTicksInBeatAfterPoint(Index);
 	}
 
 	UE_API void Finalize(int32 InLastTick);
@@ -475,6 +478,21 @@ protected:
 	TArray<FTimeSignaturePoint> Points;
 
 	static UE_API const FTimeSignaturePoint sDefaultTimeSignature;
+
+	// The time signature at a point, or 4/4 for an invalid index. Never has a zero, since adding, setting or loading a point fills zeros in.
+	const FTimeSignature& GetTimeSignature(int32 Index) const
+	{
+		return Points.IsValidIndex(Index) ? Points[Index].TimeSignature : sDefaultTimeSignature.TimeSignature;
+	}
+};
+
+template<>
+struct TStructOpsTypeTraits<FBarMap> : public TStructOpsTypeTraitsBase2<FBarMap>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 #undef UE_API

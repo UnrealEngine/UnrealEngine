@@ -301,7 +301,6 @@ public:
 
 	UE_API bool AddTempoInfoPoint(int32 MicrosecondsPerQuarterNote, int32 Tick, bool SortNow = true);
 	UE_API bool AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 InNumerator, int32 InDenominator, bool SortNow = true, bool FailOnError = true);
-	UE_API FTimeSignaturePoint* GetMutableTimeSignaturePoint(int32 PointIndex);
 
 protected:
 	friend class FSongMapReceiver;
