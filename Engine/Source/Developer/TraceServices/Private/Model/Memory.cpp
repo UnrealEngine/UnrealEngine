@@ -428,7 +428,6 @@ void FMemoryProvider::EnumerateTagSamples(FMemoryTrackerId TrackerId, FMemoryTag
 	}
 
 	auto TimeIt = SnapshotTimes.GetIteratorFromItem(IndexStart);
-	auto ValueIt = SampleValues.GetIteratorFromItem(IndexStart);
 
 	double Time = *TimeIt;
 	for (int32 SampleIndex = IndexStart; SampleIndex < IndexEnd; ++SampleIndex)
@@ -442,7 +441,7 @@ void FMemoryProvider::EnumerateTagSamples(FMemoryTrackerId TrackerId, FMemoryTag
 		else
 		{
 			// Last sample has 0 duration.
-			Callback(Time, 0.0, *ValueIt);
+			Callback(Time, 0.0, SampleValues[SampleIndex]);
 		}
 	}
 }
