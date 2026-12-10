@@ -35,7 +35,6 @@
 #include "MaterialEditorGraphPanelPinFactory.h"
 #include "SubstrateMaterialEditorStyle.h"
 #include "MaterialEditorDetailCustomization.h"
-#include "MaterialEditorHelpers.h"
 #include "MaterialGraphConnectionDrawingPolicy.h"
 #include "MaterialEditingLibrary.h"
 #include "MaterialPropertyHelpers.h"
@@ -80,10 +79,6 @@ public:
 	{
 		// Editor init paths (e.g. FMaterialStats::Initialize) use these commands before the per-editor Register calls run
 		FMaterialEditorCommands::Register();
-
-		bNewTranslatorUIEnabled = FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled();
-		NewTranslatorUISinkHandle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(
-			FConsoleCommandDelegate::CreateRaw(this, &FMaterialEditorModule::OnNewMaterialTranslatorUICVarChanged));
 
 		MenuExtensibilityManager = MakeShareable(new FExtensibilityManager);
 		ToolBarExtensibilityManager = MakeShareable(new FExtensibilityManager);
@@ -178,8 +173,6 @@ public:
 	 */
 	virtual void ShutdownModule() override
 	{
-		IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(NewTranslatorUISinkHandle);
-
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FindInAllMaterialsTabId);
 
 		FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
@@ -290,25 +283,11 @@ public:
 	virtual TSharedPtr<FExtensibilityManager> GetToolBarExtensibilityManager() override { return ToolBarExtensibilityManager; }
 
 private:
-	/** Handle live update of r.Material.Translator.EnableNewUI. */
-	void OnNewMaterialTranslatorUICVarChanged()
-	{
-		const bool bEnabled = FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled();
-		if (bEnabled != bNewTranslatorUIEnabled)
-		{
-			bNewTranslatorUIEnabled = bEnabled;
-			FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).RequestRefreshOfAllDetailsPanels();
-		}
-	}
-
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 	TSharedPtr<FMaterialEditorGraphPanelPinFactory> GraphPanelPinFactory;
 	TSharedPtr<FGraphPanelPinConnectionFactory> GraphConnectionFactory;
 	FDelegateHandle OnPropertyMatrixAssetsSavedDelegateHandle;
-
-	bool bNewTranslatorUIEnabled = false;
-	FConsoleVariableSinkHandle NewTranslatorUISinkHandle;
 };
 
 IMPLEMENT_MODULE( FMaterialEditorModule, MaterialEditor );

@@ -22,7 +22,6 @@
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
-#include "MaterialEditorHelpers.h"
 #include "MaterialLayersFunctionsCustomization.h"
 #include "PropertyEditorModule.h"
 #include "PropertyRestriction.h"
@@ -1144,18 +1143,20 @@ TSharedRef<class IDetailCustomization> FMaterialDetailCustomization::MakeInstanc
 	return MakeShareable( new FMaterialDetailCustomization );
 }
 
-static void HideMaterialTranslatorProfileIfDisabled(IDetailLayoutBuilder& DetailLayout)
+static void HideLegacyTranslatorProfileIfDisallowed(IDetailLayoutBuilder& DetailLayout)
 {
-	if (!FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled())
+	if (IsLegacyMaterialTranslatorAllowed())
 	{
-		if (TSharedPtr<IPropertyHandle> ProfileHandle = DetailLayout.GetProperty(FName(TEXT("MaterialTranslatorProfile"))))
-		{
-			DetailLayout.HideProperty(ProfileHandle);
-		}
-		if (TSharedPtr<IPropertyHandle> ProfileOverriddenHandle = DetailLayout.GetProperty(FName(TEXT("bMaterialTranslatorProfileOverridden"))))
-		{
-			DetailLayout.HideProperty(ProfileOverriddenHandle);
-		}
+		return;
+	}
+
+	TSharedRef<IPropertyHandle> ProfileHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterial, MaterialTranslatorProfile));
+	if (ProfileHandle->IsValidHandle())
+	{
+		static const FText RestrictReason = LOCTEXT("LegacyTranslatorProfileDisallowed", "The legacy translator is disabled by r.Material.Translator.AllowLegacy.");
+		TSharedRef<FPropertyRestriction> LegacyRestriction = MakeShared<FPropertyRestriction>(RestrictReason);
+		LegacyRestriction->AddHiddenValue(StaticEnum<EMaterialTranslatorProfile>()->GetNameStringByValue(static_cast<int64>(EMaterialTranslatorProfile::Legacy)));
+		ProfileHandle->AddRestriction(LegacyRestriction);
 	}
 }
 
@@ -1347,7 +1348,7 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 #endif
 		}
 
-		HideMaterialTranslatorProfileIfDisabled(DetailLayout);
+		HideLegacyTranslatorProfileIfDisallowed(DetailLayout);
 	}
 
 	// Translucency category

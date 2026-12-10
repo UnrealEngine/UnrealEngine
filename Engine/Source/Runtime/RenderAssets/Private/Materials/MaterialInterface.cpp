@@ -385,7 +385,15 @@ EMaterialTranslatorProfile UMaterialInterface::GetTranslatorProfile() const
 {
 	if (const UMaterial* BaseMaterial = GetMaterial_Concurrent())
 	{
-		return UE::MaterialInterface::Private::ResolveTranslatorProfile(BaseMaterial->bMaterialTranslatorProfileOverridden, BaseMaterial->MaterialTranslatorProfile);
+		const EMaterialTranslatorProfile Profile = UE::MaterialInterface::Private::ResolveTranslatorProfile(BaseMaterial->bMaterialTranslatorProfileOverridden, BaseMaterial->MaterialTranslatorProfile);
+
+		// Loaded materials saved on Legacy translate as Compatibility when Legacy is disallowed. The saved setting is left as is,
+		// and materials made in code keep Legacy, so tests can still force the legacy translator.
+		if (Profile == EMaterialTranslatorProfile::Legacy && BaseMaterial->HasAnyFlags(RF_WasLoaded) && !IsLegacyMaterialTranslatorAllowed())
+		{
+			return EMaterialTranslatorProfile::Compatibility;
+		}
+		return Profile;
 	}
 	return GetDefaultMaterialTranslatorProfile();
 }

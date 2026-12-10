@@ -226,6 +226,9 @@ UE_API EBlendMode ConvertLegacyBlendMode(EBlendMode InBlendMode, FMaterialShadin
 /** Returns the project-wide default translator profile, controlled by r.Material.Translator.DefaultProfile. Per-asset overrides take precedence. */
 UE_API EMaterialTranslatorProfile GetDefaultMaterialTranslatorProfile();
 
+/** Whether materials can use the Legacy translator profile, controlled by r.Material.Translator.AllowLegacy. When not, loaded materials on it and a Legacy project default use Compatibility instead. */
+UE_API bool IsLegacyMaterialTranslatorAllowed();
+
 #if WITH_EDITOR
 
 UE_API void GetCmdLineFilterShaderFormats(TArray<FName>& InOutShderFormats);

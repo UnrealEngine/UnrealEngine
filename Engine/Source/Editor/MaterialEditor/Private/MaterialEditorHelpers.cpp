@@ -25,13 +25,6 @@
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
 
-bool FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled()
-{
-	static const auto CVarMaterialTranslatorEnableNewUI = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNewUI"));
-
-	return CVarMaterialTranslatorEnableNewUI->GetValueOnAnyThread() != 0;
-}
-
 // Returns the user aggregate a pin declares, null when it declares none. User aggregate pins are MCT_Unknown, so the pin type alone cannot tell.
 static UMaterialAggregate* GetPinUserAggregate(UEdGraphPin const* InMaterialPin)
 {

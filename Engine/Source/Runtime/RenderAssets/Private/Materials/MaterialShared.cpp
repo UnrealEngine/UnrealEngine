@@ -93,6 +93,19 @@ static TAutoConsoleVariable<int32> CVarMaterialTranslatorDefaultProfile(
 	TEXT(" 2: Legacy - translates with the legacy translator instead (default)"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly | ECVF_GeneralShaderChange);
 
+static TAutoConsoleVariable<bool> CVarMaterialTranslatorAllowLegacy(
+	TEXT("r.Material.Translator.AllowLegacy"),
+	true,
+	TEXT("Whether materials can use the Legacy translator profile.\n")
+	TEXT("When false, the profile is not offered in the editor, and loaded materials on it and a Legacy project default use Compatibility instead.\n")
+	TEXT("Materials made in code can still use it, e.g. for tests."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+bool IsLegacyMaterialTranslatorAllowed()
+{
+	return CVarMaterialTranslatorAllowLegacy.GetValueOnAnyThread();
+}
+
 EMaterialTranslatorProfile GetDefaultMaterialTranslatorProfile()
 {
 	switch (CVarMaterialTranslatorDefaultProfile.GetValueOnAnyThread())
@@ -102,7 +115,7 @@ EMaterialTranslatorProfile GetDefaultMaterialTranslatorProfile()
 		case 1:
 			return EMaterialTranslatorProfile::Compatibility;
 		default:
-			return EMaterialTranslatorProfile::Legacy;
+			return IsLegacyMaterialTranslatorAllowed() ? EMaterialTranslatorProfile::Legacy : EMaterialTranslatorProfile::Compatibility;
 	}
 }
 

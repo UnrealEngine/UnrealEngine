@@ -7,14 +7,6 @@
 #include "Materials/Translation/MaterialTranslator.h"
 #include "HAL/IConsoleManager.h"
 
-static TAutoConsoleVariable<int32> CVarNewMaterialTranslatorUI(
-	TEXT("r.Material.Translator.EnableNewUI"),
-	1,
-	TEXT("Controls visibility of the material translator authoring UI.\n")
-	TEXT(" 0: Hide the material translator profile setting (default)\n")
-	TEXT(" 1: Show it so a material can override the default profile"),
-	ECVF_Default);
-
 static TAutoConsoleVariable<int32> CVarEnforceLegacySupport(
 	TEXT("r.Material.Translator.EnforceLegacySupport"),
 	0,
