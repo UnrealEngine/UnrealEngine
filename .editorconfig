@@ -54,3 +54,11 @@ max_line_length = off
 
 # Copyright
 file_header_template =// Copyright Epic Games, Inc. All Rights Reserved.
+
+# C# file header in the restricted and confidential platform folders
+[Engine/{Restricted,Platforms}/**.cs]
+file_header_template = Copyright Epic Games, Inc. All Rights Reserved.
+
+# C# file header in the public platform folders
+[Engine/Platforms/{Android,IOS,Linux,VisionOS,Wasm,Windows}/**.cs]
+file_header_template = Copyright Epic Games, Inc. All Rights Reserved.\nUse of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
