@@ -341,6 +341,7 @@ namespace UE::CharacterEditTools::Tattoo::CompositorTests
 	inline FTestMesh MakeParametricMesh(int32 InCellsX, int32 InCellsY, TFunctionRef<void(float, float, FVector3f&, FVector3f&)> InSurfaceFunction,
 		const FVector2f& InUVMin, const FVector2f& InUVMax)
 	{
+		check(InCellsX > 0 && InCellsY > 0);
 		FTestMesh Mesh;
 		for (int32 J = 0; J <= InCellsY; ++J)
 		{

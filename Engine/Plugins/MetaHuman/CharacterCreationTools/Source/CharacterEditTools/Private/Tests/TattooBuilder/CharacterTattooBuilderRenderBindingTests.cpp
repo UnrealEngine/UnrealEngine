@@ -23,6 +23,7 @@ namespace UE::CharacterEditTools::Tattoo::Tests::RenderBinding
 	 *  vertices are duplicated with the same position and UV0 (split by normals: the right cells use the copies). Stored order = identity. */
 	UCharacterTattooBuilderSurfaceData* MakeGrid(int32 InCellsX, int32 InCellsY, bool bInCrease)
 	{
+		check(InCellsX > 0 && InCellsY > 0);
 		UCharacterTattooBuilderSurfaceData* Data = NewObject<UCharacterTattooBuilderSurfaceData>(GetTransientPackage(), NAME_None, RF_Transient);
 		auto VertexOf = [InCellsX](int32 InX, int32 InY) { return InY * (InCellsX + 1) + InX; };
 		for (int32 Y = 0; Y <= InCellsY; ++Y)
