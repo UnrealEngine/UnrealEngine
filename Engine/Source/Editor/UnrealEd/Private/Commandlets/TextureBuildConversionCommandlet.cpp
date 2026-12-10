@@ -33,13 +33,16 @@
 #include "Misc/Crc.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
+#include "Misc/PathViews.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "RenderCooker/TextureBuildConversionTools.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerEngineSubsystem.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerUID.h"
 #include "WorldPartition/WorldPartition.h"
@@ -61,6 +64,8 @@ public:
 	TSet<FCacheKey> Keys;
 	/** The keys of the serialized platform data that were requested for each texture, by texture path. */
 	TMap<FString, TArray<FCacheKey, TInlineAllocator<1>>> PlatformDataKeysByTexture;
+	/** The keys of the chunks of virtual textures that were fetched whole. Texture build functions do not build virtual textures. */
+	TSet<FCacheKey> VirtualTextureChunkKeys;
 
 	virtual void Read(TConstArrayView<FCachePutRequest> Requests, TConstArrayView<FCachePutResponse> Responses, EPriority Priority) override
 	{
@@ -101,6 +106,11 @@ private:
 		{
 			return;
 		}
+		if (IsNamedWithKey(Name, Key))
+		{
+			VirtualTextureChunkKeys.Add(Key);
+			return;
+		}
 		Keys.Add(Key);
 		FStringView TexturePath;
 		// The mips of a texture are checked for existence under the name of its platform data, by requests that skip the data.
@@ -112,7 +122,19 @@ private:
 		}
 	}
 
-	const FCacheBucket LegacyTextureBucket{ANSITEXTVIEW("LegacyTEXTURE")};
+	/**
+	 * The streaming of a virtual texture names the request for a chunk with the file that it keeps the chunk in,
+	 * and names the file with the legacy cache key of the chunk.
+	 */
+	static bool IsNamedWithKey(FStringView Name, const FCacheKey& Key)
+	{
+		const FStringView LegacyKey = FPathViews::GetCleanFilename(Name);
+		// Only a name with the prefix is converted, because the start of other names can be invalid as a bucket.
+		return LegacyKey.StartsWith(LegacyTextureKeyPrefix) && ConvertLegacyCacheKey(LegacyKey) == Key;
+	}
+
+	static constexpr FStringView LegacyTextureKeyPrefix = TEXTVIEW("TEXTURE_");
+	const FCacheBucket LegacyTextureBucket = ConvertLegacyCacheKey(LegacyTextureKeyPrefix).Bucket;
 };
 
 static void FindReplayFiles(const FString& ReplayArgument, TArray<FString>& OutReplayFiles)
@@ -408,6 +430,19 @@ void FTextureProcessor::ProcessMapTextures(const FString& MapPackage, const TSet
 	WorldValues.CreateNavigation(false);
 	WorldValues.CreateAISystem(false);
 	WorldValues.AllowAudioPlayback(false);
+
+	// A cook adds the actors of every registered external data layer to a map. An editor adds those of the active ones.
+	UExternalDataLayerEngineSubsystem& DataLayerSubsystem = UExternalDataLayerEngineSubsystem::Get();
+	const FDelegateHandle InjectionHandle = DataLayerSubsystem.OnExternalDataLayerOverrideInjection.AddLambda(
+		[](const UWorld* World, const UExternalDataLayerAsset* DataLayerAsset, bool& bOutCanInject)
+		{
+			bOutCanInject = true;
+		});
+	ON_SCOPE_EXIT
+	{
+		DataLayerSubsystem.OnExternalDataLayerOverrideInjection.Remove(InjectionHandle);
+	};
+
 	FScopedEditorWorld EditorWorld(MapPackage, WorldValues);
 	UWorld* World = EditorWorld.GetWorld();
 	if (!World)
@@ -523,6 +558,7 @@ int32 UTextureBuildConversionCommandlet::Main(const FString& Params)
 			}
 			UE_LOGF(LogTextureBuildConversionCommandlet, Display, "Read replay '%ls': %d legacy texture keys for %d textures so far.", *ReplayFile, Replay.Keys.Num(), Replay.PlatformDataKeysByTexture.Num());
 		}
+		UE_CLOGF(!Replay.VirtualTextureChunkKeys.IsEmpty(), LogTextureBuildConversionCommandlet, Display, "The replay has %d legacy cache keys of virtual texture chunks that were fetched whole. Texture build functions do not build virtual textures, so these keys are not processed.", Replay.VirtualTextureChunkKeys.Num());
 	}
 	else if (bCopy)
 	{
@@ -589,7 +625,15 @@ int32 UTextureBuildConversionCommandlet::Main(const FString& Params)
 	}
 	const TConstArrayView<FString> TexturesToProcess = TConstArrayView<FString>(TexturePaths).Mid(FirstTexture, MaxTextures);
 	const int32 EndTexture = FirstTexture + TexturesToProcess.Num();
-	UE_LOGF(LogTextureBuildConversionCommandlet, Display, "Processing textures %d to %d of %d for %d platforms.", FirstTexture, EndTexture, TexturePaths.Num(), TargetPlatforms.Num());
+
+	TArray<const ITargetPlatform*> PlatformsToProcess;
+	PlatformsToProcess.Append(TargetPlatforms);
+	if (bHasReplay)
+	{
+		// A cook also builds textures for the platform that the editor runs on, and its replay has their keys.
+		PlatformsToProcess.AddUnique(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+	}
+	UE_LOGF(LogTextureBuildConversionCommandlet, Display, "Processing textures %d to %d of %d for %d platforms.", FirstTexture, EndTexture, TexturePaths.Num(), PlatformsToProcess.Num());
 
 	TOptional<FTextureLegacyCacheCopier> Copier;
 	if (bCopy)
@@ -603,7 +647,7 @@ int32 UTextureBuildConversionCommandlet::Main(const FString& Params)
 	}
 	const ETextureCacheCopyOverwrite Overwrite = FParse::Param(*Params, TEXT("Overwrite")) ? ETextureCacheCopyOverwrite::Yes : ETextureCacheCopyOverwrite::No;
 
-	FTextureProcessor Processor(TargetPlatforms, Copier.GetPtrOrNull(), Overwrite);
+	FTextureProcessor Processor(PlatformsToProcess, Copier.GetPtrOrNull(), Overwrite);
 	int32 NumNotLoaded = 0;
 	int32 NextTexture = FirstTexture;
 	// The replay keys of the textures that did not load by path, by the map whose actors hold them.
