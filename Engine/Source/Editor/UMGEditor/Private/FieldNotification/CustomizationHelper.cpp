@@ -43,24 +43,6 @@ void FCustomizationHelper::CustomizeVariableDetails(IDetailLayoutBuilder& Detail
 			{
 				PropertiesBeingCustomized.Emplace(PropertyBeingCustomized);
 
-				const FText FieldNotifyToolTip = LOCTEXT("FieldNotifyToolTip", "Generate a field entry for the Field Notification system.");
-				DetailLayout.EditCategory("Variable")
-					.AddCustomRow(LOCTEXT("FieldNotify", "Field Notify"))
-					.NameContent()
-					[
-						SNew(STextBlock)
-						.Font(DetailLayout.GetDetailFont())
-						.Text(LOCTEXT("FieldNotify", "Field Notify"))
-						.ToolTipText(FieldNotifyToolTip)
-					]
-					.ValueContent()
-					[
-						SNew(SCheckBox)
-						.IsChecked_Raw(this, &FCustomizationHelper::IsPropertyFieldNotifyChecked)
-						.OnCheckStateChanged_Raw(this, &FCustomizationHelper::HandlePropertyFieldNotifyCheckStateChanged)
-						.ToolTipText(FieldNotifyToolTip)
-					];
-
 				if (IsPropertyWidgetType())
 				{
 					const FText BindWidgetToolTip = LOCTEXT("BindWidgetToolTip", "Require child blueprints to provide a widget with this name in their layout.");
