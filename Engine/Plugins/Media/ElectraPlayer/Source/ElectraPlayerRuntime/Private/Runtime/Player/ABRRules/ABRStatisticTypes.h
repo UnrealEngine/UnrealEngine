@@ -4,6 +4,8 @@
 #pragma once
 
 #include <CoreMinimal.h>
+#include "Core/MediaQueue.h"
+#include "Player/AdaptiveStreamingPlayerMetrics.h"
 
 
 namespace Electra
