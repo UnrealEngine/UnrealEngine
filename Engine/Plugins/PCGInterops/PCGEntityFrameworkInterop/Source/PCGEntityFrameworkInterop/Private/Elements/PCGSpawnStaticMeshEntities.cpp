@@ -12,6 +12,8 @@
 #include "PCGManagedResourceContainer.h"
 #include "PCGPin.h"
 #include "Elements/PCGMeshSpawnerContextBase.h"
+#include "Graph/DataOverride/PCGDataOverride.h"
+#include "Graph/DataOverride/PCGDataOverrideHelpers.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "Utils/PCGLogErrors.h"
 
@@ -415,21 +417,46 @@ bool FPCGSpawnStaticMeshEntitiesElement::ExecuteInternal(FPCGContext* InContext)
 				TArray<TNonNullPtr<verse::entity>> ConstructedEntities;
 				TArray<verse::mesh_component*> MeshComponents;
 				TArray<TNonNullPtr<verse::entity>> AddedEntities;
+#if WITH_EDITOR
+				TArray<FTransform> SpawnTransforms;
+				TArray<int32> SpawnPointIndices;
+#endif // WITH_EDITOR
 
 				{
 					UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(World);
 
 					while (Context->CurrentInstanceIndex < InstanceList.Instances.Num())
 					{
+						const int32 InstanceIndex = Context->CurrentInstanceIndex++;
+						const FTransform& GlobalTransform = InstanceList.Instances[InstanceIndex];
+						// TODO: For now, count 0 scale as invisible.
+						if (GlobalTransform.GetScale3D().IsNearlyZero())
+						{
+							if (Context->AsyncState.ShouldStop())
+							{
+								bStopped = true;
+								break;
+							}
+
+							continue;
+						}
+
 						if (!Context->ManagedEntities)
 						{
 							// Registered before the first entity, so that a cleanup after a cancel releases whatever was spawned.
-							Context->ManagedEntities = NewObject<UPCGManagedEntities>(ExecutionSourceObject);
+							Context->ManagedEntities = NewObject<UPCGManagedSpawnedEntities>(ExecutionSourceObject);
 							Context->ManagedEntities->RootEntity = TSoftObjectPtr<UObject>(TargetEntity);
+#if WITH_EDITOR
+							if (const FPCGStack* Stack = Context->GetStack(); Stack && Context->Node)
+							{
+								Context->ManagedEntities->SpawnerNode = Context->Node;
+								const FXxHash64 InputOverrideKey = PCG::DataOverride::Helpers::ComputePinOverrideKey(*Stack, Context->Node, PCGPinConstants::DefaultInputLabel);
+								Context->ManagedEntities->SpawnerInputStorageKey = FPCGSourceDataStorageKey(PCG::DataOverride::Constants::DefaultOverrideLabel, InputOverrideKey.Hash);
+							}
+#endif // WITH_EDITOR
 							ContainerHelper.AddManagedResource(Context->ManagedEntities);
 						}
 
-						const FTransform& GlobalTransform = InstanceList.Instances[Context->CurrentInstanceIndex++];
 						verse::entity* Entity = UE::SceneGraphAPI::ConstructEntity(TargetEntity, verse::entity::StaticClass());
 
 						verse::transform_component* TransformComponent = UE::SceneGraphAPI::AddTransformComponent(Entity);
@@ -443,6 +470,10 @@ bool FPCGSpawnStaticMeshEntitiesElement::ExecuteInternal(FPCGContext* InContext)
 
 						ConstructedEntities.Add(Entity);
 						MeshComponents.Add(MeshComponent);
+#if WITH_EDITOR
+						SpawnTransforms.Add(GlobalTransform);
+						SpawnPointIndices.Add(InstanceList.InstancesIndices.IsValidIndex(InstanceIndex) ? InstanceList.InstancesIndices[InstanceIndex] : INDEX_NONE);
+#endif // WITH_EDITOR
 
 						if (Context->AsyncState.ShouldStop())
 						{
@@ -459,6 +490,24 @@ bool FPCGSpawnStaticMeshEntitiesElement::ExecuteInternal(FPCGContext* InContext)
 				{
 					Context->ManagedEntities->GeneratedEntities.Emplace(Entity.Get());
 				}
+
+#if WITH_EDITOR
+				// The record shares slot numbers with GeneratedEntities, so a batch that loses an entity clears the record instead of shifting it.
+				if (UPCGManagedSpawnedEntities* ManagedEntities = Context->ManagedEntities)
+				{
+					if (!ManagedEntities->SpawnerNode.IsNull() && AddedEntities.Num() == SpawnTransforms.Num())
+					{
+						ManagedEntities->SpawnTransforms.Append(MoveTemp(SpawnTransforms));
+						ManagedEntities->SpawnPointIndices.Append(MoveTemp(SpawnPointIndices));
+					}
+					else
+					{
+						ManagedEntities->SpawnerNode.Reset();
+						ManagedEntities->SpawnTransforms.Empty();
+						ManagedEntities->SpawnPointIndices.Empty();
+					}
+				}
+#endif // WITH_EDITOR
 
 				// A component only has material slots once its entity is added.
 				for (verse::mesh_component* MeshComponent : MeshComponents)

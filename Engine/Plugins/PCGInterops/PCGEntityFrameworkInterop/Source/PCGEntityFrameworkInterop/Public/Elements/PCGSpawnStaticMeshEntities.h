@@ -13,7 +13,7 @@
 
 #include "PCGSpawnStaticMeshEntities.generated.h"
 
-class UPCGManagedEntities;
+class UPCGManagedSpawnedEntities;
 
 namespace verse
 {
@@ -76,7 +76,7 @@ struct FPCGSpawnStaticMeshEntitiesContext : public FPCGMeshSpawnerContextBase
 	bool bSpawnStarted = false;
 	TWeakObjectPtr<verse::entity> TargetEntity;
 	FTransform ParentTransform;
-	TObjectPtr<UPCGManagedEntities> ManagedEntities;
+	TObjectPtr<UPCGManagedSpawnedEntities> ManagedEntities;
 	TMap<FSoftObjectPath, TSubclassOf<verse::mesh_component>> MeshComponentClasses;
 	TSet<FString> ReportedIssues;
 

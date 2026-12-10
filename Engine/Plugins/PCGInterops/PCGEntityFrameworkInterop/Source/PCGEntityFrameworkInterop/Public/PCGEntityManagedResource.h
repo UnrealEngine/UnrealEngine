@@ -4,10 +4,13 @@
 #pragma once
 
 #include "PCGManagedResource.h"
+#include "Graph/PCGSourceDataContainer.h"
 
 #include "Entity.h"
 
 #include "PCGEntityManagedResource.generated.h"
+
+class UPCGNode;
 
 UCLASS(MinimalAPI, BlueprintType)
 class UPCGManagedEntities : public UPCGManagedResource
@@ -30,10 +33,46 @@ public:
 #endif
 	//~End UPCGManagedResource interface
 
+#if WITH_EDITOR
+	/** Returns the index of Entity in GeneratedEntities, or INDEX_NONE. */
+	PCGENTITYFRAMEWORKINTEROP_API int32 FindGeneratedEntityIndex(const verse::entity& Entity) const;
+#endif
+
 public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = GeneratedData)
 	TArray<TSoftObjectPtr<UObject>> GeneratedEntities; // change to verse::entity when that's possible
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = GeneratedData)
 	TSoftObjectPtr<UObject> RootEntity; // change to verse::entity when that's possible
+};
+
+/** Entities spawned by Spawn Static Mesh Entities, with the record that maps each one back to the input point it came from. */
+UCLASS(MinimalAPI)
+class UPCGManagedSpawnedEntities : public UPCGManagedEntities
+{
+	GENERATED_BODY()
+
+public:
+	//~Begin UPCGManagedResource interface
+	virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	//~End UPCGManagedResource interface
+
+#if WITH_EDITORONLY_DATA
+	// NOTE: The tracking here is the cheapest way to associate entities with spawnings, is Editor only, and relatively cheap.
+	/** The node that spawned GeneratedEntities. Null when there is no record. */
+	UPROPERTY()
+	TSoftObjectPtr<const UPCGNode> SpawnerNode;
+
+	/** The storage key of the deltas on the spawner input points. */
+	UPROPERTY()
+	FPCGSourceDataStorageKey SpawnerInputStorageKey;
+
+	/** The world transform of the point each entity in GeneratedEntities was spawned from, at the same index. */
+	UPROPERTY()
+	TArray<FTransform> SpawnTransforms;
+
+	/** The index in its input data of the point each entity in GeneratedEntities was spawned from, at the same index. */
+	UPROPERTY()
+	TArray<int32> SpawnPointIndices;
+#endif
 };

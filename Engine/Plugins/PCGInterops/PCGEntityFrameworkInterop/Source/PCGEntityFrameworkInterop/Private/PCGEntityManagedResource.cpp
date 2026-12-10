@@ -133,6 +133,19 @@ void UPCGManagedEntities::GetManagedMask(TConstArrayView<const UObject*> InObjec
 	}
 }
 
+#if WITH_EDITOR
+int32 UPCGManagedEntities::FindGeneratedEntityIndex(const verse::entity& Entity) const
+{
+	// Generated entities are constructed in RootEntity, so this skips the scan for entities of every other resource.
+	if (Entity.GetOuter() != RootEntity.Get())
+	{
+		return INDEX_NONE;
+	}
+
+	return GeneratedEntities.IndexOfByPredicate([&Entity](const TSoftObjectPtr<UObject>& GeneratedEntity) { return GeneratedEntity.Get() == &Entity; });
+}
+#endif
+
 bool UPCGManagedEntities::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)
 {
 	return GeneratedEntities.IsEmpty() && Super::ReleaseIfUnused(OutActorsToDelete);
@@ -171,3 +184,19 @@ void UPCGManagedEntities::ChangeTransientState(EPCGEditorDirtyMode NewEditingMod
 	Super::ChangeTransientState(NewEditingMode);
 }
 #endif
+
+bool UPCGManagedSpawnedEntities::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)
+{
+	const bool bReleased = Super::Release(bHardRelease, OutActorsToDelete);
+
+#if WITH_EDITORONLY_DATA
+	// The record shares slot numbers with GeneratedEntities, which the base release keeps when the root entity is gone.
+	if (GeneratedEntities.IsEmpty())
+	{
+		SpawnTransforms.Reset();
+		SpawnPointIndices.Reset();
+	}
+#endif
+
+	return bReleased;
+}
