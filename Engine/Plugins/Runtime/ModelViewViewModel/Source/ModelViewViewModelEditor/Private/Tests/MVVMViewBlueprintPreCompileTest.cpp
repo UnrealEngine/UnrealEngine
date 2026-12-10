@@ -9,8 +9,6 @@
 #include "Components/VerticalBox.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
-#include "Engine/Blueprint.h"
-#include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -22,12 +20,12 @@
 #include "MVVMEditorSubsystem.h"
 #include "MVVMPropertyPath.h"
 #include "Slate/SObjectWidget.h"
+#include "Tests/MVVMTestBlueprintFixture.h"
 #include "Types/MVVMFieldVariant.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 #include "View/MVVMView.h"
-#include "View/MVVMViewClass.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 
@@ -35,149 +33,6 @@
 
 
 #if WITH_AUTOMATION_WORKER
-
-namespace UE::MVVM::Private
-{
-
-struct FScopedConstructedView
-{
-	~FScopedConstructedView()
-	{
-		if (View && View->IsConstructed())
-		{
-			View->Destruct();
-		}
-
-		if (bViewClassConstructed)
-		{
-			ViewClass->Destruct(Widget);
-		}
-	}
-
-	UMVVMViewClass* ViewClass = nullptr;
-	UMVVMView* View = nullptr;
-	UUserWidget* Widget = nullptr;
-	bool bViewClassConstructed = false;
-};
-
-struct FTransientMVVMBlueprintFixture
-{
-	bool TryInitialize(FAutomationTestBase& Test, const TCHAR* FixtureName)
-	{
-		const FName ViewModelBlueprintName = MakeUniqueObjectName(
-			GetTransientPackage(),
-			UBlueprint::StaticClass(),
-			FName(*FString::Printf(TEXT("%sViewModel"), FixtureName)));
-		ViewModelBlueprint = FKismetEditorUtilities::CreateBlueprint(
-			UMVVMViewBlueprintPreCompileTestViewModel::StaticClass(),
-			GetTransientPackage(),
-			ViewModelBlueprintName,
-			BPTYPE_Normal,
-			UBlueprint::StaticClass(),
-			UBlueprintGeneratedClass::StaticClass(),
-			NAME_None);
-		if (!Test.TestNotNull(TEXT("A transient ViewModel Blueprint was created"), ViewModelBlueprint))
-		{
-			return false;
-		}
-
-		FKismetEditorUtilities::CompileBlueprint(ViewModelBlueprint);
-		ViewModelClass = ViewModelBlueprint->GeneratedClass;
-		if (!Test.TestNotNull(TEXT("The ViewModel Blueprint generated a class"), ViewModelClass))
-		{
-			return false;
-		}
-
-		const FName WidgetBlueprintName = MakeUniqueObjectName(
-			GetTransientPackage(),
-			UWidgetBlueprint::StaticClass(),
-			FName(*FString::Printf(TEXT("%sWidget"), FixtureName)));
-		WidgetBlueprint = Cast<UWidgetBlueprint>(FKismetEditorUtilities::CreateBlueprint(
-			UMVVMViewBlueprintPreCompileTestWidget::StaticClass(),
-			GetTransientPackage(),
-			WidgetBlueprintName,
-			BPTYPE_Normal,
-			UWidgetBlueprint::StaticClass(),
-			UWidgetBlueprintGeneratedClass::StaticClass(),
-			NAME_None));
-		if (!Test.TestNotNull(TEXT("A transient Widget Blueprint was created"), WidgetBlueprint))
-		{
-			return false;
-		}
-		WidgetBlueprint->bCanCallInitializedWithoutPlayerContext = true;
-
-		EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
-		if (EditorSubsystem == nullptr)
-		{
-			Test.AddError(TEXT("The MVVM editor subsystem is not available"));
-			return false;
-		}
-
-		BlueprintView = EditorSubsystem->RequestView(WidgetBlueprint);
-		if (!Test.TestNotNull(TEXT("The Widget Blueprint has an MVVM view"), BlueprintView))
-		{
-			return false;
-		}
-
-		ViewModelId = EditorSubsystem->AddViewModel(WidgetBlueprint, ViewModelClass);
-		if (!Test.TestTrue(TEXT("The Blueprint ViewModel was added to the widget"), ViewModelId.IsValid()))
-		{
-			return false;
-		}
-
-		ViewModelContext = BlueprintView->FindViewModel(ViewModelId);
-		if (!Test.TestNotNull(TEXT("The Blueprint ViewModel context exists"), ViewModelContext))
-		{
-			return false;
-		}
-		ViewModelContext->CreationType = EMVVMBlueprintViewModelContextCreationType::CreateInstance;
-		return true;
-	}
-
-	bool TryAddValueBinding(FAutomationTestBase& Test)
-	{
-		FProperty* ViewModelValueProperty = ViewModelClass->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMVVMViewBlueprintPreCompileTestViewModel, Value));
-		FProperty* WidgetValueProperty = UMVVMViewBlueprintPreCompileTestWidget::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMVVMViewBlueprintPreCompileTestWidget, Value));
-		if (!Test.TestNotNull(TEXT("The ViewModel value property exists"), ViewModelValueProperty)
-			|| !Test.TestNotNull(TEXT("The widget value property exists"), WidgetValueProperty))
-		{
-			return false;
-		}
-
-		FMVVMBlueprintPropertyPath SourcePath;
-		SourcePath.SetViewModelId(ViewModelId);
-		SourcePath.SetPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(ViewModelValueProperty));
-
-		FMVVMBlueprintPropertyPath DestinationPath;
-		DestinationPath.SetSelfContext();
-		DestinationPath.SetPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(WidgetValueProperty));
-
-		FMVVMBlueprintViewBinding& Binding = EditorSubsystem->AddBinding(WidgetBlueprint);
-		EditorSubsystem->SetSourcePathForBinding(WidgetBlueprint, Binding, SourcePath);
-		EditorSubsystem->SetDestinationPathForBinding(WidgetBlueprint, Binding, DestinationPath, false);
-		return true;
-	}
-
-	UWidgetBlueprintGeneratedClass* CompileWidget(FAutomationTestBase& Test)
-	{
-		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint);
-		WidgetClass = Cast<UWidgetBlueprintGeneratedClass>(WidgetBlueprint->GeneratedClass);
-		Test.TestNotNull(TEXT("The Widget Blueprint generated a widget class"), WidgetClass);
-		return WidgetClass;
-	}
-
-	UBlueprint* ViewModelBlueprint = nullptr;
-	UClass* ViewModelClass = nullptr;
-	UWidgetBlueprint* WidgetBlueprint = nullptr;
-	UMVVMEditorSubsystem* EditorSubsystem = nullptr;
-	UMVVMBlueprintView* BlueprintView = nullptr;
-	FMVVMBlueprintViewModelContext* ViewModelContext = nullptr;
-	UWidgetBlueprintGeneratedClass* WidgetClass = nullptr;
-	FGuid ViewModelId;
-};
-
-} // namespace UE::MVVM::Private
-
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMVVMViewBlueprintPreCompileTest, "System.Plugins.MVVM.View.BlueprintPreCompile", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -194,68 +49,23 @@ bool FMVVMViewBlueprintPreCompileTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	UWidgetBlueprintGeneratedClass* WidgetClass = Fixture.CompileWidget(*this);
-	if (!WidgetClass)
-	{
-		return false;
-	}
-
-	UMVVMViewClass* ViewClass = WidgetClass->GetExtension<UMVVMViewClass>(false);
-	if (!TestNotNull(TEXT("The generated widget class has an MVVM view class"), ViewClass))
-	{
-		return false;
-	}
-
-	UWorld* World = GEditor->GetEditorWorldContext().World();
-	if (!TestNotNull(TEXT("The editor world is available"), World))
-	{
-		return false;
-	}
-
-	UUserWidget* Widget = CreateWidget<UUserWidget>(
-		World,
-		WidgetClass,
-		MakeUniqueObjectName(World, WidgetClass, TEXT("MVVMViewBlueprintPreCompileTestWidgetInstance")));
-	if (!TestNotNull(TEXT("The preview widget was created"), Widget))
-	{
-		return false;
-	}
-	Widget->SetDesignerFlags(EWidgetDesignFlags::Previewing);
-
-	UMVVMView* View = Widget->GetExtension<UMVVMView>();
-	if (!TestNotNull(TEXT("The preview widget has an MVVM view"), View))
-	{
-		return false;
-	}
-
 	UE::MVVM::Private::FScopedConstructedView ScopedView;
-	ScopedView.ViewClass = ViewClass;
-	ScopedView.View = View;
-	ScopedView.Widget = Widget;
-
-	ViewClass->Construct(Widget);
-	ScopedView.bViewClassConstructed = true;
-	View->Construct();
+	if (!ScopedView.TryConstruct(*this, Fixture.CompileWidget(*this), TEXT("MVVMViewBlueprintPreCompileTestWidgetInstance")))
+	{
+		return false;
+	}
+	UMVVMView* View = ScopedView.View;
 
 	TestTrue(TEXT("The preview MVVM view is constructed"), View->IsConstructed());
 	TestTrue(TEXT("The preview MVVM view initialized its bindings"), View->AreBindingsInitialized());
 
-	int32 ViewModelSourceIndex = INDEX_NONE;
-	const TArrayView<const FMVVMViewClass_Source> ClassSources = ViewClass->GetSources();
-	for (int32 SourceIndex = 0; SourceIndex < ClassSources.Num(); ++SourceIndex)
-	{
-		if (ClassSources[SourceIndex].GetSourceClass() == Fixture.ViewModelClass)
-		{
-			ViewModelSourceIndex = SourceIndex;
-			break;
-		}
-	}
-	if (!TestTrue(TEXT("The compiled view contains the Blueprint ViewModel source"), ViewModelSourceIndex != INDEX_NONE))
+	const FMVVMView_Source* FoundViewModelSource = ScopedView.FindSource(Fixture.ViewModelClass);
+	if (!TestNotNull(TEXT("The compiled view contains the Blueprint ViewModel source"), FoundViewModelSource))
 	{
 		return false;
 	}
 
-	const FMVVMView_Source& ViewModelSource = View->GetSources()[ViewModelSourceIndex];
+	const FMVVMView_Source& ViewModelSource = *FoundViewModelSource;
 	TestNotNull(TEXT("The preview created the Blueprint ViewModel instance"), ViewModelSource.Source.Get());
 	TestTrue(TEXT("The preview registered a FieldNotify delegate"), ViewModelSource.RegisteredCount > 0);
 

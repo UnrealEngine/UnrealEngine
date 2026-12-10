@@ -24,6 +24,8 @@
 #include "Node/MVVMK2Node_AreSourcesValidForBinding.h"
 #include "Templates/ValueOrError.h"
 #include "Types/MVVMBindingName.h"
+#include "UObject/MetaData.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "Validation/MVVMMaterialParameterValidator.h"
 #include "View/MVVMViewClass.h"
@@ -88,6 +90,55 @@ FAutoConsoleCommand CVarTestGenerateSetter(
 static const FText CouldNotCreateSourceFieldPathFormat = LOCTEXT("CouldNotCreateSourceFieldPath", "Couldn't create the source field path '{0}'. {1}. Error:{2}");
 static const FText CouldNotCreateDestinationFieldPathFormat = LOCTEXT("CouldNotCreateDestinationFieldPath", "Couldn't create the destination field path '{0}'. {1}");
 static const FText PropertyPathIsInvalidFormat = LOCTEXT("PropertyPathIsInvalid", "The property path '{0}' is invalid. Error:{1}");
+
+/** The graphs MVVM generates for bindings (Blueprint variable setters, conversion functions, events, conditions) are named __<Name>. */
+static const TCHAR* GeneratedGraphPrefix = TEXT("__");
+
+/**
+ * Generated graphs write package metadata keyed by the path of their nodes (the entry node tag, the conversion function marker).
+ * Nothing removes those entries when the graph is replaced: moving a graph out of the package leaves the entries of its nodes behind,
+ * and a recreated graph can get a new name (a new guid, a renamed ViewModel), so each replacement adds entries to the saved asset.
+ * Remove the entries of generated graphs that no longer resolve to an object of the package; generated graphs are recreated on demand.
+ * A generated graph is one named __<Name>, or one the previous compile generated (PreviousGeneratedGraphNames, the ViewModel setters).
+ * Entries of user graphs are kept: a deleted graph can come back with undo.
+ */
+void RemoveOrphanedGeneratedGraphMetaData(const UBlueprint* Blueprint, TConstArrayView<FName> PreviousGeneratedGraphNames)
+{
+#if WITH_METADATA
+	UPackage* Package = Blueprint ? Blueprint->GetPackage() : nullptr;
+	if (Package == nullptr)
+	{
+		return;
+	}
+
+	const FTopLevelAssetPath BlueprintAssetPath(Blueprint);
+	for (TMap<FSoftObjectPath, TMap<FName, FString>>::TIterator It(Package->GetMetaData().ObjectMetaDataMap); It; ++It)
+	{
+		const FSoftObjectPath& ObjectPath = It.Key();
+		if (ObjectPath.GetAssetPath() != BlueprintAssetPath)
+		{
+			continue;
+		}
+
+		const FString& SubPath = ObjectPath.GetSubPathString();
+		if (!SubPath.StartsWith(GeneratedGraphPrefix, ESearchCase::CaseSensitive))
+		{
+			int32 GraphNameLength = INDEX_NONE;
+			const FName GraphName = SubPath.FindChar(TEXT('.'), GraphNameLength) ? FName(FStringView(SubPath).Left(GraphNameLength)) : FName(SubPath);
+			if (!PreviousGeneratedGraphNames.Contains(GraphName))
+			{
+				continue;
+			}
+		}
+
+		const UObject* Object = ObjectPath.ResolveObject();
+		if (Object == nullptr || Object->GetPackage() != Package)
+		{
+			It.RemoveCurrent();
+		}
+	}
+#endif
+}
 
 FString PropertyPathToString(const UClass* InSelfContext, const UMVVMBlueprintView* BlueprintView, const FMVVMBlueprintPropertyPath& PropertyPath)
 {
@@ -1393,6 +1444,7 @@ void FMVVMViewBlueprintCompiler::CreatePublicFunctionsDeclaration(const FWidgetB
 			FunctionGraphHelper::RenameObjectToTransientPackage(OldGraph);
 		}
 	}
+	RemoveOrphanedGeneratedGraphMetaData(WidgetBlueprintCompilerContext.Blueprint, BlueprintView->TemporaryGraphNames);
 	BlueprintView->TemporaryGraph.Reset();
 	BlueprintView->TemporaryGraphNames.Reset();
 
@@ -1819,6 +1871,12 @@ void FMVVMViewBlueprintCompiler::CreateIntermediateGraphFunctions(const FWidgetB
 				bIsCreateFunctionsStepValid = false;
 				continue;
 			}
+
+			// Keep the graph so the next compile moves it out of the Blueprint before creating the new one;
+			// otherwise its name stays taken until a garbage collection and every compile creates a new __Setter_ name.
+			GeneratedSetterGraph->ClearFlags(RF_Transactional);
+			BlueprintView->TemporaryGraph.Add(GeneratedSetterGraph);
+			BlueprintView->TemporaryGraphNames.Add(GeneratedSetterGraph->GetFName());
 
 			// the new path can only be set later, once the function is compiled.
 			GeneratedDestination->GeneratedFunctionName = GeneratedSetterGraph->GetFName();
