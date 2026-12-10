@@ -53,6 +53,7 @@ namespace TraceServices
 {
 
 static const TCHAR* GUnknownModuleTextSymsLib = TEXT("Unknown");
+static const TCHAR* GUnknownSourceFileTextSymsLib = TEXT("Unknown");
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1323,7 +1324,7 @@ void FSymslibResolver::ResolveSymbolTracked(uint64 Address, FResolvedSymbol& Tar
 			ESymbolQueryResult::NotLoaded,
 			GUnknownModuleTextSymsLib,
 			GUnknownModuleTextSymsLib,
-			GUnknownModuleTextSymsLib,
+			GUnknownSourceFileTextSymsLib,
 			0);
 		SymbolFilter.Update(Target);
 		++NoModuleSymbols;
@@ -1394,7 +1395,7 @@ bool FSymslibResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target, FS
 			ESymbolQueryResult::NotLoaded,
 			Entry->Module->Name,
 			GUnknownModuleTextSymsLib,
-			GUnknownModuleTextSymsLib,
+			GUnknownSourceFileTextSymsLib,
 			0);
 		SymbolFilter.Update(Target);
 		return false;
@@ -1404,7 +1405,7 @@ bool FSymslibResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target, FS
 			ESymbolQueryResult::Mismatch,
 			Entry->Module->Name,
 			GUnknownModuleTextSymsLib,
-			GUnknownModuleTextSymsLib,
+			GUnknownSourceFileTextSymsLib,
 			0);
 		SymbolFilter.Update(Target);
 		return false;
@@ -1472,13 +1473,13 @@ bool FSymslibResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target, FS
 	}
 
 	// this includes skipping symbols without name (empty string)
-	if (!SymsSymbol || !SourceFilePersistent || (SymsSymbol && SymsSymbol->Name[0] == 0))
+	if (!SymsSymbol || (SymsSymbol && SymsSymbol->Name[0] == 0))
 	{
 		UpdateResolvedSymbol(Target,
 			ESymbolQueryResult::NotFound,
 			Entry->Module->Name,
 			GUnknownModuleTextSymsLib,
-			GUnknownModuleTextSymsLib,
+			GUnknownSourceFileTextSymsLib,
 			0);
 		SymbolFilter.Update(Target);
 		return false;
@@ -1492,6 +1493,12 @@ bool FSymslibResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target, FS
 #endif
 	SymbolName[MaxStringSize - 1] = 0;
 	const TCHAR* SymbolNamePersistent =  StringAllocator.Store(ANSI_TO_TCHAR(SymbolName));
+
+	// No line info at this address: keep the function name, as the DbgHelp resolver does.
+	if (!SourceFilePersistent)
+	{
+		SourceFilePersistent = GUnknownSourceFileTextSymsLib;
+	}
 
 	// Store the strings and update the target data
 	UpdateResolvedSymbol(Target,
