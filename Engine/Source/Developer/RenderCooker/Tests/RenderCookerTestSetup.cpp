@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Starts the process the tests in this folder share: a cooker that links RenderCooker, without Engine, a project or an editor.
+// It has no Zen server, so its cooks write loose files.
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
@@ -53,7 +54,7 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 	using namespace UE::Cook::Tests;
 
 	FApp::SetProjectName(TEXT("RenderCookerTests"));
-	GContext.Emplace(TEXTVIEW("-unattended -noshaderworker -DDC=(Memory(Type=Memory)) -ini:Editor:[EditorDomain]:CookAttachmentsEnabled=false"));
+	GContext.Emplace(TEXTVIEW("-unattended -noshaderworker -DDC=(Memory(Type=Memory)) -ini:Editor:[EditorDomain]:CookAttachmentsEnabled=false -Cook.AllowLooseCookedPackageWriter=true"));
 	GLoop.Emplace(*GContext);
 	GLoop->Add(GetProcessSteps());
 	GLoop->Add(GetCoreSteps());
