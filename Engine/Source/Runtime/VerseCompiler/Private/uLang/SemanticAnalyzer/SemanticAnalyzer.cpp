@@ -716,6 +716,7 @@ public:
         Deferred_Type,                          // Process the internals of types
         Deferred_ValidateCycles,                // Make sure we don't have any cycles in classes or interfaces.
         Deferred_ClosedFunctionBodyExpressions, // Analyze closed-world function body expressions
+        Deferred_DataAccessSpecifiers,          // Apply the access-specifier attributes of data definitions before LinkOverrides is called
         Deferred_ValidateType,                  // Done after LinkOverrides is called, ensure _OverriddenDefinition is valid
 
         Deferred_AttributeClassAttributes, // Process attributes on attribute classes
@@ -2346,6 +2347,10 @@ public:
         TArrayG<const CDataDefinition*, TInlineElementAllocator<4>> IncorrectDomainCandidates;
         for (CDefinition* OverriddenDefinition : OverriddenDefinitions)
         {
+            if (!OverriddenDefinition->IsAccessibleFrom(DataDefinition->_EnclosingScope))
+            {
+                continue;
+            }
             CDataDefinition* OverriddenCandidate = OverriddenDefinition->AsNullable<CDataDefinition>();
             if (!OverriddenCandidate)
             {
@@ -6426,10 +6431,18 @@ private:
                             EMemberOrigin::Inherited,
                             DataMemberQualifier,
                             Class->GetPackage());
+                        const int32_t NumInaccessibleMembers = OverriddenMembers.RemoveAll([Class](const CDefinition* Inherited) { return !Inherited->IsAccessibleFrom(*Class); });
                         if (OverriddenMembers.Num() == 0)
                         {
                             // if we are not overriding a member, we shouldn't have the <override> attribute on ourselves
-                            if (DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
+                            if (DataMember->HasAttributeClass(_Program->_overrideClass, *_Program) && NumInaccessibleMembers > 0)
+                            {
+                                AppendGlitch(
+                                    *DataMember->GetAstNode(),
+                                    EDiagnostic::ErrSemantic_Inaccessible,
+                                    CUTF8String("definition %s cannot override an inaccessible parent definition", DataMember->AsNameCString()));
+                            }
+                            else if (DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
                             {
                                 AppendGlitch(
                                     *DataMember->GetAstNode(),
@@ -14569,6 +14582,22 @@ private:
                         EMemberOrigin::InheritedOrOriginal,
                         Qualifier,
                         _Context._Package));
+                    if (Definitions.Num() > 1 && _CurrentTaskPhase >= Deferred_ValidateAttributes && !Identifier._bAllowUnrestrictedAccess)
+                    {
+                        SResolvedDefinitionArray AccessibleDefinitions;
+                        AccessibleDefinitions.Reserve(Definitions.Num());
+                        for (const SResolvedDefinition& ResolvedDefn : Definitions)
+                        {
+                            if (ResolvedDefn._Definition->IsAccessibleFrom(*_Context._Scope))
+                            {
+                                AccessibleDefinitions.Add(ResolvedDefn);
+                            }
+                        }
+                        if (!AccessibleDefinitions.IsEmpty())
+                        {
+                            Definitions = Move(AccessibleDefinitions);
+                        }
+                    }
                     for (auto&& [ResolvedDefinition, _] : Definitions)
                     {
                         const CTypeBase* PositiveScopeType = ResolvedDefinition->_EnclosingScope.ScopeAsType();
@@ -21981,15 +22010,23 @@ private:
         }
 
         //
-        // Analyze the data member's attributes in a deferred task.
-        CExprVar* Var = ElementAnalysis.VarAst;
-        EnqueueDeferredTask(Deferred_Attributes, [this, DataDefAst, IdentifierAst = SharedThis(*ElementAnalysis.IdentifierAst), DefinitionAst = SharedThis(DefinitionAst), Var, DataDefinition, ExprCtx, VarName]
+        // Analyze the data member's access specifiers in a deferred task.
+        EnqueueDeferredTask(Deferred_DataAccessSpecifiers, [this, DataDefAst, IdentifierAst = SharedThis(*ElementAnalysis.IdentifierAst), DefinitionAst = SharedThis(DefinitionAst), ExprCtx]
         {
             TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
-            TArray<SAttribute> NameAttributes = Move(IdentifierAst->_Attributes);
-            TArray<SAttribute> DefAttributes = Move(DefinitionAst->_Attributes);
-            DataDefAst->_DataMember->GetAttributes()._Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Data);
-            DataDefAst->_DataMember->SetAccessLevel(GetAccessLevelFromAttributes(*DataDefAst->GetMappedVstNode(), DataDefAst->_DataMember->GetAttributes()));
+            TArray<SAttribute> AccessNameAttributes;
+            TArray<SAttribute> NameAttributes;
+            SeparateAccessAttributes(AccessNameAttributes, NameAttributes, IdentifierAst->_Attributes, ExprCtx);
+            TArray<SAttribute> AccessDefAttributes;
+            TArray<SAttribute> DefAttributes;
+            SeparateAccessAttributes(AccessDefAttributes, DefAttributes, DefinitionAst->_Attributes, ExprCtx);
+            IdentifierAst->_Attributes = Move(NameAttributes);
+            DefinitionAst->_Attributes = Move(DefAttributes);
+            CAttributable AccessAttributes;
+            AccessAttributes._Attributes = AnalyzeNameAndDefAttributes(AccessNameAttributes, AccessDefAttributes, CAttributable::EAttributableScope::Data);
+            DataDefAst->_DataMember->SetAccessLevel(GetAccessLevelFromAttributes(*DataDefAst->GetMappedVstNode(), AccessAttributes));
+            DataDefAst->_DataMember->GetAttributes()._Attributes = DefinitionAst->_Attributes;
+            DataDefAst->_DataMember->GetAttributes()._Attributes += Move(AccessAttributes._Attributes);
 
             // @HACK: https://jira.it.epicgames.com/browse/SOL-820 These fields were accidentally marked <public> in 36.00 but should have been <private>.
             if (VerseFN::UploadedAtFNVersion::ForcePublicInternalTransformsOnTransformComponent(_Context._Package->_UploadedAtFNVersion))
@@ -22003,6 +22040,18 @@ private:
                     }
                 }
             }
+        });
+
+        //
+        // Analyze the data member's attributes in a deferred task.
+        CExprVar* Var = ElementAnalysis.VarAst;
+        EnqueueDeferredTask(Deferred_Attributes, [this, DataDefAst, IdentifierAst = SharedThis(*ElementAnalysis.IdentifierAst), DefinitionAst = SharedThis(DefinitionAst), Var, DataDefinition, ExprCtx, VarName]
+        {
+            TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
+            TArray<SAttribute> NameAttributes = Move(IdentifierAst->_Attributes);
+            TArray<SAttribute> DefAttributes = Move(DefinitionAst->_Attributes);
+            DataDefAst->_DataMember->GetAttributes()._Attributes.RemoveAt(0, DefAttributes.Num());
+            DataDefAst->_DataMember->GetAttributes()._Attributes += AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Data);
 
             ValidateExperimentalAttribute(*DataDefAst->_DataMember);
             AnalyzeFinalAttribute(*DataDefAst, *DataDefAst->_DataMember);
@@ -23843,7 +23892,8 @@ private:
         {
             VisitedTypes.Remove(&ArgNormalType);
         };
-        if (VerseFN::UploadedAtFNVersion::TypeAppliedToVoidIsTrue(_Context._Package->_UploadedAtFNVersion))
+        if (VerseFN::UploadedAtFNVersion::TypeAppliedToVoidIsTrue(_Context._Package->_UploadedAtFNVersion)
+            || IsAPIScope(_Context._Package->_VerseScope))
         {
             if (ArgNormalType.GetKind() == ETypeKind::Void)
             {
@@ -24818,10 +24868,11 @@ bool CSemanticAnalyzer::ProcessVst(const Vst::Project& VstProject, const ESemant
             const bool bTypeResult                          = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_Type);
             const bool bValidateCyclesResult                = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_ValidateCycles);
             const bool bClosedFunctionBodyExpressionsResult = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_ClosedFunctionBodyExpressions);
+            const bool bDataAccessSpecifiersResult          = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_DataAccessSpecifiers);
             _SemaImpl->LinkOverrides();
             const bool bValidateTypeResult = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_ValidateType);
             _SemaImpl->GetProgram()->SetAllNonLocalDefinitionsCreated();
-            return bDesugarResult && bAnalyzeResult && bModuleResult && bImportResult && bModuleRefsResult && bAccessSpecifiersResult && bTypeResult && bValidateCyclesResult && bClosedFunctionBodyExpressionsResult && bValidateTypeResult;
+            return bDesugarResult && bAnalyzeResult && bModuleResult && bImportResult && bModuleRefsResult && bAccessSpecifiersResult && bTypeResult && bValidateCyclesResult && bClosedFunctionBodyExpressionsResult && bDataAccessSpecifiersResult && bValidateTypeResult;
         }
 
         case ESemanticPass::SemanticPass_Attributes:

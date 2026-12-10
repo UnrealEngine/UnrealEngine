@@ -3335,6 +3335,9 @@ struct FBuildPackagesOptions
 {
     // Simulates a cold process boot before this build dropping in-memory incremental state
     bool bSimulateProcessRestart = false;
+
+    /// Overrides `Verse.UploadedAtFNVersion` for this build, so packages without their own version compile at it
+    TOptional<int32> UploadedAtFNVersion;
 };
 
 // Reads strings from an array{"a", "b", ...} macro node's string-literal elements (order preserved)
@@ -3627,6 +3630,12 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
                                               const Verse::Vst::Macro& MacroNode)
 {
     ISolarisModule& SolarisModule = ISolarisModule::Get();
+
+    TOptional<TGuardConsoleVariable<int32>> GuardUploadedAtFNVersion;
+    if (Options.UploadedAtFNVersion)
+    {
+        GuardUploadedAtFNVersion.Emplace(TEXT("Verse.UploadedAtFNVersion"), *Options.UploadedAtFNVersion);
+    }
 
     if (Options.bSimulateProcessRestart)
     {
@@ -6767,7 +6776,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 // run after each `build_packages{}` that recompiled anything (see the test_package handling below).
                 const char* UsageMessage =
                     "Invalid usage. Correct usage: `incremental_compilation { <stmt>... }` where each statement is a "
-                    "`vpackage(...)` declaration, a `build_packages{}` (or `build_packages{simulate_process_restart}`) "
+                    "`vpackage(...)` declaration, a `build_packages{}` (or `build_packages{simulate_process_restart}`, "
+                    "`build_packages{UploadedAtFNVersion := <int>}`) "
                     "barrier, "
                     "`expected_rebuild_set := array{\"P0\", ...}`"
                     ", `expected_used_assets(array{\"P0\", ...}): array{\"/path\", ...}`"
@@ -7016,8 +7026,26 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                                     Step.BuildOptions.bSimulateProcessRestart = true;
                                     continue;
                                 }
+                                if (const Verse::Vst::Definition* ArgDef = Arg->AsNullable<Verse::Vst::Definition>();
+                                    ArgDef && ArgDef->GetChildCount() == 2)
+                                {
+                                    const Verse::Vst::Identifier* ArgName = ArgDef->GetOperandLeft()->AsNullable<Verse::Vst::Identifier>();
+                                    const Verse::Vst::Node* ArgValue = &*ArgDef->GetOperandRight();
+                                    if (const Verse::Vst::Clause* ArgValueClause = ArgValue->AsNullable<Verse::Vst::Clause>();
+                                        ArgValueClause && ArgValueClause->GetChildCount() == 1)
+                                    {
+                                        ArgValue = &*ArgValueClause->GetChildren()[0];
+                                    }
+                                    if (int32 UploadedAtFNVersion = 0;
+                                        ArgName && ArgName->GetSourceText() == "UploadedAtFNVersion" && ArgValue->IsA<Verse::Vst::IntLiteral>()
+                                        && ParseIntLiteral(ArgValue->As<Verse::Vst::IntLiteral>().GetStringValue(), UploadedAtFNVersion))
+                                    {
+                                        Step.BuildOptions.UploadedAtFNVersion.Emplace(UploadedAtFNVersion);
+                                        continue;
+                                    }
+                                }
                                 ReportErrorAndDetailCorrectUsage("Unknown `build_packages{...}` option; only "
-                                                                 "`simulate_process_restart` is supported.",
+                                                                 "`simulate_process_restart` and `UploadedAtFNVersion := <int>` are supported.",
                                                                  BuildContext,
                                                                  *Arg);
                                 bParseError = true;
