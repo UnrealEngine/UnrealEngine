@@ -23,9 +23,13 @@
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialEngineData.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialFunction.h"
+#include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -2374,6 +2378,20 @@ namespace MaterialAsyncCacheRecoveryTests
 	/** The production warning of a rejected cache attempt, see FMaterial::ValidateCacheAttempt. */
 	static const TCHAR* const StaleAttemptRejectionPrefix = TEXT("Rejected stale material cache attempt for");
 
+	/** The number of rejected cache attempts the running test has recorded so far. An unexpected warning does not fail a test by itself. */
+	static int32 CountStaleAttemptRejections(const FAutomationTestExecutionInfo& ExecutionInfo)
+	{
+		int32 Count = 0;
+		for (const FAutomationExecutionEntry& Entry : ExecutionInfo.GetEntries())
+		{
+			if (Entry.Event.Type == EAutomationEventType::Warning && Entry.Event.Message.Contains(StaleAttemptRejectionPrefix))
+			{
+				++Count;
+			}
+		}
+		return Count;
+	}
+
 	/** How a raw change is expected to affect the shader map id of the attempt, which the guard must not depend on. */
 	enum class EKeyChange : uint8
 	{
@@ -3505,6 +3523,222 @@ bool FMaterialCacheAttemptRejectionRecoveryTest::RunTest(const FString& Paramete
 	bAllRan &= RunVariant(ERawChange::DerivedCollection, false, false);
 	bAllRan &= RunVariant(ERawChange::DerivedCollection, false, true);
 	return bAllRan;
+}
+
+// The first use of a material with a new mesh type sets the usage flag on the base material and renews its state id, with no Modify and
+// no PreEditChange, whether it is asked of the base or of an instance. A child instance with its own static permutation whose cache is
+// pending after load was begun under the base's old state id, so it must not be finished as that attempt: no stale attempt is rejected,
+// and the child ends with a shader map.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheUsageFlagTest,
+	"System.Engine.Materials.AsyncCacheRecovery.UsageFlagWhilePending",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheUsageFlagTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+	// Only a validated attempt can be rejected.
+	const TGuardConsoleVariable<bool> AsyncCacheValidation(TEXT("r.Material.AsyncCacheValidation"), true);
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	auto RunVariant = [this, &Tracker](bool bThroughChild) -> bool
+	{
+		const TCHAR* VariantName = bThroughChild ? TEXT("asked of the child") : TEXT("asked of the base");
+
+		const int32 RejectionsBefore = CountStaleAttemptRejections(ExecutionInfo);
+
+		FInheritedSwitchFixture Base = CreateInheritedSwitchFixture();
+		TStrongObjectPtr<UMaterialInstanceConstant> Parent(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		TStrongObjectPtr<UMaterialInstanceConstant> Child(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		ON_SCOPE_EXIT
+		{
+			CleanUpTrackedInstance(*Child);
+			CleanUpTrackedInstance(*Parent);
+			CleanUpTrackedMaterial(*Base.Material);
+		};
+
+		// Usage flags only exist for materials applied to meshes.
+		Base.Material->MaterialDomain = MD_Surface;
+		Base.Material->PostEditChange();
+
+		FString SkipReason;
+		if (!CanLeaveCachePending(*Base.Material, SkipReason))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), VariantName, *SkipReason));
+			return true;
+		}
+
+		SetUpInheritingChain(*Base.Material, *Parent, *Child);
+		Parent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		Child->UpdateOverridableBaseProperties();
+		{
+			FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+			Child->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		}
+
+		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+		FMaterialResource* Resource = Child->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The child has its own resource"), Resource);
+		UTEST_TRUE(TEXT("The child's resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+		UTEST_FALSE(TEXT("The usage flag starts unset"), Base.Material->GetUsageByFlag(MATUSAGE_SkeletalMesh));
+		const FGuid OldBaseStateId = Base.Material->StateId;
+
+		UMaterialInterface& Asked = bThroughChild ? static_cast<UMaterialInterface&>(*Child) : static_cast<UMaterialInterface&>(*Base.Material);
+		const bool bUsable = Asked.CheckMaterialUsage(MATUSAGE_SkeletalMesh);
+
+		TestTrue(FString::Printf(TEXT("%s: the material can be used with the mesh type"), VariantName), bUsable);
+		if (bThroughChild)
+		{
+			// An instance with its own static permutation keeps its own usage flags.
+			AddInfo(FString::Printf(TEXT("%s: the base %s the usage flag and its state id is %s."), VariantName,
+				Base.Material->GetUsageByFlag(MATUSAGE_SkeletalMesh) ? TEXT("has") : TEXT("does not have"),
+				Base.Material->StateId != OldBaseStateId ? TEXT("renewed") : TEXT("unchanged")));
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("%s: the base has the usage flag"), VariantName), Base.Material->GetUsageByFlag(MATUSAGE_SkeletalMesh));
+			TestTrue(FString::Printf(TEXT("%s: the base's state id is renewed"), VariantName), Base.Material->StateId != OldBaseStateId);
+		}
+
+		FMaterialResource* ResourceAfter = Child->GetMaterialResource(ShaderPlatform);
+		AddInfo(FString::Printf(TEXT("%s: after the usage flag is set, the child's resource is %s."), VariantName,
+			ResourceAfter && Tracker.IsPending(*ResourceAfter) ? TEXT("pending") : TEXT("not pending")));
+
+		TestTrue(FString::Printf(TEXT("%s: the child's cache finishes"), VariantName), TickUntilNotPending(*Child, ShaderPlatform));
+		TestEqual(FString::Printf(TEXT("%s: stale attempts rejected"), VariantName), CountStaleAttemptRejections(ExecutionInfo) - RejectionsBefore, 0);
+
+		ResourceAfter = Child->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The child still has its own resource"), ResourceAfter);
+		TestNotNull(FString::Printf(TEXT("%s: the child has a shader map"), VariantName), FinishShaderMap(*ResourceAfter));
+		return true;
+	};
+
+	// The return values only report fatal fixture failures; non-fatal checks are recorded on the test.
+	bool bAllRan = RunVariant(false);
+	bAllRan &= RunVariant(true);
+	return bAllRan;
+}
+
+namespace MaterialAsyncCacheRecoveryTests
+{
+	template<typename ExpressionType>
+	static ExpressionType* AddFunctionExpression(UMaterialFunction& Function)
+	{
+		ExpressionType* Expression = NewObject<ExpressionType>(&Function);
+		Function.GetPartial<FMaterialFunctionBuildData>().GetExpressionCollection().AddExpression(Expression);
+		Expression->Function = &Function;
+		return Expression;
+	}
+
+	static const FName AppliedFunctionParameterName(TEXT("MaterialAsyncCacheAppliedFunctionParameter"));
+
+	/** A material function whose single output is a scalar parameter. */
+	static UMaterialFunction* CreateParameterFunction(float DefaultValue)
+	{
+		UMaterialFunction* Function = NewObject<UMaterialFunction>(GetTransientPackage(), NAME_None, RF_Transient);
+		UMaterialExpressionScalarParameter* Parameter = AddFunctionExpression<UMaterialExpressionScalarParameter>(*Function);
+		Parameter->ParameterName = AppliedFunctionParameterName;
+		Parameter->DefaultValue = DefaultValue;
+		Parameter->UpdateParameterGuid(true, false);
+		UMaterialExpressionFunctionOutput* Output = AddFunctionExpression<UMaterialExpressionFunctionOutput>(*Function);
+		Output->OutputName = TEXT("Result");
+		Output->A.Connect(0, Parameter);
+		Output->ConditionallyGenerateId(true);
+		return Function;
+	}
+}
+
+// Apply in the material function editor overwrites the original function in place by duplicating the edited copy over it, which gives the
+// function a new state id, and only then updates the function: a cancellation by the function's state id, a renewed state id, and a
+// recompile of every material in memory that uses the function. A material using the function whose cache is pending after load was begun
+// under the function's old state id, so it must not be finished as that attempt: no stale attempt is rejected, and the material ends with
+// a shader map of the edited function. The steps here are those of FMaterialEditor::UpdateOriginalMaterial and
+// UMaterialEditingLibrary::UpdateMaterialFunction, without the editor.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheFunctionApplyTest,
+	"System.Engine.Materials.AsyncCacheRecovery.FunctionApplyWhilePending",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheFunctionApplyTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+	// Only a validated attempt can be rejected.
+	const TGuardConsoleVariable<bool> AsyncCacheValidation(TEXT("r.Material.AsyncCacheValidation"), true);
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	TStrongObjectPtr<UMaterialFunction> Function(CreateParameterFunction(0.25f));
+	TStrongObjectPtr<UMaterial> Material(CreateMirMaterial());
+	ON_SCOPE_EXIT
+	{
+		CleanUpTrackedMaterial(*Material);
+	};
+
+	UMaterialExpressionMaterialFunctionCall* Call = AddExpression<UMaterialExpressionMaterialFunctionCall>(*Material);
+	Call->SetMaterialFunction(Function.Get());
+	Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Call);
+	// Not compiled here: a shader map in memory would keep the cache below from being left pending.
+	Material->UpdateCachedExpressionData();
+
+	FString SkipReason;
+	if (!CanLeaveCachePending(*Material, SkipReason))
+	{
+		AddInfo(FString::Printf(TEXT("Skipped: %s."), *SkipReason));
+		return true;
+	}
+
+	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+	BeginPendingCache(*Material);
+	FMaterialResource* Resource = Material->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The material has a resource"), Resource);
+	UTEST_TRUE(TEXT("The material's resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+	const FGuid OldFunctionStateId = Function->StateId;
+
+	// The editor's working copy, with an edit.
+	TStrongObjectPtr<UMaterialFunction> Edited(CastChecked<UMaterialFunction>(StaticDuplicateObject(Function.Get(), GetTransientPackage(), NAME_None, RF_Transient)));
+	for (UMaterialExpression* Expression : Edited->GetExpressions())
+	{
+		if (UMaterialExpressionScalarParameter* Parameter = Cast<UMaterialExpressionScalarParameter>(Expression))
+		{
+			Parameter->DefaultValue = 0.75f;
+		}
+	}
+
+	// Apply: the original is overwritten in place. An object with a strong reference count cannot be constructed over, and nothing
+	// collects garbage before the reference is taken again.
+	UMaterialFunction* Original = Function.Get();
+	Function.Reset();
+	UMaterialFunction* Applied = CastChecked<UMaterialFunction>(StaticDuplicateObject(Edited.Get(), Original->GetOuter(), Original->GetFName(), RF_AllFlags, Original->GetClass()));
+	Function.Reset(Applied);
+	UTEST_TRUE(TEXT("The original function is overwritten in place"), Applied == Original);
+	for (UMaterialExpression* Expression : Applied->GetExpressions())
+	{
+		Expression->Material = nullptr;
+		Expression->Function = Applied;
+	}
+	TestTrue(TEXT("Overwriting the function renews its state id"), Applied->StateId != OldFunctionStateId);
+	AddInfo(FString::Printf(TEXT("After the function is overwritten, the material's resource is %s."), Tracker.IsPending(*Resource) ? TEXT("pending") : TEXT("not pending")));
+
+	// The update that follows the overwrite.
+	CancelPendingMaterialCachesForEdit(*Applied);
+	AddInfo(FString::Printf(TEXT("After the cancellation by the function's state id, the material's resource is %s."), Tracker.IsPending(*Resource) ? TEXT("pending") : TEXT("not pending")));
+	{
+		FMaterialUpdateContext UpdateContext;
+		Applied->ForceRecompileForRendering(UpdateContext, nullptr);
+	}
+
+	TestTrue(TEXT("The material's cache finishes"), TickUntilNotPending(*Material, ShaderPlatform));
+	TestEqual(TEXT("Stale attempts rejected"), CountStaleAttemptRejections(ExecutionInfo), 0);
+
+	FMaterialResource* ResourceAfter = Material->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The material still has a resource"), ResourceAfter);
+	TestNotNull(TEXT("The material has a shader map"), FinishShaderMap(*ResourceAfter));
+
+	float DefaultValue = 0.0f;
+	TestTrue(TEXT("The material reads the function's parameter"), Material->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(AppliedFunctionParameterName), DefaultValue));
+	TestEqual(TEXT("The material reads the edited default"), DefaultValue, 0.75f);
+	return true;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
