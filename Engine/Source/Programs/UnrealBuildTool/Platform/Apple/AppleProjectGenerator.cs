@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 
@@ -31,30 +32,18 @@ namespace UnrealBuildTool
 			if (UEBuildPlatform.IsPlatformInGroup(BuildHostPlatform.Current.Platform, UnrealPlatformGroup.Apple))
 			{
 				// Only generate Apple system include paths when host platform is Apple OS
-				return s_appleHelper.GetAppleSystemIncludePaths(inTarget.Architectures.SingleArchitecture, inTarget.Platform, Logger);
+				return s_appleHelper.GetAppleSystemIncludePaths(inTarget.Architectures.Architectures[0], inTarget.Platform);
 			}
 
 			// TODO: Fix case when working with MacOS on Windows host platform
 			return [];
 		}
 
-		private sealed class XcrunRunner : IDisposable
+		private sealed class XcrunRunner
 		{
-			private readonly Dictionary<string, IList<string>> _cachedIncludePaths = [];
+			private readonly ConcurrentDictionary<string, Lazy<IList<string>>> _cachedIncludePaths = new();
 
-			private string _currentlyProcessedSDK = String.Empty;
-			private Process? _xcrunProcess;
-			private bool _isReadingIncludesSection;
-
-			/// <inheritdoc/>
-			public void Dispose()
-			{
-				_xcrunProcess?.Kill(true);
-				_xcrunProcess?.Dispose();
-				_xcrunProcess = null;
-			}
-
-			public IList<string> GetAppleSystemIncludePaths(UnrealArch architecture, UnrealTargetPlatform platform, ILogger logger)
+			public IList<string> GetAppleSystemIncludePaths(UnrealArch architecture, UnrealTargetPlatform platform)
 			{
 				if (!UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Apple))
 				{
@@ -62,82 +51,51 @@ namespace UnrealBuildTool
 				}
 
 				string sdkPath = GetSDKPath(architecture, platform);
-				if (!_cachedIncludePaths.ContainsKey(sdkPath))
-				{
-					CalculateSystemIncludePaths(sdkPath, logger);
-				}
-
-				return _cachedIncludePaths[sdkPath];
+				return _cachedIncludePaths.GetOrAdd(sdkPath, path => new Lazy<IList<string>>(() => CalculateSystemIncludePaths(path))).Value;
 			}
 
-			private void CalculateSystemIncludePaths(string sdkPath, ILogger logger)
+			private static IList<string> CalculateSystemIncludePaths(string sdkPath)
 			{
-				if (!String.IsNullOrEmpty(_currentlyProcessedSDK))
+				List<string> arguments = ["clang++", "-Wp,-v", "-x", "c++", "/dev/null", "-fsyntax-only"];
+				if (!String.IsNullOrEmpty(sdkPath))
 				{
-					throw new InvalidOperationException("Cannot calculate include paths for several platforms at once");
+					arguments.AddRange(["-isysroot", sdkPath]);
 				}
 
-				_currentlyProcessedSDK = sdkPath;
-				_cachedIncludePaths[sdkPath] = [];
-				using (_xcrunProcess = new Process())
+				// Clang prints the include search list to standard error. The input is /dev/null, so it never waits for standard input
+				List<string> outputLines = [];
+				Process process = new() { StartInfo = new ProcessStartInfo("xcrun", arguments) };
+				process.ErrorDataReceived += (_, args) =>
 				{
-					string appName = "xcrun";
-					string systemRootArgument = String.IsNullOrEmpty(sdkPath) ? String.Empty : (" -isysroot " + sdkPath);
-					string arguments = "clang++ -Wp,-v -x c++ - -fsyntax-only" + systemRootArgument;
-					_xcrunProcess.StartInfo.FileName = appName;
-					_xcrunProcess.StartInfo.Arguments = arguments;
-					_xcrunProcess.StartInfo.UseShellExecute = false;
-					_xcrunProcess.StartInfo.CreateNoWindow = true;
-
-					// For some weird reason output of this command is written to error channel so we're redirecting both channels
-					_xcrunProcess.StartInfo.RedirectStandardOutput = true;
-					_xcrunProcess.StartInfo.RedirectStandardError = true;
-					_xcrunProcess.OutputDataReceived += OnOutputDataReceived;
-					_xcrunProcess.ErrorDataReceived += OnOutputDataReceived;
-					_xcrunProcess.Start();
-					_xcrunProcess.BeginOutputReadLine();
-					_xcrunProcess.BeginErrorReadLine();
-
-					// xcrun is not finished on it's own. It should be killed by OnOutputDataReceived when reading is finished. But we'll add timeout as a safeguard.
-					// While usually it is fast, first launch on macOS might take ~10 seconds so timeout is quite big: https://github.com/llvm/llvm-project/issues/75179
-					bool hasExited = _xcrunProcess.WaitForExit(30_000);
-					if (!hasExited)
+					if (args.Data != null)
 					{
-						logger.LogWarning("xcrun didn't finish in 30 second. List of system include paths will not be complete");
-						_xcrunProcess.Kill();
+						outputLines.Add(args.Data);
 					}
-				}
+				};
+				Utils.RunLocalProcess(process);
 
-				_xcrunProcess = null;
-				_isReadingIncludesSection = false;
-				_currentlyProcessedSDK = String.Empty;
-			}
-
-			private void OnOutputDataReceived(object sender, DataReceivedEventArgs args)
-			{
-				if (args.Data != null)
+				List<string> includePaths = [];
+				bool isReadingIncludesSection = false;
+				foreach (string line in outputLines)
 				{
-					if (_isReadingIncludesSection)
+					if (isReadingIncludesSection)
 					{
-						if (args.Data.StartsWith("End of search", StringComparison.Ordinal))
+						if (line.StartsWith("End of search", StringComparison.Ordinal))
 						{
-							_isReadingIncludesSection = false;
-							_xcrunProcess!.Kill();
+							break;
 						}
-						else
+						if (!line.EndsWith("(framework directory)", StringComparison.Ordinal))
 						{
-							if (!args.Data.EndsWith("(framework directory)", StringComparison.Ordinal))
-							{
-								_cachedIncludePaths[_currentlyProcessedSDK].Add(args.Data.Trim(' ', '"'));
-							}
+							includePaths.Add(line.Trim(' ', '"'));
 						}
 					}
-
-					if (args.Data.StartsWith("#include <...>", StringComparison.Ordinal))
+					else if (line.StartsWith("#include <...>", StringComparison.Ordinal))
 					{
-						_isReadingIncludesSection = true;
+						isReadingIncludesSection = true;
 					}
 				}
+
+				return includePaths;
 			}
 
 			private static string GetSDKPath(UnrealArch architecture, UnrealTargetPlatform platform)

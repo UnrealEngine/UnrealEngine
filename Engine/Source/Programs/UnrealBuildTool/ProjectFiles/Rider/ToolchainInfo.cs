@@ -35,6 +35,16 @@ internal sealed partial record ToolchainInfo
 	public bool EnableCoroutines { get; init; }
 	public bool EnableAddressSanitizer { get; init; }
 	public bool UpdatedCPPMacro { get; init; }
+	/// <summary>
+	/// The definitions that the toolchain adds to the compiler arguments, as NAME or NAME=VALUE, in argument order
+	/// </summary>
+	[OrderedEquality]
+	public IReadOnlyList<string>? Definitions { get; init; }
+	/// <summary>
+	/// The names that the toolchain undefines in the compiler arguments, in argument order
+	/// </summary>
+	[OrderedEquality]
+	public IReadOnlyList<string>? Undefinitions { get; init; }
 
 	// The field names are the keys Rider reads, so they are fixed strings rather than the property names
 	public void WriteDiff(ToolchainInfo? other, JsonWriter writer, ILogger logger)
@@ -153,6 +163,9 @@ internal sealed partial record ToolchainInfo
 		{
 			WriteField(writer, "bUpdatedCPPMacro", UpdatedCPPMacro);
 		}
+
+		WriteListDiff(writer, "Definitions", Definitions, other is null, other?.Definitions);
+		WriteListDiff(writer, "Undefinitions", Undefinitions, other is null, other?.Undefinitions);
 	}
 
 	public void WriteAllFields(JsonWriter writer, ILogger logger)
@@ -201,6 +214,23 @@ internal sealed partial record ToolchainInfo
 		if (value.Count != 0)
 		{
 			writer.WriteStringArrayField(fieldName, value);
+		}
+	}
+
+	/// <summary>
+	/// Writes a list field: with no other object only when the list has an entry, else whenever it differs in order or content from the other list, an empty list included
+	/// </summary>
+	/// <param name="writer">The writer</param>
+	/// <param name="fieldName">The key of the field</param>
+	/// <param name="value">The list, where null counts as empty</param>
+	/// <param name="writeAll">Whether there is no other object to compare with</param>
+	/// <param name="otherValue">The list of the other object, where null counts as empty</param>
+	private static void WriteListDiff(JsonWriter writer, string fieldName, IReadOnlyList<string>? value, bool writeAll, IReadOnlyList<string>? otherValue)
+	{
+		IReadOnlyList<string> list = value ?? [];
+		if (writeAll ? list.Count != 0 : !OrderedEqualityComparer<string>.Default.Equals(list, otherValue ?? []))
+		{
+			writer.WriteStringArrayField(fieldName, list);
 		}
 	}
 }

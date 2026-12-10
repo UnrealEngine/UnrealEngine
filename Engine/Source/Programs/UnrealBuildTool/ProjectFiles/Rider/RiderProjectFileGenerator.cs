@@ -15,6 +15,11 @@ namespace UnrealBuildTool
 		private readonly CommandLineArguments _arguments;
 
 		/// <summary>
+		/// The file hash cache of the intermediate project files directory while the project files are written, or null
+		/// </summary>
+		private FileHashCache? _fileHashCache;
+
+		/// <summary>
 		/// List of deprecated platforms.
 		/// Don't generate project model for these platforms unless they are specified in "Platforms" console arguments. 
 		/// </summary>
@@ -127,8 +132,6 @@ namespace UnrealBuildTool
 						_projectNames.Contains(it.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
 				}
 
-				int totalProjectFileCount = projectsToGenerate.Count;
-
 				HashSet<UnrealTargetPlatform> platformsToGenerate = [.. SupportedPlatforms];
 				if (ProjectPlatforms.Count != 0)
 				{
@@ -161,22 +164,19 @@ namespace UnrealBuildTool
 					configurationsToGenerate.IntersectWith(_targetConfigurations);
 				}
 
-				for (int projectFileIndex = 0; projectFileIndex < projectsToGenerate.Count; ++projectFileIndex)
+				ProjectTargetPipeline pipeline = new(_arguments);
+				int requestCount = 0;
+				int finishedRequestCount = 0;
+				List<ProjectTargetRequest<FileReference>> requests = [];
+				foreach (RiderProjectFile curProject in projectsToGenerate.OfType<RiderProjectFile>())
 				{
-					RiderProjectFile? curProject = projectsToGenerate[projectFileIndex] as RiderProjectFile;
-					if (curProject != null)
-					{
-						if (!curProject.WriteProjectFile(filteredPlatforms, [.. configurationsToGenerate],
-							platformProjectGenerators, _minimize, logger))
-						{
-							return false;
-						}
-					}
-
-					progress.Write(projectFileIndex + 1, totalProjectFileCount);
+					requests.AddRange(curProject.CreateRequests(filteredPlatforms, [.. configurationsToGenerate], platformProjectGenerators, _minimize, () => progress.Write(Interlocked.Increment(ref finishedRequestCount), requestCount), logger));
 				}
+				requestCount = requests.Count;
 
-				progress.Write(totalProjectFileCount, totalProjectFileCount);
+				IReadOnlyList<ProjectTargetResult<FileReference>> results = pipeline.Run(requests, new NullActionGraphBuilder(logger, _fileHashCache), null, logger);
+				RiderProjectFile.LogFailures(results, logger);
+				progress.Write(requestCount, requestCount);
 			}
 
 			return true;
@@ -200,7 +200,7 @@ namespace UnrealBuildTool
 			SetupSupportedPlatformsAndConfigurations(true, logger, out _);
 		}
 
-		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection platformProjectGenerators, string[] arguments, ILogger logger)
+		public override async Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection platformProjectGenerators, string[] arguments, ILogger logger)
 		{
 			ConfigureProjectFileGeneration(arguments);
 
@@ -245,7 +245,16 @@ namespace UnrealBuildTool
 			WritePrimaryProjectFile(UBTProject, platformProjectGenerators, logger);
 			if (!_onlyPrimaryProjectFile)
 			{
-				WriteProjectFiles(platformProjectGenerators, logger);
+				_fileHashCache = AcquireFileHashCache(IntermediateProjectFilesDirectory, logger);
+				try
+				{
+					WriteProjectFiles(platformProjectGenerators, logger);
+				}
+				finally
+				{
+					await ReleaseFileHashCacheAsync(IntermediateProjectFilesDirectory, logger);
+					_fileHashCache = null;
+				}
 			}
 
 			// Generate all necessary .props files for C# projects
@@ -256,7 +265,7 @@ namespace UnrealBuildTool
 			logger.LogDebug("Project generation complete ({NumGenerated} generated, {NumImported} imported)", GeneratedProjectFiles.Count,
 				OtherProjectFiles.Count);
 
-			return Task.FromResult(true);
+			return true;
 		}
 
 		private void GatherProjects(PlatformProjectGeneratorCollection platformProjectGenerators,
