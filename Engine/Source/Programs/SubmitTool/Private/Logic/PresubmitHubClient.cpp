@@ -41,6 +41,8 @@ void FPresubmitHubClient::Suggest(const FString& InUrl, const FString& InToken, 
 	FHttpRequestRef Request = FHttpModule::Get().CreateRequest();
 	Request->SetURL(InUrl);
 	Request->SetVerb(TEXT("GET"));
+	// A stalled hub must not hold up the start; the caller falls back to the configured templates on failure
+	Request->SetTimeout(15.f);
 	Request->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("bearer %s"), *InToken));
 	Request->OnProcessRequestComplete().BindLambda([InOnDone = MoveTemp(InOnDone)](FHttpRequestPtr InRequest, FHttpResponsePtr InResponse, bool bConnected)
 		{
