@@ -86,6 +86,26 @@ public:
 	static FTransform GetActorTransform(AActor* Actor);
 
 	/**
+	 * Returns whether the editor prevents an actor from being moved: its Lock Actor Movement setting is on, or it is
+	 * locked by something else such as a level instance that is not being edited. SetActorTransform,
+	 * SetComponentTransform and LookAt raise for such an actor.
+	 * @param Actor The actor to query.
+	 * @return True if the actor is locked against movement.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "ActorToolset")
+	static bool IsMovementLocked(AActor* Actor);
+
+	/**
+	 * Locks an actor against movement in the editor, or unlocks it: the Lock Actor Movement setting.
+	 * Raises if the actor stays locked after unlocking because something else locks it, such as a level
+	 * instance, HLOD or data layer actor, and leaves it as it was.
+	 * @param Actor The actor to lock or unlock. Must be in a level, not a blueprint's defaults.
+	 * @param bLocked True to lock the actor, false to unlock it.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "ActorToolset")
+	static void SetMovementLocked(AActor* Actor, bool bLocked);
+
+	/**
 	 * Updates the position, rotation, and/or scale of an actor. Anything not provided keeps its
 	 * current value.
 	 * @param Actor The actor to modify.

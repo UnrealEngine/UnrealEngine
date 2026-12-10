@@ -348,6 +348,99 @@ void FActorToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("IsMovementLocked"), [this]()
+	{
+		It(TEXT("reports whether the actor is locked against movement"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				TestFalse(TEXT("Unlocked"), UActorToolset::IsMovementLocked(Actor));
+				Actor->SetLockLocation(true);
+				TestTrue(TEXT("Locked"), UActorToolset::IsMovementLocked(Actor));
+			}
+		});
+
+		It(TEXT("raises for a null actor"), [this]()
+		{
+			const FString Error = CaptureError([&]() { UActorToolset::IsMovementLocked(nullptr); });
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("must not be null")));
+		});
+
+		It(TEXT("SetMovementLocked locks and unlocks an actor"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			UActorToolset::SetMovementLocked(Actor, true);
+			TestTrue(TEXT("Locked"), UActorToolset::IsMovementLocked(Actor));
+			UActorToolset::SetMovementLocked(Actor, false);
+			TestFalse(TEXT("Unlocked"), UActorToolset::IsMovementLocked(Actor));
+		});
+
+		It(TEXT("SetMovementLocked raises for an actor something else locks, and leaves its setting alone"), [this]()
+		{
+			AActorToolsetTestLockedActor* Actor = TestWorld ? TestWorld->SpawnActor<AActorToolsetTestLockedActor>() : nullptr;
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(Actor));
+			TestTrue(TEXT("Locked by its class"), UActorToolset::IsMovementLocked(Actor));
+
+			const FString Error = CaptureError([&]() { UActorToolset::SetMovementLocked(Actor, false); });
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("cannot be unlocked")));
+			TestTrue(TEXT("Still locked"), UActorToolset::IsMovementLocked(Actor));
+
+			// Locking is always allowed.
+			UActorToolset::SetMovementLocked(Actor, true);
+			TestTrue(TEXT("Locking it succeeds"), UActorToolset::IsMovementLocked(Actor));
+		});
+
+		It(TEXT("SetMovementLocked raises for a null actor and for a blueprint's default"), [this]()
+		{
+			const FString NullError = CaptureError([&]() { UActorToolset::SetMovementLocked(nullptr, true); });
+			TestTrue(TEXT("Null raises"), NullError.Contains(TEXT("must not be null")));
+
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("SetMovementLocked"), AActor::StaticClass());
+			AActor* Cdo = GetBlueprintCdo(Blueprint);
+			if (TestNotNull(TEXT("Blueprint CDO"), Cdo))
+			{
+				const FString Error = CaptureError([&]() { UActorToolset::SetMovementLocked(Cdo, true); });
+				TestTrue(TEXT("Blueprint default raises"), Error.Contains(TEXT("blueprint's default")));
+			}
+		});
+
+		It(TEXT("makes SetActorTransform, SetComponentTransform and LookAt raise and leave the actor in place"), [this]()
+		{
+			const FVector Location(100.0, 200.0, 300.0);
+			AStaticMeshActor* Actor = SpawnStaticMeshActor(Location);
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			const FRotator Rotation = Actor->GetActorRotation();
+			Actor->SetLockLocation(true);
+
+			const FString ActorError = CaptureError([&]() { UActorToolset::SetActorTransform(Actor, FVector(1, 2, 3), {}, {}); });
+			const FString ComponentError = CaptureError(
+				[&]() { UActorToolset::SetComponentTransform(Actor->GetRootComponent(), FVector(1, 2, 3), {}, {}); });
+			const FString LookAtError = CaptureError([&]() { UActorToolset::LookAt(Actor, Location + FVector(0, 1000, 0)); });
+			TestTrue(TEXT("SetActorTransform raises"), ActorError.Contains(TEXT("locked against movement")));
+			TestTrue(TEXT("SetComponentTransform raises"), ComponentError.Contains(TEXT("locked against movement")));
+			TestTrue(TEXT("LookAt raises"), LookAtError.Contains(TEXT("locked against movement")));
+			TestEqual(TEXT("Location unchanged"), Actor->GetActorLocation(), Location);
+			TestTrue(TEXT("Rotation unchanged"), Actor->GetActorRotation().Equals(Rotation));
+
+			// Unlocking restores normal behavior.
+			Actor->SetLockLocation(false);
+			UActorToolset::SetActorTransform(Actor, FVector(1, 2, 3), {}, {});
+			TestEqual(TEXT("Moves once unlocked"), Actor->GetActorLocation(), FVector(1, 2, 3));
+		});
+	});
+
 	Describe(TEXT("GetActorTransform/SetActorTransform"), [this]()
 	{
 		It(TEXT("round-trips a scene actor's transform"), [this]()
@@ -1577,6 +1670,48 @@ void FActorToolsetSpec::Define()
 	// flag the ones they edit, as components made by the editor are.
 	Describe(TEXT("Undo"), [this]()
 	{
+		It(TEXT("SetMovementLocked is undoable"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			ExpectUndoable(TEXT("SetMovementLocked"), TEXT("Set Actor Movement Locked"),
+				[Actor]()
+				{
+					UActorToolset::SetMovementLocked(Actor, true);
+				},
+				[this, Actor]()
+				{
+					TestFalse(TEXT("Unlocked again"), UActorToolset::IsMovementLocked(Actor));
+				},
+				[this, Actor]()
+				{
+					TestTrue(TEXT("Locked"), UActorToolset::IsMovementLocked(Actor));
+				});
+		});
+
+		It(TEXT("SetMovementLocked records nothing when it changes nothing or raises"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			AActorToolsetTestLockedActor* LockedByClass =
+				TestWorld ? TestWorld->SpawnActor<AActorToolsetTestLockedActor>() : nullptr;
+			if (!TestNotNull(TEXT("Actor spawned"), Actor) || !TestNotNull(TEXT("Locked actor spawned"), LockedByClass))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(LockedByClass));
+			ExpectNoUndoEntry(TEXT("SetMovementLocked on an actor already unlocked"),
+				[Actor]() { UActorToolset::SetMovementLocked(Actor, false); });
+			// The attempt to unlock sets the flag to see whether the actor stays locked, then puts it back.
+			ExpectNoUndoEntry(TEXT("SetMovementLocked on an actor something else locks"),
+				[this, LockedByClass]()
+				{
+					CaptureError([LockedByClass]() { UActorToolset::SetMovementLocked(LockedByClass, false); });
+				});
+		});
+
 		It(TEXT("SetLabel is undoable"), [this]()
 		{
 			AActor* Actor = SpawnTestActor();

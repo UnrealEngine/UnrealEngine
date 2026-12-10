@@ -27,6 +27,7 @@
 #include "SubobjectDataSubsystem.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "ActorToolset"
 
@@ -55,6 +56,28 @@ namespace
 			Actor->SetFlags(RF_Transactional);
 		}
 		Actor->Modify();
+	}
+
+	// The actor's own Lock Actor Movement setting, apart from anything else that locks it. IsLockLocation is the
+	// answer that matters, so this is for restoring the setting.
+	bool GetLockFlag(const AActor* Actor)
+	{
+		const FBoolProperty* Property =
+			CastField<FBoolProperty>(AActor::StaticClass()->FindPropertyByName(TEXT("bLockLocation")));
+		return Property && Property->GetPropertyValue_InContainer(Actor);
+	}
+
+	// Raises and returns false if the editor prevents Actor from being moved. The check is the editor's own.
+	bool RequireMovable(const AActor* Actor)
+	{
+		if (!Actor->IsLockLocation())
+		{
+			return true;
+		}
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Actor \"%s\" is locked against movement. Unlock it in the editor before changing its transform."),
+			*Actor->GetActorLabel()));
+		return false;
 	}
 }
 
@@ -228,6 +251,57 @@ namespace
 	}
 }
 
+bool UActorToolset::IsMovementLocked(AActor* Actor)
+{
+	if (!Actor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
+		return false;
+	}
+	return Actor->IsLockLocation();
+}
+
+void UActorToolset::SetMovementLocked(AActor* Actor, bool bLocked)
+{
+	if (!Actor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Actor))
+	{
+		return;
+	}
+	if (UBlueprintEditorLibrary::GetBlueprintAsset(Actor->GetOuter()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Actor \"%s\" is a blueprint's default. Only actors placed in a level can be locked."),
+			*Actor->GetActorLabel()));
+		return;
+	}
+	// Setting the flag does not unlock an actor that something else locks, such as a level instance, an HLOD or a
+	// data layer. Try it, and put the flag back before saying so.
+	const bool bWasFlagged = GetLockFlag(Actor);
+	Actor->SetLockLocation(bLocked);
+	const bool bNowLocked = Actor->IsLockLocation();
+	Actor->SetLockLocation(bWasFlagged);
+	if (bNowLocked != bLocked)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Actor \"%s\" cannot be unlocked because something other than its own setting locks it, ")
+			TEXT("such as a level instance, an HLOD or a data layer."),
+			*Actor->GetActorLabel()));
+		return;
+	}
+	if (bWasFlagged == bLocked)
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetMovementLocked", "Set Actor Movement Locked"));
+	ModifyForUndo(Actor);
+	Actor->SetLockLocation(bLocked);
+}
+
 void UActorToolset::SetActorTransform(
 	AActor* Actor, TOptional<FVector> Translation, TOptional<FRotator> Rotation, TOptional<FVector> Scale,
 	bool bWorldSpace)
@@ -237,7 +311,7 @@ void UActorToolset::SetActorTransform(
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
 		return;
 	}
-	if (!UE::EditorToolset::RequireEditable(Actor))
+	if (!UE::EditorToolset::RequireEditable(Actor) || !RequireMovable(Actor))
 	{
 		return;
 	}
@@ -290,6 +364,11 @@ void UActorToolset::SetComponentTransform(
 	{
 		return;
 	}
+	const AActor* OwnerActor = Cast<AActor>(Component->GetOuter());
+	if (OwnerActor && !RequireMovable(OwnerActor))
+	{
+		return;
+	}
 	const FBlueprintActorContext Context = GetBlueprintActorContext(Component);
 	if (bWorldSpace && !Context.Blueprint)
 	{
@@ -335,7 +414,7 @@ void UActorToolset::LookAt(AActor* Actor, const FVector& Target)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
 		return;
 	}
-	if (!UE::EditorToolset::RequireEditable(Actor))
+	if (!UE::EditorToolset::RequireEditable(Actor) || !RequireMovable(Actor))
 	{
 		return;
 	}

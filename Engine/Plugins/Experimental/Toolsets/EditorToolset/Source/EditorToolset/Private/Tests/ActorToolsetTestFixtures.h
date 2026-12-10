@@ -21,6 +21,16 @@ class UActorToolsetTestComponent : public UActorComponent
 	GENERATED_BODY()
 };
 
+/** An actor locked against movement whatever its flag says, like an HLOD or data layer actor. */
+UCLASS(Hidden, MinimalAPI)
+class AActorToolsetTestLockedActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool IsLockLocation() const override { return true; }
+};
+
 /** A component with "Within" markup, which USubobjectDataSubsystem refuses to add. */
 UCLASS(MinimalAPI, Within = Actor)
 class UActorToolsetTestWithinComponent : public UActorComponent
