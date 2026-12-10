@@ -8,14 +8,14 @@
 #if WITH_EDITOR
 
 #include "Containers/UnrealString.h"
-#include "Engine/EngineTypes.h"
 #include "Engine/TextureDefines.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialDefinitions.h"
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialProperty.h"
 #include "RHIShaderPlatform.h"
-#include "SceneTypes.h"
 #include "UObject/NameTypes.h"
 
 class UMaterial;

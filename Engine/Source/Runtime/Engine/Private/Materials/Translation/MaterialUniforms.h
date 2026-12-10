@@ -6,7 +6,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "Engine/EngineTypes.h"
+#include "Engine/TextureDefines.h"
 #include "Materials/MaterialParameters.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "MIR/MIRTypes.h"

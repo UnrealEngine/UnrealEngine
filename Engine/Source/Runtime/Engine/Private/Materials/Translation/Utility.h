@@ -5,11 +5,11 @@
 #if WITH_EDITOR
 
 #include "Containers/UnrealString.h"
+#include "Materials/MaterialProperty.h"
 #include "MIR/MIRCommon.h"
 #include "RHIDefinitions.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
-#include "SceneTypes.h"
 #include "UObject/NameTypes.h"
 
 class FMaterialEmitter;

@@ -11,6 +11,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "MaterialExpressionIO.h"
+#include "Materials/MaterialProperty.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialGraph.h"
@@ -20,7 +21,6 @@
 #include "MIR/MIRUserData.h"
 #include "Misc/MemStack.h"
 #include "Misc/Optional.h"
-#include "SceneTypes.h"
 #include "UObject/ObjectPtr.h"
 
 class UMaterialExpression;

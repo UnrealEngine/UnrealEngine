@@ -9,7 +9,6 @@
 #include "MaterialShared.h"
 #include "Materials/Translation/MaterialReferencedTextures.h"
 #include "RHIShaderPlatform.h"
-#include "SceneTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 

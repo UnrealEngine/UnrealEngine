@@ -11,7 +11,6 @@
 #include "MaterialShared.h"
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRValues.h"
-#include "SceneTypes.h"
 
 #define UE_API ENGINE_API
 
