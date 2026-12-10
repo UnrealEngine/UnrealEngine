@@ -573,7 +573,13 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 				check(NumOfValuesInSource == 6);
 
 				// 0_Generation
-				TransformedValues[0] = BudDevelopmentValuesInGraftPoint[0] + BudDevelopmentValuesInAttachmentPoint[0];
+				// A graft's own generation counts from 1. A tip instance merges the graft trunk into the host branch,
+				// so the merged points must keep the host's generation. Without the offset the host branch's last point,
+				// which GetBranchGeneration reads, ends up one generation too high.
+				const int32 TipGenerationOffset = InAttributes.bIsTipInstance ? 1 : 0;
+				TransformedValues[0] = FMath::Max(
+					BudDevelopmentValuesInAttachmentPoint[0],
+					BudDevelopmentValuesInGraftPoint[0] + BudDevelopmentValuesInAttachmentPoint[0] - TipGenerationOffset);
 
 				// 1_BudAge
 				// Max bud age from source graft has already been added to all the points in the source skeleton
@@ -776,6 +782,9 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 	TArray<int32> TransformedBranchHierarchyNumbers;
 	TransformedBranchHierarchyNumbers.SetNum(NumOfBranchesToAdd);
 	const int32 BranchHierarchyNumberOfTarget = BranchFacadeOut.GetBranchHierarchyNumber(InAttributes.BranchIndex);
+	// A tip instance merges the graft trunk into the host. Descendants are offset by the graft trunk's own hierarchy number,
+	// which is 1 for grown skeletons but can be 0 for imported ones, so the host's level is kept either way.
+	const int32 TipHierarchyOffset = InAttributes.bIsTipInstance ? BranchHierarchyNumbers[SourceGraftTrunkBranchIndex] : 0;
 	SourceIndex = 0;
 	TargetIndex = 0;
 	while (SourceIndex < NumOfBranchesInSource)
@@ -783,7 +792,9 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 		if (!(InAttributes.bIsTipInstance && SourceIndex == SourceGraftTrunkBranchIndex))
 		[[likely]]
 		{
-			TransformedBranchHierarchyNumbers[TargetIndex] = BranchHierarchyNumbers[SourceIndex] + BranchHierarchyNumberOfTarget;
+			// A graft trunk attached as a child gets host + its own number. A tip instance merges the graft trunk into the host,
+			// so its descendants must not count the graft trunk as an extra level (see TipHierarchyOffset).
+			TransformedBranchHierarchyNumbers[TargetIndex] = BranchHierarchyNumbers[SourceIndex] + BranchHierarchyNumberOfTarget - TipHierarchyOffset;
 			TargetIndex++;
 		}
 
@@ -926,7 +937,12 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 				if (SourceBranchParents[j] != 0 
 					&& SourceOldBranchNumbersToNewBranchNumbers.Contains(SourceBranchParents[j]))
 				{
-					TransformedParents.Add(SourceOldBranchNumbersToNewBranchNumbers[SourceBranchParents[j]]);
+					const int32 NewParentNumber = SourceOldBranchNumbersToNewBranchNumbers[SourceBranchParents[j]];
+					// For a tip instance the graft trunk maps to the host branch, which HostAncestorPrefix already ends with.
+					if (NewParentNumber != BranchNumberBeingAttachedToInTarget)
+					{
+						TransformedParents.Add(NewParentNumber);
+					}
 				}
 			}
 
