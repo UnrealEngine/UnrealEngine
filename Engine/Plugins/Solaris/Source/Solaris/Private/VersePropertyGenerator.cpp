@@ -5,7 +5,6 @@
 
 #include "VersePropertyGenerator.h"
 #include "Containers/StringConv.h"
-#include "EncryptionContextOpenSSL.h"
 #include "Logging/LogMacros.h"
 #include "Misc/Optional.h"
 #include "PropertyReference.h"
