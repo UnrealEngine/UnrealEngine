@@ -24,14 +24,14 @@ status: production
 - Authoring a new behavioral test? Add it in `MassEntityTestSuite` first, then write its Catch2 port here alongside it. An expected ensure is declared with `FEnsureScope` here, not with `MASS_SCOPED_ENSURE_TEST`.
 - Need a new shared fragment/tag/processor? Add it to `MassEntityLLTTypes.h` / `MassEntityLLTProcessors.h` (keep the `LLT` prefix and mirror the Automation-side type), not inline in a single `*Test.cpp`.
 - Test needs a UWorld, rendering, or cooked assets? It does not belong here - the target runs `-nullrhi` with a stubbed platform file and mocked engine defaults.
-- Reaching into `MassEntity` internals? Confirm the header is under `MassEntity/Internal` (already on the include path) rather than re-exposing a private type.
+- Reaching into Mass runtime internals? Confirm the header is under `Mass/MassCore/Internal` (already on the include path) rather than re-exposing a private type.
 
 ## Deviations
 
-- `PrivateIncludePaths` reaches into `MassEntity/Internal` so low-level tests can white-box archetype-internal data structures. Reason: this program deliberately tests `MassEntity` internals; the coupling is the point, not an accident to refactor away. Production code must not take it.
+- `PrivateIncludePaths` reaches into `Mass/MassCore/Internal` so low-level tests can white-box archetype-internal data structures. Reason: this program deliberately tests the Mass runtime internals; the coupling is the point, not an accident to refactor away. Production code must not take it.
 - `bAllowUETypesInNamespaces = true`. Reason: test types and fixtures are declared inside the `UE::Mass::LLT` namespace, which UHT otherwise disallows for reflected types.
 
 ## See also
 
 - `Engine/Source/Developer/MassEntityTestSuite` - the UE Automation suite these Catch2 cases are ported from by hand; author behavioral tests there.
-- `Engine/Source/Runtime/MassEntity` - the module under test; its public/internal split governs what these tests may touch.
+- `Engine/Source/Runtime/Mass/MassCore` and `Engine/Source/Runtime/MassEntity` - the modules under test; MassCore's public/internal split governs what these tests may touch.
