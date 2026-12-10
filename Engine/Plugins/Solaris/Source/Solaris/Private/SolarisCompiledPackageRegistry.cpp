@@ -18,10 +18,6 @@
 #include "VerseVM/VVMPackageName.h"
 #include "VerseDigest.h"
 
-#if WITH_ENGINE
-#include "GameFeaturesSubsystem.h"
-#endif // WITH_ENGINE
-
 DEFINE_LOG_CATEGORY_STATIC(LogSolarisCompiledPackageRegistry, Log, All);
 
 FCompiledPackageRegistry::FCompiledPackageRegistry()
