@@ -3,6 +3,7 @@
 
 #include "Converters/IFXConverters.h"
 #include "Converters/FXConverterFactories.h"
+#include "Converters/Renderers/CascadeRendererHelpers.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
@@ -109,6 +110,13 @@ private:
 		ScaleScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(Module->StartSize.Distribution, Options));
 		ScaleScript->SetParameter(TEXT("B"), CreateScriptInputFloat(2.0f));
 		UCascadeConvScriptInput* SizeInput = CreateScriptInputDynamic(ScaleScript, ECascadeConvScriptInputType::Float);
+		if (UCascadeConvScriptInput* Taper = bIsBeam ? CascadeConvRenderers::MakeBeamTaper(Args.TypeDataModule) : nullptr)
+		{
+			UCascadeConvScriptContext* TaperScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat), FCascadeConvScriptVersion(1, 0)));
+			TaperScript->SetParameter(TEXT("A"), SizeInput);
+			TaperScript->SetParameter(TEXT("B"), Taper);
+			SizeInput = CreateScriptInputDynamic(TaperScript, ECascadeConvScriptInputType::Float);
+		}
 
 		// A one-trail ribbon's particles all take the size its first particle got; a constant size needs no latch.
 		if (!bIsBeam && Utils::SharesCascadeTrailLifetimeAndSize(Args.TypeDataModule) && Module->StartSize.Distribution != nullptr && Module->StartSize.Distribution->GetClass() != UDistributionVectorConstant::StaticClass())

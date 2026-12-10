@@ -13,6 +13,7 @@ class UObject;
 class UParticleModuleRequired;
 class UParticleModuleTypeDataBase;
 class UCascadeConvEmitterContext;
+class UCascadeConvScriptInput;
 
 namespace CascadeConvRenderers
 {
@@ -43,4 +44,10 @@ namespace CascadeConvRenderers
 	 * draws the same mesh. False, with OutAxes (0, 1, 2), for no pre-rotation or one that a scale swap cannot match.
 	 */
 	bool GetMeshPreRotationScaleAxes(UParticleModuleTypeDataBase* TypeDataModule, FIntVector& OutAxes);
+
+	/**
+	 * Cascade multiplies a tapered beam's width by TaperFactor(u) * TaperScale(u), u running 0 to 1 from source to target. Returns
+	 * that for each converted beam point, from its place along the beam, or null when the beam type data does not taper.
+	 */
+	UCascadeConvScriptInput* MakeBeamTaper(const UParticleModuleTypeDataBase* TypeDataModule);
 }
