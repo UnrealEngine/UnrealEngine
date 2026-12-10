@@ -72,6 +72,14 @@ static TAutoConsoleVariable<int32> CVarAsyncAssetCompilationMaxMemoryUsage(
 	TEXT("Try to stay under specified memory limit for asset compilation by reducing concurrency when under memory pressure.\n"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarAsyncAssetCompilationIgnoreRunningWorkMemory(
+	TEXT("Editor.AsyncAssetCompilationIgnoreRunningWorkMemory"),
+	false,
+	TEXT("Only applies when there is no hard memory limit (Editor.AsyncAssetCompilationMaxMemoryUsage is 0).\n")
+	TEXT("0 - Take the memory estimates of the running work off system available memory before scheduling more work, can double count but is safer. (default).\n")
+	TEXT("1 - Only check the next work against system available memory. Allows more concurrency, but can OOM more easily."),
+	ECVF_Default);
+
 TRACE_DECLARE_INT_COUNTER(AsyncCompilationMaxConcurrency, TEXT("AsyncCompilation/MaxConcurrency"));
 TRACE_DECLARE_INT_COUNTER(AsyncCompilationConcurrency, TEXT("AsyncCompilation/Concurrency"));
 TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationAvailableMemory, TEXT("AsyncCompilation/AvailableMemory"));
@@ -180,7 +188,9 @@ public:
 
 		// No hard limit specified, use system memory
 		if (HardMemoryLimit == 0) {
-			return FMath::Max(0, SystemAvailableMemory - LeaveMemoryHeadRoom);
+			// Ignoring the running work can run out of memory, see Editor.AsyncAssetCompilationIgnoreRunningWorkMemory.
+			const int64 RunningWorkMemory = CVarAsyncAssetCompilationIgnoreRunningWorkMemory.GetValueOnAnyThread() ? 0 : TotalEstimatedMemory.load();
+			return FMath::Max(0, SystemAvailableMemory - RunningWorkMemory - LeaveMemoryHeadRoom);
 		}
 
 		const int64 MemoryAvailableAgainstHardLimit = FMath::Max(0, HardMemoryLimit - TotalEstimatedMemory);
