@@ -108,6 +108,11 @@ BEGIN_DEFINE_SPEC(FEntityReplication_KeyframedMovementComponent, "SceneGraph.Rep
 	{
 		PlaybackModeType* PlaybackMode = NewObject<PlaybackModeType>(ServerEntity.Entity);
 
+		/** The component warns of a negative duration as it uses 0.0 instead. */
+		if (DurationSeconds < 0.0)
+		{
+			AddExpectedMessagePlain(TEXT("has invalid duration"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		}
 		ServerEntity.KeyframedMovementComponent->SetKeyframes(MakeForwardKeyframes(ServerEntity.Entity, DurationSeconds), TNonNullPtr<verse::keyframed_movement_playback_mode>(PlaybackMode));
 		ServerEntity.KeyframedMovementComponent->Play();
 	}
