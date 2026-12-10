@@ -37,4 +37,9 @@ FMemberSpec ToSpec(FMemberBinding Binding)
 	return Out;
 }
 
+FORCENOINLINE TBitArray<> MakeEmptySubset(int32 MaxIndex)
+{
+	return TBitArray<>(false, MaxIndex);
+}
+
 } // namespace Ness::UE

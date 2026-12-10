@@ -136,37 +136,29 @@ void SaveSetOverrides(const BindingType& Binding, FMemberBuilder& Dst, const Scr
 {
 	if (Overrides && Default)
 	{
-		TBitArray<> RemoveIds(false, Default->GetMaxIndex());
-		TBitArray<> InsertIds(false, Src.GetMaxIndex());
-		TBitArray<> ModifyIds(false, Src.GetMaxIndex());
+		TBitArray<> RemoveIds = MakeEmptySubset(Default->GetMaxIndex());
+		TBitArray<> InsertIds = MakeEmptySubset(Src.GetMaxIndex());
+		TBitArray<> ModifyIds = MakeEmptySubset(Src.GetMaxIndex());
 		bool bIsFullyReplaced = false;
 
 		Binding.SaveOverrides(Dst, Src, *Default, *Overrides, RemoveIds, InsertIds, ModifyIds, bIsFullyReplaced);
 
 		if (bIsFullyReplaced)
 		{
-			Dst.AddRange(GIds.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+			SaveAllAs(GIds.Members.Assign, Dst, Src, Binding.Layout, Binding.GetItemRange(), Ctx);
 		}
 		else
 		{
-			if (typename BindingType::SubSetIterator Removed{ Binding.Layout, *Default, RemoveIds })
-			{
-				Dst.AddRange(GIds.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
-			}
-			if (typename BindingType::SubSetIterator Inserted{ Binding.Layout, Src, InsertIds })
-			{
-				Dst.AddRange(GIds.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
-			}
-			if (typename BindingType::SubSetIterator Modified{ Binding.Layout, Src, ModifyIds })
-			{
-				Dst.AddRange(GIds.Members.Modify, SaveSome(Modified, Binding.GetItemRange(), Ctx));
-			}
+			SaveSomeAs(GIds.Members.Remove, Dst, *Default, Binding.Layout, RemoveIds, Binding.GetKeyRange(), Ctx);
+			SaveSomeAs(GIds.Members.Insert, Dst, Src, Binding.Layout, InsertIds, Binding.GetItemRange(), Ctx);
+			SaveSomeAs(GIds.Members.Modify, Dst, Src, Binding.Layout, ModifyIds, Binding.GetItemRange(), Ctx);
 			checkf(!Dst.IsEmpty(), TEXT("SaveSetOverrides called, but found nothing to save"));
 		}
 	}
 	else
 	{
-		SaveSetDelta(Binding, Dst, Src, Default, Ctx);
+		// Overridable bindings share the delta save of the binding they derive from
+		SaveSetDelta<typename BindingType::DeltaBinding>(Binding, Dst, Src, Default, Ctx);
 	}
 }
 
@@ -219,6 +211,9 @@ void LoadSetOverrides(const BindingType& Binding, ScriptType& Dst, FStructLoadVi
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+FORCENOINLINE void FindMapOverrides(const FMapProperty* MapProperty, const FScriptMap& Map, const FScriptMap& Default, const FOverriddenPropertySet& Overrides,
+					  TBitArray<>& RemoveIds, TBitArray<>& InsertIds, TBitArray<>& ModifyIds, bool& bIsFullyReplaced);
+
 template <EPropertyKind KeyKind, EPropertyKind ValueKind>
 struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 {
@@ -249,65 +244,7 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 							  const FOverriddenPropertySet& Overrides,
 							  TBitArray<>& RemoveIds, TBitArray<>& InsertIds, TBitArray<>& ModifyIds, bool& bIsFullyReplaced) const
 	{
-		bIsFullyReplaced = false;
-
-		if (const FOverriddenPropertyNode* MapNode = GetOverriddenNode(Overrides, &Map))
-		{
-			if (MapNode->GetOperation() == EOverriddenPropertyOperation::Replace)
-			{
-				bIsFullyReplaced = true;
-			}
-			else
-			{
-				FScriptMapHelper MapHelper(MapProperty.Get(), &Map);
-				FScriptMapHelper DefaultMapHelper(MapProperty.Get(), &Default);
-
-				for (const FOverriddenPropertyNode& SubNode : MapNode->GetSubPropertyNodes())
-				{
-					switch (SubNode.GetOperation())
-					{
-					case EOverriddenPropertyOperation::Remove:
-					{
-						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(DefaultMapHelper);
-						if (InternalIndex != INDEX_NONE)
-						{
-							check(InternalIndex < Default.GetMaxIndex());
-							RemoveIds[InternalIndex] = 1;
-						}
-						break;
-					}
-					case EOverriddenPropertyOperation::Add:
-					{
-						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(MapHelper);
-						if (InternalIndex != INDEX_NONE)
-						{
-							check(InternalIndex < Map.GetMaxIndex());
-							InsertIds[InternalIndex] = 1;
-						}
-						break;
-					}
-					case EOverriddenPropertyOperation::Modified:
-					{
-						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(MapHelper);
-						if (InternalIndex != INDEX_NONE)
-						{
-							check(InternalIndex < Map.GetMaxIndex());
-							ModifyIds[InternalIndex] = 1;
-						}
-						break;
-					}
-					case EOverriddenPropertyOperation::Externalized:
-					{
-						// Todo: Handle external objects.
-						break;
-					}
-					default:
-						checkf(false, TEXT("Unsupported map operation"));
-						break;
-					}
-				}
-			}
-		}
+		FindMapOverrides(MapProperty.Get(), Map, Default, Overrides, RemoveIds, InsertIds, ModifyIds, bIsFullyReplaced);
 	}
 
 	inline void RestoreMapProperty(const FScriptMap& Map, const void* Key, EOverriddenPropertyOperation Operation, FOverriddenPropertySet& Overrides) const

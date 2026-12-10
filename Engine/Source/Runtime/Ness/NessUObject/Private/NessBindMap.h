@@ -126,14 +126,14 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<KeyKind, ValueKind>, 
 	using Super::GetStride;
 	using Super::InitMap;
 	using Super::Rehash;
-	using SubSetIterator = TSubSetIterator<FScriptMap, FScriptMapLayout>;
+	using DeltaBinding = TMapPropertyCustomBinding;
 
 	const TPropertyRangeSerializer<KeyKind>			KeyRange;
 	const TPropertyRangeSerializer<ValueKind>		ValueRange;
-	const TPairRangeSerializer<KeyKind, ValueKind>	PairRange;
+	const TPropertyPairRangeSerializer<KeyKind, ValueKind> PairRange;
 
 	const TPropertyRangeSerializer<KeyKind>&		GetKeyRange() const { return KeyRange; }
-	const TPairRangeSerializer<KeyKind, ValueKind>& GetItemRange() const { return PairRange; }
+	const TPropertyPairRangeSerializer<KeyKind, ValueKind>& GetItemRange() const { return PairRange; }
 
 	TMapPropertyCustomBinding(FMapProperty* Map, FMapMemberBindings Members)
 	: Super(Map)

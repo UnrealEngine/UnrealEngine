@@ -511,15 +511,15 @@ template<> struct TSelectMemberBinding<EPropertyKind::Struct> { using Type = FSt
 template<EPropertyKind Kind>
 using TPropertyMemberBinding = typename TSelectMemberBinding<Kind>::Type;
 
-template<EPropertyKind KeyKind, EPropertyKind ValueKind>
+template<class KeyBindingType, class ValueBindingType>
 struct TPairRangeSerializer : public FStructRangeSerializer
 {
 	uint64										ValueOffset;
-	TPropertyMemberBinding<KeyKind>				KeyMemberBinding;
-	TPropertyMemberBinding<ValueKind>			ValueMemberBinding;
+	KeyBindingType								KeyMemberBinding;
+	ValueBindingType							ValueMemberBinding;
 	mutable FStructDeclarationPtr				DeclarationPtr;
 
-	TPairRangeSerializer(FMemberBinding Pair, const TPropertyMemberBinding<KeyKind>& InKeyMemberBinding, const TPropertyMemberBinding<ValueKind>& InValueMemberBinding, uint64 InValueOffset)
+	TPairRangeSerializer(FMemberBinding Pair, const KeyBindingType& InKeyMemberBinding, const ValueBindingType& InValueMemberBinding, uint64 InValueOffset)
 	: FStructRangeSerializer(Pair)
 	, ValueOffset(InValueOffset)
 	, KeyMemberBinding(InKeyMemberBinding)
@@ -549,6 +549,10 @@ struct TPairRangeSerializer : public FStructRangeSerializer
 		return Builder.BuildAndReset(Ctx.Scratch, Declaration, Ctx.GetDebug());
 	}
 };
+
+// Keyed on the member binding types so that all leaf kinds share one instantiation
+template<EPropertyKind KeyKind, EPropertyKind ValueKind>
+using TPropertyPairRangeSerializer = TPairRangeSerializer<TPropertyMemberBinding<KeyKind>, TPropertyMemberBinding<ValueKind>>;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -679,45 +683,78 @@ FTypedRange SaveSome(SubSetIteratorType& It, const SerializerType& Serializer, c
 	return Range.Finalize(Serializer.MakeDeepType());
 }
 
+// SaveSetDelta and SaveSetOverrides are instantiated for every binding. To keep them small, the helpers
+// they call aren't inlined, which also lets all bindings with the same serializer share the save helpers.
+
+// Makes the flags for a subset of a set with no item flagged
+FORCENOINLINE TBitArray<> MakeEmptySubset(int32 MaxIndex);
+
+// Saves all items as a member
+template<class ScriptType, class LayoutType, class SerializerType>
+FORCENOINLINE void SaveAllAs(FMemberId Name, FMemberBuilder& Dst, const ScriptType& Set, const LayoutType& Layout, const SerializerType& Serializer, const FSaveContext& Ctx)
+{
+	Dst.AddRange(Name, SaveAll(Set, Layout, Serializer, Ctx));
+}
+
+// Saves the flagged items as a member, unless nothing is flagged
+template<class ScriptType, class LayoutType, class SerializerType>
+FORCENOINLINE void SaveSomeAs(FMemberId Name, FMemberBuilder& Dst, const ScriptType& Set, const LayoutType& Layout, const TBitArray<>& Subset, const SerializerType& Serializer, const FSaveContext& Ctx)
+{
+	if (TSubSetIterator<ScriptType, LayoutType> It{Layout, Set, Subset})
+	{
+		Dst.AddRange(Name, SaveSome(It, Serializer, Ctx));
+	}
+}
+
+// Flags the items in Default whose key isn't in Set
+template<typename BindingType, typename ScriptType>
+FORCENOINLINE TBitArray<> FindRemovedKeys(const BindingType& Binding, const ScriptType& Set, const ScriptType& Default)
+{
+	TBitArray<> Out = MakeEmptySubset(Default.GetMaxIndex());
+	for (int32 Idx = 0, Max = Default.GetMaxIndex(); Idx < Max; ++Idx)
+	{
+		Out[Idx] = Default.IsValidIndex(Idx) && !Binding.HasKey(Set, Default.GetData(Idx, Binding.Layout));
+	}
+	return Out;
+}
+
+// Flags the items in Set that aren't in Default
+template<typename BindingType, typename ScriptType>
+FORCENOINLINE TBitArray<> FindInsertedItems(const BindingType& Binding, const ScriptType& Set, const ScriptType& Default)
+{
+	TBitArray<> Out = MakeEmptySubset(Set.GetMaxIndex());
+	for (int32 Idx = 0, Max = Set.GetMaxIndex(); Idx < Max; ++Idx)
+	{
+		Out[Idx] = Set.IsValidIndex(Idx) && !Binding.HasItem(Default, Set.GetData(Idx, Binding.Layout));
+	}
+	return Out;
+}
+
 // Semantics should match TBaseDeltaBinding::SaveDelta
 template<typename BindingType, typename ScriptType>
-void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptType& Src, const ScriptType* Default, const FSaveContext& Ctx)
+FORCENOINLINE void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptType& Src, const ScriptType* Default, const FSaveContext& Ctx)
 {
 	if (!Default)
 	{
-		Dst.AddRange(GIds.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+		SaveAllAs(GIds.Members.Assign, Dst, Src, Binding.Layout, Binding.GetItemRange(), Ctx);
 	}
 	else if (Default->IsEmpty())
 	{
 		checkf(!Src.IsEmpty(), TEXT("SaveSetDelta call with default implies a diff, but both were empty"));
-		Dst.AddRange(GIds.Members.Insert, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+		SaveAllAs(GIds.Members.Insert, Dst, Src, Binding.Layout, Binding.GetItemRange(), Ctx);
 	}
 	else if (Src.IsEmpty())
 	{
-		Dst.AddRange(GIds.Members.Remove, SaveAll(*Default, Binding.Layout, Binding.GetKeyRange(), Ctx));
+		SaveAllAs(GIds.Members.Remove, Dst, *Default, Binding.Layout, Binding.GetKeyRange(), Ctx);
 	}
 	else // Neither are empty
 	{
-		TBitArray<> RemoveIds(false, Default->GetMaxIndex());
-		for (int32 Idx = 0, Max = Default->GetMaxIndex(); Idx < Max; ++Idx)
-		{
-			RemoveIds[Idx] = Default->IsValidIndex(Idx) && !Binding.HasKey(Src, Default->GetData(Idx, Binding.Layout));
-		}
-		if (typename BindingType::SubSetIterator Removed{Binding.Layout, *Default, RemoveIds})
-		{
-			Dst.AddRange(GIds.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
-		}
+		TBitArray<> RemoveIds = FindRemovedKeys(Binding, Src, *Default);
+		SaveSomeAs(GIds.Members.Remove, Dst, *Default, Binding.Layout, RemoveIds, Binding.GetKeyRange(), Ctx);
 
-		TBitArray<> InsertIds(false, Src.GetMaxIndex());
-		for (int32 Idx = 0, Max = Src.GetMaxIndex(); Idx < Max; ++Idx)
-		{
-			InsertIds[Idx] = Src.IsValidIndex(Idx) && !Binding.HasItem(*Default, Src.GetData(Idx, Binding.Layout));
-		}
-		if (typename BindingType::SubSetIterator Inserted{Binding.Layout, Src, InsertIds})
-		{
-			Dst.AddRange(GIds.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
-		}
-		
+		TBitArray<> InsertIds = FindInsertedItems(Binding, Src, *Default);
+		SaveSomeAs(GIds.Members.Insert, Dst, Src, Binding.Layout, InsertIds, Binding.GetItemRange(), Ctx);
+
 		checkf(!Dst.IsEmpty(), TEXT("SaveSetDelta call with default implies a diff, but found nothing to remove or insert"));
 	}
 }

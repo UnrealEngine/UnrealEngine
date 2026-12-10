@@ -29,6 +29,70 @@ FBindId FOverridableMapBindings::Unbind(FMapProperty*, FBindId CustomId)
 	return UnbindMapCustom(Bindings, CustomId);
 }
 
+FORCENOINLINE void FindMapOverrides(const FMapProperty* MapProperty, const FScriptMap& Map, const FScriptMap& Default, const FOverriddenPropertySet& Overrides,
+					  TBitArray<>& RemoveIds, TBitArray<>& InsertIds, TBitArray<>& ModifyIds, bool& bIsFullyReplaced)
+{
+	bIsFullyReplaced = false;
+
+	if (const FOverriddenPropertyNode* MapNode = GetOverriddenNode(Overrides, &Map))
+	{
+		if (MapNode->GetOperation() == EOverriddenPropertyOperation::Replace)
+		{
+			bIsFullyReplaced = true;
+		}
+		else
+		{
+			FScriptMapHelper MapHelper(MapProperty, &Map);
+			FScriptMapHelper DefaultMapHelper(MapProperty, &Default);
+
+			for (const FOverriddenPropertyNode& SubNode : MapNode->GetSubPropertyNodes())
+			{
+				switch (SubNode.GetOperation())
+				{
+				case EOverriddenPropertyOperation::Remove:
+				{
+					const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(DefaultMapHelper);
+					if (InternalIndex != INDEX_NONE)
+					{
+						check(InternalIndex < Default.GetMaxIndex());
+						RemoveIds[InternalIndex] = 1;
+					}
+					break;
+				}
+				case EOverriddenPropertyOperation::Add:
+				{
+					const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(MapHelper);
+					if (InternalIndex != INDEX_NONE)
+					{
+						check(InternalIndex < Map.GetMaxIndex());
+						InsertIds[InternalIndex] = 1;
+					}
+					break;
+				}
+				case EOverriddenPropertyOperation::Modified:
+				{
+					const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(MapHelper);
+					if (InternalIndex != INDEX_NONE)
+					{
+						check(InternalIndex < Map.GetMaxIndex());
+						ModifyIds[InternalIndex] = 1;
+					}
+					break;
+				}
+				case EOverriddenPropertyOperation::Externalized:
+				{
+					// Todo: Handle external objects.
+					break;
+				}
+				default:
+					checkf(false, TEXT("Unsupported map operation"));
+					break;
+				}
+			}
+		}
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Utilities to allow the overridable array binding to use the underlying array as a set.
@@ -74,7 +138,7 @@ public:
 
 struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 {
-	using SubSetIterator = TSubSetIterator<FOverridableScriptArray, FOverridableScriptArrayLayout>;
+	using DeltaBinding = FOverridableArrayPropertyBinding;
 
 	const FMemberId 										MemberExternalized;
 	const FOverridableScriptArrayLayout						Layout;

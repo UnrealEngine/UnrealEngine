@@ -17,7 +17,6 @@ struct TSetPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 {
 	using SetType = FScriptSet;
 	using LeafType = EquivalentLeafType<ElemKind>;
-	using SubSetIterator = TSubSetIterator<FScriptSet, FScriptSetLayout>;
 	static constexpr bool bLeaves = !std::is_void_v<LeafType>;
 
 	const FScriptSetLayout							Layout;
