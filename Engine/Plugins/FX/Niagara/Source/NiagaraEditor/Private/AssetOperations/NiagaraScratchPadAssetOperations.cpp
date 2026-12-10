@@ -4,7 +4,7 @@
 #include "AssetOperations/NiagaraScratchPadAssetOperations.h"
 
 #include "AssetOperations/NiagaraHandleConversions.h"
-#include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"

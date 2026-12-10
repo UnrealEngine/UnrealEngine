@@ -6,10 +6,14 @@
 #include "AssetOperations/NiagaraStackHandle.h"
 #include "Misc/Guid.h"
 #include "NiagaraTypes.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/ObjectPtr.h"
 
 #include "NiagaraScriptCallHandles.generated.h"
+
+class UNiagaraDataInterface;
 
 namespace UE::Niagara::AssetOperations::Private
 {
@@ -27,6 +31,63 @@ enum class ENiagaraScriptCallKind : uint8
 	DynamicInput,
 };
 
+/** How an input of a script call holds its value, as a script default or as what the stack sets in its place. */
+UENUM(meta = (PythonType))
+enum class ENiagaraScriptCallInputValueMode : uint8
+{
+	/** No value: the called script gives the input no default. */
+	None,
+
+	/** A constant of the input's type. */
+	Local,
+
+	/** Reads a parameter. */
+	Linked,
+
+	/** A data interface of the input's class. */
+	DataInterface,
+
+	/** An object asset, or none. */
+	Object,
+
+	/** A custom HLSL expression. */
+	Expression,
+
+	/** A dynamic input: another script call supplies the value. */
+	Dynamic,
+
+	/**
+	 * A value in none of the forms above: a default the called script computes in its graph, or an override such as one left behind when its
+	 * input changed type. Such an override can be reset; such a default has nothing to reset to.
+	 */
+	Unsupported,
+};
+
+/** A value as an input of a script call holds it, read by the asset operations. Only the member its mode names is set. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraScriptCallInputValue"))
+struct FNiagaraScriptCallInputValue
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	ENiagaraScriptCallInputValueMode Mode = ENiagaraScriptCallInputValueMode::None;
+
+	/** The constant, as a struct of the input's type. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FInstancedStruct LocalValue;
+
+	/** The parameter the input reads. */
+	UPROPERTY()
+	FNiagaraVariableBase LinkedParameter;
+
+	/** The one in the input's graph, or its class default when the graph has none. Kept from Python, as it can be the called script's own object. */
+	UPROPERTY()
+	TObjectPtr<const UNiagaraDataInterface> DataInterface;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UObject> Object;
+};
+
 /**
  * Identifies one call of a script placed in a stack: a module, or a dynamic input on an input of another call in that stack.
  *
@@ -35,7 +96,7 @@ enum class ENiagaraScriptCallKind : uint8
  * the asset operations that take one look the call up in the system they are given, and refuse a handle whose call that system's stack does
  * not have, as after the call is removed or moved to another stack. FNiagaraScriptCallInputHandle names one input of the call.
  */
-USTRUCT()
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraScriptCallHandle"))
 struct FNiagaraScriptCallHandle
 {
 	GENERATED_BODY()
@@ -86,12 +147,12 @@ struct TStructOpsTypeTraits<FNiagaraScriptCallHandle> : public TStructOpsTypeTra
 };
 
 /**
- * Identifies one input of a script call, as the called script declares it. An input a static switch currently hides keeps its handle and its value.
+ * Identifies one input of a script call, as the called script declares it. An input a static switch currently culls keeps its handle and its value.
  *
  * The asset operations issue it, from the inputs they list for a call. An operation refuses it when the system it is given does not have its
  * call, as FNiagaraScriptCallHandle describes, and when the called script no longer declares the input.
  */
-USTRUCT()
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraScriptCallInputHandle"))
 struct FNiagaraScriptCallInputHandle
 {
 	GENERATED_BODY()

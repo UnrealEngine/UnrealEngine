@@ -6,7 +6,7 @@
 #include "Algo/Transform.h"
 #include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
 #include "AssetOperations/NiagaraHandleConversions.h"
-#include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"

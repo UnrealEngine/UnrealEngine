@@ -156,8 +156,11 @@ public:
 	NIAGARAEDITOR_API UNiagaraScriptSource* GetFunctionScriptSource() const;
 	NIAGARAEDITOR_API FVersionedNiagaraScriptData* GetScriptData() const;
 
-	/** Walk through the internal script graph for an ParameterMapGet nodes and see if any of them specify a default for VariableName.*/
-	UEdGraphPin* FindParameterMapDefaultValuePin(const FName VariableName, ENiagaraScriptUsage InParentUsage, FCompileConstantResolver ConstantResolver) const;
+	/**
+	 * Walk through the internal script graph for an ParameterMapGet nodes and see if any of them specify a default for VariableName. With
+	 * bIncludeBranchesCulledBySwitch it also finds the default of an input this call's static switch values cull.
+	 */
+	UEdGraphPin* FindParameterMapDefaultValuePin(const FName VariableName, ENiagaraScriptUsage InParentUsage, FCompileConstantResolver ConstantResolver, bool bIncludeBranchesCulledBySwitch = false) const;
 	void FindParameterMapDefaultValuePins(TConstArrayView<FName> VariableNames, ENiagaraScriptUsage InParentUsage, const FCompileConstantResolver& ConstantResolver, TArrayView<UEdGraphPin*> DefaultPins);
 
 	/** Attempts to find the input pin for a static switch with the given name in the internal script graph. Returns nullptr if no such pin can be found. */

@@ -1704,52 +1704,61 @@ void UNiagaraGraph::ForceBaseId(ENiagaraScriptUsage InUsage, const FGuid& InUsag
 	MatchingCachedUsageInfo->BaseId = InForcedBaseId;
 }
 
-UEdGraphPin* UNiagaraGraph::FindParameterMapDefaultValuePin(const FName VariableName, ENiagaraScriptUsage InUsage, ENiagaraScriptUsage InParentUsage) const
+UEdGraphPin* UNiagaraGraph::FindParameterMapDefaultValuePin(const FName VariableName, ENiagaraScriptUsage InUsage, ENiagaraScriptUsage InParentUsage, bool bIncludeBranchesCulledBySwitch) const
 {
 	TArray<UEdGraphPin*> DefaultInputPin = { nullptr };
 
-	MultiFindParameterMapDefaultValuePins({ VariableName }, InUsage, InParentUsage, { DefaultInputPin });
+	MultiFindParameterMapDefaultValuePins({ VariableName }, InUsage, InParentUsage, { DefaultInputPin }, bIncludeBranchesCulledBySwitch);
 
 	return DefaultInputPin[0];
 }
 
-void UNiagaraGraph::MultiFindParameterMapDefaultValuePins(TConstArrayView<FName> VariableNames, ENiagaraScriptUsage InUsage, ENiagaraScriptUsage InParentUsage, TArrayView<UEdGraphPin*> DefaultPins) const
+void UNiagaraGraph::MultiFindParameterMapDefaultValuePins(TConstArrayView<FName> VariableNames, ENiagaraScriptUsage InUsage, ENiagaraScriptUsage InParentUsage, TArrayView<UEdGraphPin*> DefaultPins, bool bIncludeBranchesCulledBySwitch) const
 {
 	TArray<UEdGraphPin*> MatchingDefaultPins;
-
-	TArray<UNiagaraNode*> NodesTraversed;
-	BuildTraversal(NodesTraversed, InUsage, FGuid(), true);
-
-	FPinCollectorArray OutputPins;
 
 	const int32 VariableNameCount = VariableNames.Num();
 	int32 DefaultPinsFound = 0;
 
-	for (UNiagaraNode* Node : NodesTraversed)
+	auto FindDefaultPins = [this, &VariableNames, &DefaultPins, &DefaultPinsFound, VariableNameCount, InUsage](bool bEvaluateStaticSwitches)
 	{
-		if (UNiagaraNodeParameterMapGet* GetNode = Cast<UNiagaraNodeParameterMapGet>(Node))
-		{
-			OutputPins.Reset();
-			GetNode->GetOutputPins(OutputPins);
-			for (UEdGraphPin* OutputPin : OutputPins)
-			{
-				int32 NameIndex = VariableNames.IndexOfByKey(OutputPin->PinName);
-				if ((NameIndex != INDEX_NONE) && (DefaultPins[NameIndex] == nullptr))
-				{
-					UEdGraphPin* Pin = GetNode->GetDefaultPin(OutputPin);
-					if (Pin)
-					{
-						++DefaultPinsFound;
-						DefaultPins[NameIndex] = Pin;
+		TArray<UNiagaraNode*> NodesTraversed;
+		BuildTraversal(NodesTraversed, InUsage, FGuid(), bEvaluateStaticSwitches);
 
-						if (DefaultPinsFound == VariableNameCount)
+		FPinCollectorArray OutputPins;
+		for (UNiagaraNode* Node : NodesTraversed)
+		{
+			if (UNiagaraNodeParameterMapGet* GetNode = Cast<UNiagaraNodeParameterMapGet>(Node))
+			{
+				OutputPins.Reset();
+				GetNode->GetOutputPins(OutputPins);
+				for (UEdGraphPin* OutputPin : OutputPins)
+				{
+					int32 NameIndex = VariableNames.IndexOfByKey(OutputPin->PinName);
+					if ((NameIndex != INDEX_NONE) && (DefaultPins[NameIndex] == nullptr))
+					{
+						UEdGraphPin* Pin = GetNode->GetDefaultPin(OutputPin);
+						if (Pin)
 						{
-							break;
+							++DefaultPinsFound;
+							DefaultPins[NameIndex] = Pin;
+
+							if (DefaultPinsFound == VariableNameCount)
+							{
+								break;
+							}
 						}
 					}
 				}
 			}
 		}
+	};
+
+	FindDefaultPins(true);
+	if (bIncludeBranchesCulledBySwitch && DefaultPinsFound < VariableNameCount)
+	{
+		// Custom default mode lets each branch give its own default, and what compiles is the selected branch's.
+		FindDefaultPins(false);
 	}
 
 	auto TraceInputPin = [&](UEdGraphPin* Pin)

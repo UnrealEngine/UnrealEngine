@@ -6,9 +6,8 @@
 #include "AssetOperations/NiagaraDataInterfaceAssetOperations.h"
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "AssetOperations/NiagaraHandleConversions.h"
-#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
-#include "AssetOperations/NiagaraScriptAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "AssetOperations/NiagaraStatelessAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 

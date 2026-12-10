@@ -5,15 +5,14 @@
 
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "AssetOperations/NiagaraHandleConversions.h"
-#include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
 #include "Utilities/NiagaraDynamicMaterialParameterUtils.h"
 
-#include "AssetOperations/NiagaraScriptAssetOperations.h"
-#include "AssetOperations/NiagaraScriptAssetOperationsInternal.h"
+#include "AssetOperations/NiagaraStackAssetOperationsInternal.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/StaticBitArray.h"
 #include "EdGraphSchema_Niagara.h"

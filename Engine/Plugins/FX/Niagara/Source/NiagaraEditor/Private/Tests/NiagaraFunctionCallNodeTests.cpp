@@ -5,7 +5,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "AssetOperations/NiagaraScriptAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"

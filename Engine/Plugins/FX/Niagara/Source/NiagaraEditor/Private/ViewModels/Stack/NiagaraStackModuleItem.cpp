@@ -7,7 +7,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "AssetOperations/NiagaraHandleConversions.h"
-#include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "NiagaraActions.h"
 #include "NiagaraAnalytics.h"
 #include "NiagaraClipboard.h"

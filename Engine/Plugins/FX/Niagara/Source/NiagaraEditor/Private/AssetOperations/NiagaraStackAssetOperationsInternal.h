@@ -4,7 +4,7 @@
 #pragma once
 
 #include "AssetOperations/NiagaraHandleConversions.h"
-#include "AssetOperations/NiagaraScriptAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "NiagaraNodeFunctionCall.h"
 
 namespace UE::Niagara::AssetOperations::Private
@@ -52,9 +52,10 @@ namespace UE::Niagara::AssetOperations::Private
 	 * Has every input of a function call just placed in a system/emitter stack hold the default its called script declares, in the form it is
 	 * edited through: an object input gets its override, a data interface input gets its own copy of a default the script authored, and a value
 	 * left behind under the call's name is reset. Part of placing a call, so an operation that places one runs it itself. Opens no transaction
-	 * of its own.
+	 * of its own. Without bIncludeInputsCulledBySwitch an input the call's static switches cull is left as placed. Such an input can still be
+	 * read, set and reset, and an operation that fails on one for being culled has a bug.
 	 */
-	void ApplyInputDefaults(UNiagaraNodeFunctionCall& FunctionCall);
+	void ApplyInputDefaults(UNiagaraNodeFunctionCall& FunctionCall, bool bIncludeInputsCulledBySwitch = false);
 
 	/** ApplyInputDefaults for one input, for an operation that adds a single input to a call already in a stack. */
 	void ApplyInputDefault(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);

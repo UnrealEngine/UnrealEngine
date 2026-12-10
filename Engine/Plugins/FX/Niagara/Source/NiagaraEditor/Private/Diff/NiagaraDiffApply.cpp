@@ -5,9 +5,9 @@
 
 #include "Algo/StableSort.h"
 #include "AssetOperations/NiagaraHandleConversions.h"
-#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraScratchPadAssetOperations.h"
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "Diff/NiagaraDiffStackFocus.h"
 #include "Diff/NiagaraDiffTypes.h"

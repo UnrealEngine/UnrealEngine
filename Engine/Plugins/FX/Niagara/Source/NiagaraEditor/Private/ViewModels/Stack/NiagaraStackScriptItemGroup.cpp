@@ -5,7 +5,7 @@
 
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "AssetOperations/NiagaraHandleConversions.h"
-#include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 

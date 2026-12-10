@@ -4,7 +4,7 @@
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
 #include "AssetOperations/NiagaraDataInterfaceAssetOperations.h"
-#include "AssetOperations/NiagaraScriptAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraParameterMapHistory.h"

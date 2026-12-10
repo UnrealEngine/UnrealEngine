@@ -5,8 +5,8 @@
 
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
-#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraScratchPadAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "CustomCode/NiagaraCustomCodeCompiler.h"
 #include "EdGraphSchema_Niagara.h"
 #include "NiagaraConstants.h"

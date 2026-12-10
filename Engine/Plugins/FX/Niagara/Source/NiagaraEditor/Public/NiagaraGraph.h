@@ -340,9 +340,13 @@ public:
 	/** Forces the base compile id for the supplied script.  This should only be used to keep things consistent after an emitter merge. */
 	void ForceBaseId(ENiagaraScriptUsage InUsage, const FGuid& InUsageId, const FGuid InForcedBaseId);
 
-	/** Walk through the graph for an ParameterMapGet nodes and see if any of them specify a default for VariableName.*/
-	UEdGraphPin* FindParameterMapDefaultValuePin(const FName VariableName, ENiagaraScriptUsage InUsage, ENiagaraScriptUsage InParentUsage) const;
-	void MultiFindParameterMapDefaultValuePins(TConstArrayView<FName> VariableNames, ENiagaraScriptUsage InUsage, ENiagaraScriptUsage InParentUsage, TArrayView<UEdGraphPin*> DefaultPins) const;
+	/**
+	 * Walk through the graph for an ParameterMapGet nodes and see if any of them specify a default for VariableName. Static switches are followed
+	 * down the branch their current value selects. With bIncludeBranchesCulledBySwitch a variable no selected branch reads is then looked for in
+	 * the branches the switches cull, where the first read found gives its default.
+	 */
+	UEdGraphPin* FindParameterMapDefaultValuePin(const FName VariableName, ENiagaraScriptUsage InUsage, ENiagaraScriptUsage InParentUsage, bool bIncludeBranchesCulledBySwitch = false) const;
+	void MultiFindParameterMapDefaultValuePins(TConstArrayView<FName> VariableNames, ENiagaraScriptUsage InUsage, ENiagaraScriptUsage InParentUsage, TArrayView<UEdGraphPin*> DefaultPins, bool bIncludeBranchesCulledBySwitch = false) const;
 
 	/** Find all matching default pins for VariableName, irrespective of usage. */
 	TArray<UEdGraphPin*> FindParameterMapDefaultValuePins(const FName VariableName) const;

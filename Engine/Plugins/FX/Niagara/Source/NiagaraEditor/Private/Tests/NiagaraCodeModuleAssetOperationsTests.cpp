@@ -7,8 +7,8 @@
 
 #include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
 #include "AssetOperations/NiagaraHandleConversions.h"
-#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraScratchPadAssetOperations.h"
+#include "AssetOperations/NiagaraStackAssetOperations.h"
 #include "Editor.h"
 #include "Misc/ScopeExit.h"
 #include "NiagaraAssetOperationsTestUtilities.h"
