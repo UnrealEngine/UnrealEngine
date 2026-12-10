@@ -7,7 +7,6 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "Async/TaskGraphInterfaces.h"
 #include "Commandlets/Commandlet.h"
 #include "Common/TcpSocketBuilder.h"
 #include "Containers/Ticker.h"
@@ -19,9 +18,6 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "IAssetTools.h"
-#if WITH_AUTOMATION_WORKER
-#include "IAutomationWorkerModule.h"
-#endif
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocolServer.h"
 #include "Misc/ObjectThumbnail.h"
@@ -1379,22 +1375,6 @@ namespace UE::Fuel::Private
 	};
 }
 
-// Pump game-thread task graph (for FMessageEndpoint / AsyncTask callbacks), core ticker
-// (for MCP HTTP server and engine tickers), and AutomationWorker (outside FTSTicker so tests
-// that recursively tick FTSTicker::GetCoreTicker() do not re-enter an active ticker element).
-static void PumpFuelIdle(float DeltaSeconds)
-{
-	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-	FTSTicker::GetCoreTicker().Tick(DeltaSeconds);
-#if WITH_AUTOMATION_WORKER
-	static const FName AutomationWorkerModuleName(TEXT("AutomationWorker"));
-	if (IAutomationWorkerModule* AutomationWorker = FModuleManager::Get().GetModulePtr<IAutomationWorkerModule>(AutomationWorkerModuleName))
-	{
-		AutomationWorker->Tick();
-	}
-#endif
-}
-
 int FFuel::RunDaemon(const FString& StartupCmdLine)
 {
 	int32 RequestedPort = 0;
@@ -1500,7 +1480,7 @@ int FFuel::RunDaemon(const FString& StartupCmdLine)
 		if (Now >= NextCoreTickTime)
 		{
 			NextCoreTickTime = Now + CoreTickInterval;
-			PumpFuelIdle(static_cast<float>(CoreTickInterval));
+			FTSTicker::GetCoreTicker().Tick(static_cast<float>(CoreTickInterval));
 			Now = FPlatformTime::Seconds();
 		}
 
@@ -1835,11 +1815,11 @@ int FFuel::RunInteractive(const FString& /*StartupCmdLine*/)
 
 int FFuel::RunMcpIdle()
 {
-	// HTTP server already up; pump game-thread task graph, core ticker, and AutomationWorker.
+	// HTTP server already up; pump the core ticker so FModelContextProtocolServer::Tick fires.
 	// Actual HTTP work runs on HTTPServer's worker thread, so 20 Hz is plenty.
 	while (!IsEngineExitRequested())
 	{
-		PumpFuelIdle(0.05f);
+		FTSTicker::GetCoreTicker().Tick(0.05f);
 		FPlatformProcess::Sleep(0.05f);
 	}
 	return 0;
