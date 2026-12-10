@@ -600,11 +600,37 @@ bool FDataTableEditorUtils::RenameRow(UDataTable* DataTable, FName OldName, FNam
 
 		uint8* RowData = nullptr;
 		const bool bValidnewName = (NewName != NAME_None) && !DataTable->GetRowMap().Find(NewName);
+
+		// Our maps are ordered, and the row is added back at the end, so note where it was to put it back there (see MoveRow)
+		TArray<FName> OrderedRowNames;
+		if (bValidnewName)
+		{
+			DataTable->GetRowMap().GenerateKeyArray(OrderedRowNames);
+		}
+		const int32 RowIndex = OrderedRowNames.IndexOfByKey(OldName);
+
 		const bool bRemoved = bValidnewName && DataTable->GetNonConstRowMap().RemoveAndCopyValue(OldName, RowData);
 		if (bRemoved)
 		{
 			DataTable->GetNonConstRowMap().FindOrAdd(NewName) = RowData;
 			bResult = true;
+
+			// A row that was last is already in its place
+			if (RowIndex != INDEX_NONE && RowIndex < OrderedRowNames.Num() - 1)
+			{
+				OrderedRowNames[RowIndex] = NewName;
+
+				// Build a name -> index map as the KeySort will hit this a lot
+				TMap<FName, int32> NamesToIndex;
+				for (int32 NameIndex = 0; NameIndex < OrderedRowNames.Num(); ++NameIndex)
+				{
+					NamesToIndex.Add(OrderedRowNames[NameIndex], NameIndex);
+				}
+				DataTable->GetNonConstRowMap().KeySort([&NamesToIndex](const FName& One, const FName& Two) -> bool
+				{
+					return NamesToIndex.FindRef(One) < NamesToIndex.FindRef(Two);
+				});
+			}
 			BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList, NewName);
 		}
 		else
