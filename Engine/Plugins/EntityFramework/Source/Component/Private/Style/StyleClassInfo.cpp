@@ -40,6 +40,8 @@ using FVersePropertyMap = TMap<FString, const FProperty*, FDefaultSetAllocator, 
 
 TMap<FObjectKey, TUniquePtr<FStyleClassInfo>> GClassInfos;
 TMap<FObjectKey, FVersePropertyMap> GVersePropertyCache;
+// Keyed by the property name the declaring interface gives the field.
+TMap<FObjectKey, TMap<FName, const FProperty*>> GInterfacePropertyCache;
 
 FStyleClassInfo BuildClassInfo(const UClass& Class)
 {
@@ -72,6 +74,7 @@ void ResetStyleClassInfoCache()
 {
 	GClassInfos.Reset();
 	GVersePropertyCache.Reset();
+	GInterfacePropertyCache.Reset();
 }
 
 const FProperty* FindVerseProperty(const UClass& Class, const TCHAR* VerseName)
@@ -95,6 +98,31 @@ const FProperty* FindVerseProperty(const UClass& Class, const TCHAR* VerseName)
 				}
 			}
 			ClassProperties.Add(VerseName, Result);
+		}
+	};
+	return Result;
+}
+
+const FProperty* FindVerseProperty(const UClass& Class, const UClass& Interface, const TCHAR* VerseName)
+{
+	// The implementing class's property has the name of the interface's, on the BPVM and on the Verse VM.
+	const FProperty* Declared = FindVerseProperty(Interface, VerseName);
+	if (!Declared || &Class == &Interface)
+	{
+		return Declared;
+	}
+	const FProperty* Result = nullptr;
+	UE_AUTORTFM_OPEN
+	{
+		TMap<FName, const FProperty*>& ClassProperties = GInterfacePropertyCache.FindOrAdd(&Class);
+		if (const FProperty* const* Found = ClassProperties.Find(Declared->GetFName()))
+		{
+			Result = *Found;
+		}
+		else
+		{
+			Result = FindFProperty<FProperty>(&Class, Declared->GetFName());
+			ClassProperties.Add(Declared->GetFName(), Result);
 		}
 	};
 	return Result;

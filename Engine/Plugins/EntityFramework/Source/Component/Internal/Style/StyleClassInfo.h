@@ -29,6 +29,13 @@ COMPONENT_API void ResetStyleClassInfoCache();
 /** Finds a property of Class by its Verse name, which is case-sensitive and may be mangled in the FProperty name. */
 COMPONENT_API const FProperty* FindVerseProperty(const UClass& Class, const TCHAR* VerseName);
 
+/**
+ * Finds the property of Class for the field VerseName that Interface declares. Verse names an interface field after a CRC
+ * of its qualified name, so a class implementing several interfaces with fields of the same name has one property per
+ * interface, and the unqualified lookup above can return any of them.
+ */
+COMPONENT_API const FProperty* FindVerseProperty(const UClass& Class, const UClass& Interface, const TCHAR* VerseName);
+
 #if WITH_DEV_AUTOMATION_TESTS
 /** Whether the class info of Class is cached. */
 COMPONENT_API bool IsStyleClassInfoCached(const UClass& Class);
