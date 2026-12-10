@@ -425,13 +425,6 @@ namespace UnrealBuildTool
 				// Override the temp directory
 				DirectoryReference? overrideTempDirectory = Unreal.OverrideTempDirectory(DirectoryReference.FromString(options.TempDirectory), logger);
 
-				// Deleting the directory is only safe in single instance mode, and only if requested
-				if (overrideTempDirectory != null && (modeOptions & ToolModeOptions.SingleInstance) != 0 && !options.NoMutex && options.DeleteTempDirectory)
-				{
-					logger.LogDebug("Temp directory '{Path}' will be deleted on exit", overrideTempDirectory);
-					tempDirectory = overrideTempDirectory;
-				}
-
 				// Acquire a lock for this branch
 				if ((modeOptions & ToolModeOptions.SingleInstance) != 0 && !options.NoMutex)
 				{
@@ -440,6 +433,13 @@ namespace UnrealBuildTool
 						string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex", FileReference.FromString(Assembly.GetExecutingAssembly().Location));
 						mutex = options.WaitMutex ? SingleInstanceMutex.Acquire(mutexName) : GlobalSingleInstanceMutex.AcquireNowOrThrow(mutexName);
 					}
+				}
+
+				// Every instance shares the directory, so deleting it is only safe once this instance holds the single instance mutex, and only if requested
+				if (overrideTempDirectory is not null && mutex is not null && options.DeleteTempDirectory)
+				{
+					logger.LogDebug("Temp directory '{Path}' will be deleted on exit", overrideTempDirectory);
+					tempDirectory = overrideTempDirectory;
 				}
 
 				using (UbtTracer.StartActiveSpan("RegisterPlatforms"))
