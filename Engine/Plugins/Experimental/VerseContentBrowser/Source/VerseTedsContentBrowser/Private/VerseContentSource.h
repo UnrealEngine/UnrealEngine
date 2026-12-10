@@ -8,6 +8,7 @@
 #include "Containers/Set.h"
 #include "Containers/Ticker.h"
 #include "ContentSources/IContentSource.h"
+#include "Containers/VersePathFwd.h"
 #include "DataStorage/Handles.h"
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/CriticalSection.h"
@@ -31,6 +32,16 @@ public:
 	FVerseContentSource();
 	virtual ~FVerseContentSource() override;
 
+	/**
+	 * Returns the path key under which the views save VersePath: of its folder, else of its item with ItemSuffix after the name. The
+	 * domain takes the case of its domain row, as Verse ignores the case of a domain only
+	 */
+	static FString MakePathKey(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		const UE::Core::FVersePath& VersePath,
+		FStringView ItemSuffix,
+		bool bIsFolder = false);
+
 	// IContentSource
 	virtual FName GetName() override;
 	virtual FText GetDisplayName() override;
@@ -42,6 +53,8 @@ public:
 	virtual bool FillItemContextMenu(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) override;
 	/** The Verse asset of the row, else the loaded class of a class row */
 	virtual bool GetDragAssetData(UE::Editor::DataStorage::RowHandle Row, FAssetData& OutAssetData) const override;
+	/** The Verse module of the folder, from the Verse path of its plugin */
+	virtual FString GetFolderPathKey(FStringView PackagePath) const override;
 	/**
 	 * Returns the keys kind, type, component, path, <access> and <specifier>, as in "kind:module", "type:mesh",
 	 * "component:light_component", "path:/Verse.org/SceneGraph", "<access>:public" and "<specifier>:abstract", or the values of Key

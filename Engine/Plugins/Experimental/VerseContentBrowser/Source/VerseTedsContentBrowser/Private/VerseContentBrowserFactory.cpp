@@ -23,32 +23,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerseContentBrowserFactory)
 
-/**
- * Returns the favorite key of the item of VersePath in the view, with ItemSuffix after the name of the item, and with the domain in the
- * case of the name of its domain row. Verse ignores the case of a domain only, so a Verse path and the domain row can spell the domain
- * in two ways
- */
-static FString MakeItemPathKey(const UE::Editor::DataStorage::ICoreProvider& Storage, const UE::Core::FVersePath& VersePath, FStringView ItemSuffix)
-{
-	using namespace UE::Editor::DataStorage;
-
-	TArray<FString> FolderNames;
-	VersePath.ToString().ParseIntoArray(FolderNames, TEXT("/"));
-	if (FolderNames.Num() < 2)
-	{
-		return FString();
-	}
-	const RowHandle DomainRow = Storage.LookupMappedRow(GetVersePathRootMapping().Key, FMapKey(NormalizeVersePathForLookup(TEXT("/") + FolderNames[0])));
-	const FString DomainName = Storage.IsRowAvailable(DomainRow) ? VerseContentBrowser::GetVersePathNameString(Storage, DomainRow) : FString();
-	if (!DomainName.IsEmpty())
-	{
-		FolderNames[0] = DomainName;
-	}
-	FString ItemName = FolderNames.Pop();
-	ItemName.Append(ItemSuffix);
-	return UE::Editor::ContentBrowser::MakeItemPathKey(FolderNames, ItemName);
-}
-
 void UVerseContentBrowserFactory::PostRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
@@ -103,8 +77,8 @@ void UVerseContentBrowserFactory::OnAssetRenamed(const FAssetData& AssetData, co
 	{
 		// The asset reflection of Verse also writes the value of an asset after its class, as the variable M_Layer_asset after the class
 		// M_Layer, and the view shows that variable as an item
-		const TPair<FString, FString> ClassKeys(MakeItemPathKey(*Storage, OldVersePath, TEXTVIEW("")), MakeItemPathKey(*Storage, NewVersePath, TEXTVIEW("")));
-		const TPair<FString, FString> VariableKeys(MakeItemPathKey(*Storage, OldVersePath, TEXTVIEW("_asset")), MakeItemPathKey(*Storage, NewVersePath, TEXTVIEW("_asset")));
+		const TPair<FString, FString> ClassKeys(FVerseContentSource::MakePathKey(*Storage, OldVersePath, TEXTVIEW("")), FVerseContentSource::MakePathKey(*Storage, NewVersePath, TEXTVIEW("")));
+		const TPair<FString, FString> VariableKeys(FVerseContentSource::MakePathKey(*Storage, OldVersePath, TEXTVIEW("_asset")), FVerseContentSource::MakePathKey(*Storage, NewVersePath, TEXTVIEW("_asset")));
 		// A move to the old key of the other item goes last, so a favorite moves once, as for Foo renamed to Foo_asset
 		const bool bClassMovesToVariable = ClassKeys.Value.Equals(VariableKeys.Key, ESearchCase::CaseSensitive);
 		for (const TPair<FString, FString>* Keys : { bClassMovesToVariable ? &VariableKeys : &ClassKeys, bClassMovesToVariable ? &ClassKeys : &VariableKeys })

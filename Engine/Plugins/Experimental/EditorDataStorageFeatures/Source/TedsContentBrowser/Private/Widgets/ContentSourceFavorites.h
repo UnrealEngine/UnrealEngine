@@ -15,6 +15,8 @@
 
 #include "ContentSourceFavorites.generated.h"
 
+namespace UE::Editor::ContentBrowser { class IContentSource; }
+
 /** The favorite of a content source on a row of the favorites table, with the FTypedElementRowReferenceColumn of its item row */
 USTRUCT(meta = (DisplayName = "Content Source Favorite"))
 struct FContentSourceFavoriteColumn final : public FEditorDataStorageColumn
@@ -63,6 +65,15 @@ namespace TedsContentBrowser::Private::Favorites
 
 	/** Adds each of PathKeys which is not a favorite of the content source yet, after its other favorites */
 	void AddFavorites(FName ContentSourceName, TConstArrayView<FString> PathKeys);
+
+	/**
+	 * Adds the favorites of the content source at the path keys of PackagePaths, the folder favorites of the Content Browser, such as
+	 * "/Game/Maps". Only once for each content source, once one of PackagePaths has a path key
+	 */
+	void ImportFolderFavorites(UE::Editor::ContentBrowser::IContentSource& ContentSource, TConstArrayView<FString> PackagePaths);
+
+	/** ImportFolderFavorites with the folder favorites of the Content Browser */
+	void ImportContentBrowserFolderFavorites(UE::Editor::ContentBrowser::IContentSource& ContentSource);
 
 	/** Removes each of PathKeys from the favorites of the content source, with its favorite row */
 	void RemoveFavorites(UE::Editor::DataStorage::ICoreProvider& Storage, FName ContentSourceName, TConstArrayView<FString> PathKeys);

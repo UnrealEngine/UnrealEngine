@@ -89,6 +89,14 @@ namespace TedsContentBrowser::Tests
 		{
 		}
 
+		// The folders of the package path FolderMount are the folders of the root
+		virtual FString GetFolderPathKey(FStringView PackagePath) const override
+		{
+			return PackagePath.StartsWith(FolderMount) ? TEXT("/") + FString(PackagePath.RightChop(FolderMount.Len())) + TEXT("/") : FString();
+		}
+
+		static constexpr FStringView FolderMount = TEXTVIEW("/TedsContentBrowserTests/");
+
 		virtual TArray<FString> GetQuerySuggestions(FStringView Key) const override
 		{
 			if (Key.IsEmpty())
@@ -719,6 +727,11 @@ static void RemoveFixtureFavorites(UE::Editor::DataStorage::ICoreProvider& Stora
 {
 	const FName FavoritesName = TedsContentBrowser::Tests::FFixtureContentSource(Storage).GetName();
 	TedsContentBrowser::Private::Favorites::RemoveFavorites(Storage, FavoritesName, TedsContentBrowser::Private::Favorites::GetPathKeys(FavoritesName));
+	UNavigableContentViewSettings* Settings = UNavigableContentViewSettings::Get();
+	if (Settings->ImportedFolderFavorites.Remove(FavoritesName) > 0)
+	{
+		Settings->SaveConfig();
+	}
 }
 
 void FNavigableContentViewSpec::Define()
@@ -2408,6 +2421,26 @@ void FNavigableContentViewSpec::Define()
 			TestEqual(TEXT("The first favorite below the last"), View->GetFavoriteRows(), TArray<RowHandle>({ Pear, Plum, Apple }));
 			View->MoveFavorite(Apple, Pear, /*bBelow=*/ false);
 			TestEqual(TEXT("The last favorite above the first"), View->GetFavoriteRows(), TArray<RowHandle>({ Apple, Pear, Plum }));
+		});
+
+		It("TakesTheFolderFavoritesOfTheContentBrowserOnce", [this]()
+		{
+			namespace Favorites = TedsContentBrowser::Private::Favorites;
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			Fixture->AddFolder(TEXT("Beets"), Fixture->Root);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const FString Mount(TedsContentBrowser::Tests::FFixtureContentSource::FolderMount);
+
+			Favorites::ImportFolderFavorites(*ContentSource, { TEXT("/Game/Maps") });
+			TestSavedFavorites(TEXT("No favorite for a folder the content source does not show"), ContentSource->GetName(), {});
+			Favorites::ImportFolderFavorites(*ContentSource, { TEXT("/Game/Maps"), Mount + TEXT("Fruits") });
+			TestSavedFavorites(TEXT("The folder the content source shows, after an import with none"), ContentSource->GetName(),
+				{ TEXT("/Fruits/") });
+			Favorites::ImportFolderFavorites(*ContentSource, { Mount + TEXT("Beets") });
+			TestSavedFavorites(TEXT("No second import"), ContentSource->GetName(), { TEXT("/Fruits/") });
+
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
+			TestEqual(TEXT("The view lists the imported favorite"), View->GetFavoriteRows(), TArray<RowHandle>({ Fruits }));
 		});
 
 		It("MovesTheFavoritesOfARenamedPath", [this]()

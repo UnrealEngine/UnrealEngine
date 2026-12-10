@@ -3,7 +3,10 @@
 
 #include "ContentSourceFavorites.h"
 
+#include "ContentBrowserItemPath.h"
 #include "ContentBrowserItemWidgets.h"
+#include "ContentSources/IContentSource.h"
+#include "IContentBrowserSingleton.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -96,6 +99,48 @@ namespace TedsContentBrowser::Private::Favorites
 			// view then gives it the row
 			UNavigableContentViewSettings::Get()->OnFavoritesChanged.Broadcast(ContentSourceName);
 		}
+	}
+
+	void ImportFolderFavorites(UE::Editor::ContentBrowser::IContentSource& ContentSource, TConstArrayView<FString> PackagePaths)
+	{
+		UNavigableContentViewSettings* Settings = UNavigableContentViewSettings::Get();
+		const FName ContentSourceName = ContentSource.GetName();
+		if (Settings->ImportedFolderFavorites.Contains(ContentSourceName))
+		{
+			return;
+		}
+		TArray<FString> PathKeys;
+		for (const FString& PackagePath : PackagePaths)
+		{
+			FString PathKey = ContentSource.GetFolderPathKey(PackagePath);
+			if (!PathKey.IsEmpty())
+			{
+				PathKeys.Add(MoveTemp(PathKey));
+			}
+		}
+		// Until a folder of the content source is a favorite, a later favorite of the Content Browser still comes over
+		if (PathKeys.IsEmpty())
+		{
+			return;
+		}
+		AddFavorites(ContentSourceName, PathKeys);
+		// After the favorites, so they are saved before the import is done
+		Settings->ImportedFolderFavorites.Add(ContentSourceName);
+		Settings->SaveConfig();
+	}
+
+	void ImportContentBrowserFolderFavorites(UE::Editor::ContentBrowser::IContentSource& ContentSource)
+	{
+		if (UNavigableContentViewSettings::Get()->ImportedFolderFavorites.Contains(ContentSource.GetName()))
+		{
+			return;
+		}
+		TArray<FString> PackagePaths;
+		IContentBrowserSingleton::Get().ForEachFavoriteFolder([&PackagePaths](const FContentBrowserItemPath& Folder)
+		{
+			PackagePaths.Add(Folder.GetInternalPathString());
+		});
+		ImportFolderFavorites(ContentSource, PackagePaths);
 	}
 
 	void RemoveFavorites(ICoreProvider& Storage, FName ContentSourceName, TConstArrayView<FString> PathKeys)

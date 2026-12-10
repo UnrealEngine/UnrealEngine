@@ -13,6 +13,10 @@
 
 #include "Algo/Find.h"
 #include "Async/ParallelFor.h"
+#include "ContentBrowserItemWidgets.h"
+#include "Containers/VersePath.h"
+#include "DataStorage/MapKey.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Entity.h"
@@ -1024,6 +1028,52 @@ bool FVerseContentSource::GetDragAssetData(UE::Editor::DataStorage::RowHandle Ro
 		}
 	}
 	return true;
+}
+
+FString FVerseContentSource::MakePathKey(
+	const UE::Editor::DataStorage::ICoreProvider& Storage,
+	const UE::Core::FVersePath& VersePath,
+	FStringView ItemSuffix,
+	bool bIsFolder)
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<FString> FolderNames;
+	VersePath.ToString().ParseIntoArray(FolderNames, TEXT("/"));
+	if (FolderNames.Num() < (bIsFolder ? 1 : 2))
+	{
+		return FString();
+	}
+	const RowHandle DomainRow = Storage.LookupMappedRow(GetVersePathRootMapping().Key, FMapKey(NormalizeVersePathForLookup(TEXT("/") + FolderNames[0])));
+	const FString DomainName = Storage.IsRowAvailable(DomainRow) ? VerseContentBrowser::GetVersePathNameString(Storage, DomainRow) : FString();
+	if (!DomainName.IsEmpty())
+	{
+		FolderNames[0] = DomainName;
+	}
+	if (bIsFolder)
+	{
+		// An empty item name makes the key of a folder
+		return UE::Editor::ContentBrowser::MakeItemPathKey(FolderNames, FStringView());
+	}
+	FString ItemName = FolderNames.Pop();
+	ItemName.Append(ItemSuffix);
+	return UE::Editor::ContentBrowser::MakeItemPathKey(FolderNames, ItemName);
+}
+
+FString FVerseContentSource::GetFolderPathKey(FStringView PackagePath) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Looked up again, as the data storage can shut down before the content source
+	ICoreProvider* CurrentStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	const UE::Core::FVersePath VersePath = FPackageName::LongPackagePathToVersePath(PackagePath);
+	if (!CurrentStorage || !VersePath.IsValid())
+	{
+		return FString();
+	}
+	// Only a folder with a Verse module, once the registry has it, so its key spells the domain as its domain row
+	const RowHandle ModuleRow = ResolveVersePathRow(*CurrentStorage, VersePath.ToString()).GetValueOr(FTedsRowHandle{});
+	return CurrentStorage->IsRowAvailable(ModuleRow) ? MakePathKey(*CurrentStorage, VersePath, FStringView(), /*bIsFolder=*/ true) : FString();
 }
 
 #undef LOCTEXT_NAMESPACE

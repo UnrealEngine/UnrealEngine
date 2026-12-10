@@ -244,6 +244,10 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 		PaletteKind = Palette->GetKind();
 		FavoritesSourceName = Palette->GetBaseSourceName();
 	}
+	else
+	{
+		TedsContentBrowser::Private::Favorites::ImportContentBrowserFolderFavorites(*ContentSource);
+	}
 	QueryDescription = Arguments._QueryDescription;
 	if (QueryDescription.Conditions.IsSet() && !QueryDescription.Conditions->IsCompiled())
 	{

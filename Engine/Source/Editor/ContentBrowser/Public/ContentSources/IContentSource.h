@@ -226,6 +226,13 @@ namespace UE::Editor::ContentBrowser
 			return false;
 		}
 
+		// Returns the path key under which the views save a folder, such as "/Verse.org/Colors/", for the Content Browser folder with the
+		// package path PackagePath, such as "/Game/Maps". Empty for a folder the content source does not show
+		UE_INTERNAL virtual FString GetFolderPathKey(FStringView PackagePath) const
+		{
+			return FString();
+		}
+
 		// The content sources bar puts a separator between consecutive sources of different groups
 		UE_INTERNAL virtual FName GetSourceBarGroup() const
 		{

@@ -170,6 +170,10 @@ public:
 	UPROPERTY(Config)
 	TMap<FName, FNavigableContentViewFavorites> Favorites;
 
+	/** The content sources which took the folder favorites of the Content Browser */
+	UPROPERTY(Config)
+	TArray<FName> ImportedFolderFavorites;
+
 	/** Broadcasts the name of the content source of Favorites after a change of its favorites or of their order */
 	FOnFavoritesChanged OnFavoritesChanged;
 };
