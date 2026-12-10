@@ -9,10 +9,10 @@
 #include "UObject/UObjectArray.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include "AIAssistantAgentUndoRecords.h"
+
 namespace UE::AIAssistant
 {
-
-class FAgentUndoRecordStore;
 
 /**
  * Transaction that tees every object save into a reinstancing-safe record
@@ -122,13 +122,31 @@ public:
 
 	/**
 	 * Mark surviving tracked objects as created in the given store and clear
-	 * the tracked set. Objects that died during the window, non-transactional
-	 * objects, transient objects, loaded objects, and defaults/archetypes are
-	 * skipped.
+	 * the tracked set. Objects that died during the window, transient objects,
+	 * loaded objects, and defaults/archetypes are skipped. Objects not yet
+	 * transactional stay tracked for a later flush.
 	 *
 	 * @param Store Store that receives the created-object records.
 	 */
 	void FlushTo(FAgentUndoRecordStore& Store);
+
+	/**
+	 * Stop tracking every object still waiting to become transactional, so no
+	 * later flush records it as created. For a point after which what the call
+	 * made so far is kept, as an editor undo reset makes it.
+	 */
+	void ForgetTrackedObjects();
+
+	/**
+	 * Stop tracking the objects still waiting to become transactional that are,
+	 * or hold, an object another store kept work on. Destroying one of them on
+	 * abort would take that work with it, and having no record yet, it is not
+	 * one the store's own blocking can reach.
+	 *
+	 * @param KeptCaptures The objects the kept work holds, as
+	 *        FAgentUndoRecordStore::AppendHeldCaptures collects them.
+	 */
+	void ForgetObjectsHolding(const FAgentHeldCaptures& KeptCaptures);
 
 private:
 	/** Stop listening for object creation. */

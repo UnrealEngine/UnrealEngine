@@ -8,6 +8,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
 #include "Misc/TransactionCommon.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/GCObject.h"
@@ -197,6 +198,37 @@ public:
 	void MarkCreated(UObject* Object, uint64 CreationSequence);
 
 	/**
+	 * Mark a recorded object as changed in a way its serialized state does not
+	 * show, such as an FChange handed to the transaction, so
+	 * DropUnchangedRecords keeps its record.
+	 *
+	 * @param Object Recorded object. An object the store holds no record for
+	 *        is ignored.
+	 */
+	void MarkChangedOutsideState(const UObject* Object);
+
+	/**
+	 * Drop the records whose objects still match their capture.
+	 *
+	 * A record matches when its object keeps its identity, its path exactly,
+	 * its garbage state, its serialized state and the state of any transaction
+	 * annotation it has, and a package also its dirty flag. A package marked
+	 * dirty since its capture can be the only record of an edit made without
+	 * Modify(), so it is kept, unless this store also drops the record of an
+	 * object in it: Modify() saves an object's clean package into the call
+	 * before dirtying it, and a restore leaves the flag as it is. Saves the
+	 * engine made on its own during the call, and edits undone before it
+	 * ended, are then neither reported as touched nor restored. Records for
+	 * created objects, excluded classes, unresolvable objects, and objects
+	 * marked with MarkChangedOutsideState are kept, and so are records whose
+	 * object another store touched after this one captured it.
+	 *
+	 * @param HeldCaptures What the other stores hold, with each object's latest
+	 *        touch, as AppendHeldCaptures collects it.
+	 */
+	void DropUnchangedRecords(const FAgentHeldCaptures& HeldCaptures);
+
+	/**
 	 * Restore every record, newest capture first. Each record is validated
 	 * before anything is applied; records that cannot be applied safely are
 	 * skipped and reported. Nothing that happened to an object after the fact
@@ -343,6 +375,13 @@ private:
 		UE::Transaction::FSerializedObject PreState;
 
 		/**
+		 * State the object kept in a transaction annotation at capture time, unset
+		 * when it kept none. Compared to tell whether the object changed; never
+		 * restored.
+		 */
+		TOptional<UE::Transaction::FSerializedObject> AnnotationAtCapture;
+
+		/**
 		 * When the object was first captured, or created for a created record,
 		 * from AllocateAgentCaptureSequence. Dates the pre-state, so it decides
 		 * whether this record is blocked and where it falls in restore order.
@@ -364,10 +403,28 @@ private:
 
 		/** Class is excluded from restore; the record is identity-only. */
 		bool bExcluded = false;
+
+		/** The object changed in a way PreState cannot be compared against. */
+		bool bChangedOutsideState = false;
+
+		/** The object is a package that was dirty at capture time. */
+		bool bPackageDirtyAtCapture = false;
 	};
 
 	/** Create a record capturing the object's identity, index it, and append it. */
 	FAgentObjectRecord& AddRecord(UObject& Object, uint64 CaptureSequence);
+
+	/**
+	 * Check whether a record's object is as it was captured, so dropping the
+	 * record loses nothing a restore would put back.
+	 */
+	static bool MatchesCapture(const FAgentObjectRecord& Record);
+
+	/** Check whether a record's object is a package whose dirty flag changed since capture. */
+	static bool PackageDirtyFlagChanged(const FAgentObjectRecord& Record);
+
+	/** Re-key the first-touch map after records were remapped or removed. */
+	void RebuildRecordIndex();
 
 	/** Restore one record; never applies state to an object that fails validation. */
 	FAgentRecordRestoreReport RestoreRecord(FAgentObjectRecord& Record);

@@ -889,6 +889,293 @@ namespace UE::AIAssistant
 			});
 		});
 
+		Describe(TEXT("DropUnchangedRecords"), [this]
+		{
+			It(TEXT("drops a record whose object matches its capture"), [this]
+			{
+				Store->CaptureObject(Object.Get());
+
+				Store->DropUnchangedRecords({});
+
+				TestTrue(TEXT("Empty"), Store->IsEmpty());
+				TestEqual(TEXT("NoReports"), Store->RestoreAll().Num(), 0);
+			});
+
+			It(TEXT("drops a record whose object was changed and changed back"), [this]
+			{
+				Store->CaptureObject(Object.Get());
+				MutateState();
+				SetInitialState();
+
+				Store->DropUnchangedRecords({});
+
+				TestTrue(TEXT("Empty"), Store->IsEmpty());
+			});
+
+			It(TEXT("keeps a record whose object changed since its capture"), [this]
+			{
+				Store->CaptureObject(Object.Get());
+				MutateState();
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+				Store->RestoreAll();
+				ExpectInitialState();
+			});
+
+			It(TEXT("keeps a record whose name property changed only in case"), [this]
+			{
+				Object->NameValue = FName(TEXT("Landscape"));
+				Store->CaptureObject(Object.Get());
+				Object->NameValue = FName(TEXT("landscape"));
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+			});
+
+			It(TEXT("keeps a record whose name property changed only in case from the object's "
+				"own name"), [this]
+			{
+				// The object's name is written before its properties, so the property's
+				// name is the second time that name is written.
+				Object->NameValue = Object->GetFName();
+				Store->CaptureObject(Object.Get());
+				Object->NameValue = FName(*Object->GetFName().ToString().ToLower());
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+			});
+
+			It(TEXT("keeps a record whose object now references a different object"), [this]
+			{
+				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> OtherReferencedObject(
+					NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
+				Store->CaptureObject(Object.Get());
+				Object->ObjectRef = OtherReferencedObject.Get();
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+			});
+
+			It(TEXT("keeps a record whose object was renamed since its capture"), [this]
+			{
+				Store->CaptureObject(Object.Get());
+				const FName NewName = MakeUniqueObjectName(
+					GetTransientPackage(), Object->GetClass(),
+					TEXT("AgentUndoRecordsRenamed"));
+				Object->Rename(
+					*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+			});
+
+			It(TEXT("keeps a record for a default subobject renamed since its capture"), [this]
+			{
+				// A subobject's record serializes without its name and outer, so
+				// its state alone does not show the rename.
+				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> Subobject(
+					NewObject<UAIAssistantAgentUndoTestObject>(
+						ReferencedObject.Get(), NAME_None, RF_DefaultSubObject));
+				Store->CaptureObject(Subobject.Get());
+				const FName NewName = MakeUniqueObjectName(
+					ReferencedObject.Get(), Subobject->GetClass(),
+					TEXT("AgentUndoRecordsRenamedSubobject"));
+				Subobject->Rename(
+					*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+			});
+
+			It(TEXT("keeps a record for a default subobject renamed only in case since its "
+				"capture"), [this]
+			{
+				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> Subobject(
+					NewObject<UAIAssistantAgentUndoTestObject>(
+						ReferencedObject.Get(), TEXT("AgentUndoRecordsCaseRenamedSubobject"),
+						RF_DefaultSubObject));
+				Store->CaptureObject(Subobject.Get());
+				Subobject->Rename(
+					TEXT("agentundorecordscaserenamedsubobject"), nullptr,
+					REN_DontCreateRedirectors | REN_NonTransactional);
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+			});
+
+			It(TEXT("keeps a record whose object changed only in its transaction annotation"),
+				[this]
+			{
+				TStrongObjectPtr<UAIAssistantAgentUndoTestAnnotatedObject> AnnotatedObject(
+					NewObject<UAIAssistantAgentUndoTestAnnotatedObject>(GetTransientPackage()));
+				Store->CaptureObject(AnnotatedObject.Get());
+				AnnotatedObject->AnnotatedValue = 1;
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+			});
+
+			It(TEXT("drops a record whose object's transaction annotation is unchanged"), [this]
+			{
+				TStrongObjectPtr<UAIAssistantAgentUndoTestAnnotatedObject> AnnotatedObject(
+					NewObject<UAIAssistantAgentUndoTestAnnotatedObject>(GetTransientPackage()));
+				Store->CaptureObject(AnnotatedObject.Get());
+
+				Store->DropUnchangedRecords({});
+
+				TestTrue(TEXT("Empty"), Store->IsEmpty());
+			});
+
+			It(TEXT("keeps a record whose object became garbage since its capture"), [this]
+			{
+				Store->CaptureObject(Object.Get());
+				Object->MarkAsGarbage();
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+				Object->ClearGarbage();
+			});
+
+			It(TEXT("keeps a record for an object created during the window"), [this]
+			{
+				// A call that creates an object, makes it transactional and then
+				// modifies it captures a pre-state that matches the object.
+				Store->CaptureObject(Object.Get());
+				Store->MarkCreated(Object.Get(), AllocateAgentCaptureSequence());
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+			});
+
+			It(TEXT("keeps a record for an object of an excluded class"), [this]
+			{
+				Store = MakeUnique<FAgentUndoRecordStore>(
+					TArray<const UClass*>{UAIAssistantAgentUndoTestObject::StaticClass()});
+				Store->CaptureObject(Object.Get());
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+			});
+
+			It(TEXT("keeps a record marked as changed outside its serialized state"), [this]
+			{
+				Store->CaptureObject(Object.Get());
+				Store->MarkChangedOutsideState(Object.Get());
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+			});
+
+			It(TEXT("keeps a record for a package marked dirty since its capture"), [this]
+			{
+				// An edit made without Modify() can leave only this record.
+				UPackage* Package =
+					CreatePackage(TEXT("/Temp/AIAssistantAgentUndoRecordsTest_Dirtied"));
+				if (!TestNotNull(TEXT("Package"), Package))
+				{
+					return;
+				}
+				Package->SetDirtyFlag(false);
+				Store->CaptureObject(Package);
+				Package->SetDirtyFlag(true);
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+				Package->SetDirtyFlag(false);
+			});
+
+			It(TEXT("drops a dirtied package's record with an unchanged object's record in it"),
+				[this]
+			{
+				UPackage* Package = CreatePackage(
+					TEXT("/Temp/AIAssistantAgentUndoRecordsTest_DirtiedWithObject"));
+				if (!TestNotNull(TEXT("Package"), Package))
+				{
+					return;
+				}
+				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> PackagedObject(
+					NewObject<UAIAssistantAgentUndoTestObject>(Package));
+				Package->SetDirtyFlag(false);
+				Store->CaptureObject(PackagedObject.Get());
+				Store->CaptureObject(Package);
+				Package->SetDirtyFlag(true);
+
+				Store->DropUnchangedRecords({});
+
+				TestTrue(TEXT("Empty"), Store->IsEmpty());
+				Package->SetDirtyFlag(false);
+			});
+
+			It(TEXT("keeps a dirtied package's record when its object's record is kept"),
+				[this]
+			{
+				UPackage* Package = CreatePackage(
+					TEXT("/Temp/AIAssistantAgentUndoRecordsTest_DirtiedWithChange"));
+				if (!TestNotNull(TEXT("Package"), Package))
+				{
+					return;
+				}
+				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> PackagedObject(
+					NewObject<UAIAssistantAgentUndoTestObject>(Package));
+				Package->SetDirtyFlag(false);
+				Store->CaptureObject(PackagedObject.Get());
+				Store->CaptureObject(Package);
+				Package->SetDirtyFlag(true);
+				PackagedObject->MarkAsGarbage();
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 2);
+				PackagedObject->ClearGarbage();
+				Package->SetDirtyFlag(false);
+			});
+
+			It(TEXT("drops a record for a package whose dirty state did not change"), [this]
+			{
+				UPackage* Package =
+					CreatePackage(TEXT("/Temp/AIAssistantAgentUndoRecordsTest_Clean"));
+				if (!TestNotNull(TEXT("Package"), Package))
+				{
+					return;
+				}
+				Package->SetDirtyFlag(false);
+				Store->CaptureObject(Package);
+
+				Store->DropUnchangedRecords({});
+
+				TestTrue(TEXT("Empty"), Store->IsEmpty());
+			});
+
+			It(TEXT("keeps finding the objects of the records it keeps"), [this]
+			{
+				Store->CaptureObject(ReferencedObject.Get());
+				Store->CaptureObject(Object.Get());
+				MutateState();
+
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("Num"), Store->Num(), 1);
+				TestFalse(TEXT("KeptObjectFound"), Store->CaptureObject(Object.Get()));
+				TestTrue(
+					TEXT("DroppedObjectCapturedAfresh"),
+					Store->CaptureObject(ReferencedObject.Get()));
+			});
+		});
+
 		Describe(TEXT("GetTouchedPackageNames"), [this]
 		{
 			It(TEXT("excludes transient-package objects"), [this]
@@ -925,6 +1212,20 @@ namespace UE::AIAssistant
 				(void)Store->CaptureObject(Object.Get());
 				(void)TestTrue(
 					TEXT("SizeGrew"), Store->GetApproximateSizeBytes() > Before);
+			});
+
+			It(TEXT("counts the transaction annotation a record keeps"), [this]
+			{
+				constexpr int32 PayloadBytes = 4096;
+				TStrongObjectPtr<UAIAssistantAgentUndoTestAnnotatedObject> AnnotatedObject(
+					NewObject<UAIAssistantAgentUndoTestAnnotatedObject>(GetTransientPackage()));
+				AnnotatedObject->AnnotationPayloadBytes = PayloadBytes;
+
+				Store->CaptureObject(AnnotatedObject.Get());
+
+				TestTrue(
+					TEXT("SizeIncludesAnnotation"),
+					Store->GetApproximateSizeBytes() >= static_cast<SIZE_T>(PayloadBytes));
 			});
 		});
 

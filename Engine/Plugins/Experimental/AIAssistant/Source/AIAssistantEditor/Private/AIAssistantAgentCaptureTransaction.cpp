@@ -43,6 +43,7 @@ void FAgentCaptureTransaction::StoreUndo(UObject* Object, TUniquePtr<FChange> Un
 	if (const TSharedPtr<FAgentUndoRecordStore> Store = RecordStore.Pin(); Store && Object)
 	{
 		Store->CaptureObject(Object);
+		Store->MarkChangedOutsideState(Object);
 	}
 	FTransaction::StoreUndo(Object, MoveTemp(UndoChange));
 }
@@ -124,6 +125,7 @@ void FAgentCreatedObjectTracker::HandleObjectsReinstanced(
 void FAgentCreatedObjectTracker::FlushTo(FAgentUndoRecordStore& Store)
 {
 	check(IsInGameThread());
+	TMap<FWeakObjectPtr, uint64> NotYetTransactional;
 	for (const TPair<FWeakObjectPtr, uint64>& CreatedObject : CreatedObjects)
 	{
 		UObject* Object = CreatedObject.Key.Get();
@@ -134,6 +136,9 @@ void FAgentCreatedObjectTracker::FlushTo(FAgentUndoRecordStore& Store)
 		}
 		if (!Object->HasAnyFlags(RF_Transactional))
 		{
+			// Objects are often made transactional after construction, so a
+			// flush before the call closes must not forget this one.
+			NotYetTransactional.Add(CreatedObject.Key, CreatedObject.Value);
 			continue;
 		}
 		if (Object->HasAnyFlags(AgentIgnoredObjectFlags))
@@ -142,7 +147,35 @@ void FAgentCreatedObjectTracker::FlushTo(FAgentUndoRecordStore& Store)
 		}
 		Store.MarkCreated(Object, CreatedObject.Value);
 	}
+	CreatedObjects = MoveTemp(NotYetTransactional);
+}
+
+void FAgentCreatedObjectTracker::ForgetTrackedObjects()
+{
+	check(IsInGameThread());
 	CreatedObjects.Reset();
+}
+
+void FAgentCreatedObjectTracker::ForgetObjectsHolding(const FAgentHeldCaptures& KeptCaptures)
+{
+	check(IsInGameThread());
+	for (auto It = CreatedObjects.CreateIterator(); It; ++It)
+	{
+		const UObject* Created = It->Key.Get();
+		if (!Created)
+		{
+			continue;
+		}
+		for (const TPair<const UObject*, uint64>& KeptCapture : KeptCaptures)
+		{
+			if (KeptCapture.Key
+				&& (KeptCapture.Key == Created || KeptCapture.Key->IsIn(Created)))
+			{
+				It.RemoveCurrent();
+				break;
+			}
+		}
+	}
 }
 
 void FAgentCreatedObjectTracker::Unregister()

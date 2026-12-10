@@ -108,7 +108,8 @@ public:
 
 	/**
 	 * Finish a call and keep its work, queueing it as an undo entry for its
-	 * conversation (calls that captured nothing queue nothing).
+	 * conversation. Records of objects the call left as it found them are
+	 * dropped first, so a call that changed nothing queues nothing.
 	 *
 	 * @param ToolCallId Call to finish. No-op if it is not capturing.
 	 */
@@ -116,9 +117,11 @@ public:
 
 	/**
 	 * Finish a call and roll its work back through the record store's validated
-	 * restore. Nothing is queued. Records for objects that a queued entry,
-	 * another capturing call, or work kept for good captured after this call
-	 * did are skipped, since restoring them would wipe that later edit.
+	 * restore. Nothing is queued. Records of objects the call left as it found
+	 * them are dropped first, so they are neither restored nor reported.
+	 * Records for objects that a queued entry, another capturing call, or work
+	 * kept for good captured after this call did are skipped, since restoring
+	 * them would wipe that later edit.
 	 * Records an editor reset dropped while the call was capturing are kept
 	 * for good, and reported as such; so is everything a call recorded before
 	 * an editor lifecycle event discarded its capture.

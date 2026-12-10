@@ -203,7 +203,12 @@ namespace UE::AIAssistant
 		const FString ConversationId = (*Capture)->ConversationId;
 		const FString ToolCallName = (*Capture)->ToolCallName;
 		TSharedPtr<FAgentUndoRecordStore> Store = CloseToolCall(ToolCallId);
-		if (!Store || Store->IsEmpty())
+		if (!Store)
+		{
+			return;
+		}
+		Store->DropUnchangedRecords(CollectHeldCaptures());
+		if (Store->IsEmpty())
 		{
 			return;
 		}
@@ -251,7 +256,9 @@ namespace UE::AIAssistant
 		{
 			return Rollback;
 		}
-		Store->BlockSupersededRestores(CollectHeldCaptures());
+		const FAgentHeldCaptures HeldCaptures = CollectHeldCaptures();
+		Store->DropUnchangedRecords(HeldCaptures);
+		Store->BlockSupersededRestores(HeldCaptures);
 		Rollback.Reports.Append(Store->RestoreAll());
 		AgentUndoManager::NotifyRolledBack({Store.Get()});
 		return Rollback;
@@ -577,6 +584,11 @@ namespace UE::AIAssistant
 			{
 				Pair.Value->Store->BlockSupersededRestores(KeptCaptures);
 			}
+			// What the flush left tracked has no record to block yet.
+			if (Pair.Value->Tracker)
+			{
+				Pair.Value->Tracker->ForgetObjectsHolding(KeptCaptures);
+			}
 		}
 	}
 
@@ -585,8 +597,9 @@ namespace UE::AIAssistant
 		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
 		{
 			const TUniquePtr<FToolCallCapture>& Capture = Pair.Value;
-			// Flushing early is what closing would do, and the tracker empties
-			// itself, so the flush at close still sees only what came later.
+			// Flushing early is what closing would do, and the tracker keeps
+			// only objects not yet transactional, so the flush at close sees
+			// those and what came later.
 			if (Capture->Tracker && Capture->Store)
 			{
 				Capture->Tracker->FlushTo(*Capture->Store);
@@ -710,6 +723,9 @@ namespace UE::AIAssistant
 		if (Capture.Tracker)
 		{
 			Capture.Tracker->FlushTo(*Capture.Store);
+			// Made before the reset, so kept like the rest even if it becomes
+			// transactional later.
+			Capture.Tracker->ForgetTrackedObjects();
 		}
 		if (Capture.Store->IsEmpty())
 		{

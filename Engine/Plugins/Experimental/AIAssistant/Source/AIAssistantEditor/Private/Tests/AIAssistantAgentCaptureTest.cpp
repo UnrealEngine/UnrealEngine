@@ -4,6 +4,7 @@
 #include "Containers/Array.h"
 #include "Containers/ScriptArray.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Change.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -21,6 +22,25 @@
 
 namespace UE::AIAssistant
 {
+	// A change held outside the object's properties, as mesh and other editing
+	// tools hand to the transaction.
+	class FAgentCaptureTestChange final : public FCommandChange
+	{
+	public:
+		virtual void Apply(UObject* Object) override
+		{
+		}
+
+		virtual void Revert(UObject* Object) override
+		{
+		}
+
+		virtual FString ToString() const override
+		{
+			return TEXT("FAgentCaptureTestChange");
+		}
+	};
+
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantAgentCaptureSpec,
 		"AIAssistant.Assistant.AgentCapture",
@@ -136,6 +156,18 @@ namespace UE::AIAssistant
 				Transaction.SaveObject(Object.Get());
 				(void)TestTrue(
 					TEXT("BaseContainsObject"), Transaction.ContainsObject(Object.Get()));
+			});
+
+			It(TEXT("keeps a StoreUndo record although the object's properties are unchanged"),
+				[this]
+			{
+				FAgentCaptureTransaction Transaction(TEXT("AgentCaptureSpec"));
+				Transaction.SetRecordStore(Store);
+
+				Transaction.StoreUndo(Object.Get(), MakeUnique<FAgentCaptureTestChange>());
+				Store->DropUnchangedRecords({});
+
+				TestEqual(TEXT("StoreNum"), Store->Num(), 1);
 			});
 		});
 

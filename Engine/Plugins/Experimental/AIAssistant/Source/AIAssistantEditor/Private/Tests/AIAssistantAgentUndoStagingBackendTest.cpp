@@ -764,6 +764,52 @@ namespace UE::AIAssistant
 				TestTrue(TEXT("NoNote"), Scope->Abort().IsEmpty());
 			});
 
+			It(TEXT("is empty when the call only saved objects it left unchanged"), [this]
+			{
+				Backend = MakeShared<FAgentUndoStagingBackend>(nullptr);
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				const bool bPackageWasDirty = Package->IsDirty();
+				Package->SetDirtyFlag(false);
+				EditInSpan(*Scope, [this]
+				{
+					Object->Modify();
+					PackagedObject->Modify();
+				});
+
+				const FString Note = Scope->Abort();
+				Package->SetDirtyFlag(bPackageWasDirty);
+
+				TestTrue(TEXT("NoNote"), Note.IsEmpty());
+			});
+
+			It(TEXT("counts only the objects the call changed among those it saved"), [this]
+			{
+				Backend = MakeShared<FAgentUndoStagingBackend>(nullptr);
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope)
+				{
+					return;
+				}
+				const bool bPackageWasDirty = Package->IsDirty();
+				Package->SetDirtyFlag(false);
+				EditInSpan(*Scope, [this]
+				{
+					Object->Modify();
+					Object->IntValue = 42;
+					PackagedObject->Modify();
+				});
+
+				const FString Note = Scope->Abort();
+				Package->SetDirtyFlag(bPackageWasDirty);
+
+				TestTrue(TEXT("CountsTheOneChange"), Note.Contains(TEXT("1 of 1")));
+				TestEqual(TEXT("ChangeRolledBack"), Object->IntValue, 1);
+			});
+
 			It(TEXT("tells the agent nothing was rolled back when the call ran without capture"),
 				[this]
 			{

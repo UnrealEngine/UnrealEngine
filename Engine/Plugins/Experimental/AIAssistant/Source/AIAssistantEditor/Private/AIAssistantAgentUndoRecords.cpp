@@ -3,6 +3,7 @@
 
 #include "AIAssistantAgentUndoRecords.h"
 
+#include "Algo/Compare.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/ActorComponent.h"
 #include "Editor.h"
@@ -10,6 +11,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/ITransactionObjectAnnotation.h"
 #include "Model.h"
 #include "Selection.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -35,7 +37,46 @@ namespace UE::AIAssistant
 			{
 				SetWantBinaryPropertySerialization(false);
 				SetIsTransacting(true);
+				for (int32 NameIndex = 0;
+					NameIndex < SerializedObject.ReferencedNames.Num();
+					++NameIndex)
+				{
+					NameIndices.Add(
+						MakeNameKey(SerializedObject.ReferencedNames[NameIndex]), NameIndex);
+				}
 			}
+
+		protected:
+			using UE::Transaction::FSerializedObjectDataWriter::operator<<;
+
+			// The base writer shares one entry between names that differ only in case,
+			// as FName compares them, so the later name would be written as the earlier
+			// one. The editor shows the case, and a capture is compared with its object
+			// by what was written.
+			virtual FArchive& operator<<(FName& Name) override
+			{
+				const TPair<FNameEntryId, int32> Key = MakeNameKey(Name);
+				int32 NameIndex = INDEX_NONE;
+				if (const int32* FoundIndex = NameIndices.Find(Key))
+				{
+					NameIndex = *FoundIndex;
+				}
+				else
+				{
+					NameIndex = SerializedObject.ReferencedNames.Add(Name);
+					NameIndices.Add(Key, NameIndex);
+				}
+				return *this << NameIndex;
+			}
+
+		private:
+			// The display entry differs between names that differ only in case.
+			static TPair<FNameEntryId, int32> MakeNameKey(const FName& Name)
+			{
+				return TPair<FNameEntryId, int32>(Name.GetDisplayIndex(), Name.GetNumber());
+			}
+
+			TMap<TPair<FNameEntryId, int32>, int32> NameIndices;
 		};
 
 		class FAgentTaggedReader final : public UE::Transaction::FSerializedObjectDataReader
@@ -63,6 +104,41 @@ namespace UE::AIAssistant
 			}
 			Object.Serialize(Ar);
 			Ar.ArIgnoreOuterRef = bWasArIgnoreOuterRef;
+		}
+
+		// The state an object keeps in a transaction annotation rather than in its
+		// own serialization, or unset when it keeps none.
+		static TOptional<UE::Transaction::FSerializedObject> SerializeTransactionAnnotation(
+			const UObject& Object)
+		{
+			const TSharedPtr<ITransactionObjectAnnotation> Annotation =
+				Object.FindOrCreateTransactionAnnotation();
+			if (!Annotation)
+			{
+				return TOptional<UE::Transaction::FSerializedObject>();
+			}
+			UE::Transaction::FSerializedObject SerializedAnnotation;
+			{
+				FAgentTaggedWriter Writer(SerializedAnnotation);
+				Annotation->Serialize(Writer);
+			}
+			return SerializedAnnotation;
+		}
+
+		// Whether two snapshots written by FAgentTaggedWriter hold the same state.
+		static bool SerializedStatesMatch(
+			const UE::Transaction::FSerializedObject& Current,
+			const UE::Transaction::FSerializedObject& Captured)
+		{
+			// FName equality ignores case, which the editor preserves and shows.
+			const auto NamesMatchExactly = [](const FName& CurrentName, const FName& CapturedName)
+			{
+				return CurrentName.IsEqual(CapturedName, ENameCase::CaseSensitive);
+			};
+			return Current.SerializedData == Captured.SerializedData
+				&& Current.ReferencedObjects == Captured.ReferencedObjects
+				&& Algo::Compare(
+					Current.ReferencedNames, Captured.ReferencedNames, NamesMatchExactly);
 		}
 
 		static TArray<TObjectPtr<const UClass>> GetDefaultExcludedClasses()
@@ -309,8 +385,12 @@ namespace UE::AIAssistant
 		FAgentObjectRecord& Record = AddRecord(*Object, AllocateAgentCaptureSequence());
 		if (!Record.bExcluded)
 		{
-			AgentUndoRecords::FAgentTaggedWriter Writer(Record.PreState);
-			AgentUndoRecords::SerializeRecordObject(Writer, *Object, Record.ObjectRef);
+			{
+				AgentUndoRecords::FAgentTaggedWriter Writer(Record.PreState);
+				AgentUndoRecords::SerializeRecordObject(Writer, *Object, Record.ObjectRef);
+			}
+			Record.AnnotationAtCapture =
+				AgentUndoRecords::SerializeTransactionAnnotation(*Object);
 		}
 		return true;
 	}
@@ -335,6 +415,104 @@ namespace UE::AIAssistant
 		AddRecord(*Object, CreationSequence).bCreatedInWindow = true;
 	}
 
+	void FAgentUndoRecordStore::MarkChangedOutsideState(const UObject* Object)
+	{
+		check(IsInGameThread());
+		if (FAgentObjectRecord* Existing = FindRecord(Object))
+		{
+			Existing->bChangedOutsideState = true;
+		}
+	}
+
+	void FAgentUndoRecordStore::DropUnchangedRecords(const FAgentHeldCaptures& HeldCaptures)
+	{
+		check(IsInGameThread());
+		TSet<const FAgentObjectRecord*> UnchangedRecords;
+		TSet<const UPackage*> PackagesOfUnchangedObjects;
+		for (const TUniquePtr<FAgentObjectRecord>& Record : Records)
+		{
+			// Another store that touched the object after this capture may have
+			// put it back, and that store's pre-state is this record's edit.
+			const UObject* Object = Record->ObjectRef.Get();
+			const uint64* HeldSequence = HeldCaptures.Find(Object);
+			if ((HeldSequence && *HeldSequence > Record->CaptureSequence)
+				|| !MatchesCapture(*Record))
+			{
+				continue;
+			}
+			UnchangedRecords.Add(Record.Get());
+			if (!Object->IsA<UPackage>())
+			{
+				PackagesOfUnchangedObjects.Add(Object->GetPackage());
+			}
+		}
+
+		const int32 NumRemoved = Records.RemoveAll(
+			[&UnchangedRecords, &PackagesOfUnchangedObjects](
+				const TUniquePtr<FAgentObjectRecord>& Record)
+			{
+				if (!UnchangedRecords.Contains(Record.Get()))
+				{
+					return false;
+				}
+				// Modify() on an unchanged object dirties its clean package too.
+				return !PackageDirtyFlagChanged(*Record)
+					|| PackagesOfUnchangedObjects.Contains(
+						Cast<UPackage>(Record->ObjectRef.Get()));
+			});
+		if (NumRemoved > 0)
+		{
+			RebuildRecordIndex();
+		}
+	}
+
+	bool FAgentUndoRecordStore::MatchesCapture(const FAgentObjectRecord& Record)
+	{
+		// None of these records has a pre-state that shows its change.
+		if (Record.bCreatedInWindow || Record.bExcluded || Record.bChangedOutsideState)
+		{
+			return false;
+		}
+		UObject* Object = Record.ObjectRef.Get();
+		if (!Object)
+		{
+			return false;
+		}
+
+		// Compared with case: a subobject serializes without its name and outer,
+		// and its reference still resolves after a rename that changes only case.
+		if (!Object->GetPathName().Equals(Record.ObjectPathAtCapture, ESearchCase::CaseSensitive))
+		{
+			return false;
+		}
+		if (!IsValid(Object) != Record.Info.bIsPendingKill)
+		{
+			return false;
+		}
+		const TOptional<UE::Transaction::FSerializedObject> CurrentAnnotation =
+			AgentUndoRecords::SerializeTransactionAnnotation(*Object);
+		if (CurrentAnnotation.IsSet() != Record.AnnotationAtCapture.IsSet()
+			|| (CurrentAnnotation.IsSet()
+				&& !AgentUndoRecords::SerializedStatesMatch(
+					*CurrentAnnotation, *Record.AnnotationAtCapture)))
+		{
+			return false;
+		}
+
+		UE::Transaction::FSerializedObject CurrentState;
+		{
+			AgentUndoRecords::FAgentTaggedWriter Writer(CurrentState);
+			AgentUndoRecords::SerializeRecordObject(Writer, *Object, Record.ObjectRef);
+		}
+		return AgentUndoRecords::SerializedStatesMatch(CurrentState, Record.PreState);
+	}
+
+	bool FAgentUndoRecordStore::PackageDirtyFlagChanged(const FAgentObjectRecord& Record)
+	{
+		const UPackage* Package = Cast<UPackage>(Record.ObjectRef.Get());
+		return Package && Package->IsDirty() != Record.bPackageDirtyAtCapture;
+	}
+
 	FAgentUndoRecordStore::FAgentObjectRecord& FAgentUndoRecordStore::AddRecord(
 		UObject& Object, uint64 CaptureSequence)
 	{
@@ -346,6 +524,10 @@ namespace UE::AIAssistant
 		Record->ObjectPathAtCapture = Object.GetPathName();
 		Record->PackageNameAtCapture = AgentUndoRecords::GetReportablePackageName(Object);
 		Record->bExcluded = IsClassExcluded(Object.GetClass());
+		if (const UPackage* Package = Cast<UPackage>(&Object))
+		{
+			Record->bPackageDirtyAtCapture = Package->IsDirty();
+		}
 		RecordIndexByObject.Add(FObjectKey(&Object), Records.Num());
 		return *Records.Add_GetRef(MoveTemp(Record));
 	}
@@ -673,8 +855,13 @@ namespace UE::AIAssistant
 			}
 		}
 
-		// Re-key the first-touch map: remapped records now resolve to the
-		// replacement instances.
+		// Remapped records now resolve to the replacement instances.
+		RebuildRecordIndex();
+		return NumRemappedRecords;
+	}
+
+	void FAgentUndoRecordStore::RebuildRecordIndex()
+	{
 		RecordIndexByObject.Reset();
 		for (int32 RecordIndex = 0; RecordIndex < Records.Num(); ++RecordIndex)
 		{
@@ -683,7 +870,6 @@ namespace UE::AIAssistant
 				RecordIndexByObject.Add(FObjectKey(Object), RecordIndex);
 			}
 		}
-		return NumRemappedRecords;
 	}
 
 	SIZE_T FAgentUndoRecordStore::GetApproximateSizeBytes() const
@@ -692,6 +878,11 @@ namespace UE::AIAssistant
 		for (const TUniquePtr<FAgentObjectRecord>& Record : Records)
 		{
 			TotalBytes += static_cast<SIZE_T>(Record->PreState.SerializedData.Num());
+			if (Record->AnnotationAtCapture.IsSet())
+			{
+				TotalBytes +=
+					static_cast<SIZE_T>(Record->AnnotationAtCapture->SerializedData.Num());
+			}
 		}
 		return TotalBytes;
 	}

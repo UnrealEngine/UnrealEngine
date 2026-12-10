@@ -744,6 +744,27 @@ namespace UE::AIAssistant
 				TestTrue(TEXT("NoReason"), Rollback.CaptureDiscardedReason.IsEmpty());
 			});
 
+			It(TEXT("restores nothing when aborting a call that left what it saved unchanged"),
+				[this]
+			{
+				if (!TestTrue(TEXT("Opened"),
+					Manager->BeginToolCall(
+						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				EditInSpan(TEXT("conv-1-call"), [this]
+				{
+					Object->Modify();
+				});
+
+				const FAgentToolCallRollback Rollback = Manager->AbortToolCall(TEXT("conv-1-call"));
+
+				TestTrue(TEXT("NoReports"), Rollback.Reports.IsEmpty());
+				TestFalse(TEXT("NoReset"), Rollback.bEditorResetDuringCall);
+				TestTrue(TEXT("NoReason"), Rollback.CaptureDiscardedReason.IsEmpty());
+			});
+
 			It(TEXT("rolls back what the call records after the editor reset its buffer when aborted"), [this]
 			{
 				AddExpectedError(TEXT("cancelled the transaction this span opened"), EAutomationExpectedErrorFlags::Contains, 1);
@@ -1082,6 +1103,102 @@ namespace UE::AIAssistant
 					TEXT("NameFree"), FindObject<UObject>(Object.Get(), TEXT("CreatedChild")));
 			});
 
+			It(TEXT("destroys on abort an object made transactional after another call closed"),
+				[this]
+			{
+				// Finalizing a call flushes every open call's creations, often
+				// before an object is made transactional after construction.
+				if (!TestTrue(TEXT("Opened"), Manager->BeginToolCall(
+					TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				UAIAssistantAgentUndoTestObject* Created = nullptr;
+				EditInSpan(TEXT("conv-1-call"), [&Created]
+				{
+					Created = NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage());
+				});
+				if (!TestTrue(TEXT("OtherCommitted"), CommitOneMutation(TEXT("conv-2"))))
+				{
+					return;
+				}
+				EditInSpan(TEXT("conv-1-call"), [Created]
+				{
+					Created->SetFlags(RF_Transactional);
+				});
+
+				Manager->AbortToolCall(TEXT("conv-1-call"));
+
+				TestFalse(TEXT("CreatedDestroyed"), IsValid(Created));
+			});
+
+			It(TEXT("keeps on abort an object created before an editor reset and made "
+				"transactional after it"), [this]
+			{
+				// The reset keeps everything the call did before it, this creation too.
+				AddExpectedError(TEXT("cancelled the transaction this span opened"),
+					EAutomationExpectedErrorFlags::Contains, 1);
+				if (!TestTrue(TEXT("Opened"), Manager->BeginToolCall(
+					TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				UAIAssistantAgentUndoTestObject* Created = nullptr;
+				EditInSpan(TEXT("conv-1-call"), [this, &Created]
+				{
+					Created = NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage());
+					ResetCaptureBuffer(TEXT("conv-1-call"));
+				});
+				EditInSpan(TEXT("conv-1-call"), [Created]
+				{
+					Created->SetFlags(RF_Transactional);
+				});
+
+				Manager->AbortToolCall(TEXT("conv-1-call"));
+
+				TestTrue(TEXT("CreatedKept"), IsValid(Created));
+			});
+
+			It(TEXT("keeps on abort an object holding another call's kept edit that it made "
+				"transactional later"), [this]
+			{
+				// Destroying the outer would take the inner, and the kept edit to it, along.
+				if (!TestTrue(TEXT("CreatorOpened"), Manager->BeginToolCall(
+					TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				UAIAssistantAgentUndoTestObject* Outer = nullptr;
+				UAIAssistantAgentUndoTestObject* Inner = nullptr;
+				EditInSpan(TEXT("conv-1-call"), [&Outer, &Inner]
+				{
+					Outer = NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage());
+					Inner = NewObject<UAIAssistantAgentUndoTestObject>(
+						Outer, NAME_None, RF_Transactional);
+				});
+				if (!TestTrue(TEXT("EditorOpened"), Manager->BeginToolCall(
+					TEXT("conv-2-call"), TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+				{
+					Manager->DiscardToolCall(TEXT("conv-1-call"));
+					return;
+				}
+				EditInSpan(TEXT("conv-2-call"), [Inner]
+				{
+					Inner->Modify();
+					Inner->IntValue = 7;
+				});
+				Manager->DiscardToolCall(TEXT("conv-2-call"));
+				EditInSpan(TEXT("conv-1-call"), [Outer]
+				{
+					Outer->SetFlags(RF_Transactional);
+				});
+
+				Manager->AbortToolCall(TEXT("conv-1-call"));
+
+				TestTrue(TEXT("OuterKept"), IsValid(Outer));
+				TestEqual(TEXT("KeptEdit"), Inner->IntValue, 7);
+			});
+
 			It(TEXT("keeps an object created between its own spans when aborted"), [this]
 			{
 				// Only work done with the call's buffer installed is the call's.
@@ -1335,6 +1452,139 @@ namespace UE::AIAssistant
 				}
 				Manager->FinalizeToolCall(TEXT("conv-1-call"));
 				(void)TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 0);
+			});
+
+			It(TEXT("queues nothing when the window only saved an object it left unchanged"), [this]
+			{
+				const FString CallId = CallIdFor(TEXT("conv-1"));
+				if (!TestTrue(TEXT("Opened"),
+					Manager->BeginToolCall(CallId, TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				EditInSpan(CallId, [this]
+				{
+					Object->Modify();
+				});
+
+				Manager->FinalizeToolCall(CallId);
+
+				TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 0);
+			});
+
+			It(TEXT("queues nothing for an unchanged object saved in a clean package"),
+				[this]
+			{
+				UPackage* Package = CreatePackage(*FString::Printf(
+					TEXT("/Temp/AgentUndoManagerSpec/Clean_%ls"),
+					*FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+				if (!TestNotNull(TEXT("Package"), Package))
+				{
+					return;
+				}
+				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> PackagedObject(
+					NewObject<UAIAssistantAgentUndoTestObject>(Package));
+				PackagedObject->SetFlags(RF_Transactional);
+				Package->SetDirtyFlag(false);
+				const FString CallId = CallIdFor(TEXT("conv-1"));
+				if (!TestTrue(TEXT("Opened"),
+					Manager->BeginToolCall(CallId, TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				EditInSpan(CallId, [&PackagedObject]
+				{
+					PackagedObject->Modify();
+				});
+				const bool bPackageDirtied = Package->IsDirty();
+
+				Manager->FinalizeToolCall(CallId);
+
+				TestTrue(TEXT("PackageDirtied"), bPackageDirtied);
+				TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 0);
+				TestTrue(
+					TEXT("NoPackagesReported"),
+					Manager->GetTouchedPackageNames(TEXT("conv-1")).IsEmpty());
+				Package->SetDirtyFlag(false);
+			});
+
+			It(TEXT("queues an entry naming a clean package the window only marked dirty"),
+				[this]
+			{
+				// As an editing library does when it changes an asset without Modify().
+				UPackage* Package = CreatePackage(*FString::Printf(
+					TEXT("/Temp/AgentUndoManagerSpec/Dirtied_%ls"),
+					*FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+				if (!TestNotNull(TEXT("Package"), Package))
+				{
+					return;
+				}
+				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> PackagedObject(
+					NewObject<UAIAssistantAgentUndoTestObject>(Package));
+				PackagedObject->SetFlags(RF_Transactional);
+				Package->SetDirtyFlag(false);
+				const FString CallId = CallIdFor(TEXT("conv-1"));
+				if (!TestTrue(TEXT("Opened"),
+					Manager->BeginToolCall(CallId, TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				EditInSpan(CallId, [&PackagedObject]
+				{
+					PackagedObject->MarkPackageDirty();
+				});
+
+				Manager->FinalizeToolCall(CallId);
+
+				TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 1);
+				TestTrue(
+					TEXT("PackageReported"),
+					Manager->GetTouchedPackageNames(TEXT("conv-1")).Contains(
+						Package->GetName()));
+				Package->SetDirtyFlag(false);
+			});
+
+			It(TEXT("queues nothing for a call that leaves an earlier entry's edit unchanged"),
+				[this]
+			{
+				if (!TestTrue(TEXT("FirstCommitted"), CommitOneMutation(TEXT("conv-1"))))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondCommitted"), CommitOneMutation(TEXT("conv-1"))))
+				{
+					return;
+				}
+
+				TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 1);
+			});
+
+			It(TEXT("keeps a record whose object a later call put back to its captured state"),
+				[this]
+			{
+				// The later call's pre-state is this call's edit, so dropping this
+				// record would leave that edit as the oldest state an undo restores.
+				SetInitialState();
+				if (!TestTrue(TEXT("FirstBegan"),
+					BeginCallSettingIntValue(TEXT("first-call"), TEXT("conv-1"), 10)))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("SecondBegan"),
+					BeginCallSettingIntValue(TEXT("second-call"), TEXT("conv-1"), 1)))
+				{
+					return;
+				}
+
+				Manager->FinalizeToolCall(TEXT("first-call"));
+				TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 1);
+				Manager->FinalizeToolCall(TEXT("second-call"));
+				TestEqual(TEXT("BothEntriesQueued"), Manager->GetEntryCount(TEXT("conv-1")), 2);
+				TestTrue(TEXT("SecondUndone"), Manager->UndoLastEntry(TEXT("conv-1")).IsSet());
+				TestEqual(TEXT("SecondCallsEditRestored"), Object->IntValue, 10);
+				TestTrue(TEXT("FirstUndone"), Manager->UndoLastEntry(TEXT("conv-1")).IsSet());
+
+				TestEqual(TEXT("OriginalValueRestored"), Object->IntValue, 1);
 			});
 
 			It(TEXT("refuses to capture twice under one tool call id"), [this]
@@ -1686,7 +1936,7 @@ namespace UE::AIAssistant
 				{
 					return;
 				}
-				if (!TestTrue(TEXT("SecondCommitted"), CommitOneMutation(TEXT("conv-2"))))
+				if (!TestTrue(TEXT("SecondCommitted"), CommitIntValueChange(TEXT("conv-2"), 4242)))
 				{
 					return;
 				}

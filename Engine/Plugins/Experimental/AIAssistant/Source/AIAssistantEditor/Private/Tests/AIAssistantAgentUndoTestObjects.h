@@ -5,6 +5,8 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Misc/ITransactionObjectAnnotation.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 
@@ -29,6 +31,57 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<UObject> ObjectRef;
+
+	UPROPERTY()
+	FName NameValue;
+};
+
+// Annotation carrying one value of the object it was made for.
+class FAIAssistantAgentUndoTestAnnotation final : public ITransactionObjectAnnotation
+{
+public:
+	FAIAssistantAgentUndoTestAnnotation(int32 InAnnotatedValue, int32 InPayloadBytes)
+		: AnnotatedValue(InAnnotatedValue)
+	{
+		Payload.SetNumZeroed(InPayloadBytes);
+	}
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+	}
+
+	virtual void Serialize(FArchive& Ar) override
+	{
+		Ar << AnnotatedValue;
+		Ar << Payload;
+	}
+
+private:
+	int32 AnnotatedValue = 0;
+	TArray<uint8> Payload;
+};
+
+// Object that keeps part of its state in a transaction annotation rather than its
+// properties, as some imported assets keep their source data.
+UCLASS()
+class UAIAssistantAgentUndoTestAnnotatedObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	// Not a property, so only the annotation carries it.
+	int32 AnnotatedValue = 0;
+
+	// Size of an opaque blob the annotation carries alongside AnnotatedValue.
+	int32 AnnotationPayloadBytes = 0;
+
+protected:
+	virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(
+		const ETransactionAnnotationCreationMode InCreationMode) const override
+	{
+		return MakeShared<FAIAssistantAgentUndoTestAnnotation>(
+			AnnotatedValue, AnnotationPayloadBytes);
+	}
 };
 
 // Stand-in for the layout of UAIAssistantAgentUndoTestObject after a class
