@@ -26,6 +26,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateInvalidationWidgetListTest, "Slate.Invali
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateInvalidationWidgetListVolatileUpdateTest, "Slate.InvalidationWidgetList.VolatileUpdate", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateInvalidationWidgetListRemoveFromTrimmedArrayTest, "Slate.InvalidationWidgetList.RemoveFromTrimmedArray",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateInvalidationWidgetListRemoveAcrossArraysTest, "Slate.InvalidationWidgetList.RemoveAcrossArrays",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateInvalidationWidgetListRemoveWidgetOwnedByAnotherListTest,
+	"Slate.InvalidationWidgetList.RemoveWidgetOwnedByAnotherList",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
 namespace UE::Slate::Private
 {
 
@@ -179,6 +189,74 @@ TSharedRef<SVerticalBox> BuildTestUI_Child(TSharedPtr<SVerticalBox>& WidgetA, TA
 	}
 	ChildOfWidgetA.Add(AddVerticalBox(WidgetA, TEXT('I')));
 	return WidgetA.ToSharedRef();
+}
+
+// SEmptyLeftWidget does not override Tick, so SNew disables ticking. Enabling it puts the widgets in the volatile update list.
+void EnableTick(const TArray<TSharedRef<SWidget>>& Widgets)
+{
+	for (const TSharedRef<SWidget>& Widget : Widgets)
+	{
+		Widget->SetCanTick(true);
+	}
+}
+
+// Checks the list integrity, and that the volatile update list holds exactly the widgets of the list that need a volatile update, in list order.
+void VerifyVolatileList(FAutomationTestBase& Test, FSlateInvalidationWidgetList& List, const TCHAR* Message)
+{
+	TArray<const SWidget*> WidgetsWithIterator;
+	using FWidgetVolatileUpdateIterator = FSlateInvalidationWidgetList::FWidgetVolatileUpdateIterator;
+	for (FWidgetVolatileUpdateIterator It = List.CreateWidgetVolatileUpdateIterator(false); It.IsValid(); It.Advance())
+	{
+		WidgetsWithIterator.Add(List[It.GetCurrentIndex()].GetWidget());
+	}
+
+	TArray<const SWidget*> WidgetsWithForEach;
+	List.ForEachWidget([&WidgetsWithForEach](const SWidget& Widget)
+		{
+			if (FSlateInvalidationWidgetList::ShouldBeAddedToVolatileUpdateList(Widget))
+			{
+				WidgetsWithForEach.Add(&Widget);
+			}
+		});
+
+	Test.AddErrorIfFalse(List.VerifyWidgetsIndex(), FString::Printf(TEXT("The widget list integrity has failed after '%s'."), Message));
+	Test.AddErrorIfFalse(List.VerifySortOrder(), FString::Printf(TEXT("The widget list sort order has failed after '%s'."), Message));
+	Test.AddErrorIfFalse(WidgetsWithIterator == WidgetsWithForEach
+		, FString::Printf(TEXT("The volatile update list does not match the widgets in the list after '%s'. With iterator: %d. With ForEach: %d.")
+			, Message, WidgetsWithIterator.Num(), WidgetsWithForEach.Num()));
+}
+
+// Checks that a removed widget has no proxy handle, and that a widget still in the list keeps the handle of its slot.
+void VerifyProxyHandle(FAutomationTestBase& Test, FSlateInvalidationWidgetList& List, const SWidget& Widget, bool bExpectedInList
+	, const TCHAR* Message)
+{
+	const FSlateInvalidationWidgetIndex HandleIndex = Widget.GetProxyHandle().GetWidgetIndex();
+	const FSlateInvalidationWidgetIndex ExpectedIndex = bExpectedInList ? List.FindWidget(Widget) : FSlateInvalidationWidgetIndex::Invalid;
+	Test.AddErrorIfFalse(!bExpectedInList || List.IsValidIndex(ExpectedIndex)
+		, FString::Printf(TEXT("%s is missing from the list after '%s'."), *Widget.GetTag().ToString(), Message));
+	Test.AddErrorIfFalse(HandleIndex == ExpectedIndex
+		, FString::Printf(TEXT("Unexpected proxy handle %s for %s after '%s'."), *HandleIndex.ToString(), *Widget.GetTag().ToString(), Message));
+}
+
+// Removes Child from the list, then from its parent.
+void RemoveChild(FAutomationTestBase& Test, FSlateInvalidationWidgetList& List, const TSharedRef<SVerticalBox>& Parent
+	, const TSharedRef<SWidget>& Child)
+{
+	const FSlateInvalidationWidgetIndex ChildIndex = List.FindWidget(Child.Get());
+	Test.AddErrorIfFalse(List.IsValidIndex(ChildIndex), TEXT("The index of the widget to remove is not valid."));
+	List.RemoveWidget(ChildIndex);
+	Parent->RemoveSlot(Child);
+}
+
+// Checks that List matches a list rebuilt from Root.
+void VerifyMatchesRebuiltList(FAutomationTestBase& Test, FSlateInvalidationWidgetList& List, const TSharedRef<SWidget>& Root
+	, const FSlateInvalidationWidgetList::FArguments& Args)
+{
+	FSlateInvalidationWidgetList::FArguments ArgsWithoutAssign = Args;
+	ArgsWithoutAssign.bAssignedWidgetIndex = false;
+	FSlateInvalidationWidgetList TempList = { FSlateInvalidationRootHandle(), ArgsWithoutAssign };
+	TempList.BuildWidgetList(Root);
+	Test.AddErrorIfFalse(TempList.DeepCompare(List), TEXT("The list does not match a list rebuilt after the removals."));
 }
 
 } // namespace
@@ -664,6 +742,194 @@ bool FSlateInvalidationWidgetListVolatileUpdateTest::RunTest(const FString& Para
 		FWidgetVolatileUpdateIterator VolatileIterator = List.CreateWidgetVolatileUpdateIterator(false);
 		List.ProcessAttributeRegistrationInvalidation(List[LeafIndex]);
 	}
+
+	return true;
+}
+
+
+bool FSlateInvalidationWidgetListRemoveFromTrimmedArrayTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Slate::Private;
+
+	// Removing a range that starts at the StartIndex of an array, without cutting the array, only moves the array's StartIndex forward.
+	// A later removal from that same array (StartIndex > 0) must keep the volatile-update entries of the widgets that follow the removed range.
+	//
+	// A						//[0]A, 1, 2, B
+	//  1						//[1]b1, b2, b3, 3
+	//  2						//[2]4, 5, 6, 7
+	//  B (b1, b2, b3)
+	//  3, 4, 5, 6, 7
+
+	TArray<TSharedRef<SWidget>> Leaves;
+	TSharedRef<SVerticalBox> WidgetA = AddVerticalBox(nullptr, TEXT('A'));
+	Leaves.Add(AddEmptyWidget(WidgetA, 1));
+	Leaves.Add(AddEmptyWidget(WidgetA, 2));
+	TSharedRef<SVerticalBox> WidgetB = AddVerticalBox(WidgetA, TEXT('B'));
+	TSharedRef<SWidget> WidgetB1 = AddEmptyWidget(WidgetB, 101);
+	TSharedRef<SWidget> WidgetB2 = AddEmptyWidget(WidgetB, 102);
+	TSharedRef<SWidget> WidgetB3 = AddEmptyWidget(WidgetB, 103);
+	Leaves.Add(WidgetB1);
+	Leaves.Add(WidgetB2);
+	Leaves.Add(WidgetB3);
+	TSharedRef<SWidget> Widget3 = AddEmptyWidget(WidgetA, 3);
+	Leaves.Add(Widget3);
+	for (int32 Number = 4; Number <= 7; ++Number)
+	{
+		Leaves.Add(AddEmptyWidget(WidgetA, Number));
+	}
+	EnableTick(Leaves);
+
+	// NumberElementsLeftBeforeSplitting = 1, so the removals below move the StartIndex instead of cutting the array.
+	FSlateInvalidationWidgetList::FArguments Args = { 4, 1 };
+	FSlateInvalidationWidgetList List = { FSlateInvalidationRootHandle(), Args };
+	List.BuildWidgetList(WidgetA);
+	VerifyVolatileList(*this, List, TEXT("Build"));
+
+	// The test relies on b1, b2, b3 and 3 filling the second array: {ArrayIndex, ElementIndex}.
+	const FSlateInvalidationWidgetIndex InitialIndex3 = List.FindWidget(Widget3.Get());
+	AddErrorIfFalse(List.FindWidget(WidgetB.Get()).ToString() == TEXT("{0, 3}"), TEXT("B is expected at the end of the first array."));
+	AddErrorIfFalse(List.FindWidget(WidgetB1.Get()).ToString() == TEXT("{1, 0}"), TEXT("b1 is expected at the start of the second array."));
+	AddErrorIfFalse(InitialIndex3.ToString() == TEXT("{1, 3}"), TEXT("3 is expected at the end of the second array."));
+
+	// Remove b1: the array's StartIndex was 0 and becomes 1.
+	RemoveChild(*this, List, WidgetB, WidgetB1);
+	VerifyVolatileList(*this, List, TEXT("Remove b1"));
+	VerifyProxyHandle(*this, List, WidgetB1.Get(), false, TEXT("Remove b1"));
+
+	// Remove b2: the array's StartIndex is 1. Only b2 may be removed from the volatile list, b3 must stay.
+	RemoveChild(*this, List, WidgetB, WidgetB2);
+	VerifyVolatileList(*this, List, TEXT("Remove b2"));
+	VerifyProxyHandle(*this, List, WidgetB2.Get(), false, TEXT("Remove b2"));
+	VerifyProxyHandle(*this, List, WidgetB3.Get(), true, TEXT("Remove b2"));
+
+	// Remove B: the range spans two arrays and ends at b3 in the trimmed array (StartIndex 2). Widget 3, after the range in that array, must stay.
+	RemoveChild(*this, List, WidgetA, WidgetB);
+	VerifyVolatileList(*this, List, TEXT("Remove B"));
+	VerifyProxyHandle(*this, List, WidgetB.Get(), false, TEXT("Remove B"));
+	VerifyProxyHandle(*this, List, WidgetB3.Get(), false, TEXT("Remove B"));
+	VerifyProxyHandle(*this, List, Widget3.Get(), true, TEXT("Remove B"));
+	AddErrorIfFalse(List.FindWidget(Widget3.Get()) == InitialIndex3, TEXT("Widget 3 should not have moved."));
+
+	VerifyMatchesRebuiltList(*this, List, WidgetA, Args);
+
+	return true;
+}
+
+
+bool FSlateInvalidationWidgetListRemoveAcrossArraysTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Slate::Private;
+
+	// Removing a range that spans more than two arrays deletes the arrays between the first and the last one of the range.
+	// Every removed widget loses its proxy handle and its volatile-update entry; the widgets around the range keep theirs.
+	//
+	// A						//[0]A, 1, C, c1
+	//  1						//[1]c2, c3, c4, c5
+	//  C (c1 ... c12)			//[2]c6, c7, c8, c9
+	//  2						//[3]c10, c11, c12, 2
+
+	TSharedRef<SVerticalBox> WidgetA = AddVerticalBox(nullptr, TEXT('A'));
+	TSharedRef<SWidget> Widget1 = AddEmptyWidget(WidgetA, 1);
+	TSharedRef<SVerticalBox> WidgetC = AddVerticalBox(WidgetA, TEXT('C'));
+	TArray<TSharedRef<SWidget>> ChildrenOfC;
+	for (int32 Number = 101; Number <= 112; ++Number)
+	{
+		ChildrenOfC.Add(AddEmptyWidget(WidgetC, Number));
+	}
+	TSharedRef<SWidget> Widget2 = AddEmptyWidget(WidgetA, 2);
+	EnableTick(ChildrenOfC);
+	EnableTick({ Widget1, Widget2 });
+
+	FSlateInvalidationWidgetList::FArguments Args = { 4, 1 };
+	FSlateInvalidationWidgetList List = { FSlateInvalidationRootHandle(), Args };
+	List.BuildWidgetList(WidgetA);
+	VerifyVolatileList(*this, List, TEXT("Build"));
+
+	// The test relies on C's children filling the two middle arrays: {ArrayIndex, ElementIndex}.
+	AddErrorIfFalse(List.FindWidget(WidgetC.Get()).ToString() == TEXT("{0, 2}"), TEXT("C is expected in the first array."));
+	AddErrorIfFalse(List.FindWidget(ChildrenOfC[1].Get()).ToString() == TEXT("{1, 0}"), TEXT("c2 is expected at the start of the second array."));
+	AddErrorIfFalse(List.FindWidget(ChildrenOfC[5].Get()).ToString() == TEXT("{2, 0}"), TEXT("c6 is expected at the start of the third array."));
+	AddErrorIfFalse(List.FindWidget(ChildrenOfC[11].Get()).ToString() == TEXT("{3, 2}"), TEXT("c12 is expected in the fourth array."));
+
+	RemoveChild(*this, List, WidgetA, WidgetC);
+	VerifyVolatileList(*this, List, TEXT("Remove C"));
+	VerifyProxyHandle(*this, List, WidgetC.Get(), false, TEXT("Remove C"));
+	for (const TSharedRef<SWidget>& Child : ChildrenOfC)
+	{
+		VerifyProxyHandle(*this, List, Child.Get(), false, TEXT("Remove C"));
+	}
+	VerifyProxyHandle(*this, List, WidgetA.Get(), true, TEXT("Remove C"));
+	VerifyProxyHandle(*this, List, Widget1.Get(), true, TEXT("Remove C"));
+	VerifyProxyHandle(*this, List, Widget2.Get(), true, TEXT("Remove C"));
+
+	VerifyMatchesRebuiltList(*this, List, WidgetA, Args);
+
+	return true;
+}
+
+
+bool FSlateInvalidationWidgetListRemoveWidgetOwnedByAnotherListTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Slate::Private;
+
+	// A widget can be added to another invalidation root before it is removed from its previous one.
+	// Removing it from the previous list must not clear the proxy handle that now points at the other list.
+	// The removed range spans two arrays, so both the reset of the trimmed array and the reset of the first array are covered.
+	//
+	// P						//[0]P, 1, 2, X
+	//  1, 2					//[1]x1, x2, x3, 3
+	//  X (x1, x2, x3)			//[2]4, 5
+	//  3, 4, 5
+
+	TSharedRef<SVerticalBox> WidgetP = AddVerticalBox(nullptr, TEXT('P'));
+	AddEmptyWidget(WidgetP, 1);
+	AddEmptyWidget(WidgetP, 2);
+	TSharedRef<SVerticalBox> WidgetX = AddVerticalBox(WidgetP, TEXT('X'));
+	TArray<TSharedRef<SWidget>> SubtreeOfX = { WidgetX };
+	for (int32 Number = 101; Number <= 103; ++Number)
+	{
+		SubtreeOfX.Add(AddEmptyWidget(WidgetX, Number));
+	}
+	TSharedRef<SWidget> Widget3 = AddEmptyWidget(WidgetP, 3);
+	AddEmptyWidget(WidgetP, 4);
+	AddEmptyWidget(WidgetP, 5);
+
+	// No invalidation root is registered with these ids, the lists only need distinct owners.
+	const FSlateInvalidationRootHandle OwnerA = FSlateInvalidationRootHandle(MAX_int32);
+	const FSlateInvalidationRootHandle OwnerB = FSlateInvalidationRootHandle(MAX_int32 - 1);
+
+	FSlateInvalidationWidgetList::FArguments Args = { 4, 1 };
+	FSlateInvalidationWidgetList ListA = { OwnerA, Args };
+	ListA.BuildWidgetList(WidgetP);
+	AddErrorIfFalse(ListA.FindWidget(WidgetX.Get()).ToString() == TEXT("{0, 3}"), TEXT("X is expected at the end of the first array."));
+	AddErrorIfFalse(ListA.FindWidget(Widget3.Get()).ToString() == TEXT("{1, 3}"), TEXT("3 is expected at the end of the second array."));
+
+	// X's subtree moves to the other list, which takes over the proxy handles.
+	FSlateInvalidationWidgetList ListB = { OwnerB, Args };
+	ListB.BuildWidgetList(WidgetX);
+	for (const TSharedRef<SWidget>& Widget : SubtreeOfX)
+	{
+		AddErrorIfFalse(Widget->GetProxyHandle().GetInvalidationRootHandle() == OwnerB, TEXT("The other list should own the moved widgets."));
+	}
+
+	// Then X is removed from the previous list.
+	const FSlateInvalidationWidgetIndex IndexOfXInListA = ListA.FindWidget(WidgetX.Get());
+	AddErrorIfFalse(ListA.IsValidIndex(IndexOfXInListA), TEXT("X should still be in the previous list."));
+	ListA.RemoveWidget(IndexOfXInListA);
+	WidgetP->RemoveSlot(WidgetX);
+	AddErrorIfFalse(ListA.VerifyWidgetsIndex(), TEXT("The previous list integrity has failed after removing X."));
+	VerifyProxyHandle(*this, ListA, Widget3.Get(), true, TEXT("Remove X from the previous list"));
+
+	for (const TSharedRef<SWidget>& Widget : SubtreeOfX)
+	{
+		const FWidgetProxyHandle ProxyHandle = Widget->GetProxyHandle();
+		const FSlateInvalidationWidgetIndex IndexInListB = ListB.FindWidget(Widget.Get());
+		AddErrorIfFalse(ListB.IsValidIndex(IndexInListB), FString::Printf(TEXT("%s is missing from the other list."), *Widget->GetTag().ToString()));
+		AddErrorIfFalse(ProxyHandle.GetInvalidationRootHandle() == OwnerB && ProxyHandle.GetWidgetIndex() == IndexInListB
+			, FString::Printf(TEXT("The proxy handle of %s should still point at the other list."), *Widget->GetTag().ToString()));
+	}
+
+	VerifyMatchesRebuiltList(*this, ListA, WidgetP, Args);
 
 	return true;
 }

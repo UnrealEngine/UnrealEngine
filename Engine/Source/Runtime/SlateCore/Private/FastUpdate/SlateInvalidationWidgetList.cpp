@@ -1298,19 +1298,20 @@ void FSlateInvalidationWidgetList::Internal_RemoveRangeFromSameParent(const FInd
 				ResetProxyHandleIfOwned(Self->Data[ArrayIndex].ElementList[ElementIndex]);
 			}
 		};
-		auto ResetInvalidationWidget = [Self, &ResetProxyHandleIfOwned](IndexType ArrayIndex, IndexType StartIndex, int32 Num)
+		// Resets the elements in [StartIndex, EndIndex) and removes them from the registered-attribute and volatile-update lists.
+		auto ResetInvalidationWidget = [Self, &ResetProxyHandleIfOwned](IndexType ArrayIndex, IndexType StartIndex, int32 EndIndex)
 		{
-			if (Num > 0)
+			if (StartIndex < EndIndex)
 			{
 				FArrayNode& ArrayNode = Self->Data[ArrayIndex];
 				ElementListType& ResetElementList = ArrayNode.ElementList;
-				for (int32 ElementIndex = StartIndex; ElementIndex < Num; ++ElementIndex)
+				for (int32 ElementIndex = StartIndex; ElementIndex < EndIndex; ++ElementIndex)
 				{
 					InvalidationWidgetType& InvalidationWidget = ResetElementList[ElementIndex];
 					ResetProxyHandleIfOwned(InvalidationWidget);
 					InvalidationWidget.ResetWidget();
 				}
-				ArrayNode.RemoveElementIndexBetweenOrEqualThan(StartIndex, (IndexType)(StartIndex + Num - 1));
+				ArrayNode.RemoveElementIndexBetweenOrEqualThan(StartIndex, (IndexType)(EndIndex - 1));
 			}
 		};
 
