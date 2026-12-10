@@ -17,12 +17,12 @@ A(X:int):[]string =
 assert:
     Frames := A(0)
     bp_vm_only:
-        Frames[0] = "(/Verse.org/VerseTests:)C(:int):10"
-        Frames[1] = "(/Verse.org/VerseTests:)B(:int):12"
-        Frames[2] = "(/Verse.org/VerseTests:)A(:int):14"
+        Frames[0] = "(/Verse.org/VerseTests:)C(:int):12"
+        Frames[1] = "(/Verse.org/VerseTests:)B(:int):14"
+        Frames[2] = "(/Verse.org/VerseTests:)A(:int):16"
     verse_vm_only:
-        Frames[0] = "(/Verse.org/VerseTests:)C(:int):10"
-        Frames[1] = "(/Verse.org/VerseTests:)B(:int):11"  # TODO(SOL-9406): VVM incorrectly uses function declaration line
-        Frames[2] = "(/Verse.org/VerseTests:)A(:int):13"  # TODO(SOL-9406): VVM incorrectly uses function declaration line
+        Frames[0] = "(/Verse.org/VerseTests:)C(:int):12"
+        Frames[1] = "(/Verse.org/VerseTests:)B(:int):13"  # TODO(SOL-9406): VVM incorrectly uses function declaration line
+        Frames[2] = "(/Verse.org/VerseTests:)A(:int):15"  # TODO(SOL-9406): VVM incorrectly uses function declaration line
 
 }
