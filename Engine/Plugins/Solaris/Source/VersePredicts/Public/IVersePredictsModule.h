@@ -147,6 +147,8 @@ public:
 	UE_API bool DebugIsRunnable(const UObject* WorldContext = nullptr) const;
 	/** Server: whether Obj is a native field root of the reachability walk, for tests outside this module. */
 	UE_API bool DebugIsNativeFieldRoot(const UObject* Obj) const;
+	/** Server: whether Obj is an extra root of the reachability walk, for tests outside this module. */
+	UE_API bool DebugIsExtraRoot(const UObject* Obj) const;
 #if WITH_ENGINE && WITH_EDITOR && WITH_AUTOMATION_WORKER
 	/** Test-only: a client's loads of ClassPath stay pending, as an async load that hasn't finished, until released, even when the class is loaded. */
 	UE_API void DebugStallClientClassLoads(const FString& ClassPath);
@@ -164,6 +166,8 @@ public:
 	UE_API int32 DebugNumCutOffClients(const UWorld* ClientWorld) const;
 	/** Test-only: hands ClientWorld's <predicts> connection a packet as the server's RPC transport would; false while it has none. */
 	UE_API bool DebugClientReceiveServerPacket(const UWorld* ClientWorld, const TArray<uint8>& Packet);
+	/** Test-only: whether ClientWorld's <predicts> client still has a pending missing ObjectHeader for ServerObjectCellID. */
+	UE_API bool DebugClientHasPendingMissingHeaderForObject(const UWorld* ClientWorld, FVersePredictsID ServerObjectCellID) const;
 #endif
 
 	/// reset (unlink from UE, etc.)
@@ -186,6 +190,33 @@ public:
 	 * even when no <predicts> handler or var references it.
 	 */
 	UE_API void ServerAddExtraRoot(const UWorld* World, UObject* Obj);
+
+	/**
+	 * Server: whether any extra roots are currently registered (cheap early-out before walking teardown components).
+	 */
+	UE_API bool ServerHasExtraRoots() const;
+
+	/**
+	 * Server: stops keeping Obj as an extra root of the reachability walk.
+	 * Does not tear down existing cells; if Obj is still reachable through a subscription or <predicts> var,
+	 * it continues replicating. Safe to call when Obj is not rooted or when no server state exists.
+	 */
+	UE_API void ServerRemoveExtraRoot(UObject* Obj);
+
+	/**
+	 * Server: adds Obj as an extra root only when Obj is a non-template instance of a non-native
+	 * UVerseClass that declares or inherits at least one non-extern <predicts> var or field from
+	 * a non-native class or interface. Native classes are ignored so their C++ code retains sole
+	 * control over ServerAddExtraRoot.
+	 */
+	UE_API void ServerAddExtraRootIfUserPredicts(const UWorld* World, UObject* Obj);
+
+	/**
+	 * Server: removes Obj from ExtraRoots only when Obj qualifies under the same non-native
+	 * user-<predicts> predicate as ServerAddExtraRootIfUserPredicts. Safe to call when Obj is not
+	 * rooted or when no server state exists; never disturbs native extra roots.
+	 */
+	UE_API void ServerRemoveExtraRootIfUserPredicts(UObject* Obj);
 
 	/** Forgets a field ServerMarkObjectFieldDirty marked before the pass sent it, for every client. */
 	UE_API void ServerClearObjectFieldDirty(const UWorld* World, UObject* Obj, const FAnsiString& FieldName);

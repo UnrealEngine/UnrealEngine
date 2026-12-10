@@ -1688,6 +1688,14 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		ExtraRoots.Add(Obj);
 	}
 
+	void RemoveExtraRoot(UObject* Obj)
+	{
+		if (!ExtraRoots.IsEmpty())
+		{
+			ExtraRoots.Remove(Obj);
+		}
+	}
+
 	void UnregisterPredictsFunc(FVersePredictsID SubscriptionID)
 	{
 		FPredictsFuncSubscription Subscription;
@@ -4085,6 +4093,13 @@ bool IVersePredictsModule::DebugIsNativeFieldRoot(const UObject* Obj) const
 	return ObjectCellID != nullptr && _Server->NativeFieldRoots.Contains(*ObjectCellID);
 }
 
+bool IVersePredictsModule::DebugIsExtraRoot(const UObject* Obj) const
+{
+	return _Server != nullptr
+		&& !_Server->ExtraRoots.IsEmpty()
+		&& _Server->ExtraRoots.Contains(const_cast<UObject*>(Obj));
+}
+
 bool IVersePredictsModule::ClientIsStateInFlight(const UObject& Obj) const
 {
 #if WITH_ENGINE
@@ -4849,6 +4864,34 @@ bool IVersePredictsModule::DebugClientReceiveServerPacket(const UWorld* ClientWo
 	}
 	return Connection != nullptr;
 }
+
+bool IVersePredictsModule::DebugClientHasPendingMissingHeaderForObject(const UWorld* ClientWorld, FVersePredictsID ServerObjectCellID) const
+{
+	if (!ClientWorld || !ServerObjectCellID.IsValid() || ServerObjectCellID.Kind() != EPredictsKind::Object)
+	{
+		return false;
+	}
+
+	const FVersePredictsID ExpectedHeaderID = HeaderCellIDFrom(ServerObjectCellID);
+	for (const auto& [NodeID, Client] : _Clients.Nodes)
+	{
+		const UObject* WorldContext = Client ? Client->WorldContext.Get() : nullptr;
+		if (!WorldContext || WorldContext->GetWorld() != ClientWorld)
+		{
+			continue;
+		}
+
+		for (int32 HeaderIndex : Client->PendingUpdate.MissingHeaders)
+		{
+			if (Client->PendingUpdate.Headers.IsValidIndex(HeaderIndex)
+				&& Client->PendingUpdate.Headers[HeaderIndex].HeaderCellID == ExpectedHeaderID)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
 #endif
 
 UClass* IVersePredictsModule::DebugClientTryLoadClassInWorld(const UWorld* ClientWorld, const FString& ClassPath)
@@ -5016,11 +5059,82 @@ void IVersePredictsModule::ServerMarkObjectFieldDirty(const UWorld* World, UObje
 	Server()->MarkObjectFieldDirty(Obj, FieldName);
 }
 
+static bool HasUserPredictsVars(const UVerseClass* VerseClass)
+{
+	if (!VerseClass || VerseClass->IsNativeBound() || VerseClass->IsUHTNative())
+	{
+		return false;
+	}
+
+	for (const TPair<FAnsiString, FPredictsVarInfo>& Entry : VerseClass->PredictsVars)
+	{
+		if (!Entry.Value.bExtern)
+		{
+			return true;
+		}
+	}
+
+	if (const UVerseClass* Super = Cast<UVerseClass>(VerseClass->GetSuperClass()))
+	{
+		if (HasUserPredictsVars(Super))
+		{
+			return true;
+		}
+	}
+
+	for (const TObjectPtr<UVerseClass>& Interface : VerseClass->DirectInterfaces)
+	{
+		if (HasUserPredictsVars(Interface))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void IVersePredictsModule::ServerAddExtraRoot(const UWorld* World, UObject* Obj)
 {
 	RETURN_UNLESS(IsRunnable(World));
 	RETURN_UNLESS(IsServerWorld(World));
 	Server()->AddExtraRoot(Obj);
+}
+
+bool IVersePredictsModule::ServerHasExtraRoots() const
+{
+	return _Server != nullptr && !_Server->ExtraRoots.IsEmpty();
+}
+
+void IVersePredictsModule::ServerRemoveExtraRoot(UObject* Obj)
+{
+	RETURN_UNLESS(_Server);
+	_Server->RemoveExtraRoot(Obj);
+}
+
+void IVersePredictsModule::ServerAddExtraRootIfUserPredicts(const UWorld* World, UObject* Obj)
+{
+	RETURN_UNLESS(Obj && !Obj->IsTemplate());
+	const UVerseClass* VerseClass = Cast<UVerseClass>(Obj->GetClass());
+	RETURN_UNLESS(VerseClass && !VerseClass->IsNativeBound() && !VerseClass->IsUHTNative());
+	RETURN_UNLESS(IsRunnable(World));
+	RETURN_UNLESS(IsServerWorld(World));
+	if (HasUserPredictsVars(VerseClass))
+	{
+		Server()->AddExtraRoot(Obj);
+	}
+}
+
+void IVersePredictsModule::ServerRemoveExtraRootIfUserPredicts(UObject* Obj)
+{
+	RETURN_UNLESS(_Server && !_Server->ExtraRoots.IsEmpty() && Obj && !Obj->IsTemplate());
+	const UVerseClass* VerseClass = Cast<UVerseClass>(Obj->GetClass());
+	RETURN_UNLESS(VerseClass && !VerseClass->IsNativeBound() && !VerseClass->IsUHTNative());
+
+	const FSetElementId Id = _Server->ExtraRoots.FindId(TWeakObjectPtr<UObject>(Obj));
+	if (Id.IsValidId() && HasUserPredictsVars(VerseClass))
+	{
+		_Server->ExtraRoots.Remove(Id);
+	}
 }
 
 void IVersePredictsModule::ServerClearObjectFieldDirty(const UWorld* World, UObject* Obj, const FAnsiString& FieldName)

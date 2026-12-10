@@ -4,6 +4,7 @@
 #include "EntityReplicationUtil.h"
 
 #include "Entity.h"
+#include "IVersePredictsModule.h"
 #include "NetComponentFactory.h"
 #include "NetEntityFactory.h"
 #include "ReplicationEntityComponent.h"
@@ -120,7 +121,7 @@ FVector FindLocationOfEntity(verse::entity* Entity, verse::replication_component
 	return FVector::ZeroVector;
 }
 
-void AddSubObjectToRepSystem(UEngineReplicationBridge* Bridge, verse::replication_component* RepComp, bool bForceNewHandle, FNetRefHandle EntityNetRefHandle, FNetRefHandle OwnerNetRefHandle,  UObject* SubObjectToReplicate, ELifetimeCondition NetCondition)
+void AddSubObjectToRepSystem(const UWorld* World, UEngineReplicationBridge* Bridge, verse::replication_component* RepComp, bool bForceNewHandle, FNetRefHandle EntityNetRefHandle, FNetRefHandle OwnerNetRefHandle, UObject* SubObjectToReplicate, ELifetimeCondition NetCondition)
 {
 	check(Bridge);
 
@@ -157,6 +158,11 @@ void AddSubObjectToRepSystem(UEngineReplicationBridge* Bridge, verse::replicatio
 	if (bWasStarted && NetCondition != ELifetimeCondition::COND_None)
 	{
 		Bridge->SetSubObjectNetCondition(SubObjectNetRefHandle, NetCondition);
+	}
+
+	if (bIsComponent && bWasStarted && NetCondition != ELifetimeCondition::COND_Never)
+	{
+		VersePredicts().ServerAddExtraRootIfUserPredicts(World, SubObjectToReplicate);
 	}
 }
 
@@ -419,7 +425,7 @@ bool StartReplicatingEntity(verse::entity* Entity, verse::replication_component*
 
 				const FNetRefHandle ParentRefHandle = SubObjectEntry.Parent != Entity ? Bridge->GetReplicatedRefHandle(SubObjectEntry.Parent) : FNetRefHandle::GetInvalid();
 
-				AddSubObjectToRepSystem(Bridge, ReplicationComponent, bWasReparented, EntityRefHandle, ParentRefHandle, SubObjectEntry.SubObject, SubObjectEntry.NetCondition);
+				AddSubObjectToRepSystem(World, Bridge, ReplicationComponent, bWasReparented, EntityRefHandle, ParentRefHandle, SubObjectEntry.SubObject, SubObjectEntry.NetCondition);
 			}
 		}
 	});
@@ -494,7 +500,7 @@ void StartReplicatingSubObject(const verse::entity* Entity, verse::replication_c
 			ensure(SubObjectEntry.NetCondition != COND_Never);
 
 			const FNetRefHandle ParentNetRefHandle = SubObjectEntry.Parent != Entity ? Bridge->GetReplicatedRefHandle(SubObjectEntry.Parent) : FNetRefHandle::GetInvalid();
-			AddSubObjectToRepSystem(Bridge, RepComp, bCreateNewHandles, RootObjectNetRefHandle, ParentNetRefHandle, SubObjectEntry.SubObject, SubObjectEntry.NetCondition);
+			AddSubObjectToRepSystem(World, Bridge, RepComp, bCreateNewHandles, RootObjectNetRefHandle, ParentNetRefHandle, SubObjectEntry.SubObject, SubObjectEntry.NetCondition);
 		}
 		
 	});
@@ -556,6 +562,19 @@ void StopReplicatingEntity(verse::entity* Entity, verse::replication_component* 
 			return FForEachEntityHelper::EControlFlow::StepOver;
 		});
 		
+		if (bIsServer)
+		{
+			IVersePredictsModule& Predicts = VersePredicts();
+			if (Predicts.ServerHasExtraRoots())
+			{
+				FForEachEntityComponentHelper::ForEachComponent(Entity, [&Predicts](TNotNull<verse::component*> Component)
+				{
+					Predicts.ServerRemoveExtraRootIfUserPredicts(Component);
+					return true;
+				});
+			}
+		}
+
 		EEndReplicationFlags Flags = Bridge->ConvertToEndReplicationFlags(StopReplicatingReason);
 
 		Bridge->StopReplicatingNetRefHandle(RefHandle, Flags);
@@ -626,12 +645,19 @@ void StopReplicatingSubObject(const verse::entity* Entity, verse::replication_co
 	
 	FReplicationSystemUtil::ForEachServerBridge(World, [&](UEngineReplicationBridge* Bridge)
 	{
+		IVersePredictsModule& Predicts = VersePredicts();
+		const bool bHasExtraRoots = Predicts.ServerHasExtraRoots();
 		for (UObject* SubObjectToStop : SubObjectChain)
 		{
 			const FNetRefHandle SubObjectNetRefHandle = Bridge->GetReplicatedRefHandle(SubObjectToStop, EGetRefHandleFlags::EvenIfGarbage);
 			
 			if (SubObjectNetRefHandle.IsValid())
 			{
+				if (bHasExtraRoots && SubObjectToStop->IsA<verse::component>())
+				{
+					Predicts.ServerRemoveExtraRootIfUserPredicts(SubObjectToStop);
+				}
+
 				// Stop replicating the subobject
 				Bridge->StopReplicatingNetRefHandle(SubObjectNetRefHandle, EndReplicationFlags);
 			}
@@ -666,12 +692,19 @@ void StopReplicatingSubObjects(const verse::entity* Entity, verse::replication_c
 
 	FReplicationSystemUtil::ForEachServerBridge(World, [&](UEngineReplicationBridge* Bridge)
 	{
+		IVersePredictsModule& Predicts = VersePredicts();
+		const bool bHasExtraRoots = Predicts.ServerHasExtraRoots();
 		for (UObject* SubObjectToStop : SubObjects)
 		{
 			const FNetRefHandle SubObjectNetRefHandle = Bridge->GetReplicatedRefHandle(SubObjectToStop, EGetRefHandleFlags::EvenIfGarbage);
 			
 			if (SubObjectNetRefHandle.IsValid())
 			{
+				if (bHasExtraRoots && SubObjectToStop->IsA<verse::component>())
+				{
+					Predicts.ServerRemoveExtraRootIfUserPredicts(SubObjectToStop);
+				}
+
 				// Stop replicating the subobject
 				Bridge->StopReplicatingNetRefHandle(SubObjectNetRefHandle, EndReplicationFlags);
 			}
@@ -703,6 +736,19 @@ void SetSubObjectNetCondition(const verse::entity* Entity, const UObject* SubObj
 		}
 		
 		Bridge->SetSubObjectNetCondition(SubObjectHandle, NetCondition);
+
+		if (SubObject->IsA<verse::component>())
+		{
+			UObject* MutableSubObject = const_cast<UObject*>(SubObject);
+			if (NetCondition == ELifetimeCondition::COND_Never)
+			{
+				VersePredicts().ServerRemoveExtraRootIfUserPredicts(MutableSubObject);
+			}
+			else
+			{
+				VersePredicts().ServerAddExtraRootIfUserPredicts(World, MutableSubObject);
+			}
+		}
 	});
 }
 
