@@ -66,6 +66,17 @@ struct FPropertyState_PropertyState : public FEditorDataStorageColumn
 	// Property has a value that is a placeholder object
 	UPROPERTY()
 	bool bIsPlaceholder = false;
+	// Property needs a value, but nothing of its type can be created in the editor: the type, unless it's a component (which is
+	// referenced rather than created). Null otherwise.
+	UPROPERTY()
+	TObjectPtr<const UClass> UncreatableType;
+	// With UncreatableType, the type's field that keeps it from being created (e.g. a field with no default that can't be edited), if any
+	UPROPERTY()
+	FName UncreatableTypeBlockingProperty;
+	// Property holds an object it owns that has a field with no default which can't be edited and hasn't been set, so the value can't be
+	// completed in the editor: that field. None otherwise.
+	UPROPERTY()
+	FName IncompleteValueProperty;
 };
 
 bool operator==(const FPropertyState_PropertyState& Lhs, const FPropertyState_PropertyState& Rhs);

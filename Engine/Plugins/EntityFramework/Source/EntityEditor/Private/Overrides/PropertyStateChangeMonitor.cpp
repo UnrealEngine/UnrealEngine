@@ -3,6 +3,7 @@
 
 #include "Overrides/PropertyStateChangeMonitor.h"
 
+#include "Component.h"
 #include "PrivatePropertyStateChangeMonitor.h"
 #include "PropertyPath.h"
 #include "DataStorage/Features.h"
@@ -10,6 +11,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityEditorUtils/PropertyPathHelpers.h"
 #include "Placeholders/PlaceholderUtils.h"
+#include "PropertyEditorUtils.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
@@ -22,6 +24,33 @@
 #include "VerseVM/VVMVerseClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyStateChangeMonitor)
+
+namespace PropertyStateChangeMonitorLocals
+{
+	// The object the object property at the end of Path holds on Object, without loading it.
+	static UObject* ResolveLeafObjectValue(UObject* Object, const FPropertyPath& Path)
+	{
+		const TArray<UE::FPropertyPathName> PathNames = Path.ToPropertyPathName();
+		UObject* ResolvedObject = UE::ResolveInstanceDataObject(Object);
+		for (int32 PathIndex = 0; PathIndex < PathNames.Num(); ++PathIndex)
+		{
+			const UE::FPropertyValueInContainer Value = UE::TryResolvePropertyPath(PathNames[PathIndex], ResolvedObject);
+			const FObjectPropertyBase* ValueObjectProperty = Value ? CastField<FObjectPropertyBase>(Value.Property) : nullptr;
+			if (!ValueObjectProperty)
+			{
+				return nullptr;
+			}
+
+			if (PathIndex == PathNames.Num() - 1)
+			{
+				return ValueObjectProperty->GetObjectPropertyValue_InContainer(Value.Container, Value.ArrayIndex);
+			}
+			UObject* ValueObject = ValueObjectProperty->LoadObjectPropertyValue_InContainer(Value.Container, Value.ArrayIndex);
+			ResolvedObject = UE::ResolveInstanceDataObject(ValueObject);
+		}
+		return nullptr;
+	}
+}
 
 void UPropertyStateChangeTedsFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
@@ -158,6 +187,31 @@ void UPropertyStateChangeTedsFactory::RegisterQueries(UE::Editor::DataStorage::I
 							{
 								NewState.VerseState = ObjectPropertyVerseClass->IsConcrete()
 									? EPropertyVerseState::VerseConcrete : EPropertyVerseState::Verse;
+							}
+
+							// A required value that nothing can be created for. Components are referenced rather than created, so they're left out.
+							const UClass* PropertyClass = ObjectProperty->PropertyClass;
+							if (!NewState.bHasDefaultableValue && !NewState.bHasValueSet && PropertyClass && !PropertyClass->IsChildOf<verse::component>())
+							{
+								const FProperty* BlockingProperty = nullptr;
+								if (!PropertyEditorUtils::CanConstructClassOrSubclass(PropertyClass, &BlockingProperty))
+								{
+									NewState.UncreatableType = PropertyClass;
+									NewState.UncreatableTypeBlockingProperty = BlockingProperty ? BlockingProperty->GetFName() : NAME_None;
+								}
+							}
+
+							// A value this object owns (e.g. created by an array's "+") that can't be completed in the editor.
+							// Only a non-concrete Verse class can have a field without a default.
+							if (NewState.VerseState == EPropertyVerseState::Verse)
+							{
+								if (const UObject* ValueObject = PropertyStateChangeMonitorLocals::ResolveLeafObjectValue(Object, *Path); ValueObject && ValueObject->IsIn(Object))
+								{
+									if (const FProperty* IncompleteProperty = PropertyEditorUtils::FindUnsetUneditableRequiredProperty(ValueObject))
+									{
+										NewState.IncompleteValueProperty = IncompleteProperty->GetFName();
+									}
+								}
 							}
 
 							if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled())
@@ -326,7 +380,10 @@ bool operator==(const FPropertyState_PropertyState& Lhs, const FPropertyState_Pr
 	const bool HasValueSet = Lhs.bHasValueSet == Rhs.bHasValueSet;
 	const bool bConcreteSame = Lhs.VerseState == Rhs.VerseState;
 	const bool bIsPlaceholderSame = Lhs.bIsPlaceholder == Rhs.bIsPlaceholder;
-	return bOverrideEnabledSame && bInheritedSame && OperationSame && HasDefaultableValueSame && HasValueSet && bConcreteSame && bIsPlaceholderSame;
+	const bool bUncreatableSame = Lhs.UncreatableType == Rhs.UncreatableType && Lhs.UncreatableTypeBlockingProperty == Rhs.UncreatableTypeBlockingProperty;
+	const bool bIncompleteValueSame = Lhs.IncompleteValueProperty == Rhs.IncompleteValueProperty;
+	return bOverrideEnabledSame && bInheritedSame && OperationSame && HasDefaultableValueSame && HasValueSet && bConcreteSame && bIsPlaceholderSame
+		&& bUncreatableSame && bIncompleteValueSame;
 }
 
 bool operator!=(const FPropertyState_PropertyState& Lhs, const FPropertyState_PropertyState& Rhs)

@@ -32,6 +32,7 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SEverythingPicker.h"
 #include "Widgets/SNullWidget.h"
@@ -437,10 +438,30 @@ TSharedRef<SWidget> SVerseObjectPickerBase::MakeInstanceContextView()
 {
 	using namespace UE::Editor::DataStorage::Picker;
 
+	// Explain an empty list: no class the property accepts can be built, since each has a required field without a default that isn't @editable
+	UClass* PickableClass = GetPickableClass();
+	const FProperty* BlockingProperty = nullptr;
+	if (PickableClass && !PickableClass->IsChildOf<verse::component>() && !PropertyEditorUtils::CanConstructClassOrSubclass(PickableClass, &BlockingProperty))
+	{
+		const FText TypeName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(PickableClass);
+		const FText FieldName = BlockingProperty
+			? FText::FromString(Verse::Names::UEPropToVerseName(BlockingProperty->GetFName()))
+			: LOCTEXT("UncreatableTypeUnknownField", "a field");
+		return SNew(SBox)
+			.Padding(8.0f)
+			[
+				SNew(STextBlock)
+				.AutoWrapText(true)
+				.Text(FText::Format(LOCTEXT("UncreatableTypeMessage",
+					"{0} can't be created in the editor because {1} has no default and isn't @editable.\n"
+					"Reference an existing object, or change the Verse code."), TypeName, FieldName))
+			];
+	}
+
 	return SNew(SVerseTypeListContextView)
 		.ScopeRow(GetConstructionScope())
 		.ScopeQueryRow(GetScopeQueryRow())
-		.BaseType(GetPickableClass())
+		.BaseType(PickableClass)
 		.SearchingEnabled(true)
 		.OnSelectionChanged(FOnSelectionChanged::CreateSP(this, &SVerseObjectPickerBase::OnInstanceSelected));
 }

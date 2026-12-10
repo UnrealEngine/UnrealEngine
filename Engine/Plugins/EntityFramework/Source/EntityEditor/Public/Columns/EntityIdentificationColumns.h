@@ -42,7 +42,11 @@ struct FUninitializedPropertiesColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
-	uint32 UninitializedPropertyCount;
+	uint32 UninitializedPropertyCount = 0;
+
+	// Objects the component owns, reached through editable properties, with a required field that isn't set and can't be edited
+	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
+	uint32 IncompleteValueCount = 0;
 };
 
 USTRUCT(meta = (DisplayName = "Is mangled name label"))

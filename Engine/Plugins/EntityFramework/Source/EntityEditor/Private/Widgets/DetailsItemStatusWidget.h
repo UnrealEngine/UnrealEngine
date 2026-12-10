@@ -21,6 +21,9 @@ struct FDetailsItemStatusWidgetStyle
 	FSlateColor HoveredColor = FStyleColors::White;
 
 	FSlateIcon SlateIcon;
+
+	// Tooltip has {Type} and {Field} arguments, filled from the row's property state. Read it through GetTooltip.
+	bool bTooltipNamesFields = false;
 };
 
 namespace DetailsItemStatusWidget::Private
@@ -28,6 +31,9 @@ namespace DetailsItemStatusWidget::Private
 	const FDetailsItemStatusWidgetStyle* GetDefaultStyle();
 	const FDetailsItemStatusWidgetStyle* MatchObjectState(const FPropertyStateChangeMonitor::FWatchToken& Token);
 	const FDetailsItemStatusWidgetStyle* MatchPropertyState(const FPropertyStateChangeMonitor::FWatchToken& Token);
+
+	// The style's tooltip for the watched row, with the type and field names filled in when the style names them.
+	FText GetTooltip(const FDetailsItemStatusWidgetStyle& Style, const FPropertyStateChangeMonitor::FWatchToken& Token);
 }
 
 class SDetailsItemStatusWidget;

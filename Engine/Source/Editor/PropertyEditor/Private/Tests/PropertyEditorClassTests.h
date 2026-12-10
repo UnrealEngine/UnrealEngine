@@ -82,3 +82,21 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Test", meta = (DisallowedClasses = "/Script/Engine.Texture2D"))
 	TObjectPtr<UObject> ObjectWithRedirectedDisallowedClass;
 };
+
+// Stand-in for damage_profile := class { Amount:float; @editable EditableAmount:float; Reference:object }. The test flags these fields
+// CPF_RequiredParm, as the Verse compiler does for fields without a default, and builds Verse classes deriving from this one at runtime.
+UCLASS(NotBlueprintable, NotBlueprintType)
+class UPropertyEditorRequiredFieldTestObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	float Amount = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Test")
+	float EditableAmount = 0.0f;
+
+	UPROPERTY()
+	TObjectPtr<UObject> Reference;
+};

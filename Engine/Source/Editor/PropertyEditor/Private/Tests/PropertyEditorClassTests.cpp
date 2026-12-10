@@ -23,6 +23,7 @@
 #include "PropertyNode.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/PropertyStateTracking.h"
 #include "UObject/VerseClassProperty.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorClass.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -340,6 +341,105 @@ bool FPropertyEditorTests_VerseClassConstraints::RunTest(const FString& Paramete
 
 	VerseClass->SolClassFlags = VCLASS_Castable;
 	TestTrue(TEXT("A castable requirement accepts a castable Verse class"), PropertyEditorHelpers::SatisfiesVerseClassConstraints(*VerseClass, *VerseClassProperty));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPropertyEditorTests_RequiredFields, "PropertyEditor.RequiredFields", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPropertyEditorTests_RequiredFields::RunTest(const FString& Parameters)
+{
+	UClass* const TestClass = UPropertyEditorRequiredFieldTestObject::StaticClass();
+	FProperty* const Amount = FindFProperty<FProperty>(TestClass, GET_MEMBER_NAME_CHECKED(UPropertyEditorRequiredFieldTestObject, Amount));
+	FProperty* const EditableAmount = FindFProperty<FProperty>(TestClass, GET_MEMBER_NAME_CHECKED(UPropertyEditorRequiredFieldTestObject, EditableAmount));
+	FProperty* const Reference = FindFProperty<FProperty>(TestClass, GET_MEMBER_NAME_CHECKED(UPropertyEditorRequiredFieldTestObject, Reference));
+	// Checked directly rather than through TestNotNull, which static analysis can't see guards the dereferences below
+	if (!Amount || !EditableAmount || !Reference)
+	{
+		AddError(TEXT("The test properties don't exist"));
+		return false;
+	}
+
+	// Give the fields no default, as the Verse compiler does
+	Amount->SetPropertyFlags(CPF_RequiredParm);
+	EditableAmount->SetPropertyFlags(CPF_RequiredParm);
+	Reference->SetPropertyFlags(CPF_RequiredParm);
+	ON_SCOPE_EXIT
+	{
+		Amount->ClearPropertyFlags(CPF_RequiredParm);
+		EditableAmount->ClearPropertyFlags(CPF_RequiredParm);
+		Reference->ClearPropertyFlags(CPF_RequiredParm);
+	};
+
+	TestNull(TEXT("A class that isn't a Verse class has no blocking field"), PropertyEditorUtils::FindBlockingRequiredProperty(TestClass));
+	TestTrue(TEXT("A class that isn't a Verse class can be constructed"), PropertyEditorUtils::CanConstructObjectOfClass(TestClass));
+
+	// Profile stands in for damage_profile; Overriding for a subclass that gives Amount a default with <override>
+	const auto MakeVerseClass = [](UClass* SuperClass)
+	{
+		UVerseClass* const VerseClass = NewObject<UVerseClass>(GetTransientPackage(), NAME_None, RF_Transient);
+		VerseClass->SetSuperStruct(SuperClass);
+		return VerseClass;
+	};
+	UVerseClass* const Profile = MakeVerseClass(TestClass);
+	UVerseClass* const Overriding = MakeVerseClass(Profile);
+	Overriding->PropertiesWrittenByInitCDO.Add(TFieldPath<FProperty>(Amount));
+	ON_SCOPE_EXIT
+	{
+		Overriding->MarkAsGarbage();
+		Profile->MarkAsGarbage();
+	};
+
+	const FProperty* const ProfileBlockingProperty = PropertyEditorUtils::FindBlockingRequiredProperty(Profile);
+	TestTrue(TEXT("A required field that isn't editable blocks construction; an editable one doesn't"), ProfileBlockingProperty == Amount || ProfileBlockingProperty == Reference);
+	TestFalse(TEXT("A class with a blocking field can't be constructed"), PropertyEditorUtils::CanConstructObjectOfClass(Profile));
+
+	// Only Amount and EditableAmount from here on, so the blocking field is known
+	Reference->ClearPropertyFlags(CPF_RequiredParm);
+	TestEqual(TEXT("Amount blocks construction"), PropertyEditorUtils::FindBlockingRequiredProperty(Profile), static_cast<const FProperty*>(Amount));
+	TestNull(TEXT("A default supplied with <override> unblocks construction"), PropertyEditorUtils::FindBlockingRequiredProperty(Overriding));
+	TestTrue(TEXT("A subclass that supplies the default can be constructed"), PropertyEditorUtils::CanConstructObjectOfClass(Overriding));
+
+	Profile->SolClassFlags = VCLASS_Concrete;
+	TestNull(TEXT("A concrete class has no blocking field"), PropertyEditorUtils::FindBlockingRequiredProperty(Profile));
+	Profile->SolClassFlags = VCLASS_None;
+
+	const FProperty* BlockingProperty = Amount;
+	TestTrue(TEXT("CanConstructClassOrSubclass: a constructible subclass is enough"), PropertyEditorUtils::CanConstructClassOrSubclass(Profile, &BlockingProperty));
+	TestNull(TEXT("CanConstructClassOrSubclass: no blocking field is reported when a class can be constructed"), BlockingProperty);
+
+	Overriding->ClassFlags |= CLASS_Hidden;
+	TestFalse(TEXT("CanConstructClassOrSubclass: hidden subclasses aren't listed by pickers, so they don't count"), PropertyEditorUtils::CanConstructClassOrSubclass(Profile, &BlockingProperty));
+	TestEqual(TEXT("CanConstructClassOrSubclass: the blocking field is reported"), BlockingProperty, static_cast<const FProperty*>(Amount));
+	Overriding->ClassFlags &= ~CLASS_Hidden;
+
+	// An existing object: e.g. one an array's "+" created, with fields the editor can't fill in
+	Reference->SetPropertyFlags(CPF_RequiredParm);
+	UPropertyEditorRequiredFieldTestObject* const Object = NewObject<UPropertyEditorRequiredFieldTestObject>(GetTransientPackage(), NAME_None, RF_Transient);
+	UE::FInitializedPropertyValueState InitializedState(Object);
+	if (!InitializedState.ActivateTracking())
+	{
+		AddError(TEXT("Couldn't track which of the test object's fields are set"));
+		return false;
+	}
+	InitializedState.Reset();
+
+	const FProperty* Unset = PropertyEditorUtils::FindUnsetUneditableRequiredProperty(Object);
+	TestTrue(TEXT("An unset field that isn't editable is reported"), Unset == Amount || Unset == Reference);
+
+	InitializedState.Set(Amount);
+	TestEqual(TEXT("Once Amount is set, the unset object field is reported"), PropertyEditorUtils::FindUnsetUneditableRequiredProperty(Object), static_cast<const FProperty*>(Reference));
+
+	Object->Reference = GetTransientPackage();
+	TestNull(TEXT("A non-null object field counts as set, since native code can write it without marking it"), PropertyEditorUtils::FindUnsetUneditableRequiredProperty(Object));
+
+	Object->Reference = nullptr;
+	InitializedState.Set(Reference);
+	InitializedState.Clear(Amount);
+	TestEqual(TEXT("An unset Amount is reported; the unset editable field never is"), PropertyEditorUtils::FindUnsetUneditableRequiredProperty(Object), static_cast<const FProperty*>(Amount));
+
+	InitializedState.Set(Amount);
+	TestNull(TEXT("Nothing is reported once every field that isn't editable is set"), PropertyEditorUtils::FindUnsetUneditableRequiredProperty(Object));
 
 	return true;
 }

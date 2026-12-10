@@ -55,6 +55,27 @@ namespace PropertyEditorUtils
 	PROPERTYEDITOR_API bool CanConstructObjectOfClass(const UClass* Class);
 
 	/**
+	 * Returns the field that keeps Class from being created in the editor: a field with no default value that can't be edited afterwards,
+	 * e.g. Amount in damage_profile := class { Amount:float }. Null if there's none, which is always the case for classes that aren't
+	 * Verse classes. Abstract classes aren't reported by this; see CanConstructObjectOfClass.
+	 */
+	PROPERTYEDITOR_API const FProperty* FindBlockingRequiredProperty(const UClass* Class);
+
+	/**
+	 * Returns true if Class or one of its subclasses that pickers can list can be created in the editor (see CanConstructObjectOfClass).
+	 * Otherwise OutBlockingProperty, if given, receives the first field found that keeps them from being created, or null if none of them has
+	 * one (e.g. an abstract class without subclasses). Access specifiers aren't considered.
+	 */
+	PROPERTYEDITOR_API bool CanConstructClassOrSubclass(const UClass* Class, const FProperty** OutBlockingProperty = nullptr);
+
+	/**
+	 * Returns a field of Object that has no default value, can't be edited and hasn't been set, which leaves Object incomplete with no way to
+	 * finish it in the editor (e.g. a damage_profile created by an array's "+"). Null if there's none, or if Object doesn't track which
+	 * fields are set.
+	 */
+	PROPERTYEDITOR_API const FProperty* FindUnsetUneditableRequiredProperty(const UObject* Object);
+
+	/**
 	 * Returns the class a value of the class property ClassProperty (a TSubclassOf, a soft class path or a Verse subtype) has to derive from or,
 	 * when the property has a MustImplement interface, implement. Null if ClassProperty isn't a class property.
 	 */

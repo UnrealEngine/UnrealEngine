@@ -10,11 +10,13 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "Overrides/PropertyStateChangeMonitor.h"
+#include "SceneGraphEditorUtil.h"
 #include "StateFilterChain.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/OverridableManager.h"
+#include "VerseVM/VVMNames.h"
 #include "Widgets/Images/SImage.h"
 
 #define LOCTEXT_NAMESPACE "DetailsItemStatusWidget"
@@ -189,7 +191,7 @@ void SDetailsItemStatusWidget::RefreshImageState()
 		Image->SetColorAndOpacity(WidgetStyle->Color);
 	}
 
-	Image->SetToolTipText(WidgetStyle->Tooltip);
+	Image->SetToolTipText(DetailsItemStatusWidget::Private::GetTooltip(*WidgetStyle, WatchToken));
 }
 
 namespace DetailsItemStatusWidget::Private
@@ -210,6 +212,8 @@ namespace DetailsItemStatusWidget::Private
 		bool bHasValueSet;
 		bool bStateDetermined = false;
 		bool bIsPlaceholder = false;
+		bool bTypeCannotBeCreated = false;
+		bool bHasIncompleteValue = false;
 	};
 
 	struct PropertyStateFilter
@@ -228,6 +232,8 @@ namespace DetailsItemStatusWidget::Private
 		TOptional<bool> bHasValueSet;
 		TOptional<bool> bStateDetermined;
 		TOptional<bool> bIsPlaceholder;
+		TOptional<bool> bTypeCannotBeCreated;
+		TOptional<bool> bHasIncompleteValue;
 	};
 
 	static bool MatchFilter(const PropertyState& State, const PropertyStateFilter& Filter)
@@ -242,6 +248,8 @@ namespace DetailsItemStatusWidget::Private
 		bMatches = bMatches && (Filter.bHasValueSet.IsSet() ? (State.bHasValueSet == *Filter.bHasValueSet) : true);
 		bMatches = bMatches && (Filter.VerseState.IsSet() ? (State.VerseState == *Filter.VerseState) : true);
 		bMatches = bMatches && (Filter.bIsPlaceholder.IsSet() ? (State.bIsPlaceholder == *Filter.bIsPlaceholder) : true);
+		bMatches = bMatches && (Filter.bTypeCannotBeCreated.IsSet() ? (State.bTypeCannotBeCreated == *Filter.bTypeCannotBeCreated) : true);
+		bMatches = bMatches && (Filter.bHasIncompleteValue.IsSet() ? (State.bHasIncompleteValue == *Filter.bHasIncompleteValue) : true);
 
 		return bMatches;
 	}
@@ -317,6 +325,21 @@ namespace DetailsItemStatusWidget::Private
 						.SlateIcon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "DetailsView.OverrideAlert")
 					},
 				},
+				{ // Incomplete value: an object (e.g. one "+" just created) has a required field that isn't set and can't be edited
+					.Filter = {
+						.bHasIncompleteValue = true
+					},
+					.Result = {
+						.Icon = FAppStyle::GetBrush(TEXT("DetailsView.OverrideAlert")),
+						.HoveredIcon = FAppStyle::GetBrush(TEXT("DetailsView.OverrideAlert.Hovered")),
+						.Tooltip = LOCTEXT("IncompleteValueToolTip",
+							"This value can't be completed in the editor: {Field} isn't set and can't be edited.\n"
+							"Replace it with an existing value or remove it."),
+						.Color = FStyleColors::Error,
+						.SlateIcon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "DetailsView.OverrideAlert"),
+						.bTooltipNamesFields = true
+					},
+				},
 				{ // Undetermined state debug icon
 					.Filter = {
 						.bStateDetermined = false
@@ -340,6 +363,24 @@ namespace DetailsItemStatusWidget::Private
 						.Tooltip = LOCTEXT("NoOverridePropertyToolTip", "No override."),
 						.SlateIcon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "DetailsView.OverrideNone")
 					},
+				},
+				{ // uninitialized, and no class the property accepts can be created in the editor
+					.Filter = {
+						.bHasDefaultableValue = false,
+						.bHasValueSet = false,
+						.bTypeCannotBeCreated = true
+					},
+					.Result = {
+						.Icon = FAppStyle::GetBrush(TEXT("DetailsView.OverrideAlert")),
+						.HoveredIcon = FAppStyle::GetBrush(TEXT("DetailsView.OverrideAlert.Hovered")),
+						.Tooltip = LOCTEXT("UncreatableTypeUninitialized",
+							"This property needs a value.\n"
+							"{Type} can't be created in the editor because {Field} has no default and isn't @editable.\n"
+							"Pick an existing value, or change the Verse code."),
+						.Color = FStyleColors::Error,
+						.SlateIcon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "DetailsView.OverrideAlert"),
+						.bTooltipNamesFields = true
+					}
 				},
 				{ // uninitialized
 					.Filter = {
@@ -508,6 +549,8 @@ namespace DetailsItemStatusWidget::Private
 				State.bHasDefaultableValue = StateColumn->bHasDefaultableValue;
 				State.bHasValueSet = StateColumn->bHasValueSet;
 				State.bIsPlaceholder = StateColumn->bIsPlaceholder;
+				State.bTypeCannotBeCreated = StateColumn->UncreatableType != nullptr;
+				State.bHasIncompleteValue = !StateColumn->IncompleteValueProperty.IsNone();
 				if (!CVarShowUndeterminedPropertyState.GetValueOnAnyThread())
 				{
 					State.bStateDetermined = true;
@@ -521,6 +564,35 @@ namespace DetailsItemStatusWidget::Private
 			}
 		}
 		return Style;
+	}
+
+	FText GetTooltip(const FDetailsItemStatusWidgetStyle& Style, const FPropertyStateChangeMonitor::FWatchToken& Token)
+	{
+		if (!Style.bTooltipNamesFields)
+		{
+			return Style.Tooltip;
+		}
+
+		using namespace UE::Editor::DataStorage;
+		const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		const FPropertyState_PropertyState* StateColumn = DataStorage ? DataStorage->GetColumn<FPropertyState_PropertyState>(Token.GetRow()) : nullptr;
+		if (!StateColumn)
+		{
+			return Style.Tooltip;
+		}
+
+		const auto ToVerseName = [](FName Name)
+		{
+			return Name.IsNone() ? LOCTEXT("UnknownFieldName", "a field") : FText::FromString(Verse::Names::UEPropToVerseName(Name));
+		};
+
+		// An incomplete value names a field of the value; an uncreatable type names the field that blocks the type
+		const FName Field = StateColumn->IncompleteValueProperty.IsNone() ? StateColumn->UncreatableTypeBlockingProperty : StateColumn->IncompleteValueProperty;
+
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("Type"), UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(StateColumn->UncreatableType));
+		Args.Add(TEXT("Field"), ToVerseName(Field));
+		return FText::Format(Style.Tooltip, Args);
 	}
 }
 

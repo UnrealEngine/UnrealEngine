@@ -47,7 +47,7 @@ bool InitializeDetailPanelOverrideButton(UObject* Object, TSharedRef<FPropertyPa
 		{
 			if (const FDetailsItemStatusWidgetStyle* Style = DetailsItemStatusWidget::Private::MatchPropertyState(*RefCountedToken))
 			{
-				return Style->Tooltip;
+				return DetailsItemStatusWidget::Private::GetTooltip(*Style, *RefCountedToken);
 			}
 			return FText();
 		});
@@ -55,7 +55,7 @@ bool InitializeDetailPanelOverrideButton(UObject* Object, TSharedRef<FPropertyPa
 		{
 			if (const FDetailsItemStatusWidgetStyle* Style = DetailsItemStatusWidget::Private::MatchPropertyState(*RefCountedToken))
 			{
-				return Style->Tooltip;
+				return DetailsItemStatusWidget::Private::GetTooltip(*Style, *RefCountedToken);
 			}
 			return FText();
 		});

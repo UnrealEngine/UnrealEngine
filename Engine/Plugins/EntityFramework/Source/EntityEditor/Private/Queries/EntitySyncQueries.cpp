@@ -21,6 +21,7 @@
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
 #include "MeshEntityComponent.h"
+#include "PropertyEditorUtils.h"
 #include "SceneGraphEditorUtil.h"
 #include "TedsAlerts.h"
 #include "Templates/Casts.h"
@@ -130,6 +131,115 @@ namespace EntitySyncQueriesLocals
 		});
 
 		return NumberOfUninitialized;
+	}
+
+	// Counts objects the component owns, reached through editable properties, that have a required field that isn't set and isn't
+	// @editable (e.g. an array element "+" created). The editor can't complete these; they have to be replaced or removed.
+	// Unlike GetNumberOfUninitializedProperties this walks every element, so it only steps into objects the component owns.
+	uint32 GetNumberOfIncompleteValues(verse::component* Component)
+	{
+		if (!Component)
+		{
+			return 0;
+		}
+
+		uint32 NumberOfIncomplete = 0;
+		TSet<const UObject*> VisitedObjects;
+		VisitedObjects.Add(Component);
+		TArray<const FStructProperty*> EncounteredStructProps;
+
+		Component->GetClass()->Visit(Component, [Component, &VisitedObjects, &NumberOfIncomplete, &EncounteredStructProps](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
+		{
+			const FProperty* Property = Context.Path.Top().Property;
+			if (!Property)
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+
+			// Only follow what the details panel shows: members must be editable. Container inner properties are owned by their container, not a struct.
+			if (Property->GetOwner<UStruct>() && !Property->HasAnyPropertyFlags(CPF_Edit))
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+
+			// Nothing below a property without object references can be an owned object
+			EncounteredStructProps.Reset();
+			if (!Property->ContainsObjectReference(EncounteredStructProps))
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+
+			const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
+			if (!ObjectProperty)
+			{
+				return EPropertyVisitorControlFlow::StepInto;
+			}
+
+			// Referenced objects (other entities and components, assets) are reported where they're owned
+			const UObject* Value = Context.Data.PropertyData ? ObjectProperty->GetObjectPropertyValue(Context.Data.PropertyData) : nullptr;
+			if (!Value || !Value->IsIn(Component) || VisitedObjects.Contains(Value))
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+			VisitedObjects.Add(Value);
+
+			if (PropertyEditorUtils::FindUnsetUneditableRequiredProperty(Value))
+			{
+				NumberOfIncomplete++;
+			}
+			return EPropertyVisitorControlFlow::StepInto;
+		});
+
+		return NumberOfIncomplete;
+	}
+
+	// Similar to FEntitySubobjectDataAdapter::GetDisplayString
+	FString GetComponentDisplayString(const verse::component* Component)
+	{
+		const UClass* const Class = Component->GetClass();
+
+		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(Class))
+		{
+			return FText::Format(
+				LOCTEXT("PlaceholderComponentDisplayName", "(Missing Class) {0}"),
+				FText::FromString(Class->GetName()))
+				.ToString();
+		}
+
+		const UVerseClass* const VerseClass = Cast<const UVerseClass>(Class);
+		if (ensure(VerseClass))
+		{
+			return VerseClass->GetDisplayNameText().ToString();
+		}
+
+		FString Name = Class->GetName();
+		if (!Class->HasAnyClassFlags(CLASS_Native))
+		{
+			Name.RemoveFromEnd(TEXT("_C"));
+			Name.RemoveFromStart(TEXT("SKEL_"));
+		}
+		return Name;
+	}
+
+	FText MakeUninitializedAlertText(const FText& Subject, uint32 UninitializedCount, uint32 IncompleteCount)
+	{
+		const FText Uninitialized = UninitializedCount == 1
+			? LOCTEXT("OnePropertyRequiresInitialization", "a property that requires initialization")
+			: FText::Format(LOCTEXT("PropertiesRequireInitialization", "{0} properties that require initialization"), FText::AsNumber(UninitializedCount));
+		const FText Incomplete = IncompleteCount == 1
+			? LOCTEXT("OneIncompleteValue", "a value that can't be completed in the editor")
+			: FText::Format(LOCTEXT("IncompleteValues", "{0} values that can't be completed in the editor"), FText::AsNumber(IncompleteCount));
+
+		if (IncompleteCount == 0)
+		{
+			return FText::Format(LOCTEXT("UninitializedAlertWithCount", "This {0} contains {1}"), Subject, Uninitialized);
+		}
+		if (UninitializedCount == 0)
+		{
+			return FText::Format(LOCTEXT("IncompleteValueAlertWithCount", "This {0} contains {1}. {2}"), Subject, Incomplete,
+				IncompleteCount == 1 ? LOCTEXT("ReplaceOrRemoveIt", "Replace or remove it.") : LOCTEXT("ReplaceOrRemoveThem", "Replace or remove them."));
+		}
+		return FText::Format(LOCTEXT("UninitializedAndIncompleteAlertWithCount", "This {0} contains {1}, and {2}"), Subject, Uninitialized, Incomplete);
 	}
 	
 	// Helper to get the first viable parent for an actor in the editor
@@ -380,18 +490,20 @@ void UEntitySyncQueries::PostEditorDataStorageUpdate()
 			for (RowHandle Row : EntitiesToUpdateAlerts.GetRows())
 			{
 				uint32 UninitPropertyCount = 0;
+				uint32 IncompleteValueCount = 0;
 
 				Storage->IterateChildren(HierarchyHandle, Row,
-					[&UninitPropertyCount](const ICoreProvider& Context, RowHandle Child)
+					[&UninitPropertyCount, &IncompleteValueCount](const ICoreProvider& Context, RowHandle Child)
 					{
 						if (const FUninitializedPropertiesColumn* Column = Context.GetColumn<FUninitializedPropertiesColumn>(Child))
 						{
 							UninitPropertyCount += Column->UninitializedPropertyCount;
+							IncompleteValueCount += Column->IncompleteValueCount;
 						}
 						return true;
 					});
 
-				if (UninitPropertyCount == 0)
+				if (UninitPropertyCount == 0 && IncompleteValueCount == 0)
 				{
 					Alerts::RemoveAlert(*Storage, Row, AlertName);
 				}
@@ -399,7 +511,7 @@ void UEntitySyncQueries::PostEditorDataStorageUpdate()
 				{
 					constexpr int32 DefaultAlertPriority = 127;
 					Alerts::AddAlert(*Storage, Row, AlertName,
-							FText::Format(LOCTEXT("EntityUninitializedAlert", "This Entity contains {0}|plural(one=property, other=properties) that require initialization"), FText::AsNumber(UninitPropertyCount)),
+							EntitySyncQueriesLocals::MakeUninitializedAlertText(LOCTEXT("EntityAlertSubject", "Entity"), UninitPropertyCount, IncompleteValueCount),
 							Columns::FAlertColumnType::Error, DefaultAlertPriority, {}, UTedsEditorHierarchyFactory::EditorObjectHierarchyName); // This alert should bubble up the entity parent chain
 				}
 			}
@@ -695,40 +807,13 @@ void UEntitySyncQueries::SetupQueries_SyncNameLabel(UE::Editor::DataStorage::ICo
 		FString OriginalName;
 	};
 	
-	// Similar to FEntitySubobjectDataAdapter::GetDisplayString
-	auto GetComponentDisplayString = [](const verse::component* Component) -> FString
-	{
-		const UClass* const Class = Component->GetClass();
-
-		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(Class))
-		{
-			return FText::Format(
-				LOCTEXT("PlaceholderComponentDisplayName", "(Missing Class) {0}"),
-				FText::FromString(Class->GetName()))
-				.ToString();
-		}
-
-		const UVerseClass* const VerseClass = Cast<const UVerseClass>(Class);
-		if (ensure(VerseClass))
-		{
-			return VerseClass->GetDisplayNameText().ToString();
-		}
-
-		FString Name = Class->GetName();
-		if (!Class->HasAnyClassFlags(CLASS_Native))
-		{
-			Name.RemoveFromEnd(TEXT("_C"));
-			Name.RemoveFromStart(TEXT("SKEL_"));
-		}
-		return Name;
-	};
 
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync entity name to label"),
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 				.SetExecutionMode(EExecutionMode::GameThread),
-			[GetComponentDisplayString](IQueryContext& Context, RowHandle Row,
+			[](IQueryContext& Context, RowHandle Row,
 				const FTypedElementUObjectColumn& Object, FTypedElementLabelColumn& Label, FTypedElementLabelHashColumn& LabelHash)
 			{
 				bool bWasVerseName = false;
@@ -739,7 +824,7 @@ void UEntitySyncQueries::SetupQueries_SyncNameLabel(UE::Editor::DataStorage::ICo
 				
 				if (verse::component* Component = Cast<verse::component>(ObjectPtr))
 				{
-					NewLabelString = GetComponentDisplayString(Component);
+					NewLabelString = EntitySyncQueriesLocals::GetComponentDisplayString(Component);
 				}
 				else if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(ObjectPtr))
 				{
@@ -1044,7 +1129,7 @@ void UEntitySyncQueries::SetupQueries_SyncUninitializedStatus(UE::Editor::DataSt
     		TEXT("Add Entity Component non-concrete property state"),
     		FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
     			.SetExecutionMode(EExecutionMode::GameThread),
-    		[this](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn, const FTypedElementLabelColumn& LabelColumn)
+    		[this](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn, const FTypedElementLabelColumn& /*LabelColumn*/)
     		{
     			if (!UE::IsUninitializedAlertUIEnabled())
     			{
@@ -1053,15 +1138,15 @@ void UEntitySyncQueries::SetupQueries_SyncUninitializedStatus(UE::Editor::DataSt
 
     			if (component* Component = Cast<component>(ObjectColumn.Object.Get()))
     			{
-    				uint32 UninitializedCount = GetNumberOfUninitializedProperties(Component);
-    				if (UninitializedCount != 0)
+    				const uint32 UninitializedCount = GetNumberOfUninitializedProperties(Component);
+    				const uint32 IncompleteCount = GetNumberOfIncompleteValues(Component);
+    				if (UninitializedCount != 0 || IncompleteCount != 0)
     				{
     					Alerts::AddAlert(Context, Row, AlertName,
-    						FText::Format(LOCTEXT("UninitializedAlert", "This {0} contains {1}|plural(one=property, other=properties) that require initialization"),
-    							FText::FromString(LabelColumn.Label), FText::AsNumber(UninitializedCount)),
-    							FAlertColumnType::Error);
+    						MakeUninitializedAlertText(FText::FromString(GetComponentDisplayString(Component)), UninitializedCount, IncompleteCount),
+    						FAlertColumnType::Error);
 
-    					Context.AddColumn(Row, FUninitializedPropertiesColumn{.UninitializedPropertyCount = UninitializedCount});
+    					Context.AddColumn(Row, FUninitializedPropertiesColumn{.UninitializedPropertyCount = UninitializedCount, .IncompleteValueCount = IncompleteCount});
     					EntitiesToUpdateAlerts.Add(Context.GetParentRow(Row));
     				}
     				else
@@ -1085,7 +1170,7 @@ void UEntitySyncQueries::SetupQueries_SyncUninitializedStatus(UE::Editor::DataSt
 			TEXT("Update Entity Component non-concrete property state"),
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 				.SetExecutionMode(EExecutionMode::GameThread),
-			[this](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn, const FTypedElementLabelColumn& LabelColumn, FUninitializedPropertiesColumn& UninitializedPropertiesColumn)
+			[this](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn, const FTypedElementLabelColumn& /*LabelColumn*/, FUninitializedPropertiesColumn& UninitializedPropertiesColumn)
 			{
 				if (!UE::IsUninitializedAlertUIEnabled())
 				{
@@ -1094,20 +1179,21 @@ void UEntitySyncQueries::SetupQueries_SyncUninitializedStatus(UE::Editor::DataSt
 
 				if (component* Component = Cast<component>(ObjectColumn.Object.Get()))
 				{
-					uint32 UninitializedCount = GetNumberOfUninitializedProperties(Component);
+					const uint32 UninitializedCount = GetNumberOfUninitializedProperties(Component);
+					const uint32 IncompleteCount = GetNumberOfIncompleteValues(Component);
 
-					if (UninitializedCount == 0)
+					if (UninitializedCount == 0 && IncompleteCount == 0)
 					{
 						Alerts::RemoveAlert(Context, Row, AlertName);
 						Context.RemoveColumns<FUninitializedPropertiesColumn>(Row);
 						EntitiesToUpdateAlerts.Add(Context.GetParentRow(Row));
 					}
-					else if (UninitializedCount != UninitializedPropertiesColumn.UninitializedPropertyCount)
+					else if (UninitializedCount != UninitializedPropertiesColumn.UninitializedPropertyCount || IncompleteCount != UninitializedPropertiesColumn.IncompleteValueCount)
 					{
 						UninitializedPropertiesColumn.UninitializedPropertyCount = UninitializedCount;
+						UninitializedPropertiesColumn.IncompleteValueCount = IncompleteCount;
 						Alerts::UpdateAlertText(Context, Row, AlertName,
-							FText::Format(LOCTEXT("UninitializedAlert", "This {0} contains {1}|plural(one=property, other=properties) that require initialization"),
-								FText::FromString(LabelColumn.Label), FText::AsNumber(UninitializedCount)));
+							MakeUninitializedAlertText(FText::FromString(GetComponentDisplayString(Component)), UninitializedCount, IncompleteCount));
 						EntitiesToUpdateAlerts.Add(Context.GetParentRow(Row));
 					}
 				}

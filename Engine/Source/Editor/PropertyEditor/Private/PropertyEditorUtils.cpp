@@ -9,8 +9,10 @@
 #include "PropertyPathHelpers.h"
 #include "Algo/ForEach.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/PropertyStateTracking.h"
 #include "UObject/PropertyText.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/VerseClassProperty.h"
 #include "VerseVM/VVMVerseClass.h"
 
@@ -272,35 +274,125 @@ namespace PropertyEditorUtils
 		return Object ? FObjectPropertyBase::GetExportPath(Object) : FString(TEXT("None"));
 	}
 
+	// The nearest Verse class of Class, so that a Blueprint subclass of one (e.g. an entity prefab) is judged by the Verse class it derives from.
+	// Only Verse classes have fields without a default value.
+	static const UVerseClass* FindNearestVerseClass(const UClass* Class)
+	{
+		for (const UClass* It = Class; It; It = It->GetSuperClass())
+		{
+			if (const UVerseClass* VerseClass = Cast<UVerseClass>(It))
+			{
+				return VerseClass;
+			}
+		}
+		return nullptr;
+	}
+
+	// Fields without a default value are flagged as required. They don't block creating the object if the user can fill them in afterwards.
+	static bool IsUneditableRequiredProperty(const FProperty& Property)
+	{
+		return (Property.PropertyFlags & (CPF_RequiredParm | CPF_Edit)) == CPF_RequiredParm;
+	}
+
 	bool CanConstructObjectOfClass(const UClass* Class)
 	{
-		if (Class == nullptr || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Interface))
+		return Class
+			&& !Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Interface)
+			&& !FindBlockingRequiredProperty(Class);
+	}
+
+	const FProperty* FindBlockingRequiredProperty(const UClass* Class)
+	{
+		const UVerseClass* VerseClass = FindNearestVerseClass(Class);
+		if (!VerseClass || VerseClass->IsConcrete())
+		{
+			return nullptr;
+		}
+
+		// The class or a super class can supply a default for the field with <override>
+		for (TFieldIterator<FProperty> It(Class); It; ++It)
+		{
+			if (IsUneditableRequiredProperty(**It) && !VerseClass->IsPropertyWrittenByInitCDO(*It))
+			{
+				return *It;
+			}
+		}
+		return nullptr;
+	}
+
+	bool CanConstructClassOrSubclass(const UClass* Class, const FProperty** OutBlockingProperty)
+	{
+		if (OutBlockingProperty)
+		{
+			*OutBlockingProperty = nullptr;
+		}
+		if (!Class)
 		{
 			return false;
 		}
-
-		// Only Verse classes have fields without a default value. Use the nearest Verse class, so that a Blueprint subclass of one
-		// (e.g. an entity prefab) is judged by the Verse class it derives from.
-		const UVerseClass* VerseClass = nullptr;
-		for (const UClass* It = Class; It && !VerseClass; It = It->GetSuperClass())
-		{
-			VerseClass = Cast<UVerseClass>(It);
-		}
-		if (!VerseClass || VerseClass->IsConcrete())
+		if (CanConstructObjectOfClass(Class))
 		{
 			return true;
 		}
 
-		// Fields without a default value are flagged as required. The class can still be created if the user can fill those in afterwards,
-		// or if the class or a super class supplies a default with <override>.
-		for (TFieldIterator<FProperty> It(Class); It; ++It)
+		TArray<UClass*> Classes;
+		GetDerivedClasses(Class, Classes, /*bRecursive*/ true);
+
+		const FProperty* FirstBlockingProperty = FindBlockingRequiredProperty(Class);
+		for (const UClass* Candidate : Classes)
 		{
-			if ((It->PropertyFlags & (CPF_RequiredParm | CPF_Edit)) == CPF_RequiredParm && !VerseClass->IsPropertyWrittenByInitCDO(*It))
+			// Skip the classes pickers don't list, and stale ones left behind by recompiling
+			if (Candidate->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown | CLASS_Deprecated | CLASS_NewerVersionExists))
 			{
-				return false;
+				continue;
+			}
+			if (CanConstructObjectOfClass(Candidate))
+			{
+				return true;
+			}
+			if (!FirstBlockingProperty)
+			{
+				FirstBlockingProperty = FindBlockingRequiredProperty(Candidate);
 			}
 		}
-		return true;
+
+		if (OutBlockingProperty)
+		{
+			*OutBlockingProperty = FirstBlockingProperty;
+		}
+		return false;
+	}
+
+	const FProperty* FindUnsetUneditableRequiredProperty(const UObject* Object)
+	{
+		if (!Object)
+		{
+			return nullptr;
+		}
+
+		// Only Verse objects track which fields are set, and only Verse fields can be required
+		const UE::FInitializedPropertyValueState InitializedState(const_cast<UObject*>(Object));
+		if (!InitializedState.IsTracking())
+		{
+			return nullptr;
+		}
+
+		for (TFieldIterator<FProperty> It(Object->GetClass()); It; ++It)
+		{
+			if (!IsUneditableRequiredProperty(**It) || InitializedState.IsSet(*It))
+			{
+				continue;
+			}
+
+			// Native code can write a field without marking it as set, so a non-null object field counts as set
+			if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(*It);
+				ObjectProperty && ObjectProperty->GetObjectPropertyValue_InContainer(Object))
+			{
+				continue;
+			}
+			return *It;
+		}
+		return nullptr;
 	}
 
 	static const UClass* GetClassPropertyMetaClass(const FProperty& ClassProperty)
