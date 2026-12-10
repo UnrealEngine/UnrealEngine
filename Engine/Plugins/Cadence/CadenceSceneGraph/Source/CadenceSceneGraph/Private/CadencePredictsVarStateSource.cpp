@@ -251,21 +251,32 @@ namespace UE::CadenceSceneGraph::Private
 			const FProperty& ValueProperty = *OptionalProperty->GetValueProperty();
 			if (IsCapturedOptionSet(ValueProperty, Captured))
 			{
-				RestoreValue(ValueProperty, Captured + 1, OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(Value));
+				void* InnerValue = OptionalProperty->IsSet(Value)
+					? OptionalProperty->GetValuePointerForReplace(Value)
+					: OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(Value);
+				RestoreValue(ValueProperty, Captured + 1, InnerValue);
 			}
-			else
+			else if (OptionalProperty->IsSet(Value))
 			{
 				OptionalProperty->MarkUnset(Value);
 			}
 		}
 		else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
 		{
-			BoolProperty->SetPropertyValue(Value, *Captured != 0);
+			const bool bWantValue = *Captured != 0;
+			if (BoolProperty->GetPropertyValue(Value) != bWantValue)
+			{
+				BoolProperty->SetPropertyValue(Value, bWantValue);
+			}
 		}
 		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&Property))
 		{
 			/** Null once the referenced object is destroyed or marked as garbage. Assigned through the value itself: SetObjectPropertyValue leaves a non-nullable property, which a Verse class-typed var is, unchanged when handed null. */
-			ObjectProperty->GetObjectPtrPropertyValueRef(Value) = ReadCapturedObject(Captured).Get();
+			UObject* TargetObject = ReadCapturedObject(Captured).Get();
+			if (ObjectProperty->GetObjectPropertyValue(Value) != TargetObject)
+			{
+				ObjectProperty->GetObjectPtrPropertyValueRef(Value) = TargetObject;
+			}
 		}
 		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
 		{
@@ -276,7 +287,11 @@ namespace UE::CadenceSceneGraph::Private
 		}
 		else
 		{
-			FMemory::Memcpy(Value, Captured, Property.GetSize());
+			const int32 PropertySize = Property.GetSize();
+			if (FMemory::Memcmp(Value, Captured, PropertySize) != 0)
+			{
+				FMemory::Memcpy(Value, Captured, PropertySize);
+			}
 		}
 	}
 
@@ -302,6 +317,152 @@ namespace UE::CadenceSceneGraph::Private
 				AppendCapturedFloatOffsets(*Member.Property, CapturedOffset + Member.CapturedOffset, OutOffsets);
 			}
 		}
+	}
+
+	enum class ECaptureOpKind : uint8
+	{
+		PlainBytes,
+		Bool,
+		ObjectRef,
+		Optional
+	};
+
+	struct FCaptureOp
+	{
+		ECaptureOpKind Kind = ECaptureOpKind::PlainBytes;
+		uint8 FieldMask = 0;
+		uint8 ByteMask = 0;
+		int32 PropertyOffset = 0;
+		int32 CapturedOffset = 0;
+		int32 Size = 0;
+		const FProperty* Property = nullptr;
+	};
+
+	struct FCapturedPredictsVarLayout
+	{
+		TArray<FProperty*> Vars;
+		TArray<int32> Offsets;
+		TArray<int32> FloatOffsets;
+		int32 StateSize = 0;
+		TArray<FCaptureOp> Ops;
+		TArray<TWeakObjectPtr<const UScriptStruct>> StructDependencies;
+
+		bool AreDependenciesValid() const
+		{
+			for (const TWeakObjectPtr<const UScriptStruct>& Dependency : StructDependencies)
+			{
+				if (!Dependency.IsValid())
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	};
+
+	static void AppendCaptureOps(const FProperty& Property, int32 BasePropertyOffset, int32 BaseCapturedOffset, FCapturedPredictsVarLayout& OutLayout)
+	{
+		const int32 PropertyOffset = BasePropertyOffset + Property.GetOffset_ForInternal();
+
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
+		{
+			OutLayout.Ops.Add(FCaptureOp{ECaptureOpKind::Optional, 0, 0, PropertyOffset, BaseCapturedOffset, GetCapturedSize(Property), OptionalProperty});
+		}
+		else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
+		{
+			OutLayout.Ops.Add(FCaptureOp{
+				ECaptureOpKind::Bool,
+				BoolProperty->GetFieldMask(),
+				BoolProperty->GetByteMask(),
+				PropertyOffset + BoolProperty->GetByteOffset(),
+				BaseCapturedOffset,
+				1,
+				nullptr});
+		}
+		else if (Property.IsA<FObjectProperty>())
+		{
+			OutLayout.Ops.Add(FCaptureOp{ECaptureOpKind::ObjectRef, 0, 0, PropertyOffset, BaseCapturedOffset, static_cast<int32>(sizeof(FWeakObjectPtr)), nullptr});
+		}
+		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
+		{
+			if (IsCopyableStruct(*StructProperty))
+			{
+				OutLayout.StructDependencies.AddUnique(StructProperty->Struct.Get());
+				for (const FCapturedStructMember& Member : GetCapturedStruct(*StructProperty).Members)
+				{
+					AppendCaptureOps(*Member.Property, PropertyOffset, BaseCapturedOffset + Member.CapturedOffset, OutLayout);
+				}
+			}
+		}
+		else
+		{
+			const int32 PropertySize = Property.GetSize();
+			if (!OutLayout.Ops.IsEmpty())
+			{
+				FCaptureOp& PreviousOp = OutLayout.Ops.Last();
+				if (PreviousOp.Kind == ECaptureOpKind::PlainBytes
+					&& PreviousOp.PropertyOffset + PreviousOp.Size == PropertyOffset
+					&& PreviousOp.CapturedOffset + PreviousOp.Size == BaseCapturedOffset)
+				{
+					PreviousOp.Size += PropertySize;
+					return;
+				}
+			}
+			OutLayout.Ops.Add(FCaptureOp{ECaptureOpKind::PlainBytes, 0, 0, PropertyOffset, BaseCapturedOffset, PropertySize, nullptr});
+		}
+	}
+
+	static TSharedRef<FCapturedPredictsVarLayout> BuildCaptureLayout(const TArray<FProperty*>& Vars)
+	{
+		TSharedRef<FCapturedPredictsVarLayout> Layout = MakeShared<FCapturedPredictsVarLayout>();
+		Layout->Vars = Vars;
+		Layout->Offsets.Reserve(Vars.Num());
+
+		for (const FProperty* Property : Vars)
+		{
+			Layout->Offsets.Add(Layout->StateSize);
+			AppendCapturedFloatOffsets(*Property, Layout->StateSize, Layout->FloatOffsets);
+			AppendCaptureOps(*Property, 0, Layout->StateSize, *Layout);
+			Layout->StateSize += GetCapturedSize(*Property);
+		}
+		return Layout;
+	}
+
+	static TSharedRef<const FCapturedPredictsVarLayout> GetOrBuildCaptureLayout(const UObject& Object, const TArray<FProperty*>& Vars)
+	{
+		if (Vars.IsEmpty())
+		{
+			static const TSharedRef<const FCapturedPredictsVarLayout> EmptyLayout = MakeShared<FCapturedPredictsVarLayout>();
+			return EmptyLayout;
+		}
+
+		const UVerseClass* VerseClass = Cast<UVerseClass>(Object.GetClass());
+		if (VerseClass == nullptr)
+		{
+			return BuildCaptureLayout(Vars);
+		}
+
+		static TMap<TWeakObjectPtr<const UVerseClass>, TSharedRef<const FCapturedPredictsVarLayout>> CachedLayoutsByClass;
+		if (const TSharedRef<const FCapturedPredictsVarLayout>* Cached = CachedLayoutsByClass.Find(VerseClass))
+		{
+			if ((*Cached)->AreDependenciesValid())
+			{
+				return ((*Cached)->Vars == Vars) ? *Cached : BuildCaptureLayout(Vars);
+			}
+		}
+
+		LLM_SCOPE_BYTAG(Cadence_SceneGraph);
+		for (TMap<TWeakObjectPtr<const UVerseClass>, TSharedRef<const FCapturedPredictsVarLayout>>::TIterator It = CachedLayoutsByClass.CreateIterator(); It; ++It)
+		{
+			if (!It->Key.IsValid() || !It->Value->AreDependenciesValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		TSharedRef<const FCapturedPredictsVarLayout> Built = BuildCaptureLayout(Vars);
+		CachedLayoutsByClass.Add(VerseClass, Built);
+		return Built;
 	}
 
 	static bool CapturedValuesMatch(const FProperty& Property, const uint8* A, const uint8* B)
@@ -458,20 +619,31 @@ bool UE::CadenceSceneGraph::HasUncachedPredictsVars(const UVerseClass& Class)
 
 FCadencePredictsVarStateSource::FCadencePredictsVarStateSource(UObject& InObject, const TArray<FProperty*>& InVars)
 	: Object(&InObject)
-	, Vars(InVars)
+	, CaptureLayout(UE::CadenceSceneGraph::Private::GetOrBuildCaptureLayout(InObject, InVars))
+	, bIsCue(UE::SceneGraphPlayback::IsCue(InObject))
 {
-	Offsets.Reserve(Vars.Num());
-	for (const FProperty* Property : Vars)
-	{
-		Offsets.Add(StateSize);
-		UE::CadenceSceneGraph::Private::AppendCapturedFloatOffsets(*Property, StateSize, FloatOffsets);
-		StateSize += UE::CadenceSceneGraph::Private::GetCapturedSize(*Property);
-	}
-	ServerKnown.Init(false, Vars.Num());
+	ServerKnown.Init(false, CaptureLayout->Vars.Num());
+}
+
+bool FCadencePredictsVarStateSource::CachesVars() const
+{
+	return !CaptureLayout->Vars.IsEmpty();
+}
+
+bool FCadencePredictsVarStateSource::HasStateToAlign_GameThread() const
+{
+	return !CaptureLayout->FloatOffsets.IsEmpty();
+}
+
+bool FCadencePredictsVarStateSource::HoldsEveryServerVar() const
+{
+	return ServerState.Num() == CaptureLayout->StateSize && ServerKnown.CountSetBits() == CaptureLayout->Vars.Num();
 }
 
 void FCadencePredictsVarStateSource::FillUnknownVarsFromLive(const UObject& Live)
 {
+	const TArray<FProperty*>& Vars = CaptureLayout->Vars;
+	const TArray<int32>& Offsets = CaptureLayout->Offsets;
 	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
 	{
 		if (!ServerKnown[VarIndex])
@@ -489,6 +661,9 @@ bool FCadencePredictsVarStateSource::NoteReceivedFieldsUntracked(TArrayView<FPre
 	{
 		return false;
 	}
+	const TArray<FProperty*>& Vars = CaptureLayout->Vars;
+	const TArray<int32>& Offsets = CaptureLayout->Offsets;
+	const int32 StateSize = CaptureLayout->StateSize;
 	if (ServerState.Num() != StateSize)
 	{
 		LLM_SCOPE_BYTAG(Cadence_SceneGraph);
@@ -519,7 +694,7 @@ void FCadencePredictsVarStateSource::ReviseCapturedPlaybackState(UCadenceStateCa
 
 	TArray<uint8> CurrentBytes;
 	SaveOpaqueState_GameThread(CurrentBytes);
-	if (CurrentBytes.Num() != StateSize)
+	if (CurrentBytes.Num() != CaptureLayout->StateSize)
 	{
 		return;
 	}
@@ -544,6 +719,10 @@ bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 	{
 		return false;
 	}
+
+	const TArray<FProperty*>& Vars = CaptureLayout->Vars;
+	const TArray<int32>& Offsets = CaptureLayout->Offsets;
+	const int32 StateSize = CaptureLayout->StateSize;
 
 	/** The frame's recorded prediction: what a var no payload has ever carried keeps saying, since the server's value for it is unknown and judging the client against its own earlier guess corrected it to that guess for the rest of the session (SOL-10480); the vars the payloads before tracking carried are known already (NoteReceivedFieldsUntracked). */
 	TArray<uint8> Predicted;
@@ -674,8 +853,7 @@ ECadenceStateFields FCadencePredictsVarStateSource::GetComparedFields() const
 ECadenceServerSends FCadencePredictsVarStateSource::GetServerSends_GameThread() const
 {
 	/** A sound or particle cue confirms or takes back its own predicted playback at its own deadline (UE::SceneGraphPlayback): the misprediction timeout leaves its vars to it. */
-	const UObject* Live = Object.Get();
-	if (Live != nullptr && UE::SceneGraphPlayback::IsCue(*Live))
+	if (bIsCue && Object.IsValid())
 	{
 		return ECadenceServerSends::Never;
 	}
@@ -693,44 +871,131 @@ void FCadencePredictsVarStateSource::ReadServerState_GameThread(TOptional<FCaden
 
 void FCadencePredictsVarStateSource::SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const
 {
+	using namespace UE::CadenceSceneGraph::Private;
+
 	const UObject* Live = Object.Get();
 	if (Live == nullptr)
 	{
 		return;
 	}
 
+	const int32 StateSize = CaptureLayout->StateSize;
 	OutBytes.SetNumUninitialized(StateSize);
-	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
+	if (StateSize == 0)
 	{
-		UE::CadenceSceneGraph::Private::CaptureValue(*Vars[VarIndex], Vars[VarIndex]->ContainerPtrToValuePtr<void>(Live), OutBytes.GetData() + Offsets[VarIndex]);
+		return;
+	}
+
+	const uint8* ObjectBytes = reinterpret_cast<const uint8*>(Live);
+	uint8* OutData = OutBytes.GetData();
+	for (const FCaptureOp& Op : CaptureLayout->Ops)
+	{
+		const uint8* LiveValue = ObjectBytes + Op.PropertyOffset;
+		uint8* Captured = OutData + Op.CapturedOffset;
+		switch (Op.Kind)
+		{
+		case ECaptureOpKind::PlainBytes:
+			FMemory::Memcpy(Captured, LiveValue, Op.Size);
+			break;
+		case ECaptureOpKind::Bool:
+			*Captured = ((*LiveValue & Op.FieldMask) != 0) ? 1 : 0;
+			break;
+		case ECaptureOpKind::ObjectRef:
+		{
+			const UObject* ReferencedObject = reinterpret_cast<const TObjectPtr<UObject>*>(LiveValue)->Get();
+			if (ReferencedObject != nullptr)
+			{
+				const FWeakObjectPtr Reference(ReferencedObject);
+				FMemory::Memcpy(Captured, &Reference, sizeof(FWeakObjectPtr));
+			}
+			else
+			{
+				const FWeakObjectPtr NullReference;
+				FMemory::Memcpy(Captured, &NullReference, sizeof(FWeakObjectPtr));
+			}
+			break;
+		}
+		case ECaptureOpKind::Optional:
+			CaptureValue(*Op.Property, LiveValue, Captured);
+			break;
+		}
 	}
 }
 
 void FCadencePredictsVarStateSource::LoadOpaqueState_GameThread(TConstArrayView<uint8> Bytes)
 {
+	using namespace UE::CadenceSceneGraph::Private;
+
 	/** Empty for a frame captured before this source was tracked: the vars keep their values. A source with no vars has nothing to restore. */
 	UObject* Live = Object.Get();
-	if (Live == nullptr || Bytes.Num() != StateSize || Vars.IsEmpty())
+	const int32 StateSize = CaptureLayout->StateSize;
+	if (Live == nullptr || Bytes.Num() != StateSize || StateSize == 0)
 	{
 		return;
 	}
 
-	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
+	uint8* ObjectBytes = reinterpret_cast<uint8*>(Live);
+	const uint8* InData = Bytes.GetData();
+	for (const FCaptureOp& Op : CaptureLayout->Ops)
 	{
-		UE::CadenceSceneGraph::Private::RestoreValue(*Vars[VarIndex], Bytes.GetData() + Offsets[VarIndex], Vars[VarIndex]->ContainerPtrToValuePtr<void>(Live));
+		uint8* LiveValue = ObjectBytes + Op.PropertyOffset;
+		const uint8* Captured = InData + Op.CapturedOffset;
+		switch (Op.Kind)
+		{
+		case ECaptureOpKind::PlainBytes:
+			if (FMemory::Memcmp(LiveValue, Captured, Op.Size) != 0)
+			{
+				FMemory::Memcpy(LiveValue, Captured, Op.Size);
+			}
+			break;
+		case ECaptureOpKind::Bool:
+		{
+			const bool bWantValue = *Captured != 0;
+			if (((*LiveValue & Op.FieldMask) != 0) != bWantValue)
+			{
+				*LiveValue = (*LiveValue & ~Op.FieldMask) | (bWantValue ? Op.ByteMask : 0);
+			}
+			break;
+		}
+		case ECaptureOpKind::ObjectRef:
+		{
+			TObjectPtr<UObject>& LiveObjectPtr = *reinterpret_cast<TObjectPtr<UObject>*>(LiveValue);
+			UObject* TargetObject = ReadCapturedObject(Captured).Get();
+			if (LiveObjectPtr.Get() != TargetObject)
+			{
+				LiveObjectPtr = TargetObject;
+			}
+			break;
+		}
+		case ECaptureOpKind::Optional:
+			RestoreValue(*Op.Property, Captured, LiveValue);
+			break;
+		}
 	}
 
-	UE::SceneGraphPlayback::MarkPlaybackDirtyIfCue(*Live);
+	if (bIsCue)
+	{
+		UE::SceneGraphPlayback::MarkPlaybackDirtyIfCue(*Live);
+	}
 }
 
 bool FCadencePredictsVarStateSource::OpaqueStatesMatch_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const
 {
+	const int32 StateSize = CaptureLayout->StateSize;
 	if (Predicted.Num() != StateSize || Authoritative.Num() != StateSize)
 	{
 		return false;
 	}
 
+	/** Bitwise identical captures match on every cached type (equal or both-NaN floats, equal weak pointers, zeroed unset optionals). */
+	if (StateSize == 0 || FMemory::Memcmp(Predicted.GetData(), Authoritative.GetData(), StateSize) == 0)
+	{
+		return true;
+	}
+
 	/** A var no payload has carried has no server value to differ from: it never fails a compare, the landing's or the misprediction timeout's. */
+	const TArray<FProperty*>& Vars = CaptureLayout->Vars;
+	const TArray<int32>& Offsets = CaptureLayout->Offsets;
 	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
 	{
 		if (ServerKnown.IsValidIndex(VarIndex) && !ServerKnown[VarIndex])
@@ -749,6 +1014,8 @@ bool FCadencePredictsVarStateSource::InterpolateOpaqueState_GameThread(TConstArr
 {
 	using namespace UE::CadenceSceneGraph::Private;
 
+	const TArray<int32>& FloatOffsets = CaptureLayout->FloatOffsets;
+	const int32 StateSize = CaptureLayout->StateSize;
 	if (FloatOffsets.IsEmpty() || Base.Num() != StateSize || Start.Num() != StateSize || End.Num() != StateSize)
 	{
 		return false;
@@ -773,6 +1040,10 @@ bool FCadencePredictsVarStateSource::JudgeAlignedOpaqueState_GameThread(TConstAr
 {
 	using namespace UE::CadenceSceneGraph::Private;
 
+	const TArray<FProperty*>& Vars = CaptureLayout->Vars;
+	const TArray<int32>& Offsets = CaptureLayout->Offsets;
+	const TArray<int32>& FloatOffsets = CaptureLayout->FloatOffsets;
+	const int32 StateSize = CaptureLayout->StateSize;
 	if (Predicted.Num() != StateSize || Aligned.Num() != StateSize || Landed.Num() != StateSize)
 	{
 		return false;
@@ -838,6 +1109,7 @@ void FCadencePredictsVarStateSource::LoadOpaqueStateAfterSkip_GameThread(TConstA
 {
 	using namespace UE::CadenceSceneGraph::Private;
 
+	const int32 StateSize = CaptureLayout->StateSize;
 	if (Predicted.Num() != StateSize || Landed.Num() != StateSize)
 	{
 		LoadOpaqueState_GameThread(Landed);
@@ -845,7 +1117,7 @@ void FCadencePredictsVarStateSource::LoadOpaqueStateAfterSkip_GameThread(TConstA
 	}
 	/** The floats the step integrated keep the prediction the judge accepted, so their timeline stays whole; a flag, count or reference takes the server's value, as a skip always gave it. */
 	TArray<uint8> Merged(Landed.GetData(), Landed.Num());
-	for (const int32 FloatOffset : FloatOffsets)
+	for (const int32 FloatOffset : CaptureLayout->FloatOffsets)
 	{
 		FMemory::Memcpy(Merged.GetData() + FloatOffset, Predicted.GetData() + FloatOffset, sizeof(double));
 	}
@@ -856,11 +1128,14 @@ FString FCadencePredictsVarStateSource::DescribeDifferences(TConstArrayView<uint
 {
 	using namespace UE::CadenceSceneGraph::Private;
 
+	const int32 StateSize = CaptureLayout->StateSize;
 	if (Predicted.Num() != StateSize || Authoritative.Num() != StateSize)
 	{
 		return TEXT("no prediction cached for that frame");
 	}
 
+	const TArray<FProperty*>& Vars = CaptureLayout->Vars;
+	const TArray<int32>& Offsets = CaptureLayout->Offsets;
 	TArray<FString> Differences;
 	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
 	{

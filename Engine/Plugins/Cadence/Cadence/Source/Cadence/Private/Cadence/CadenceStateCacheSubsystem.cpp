@@ -404,6 +404,7 @@ void UCadenceStateCacheSubsystem::ResetHistoryRings()
 	{
 		Pair.Value.Ring.Slots.Empty();
 		Pair.Value.Ring.DependentTransforms.Empty();
+		Pair.Value.Ring.bHasLandedSummary = false;
 	}
 	FrameMetas.Empty();
 	CapturePoints.Empty();
@@ -462,6 +463,7 @@ void UCadenceStateCacheSubsystem::Deinitialize()
 
 	ClearVisualOffsets();
 	Sources.Reset();
+	++RegistryGeneration;
 	CapturePoints.Empty();
 	ObjectToSourceId.Reset();
 	TrackedObjectsById.Reset();
@@ -582,6 +584,7 @@ void UCadenceStateCacheSubsystem::AddSource(int32 SourceId, const TSharedRef<ICa
 {
 	LLM_SCOPE_BYTAG(Cadence_StateCache);
 	FRegisteredSource& Reg = Sources.Add(SourceId);
+	++RegistryGeneration;
 	Reg.Source = Source;
 	bOrderedSourcesDirty = true;
 	if (Object != nullptr)
@@ -1006,6 +1009,7 @@ void UCadenceStateCacheSubsystem::RemoveSource(int32 SourceId)
 	}
 
 	Sources.Remove(SourceId);
+	++RegistryGeneration;
 	TrackedObjectsById.Remove(SourceId);
 	bOrderedSourcesDirty = true;
 	for (TMap<TObjectKey<const UObject>, int32>::TIterator It = ObjectToSourceId.CreateIterator(); It; ++It)
@@ -1098,7 +1102,7 @@ const UCadenceStateCacheSubsystem::FStateFrameEntry* UCadenceStateCacheSubsystem
 {
 	const int64 Ordinal = CapturePoints.FindOrdinal(Frame);
 	const FStateFrameEntry* Slot = SlotAtOrdinal(Ring, Ordinal, Frame);
-	if (Slot == nullptr || IsLandedSlot(*Slot))
+	if (Slot == nullptr || IsLandedSlot(*Slot) || !Ring.bHasLandedSummary)
 	{
 		return Slot;
 	}
@@ -1356,6 +1360,10 @@ UCadenceStateCacheSubsystem::FStateFrameEntry* UCadenceStateCacheSubsystem::Writ
 	/** The summary takes its new provenance alone: the opaque blob keeps its own. */
 	Slot.State.Summary = Summary;
 	Slot.SummaryProvenance = Provenance;
+	if (Provenance != ECadenceProvenance::Predicted && Provenance != ECadenceProvenance::TimeoutCorrected)
+	{
+		Ring.bHasLandedSummary = true;
+	}
 
 	/** A state landing in the provisional capture keeps it: the next frame opens a new one. */
 	CapturePoints.CommitAt(Ordinal);
@@ -2026,21 +2034,19 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 	const bool bLog = GCadenceStateCacheDebugLog != 0;
 	int32 NumCaptured = 0;
 
-	/** Ids snapshotted and each slot looked up again after the callouts: a source callout may register or unregister sources, which moves or frees the slot. */
-	TArray<int32>& SourceIds = SourceIdsScratch;
-	Sources.GenerateKeyArray(SourceIds);
-	for (const int32 SourceId : SourceIds)
+	/** Iterated directly while the registry is unchanged; falls back to remaining pre-existing keys if a callout mutates Sources. */
+	ForEachRegisteredSource(/*bTrackedOnly*/ false, [this, CaptureOrdinal, CadenceFrame, &NumCaptured](int32 SourceId, FRegisteredSource* Reg)
 	{
-		FRegisteredSource* Reg = Sources.Find(SourceId);
 		if (Reg == nullptr || !Reg->Source.IsValid())
 		{
-			continue;
+			return;
 		}
 
+		uint64 SavedGeneration = RegistryGeneration;
 		const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
 		if (!Source->IsValid_GameThread())
 		{
-			continue;
+			return;
 		}
 
 		/** Sources attach at runtime, so check per-capture: attached frames corrupt rewind by conflating parent and source motion. */
@@ -2048,10 +2054,11 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 		{
 			const bool bAttached = Source->IsAttached_GameThread();
 			/** The callout may have edited the registry. */
-			Reg = Sources.Find(SourceId);
+			Reg = RefreshSource(Reg, SourceId, SavedGeneration);
+			SavedGeneration = RegistryGeneration;
 			if (Reg == nullptr)
 			{
-				continue;
+				return;
 			}
 			if (bAttached != Reg->bSkippedForAttachment)
 			{
@@ -2063,7 +2070,7 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 			}
 			if (bAttached)
 			{
-				continue;
+				return;
 			}
 		}
 
@@ -2071,7 +2078,7 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 		ScratchSummary = FCadenceBodyState();
 		if (!Source->ReadState_GameThread(ScratchSummary))
 		{
-			continue;
+			return;
 		}
 
 		/** Source's own state alongside summary; empty for transform-only sources (default, no allocation). */
@@ -2082,14 +2089,14 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 		FCadenceDependentTransform Dependent;
 		const bool bNamesDependent = Source->ReadDependentTransform_GameThread(Dependent);
 
-		/** Looked up again: the source's callouts may have registered or unregistered sources, which moves or frees the slot. */
-		if (FRegisteredSource* Current = Sources.Find(SourceId))
+		/** Looked up again if the registry changed: the source's callouts may have registered or unregistered sources, which moves or frees the slot. */
+		if (FRegisteredSource* Current = RefreshSource(Reg, SourceId, SavedGeneration))
 		{
 			WriteSlotAtOrdinal(Current->Ring, CaptureOrdinal, CadenceFrame, ScratchSummary, ScratchOpaque);
 			WriteDependentTransform(Current->Ring, CaptureOrdinal, CadenceFrame, bNamesDependent ? &Dependent : nullptr);
 			++NumCaptured;
 		}
-	}
+	});
 
 	if (bLog && NumCaptured > 0)
 	{
@@ -3430,22 +3437,12 @@ int32 UCadenceStateCacheSubsystem::CorrectTimedOutPredictions(uint64 HeadFrame)
 		}
 	};
 
-	/** One channel of one source: whether its last real state was delivered again this frame. */
-	auto JudgeChannel = [this, &Coverage, &KeepTracked, LiveFrame, LiveOrdinal, HeadFrame, NowSeconds, HeldSeconds, MarginSeconds, MinGapSeconds, UnheardGapSeconds, IntervalsWaited, OldestRestorable, bSummaryHeardPastFullHistory, bOpaqueHeardPastFullHistory](int32 SourceId, bool bOpaque) -> bool
+	/** One channel of one source: whether its last real state was delivered again this frame. Caller ensures Reg is valid and holds a baseline frame for the channel. */
+	auto&& JudgeChannel = [this, &Coverage, &KeepTracked, LiveFrame, LiveOrdinal, HeadFrame, NowSeconds, HeldSeconds, MarginSeconds, MinGapSeconds, UnheardGapSeconds, IntervalsWaited, OldestRestorable, bSummaryHeardPastFullHistory, bOpaqueHeardPastFullHistory](int32 SourceId, FRegisteredSource* Reg, bool bOpaque) -> bool
 	{
-		FRegisteredSource* Reg = Sources.Find(SourceId);
-		if (Reg == nullptr || !Reg->Source.IsValid() || (bOpaque ? Reg->LastRealOpaque.IsEmpty() : !Reg->LastRealSummary.IsSet()))
-		{
-			return false;
-		}
-		/** No frame: the default state an object predicted code created registers with, which the server never sent. */
 		const uint64 RealFrame = bOpaque ? Reg->LastRealOpaqueFrame : Reg->LastRealSummaryFrame;
-		if (RealFrame == TNumericLimits<uint64>::Max())
-		{
-			return false;
-		}
 		/** A transform that waits for the payload stream is the newest real state while the object still shows its prediction: its own resim settles that, not a timeout correction to the state that waits. */
-		if (!bOpaque && HasTransformAwaitingPayload(TrackedObjectsById.FindRef(SourceId).Get()))
+		if (!bOpaque && !NumAwaitingPayloadOf.IsEmpty() && HasTransformAwaitingPayload(TrackedObjectsById.FindRef(SourceId).Get()))
 		{
 			return false;
 		}
@@ -3583,15 +3580,31 @@ int32 UCadenceStateCacheSubsystem::CorrectTimedOutPredictions(uint64 HeadFrame)
 		return ApplyMispredictTimeoutCorrection(SourceId, bOpaque, LandingFrame, TEXT("unconfirmed change"));
 	};
 
-	/** Ids snapshotted: a correction's report may run code that edits the registry, so each channel looks its source up again. */
+	/** Iterated directly while the registry is unchanged; falls back to remaining pre-existing tracked keys if a correction report mutates Sources. */
 	int32 NumCorrected = 0;
-	TArray<int32>& SourceIds = SourceIdsScratch;
-	TrackedObjectsById.GenerateKeyArray(SourceIds);
-	for (const int32 SourceId : SourceIds)
+	ForEachRegisteredSource(/*bTrackedOnly*/ true, [this, &JudgeChannel, &NumCorrected](int32 SourceId, FRegisteredSource* Reg)
 	{
-		NumCorrected += JudgeChannel(SourceId, /*bOpaque*/ false) ? 1 : 0;
-		NumCorrected += JudgeChannel(SourceId, /*bOpaque*/ true) ? 1 : 0;
-	}
+		if (Reg == nullptr || !Reg->bTracked || !Reg->Source.IsValid())
+		{
+			return;
+		}
+
+		const uint64 SavedGeneration = RegistryGeneration;
+		if (Reg->LastRealSummary.IsSet() && Reg->LastRealSummaryFrame != TNumericLimits<uint64>::Max())
+		{
+			NumCorrected += JudgeChannel(SourceId, Reg, /*bOpaque*/ false) ? 1 : 0;
+			Reg = RefreshSource(Reg, SourceId, SavedGeneration);
+			if (Reg == nullptr || !Reg->Source.IsValid())
+			{
+				return;
+			}
+		}
+
+		if (!Reg->LastRealOpaque.IsEmpty() && Reg->LastRealOpaqueFrame != TNumericLimits<uint64>::Max())
+		{
+			NumCorrected += JudgeChannel(SourceId, Reg, /*bOpaque*/ true) ? 1 : 0;
+		}
+	});
 	return NumCorrected;
 }
 

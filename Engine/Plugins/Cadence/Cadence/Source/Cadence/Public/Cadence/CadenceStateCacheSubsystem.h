@@ -1100,6 +1100,9 @@ private:
 		 * The captures the source holds from before are entered then, as naming none.
 		 */
 		TArray<FDependentTransform> DependentTransforms;
+
+		/** True once any slot in this ring has received a landed server summary since the last ring reset, so FindPlaybackSlot can skip scanning empty history. */
+		bool bHasLandedSummary = false;
 	};
 
 	/** A registered source: its provider + its ring. */
@@ -1295,6 +1298,69 @@ private:
 	/** Registered, valid source for Object, or nullptr. */
 	FRegisteredSource* FindSource(const UObject* Object);
 
+	/** Returns Reg when Sources has not mutated since SavedGeneration, otherwise looks up SourceId again. */
+	FRegisteredSource* RefreshSource(FRegisteredSource* Reg, int32 SourceId, uint64 SavedGeneration)
+	{
+		return (RegistryGeneration == SavedGeneration) ? Reg : Sources.Find(SourceId);
+	}
+
+	/** Visits each pre-existing registered source directly while Sources is unchanged; falls back to remaining keys if Visit mutates the registry. */
+	template <typename VisitType>
+	void ForEachRegisteredSource(bool bTrackedOnly, VisitType&& Visit)
+	{
+		const int32 SourceIdCap = NextSourceId;
+		const uint64 LoopGeneration = RegistryGeneration;
+		TArray<int32>& VisitedSourceIds = SourceIdsScratch;
+		VisitedSourceIds.Reset();
+		bool bRegistryMutated = false;
+
+		for (TPair<int32, FRegisteredSource>& Pair : Sources)
+		{
+			if (bTrackedOnly && !Pair.Value.bTracked)
+			{
+				continue;
+			}
+			const int32 SourceId = Pair.Key;
+			VisitedSourceIds.Add(SourceId);
+			Visit(SourceId, &Pair.Value);
+			if (RegistryGeneration != LoopGeneration)
+			{
+				bRegistryMutated = true;
+				break;
+			}
+		}
+
+		if (!bRegistryMutated)
+		{
+			return;
+		}
+
+		TSet<int32> VisitedSet;
+		VisitedSet.Reserve(VisitedSourceIds.Num());
+		for (const int32 VisitedId : VisitedSourceIds)
+		{
+			VisitedSet.Add(VisitedId);
+		}
+
+		TArray<int32> RemainingIds;
+		if (bTrackedOnly)
+		{
+			TrackedObjectsById.GenerateKeyArray(RemainingIds);
+		}
+		else
+		{
+			Sources.GenerateKeyArray(RemainingIds);
+		}
+		for (const int32 SourceId : RemainingIds)
+		{
+			if (SourceId >= SourceIdCap || VisitedSet.Contains(SourceId))
+			{
+				continue;
+			}
+			Visit(SourceId, Sources.Find(SourceId));
+		}
+	}
+
 	/** A tracked source in rewind order. */
 	struct FOrderedSource
 	{
@@ -1341,6 +1407,8 @@ private:
 
 	/** SourceId -> provider + ring. */
 	TMap<int32, FRegisteredSource> Sources;
+	/** Incremented on every mutation of Sources so callers can avoid redundant hash lookups across callouts that did not mutate the registry. */
+	uint64 RegistryGeneration = 0;
 	TMap<TObjectKey<const UObject>, int32> ObjectToSourceId;
 	/** SourceId -> tracked object. */
 	TMap<int32, TWeakObjectPtr<UObject>> TrackedObjectsById;

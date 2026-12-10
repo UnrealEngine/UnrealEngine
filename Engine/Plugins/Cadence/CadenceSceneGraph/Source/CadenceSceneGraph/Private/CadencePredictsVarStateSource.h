@@ -12,6 +12,11 @@ struct FPredictsReceivedField;
 
 namespace UE::CadenceSceneGraph
 {
+	namespace Private
+	{
+		struct FCapturedPredictsVarLayout;
+	}
+
 	/** The <predicts> vars of Class a var source caches: not @predicts_extern, not constants, and of a type it can copy (int, float, logic, enum, object reference, a struct whose members a capture holds are all of such types, or an option of one of those). Built once per class and returned by copy, since the per-class cache can grow while a caller holds the result. */
 	TArray<FProperty*> GetCachedPredictsVars(const UVerseClass& Class);
 
@@ -35,7 +40,7 @@ public:
 	TConstArrayView<uint8> GetServerVars() const { return ServerState; }
 
 	/** False for a source that stands for its object's drivers alone. */
-	bool CachesVars() const { return !Vars.IsEmpty(); }
+	bool CachesVars() const;
 
 	//~ Begin ICadenceStateSource interface
 	virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override;
@@ -47,7 +52,7 @@ public:
 	virtual bool OpaqueStatesMatch_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const override;
 	virtual bool InterpolateOpaqueState_GameThread(TConstArrayView<uint8> Base, TConstArrayView<uint8> Start, TConstArrayView<uint8> End, double Alpha, TArray<uint8>& OutBytes) const override;
 	virtual bool CanJudgeAlignedOpaqueState_GameThread() const override { return true; }
-	virtual bool HasStateToAlign_GameThread() const override { return !FloatOffsets.IsEmpty(); }
+	virtual bool HasStateToAlign_GameThread() const override;
 	virtual void LoadOpaqueStateAfterSkip_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Landed) override;
 	virtual bool JudgeAlignedOpaqueState_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Aligned, TConstArrayView<uint8> Landed, TConstArrayView<uint8> PreviousLanded, double StepsSincePreviousLanded, double FractionTolerance, FString* OutDifferences) const override;
 	virtual bool IsServerStateInFlight_GameThread() const override;
@@ -64,7 +69,7 @@ public:
 
 private:
 	/** Whether a payload has carried every var, so ServerState holds no guess of the client's. */
-	bool HoldsEveryServerVar() const { return ServerState.Num() == StateSize && ServerKnown.CountSetBits() == Vars.Num(); }
+	bool HoldsEveryServerVar() const;
 
 	/** The key the object's drivers are looked up under: the entity a component is on, else what UE::CadenceSceneGraph::GetDriverKey gives. */
 	UObject* FindDriverKey() const;
@@ -75,17 +80,11 @@ private:
 
 	TWeakObjectPtr<UObject> Object;
 
-	/** Owned by the object's class, which outlives every instance it caches vars for. */
-	TArray<FProperty*> Vars;
+	/** Compiled flat capture/restore layout (vars, offsets, float offsets, state size, and ops), shared across instances of the same UVerseClass. */
+	TSharedRef<const UE::CadenceSceneGraph::Private::FCapturedPredictsVarLayout> CaptureLayout;
 
-	/** Where each var's value starts in a capture, parallel to Vars. */
-	TArray<int32> Offsets;
-
-	/** Bytes one capture takes: the vars' values back to back. */
-	int32 StateSize = 0;
-
-	/** Where each float the partial step's handler run integrates sits in a capture, in capture order: a float var's value and every float member of a struct var, never an option's; a source with none is not stepped. */
-	TArray<int32> FloatOffsets;
+	/** Whether Object is a playback cue component whose presentation must be dirtied on restore. */
+	bool bIsCue = false;
 
 	/** The server's values as of the newest received payload. A payload carries only changed vars, so the rest keep their last received values; a var never received while tracked takes the client's prediction at each landing, there being no server value to judge it against. Empty until the first one. */
 	TArray<uint8> ServerState;
