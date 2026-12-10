@@ -48,6 +48,11 @@
 #include "Templates/UniqueObj.h"
 #include <cstdarg>
 
+#if WITH_TESTS
+#include "HAL/PlatformTLS.h"
+#include "Tests/LogFilterScope.h"
+#endif
+
 CSV_DEFINE_CATEGORY(FMsgLogf, true);
 
 AUTORTFM_DISABLE void StaticFailDebug (const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* Message);
@@ -1437,6 +1442,116 @@ FORCENOINLINE static void DispatchDynamicLogToTrace(const FLogRecord& Record)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+#if WITH_TESTS
+
+/** Active log filters of the test-only scopes declared in Tests/LogFilterScope.h. */
+struct FLogFilters
+{
+	using FScope = Testing::FLogFilterScope;
+
+	/** Most recent scope of the calling thread. */
+	static inline thread_local FScope* ThreadHead = nullptr;
+	/** Set while the calling thread asks the filters. Avoids filtering what a filter logs. */
+	static inline thread_local bool bInFilter = false;
+
+	/** Guards GlobalHead and the links of its scopes. Held shared while the filters for every thread are asked. */
+	static inline constinit FSharedMutex GlobalMutex;
+	/** Most recent scope for every thread. */
+	static inline FScope* GlobalHead = nullptr;
+	/** Number of scopes for every thread, to avoid the lock when there are none. */
+	static inline constinit std::atomic<int32> GlobalCount = 0;
+
+	static void Add(FScope& Scope)
+	{
+		checkf(!bInFilter, TEXT("A log filter must not construct a log filter scope."));
+		if (Scope.Threads == Testing::ELogFilterThreads::All)
+		{
+			TUniqueLock Lock(GlobalMutex);
+			Link(GlobalHead, Scope);
+			GlobalCount.fetch_add(1, std::memory_order_relaxed);
+		}
+		else
+		{
+			Link(ThreadHead, Scope);
+		}
+	}
+
+	static void Remove(FScope& Scope)
+	{
+		checkf(!bInFilter, TEXT("A log filter must not destroy a log filter scope."));
+		if (Scope.Threads == Testing::ELogFilterThreads::All)
+		{
+			// Waits for the threads which are asking the filter.
+			TUniqueLock Lock(GlobalMutex);
+			Unlink(GlobalHead, Scope);
+			GlobalCount.fetch_sub(1, std::memory_order_relaxed);
+		}
+		else
+		{
+			checkf(Scope.ThreadId == FPlatformTLS::GetCurrentThreadId(),
+				TEXT("A log filter scope for the calling thread must be destroyed by the thread which constructed it."));
+			Unlink(ThreadHead, Scope);
+		}
+	}
+
+	/** Whether a filter says to skip the record. Called before the record is written anywhere. */
+	inline static bool ShouldSkip(const FLogRecord& Record)
+	{
+		return UNLIKELY(ThreadHead || GlobalCount.load(std::memory_order_relaxed) != 0) && !bInFilter && AskFilters(Record);
+	}
+
+private:
+	static void Link(FScope*& Head, FScope& Scope)
+	{
+		Scope.Next = Head;
+		if (Head)
+		{
+			Head->Prev = &Scope;
+		}
+		Head = &Scope;
+	}
+
+	static void Unlink(FScope*& Head, FScope& Scope)
+	{
+		(Scope.Prev ? Scope.Prev->Next : Head) = Scope.Next;
+		if (Scope.Next)
+		{
+			Scope.Next->Prev = Scope.Prev;
+		}
+	}
+
+	static bool AnySkips(const FScope* Head, const FLogRecord& Record)
+	{
+		for (const FScope* Scope = Head; Scope; Scope = Scope->Next)
+		{
+			if (Scope->Filter(Record) == Testing::ELogFilterResult::Skip)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	FORCENOINLINE static bool AskFilters(const FLogRecord& Record)
+	{
+		TGuardValue<bool> InFilter(bInFilter, true);
+		if (AnySkips(ThreadHead, Record))
+		{
+			return true;
+		}
+		if (GlobalCount.load(std::memory_order_relaxed) != 0)
+		{
+			TSharedLock Lock(GlobalMutex);
+			return AnySkips(GlobalHead, Record);
+		}
+		return false;
+	}
+};
+
+#endif // WITH_TESTS
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 // Serializing log fields to compact binary happens in its own function because that allows stack
 // space for the writer to be returned before calling into the output devices.
 FORCENOINLINE static FCbObject SerializeLogFields(
@@ -1599,6 +1714,13 @@ AUTORTFM_DISABLE [[noreturn]] static void DispatchFatalLogRecord(const FLogRecor
 template <typename StaticLogRecordType>
 inline static void DispatchStaticLogRecord(const StaticLogRecordType& Log, const FLogCategoryBase& Category, const FLogRecord& Record)
 {
+#if WITH_TESTS
+	if (FLogFilters::ShouldSkip(Record))
+	{
+		return;
+	}
+#endif
+
 #if LOGTRACE_ENABLED
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
 	{
@@ -1864,6 +1986,13 @@ FORCENOINLINE void DispatchDynamicLogRecord(const FLogRecord& Record)
 		Logging::Private::DispatchFatalLogRecord(RecordToDispatch, PLATFORM_RETURN_ADDRESS());
 	}
 
+#if WITH_TESTS
+	if (Logging::Private::FLogFilters::ShouldSkip(RecordToDispatch))
+	{
+		return;
+	}
+#endif
+
 #if LOGTRACE_ENABLED
 	if (Category && UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
 	{
@@ -1889,3 +2018,27 @@ void VisitLogContext(TFunctionRef<void (const FCbField&)> Visitor)
 }
 
 } // UE
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#if WITH_TESTS
+
+namespace UE::Testing
+{
+
+FLogFilterScope::FLogFilterScope(ELogFilterThreads InThreads, TNotNull<TUniqueFunction<ELogFilterResult (const FLogRecord& Record)>> InFilter)
+	: Filter(MoveTemp(InFilter))
+	, Threads(InThreads)
+	, ThreadId(FPlatformTLS::GetCurrentThreadId())
+{
+	Logging::Private::FLogFilters::Add(*this);
+}
+
+FLogFilterScope::~FLogFilterScope()
+{
+	Logging::Private::FLogFilters::Remove(*this);
+}
+
+} // UE::Testing
+
+#endif // WITH_TESTS
