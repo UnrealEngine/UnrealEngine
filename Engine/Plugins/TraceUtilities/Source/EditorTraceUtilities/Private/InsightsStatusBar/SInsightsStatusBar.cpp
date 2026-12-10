@@ -482,30 +482,40 @@ TSharedRef<SWidget> SInsightsStatusBarWidget::MakeTraceMenu()
 	}
 	MenuBuilder.EndSection();
 
+	MenuBuilder.BeginSection("AutoOpen", LOCTEXT("TraceMenu_Section_AutoOpen", "Auto-Open in Unreal Insights"));
+	{
+		using TraceUtilitiesSettings::EAutoOpenMode;
+
+		auto AddModeEntry = [&MenuBuilder](EAutoOpenMode InMode, const FText& InLabel, const FText& InTooltip)
+		{
+			MenuBuilder.AddMenuEntry(
+				InLabel,
+				InTooltip,
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateLambda([InMode]() { TraceUtilitiesSettings::SetAutoOpenMode(InMode); }),
+						  FCanExecuteAction(),
+						  FIsActionChecked::CreateLambda([InMode]() { return TraceUtilitiesSettings::GetAutoOpenMode() == InMode; })),
+				NAME_None,
+				EUserInterfaceActionType::RadioButton
+			);
+		};
+
+		AddModeEntry(EAutoOpenMode::Never,
+			LOCTEXT("AutoOpenModeNever", "Never"),
+			LOCTEXT("AutoOpenModeNeverDesc", "The session is never opened automatically in Unreal Insights."));
+
+		AddModeEntry(EAutoOpenMode::OpenLiveSessionOnTraceStart,
+			LOCTEXT("OpenLiveSessionOnTraceStart", "Open Live Session on Trace Start"),
+			LOCTEXT("OpenLiveSessionOnTraceStartDesc", "Automatically opens the live session in Unreal Insights when tracing to the trace store is started.\nWhen tracing to a file, which has no live session, the session is opened when tracing is stopped instead. Saved snapshots are opened too."));
+
+		AddModeEntry(EAutoOpenMode::OpenInsightsAfterTrace,
+			LOCTEXT("OpenInsightsAfterTrace", "Open Insights after Trace"),
+			LOCTEXT("OpenInsightsAfterTraceDesc", "Automatically opens the session in Unreal Insights when tracing is stopped or when a snapshot is saved."));
+	}
+	MenuBuilder.EndSection();
+
 	MenuBuilder.BeginSection("Options", LOCTEXT("TraceMenu_Section_Options", "Options"));
 	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("OpenLiveSessionOnTraceStart", "Open Live Session on Trace Start"),
-			LOCTEXT("OpenLiveSessionOnTraceStartDesc", "When set, the live session will be automatically opened in Unreal Insights when tracing is started.\nThis option will only apply when tracing to the trace store."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateStatic(&TraceUtilitiesSettings::ToggleBool, TraceUtilitiesSettings::OpenLiveSessionOnTraceStart),
-					  FCanExecuteAction(),
-					  FIsActionChecked::CreateStatic(&TraceUtilitiesSettings::GetBool, TraceUtilitiesSettings::OpenLiveSessionOnTraceStart)),
-			NAME_None,
-			EUserInterfaceActionType::ToggleButton
-		);
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("OpenInsightsAfterTrace", "Open Insights after Trace"),
-			LOCTEXT("OpenInsightsAfterTraceDesc", "When set, the session will be automatically opened in Unreal Insights when tracing is stopped or when a snapshot is saved."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateStatic(&TraceUtilitiesSettings::ToggleBool, TraceUtilitiesSettings::OpenInsightsAfterTrace),
-					  FCanExecuteAction(),
-					  FIsActionChecked::CreateStatic(&TraceUtilitiesSettings::GetBool, TraceUtilitiesSettings::OpenInsightsAfterTrace)),
-			NAME_None,
-			EUserInterfaceActionType::ToggleButton
-		);
-
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("ShowInExplorerAfterTrace", "Show in Explorer after Trace"),
 			LOCTEXT("ShowInExplorerAfterTraceDesc", "When set, folder containing the recorded session will be opened automatically when trace is stopped or when a snapshot is saved."),

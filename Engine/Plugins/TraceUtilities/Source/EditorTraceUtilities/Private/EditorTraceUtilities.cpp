@@ -28,8 +28,7 @@ void RegisterInsightsStatusWidgetWithToolMenu();
 namespace TraceUtilitiesSettings
 {
 	const TCHAR* SettingsCategory = TEXT("EditorTraceUtilities");
-	const TCHAR* OpenLiveSessionOnTraceStart = TEXT("OpenLiveSessionOnTraceStart");
-	const TCHAR* OpenInsightsAfterTrace = TEXT("OpenInsightsAfterTrace");
+	const TCHAR* AutoOpenMode = TEXT("AutoOpenMode");
 	const TCHAR* TraceRegion = TEXT("InsightsToolbarTraceRegion");
 	const TCHAR* ShowInExplorerAfterTrace = TEXT("ShowInExplorerAfterTrace");
 
@@ -43,6 +42,40 @@ namespace TraceUtilitiesSettings
 	void ToggleBool(const TCHAR* InSettingName)
 	{
 		GConfig->SetBool(SettingsCategory, InSettingName, !GetBool(InSettingName), FEditorTraceUtilitiesModule::GetTraceUtilitiesIni());
+	}
+
+	static const TCHAR* AutoOpenModeToString(EAutoOpenMode InMode)
+	{
+		switch (InMode)
+		{
+		case EAutoOpenMode::OpenLiveSessionOnTraceStart:
+			return TEXT("OpenLiveSessionOnTraceStart");
+		case EAutoOpenMode::OpenInsightsAfterTrace:
+			return TEXT("OpenInsightsAfterTrace");
+		default:
+			return TEXT("Never");
+		}
+	}
+
+	EAutoOpenMode GetAutoOpenMode()
+	{
+		FString Value;
+		GConfig->GetString(SettingsCategory, AutoOpenMode, Value, FEditorTraceUtilitiesModule::GetTraceUtilitiesIni());
+
+		for (EAutoOpenMode Mode : { EAutoOpenMode::OpenLiveSessionOnTraceStart, EAutoOpenMode::OpenInsightsAfterTrace })
+		{
+			if (Value.Equals(AutoOpenModeToString(Mode), ESearchCase::IgnoreCase))
+			{
+				return Mode;
+			}
+		}
+
+		return EAutoOpenMode::Never;
+	}
+
+	void SetAutoOpenMode(EAutoOpenMode InMode)
+	{
+		GConfig->SetString(SettingsCategory, AutoOpenMode, AutoOpenModeToString(InMode), FEditorTraceUtilitiesModule::GetTraceUtilitiesIni());
 	}
 }
 

@@ -34,19 +34,21 @@ FTraceAutoActions::~FTraceAutoActions()
 
 void FTraceAutoActions::OnTraceStarted(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
 {
+	// A network trace that gets interrupted never broadcasts OnTraceStopped, so its pending open must not outlive the next trace start.
+	if (OpenLiveSessionTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(OpenLiveSessionTickerHandle);
+		OpenLiveSessionTickerHandle.Reset();
+	}
+
 	if (InTraceType != FTraceAuxiliary::EConnectionType::Network
-		|| !TraceUtilitiesSettings::GetBool(TraceUtilitiesSettings::OpenLiveSessionOnTraceStart))
+		|| TraceUtilitiesSettings::GetAutoOpenMode() != TraceUtilitiesSettings::EAutoOpenMode::OpenLiveSessionOnTraceStart)
 	{
 		return;
 	}
 
 	// The store needs a moment to register the new session before Insights can open it.
 	constexpr float OpenLiveSessionDelay = 1.0f;
-
-	if (OpenLiveSessionTickerHandle.IsValid())
-	{
-		FTSTicker::GetCoreTicker().RemoveTicker(OpenLiveSessionTickerHandle);
-	}
 
 	OpenLiveSessionTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateRaw(this, &FTraceAutoActions::OpenLiveSession), OpenLiveSessionDelay);
@@ -63,7 +65,22 @@ bool FTraceAutoActions::OpenLiveSession(float DeltaTime)
 
 void FTraceAutoActions::OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
 {
-	if (TraceUtilitiesSettings::GetBool(TraceUtilitiesSettings::OpenInsightsAfterTrace))
+	const TraceUtilitiesSettings::EAutoOpenMode AutoOpenMode = TraceUtilitiesSettings::GetAutoOpenMode();
+
+	// Live sessions only exist for network traces, so the live mode opens file traces once they are stopped.
+	bool bOpenAfterTrace = AutoOpenMode == TraceUtilitiesSettings::EAutoOpenMode::OpenInsightsAfterTrace
+		|| (AutoOpenMode == TraceUtilitiesSettings::EAutoOpenMode::OpenLiveSessionOnTraceStart && InTraceType == FTraceAuxiliary::EConnectionType::File);
+
+	if (OpenLiveSessionTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(OpenLiveSessionTickerHandle);
+		OpenLiveSessionTickerHandle.Reset();
+
+		// The trace stopped before the scheduled live session open, which would no longer find it: open it now, while it is still connected.
+		bOpenAfterTrace = true;
+	}
+
+	if (bOpenAfterTrace)
 	{
 		FUnrealInsightsLauncher::Get()->TryOpenTraceFromDestination(InTraceDestination);
 	}
@@ -83,7 +100,7 @@ void FTraceAutoActions::OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceT
 
 void FTraceAutoActions::OnSnapshotSaved(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
 {
-	if (TraceUtilitiesSettings::GetBool(TraceUtilitiesSettings::OpenInsightsAfterTrace))
+	if (TraceUtilitiesSettings::GetAutoOpenMode() != TraceUtilitiesSettings::EAutoOpenMode::Never)
 	{
 		if (InTraceType == FTraceAuxiliary::EConnectionType::Network)
 		{

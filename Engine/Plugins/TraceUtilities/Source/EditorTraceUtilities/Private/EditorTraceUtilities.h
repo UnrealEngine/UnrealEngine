@@ -19,16 +19,30 @@ class FTraceAutoActions;
 namespace TraceUtilitiesSettings
 {
 	extern const TCHAR* SettingsCategory;
-	extern const TCHAR* OpenLiveSessionOnTraceStart;
-	extern const TCHAR* OpenInsightsAfterTrace;
+	extern const TCHAR* AutoOpenMode;
 	extern const TCHAR* TraceRegion;
 	extern const TCHAR* ShowInExplorerAfterTrace;
+
+	/** When the trace status bar opens the session in Unreal Insights. */
+	enum class EAutoOpenMode : uint8
+	{
+		Never,
+		/** File traces have no live session: they are opened after the trace instead. Snapshots are opened when saved. */
+		OpenLiveSessionOnTraceStart,
+		/** Also applies when a snapshot is saved. */
+		OpenInsightsAfterTrace,
+	};
 
 	/** Returns the value of a boolean setting, or false when it has never been written. */
 	bool GetBool(const TCHAR* InSettingName);
 
 	/** Flips a boolean setting and writes it back to the ini. */
 	void ToggleBool(const TCHAR* InSettingName);
+
+	/** Returns the AutoOpenMode setting, or Never when it is missing or unknown. */
+	EAutoOpenMode GetAutoOpenMode();
+
+	void SetAutoOpenMode(EAutoOpenMode InMode);
 }
 
 /** The "Unreal Insights" message log listing, which everything in this module reports its failures to. */
