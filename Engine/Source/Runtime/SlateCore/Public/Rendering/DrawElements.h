@@ -6,7 +6,6 @@
 #include "CoreMinimal.h"
 #include "Rendering/DrawElementCoreTypes.h"
 #include "Rendering/DrawElementTypes.h"
-#include "Rendering/DrawElementPayloads.h"
 #include "Tasks/Task.h"
 
 #define UE_API SLATECORE_API
@@ -18,7 +17,6 @@ class FSlateWindowElementList;
 class SWidget;
 class SWindow;
 struct FSlateBrush;
-struct FSlateDataPayload;
 struct FSlateGradientStop;
 
 /**
@@ -442,12 +440,6 @@ public:
 
 	void AddReferencedObjects(FReferenceCollector& Collector);
 	
-	UE_DEPRECATED(5.8, "Use SetIsProjectContent from CustomPrepass instead")
-	UE_API void SetIsInGameLayer(bool bInGameLayer);
-
-	UE_DEPRECATED(5.8, "Renamed to IsInProjectContent")
-	UE_API bool GetIsInGameLayer();
-
 	void SetIsInProjectContent(bool bIsInProjectContent);
 
 	/** Whether the stack frame is drawing the project's content (as opposed to editor, chrome, diagnostic output). */

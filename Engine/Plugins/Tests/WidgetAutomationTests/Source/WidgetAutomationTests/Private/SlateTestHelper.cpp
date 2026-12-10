@@ -4,7 +4,6 @@
 #include "SlateTestHelper.h"
 #include "CoreMinimal.h"
 #include "Rendering/DrawElements.h"
-#include "Rendering/DrawElementPayloads.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Misc/FileHelper.h"

@@ -46,13 +46,6 @@ void FConsoleSlateDebuggerPassBase::LoadConfig()
 {
 	const FString Section = *GetConfigSection();
 
-	// UE_DEPRECATED(5.8)
-	FString Text;
-	if (GConfig->GetString(*Section, TEXT("bDebugGameWindowOnly"), Text, *GEditorPerProjectIni))
-	{
-		bDebugProjectContentOnly = FCString::ToBool(*Text);
-	}
-
 	GConfig->GetBool(*Section, TEXT("bDebugProjectContentOnly"), bDebugProjectContentOnly, *GEditorPerProjectIni);
 	GConfig->GetBool(*Section, TEXT("bInvalidationRootOnly"), bInvalidationRootOnly, *GEditorPerProjectIni);
 	GConfig->GetBool(*Section, TEXT("bDisplayWidgetsNameList"), bDisplayWidgetsNameList, *GEditorPerProjectIni);
@@ -81,7 +74,6 @@ void FConsoleSlateDebuggerPassBase::SaveConfig()
 {
 	const FString Section = *GetConfigSection();
 	GConfig->SetBool(*Section, TEXT("bDebugProjectContentOnly"), bDebugProjectContentOnly, *GEditorPerProjectIni);
-	GConfig->RemoveKeyFromSection(*Section, TEXT("bDebugGameWindowOnly"), *GEditorPerProjectIni); // UE_DEPRECATED(5.8)
 	GConfig->SetBool(*Section, TEXT("bInvalidationRootOnly"), bInvalidationRootOnly, *GEditorPerProjectIni);
 	GConfig->SetBool(*Section, TEXT("bDisplayWidgetsNameList"), bDisplayWidgetsNameList, *GEditorPerProjectIni);
 	GConfig->SetBool(*Section, TEXT("bUseWidgetPathAsName"), bUseWidgetPathAsName, *GEditorPerProjectIni);

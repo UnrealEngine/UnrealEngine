@@ -17,7 +17,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 
-#include "Rendering/DrawElementPayloads.h"
+#include "Rendering/DrawElements.h"
 
 namespace UE::Sequencer
 {

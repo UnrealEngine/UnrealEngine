@@ -288,8 +288,6 @@ SWidget::SWidget()
 	UE_TRACE_SLATE_WIDGET_ADDED(this);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 SWidget::~SWidget()
 {
 #if WITH_SLATE_DEBUGGING
@@ -378,7 +376,6 @@ FArrangedWidget FGeometry::MakeChild(const TSharedRef<SWidget>& ChildWidget, con
 	// The extra TransformPoint below does this by converting the local offset to an offset in parent space.
 	return MakeChild(ChildWidget, UE::Slate::CastToVector2f(InLocalSize), FSlateLayoutTransform(ChildScale, TransformPoint(ChildScale, UE::Slate::CastToVector2f(ChildOffset))));
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void SWidget::SWidgetConstruct(const FSlateBaseNamedArgs& Args)
 {

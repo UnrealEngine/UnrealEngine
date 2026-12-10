@@ -128,23 +128,6 @@ struct FAudioMeterWidgetStyle : public FSlateWidgetStyle
 	FAudioMeterWidgetStyle& SetFont(TSharedPtr<const FCompositeFont> InCompositeFont, const int32 InSize, const FName& InTypefaceFontName = NAME_None) { Font = FSlateFontInfo(InCompositeFont, InSize, InTypefaceFontName); return *this; }
 	FAudioMeterWidgetStyle& SetFont(const UObject* InFontObject, const int32 InSize, const FName& InTypefaceFontName = NAME_None) { Font = FSlateFontInfo(InFontObject, InSize, InTypefaceFontName); return *this; }
 
-	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	UE_API FAudioMeterWidgetStyle& SetFont(const FName& InFontName, uint16 InSize);
-	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	UE_API FAudioMeterWidgetStyle& SetFont(const FString& InFontName, uint16 InSize);
-	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	UE_API FAudioMeterWidgetStyle& SetFont(const WIDECHAR* InFontName, uint16 InSize);
-	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	UE_API FAudioMeterWidgetStyle& SetFont(const ANSICHAR* InFontName, uint16 InSize);
-	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	UE_API FAudioMeterWidgetStyle& SetFontName(const FName& InFontName);
-	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	UE_API FAudioMeterWidgetStyle& SetFontName(const FString& InFontName);
-	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	UE_API FAudioMeterWidgetStyle& SetFontName(const WIDECHAR* InFontName);
-	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	UE_API FAudioMeterWidgetStyle& SetFontName(const ANSICHAR* InFontName);
-
 	FAudioMeterWidgetStyle& SetFontSize(uint16 InSize) { Font.Size = InSize; return *this; }
 	FAudioMeterWidgetStyle& SetTypefaceFontName(const FName& InTypefaceFontName) { Font.TypefaceFontName = InTypefaceFontName; return *this; }
 };

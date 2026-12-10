@@ -330,16 +330,6 @@ public:
 	 * Called as soon as the element is added to the element list.
 	 * NOTE: These elements are not valid until the widget finishes painting, or you can resolve them all after the window finishes painting.
 	 */
-	UE_DEPRECATED(5.2, "FSlateDebugging::ElementAdded is deprecated, use FSlateDebugging::ElementTypeAdded instead")
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FDrawElement, const FSlateWindowElementList& /*ElementList*/, int32 /*ElementIndex*/);
-UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	static FDrawElement ElementAdded;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	/**
-	 * Called as soon as the element is added to the element list.
-	 * NOTE: These elements are not valid until the widget finishes painting, or you can resolve them all after the window finishes painting.
-	 */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FDrawElementType, const FSlateDebuggingElementTypeAddedEventArgs& /*ElementTypeAddedArgs*/);
 	static UE_API FDrawElementType ElementTypeAdded;
 

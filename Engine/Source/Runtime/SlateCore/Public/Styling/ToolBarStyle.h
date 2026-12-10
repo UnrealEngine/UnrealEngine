@@ -91,15 +91,6 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	FSlateBrush BackgroundBrush;
 	FToolBarStyle& SetBackground(const FSlateBrush& InBackground) { BackgroundBrush = InBackground; return *this; }
 
-	/** The brush used for the expand arrow when the toolbar runs out of room and needs to display toolbar items in a menu*/
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WrapButtonStyle.ExpandBrush instead"))
-	FSlateBrush ExpandBrush_DEPRECATED;
-	UE_DEPRECATED(5.6, "Use WrapButtonStyle.SetExpandBrush() instead")
-	FToolBarStyle& SetExpandBrush(const FSlateBrush& InExpandBrush)
-	{
-		ExpandBrush_DEPRECATED = InExpandBrush; return *this;
-	}
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FSlateBrush SeparatorBrush;
 	FToolBarStyle& SetSeparatorBrush(const FSlateBrush& InSeparatorBrush) { SeparatorBrush = InSeparatorBrush; return *this; }
@@ -196,26 +187,6 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FWrapButtonStyle WrapButtonStyle;
 	FToolBarStyle& SetWrapButtonStyle(const FWrapButtonStyle& InButtonStyle) { WrapButtonStyle = InButtonStyle; return *this; }
-
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WrapButtonStyle.Padding instead"))
-	FMargin WrapButtonPadding_DEPRECATED;
-	UE_DEPRECATED(5.6, "Use WrapButtonStyle instead")
-	FToolBarStyle& SetWrapButtonPadding(const FMargin& InWrapButtonPadding)
-	{
-		WrapButtonPadding_DEPRECATED = InWrapButtonPadding;
-		WrapButtonStyle.SetWrapButtonPadding(InWrapButtonPadding);
-		return *this;
-	}
-
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WrapButtonStyle.WrapButtonIndex instead"))
-	int32 WrapButtonIndex_DEPRECATED;
-	UE_DEPRECATED(5.6, "Use WrapButtonStyle instead")
-	FToolBarStyle& SetWrapButtonIndex(int32 InWrapButtonIndex)
-	{
-		WrapButtonIndex_DEPRECATED = InWrapButtonIndex;
-		WrapButtonStyle.SetWrapButtonIndex(InWrapButtonIndex);
-		return *this;
-	}
 
 	/** Set to false if the wrap button should never be shown (even if entries are clipped) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)

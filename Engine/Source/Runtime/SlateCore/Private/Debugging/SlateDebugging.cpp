@@ -11,7 +11,6 @@
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Rendering/DrawElements.h"
-#include "Rendering/DrawElementPayloads.h"
 #include "SlateGlobals.h"
 #include "Styling/CoreStyle.h"
 #include "Types/ReflectionMetadata.h"
@@ -413,10 +412,6 @@ FSlateDebugging::FBeginWidgetPrepass FSlateDebugging::BeginWidgetPrepass;
 FSlateDebugging::FEndWidgetPrepass FSlateDebugging::EndWidgetPrepass;
 
 FSlateDebugging::FPaintDebugElements FSlateDebugging::PaintDebugElements;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FSlateDebugging::FDrawElement FSlateDebugging::ElementAdded;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FSlateDebugging::FDrawElementType FSlateDebugging::ElementTypeAdded;
 

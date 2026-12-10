@@ -85,12 +85,6 @@ namespace UE::Slate
 
 		~FSceneRegistrationScope();
 
-		UE_DEPRECATED(5.8, "RegisterScene now returns an FSceneRegistrationScope instead of int32 index. If you need the index, call GetCurrentSceneIndex after registering.")
-		operator int32() const
-		{
-			return CurrentSceneIndex;
-		}
-
 	private:
 		friend class ::FSlateRenderer;
 
@@ -296,13 +290,6 @@ public:
 	};
 
 public:
-	/** Returns a draw buffer that can be used by Slate windows to draw window elements */
-	UE_DEPRECATED(5.1, "Use FSlateRenderer::AcquireDrawBuffer instead and release the draw buffer.")
-	virtual FSlateDrawBuffer& GetDrawBuffer()
-	{
-		return AcquireDrawBuffer();
-	}
-
 	/** Returns a draw buffer that can be used by Slate windows to draw window elements */
 	virtual FSlateDrawBuffer& AcquireDrawBuffer() = 0;
 

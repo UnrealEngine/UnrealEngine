@@ -305,9 +305,8 @@ int32 UKismetInputLibrary::PointerEvent_GetPointerIndex(const FPointerEvent& Inp
 
 int32 UKismetInputLibrary::PointerEvent_GetTouchpadIndex(const FPointerEvent& Input)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return Input.GetTouchpadIndex();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	// Pointer events carry no touchpad index, so this is always 0. The node stays so Blueprints that use it still resolve.
+	return 0;
 }
 
 bool UKismetInputLibrary::PointerEvent_IsTouchEvent(const FPointerEvent& Input)

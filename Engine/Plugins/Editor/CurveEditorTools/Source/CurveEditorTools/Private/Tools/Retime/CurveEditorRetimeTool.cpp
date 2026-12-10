@@ -8,7 +8,7 @@
 #include "CurveEditorCommands.h"
 #include "Framework/Commands/UICommandList.h"
 #include "ICurveEditorBounds.h"
-#include "Rendering/DrawElementPayloads.h"
+#include "Rendering/DrawElements.h"
 #include "ScopedTransaction.h"
 #include "CurveModel.h"
 #include "EditorFontGlyphs.h"

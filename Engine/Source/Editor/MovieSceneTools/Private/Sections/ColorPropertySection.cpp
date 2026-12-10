@@ -14,7 +14,6 @@
 #include "Math/Vector2D.h"
 #include "MovieSceneSection.h"
 #include "Sections/MovieSceneSectionHelpers.h"
-#include "Rendering/DrawElementPayloads.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
 #include "Sections/MovieSceneColorSection.h"

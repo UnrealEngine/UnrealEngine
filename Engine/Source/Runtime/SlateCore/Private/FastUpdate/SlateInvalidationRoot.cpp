@@ -19,7 +19,7 @@
 #include "Trace/SlateTrace.h"
 #include "Types/ReflectionMetadata.h"
 #include "Types/SlateAttributeMetaData.h"
-#include "Rendering/DrawElementPayloads.h"
+#include "Rendering/DrawElements.h"
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(SLATECORE_API, Slate);
 

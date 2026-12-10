@@ -87,7 +87,6 @@ TOptional<FArrangedWidget> FWidgetPath::FindArrangedWidget( TSharedRef<const SWi
 	return TOptional<FArrangedWidget>();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TOptional<FWidgetAndPointer> FWidgetPath::FindArrangedWidgetAndCursor( TSharedRef<const SWidget> WidgetToFind ) const
 {
 	const int32 Index = Widgets.IndexOfByPredicate( [&WidgetToFind]( const FArrangedWidget& SomeWidget )
@@ -99,7 +98,6 @@ TOptional<FWidgetAndPointer> FWidgetPath::FindArrangedWidgetAndCursor( TSharedRe
 		? FWidgetAndPointer( Widgets[Index], GetVirtualPointerPosition(Index) )
 		: FWidgetAndPointer();
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TSharedRef<SWindow> FWidgetPath::GetWindow() const
 {

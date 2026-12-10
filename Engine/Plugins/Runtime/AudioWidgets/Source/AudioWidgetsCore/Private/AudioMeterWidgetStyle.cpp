@@ -27,18 +27,6 @@ void FAudioMeterWidgetStyle::UnlinkColors()
 	MeterClippingImage.UnlinkColors();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FAudioMeterWidgetStyle& FAudioMeterWidgetStyle::SetFont(const FName& InFontName, uint16 InSize) { Font = FSlateFontInfo(InFontName, InSize); return *this; }
-FAudioMeterWidgetStyle& FAudioMeterWidgetStyle::SetFont(const FString& InFontName, uint16 InSize) { Font = FSlateFontInfo(*InFontName, InSize); return *this; }
-FAudioMeterWidgetStyle& FAudioMeterWidgetStyle::SetFont(const WIDECHAR* InFontName, uint16 InSize) { Font = FSlateFontInfo(InFontName, InSize); return *this; }
-FAudioMeterWidgetStyle& FAudioMeterWidgetStyle::SetFont(const ANSICHAR* InFontName, uint16 InSize) { Font = FSlateFontInfo(InFontName, InSize); return *this; }
-FAudioMeterWidgetStyle& FAudioMeterWidgetStyle::SetFontName(const FName& InFontName) { Font = FSlateFontInfo(InFontName, Font.Size); return *this; }
-FAudioMeterWidgetStyle& FAudioMeterWidgetStyle::SetFontName(const FString& InFontName) { Font = FSlateFontInfo(InFontName, Font.Size); return *this; }
-FAudioMeterWidgetStyle& FAudioMeterWidgetStyle::SetFontName(const WIDECHAR* InFontName) { Font = FSlateFontInfo(InFontName, Font.Size); return *this; }
-FAudioMeterWidgetStyle& FAudioMeterWidgetStyle::SetFontName(const ANSICHAR* InFontName) { Font = FSlateFontInfo(InFontName, Font.Size); return *this; }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-
 const FAudioMeterDefaultColorWidgetStyle& FAudioMeterDefaultColorWidgetStyle::GetDefault()
 {
 	static const FAudioMeterDefaultColorWidgetStyle Default;

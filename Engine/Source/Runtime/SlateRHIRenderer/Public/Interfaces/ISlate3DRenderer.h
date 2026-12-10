@@ -51,13 +51,6 @@ public:
 	virtual void SetApplyColorDeficiencyCorrection(bool bApplyColorCorrection) = 0;
 
 	/** @return The free buffer for drawing */
-	UE_DEPRECATED(5.1, "Use ISlate3DRenderer::AcquireDrawBuffer instead and release the draw buffer.")
-	virtual FSlateDrawBuffer& GetDrawBuffer()
-	{
-		return AcquireDrawBuffer();
-	}
-
-	/** @return The free buffer for drawing */
 	virtual FSlateDrawBuffer& AcquireDrawBuffer() = 0;
 
 	/** Return the previously acquired buffer. */
@@ -79,9 +72,6 @@ public:
 	 * @param Context The update context holding the render target and the draw buffer containing the batched elements to render
 	 */
 	virtual void DrawWindowToTarget_RenderThread(FRDGBuilder& GraphBuilder, const struct FRenderThreadUpdateContext& Context) = 0;
-
-	UE_DEPRECATED(5.5, "Use the RDG version instead.")
-	virtual void DrawWindowToTarget_RenderThread(FRHICommandListImmediate& RHICmdList, const struct FRenderThreadUpdateContext& Context) {}
 };
 
 typedef TSharedPtr<ISlate3DRenderer, ESPMode::ThreadSafe> ISlate3DRendererPtr;

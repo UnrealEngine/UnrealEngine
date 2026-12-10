@@ -15,7 +15,6 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Debugging/SlateDebugging.h"
 #include "Widgets/SWidgetUtils.h"
-#include "Rendering/DrawElementPayloads.h"
 
 #define ENABLE_SDF_DEBUG_VISUAL (!UE_BUILD_SHIPPING)
 

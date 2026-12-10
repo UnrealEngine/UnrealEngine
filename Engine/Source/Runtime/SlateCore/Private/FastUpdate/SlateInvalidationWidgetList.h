@@ -292,10 +292,6 @@ public:
 		FSlateInvalidationWidgetSortOrder CurrentWidgetSortOrder;
 		int32 AttributeIndex;
 
-		FSlateInvalidationWidgetIndex MoveToWidgetIndexOnNextAdvance;
-		/** A fix-up is required. MoveToWidgetIndexOnNextAdvance cannot be used since it may point to the last element (invalid) */
-		bool bNeedsWidgetFixUp;
-
 	public:
 		~FWidgetAttributeIterator();
 		FWidgetAttributeIterator(const FSlateInvalidationWidgetList& InWidgetList);
@@ -303,16 +299,6 @@ public:
 		FWidgetAttributeIterator& operator= (const FWidgetAttributeIterator&) = delete;
 
 		//~ Handle operation
-		UE_DEPRECATED(5.4, "PreChildRemove is deprecated. It was unused.")
-		void PreChildRemove(const FIndexRange& Range);
-		UE_DEPRECATED(5.4, "ReIndexed is deprecated. It was unused.")
-		void ReIndexed(const IProcessChildOrderInvalidationCallback::FReIndexOperation& Operation);
-		UE_DEPRECATED(5.4, "PostResort is deprecated. It was unused.")
-		void PostResort();
-		UE_DEPRECATED(5.4, "ProxiesBuilt is deprecated. It was unused.")
-		void ProxiesBuilt(const FIndexRange& Range);
-		UE_DEPRECATED(5.4, "FixCurrentWidgetIndex is deprecated. It was unused.")
-		void FixCurrentWidgetIndex();
 		void Seek(FSlateInvalidationWidgetIndex SeekTo);
 
 		/** Get the current widget index the iterator is pointing to. */

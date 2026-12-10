@@ -54,8 +54,6 @@ FSlateInvalidationWidgetList::FWidgetAttributeIterator::FWidgetAttributeIterator
 	, CurrentWidgetIndex(FSlateInvalidationWidgetIndex::Invalid)
 	, CurrentWidgetSortOrder(FSlateInvalidationWidgetSortOrder::LimitMax())
 	, AttributeIndex(0)
-	, MoveToWidgetIndexOnNextAdvance(FSlateInvalidationWidgetIndex::Invalid)
-	, bNeedsWidgetFixUp(false)
 {
 	++WidgetList.NumberOfAttributeLock;
 
@@ -80,83 +78,6 @@ FSlateInvalidationWidgetList::FWidgetAttributeIterator::~FWidgetAttributeIterato
 {
 	--WidgetList.NumberOfAttributeLock;
 	check(WidgetList.NumberOfAttributeLock >= 0);
-}
-
-
-void FSlateInvalidationWidgetList::FWidgetAttributeIterator::PreChildRemove(const FIndexRange& Range)
-{
-	// The current widget will be removed or rebuild. Attributes will be updated in the Building loop.
-	//Move to the last item (that item, may be re-indexed soon)
-	if (CurrentWidgetSortOrder <= Range.GetInclusiveMaxWidgetSortOrder())
-	{
-		MoveToWidgetIndexOnNextAdvance = WidgetList.IncrementIndex(Range.GetInclusiveMaxWidgetIndex());
-		bNeedsWidgetFixUp = true;
-	}
-}
-
-
-void FSlateInvalidationWidgetList::FWidgetAttributeIterator::ReIndexed(const IProcessChildOrderInvalidationCallback::FReIndexOperation& Operation)
-{
-	if (MoveToWidgetIndexOnNextAdvance != FSlateInvalidationWidgetIndex::Invalid)
-	{
-		if (Operation.GetRange().Include(FSlateInvalidationWidgetSortOrder{ WidgetList, MoveToWidgetIndexOnNextAdvance }))
-		{
-			MoveToWidgetIndexOnNextAdvance = Operation.ReIndex(MoveToWidgetIndexOnNextAdvance);
-		}
-	}
-	else if (CurrentWidgetIndex != FSlateInvalidationWidgetIndex::Invalid)
-	{
-		CurrentWidgetIndex = Operation.ReIndex(CurrentWidgetIndex);
-		CurrentWidgetSortOrder = FSlateInvalidationWidgetSortOrder{ WidgetList, CurrentWidgetIndex };
-	}
-}
-
-
-void FSlateInvalidationWidgetList::FWidgetAttributeIterator::PostResort()
-{
-	if (MoveToWidgetIndexOnNextAdvance != FSlateInvalidationWidgetIndex::Invalid && CurrentWidgetIndex != FSlateInvalidationWidgetIndex::Invalid)
-	{
-		CurrentWidgetSortOrder = FSlateInvalidationWidgetSortOrder{ WidgetList, CurrentWidgetIndex };
-	}
-}
-
-
-void FSlateInvalidationWidgetList::FWidgetAttributeIterator::ProxiesBuilt(const FIndexRange& Range)
-{
-	// The last built item is already updated. We want to update the following item next.
-	MoveToWidgetIndexOnNextAdvance = WidgetList.IncrementIndex(Range.GetInclusiveMaxWidgetIndex());
-	bNeedsWidgetFixUp = true;
-}
-
-
-void FSlateInvalidationWidgetList::FWidgetAttributeIterator::FixCurrentWidgetIndex()
-{
-	//MoveToWidgetIndexOnNextAdvance is to be consider as a valid Attribute
-	if (MoveToWidgetIndexOnNextAdvance != FSlateInvalidationWidgetIndex::Invalid)
-	{
-		const int32 ArrayIndex = MoveToWidgetIndexOnNextAdvance.ArrayIndex;
-		check(WidgetList.Data.IsValidIndex(ArrayIndex));
-
-		const FArrayNode& ArrayNode = WidgetList.Data[ArrayIndex];
-		AttributeIndex = ArrayNode.ElementIndexList_WidgetWithRegisteredSlateAttribute.FindLowerBound(MoveToWidgetIndexOnNextAdvance.ElementIndex);
-		if (AttributeIndex == INDEX_NONE)
-		{
-			int32 NextArrayIndex = ArrayNode.NextArrayIndex;
-			AdvanceArrayIndex(NextArrayIndex);
-		}
-		else
-		{
-			CurrentWidgetIndex = FSlateInvalidationWidgetIndex{ (IndexType)ArrayIndex, ArrayNode.ElementIndexList_WidgetWithRegisteredSlateAttribute[AttributeIndex] };
-			CurrentWidgetSortOrder = FSlateInvalidationWidgetSortOrder{ WidgetList, CurrentWidgetIndex };
-		}
-	}
-	else if (bNeedsWidgetFixUp)
-	{
-		Clear();
-	}
-
-	MoveToWidgetIndexOnNextAdvance = FSlateInvalidationWidgetIndex::Invalid;
-	bNeedsWidgetFixUp = false;
 }
 
 
@@ -206,8 +127,6 @@ void FSlateInvalidationWidgetList::FWidgetAttributeIterator::Advance()
 
 void FSlateInvalidationWidgetList::FWidgetAttributeIterator::AdvanceToNextSibling()
 {
-	check(MoveToWidgetIndexOnNextAdvance == FSlateInvalidationWidgetIndex::Invalid);
-
 	const FSlateInvalidationWidgetIndex SeekToIndex = WidgetList.IncrementIndex(WidgetList[CurrentWidgetIndex].LeafMostChildIndex);
 	if (SeekToIndex != FSlateInvalidationWidgetIndex::Invalid)
 	{
@@ -222,8 +141,6 @@ void FSlateInvalidationWidgetList::FWidgetAttributeIterator::AdvanceToNextSiblin
 
 void FSlateInvalidationWidgetList::FWidgetAttributeIterator::AdvanceToNextParent()
 {
-	check(MoveToWidgetIndexOnNextAdvance == FSlateInvalidationWidgetIndex::Invalid);
-
 	const FSlateInvalidationWidgetIndex ParentIndex = WidgetList[CurrentWidgetIndex].ParentIndex;
 	if (ParentIndex != FSlateInvalidationWidgetIndex::Invalid)
 	{

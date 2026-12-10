@@ -13,7 +13,6 @@ class FSlateDrawLayerHandle;
 class ICustomSlateElement;
 class FSlateRenderDataHandle;
 
-struct FSlateDataPayload;
 
 
 struct FSlateRenderBatchParams

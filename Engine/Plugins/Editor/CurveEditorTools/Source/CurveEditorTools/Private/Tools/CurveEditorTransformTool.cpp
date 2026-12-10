@@ -6,7 +6,7 @@
 #include "CurveEditor.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/FrameRate.h"
-#include "Rendering/DrawElementPayloads.h"
+#include "Rendering/DrawElements.h"
 #include "SCurveEditorView.h"
 #include "SCurveEditorPanel.h"
 #include "CurveModel.h"

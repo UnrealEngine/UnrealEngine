@@ -8,7 +8,6 @@
 #include "Types/ReflectionMetadata.h"
 #include "Fonts/ShapedTextFwd.h"
 #include "Fonts/FontCache.h"
-#include "Rendering/DrawElementPayloads.h"
 #include "Rendering/SlateObjectReferenceCollector.h"
 #include "Debugging/SlateDebugging.h"
 #include "Application/SlateApplicationBase.h"
@@ -64,16 +63,6 @@ FSlateWindowElementList::FSlateWindowElementList(const TSharedPtr<SWindow>& InPa
 FSlateWindowElementList::~FSlateWindowElementList()
 {
 	FinishMergeRenderBatches();
-}
-
-void FSlateWindowElementList::SetIsInGameLayer(bool bInGameLayer)
-{
-	bIsProjectContent = bInGameLayer;
-}
-
-bool FSlateWindowElementList::GetIsInGameLayer()
-{
-	return bIsProjectContent;
 }
 
 void FSlateWindowElementList::SetIsInProjectContent(bool bIsInProjectContent)

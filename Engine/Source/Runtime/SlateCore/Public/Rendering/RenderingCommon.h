@@ -500,16 +500,6 @@ public:
 	virtual ~ISlateViewport() = default;
 
 	/**
-	 * Called by Slate when the viewport widget is drawn
-	 * Implementers of this interface can use this method to perform custom
-	 * per draw functionality.  This is only called if the widget is visible
-	 *
-	 * @param AllottedGeometry	The geometry of the viewport widget
-	 */
-	UE_DEPRECATED(5.8, "Override Paint instead; perform any teardown in the returned scope's destructor so it runs after child widgets paint.")
-	virtual void OnDrawViewport( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, class FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) final { }
-
-	/**
 	 * Called by SViewport at the start of its OnPaint, with its paint args. The returned scope object lives until SViewport::OnPaint
 	 * returns.
 	 */
@@ -913,33 +903,6 @@ public:
 
 	/** Called from the render thread during element drawing. */
 	virtual void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDrawPassInputs& Inputs) {};
-
-	//////////////////////////////////////////////////////////////////////////
-	// Deprecated API
-
-	struct UE_DEPRECATED(5.5, "Use ICustomSlateElement::Draw_RenderThread(FRDGBuilder&, const FDrawPassInputs&) instead") FSlateCustomDrawParams
-	{
-		FMatrix44f ViewProjectionMatrix;
-		FVector2f ViewOffset;
-		FIntRect ViewRect;
-		EDisplayColorGamut HDRDisplayColorGamut = EDisplayColorGamut::sRGB_D65;
-		ESlatePostRT UsedSlatePostBuffers = ESlatePostRT::None;
-		bool bWireFrame = false;
-		bool bIsHDR = false;
-	};
-
-	UE_DEPRECATED(5.4, "Use ICustomSlateElement::Draw_RenderThread(FRDGBuilder&, const FDrawPassInputs&) instead.")
-	virtual void DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* RenderTarget) {}
-
-	UE_DEPRECATED(5.5, "Use ICustomSlateElement::Draw_RenderThread(FRDGBuilder&, const FDrawPassInputs&) instead.")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual void Draw_RenderThread(FRHICommandListImmediate& RHICmdList, const void* RenderTarget, const FSlateCustomDrawParams& Params) {}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.5, "Use ICustomSlateElement::Draw_RenderThread(FRDGBuilder&, const FDrawPassInputs&) instead.")
-	virtual bool UsesAdditionalRHIParams() const { return false; }
-
-	//////////////////////////////////////////////////////////////////////////
 };
 
 /*
@@ -952,9 +915,6 @@ protected:
 
 public:
 	virtual FRHIBuffer* GetRHI() const = 0;
-
-	UE_DEPRECATED(5.5, "Use GetStreamSource instead")
-	virtual void BindStreamSource(class FRHICommandList& RHICmdList, int32 StreamIndex, uint32 InstanceOffset) {}
 };
 
 typedef TArray<FVector4f> FSlateInstanceBufferData;

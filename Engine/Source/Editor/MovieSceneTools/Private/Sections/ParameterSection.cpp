@@ -22,7 +22,6 @@
 #include "MVVM/Views/SChannelView.h"
 #include "MVVM/Views/STrackLane.h"
 #include "MVVM/Views/STrackAreaView.h"
-#include "Rendering/DrawElementPayloads.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
 #include "ScopedTransaction.h"

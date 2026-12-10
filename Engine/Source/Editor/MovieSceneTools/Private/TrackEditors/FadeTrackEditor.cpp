@@ -25,7 +25,6 @@
 #include "MovieSceneSequence.h"
 #include "MovieSceneTrack.h"
 #include "MovieSceneTrackEditor.h"
-#include "Rendering/DrawElementPayloads.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
 #include "ScopedTransaction.h"

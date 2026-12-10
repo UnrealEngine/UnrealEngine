@@ -11,7 +11,7 @@
 #include "SDMXChannelConnector.h"
 #include "Library/DMXEntityFixturePatch.h"
 
-#include "Rendering/DrawElementPayloads.h"
+#include "Rendering/DrawElements.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 

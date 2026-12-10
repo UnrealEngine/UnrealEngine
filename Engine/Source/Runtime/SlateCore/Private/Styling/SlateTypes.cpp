@@ -114,17 +114,6 @@ const FTextBlockStyle& FTextBlockStyle::GetDefault()
 	return *Default.Get();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FTextBlockStyle& FTextBlockStyle::SetFont(const FName& InFontName, float InSize) { Font = FSlateFontInfo(InFontName, InSize); return *this; }
-FTextBlockStyle& FTextBlockStyle::SetFont(const FString& InFontName, float InSize) { Font = FSlateFontInfo(*InFontName, InSize); return *this; }
-FTextBlockStyle& FTextBlockStyle::SetFont(const WIDECHAR* InFontName, float InSize) { Font = FSlateFontInfo(InFontName, InSize); return *this; }
-FTextBlockStyle& FTextBlockStyle::SetFont(const ANSICHAR* InFontName, float InSize) { Font = FSlateFontInfo(InFontName, InSize); return *this; }
-FTextBlockStyle& FTextBlockStyle::SetFontName(const FName& InFontName) { Font = FSlateFontInfo(InFontName, Font.GetClampSize()); return *this; }
-FTextBlockStyle& FTextBlockStyle::SetFontName(const FString& InFontName) { Font = FSlateFontInfo(InFontName, Font.GetClampSize()); return *this; }
-FTextBlockStyle& FTextBlockStyle::SetFontName(const WIDECHAR* InFontName) { Font = FSlateFontInfo(InFontName, Font.GetClampSize()); return *this; }
-FTextBlockStyle& FTextBlockStyle::SetFontName(const ANSICHAR* InFontName) { Font = FSlateFontInfo(InFontName, Font.GetClampSize()); return *this; }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FButtonStyle::FButtonStyle()
 : Normal()
 , Hovered()
@@ -285,10 +274,6 @@ const FEditableTextStyle& FEditableTextStyle::GetDefault()
 	return Default;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FEditableTextStyle& FEditableTextStyle::SetFont(const FName& InFontName, float InSize) { Font = FSlateFontInfo(InFontName, InSize); return *this; }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FEditableTextBoxStyle::FEditableTextBoxStyle()
 	: BackgroundImageNormal()
 	, BackgroundImageHovered()
@@ -334,10 +319,6 @@ const FEditableTextBoxStyle& FEditableTextBoxStyle::GetDefault()
 	static FEditableTextBoxStyle Default;
 	return Default;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FEditableTextBoxStyle& FEditableTextBoxStyle::SetFont(const FName& InFontName, float InSize) { return SetFont(FSlateFontInfo(InFontName, InSize)); }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FInlineEditableTextBlockStyle::FInlineEditableTextBlockStyle()
 {

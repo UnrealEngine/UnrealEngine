@@ -73,9 +73,6 @@ public:
 	static const int32 RegularTextSize = 9;
 	static const int32 SmallTextSize = 8;
 
-	UE_DEPRECATED(5.6, "IsStarshipStyle is deprecated, this function will always return true. Please remove any special case handling for the legacy slate style and calls to this function.")
-	static constexpr bool IsStarshipStyle() { return true; }
-
 	static bool IsInitialized() { return Instance.IsValid(); }
 
 private:

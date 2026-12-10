@@ -764,20 +764,6 @@ public:
 		const FModifierKeysState& InModifierKeys
 	);
 
-	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
-	UE_API FPointerEvent(
-		const uint32 InUserIndex,
-		const uint32 InPointerIndex,
-		const FVector2f& InScreenSpacePosition,
-		const FVector2f& InLastScreenSpacePosition,
-		const float InForce,
-		const bool bPressLeftMouseButton,
-		const bool bInIsForceChanged,
-		const bool bInIsFirstMove,
-		const FModifierKeysState& InModifierKeys,
-		const uint32 InTouchpadIndex
-	);
-
 	UE_API FPointerEvent(
 		const uint32 InUserIndex,
 		const uint32 InPointerIndex,
@@ -800,21 +786,6 @@ public:
 		const bool bInIsForceChanged = false,
 		const bool bInIsFirstMove = false,
 		const FModifierKeysState& InModifierKeys = FModifierKeysState(),
-		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
-	);
-
-	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
-	UE_API FPointerEvent(
-		const FInputDeviceId InDeviceId,
-		const uint32 InPointerIndex,
-		const FVector2f& InScreenSpacePosition,
-		const FVector2f& InLastScreenSpacePosition,
-		const float InForce,
-		const bool bPressLeftMouseButton,
-		const bool bInIsForceChanged,
-		const bool bInIsFirstMove,
-		const FModifierKeysState& InModifierKeys,
-		const uint32 InTouchpadIndex,
 		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
 	);
 
@@ -880,9 +851,6 @@ public:
 	/** Returns the unique identifier of the pointer (e.g., finger index) */
 	uint32 GetPointerIndex() const { return PointerIndex; }
 
-	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
-	uint32 GetTouchpadIndex() const { return TouchpadIndex; }
-
 	/** Returns the force of a touch (1.0f is mapped to an general touch force, < 1 is "light", > 1 is "heavy", and 10 is the max force possible) */
 	float GetTouchForce() const { return Force; }
 
@@ -932,7 +900,6 @@ private:
 	TSet<FKey> PressedButtons;
 	FKey EffectingButton;
 	uint32 PointerIndex;
-	uint32 TouchpadIndex;
 	float Force;
 	bool bIsTouchEvent;
 	EGestureEvent GestureType;

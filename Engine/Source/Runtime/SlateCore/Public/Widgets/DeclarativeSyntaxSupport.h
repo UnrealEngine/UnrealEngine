@@ -312,20 +312,6 @@ template<typename WidgetType> struct TSlateBaseNamedArgs;
 	SLATE_PRIVATE_STYLE_ARGUMENT_FUNCTION_SLATESTYLE_SHAREDPTR( ArgType, ArgName )\
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-/**
- * Use this macro between SLATE_BEGIN_ARGS and SLATE_END_ARGS
- * in order to add support for slots.
- */
-#define SLATE_SUPPORTS_SLOT( SlotType ) \
-		UE_DEPRECATED(5.0, "SLATE_SUPPORTS_SLOT is deprecated. Use SLATE_SLOT_ARGUMENT") \
-		TArray< SlotType* > Slots; \
-		WidgetArgsType& operator + (SlotType& SlotToAdd) \
-		{ \
-			Slots.Add( &SlotToAdd ); \
-			return static_cast<WidgetArgsType*>(this)->Me(); \
-		}
-
-
  /**
  * Use this macro between SLATE_BEGIN_ARGS and SLATE_END_ARGS
  * in order to add support for slots that have slate args.

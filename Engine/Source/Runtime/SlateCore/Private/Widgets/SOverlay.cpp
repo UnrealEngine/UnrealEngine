@@ -14,7 +14,6 @@ void SOverlay::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeIn
 	FOverlaySlot::RegisterAttributes(Initializer);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void SOverlay::FOverlaySlot::Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs)
 {
 	ZOrder = InArgs._ZOrder.Get(ZOrder);
@@ -107,7 +106,6 @@ void SOverlay::FOverlaySlot::SetZOrder(int32 InZOrder)
 		ensureMsgf(false, TEXT("The order of the OverlaySlot could not be set because it's not added to an existing Widget."));
 	}
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 SOverlay::SOverlay()
 	: Children(this, GET_MEMBER_NAME_CHECKED(SOverlay, Children))

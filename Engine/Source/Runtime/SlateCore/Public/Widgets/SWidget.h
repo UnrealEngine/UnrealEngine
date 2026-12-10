@@ -2070,13 +2070,7 @@ private:
 	/** Debugging information on the type of widget we're creating for the Widget Reflector. */
 	FName TypeOfWidget;
 
-protected:
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "Direct access to PrepassLayoutScaleMultiplier is deprecated. Use the GetPrepassLayoutScaleMultiplier. The scale multitplier can only be set in the prepass.")
-	TOptional<float> PrepassLayoutScaleMultiplier;
-#endif
-
-private: 
+private:
 #if !UE_BUILD_SHIPPING
 	/** Full file path (and line) in which this widget was created */
 	FName CreatedInLocation;

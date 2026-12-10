@@ -168,7 +168,6 @@ FPointerEvent::FPointerEvent()
 	, PressedButtons(FTouchKeySet::EmptySet)
 	, EffectingButton()
 	, PointerIndex(0)
-	, TouchpadIndex(0)
 	, Force(1.0f)
 	, bIsTouchEvent(false)
 	, GestureType(EGestureEvent::None)
@@ -196,7 +195,6 @@ FPointerEvent::FPointerEvent(
 	, CursorDelta(FVector2f(LastScreenSpacePosition) - FVector2f(ScreenSpacePosition))
 	, PressedButtons(InPressedButtons)
 	, PointerIndex(0)
-	, TouchpadIndex(0)
 	, Force(1.0f)
 	, bIsTouchEvent(InGestureType != EGestureEvent::None)
 	, GestureType(InGestureType)
@@ -229,7 +227,6 @@ FPointerEvent::FPointerEvent(
 	, PressedButtons(InPressedButtons)
 	, EffectingButton(InEffectingButton)
 	, PointerIndex(InPointerIndex)
-	, TouchpadIndex(0)
 	, Force(1.0f)
 	, bIsTouchEvent(false)
 	, GestureType(EGestureEvent::None)
@@ -263,42 +260,6 @@ FPointerEvent::FPointerEvent(
 	, PressedButtons(bPressLeftMouseButton ? FTouchKeySet::StandardSet : FTouchKeySet::EmptySet)
 	, EffectingButton(EKeys::LeftMouseButton)
 	, PointerIndex(InPointerIndex)
-	, TouchpadIndex(0)
-	, Force(InForce)
-	, bIsTouchEvent(true)
-	, GestureType(EGestureEvent::None)
-	, GesturePhase(EGesturePhase::None)
-	, WheelOrGestureDelta(0.0f, 0.0f)
-	, bIsDirectionInvertedFromDevice(false)
-	, bIsTouchForceChanged(bInIsForceChanged)
-	, bIsTouchFirstMove(bInIsFirstMove)
-{
-	if (InOptionalSlateUserIndex.IsSet())
-	{
-		UserIndex = InOptionalSlateUserIndex.GetValue();
-	}
-}
-
-FPointerEvent::FPointerEvent(
-	const FInputDeviceId InDeviceId,
-	const uint32 InPointerIndex,
-	const FVector2f& InScreenSpacePosition,
-	const FVector2f& InLastScreenSpacePosition,
-	const float InForce,
-	const bool bPressLeftMouseButton,
-	const bool bInIsForceChanged,
-	const bool bInIsFirstMove,
-	const FModifierKeysState& InModifierKeys,
-	const uint32 InTouchpadIndex,
-	const TOptional<int32> InOptionalSlateUserIndex)
-: FInputEvent(InModifierKeys, InDeviceId, false)
-	, ScreenSpacePosition(InScreenSpacePosition)
-	, LastScreenSpacePosition(InLastScreenSpacePosition)
-	, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
-	, PressedButtons(bPressLeftMouseButton ? FTouchKeySet::StandardSet : FTouchKeySet::EmptySet)
-	, EffectingButton(EKeys::LeftMouseButton)
-	, PointerIndex(InPointerIndex)
-	, TouchpadIndex(InTouchpadIndex)
 	, Force(InForce)
 	, bIsTouchEvent(true)
 	, GestureType(EGestureEvent::None)
@@ -330,7 +291,6 @@ FPointerEvent::FPointerEvent(
 	, CursorDelta(FVector2f(LastScreenSpacePosition) - FVector2f(ScreenSpacePosition))
 	, PressedButtons(InPressedButtons)
 	, PointerIndex(0)
-	, TouchpadIndex(0)
 	, Force(1.0f)
 	, bIsTouchEvent(InGestureType != EGestureEvent::None)
 	, GestureType(InGestureType)
@@ -357,7 +317,6 @@ FPointerEvent::FPointerEvent(
 	, PressedButtons(InPressedButtons)
 	, EffectingButton(InEffectingButton)
 	, PointerIndex(InPointerIndex)
-	, TouchpadIndex(0)
 	, Force(1.0f)
 	, bIsTouchEvent(false)
 	, GestureType(EGestureEvent::None)
@@ -382,7 +341,6 @@ FPointerEvent::FPointerEvent(
 	, CursorDelta(InDelta)
 	, PressedButtons(InPressedButtons)
 	, PointerIndex(InPointerIndex)
-	, TouchpadIndex(0)
 	, Force(1.0f)
 	, bIsTouchEvent(false)
 	, GestureType(EGestureEvent::None)
@@ -410,7 +368,6 @@ FPointerEvent::FPointerEvent(
 	, PressedButtons(InPressedButtons)
 	, EffectingButton(InEffectingButton)
 	, PointerIndex(InPointerIndex)
-	, TouchpadIndex(0)
 	, Force(1.0f)
 	, bIsTouchEvent(false)
 	, GestureType(EGestureEvent::None)
@@ -436,7 +393,6 @@ FPointerEvent::FPointerEvent(
 	, CursorDelta(InDelta)
 	, PressedButtons(InPressedButtons)
 	, PointerIndex(InPointerIndex)
-	, TouchpadIndex(0)
 	, Force(1.0f)
 	, bIsTouchEvent(false)
 	, GestureType(EGestureEvent::None)
@@ -464,7 +420,6 @@ FPointerEvent::FPointerEvent(
 	, PressedButtons(bPressLeftMouseButton ? FTouchKeySet::StandardSet : FTouchKeySet::EmptySet)
 	, EffectingButton(EKeys::LeftMouseButton)
 	, PointerIndex(InPointerIndex)
-	, TouchpadIndex(0)
 	, Force(InForce)
 	, bIsTouchEvent(true)
 	, GestureType(EGestureEvent::None)
@@ -476,32 +431,3 @@ FPointerEvent::FPointerEvent(
 {
 }
 
-FPointerEvent::FPointerEvent(
-	const uint32 InUserIndex,
-	const uint32 InPointerIndex,
-	const FVector2f& InScreenSpacePosition,
-	const FVector2f& InLastScreenSpacePosition,
-	const float InForce,
-	const bool bPressLeftMouseButton,
-	const bool bInIsForceChanged,
-	const bool bInIsFirstMove,
-	const FModifierKeysState& InModifierKeys,
-	const uint32 InTouchpadIndex
-)
-	: FInputEvent(InModifierKeys, InUserIndex, false)
-	, ScreenSpacePosition(InScreenSpacePosition)
-	, LastScreenSpacePosition(InLastScreenSpacePosition)
-	, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
-	, PressedButtons(bPressLeftMouseButton ? FTouchKeySet::StandardSet : FTouchKeySet::EmptySet)
-	, EffectingButton(EKeys::LeftMouseButton)
-	, PointerIndex(InPointerIndex)
-	, TouchpadIndex(InTouchpadIndex)
-	, Force(InForce)
-	, bIsTouchEvent(true)
-	, GestureType(EGestureEvent::None)
-	, GesturePhase(EGesturePhase::None)
-	, WheelOrGestureDelta(0.0f, 0.0f)
-	, bIsDirectionInvertedFromDevice(false)
-	, bIsTouchForceChanged(bInIsForceChanged)
-	, bIsTouchFirstMove(bInIsFirstMove)
-{ }
