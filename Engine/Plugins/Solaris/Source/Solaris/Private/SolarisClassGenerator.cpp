@@ -298,12 +298,6 @@ namespace SolarisClassGeneratorInternal
 		const uLang::CTypeAlias* SourceAlias = nullptr;
 		const uLang::CClass* TargetClass = nullptr;
 	};
-
-	struct InterfaceForwarderRecord
-	{
-		UPackage* SourcePackage = nullptr;
-		const uLang::CFunction* SourceFunction = nullptr;
-	};
 }
 
 TOptional<TArray<const uLang::CScope*>> FSolClassGenerator::GenerateUClassesForCompilationUnit(const uLang::CAstCompilationUnit* CompilationUnit, const uint32_t PackageRevision)
@@ -316,7 +310,6 @@ TOptional<TArray<const uLang::CScope*>> FSolClassGenerator::GenerateUClassesForC
 	TArray<const uLang::CClass*> InterfacesProcessed;
 	TArray<const uLang::CModulePart*> ModulesProcessed;
 	TArray<SolarisClassGeneratorInternal::TypeAliasRecord> TypeAliasesProcessed;
-	TArray<SolarisClassGeneratorInternal::InterfaceForwarderRecord> InterfaceForwardersProcessed;
 	ClassesProcessed.Reserve(2048);
 	InterfacesProcessed.Reserve(2048);
 	ModulesProcessed.Reserve(2048);
@@ -324,7 +317,7 @@ TOptional<TArray<const uLang::CScope*>> FSolClassGenerator::GenerateUClassesForC
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Pass 1 - Instantiate (incomplete) UClass objects
-	uLang::EIterateResult IterateResult = SemanticProgram->IterateRecurseLogicalScopes([this, CompilationUnit, PackageRevision, &ClassesProcessed, &InterfacesProcessed, &ModulesProcessed, &TypeAliasesProcessed, &InterfaceForwardersProcessed]
+	uLang::EIterateResult IterateResult = SemanticProgram->IterateRecurseLogicalScopes([this, CompilationUnit, PackageRevision, &ClassesProcessed, &InterfacesProcessed, &ModulesProcessed, &TypeAliasesProcessed]
 		(const uLang::CLogicalScope& LogicalScope)
 		{
 			if (LogicalScope.GetKind() == uLang::CScope::EKind::Class)
@@ -423,17 +416,6 @@ TOptional<TArray<const uLang::CScope*>> FSolClassGenerator::GenerateUClassesForC
 											TypeAliasesProcessed.Add(Record);
 										}
 									}
-								}
-							}
-
-							if (VerseFN::UploadedAtFNVersion::EnableInterfacePropertyRedirects(Package->_UploadedAtFNVersion))
-							{
-								for (const uLang::CFunction* Function : ModulePart->AsLogicalScopeNullable()->GetDefinitionsOfKind<uLang::CFunction>())
-								{
-									SolarisClassGeneratorInternal::InterfaceForwarderRecord Record;
-									Record.SourcePackage = FindOrCreateUPackage(Package);
-									Record.SourceFunction = Function;
-									InterfaceForwardersProcessed.Add(Record);
 								}
 							}
 						}
@@ -591,11 +573,6 @@ TOptional<TArray<const uLang::CScope*>> FSolClassGenerator::GenerateUClassesForC
 					GetUObjectGenerator().AddAssetRedirector(Record.SourcePackage, Record.SourceAlias, Record.TargetClass, TargetVerseClass);
 				}
 			}
-		}
-
-		for (const SolarisClassGeneratorInternal::InterfaceForwarderRecord& Record : InterfaceForwardersProcessed)
-		{
-			GetUObjectGenerator().AddInterfaceForwarder(Record.SourcePackage, Record.SourceFunction);
 		}
 
 		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

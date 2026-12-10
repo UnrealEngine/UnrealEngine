@@ -26,7 +26,6 @@ namespace uLang
 {
 	enum class EPackageRole : uint8_t;
 	class CClass;
-	class CFunction;
 	class Diagnostics;
 }
 
@@ -182,13 +181,7 @@ struct AUTORTFM_DISABLE FUObjectGenerator : FGCObject
 	// Add an asset redirector to the catalog. Will be added to the package's redirectors, and will be used for reinstancing in the editor.
 	void AddAssetRedirector(UPackage* SourcePackage, const uLang::CTypeAlias* SourceTypeAlias, const uLang::CClass* TargetClass, UVerseClass* TargetVerseClassInstance);
 
-	// Add the property redirects of a type function forwarding to an interface to the package's redirectors.
-	void AddInterfaceForwarder(UPackage* SourcePackage, const uLang::CFunction* SourceFunction);
-
 private:
-
-	// Returns the redirectors of the given package, or null if the package doesn't support redirectors.
-	TArray<FCoreRedirect>* FindPackageRedirects(UPackage* SourcePackage);
 
 	// The tasks 
 	enum class ETaskMask : uint8

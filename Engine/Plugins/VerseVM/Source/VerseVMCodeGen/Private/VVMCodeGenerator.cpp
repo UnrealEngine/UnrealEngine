@@ -6675,34 +6675,6 @@ public:
 			// TODO: To support new VM in editor, reinstance the old class if it exists.
 			// This will likely need to happen later in the compile, when the new UClass is guaranteed to exist.
 		}
-
-		// Interface aliases also redirect the names of the interface's data members.
-		if (VerseFN::UploadedAtFNVersion::EnableInterfacePropertyRedirects(TypeAlias._EnclosingScope.GetPackage()->_UploadedAtFNVersion))
-		{
-			TArray<FCoreRedirect> PropertyRedirects;
-			Verse::Names::GetInterfaceAliasPropertyRedirects(TypeAlias, PropertyRedirects);
-			for (FCoreRedirect& Redirect : PropertyRedirects)
-			{
-				Package.AddRedirect(MoveTemp(Redirect));
-			}
-		}
-	}
-
-	static void AddInterfaceForwarderRedirects(const uLang::CFunction& Function, VPackage& Package)
-	{
-		const uLang::CAstPackage* AstPackage = Function._EnclosingScope.GetPackage();
-		if (!AstPackage->_bEnableAssetRedirectorReflection
-			|| !VerseFN::UploadedAtFNVersion::EnableInterfacePropertyRedirects(AstPackage->_UploadedAtFNVersion))
-		{
-			return;
-		}
-
-		TArray<FCoreRedirect> PropertyRedirects;
-		Verse::Names::GetInterfaceForwarderPropertyRedirects(Function, PropertyRedirects);
-		for (FCoreRedirect& Redirect : PropertyRedirects)
-		{
-			Package.AddRedirect(MoveTemp(Redirect));
-		}
 	}
 
 	// Pass 1 - Bind definitions to placeholders in the environment so they can be referenced during body compilation in `CompilePackage`.
@@ -6986,7 +6958,6 @@ public:
 					{
 						PackageCodeGenerator.CompileFunction(Function, Package);
 					}
-					AddInterfaceForwarderRedirects(Function, Package);
 					break;
 				}
 

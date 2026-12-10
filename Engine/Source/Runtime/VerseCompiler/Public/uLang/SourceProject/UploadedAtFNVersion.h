@@ -96,6 +96,5 @@ namespace VerseFN
         inline bool RequireCastableTypeForDynamicCast(const uint32_t CurrentVersion) { return CurrentVersion >= 4500; }
         inline bool EnforceCastableAndConcreteSubtype(const uint32_t CurrentVersion) { return CurrentVersion >= 4500; }
         inline bool DetectInaccessibleParametricTypeDependencies(const uint32_t CurrentVersion) { return CurrentVersion >= 4430; }
-        inline bool EnableInterfacePropertyRedirects(const uint32_t CurrentVersion) { return CurrentVersion >= 4500; }
     }
 }

@@ -11,10 +11,8 @@
 #include "VerseAsset.h"
 #include "VerseBPVerseDialect.h"
 #include "VerseContentScope.h"
-#include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/TypeAlias.h"
-#include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "ULangUEUtils.h"
 #include "UObject/OverridableManager.h"
 #include "VerseVM/VVMExecutionBlock.h"
@@ -26,7 +24,6 @@
 #include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMVerseEnum.h"
 #include "VVMAssembler.h"
-#include "VVMULangNames.h"
 #include "UObject/UObjectHash.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
 
@@ -401,14 +398,33 @@ void FUObjectGenerator::AddAssetRedirector(UPackage* SourcePackage, const uLang:
 		return;
 	}
 
-	TArray<FCoreRedirect>* Redirects = FindPackageRedirects(SourcePackage);
-	if (!Redirects)
+	EVersePackageType SourcePackageType;
+	const FName VerseSourcePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(SourcePackage->GetFName(), &SourcePackageType);
+
+	// We explicitly only support user package assets and content. This can be expanded in the future.
+	// Note that if we want to include VNI, we might need to make some delimiter changes to support it:
+	// e.g. use of - vs _ in VNI vs non-VNI packages, etc.
+	if (SourcePackageType != EVersePackageType::Assets && SourcePackageType != EVersePackageType::Content)
 	{
 		return;
 	}
 
 	EVersePackageType TargetPackageType;
 	const FName VerseTargetPackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(TargetPackage->GetFName(), &TargetPackageType);
+
+	TArray<FCoreRedirect>* Redirects = nullptr;
+	if (int32* Index = CompiledPackages.Find(VerseSourcePackageName))
+	{
+		Redirects = &PackageInfos[*Index].Redirects;
+	}
+	else if (ExternalPackageInfo* Info = ExternalPackages.Find(VerseSourcePackageName))
+	{
+		Redirects = &Info->Redirects;
+	}
+	else
+	{
+		return;
+	}
 
 	constexpr char PathSeperator = '-';
 	const FString FromBaseName = FULangConversionUtils::ULangStrToFString(SourceTypeAlias->GetPath(PathSeperator, uLang::CScope::EPathMode::PackageRelative));
@@ -440,52 +456,7 @@ void FUObjectGenerator::AddAssetRedirector(UPackage* SourcePackage, const uLang:
 	{
 		AssetRedirectorsToReinstance.Emplace(FromVerseClassInstance, TargetVerseClassInstance);
 	}
-
-	// Interface aliases also redirect the names of the interface's data members.
-	if (VerseFN::UploadedAtFNVersion::EnableInterfacePropertyRedirects(SourceTypeAlias->_EnclosingScope.GetPackage()->_UploadedAtFNVersion))
-	{
-		Verse::Names::GetInterfaceAliasPropertyRedirects(*SourceTypeAlias, *Redirects);
-	}
 #endif
-}
-
-void FUObjectGenerator::AddInterfaceForwarder(UPackage* SourcePackage, const uLang::CFunction* SourceFunction)
-{
-#if WITH_EDITORONLY_DATA
-	if (!ensure(SourcePackage) || !ensure(SourceFunction))
-	{
-		return;
-	}
-
-	if (TArray<FCoreRedirect>* Redirects = FindPackageRedirects(SourcePackage))
-	{
-		Verse::Names::GetInterfaceForwarderPropertyRedirects(*SourceFunction, *Redirects);
-	}
-#endif
-}
-
-TArray<FCoreRedirect>* FUObjectGenerator::FindPackageRedirects(UPackage* SourcePackage)
-{
-	EVersePackageType SourcePackageType;
-	const FName VerseSourcePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(SourcePackage->GetFName(), &SourcePackageType);
-
-	// We explicitly only support user package assets and content. This can be expanded in the future.
-	// Note that if we want to include VNI, we might need to make some delimiter changes to support it:
-	// e.g. use of - vs _ in VNI vs non-VNI packages, etc.
-	if (SourcePackageType != EVersePackageType::Assets && SourcePackageType != EVersePackageType::Content)
-	{
-		return nullptr;
-	}
-
-	if (int32* Index = CompiledPackages.Find(VerseSourcePackageName))
-	{
-		return &PackageInfos[*Index].Redirects;
-	}
-	if (ExternalPackageInfo* Info = ExternalPackages.Find(VerseSourcePackageName))
-	{
-		return &Info->Redirects;
-	}
-	return nullptr;
 }
 
 FUObjectGenerator::FTaskInfo& FUObjectGenerator::GetOrAddTaskInfo(UObject* Object)
