@@ -191,8 +191,9 @@ bool FCharacterTattooBuilderOutputCompactLayoutTest::RunTest(const FString& Para
 			}
 			FTextureRenderTargetResource* ColorResource = After[Index].Color->GameThread_GetRenderTargetResource();
 			FTextureRenderTargetResource* AlphaResource = After[Index].Alpha->GameThread_GetRenderTargetResource();
-			if (!TestTrue(FString::Printf(TEXT("%s: RHI resources remain available after 20 edits"), *After[Index].Surface.ToString()), ColorResource && AlphaResource))
+			if (ColorResource == nullptr || AlphaResource == nullptr)
 			{
+				AddError(FString::Printf(TEXT("%s: RHI resources remain available after 20 edits"), *After[Index].Surface.ToString()));
 				return false;
 			}
 			TestTrue(FString::Printf(TEXT("%s: the same target objects after 20 edits"), *Before[Index].Surface.ToString()),
