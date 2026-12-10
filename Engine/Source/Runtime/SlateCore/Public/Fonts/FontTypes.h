@@ -14,6 +14,8 @@
 #include "Templates/TypeHash.h"
 #include "Textures/TextureAtlas.h"
 
+#define UE_API SLATECORE_API
+
 class FSlateShaderResource;
 
 
@@ -171,27 +173,27 @@ public:
 class FSlateFontAtlas : public ISlateFontTexture, public FSlateTextureAtlas
 {
 public:
-	SLATECORE_API FSlateFontAtlas(uint32 InWidth, uint32 InHeight, ESlateFontAtlasContentType InContentType, ESlateTextureAtlasPaddingStyle InPaddingStyle);
-	SLATECORE_API virtual ~FSlateFontAtlas();
+	UE_API FSlateFontAtlas(uint32 InWidth, uint32 InHeight, ESlateFontAtlasContentType InContentType, ESlateTextureAtlasPaddingStyle InPaddingStyle);
+	UE_API virtual ~FSlateFontAtlas();
 
 	//~ Begin ISlateFontTexture interface 
-	SLATECORE_API virtual ESlateFontAtlasContentType GetContentType() const override final;
+	UE_API virtual ESlateFontAtlasContentType GetContentType() const override final;
 	virtual FSlateShaderResource* GetAtlasTexture() const override { return GetSlateTexture(); }
 	virtual void ReleaseRenderingResources() override { ReleaseResources(); }
-	SLATECORE_API virtual void GetAtlasDataCopy(TArray<uint8>& OutData) const override;
+	UE_API virtual void GetAtlasDataCopy(TArray<uint8>& OutData) const override;
 	//~ End ISlateFontTexture interface
 
 	/**
 	 * Flushes all cached data.
 	 */
-	SLATECORE_API void Flush();
+	void Flush();
 
 	/** 
 	 * Adds a character to the texture.
 	 *
 	 * @param CharInfo	Information about the size of the character
 	 */
-	SLATECORE_API const struct FAtlasedTextureSlot* AddCharacter( const FCharacterRenderData& CharInfo );
+	const struct FAtlasedTextureSlot* AddCharacter( const FCharacterRenderData& CharInfo );
 
 	/**
 	 * Reserve a slot for a character but dont't update the texture yet.
@@ -220,3 +222,5 @@ public:
 	virtual TSharedRef<FSlateFontAtlas> CreateFontAtlas(ESlateFontAtlasContentType InContentType) const = 0;
 	virtual TSharedPtr<ISlateFontTexture> CreateNonAtlasedTexture(const uint32 InWidth, const uint32 InHeight, ESlateFontAtlasContentType InContentType, const TArray<uint8>& InRawData) const = 0;
 };
+
+#undef UE_API

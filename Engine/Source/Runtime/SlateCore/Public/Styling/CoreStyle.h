@@ -7,6 +7,8 @@
 #include "Styling/ISlateStyle.h"
 #include "Styling/AppStyle.h"
 
+#define UE_API SLATECORE_API
+
 struct FSlateDynamicImageBrush;
 
 /**
@@ -16,7 +18,7 @@ class FCoreStyle
 {
 public:
 
-	static SLATECORE_API TSharedRef<class ISlateStyle> Create( const FName& InStyleSetName = "CoreStyle" );
+	static UE_API TSharedRef<class ISlateStyle> Create( const FName& InStyleSetName = "CoreStyle" );
 
 	/** 
 	* @return the Application Style 
@@ -43,30 +45,30 @@ public:
 	}
 
 	/** Get the default font for Slate */
-	static SLATECORE_API TSharedRef<const FCompositeFont> GetDefaultFont();
+	static UE_API TSharedRef<const FCompositeFont> GetDefaultFont();
 
 	/** Get the icon font for Slate (works only in Editor, otherwise the DefaultFont is returned) */
-	static SLATECORE_API TSharedRef<const FCompositeFont> GetIconFont();
+	static UE_API TSharedRef<const FCompositeFont> GetIconFont();
 
 	/** Get a font style using the default font for Slate */
-	static SLATECORE_API FSlateFontInfo GetDefaultFontStyle(const FName InTypefaceFontName, const float InSize, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
+	static UE_API FSlateFontInfo GetDefaultFontStyle(const FName InTypefaceFontName, const float InSize, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
 
 	/** Get a font style using the icon font for Slate (always using "Regular" typeface */
-	static SLATECORE_API FSlateFontInfo GetRegularIconFontStyle(const float InSize, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
+	static UE_API FSlateFontInfo GetRegularIconFontStyle(const float InSize, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
 
-	static SLATECORE_API void ResetToDefault( );
+	static UE_API void ResetToDefault( );
 
 	/** Used to override the default selection colors */
-	static SLATECORE_API void SetSelectorColor( const FLinearColor& NewColor );
-	static SLATECORE_API void SetSelectionColor( const FLinearColor& NewColor );
-	static SLATECORE_API void SetInactiveSelectionColor( const FLinearColor& NewColor );
-	static SLATECORE_API void SetPressedSelectionColor( const FLinearColor& NewColor );
-	static SLATECORE_API void SetFocusBrush(FSlateBrush* NewBrush);
+	static UE_API void SetSelectorColor( const FLinearColor& NewColor );
+	static UE_API void SetSelectionColor( const FLinearColor& NewColor );
+	static UE_API void SetInactiveSelectionColor( const FLinearColor& NewColor );
+	static UE_API void SetPressedSelectionColor( const FLinearColor& NewColor );
+	static UE_API void SetFocusBrush(FSlateBrush* NewBrush);
 
 	// todo: jdale - These are only here because of UTouchInterface::Activate and the fact that GetDynamicImageBrush is non-const
-	static SLATECORE_API const TSharedPtr<FSlateDynamicImageBrush> GetDynamicImageBrush( FName BrushTemplate, FName TextureName, const ANSICHAR* Specifier = nullptr );
-	static SLATECORE_API const TSharedPtr<FSlateDynamicImageBrush> GetDynamicImageBrush( FName BrushTemplate, const ANSICHAR* Specifier, class UTexture2D* TextureResource, FName TextureName );
-	static SLATECORE_API const TSharedPtr<FSlateDynamicImageBrush> GetDynamicImageBrush( FName BrushTemplate, class UTexture2D* TextureResource, FName TextureName );
+	static UE_API const TSharedPtr<FSlateDynamicImageBrush> GetDynamicImageBrush( FName BrushTemplate, FName TextureName, const ANSICHAR* Specifier = nullptr );
+	static UE_API const TSharedPtr<FSlateDynamicImageBrush> GetDynamicImageBrush( FName BrushTemplate, const ANSICHAR* Specifier, class UTexture2D* TextureResource, FName TextureName );
+	static UE_API const TSharedPtr<FSlateDynamicImageBrush> GetDynamicImageBrush( FName BrushTemplate, class UTexture2D* TextureResource, FName TextureName );
 
 	static const int32 RegularTextSize = 9;
 	static const int32 SmallTextSize = 8;
@@ -78,52 +80,54 @@ public:
 
 private:
 
-	static SLATECORE_API void SetStyle( const TSharedRef< class ISlateStyle >& NewStyle );
+	static UE_API void SetStyle( const TSharedRef< class ISlateStyle >& NewStyle );
 
 private:
 
 	/** Singleton instances of this style. */
-	static SLATECORE_API TSharedPtr< class ISlateStyle > Instance;
+	static UE_API TSharedPtr< class ISlateStyle > Instance;
 };
 
 namespace CoreStyleConstants
 {
 	// Note, these sizes are in Slate Units.
 	// Slate Units do NOT have to map to pixels.
-	extern SLATECORE_API const FVector2f Icon5x16;
-	extern SLATECORE_API const FVector2f Icon6x8;
-	extern SLATECORE_API const FVector2f Icon8x4;
-	extern SLATECORE_API const FVector2f Icon16x4;
-	extern SLATECORE_API const FVector2f Icon8x8;
-	extern SLATECORE_API const FVector2f Icon4x4;
-	extern SLATECORE_API const FVector2f Icon10x10;
-	extern SLATECORE_API const FVector2f Icon12x12;
-	extern SLATECORE_API const FVector2f Icon12x16;
-	extern SLATECORE_API const FVector2f Icon14x14;
-	extern SLATECORE_API const FVector2f Icon16x16;
-	extern SLATECORE_API const FVector2f Icon18x18;
-	extern SLATECORE_API const FVector2f Icon20x20;
-	extern SLATECORE_API const FVector2f Icon22x22;
-	extern SLATECORE_API const FVector2f Icon24x24;
-	extern SLATECORE_API const FVector2f Icon25x25;
-	extern SLATECORE_API const FVector2f Icon26x26;
-	extern SLATECORE_API const FVector2f Icon32x32;
-	extern SLATECORE_API const FVector2f Icon40x40;
-	extern SLATECORE_API const FVector2f Icon48x48;
-	extern SLATECORE_API const FVector2f Icon64x64;
-	extern SLATECORE_API const FVector2f Icon36x24;
-	extern SLATECORE_API const FVector2f Icon128x128;
+	extern UE_API const FVector2f Icon5x16;
+	extern UE_API const FVector2f Icon6x8;
+	extern UE_API const FVector2f Icon8x4;
+	extern UE_API const FVector2f Icon16x4;
+	extern UE_API const FVector2f Icon8x8;
+	extern UE_API const FVector2f Icon4x4;
+	extern UE_API const FVector2f Icon10x10;
+	extern UE_API const FVector2f Icon12x12;
+	extern UE_API const FVector2f Icon12x16;
+	extern UE_API const FVector2f Icon14x14;
+	extern UE_API const FVector2f Icon16x16;
+	extern UE_API const FVector2f Icon18x18;
+	extern UE_API const FVector2f Icon20x20;
+	extern UE_API const FVector2f Icon22x22;
+	extern UE_API const FVector2f Icon24x24;
+	extern UE_API const FVector2f Icon25x25;
+	extern UE_API const FVector2f Icon26x26;
+	extern UE_API const FVector2f Icon32x32;
+	extern UE_API const FVector2f Icon40x40;
+	extern UE_API const FVector2f Icon48x48;
+	extern UE_API const FVector2f Icon64x64;
+	extern UE_API const FVector2f Icon36x24;
+	extern UE_API const FVector2f Icon128x128;
 
 	// Common Margins
-	extern SLATECORE_API const FMargin DefaultMargins;
+	extern UE_API const FMargin DefaultMargins;
 	// Buttons already have a built in (4., 2.) padding - adding to that a little
-	extern SLATECORE_API const FMargin ButtonMargins;
+	extern UE_API const FMargin ButtonMargins;
 
-	extern SLATECORE_API const FMargin PressedButtonMargins;
-	extern SLATECORE_API const FMargin ToggleButtonMargins;
-	extern SLATECORE_API const FMargin ComboButtonMargin;
-	extern SLATECORE_API const FMargin PressedComboButtonMargin;
+	extern UE_API const FMargin PressedButtonMargins;
+	extern UE_API const FMargin ToggleButtonMargins;
+	extern UE_API const FMargin ComboButtonMargin;
+	extern UE_API const FMargin PressedComboButtonMargin;
 
-	extern SLATECORE_API const float InputFocusRadius;
-	extern SLATECORE_API const float InputFocusThickness;
+	extern UE_API const float InputFocusRadius;
+	extern UE_API const float InputFocusThickness;
 }
+
+#undef UE_API

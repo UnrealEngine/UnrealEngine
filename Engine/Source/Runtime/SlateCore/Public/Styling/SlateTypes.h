@@ -21,6 +21,8 @@
 
 #include "SlateTypes.generated.h"
 
+#define UE_API SLATECORE_API
+
 class SWidget;
 
 /** Used to determine how we should handle mouse wheel input events when someone scrolls. */
@@ -72,16 +74,16 @@ struct FCheckBoxStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FCheckBoxStyle();
-	SLATECORE_API FCheckBoxStyle(const FCheckBoxStyle&);
-	SLATECORE_API virtual ~FCheckBoxStyle();
+	UE_API FCheckBoxStyle();
+	UE_API FCheckBoxStyle(const FCheckBoxStyle&);
+	UE_API virtual ~FCheckBoxStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* > & OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* > & OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FCheckBoxStyle& GetDefault();
+	static UE_API const FCheckBoxStyle& GetDefault();
 
 	/** The visual type of the checkbox */	
 	UPROPERTY( EditAnywhere, BlueprintReadWrite, Category=Appearance )
@@ -225,7 +227,7 @@ struct FCheckBoxStyle : public FSlateWidgetStyle
 	/**
 	 * Used to upgrade the deprecated FName sound properties into the new-style FSlateSound properties
 	 */	
-	SLATECORE_API void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 #endif
 
 	/**
@@ -278,16 +280,16 @@ struct FComboButtonStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FComboButtonStyle();
-	SLATECORE_API FComboButtonStyle(const FComboButtonStyle&);
-	SLATECORE_API virtual ~FComboButtonStyle();
+	UE_API FComboButtonStyle();
+	UE_API FComboButtonStyle(const FComboButtonStyle&);
+	UE_API virtual ~FComboButtonStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FComboButtonStyle& GetDefault();
+	static UE_API const FComboButtonStyle& GetDefault();
 
 	/**
 	 * The style to use for our SButton.
@@ -375,16 +377,16 @@ struct FComboBoxStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FComboBoxStyle();
-	SLATECORE_API FComboBoxStyle(const FComboBoxStyle&);
-	SLATECORE_API virtual ~FComboBoxStyle();
+	UE_API FComboBoxStyle();
+	UE_API FComboBoxStyle(const FComboBoxStyle&);
+	UE_API virtual ~FComboBoxStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FComboBoxStyle& GetDefault();
+	static UE_API const FComboBoxStyle& GetDefault();
 
 	/**
 	 * The style to use for our SComboButton
@@ -432,7 +434,7 @@ struct FComboBoxStyle : public FSlateWidgetStyle
 	/**
 	 * Used to upgrade the deprecated FName sound properties into the new-style FSlateSound properties
 	 */	
-	SLATECORE_API void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 #endif
 
 	/**
@@ -465,17 +467,17 @@ struct FHyperlinkStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FHyperlinkStyle();
-	SLATECORE_API FHyperlinkStyle(const FHyperlinkStyle&);
+	UE_API FHyperlinkStyle();
+	UE_API FHyperlinkStyle(const FHyperlinkStyle&);
 
-	SLATECORE_API virtual ~FHyperlinkStyle();
+	UE_API virtual ~FHyperlinkStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FHyperlinkStyle& GetDefault();
+	static UE_API const FHyperlinkStyle& GetDefault();
 
 	/** Underline style */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -501,16 +503,16 @@ struct FEditableTextStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FEditableTextStyle();
-	SLATECORE_API FEditableTextStyle(const FEditableTextStyle&);
-	SLATECORE_API virtual ~FEditableTextStyle();
+	UE_API FEditableTextStyle();
+	UE_API FEditableTextStyle(const FEditableTextStyle&);
+	UE_API virtual ~FEditableTextStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; }
 
-	static SLATECORE_API const FEditableTextStyle& GetDefault();
+	static UE_API const FEditableTextStyle& GetDefault();
 
 	/** Font family and size to be used when displaying this text. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -586,16 +588,16 @@ struct FScrollBarStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FScrollBarStyle();
-	SLATECORE_API FScrollBarStyle(const FScrollBarStyle&);
-	SLATECORE_API virtual ~FScrollBarStyle();
+	UE_API FScrollBarStyle();
+	UE_API FScrollBarStyle(const FScrollBarStyle&);
+	UE_API virtual ~FScrollBarStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FScrollBarStyle& GetDefault();
+	static UE_API const FScrollBarStyle& GetDefault();
 
 	/** Background image to use when the scrollbar is oriented horizontally */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -673,17 +675,17 @@ struct FEditableTextBoxStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FEditableTextBoxStyle();
-	SLATECORE_API FEditableTextBoxStyle(const FEditableTextBoxStyle&);
-	SLATECORE_API FEditableTextBoxStyle& operator=(const FEditableTextBoxStyle&);
-	SLATECORE_API virtual ~FEditableTextBoxStyle();
+	UE_API FEditableTextBoxStyle();
+	UE_API FEditableTextBoxStyle(const FEditableTextBoxStyle&);
+	UE_API FEditableTextBoxStyle& operator=(const FEditableTextBoxStyle&);
+	UE_API virtual ~FEditableTextBoxStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FEditableTextBoxStyle& GetDefault();
+	static UE_API const FEditableTextBoxStyle& GetDefault();
 
 	/** Border background image when the box is not hovered or focused */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -788,16 +790,16 @@ struct FInlineEditableTextBlockStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FInlineEditableTextBlockStyle();
+	UE_API FInlineEditableTextBlockStyle();
 
-	SLATECORE_API virtual ~FInlineEditableTextBlockStyle();
+	UE_API virtual ~FInlineEditableTextBlockStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FInlineEditableTextBlockStyle& GetDefault();
+	static UE_API const FInlineEditableTextBlockStyle& GetDefault();
 
 	/** The style of the editable text box, which dictates the font, color, and shadow options. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -819,16 +821,16 @@ struct FProgressBarStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FProgressBarStyle();
+	UE_API FProgressBarStyle();
 
-	SLATECORE_API virtual ~FProgressBarStyle();
+	UE_API virtual ~FProgressBarStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FProgressBarStyle& GetDefault();
+	static UE_API const FProgressBarStyle& GetDefault();
 
 	/** Background image to use for the progress bar */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -872,16 +874,16 @@ struct FExpandableAreaStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FExpandableAreaStyle();
+	UE_API FExpandableAreaStyle();
 
-	SLATECORE_API virtual ~FExpandableAreaStyle();
+	UE_API virtual ~FExpandableAreaStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FExpandableAreaStyle& GetDefault();
+	static UE_API const FExpandableAreaStyle& GetDefault();
 
 	/** Image to use when the area is collapsed */
 	UPROPERTY(EditAnywhere, Category=Appearance)
@@ -918,21 +920,21 @@ struct FSearchBoxStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FSearchBoxStyle();
+	UE_API FSearchBoxStyle();
 
-	SLATECORE_API virtual ~FSearchBoxStyle();
+	UE_API virtual ~FSearchBoxStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FSearchBoxStyle& GetDefault();
+	static UE_API const FSearchBoxStyle& GetDefault();
 
 	/** Style to use for the text box part of the search box */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FEditableTextBoxStyle TextBoxStyle;
-	SLATECORE_API FSearchBoxStyle& SetTextBoxStyle( const FEditableTextBoxStyle& InTextBoxStyle );
+	UE_API FSearchBoxStyle& SetTextBoxStyle( const FEditableTextBoxStyle& InTextBoxStyle );
 
 	/** Font to use for the text box part of the search box when a search term is entered*/
 	UPROPERTY(EditAnywhere, Category = Appearance)
@@ -972,7 +974,7 @@ struct FSearchBoxStyle : public FSlateWidgetStyle
 	/** If true, buttons appear to the left of the search text */
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage="Use LeftAlignSearchResultButtons and LeftAlignGlassImageAndClearButton instead"))
 	bool bLeftAlignButtons_DEPRECATED;
-	SLATECORE_API FSearchBoxStyle& SetLeftAlignButtons(bool bInLeftAlignButtons);
+	UE_API FSearchBoxStyle& SetLeftAlignButtons(bool bInLeftAlignButtons);
 
 	/** If true, search result buttons appear to the left of the search text */
 	UPROPERTY(EditAnywhere, Category = Appearance)
@@ -994,16 +996,16 @@ struct FSliderStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FSliderStyle();
-	SLATECORE_API FSliderStyle(const FSliderStyle&);
-	SLATECORE_API virtual ~FSliderStyle();
+	UE_API FSliderStyle();
+	UE_API FSliderStyle(const FSliderStyle&);
+	UE_API virtual ~FSliderStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FSliderStyle& GetDefault();
+	static UE_API const FSliderStyle& GetDefault();
 
 	/** Image to use when the slider bar is in its normal state */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -1063,16 +1065,16 @@ struct FVolumeControlStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FVolumeControlStyle();
+	UE_API FVolumeControlStyle();
 
-	SLATECORE_API virtual ~FVolumeControlStyle();
+	UE_API virtual ~FVolumeControlStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FVolumeControlStyle& GetDefault();
+	static UE_API const FVolumeControlStyle& GetDefault();
 
 	/** The style of the volume control slider */
 	UPROPERTY(EditAnywhere, Category=Appearance)
@@ -1113,16 +1115,16 @@ struct FInlineTextImageStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FInlineTextImageStyle();
-	SLATECORE_API FInlineTextImageStyle(const FInlineTextImageStyle&);
-	SLATECORE_API virtual ~FInlineTextImageStyle();
+	UE_API FInlineTextImageStyle();
+	UE_API FInlineTextImageStyle(const FInlineTextImageStyle&);
+	UE_API virtual ~FInlineTextImageStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FInlineTextImageStyle& GetDefault();
+	static UE_API const FInlineTextImageStyle& GetDefault();
 
 	/** Image to draw inline in the rich text */
 	UPROPERTY(EditAnywhere, Category=Appearance)
@@ -1143,16 +1145,16 @@ struct FSpinBoxStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FSpinBoxStyle();
-	SLATECORE_API FSpinBoxStyle(const FSpinBoxStyle&);
-	SLATECORE_API virtual ~FSpinBoxStyle();
+	UE_API FSpinBoxStyle();
+	UE_API FSpinBoxStyle(const FSpinBoxStyle&);
+	UE_API virtual ~FSpinBoxStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FSpinBoxStyle& GetDefault();
+	static UE_API const FSpinBoxStyle& GetDefault();
 
 	/** Brush used to draw the background of the spinbox */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -1229,16 +1231,16 @@ struct FSplitterStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FSplitterStyle();
+	UE_API FSplitterStyle();
 
-	SLATECORE_API virtual ~FSplitterStyle();
+	UE_API virtual ~FSplitterStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FSplitterStyle& GetDefault();
+	static UE_API const FSplitterStyle& GetDefault();
 
 	/** Brush used to draw the handle in its normal state */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -1260,16 +1262,16 @@ struct FTableViewStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FTableViewStyle();
+	UE_API FTableViewStyle();
 
-	SLATECORE_API virtual ~FTableViewStyle();
+	UE_API virtual ~FTableViewStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FTableViewStyle& GetDefault();
+	static UE_API const FTableViewStyle& GetDefault();
 
 	/** Brush used to draw the background of the table view */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -1295,16 +1297,16 @@ struct FTableRowStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FTableRowStyle();
+	UE_API FTableRowStyle();
 
-	SLATECORE_API virtual ~FTableRowStyle();
+	UE_API virtual ~FTableRowStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FTableRowStyle& GetDefault();
+	static UE_API const FTableRowStyle& GetDefault();
 
 	/** Brush used as a selector when a row is focused */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -1437,16 +1439,16 @@ struct FTableColumnHeaderStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FTableColumnHeaderStyle();
+	UE_API FTableColumnHeaderStyle();
 
-	SLATECORE_API virtual ~FTableColumnHeaderStyle();
+	UE_API virtual ~FTableColumnHeaderStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FTableColumnHeaderStyle& GetDefault();
+	static UE_API const FTableColumnHeaderStyle& GetDefault();
 
 	/** Image used when a column is primarily sorted in ascending order */
 	UPROPERTY(EditAnywhere, Category=Appearance)
@@ -1503,16 +1505,16 @@ struct FHeaderRowStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FHeaderRowStyle();
+	UE_API FHeaderRowStyle();
 
-	SLATECORE_API virtual ~FHeaderRowStyle();
+	UE_API virtual ~FHeaderRowStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FHeaderRowStyle& GetDefault();
+	static UE_API const FHeaderRowStyle& GetDefault();
 
 	/** Style of the normal header row columns */
 	UPROPERTY(EditAnywhere, Category=Appearance)
@@ -1567,16 +1569,16 @@ struct FScrollBoxStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FScrollBoxStyle();
+	UE_API FScrollBoxStyle();
 
-	SLATECORE_API virtual ~FScrollBoxStyle();
+	UE_API virtual ~FScrollBoxStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FScrollBoxStyle& GetDefault();
+	static UE_API const FScrollBoxStyle& GetDefault();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	float BarThickness;
@@ -1650,16 +1652,16 @@ struct FScrollBorderStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FScrollBorderStyle();
+	UE_API FScrollBorderStyle();
 
-	SLATECORE_API virtual ~FScrollBorderStyle();
+	UE_API virtual ~FScrollBorderStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FScrollBorderStyle& GetDefault();
+	static UE_API const FScrollBorderStyle& GetDefault();
 
 	/** Brush used to draw the top shadow of a scrollborder */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
@@ -1681,18 +1683,18 @@ struct FWindowStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FWindowStyle();
-	SLATECORE_API FWindowStyle(const FWindowStyle&);
-	SLATECORE_API virtual ~FWindowStyle();
+	UE_API FWindowStyle();
+	UE_API FWindowStyle(const FWindowStyle&);
+	UE_API virtual ~FWindowStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FWindowStyle& GetDefault();
+	static UE_API const FWindowStyle& GetDefault();
 
-	static SLATECORE_API const FWindowStyle& GetBorderless();
+	static UE_API const FWindowStyle& GetBorderless();
 
 	/** Style used to draw the window minimize button */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -1809,7 +1811,7 @@ public:
 
 	const FSlateBrush* Get() const { return Image.Get(); }
 	TAttribute< const FSlateBrush* > GetImage() const { return Image; }
-	SLATECORE_API void SetImage(SWidget& ThisWidget, const TAttribute< const FSlateBrush* >& InImage);
+	UE_API void SetImage(SWidget& ThisWidget, const TAttribute< const FSlateBrush* >& InImage);
 
 private:
 	/** The slate brush to draw for the image, or a bound delegate to a brush. */
@@ -1884,3 +1886,5 @@ public:
 	GENERATED_BODY()
 
 };
+
+#undef UE_API

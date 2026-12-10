@@ -16,6 +16,8 @@
 #include "Rendering/DrawElements.h"
 #include <type_traits>
 
+#define UE_API SLATECORE_API
+
 class SWidget;
 class FPaintArgs;
 struct FFastPathPerFrameData;
@@ -335,17 +337,17 @@ public:
 	{}
 
 	/** @returns true if it has a valid InvalidationRoot and Index. */
-	SLATECORE_API bool IsValid(const SWidget& Widget) const;
-	SLATECORE_API bool IsValid(const SWidget* Widget) const;
+	UE_API bool IsValid(const SWidget& Widget) const;
+	UE_API bool IsValid(const SWidget* Widget) const;
 
 	FSlateInvalidationRootHandle GetInvalidationRootHandle() const { return InvalidationRootHandle; }
 
 	FSlateInvalidationWidgetIndex GetWidgetIndex() const { return WidgetIndex; }
 	FSlateInvalidationWidgetSortOrder GetWidgetSortOrder() const { return WidgetSortOrder; }
 
-	SLATECORE_API FSlateInvalidationWidgetVisibility GetWidgetVisibility(const SWidget* Widget) const;
-	SLATECORE_API bool HasAllInvalidationReason(const SWidget* Widget, EInvalidateWidgetReason Reason) const;
-	SLATECORE_API bool HasAnyInvalidationReason(const SWidget* Widget, EInvalidateWidgetReason Reason) const;
+	UE_API FSlateInvalidationWidgetVisibility GetWidgetVisibility(const SWidget* Widget) const;
+	UE_API bool HasAllInvalidationReason(const SWidget* Widget, EInvalidateWidgetReason Reason) const;
+	UE_API bool HasAnyInvalidationReason(const SWidget* Widget, EInvalidateWidgetReason Reason) const;
 
 	FWidgetProxy& GetProxy();
 	const FWidgetProxy& GetProxy() const;
@@ -355,7 +357,7 @@ private:
 	
 	void MarkWidgetDirty_NoCheck(FWidgetProxy& Proxy);
 	void MarkWidgetDirty_NoCheck(EInvalidateWidgetReason InvalidateReason);
-	SLATECORE_API void UpdateWidgetFlags(const SWidget* Widget, EWidgetUpdateFlags Previous, EWidgetUpdateFlags NewFlags);
+	UE_API void UpdateWidgetFlags(const SWidget* Widget, EWidgetUpdateFlags Previous, EWidgetUpdateFlags NewFlags);
 
 private:
 	FWidgetProxyHandle(const FSlateInvalidationRootHandle& InInvalidationRoot, FSlateInvalidationWidgetIndex InIndex, FSlateInvalidationWidgetSortOrder InSortIndex);
@@ -369,3 +371,5 @@ private:
 	/** Order of the widget in the fast path list. */
 	FSlateInvalidationWidgetSortOrder WidgetSortOrder;
 };
+
+#undef UE_API

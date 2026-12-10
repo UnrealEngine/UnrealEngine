@@ -6,6 +6,8 @@
 #include "HDRHelper.h"
 #include "ScreenPass.h"
 
+#define UE_API SLATERHIRENDERER_API
+
 struct FSlatePostProcessSimpleBlurPassInputs
 {
 	FScreenPassTexture InputTexture;
@@ -40,9 +42,11 @@ struct FSlatePostProcessSimpleCopyPassInputs
 	bool bSceneIsSDR = false;
 };
 
-SLATERHIRENDERER_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FScreenPassTexture Input, FScreenPassTexture Output);
-SLATERHIRENDERER_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleCopyPassInputs& Inputs);
-SLATERHIRENDERER_API void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleBlurPassInputs& Inputs);
+UE_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FScreenPassTexture Input, FScreenPassTexture Output);
+UE_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleCopyPassInputs& Inputs);
+UE_API void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleBlurPassInputs& Inputs);
+
+#undef UE_API
 
 //////////////////////////////////////////////////////////////////////////
 // Deprecated API

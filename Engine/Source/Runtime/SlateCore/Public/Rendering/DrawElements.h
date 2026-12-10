@@ -9,6 +9,8 @@
 #include "Rendering/DrawElementPayloads.h"
 #include "Tasks/Task.h"
 
+#define UE_API SLATECORE_API
+
 class FSlateRenderBatch;
 class FSlateDrawLayerHandle;
 class FSlateResourceHandle;
@@ -59,7 +61,7 @@ struct FSlateCachedElementList
 		CachedRenderingData = new FSlateCachedFastPathRenderingData;
 	}
 
-	SLATECORE_API ~FSlateCachedElementList();
+	UE_API ~FSlateCachedElementList();
 
 	void ClearCachedElements();
 
@@ -82,14 +84,14 @@ struct FSlateCachedElementList
 	/**
 	 * Returns true if all typed containers are empty, else false
 	 */
-	SLATECORE_API bool IsEmpty();
+	UE_API bool IsEmpty();
 
 	/**
 	 * Returns number of elements in all containers summed
 	 */
-	SLATECORE_API int32 NumElements();
+	UE_API int32 NumElements();
 private:
-	SLATECORE_API void DestroyCachedData();
+	UE_API void DestroyCachedData();
 
 public:
 	/** List of source draw elements to create batches from */
@@ -166,7 +168,7 @@ struct FSlateCachedElementData
 
 	static const FSlateClippingState* GetClipStateFromParent(const FSlateClippingManager& ParentClipManager);
 
-	SLATECORE_API void ValidateWidgetOwner(TSharedPtr<FSlateCachedElementList> List, const SWidget* CurrentWidget);
+	UE_API void ValidateWidgetOwner(TSharedPtr<FSlateCachedElementList> List, const SWidget* CurrentWidget);
 
 	template<EElementType ElementType>
 	TSlateDrawElement<ElementType>& AddCachedElement(FSlateCachedElementsHandle& CacheHandle, const FSlateClippingManager& ParentClipManager, const SWidget* CurrentWidget)
@@ -247,9 +249,9 @@ public:
 	 *
 	 * @param InPaintWindow		The window that owns the widgets being painted.  This is almost most always the same window that is being rendered to
 	 */
-	SLATECORE_API explicit FSlateWindowElementList(const TSharedPtr<SWindow>& InPaintWindow);
+	UE_API explicit FSlateWindowElementList(const TSharedPtr<SWindow>& InPaintWindow);
 
-	SLATECORE_API ~FSlateWindowElementList();
+	UE_API ~FSlateWindowElementList();
 
 	/** @return Get the window that we will be painting */
 	SWindow* GetPaintWindow() const
@@ -313,33 +315,33 @@ public:
 	/**
 	 * Calls AddUninitialized, resolving template version based on enum
 	 */
-	SLATECORE_API FSlateDrawElement& AddUninitializedLookup(EElementType InElementType = EElementType::ET_NonMapped);
+	UE_API FSlateDrawElement& AddUninitializedLookup(EElementType InElementType = EElementType::ET_NonMapped);
 
 
 	//--------------------------------------------------------------------------
 	// CLIPPING
 	//--------------------------------------------------------------------------
 
-	SLATECORE_API int32 PushClip(const FSlateClippingZone& InClipZone);
-	SLATECORE_API int32 GetClippingIndex() const;
+	UE_API int32 PushClip(const FSlateClippingZone& InClipZone);
+	UE_API int32 GetClippingIndex() const;
 	int32 GetClippingStackDepth() const { return ClippingManager.GetStackDepth(); }
-	SLATECORE_API TOptional<FSlateClippingState> GetClippingState() const;
-	SLATECORE_API void PopClip();
-	SLATECORE_API void PopClipToStackIndex(int32 Index);
+	UE_API TOptional<FSlateClippingState> GetClippingState() const;
+	UE_API void PopClip();
+	UE_API void PopClipToStackIndex(int32 Index);
 
 	/**
 	 * Brackets the current widget's OnPaint so PushClip can tell a clip pushed by the widget's own paint code
 	 * apart from the bounds clip SWidget::Paint pushes. Clips pushed inside OnPaint can't be rebuilt from
 	 * geometry, so widgets that push them opt out of the render transform fast path.
 	 */
-	SLATECORE_API void SetIsInOnPaint(bool bInOnPaint);
+	UE_API void SetIsInOnPaint(bool bInOnPaint);
 
 	/**
 	 * Call from a widget's OnPaint when it leaves out part of its own content because it is outside the culling rect.
 	 * Cached drawing only moves with a render transform, so the render transform fast path uses this to repaint the
 	 * widget when it moves into view rather than leaving the culled content missing.
 	 */
-	SLATECORE_API void NotifyContentCulledInOnPaint();
+	UE_API void NotifyContentCulledInOnPaint();
 
 
 	FSlateClippingManager& GetClippingManager() { return ClippingManager; }
@@ -349,9 +351,9 @@ public:
 	// PIXEL SNAPPING
 	//--------------------------------------------------------------------------
 
-	SLATECORE_API int32 PushPixelSnappingMethod(EWidgetPixelSnapping InPixelSnappingMethod);
-	SLATECORE_API void PopPixelSnappingMethod();
-	SLATECORE_API EWidgetPixelSnapping GetPixelSnappingMethod() const;
+	UE_API int32 PushPixelSnappingMethod(EWidgetPixelSnapping InPixelSnappingMethod);
+	UE_API void PopPixelSnappingMethod();
+	UE_API EWidgetPixelSnapping GetPixelSnappingMethod() const;
 	
 	//--------------------------------------------------------------------------
 	// DEFERRED PAINTING
@@ -364,11 +366,11 @@ public:
 	struct FDeferredPaint
 	{
 	public:
-		SLATECORE_API FDeferredPaint(const TSharedRef<const SWidget>& InWidgetToPaint, const FPaintArgs& InArgs, const FGeometry InAllottedGeometry, const FWidgetStyle& InWidgetStyle, bool InParentEnabled);
+		UE_API FDeferredPaint(const TSharedRef<const SWidget>& InWidgetToPaint, const FPaintArgs& InArgs, const FGeometry InAllottedGeometry, const FWidgetStyle& InWidgetStyle, bool InParentEnabled);
 
-		SLATECORE_API int32 ExecutePaint(int32 LayerId, FSlateWindowElementList& OutDrawElements, const FSlateRect& MyCullingRect) const;
+		UE_API int32 ExecutePaint(int32 LayerId, FSlateWindowElementList& OutDrawElements, const FSlateRect& MyCullingRect) const;
 
-		SLATECORE_API FDeferredPaint Copy(const FPaintArgs& InArgs);
+		UE_API FDeferredPaint Copy(const FPaintArgs& InArgs);
 
 	private:
 		// Used for making copies.
@@ -381,14 +383,14 @@ public:
 		const bool bParentEnabled;
 	};
 
-	SLATECORE_API void QueueDeferredPainting(const FDeferredPaint& InDeferredPaint);
+	UE_API void QueueDeferredPainting(const FDeferredPaint& InDeferredPaint);
 
 	int32 PaintDeferred(int32 LayerId, const FSlateRect& MyCullingRect);
 
 	bool ShouldResolveDeferred() const { return bNeedsDeferredResolve; }
 
-	SLATECORE_API void BeginDeferredGroup();
-	SLATECORE_API void EndDeferredGroup();
+	UE_API void BeginDeferredGroup();
+	UE_API void EndDeferredGroup();
 
 	TArray< TSharedPtr<FDeferredPaint> > GetDeferredPaintList() const { return DeferredPaintList; }
 
@@ -402,13 +404,13 @@ public:
 	 * This information is used for caching later.
 	 *
 	 */
-	SLATECORE_API void PushPaintingWidget(const SWidget& CurrentWidget, int32 StartingLayerId, FSlateCachedElementsHandle& CurrentCacheHandle);
+	UE_API void PushPaintingWidget(const SWidget& CurrentWidget, int32 StartingLayerId, FSlateCachedElementsHandle& CurrentCacheHandle);
 
 	/**
 	 * Pops the current painted widget off the stack
 	 * @return The cached elements handle of the popped widget, or FSlateCachedElementsHandle::Invalid if no cached element data is active
 	 */
-	SLATECORE_API FSlateCachedElementsHandle PopPaintingWidget(const SWidget& CurrentWidget);
+	UE_API FSlateCachedElementsHandle PopPaintingWidget(const SWidget& CurrentWidget);
 
 	/** Pushes cached element data onto the stack.  Any draw elements cached after will use this cached element data until popped */
 	void PushCachedElementData(FSlateCachedElementData& CachedElementData);
@@ -421,7 +423,7 @@ public:
 	/**
 	 * Remove all the elements from this draw list.
 	 */
-	SLATECORE_API void ResetElementList();
+	UE_API void ResetElementList();
 
 
 	FSlateBatchData& GetBatchData()
@@ -436,15 +438,15 @@ public:
 		return BatchDataHDR;
 	}
 
-	SLATECORE_API void SetRenderTargetWindow(SWindow* InRenderTargetWindow);
+	UE_API void SetRenderTargetWindow(SWindow* InRenderTargetWindow);
 
 	void AddReferencedObjects(FReferenceCollector& Collector);
 	
 	UE_DEPRECATED(5.8, "Use SetIsProjectContent from CustomPrepass instead")
-	SLATECORE_API void SetIsInGameLayer(bool bInGameLayer);
+	UE_API void SetIsInGameLayer(bool bInGameLayer);
 
 	UE_DEPRECATED(5.8, "Renamed to IsInProjectContent")
-	SLATECORE_API bool GetIsInGameLayer();
+	UE_API bool GetIsInGameLayer();
 
 	void SetIsInProjectContent(bool bIsInProjectContent);
 
@@ -488,8 +490,8 @@ private:
 
 	FSlateCachedElementData* GetCurrentCachedElementData() const { return CachedElementDataListStack.Num() ? CachedElementDataList[CachedElementDataListStack.Top()] : nullptr; }
 
-	SLATECORE_API void StartMergeRenderBatches();
-	SLATECORE_API void FinishMergeRenderBatches();
+	UE_API void StartMergeRenderBatches();
+	UE_API void FinishMergeRenderBatches();
 
 private:
 	/**
@@ -565,3 +567,5 @@ private:
 	/** Store the size of the window being used to paint */
 	FVector2f WindowSize;
 };
+
+#undef UE_API

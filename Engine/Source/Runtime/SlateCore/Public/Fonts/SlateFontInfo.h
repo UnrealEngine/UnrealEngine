@@ -10,6 +10,8 @@
 #include "HAL/IConsoleManager.h"
 #include "SlateFontInfo.generated.h"
 
+#define UE_API SLATECORE_API
+
 namespace FontConstants
 {
 	/** The  DPI we render at (horizontal and vertical) */
@@ -124,7 +126,7 @@ struct FFontOutlineSettings
 	void PostSerialize(const FArchive& Ar);
 #endif
 
-	static SLATECORE_API FFontOutlineSettings NoOutline;
+	static UE_API FFontOutlineSettings NoOutline;
 };
 
 #if WITH_EDITORONLY_DATA
@@ -214,7 +216,7 @@ private:
 public:
 
 	/** Default constructor. */
-	SLATECORE_API FSlateFontInfo();
+	UE_API FSlateFontInfo();
 
 	/** Dtor. Must be inline*/
 	~FSlateFontInfo() = default;
@@ -226,7 +228,7 @@ public:
 	 * @param InSize The size of the font.
 	 * @param InTypefaceFontName The name of the font to use from the default typeface (None will use the first entry)
 	 */
-	SLATECORE_API FSlateFontInfo( TSharedPtr<const FCompositeFont> InCompositeFont, const float InSize, const FName& InTypefaceFontName = NAME_None, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
+	UE_API FSlateFontInfo( TSharedPtr<const FCompositeFont> InCompositeFont, const float InSize, const FName& InTypefaceFontName = NAME_None, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
 
 	/**
 	 * Creates and initializes a new instance with the specified font, size, and emphasis.
@@ -235,7 +237,7 @@ public:
 	 * @param InSize The size of the font.
 	 * @param InTypefaceFontName The name of the font to use from the default typeface (None will use the first entry)
 	 */
-	SLATECORE_API FSlateFontInfo( const UObject* InFontObject, const float InSize, const FName& InTypefaceFontName = NAME_None, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
+	UE_API FSlateFontInfo( const UObject* InFontObject, const float InSize, const FName& InTypefaceFontName = NAME_None, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
 
 	/**
 	 * Creates and initializes a new instance with the specified font name and size.
@@ -245,7 +247,7 @@ public:
 	 * @param InHinting The type of hinting to use for the font.
 	 */
 	UE_DEPRECATED(5.6, "Use constructor with FCompositeFont instead.")
-	SLATECORE_API FSlateFontInfo( const FString& InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
+	UE_API FSlateFontInfo( const FString& InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
 
 	/**
 	 * Creates and initializes a new instance with the specified font name and size.
@@ -255,7 +257,7 @@ public:
 	 * @param InHinting The type of hinting to use for the font.
 	 */
 	UE_DEPRECATED(5.6, "Use constructor with FCompositeFont instead.")
-	SLATECORE_API FSlateFontInfo( const FName& InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default );
+	UE_API FSlateFontInfo( const FName& InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default );
 
 	/**
 	 * Creates and initializes a new instance with the specified font name and size.
@@ -265,7 +267,7 @@ public:
 	 * @param InHinting The type of hinting to use for the font.
 	 */
 	UE_DEPRECATED(5.6, "Use constructor with FCompositeFont instead.")
-	SLATECORE_API FSlateFontInfo( const ANSICHAR* InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default );
+	UE_API FSlateFontInfo( const ANSICHAR* InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default );
 
 	/**
 	 * Creates and initializes a new instance with the specified font name and size.
@@ -275,7 +277,7 @@ public:
 	 * @param InHinting The type of hinting to use for the font.
 	 */
 	UE_DEPRECATED(5.6, "Use constructor with FCompositeFont instead.")
-	SLATECORE_API FSlateFontInfo( const WIDECHAR* InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default );
+	UE_API FSlateFontInfo( const WIDECHAR* InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default );
 
 public:
 	/**
@@ -313,20 +315,20 @@ public:
 	/**
 	 * Check to see whether this font info has a valid composite font pointer set (either directly or via a UFont)
 	 */
-	SLATECORE_API bool HasValidFont() const;
+	UE_API bool HasValidFont() const;
 
 	/**
 	 * Get the composite font pointer associated with this font info (either directly or via a UFont)
 	 * @note This function will return the fallback font if this font info itself does not contain a valid font. If you want to test whether this font info is empty, use HasValidFont
 	 * @note The fallback font is the last resort font, which is not available in all builds (eg, cooked builds), so this function may return null.
 	 */
-	SLATECORE_API const FCompositeFont* GetCompositeFont() const;
+	UE_API const FCompositeFont* GetCompositeFont() const;
 
 	/** Get the font size clamp for the font renderer (on 16bits) */
-	SLATECORE_API float GetClampSize() const;
+	UE_API float GetClampSize() const;
 
 	/** Get the skew amount clamp for the text shaper */
-	SLATECORE_API float GetClampSkew() const;
+	UE_API float GetClampSkew() const;
 
 	/**
 	* We need a Type Hash that does not take into account some more recently added 
@@ -368,10 +370,10 @@ public:
 	/**
 	 * Used to upgrade legacy font into so that it uses composite fonts
 	 */
-	SLATECORE_API void PostSerialize(const FArchive& Ar);
+	void PostSerialize(const FArchive& Ar);
 #endif
 
-	SLATECORE_API void AddReferencedObjects(FReferenceCollector& Collector);
+	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 private:
 
@@ -392,3 +394,5 @@ struct TStructOpsTypeTraits<FSlateFontInfo>
 	};
 };
 #endif
+
+#undef UE_API

@@ -13,6 +13,8 @@
 
 #include "SlateDebugging.generated.h"
 
+#define UE_API SLATECORE_API
+
 #ifndef WITH_SLATE_DEBUGGING
 	#define WITH_SLATE_DEBUGGING !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #endif
@@ -96,7 +98,7 @@ enum class ESlateDebuggingNavigationMethod : uint8
 struct FSlateDebuggingInputEventArgs
 {
 public:
-	SLATECORE_API FSlateDebuggingInputEventArgs(ESlateDebuggingInputEvent InInputEventType, const FInputEvent* InInputEvent, const FReply& InReply, const TSharedPtr<SWidget>& InHandlerWidget, const FString& InAdditionalContent);
+	UE_API FSlateDebuggingInputEventArgs(ESlateDebuggingInputEvent InInputEventType, const FInputEvent* InInputEvent, const FReply& InReply, const TSharedPtr<SWidget>& InHandlerWidget, const FString& InAdditionalContent);
 
 	const ESlateDebuggingInputEvent InputEventType;
 	const FInputEvent* InputEvent;
@@ -104,13 +106,13 @@ public:
 	const TSharedPtr<SWidget>& HandlerWidget;
 	const FString& AdditionalContent;
 
-	SLATECORE_API FText ToText() const;
+	UE_API FText ToText() const;
 };
 
 struct FSlateDebuggingPreProcessInputEventArgs
 {
 public:
-	SLATECORE_API FSlateDebuggingPreProcessInputEventArgs(ESlateDebuggingInputEvent InInputEventType, const FInputEvent* InInputEvent, const TCHAR* InPreprocessorName, bool bInHandled);
+	UE_API FSlateDebuggingPreProcessInputEventArgs(ESlateDebuggingInputEvent InInputEventType, const FInputEvent* InInputEvent, const TCHAR* InPreprocessorName, bool bInHandled);
 
 	const ESlateDebuggingInputEvent InputEventType;
 	const FInputEvent* InputEvent;
@@ -121,18 +123,18 @@ public:
 struct FSlateDebuggingCursorQueryEventArgs
 {
 public:
-	SLATECORE_API FSlateDebuggingCursorQueryEventArgs(const TSharedPtr<const SWidget>& InWidgetOverridingCursor, const FCursorReply& InReply);
+	UE_API FSlateDebuggingCursorQueryEventArgs(const TSharedPtr<const SWidget>& InWidgetOverridingCursor, const FCursorReply& InReply);
 
 	const TSharedPtr<const SWidget>& WidgetOverridingCursor;
 	const FCursorReply& Reply;
 
-	SLATECORE_API FText ToText() const;
+	UE_API FText ToText() const;
 };
 
 struct FSlateDebuggingElementTypeAddedEventArgs
 {
 public:
-	SLATECORE_API FSlateDebuggingElementTypeAddedEventArgs(
+	UE_API FSlateDebuggingElementTypeAddedEventArgs(
 		const FSlateWindowElementList& InElementList,
 		int32 InElementIndex,
 		EElementType InElementType
@@ -164,7 +166,7 @@ enum class ESlateDebuggingFocusEvent : uint8
 struct FSlateDebuggingFocusEventArgs
 {
 public:
-	SLATECORE_API FSlateDebuggingFocusEventArgs(
+	UE_API FSlateDebuggingFocusEventArgs(
 		ESlateDebuggingFocusEvent InFocusEventType,
 		const FFocusEvent& InFocusEvent,
 		const FWeakWidgetPath& InOldFocusedWidgetPath,
@@ -180,13 +182,13 @@ public:
 	const FWidgetPath& NewFocusedWidgetPath;
 	const TSharedPtr<SWidget>& NewFocusedWidget;
 
-	SLATECORE_API FText ToText() const;
+	UE_API FText ToText() const;
 };
 
 struct FSlateDebuggingNavigationEventArgs
 {
 public:
-	SLATECORE_API FSlateDebuggingNavigationEventArgs(
+	UE_API FSlateDebuggingNavigationEventArgs(
 		const FNavigationEvent& InNavigationEvent,
 		const FNavigationReply& InNavigationReply,
 		const FWidgetPath& InNavigationSource,
@@ -200,7 +202,7 @@ public:
 	const TSharedPtr<SWidget>& DestinationWidget;
 	const ESlateDebuggingNavigationMethod NavigationMethod;
 
-	SLATECORE_API FText ToText() const;
+	UE_API FText ToText() const;
 };
 
 struct FSlateDebuggingExecuteNavigationEventArgs
@@ -211,7 +213,7 @@ public:
 struct FSlateDebuggingWarningEventArgs
 {
 public:
-	SLATECORE_API FSlateDebuggingWarningEventArgs(
+	UE_API FSlateDebuggingWarningEventArgs(
 		const FText& InWarning,
 		const TSharedPtr<SWidget>& InOptionalContextWidget
 	);
@@ -219,13 +221,13 @@ public:
 	const FText& Warning;
 	const TSharedPtr<SWidget>& OptionalContextWidget;
 
-	SLATECORE_API FText ToText() const;
+	UE_API FText ToText() const;
 };
 
 struct FSlateDebuggingMouseCaptureEventArgs
 {
 public:
-	SLATECORE_API FSlateDebuggingMouseCaptureEventArgs(
+	UE_API FSlateDebuggingMouseCaptureEventArgs(
 		bool InCaptured,
 		uint32 InUserIndex,
 		uint32 InPointerIndex,
@@ -237,7 +239,7 @@ public:
 	uint32 PointerIndex;
 	const TSharedPtr<const SWidget>& CaptureWidget;
 
-	SLATECORE_API FText ToText() const;
+	UE_API FText ToText() const;
 };
 
 enum class ESlateDebuggingInvalidateRootReason
@@ -250,18 +252,18 @@ enum class ESlateDebuggingInvalidateRootReason
 
 ENUM_CLASS_FLAGS(ESlateDebuggingInvalidateRootReason)
 
-SLATECORE_API FString LexToString(ESlateDebuggingInvalidateRootReason Reason);
-SLATECORE_API bool LexTryParseString(ESlateDebuggingInvalidateRootReason& OutMode, const TCHAR* InBuffer);
-SLATECORE_API void LexFromString(ESlateDebuggingInvalidateRootReason& OutMode, const TCHAR* InBuffer);
+UE_API FString LexToString(ESlateDebuggingInvalidateRootReason Reason);
+UE_API bool LexTryParseString(ESlateDebuggingInvalidateRootReason& OutMode, const TCHAR* InBuffer);
+UE_API void LexFromString(ESlateDebuggingInvalidateRootReason& OutMode, const TCHAR* InBuffer);
 
 struct FSlateDebuggingInvalidateArgs
 {
-	SLATECORE_API FSlateDebuggingInvalidateArgs(
+	UE_API FSlateDebuggingInvalidateArgs(
 		const SWidget* WidgetInvalidated,
 		const SWidget* WidgetInvalidateInvestigator,
 		EInvalidateWidgetReason InvalidateReason);
 
-	SLATECORE_API FSlateDebuggingInvalidateArgs(
+	UE_API FSlateDebuggingInvalidateArgs(
 		const SWidget* WidgetInvalidated,
 		const SWidget* WidgetInvalidateInvestigator,
 		ESlateDebuggingInvalidateRootReason InvalidateReason);
@@ -275,7 +277,7 @@ struct FSlateDebuggingInvalidateArgs
 struct FSlateDebuggingWidgetUpdatedEventArgs
 {
 public:
-	SLATECORE_API FSlateDebuggingWidgetUpdatedEventArgs(
+	UE_API FSlateDebuggingWidgetUpdatedEventArgs(
 		const SWidget* Widget,
 		EWidgetUpdateFlags UpdateFlags,
 		bool bFromPaint
@@ -287,7 +289,7 @@ public:
 	/** The widget got painted as a side effect of another widget that got painted */
 	bool bFromPaint;
 
-	SLATECORE_API FText ToText() const;
+	UE_API FText ToText() const;
 };
 
 /**
@@ -298,31 +300,31 @@ class FSlateDebugging
 public:
 	/** Called when a window begins painting. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FBeginWindow, const FSlateWindowElementList& /*ElementList*/);
-	static SLATECORE_API FBeginWindow BeginWindow;
+	static UE_API FBeginWindow BeginWindow;
 
 	/** Called when a window finishes painting. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FEndWindow, const FSlateWindowElementList& /*ElementList*/);
-	static SLATECORE_API FEndWindow EndWindow;
+	static UE_API FEndWindow EndWindow;
 
 	/** Called just before a widget paints. */
 	DECLARE_MULTICAST_DELEGATE_SixParams(FBeginWidgetPaint, const SWidget* /*Widget*/, const FPaintArgs& /*Args*/, const FGeometry& /*AllottedGeometry*/, const FSlateRect& /*MyCullingRect*/, const FSlateWindowElementList& /*OutDrawElements*/, int32 /*LayerId*/);
-	static SLATECORE_API FBeginWidgetPaint BeginWidgetPaint;
+	static UE_API FBeginWidgetPaint BeginWidgetPaint;
 
 	/** Called after a widget finishes painting. */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FEndWidgetPaint, const SWidget* /*Widget*/, const FSlateWindowElementList& /*OutDrawElements*/, int32 /*LayerId*/);
-	static SLATECORE_API FEndWidgetPaint EndWidgetPaint;
+	static UE_API FEndWidgetPaint EndWidgetPaint;
 
 	/** Called just before a widget starts its prepass. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FBeginWidgetPrepass, const SWidget* /*Widget*/);
-	static SLATECORE_API FBeginWidgetPrepass BeginWidgetPrepass;
+	static UE_API FBeginWidgetPrepass BeginWidgetPrepass;
 
 	/** Called after a widget finishes its prepass. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FEndWidgetPrepass, const SWidget* /*Widget*/);
-	static SLATECORE_API FEndWidgetPrepass EndWidgetPrepass;
+	static UE_API FEndWidgetPrepass EndWidgetPrepass;
 
 	/** Called once the window is drawn (including PaintDeferred). It can be used to draw additional debug info on top of the window. */
 	DECLARE_MULTICAST_DELEGATE_FourParams(FPaintDebugElements, const FPaintArgs& /*InArgs*/, const FGeometry& /*InAllottedGeometry*/, FSlateWindowElementList& /*InOutDrawElements*/, int32& /*InOutLayerId*/);
-	static SLATECORE_API FPaintDebugElements PaintDebugElements;
+	static UE_API FPaintDebugElements PaintDebugElements;
 
 	/**
 	 * Called as soon as the element is added to the element list.
@@ -330,7 +332,7 @@ public:
 	 */
 	UE_DEPRECATED(5.2, "FSlateDebugging::ElementAdded is deprecated, use FSlateDebugging::ElementTypeAdded instead")
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FDrawElement, const FSlateWindowElementList& /*ElementList*/, int32 /*ElementIndex*/);
-SLATECORE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
+UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	static FDrawElement ElementAdded;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -339,51 +341,51 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * NOTE: These elements are not valid until the widget finishes painting, or you can resolve them all after the window finishes painting.
 	 */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FDrawElementType, const FSlateDebuggingElementTypeAddedEventArgs& /*ElementTypeAddedArgs*/);
-	static SLATECORE_API FDrawElementType ElementTypeAdded;
+	static UE_API FDrawElementType ElementTypeAdded;
 
 public:
 	/**  */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FWidgetWarningEvent, const FSlateDebuggingWarningEventArgs& /*EventArgs*/);
-	static SLATECORE_API FWidgetWarningEvent Warning;
-	static SLATECORE_API void BroadcastWarning(const FText& WarningText, const TSharedPtr<SWidget>& OptionalContextWidget);
+	static UE_API FWidgetWarningEvent Warning;
+	static UE_API void BroadcastWarning(const FText& WarningText, const TSharedPtr<SWidget>& OptionalContextWidget);
 
 public:
 	/**  */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FWidgetInputEvent, const FSlateDebuggingInputEventArgs& /*EventArgs*/);
-	static SLATECORE_API FWidgetInputEvent InputEvent;
+	static UE_API FWidgetInputEvent InputEvent;
 
-	static SLATECORE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const FReply& InReply);
-	static SLATECORE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const TSharedPtr<SWidget>& HandlerWidget);
-	static SLATECORE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const FReply& InReply, const TSharedPtr<SWidget>& HandlerWidget);
-	static SLATECORE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const FReply& InReply, const TSharedPtr<SWidget>& HandlerWidget, const FString& AdditionalContent);
-	static SLATECORE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const FReply& InReply, const TSharedPtr<SWidget>& HandlerWidget, const FName& AdditionalContent);
-	static SLATECORE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const FReply& InReply, const TSharedPtr<SWidget>& HandlerWidget, const TCHAR AdditionalContent);
-	static SLATECORE_API void BroadcastNoReplyInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const TSharedPtr<SWidget>& HandlerWidget);
+	static UE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const FReply& InReply);
+	static UE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const TSharedPtr<SWidget>& HandlerWidget);
+	static UE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const FReply& InReply, const TSharedPtr<SWidget>& HandlerWidget);
+	static UE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const FReply& InReply, const TSharedPtr<SWidget>& HandlerWidget, const FString& AdditionalContent);
+	static UE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const FReply& InReply, const TSharedPtr<SWidget>& HandlerWidget, const FName& AdditionalContent);
+	static UE_API void BroadcastInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const FReply& InReply, const TSharedPtr<SWidget>& HandlerWidget, const TCHAR AdditionalContent);
+	static UE_API void BroadcastNoReplyInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const TSharedPtr<SWidget>& HandlerWidget);
 
 public:
 	/** */
 	struct FScopeProcessInputEvent
 	{
 		ESlateDebuggingInputEvent InputEvent;
-		SLATECORE_API FScopeProcessInputEvent(ESlateDebuggingInputEvent InputEvent, const FInputEvent& Event);
-		SLATECORE_API ~FScopeProcessInputEvent();
+		UE_API FScopeProcessInputEvent(ESlateDebuggingInputEvent InputEvent, const FInputEvent& Event);
+		UE_API ~FScopeProcessInputEvent();
 	};
 
 	/** */
 	struct FScopeRouteInputEvent
 	{
 		ESlateDebuggingInputEvent InputEvent;
-		SLATECORE_API FScopeRouteInputEvent(ESlateDebuggingInputEvent InputEvent, const FName& RoutingType);
-		SLATECORE_API ~FScopeRouteInputEvent();
+		UE_API FScopeRouteInputEvent(ESlateDebuggingInputEvent InputEvent, const FName& RoutingType);
+		UE_API ~FScopeRouteInputEvent();
 	};
 
 	/** Fired when an input pre-processor is given a chance to consume an input event, before the regular widget routing happens. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FPreProcessInputEvent, const FSlateDebuggingPreProcessInputEventArgs& /*EventArgs*/);
-	static SLATECORE_API FPreProcessInputEvent PreProcessInputEvent;
+	static UE_API FPreProcessInputEvent PreProcessInputEvent;
 
 	/** */
-	static SLATECORE_API void BroadcastPreProcessInputEvent(ESlateDebuggingInputEvent InputEventType, const TCHAR* InputPrecessorName, bool bHandled);
-	static SLATECORE_API void BroadcastPreProcessInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const TCHAR* InputPrecessorName, bool bHandled);
+	static UE_API void BroadcastPreProcessInputEvent(ESlateDebuggingInputEvent InputEventType, const TCHAR* InputPrecessorName, bool bHandled);
+	static UE_API void BroadcastPreProcessInputEvent(ESlateDebuggingInputEvent InputEventType, const FInputEvent* InInputEvent, const TCHAR* InputPrecessorName, bool bHandled);
 
 	/** */
 	struct IWidgetInputRoutingEvent
@@ -396,70 +398,70 @@ public:
 		virtual void OnInputProcessed(ESlateDebuggingInputEvent InputEventType) = 0;
 	};
 
-	static SLATECORE_API void RegisterWidgetInputRoutingEvent(IWidgetInputRoutingEvent* Event);
-	static SLATECORE_API void UnregisterWidgetInputRoutingEvent(IWidgetInputRoutingEvent* Event);
+	static UE_API void RegisterWidgetInputRoutingEvent(IWidgetInputRoutingEvent* Event);
+	static UE_API void UnregisterWidgetInputRoutingEvent(IWidgetInputRoutingEvent* Event);
 
 public:
 	/**  */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FWidgetFocusEvent, const FSlateDebuggingFocusEventArgs& /*EventArgs*/);
-	static SLATECORE_API FWidgetFocusEvent FocusEvent;
+	static UE_API FWidgetFocusEvent FocusEvent;
 
-	static SLATECORE_API void BroadcastFocusChanging(const FFocusEvent& InFocusEvent, const FWeakWidgetPath& InOldFocusedWidgetPath, const TSharedPtr<SWidget>& InOldFocusedWidget, const FWidgetPath& InNewFocusedWidgetPath, const TSharedPtr<SWidget>& InNewFocusedWidget);
-	static SLATECORE_API void BroadcastFocusLost(const FFocusEvent& InFocusEvent, const FWeakWidgetPath& InOldFocusedWidgetPath, const TSharedPtr<SWidget>& InOldFocusedWidget, const FWidgetPath& InNewFocusedWidgetPath, const TSharedPtr<SWidget>& InNewFocusedWidget);
-	static SLATECORE_API void BroadcastFocusReceived(const FFocusEvent& InFocusEvent, const FWeakWidgetPath& InOldFocusedWidgetPath, const TSharedPtr<SWidget>& InOldFocusedWidget, const FWidgetPath& InNewFocusedWidgetPath, const TSharedPtr<SWidget>& InNewFocusedWidget);
+	static UE_API void BroadcastFocusChanging(const FFocusEvent& InFocusEvent, const FWeakWidgetPath& InOldFocusedWidgetPath, const TSharedPtr<SWidget>& InOldFocusedWidget, const FWidgetPath& InNewFocusedWidgetPath, const TSharedPtr<SWidget>& InNewFocusedWidget);
+	static UE_API void BroadcastFocusLost(const FFocusEvent& InFocusEvent, const FWeakWidgetPath& InOldFocusedWidgetPath, const TSharedPtr<SWidget>& InOldFocusedWidget, const FWidgetPath& InNewFocusedWidgetPath, const TSharedPtr<SWidget>& InNewFocusedWidget);
+	static UE_API void BroadcastFocusReceived(const FFocusEvent& InFocusEvent, const FWeakWidgetPath& InOldFocusedWidgetPath, const TSharedPtr<SWidget>& InOldFocusedWidget, const FWidgetPath& InNewFocusedWidgetPath, const TSharedPtr<SWidget>& InNewFocusedWidget);
 
 public:
 	/**  */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FWidgetAttemptNavigationEvent, const FSlateDebuggingNavigationEventArgs& /*EventArgs*/);
-	static SLATECORE_API FWidgetAttemptNavigationEvent AttemptNavigationEvent;
+	static UE_API FWidgetAttemptNavigationEvent AttemptNavigationEvent;
 
-	static SLATECORE_API void BroadcastAttemptNavigation(const FNavigationEvent& InNavigationEvent, const FNavigationReply& InNavigationReply, const FWidgetPath& InNavigationSource, const TSharedPtr<SWidget>& InDestinationWidget, ESlateDebuggingNavigationMethod InNavigationMethod);
+	static UE_API void BroadcastAttemptNavigation(const FNavigationEvent& InNavigationEvent, const FNavigationReply& InNavigationReply, const FWidgetPath& InNavigationSource, const TSharedPtr<SWidget>& InDestinationWidget, ESlateDebuggingNavigationMethod InNavigationMethod);
 
 	/**  */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FWidgetExecuteNavigationEvent, const FSlateDebuggingExecuteNavigationEventArgs& /*EventArgs*/);
-	static SLATECORE_API FWidgetExecuteNavigationEvent ExecuteNavigationEvent;
+	static UE_API FWidgetExecuteNavigationEvent ExecuteNavigationEvent;
 
-	static SLATECORE_API void BroadcastExecuteNavigation();
+	static UE_API void BroadcastExecuteNavigation();
 
 public:
 	/**  */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FWidgetMouseCaptureEvent, const FSlateDebuggingMouseCaptureEventArgs& /*EventArgs*/);
-	static SLATECORE_API FWidgetMouseCaptureEvent MouseCaptureEvent;
+	static UE_API FWidgetMouseCaptureEvent MouseCaptureEvent;
 
-	static SLATECORE_API void BroadcastMouseCapture(uint32 UserIndex, uint32 PointerIndex, TSharedPtr<const SWidget> InCapturingWidget);
-	static SLATECORE_API void BroadcastMouseCaptureLost(uint32 UserIndex, uint32 PointerIndex, TSharedPtr<const SWidget> InWidgetLostCapture);
+	static UE_API void BroadcastMouseCapture(uint32 UserIndex, uint32 PointerIndex, TSharedPtr<const SWidget> InCapturingWidget);
+	static UE_API void BroadcastMouseCaptureLost(uint32 UserIndex, uint32 PointerIndex, TSharedPtr<const SWidget> InWidgetLostCapture);
 
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FWidgetCursorQuery, const FSlateDebuggingCursorQueryEventArgs& /*EventArgs*/);
-	static SLATECORE_API FWidgetCursorQuery CursorChangedEvent;
+	static UE_API FWidgetCursorQuery CursorChangedEvent;
 
-	static SLATECORE_API void BroadcastCursorQuery(TSharedPtr<const SWidget> InWidgetOverridingCursor, const FCursorReply& InReply);
+	static UE_API void BroadcastCursorQuery(TSharedPtr<const SWidget> InWidgetOverridingCursor, const FCursorReply& InReply);
 
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FWidgetInvalidate, const FSlateDebuggingInvalidateArgs& /*EventArgs*/);
-	static SLATECORE_API FWidgetInvalidate WidgetInvalidateEvent;
+	static UE_API FWidgetInvalidate WidgetInvalidateEvent;
 
-	static SLATECORE_API void BroadcastWidgetInvalidate(const SWidget* WidgetInvalidated, const SWidget* WidgetInvalidateInvestigator, EInvalidateWidgetReason InvalidateReason);
-	static SLATECORE_API void BroadcastInvalidationRootInvalidate(const SWidget* WidgetInvalidated, const SWidget* WidgetInvalidateInvestigator, ESlateDebuggingInvalidateRootReason InvalidateReason);
+	static UE_API void BroadcastWidgetInvalidate(const SWidget* WidgetInvalidated, const SWidget* WidgetInvalidateInvestigator, EInvalidateWidgetReason InvalidateReason);
+	static UE_API void BroadcastInvalidationRootInvalidate(const SWidget* WidgetInvalidated, const SWidget* WidgetInvalidateInvestigator, ESlateDebuggingInvalidateRootReason InvalidateReason);
 
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FWidgetUpdatedEvent, const FSlateDebuggingWidgetUpdatedEventArgs& /*Args*/);
-	static SLATECORE_API FWidgetUpdatedEvent WidgetUpdatedEvent;
+	static UE_API FWidgetUpdatedEvent WidgetUpdatedEvent;
 
-	static SLATECORE_API void BroadcastWidgetUpdated(const SWidget* Invalidated, EWidgetUpdateFlags UpdateFlags);
-	static SLATECORE_API void BroadcastWidgetUpdatedByPaint(const SWidget* Invalidated, EWidgetUpdateFlags UpdateFlags);
+	static UE_API void BroadcastWidgetUpdated(const SWidget* Invalidated, EWidgetUpdateFlags UpdateFlags);
+	static UE_API void BroadcastWidgetUpdatedByPaint(const SWidget* Invalidated, EWidgetUpdateFlags UpdateFlags);
 
 public:
 	/**  */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FUICommandRun, const FName& /*CommandName*/, const FText& /*CommandLabel*/);
-	static SLATECORE_API FUICommandRun CommandRun;
+	static UE_API FUICommandRun CommandRun;
 
-	static SLATECORE_API const TArray<const SWidget*>& GetAllWidgets();
-	static SLATECORE_API void ExportWidgetList(FStringView Filename);
+	static UE_API const TArray<const SWidget*>& GetAllWidgets();
+	static UE_API void ExportWidgetList(FStringView Filename);
 
 public:
-	static SLATECORE_API void IncrementInvalidationPanelCount(bool bCanCache, bool bCanUseDynamic, bool bSupportsInvalidation);
-	static SLATECORE_API void ResetInvalidationPanelCount();
+	static UE_API void IncrementInvalidationPanelCount(bool bCanCache, bool bCanUseDynamic, bool bSupportsInvalidation);
+	static UE_API void ResetInvalidationPanelCount();
 	static uint32 GetNoInvalidationPanels() { return NoInvalidationPanels; }
 	static uint32 GetNoDynamicInvalidationPanels() { return NoDynamicInvalidationPanels; }
 	static uint32 GetNoDynamicInvalidationPanelsSupportingInvalidation() { return NoDynamicInvalidationPanelsSupportingInvalidation; }
@@ -479,9 +481,11 @@ private:
 
 	static TArray<IWidgetInputRoutingEvent*> RoutingEvents;
 
-	static SLATECORE_API uint32 NoInvalidationPanels;
-	static SLATECORE_API uint32 NoDynamicInvalidationPanels;
-	static SLATECORE_API uint32 NoDynamicInvalidationPanelsSupportingInvalidation;
+	static UE_API uint32 NoInvalidationPanels;
+	static UE_API uint32 NoDynamicInvalidationPanels;
+	static UE_API uint32 NoDynamicInvalidationPanelsSupportingInvalidation;
 };
 
 #endif
+
+#undef UE_API

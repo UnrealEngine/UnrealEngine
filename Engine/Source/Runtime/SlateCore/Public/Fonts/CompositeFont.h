@@ -10,6 +10,8 @@
 #include "UObject/Class.h"
 #include "CompositeFont.generated.h"
 
+#define UE_API SLATECORE_API
+
 class UFontBulkData;
 struct FFontFaceData;
 class IFileHandle;
@@ -70,13 +72,13 @@ struct FFontFaceData
 {
 public:
 	/** Default constructor */
-	SLATECORE_API FFontFaceData();
+	UE_API FFontFaceData();
 
 	/** Construct from an existing block of font data */
-	SLATECORE_API FFontFaceData(TArray<uint8>&& InData);
+	UE_API FFontFaceData(TArray<uint8>&& InData);
 
 	/** Destructor */
-	SLATECORE_API ~FFontFaceData();
+	UE_API ~FFontFaceData();
 
 	/** @return true if this instance has data set on it */
 	bool HasData() const
@@ -85,10 +87,10 @@ public:
 	}
 
 	/** Set from an existing block of font data */
-	SLATECORE_API void SetData(TArray<uint8>&& InData);
+	UE_API void SetData(TArray<uint8>&& InData);
 	
 	/** Set the preprocessed font geometry data per sub-face for the given font data */
-	SLATECORE_API void SetPreprocessedFontGeometries(TArray<UE::Slate::FPreprocessedFontGeometry>&& InPreprocessedFontGeometries);
+	void SetPreprocessedFontGeometries(TArray<UE::Slate::FPreprocessedFontGeometry>&& InPreprocessedFontGeometries);
 
 	/** @return The data set on this instance */
 	const TArray<uint8>& GetData() const
@@ -103,19 +105,19 @@ public:
 	}
 
 	/** @return the memory size of the raw font data and the associated preprocessed data */
-	SLATECORE_API SIZE_T GetAllocatedSize() const;
+	SIZE_T GetAllocatedSize() const;
 
 	/** Serialize the data on this instance to/from an archive */
-	SLATECORE_API void Serialize(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
 
 	/** @return true if the bytes start with a TTF, OTF, TTC/OTC, WOFF1 or WOFF2 signature */
-	static SLATECORE_API bool IsRawFontData(const uint8* InData, int32 InNumBytes);
+	static UE_API bool IsRawFontData(const uint8* InData, int32 InNumBytes);
 
 	/**
 	 * Locate the font bytes inside a cooked .ufont file, which is the Serialize output of this struct.
 	 * @return false for a raw font file, which the standalone editor also writes under the .ufont name. The handle position afterwards is unspecified.
 	 */
-	static SLATECORE_API bool ReadCookedLayout(IFileHandle& InFileHandle, int64& OutFontDataOffsetBytes, int64& OutFontDataSizeBytes, bool& bOutHasPreprocessedGeometry);
+	static UE_API bool ReadCookedLayout(IFileHandle& InFileHandle, int64& OutFontDataOffsetBytes, int64& OutFontDataSizeBytes, bool& bOutHasPreprocessedGeometry);
 
 	/** Helper function to construct a default font face data */
 	static FFontFaceDataRef MakeFontFaceData()
@@ -131,8 +133,8 @@ public:
 
 private:
 	/** Memory stat tracking */
-	SLATECORE_API void TrackMemoryUsage() const;
-	SLATECORE_API void UntrackMemoryUsage() const;
+	UE_API void TrackMemoryUsage() const;
+	UE_API void UntrackMemoryUsage() const;
 
 	/** Internal data */
 	TArray<uint8> Data;
@@ -157,75 +159,75 @@ struct FFontData
 	GENERATED_USTRUCT_BODY()
 
 	/** Default constructor */
-	SLATECORE_API FFontData();
+	UE_API FFontData();
 
 	/** Construct the raw data from a font face asset */
-	SLATECORE_API explicit FFontData(const UObject* const InFontFaceAsset, const int32 InSubFaceIndex = 0);
+	UE_API explicit FFontData(const UObject* const InFontFaceAsset, const int32 InSubFaceIndex = 0);
 
 	/** Construct the raw data from a filename and the font data attributes */
-	SLATECORE_API FFontData(FString InFontFilename, const EFontHinting InHinting, const EFontLoadingPolicy InLoadingPolicy, const int32 InSubFaceIndex = 0);
+	UE_API FFontData(FString InFontFilename, const EFontHinting InHinting, const EFontLoadingPolicy InLoadingPolicy, const int32 InSubFaceIndex = 0);
 
 	/** Is this font data set to a font? (either by filename or by inline data) */
-	SLATECORE_API bool HasFont() const;
+	UE_API bool HasFont() const;
 
 	/** Get the filename of the font to use. This may not actually exist on disk in editor builds and we should load the face buffer instead. */
-	SLATECORE_API const FString& GetFontFilename() const;
+	UE_API const FString& GetFontFilename() const;
 
 	/** Get the hinting algorithm to use with the font. */
-	SLATECORE_API EFontHinting GetHinting() const;
+	UE_API EFontHinting GetHinting() const;
 
 	/** Get the enum controlling how this font should be loaded at runtime. */
-	SLATECORE_API EFontLoadingPolicy GetLoadingPolicy() const;
+	UE_API EFontLoadingPolicy GetLoadingPolicy() const;
 
 	/** Get the index of the sub-face that should be used. */
-	SLATECORE_API int32 GetSubFaceIndex() const;
+	UE_API int32 GetSubFaceIndex() const;
 
 	/** Set the index of the sub-face that should be used. */
-	SLATECORE_API void SetSubFaceIndex(const int32 InSubFaceIndex);
+	UE_API void SetSubFaceIndex(const int32 InSubFaceIndex);
 
 	/** Get the method to use when laying out the font? */
-	SLATECORE_API EFontLayoutMethod GetLayoutMethod() const;
+	UE_API EFontLayoutMethod GetLayoutMethod() const;
 
 	/** Returns true if the ascend is overridden. */
-	SLATECORE_API bool IsAscendOverridden() const;
+	UE_API bool IsAscendOverridden() const;
 
 	/** Returns the overridden value of the ascend. This value will be used only if IsAscendOverridden returns true. */
-	SLATECORE_API int32 GetAscendOverriddenValue() const;
+	UE_API int32 GetAscendOverriddenValue() const;
 
 	/** Returns true if the descend is overridden. */
-	SLATECORE_API bool IsDescendOverridden() const;
+	UE_API bool IsDescendOverridden() const;
 
 	/** Returns the overridden value of the descend. This value will be used only if IsDescendOverridden returns true. */
-	SLATECORE_API int32 GetDescendOverriddenValue() const;
+	UE_API int32 GetDescendOverriddenValue() const;
 
 	/** Gets the percentage of the font height that's used as the height of the strike brush. */
-	SLATECORE_API int32 GetStrikeBrushHeightPercentage() const;
+	int32 GetStrikeBrushHeightPercentage() const;
 
 	/** Get the data buffer containing the data for the current font face. */
-	SLATECORE_API FFontFaceDataConstPtr GetFontFaceData() const;
+	UE_API FFontFaceDataConstPtr GetFontFaceData() const;
 
 	/** Get the font face asset used by this data (if any). */
-	SLATECORE_API const UObject* GetFontFaceAsset() const;
+	UE_API const UObject* GetFontFaceAsset() const;
 
 	/** Get the font face rasterization settings. */
-	SLATECORE_API FFontRasterizationSettings GetFontRasterizationSettings() const;
+	FFontRasterizationSettings GetFontRasterizationSettings() const;
 
 #if WITH_EDITORONLY_DATA
 	/** True if this object contains any legacy data that needs to be upgraded PostLoad by calling the functions below (in order). */
-	SLATECORE_API bool HasLegacyData() const;
+	UE_API bool HasLegacyData() const;
 
 	/** Upgrade v1 font data to v2 bulk data. */
-	SLATECORE_API void ConditionalUpgradeFontDataToBulkData(UObject* InOuter);
+	UE_API void ConditionalUpgradeFontDataToBulkData(UObject* InOuter);
 
 	/** Upgrade v2 bulk data to v3 font face. */
-	SLATECORE_API void ConditionalUpgradeBulkDataToFontFace(UObject* InOuter, UClass* InFontFaceClass, const FName InFontFaceName);
+	UE_API void ConditionalUpgradeBulkDataToFontFace(UObject* InOuter, UClass* InFontFaceClass, const FName InFontFaceName);
 #endif // WITH_EDITORONLY_DATA
 
 	/** Check to see whether this font data is equal to the other font data */
-	SLATECORE_API bool operator==(const FFontData& Other) const;
+	bool operator==(const FFontData& Other) const;
 
 	/** Check to see whether this font data is not equal to the other font data */
-	SLATECORE_API bool operator!=(const FFontData& Other) const;
+	bool operator!=(const FFontData& Other) const;
 
 	/** Get the type hash for this font data */
 	friend inline uint32 GetTypeHash(const FFontData& Key)
@@ -248,7 +250,7 @@ struct FFontData
 	}
 
 	/** Handle serialization for this struct. */
-	SLATECORE_API bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FFontData& InFontData)
 	{
 		InFontData.Serialize(Ar);
@@ -256,7 +258,7 @@ struct FFontData
 	}
 
 	/** Called by FStandaloneCompositeFont to prevent our objects from being GCd */
-	SLATECORE_API void AddReferencedObjects(FReferenceCollector& Collector);
+	void AddReferencedObjects(FReferenceCollector& Collector);
 
 private:
 	/**
@@ -517,6 +519,8 @@ struct FStandaloneCompositeFont : public FCompositeFont, public FGCObject
 	}
 
 	// FGCObject interface
-	SLATECORE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	SLATECORE_API virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
 };
+
+#undef UE_API

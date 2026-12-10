@@ -16,25 +16,25 @@ class UFontBulkData : public UObject
 
 public:
 	/** Default constructor */
-	SLATECORE_API UFontBulkData();
+	UFontBulkData();
 
 	/** Construct the bulk font data from the given file */
-	SLATECORE_API void Initialize(const FString& InFontFilename);
+	void Initialize(const FString& InFontFilename);
 
 	/** Construct the bulk font data from the given data */
-	SLATECORE_API void Initialize(const void* const InFontData, const int64 InFontDataSizeBytes);
+	void Initialize(const void* const InFontData, const int64 InFontDataSizeBytes);
 
 	/** Locks the bulk font data and returns a read-only pointer to it */
-	SLATECORE_API const void* Lock(int64& OutFontDataSizeBytes) const;
+	const void* Lock(int64& OutFontDataSizeBytes) const;
 
 	/** Unlock the bulk font data, after which point the pointer returned by Lock no longer is valid */
-	SLATECORE_API void Unlock();
+	void Unlock();
 
 	/** Returns the size of the bulk data in bytes */
-	SLATECORE_API int64 GetBulkDataSize() const;
+	int64 GetBulkDataSize() const;
 
 	// UObject interface
-	SLATECORE_API virtual void Serialize(FArchive& Ar) override;
+	virtual void Serialize(FArchive& Ar) override;
 
 private:
 	/** Internal bulk data */

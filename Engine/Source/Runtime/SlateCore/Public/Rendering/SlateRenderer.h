@@ -13,6 +13,8 @@
 #include "Types/SlateVector2.h"
 #include "PixelFormat.h"
 
+#define UE_API SLATECORE_API
+
 class FRDGBuilder;
 class FRDGTexture;
 class FRenderTarget;
@@ -38,10 +40,10 @@ namespace UE::RenderFrame
  */
 struct FSlateDrawResult
 {
-	SLATECORE_API FSlateDrawResult();
-	SLATECORE_API ~FSlateDrawResult();
-	SLATECORE_API FSlateDrawResult(FSlateDrawResult&& Other);
-	SLATECORE_API FSlateDrawResult& operator=(FSlateDrawResult&& Other);
+	UE_API FSlateDrawResult();
+	UE_API ~FSlateDrawResult();
+	UE_API FSlateDrawResult(FSlateDrawResult&& Other);
+	UE_API FSlateDrawResult& operator=(FSlateDrawResult&& Other);
 
 	/** Composites the drawn windows. Null if nothing drew. */
 	TUniquePtr<UE::RenderFrame::IRenderFrameComposite> Composite;
@@ -130,17 +132,17 @@ public:
 	 * Construct the font services from the font caches (we'll create corresponding measure services ourselves)
 	 * These pointers may be the same if your renderer doesn't need a separate render thread font cache
 	 */
-	SLATECORE_API FSlateFontServices(TSharedRef<class FSlateFontCache> InGameThreadFontCache, TSharedRef<class FSlateFontCache> InRenderThreadFontCache);
+	UE_API FSlateFontServices(TSharedRef<class FSlateFontCache> InGameThreadFontCache, TSharedRef<class FSlateFontCache> InRenderThreadFontCache);
 
 	/**
 	 * Destruct the font services
 	 */
-	SLATECORE_API ~FSlateFontServices();
+	UE_API ~FSlateFontServices();
 
 	/**
 	 * Get the font cache to use for the current thread
 	 */
-	SLATECORE_API TSharedRef<class FSlateFontCache> GetFontCache() const;
+	UE_API TSharedRef<class FSlateFontCache> GetFontCache() const;
 
 	/**
 	 * Get the font cache to use for the game thread
@@ -161,7 +163,7 @@ public:
 	/**
 	 * Get access to the font measure service for the current thread
 	 */
-	SLATECORE_API TSharedRef<class FSlateFontMeasure> GetFontMeasureService() const;
+	UE_API TSharedRef<class FSlateFontMeasure> GetFontMeasureService() const;
 
 	/**
 	 * Get access to the font measure service for the game thread
@@ -182,30 +184,30 @@ public:
 	/**
 	 * Flushes all cached data from the font cache for the current thread
 	 */
-	SLATECORE_API void FlushFontCache(const FString& FlushReason);
+	UE_API void FlushFontCache(const FString& FlushReason);
 
 	/**
 	 * Flushes all cached data from the font cache for the game thread
 	 */
-	SLATECORE_API void FlushGameThreadFontCache(const FString& FlushReason);
+	UE_API void FlushGameThreadFontCache(const FString& FlushReason);
 
 	/**
 	 * Flushes all cached data from the font cache for the render thread
 	 */
-	SLATECORE_API void FlushRenderThreadFontCache(const FString& FlushReason);
+	UE_API void FlushRenderThreadFontCache(const FString& FlushReason);
 
 	/**
 	 * Release any rendering resources owned by this font service
 	 */
-	SLATECORE_API void ReleaseResources();
+	UE_API void ReleaseResources();
 
 	/**
 	 * Delegate called after releasing the rendering resources used by this font service
 	 */
-	SLATECORE_API FOnReleaseFontResources& OnReleaseResources();
+	UE_API FOnReleaseFontResources& OnReleaseResources();
 
 private:
-	SLATECORE_API void HandleFontCacheReleaseResources(const class FSlateFontCache& InFontCache);
+	UE_API void HandleFontCacheReleaseResources(const class FSlateFontCache& InFontCache);
 
 	TSharedRef<class FSlateFontCache> GameThreadFontCache;
 	TSharedRef<class FSlateFontCache> RenderThreadFontCache;
@@ -251,10 +253,10 @@ class FSlateRenderer
 public:
 
 	/** Constructor. */
-	SLATECORE_API explicit FSlateRenderer(const TSharedRef<FSlateFontServices>& InSlateFontServices);
+	UE_API explicit FSlateRenderer(const TSharedRef<FSlateFontServices>& InSlateFontServices);
 
 	/** Virtual destructor. */
-	SLATECORE_API virtual ~FSlateRenderer();
+	UE_API virtual ~FSlateRenderer();
 
 public:
 	/** Acquire the draw buffer and release it at the end of the scope. */
@@ -557,7 +559,7 @@ public:
 	 * @Window	The window to check for fullscreen
 	 * @return true if the window's viewport should be fullscreen
 	 */
-	SLATECORE_API bool IsViewportFullscreen( const SWindow& Window ) const;
+	UE_API bool IsViewportFullscreen( const SWindow& Window ) const;
 
 	/** Returns whether shaders that Slate depends on have been compiled. */
 	virtual bool AreShadersInitialized() const { return true; }
@@ -614,12 +616,12 @@ public:
 	/**
 	 * Returns the way to access the texture atlas information for this renderer
 	 */
-	SLATECORE_API virtual ISlateAtlasProvider* GetTextureAtlasProvider();
+	UE_API virtual ISlateAtlasProvider* GetTextureAtlasProvider();
 
 	/**
 	 * Returns the way to access the font atlas information for this renderer
 	 */
-	SLATECORE_API virtual ISlateAtlasProvider* GetFontAtlasProvider();
+	UE_API virtual ISlateAtlasProvider* GetFontAtlasProvider();
 
 	/**
 	 * Copies all slate windows out to a buffer at half resolution with debug information
@@ -657,8 +659,8 @@ protected:
 
 public:
 
-	SLATECORE_API virtual void DestroyCachedFastPathRenderingData(struct FSlateCachedFastPathRenderingData* VertexData);
-	SLATECORE_API virtual void DestroyCachedFastPathElementData(struct FSlateCachedElementData* ElementData);
+	UE_API virtual void DestroyCachedFastPathRenderingData(struct FSlateCachedFastPathRenderingData* VertexData);
+	UE_API virtual void DestroyCachedFastPathElementData(struct FSlateCachedElementData* ElementData);
 
 	virtual bool HasLostDevice() const { return false; }
 
@@ -672,16 +674,16 @@ public:
 	 */
 	virtual void AddWidgetRendererUpdate(const struct FRenderThreadUpdateContext& Context, bool bDeferredRenderTargetUpdate) {}
 
-	SLATECORE_API virtual EPixelFormat GetSlateRecommendedColorFormat();
+	UE_API virtual EPixelFormat GetSlateRecommendedColorFormat();
 
 	virtual void OnVirtualDesktopSizeChanged(const FDisplayMetrics& NewDisplayMetric) {}
 private:
 
 	// Non-copyable
-	SLATECORE_API FSlateRenderer(const FSlateRenderer&);
-	SLATECORE_API FSlateRenderer& operator=(const FSlateRenderer&);
+	UE_API FSlateRenderer(const FSlateRenderer&);
+	UE_API FSlateRenderer& operator=(const FSlateRenderer&);
 
-	SLATECORE_API void HandleFontCacheReleaseResources(const class FSlateFontCache& InFontCache);
+	UE_API void HandleFontCacheReleaseResources(const class FSlateFontCache& InFontCache);
 
 protected:
 
@@ -748,10 +750,12 @@ namespace UE::Slate
  * If the slate loading thread exists, then yes, it is always safe
  * Otherwise, we have to be on the game thread
  */
-bool SLATECORE_API IsThreadSafeForSlateRendering();
+bool UE_API IsThreadSafeForSlateRendering();
 
 /**
  * If it's the game thread, and there's no loading thread, then it owns slate rendering.
  * However if there's a loading thread, it is the exlusive owner of slate rendering.
  */
-bool SLATECORE_API DoesThreadOwnSlateRendering();
+bool UE_API DoesThreadOwnSlateRendering();
+
+#undef UE_API

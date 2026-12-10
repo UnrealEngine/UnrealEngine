@@ -8,6 +8,8 @@
 #include "Debugging/SlateDebugging.h"
 #include "Trace/SlateTrace.h"
 
+#define UE_API SLATECORE_API
+
 // Enabled cvar GSlateCheckUObjectRenderResources that will check for invalid reference in the slate resources manager
 #define SLATE_CHECK_UOBJECT_RENDER_RESOURCES !UE_BUILD_SHIPPING
 
@@ -57,8 +59,8 @@
 //    stat group enable slateveryverbose
 //    stat dumpave -root=stat_slate -num=120 -ms=0
 
-SLATECORE_API DECLARE_LOG_CATEGORY_EXTERN(LogSlate, Log, All);
-SLATECORE_API DECLARE_LOG_CATEGORY_EXTERN(LogSlateStyles, Log, All);
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogSlate, Log, All);
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogSlateStyles, Log, All);
 
 DECLARE_STATS_GROUP(TEXT("Slate Memory"), STATGROUP_SlateMemory, STATCAT_Advanced);
 DECLARE_STATS_GROUP(TEXT("Slate"), STATGROUP_Slate, STATCAT_Advanced);
@@ -66,48 +68,50 @@ DECLARE_STATS_GROUP_VERBOSE(TEXT("SlateVerbose"), STATGROUP_SlateVerbose, STATCA
 DECLARE_STATS_GROUP_MAYBE_COMPILED_OUT(TEXT("SlateVeryVerbose"), STATGROUP_SlateVeryVerbose, STATCAT_Advanced, WITH_VERY_VERBOSE_SLATE_STATS);
 
 /** Whether or not we've enabled fast widget pathing which validates paths to widgets without arranging children. */
-extern SLATECORE_API bool GSlateFastWidgetPath;
+extern UE_API bool GSlateFastWidgetPath;
 
 /** Whether a right to left flow direction is honoured outside of a paint pass. */
-extern SLATECORE_API bool GSlateEnableRightToLeftFlowFixes;
+extern UE_API bool GSlateEnableRightToLeftFlowFixes;
 
 /** Whether or not the SWindow can be an Invalidation Panel (use the fast path update). Normal Invalidation Panel will be deactivated. */
-extern SLATECORE_API bool GSlateEnableGlobalInvalidation;
+extern UE_API bool GSlateEnableGlobalInvalidation;
 
 /** Whether or not we currently Painting/Updating the widget from the FastUpdate path (global invalidation). */
-extern SLATECORE_API bool GSlateIsOnFastUpdatePath;
+extern UE_API bool GSlateIsOnFastUpdatePath;
 
 /** Whether or not we currently processing the widget invalidation from the InvalidationRoot (global invalidation). */
-extern SLATECORE_API bool GSlateIsOnFastProcessInvalidation;
+extern UE_API bool GSlateIsOnFastProcessInvalidation;
 
 /** Whether or not we are currently running building the list of widget in slow path (global invalidation). */
-extern SLATECORE_API bool GSlateIsInInvalidationSlowPath;
+extern UE_API bool GSlateIsInInvalidationSlowPath;
 
-extern SLATECORE_API int32 GSlateLayoutGeneration;
+extern UE_API int32 GSlateLayoutGeneration;
 
 #if SLATE_CHECK_UOBJECT_RENDER_RESOURCES 
-extern SLATECORE_API bool GSlateCheckUObjectRenderResources;
+extern UE_API bool GSlateCheckUObjectRenderResources;
 // When we detect a none valid resource, should we log a fatal error (crash) or log it (ensure).
-extern SLATECORE_API bool GSlateCheckUObjectRenderResourcesShouldLogFatal;
+extern UE_API bool GSlateCheckUObjectRenderResourcesShouldLogFatal;
 #endif
 
 #if SLATE_CHECK_UOBJECT_SHAPED_GLYPH_SEQUENCE
-extern SLATECORE_API bool GSlateCheckUObjectShapedGlyphSequence;
+extern UE_API bool GSlateCheckUObjectShapedGlyphSequence;
 #endif
 
 #if WITH_SLATE_DEBUGGING
-extern SLATECORE_API bool GSlateHitTestGridDebugging;
+extern UE_API bool GSlateHitTestGridDebugging;
 #endif
 
 #if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
-extern SLATECORE_API bool GSlateNavigationDebugging;
+extern UE_API bool GSlateNavigationDebugging;
 #endif
 /* Forward declarations
 *****************************************************************************/
 class FActiveTimerHandle;
 enum class EActiveTimerReturnType : uint8;
 
-extern SLATECORE_API bool GSlateUseSharedBreakIterator;
+extern UE_API bool GSlateUseSharedBreakIterator;
 
 /** Used to guard access across slate to specific threads */
 #define SLATE_CROSS_THREAD_CHECK() checkf(IsInGameThread() || IsInSlateThread(), TEXT("Slate can only be accessed from the GameThread or the SlateLoadingThread!"));
+
+#undef UE_API

@@ -9,15 +9,17 @@
 
 #include "ToolBarStyle.generated.h"
 
+#define UE_API SLATECORE_API
+
 USTRUCT(BlueprintType)
 struct FWrapButtonStyle
 {
 	GENERATED_BODY()
 	
-	SLATECORE_API FWrapButtonStyle();
-	SLATECORE_API FWrapButtonStyle(const FWrapButtonStyle&);
+	UE_API FWrapButtonStyle();
+	UE_API FWrapButtonStyle(const FWrapButtonStyle&);
 	
-	SLATECORE_API void GetResources(TArray<const FSlateBrush*>& OutBrushes) const;
+	UE_API void GetResources(TArray<const FSlateBrush*>& OutBrushes) const;
 
 	/** The padding around the wrap button */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
@@ -73,16 +75,16 @@ struct FToolBarStyle : public FSlateWidgetStyle
 {
 	GENERATED_BODY()
 
-	SLATECORE_API FToolBarStyle();
-	SLATECORE_API FToolBarStyle(const FToolBarStyle&);
-	SLATECORE_API virtual ~FToolBarStyle() override;
+	UE_API FToolBarStyle();
+	UE_API FToolBarStyle(const FToolBarStyle&);
+	UE_API virtual ~FToolBarStyle() override;
 
-	SLATECORE_API virtual void GetResources(TArray<const FSlateBrush*>& OutBrushes) const override;
+	UE_API virtual void GetResources(TArray<const FSlateBrush*>& OutBrushes) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FToolBarStyle& GetDefault();
+	static UE_API const FToolBarStyle& GetDefault();
 
 	/** The brush used for the background of the toolbar */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
@@ -279,3 +281,5 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	float RaisedChildrenRightPadding = 0.0f;
 	FToolBarStyle& SetRaisedChildrenRightPadding(float InRaisedChildrenRightPadding) { RaisedChildrenRightPadding = InRaisedChildrenRightPadding; return *this; }
 };
+
+#undef UE_API

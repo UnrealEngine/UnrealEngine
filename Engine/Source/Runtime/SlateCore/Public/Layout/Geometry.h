@@ -22,6 +22,8 @@
 
 #include "Geometry.generated.h"
 
+#define UE_API SLATECORE_API
+
 class FArrangedWidget;
 class FLayoutGeometry;
 struct FPaintGeometry;
@@ -47,7 +49,7 @@ public:
 	/**
 	 * Default constructor. Creates a geometry with identity transforms.
 	 */
-	SLATECORE_API FGeometry();
+	UE_API FGeometry();
 
 	/**
 	 * Copy constructor.
@@ -58,7 +60,7 @@ public:
 	 * !!! HACK!!! We're keeping members of FGeometry const to prevent mutability without making them private, for backward compatibility.
 	 * But this means the assignment operator no longer works. We implement one ourselves now and force a memcpy.
 	 */
-	SLATECORE_API FGeometry& operator=(const FGeometry& RHS);
+	UE_API FGeometry& operator=(const FGeometry& RHS);
 
 	/**
 	 * !!! DEPRECATED FUNCTION !!! Use MakeChild taking a layout transform instead!
@@ -257,7 +259,7 @@ public:
 	 *
 	 * @return					The new child geometry.
 	 */
-	SLATECORE_API FArrangedWidget MakeChild(const TSharedRef<SWidget>& ChildWidget, const FLayoutGeometry& LayoutGeometry) const;
+	UE_API FArrangedWidget MakeChild(const TSharedRef<SWidget>& ChildWidget, const FLayoutGeometry& LayoutGeometry) const;
 
 	/**
 	 * Create a child geometry+widget relative to this one with a given local space size and layout transform.
@@ -271,7 +273,7 @@ public:
 	 *
 	 * @return					The new child geometry+widget.
 	 */
-	SLATECORE_API FArrangedWidget MakeChild(const TSharedRef<SWidget>& ChildWidget, const FVector2f& InLocalSize, const FSlateLayoutTransform& LayoutTransform) const;
+	UE_API FArrangedWidget MakeChild(const TSharedRef<SWidget>& ChildWidget, const FVector2f& InLocalSize, const FSlateLayoutTransform& LayoutTransform) const;
 
 	/**
 	 * !!! DEPRECATED FUNCTION !!! Use MakeChild taking a layout transform instead!
@@ -285,14 +287,14 @@ public:
 	 *
 	 * @return				The new child geometry+widget.
 	 */
-	SLATECORE_API FArrangedWidget MakeChild(const TSharedRef<SWidget>& ChildWidget, const FVector2f& ChildOffset, const FVector2f& InLocalSize, float ChildScale = 1.0f) const;
+	UE_API FArrangedWidget MakeChild(const TSharedRef<SWidget>& ChildWidget, const FVector2f& ChildOffset, const FVector2f& InLocalSize, float ChildScale = 1.0f) const;
 
 	/**
 	 * Create a paint geometry that represents this geometry.
 	 * 
 	 * @return	The new paint geometry.
 	 */
-	SLATECORE_API FPaintGeometry ToPaintGeometry() const;
+	UE_API FPaintGeometry ToPaintGeometry() const;
 
 	/**
 	 * Create a paint geometry relative to this one with a given local space size and layout transform.
@@ -303,7 +305,7 @@ public:
 	 *
 	 * @return					The new paint geometry derived from this one.
 	 */
-	SLATECORE_API FPaintGeometry ToPaintGeometry(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) const;
+	UE_API FPaintGeometry ToPaintGeometry(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) const;
 
 	/**
 	 * Create a paint geometry relative to this one with a given local space size and layout transform.
@@ -314,7 +316,7 @@ public:
 	 *
 	 * @return					The new paint geometry derived from this one.
 	 */
-	SLATECORE_API FPaintGeometry ToPaintGeometry(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform, const FSlateRenderTransform& RenderTransform, const FVector2f& RenderTransformPivot = FVector2f(0.5f, 0.5f)) const;
+	UE_API FPaintGeometry ToPaintGeometry(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform, const FSlateRenderTransform& RenderTransform, const FVector2f& RenderTransformPivot = FVector2f(0.5f, 0.5f)) const;
 
 	/**
 	 * Create a paint geometry with the same size as this geometry with a given layout transform.
@@ -324,7 +326,7 @@ public:
 	 * 
 	 * @return					The new paint geometry derived from this one.
 	 */
-	SLATECORE_API FPaintGeometry ToPaintGeometry(const FSlateLayoutTransform& LayoutTransform) const;
+	UE_API FPaintGeometry ToPaintGeometry(const FSlateLayoutTransform& LayoutTransform) const;
 
 	/**
 	 * !!! DEPRECATED FUNCTION !!! Use ToPaintGeometry taking a layout transform instead!
@@ -335,7 +337,7 @@ public:
 	 * 
 	 * @return				The new paint geometry derived from this one.
 	 */
-	SLATECORE_API FPaintGeometry ToOffsetPaintGeometry(const FVector2f& LocalOffset) const;
+	UE_API FPaintGeometry ToOffsetPaintGeometry(const FVector2f& LocalOffset) const;
 
 	/**
 	 * Create a paint geometry relative to this one that whose local space is "inflated" by the specified amount in each direction.
@@ -345,14 +347,14 @@ public:
 	 * 
 	 * @return				The new paint geometry derived from this one.
 	 */
-	SLATECORE_API FPaintGeometry ToInflatedPaintGeometry(const FVector2f& InflateAmount) const;
+	UE_API FPaintGeometry ToInflatedPaintGeometry(const FVector2f& InflateAmount) const;
 
 	/** 
 	 * Absolute coordinates could be either desktop or window space depending on what space the root of the widget hierarchy is in.
 	 * 
 	 * @return true if the provided location in absolute coordinates is within the bounds of this geometry. 
 	 */
-	SLATECORE_API bool IsUnderLocation(const FVector2f& AbsoluteCoordinate) const;
+	UE_API bool IsUnderLocation(const FVector2f& AbsoluteCoordinate) const;
 
 	/** 
 	 * Absolute coordinates could be either desktop or window space depending on what space the root of the widget hierarchy is in.
@@ -401,7 +403,7 @@ public:
 		return GetLayoutBoundingRect(FSlateRect(FVector2f::ZeroVector, FVector2f(Size)).ExtendBy(LocalSpaceExtendBy));
 	}
 
-	SLATECORE_API FSlateRect GetLayoutBoundingRect(const FSlateRect& LocalSpaceRect) const;
+	UE_API FSlateRect GetLayoutBoundingRect(const FSlateRect& LocalSpaceRect) const;
 
 	FORCEINLINE_DEBUGGABLE FSlateRect GetRenderBoundingRect() const
 	{
@@ -413,10 +415,10 @@ public:
 		return GetRenderBoundingRect(FSlateRect(FVector2f::ZeroVector, FVector2f(Size)).ExtendBy(LocalSpaceExtendBy));
 	}
 
-	SLATECORE_API FSlateRect GetRenderBoundingRect(const FSlateRect& LocalSpaceRect) const;
+	UE_API FSlateRect GetRenderBoundingRect(const FSlateRect& LocalSpaceRect) const;
 	
 	/** @return A String representation of this Geometry */
-	SLATECORE_API FString ToString() const;
+	UE_API FString ToString() const;
 
 	/** 
 	 * !!! DEPRECATED !!! This legacy function does not account for render transforms.
@@ -574,3 +576,5 @@ private:
 
 
 template <> struct TIsPODType<FGeometry> { enum { Value = true }; };
+
+#undef UE_API

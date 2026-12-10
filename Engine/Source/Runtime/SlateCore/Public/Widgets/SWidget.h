@@ -36,6 +36,8 @@
 #include "WidgetPixelSnapping.h"
 #include "Types/SlateAttributeMetaData.h"
 
+#define UE_API SLATECORE_API
+
 class FActiveTimerHandle;
 class FArrangedChildren;
 class FChildren;
@@ -50,19 +52,19 @@ struct FSlateBaseNamedArgs;
 struct FSlateBrush;
 struct FSlatePaintElementLists;
 
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Widgets Created (Per Frame)"), STAT_SlateTotalWidgetsPerFrame, STATGROUP_Slate, SLATECORE_API);
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("SWidget::Paint (Count)"), STAT_SlateNumPaintedWidgets, STATGROUP_Slate, SLATECORE_API);
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("SWidget::Tick (Count)"), STAT_SlateNumTickedWidgets, STATGROUP_Slate, SLATECORE_API);
-DECLARE_CYCLE_STAT_EXTERN(TEXT("Execute Active Timers"), STAT_SlateExecuteActiveTimers, STATGROUP_Slate, SLATECORE_API);
-DECLARE_CYCLE_STAT_EXTERN(TEXT("Tick Widgets"), STAT_SlateTickWidgets, STATGROUP_Slate, SLATECORE_API);
-DECLARE_CYCLE_STAT_EXTERN(TEXT("SlatePrepass"), STAT_SlatePrepass, STATGROUP_Slate, SLATECORE_API);
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Widgets Created (Per Frame)"), STAT_SlateTotalWidgetsPerFrame, STATGROUP_Slate, UE_API);
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("SWidget::Paint (Count)"), STAT_SlateNumPaintedWidgets, STATGROUP_Slate, UE_API);
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("SWidget::Tick (Count)"), STAT_SlateNumTickedWidgets, STATGROUP_Slate, UE_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("Execute Active Timers"), STAT_SlateExecuteActiveTimers, STATGROUP_Slate, UE_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("Tick Widgets"), STAT_SlateTickWidgets, STATGROUP_Slate, UE_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("SlatePrepass"), STAT_SlatePrepass, STATGROUP_Slate, UE_API);
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-DECLARE_CYCLE_STAT_EXTERN(TEXT("SWidget MetaData"), STAT_SlateGetMetaData, STATGROUP_Slate, SLATECORE_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("SWidget MetaData"), STAT_SlateGetMetaData, STATGROUP_Slate, UE_API);
 #endif
 
-DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Total Widgets"), STAT_SlateTotalWidgets, STATGROUP_SlateMemory, SLATECORE_API);
-DECLARE_MEMORY_STAT_EXTERN(TEXT("SWidget Total Allocated Size"), STAT_SlateSWidgetAllocSize, STATGROUP_SlateMemory, SLATECORE_API);
+DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Total Widgets"), STAT_SlateTotalWidgets, STATGROUP_SlateMemory, UE_API);
+DECLARE_MEMORY_STAT_EXTERN(TEXT("SWidget Total Allocated Size"), STAT_SlateSWidgetAllocSize, STATGROUP_SlateMemory, UE_API);
 
 
 /** Type Traits to cover the generic information of a Widget type **/
@@ -171,7 +173,7 @@ class SWidget
 	: public FSlateControlledConstruction,
 	public TSharedFromThis<SWidget>		// Enables 'this->AsShared()'
 {
-	SLATE_DECLARE_WIDGET_API(SWidget, FSlateControlledConstruction, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_API(SWidget, FSlateControlledConstruction, UE_API)
 
 	friend class FWidgetProxy;
 	friend class FSlateAttributeMetaData;
@@ -298,7 +300,7 @@ public:
 	 * @param bParentEnabled	True if the parent of this widget is enabled.
 	 * @return The maximum layer ID attained by this widget or any of its children.
 	 */
-	SLATECORE_API int32 Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const;
+	UE_API int32 Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const;
 
 	/**
 	 * Ticks this widget with Geometry.  Override in derived classes, but always call the parent implementation.
@@ -307,7 +309,7 @@ public:
 	 * @param  InCurrentTime  Current absolute real time
 	 * @param  InDeltaTime  Real time passed since last tick
 	 */
-	SLATECORE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
 
 	//
 	// KEY INPUT
@@ -320,17 +322,17 @@ public:
 	 * @param  InFocusEvent  The FocusEvent
 	 * @return  Returns whether the event was handled, along with other possible actions
 	 */
-	SLATECORE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent);
+	UE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent);
 
 	/**
 	 * Called when this widget loses focus.  This event does not bubble.
 	 *
 	 * @param InFocusEvent The FocusEvent
 	 */
-	SLATECORE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent);
+	UE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent);
 
 	/** Called whenever a focus path is changing on all the widgets within the old and new focus paths */
-	SLATECORE_API virtual void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent);
+	UE_API virtual void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent);
 
 	/**
 	 * Called after a character is entered while this widget has keyboard focus
@@ -339,7 +341,7 @@ public:
 	 * @param  InCharacterEvent  Character event
 	 * @return  Returns whether the event was handled, along with other possible actions
 	 */
-	SLATECORE_API virtual FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent);
+	UE_API virtual FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent);
 
 	/**
 	 * Called after a key is pressed when this widget or a child of this widget has focus
@@ -352,7 +354,7 @@ public:
 	 * @param InKeyEvent  Key event
 	 * @return Returns whether the event was handled, along with other possible actions
 	 */
-	SLATECORE_API virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	UE_API virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	/**
 	 * Called after a key is pressed when this widget has focus (this event bubbles if not handled)
@@ -361,7 +363,7 @@ public:
 	 * @param InKeyEvent  Key event
 	 * @return Returns whether the event was handled, along with other possible actions
 	 */
-	SLATECORE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	/**
 	 * Called after a key is released when this widget has focus
@@ -370,7 +372,7 @@ public:
 	 * @param InKeyEvent  Key event
 	 * @return Returns whether the event was handled, along with other possible actions
 	 */
-	SLATECORE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	/**
 	 * Called when an analog value changes on a button that supports analog
@@ -379,7 +381,7 @@ public:
 	 * @param InAnalogInputEvent Analog input event
 	 * @return Returns whether the event was handled, along with other possible actions
 	 */
-	SLATECORE_API virtual FReply OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent);
+	UE_API virtual FReply OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent);
 
 	//
 	// MOUSE INPUT
@@ -392,7 +394,7 @@ public:
 	 * @param MouseEvent Information about the input event
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	/**
 	 * Just like OnMouseButtonDown, but tunnels instead of bubbling.
@@ -401,7 +403,7 @@ public:
 	 * Use this event sparingly as preview events generally make UIs more
 	 * difficult to reason about.
 	 */
-	SLATECORE_API virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	/**
 	 * The system calls this method to notify the widget that a mouse button was release within it. This event is bubbled.
@@ -410,7 +412,7 @@ public:
 	 * @param MouseEvent Information about the input event
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	/**
 	 * The system calls this method to notify the widget that a mouse moved within it. This event is bubbled.
@@ -419,7 +421,7 @@ public:
 	 * @param MouseEvent Information about the input event
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	/**
 	 * The system will use this event to notify a widget that the cursor has entered it. This event is uses a custom bubble strategy.
@@ -427,14 +429,14 @@ public:
 	 * @param MyGeometry The Geometry of the widget receiving the event
 	 * @param MouseEvent Information about the input event
 	 */
-	SLATECORE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	/**
 	 * The system will use this event to notify a widget that the cursor has left it. This event is uses a custom bubble strategy.
 	 *
 	 * @param MouseEvent Information about the input event
 	 */
-	SLATECORE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent);
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent);
 
 	/**
 	 * Called when the mouse wheel is spun. This event is bubbled.
@@ -442,21 +444,21 @@ public:
 	 * @param  MouseEvent  Mouse event
 	 * @return  Returns whether the event was handled, along with other possible actions
 	 */
-	SLATECORE_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	/**
 	 * The system asks each widget under the mouse to provide a cursor. This event is bubbled.
 	 *
 	 * @return FCursorReply::Unhandled() if the event is not handled; return FCursorReply::Cursor() otherwise.
 	 */
-	SLATECORE_API virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const;
+	UE_API virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const;
 
 	/**
 	 * After OnCursorQuery has specified a cursor type the system asks each widget under the mouse to map that cursor to a widget. This event is bubbled.
 	 *
 	 * @return TOptional<TSharedRef<SWidget>>() if you don't have a mapping otherwise return the Widget to show.
 	 */
-	SLATECORE_API virtual TOptional<TSharedRef<SWidget>> OnMapCursor(const FCursorReply& CursorReply) const;
+	UE_API virtual TOptional<TSharedRef<SWidget>> OnMapCursor(const FCursorReply& CursorReply) const;
 
 	/**
 	 * Called when a mouse button is double clicked.  Override this in derived classes.
@@ -465,7 +467,7 @@ public:
 	 * @param  InMouseEvent  Mouse button event
 	 * @return  Returns whether the event was handled, along with other possible actions
 	 */
-	SLATECORE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent);
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent);
 
 	/**
 	 * Called when Slate wants to visualize tooltip.
@@ -475,7 +477,7 @@ public:
 	 * @param  TooltipContent    The TooltipContent that I may want to visualize.
 	 * @return true if this widget visualized the tooltip content; i.e., the event is handled.
 	 */
-	SLATECORE_API virtual bool OnVisualizeTooltip(const TSharedPtr<SWidget>& TooltipContent);
+	UE_API virtual bool OnVisualizeTooltip(const TSharedPtr<SWidget>& TooltipContent);
 
 	/**
 	 * Visualize a new pop-up if possible.  If it's not possible for this widget to host the pop-up
@@ -486,7 +488,7 @@ public:
 	 *
 	 * @return a valid FPopupLayer if this widget supported hosting it.  You can call Remove() on this to destroy the pop-up.
 	 */
-	SLATECORE_API virtual TSharedPtr<FPopupLayer> OnVisualizePopup(const TSharedRef<SWidget>& PopupContent);
+	UE_API virtual TSharedPtr<FPopupLayer> OnVisualizePopup(const TSharedRef<SWidget>& PopupContent);
 
 	/**
 	 * Called when Slate detects that a widget started to be dragged.
@@ -501,7 +503,7 @@ public:
 	 * @param  InMyGeometry  Widget geometry
 	 * @param  InMouseEvent  MouseMove that triggered the drag
 	 */
-	SLATECORE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	//
 	// DRAG AND DROP (DragDrop)
@@ -521,14 +523,14 @@ public:
 	 * @param MyGeometry      The geometry of the widget receiving the event.
 	 * @param DragDropEvent   The drag and drop event.
 	 */
-	SLATECORE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
 
 	/**
 	 * Called during drag and drop when the drag leaves a widget.
 	 *
 	 * @param DragDropEvent   The drag and drop event.
 	 */
-	SLATECORE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent);
+	UE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent);
 
 	/**
 	 * Called during drag and drop when the the mouse is being dragged over a widget.
@@ -537,7 +539,7 @@ public:
 	 * @param DragDropEvent   The drag and drop event.
 	 * @return A reply that indicated whether this event was handled.
 	 */
-	SLATECORE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
 
 	/**
 	 * Called when the user is dropping something onto a widget; terminates drag and drop.
@@ -546,7 +548,7 @@ public:
 	 * @param DragDropEvent   The drag and drop event.
 	 * @return A reply that indicated whether this event was handled.
 	 */
-	SLATECORE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
 
 	//
 	// TOUCH and GESTURES
@@ -558,42 +560,42 @@ public:
 	 * @param  GestureEvent  gesture event
 	 * @return  Returns whether the event was handled, along with other possible actions
 	 */
-	SLATECORE_API virtual FReply OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent);
+	UE_API virtual FReply OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent);
 
 	/**
 	 * Called when a touchpad touch is started (finger down)
 	 *
 	 * @param InTouchEvent	The touch event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchStarted(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent);
+	UE_API virtual FReply OnTouchStarted(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent);
 
 	/**
 	 * Called when a touchpad touch is moved  (finger moved)
 	 *
 	 * @param InTouchEvent	The touch event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchMoved(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent);
+	UE_API virtual FReply OnTouchMoved(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent);
 
 	/**
 	 * Called when a touchpad touch is ended (finger lifted)
 	 *
 	 * @param InTouchEvent	The touch event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent);
+	UE_API virtual FReply OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent);
 
 	/**
 	 * Called when a touchpad touch force changes
 	 *
 	 * @param InTouchEvent	The touch event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchForceChanged(const FGeometry& MyGeometry, const FPointerEvent& TouchEvent);
+	UE_API virtual FReply OnTouchForceChanged(const FGeometry& MyGeometry, const FPointerEvent& TouchEvent);
 
 	/**
 	 * Called when a touchpad touch first moves after TouchStarted
 	 *
 	 * @param InTouchEvent	The touch event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchFirstMove(const FGeometry& MyGeometry, const FPointerEvent& TouchEvent);
+	UE_API virtual FReply OnTouchFirstMove(const FGeometry& MyGeometry, const FPointerEvent& TouchEvent);
 
 	/**
 	 * Called when motion is detected (controller or device)
@@ -601,14 +603,14 @@ public:
 	 *
 	 * @param InMotionEvent	The motion event generated
 	 */
-	SLATECORE_API virtual FReply OnMotionDetected(const FGeometry& MyGeometry, const FMotionEvent& InMotionEvent);
+	UE_API virtual FReply OnMotionDetected(const FGeometry& MyGeometry, const FMotionEvent& InMotionEvent);
 
 	/**
 	 * Called to determine if we should render the focus brush.
 	 *
 	 * @param InFocusCause	The cause of focus
 	 */
-	SLATECORE_API virtual TOptional<bool> OnQueryShowFocus(const EFocusCause InFocusCause) const;
+	UE_API virtual TOptional<bool> OnQueryShowFocus(const EFocusCause InFocusCause) const;
 
 	/**
 	 * Popups can manifest in a NEW OS WINDOW or via an OVERLAY in an existing window.
@@ -620,21 +622,21 @@ public:
 	 *      EPopupMethod::UserCurrentWindow. This makes all the menu anchors within them
 	 *      use the current window.
 	 */
-	SLATECORE_API virtual FPopupMethodReply OnQueryPopupMethod() const;
+	UE_API virtual FPopupMethodReply OnQueryPopupMethod() const;
 
-	SLATECORE_API virtual TOptional<FVirtualPointerPosition> TranslateMouseCoordinateForCustomHitTestChild(const SWidget& ChildWidget, const FGeometry& MyGeometry, const FVector2D ScreenSpaceMouseCoordinate, const FVector2D LastScreenSpaceMouseCoordinate) const;
+	UE_API virtual TOptional<FVirtualPointerPosition> TranslateMouseCoordinateForCustomHitTestChild(const SWidget& ChildWidget, const FGeometry& MyGeometry, const FVector2D ScreenSpaceMouseCoordinate, const FVector2D LastScreenSpaceMouseCoordinate) const;
 
 	/**
 	 * All the pointer (mouse, touch, stylus, etc.) events from this frame have been routed.
 	 * This is a widget's chance to act on any accumulated data.
 	 */
-	SLATECORE_API virtual void OnFinishedPointerInput();
+	UE_API virtual void OnFinishedPointerInput();
 
 	/**
 	 * All the key (keyboard, gamepay, joystick, etc.) input from this frame has been routed.
 	 * This is a widget's chance to act on any accumulated data.
 	 */
-	SLATECORE_API virtual void OnFinishedKeyInput();
+	UE_API virtual void OnFinishedKeyInput();
 
 	/**
 	 * Called when navigation is requested
@@ -642,12 +644,12 @@ public:
 	 *
 	 * @param InNavigationEvent	The navigation event generated
 	 */
-	SLATECORE_API virtual FNavigationReply OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent);
+	UE_API virtual FNavigationReply OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent);
 
 	/* 
 	 * Helper function to preview Navigation Replies without an explicit Navigation Event
 	 */
-	SLATECORE_API FNavigationReply OnNavigation(const FGeometry& MyGeometry, const EUINavigation Type);
+	UE_API FNavigationReply OnNavigation(const FGeometry& MyGeometry, const EUINavigation Type);
 
 	/**
 	 * Called when the mouse is moved over the widget's window, to determine if we should report whether
@@ -656,10 +658,10 @@ public:
 	 *
 	 * @return	The window "zone" the cursor is over, or EWindowZone::Unspecified if no special behavior is needed
 	 */
-	SLATECORE_API virtual EWindowZone::Type GetWindowZoneOverride() const;
+	UE_API virtual EWindowZone::Type GetWindowZoneOverride() const;
 
 #if WITH_ACCESSIBILITY
-	SLATECORE_API virtual TSharedRef<class FSlateAccessibleWidget> CreateAccessibleWidget();
+	UE_API virtual TSharedRef<class FSlateAccessibleWidget> CreateAccessibleWidget();
 #endif
 
 public:
@@ -673,13 +675,13 @@ public:
 	bool HasEverPainted() const { return bHasEverPainted; }
 	/** DEPRECATED version of SlatePrepass that assumes no scaling beyond AppScale*/
 	//UE_DEPRECATED(4.20, "SlatePrepass requires a layout scale to be accurate.")
-	SLATECORE_API void SlatePrepass();
+	UE_API void SlatePrepass();
 
 	/**
 	 * Descends to leaf-most widgets in the hierarchy and gathers desired sizes on the way up.
 	 * i.e. Caches the desired size of all of this widget's children recursively, then caches desired size for itself.
 	 */
-	SLATECORE_API void SlatePrepass(float InLayoutScaleMultiplier);
+	UE_API void SlatePrepass(float InLayoutScaleMultiplier);
 
 	void SetCanTick(bool bInCanTick) { bInCanTick ? AddUpdateFlags(EWidgetUpdateFlags::NeedsTick) : RemoveUpdateFlags(EWidgetUpdateFlags::NeedsTick); }
 	bool GetCanTick() const { return HasAnyUpdateFlags(EWidgetUpdateFlags::NeedsTick); }
@@ -690,16 +692,16 @@ public:
 	bool IsAttributesUpdatesEnabled() const { return bEnabledAttributesUpdate; }
 
 	/** Update all the Slate Attributes of this widget. */
-	SLATECORE_API void UpdateAllAttributes();
+	UE_API void UpdateAllAttributes();
 
 	const FSlateWidgetPersistentState& GetPersistentState() const { return PersistentState; }
 	const FWidgetProxyHandle GetProxyHandle() const { return FastPathProxyHandle; }
 
 	/** @return the DesiredSize that was computed the last time CacheDesiredSize() was called. */
-	SLATECORE_API FVector2f GetDesiredSize() const;
+	UE_API FVector2f GetDesiredSize() const;
 
-	SLATECORE_API void AssignParentWidget(TSharedPtr<SWidget> InParent);
-	SLATECORE_API bool ConditionallyDetatchParentWidget(SWidget* InExpectedParent);
+	UE_API void AssignParentWidget(TSharedPtr<SWidget> InParent);
+	UE_API bool ConditionallyDetatchParentWidget(SWidget* InExpectedParent);
 
 	/**  */
 	virtual bool ValidatePathToChild(SWidget* InChild) { return true; }
@@ -713,12 +715,12 @@ public:
 	 * Calculates what if any clipping state changes need to happen when drawing this widget.
 	 * @return the culling rect that should be used going forward.
 	 */
-	SLATECORE_API FSlateRect CalculateCullingAndClippingRules(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, bool& bClipToBounds, bool& bAlwaysClip, bool& bIntersectClipBounds) const;
+	UE_API FSlateRect CalculateCullingAndClippingRules(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, bool& bClipToBounds, bool& bAlwaysClip, bool& bIntersectClipBounds) const;
 
 	/**
 	 * @return the SlateRect that FHittestGrid would use to test for hit bounds
 	 */
-	SLATECORE_API virtual FSlateRect GetHitTestBoundingRect() const;
+	UE_API virtual FSlateRect GetHitTestBoundingRect() const;
 
 	bool HasAnyUpdateFlags(EWidgetUpdateFlags FlagsToCheck) const
 	{
@@ -760,7 +762,7 @@ protected:
 	 * The system calls this method. It performs a breadth-first traversal of every visible widget and asks
 	 * each widget to cache how big it needs to be in order to present all of its content.
 	 */
-	SLATECORE_API virtual void CacheDesiredSize(float InLayoutScaleMultiplier);
+	UE_API virtual void CacheDesiredSize(float InLayoutScaleMultiplier);
 
 	/**
 	 * Compute the ideal size necessary to display this widget. For aggregate widgets (e.g. panels) this size should include the
@@ -780,12 +782,12 @@ protected:
 
 private:
 	void SetFastPathProxyHandle(const FWidgetProxyHandle& Handle) { FastPathProxyHandle = Handle; }
-	SLATECORE_API void SetFastPathProxyHandle(const FWidgetProxyHandle& Handle, FSlateInvalidationWidgetVisibility Visibility, bool bParentVolatile);
-	SLATECORE_API void SetFastPathSortOrder(const FSlateInvalidationWidgetSortOrder SortOrder);
+	UE_API void SetFastPathProxyHandle(const FWidgetProxyHandle& Handle, FSlateInvalidationWidgetVisibility Visibility, bool bParentVolatile);
+	UE_API void SetFastPathSortOrder(const FSlateInvalidationWidgetSortOrder SortOrder);
 
-	SLATECORE_API void UpdateFastPathVisibility(FSlateInvalidationWidgetVisibility ParentVisibility, FHittestGrid* ParentHittestGrid);
-	SLATECORE_API void UpdateFastPathWidgetRemoved(FHittestGrid* ParentHittestGrid);
-	SLATECORE_API void UpdateFastPathVolatility(bool bParentVolatile);
+	UE_API void UpdateFastPathVisibility(FSlateInvalidationWidgetVisibility ParentVisibility, FHittestGrid* ParentHittestGrid);
+	UE_API void UpdateFastPathWidgetRemoved(FHittestGrid* ParentHittestGrid);
+	UE_API void UpdateFastPathVolatility(bool bParentVolatile);
 
 	/**
 	 * Updates the render transform for this widget and the widgets below it in the fast path widget list: their cached element handles,
@@ -795,7 +797,7 @@ private:
 	 * @param InheritedClipState The clipping state that's inherited or recomputed from the parent.
 	 * @param InheritedCullingBounds The culling bounds this widget inherits from its parent.
 	 */
-	SLATECORE_API void UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid, const TOptional<FSlateClippingState>& InheritedClipState, const FSlateRect& InheritedCullingBounds);
+	UE_API void UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid, const TOptional<FSlateClippingState>& InheritedClipState, const FSlateRect& InheritedCullingBounds);
 
 	/**
 	 * The part of UpdateFastPathRenderTransform that applies to this widget alone.
@@ -816,7 +818,7 @@ private:
 	}
 
 #if STATS || ENABLE_STATNAMEDEVENTS
-	SLATECORE_API void CreateStatID() const;
+	UE_API void CreateStatID() const;
 #endif
 
 	void AddUpdateFlags(EWidgetUpdateFlags FlagsToAdd)
@@ -833,7 +835,7 @@ private:
 		FastPathProxyHandle.UpdateWidgetFlags(this, Previous, UpdateFlags);
 	}
 
-	SLATECORE_API void UpdateWidgetProxy(int32 NewLayerId, FSlateCachedElementsHandle& CacheHandle);
+	UE_API void UpdateWidgetProxy(int32 NewLayerId, FSlateCachedElementsHandle& CacheHandle);
 
 public:
 #if UE_SLATE_TRACE_ENABLED
@@ -895,7 +897,7 @@ public:
 	}
 
 	/** What is the Child's scale relative to this widget. */
-	SLATECORE_API virtual float GetRelativeLayoutScale(const int32 ChildIndex, float LayoutScaleMultiplier) const;
+	UE_API virtual float GetRelativeLayoutScale(const int32 ChildIndex, float LayoutScaleMultiplier) const;
 
 	/**
 	 * Non-virtual entry point for arrange children. ensures common work is executed before calling the virtual
@@ -911,7 +913,7 @@ public:
 	 * @param ArrangedChildren    The array to which to add the WidgetGeometries that represent the arranged children.
 	 * @param bUpdateAttributes   Update the collapsed attributes.
 	 */
-	SLATECORE_API void ArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren, bool bUpdateAttributes = false) const;
+	UE_API void ArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren, bool bUpdateAttributes = false) const;
 
 	/**
 	 * Returns the useful children (if any) of this widget. Some widget type may hide widget if they are needed by the system.
@@ -946,63 +948,63 @@ public:
 	 *
 	 * @return  True if this widget can take keyboard focus
 	 */
-	SLATECORE_API virtual bool SupportsKeyboardFocus() const;
+	UE_API virtual bool SupportsKeyboardFocus() const;
 
 	/**
 	 * Checks to see if this widget currently has the keyboard focus
 	 *
 	 * @return  True if this widget has keyboard focus
 	 */
-	SLATECORE_API virtual bool HasKeyboardFocus() const;
+	UE_API virtual bool HasKeyboardFocus() const;
 
 	/**
 	 * Gets whether or not the specified users has this widget focused, and if so the type of focus.
 	 *
 	 * @return The optional will be set with the focus cause, if unset this widget doesn't have focus.
 	 */
-	SLATECORE_API TOptional<EFocusCause> HasUserFocus(int32 UserIndex) const;
+	UE_API TOptional<EFocusCause> HasUserFocus(int32 UserIndex) const;
 
 	/**
 	 * Gets whether or not any users have this widget focused, and if so the type of focus (first one found).
 	 *
 	 * @return The optional will be set with the focus cause, if unset this widget doesn't have focus.
 	 */
-	SLATECORE_API TOptional<EFocusCause> HasAnyUserFocus() const;
+	UE_API TOptional<EFocusCause> HasAnyUserFocus() const;
 
 	/**
 	 * Gets whether or not the specified user has any descendant of this widget focused (this widget itself being focused does not count).
 	 *
 	 * @return true if the specified user has focus on one of this widget's descendants.
 	 */
-	SLATECORE_API bool HasUserFocusedDescendants(int32 UserIndex) const;
+	UE_API bool HasUserFocusedDescendants(int32 UserIndex) const;
 
 	/**
 	 * @return Whether this widget has any descendants with keyboard focus
 	 */
-	SLATECORE_API bool HasFocusedDescendants() const;
+	UE_API bool HasFocusedDescendants() const;
 
 	/**
 	 * @return whether or not any users have this widget focused, or any descendant focused.
 	 */
-	SLATECORE_API bool HasAnyUserFocusOrFocusedDescendants() const;
+	UE_API bool HasAnyUserFocusOrFocusedDescendants() const;
 
 	/**
 	 * Checks to see if this widget is the current mouse captor
 	 *
 	 * @return  True if this widget has captured the mouse
 	 */
-	SLATECORE_API bool HasMouseCapture() const;
+	UE_API bool HasMouseCapture() const;
 
 	/**
 	 * Checks to see if this widget has mouse capture from the provided user.
 	 *
 	 * @return  True if this widget has captured the mouse
 	 */
-	SLATECORE_API bool HasMouseCaptureByUser(int32 UserIndex, TOptional<int32> PointerIndex = TOptional<int32>()) const;
+	UE_API bool HasMouseCaptureByUser(int32 UserIndex, TOptional<int32> PointerIndex = TOptional<int32>()) const;
 
 public:
 	/** Called when this widget had captured the mouse, but that capture has been revoked for some reason. */
-	SLATECORE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent);
+	UE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent);
 
 	/**
 	 * Sets the enabled state of this widget
@@ -1027,10 +1029,10 @@ public:
 	}
 
 	/** @return The tool tip associated with this widget; Invalid reference if there is not one */
-	SLATECORE_API virtual TSharedPtr<IToolTip> GetToolTip();
+	UE_API virtual TSharedPtr<IToolTip> GetToolTip();
 
 	/** Called when a tooltip displayed from this widget is being closed */
-	SLATECORE_API virtual void OnToolTipClosing();
+	UE_API virtual void OnToolTipClosing();
 
 	/**
 	 * Sets whether this widget is a "tool tip force field".  That is, tool-tips should never spawn over the area
@@ -1038,7 +1040,7 @@ public:
 	 *
 	 * @param	bEnableForceField	True to enable tool tip force field for this widget
 	 */
-	SLATECORE_API void EnableToolTipForceField(const bool bEnableForceField);
+	UE_API void EnableToolTipForceField(const bool bEnableForceField);
 
 	/** @return True if a tool tip force field is active on this widget */
 	bool HasToolTipForceField() const
@@ -1053,15 +1055,15 @@ public:
 	 *  @param InAllottedGeometry The widget's layout geometry.
 	 *  @return An optional rectangle, in layout space, that the tooltip is required not to overlap.
 	 */
-	SLATECORE_API virtual TOptional<FSlateRect> GetToolTipForceFieldRect(const FGeometry& InAllottedGeometry) const;
+	UE_API virtual TOptional<FSlateRect> GetToolTipForceFieldRect(const FGeometry& InAllottedGeometry) const;
 	
 	/** Sets a custom repel zone for the tooltip, bToolTipForceFieldEnabled must be true 
 	 *  @param InExpansionRect A rectangle, in layout space, that the tooltip repel zone should include.
 	 */
-	SLATECORE_API void SetToolTipForceFieldExpansion(const TAttribute<TOptional<FSlateRect>>& InExpansionRect);
+	UE_API void SetToolTipForceFieldExpansion(const TAttribute<TOptional<FSlateRect>>& InExpansionRect);
 	
 	/** @return FSlateRect that combines all FSlateToolTipForceFieldExpansionMetaData attribute values */
-	SLATECORE_API TOptional<FSlateRect> GetToolTipForceFieldExpansion() const;
+	UE_API TOptional<FSlateRect> GetToolTipForceFieldExpansion() const;
 
 	/**
 	 * @return True if this widget hovered
@@ -1073,7 +1075,7 @@ public:
 	}
 
 	/** @return True if this widget is directly hovered */
-	SLATECORE_API bool IsDirectlyHovered() const;
+	UE_API bool IsDirectlyHovered() const;
 
 protected:
 	/**
@@ -1096,7 +1098,7 @@ public:
 	inline EVisibility GetVisibility() const { return VisibilityAttribute.Get(); }
 
 	/** @param InVisibility  should this widget be */
-	SLATECORE_API virtual void SetVisibility(TAttribute<EVisibility> InVisibility);
+	UE_API virtual void SetVisibility(TAttribute<EVisibility> InVisibility);
 
 #if WITH_ACCESSIBILITY
 	/**
@@ -1105,14 +1107,14 @@ public:
 	 * @param AccessibleType Whether the widget is being accessed directly or through a summary query.
 	 * @return The text that should be conveyed to the user describing this widget.
 	 */
-	SLATECORE_API FText GetAccessibleText(EAccessibleType AccessibleType = EAccessibleType::Main) const;
+	UE_API FText GetAccessibleText(EAccessibleType AccessibleType = EAccessibleType::Main) const;
 
 	/**
 	 * Traverse all child widgets and concat their results of GetAccessibleText(Summary).
 	 *
 	 * @return The combined text of all child widget's summary text.
 	 */
-	SLATECORE_API FText GetAccessibleSummary() const;
+	UE_API FText GetAccessibleSummary() const;
 
 	/**
 	 * Whether this widget is considered accessible or not. A widget is accessible if its behavior
@@ -1120,7 +1122,7 @@ public:
 	 *
 	 * @return true if an accessible widget should be created for this widget.
 	 */
-	SLATECORE_API bool IsAccessible() const;
+	UE_API bool IsAccessible() const;
 
 	/**
 	 * Get the behavior describing how the accessible text of this widget should be retrieved.
@@ -1128,14 +1130,14 @@ public:
 	 * @param AccessibleType Whether the widget is being accessed directly or through a summary query.
 	 * @return The accessible behavior of the widget.
 	 */
-	SLATECORE_API EAccessibleBehavior GetAccessibleBehavior(EAccessibleType AccessibleType = EAccessibleType::Main) const;
+	UE_API EAccessibleBehavior GetAccessibleBehavior(EAccessibleType AccessibleType = EAccessibleType::Main) const;
 
 	/**
 	 * Checks whether this widget allows its children to be accessible or not.
 	 *
 	 * @return true if children can be accessible.
 	 */
-	SLATECORE_API bool CanChildrenBeAccessible() const;
+	UE_API bool CanChildrenBeAccessible() const;
 
 	/**
 	 * Set a new accessible behavior, and if the behavior is custom, new accessible text to go along with it.
@@ -1144,7 +1146,7 @@ public:
 	 * @param InText, If the new behavior is custom, this will be the custom text assigned to the widget.
 	 * @param AccessibleType Whether the widget is being accessed directly or through a summary query.
 	 */
-	SLATECORE_API void SetAccessibleBehavior(EAccessibleBehavior InBehavior, const TAttribute<FText>& InText = TAttribute<FText>(), EAccessibleType AccessibleType = EAccessibleType::Main);
+	UE_API void SetAccessibleBehavior(EAccessibleBehavior InBehavior, const TAttribute<FText>& InText = TAttribute<FText>(), EAccessibleType AccessibleType = EAccessibleType::Main);
 
 	/**
 	 * Sets whether children are allowed to be accessible or not.
@@ -1152,14 +1154,14 @@ public:
 	 *
 	 * @param InCanChildrenBeAccessible Whether children should be accessible or not.
 	 */
-	SLATECORE_API void SetCanChildrenBeAccessible(bool InCanChildrenBeAccessible);
+	UE_API void SetCanChildrenBeAccessible(bool InCanChildrenBeAccessible);
 
 	/**
 	 * Assign AccessibleText with a default value that can be used when AccessibleBehavior is set to Auto or Custom.
 	 *
 	 * @param AccessibleType Whether the widget is being accessed directly or through a summary query.
 	 */
-	SLATECORE_API virtual TOptional<FText> GetDefaultAccessibleText(EAccessibleType AccessibleType = EAccessibleType::Main) const;
+	UE_API virtual TOptional<FText> GetDefaultAccessibleText(EAccessibleType AccessibleType = EAccessibleType::Main) const;
 #endif
 
 	/** Whether or not a widget is volatile and will update every frame without being invalidated */
@@ -1191,7 +1193,7 @@ public:
 	 * Invalidates the widget from the view of a layout caching widget that may own this widget.
 	 * will force the owning widget to redraw and cache children on the next paint pass.
 	 */
-	SLATECORE_API void Invalidate(EInvalidateWidgetReason InvalidateReason);
+	UE_API void Invalidate(EInvalidateWidgetReason InvalidateReason);
 
 	/**
 	 * Recalculates volatility of the widget and caches the result.  Should be called any time 
@@ -1216,7 +1218,7 @@ protected:
 	 * @param MyCullingRect the culling rect of the widget currently doing the culling.
 	 * @param ArrangedChild the arranged widget in the widget currently attempting to cull children.
 	 */
-	SLATECORE_API bool IsChildWidgetCulled(const FSlateRect& MyCullingRect, const FArrangedWidget& ArrangedChild) const;
+	UE_API bool IsChildWidgetCulled(const FSlateRect& MyCullingRect, const FArrangedWidget& ArrangedChild) const;
 #else
 	inline bool IsChildWidgetCulled(const FSlateRect&, const FArrangedWidget&) const { return false; }
 #endif
@@ -1228,7 +1230,7 @@ protected:
 	 * Called when a child is removed from the tree parent's widget tree either by removing it from a slot. This can also be called manually if you've got some non-slot based what of no longer reporting children
 	 * An example of a widget that needs manual calling is SWidgetSwitcher.  It keeps all its children but only arranges and paints a single "active" one.  Once a child becomes inactive, its cached data should be removed.
 	 */
-	SLATECORE_API void InvalidateChildRemovedFromTree(SWidget& Child);
+	UE_API void InvalidateChildRemovedFromTree(SWidget& Child);
 
 	/**
 	 * Recalculates and caches volatility and returns 'true' if the volatility changed.
@@ -1324,7 +1326,7 @@ public:
 	/**
 	 * Sets the clipping to bounds rules for this widget.
 	 */
-	SLATECORE_API void SetClipping(EWidgetClipping InClipping);
+	UE_API void SetClipping(EWidgetClipping InClipping);
 
 	/** @return The current clipping rules for this widget. */
 	inline EWidgetClipping GetClipping() const
@@ -1335,7 +1337,7 @@ public:
 	/**
 	* Sets the pixel snapping method for this widget.
 	*/
-	SLATECORE_API void SetPixelSnapping(EWidgetPixelSnapping InPixelSnappingMethod);
+	UE_API void SetPixelSnapping(EWidgetPixelSnapping InPixelSnappingMethod);
 
 	/** @return The current pixel snapping rules for this widget. */
 	inline EWidgetPixelSnapping GetPixelSnapping() const
@@ -1416,24 +1418,24 @@ private:
 
 public:
 	/** Set the tool tip that should appear when this widget is hovered. */
-	SLATECORE_API void SetToolTipText(const TAttribute<FText>& ToolTipText);
+	UE_API void SetToolTipText(const TAttribute<FText>& ToolTipText);
 
 	/** Set the tool tip that should appear when this widget is hovered. */
-	SLATECORE_API void SetToolTipText( const FText& InToolTipText );
+	UE_API void SetToolTipText( const FText& InToolTipText );
 
 	/** Set the tool tip that should appear when this widget is hovered. */
-	SLATECORE_API void SetToolTip(const TAttribute<TSharedPtr<IToolTip>>& InToolTip);
+	UE_API void SetToolTip(const TAttribute<TSharedPtr<IToolTip>>& InToolTip);
 
 	/** Set the cursor that should appear when this widget is hovered  */
-	SLATECORE_API void SetCursor( const TAttribute< TOptional<EMouseCursor::Type> >& InCursor );
+	UE_API void SetCursor( const TAttribute< TOptional<EMouseCursor::Type> >& InCursor );
 
 protected:
 
 	/** Used by Slate to set the runtime debug info about this widget. */
-	SLATECORE_API void SetDebugInfo( const ANSICHAR* InType, const ANSICHAR* InFile, int32 OnLine, size_t InAllocSize );
+	UE_API void SetDebugInfo( const ANSICHAR* InType, const ANSICHAR* InFile, int32 OnLine, size_t InAllocSize );
 
 	/** The cursor to show when the mouse is hovering over this widget. */
-	SLATECORE_API virtual TOptional<EMouseCursor::Type> GetCursor() const;
+	UE_API virtual TOptional<EMouseCursor::Type> GetCursor() const;
 
 public:
 	/**
@@ -1535,7 +1537,7 @@ protected:
 
 private:
 
-	SLATECORE_API void AddMetadataInternal(const TSharedRef<ISlateMetaData>& AddMe);
+	UE_API void AddMetadataInternal(const TSharedRef<ISlateMetaData>& AddMe);
 
 	template<typename MetaDataType>
 	int32 RemoveAllMetaData()
@@ -1576,46 +1578,46 @@ private:
 public:
 
 	/** See OnMouseButtonDown event */
-	SLATECORE_API void SetOnMouseButtonDown(FPointerEventHandler EventHandler);
+	UE_API void SetOnMouseButtonDown(FPointerEventHandler EventHandler);
 
 	/** See OnMouseButtonUp event */
-	SLATECORE_API void SetOnMouseButtonUp(FPointerEventHandler EventHandler);
+	UE_API void SetOnMouseButtonUp(FPointerEventHandler EventHandler);
 
 	/** See OnMouseMove event */
-	SLATECORE_API void SetOnMouseMove(FPointerEventHandler EventHandler);
+	UE_API void SetOnMouseMove(FPointerEventHandler EventHandler);
 
 	/** See OnMouseDoubleClick event */
-	SLATECORE_API void SetOnMouseDoubleClick(FPointerEventHandler EventHandler);
+	UE_API void SetOnMouseDoubleClick(FPointerEventHandler EventHandler);
 
 	/** See OnMouseEnter event */
-	SLATECORE_API void SetOnMouseEnter(FNoReplyPointerEventHandler EventHandler);
+	UE_API void SetOnMouseEnter(FNoReplyPointerEventHandler EventHandler);
 
 	/** See OnMouseLeave event */
-	SLATECORE_API void SetOnMouseLeave(FSimpleNoReplyPointerEventHandler EventHandler);
+	UE_API void SetOnMouseLeave(FSimpleNoReplyPointerEventHandler EventHandler);
 
 public:
 
 	// Widget Inspector and debugging methods
 
 	/** @return A String representation of the widget */
-	SLATECORE_API virtual FString ToString() const;
+	UE_API virtual FString ToString() const;
 
 	/** @return A String of the widget's type */
-	SLATECORE_API FString GetTypeAsString() const;
+	UE_API FString GetTypeAsString() const;
 
 	/** @return The widget's type as an FName ID */
-	SLATECORE_API FName GetType() const;
+	UE_API FName GetType() const;
 
 	virtual bool IsTableView() const { return false; }
 
 	/** @return A String of the widget's code location in readable format "BaseFileName(LineNumber)" */
-	SLATECORE_API virtual FString GetReadableLocation() const;
+	UE_API virtual FString GetReadableLocation() const;
 
 	/** @return An FName of the widget's code location (full path with number == line number of the file) */
-	SLATECORE_API FName GetCreatedInLocation() const;
+	UE_API FName GetCreatedInLocation() const;
 
 	/** @return The name this widget was tagged with */
-	SLATECORE_API virtual FName GetTag() const;
+	UE_API virtual FName GetTag() const;
 
 #if STATS
 	size_t GetAllocSize() const { return AllocSize; }
@@ -1627,13 +1629,13 @@ public:
 #endif
 
 	/** @return the Foreground color that this widget sets; unset options if the widget does not set a foreground color */
-	SLATECORE_API virtual FSlateColor GetForegroundColor() const;
+	UE_API virtual FSlateColor GetForegroundColor() const;
 
 	/** @return the Foreground color that this widget sets when this widget or any of its ancestors are disabled; unset options if the widget does not set a foreground color */
-	SLATECORE_API virtual FSlateColor GetDisabledForegroundColor() const;
+	UE_API virtual FSlateColor GetDisabledForegroundColor() const;
 
 	//UE_DEPRECATED(4.23, "GetCachedGeometry has been deprecated, use GetTickSpaceGeometry instead")
-	SLATECORE_API const FGeometry& GetCachedGeometry() const;
+	UE_API const FGeometry& GetCachedGeometry() const;
 
 	/**
 	 * Gets the last geometry used to Tick the widget.  This data may not exist yet if this call happens prior to
@@ -1644,13 +1646,13 @@ public:
 	 * or what are referred to as hysteresis problems, both caused by depending on geometry from the previous frame
 	 * being used to advise how to layout a dependent object the current frame.
 	 */
-	SLATECORE_API const FGeometry& GetTickSpaceGeometry() const;
+	UE_API const FGeometry& GetTickSpaceGeometry() const;
 
 	/**
 	 * Gets the last geometry used to Tick the widget.  This data may not exist yet if this call happens prior to
 	 * the widget having been ticked/painted, or it may be out of date, or a frame behind.
  	 */
-	SLATECORE_API const FGeometry& GetPaintSpaceGeometry() const;
+	UE_API const FGeometry& GetPaintSpaceGeometry() const;
 
 	/** Returns the clipping state to clip this widget against its parent */
 	const TOptional<FSlateClippingState>& GetCurrentClippingState() const { return PersistentState.InitialClipState; }
@@ -1664,7 +1666,7 @@ public:
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 
 	/** Returns true if this widget's class supports invalidation. This value never changes. */
-	SLATECORE_API bool SupportsInvalidation() const;
+	UE_API bool SupportsInvalidation() const;
 
 	enum class EInvalidationStrategy : uint8
 	{
@@ -1697,7 +1699,7 @@ public:
 	 * Returns true if this widget and all of its children support invalidation.
 	 * This value is cached, and will be reused if InInvalidationStrategy is set to UseCachedValue.
 	 */
-	SLATECORE_API virtual bool SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const;
+	UE_API virtual bool SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const;
 private:
 	/** Fast path to invalidate all ancestors when a descendant widget is not supporting invalidation. */
 	void SetSelfAndParentsAsNotSupportingInvalidation();
@@ -1706,7 +1708,7 @@ private:
 	void InvalidateCachedSupportsInvalidation();
 
 	/** Store the value from the TWidgetTypeTraits<>::SupportsInvalidation just after the widget is created */
-	SLATECORE_API void SetClassSupportsInvalidation(bool bClassSupportsInvalidation);
+	UE_API void SetClassSupportsInvalidation(bool bClassSupportsInvalidation);
 
 public:
 	ECachedInvalidationResult Debug_GetCachedInvalidationResult() const { return CachedSupportsInvalidationRecursive; }
@@ -1720,10 +1722,10 @@ protected:
 	 *
 	 * @see SNew
 	 */
-	SLATECORE_API SWidget();
+	UE_API SWidget();
 
 	/** Construct a SWidget based on initial parameters. */
-	SLATECORE_API void SWidgetConstruct(const FSlateBaseNamedArgs& Args);
+	UE_API void SWidgetConstruct(const FSlateBaseNamedArgs& Args);
 
 	/** Is the widget construction completed (did we called and returned from the Construct() function) */
 	bool IsConstructed() const { return bIsDeclarativeSyntaxConstructionCompleted; }
@@ -1737,7 +1739,7 @@ protected:
 	 * @param OutResult       A map of widget references to their respective geometries.
 	 * @return True if all the WidgetGeometries were found. False otherwise.
 	 */
-	SLATECORE_API bool FindChildGeometries( const FGeometry& MyGeometry, const TSet< TSharedRef<SWidget> >& WidgetsToFind, TMap<TSharedRef<SWidget>, FArrangedWidget>& OutResult ) const;
+	UE_API bool FindChildGeometries( const FGeometry& MyGeometry, const TSet< TSharedRef<SWidget> >& WidgetsToFind, TMap<TSharedRef<SWidget>, FArrangedWidget>& OutResult ) const;
 
 	/**
 	 * Actual implementation of FindChildGeometries.
@@ -1746,7 +1748,7 @@ protected:
 	 * @param WidgetsToFind   The widgets whose geometries we wish to discover.
 	 * @param OutResult       A map of widget references to their respective geometries.
 	 */
-	SLATECORE_API void FindChildGeometries_Helper( const FGeometry& MyGeometry, const TSet< TSharedRef<SWidget> >& WidgetsToFind, TMap<TSharedRef<SWidget>, FArrangedWidget>& OutResult ) const;
+	UE_API void FindChildGeometries_Helper( const FGeometry& MyGeometry, const TSet< TSharedRef<SWidget> >& WidgetsToFind, TMap<TSharedRef<SWidget>, FArrangedWidget>& OutResult ) const;
 
 	/** 
 	 * Find the geometry of a descendant widget. This method assumes that WidgetToFind is a descendant of this widget.
@@ -1755,13 +1757,13 @@ protected:
 	 * @param WidgetToFind The widget whose geometry we wish to discover.
 	 * @return the geometry of WidgetToFind.
 	 */
-	SLATECORE_API FGeometry FindChildGeometry( const FGeometry& MyGeometry, TSharedRef<SWidget> WidgetToFind ) const;
+	UE_API FGeometry FindChildGeometry( const FGeometry& MyGeometry, TSharedRef<SWidget> WidgetToFind ) const;
 
 	/** @return The index of the child that the mouse is currently hovering */
-	static SLATECORE_API int32 FindChildUnderMouse( const FArrangedChildren& Children, const FPointerEvent& MouseEvent );
+	static UE_API int32 FindChildUnderMouse( const FArrangedChildren& Children, const FPointerEvent& MouseEvent );
 
 	/** @return The index of the child that is under the specified position */
-	static SLATECORE_API int32 FindChildUnderPosition(const FArrangedChildren& Children, const FVector2f& ArrangedSpacePosition);
+	static UE_API int32 FindChildUnderPosition(const FArrangedChildren& Children, const FVector2f& ArrangedSpacePosition);
 
 	/** 
 	 * Determines if this widget should be enabled.
@@ -1776,7 +1778,7 @@ protected:
 	}
 
 	/** @return a brush to draw focus, nullptr if no focus drawing is desired */
-	SLATECORE_API virtual const FSlateBrush* GetFocusBrush() const;
+	UE_API virtual const FSlateBrush* GetFocusBrush() const;
 
 	/**
 	 * Recomputes the volatility of the widget.  If you have additional state you automatically want to make
@@ -1798,7 +1800,7 @@ protected:
 	 * Called when clipping is changed.  Should be used to forward clipping states onto potentially
 	 * hidden children that actually are responsible for clipping the content.
 	 */
-	SLATECORE_API virtual void OnClippingChanged();
+	UE_API virtual void OnClippingChanged();
 
 private:
 
@@ -1827,7 +1829,7 @@ private:
 	 */
 	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const = 0;
 
-	SLATECORE_API void Prepass_Internal(float LayoutScaleMultiplier);
+	UE_API void Prepass_Internal(float LayoutScaleMultiplier);
 
 protected:
 	float GetPrepassLayoutScaleMultiplier() const
@@ -1835,7 +1837,7 @@ protected:
 		return bPrepassLayoutScaleMultiplierSet ? PrepassLayoutScaleMultiplierValue : 1.0f;
 	}
 	
-	SLATECORE_API void Prepass_ChildLoop(float InLayoutScaleMultiplier, FChildren* MyChildren);
+	UE_API void Prepass_ChildLoop(float InLayoutScaleMultiplier, FChildren* MyChildren);
 
 public:
 	/**
@@ -1861,12 +1863,12 @@ public:
 	 * @param TickFunction The active timer delegate to call every TickPeriod seconds.
 	 * @return An active timer handle that can be used to UnRegister later.
 	 */
-	SLATECORE_API TSharedRef<FActiveTimerHandle> RegisterActiveTimer( float TickPeriod, FWidgetActiveTimerDelegate TickFunction );
+	UE_API TSharedRef<FActiveTimerHandle> RegisterActiveTimer( float TickPeriod, FWidgetActiveTimerDelegate TickFunction );
 
 	/**
 	 * Unregisters an active timer handle. This is optional, as the delegate can UnRegister itself by returning EActiveTimerReturnType::Stop.
 	 */
-	SLATECORE_API void UnRegisterActiveTimer( const TSharedRef<FActiveTimerHandle>& ActiveTimerHandle );
+	UE_API void UnRegisterActiveTimer( const TSharedRef<FActiveTimerHandle>& ActiveTimerHandle );
 	
 	/** Does this widget have any active timers? */
 	bool HasActiveTimers() const
@@ -1877,7 +1879,7 @@ public:
 private:
 
 	/** Iterates over the active timer handles on the widget and executes them if their interval has elapsed. */
-	SLATECORE_API void ExecuteActiveTimers(double CurrentTime, float DeltaTime);
+	UE_API void ExecuteActiveTimers(double CurrentTime, float DeltaTime);
 
 protected:
 	/**
@@ -1903,7 +1905,7 @@ protected:
 
 protected:
 	/** Dtor ensures that active timer handles are UnRegistered with the SlateApplication. */
-	SLATECORE_API virtual ~SWidget();
+	UE_API virtual ~SWidget();
 
 private:
 	/** Handle to the proxy when on the fast path */
@@ -2177,3 +2179,5 @@ inline const TCHAR* LexToString(SWidget::ECachedInvalidationResult Result)
 }
 
 #endif // ~UE_SLATE_WITH_DYNAMIC_INVALIDATION
+
+#undef UE_API

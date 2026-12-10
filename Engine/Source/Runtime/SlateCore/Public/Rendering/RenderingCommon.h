@@ -20,6 +20,8 @@
 
 #include "RenderingCommon.generated.h"
 
+#define UE_API SLATECORE_API
+
 class FCursorReply;
 class FPaintArgs;
 class FReply;
@@ -33,10 +35,10 @@ class FWidgetStyle;
 class SWidget;
 enum EPixelFormat : uint8;
 
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Cached Element Lists"), STAT_SlateNumCachedElementLists, STATGROUP_Slate, SLATECORE_API);
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Cached Elements"), STAT_SlateNumCachedElements, STATGROUP_Slate, SLATECORE_API);
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Cached Element Lists"), STAT_SlateNumCachedElementLists, STATGROUP_Slate, UE_API);
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Cached Elements"), STAT_SlateNumCachedElements, STATGROUP_Slate, UE_API);
 
-DECLARE_CYCLE_STAT_EXTERN(TEXT("PreFill Buffers"), STAT_SlatePreFullBufferTime, STATGROUP_Slate, SLATECORE_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("PreFill Buffers"), STAT_SlatePreFullBufferTime, STATGROUP_Slate, UE_API);
 
 #define UE_SLATE_VERIFY_PIXELSIZE UE_BUILD_DEBUG
 
@@ -535,7 +537,7 @@ public:
 	/**
 	 * Returns format for the scene of this viewport, only valid if this viewport actually has a scene, else PF_Unknown.
 	 */
-	SLATECORE_API virtual EPixelFormat GetSceneTargetFormat() const;
+	UE_API virtual EPixelFormat GetSceneTargetFormat() const;
 
 	/**
 	 * Does the texture returned by GetViewportRenderTargetTexture only have an alpha channel?
@@ -603,7 +605,7 @@ public:
 	 * 
 	 * @return FCursorReply::Unhandled() if the event is not handled; FCursorReply::Cursor() otherwise.
 	 */
-	SLATECORE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent );
+	UE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent );
 
 	/**
 	 * After OnCursorQuery has specified a cursor type the system asks each widget under the mouse to map that cursor to a widget. This event is bubbled.
@@ -639,7 +641,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
+	UE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 	/**
 	 * Called by Slate when a mouse button is released inside the viewport
@@ -649,7 +651,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
+	UE_API virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 
 	virtual void OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
@@ -670,7 +672,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
+	UE_API virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 	/**
 	 * Called by Slate when the mouse wheel is used inside the viewport
@@ -680,7 +682,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
+	UE_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 	/**
 	 * Called by Slate when a mouse button is double clicked inside the viewport
@@ -690,7 +692,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent );
+	UE_API virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent );
 
 	/**
 	 * Called by Slate when a key is pressed inside the viewport
@@ -700,7 +702,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent );
+	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent );
 
 	/**
 	 * Called by Slate when a key is released inside the viewport
@@ -710,7 +712,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent );
+	UE_API virtual FReply OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent );
 
 	/**
 	 * Called when an analog value changes on a button that supports analog
@@ -719,7 +721,7 @@ public:
 	 * @param InAnalogInputEvent Analog input event
 	 * @return Returns whether the event was handled, along with other possible actions
 	 */
-	SLATECORE_API virtual FReply OnAnalogValueChanged( const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent );
+	UE_API virtual FReply OnAnalogValueChanged( const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent );
 
 	/**
 	 * Called by Slate when a character key is pressed while the viewport has focus
@@ -729,56 +731,56 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	SLATECORE_API virtual FReply OnKeyChar( const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent );
+	UE_API virtual FReply OnKeyChar( const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent );
 
 	/**
 	 * Called when the viewport gains keyboard focus.  
 	 *
 	 * @param InFocusEvent	Information about what caused the viewport to gain focus
 	 */
-	SLATECORE_API virtual FReply OnFocusReceived( const FFocusEvent& InFocusEvent );
+	UE_API virtual FReply OnFocusReceived( const FFocusEvent& InFocusEvent );
 
 	/**
 	 * Called when a touchpad touch is started (finger down)
 	 * 
 	 * @param ControllerEvent	The controller event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchStarted( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
+	UE_API virtual FReply OnTouchStarted( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
 
 	/**
 	 * Called when a touchpad touch is moved  (finger moved)
 	 * 
 	 * @param ControllerEvent	The controller event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchMoved( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
+	UE_API virtual FReply OnTouchMoved( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
 
 	/**
 	 * Called when a touchpad touch is ended (finger lifted)
 	 * 
 	 * @param ControllerEvent	The controller event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchEnded( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
+	UE_API virtual FReply OnTouchEnded( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
 
 	/**
 	 * Called when a touchpad touch force changes, but may or may not have moved
 	 * 
 	 * @param ControllerEvent	The controller event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchForceChanged( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
+	UE_API virtual FReply OnTouchForceChanged( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
 
 	/**
 	 * Called when a touchpad touch has first moved after initial press
 	 * 
 	 * @param ControllerEvent	The controller event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchFirstMove( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
+	UE_API virtual FReply OnTouchFirstMove( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
 
 	/**
 	 * Called on a touchpad gesture event
 	 *
 	 * @param InGestureEvent	The touch event generated
 	 */
-	SLATECORE_API virtual FReply OnTouchGesture( const FGeometry& MyGeometry, const FPointerEvent& InGestureEvent );
+	UE_API virtual FReply OnTouchGesture( const FGeometry& MyGeometry, const FPointerEvent& InGestureEvent );
 	
 	/**
 	 * Called when motion is detected (controller or device)
@@ -786,7 +788,7 @@ public:
 	 * 
 	 * @param InMotionEvent	The motion event generated
 	 */
-	SLATECORE_API virtual FReply OnMotionDetected( const FGeometry& MyGeometry, const FMotionEvent& InMotionEvent );
+	UE_API virtual FReply OnMotionDetected( const FGeometry& MyGeometry, const FMotionEvent& InMotionEvent );
 
 	/**
 	 * Called to determine if we should render the focus brush.
@@ -810,7 +812,7 @@ public:
 	 * Making windows allows us to have popups that go outside the parent window, but cannot
 	 * be used in fullscreen and do not have per-pixel alpha.
 	 */
-	SLATECORE_API virtual FPopupMethodReply OnQueryPopupMethod() const;
+	UE_API virtual FPopupMethodReply OnQueryPopupMethod() const;
 
 	/**
 	 * Called when navigation is requested
@@ -818,7 +820,7 @@ public:
 	 * 
 	 * @param InNavigationEvent	The navigation event generated
 	 */
-	SLATECORE_API virtual FNavigationReply OnNavigation( const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent );
+	UE_API virtual FNavigationReply OnNavigation( const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent );
 
 	/**
 	 * Give the viewport an opportunity to override the navigation behavior.
@@ -850,7 +852,7 @@ public:
 	 *
 	 * @return FReply::Handled if the close event was consumed (and the window should remain open).
 	 */
-	SLATECORE_API virtual FReply OnRequestWindowClose();
+	UE_API virtual FReply OnRequestWindowClose();
 
 	/**
 	 * Called when the viewport has been requested to close.
@@ -870,7 +872,7 @@ public:
 	/**
 	 * Called when the viewports top level window is being Activated
 	 */
-	SLATECORE_API virtual FReply OnViewportActivated(const FWindowActivateEvent& InActivateEvent);
+	UE_API virtual FReply OnViewportActivated(const FWindowActivateEvent& InActivateEvent);
 
 	/**
 	 * Called when the viewports top level window is being Deactivated
@@ -975,3 +977,5 @@ public:
 	/** Updates the buffer with the provided data. */
 	virtual void Update(FSlateInstanceBufferData& Data) = 0;
 };
+
+#undef UE_API

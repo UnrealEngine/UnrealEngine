@@ -9,6 +9,8 @@
 #include "Internationalization/Text.h"
 #include "Math/Range.h"
 
+#define UE_API SLATECORE_API
+
 /** Enumeration of pre-defined Unicode block ranges that can be used to access entries from FUnicodeBlockRange */
 enum class EUnicodeBlockRange : uint16
 {
@@ -38,10 +40,10 @@ struct FUnicodeBlockRange
 	int32 RangeUpper;
 
 	/** Returns an array containing all of the pre-defined block ranges */
-	static SLATECORE_API TArrayView<const FUnicodeBlockRange> GetUnicodeBlockRanges();
+	static UE_API TArrayView<const FUnicodeBlockRange> GetUnicodeBlockRanges();
 
 	/** Returns the block corresponding to the given enum */
-	static SLATECORE_API FUnicodeBlockRange GetUnicodeBlockRange(const EUnicodeBlockRange InBlockIndex);
+	static UE_API FUnicodeBlockRange GetUnicodeBlockRange(const EUnicodeBlockRange InBlockIndex);
 
 	/** Resolve display name. */
 	FText GetDisplayName() const
@@ -55,3 +57,5 @@ struct FUnicodeBlockRange
 		return FInt32Range(FInt32Range::BoundsType::Inclusive(RangeLower), FInt32Range::BoundsType::Inclusive(RangeUpper));
 	}
 };
+
+#undef UE_API

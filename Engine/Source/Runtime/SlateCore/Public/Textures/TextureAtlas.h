@@ -7,6 +7,8 @@
 #include "Containers/List.h"
 #include "Layout/SlateRect.h"
 
+#define UE_API SLATECORE_API
+
 #define WITH_ATLAS_DEBUGGING (WITH_EDITOR || IS_PROGRAM) && !UE_BUILD_SHIPPING
 
 class FSlateShaderResource;
@@ -52,22 +54,22 @@ enum class ESlateTextureAtlasThreadId
 	Render = 1,
 };
 
-SLATECORE_API const TCHAR* LexToString(ESlateTextureAtlasThreadId ThreadId);
+const TCHAR* LexToString(ESlateTextureAtlasThreadId ThreadId);
 
 /** 
  * Get the correct atlas thread ID based on the thread we're currently in 
  */
-SLATECORE_API ESlateTextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId();
+UE_API ESlateTextureAtlasThreadId GetCurrentSlateTextureAtlasThreadId();
 
 /**
  * Convenience function to get the correct atlas thread ID based on the thread we're currently in as a string.
  */
-SLATECORE_API const TCHAR* GetCurrentSlateTextureAtlasThreadIdAsString();
+const TCHAR* GetCurrentSlateTextureAtlasThreadIdAsString();
 
 /**
  * Returns the byte size of a single pixel of a font atlas with the specified content type
  */
-SLATECORE_API uint32 GetSlateFontAtlasContentBytesPerPixel(ESlateFontAtlasContentType InContentType);
+UE_API uint32 GetSlateFontAtlasContentBytesPerPixel(ESlateFontAtlasContentType InContentType);
 
 /**
  * Structure holding information about where a texture is located in the atlas. Inherits a linked-list interface.
@@ -107,14 +109,14 @@ struct FAtlasedTextureSlot : public TIntrusiveLinkedList<FAtlasedTextureSlot>
 class FSlateTextureAtlas
 {
 public:
-	SLATECORE_API FSlateTextureAtlas( uint32 InWidth, uint32 InHeight, uint32 InBytesPerPixel, ESlateTextureAtlasPaddingStyle InPaddingStyle, bool bInUpdatesAfterInitialization );
+	UE_API FSlateTextureAtlas( uint32 InWidth, uint32 InHeight, uint32 InBytesPerPixel, ESlateTextureAtlasPaddingStyle InPaddingStyle, bool bInUpdatesAfterInitialization );
 
-	SLATECORE_API virtual ~FSlateTextureAtlas();
+	UE_API virtual ~FSlateTextureAtlas();
 
 	/**
 	 * Clears atlas cpu data.  It does not clear rendering data
 	 */
-	SLATECORE_API void EmptyAtlasData();
+	UE_API void EmptyAtlasData();
 
 	/**
 	 * Adds a texture to the atlas
@@ -126,7 +128,7 @@ public:
 	 * @param TextureHeight	Height of the texture
 	 * @param Data			Raw texture data
 	 */
-	SLATECORE_API const FAtlasedTextureSlot* AddTexture(uint32 TextureWidth, uint32 TextureHeight, const TArray<uint8>& Data);
+	UE_API const FAtlasedTextureSlot* AddTexture(uint32 TextureWidth, uint32 TextureHeight, const TArray<uint8>& Data);
 
 	/** @return the width of the atlas */
 	uint32 GetWidth() const { return AtlasWidth; }
@@ -134,10 +136,10 @@ public:
 	uint32 GetHeight() const { return AtlasHeight; }
 
 	/** Marks the texture as dirty and needing its rendering resources updated */
-	SLATECORE_API void MarkTextureDirty();
+	void MarkTextureDirty();
 	
 	/** @return the number of allocated slots */
-	SLATECORE_API int32 GetNumAllocatedSlots() const;
+	int32 GetNumAllocatedSlots() const;
 
 	/**
 	 * Updates the texture used for rendering if needed
@@ -152,7 +154,7 @@ public:
 	virtual FSlateShaderResource* GetAtlasTexture() const = 0;
 
 #if WITH_ATLAS_DEBUGGING
-	SLATECORE_API const FAtlasedTextureSlot* GetSlotAtPosition(FIntPoint InPosition) const;
+	UE_API const FAtlasedTextureSlot* GetSlotAtPosition(FIntPoint InPosition) const;
 #endif
 protected:
 	/**
@@ -162,7 +164,7 @@ protected:
 	 * @param InHeight The height of the texture we are adding (without padding)
 	 * @return The allocated slot (including padding), or nullptr if the texture does not fit in the atlas
 	 */
-	SLATECORE_API const FAtlasedTextureSlot* FindSlotForTexture( uint32 InWidth, uint32 InHeight );
+	const FAtlasedTextureSlot* FindSlotForTexture( uint32 InWidth, uint32 InHeight );
 
 	/**
 	 * Get the index to start looking for a free slot.
@@ -177,7 +179,7 @@ protected:
 	/**
 	 * Creates enough space for a single texture the width and height of the atlas
 	 */
-	SLATECORE_API void InitAtlasData();
+	void InitAtlasData();
 
 	struct FCopyRowData
 	{
@@ -203,7 +205,7 @@ protected:
 	 *
 	 * @param CopyRowData	Information for how to copy a row
 	 */
-	SLATECORE_API void CopyRow( const FCopyRowData& CopyRowData );
+	void CopyRow( const FCopyRowData& CopyRowData );
 
 	/**
 	 * Zeros out a row in the dest texture (used with PaddingStyle == PadWithZero).
@@ -211,7 +213,7 @@ protected:
 	 *
 	 * @param CopyRowData	Information for how to copy a row
 	 */
-	SLATECORE_API void ZeroRow( const FCopyRowData& CopyRowData );
+	void ZeroRow( const FCopyRowData& CopyRowData );
 
 	/** 
 	 * Copies texture data into the atlas at a given slot
@@ -219,7 +221,7 @@ protected:
 	 * @param SlotToCopyTo	The occupied slot in the atlas where texture data should be copied to
 	 * @param Data			The data to copy into the atlas
 	 */
-	SLATECORE_API void CopyDataIntoSlot( const FAtlasedTextureSlot* SlotToCopyTo, const TArray<uint8>& Data );
+	void CopyDataIntoSlot( const FAtlasedTextureSlot* SlotToCopyTo, const TArray<uint8>& Data );
 
 private:
 	/** Returns the amount of padding needed for the current padding style */
@@ -363,4 +365,4 @@ public:
 #endif
 };
 
-
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Textures/TextureAtlas.h"
 #include "Types/SlateVector2.h"
 
+#define UE_API SLATECORE_API
+
 /**
  * Represents a new texture that has been loaded but no resource created for it
  */
@@ -44,8 +46,8 @@ struct FCompareFNewTextureInfoByTextureSize
 class FSlateShaderResourceManager
 {
 public:
-	SLATECORE_API FSlateShaderResourceManager();
-	SLATECORE_API virtual ~FSlateShaderResourceManager();
+	UE_API FSlateShaderResourceManager();
+	UE_API virtual ~FSlateShaderResourceManager();
 
 	/** 
 	 * Returns a texture associated with the passed in name.  Should return nullptr if not found 
@@ -63,8 +65,8 @@ public:
 	 * @param	DrawScale	The scale of the draw element using this brush.  This scale is used to rescale vector graphics only
 	 * @return	The created resource handle.  
 	 */
-	SLATECORE_API virtual FSlateResourceHandle GetResourceHandle(const FSlateBrush& Brush, FVector2f LocalSize, float DrawScale);
-	SLATECORE_API virtual FSlateResourceHandle GetResourceHandle(const FSlateBrush& Brush);
+	UE_API virtual FSlateResourceHandle GetResourceHandle(const FSlateBrush& Brush, FVector2f LocalSize, float DrawScale);
+	UE_API virtual FSlateResourceHandle GetResourceHandle(const FSlateBrush& Brush);
 
 	virtual FSlateShaderResource* GetFontShaderResource( int32 InTextureAtlasIndex, FSlateShaderResource* FontTextureAtlas, const class UObject* FontMaterial ) { return FontTextureAtlas; }
 
@@ -102,7 +104,9 @@ protected:
 #endif
 private:
 	// Non-copyable
-	SLATECORE_API FSlateShaderResourceManager(const FSlateShaderResourceManager&);
-	SLATECORE_API FSlateShaderResourceManager& operator=(const FSlateShaderResourceManager&);
+	UE_API FSlateShaderResourceManager(const FSlateShaderResourceManager&);
+	UE_API FSlateShaderResourceManager& operator=(const FSlateShaderResourceManager&);
 
 };
+
+#undef UE_API

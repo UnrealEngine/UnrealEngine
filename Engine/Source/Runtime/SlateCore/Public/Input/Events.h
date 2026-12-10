@@ -16,6 +16,8 @@
 #include "Types/SlateVector2.h"
 #include "Events.generated.h"
 
+#define UE_API SLATECORE_API
+
 class FWidgetPath;
 class SWidget;
 class SWindow;
@@ -36,7 +38,7 @@ public:
 	/**
 	 * UStruct Constructor.  Not meant for normal usage.
 	 */
-	SLATECORE_API FFocusEvent();
+	UE_API FFocusEvent();
 
 	/**
 	 * Constructor.  Events are immutable once constructed.
@@ -175,7 +177,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	SLATECORE_API virtual ~FInputEvent();
+	UE_API virtual ~FInputEvent();
 
 public:
 
@@ -325,7 +327,7 @@ public:
 	 * user is authoritative for routing - the device's live mapping may already reflect a later
 	 * state than this event (e.g. a disconnect remap processed while the event was in flight).
 	 */
-	SLATECORE_API FPlatformUserId GetPlatformUserId() const;
+	UE_API FPlatformUserId GetPlatformUserId() const;
 
 	/**
 	 * @return The CPU cycle timestamp of when this input event was created.  
@@ -344,9 +346,9 @@ public:
 	}
 
 	/** The event path provides additional context for handling */
-	SLATECORE_API FGeometry FindGeometry(const TSharedRef<SWidget>& WidgetToFind) const;
+	UE_API FGeometry FindGeometry(const TSharedRef<SWidget>& WidgetToFind) const;
 
-	SLATECORE_API TSharedRef<SWindow> GetWindow() const;
+	UE_API TSharedRef<SWindow> GetWindow() const;
 
 	/** Set the widget path along which this event will be routed */
 	void SetEventPath( const FWidgetPath& InEventPath )
@@ -359,13 +361,13 @@ public:
 		return EventPath;
 	}
 
-	SLATECORE_API virtual FText ToText() const;
+	UE_API virtual FText ToText() const;
 	
 	/** Is this event a pointer event (touch or cursor). */
-	SLATECORE_API virtual bool IsPointerEvent() const;
+	UE_API virtual bool IsPointerEvent() const;
 
 	/** Is this event a key event. */
-	SLATECORE_API virtual bool IsKeyEvent() const;
+	UE_API virtual bool IsKeyEvent() const;
 
 protected:
 
@@ -416,7 +418,7 @@ public:
 	/**
 	 * UStruct Constructor.  Not meant for normal usage.
 	 */
-	SLATECORE_API FKeyEvent();
+	UE_API FKeyEvent();
 
 	/**
 	 * Constructor.  Events are immutable once constructed.
@@ -425,7 +427,7 @@ public:
 	 * @param  InModifierKeys  Modifier key state for this event
 	 * @param  bInIsRepeat  True if this key is an auto-repeated keystroke
 	 */
-	SLATECORE_API FKeyEvent(const FKey InKey,
+	UE_API FKeyEvent(const FKey InKey,
 		const FModifierKeysState& InModifierKeys,
 		const uint32 InUserIndex,
 		const bool bInIsRepeat,
@@ -433,7 +435,7 @@ public:
 		const uint32 InKeyCode
 	);
 	
-	SLATECORE_API FKeyEvent(const FKey InKey,
+	UE_API FKeyEvent(const FKey InKey,
 		const FModifierKeysState& InModifierKeys,
 		const FInputDeviceId InDeviceId,
 		const bool bInIsRepeat,
@@ -443,7 +445,7 @@ public:
 	);
 
 	/** Constructor for producers that know which platform user the key event was produced for - see FInputEvent::GetPlatformUserId. */
-	SLATECORE_API FKeyEvent(const FKey InKey,
+	UE_API FKeyEvent(const FKey InKey,
 		const FModifierKeysState& InModifierKeys,
 		const FInputDeviceId InDeviceId,
 		const FPlatformUserId InPlatformUserId,
@@ -453,7 +455,7 @@ public:
 		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
 	);
 
-	SLATECORE_API virtual ~FKeyEvent();
+	UE_API virtual ~FKeyEvent();
 
 	/**
 	 * Returns the name of the key for this event
@@ -485,9 +487,9 @@ public:
 		return KeyCode;
 	}
 
-	SLATECORE_API virtual FText ToText() const override;
+	UE_API virtual FText ToText() const override;
 
-	SLATECORE_API virtual bool IsKeyEvent() const override;
+	UE_API virtual bool IsKeyEvent() const override;
 
 private:
 	// Name of the key that was pressed.
@@ -577,7 +579,7 @@ public:
 		, AnalogValue(InAnalogValue)
 	{ }
 
-	SLATECORE_API virtual ~FAnalogInputEvent();
+	UE_API virtual ~FAnalogInputEvent();
 
 	/**
 	 * Returns the analog value between 0 and 1.
@@ -588,7 +590,7 @@ public:
 	 */
 	float GetAnalogValue() const { return AnalogValue; }
 
-	SLATECORE_API virtual FText ToText() const override;
+	UE_API virtual FText ToText() const override;
 
 private:
 	//  Analog value between 0 and 1 (0 being not pressed at all, 1 being fully pressed).
@@ -633,7 +635,7 @@ public:
 		, Character(InCharacter)
 	{ }
 
-	SLATECORE_API virtual ~FCharacterEvent();
+	UE_API virtual ~FCharacterEvent();
 
 	/**
 	 * Returns the character for this event
@@ -645,7 +647,7 @@ public:
 		return Character;
 	}
 
-	SLATECORE_API virtual FText ToText() const override;	
+	UE_API virtual FText ToText() const override;	
 
 private:
 
@@ -684,10 +686,10 @@ public:
 public:
 
 	// The standard set consists of just the left mouse button key.
-	SLATECORE_API static const FTouchKeySet StandardSet;
+	UE_API static const FTouchKeySet StandardSet;
 
 	// The empty set contains no valid keys.
-	SLATECORE_API static const FTouchKeySet EmptySet;
+	UE_API static const FTouchKeySet EmptySet;
 };
 
 
@@ -706,10 +708,10 @@ public:
 	/**
 	 * UStruct Constructor.  Not meant for normal usage.
 	 */
-	SLATECORE_API FPointerEvent();
+	UE_API FPointerEvent();
 
 	/** Events are immutable once constructed. */
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		uint32 InPointerIndex,
 		const FVector2f& InScreenSpacePosition,
 		const FVector2f& InLastScreenSpacePosition,
@@ -719,7 +721,7 @@ public:
 		const FModifierKeysState& InModifierKeys
 	);
 
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		uint32 InUserIndex,
 		uint32 InPointerIndex,
 		const FVector2f& InScreenSpacePosition,
@@ -730,7 +732,7 @@ public:
 		const FModifierKeysState& InModifierKeys
 	);
 
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		FInputDeviceId InDeviceId,
 		uint32 InPointerIndex,
 		const FVector2f& InScreenSpacePosition,
@@ -742,7 +744,7 @@ public:
 		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
 	);
 
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		uint32 InUserIndex,
 		uint32 InPointerIndex,
 		const FVector2f& InScreenSpacePosition,
@@ -753,7 +755,7 @@ public:
 	);
 
 	/** A constructor for raw mouse events */
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		uint32 InPointerIndex,
 		const FVector2f& InScreenSpacePosition,
 		const FVector2f& InLastScreenSpacePosition,
@@ -763,7 +765,7 @@ public:
 	);
 
 	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		const uint32 InUserIndex,
 		const uint32 InPointerIndex,
 		const FVector2f& InScreenSpacePosition,
@@ -776,7 +778,7 @@ public:
 		const uint32 InTouchpadIndex
 	);
 
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		const uint32 InUserIndex,
 		const uint32 InPointerIndex,
 		const FVector2f& InScreenSpacePosition,
@@ -788,7 +790,7 @@ public:
 		const FModifierKeysState& InModifierKeys = FModifierKeysState()
 	);
 
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		const FInputDeviceId InDeviceId,
 		const uint32 InPointerIndex,
 		const FVector2f& InScreenSpacePosition,
@@ -802,7 +804,7 @@ public:
 	);
 
 	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		const FInputDeviceId InDeviceId,
 		const uint32 InPointerIndex,
 		const FVector2f& InScreenSpacePosition,
@@ -817,7 +819,7 @@ public:
 	);
 
 	/** A constructor for gesture events */
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		const FVector2f& InScreenSpacePosition,
 		const FVector2f& InLastScreenSpacePosition,
 		const TSet<FKey>& InPressedButtons,
@@ -829,7 +831,7 @@ public:
 	);
 
 	/** A constructor for gesture events with a specific input device */
-	SLATECORE_API FPointerEvent(
+	UE_API FPointerEvent(
 		FInputDeviceId InDeviceId,
 		const FVector2f& InScreenSpacePosition,
 		const FVector2f& InLastScreenSpacePosition,
@@ -853,7 +855,7 @@ public:
 		LastScreenSpacePosition = InLastScreenSpacePosition;
 	}
 
-	SLATECORE_API virtual ~FPointerEvent();
+	UE_API virtual ~FPointerEvent();
 
 public:
 
@@ -908,9 +910,9 @@ public:
 	/** Returns the full set of pressed buttons */
 	const TSet<FKey>& GetPressedButtons() const { return PressedButtons; }
 
-	SLATECORE_API virtual FText ToText() const override;
+	UE_API virtual FText ToText() const override;
 
-	SLATECORE_API virtual bool IsPointerEvent() const override;
+	UE_API virtual bool IsPointerEvent() const override;
 
 	template<typename PointerEventType>
 	static PointerEventType MakeTranslatedEvent( const PointerEventType& InPointerEvent, const FVirtualPointerPosition& VirtualPosition )
@@ -1152,3 +1154,5 @@ private:
 	EActivationType ActivationType;
 	TSharedRef<SWindow> AffectedWindow;
 };
+
+#undef UE_API

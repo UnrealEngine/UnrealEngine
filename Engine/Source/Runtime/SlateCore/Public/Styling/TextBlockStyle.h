@@ -27,6 +27,8 @@
 #include "UObject/StructOpsTypeTraits.h"
 #include "TextBlockStyle.generated.h"
 
+#define UE_API SLATECORE_API
+
 /**
  * The different methods that can be used to determine what happens to text when it is longer than its allowed length
  */
@@ -76,16 +78,16 @@ struct FTextBlockStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FTextBlockStyle();
-	SLATECORE_API FTextBlockStyle(const FTextBlockStyle&);
-	SLATECORE_API virtual ~FTextBlockStyle();
+	UE_API FTextBlockStyle();
+	UE_API FTextBlockStyle(const FTextBlockStyle&);
+	UE_API virtual ~FTextBlockStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FTextBlockStyle& GetDefault();
+	static UE_API const FTextBlockStyle& GetDefault();
 
 	/** Font family and size to be used when displaying this text. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -259,17 +261,17 @@ struct FButtonStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FButtonStyle();
-	SLATECORE_API FButtonStyle(const FButtonStyle&);
+	UE_API FButtonStyle();
+	UE_API FButtonStyle(const FButtonStyle&);
 
-	SLATECORE_API virtual ~FButtonStyle();
+	UE_API virtual ~FButtonStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FButtonStyle& GetDefault();
+	static UE_API const FButtonStyle& GetDefault();
 
 	/** Button appearance when the button is not hovered or pressed */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -359,7 +361,7 @@ struct FButtonStyle : public FSlateWidgetStyle
 	/**
 	 * Used to upgrade the deprecated FName sound properties into the new-style FSlateSound properties
 	 */	
-	SLATECORE_API void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 #endif
 
 	/**
@@ -395,16 +397,16 @@ struct FDockTabStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	SLATECORE_API FDockTabStyle();
+	UE_API FDockTabStyle();
 
-	SLATECORE_API virtual ~FDockTabStyle();
+	UE_API virtual ~FDockTabStyle();
 
-	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static SLATECORE_API const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static SLATECORE_API const FDockTabStyle& GetDefault();
+	static UE_API const FDockTabStyle& GetDefault();
 
 	/** Style used for the close button */
 	UPROPERTY(EditAnywhere, Category=Appearance)
@@ -497,3 +499,5 @@ struct FDockTabStyle : public FSlateWidgetStyle
 	FDockTabStyle& SetIconBorderPadding(const float InIconBorderPadding) { IconBorderPadding = InIconBorderPadding; return *this; }
 
 };
+
+#undef UE_API

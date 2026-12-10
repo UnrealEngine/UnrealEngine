@@ -5,11 +5,15 @@
 
 #include "CoreTypes.h"
 
+#define UE_API SLATECORE_API
+
 namespace UE::Slate
 {
 	/**
 	 * A number that changes when any FSlateFontCache drops cached character data or atlas textures. Never 0. Can be read from any thread.
 	 * Code that keeps data copied from FCharacterEntry or from a font atlas texture must drop that data when the number changes.
 	 */
-	SLATECORE_API uint32 GetFontCacheGeneration();
+	UE_API uint32 GetFontCacheGeneration();
 }
+
+#undef UE_API

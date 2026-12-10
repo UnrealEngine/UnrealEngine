@@ -19,6 +19,8 @@
 #include "Rendering/DrawElements.h"
 #include "Styling/SlateBrush.h"
 
+#define UE_API SLATECORE_API
+
 class FArrangedChildren;
 
 template <>
@@ -33,7 +35,7 @@ struct TWidgetTypeTraits<class SBoxPanel>
  */
 class SBoxPanel : public SPanel
 {
-	SLATE_DECLARE_WIDGET_API(SBoxPanel, SPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_API(SBoxPanel, SPanel, UE_API)
 
 protected:
 	/**
@@ -119,10 +121,10 @@ public:
 	 * @param SlotWidget The widget to match when searching through the slots
 	 * @returns The index in the children array where the slot was removed and -1 if no slot was found matching the widget
 	 */
-	SLATECORE_API int32 RemoveSlot( const TSharedRef<SWidget>& SlotWidget );
+	UE_API int32 RemoveSlot( const TSharedRef<SWidget>& SlotWidget );
 
 	/** Removes all children from the box. */
-	SLATECORE_API void ClearChildren();
+	UE_API void ClearChildren();
 
 	/** @return the number of slots. */
 	int32 NumSlots() const { return Children.Num(); }
@@ -132,21 +134,21 @@ public:
 
 	//~ Begin SWidget overrides.
 public:
-	SLATECORE_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
-	SLATECORE_API virtual FChildren* GetChildren() override;
+	UE_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+	UE_API virtual FChildren* GetChildren() override;
 
 protected:
-	SLATECORE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 	//~ End SWidget overrides.
 
 protected:
-	SLATECORE_API SBoxPanel();
+	UE_API SBoxPanel();
 	/** A Box Panel's orientation. */
-	SLATECORE_API SBoxPanel(EOrientation InOrientation);
-	SLATECORE_API ~SBoxPanel();
+	UE_API SBoxPanel(EOrientation InOrientation);
+	UE_API ~SBoxPanel();
 
 	/** Set the orientation of the Box. It will do a full invalidation of the widget. */
-	SLATECORE_API void SetOrientation(EOrientation InOrientation);
+	UE_API void SetOrientation(EOrientation InOrientation);
 	EOrientation GetOrientation() const
 	{
 		return Orientation;
@@ -170,7 +172,7 @@ struct TWidgetTypeTraits<class SHorizontalBox>
 /** A Horizontal Box Panel. See SBoxPanel for more info. */
 class SHorizontalBox : public SBoxPanel
 {
-	SLATE_DECLARE_WIDGET_API(SHorizontalBox, SBoxPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_API(SHorizontalBox, SBoxPanel, UE_API)
 public:
 	class FSlot : public SBoxPanel::TSlot<FSlot>
 	{
@@ -293,8 +295,8 @@ public:
 		return FScopedWidgetSlotArguments(MakeUnique<FSlot>(), this->Children, Index);
 	}
 
-	SLATECORE_API FSlot& GetSlot(int32 SlotIndex);
-	SLATECORE_API const FSlot& GetSlot(int32 SlotIndex) const;
+	UE_API FSlot& GetSlot(int32 SlotIndex);
+	UE_API const FSlot& GetSlot(int32 SlotIndex) const;
 
 	FORCENOINLINE SHorizontalBox()
 		: SBoxPanel( Orient_Horizontal )
@@ -308,7 +310,7 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
-	SLATECORE_API void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 };
 
 
@@ -321,7 +323,7 @@ struct TWidgetTypeTraits<class SVerticalBox>
 /** A Vertical Box Panel. See SBoxPanel for more info. */
 class SVerticalBox : public SBoxPanel
 {
-	SLATE_DECLARE_WIDGET_API(SVerticalBox, SBoxPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_API(SVerticalBox, SBoxPanel, UE_API)
 public:
 	class FSlot : public SBoxPanel::TSlot<FSlot>
 	{
@@ -446,8 +448,8 @@ public:
 		return FScopedWidgetSlotArguments(MakeUnique<FSlot>(), this->Children, Index);
 	}
 
-	SLATECORE_API FSlot& GetSlot(int32 SlotIndex);
-	SLATECORE_API const FSlot& GetSlot(int32 SlotIndex) const;
+	UE_API FSlot& GetSlot(int32 SlotIndex);
+	UE_API const FSlot& GetSlot(int32 SlotIndex) const;
 
 	FORCENOINLINE SVerticalBox()
 		: SBoxPanel( Orient_Vertical )
@@ -461,7 +463,7 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
-	SLATECORE_API void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 };
 
 
@@ -474,7 +476,7 @@ struct TWidgetTypeTraits<class SStackBox>
 /** A Stack Box Panel that stack vertically or horizontally. See SBoxPanel for more info. */
 class SStackBox : public SBoxPanel
 {
-	SLATE_DECLARE_WIDGET_API(SStackBox, SBoxPanel, SLATECORE_API)
+	SLATE_DECLARE_WIDGET_API(SStackBox, SBoxPanel, UE_API)
 public:
 	class FSlot : public SBoxPanel::TSlot<FSlot>
 	{
@@ -558,8 +560,8 @@ public:
 		return FScopedWidgetSlotArguments(MakeUnique<FSlot>(), this->Children, Index);
 	}
 
-	SLATECORE_API FSlot& GetSlot(int32 SlotIndex);
-	SLATECORE_API const FSlot& GetSlot(int32 SlotIndex) const;
+	UE_API FSlot& GetSlot(int32 SlotIndex);
+	UE_API const FSlot& GetSlot(int32 SlotIndex) const;
 
 	FORCENOINLINE SStackBox()
 	{
@@ -572,7 +574,7 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
-	SLATECORE_API void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	using SBoxPanel::SetOrientation;
 	using SBoxPanel::GetOrientation;
@@ -669,22 +671,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SLATE_EVENT(FOnDragAndDropVerticalBoxDrop, OnDrop)
 	SLATE_END_ARGS()
 
-	SLATECORE_API void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Set the Drop indicators */
 	SDragAndDropVerticalBox& SetDropIndicator_Above(const FSlateBrush& InValue) { DropIndicator_Above = InValue; return *this; }
 	SDragAndDropVerticalBox& SetDropIndicator_Below(const FSlateBrush& InValue) { DropIndicator_Below = InValue; return *this; }
 
 	/** Drag detection and handling */
-	SLATECORE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 		
-	SLATECORE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	SLATECORE_API virtual void OnDragEnter(FGeometry const& MyGeometry, FDragDropEvent const& DragDropEvent) override;
-	SLATECORE_API virtual void OnDragLeave(FDragDropEvent const& DragDropEvent) override;
-	SLATECORE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	SLATECORE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnDragEnter(FGeometry const& MyGeometry, FDragDropEvent const& DragDropEvent) override;
+	UE_API virtual void OnDragLeave(FDragDropEvent const& DragDropEvent) override;
+	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
-	SLATECORE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 private:
 	/** @see SDragAndDropVerticalBox's OnCanAcceptDropAdvanced event */
@@ -717,5 +719,7 @@ private:
 	int32 CurrentDragOverSlotIndex;
 
 	/** @return the zone (above, below) based on where the user is hovering over */
-	SLATECORE_API EItemDropZone ZoneFromPointerPosition(FVector2f LocalPointerPos, const FGeometry& CurrentGeometry, const FGeometry& StartGeometry) const;
+	UE_API EItemDropZone ZoneFromPointerPosition(FVector2f LocalPointerPos, const FGeometry& CurrentGeometry, const FGeometry& StartGeometry) const;
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "Textures/TextureAtlas.h"
 #include "Types/SlateVector2.h"
 
+#define UE_API SLATECORE_API
+
 class ISlateTextureAtlasFactory;
 class FSlateTextureAtlas;
 
@@ -15,15 +17,15 @@ class FSlateTextureAtlas;
 class FSlateVectorGraphicsCache : public FSlateFlushableAtlasCache
 {
 public:
-	SLATECORE_API FSlateVectorGraphicsCache(TSharedPtr<ISlateTextureAtlasFactory> InAtlasFactory);
+	UE_API FSlateVectorGraphicsCache(TSharedPtr<ISlateTextureAtlasFactory> InAtlasFactory);
 
-	SLATECORE_API FSlateShaderResourceProxy* GetShaderResource(const FSlateBrush& Brush, FVector2f LocalSize, float DrawScale);
+	UE_API FSlateShaderResourceProxy* GetShaderResource(const FSlateBrush& Brush, FVector2f LocalSize, float DrawScale);
 
-	SLATECORE_API void UpdateCache();
-	SLATECORE_API void ConditionalFlushCache();
+	UE_API void UpdateCache();
+	UE_API void ConditionalFlushCache();
 
-	SLATECORE_API void ReleaseResources(bool bWaitForRelease = false);
-	SLATECORE_API void DeleteResources();
+	UE_API void ReleaseResources(bool bWaitForRelease = false);
+	UE_API void DeleteResources();
 
 	virtual void RequestFlushCache(const FString& Reason) override;
 
@@ -90,3 +92,5 @@ private:
 
 	bool bFlushRequested;
 };
+
+#undef UE_API

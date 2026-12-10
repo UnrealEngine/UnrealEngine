@@ -14,6 +14,8 @@
 #include "Fonts/FontTypes.h"
 #include "FontCache.generated.h"
 
+#define UE_API SLATECORE_API
+
 class FCompositeFontCache;
 class FFreeTypeAdvanceCache;
 class FFreeTypeCacheDirectory;
@@ -29,7 +31,7 @@ class FSlateTextShaper;
 class FSlateSdfGenerator;
 
 /** Controls whether the signed distance field rendering mode feature for text is enabled. */
-SLATECORE_API bool IsSlateSdfTextFeatureEnabled();
+UE_API bool IsSlateSdfTextFeatureEnabled();
 
 enum class EFontCacheAtlasDataType : uint8
 {
@@ -72,7 +74,7 @@ enum class ETextShapingMethod : uint8
 };
 
 /** Get the default shaping method (from the "Slate.DefaultTextShapingMethod" CVar) */
-SLATECORE_API ETextShapingMethod GetDefaultTextShapingMethod();
+UE_API ETextShapingMethod GetDefaultTextShapingMethod();
 
 /** The font atlas data for a single glyph in a shaped text sequence */
 struct FShapedGlyphFontAtlasData
@@ -185,10 +187,10 @@ struct FShapedGlyphEntry
 	bool bIsVisible = false;
 	
 	/** Check whether this entry contains a valid glyph (non-zero, and not the SlateFontRendererUtils::InvalidSubChar glyph) */
-	SLATECORE_API bool HasValidGlyph() const;
+	UE_API bool HasValidGlyph() const;
 
 	/** Get any additional scale that should be applied when rendering this glyph */
-	SLATECORE_API float GetBitmapRenderScale() const;
+	UE_API float GetBitmapRenderScale() const;
 
 private:
 	/** 
@@ -359,17 +361,17 @@ public:
 		, CachedFontSkew(0.f)
 	{ }
 
-	SLATECORE_API FShapedGlyphSequence(TArray<FShapedGlyphEntry> InGlyphsToRender,
+	UE_API FShapedGlyphSequence(TArray<FShapedGlyphEntry> InGlyphsToRender,
 						 const int16 InTextBaseline,
 						 const uint16 InMaxTextHeight,
 						 const UObject* InFontMaterial,
 						 const bool InMaterialIsStencil,
 						 const FFontOutlineSettings& InOutlineSettings,
 						 const FSourceTextRange& InSourceTextRange);
-	SLATECORE_API ~FShapedGlyphSequence();
+	UE_API ~FShapedGlyphSequence();
 
 	/** Get the amount of memory allocated to this sequence */
-	SLATECORE_API SIZE_T GetAllocatedSize() const;
+	SIZE_T GetAllocatedSize() const;
 
 	/** Get the array of glyphs in this sequence. This data will be ordered so that you can iterate and draw left-to-right, which means it will be backwards for right-to-left languages */
 	const TArray<FShapedGlyphEntry>& GetGlyphsToRender() const
@@ -408,7 +410,7 @@ public:
 	}
 
 	/** Check to see whether this glyph sequence is dirty (ie, contains glyphs with invalid font pointers) */
-	SLATECORE_API bool IsDirty() const;
+	UE_API bool IsDirty() const;
 
 	/** Get the font skew applied when this glyph sequence was shaped */
 	float GetFontSkew() const;
@@ -417,14 +419,14 @@ public:
 	 * Get the measured width of the entire shaped text
 	 * @return The measured width
 	 */
-	SLATECORE_API int32 GetMeasuredWidth() const;
+	UE_API int32 GetMeasuredWidth() const;
 
 	/**
 	 * Get the measured width of the specified range of this shaped text
 	 * @note The indices used here are relative to the start of the text we were shaped from, even if we were only shaped from a sub-section of that text
 	 * @return The measured width, or an unset value if the text couldn't be measured (eg, because you started or ended on a merged ligature, or because the range is out-of-bounds)
 	 */
-	SLATECORE_API TOptional<int32> GetMeasuredWidth(const int32 InStartIndex, const int32 InEndIndex, const bool InIncludeKerningWithPrecedingGlyph = true) const;
+	UE_API TOptional<int32> GetMeasuredWidth(const int32 InStartIndex, const int32 InEndIndex, const bool InIncludeKerningWithPrecedingGlyph = true) const;
 
 	/** Return data used by GetGlyphAtOffset */
 	struct FGlyphOffsetResult
@@ -462,38 +464,38 @@ public:
 	 * Get the information for the glyph at the specified position in pixels along the string horizontally
 	 * @return The result data (see FGlyphOffsetResult)
 	 */
-	SLATECORE_API FGlyphOffsetResult GetGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InHorizontalOffset, const int32 InStartOffset = 0) const;
+	UE_API FGlyphOffsetResult GetGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InHorizontalOffset, const int32 InStartOffset = 0) const;
 
 	/**
 	 * Get the information for the glyph at the specified position in pixels along the string horizontally
 	 * @note The indices used here are relative to the start of the text we were shaped from, even if we were only shaped from a sub-section of that text
 	 * @return The result data (see FGlyphOffsetResult), or an unset value if we couldn't find the character (eg, because you started or ended on a merged ligature, or because the range is out-of-bounds)
 	 */
-	SLATECORE_API TOptional<FGlyphOffsetResult> GetGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InStartIndex, const int32 InEndIndex, const int32 InHorizontalOffset, const int32 InStartOffset = 0, const bool InIncludeKerningWithPrecedingGlyph = true) const;
+	UE_API TOptional<FGlyphOffsetResult> GetGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InStartIndex, const int32 InEndIndex, const int32 InHorizontalOffset, const int32 InStartOffset = 0, const bool InIncludeKerningWithPrecedingGlyph = true) const;
 
 	/**
 	 * Get the kerning value between the given entry and the next entry in the sequence
 	 * @note The index used here is relative to the start of the text we were shaped from, even if we were only shaped from a sub-section of that text
 	 * @return The kerning, or an unset value if we couldn't get the kerning (eg, because you specified a merged ligature, or because the index is out-of-bounds)
 	 */
-	SLATECORE_API TOptional<int8> GetKerning(const int32 InIndex) const;
+	UE_API TOptional<int8> GetKerning(const int32 InIndex) const;
 
 	/**
 	 * Get a sub-sequence of the specified range
 	 * @note The indices used here are relative to the start of the text we were shaped from, even if we were only shaped from a sub-section of that text
 	 * @return The sub-sequence, or an null if the sub-sequence couldn't be created (eg, because you started or ended on a merged ligature, or because the range is out-of-bounds)
 	 */
-	SLATECORE_API FShapedGlyphSequencePtr GetSubSequence(const int32 InStartIndex, const int32 InEndIndex) const;
+	UE_API FShapedGlyphSequencePtr GetSubSequence(const int32 InStartIndex, const int32 InEndIndex) const;
 
-	SLATECORE_API void AddReferencedObjects(FReferenceCollector& Collector);
+	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 private:
 	/** Non-copyable */
-	SLATECORE_API FShapedGlyphSequence(const FShapedGlyphSequence&);
-	SLATECORE_API FShapedGlyphSequence& operator=(const FShapedGlyphSequence&);
+	UE_API FShapedGlyphSequence(const FShapedGlyphSequence&);
+	UE_API FShapedGlyphSequence& operator=(const FShapedGlyphSequence&);
 
 	/** Helper function to share some common logic between the bound and unbound GetGlyphAtOffset functions */
-	SLATECORE_API bool HasFoundGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InHorizontalOffset, const FShapedGlyphEntry& InCurrentGlyph, const int32 InCurrentGlyphIndex, int32& InOutCurrentOffset, const FShapedGlyphEntry*& OutMatchedGlyph) const;
+	bool HasFoundGlyphAtOffset(FSlateFontCache& InFontCache, const int32 InHorizontalOffset, const FShapedGlyphEntry& InCurrentGlyph, const int32 InCurrentGlyphIndex, int32& InOutCurrentOffset, const FShapedGlyphEntry*& OutMatchedGlyph) const;
 
 	/**
 	 * Enumerate all of the glyphs within the given source index range (enumerates either visually or logically)
@@ -502,8 +504,8 @@ private:
 	 */
 	enum class EEnumerateGlyphsResult : uint8 { EnumerationFailed, EnumerationAborted, EnumerationComplete };
 	typedef TFunctionRef<bool(const FShapedGlyphEntry&, int32)> FForEachShapedGlyphEntryCallback;
-	SLATECORE_API EEnumerateGlyphsResult EnumerateLogicalGlyphsInSourceRange(const int32 InStartIndex, const int32 InEndIndex, const FForEachShapedGlyphEntryCallback& InGlyphCallback) const;
-	SLATECORE_API EEnumerateGlyphsResult EnumerateVisualGlyphsInSourceRange(const int32 InStartIndex, const int32 InEndIndex, const FForEachShapedGlyphEntryCallback& InGlyphCallback) const;
+	EEnumerateGlyphsResult EnumerateLogicalGlyphsInSourceRange(const int32 InStartIndex, const int32 InEndIndex, const FForEachShapedGlyphEntryCallback& InGlyphCallback) const;
+	EEnumerateGlyphsResult EnumerateVisualGlyphsInSourceRange(const int32 InStartIndex, const int32 InEndIndex, const FForEachShapedGlyphEntryCallback& InGlyphCallback) const;
 
 	/** Contains the information needed when performing a reverse look-up from a source index to the corresponding shaped glyph */
 	struct FSourceIndexToGlyphData
@@ -665,7 +667,7 @@ struct FCharacterEntry
 class FCharacterList
 {
 public:
-	SLATECORE_API FCharacterList( const FSlateFontKey& InFontKey, FSlateFontCache& InFontCache );
+	UE_API FCharacterList( const FSlateFontKey& InFontKey, FSlateFontCache& InFontCache );
 
 	/**
 	 * Gets data about how to render and measure a character.
@@ -676,11 +678,11 @@ public:
 	 * @param MaxFontFallback	The maximum fallback level that can be used when resolving glyphs
 	 * @return				Data about the character
 	 */
-	SLATECORE_API const FCharacterEntry& GetCharacter(TCHAR Character, const EFontFallback MaxFontFallback);
+	UE_API const FCharacterEntry& GetCharacter(TCHAR Character, const EFontFallback MaxFontFallback);
 
 #if WITH_EDITORONLY_DATA
 	/** Check to see if our cached data is potentially stale for our font */
-	SLATECORE_API bool IsStale() const;
+	UE_API bool IsStale() const;
 #endif	// WITH_EDITORONLY_DATA
 
 	/**
@@ -691,7 +693,7 @@ public:
 	 * @param MaxFontFallback	The maximum fallback level that can be used when resolving glyphs
 	 * @return The kerning value
 	 */
-	SLATECORE_API int8 GetKerning(TCHAR FirstChar, TCHAR SecondChar, const EFontFallback MaxFontFallback);
+	UE_API int8 GetKerning(TCHAR FirstChar, TCHAR SecondChar, const EFontFallback MaxFontFallback);
 
 	/**
 	 * Gets a kerning value for a pair of character entries
@@ -700,19 +702,19 @@ public:
 	 * @param SecondCharacterEntry	The second character entry in the pair
 	 * @return The kerning value
 	 */
-	SLATECORE_API int8 GetKerning( const FCharacterEntry& FirstCharacterEntry, const FCharacterEntry& SecondCharacterEntry );
+	UE_API int8 GetKerning( const FCharacterEntry& FirstCharacterEntry, const FCharacterEntry& SecondCharacterEntry );
 
 	/**
 	 * @return The global max height for any character in this font
 	 */
-	SLATECORE_API uint16 GetMaxHeight() const;
+	UE_API uint16 GetMaxHeight() const;
 
 	/** 
 	 * Returns the baseline for the font used by this character 
 	 *
 	 * @return The offset from the bottom of the max character height to the baseline. Be aware that the value will be negative.
 	 */
-	SLATECORE_API int16 GetBaseline() const;
+	UE_API int16 GetBaseline() const;
 
 private:
 	/**
@@ -763,13 +765,13 @@ public:
 	 * @param InFontAtlasFactory	Platform specific factory used to create the font atlas textures
 	 * @param InOwningThread		The thread (game or render) that owns and uses this font cache
 	 */
-	SLATECORE_API FSlateFontCache( TSharedRef<ISlateFontAtlasFactory> InFontAtlasFactory, ESlateTextureAtlasThreadId InOwningThread);
-	SLATECORE_API virtual ~FSlateFontCache();
+	UE_API FSlateFontCache( TSharedRef<ISlateFontAtlasFactory> InFontAtlasFactory, ESlateTextureAtlasThreadId InOwningThread);
+	UE_API virtual ~FSlateFontCache();
 
 	/** ISlateAtlasProvider */
-	SLATECORE_API virtual int32 GetNumAtlasPages() const override;
-	SLATECORE_API virtual FSlateShaderResource* GetAtlasPageResource(const int32 InIndex) const override;
-	SLATECORE_API virtual bool IsAtlasPageResourceAlphaOnly(const int32 InIndex) const override;
+	UE_API virtual int32 GetNumAtlasPages() const override;
+	UE_API virtual FSlateShaderResource* GetAtlasPageResource(const int32 InIndex) const override;
+	UE_API virtual bool IsAtlasPageResourceAlphaOnly(const int32 InIndex) const override;
 
 	/**
 	 * Maps a combined virtual atlas-page index (the same kind GetAtlasPageResource accepts; spans
@@ -787,7 +789,7 @@ public:
 	 * Without this exposure, external consumers cannot bind the correct atlas page for a given glyph's raw
 	 * TextureIndex - the raw value is not directly usable with GetAtlasPageResource.
 	 */
-	SLATECORE_API int32 ConvertCombinedAtlasIndexToAllFontTexturesIndex(int32 InCombinedIndex) const;
+	UE_API int32 ConvertCombinedAtlasIndexToAllFontTexturesIndex(int32 InCombinedIndex) const;
 #if WITH_ATLAS_DEBUGGING
 	virtual FAtlasSlotInfo GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const override;
 #endif
@@ -805,8 +807,8 @@ public:
 	 * @param InTextShapingMethod	The text shaping method to use
 	 * @param OutLoadingFontFaces	An array (if provided) that keeps track of the unique font faces that are loading for a text during shaping.
 	 */
-	SLATECORE_API FShapedGlyphSequenceRef ShapeBidirectionalText( const FString& InText, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr) const;
-	SLATECORE_API FShapedGlyphSequenceRef ShapeBidirectionalText( const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr) const;
+	UE_API FShapedGlyphSequenceRef ShapeBidirectionalText( const FString& InText, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr) const;
+	UE_API FShapedGlyphSequenceRef ShapeBidirectionalText( const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InBaseDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr) const;
 
 	/** 
 	 * Performs text shaping on the given range of the string using the given font info. Returns you the shaped text sequence to use for text rendering via FSlateDrawElement::MakeShapedText.
@@ -822,13 +824,13 @@ public:
 	 * @param InTextShapingMethod	The text shaping method to use
 	 * @param OutLoadingFontFaces	An array (if provided) that keeps track of the unique font faces that are loading for a text during shaping.
 	 */
-	SLATECORE_API FShapedGlyphSequenceRef ShapeUnidirectionalText( const FString& InText, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr) const;
-	SLATECORE_API FShapedGlyphSequenceRef ShapeUnidirectionalText( const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr) const;
+	UE_API FShapedGlyphSequenceRef ShapeUnidirectionalText( const FString& InText, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr) const;
+	UE_API FShapedGlyphSequenceRef ShapeUnidirectionalText( const TCHAR* InText, const int32 InTextStart, const int32 InTextLen, const FSlateFontInfo &InFontInfo, const float InFontScale, const TextBiDi::ETextDirection InTextDirection, const ETextShapingMethod InTextShapingMethod , TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr) const;
 
 	/**
 	 * Performs text shaping on the overflow glyph sequence for a given font. The overflow sequence is used to replace characters that are clipped
 	 */
-	SLATECORE_API FShapedGlyphSequenceRef ShapeOverflowEllipsisText(const FSlateFontInfo& InFontInfo, const float InFontScale);
+	UE_API FShapedGlyphSequenceRef ShapeOverflowEllipsisText(const FSlateFontInfo& InFontInfo, const float InFontScale);
 
 	/** 
 	 * Gets information for how to draw all non-shaped characters in the specified string. Caches characters as they are found
@@ -838,49 +840,49 @@ public:
 	 * @param InOutlineSettings	The outline settings to cache the characters for
 	 * @return The character list for the given font, scale and outline settings (owned by this cache, invalidated when the cache is flushed)
 	 */
-	SLATECORE_API class FCharacterList& GetCharacterList( const FSlateFontInfo &InFontInfo, float FontScale, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings::NoOutline);
+	UE_API class FCharacterList& GetCharacterList( const FSlateFontInfo &InFontInfo, float FontScale, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings::NoOutline);
 
 	/**
 	 * Get the atlas information for the given shaped glyph. This information will be cached if required 
 	 */
-	SLATECORE_API FShapedGlyphFontAtlasData GetShapedGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings);
+	UE_API FShapedGlyphFontAtlasData GetShapedGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings);
 	
 	/**
 	 * Get the atlas information and the scaled metrics of a given shaped sdf glyph. This information will be cached if required.
 	 */
-	SLATECORE_API FSdfGlyphFontAtlasData GetSdfGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings);
+	UE_API FSdfGlyphFontAtlasData GetSdfGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings);
 
 	/**
 	 * Gets the overflow glyph sequence for a given font. The overflow sequence is used to replace characters that are clipped
 	 */
 	UE_DEPRECATED(5.1, "GetOverflowEllipsisText is known to create dangling pointer. Use FShapedTextCache::FindOrAddOverflowEllipsisText.")
-	SLATECORE_API FShapedGlyphSequenceRef GetOverflowEllipsisText(const FSlateFontInfo& InFontInfo, const float InFontScale);
+	UE_API FShapedGlyphSequenceRef GetOverflowEllipsisText(const FSlateFontInfo& InFontInfo, const float InFontScale);
 
 public:
 	/**
 	 * Flush the given object out of the cache
 	 */
-	SLATECORE_API void FlushObject( const UObject* const InObject );
+	UE_API void FlushObject( const UObject* const InObject );
 
 	/**
 	 * Flush the given composite font out of the cache
 	 */
-	SLATECORE_API void FlushCompositeFont(const FCompositeFont& InCompositeFont);
+	UE_API void FlushCompositeFont(const FCompositeFont& InCompositeFont);
 
 	/** 
 	 * Flush the cache if needed
 	 */
-	SLATECORE_API bool ConditionalFlushCache();
+	UE_API bool ConditionalFlushCache();
 
 	/**
 	 * Updates the texture used for rendering
 	 */
-	SLATECORE_API void UpdateCache();
+	UE_API void UpdateCache();
 
 	/**
 	 * Releases rendering resources
 	 */
-	SLATECORE_API void ReleaseResources();
+	UE_API void ReleaseResources();
 
 	/**
 	 * Event called after releasing the rendering resources in ReleaseResources
@@ -902,7 +904,7 @@ public:
 	 * 
 	 * @return The raw font data
 	 */
-	SLATECORE_API const FFontData& GetDefaultFontData( const FSlateFontInfo& InFontInfo ) const;
+	UE_API const FFontData& GetDefaultFontData( const FSlateFontInfo& InFontInfo ) const;
 
 	/**
 	 * Returns the font to use from the typeface associated with the given codepoint
@@ -913,7 +915,7 @@ public:
 	 * 
 	 * @return The raw font data
 	 */
-	SLATECORE_API const FFontData& GetFontDataForCodepoint( const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint, float& OutScalingFactor ) const;
+	UE_API const FFontData& GetFontDataForCodepoint( const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint, float& OutScalingFactor ) const;
 
 	/**
 	 * Returns true if the font to use from the typeface associated with the given codepoint is already loaded
@@ -923,7 +925,7 @@ public:
 	 *
 	 * @return FontData is already loaded
 	 */
-	SLATECORE_API bool HasLoadedFontForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint) const;
+	UE_API bool HasLoadedFontForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint) const;
 
 	/**
 	 * Returns the height of the largest character in the font. 
@@ -933,7 +935,7 @@ public:
 	 * 
 	 * @return The largest character height
 	 */
-	SLATECORE_API uint16 GetMaxCharacterHeight( const FSlateFontInfo& InFontInfo, float FontScale ) const;
+	UE_API uint16 GetMaxCharacterHeight( const FSlateFontInfo& InFontInfo, float FontScale ) const;
 
 	/**
 	 * Returns the baseline for the specified font.
@@ -943,7 +945,7 @@ public:
 	 * 
 	 * @return The offset from the bottom of the max character height to the baseline.
 	 */
-	SLATECORE_API int16 GetBaseline( const FSlateFontInfo& InFontInfo, float FontScale ) const;
+	UE_API int16 GetBaseline( const FSlateFontInfo& InFontInfo, float FontScale ) const;
 
 	/**
 	 * Get the underline metrics for the specified font.
@@ -953,7 +955,7 @@ public:
 	 * @param OutUnderlinePos		The offset from the baseline to the center of the underline bar
 	 * @param OutUnderlineThickness	The thickness of the underline bar
 	 */
-	SLATECORE_API void GetUnderlineMetrics( const FSlateFontInfo& InFontInfo, const float FontScale, int16& OutUnderlinePos, int16& OutUnderlineThickness ) const;
+	UE_API void GetUnderlineMetrics( const FSlateFontInfo& InFontInfo, const float FontScale, int16& OutUnderlinePos, int16& OutUnderlineThickness ) const;
 
 	/**
 	 * Get the strike metrics for the specified font.
@@ -963,7 +965,7 @@ public:
 	 * @param OutStrikeLinePos		The offset from the baseline to the center of the strike bar
 	 * @param OutStrikeLineThickness The thickness of the strike bar
 	 */
-	SLATECORE_API void GetStrikeMetrics( const FSlateFontInfo& InFontInfo, const float FontScale, int16& OutStrikeLinePos, int16& OutStrikeLineThickness ) const;
+	UE_API void GetStrikeMetrics( const FSlateFontInfo& InFontInfo, const float FontScale, int16& OutStrikeLinePos, int16& OutStrikeLineThickness ) const;
 
 	/**
 	 * Calculates the kerning amount for a pair of characters
@@ -974,12 +976,12 @@ public:
 	 * @param Second		The second character in the pair
 	 * @return The kerning amount, 0 if no kerning
 	 */
-	SLATECORE_API int8 GetKerning( const FFontData& InFontData, const float InSize, TCHAR First, TCHAR Second, float Scale ) const;
+	UE_API int8 GetKerning( const FFontData& InFontData, const float InSize, TCHAR First, TCHAR Second, float Scale ) const;
 
 	/**
 	 * @return Whether or not the font used has kerning information
 	 */
-	SLATECORE_API bool HasKerning( const FFontData& InFontData ) const;
+	UE_API bool HasKerning( const FFontData& InFontData ) const;
 
 	/**
 	 * Whether or not the specified character, within the specified font, can be loaded with the specified maximum font fallback level
@@ -989,7 +991,7 @@ public:
 	 * @param MaxFallbackLevel	The maximum fallback level to try for the font
 	 * @return					Whether or not the character can be loaded
 	 */
-	SLATECORE_API bool CanLoadCodepoint(const FFontData& InFontData, const UTF32CHAR InCodepoint, EFontFallback MaxFallbackLevel = EFontFallback::FF_NoFallback) const;
+	UE_API bool CanLoadCodepoint(const FFontData& InFontData, const UTF32CHAR InCodepoint, EFontFallback MaxFallbackLevel = EFontFallback::FF_NoFallback) const;
 
 	/**
 	 * Returns the font attributes for the specified font.
@@ -998,58 +1000,58 @@ public:
 	 * 
 	 * @return The font attributes for the specified font.
 	 */
-	SLATECORE_API const TSet<FName>& GetFontAttributes( const FFontData& InFontData ) const;
+	UE_API const TSet<FName>& GetFontAttributes( const FFontData& InFontData ) const;
 
 	/**
 	 * Get the available sub-face data from the given font.
 	 * Typically there will only be one face unless this is a TTC/OTC font.
 	 * The index of the returned entry can be passed as InFaceIndex to the FFreeTypeFace constructor.
 	 */
-	SLATECORE_API TArray<FString> GetAvailableFontSubFaces(FFontFaceDataConstRef InMemory) const;
-	SLATECORE_API TArray<FString> GetAvailableFontSubFaces(const FString& InFilename) const;
+	UE_API TArray<FString> GetAvailableFontSubFaces(FFontFaceDataConstRef InMemory) const;
+	UE_API TArray<FString> GetAvailableFontSubFaces(const FString& InFilename) const;
 
 	/**
 	 * Issues a request to clear all cached data from the cache
 	 */
-	SLATECORE_API void RequestFlushCache(const FString& FlushReason) override;
+	UE_API void RequestFlushCache(const FString& FlushReason) override;
 
 	/**
 	 * Clears just the cached font data, but leaves the atlases alone
 	 */
-	SLATECORE_API void FlushData();
+	UE_API void FlushData();
 
 	/**
 	 * Gets the allocated font face data for a font data asset
 	 */
-	SLATECORE_API SIZE_T GetFontDataAssetResidentMemory(const UObject* FontDataAsset) const;
+	UE_API SIZE_T GetFontDataAssetResidentMemory(const UObject* FontDataAsset) const;
 
 #if WITH_EDITOR && WITH_FREETYPE
-	SLATECORE_API bool EnsurePreprocessedFontGeometry(FFontFaceDataRef FontFaceData);
+	UE_API bool EnsurePreprocessedFontGeometry(FFontFaceDataRef FontFaceData);
 #endif
 
 private:
 	// Non-copyable
-	SLATECORE_API FSlateFontCache(const FSlateFontCache&);
-	SLATECORE_API FSlateFontCache& operator=(const FSlateFontCache&);
+	UE_API FSlateFontCache(const FSlateFontCache&);
+	UE_API FSlateFontCache& operator=(const FSlateFontCache&);
 
 	/**
 	 * Returns the index for AllFontTextures array based on index in the concatenation of
 	 * GrayscaleFontAtlasIndices, ColorFontAtlasIndices, and MsdfFontAtlasIndices
 	 */
-	SLATECORE_API int32 GetAllFontTexturesIndex(const int32 InIndex) const;
+	UE_API int32 GetAllFontTexturesIndex(const int32 InIndex) const;
 
 	/**
 	 * Clears all cached data from the cache
 	 */
-	SLATECORE_API bool FlushCache();
+	UE_API bool FlushCache();
 
 	/**
 	 * Clears out any pending UFont objects that were requested to be flushed
 	 */
-	SLATECORE_API void FlushFontObjects();
+	UE_API void FlushFontObjects();
 
 	/** Called after the active culture has changed */
-	SLATECORE_API void HandleCultureChanged();
+	UE_API void HandleCultureChanged();
 
 	/**
 	 * Add a new entries into a cache atlas
@@ -1059,13 +1061,13 @@ private:
 	 * @param OutAtlasData		Filled with the atlas data of the cached glyph
 	 * @return true if the glyph could be cached. false if it could not be rendered or the cache is full
 	 */
-	SLATECORE_API bool AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings, FShapedGlyphFontAtlasData& OutAtlasData);
+	UE_API bool AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings, FShapedGlyphFontAtlasData& OutAtlasData);
 
-	SLATECORE_API bool AddNewEntry(const FCharacterRenderData InRenderData, uint8& OutTextureIndex, uint16& OutGlyphX, uint16& OutGlyphY, uint16& OutGlyphWidth, uint16& OutGlyphHeight, uint8& OutPaddingOffset);
+	UE_API bool AddNewEntry(const FCharacterRenderData InRenderData, uint8& OutTextureIndex, uint16& OutGlyphX, uint16& OutGlyphY, uint16& OutGlyphWidth, uint16& OutGlyphHeight, uint8& OutPaddingOffset);
 
 #if !UE_BUILD_SHIPPING
 	/** Dump statistics about Font cache usage if needed */
-	SLATECORE_API void ConditionalDumpFontCacheStats() const;
+	UE_API void ConditionalDumpFontCacheStats() const;
 #endif
 
 private:
@@ -1171,3 +1173,4 @@ private:
 
 };
 
+#undef UE_API
