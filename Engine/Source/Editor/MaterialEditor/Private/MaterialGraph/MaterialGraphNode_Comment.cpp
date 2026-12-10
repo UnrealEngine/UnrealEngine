@@ -6,6 +6,7 @@
 =============================================================================*/
 
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "ToolMenus.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Materials/MaterialExpressionComment.h"
@@ -261,7 +262,7 @@ void UMaterialGraphNode_Comment::ResetMaterialExpressionOwner()
 		MaterialExpressionComment->Rename(NULL, ExpressionOuter, REN_DontCreateRedirectors);
 
 		// Set up the back pointer for newly created material nodes
-		MaterialExpressionComment->GraphNode = this;
+		MaterialExpressionComment->GetPartial<FMaterialExpressionGraphData>().GraphNode = this;
 	}
 }
 

@@ -6,6 +6,7 @@
 =============================================================================*/
 
 #include "MaterialGraph/MaterialGraphNode.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -1027,7 +1028,7 @@ void UMaterialGraphNode::ResetMaterialExpressionOwner()
 		MaterialExpression->Rename(NULL, ExpressionOuter, REN_DontCreateRedirectors);
 
 		// Set up the back pointer for newly created material nodes
-		MaterialExpression->GraphNode = this;
+		MaterialExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode = this;
 	}
 }
 

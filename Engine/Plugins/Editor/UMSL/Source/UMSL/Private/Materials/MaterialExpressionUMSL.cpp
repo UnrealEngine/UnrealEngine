@@ -18,6 +18,7 @@
 #include "MaterialCache/MaterialCacheAttribute.h"
 #include "MaterialCache/MaterialCacheField.h"
 #include "MaterialCache/MaterialCacheVirtualTextureTag.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameters.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
@@ -1072,7 +1073,7 @@ void UMaterialExpressionUMSL::RemoveInput(int32 Index)
 	{
 		return;
 	}
-	if (GraphNode)
+	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		// The rebuilt node moves the links of an old pin to the new pin of its name, else of its index (see
 		// UMaterialGraphNode_Base::ReconstructNode). The pins of unnamed inputs are named by their order, so after Index
@@ -1645,7 +1646,7 @@ void UMaterialExpressionUMSL::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Inputs)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, NumOutputs))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -1690,7 +1691,7 @@ void UMaterialExpressionUMSL::DeletePin(EEdGraphPinDirection PinDirection, int32
 		--NumOutputs;
 	}
 
-	if (GraphNode)
+	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		GraphNode->ReconstructNode();
 	}

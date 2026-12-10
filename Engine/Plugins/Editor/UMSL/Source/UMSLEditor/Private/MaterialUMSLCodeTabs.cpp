@@ -12,6 +12,7 @@
 #include "MaterialGraph/MaterialGraph.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionUMSL.h"
 #include "Materials/UMSLCompiler.h"
 #include "MaterialEditorModule.h"
@@ -41,7 +42,7 @@ static FDelegateHandle GErrorNavigationHandle;
 // in a subgraph of it. An undo removing the expression removes its node, and a refresh of the editor replaces the graph.
 static bool IsEdited(const UMaterialExpressionUMSL* Expression, const IMaterialEditor& Editor)
 {
-	UEdGraphNode* Node = Expression ? Expression->GraphNode.Get() : nullptr;
+	UEdGraphNode* Node = Expression ? Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode.Get() : nullptr;
 	UEdGraph* Graph = Node ? Node->GetGraph() : nullptr;
 	if (!Graph || !Graph->Nodes.Contains(Node))
 	{
@@ -104,7 +105,8 @@ bool OpenCode(UMaterialExpressionUMSL& Expression, int32 Line, int32 Column)
 		}
 	}
 
-	UEdGraph* Graph = Expression.GraphNode ? Expression.GraphNode->GetGraph() : nullptr;
+	UEdGraphNode* GraphNode = Expression.GetPartial<FMaterialExpressionGraphData>().GraphNode;
+	UEdGraph* Graph = GraphNode ? GraphNode->GetGraph() : nullptr;
 	const TSharedPtr<IMaterialEditor> Editor = Graph ? FMaterialEditorUtilities::GetIMaterialEditorForObject(Graph) : nullptr;
 	if (!Editor || !IsEdited(&Expression, *Editor))
 	{

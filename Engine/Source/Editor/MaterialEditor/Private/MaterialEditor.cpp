@@ -8,6 +8,7 @@
 #include "Components/MeshComponent.h"
 #include "Engine/Engine.h"
 #include "EngineModule.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/UObjectToken.h"
 #include "Misc/TransactionObjectEvent.h"
@@ -229,7 +230,7 @@ namespace MaterialEditorLocal
 				{
 					TConstArrayView<TObjectPtr<UMaterialExpression>> Dups = DuplicateFunction->GetExpressions();
 					if (Dups.IsValidIndex(Index) && Dups[Index])
-						return Dups[Index]->GraphNode;
+						return Dups[Index]->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 				}
 			}
 		}
@@ -240,7 +241,7 @@ namespace MaterialEditorLocal
 			{
 				TConstArrayView<TObjectPtr<UMaterialExpression>> Dups = DuplicateMaterial->GetPartial<FMaterialBuildData>().GetExpressions();
 				if (Dups.IsValidIndex(Index) && Dups[Index])
-					return Dups[Index]->GraphNode;
+					return Dups[Index]->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 			}
 		}
 		return nullptr;
@@ -307,7 +308,7 @@ static void RestoreExpressionBackReferences(UMaterial* Material)
 			continue;
 		}
 		MaterialExpression->Material = Material;
-		if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(MaterialExpression->GraphNode))
+		if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(MaterialExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode))
 		{
 			GraphNode->MaterialExpression = MaterialExpression;
 		}
@@ -577,9 +578,9 @@ UMaterialInterface* FMatExpressionPreview::GetMaterialInterface() const
 
 void FMatExpressionPreview::NotifyCompilationFinished()
 {
-	if (Expression.IsValid() && Expression->GraphNode)
+	if (Expression.IsValid() && Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
-		CastChecked<UMaterialGraphNode>(Expression->GraphNode)->bPreviewNeedsUpdate = true;
+		CastChecked<UMaterialGraphNode>(Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)->bPreviewNeedsUpdate = true;
 	}
 	FMaterialRenderProxy::CacheUniformExpressions_GameThread(true);
 }
@@ -1575,8 +1576,8 @@ void FMaterialEditor::CollapseNodes(TSet<UEdGraphNode*>& InCollapsableNodes)
 	UMaterialExpressionComposite* CompositeExpression = CastChecked<UMaterialExpressionComposite>(GatewayNode->MaterialExpression);
 
 	CollapseNodesIntoGraph(GatewayNode, 
-		Cast<UMaterialGraphNode>(CompositeExpression->InputExpressions->GraphNode),
-		Cast<UMaterialGraphNode>(CompositeExpression->OutputExpressions->GraphNode),
+		Cast<UMaterialGraphNode>(CompositeExpression->InputExpressions->GetPartial<FMaterialExpressionGraphData>().GraphNode),
+		Cast<UMaterialGraphNode>(CompositeExpression->OutputExpressions->GetPartial<FMaterialExpressionGraphData>().GraphNode),
 		SourceGraph, 
 		DestinationGraph, 
 		InCollapsableNodes);
@@ -1587,8 +1588,8 @@ void FMaterialEditor::CollapseNodes(TSet<UEdGraphNode*>& InCollapsableNodes)
 	// Now that the expressions are updated, reconstruct the nodes
 	// Need to do this to prevent user from copying a freshly collapsed node not built from its expression
 	GatewayNode->ReconstructNode();
-	Cast<UMaterialGraphNode>(CompositeExpression->InputExpressions->GraphNode)->ReconstructNode();
-	Cast<UMaterialGraphNode>(CompositeExpression->OutputExpressions->GraphNode)->ReconstructNode();
+	Cast<UMaterialGraphNode>(CompositeExpression->InputExpressions->GetPartial<FMaterialExpressionGraphData>().GraphNode)->ReconstructNode();
+	Cast<UMaterialGraphNode>(CompositeExpression->OutputExpressions->GetPartial<FMaterialExpressionGraphData>().GraphNode)->ReconstructNode();
 }
 
 void FMaterialEditor::ExpandNode(UEdGraphNode* InNodeToExpand, UEdGraph* InSourceGraph, TSet<UEdGraphNode*>& OutExpandedNodes)
@@ -2731,7 +2732,7 @@ void FMaterialEditor::RecenterEditor()
 
 		if (PreviewOutput)
 		{
-			FocusNode = PreviewOutput->GraphNode;
+			FocusNode = PreviewOutput->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 		}
 	}
 	else
@@ -2905,7 +2906,7 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 		if (PreviewExpression)
 		{
 			// Use the user-selected output pin when previewing in the viewport
-			const int32 PreviewSourceIndex = PreviewExpression->GraphNode ? CastChecked<UMaterialGraphNode>(PreviewExpression->GraphNode)->GetPreviewSourceIndex() : 0;
+			const int32 PreviewSourceIndex = PreviewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode ? CastChecked<UMaterialGraphNode>(PreviewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode)->GetPreviewSourceIndex() : 0;
 			UE::MaterialBuild::ConnectExpressionToPreviewMaterial(PreviewExpression, ExpressionPreviewMaterial, PreviewSourceIndex, MaterialFunction ? MaterialFunction->GetPartial<FMaterialFunctionBuildData>().GetPreviewShadingModelOverride() : TOptional<EMaterialShadingModel>());
 		}
 	}
@@ -3256,9 +3257,9 @@ void FMaterialEditor::OnMessageLogLinkActivated(const class TSharedRef<IMessageT
 						&& EditorExpression->MaterialExpressionEditorY == Expression->MaterialExpressionEditorY
 						&& EditorExpression->GetName() == Expression->GetName())
 					{
-						if (EditorExpression->GraphNode)
+						if (UEdGraphNode* GraphNode = EditorExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 						{
-							TargetEditor->JumpToNode(EditorExpression->GraphNode);
+							TargetEditor->JumpToNode(GraphNode);
 
 							// The error is the message of the Stats panel holding the token.
 							const TSharedRef<FTokenizedMessage>* Message = MaterialStatsManager->GetOldStatsListing()->GetFilteredMessages().FindByPredicate([&Token](const TSharedRef<FTokenizedMessage>& Candidate)
@@ -3553,7 +3554,7 @@ void FMaterialEditor::UpdateGraphNodeStates()
 
 	// A node in a loop body can't be previewed yet. Its preview leaves the loop out and fails, so the node shows why instead
 	// of the errors of its preview.
-	const int32 PreviewSourceIndex = PreviewExpression && PreviewExpression->GraphNode ? CastChecked<UMaterialGraphNode>(PreviewExpression->GraphNode)->GetPreviewSourceIndex() : 0;
+	const int32 PreviewSourceIndex = PreviewExpression && PreviewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode ? CastChecked<UMaterialGraphNode>(PreviewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode)->GetPreviewSourceIndex() : 0;
 	const UMaterialExpression* InLoopPreviewExpression = PreviewExpression && IsExpressionOutputInLoop(Material, PreviewExpression, PreviewSourceIndex) ? PreviewExpression.Get() : nullptr;
 
 	bool bUpdatedErrorState = false;
@@ -4309,7 +4310,7 @@ void FMaterialEditor::OnPromoteObjects()
 					UMaterialExpression* NewExpression = CreateNewMaterialExpression(ClassToCreate, FVector2D(GraphNode->NodePosX, GraphNode->NodePosY), true, true);
 					if (NewExpression)
 					{
-						UMaterialGraphNode* NewGraphNode = CastChecked<UMaterialGraphNode>(NewExpression->GraphNode);
+						UMaterialGraphNode* NewGraphNode = CastChecked<UMaterialGraphNode>(NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 						NewGraphNode->ReplaceNode(GraphNode);
 
 						bool bNeedsRefresh = false;
@@ -4567,7 +4568,7 @@ void FMaterialEditor::OnConvertObjects(EMaterialEditorConvertTarget Target)
 			continue;
 		}
 
-		UMaterialGraphNode* NewGraphNode = CastChecked<UMaterialGraphNode>(NewExpression->GraphNode);
+		UMaterialGraphNode* NewGraphNode = CastChecked<UMaterialGraphNode>(NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 		NewGraphNode->ReplaceNode(GraphNode);
 
 		bool bNeedsRefresh = false;
@@ -4794,7 +4795,7 @@ void FMaterialEditor::OnConvertObjects(EMaterialEditorConvertTarget Target)
 						NewFunctionInput->bUsePreviewValueAsDefault = true;
 
 						NewGraphNode->RecreateAndLinkNode();
-						if (UMaterialGraphNode* DefaultBoolGraphNode = Cast<UMaterialGraphNode>(DefaultBool->GraphNode))
+						if (UMaterialGraphNode* DefaultBoolGraphNode = Cast<UMaterialGraphNode>(DefaultBool->GetPartial<FMaterialExpressionGraphData>().GraphNode))
 						{
 							DefaultBoolGraphNode->RecreateAndLinkNode();
 						}
@@ -4917,7 +4918,7 @@ void FMaterialEditor::OnSelectNamedRerouteDeclaration()
 				UMaterialExpressionNamedRerouteUsage* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(CurrentSelectedExpression);
 				if (Usage && Usage->Declaration)
 				{
-					UEdGraphNode* DeclarationGraphNode = Usage->Declaration->GraphNode;
+					UEdGraphNode* DeclarationGraphNode = Usage->Declaration->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 					if (DeclarationGraphNode)
 					{
 							FocusedGraphEd->SetNodeSelection(DeclarationGraphNode, true);
@@ -4943,7 +4944,7 @@ void FMaterialEditor::SelectNamedRerouteUsages(UMaterialExpressionNamedRerouteDe
 		UMaterialExpressionNamedRerouteUsage* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
 		if (Usage && Usage->Declaration == Declaration)
 		{
-			if (UEdGraphNode* UsageGraphNode = Usage->GraphNode)
+			if (UEdGraphNode* UsageGraphNode = Usage->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 			{
 				FoundGraphNodes.Add(UsageGraphNode);
 			}
@@ -5062,13 +5063,13 @@ void FMaterialEditor::OnSelectLoop()
 	const FGraphPanelSelectionSet SelectedNodes = FocusedGraphEd->GetSelectedNodes();
 	UMaterialGraphNode* GraphNode = SelectedNodes.Num() == 1 ? Cast<UMaterialGraphNode>(*SelectedNodes.CreateConstIterator()) : nullptr;
 	UMaterialExpressionLoopIteration* Iteration = GraphNode ? Cast<UMaterialExpressionLoopIteration>(GraphNode->MaterialExpression) : nullptr;
-	if (!Iteration || !IsValid(Iteration->Loop) || !Iteration->Loop->GraphNode)
+	if (!Iteration || !IsValid(Iteration->Loop) || !Iteration->Loop->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		return;
 	}
 
 	// Opens the loop's graph (e.g. a collapsed composite) if it isn't the focused one, then selects the loop.
-	JumpToNode(Iteration->Loop->GraphNode);
+	JumpToNode(Iteration->Loop->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 }
 
 void FMaterialEditor::OnConvertRerouteToNamedReroute()
@@ -5100,7 +5101,7 @@ void FMaterialEditor::OnConvertRerouteToNamedReroute()
 				}
 
 				UEdGraphPin* DeclarationInputPin = nullptr;
-				for (auto* Pin : Declaration->GraphNode->GetAllPins())
+				for (auto* Pin : Declaration->GetPartial<FMaterialExpressionGraphData>().GraphNode->GetAllPins())
 				{
 					if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
 					{
@@ -5133,12 +5134,12 @@ void FMaterialEditor::OnConvertRerouteToNamedReroute()
 					if (Usage)
 					{
 						Usage->SetDeclaration(Declaration);
-						Usage->GraphNode->GetAllPins()[0]->MakeLinkTo(OutputPin); // usage node has a single pin
+						Usage->GetPartial<FMaterialExpressionGraphData>().GraphNode->GetAllPins()[0]->MakeLinkTo(OutputPin); // usage node has a single pin
 					}
 					Index++;
 				}
 				GraphNode->DestroyNode();
-					FocusedGraphEd->SetNodeSelection(Declaration->GraphNode, true);
+					FocusedGraphEd->SetNodeSelection(Declaration->GetPartial<FMaterialExpressionGraphData>().GraphNode, true);
 				}
 			}
 		}
@@ -5175,11 +5176,11 @@ void FMaterialEditor::OnConvertNamedRerouteToReroute()
 				{
 					return;
 				}
-				UEdGraphNode* DeclarationGraphNode = Declaration->GraphNode;
+				UEdGraphNode* DeclarationGraphNode = Declaration->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 				FVector2f KnotPosition(DeclarationGraphNode->NodePosX + 50, DeclarationGraphNode->NodePosY);
 
 				UMaterialExpression* Reroute = FMaterialEditorUtilities::CreateNewMaterialExpression(Graph, UMaterialExpressionReroute::StaticClass(), KnotPosition, false, true);
-				auto KnotGraphNode = CastChecked<UMaterialGraphNode_Knot>(Reroute->GraphNode);
+				auto KnotGraphNode = CastChecked<UMaterialGraphNode_Knot>(Reroute->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 
 				for (UEdGraphPin* Pin : DeclarationGraphNode->GetAllPins())
 				{
@@ -5205,10 +5206,10 @@ void FMaterialEditor::OnConvertNamedRerouteToReroute()
 					auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
 					if (Usage && Usage->Declaration == Declaration)
 					{
-						UEdGraphNode* UsageGraphNode = Usage->GraphNode;
+						UEdGraphNode* UsageGraphNode = Usage->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 						if (UsageGraphNode)
 						{
-							UEdGraphPin* Pin = Usage->GraphNode->GetAllPins()[0]; // usage node has a single pin
+							UEdGraphPin* Pin = Usage->GetPartial<FMaterialExpressionGraphData>().GraphNode->GetAllPins()[0]; // usage node has a single pin
 							for (UEdGraphPin* OutputPin : Pin->LinkedTo)
 							{
 								KnotGraphNode->GetOutputPin()->MakeLinkTo(OutputPin);
@@ -6486,14 +6487,15 @@ UMaterialExpression* FMaterialEditor::CreateNewMaterialExpression(UClass* NewExp
 		{
 			ExpressionGraph->AddExpression(NewExpression, bAutoSelect);
 
-			NewExpression->GraphNode->SnapToGrid(SNodePanel::GetSnapGridSize());
-			NewExpression->MaterialExpressionEditorX = NewExpression->GraphNode->NodePosX;
-			NewExpression->MaterialExpressionEditorY = NewExpression->GraphNode->NodePosY;
+			UEdGraphNode* NewGraphNode = NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode;
+			NewGraphNode->SnapToGrid(SNodePanel::GetSnapGridSize());
+			NewExpression->MaterialExpressionEditorX = NewGraphNode->NodePosX;
+			NewExpression->MaterialExpressionEditorY = NewGraphNode->NodePosY;
 
 			// Select the new node.
 			if ( bAutoSelect && FocusedGraphEd )
 			{
-				FocusedGraphEd->SetNodeSelection(NewExpression->GraphNode, true);
+				FocusedGraphEd->SetNodeSelection(NewGraphNode, true);
 			}
 		}
 	}
@@ -6551,7 +6553,7 @@ UMaterialExpressionComposite* FMaterialEditor::CreateNewMaterialExpressionCompos
 			{
 				ExpressionGraph->AddExpression(NewComposite, true);
 
-				UMaterialGraphNode_Composite* CompositeNode = CastChecked<UMaterialGraphNode_Composite>(NewComposite->GraphNode);
+				UMaterialGraphNode_Composite* CompositeNode = CastChecked<UMaterialGraphNode_Composite>(NewComposite->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 				CompositeNode->BoundGraph = ExpressionGraph->AddSubGraph(NewComposite);
 				CompositeNode->BoundGraph->Rename(*CastChecked<UMaterialExpressionComposite>(CompositeNode->MaterialExpression)->SubgraphName);
 
@@ -6562,7 +6564,7 @@ UMaterialExpressionComposite* FMaterialEditor::CreateNewMaterialExpressionCompos
 			if (FocusedGraphEd)
 			{
 				FocusedGraphEd->ClearSelectionSet();
-				FocusedGraphEd->SetNodeSelection(NewComposite->GraphNode, true);
+				FocusedGraphEd->SetNodeSelection(NewComposite->GetPartial<FMaterialExpressionGraphData>().GraphNode, true);
 			}
 		}
 	}
@@ -6623,15 +6625,16 @@ UMaterialExpressionComment* FMaterialEditor::CreateNewMaterialExpressionComment(
 
 		ExpressionGraph->AddComment(NewComment, true);
 
-		NewComment->GraphNode->SnapToGrid(SNodePanel::GetSnapGridSize());
-		NewComment->MaterialExpressionEditorX = NewComment->GraphNode->NodePosX;
-		NewComment->MaterialExpressionEditorY = NewComment->GraphNode->NodePosY;
+		UEdGraphNode* NewCommentNode = NewComment->GetPartial<FMaterialExpressionGraphData>().GraphNode;
+		NewCommentNode->SnapToGrid(SNodePanel::GetSnapGridSize());
+		NewComment->MaterialExpressionEditorX = NewCommentNode->NodePosX;
+		NewComment->MaterialExpressionEditorY = NewCommentNode->NodePosY;
 
 		// Select the new comment.
 		if (FocusedGraphEd)
 		{
 			FocusedGraphEd->ClearSelectionSet();
-			FocusedGraphEd->SetNodeSelection(NewComment->GraphNode, true);
+			FocusedGraphEd->SetNodeSelection(NewCommentNode, true);
 		}
 	}
 
@@ -6657,7 +6660,7 @@ void FMaterialEditor::AddToSelection(UMaterialExpression* Expression)
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
-		UEdGraphNode* NodeToSelect = Expression->GraphNode;
+		UEdGraphNode* NodeToSelect = Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 
 		if (!NodeToSelect)
 		{
@@ -6678,8 +6681,8 @@ void FMaterialEditor::JumpToExpression(UMaterialExpression* Expression)
 	UEdGraphNode* ExpressionNode = nullptr;
 
 	// Note: 'Expression' may be from a serialized material with no graph, we compare to our material with a graph if this occurs
-	if (Expression->GraphNode)
-		ExpressionNode = Expression->GraphNode;
+	if (UEdGraphNode* GraphNode = Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
+		ExpressionNode = GraphNode;
 
 	if (!ExpressionNode)
 	{
@@ -6691,12 +6694,12 @@ void FMaterialEditor::JumpToExpression(UMaterialExpression* Expression)
 		TArray<UMaterialExpression*>* GraphExpressions = Material->GetPartial<FMaterialBuildData>().EditorParameters.Find(Expression->GetParameterName());
 		if (GraphExpressions && GraphExpressions->Num() == 1)
 		{
-			ExpressionNode = GraphExpressions->Last()->GraphNode;
+			ExpressionNode = GraphExpressions->Last()->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 		}
 		else
 		{
 			UMaterialExpressionParameter* GraphExpression = Material->GetPartial<FMaterialBuildData>().FindExpressionByGUID<UMaterialExpressionParameter>(Expression->GetParameterExpressionId());
-			ExpressionNode = GraphExpression ? ToRawPtr(GraphExpression->GraphNode) : nullptr;
+			ExpressionNode = GraphExpression ? ToRawPtr(GraphExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode) : nullptr;
 		}
 	}
 
@@ -6711,7 +6714,7 @@ void FMaterialEditor::JumpToExpression(UMaterialExpression* Expression)
 				{
 					return GraphExpressionOutput->Id == ExpressionOutput->Id;
 				});
-			ExpressionNode = GraphExpression ? ToRawPtr((*GraphExpression)->GraphNode) : nullptr;
+			ExpressionNode = GraphExpression ? ToRawPtr((*GraphExpression)->GetPartial<FMaterialExpressionGraphData>().GraphNode) : nullptr;
 		}
 	}
 
@@ -7022,11 +7025,11 @@ void FMaterialEditor::PostPasteMaterialExpression(UMaterialExpression* NewExpres
 	// Deep copy subgraph expressions
 	if (UMaterialExpressionComposite* Composite = Cast<UMaterialExpressionComposite>(NewExpression))
 	{
-		UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(Composite->GraphNode);
+		UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(Composite->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 		DeepCopyExpressions(CompositeNode->BoundGraph, Composite, OutSubgraphExpressions);
 
 		// We just updated all our child expressions, reconstruct node.
-		Composite->GraphNode->ReconstructNode();
+		Composite->GetPartial<FMaterialExpressionGraphData>().GraphNode->ReconstructNode();
 	}
 	else
 	{
@@ -7070,7 +7073,7 @@ void FMaterialEditor::PostPasteMaterialExpression(UMaterialExpression* NewExpres
 		// Some data is lost due to being transient on paste, we need to reconstruct that data now
 		// PinCategory - Ensure we set PC_Optional as needed, otherwise they default to PC_Required
 		// PinName - Add back in the type information (V4) / (S) / etc
-		if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(FunctionCall->GraphNode))
+		if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(FunctionCall->GetPartial<FMaterialExpressionGraphData>().GraphNode))
 		{
 			for (UEdGraphPin* Pin : MaterialGraphNode->Pins)
 			{
@@ -7097,7 +7100,7 @@ void FMaterialEditor::PostPasteMaterialExpression(UMaterialExpression* NewExpres
 			FunctionCall->FunctionInputs.Num() == 0 &&
 			FunctionCall->FunctionOutputs.Num() == 0)
 		{
-			NewExpression->GraphNode->Pins.Empty();
+			NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode->Pins.Empty();
 		}
 	}
 }
@@ -7174,7 +7177,7 @@ void FMaterialEditor::PasteNodesHereFromBuffer(const FVector2D& Location, const 
 			NewMaterialExpressions.Add(NewExpression);
 			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(NewExpression);
 
-			ensure(NewExpression->GraphNode == GraphNode);
+			ensure(NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode == GraphNode);
 			PostPasteMaterialExpression(NewExpression, NewSubgraphExpressions);
 		}
 		else if (UMaterialGraphNode_Comment* CommentNode = Cast<UMaterialGraphNode_Comment>(Node))
@@ -8141,7 +8144,7 @@ void FMaterialEditor::RefreshExpressionPreviews(bool bForceRefreshAll /*= false*
 
 		for (UMaterialExpression* MaterialExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
-			UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(MaterialExpression->GraphNode);
+			UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(MaterialExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 			if (GraphNode)
 			{
 				GraphNode->InvalidatePreviewMaterialDelegate.ExecuteIfBound();
@@ -8264,7 +8267,7 @@ void FMaterialEditor::RefreshExpressionPreview(UMaterialExpression* MaterialExpr
 					GetExpressionPreview(MaterialExpression, bNewlyCreated);
 				}
 
-				UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(MaterialExpression->GraphNode);
+				UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(MaterialExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 				if (GraphNode)
 				{
 					GraphNode->InvalidatePreviewMaterialDelegate.ExecuteIfBound();
@@ -8282,9 +8285,9 @@ FMatExpressionPreview* FMaterialEditor::GetExpressionPreview(UMaterialExpression
 	if (MaterialExpression->ShouldShowPreview() && !MaterialExpression->IsA<UMaterialExpressionCustomOutput>())
 	{
 		int32 DesiredSourceIndex = 0;
-		if (MaterialExpression->GraphNode)
+		if (UEdGraphNode* GraphNode = MaterialExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
-			DesiredSourceIndex = CastChecked<UMaterialGraphNode>(MaterialExpression->GraphNode)->GetPreviewSourceIndex();
+			DesiredSourceIndex = CastChecked<UMaterialGraphNode>(GraphNode)->GetPreviewSourceIndex();
 		}
 
 		FMatExpressionPreview* Preview = nullptr;
@@ -8755,7 +8758,7 @@ void FMaterialEditor::DeepCopyExpressions(UMaterialGraph* CopyGraph, UMaterialEx
 			}
 			
 			// GraphNode is transient so it won't be duplicated. 
-			MaterialNode->MaterialExpression->GraphNode = MaterialNode;
+			MaterialNode->MaterialExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode = MaterialNode;
 			OutCopiedExpressions.Add(MaterialNode->MaterialExpression);
 			PostPasteMaterialExpression(MaterialNode->MaterialExpression, OutCopiedExpressions);
 
@@ -8768,7 +8771,7 @@ void FMaterialEditor::DeepCopyExpressions(UMaterialGraph* CopyGraph, UMaterialEx
 			Comment->MaterialExpressionComment->SubgraphExpression = NewSubgraphExpression;
 
 			// GraphNode is transient so it won't be duplicated. 
-			Comment->MaterialExpressionComment->GraphNode = Comment;
+			Comment->MaterialExpressionComment->GetPartial<FMaterialExpressionGraphData>().GraphNode = Comment;
 		}
 	}
 }
@@ -8995,7 +8998,7 @@ void FMaterialEditor::JumpToNodeByGuid(const FGuid& InGuid)
 	}
 
 	// A parameter with a valid opened graph node can be jumped to straight away.
-	if (IsValid(Expression->GraphNode))
+	if (IsValid(Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode))
 	{
 		JumpToExpression(Expression);
 		return;

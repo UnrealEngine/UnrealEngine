@@ -9,6 +9,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Engine/SubsurfaceProfile.h"
@@ -391,6 +392,7 @@ int32 UMaterialExpressionSubstrateShadingModels::Compile(class FMaterialCompiler
 
 void UMaterialExpressionSubstrateShadingModels::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
 	if (GraphNode && PropertyChangedEvent.Property != nullptr)
 	{
 		GraphNode->ReconstructNode();
@@ -1315,6 +1317,7 @@ bool UMaterialExpressionSubstrateSlabBSDF::HasSpecularProfile() const
 
 void UMaterialExpressionSubstrateSlabBSDF::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
 	if (GraphNode && PropertyChangedEvent.Property != nullptr)
 	{
 		GraphNode->ReconstructNode();
@@ -4688,6 +4691,7 @@ int32 UMaterialExpressionSubstrateConvertMaterialAttributes::CompileDefaultSlab(
 
 void UMaterialExpressionSubstrateConvertMaterialAttributes::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
 	if (GraphNode && PropertyChangedEvent.Property != nullptr)
 	{
 		GraphNode->ReconstructNode();

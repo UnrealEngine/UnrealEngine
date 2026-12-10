@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "EngineGlobals.h"
 #include "MaterialCompiler.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #if WITH_EDITOR
 #include "MIR/MIRTypes.h"
@@ -129,7 +130,7 @@ void UMaterialExpressionLandscapePhysicalMaterialOutput::PostEditChangeProperty(
 		const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionLandscapePhysicalMaterialOutput, Inputs))
 		{
-			if (GraphNode)
+			if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 			{
 				GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
 			}

@@ -6,6 +6,7 @@
 =============================================================================*/
 
 #include "MaterialGraph/MaterialGraphSchema.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Misc/FeedbackContext.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UnrealType.h"
@@ -102,9 +103,9 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewNode::PerformAction(class UEdGraph* 
 			SetFunctionInputType(CastChecked<UMaterialExpressionFunctionInput>(NewExpression), UMaterialGraphSchema::GetMaterialIOValueType(FromPin));
 		}
 
-		NewExpression->GraphNode->AutowireNewNode(FromPin);
+		NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode->AutowireNewNode(FromPin);
 
-		return NewExpression->GraphNode;
+		return NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 	}
 
 	return NULL;
@@ -184,8 +185,8 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewFunctionCall::PerformAction(class UE
 		{
 			FunctionNode->PostEditChange();
 			FMaterialEditorUtilities::UpdateSearchResults(ParentGraph);
-			FunctionNode->GraphNode->AutowireNewNode(FromPin);
-			return FunctionNode->GraphNode;
+			FunctionNode->GetPartial<FMaterialExpressionGraphData>().GraphNode->AutowireNewNode(FromPin);
+			return FunctionNode->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 		}
 		else
 		{
@@ -213,7 +214,7 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewComposite::SpawnNode(UEdGraph* Paren
 
 	if (NewComposite)
 	{
-		return NewComposite->GraphNode;
+		return NewComposite->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 	}
 
 	return nullptr;
@@ -230,7 +231,7 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewComment::PerformAction(class UEdGrap
 
 	if (NewComment)
 	{
-		return NewComment->GraphNode;
+		return NewComment->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 	}
 
 	return NULL;
@@ -251,8 +252,8 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewNamedRerouteUsage::PerformAction(cla
 	{
 		auto* Usage = CastChecked<UMaterialExpressionNamedRerouteUsage>(NewExpression);
 		Usage->SetDeclaration(Declaration);
-		NewExpression->GraphNode->AutowireNewNode(FromPin);
-		return NewExpression->GraphNode;
+		NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode->AutowireNewNode(FromPin);
+		return NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode;
 	}
 
 	return NULL;
@@ -1157,9 +1158,10 @@ void UMaterialGraphSchema::OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGra
 	if (UMaterialExpression* Expression = FMaterialEditorUtilities::CreateNewMaterialExpression(ParentGraph, UMaterialExpressionReroute::StaticClass(), FDeprecateSlateVector2D(KnotTopLeft), true, true))
 	{
 		// Move the connections across (only notifying the knot, as the other two didn't really change)
+		UMaterialGraphNode_Knot* KnotGraphNode = CastChecked<UMaterialGraphNode_Knot>(Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 		PinA->BreakLinkTo(PinB);
-		PinA->MakeLinkTo((PinA->Direction == EGPD_Output) ? CastChecked<UMaterialGraphNode_Knot>(Expression->GraphNode)->GetInputPin() : CastChecked<UMaterialGraphNode_Knot>(Expression->GraphNode)->GetOutputPin());
-		PinB->MakeLinkTo((PinB->Direction == EGPD_Output) ? CastChecked<UMaterialGraphNode_Knot>(Expression->GraphNode)->GetInputPin() : CastChecked<UMaterialGraphNode_Knot>(Expression->GraphNode)->GetOutputPin());
+		PinA->MakeLinkTo((PinA->Direction == EGPD_Output) ? KnotGraphNode->GetInputPin() : KnotGraphNode->GetOutputPin());
+		PinB->MakeLinkTo((PinB->Direction == EGPD_Output) ? KnotGraphNode->GetInputPin() : KnotGraphNode->GetOutputPin());
 		FMaterialEditorUtilities::UpdateMaterialAfterGraphChange(ParentGraph);
 	}
 }

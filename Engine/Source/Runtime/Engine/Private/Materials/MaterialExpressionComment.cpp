@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Materials/MaterialExpressionComment.h"
+#include "Materials/MaterialExpressionGraphData.h"
 
 #if WITH_EDITOR
 #include "EdGraph/EdGraphNode.h"
@@ -22,7 +23,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Text))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->Modify();
 			GraphNode->NodeComment = Text;
@@ -30,7 +31,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CommentColor))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->Modify();
 			MaterialGraphProvider->SetMaterialCommentNodeColor(GraphNode, CommentColor);
@@ -38,7 +39,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, FontSize))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->Modify();
 			MaterialGraphProvider->SetMaterialCommentNodeFontSize(GraphNode, FontSize);
@@ -46,7 +47,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bColorCommentBubble))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->Modify();
 			MaterialGraphProvider->SetMaterialCommentNodeColorBubble(GraphNode, bColorCommentBubble);
@@ -54,7 +55,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bCommentBubbleVisible_InDetailsPanel))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->Modify();
 			MaterialGraphProvider->SetMaterialCommentNodeBubbleVisible(GraphNode, bCommentBubbleVisible_InDetailsPanel);
@@ -62,7 +63,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bGroupMode))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->Modify();
 			MaterialGraphProvider->SetMaterialCommentNodeGroupMode(GraphNode, bGroupMode);
@@ -70,7 +71,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bLocked))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->Modify();
 			MaterialGraphProvider->SetMaterialCommentNodeLocked(GraphNode, bLocked);

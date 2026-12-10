@@ -3,6 +3,7 @@
 
 #include "MaterialEditorModule.h"
 #include "MaterialEditorActions.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "IMaterialEditor.h"
@@ -154,7 +155,7 @@ public:
 		UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass(),
 			[](UMaterialExpression* Expression) -> TSharedPtr<SGraphNodeMaterialBase>
 			{
-				if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GraphNode))
+				if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode))
 				{
 					return SNew(SGraphNodeMaterialConvert, MaterialGraphNode);
 				}

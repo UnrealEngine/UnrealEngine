@@ -4,6 +4,7 @@
 #include "MaterialUMSLEditorExtensions.h"
 
 #include "MaterialNodes/SGraphNodeMaterialUMSL.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "MaterialUMSLCodeTabs.h"
 #include "MaterialExpressionUMSLDetails.h"
 #include "MaterialGraph/MaterialGraphNode.h"
@@ -19,7 +20,7 @@ void RegisterUMSLEditorExtensions()
 	UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionUMSL::StaticClass(),
 		[](UMaterialExpression* Expression) -> TSharedPtr<SGraphNodeMaterialBase>
 		{
-			if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GraphNode))
+			if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode))
 			{
 				return SNew(SGraphNodeMaterialUMSL, MaterialGraphNode);
 			}

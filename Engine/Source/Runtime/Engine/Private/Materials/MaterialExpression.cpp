@@ -16,6 +16,7 @@
 #include "Materials/MaterialCookDeterminism.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionComment.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionParameter.h"
@@ -209,7 +210,6 @@ bool CanConnectMaterialValueTypes(const EMaterialValueType InputType, const EMat
 UMaterialExpression::UMaterialExpression(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 #if WITH_EDITORONLY_DATA
-	, GraphNode(nullptr)
 	, SubgraphExpression(nullptr)
 #endif // WITH_EDITORONLY_DATA
 {
@@ -751,7 +751,7 @@ void UMaterialExpression::ForcePropertyValueChanged(FProperty* Property, bool bU
 
 void UMaterialExpression::RefreshNode(bool bUpdatePreview)
 {
-	GEditorMaterialGraphProvider->RefreshMaterialGraphNode(GraphNode, bUpdatePreview);
+	GEditorMaterialGraphProvider->RefreshMaterialGraphNode(GetPartial<FMaterialExpressionGraphData>().GraphNode, bUpdatePreview);
 }
 
 FString UMaterialExpression::GetInputPinDefaultValue(int32 PinIndex)
@@ -966,6 +966,8 @@ void UMaterialExpression::PostEditChangeProperty(FPropertyChangedEvent& Property
 		}
 	}
 
+	UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
+
 	// PropertyChangedEvent.MemberProperty is the owner of PropertyChangedEvent.Property so check for MemberProperty
 	FProperty* MemberPropertyThatChanged = PropertyChangedEvent.MemberProperty;
 	if (MemberPropertyThatChanged != nullptr && GraphNode)
@@ -1028,10 +1030,11 @@ void UMaterialExpression::PostEditChangeProperty(FPropertyChangedEvent& Property
 					for (UMaterialExpressionParameter* ExpressionParameter : ParameterExpressions)
 					{
 						// If the other expression type and parameter name are the same as this expression's...
-						if (ExpressionParameter->GraphNode && ExpressionParameter->GetArchetype() == GetArchetype() && ExpressionParameter->ParameterName == ParameterName)
+						UEdGraphNode* ParameterGraphNode = ExpressionParameter->GetPartial<FMaterialExpressionGraphData>().GraphNode;
+						if (ParameterGraphNode && ExpressionParameter->GetArchetype() == GetArchetype() && ExpressionParameter->ParameterName == ParameterName)
 						{
 							// ...modify the pin on other parameter expression node with the new value.
-							UEdGraphPin* OtherPin = ExpressionParameter->GraphNode->GetPinAt(PinIndex);
+							UEdGraphPin* OtherPin = ParameterGraphNode->GetPinAt(PinIndex);
 							if (ensure(OtherPin && Pin && OtherPin->GetName() == Pin->GetName()))
 							{
 								OtherPin->Modify();
@@ -1236,7 +1239,7 @@ void UMaterialExpression::GetExpressionToolTip(TArray<FString>& OutToolTip)
 {
 	if (Desc.Len() > 0)
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->GetNodeTitle(ENodeTitleType::FullTitle).ToString().ParseIntoArrayLines(OutToolTip, false);
 		}
@@ -1650,6 +1653,7 @@ bool UMaterialExpression::HasClassAndNameCollision(UMaterialExpression* OtherExp
 
 bool UMaterialExpression::HasConnectedOutputs() const
 {
+	UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
 	bool bIsConnected = !GraphNode;
 	if (GraphNode)
 	{

@@ -20,6 +20,7 @@
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
@@ -200,7 +201,7 @@ static UMaterialGraphNode* InitExpressionNewNode(UMaterialGraph* Graph, UMateria
 	NewNode->MaterialExpression = Expression;
 	NewNode->RealtimeDelegate = Graph->RealtimeDelegate;
 	NewNode->MaterialDirtyDelegate = Graph->MaterialDirtyDelegate;
-	Expression->GraphNode = NewNode;
+	Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode = NewNode;
 	Expression->SubgraphExpression = Graph->SubgraphExpression;
 	NodeCreator.Finalize();
 
@@ -214,9 +215,9 @@ UMaterialGraphNode_Base* FindGraphNodeForObject(const UObject* Object)
 {
 	if (const UMaterialExpression* MaterialExpression = Cast<UMaterialExpression>(Object))
 	{
-		if (MaterialExpression->GraphNode)
+		if (UEdGraphNode* GraphNode = MaterialExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
-			return CastChecked<UMaterialGraphNode_Base>(MaterialExpression->GraphNode);
+			return CastChecked<UMaterialGraphNode_Base>(GraphNode);
 		}
 	}
 	else if (const UMaterial* Material = Cast<UMaterial>(Object))
@@ -407,7 +408,7 @@ void UMaterialGraph::RebuildGraphInternal(const TMap<UMaterialExpression*, TArra
 	{
 		UMaterialGraph* Subgraph = AddSubGraph(ChildSubGraphExpression);
 
-		if (UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(ChildSubGraphExpression->GraphNode))
+		if (UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(ChildSubGraphExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode))
 		{
 			CompositeNode->BoundGraph = Subgraph;
 			Subgraph->Rename(*CastChecked<UMaterialExpressionComposite>(CompositeNode->MaterialExpression)->SubgraphName);
@@ -488,7 +489,7 @@ UMaterialGraphNode_Comment* UMaterialGraph::AddComment(UMaterialExpressionCommen
 		}
 		NewComment->MaterialExpressionComment = Comment;
 		NewComment->MaterialDirtyDelegate = MaterialDirtyDelegate;
-		Comment->GraphNode = NewComment;
+		Comment->GetPartial<FMaterialExpressionGraphData>().GraphNode = NewComment;
 		Comment->SubgraphExpression = SubgraphExpression;
 		NodeCreator.Finalize();
 	}
@@ -498,7 +499,7 @@ UMaterialGraphNode_Comment* UMaterialGraph::AddComment(UMaterialExpressionCommen
 
 UMaterialGraph* UMaterialGraph::AddSubGraph(UMaterialExpression* InSubgraphExpression)
 {
-	UMaterialGraph* SubGraph = CastChecked<UMaterialGraph>(FBlueprintEditorUtils::CreateNewGraph(InSubgraphExpression->GraphNode, NAME_None, UMaterialGraph::StaticClass(), Schema));
+	UMaterialGraph* SubGraph = CastChecked<UMaterialGraph>(FBlueprintEditorUtils::CreateNewGraph(InSubgraphExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode, NAME_None, UMaterialGraph::StaticClass(), Schema));
 	check(SubGraph);
 
 	SubGraph->Material = Material;
@@ -546,7 +547,7 @@ void UMaterialGraph::LinkGraphNodesFromMaterial()
 
 			if (ExpressionInput.Expression)
 			{
-				if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(ExpressionInput.Expression->GraphNode))
+				if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(ExpressionInput.Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode))
 				{
 					InputPin->MakeLinkTo(GraphNode->GetOutputPin(GetValidOutputIndex(&ExpressionInput)));
 				}
@@ -561,13 +562,13 @@ void UMaterialGraph::LinkGraphNodesFromMaterial()
 						int32 OutputPinIndex = OwningComposite->InputExpressions->ReroutePins.FindLastByPredicate(ExpressionMatchesPredicate(CompositeReroute));
 						if (OutputPinIndex != INDEX_NONE)
 						{
-							OutputGraphNode = CastChecked<UMaterialGraphNode>(OwningComposite->InputExpressions->GraphNode);
+							OutputGraphNode = CastChecked<UMaterialGraphNode>(OwningComposite->InputExpressions->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 						}
 						else
 						{
 							// Output pin base in the subgraph cannot have outputs, if this reroute isn't in the inputs connect to composite's outputs
 							OutputPinIndex = OwningComposite->OutputExpressions->ReroutePins.FindLastByPredicate(ExpressionMatchesPredicate(CompositeReroute));
-							OutputGraphNode = CastChecked<UMaterialGraphNode>(OwningComposite->GraphNode);
+							OutputGraphNode = CastChecked<UMaterialGraphNode>(OwningComposite->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 						}
 						InputPin->MakeLinkTo(OutputGraphNode->GetOutputPin(OutputPinIndex));
 					}
@@ -583,7 +584,7 @@ void UMaterialGraph::LinkGraphNodesFromMaterial()
 			continue;
 		}
 
-		UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GraphNode);
+		UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 		if (!MaterialGraphNode)
 		{
 			continue;
@@ -598,7 +599,7 @@ void UMaterialGraph::LinkGraphNodesFromMaterial()
 				if (SourceInput && SourceInput->Expression)
 				{
 					// Unclear why this is null sometimes outside of composite reroute, but this is safer than crashing
-					if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(SourceInput->Expression->GraphNode))
+					if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(SourceInput->Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode))
 					{
 						// if GraphNode is a material function call for a missing material function, it may not have any output pins
 						UEdGraphPin* OutputPin = GraphNode->GetOutputPin(GetValidOutputIndex(Expression->GetInput(Pin->SourceIndex)));
@@ -619,13 +620,13 @@ void UMaterialGraph::LinkGraphNodesFromMaterial()
 							int32 OutputPinIndex = OwningComposite->InputExpressions->ReroutePins.FindLastByPredicate(ExpressionMatchesPredicate(CompositeReroute));
 							if (OutputPinIndex != INDEX_NONE)
 							{
-								OutputGraphNode = CastChecked<UMaterialGraphNode>(OwningComposite->InputExpressions->GraphNode);
+								OutputGraphNode = CastChecked<UMaterialGraphNode>(OwningComposite->InputExpressions->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 							}
 							else
 							{
 								// Output pin base in the subgraph cannot have outputs, if this reroute isn't in the inputs connect to composite's outputs
 								OutputPinIndex = OwningComposite->OutputExpressions->ReroutePins.FindLastByPredicate(ExpressionMatchesPredicate(CompositeReroute));
-								OutputGraphNode = CastChecked<UMaterialGraphNode>(OwningComposite->GraphNode);
+								OutputGraphNode = CastChecked<UMaterialGraphNode>(OwningComposite->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 							}
 							Pin->MakeLinkTo(OutputGraphNode->GetOutputPin(OutputPinIndex));
 						}
@@ -888,9 +889,9 @@ void UMaterialGraph::GetUnusedExpressions(TArray<UEdGraphNode*>& UnusedNodes) co
 		GetUnusedMaterialExpressions(Material, UnusedExpressions);
 		for (UMaterialExpression* Expression : UnusedExpressions)
 		{
-			if (Expression->GraphNode)
+			if (UEdGraphNode* GraphNode = Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 			{
-				UnusedNodes.Add(Expression->GraphNode);
+				UnusedNodes.Add(GraphNode);
 			}
 		}
 		return;
@@ -944,9 +945,9 @@ void UMaterialGraph::GetUnusedExpressions(TArray<UEdGraphNode*>& UnusedNodes) co
 				// Since named reroute nodes don't have any input pins, we manually push the declaration node here
 				if (const UMaterialExpressionNamedRerouteUsage* NamedRerouteUsage = Cast<UMaterialExpressionNamedRerouteUsage>(GraphNode->MaterialExpression))
 				{
-					if (NamedRerouteUsage->Declaration && NamedRerouteUsage->Declaration->GraphNode)
+					if (NamedRerouteUsage->Declaration && NamedRerouteUsage->Declaration->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 					{
-						NodesToCheck.Push(NamedRerouteUsage->Declaration->GraphNode);
+						NodesToCheck.Push(NamedRerouteUsage->Declaration->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 					}
 				}
 			}

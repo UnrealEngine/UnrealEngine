@@ -7,6 +7,7 @@
 #include "MaterialEditor.h"
 #include "MaterialInstanceEditor.h"
 #include "MaterialEditorUtilities.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
@@ -3460,9 +3461,9 @@ static void AddToCustomExpressionList(UMaterialExpressionCustom* Custom, TFuncti
 	PrepareMaterialSourceForEdit(*Custom);
 	AddEntry();
 	Custom->RebuildOutputs();
-	if (Custom->GraphNode)
+	if (UEdGraphNode* GraphNode = Custom->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
-		Custom->GraphNode->ReconstructNode();
+		GraphNode->ReconstructNode();
 	}
 
 	Custom->MarkPackageDirty();

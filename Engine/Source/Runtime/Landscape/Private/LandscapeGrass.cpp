@@ -5,6 +5,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 #include "HAL/FileManager.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/Guid.h"
@@ -1529,7 +1530,7 @@ void UMaterialExpressionLandscapeGrassOutput::PostEditChangeProperty(FPropertyCh
 				ValidateInputName(Input);
 			}
 
-			if (GraphNode)
+			if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 			{
 				GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
 			}

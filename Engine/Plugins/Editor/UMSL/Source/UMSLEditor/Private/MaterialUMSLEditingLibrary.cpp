@@ -8,6 +8,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialFunction.h"
 #include "ScopedTransaction.h"
 
@@ -82,7 +83,7 @@ static bool AreGroupsContiguous(TConstArrayView<FParameter> Parameters)
 // the editors that have it open would discard their unapplied changes.
 static void NotifyEdited(UMaterialExpressionUMSL* Expression, FName PropertyName, bool bUpdatePreview = true)
 {
-	if (Expression->GraphNode)
+	if (Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		Expression->ForcePropertyValueChanged(FindFProperty<FProperty>(UMaterialExpressionUMSL::StaticClass(), PropertyName), bUpdatePreview);
 	}
@@ -257,7 +258,7 @@ FString SetInput(UMaterialExpressionUMSL* Expression, int32 Index, FName Name, E
 	// The rebuilt node moves the links of an old pin to the new pin of its name, else of its index (see
 	// UMaterialGraphNode_Base::ReconstructNode). The new name may be the one made up for the pin of an unnamed input, so
 	// the pins, whose indices don't change, are found by their index.
-	if (UEdGraphNode* Node = Expression->GraphNode)
+	if (UEdGraphNode* Node = Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		Node->Modify();
 		for (UEdGraphPin* Pin : Node->Pins)
@@ -313,7 +314,7 @@ FString SetNumOutputs(UMaterialExpressionUMSL* Expression, int32 NumOutputs)
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("SetNumOutputs", "Set UMSL Outputs"));
-	if (!Expression->GraphNode)
+	if (!Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		DisconnectRemovedOutputs(Expression, NumOutputs);
 	}

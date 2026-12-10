@@ -10,6 +10,7 @@
 #include "LandscapeUtilsPrivate.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/SubstrateTranslation.h"
 #include "Materials/MaterialExpressionShadingModel.h"
@@ -1118,6 +1119,7 @@ void UMaterialExpressionLandscapeLayerBlend::PostEditChangeProperty(FPropertyCha
 		const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionLandscapeLayerBlend, Layers))
 		{
+			UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
 			if (GEditorMaterialGraphProvider && GraphNode)
 			{
 				GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);

@@ -29,6 +29,7 @@
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionFeatureLevelSwitch.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -921,7 +922,7 @@ void FMaterialBuildData::UpdateExpressionDynamicParameters(const UMaterialExpres
 			UMaterialExpressionDynamicParameter* CheckParam = Cast<UMaterialExpressionDynamicParameter>(Expression);
 			if (CheckParam && CheckParam->CopyDynamicParameterProperties(DynParam))
 			{
-				CastChecked<UEdGraphNode>(CheckParam->GraphNode)->ReconstructNode();
+				CastChecked<UEdGraphNode>(CheckParam->GetPartial<FMaterialExpressionGraphData>().GraphNode)->ReconstructNode();
 			}
 		}
 	}
@@ -951,9 +952,9 @@ void FMaterialBuildData::PropagateExpressionParameterChanges(const FName& Parame
 				Expression->Desc = Meta.Description;
 
 				// An expression of an asset no editor shows, e.g. one a script edits, has no node.
-				if (Expression->GraphNode)
+				if (UEdGraphNode* GraphNode = Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 				{
-					CastChecked<UEdGraphNode>(Expression->GraphNode)->OnUpdateCommentText(Meta.Description);
+					GraphNode->OnUpdateCommentText(Meta.Description);
 				}
 			}
 		}

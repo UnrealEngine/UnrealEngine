@@ -7,6 +7,7 @@
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEngineData.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -174,7 +175,7 @@ void UMaterialExpressionPhysicalMaterialOutput::PostEditChangeProperty(FProperty
 		{
 			FillMaterialNames();
 
-			if (GraphNode)
+			if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 			{
 				GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
 			}

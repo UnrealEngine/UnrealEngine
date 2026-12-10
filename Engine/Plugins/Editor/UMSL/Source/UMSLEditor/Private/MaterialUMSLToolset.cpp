@@ -7,6 +7,7 @@
 #include "Editor/Transactor.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MaterialEditingLibrary.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "MaterialUMSLEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialFunction.h"
@@ -175,7 +176,7 @@ void UMaterialUMSLToolset::FinishUMSLEdit(UMaterialExpressionUMSL* Expression, T
 
 	// An expression shown in the graph of a material editor updated the editor itself. The others refresh the editor of
 	// their material or function, if one is open, like the edits of MaterialToolset.
-	if (Expression->GraphNode)
+	if (Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		return;
 	}

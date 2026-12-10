@@ -17,7 +17,6 @@
 
 #define UE_API ENGINE_API
 
-class UEdGraphNode;
 class UMaterial;
 class UTexture;
 class UTextureCollection;
@@ -132,7 +131,7 @@ enum class EMaterialExpressionPrecision : uint8
 	Half UMETA(DisplayName = "Half precision")
 };
 
-UCLASS(abstract, Optional, BlueprintType, Config=MaterialExpressions, hidecategories=Object, MinimalAPI)
+UCLASS(abstract, Optional, BlueprintType, Config=MaterialExpressions, hidecategories=Object, MinimalAPI, Partial)
 class UMaterialExpression : public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -144,10 +143,6 @@ class UMaterialExpression : public UObject
 
 	UPROPERTY(BlueprintReadWrite, Category = MaterialEditing)
 	int32 MaterialExpressionEditorY;
-
-	/** Expression's Graph representation */
-	UPROPERTY(transient)
-	TObjectPtr<UEdGraphNode>	GraphNode;
 
 	/** If exists, expresssion containing this expression within its subgraph. */
 	UPROPERTY()

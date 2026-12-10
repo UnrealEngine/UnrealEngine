@@ -18,6 +18,7 @@
 #include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
 #include "ScopedTransaction.h"
@@ -349,7 +350,7 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 
 				// For each of the pins inside of the collapsed nodes, make a link to the new function input
 
-				UMaterialGraphNode* FunctionInputGraphNode = CastChecked<UMaterialGraphNode>(FunctionInput->GraphNode);
+				UMaterialGraphNode* FunctionInputGraphNode = CastChecked<UMaterialGraphNode>(FunctionInput->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 				for (UEdGraphPin* OldPin : It.Value)
 				{
 					UEdGraphPin* NewPin = FindNewPin(OldPin, OldGuidToNewNode);
@@ -384,7 +385,7 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 				FunctionOutput->Id = FGuid::NewGuid();
 				FunctionOutput->SortPriority = 10 * OutputIndex;
 
-				UMaterialGraphNode* FunctionOutputGraphNode = CastChecked<UMaterialGraphNode>(FunctionOutput->GraphNode);
+				UMaterialGraphNode* FunctionOutputGraphNode = CastChecked<UMaterialGraphNode>(FunctionOutput->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 
 				UMaterialGraphNode* NewGraphNode = OldGuidToNewNode.FindRef(OutputPin->GetOwningNode()->NodeGuid);
 				if (!ensure(NewGraphNode))
@@ -424,7 +425,7 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 		return;
 	}
 	
-	UMaterialGraphNode* FunctionCallGraphNode = CastChecked<UMaterialGraphNode>(FunctionCall->GraphNode);
+	UMaterialGraphNode* FunctionCallGraphNode = CastChecked<UMaterialGraphNode>(FunctionCall->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 
 	// Connect inputs
 	{
@@ -610,7 +611,7 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 		UEdGraphPin* FunctionCallInputPin = FunctionCallInputPins[InputIndex];
 		const FFunctionExpressionInput& FunctionCallInput = FunctionCallExpression->FunctionInputs[InputIndex];
 		UMaterialExpressionFunctionInput* FunctionInput = IdsToFunctionInputs.FindRef(FunctionCallInput.ExpressionInputId);
-		UMaterialGraphNode* FunctionInputNode = FunctionInput ? Cast<UMaterialGraphNode>(FunctionInput->GraphNode) : nullptr;
+		UMaterialGraphNode* FunctionInputNode = FunctionInput ? Cast<UMaterialGraphNode>(FunctionInput->GetPartial<FMaterialExpressionGraphData>().GraphNode) : nullptr;
 
 		if (!ensure(FunctionInput) || !ensure(FunctionInputNode))
 		{
@@ -664,7 +665,7 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 						NewNodePosition,
 						false);
 					Constant->R = FunctionInput->PreviewValue.X;
-					PinLinkedToInput = CastChecked<UMaterialGraphNode>(Constant->GraphNode)->GetOutputPin(0);
+					PinLinkedToInput = CastChecked<UMaterialGraphNode>(Constant->GetPartial<FMaterialExpressionGraphData>().GraphNode)->GetOutputPin(0);
 					break;
 				}
 				case FunctionInput_Vector2:
@@ -675,7 +676,7 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 						false);
 					Constant->R = FunctionInput->PreviewValue.X;
 					Constant->G = FunctionInput->PreviewValue.Y;
-					PinLinkedToInput = CastChecked<UMaterialGraphNode>(Constant->GraphNode)->GetOutputPin(0);
+					PinLinkedToInput = CastChecked<UMaterialGraphNode>(Constant->GetPartial<FMaterialExpressionGraphData>().GraphNode)->GetOutputPin(0);
 					break;
 				}
 				case FunctionInput_Vector3:
@@ -685,7 +686,7 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 						NewNodePosition,
 						false);
 					Constant->Constant = FLinearColor(FunctionInput->PreviewValue);
-					PinLinkedToInput = CastChecked<UMaterialGraphNode>(Constant->GraphNode)->GetOutputPin(0);
+					PinLinkedToInput = CastChecked<UMaterialGraphNode>(Constant->GetPartial<FMaterialExpressionGraphData>().GraphNode)->GetOutputPin(0);
 					break;
 				}
 				case FunctionInput_Vector4:
@@ -695,7 +696,7 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 						NewNodePosition,
 						false);
 					Constant->Constant = FLinearColor(FunctionInput->PreviewValue);
-					PinLinkedToInput = CastChecked<UMaterialGraphNode>(Constant->GraphNode)->GetOutputPin(0);
+					PinLinkedToInput = CastChecked<UMaterialGraphNode>(Constant->GetPartial<FMaterialExpressionGraphData>().GraphNode)->GetOutputPin(0);
 					break;
 				}
 				case FunctionInput_Aggregate:
@@ -713,7 +714,7 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 						false);
 					DefaultAggregate->Kind = EMaterialExpressionMakeAggregateKind::UserDefined;
 					DefaultAggregate->UserAggregate = InputAggregate;
-					PinLinkedToInput = CastChecked<UMaterialGraphNode>(DefaultAggregate->GraphNode)->GetOutputPin(0);
+					PinLinkedToInput = CastChecked<UMaterialGraphNode>(DefaultAggregate->GetPartial<FMaterialExpressionGraphData>().GraphNode)->GetOutputPin(0);
 					break;
 				}
 				default: break;
@@ -757,7 +758,7 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 		UEdGraphPin* FunctionCallOutputPin = FunctionCallOutputPins[OutputIndex];
 		const FFunctionExpressionOutput& FunctionCallOutput = FunctionCallExpression->FunctionOutputs[OutputIndex];
 		UMaterialExpressionFunctionOutput* FunctionOutput = IdsToFunctionOutputs.FindRef(FunctionCallOutput.ExpressionOutputId);
-		UMaterialGraphNode* FunctionOutputNode = FunctionOutput ? Cast<UMaterialGraphNode>(FunctionOutput->GraphNode) : nullptr;
+		UMaterialGraphNode* FunctionOutputNode = FunctionOutput ? Cast<UMaterialGraphNode>(FunctionOutput->GetPartial<FMaterialExpressionGraphData>().GraphNode) : nullptr;
 
 		if (!ensure(FunctionOutput) || !ensure(FunctionOutputNode))
 		{

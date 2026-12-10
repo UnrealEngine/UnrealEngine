@@ -44,6 +44,7 @@
 #include "Materials/MaterialFunctionInterfaceBuildData.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #endif
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
@@ -913,7 +914,7 @@ void UMaterialExpressionTextureSample::PostEditChangeProperty(FPropertyChangedEv
 
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, MipValueMode))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -923,7 +924,7 @@ void UMaterialExpressionTextureSample::PostEditChangeProperty(FPropertyChangedEv
 	{
 		ApplyChannelNames();
 
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -1584,7 +1585,7 @@ void UMaterialExpressionRuntimeVirtualTextureSample::PostEditChangeProperty(FPro
 	}
 	else if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType) || PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, MipValueMode))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -5058,7 +5059,7 @@ static void SyncMaterialAttributePins(UMaterialExpression* Expression, TArray<FG
 		RemapInputsReadingOutputs(Expression, OldToNewPin);
 	}
 
-	if (UEdGraphNode* GraphNode = Expression->GraphNode)
+	if (UEdGraphNode* GraphNode = Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		RemapGraphPins(GraphNode, OldToNewPin, PinDirection);
 		GraphNode->ReconstructNode();
@@ -5632,7 +5633,7 @@ void UMaterialExpressionMaterialAttributeLayers::PostEditChangeProperty(FPropert
 		ReadOnly.OutputIndex = 0;
 	}
 
-	if (GraphNode)
+	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		GraphNode->ReconstructNode();
 	}
@@ -6819,7 +6820,7 @@ void UMaterialExpressionVectorParameter::PostEditChangeProperty(FPropertyChanged
 	{
 		ApplyChannelNames();
 
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -8212,7 +8213,7 @@ void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::PostEditChangeProper
 {
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DDSPIPropertyNames))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			bContainsInvalidProperty = IsDataDrivenShaderPlatformInfoSwitchValid(DDSPIPropertyNames, Material);
 			GraphNode->ReconstructNode();
@@ -8760,7 +8761,7 @@ void UMaterialExpressionVertexColor::PostEditChangeProperty(FPropertyChangedEven
 	{
 		ApplyChannelNames();
 
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -8970,7 +8971,7 @@ void UMaterialExpressionDynamicParameter::PostEditChangeProperty(FPropertyChange
 		// Output names are only refreshed by GetOutputs, and lookups by name (e.g. MaterialEditingLibrary) read Outputs directly.
 		GetOutputs();
 
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -10186,7 +10187,7 @@ void UMaterialExpressionTransformPosition::PostEditChangeProperty(struct FProper
 	{
 		bUsesPeriodicWorldPosition = TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld || TransformType == TRANSFORMPOSSOURCE_PeriodicWorld;
 		bUsesFirstPersonInterpolationAlpha = TransformSourceType == TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld || TransformType == TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld;
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -10251,7 +10252,7 @@ TArray<UMaterialExpressionReroute*> UMaterialExpressionComposite::GetCurrentRero
 
 void UMaterialExpressionComposite::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (GraphNode)
+	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		GEditorMaterialGraphProvider->RenameMaterialCompositeBoundGraph(GraphNode, SubgraphName);
 	}
@@ -10268,7 +10269,7 @@ void UMaterialExpressionComposite::SetEditableName(const FString& NewName)
 {
 	SubgraphName = NewName;
 
-	if (GraphNode)
+	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		GEditorMaterialGraphProvider->RenameMaterialCompositeBoundGraph(GraphNode, SubgraphName);
 	}
@@ -10450,7 +10451,7 @@ void UMaterialExpressionPinBase::PreEditChange(FProperty* PropertyAboutToChange)
 {
 	Super::PreEditChange(PropertyAboutToChange);
 	
-	if (SubgraphExpression && SubgraphExpression->GraphNode)
+	if (SubgraphExpression && SubgraphExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		SubgraphExpression->Modify();
 	}
@@ -10464,7 +10465,9 @@ void UMaterialExpressionPinBase::PreEditChange(FProperty* PropertyAboutToChange)
 
 void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (PropertyChangedEvent.MemberProperty && GraphNode && SubgraphExpression && SubgraphExpression->GraphNode)
+	UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
+	UEdGraphNode* SubgraphNode = SubgraphExpression ? SubgraphExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode.Get() : nullptr;
+	if (PropertyChangedEvent.MemberProperty && GraphNode && SubgraphNode)
 	{
 		Modify();
 		Material->Modify();
@@ -10519,9 +10522,9 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 		GraphNode->BreakAllNodeLinks();
 		GraphNode->ReconstructNode();
 
-		SubgraphExpression->GraphNode->Modify();
-		SubgraphExpression->GraphNode->BreakAllNodeLinks();
-		SubgraphExpression->GraphNode->ReconstructNode();
+		SubgraphNode->Modify();
+		SubgraphNode->BreakAllNodeLinks();
+		SubgraphNode->ReconstructNode();
 
 		GEditorMaterialGraphProvider->RelinkMaterialGraphForMaterial(Material);
 	}
@@ -11601,7 +11604,7 @@ void UMaterialExpressionCustom::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Inputs) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, AdditionalOutputs))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -12006,7 +12009,7 @@ void UMaterialExpressionSwitch::PostEditChangeProperty(FPropertyChangedEvent& Pr
 
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, Inputs))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -14032,7 +14035,7 @@ bool UMaterialExpressionMaterialFunctionCall::SetMaterialFunctionEx(
 		}
 	}
 
-	if (GraphNode)
+	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		// Recreate the pins of this node after material function set
 		GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
@@ -14113,6 +14116,7 @@ void UMaterialExpressionMaterialFunctionCall::UpdateFromFunctionResource(bool bR
 		}
 	}
 
+	UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
 	if (GraphNode && bRecreateAndLinkNode)
 	{
 		// Check whether number of input/outputs or transient pointers have changed
@@ -16188,9 +16192,9 @@ void UMaterialExpressionNamedRerouteDeclaration::SetEditableName(const FString& 
 		for (UMaterialExpression* Expression : Expressions)
 		{
 			auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
-			if (Usage && Usage->Declaration == this && Usage->GraphNode)
+			if (Usage && Usage->Declaration == this && Usage->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 			{
-				Usage->GraphNode->ReconstructNode();
+				Usage->GetPartial<FMaterialExpressionGraphData>().GraphNode->ReconstructNode();
 			}
 		}
 	}
@@ -16897,7 +16901,7 @@ void UMaterialExpressionMaterialCache::RefreshFromTag()
 		}
 	}
 
-	if (GraphNode)
+	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		GraphNode->ReconstructNode();
 	}
@@ -16973,7 +16977,7 @@ void UMaterialExpressionMaterialCache::PostEditChangeProperty(FPropertyChangedEv
 	{
 		ConstructFromTag();
 		
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -16985,7 +16989,7 @@ void UMaterialExpressionMaterialCache::PostEditChangeProperty(FPropertyChangedEv
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, BindMode)
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, MipValueMode))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -17353,7 +17357,7 @@ void UMaterialExpressionDistanceToNearestSurface::PostEditChangeProperty(FProper
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -17467,7 +17471,7 @@ void UMaterialExpressionDistanceFieldGradient::PostEditChangeProperty(FPropertyC
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -17516,7 +17520,7 @@ void UMaterialExpressionDistanceFieldApproxAO::PostEditChangeProperty(FPropertyC
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -17580,7 +17584,7 @@ void UMaterialExpressionSamplePhysicsVectorField::PostEditChangeProperty(FProper
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -17654,7 +17658,7 @@ void UMaterialExpressionSamplePhysicsScalarField::PostEditChangeProperty(FProper
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -17728,7 +17732,7 @@ void UMaterialExpressionSamplePhysicsIntegerField::PostEditChangeProperty(FPrope
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -18501,7 +18505,7 @@ void UMaterialExpressionAtmosphericFogColor::PostEditChangeProperty(FPropertyCha
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -18911,7 +18915,7 @@ void UMaterialExpressionSkyAtmosphereLightIlluminance::PostEditChangeProperty(FP
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -19042,7 +19046,7 @@ void UMaterialExpressionSkyAtmosphereAerialPerspective::PostEditChangeProperty(F
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -19462,6 +19466,7 @@ void UMaterialExpressionCurveAtlasRowParameter::PostEditChangeProperty(FProperty
 	}
 
 	// Refresh DefaultValue node to reflect the value which will be used
+	UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode;
 	if (bAtlasOrCurveChanged && GraphNode)
 	{
 		static const FName DefaultValueName =
@@ -20733,7 +20738,7 @@ void UMaterialExpressionSparseVolumeTextureSample::PostEditChangeProperty(FPrope
 
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, MipValueMode))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -21303,7 +21308,7 @@ void UMaterialExpressionConvert::PostEditChangeProperty(FPropertyChangedEvent& P
 	if (bNeedsNodeUpdate)
 	{
 		RecreateOutputs();
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -21329,7 +21334,7 @@ void UMaterialExpressionConvert::PostEditChangeChainProperty(struct FPropertyCha
 	if (bNeedsNodeUpdate)
 	{
 		RecreateOutputs();
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -21529,7 +21534,7 @@ void UMaterialExpressionConvert::DeletePin(EEdGraphPinDirection PinDirection, in
 		}
 	}
 
-	if (GraphNode)
+	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		GraphNode->ReconstructNode();
 	}
@@ -21594,9 +21599,9 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 					NewConvertExpression->ConvertMappings.Add(NewMapping);
 				}
 
-				if (NewExpression->GraphNode)
+				if (UEdGraphNode* GraphNode = NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 				{
-					NewExpression->GraphNode->ReconstructNode();
+					GraphNode->ReconstructNode();
 				}
 			}
 		);
@@ -21644,9 +21649,9 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 					NewConvertExpression->ConvertMappings.Add(NewMapping);
 				}
 
-				if (NewExpression->GraphNode)
+				if (UEdGraphNode* GraphNode = NewExpression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 				{
-					NewExpression->GraphNode->ReconstructNode();
+					GraphNode->ReconstructNode();
 				}
 			}
 		);
@@ -21817,7 +21822,7 @@ void UMaterialExpressionOperator::DeletePin(EEdGraphPinDirection PinDirection, i
 	{
 		DynamicInputs.RemoveAt(PinIndex);
 	}
-	if (GraphNode)
+	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		GraphNode->ReconstructNode();
 		this->RefreshNode();
@@ -21895,7 +21900,7 @@ void UMaterialExpressionOperator::PostEditChangeProperty(FPropertyChangedEvent& 
 
 	if (bNeedsUpdate)
 	{
-		GraphNode->ReconstructNode();
+		GetPartial<FMaterialExpressionGraphData>().GraphNode->ReconstructNode();
 	}
 }
 
@@ -22102,7 +22107,7 @@ void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent&
     {
         Entries.SetNum(PreEditData.AttributeNames.Num());
         Outputs.SetNum(PreEditData.AttributeNames.Num() + 1);
-        if (GraphNode)
+        if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
         {
             GraphNode->ReconstructNode();
         }
@@ -22144,7 +22149,7 @@ void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent&
         RemapPinItems(Outputs, NewToOldPin, 0);
         RemapInputsReadingOutputs(this, OldToNewPin);
 
-        if (GraphNode)
+        if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
         {
             RemapGraphPins(GraphNode, OldToNewPin, EGPD_Input);
             RemapGraphPins(GraphNode, OldToNewPin, EGPD_Output);

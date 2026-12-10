@@ -6,6 +6,7 @@
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Styling/AppStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -129,9 +130,9 @@ void SMaterialNamedReroutesPanel::OnActionDoubleClicked(const TArray<TSharedPtr<
 		if (Action.IsValid() && Action->GetTypeId() == FMaterialGraphSchemaAction_NewNamedRerouteUsage::StaticGetTypeId())
 		{
 			const TSharedPtr<FMaterialGraphSchemaAction_NewNamedRerouteUsage> RerouteAction = StaticCastSharedPtr<FMaterialGraphSchemaAction_NewNamedRerouteUsage>(Action);
-			if (RerouteAction->Declaration && RerouteAction->Declaration->GraphNode)
+			if (RerouteAction->Declaration && RerouteAction->Declaration->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 			{
-				MaterialEditor->JumpToNode(RerouteAction->Declaration->GraphNode);
+				MaterialEditor->JumpToNode(RerouteAction->Declaration->GetPartial<FMaterialExpressionGraphData>().GraphNode);
 			}
 		}
 	}

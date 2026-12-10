@@ -7,6 +7,7 @@
 
 #include "Materials/MaterialExpressionNoise.h"
 #include "EdGraph/EdGraphNode.h"
+#include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialSharedPrivate.h"
@@ -96,7 +97,7 @@ void UMaterialExpressionNoise::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
@@ -209,7 +210,7 @@ void UMaterialExpressionVectorNoise::PostEditChangeProperty(FPropertyChangedEven
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
 	{
-		if (GraphNode)
+		if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 		{
 			GraphNode->ReconstructNode();
 		}
