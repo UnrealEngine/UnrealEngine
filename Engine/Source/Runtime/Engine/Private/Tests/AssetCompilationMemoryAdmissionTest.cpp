@@ -80,7 +80,7 @@ namespace UE::AssetCompilationMemoryAdmissionTest
 		void DoThreadedWork() override
 		{
 			void* Block = FMemory::Malloc(Memory);
-			FMemory::Memset(Block, 1, Memory);
+			FMemory::Memset(Block, 1, Memory); //-V597
 			SpentEvent->Trigger();
 			ReleaseEvent->Wait();
 			FMemory::Free(Block);
