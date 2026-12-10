@@ -94,6 +94,15 @@ struct FProjectDescriptor
 	/** A hash that is used to determine if the project was forked from a sample */
 	uint32 EpicSampleNameHash;
 
+	/** Custom steps to execute before creating rules assemblies in this project */
+	FCustomBuildSteps InitSteps;
+
+	/** Custom steps to execute before cleaning targets in this project */
+	FCustomBuildSteps PreCleanSteps;
+
+	/** Custom steps to execute after cleaning targets in this project */
+	FCustomBuildSteps PostCleanSteps;
+
 	/** Custom steps to execute before building targets in this project */
 	FCustomBuildSteps PreBuildSteps;
 

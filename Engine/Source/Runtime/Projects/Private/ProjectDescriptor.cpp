@@ -238,6 +238,9 @@ bool FProjectDescriptor::Read(const UE::Json::FConstObject Object, const FString
 	TryGetNumberField(Object, TEXT("EpicSampleNameHash"), EpicSampleNameHash);
 
 	// Read the custom build steps
+	InitSteps = ReadCustomBuildSteps(Object, TEXT("InitSteps"));
+	PreCleanSteps = ReadCustomBuildSteps(Object, TEXT("PreCleanSteps"));
+	PostCleanSteps = ReadCustomBuildSteps(Object, TEXT("PostCleanSteps"));
 	PreBuildSteps = ReadCustomBuildSteps(Object, TEXT("PreBuildSteps"));
 	PostBuildSteps = ReadCustomBuildSteps(Object, TEXT("PostBuildSteps"));
 
@@ -350,6 +353,18 @@ void FProjectDescriptor::Write(TJsonWriter<>& Writer, const FString& PathToProje
 	}
 
 	// Write the custom build steps
+	if (!InitSteps.IsEmpty())
+	{
+		InitSteps.Write(Writer, TEXT("InitSteps"));
+	}
+	if (!PreCleanSteps.IsEmpty())
+	{
+		PreCleanSteps.Write(Writer, TEXT("PreCleanSteps"));
+	}
+	if (!PostCleanSteps.IsEmpty())
+	{
+		PostCleanSteps.Write(Writer, TEXT("PostCleanSteps"));
+	}
 	if(!PreBuildSteps.IsEmpty())
 	{
 		PreBuildSteps.Write(Writer, TEXT("PreBuildSteps"));

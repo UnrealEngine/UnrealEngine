@@ -419,6 +419,15 @@ TEST_CASE_NAMED(FProjectsLoadingProjectDescriptorTests, "System::Engine::Project
 			"Enabled": true
 		}
 	],
+	"InitSteps": {
+		"InitStepA": ["Step 1c"],
+	},
+	"PreCleanSteps": {
+		"PreCleanStepA": ["Step 1d"],
+	},
+	"PostCleanSteps": {
+		"PostCleanStepA": ["Step 1e"],
+	},
 	"PreBuildSteps": {
 		"PreBuildStepA": [
 			"Step 1a",
@@ -461,6 +470,9 @@ TEST_CASE_NAMED(FProjectsLoadingProjectDescriptorTests, "System::Engine::Project
 	// their contents are already tested in the plugin loading test
 	REQUIRE(Descriptor.Modules.Num() == 1);
 	REQUIRE(Descriptor.Plugins.Num() == 1);
+	REQUIRE(Descriptor.InitSteps.HostPlatformToCommands.Num() == 1);
+	REQUIRE(Descriptor.PreCleanSteps.HostPlatformToCommands.Num() == 1);
+	REQUIRE(Descriptor.PostCleanSteps.HostPlatformToCommands.Num() == 1);
 	REQUIRE(Descriptor.PreBuildSteps.HostPlatformToCommands.Num() == 1);
 	REQUIRE(Descriptor.PostBuildSteps.HostPlatformToCommands.Num() == 2);
 
