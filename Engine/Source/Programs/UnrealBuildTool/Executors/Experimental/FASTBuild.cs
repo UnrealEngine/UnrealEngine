@@ -1403,16 +1403,14 @@ namespace UnrealBuildTool
 		}
 
 		private bool _disposedValue;
-		protected override void Dispose(bool disposing)
+
+		/// <inheritdoc/>
+		protected override async ValueTask DisposeAsyncCore()
 		{
 			if (!_disposedValue)
 			{
-				if (disposing)
-				{
-					_localExecutor.Dispose();
-				}
-
-				base.Dispose(disposing);
+				await _localExecutor.DisposeAsync();
+				await base.DisposeAsyncCore();
 				_disposedValue = true;
 			}
 		}

@@ -1226,21 +1226,21 @@ namespace UnrealBuildTool
 			// <inheritdoc/>
 			public override TelemetryExecutorEvent? GetTelemetryEvent() => _inner?.GetTelemetryEvent();
 
-			// Disposes the executor the actions ran on, once the build is done; Dispose does the same
-			public void ReleaseExecutor()
+			// Disposes the executor the actions ran on, once the build is done; DisposeAsync does the same
+			public async Task ReleaseExecutorAsync()
 			{
-				_inner?.Dispose();
+				if (_inner != null)
+				{
+					await _inner.DisposeAsync();
+				}
 				_inner = null;
 			}
 
 			// <inheritdoc/>
-			protected override void Dispose(bool disposing)
+			protected override async ValueTask DisposeAsyncCore()
 			{
-				if (disposing)
-				{
-					ReleaseExecutor();
-				}
-				base.Dispose(disposing);
+				await ReleaseExecutorAsync();
+				await base.DisposeAsyncCore();
 			}
 		}
 
@@ -1643,7 +1643,7 @@ namespace UnrealBuildTool
 					bool whyInclude = manifestTarget != null || deferTarget;
 					bool canRecord = dependencyCache != null && WriteActionsYaml == null;
 					string? durationHistory = canRecord ? GetDurationHistory(logger) : null;
-					using RecordingExecutor? recorder = canRecord && (whyInclude || durationHistory != null)
+					await using RecordingExecutor? recorder = canRecord && (whyInclude || durationHistory != null)
 						? new(buildConfiguration, targetDescriptors, Executors.ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, logger), durationHistory, logger) : null;
 					TargetMakefile makefile;
 					try
@@ -1748,7 +1748,7 @@ namespace UnrealBuildTool
 						{
 							changedWio = recorder.ChangedWio;
 							// The build is done: end the executor (eg. UBA's session) now rather than after the .wio files are read
-							recorder.ReleaseExecutor();
+							await recorder.ReleaseExecutorAsync();
 						}
 					}
 					if (whyInclude)

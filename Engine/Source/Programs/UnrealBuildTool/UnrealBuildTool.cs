@@ -475,7 +475,7 @@ namespace UnrealBuildTool
 				logger.LogDebug("Command line: {EnvironmentCommandLine}", Environment.CommandLine);
 
 				//using ITimelineEvent ExecuteScope = Timeline.ScopeEvent(ModeType.Name);
-				int result = mode.ExecuteAsync(arguments, logger).GetAwaiter().GetResult();
+				int result = ExecuteModeAsync(mode, arguments, logger).GetAwaiter().GetResult();
 				s_applicationResult = (CompilationResult)result;
 				return result;
 			}
@@ -573,6 +573,36 @@ namespace UnrealBuildTool
 
 				// Dispose of the mutex. Must be done last to ensure that another process does not startup and start trying to write to the same log file.
 				mutex?.Dispose();
+			}
+		}
+
+		/// <summary>
+		/// Executes a mode, then disposes the Horde clients that its UBA executors created.
+		/// </summary>
+		/// <param name="mode">The mode to execute.</param>
+		/// <param name="arguments">Command line arguments for the mode.</param>
+		/// <param name="logger">Logger for output.</param>
+		/// <returns>The exit code from the mode.</returns>
+		private static async Task<int> ExecuteModeAsync(IToolMode mode, CommandLineArguments arguments, ILogger logger)
+		{
+			try
+			{
+				return await mode.ExecuteAsync(arguments, logger);
+			}
+			finally
+			{
+				// A Horde login still waiting for the browser would keep the process alive until it times out
+				using (UbtTracer.StartActiveSpan("UBAHordeClientCache.DisposeClientsAsync()"))
+				{
+					try
+					{
+						await UBAHordeClientCache.Instance.DisposeClientsAsync();
+					}
+					catch (Exception ex)
+					{
+						logger.LogDebug(ex, "Unable to dispose Horde clients: {Message}", ex.Message);
+					}
+				}
 			}
 		}
 

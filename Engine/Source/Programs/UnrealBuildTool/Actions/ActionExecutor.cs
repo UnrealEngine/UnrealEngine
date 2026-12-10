@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
 {
-	abstract class ActionExecutor : IDisposable
+	abstract class ActionExecutor : IAsyncDisposable
 	{
 		public abstract string Name
 		{
@@ -22,24 +22,40 @@ namespace UnrealBuildTool
 
 		readonly LogEventParser _parser;
 
+		/// <summary>
+		/// 1 once DisposeAsync has been called, since executors such as UBAExecutor throw if they're disposed twice.
+		/// </summary>
+		int _disposed;
+
 		public ActionExecutor(ILogger logger)
 		{
 			_parser = new LogEventParser(logger);
 			_parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 		}
 
-		public void Dispose()
+		/// <summary>
+		/// Releases the executor's resources. Calls after the first do nothing.
+		/// </summary>
+		/// <returns>Task that completes once the resources are released.</returns>
+		public async ValueTask DisposeAsync()
 		{
-			Dispose(true);
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
+
+			await DisposeAsyncCore();
 			GC.SuppressFinalize(this);
 		}
 
-		protected virtual void Dispose(bool disposing)
+		/// <summary>
+		/// Releases the executor's resources. Overrides must call the base implementation.
+		/// </summary>
+		/// <returns>Task that completes once the resources are released.</returns>
+		protected virtual ValueTask DisposeAsyncCore()
 		{
-			if (disposing)
-			{
-				_parser.Dispose();
-			}
+			_parser.Dispose();
+			return ValueTask.CompletedTask;
 		}
 
 		/// <summary>

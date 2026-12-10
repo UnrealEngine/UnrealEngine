@@ -42,6 +42,7 @@ namespace UnrealBuildTool
 
 		readonly Dictionary<UnrealBuildAcceleratorCacheConfig, ICacheClient> _cacheClients = [];
 		readonly List<IUBAAgentCoordinator> _agentCoordinators = [];
+		readonly List<Task> _agentCoordinatorInitTasks = [];
 		DirectoryReference? _rootDirRef;
 		HashSet<LinkedAction> _noWriteActionsReadWithoutDetours = [];
 
@@ -63,30 +64,38 @@ namespace UnrealBuildTool
 		/// </summary>
 		private TelemetryExecutorEvent? _telemetryEvent;
 
-		protected override void Dispose(bool disposing)
+		/// <inheritdoc/>
+		protected override async ValueTask DisposeAsyncCore()
 		{
-			if (disposing)
+			// Without cancelling, a Horde connection waiting for a browser login holds up initialization until the login times out
+			await _cancellationSource.CancelAsync();
+			await _initTask;
+
+			// ExecuteActionsAsync closes the coordinators, but it returns early when there is nothing to build and may not run at all
+			await Task.WhenAll(_agentCoordinatorInitTasks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+			foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
 			{
-				_initTask.Wait();
-
-				using (UbtTracer.StartActiveSpan("DisconnectCache"))
-				{
-					DisposeCacheClients();
-				}
-
-				_session?.Dispose();
-
-				using (UbtTracer.StartActiveSpan("SaveCasTable"))
-				{
-					_storageServer?.Dispose();
-				}
-
-				_config?.Dispose();
-				_server?.Dispose();
-
-				_cancellationSource.Dispose();
+				await coordinator.CloseAsync();
 			}
-			base.Dispose(disposing);
+
+			using (UbtTracer.StartActiveSpan("DisconnectCache"))
+			{
+				DisposeCacheClients();
+			}
+
+			_session?.Dispose();
+
+			using (UbtTracer.StartActiveSpan("SaveCasTable"))
+			{
+				_storageServer?.Dispose();
+			}
+
+			_config?.Dispose();
+			_server?.Dispose();
+
+			_cancellationSource.Dispose();
+
+			await base.DisposeAsyncCore();
 		}
 
 		void DisposeCacheClients()
@@ -318,14 +327,13 @@ namespace UnrealBuildTool
 				}
 			}
 
-			List<Task> coordinatorInitTasks = [];
 			if (!UBAConfig.DisableRemote)
 			{
 				uint statusUpdateCounter = 10;
 				foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
 				{
 					uint statusUpdateIndex = statusUpdateCounter;
-					coordinatorInitTasks.Add(coordinator.InitAsync(this, (sr, sc, st, t, sl) => UpdateStatus(statusUpdateIndex + sr, sc, st, t, sl), _cancellationSource.Token));
+					_agentCoordinatorInitTasks.Add(coordinator.InitAsync(this, (sr, sc, st, t, sl) => UpdateStatus(statusUpdateIndex + sr, sc, st, t, sl), _cancellationSource.Token));
 					statusUpdateCounter += 10;
 				}
 

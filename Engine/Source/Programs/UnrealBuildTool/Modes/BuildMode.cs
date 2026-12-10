@@ -253,7 +253,10 @@ namespace UnrealBuildTool
 							// We need a fresh executor for each pass, as each one is only expected to have its ExecuteAsync method called once.
 							if (usedExecutor)
 							{
-								executor?.Dispose();
+								if (executor != null)
+								{
+									await executor.DisposeAsync();
+								}
 								executor = ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, logger);
 							}
 
@@ -265,7 +268,10 @@ namespace UnrealBuildTool
 			}
 			finally
 			{
-				executor?.Dispose();
+				if (executor != null)
+				{
+					await executor.DisposeAsync();
+				}
 
 				// Check if anything failed during our run, and act accordingly.
 				ProcessCoreDumps(SaveCrashDumpDirectory, logger);

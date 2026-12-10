@@ -8,7 +8,6 @@ using EpicGames.Horde.Compute;
 using EpicGames.Horde.Compute.Clients;
 using EpicGames.Horde.Server;
 using EpicGames.Horde.Utilities;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -17,7 +16,7 @@ namespace UnrealBuildTool
 	// statusRow, statusColumn, statusText, statusType, statusLink
 	using StatusUpdateAction = Action<uint, uint, string, EpicGames.UBA.LogEntryType, string?>;
 
-	internal class UBAAgentCoordinatorHorde : IUBAAgentCoordinator, IDisposable
+	internal class UBAAgentCoordinatorHorde : IUBAAgentCoordinator
 	{
 		public static string ProviderPrefix = "Uba.Provider.Horde";
 
@@ -134,27 +133,16 @@ namespace UnrealBuildTool
 				Uri? serverUrl = (firstConfig.HordeServer == null) ? null : new Uri(firstConfig.HordeServer);
 				string? accessToken = firstConfig.HordeToken;
 
-				ServiceCollection services = new();
-				services.AddLogging(builder =>
+				bool allowAuthPrompt = UBAHordeClientCache.CanPromptForLogin(Unreal.IsBuildMachine(), Environment.GetEnvironmentVariable);
+				if (!allowAuthPrompt)
 				{
-					builder.AddEpicDefault();
-					if (firstConfig.VerboseAuthLogging)
-					{
-						builder.AddFilter("EpicGames.OIDC", LogLevel.Debug);
-						builder.AddFilter("EpicGames.Horde.Auth", LogLevel.Debug);
-					}
-				});
-				services.AddHorde(options =>
-				{
-					options.ServerUrl = serverUrl;
-					options.AccessToken = accessToken;
-				});
-				_serviceProvider = services.BuildServiceProvider();
+					_logger.LogDebug("Horde won't open a browser to log in, since this is a build machine or an SSH session");
+				}
 
 				IHordeClient hordeClient;
 				using (UbtTracer.StartActiveSpan("HordeGetService"))
 				{
-					hordeClient = _serviceProvider.GetRequiredService<IHordeClient>();
+					hordeClient = UBAHordeClientCache.Instance.GetClient(serverUrl, accessToken, firstConfig.VerboseAuthLogging, allowAuthPrompt);
 				}
 
 				IComputeClient computeClient = hordeClient.Compute;
@@ -195,7 +183,7 @@ namespace UnrealBuildTool
 			}
 			finally
 			{
-				_initDoneEvent.Set();
+				_initCompletion.TrySetResult();
 			}
 			lock (_startLock)
 			{
@@ -219,7 +207,9 @@ namespace UnrealBuildTool
 
 				try
 				{
-					_initDoneEvent.Wait(cancellationToken);
+					// Gives up once cancelled, even if initialization has already finished
+					cancellationToken.ThrowIfCancellationRequested();
+					_initCompletion.Task.Wait(cancellationToken);
 				}
 				catch (OperationCanceledException)
 				{
@@ -434,11 +424,6 @@ namespace UnrealBuildTool
 					await hordeSession.DisposeAsync();
 				}
 			}
-
-			if (_serviceProvider != null)
-			{
-				await _serviceProvider.DisposeAsync();
-			}
 		}
 
 		public void Done()
@@ -452,41 +437,18 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public void Dispose()
-		{
-			Stop();
-			CloseAsync().Wait();
-			Dispose(true);
-			GC.SuppressFinalize(this);
-		}
-
-		protected virtual void Dispose(bool disposing)
-		{
-			if (disposing)
-			{
-				_initDoneEvent.Dispose();
-
-				for (uint i = 0; i != _timers.Length; ++i)
-				{
-					_timers[i]?.Dispose();
-					_timers[i] = null;
-				}
-			}
-		}
-		
 		readonly ILogger _logger;
 		readonly string _title;
 		readonly UnrealBuildAcceleratorConfig _ubaConfig;
 		readonly UnrealBuildAcceleratorHordeConfig[] _hordeConfigs;
 		Task<(UBAHordeSession?, string)>[] _hordeSessionTasks = [];
 		readonly Timer?[] _timers = [];
-		readonly ManualResetEventSlim _initDoneEvent = new();
+		readonly TaskCompletionSource _initCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		bool _initDone;
 		readonly Lock _startLock = new();
 		IUbaAgentCoordinatorScheduler? _scheduler;
 
-		ServiceProvider? _serviceProvider;
 		CancellationToken _cancellationToken;
 		StatusUpdateAction? _updateStatus;
 	}

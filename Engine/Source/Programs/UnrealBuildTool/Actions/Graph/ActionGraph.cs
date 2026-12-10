@@ -406,7 +406,7 @@ namespace UnrealBuildTool
 				// Figure out which executor to use
 				if (executor == null)
 				{
-					using ActionExecutor selectedExecutor = ExecutorFactory.Instance.GetExecutor(buildConfiguration, actionsToExecute.Count, targetDescriptors, logger);
+					await using ActionExecutor selectedExecutor = ExecutorFactory.Instance.GetExecutor(buildConfiguration, actionsToExecute.Count, targetDescriptors, logger);
 					await InternalExecuteActionsAsync(selectedExecutor, actionsToExecute, logger);
 				}
 				else
