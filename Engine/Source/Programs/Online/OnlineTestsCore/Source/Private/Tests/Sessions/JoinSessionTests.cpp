@@ -503,60 +503,242 @@ SESSIONS_TEST_CASE("If I call JoinSession with presence enabled when there is al
 	RunToCompletion();
 }
 
+namespace
+{
+	// State for the valid JoinSession cases below. Lives in the test case scope: the helpers keep pointers to the Op params.
+	struct FValidJoinSessionCase
+	{
+		FName OwnerSessionName;
+		FName JoinSessionName;
+		FName SchemaName;
+		FAccountId OwnerAccountId;
+		FAccountId JoinerAccountId;
+		FOnlineSessionId SessionId;
+		// EpicGame filters FindSessions by SessionId on the server, so exactly one result; Null sets this false (see AddValidJoinSessionSteps).
+		bool bExactFoundCount = true;
+		// Null sets this true: the joiner calls AddSessionMember on its own JoinSessionName; EpicGame keeps false and uses OwnerSessionName (see AddValidJoinSessionSteps).
+		bool bJoinerRegistersOnOwnName = false;
+		// The [.EpicGame] valid case sets this false (see there); the owner is still checked after CreateSession in every case.
+		bool bCheckOwnerAfterJoin = true;
+
+		FCreateSession::Params OpCreateParams;
+		FFindSessions::Params OpFindParams;
+		FJoinSession::Params OpJoinParams;
+		FAddSessionMember::Params OpAddParams;
+		FLeaveSession::Params OpJoinerLeaveParams;
+		FLeaveSession::Params OpOwnerLeaveParams;
+
+		FOnlineEventDelegateHandle SessionJoinedHandle;
+		TArray<FSessionJoined> SessionJoinedEvents;
+	};
+
+	// Checks a session reference the joiner gets back after the join: same session, and owner unchanged when bCheckOwnerAfterJoin.
+	template <typename OpType>
+	void CheckJoinedSession(const TOnlineResult<OpType>& Result, const FValidJoinSessionCase& Case)
+	{
+		CHECK_OP(Result);
+		if (Result.IsOk())
+		{
+			CHECK(Result.GetOkValue().Session->GetSessionId() == Case.SessionId);
+			if (Case.bCheckOwnerAfterJoin)
+			{
+				CHECK(Result.GetOkValue().Session->GetOwnerAccountId() == Case.OwnerAccountId);
+			}
+		}
+	}
+
+	// Owner creates a public session, joiner finds and joins it under its own local name, then both clean up.
+	// Call after GetLoginPipeline has filled OwnerAccountId / JoinerAccountId.
+	void AddValidJoinSessionSteps(FTestPipeline& Pipeline, FValidJoinSessionCase& Case)
+	{
+		FCreateSessionHelper::FHelperParams CreateSessionHelperParams;
+		CreateSessionHelperParams.OpParams = &Case.OpCreateParams;
+		CreateSessionHelperParams.OpParams->LocalAccountId = Case.OwnerAccountId;
+		CreateSessionHelperParams.OpParams->SessionName = Case.OwnerSessionName;
+		CreateSessionHelperParams.OpParams->bPresenceEnabled = true;
+		CreateSessionHelperParams.OpParams->SessionSettings.SchemaName = Case.SchemaName;
+		CreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 4;
+
+		FFindSessionsHelper::FHelperParams FindSessionsHelperParams;
+		FindSessionsHelperParams.OpParams = &Case.OpFindParams;
+		FindSessionsHelperParams.OpParams->LocalAccountId = Case.JoinerAccountId;
+		FindSessionsHelperParams.OpParams->MaxResults = 10;
+
+		FJoinSessionHelper::FHelperParams JoinSessionHelperParams;
+		JoinSessionHelperParams.OpParams = &Case.OpJoinParams;
+		JoinSessionHelperParams.OpParams->LocalAccountId = Case.JoinerAccountId;
+		JoinSessionHelperParams.OpParams->SessionName = Case.JoinSessionName;
+
+		// JoinSession does not add members. EpicGame registers through the owner's session name (the existing 'already registered' case does the same); on Null the joiner adds itself on its own name.
+		FAddSessionMemberHelper::FHelperParams AddSessionMemberHelperParams;
+		AddSessionMemberHelperParams.OpParams = &Case.OpAddParams;
+		AddSessionMemberHelperParams.OpParams->LocalAccountId = Case.JoinerAccountId;
+		AddSessionMemberHelperParams.OpParams->SessionName = Case.bJoinerRegistersOnOwnName ? Case.JoinSessionName : Case.OwnerSessionName;
+
+		FLeaveSessionHelper::FHelperParams JoinerLeaveSessionHelperParams;
+		JoinerLeaveSessionHelperParams.OpParams = &Case.OpJoinerLeaveParams;
+		JoinerLeaveSessionHelperParams.OpParams->LocalAccountId = Case.JoinerAccountId;
+		JoinerLeaveSessionHelperParams.OpParams->SessionName = Case.JoinSessionName;
+		JoinerLeaveSessionHelperParams.OpParams->bDestroySession = false;
+
+		FLeaveSessionHelper::FHelperParams OwnerLeaveSessionHelperParams;
+		OwnerLeaveSessionHelperParams.OpParams = &Case.OpOwnerLeaveParams;
+		OwnerLeaveSessionHelperParams.OpParams->LocalAccountId = Case.OwnerAccountId;
+		OwnerLeaveSessionHelperParams.OpParams->SessionName = Case.OwnerSessionName;
+		OwnerLeaveSessionHelperParams.OpParams->bDestroySession = true;
+
+		constexpr uint32 ExpectedSessionsFound = 1;
+
+		Pipeline
+			.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
+			.EmplaceLambda([&Case](const IOnlineServicesPtr& OnlineSubsystem)
+				{
+					ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+					TOnlineResult<FGetSessionByName> Result = SessionsInterface->GetSessionByName({ Case.OwnerSessionName });
+					REQUIRE_OP(Result);
+
+					Case.SessionId = Result.GetOkValue().Session->GetSessionId();
+					CHECK(Result.GetOkValue().Session->GetOwnerAccountId() == Case.OwnerAccountId);
+
+					Case.OpFindParams.SessionId = Case.SessionId;
+					Case.OpJoinParams.SessionId = Case.SessionId;
+
+					// Control: the joiner's local name is not in use before the join.
+					TOnlineResult<FGetSessionByName> JoinNameResult = SessionsInterface->GetSessionByName({ Case.JoinSessionName });
+					CHECK(JoinNameResult.IsError());
+					if (JoinNameResult.IsError())
+					{
+						CHECK(JoinNameResult.GetErrorValue() == Errors::ErrorCode::Common::NotFound);
+					}
+
+					// Subscribe before FindSessions / JoinSession so the OnSessionJoined broadcast from JoinSessionImpl is caught.
+					Case.SessionJoinedHandle = SessionsInterface->OnSessionJoined().Add([&Case](const FSessionJoined& Event)
+						{
+							Case.SessionJoinedEvents.Add(Event);
+						});
+				});
+
+		if (Case.bExactFoundCount)
+		{
+			Pipeline.EmplaceStep<FFindSessionsHelper>(MoveTemp(FindSessionsHelperParams), ExpectedSessionsFound);
+		}
+		else
+		{
+			// Null: FindSessions also queries the real LAN without a SessionId filter, so other hosts on the subnet can add results; check 'contains', not an exact count.
+			Pipeline.EmplaceAsyncLambda([&Case](FAsyncLambdaResult Promise, const IOnlineServicesPtr& OnlineSubsystem)
+				{
+					ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+					SessionsInterface->FindSessions(MoveTemp(Case.OpFindParams))
+						.OnComplete([&Case, Promise = MoveTemp(Promise)](const TOnlineResult<FFindSessions>& Result)
+							{
+								// CHECK, not REQUIRE: this runs inside the sessions implementation's TFuture continuations.
+								CHECK_OP(Result);
+								if (Result.IsOk())
+								{
+									CHECK(Result.GetOkValue().FoundSessionIds.Contains(Case.SessionId));
+								}
+								Promise->SetValue(true);
+							});
+				});
+		}
+
+		Pipeline
+			.EmplaceStep<FJoinSessionHelper>(MoveTemp(JoinSessionHelperParams))
+			.EmplaceLambda([&Case](const IOnlineServicesPtr& OnlineSubsystem)
+				{
+					ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+
+					// OnSessionJoined fired exactly once, for the joiner and the joined session.
+					CHECK(Case.SessionJoinedEvents.Num() == 1);
+					if (Case.SessionJoinedEvents.Num() == 1)
+					{
+						CHECK(Case.SessionJoinedEvents[0].LocalAccountId == Case.JoinerAccountId);
+						CHECK(Case.SessionJoinedEvents[0].SessionId == Case.SessionId);
+					}
+
+					// The joiner's local name now resolves to the joined session; lookup by id works; the owner is unchanged.
+					CheckJoinedSession(SessionsInterface->GetSessionByName({ Case.JoinSessionName }), Case);
+					CheckJoinedSession(SessionsInterface->GetSessionById({ Case.SessionId }), Case);
+
+					// The owner's name still resolves to the same session.
+					CheckJoinedSession(SessionsInterface->GetSessionByName({ Case.OwnerSessionName }), Case);
+				})
+			.EmplaceStep<FAddSessionMemberHelper>(MoveTemp(AddSessionMemberHelperParams))
+			.EmplaceLambda([&Case](const IOnlineServicesPtr& OnlineSubsystem)
+				{
+					ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+
+					// Both local names resolve to the same session object in this process, so the joiner shows as a member through either.
+					for (const FName& SessionName : { Case.JoinSessionName, Case.OwnerSessionName })
+					{
+						TOnlineResult<FGetSessionByName> Result = SessionsInterface->GetSessionByName({ SessionName });
+						CheckJoinedSession(Result, Case);
+						if (Result.IsOk())
+						{
+							CHECK(Result.GetOkValue().Session->GetSessionMembers().Contains(Case.JoinerAccountId));
+						}
+					}
+
+					Case.SessionJoinedHandle.Unbind();
+					// AddSessionMember must not fire OnSessionJoined again.
+					CHECK(Case.SessionJoinedEvents.Num() == 1);
+				})
+			.EmplaceStep<FLeaveSessionHelper>(MoveTemp(JoinerLeaveSessionHelperParams))
+			.EmplaceStep<FLeaveSessionHelper>(MoveTemp(OwnerLeaveSessionHelperParams));
+	}
+}
+
 SESSIONS_TEST_CASE("If I call JoinSession with valid information, the operation completes successfully", EG_SESSIONS_JOINSESSIONSEOS_TAG)
 {
-	FAccountId FirstAccountId, SecondAccountId;
+	FValidJoinSessionCase Case;
+	Case.OwnerSessionName = TEXT("SessionValidJoinName");
+	Case.JoinSessionName = TEXT("SessionValidJoinName2");
+	Case.SchemaName = TEXT("ValidJoinSchemaName");
+	// EpicGame: sessions built from search results report no owner (UE-421901), so the owner is checked only before FindSessions here; the hidden SessionsBug_JoinSessionReal case pins it.
+	Case.bCheckOwnerAfterJoin = false;
 
-	FCreateSession::Params OpCreateParams;
-	FCreateSessionHelper::FHelperParams CreateSessionHelperParams;
-	CreateSessionHelperParams.OpParams = &OpCreateParams;
-	CreateSessionHelperParams.OpParams->SessionName = TEXT("SessionValidJoinName");
-	CreateSessionHelperParams.OpParams->bPresenceEnabled = true;
-	CreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("ValidJoinSchemaName");
-	CreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 4;
+	FTestPipeline& LoginPipeline = GetLoginPipeline({ Case.OwnerAccountId, Case.JoinerAccountId });
 
-	FFindSessions::Params OpFindParams;
-	FFindSessionsHelper::FHelperParams FindSessionsHelperParams;
-	FindSessionsHelperParams.OpParams = &OpFindParams;
-	FindSessionsHelperParams.OpParams->MaxResults = 10;
+	AddValidJoinSessionSteps(LoginPipeline, Case);
 
-	FJoinSession::Params OpParams;
-	FJoinSessionHelper::FHelperParams JoinSessionHelperParams;
-	JoinSessionHelperParams.OpParams = &OpParams;
-	JoinSessionHelperParams.OpParams->SessionName = TEXT("SessionValidJoinName2");
+	RunToCompletion();
+}
 
-	FLeaveSession::Params OpLeaveParams;
-	FLeaveSessionHelper::FHelperParams LeaveSessionHelperParams;
-	LeaveSessionHelperParams.OpParams = &OpLeaveParams;
-	LeaveSessionHelperParams.OpParams->SessionName = TEXT("SessionValidJoinName");
-	LeaveSessionHelperParams.OpParams->bDestroySession = true;
+// FSessionEpicGame built from a search result does not set OwnerAccountId, so the owner is lost after FindSessions (UE-421901).
+SESSIONS_TEST_CASE("If I call JoinSession with valid information, the joined session still reports its owner", "[.EpicGame][.][SessionsBug_JoinSessionReal]")
+{
+	FValidJoinSessionCase Case;
+	Case.OwnerSessionName = TEXT("BugSessionValidJoinName");
+	Case.JoinSessionName = TEXT("BugSessionValidJoinName2");
+	Case.SchemaName = TEXT("BugValidJoinSchemaName");
+	Case.bCheckOwnerAfterJoin = true;
 
-	FTestPipeline& LoginPipeline = GetLoginPipeline({ FirstAccountId, SecondAccountId });
+	FTestPipeline& LoginPipeline = GetLoginPipeline({ Case.OwnerAccountId, Case.JoinerAccountId });
 
-	CreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
-	FindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
+	AddValidJoinSessionSteps(LoginPipeline, Case);
 
-	JoinSessionHelperParams.OpParams->LocalAccountId = SecondAccountId;
-	LeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
+	RunToCompletion();
+}
 
-	constexpr uint32_t ExpectedSessionsFound = 1;
+// Null twin of the case above (that one is EpicGame-only and hidden), so the Null run covers the same flow.
+// [findsessions_search]: needs a successful Null LAN search.
+SESSIONS_TEST_CASE("If I call JoinSession with valid information on a local LAN session, the operation completes successfully", EG_SESSIONS_JOINSESSIONS_TAG "[findsessions_search]")
+{
+	if (GetServiceType() != UE::Online::EOnlineServices::Null)
+	{
+		SKIP("Null only; EpicGame runs the hidden [.EpicGame] valid JoinSession case, other services have no valid-join case yet.");
+	}
 
-	LoginPipeline
-		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
-		.EmplaceLambda([&FindSessionsHelperParams, &JoinSessionHelperParams](const IOnlineServicesPtr& OnlineSubsystem)
-			{
-				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
-				TOnlineResult<FGetSessionByName> Result = SessionsInterface->GetSessionByName({ TEXT("SessionValidJoinName") });
-				REQUIRE_OP(Result);
+	FValidJoinSessionCase Case;
+	Case.OwnerSessionName = TEXT("NullSessionValidJoinName");
+	Case.JoinSessionName = TEXT("NullSessionValidJoinName2");
+	Case.SchemaName = TEXT("NullValidJoinSchemaName");
+	Case.bExactFoundCount = false;
+	Case.bJoinerRegistersOnOwnName = true;
 
-				FOnlineSessionId SessionId = Result.GetOkValue().Session->GetSessionId();
+	FTestPipeline& LoginPipeline = GetLoginPipeline({ Case.OwnerAccountId, Case.JoinerAccountId });
 
-				FindSessionsHelperParams.OpParams->SessionId = SessionId;
-				JoinSessionHelperParams.OpParams->SessionId = SessionId;
-			})
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(FindSessionsHelperParams), ExpectedSessionsFound)
-		.EmplaceStep<FJoinSessionHelper>(MoveTemp(JoinSessionHelperParams))
-		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveSessionHelperParams));
+	AddValidJoinSessionSteps(LoginPipeline, Case);
 
 	RunToCompletion();
 }
