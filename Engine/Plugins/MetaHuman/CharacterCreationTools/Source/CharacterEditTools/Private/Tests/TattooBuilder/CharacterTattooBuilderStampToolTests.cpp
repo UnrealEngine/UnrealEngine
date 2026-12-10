@@ -188,6 +188,23 @@ namespace UE::CharacterEditTools::Tattoo::Tests::StampToolTests
 			Submits = 0;
 		}
 	};
+
+	/** Counts recursive FlushRenderingCommands warnings in the log. */
+	struct FRecursionWatcher : public FOutputDevice
+	{
+		std::atomic<int32> Count = 0;
+		virtual void Serialize(const TCHAR* InMessage, ELogVerbosity::Type InVerbosity, const FName& InCategory) override
+		{
+			if (FCString::Strstr(InMessage, TEXT("FlushRenderingCommands called recursively")))
+			{
+				++Count;
+			}
+		}
+		virtual bool CanBeUsedOnAnyThread() const override
+		{
+			return true;
+		}
+	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterTattooBuilderToolStampsTest, "CharacterCreationTools.TattooBuilder.Tool.Stamps",
@@ -719,21 +736,6 @@ bool FCharacterTattooBuilderToolReentrancyTest::RunTest(const FString& Parameter
 	using namespace UE::CharacterEditTools::Tattoo::Tests::StampToolTests;
 
 	// None of it flushes recursively (a completion pumped inside the tool's flush used to call WaitForIdle from there).
-	struct FRecursionWatcher : public FOutputDevice
-	{
-		std::atomic<int32> Count = 0;
-		virtual void Serialize(const TCHAR* InMessage, ELogVerbosity::Type InVerbosity, const FName& InCategory) override
-		{
-			if (FCString::Strstr(InMessage, TEXT("FlushRenderingCommands called recursively")))
-			{
-				++Count;
-			}
-		}
-		virtual bool CanBeUsedOnAnyThread() const override
-		{
-			return true;
-		}
-	};
 	FRecursionWatcher Watcher;
 	GLog->AddOutputDevice(&Watcher);
 	ON_SCOPE_EXIT
