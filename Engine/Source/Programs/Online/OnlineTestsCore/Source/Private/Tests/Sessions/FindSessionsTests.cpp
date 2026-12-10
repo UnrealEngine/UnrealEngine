@@ -10,6 +10,9 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Online/OnlineServicesLog.h"
 #include "EOSShared.h"
+#include "Algo/Count.h"
+#include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_FINDSESSIONS_TAG SESSIONS_TAG "[findsessions]"
@@ -17,6 +20,239 @@
 // Cases that need a FindSessions search to succeed (with Null: a LAN broadcast), so platforms without one can disable just these
 #define EG_SESSIONS_FINDSESSIONS_SEARCH_TAG EG_SESSIONS_FINDSESSIONS_TAG "[findsessions_search]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
+
+namespace FindSessionsTestsReal
+{
+	// Custom setting every session of a case is created with, set to a per-case unique value. Each search filters on it,
+	// so sessions from other cases or other test runs can't leak into the results.
+	static const FName CaseIdSettingName = FName("FindSessionsCaseId");
+
+	inline std::string ToUtf8(const FString& String)
+	{
+		return std::string(TCHAR_TO_UTF8(*String));
+	}
+
+	struct FFindAndVerifyParams
+	{
+		// Account that runs the search. Pointer to the case's account id, which is only valid once the login pipeline ran.
+		const FAccountId* SearchingAccountId = nullptr;
+		uint32 MaxResults = 10;
+		// The case's unique id (the value of CaseIdSettingName on every session it created).
+		// The step adds the case-id filter unless TargetUser is set (EOS: a target user search can't be combined with search parameters), so a target user search is not scoped to the case.
+		FString CaseId;
+		// If set, search for the session this user is in. Pointer to the case's account id, as SearchingAccountId.
+		const FAccountId* TargetUser = nullptr;
+		// Filters added to the case-id filter. Must be empty when TargetUser is set.
+		TArray<FFindSessionsSearchFilter> Filters;
+		// Custom setting checked on every expected result (NAME_None: no setting check).
+		FName CheckedSettingName;
+		// Local names of the sessions this case created that the search must return exactly once, with the expected value of CheckedSettingName.
+		TArray<TPair<FName, FSchemaVariant>> ExpectedFoundSessions;
+		// Local names of the sessions this case created that the search must not return.
+		TArray<FName> ExpectedMissingSessions;
+		// If set, every expected result's ISession::GetOwnerAccountId must equal this account.
+		const FAccountId* ExpectedOwnerAccountId = nullptr;
+	};
+
+	FFindSessionsSearchFilter MakeCaseIdFilter(const FString& CaseId)
+	{
+		return FFindSessionsSearchFilter{ CaseIdSettingName, ESchemaAttributeComparisonOp::Equals, FSchemaVariant(CaseId) };
+	}
+
+	FCustomSessionSetting MakeCaseIdSetting(const FString& CaseId)
+	{
+		return FCustomSessionSetting{ FSchemaVariant(CaseId), ESchemaAttributeVisibility::Public };
+	}
+
+	// Step that runs FindSessions (scoped to the case by the case-id filter; a target user search is not scoped) and checks the found ids: exactly as many as expected,
+	// each expected session exactly once, no missing one, nothing this case didn't create (by id), and the expected setting value on each expected result.
+	// Uses CHECK, never REQUIRE: the search callback runs inside the sessions implementation's TFuture continuations, and a failed REQUIRE would
+	// throw through them and abort the process. The step always completes so the case still runs its LeaveSession steps.
+	// FAsyncTestStep: a late promise set after release is dropped. The continuation captures copies, but its CHECKs still run on a late completion.
+	class FFindAndVerifyStep : public FAsyncTestStep
+	{
+	public:
+		explicit FFindAndVerifyStep(FFindAndVerifyParams&& InParams)
+			: Params(MoveTemp(InParams))
+		{
+		}
+
+		virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& OnlineServices) override
+		{
+			ISessionsPtr SessionsInterface = OnlineServices->GetSessionsInterface();
+			CHECK(SessionsInterface.IsValid());
+			CHECK(Params.SearchingAccountId != nullptr);
+			CHECK(!Params.CaseId.IsEmpty());
+			CHECK((Params.TargetUser == nullptr || Params.Filters.IsEmpty()));
+			bool bListsDisjoint = true;
+			for (const FName& Missing : Params.ExpectedMissingSessions)
+			{
+				if (Params.ExpectedFoundSessions.ContainsByPredicate([&Missing](const TPair<FName, FSchemaVariant>& Expected) { return Expected.Key == Missing; }))
+				{
+					FAIL_CHECK("Session in both the found and the missing list: " << ToUtf8(Missing.ToString()));
+					bListsDisjoint = false;
+				}
+			}
+			if (!SessionsInterface.IsValid() || Params.SearchingAccountId == nullptr || Params.CaseId.IsEmpty() || !bListsDisjoint
+				|| (Params.TargetUser != nullptr && !Params.Filters.IsEmpty()))
+			{
+				Promise->SetValue(true);
+				return;
+			}
+
+			// Resolve the ids of the sessions this case created, before searching.
+			TArray<TPair<FOnlineSessionId, FName>> CreatedSessions;
+			bool bAllResolved = true;
+			auto ResolveSessionId = [&SessionsInterface, &CreatedSessions, &bAllResolved](const FName& SessionName)
+			{
+				INFO("Resolving created session " << TCHAR_TO_UTF8(*SessionName.ToString()));
+				TOnlineResult<FGetSessionByName> GetSessionResult = SessionsInterface->GetSessionByName({ SessionName });
+				CHECK_OP(GetSessionResult);
+				if (GetSessionResult.IsOk())
+				{
+					CreatedSessions.Emplace(GetSessionResult.GetOkValue().Session->GetSessionId(), SessionName);
+				}
+				else
+				{
+					bAllResolved = false;
+				}
+			};
+			for (const TPair<FName, FSchemaVariant>& Expected : Params.ExpectedFoundSessions)
+			{
+				ResolveSessionId(Expected.Key);
+			}
+			for (const FName& Missing : Params.ExpectedMissingSessions)
+			{
+				ResolveSessionId(Missing);
+			}
+			if (!bAllResolved)
+			{
+				Promise->SetValue(true);
+				return;
+			}
+
+			// Copy the owner now: the pointer refers to the case's stack, which a late completion may outlive.
+			TOptional<FAccountId> ExpectedOwner;
+			if (Params.ExpectedOwnerAccountId != nullptr)
+			{
+				ExpectedOwner = *Params.ExpectedOwnerAccountId;
+			}
+
+			FFindSessions::Params FindParams;
+			FindParams.LocalAccountId = *Params.SearchingAccountId;
+			FindParams.MaxResults = Params.MaxResults;
+			if (Params.TargetUser != nullptr)
+			{
+				FindParams.TargetUser = *Params.TargetUser;
+			}
+			else
+			{
+				FindParams.Filters.Add(MakeCaseIdFilter(Params.CaseId));
+				FindParams.Filters.Append(Params.Filters);
+			}
+
+			SessionsInterface->FindSessions(MoveTemp(FindParams))
+				.OnComplete([Promise = MoveTemp(Promise), SessionsInterface, Params = MoveTemp(Params), CreatedSessions = MoveTemp(CreatedSessions), ExpectedOwner](const TOnlineResult<FFindSessions>& Result)
+				{
+					ON_SCOPE_EXIT
+					{
+						Promise->SetValue(true);
+					};
+
+					CHECK_OP(Result);
+					if (!Result.IsOk())
+					{
+						return;
+					}
+
+					const TArray<FOnlineSessionId>& FoundSessionIds = Result.GetOkValue().FoundSessionIds;
+					const std::string FoundSessionIdsString = ToUtf8(ToLogString(FoundSessionIds));
+					CAPTURE(FoundSessionIdsString);
+					CHECK(FoundSessionIds.Num() == Params.ExpectedFoundSessions.Num());
+
+					auto FindCreatedSessionId = [&CreatedSessions](const FName& SessionName) -> TOptional<FOnlineSessionId>
+					{
+						const TPair<FOnlineSessionId, FName>* Entry = CreatedSessions.FindByPredicate([&SessionName](const TPair<FOnlineSessionId, FName>& Created) { return Created.Value == SessionName; });
+						CHECK(Entry != nullptr);
+						if (Entry == nullptr)
+						{
+							return TOptional<FOnlineSessionId>();
+						}
+						return Entry->Key;
+					};
+
+					// Nothing this case didn't create (checked by id). The case-id filter scopes filtered searches; a target user search is not scoped, so a stale public session of the user fails this check.
+					for (const FOnlineSessionId& FoundSessionId : FoundSessionIds)
+					{
+						const bool bCreatedByThisCase = CreatedSessions.ContainsByPredicate([&FoundSessionId](const TPair<FOnlineSessionId, FName>& Created) { return Created.Key == FoundSessionId; });
+						INFO("Found session id: " << ToUtf8(ToLogString(FoundSessionId)));
+						CHECK(bCreatedByThisCase);
+					}
+
+					for (const FName& MissingName : Params.ExpectedMissingSessions)
+					{
+						INFO("Session that must not be found: " << TCHAR_TO_UTF8(*MissingName.ToString()));
+						const TOptional<FOnlineSessionId> MissingId = FindCreatedSessionId(MissingName);
+						if (MissingId.IsSet())
+						{
+							CHECK(Algo::Count(FoundSessionIds, MissingId.GetValue()) == 0);
+						}
+					}
+
+					for (const TPair<FName, FSchemaVariant>& Expected : Params.ExpectedFoundSessions)
+					{
+						INFO("Session that must be found: " << TCHAR_TO_UTF8(*Expected.Key.ToString()));
+						const TOptional<FOnlineSessionId> ExpectedIdOpt = FindCreatedSessionId(Expected.Key);
+						if (!ExpectedIdOpt.IsSet())
+						{
+							continue;
+						}
+						const FOnlineSessionId ExpectedId = ExpectedIdOpt.GetValue();
+						CHECK(Algo::Count(FoundSessionIds, ExpectedId) == 1);
+						if (!FoundSessionIds.Contains(ExpectedId))
+						{
+							continue;
+						}
+
+						TOnlineResult<FGetSessionById> GetSessionResult = SessionsInterface->GetSessionById({ ExpectedId });
+						CHECK_OP(GetSessionResult);
+						if (!GetSessionResult.IsOk())
+						{
+							continue;
+						}
+						const ISession& FoundSession = *GetSessionResult.GetOkValue().Session;
+						CHECK(FoundSession.GetSessionId() == ExpectedId);
+
+						if (!Params.CheckedSettingName.IsNone())
+						{
+							const std::string SettingName = ToUtf8(Params.CheckedSettingName.ToString());
+							CAPTURE(SettingName);
+							const FCustomSessionSetting* SettingValue = FoundSession.GetSessionSettings().CustomSettings.Find(Params.CheckedSettingName);
+							CHECK(SettingValue != nullptr);
+							if (SettingValue != nullptr)
+							{
+								const std::string ActualValue = ToUtf8(SettingValue->Data.ToLogString());
+								const std::string ExpectedValue = ToUtf8(Expected.Value.ToLogString());
+								CAPTURE(ActualValue, ExpectedValue);
+								CHECK((SettingValue->Data == Expected.Value));
+							}
+						}
+
+						if (ExpectedOwner.IsSet())
+						{
+							const std::string ActualOwnerString = ToUtf8(ToLogString(FoundSession.GetOwnerAccountId()));
+							const std::string ExpectedOwnerString = ToUtf8(ToLogString(ExpectedOwner.GetValue()));
+							CAPTURE(ActualOwnerString, ExpectedOwnerString);
+							CHECK((FoundSession.GetOwnerAccountId() == ExpectedOwner.GetValue()));
+						}
+					}
+				});
+		}
+
+	private:
+		FFindAndVerifyParams Params;
+	};
+}
 
 SESSIONS_TEST_CASE("If I call FindSessions with an invalid account id, I get an error", EG_SESSIONS_FINDSESSIONS_TAG)
 {
@@ -297,7 +533,12 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will get a 
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 
+	using namespace FindSessionsTestsReal;
+
 	FAccountId FirstAccountId, SecondAccountId;
+
+	// Both public sessions carry this case's unique id, and the search filters on it, so only sessions created here can be found.
+	const FString CaseId = FGuid::NewGuid().ToString();
 
 	FCreateSession::Params OpFirstCreateParams;
 	FCreateSessionHelper::FHelperParams FirstCreateSessionHelperParams;
@@ -306,6 +547,7 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will get a 
 	FirstCreateSessionHelperParams.OpParams->bPresenceEnabled = true;
 	FirstCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("ValidNameSchema");
 	FirstCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 2;
+	FirstCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
 
 	FCreateSession::Params OpSecondCreateParams;
 	FCreateSessionHelper::FHelperParams SecondCreateSessionHelperParams;
@@ -314,6 +556,7 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will get a 
 	SecondCreateSessionHelperParams.OpParams->bPresenceEnabled = false;
 	SecondCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("ValidNameSchema1");
 	SecondCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 2;
+	SecondCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
 
 	FAddSessionMember::Params OpFirstAddParams;
 	FAddSessionMemberHelper::FHelperParams FirstAddSessionMemberHelperParams;
@@ -325,10 +568,15 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will get a 
 	SecondAddSessionMemberHelperParams.OpParams = &OpSecondAddParams;
 	SecondAddSessionMemberHelperParams.OpParams->SessionName = TEXT("ValidName1");
 
-	FFindSessions::Params OpFindParams;
-	FFindSessionsHelper::FHelperParams FindSessionsHelperParams;
-	FindSessionsHelperParams.OpParams = &OpFindParams;
-	FindSessionsHelperParams.OpParams->MaxResults = 2;
+	// No TargetUser: EOS: a target user search can't be combined with search parameters and returns at most one public session; the step's case-id filter is what scopes the results.
+	// MaxResults is above the number of created sessions so any extra (leaked or duplicated) result would show up.
+	FFindAndVerifyParams FindParams;
+	FindParams.SearchingAccountId = &SecondAccountId;
+	FindParams.MaxResults = 10;
+	FindParams.CaseId = CaseId;
+	FindParams.CheckedSettingName = CaseIdSettingName;
+	FindParams.ExpectedFoundSessions.Emplace(FName("ValidName"), FSchemaVariant(CaseId));
+	FindParams.ExpectedFoundSessions.Emplace(FName("ValidName1"), FSchemaVariant(CaseId));
 
 	FLeaveSession::Params OpLeaveParams;
 	FLeaveSessionHelper::FHelperParams FirstLeaveSessionHelperParams;
@@ -350,13 +598,8 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will get a 
 	FirstAddSessionMemberHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SecondAddSessionMemberHelperParams.OpParams->LocalAccountId = FirstAccountId;
 
-	FindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
-	FindSessionsHelperParams.OpParams->TargetUser = FirstAccountId;
-
 	FirstLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SecondLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
-
-	constexpr uint32_t ExpectedSessionsFound = 2;
 
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(FirstCreateSessionHelperParams))
@@ -364,9 +607,99 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will get a 
 		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(6000))
 		.EmplaceStep<FAddSessionMemberHelper>(MoveTemp(FirstAddSessionMemberHelperParams))
 		.EmplaceStep<FAddSessionMemberHelper>(MoveTemp(SecondAddSessionMemberHelperParams))
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(FindSessionsHelperParams), ExpectedSessionsFound)
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(FindParams))
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(FirstLeaveSessionHelperParams))
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(SecondLeaveSessionHelperParams));
+
+	RunToCompletion();
+}
+
+SESSIONS_TEST_CASE("If I call FindSessions with a target user, I find that user's public session", EG_SESSIONS_FINDSESSIONSEOS_TAG)
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
+
+	using namespace FindSessionsTestsReal;
+
+	FAccountId FirstAccountId, SecondAccountId;
+
+	// Both sessions carry this case's unique id; the search itself is scoped by the target user only.
+	// EOS: a target user search can't be combined with search parameters and returns at most one public session.
+	// Needs a test account with no other public session.
+	const FString CaseId = FGuid::NewGuid().ToString();
+	const FName PresenceSessionName = FName("FindSessionsTargetUserPresence");
+	const FName OtherSessionName = FName("FindSessionsTargetUserOther");
+
+	FCreateSession::Params OpPresenceCreateParams;
+	FCreateSessionHelper::FHelperParams PresenceCreateSessionHelperParams;
+	PresenceCreateSessionHelperParams.OpParams = &OpPresenceCreateParams;
+	PresenceCreateSessionHelperParams.OpParams->SessionName = PresenceSessionName;
+	PresenceCreateSessionHelperParams.OpParams->bPresenceEnabled = true;
+	PresenceCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("TargetUserPresenceSchema");
+	PresenceCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 2;
+	PresenceCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
+
+	// Decoy: another user's public session with this case's id; a target user search for FirstAccountId must not return it.
+	FCreateSession::Params OpOtherCreateParams;
+	FCreateSessionHelper::FHelperParams OtherCreateSessionHelperParams;
+	OtherCreateSessionHelperParams.OpParams = &OpOtherCreateParams;
+	OtherCreateSessionHelperParams.OpParams->SessionName = OtherSessionName;
+	OtherCreateSessionHelperParams.OpParams->bPresenceEnabled = false;
+	OtherCreateSessionHelperParams.OpParams->SessionSettings.JoinPolicy = ESessionJoinPolicy::Public;
+	OtherCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("TargetUserOtherSchema");
+	OtherCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 2;
+	OtherCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
+
+	FAddSessionMember::Params OpPresenceAddParams;
+	FAddSessionMemberHelper::FHelperParams PresenceAddSessionMemberHelperParams;
+	PresenceAddSessionMemberHelperParams.OpParams = &OpPresenceAddParams;
+	PresenceAddSessionMemberHelperParams.OpParams->SessionName = PresenceSessionName;
+
+	FAddSessionMember::Params OpOtherAddParams;
+	FAddSessionMemberHelper::FHelperParams OtherAddSessionMemberHelperParams;
+	OtherAddSessionMemberHelperParams.OpParams = &OpOtherAddParams;
+	OtherAddSessionMemberHelperParams.OpParams->SessionName = OtherSessionName;
+
+	FFindAndVerifyParams FindParams;
+	FindParams.SearchingAccountId = &SecondAccountId;
+	FindParams.MaxResults = 10;
+	FindParams.CaseId = CaseId;
+	FindParams.TargetUser = &FirstAccountId;
+	FindParams.CheckedSettingName = CaseIdSettingName;
+	FindParams.ExpectedFoundSessions.Emplace(PresenceSessionName, FSchemaVariant(CaseId));
+	FindParams.ExpectedMissingSessions.Add(OtherSessionName);
+
+	FLeaveSession::Params OpPresenceLeaveParams;
+	FLeaveSessionHelper::FHelperParams PresenceLeaveSessionHelperParams;
+	PresenceLeaveSessionHelperParams.OpParams = &OpPresenceLeaveParams;
+	PresenceLeaveSessionHelperParams.OpParams->SessionName = PresenceSessionName;
+	PresenceLeaveSessionHelperParams.OpParams->bDestroySession = true;
+
+	FLeaveSession::Params OpOtherLeaveParams;
+	FLeaveSessionHelper::FHelperParams OtherLeaveSessionHelperParams;
+	OtherLeaveSessionHelperParams.OpParams = &OpOtherLeaveParams;
+	OtherLeaveSessionHelperParams.OpParams->SessionName = OtherSessionName;
+	OtherLeaveSessionHelperParams.OpParams->bDestroySession = true;
+
+	FTestPipeline& LoginPipeline = GetLoginPipeline({ FirstAccountId, SecondAccountId });
+
+	PresenceCreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
+	OtherCreateSessionHelperParams.OpParams->LocalAccountId = SecondAccountId;
+
+	PresenceAddSessionMemberHelperParams.OpParams->LocalAccountId = FirstAccountId;
+	OtherAddSessionMemberHelperParams.OpParams->LocalAccountId = SecondAccountId;
+
+	PresenceLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
+	OtherLeaveSessionHelperParams.OpParams->LocalAccountId = SecondAccountId;
+
+	LoginPipeline
+		.EmplaceStep<FCreateSessionHelper>(MoveTemp(PresenceCreateSessionHelperParams))
+		.EmplaceStep<FCreateSessionHelper>(MoveTemp(OtherCreateSessionHelperParams))
+		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(6000))
+		.EmplaceStep<FAddSessionMemberHelper>(MoveTemp(PresenceAddSessionMemberHelperParams))
+		.EmplaceStep<FAddSessionMemberHelper>(MoveTemp(OtherAddSessionMemberHelperParams))
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(FindParams))
+		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(PresenceLeaveSessionHelperParams))
+		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(OtherLeaveSessionHelperParams));
 
 	RunToCompletion();
 }
@@ -375,36 +708,54 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Bool", EG
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 
+	using namespace FindSessionsTestsReal;
+
 	FAccountId FirstAccountId, SecondAccountId;
+
+	// Both sessions carry this case's unique id and a different BoolSettingName value; every search filters on the id too.
+	const FString CaseId = FGuid::NewGuid().ToString();
+	const FName BoolSettingName = FName("BoolSettingName");
+	const FName FirstSessionName = FName("FindSessionNameBoolFilter");
+	const FName SecondSessionName = FName("FindSessionNameBoolFilter1");
 
 	FCreateSession::Params OpFirstCreateParams;
 	FCreateSessionHelper::FHelperParams FirstCreateSessionHelperParams;
 	FirstCreateSessionHelperParams.OpParams = &OpFirstCreateParams;
-	FirstCreateSessionHelperParams.OpParams->SessionName = TEXT("FindSessionNameBoolFilter");
+	FirstCreateSessionHelperParams.OpParams->SessionName = FirstSessionName;
 	FirstCreateSessionHelperParams.OpParams->bPresenceEnabled = true;
 	FirstCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("SchemaName");
 	FirstCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 4;
-	FirstCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(FName("BoolSettingName"), FCustomSessionSetting{ FSchemaVariant(true), ESchemaAttributeVisibility::Public });
+	FirstCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(BoolSettingName, FCustomSessionSetting{ FSchemaVariant(true), ESchemaAttributeVisibility::Public });
+	FirstCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
 
+	// Control session: same setting, other value; each step lists whether it must be found or excluded.
 	FCreateSession::Params OpSecondCreateParams;
 	FCreateSessionHelper::FHelperParams SecondCreateSessionHelperParams;
 	SecondCreateSessionHelperParams.OpParams = &OpSecondCreateParams;
-	SecondCreateSessionHelperParams.OpParams->SessionName = TEXT("FindSessionNameBoolFilter1");
+	SecondCreateSessionHelperParams.OpParams->SessionName = SecondSessionName;
 	SecondCreateSessionHelperParams.OpParams->bPresenceEnabled = false;
 	SecondCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("SchemaName1");
 	SecondCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 4;
+	SecondCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(BoolSettingName, FCustomSessionSetting{ FSchemaVariant(false), ESchemaAttributeVisibility::Public });
+	SecondCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
 
-	FFindSessions::Params OpFirstFindParams;
-	FFindSessionsHelper::FHelperParams FirstFindSessionsHelperParams;
-	FirstFindSessionsHelperParams.OpParams = &OpFirstFindParams;
-	FirstFindSessionsHelperParams.OpParams->MaxResults = 1;
-	FirstFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("BoolSettingName"), ESchemaAttributeComparisonOp::Equals, FSchemaVariant(true) });
-	
-	FFindSessions::Params OpSecondFindParams;
-	FFindSessionsHelper::FHelperParams SecondFindSessionsHelperParams;
-	SecondFindSessionsHelperParams.OpParams = &OpSecondFindParams;
-	SecondFindSessionsHelperParams.OpParams->MaxResults = 1;
-	SecondFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("BoolSettingName"), ESchemaAttributeComparisonOp::NotEquals, FSchemaVariant(true) });
+	// Equals true: only the first session.
+	FFindAndVerifyParams FirstFindParams;
+	FirstFindParams.SearchingAccountId = &FirstAccountId;
+	FirstFindParams.CaseId = CaseId;
+	FirstFindParams.Filters.Emplace(FFindSessionsSearchFilter{ BoolSettingName, ESchemaAttributeComparisonOp::Equals, FSchemaVariant(true) });
+	FirstFindParams.CheckedSettingName = BoolSettingName;
+	FirstFindParams.ExpectedFoundSessions.Emplace(FirstSessionName, FSchemaVariant(true));
+	FirstFindParams.ExpectedMissingSessions.Add(SecondSessionName);
+
+	// NotEquals true: only the second session.
+	FFindAndVerifyParams SecondFindParams;
+	SecondFindParams.SearchingAccountId = &SecondAccountId;
+	SecondFindParams.CaseId = CaseId;
+	SecondFindParams.Filters.Emplace(FFindSessionsSearchFilter{ BoolSettingName, ESchemaAttributeComparisonOp::NotEquals, FSchemaVariant(true) });
+	SecondFindParams.CheckedSettingName = BoolSettingName;
+	SecondFindParams.ExpectedFoundSessions.Emplace(SecondSessionName, FSchemaVariant(false));
+	SecondFindParams.ExpectedMissingSessions.Add(FirstSessionName);
 
 	FLeaveSession::Params OpFirstLeaveParams;
 	FLeaveSessionHelper::FHelperParams FirstLeaveSessionHelperParams;
@@ -423,20 +774,15 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Bool", EG
 	FirstCreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SecondCreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 
-	FirstFindSessionsHelperParams.OpParams->LocalAccountId = FirstAccountId;
-	SecondFindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
-
 	FirstLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SecondLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
-
-	constexpr uint32_t ExpectedSessionsFound = 1;
 
 	LoginPipeline
 	.EmplaceStep<FCreateSessionHelper>(MoveTemp(FirstCreateSessionHelperParams))
 	.EmplaceStep<FCreateSessionHelper>(MoveTemp(SecondCreateSessionHelperParams))
 	.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(6000))
-	.EmplaceStep<FFindSessionsHelper>(MoveTemp(FirstFindSessionsHelperParams), ExpectedSessionsFound)
-	.EmplaceStep<FFindSessionsHelper>(MoveTemp(SecondFindSessionsHelperParams))
+	.EmplaceStep<FFindAndVerifyStep>(MoveTemp(FirstFindParams))
+	.EmplaceStep<FFindAndVerifyStep>(MoveTemp(SecondFindParams))
 	.EmplaceStep<FLeaveSessionHelper>(MoveTemp(FirstLeaveSessionHelperParams))
 	.EmplaceStep<FLeaveSessionHelper>(MoveTemp(SecondLeaveSessionHelperParams));
 
@@ -447,60 +793,57 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Int", EG_
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 
+	using namespace FindSessionsTestsReal;
+
 	FAccountId FirstAccountId, SecondAccountId;
+
+	// Both sessions carry this case's unique id and a different Int64SettingName value (64 / 128); every search filters on the id too.
+	const FString CaseId = FGuid::NewGuid().ToString();
+	const FName IntSettingName = FName("Int64SettingName");
+	const FName FirstSessionName = FName("FindSessionNameIntFilter");
+	const FName SecondSessionName = FName("FindSessionNameIntFilter1");
+	const FSchemaVariant FirstValue = FSchemaVariant(int64(64));
+	const FSchemaVariant SecondValue = FSchemaVariant(int64(128));
 
 	FCreateSession::Params OpFirstCreateParams;
 	FCreateSessionHelper::FHelperParams FirstCreateSessionHelperParams;
 	FirstCreateSessionHelperParams.OpParams = &OpFirstCreateParams;
-	FirstCreateSessionHelperParams.OpParams->SessionName = TEXT("FindSessionNameIntFilter");
+	FirstCreateSessionHelperParams.OpParams->SessionName = FirstSessionName;
 	FirstCreateSessionHelperParams.OpParams->bPresenceEnabled = true;
 	FirstCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("SchemaName");
 	FirstCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 4;
-	FirstCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(FName("Int64SettingName"), FCustomSessionSetting{ FSchemaVariant(int64(64)), ESchemaAttributeVisibility::Public });
+	FirstCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(IntSettingName, FCustomSessionSetting{ FirstValue, ESchemaAttributeVisibility::Public });
+	FirstCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
 
+	// Control session: same setting, other value; each step lists whether it must be found or excluded.
 	FCreateSession::Params OpSecondCreateParams;
 	FCreateSessionHelper::FHelperParams SecondCreateSessionHelperParams;
 	SecondCreateSessionHelperParams.OpParams = &OpSecondCreateParams;
-	SecondCreateSessionHelperParams.OpParams->SessionName = TEXT("FindSessionNameIntFilter1");
+	SecondCreateSessionHelperParams.OpParams->SessionName = SecondSessionName;
 	SecondCreateSessionHelperParams.OpParams->bPresenceEnabled = false;
 	SecondCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("SchemaName1");
 	SecondCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 4;
+	SecondCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(IntSettingName, FCustomSessionSetting{ SecondValue, ESchemaAttributeVisibility::Public });
+	SecondCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
 
-	FFindSessions::Params OpThirdFindParams;
-	FFindSessionsHelper::FHelperParams ThirdFindSessionsHelperParams;
-	ThirdFindSessionsHelperParams.OpParams = &OpThirdFindParams;
-	ThirdFindSessionsHelperParams.OpParams->MaxResults = 1;
-	ThirdFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("Int64SettingName"), ESchemaAttributeComparisonOp::Equals, FSchemaVariant(int64(64)) });
+	auto MakeIntFindParams = [&CaseId, &IntSettingName, &FirstSessionName, &SecondSessionName, &FirstValue, &SecondValue](const FAccountId* SearchingAccountId, ESchemaAttributeComparisonOp ComparisonOp, int64 FilterValue, bool bExpectFirst, bool bExpectSecond)
+	{
+		FFindAndVerifyParams Params;
+		Params.SearchingAccountId = SearchingAccountId;
+		Params.CaseId = CaseId;
+		Params.Filters.Emplace(FFindSessionsSearchFilter{ IntSettingName, ComparisonOp, FSchemaVariant(FilterValue) });
+		Params.CheckedSettingName = IntSettingName;
+		if (bExpectFirst) { Params.ExpectedFoundSessions.Emplace(FirstSessionName, FirstValue); } else { Params.ExpectedMissingSessions.Add(FirstSessionName); }
+		if (bExpectSecond) { Params.ExpectedFoundSessions.Emplace(SecondSessionName, SecondValue); } else { Params.ExpectedMissingSessions.Add(SecondSessionName); }
+		return Params;
+	};
 
-	FFindSessions::Params OpFourthFindParams;
-	FFindSessionsHelper::FHelperParams FourthFindSessionsHelperParams;
-	FourthFindSessionsHelperParams.OpParams = &OpFourthFindParams;
-	FourthFindSessionsHelperParams.OpParams->MaxResults = 1;
-	FourthFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("Int64SettingName"), ESchemaAttributeComparisonOp::NotEquals, FSchemaVariant(int64(5585)) });
-
-	FFindSessions::Params OpFifthFindParams;
-	FFindSessionsHelper::FHelperParams FifthFindSessionsHelperParams;
-	FifthFindSessionsHelperParams.OpParams = &OpFifthFindParams;
-	FifthFindSessionsHelperParams.OpParams->MaxResults = 1;
-	FifthFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("Int64SettingName"), ESchemaAttributeComparisonOp::GreaterThan, FSchemaVariant(int64(66)) });
-
-	FFindSessions::Params OpSixthFindParams;
-	FFindSessionsHelper::FHelperParams SixthFindSessionsHelperParams;
-	SixthFindSessionsHelperParams.OpParams = &OpSixthFindParams;
-	SixthFindSessionsHelperParams.OpParams->MaxResults = 1;
-	SixthFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("Int64SettingName"), ESchemaAttributeComparisonOp::GreaterThanEquals, FSchemaVariant(int64(63)) });
-
-	FFindSessions::Params OpSeventhFindParams;
-	FFindSessionsHelper::FHelperParams SeventhFindSessionsHelperParams;
-	SeventhFindSessionsHelperParams.OpParams = &OpSeventhFindParams;
-	SeventhFindSessionsHelperParams.OpParams->MaxResults = 1;
-	SeventhFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("Int64SettingName"), ESchemaAttributeComparisonOp::LessThan, FSchemaVariant(int64(65)) });
-
-	FFindSessions::Params OpEighthFindParams;
-	FFindSessionsHelper::FHelperParams EighthFindSessionsHelperParams;
-	EighthFindSessionsHelperParams.OpParams = &OpEighthFindParams;
-	EighthFindSessionsHelperParams.OpParams->MaxResults = 1;
-	EighthFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("Int64SettingName"), ESchemaAttributeComparisonOp::LessThanEquals, FSchemaVariant(int64(66)) });
+	FFindAndVerifyParams EqualsFindParams = MakeIntFindParams(&SecondAccountId, ESchemaAttributeComparisonOp::Equals, 64, true, false);
+	FFindAndVerifyParams NotEqualsFindParams = MakeIntFindParams(&FirstAccountId, ESchemaAttributeComparisonOp::NotEquals, 5585, true, true);
+	FFindAndVerifyParams GreaterThanFindParams = MakeIntFindParams(&SecondAccountId, ESchemaAttributeComparisonOp::GreaterThan, 66, false, true);
+	FFindAndVerifyParams GreaterThanEqualsFindParams = MakeIntFindParams(&FirstAccountId, ESchemaAttributeComparisonOp::GreaterThanEquals, 63, true, true);
+	FFindAndVerifyParams LessThanFindParams = MakeIntFindParams(&SecondAccountId, ESchemaAttributeComparisonOp::LessThan, 65, true, false);
+	FFindAndVerifyParams LessThanEqualsFindParams = MakeIntFindParams(&FirstAccountId, ESchemaAttributeComparisonOp::LessThanEquals, 66, true, false);
 
 	FLeaveSession::Params OpFirstLeaveParams;
 	FLeaveSessionHelper::FHelperParams FirstLeaveSessionHelperParams;
@@ -522,25 +865,16 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Int", EG_
 	FirstLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SecondLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 
-	ThirdFindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
-	FourthFindSessionsHelperParams.OpParams->LocalAccountId = FirstAccountId;
-	FifthFindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
-	SixthFindSessionsHelperParams.OpParams->LocalAccountId = FirstAccountId;	
-	SeventhFindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
-	EighthFindSessionsHelperParams.OpParams->LocalAccountId = FirstAccountId;
-
-	constexpr uint32_t ExpectedSessionsFound = 1;
-
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(FirstCreateSessionHelperParams))
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(SecondCreateSessionHelperParams))
 		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(6000))
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(ThirdFindSessionsHelperParams), ExpectedSessionsFound)
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(FourthFindSessionsHelperParams), ExpectedSessionsFound)
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(FifthFindSessionsHelperParams))
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(SixthFindSessionsHelperParams), ExpectedSessionsFound)
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(SeventhFindSessionsHelperParams), ExpectedSessionsFound)
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(EighthFindSessionsHelperParams), ExpectedSessionsFound)
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(EqualsFindParams))
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(NotEqualsFindParams))
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(GreaterThanFindParams))
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(GreaterThanEqualsFindParams))
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(LessThanFindParams))
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(LessThanEqualsFindParams))
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(FirstLeaveSessionHelperParams))
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(SecondLeaveSessionHelperParams));
 
@@ -700,42 +1034,56 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter String", 
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::NoLogging);
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 
+	using namespace FindSessionsTestsReal;
+
 	FAccountId FirstAccountId, SecondAccountId;
+
+	// Both sessions carry this case's unique id and a different StringSettingName value; every search filters on the id too.
+	// The second session's value is the one the NotEquals / NotIn filters exclude, so each search must drop it.
+	const FString CaseId = FGuid::NewGuid().ToString();
+	const FName StringSettingName = FName("StringSettingName");
+	const FName FirstSessionName = FName("FindSessionNameStringFilter");
+	const FName SecondSessionName = FName("FindSessionNameStringFilter1");
+	const FSchemaVariant FirstValue = FSchemaVariant(FString(TEXT("TestStringData")));
+	const FSchemaVariant SecondValue = FSchemaVariant(FString(TEXT("NotTestStringData")));
 
 	FCreateSession::Params OpFirstCreateSessionParams;
 	FCreateSessionHelper::FHelperParams FirstCreateSessionHelperParams;
 	FirstCreateSessionHelperParams.OpParams = &OpFirstCreateSessionParams;
-	FirstCreateSessionHelperParams.OpParams->SessionName = TEXT("FindSessionNameStringFilter");
+	FirstCreateSessionHelperParams.OpParams->SessionName = FirstSessionName;
 	FirstCreateSessionHelperParams.OpParams->bPresenceEnabled = true;
 	FirstCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("SchemaName");
 	FirstCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 4;
-	FirstCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(FName("StringSettingName"), FCustomSessionSetting{ FSchemaVariant(TEXT("TestStringData")), ESchemaAttributeVisibility::Public });
+	FirstCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(StringSettingName, FCustomSessionSetting{ FirstValue, ESchemaAttributeVisibility::Public });
+	FirstCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
 
+	// Decoy: must not be returned. Same setting with a different value.
 	FCreateSession::Params OpSecondCreateSessionParams;
 	FCreateSessionHelper::FHelperParams SecondCreateSessionHelperParams;
 	SecondCreateSessionHelperParams.OpParams = &OpSecondCreateSessionParams;
-	SecondCreateSessionHelperParams.OpParams->SessionName = TEXT("FindSessionNameStringFilter1");
+	SecondCreateSessionHelperParams.OpParams->SessionName = SecondSessionName;
 	SecondCreateSessionHelperParams.OpParams->bPresenceEnabled = false;
 	SecondCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("SchemaName1");
 	SecondCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 4;
+	SecondCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(StringSettingName, FCustomSessionSetting{ SecondValue, ESchemaAttributeVisibility::Public });
+	SecondCreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
 
-	FFindSessions::Params OpSixteenFindParams;
-	FFindSessionsHelper::FHelperParams SixteenthFindSessionsHelperParams;
-	SixteenthFindSessionsHelperParams.OpParams = &OpSixteenFindParams;
-	SixteenthFindSessionsHelperParams.OpParams->MaxResults = 1;
-	SixteenthFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("StringSettingName"), ESchemaAttributeComparisonOp::Equals, FSchemaVariant(TEXT("TestStringData")) });
+	// Each search must return only the first session.
+	auto MakeStringFindParams = [&CaseId, &StringSettingName, &FirstSessionName, &SecondSessionName, &FirstValue](const FAccountId* SearchingAccountId, ESchemaAttributeComparisonOp ComparisonOp, const TCHAR* FilterValue)
+	{
+		FFindAndVerifyParams Params;
+		Params.SearchingAccountId = SearchingAccountId;
+		Params.CaseId = CaseId;
+		Params.Filters.Emplace(FFindSessionsSearchFilter{ StringSettingName, ComparisonOp, FSchemaVariant(FString(FilterValue)) });
+		Params.CheckedSettingName = StringSettingName;
+		Params.ExpectedFoundSessions.Emplace(FirstSessionName, FirstValue);
+		Params.ExpectedMissingSessions.Add(SecondSessionName);
+		return Params;
+	};
 
-	FFindSessions::Params OpSeventeenFindParams;
-	FFindSessionsHelper::FHelperParams SeventeenthFindSessionsHelperParams;
-	SeventeenthFindSessionsHelperParams.OpParams = &OpSeventeenFindParams;
-	SeventeenthFindSessionsHelperParams.OpParams->MaxResults = 1;
-	SeventeenthFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("StringSettingName"), ESchemaAttributeComparisonOp::NotEquals, FSchemaVariant(TEXT("NotTestStringData")) });
-
-	FFindSessions::Params OpEighteenthFindParams;
-	FFindSessionsHelper::FHelperParams EighteenthFindSessionsHelperParams;
-	EighteenthFindSessionsHelperParams.OpParams = &OpEighteenthFindParams;
-	EighteenthFindSessionsHelperParams.OpParams->MaxResults = 1;
-	EighteenthFindSessionsHelperParams.OpParams->Filters.Emplace(FFindSessionsSearchFilter{ FName("StringSettingName"), ESchemaAttributeComparisonOp::NotIn, FSchemaVariant(TEXT("NotTestStringData;OrNotOtherStringData;NotAnotherStringData")) });
+	FFindAndVerifyParams EqualsFindParams = MakeStringFindParams(&SecondAccountId, ESchemaAttributeComparisonOp::Equals, TEXT("TestStringData"));
+	FFindAndVerifyParams NotEqualsFindParams = MakeStringFindParams(&FirstAccountId, ESchemaAttributeComparisonOp::NotEquals, TEXT("NotTestStringData"));
+	FFindAndVerifyParams NotInFindParams = MakeStringFindParams(&FirstAccountId, ESchemaAttributeComparisonOp::NotIn, TEXT("NotTestStringData;OrNotOtherStringData;NotAnotherStringData"));
 
 	FFindSessions::Params OpNineteenthFindParams;
 	FFindSessionsHelper::FHelperParams NineteenthFindSessionsHelperParams;
@@ -764,27 +1112,71 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter String", 
 	FirstLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SecondLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 
-	SixteenthFindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
-	SeventeenthFindSessionsHelperParams.OpParams->LocalAccountId = FirstAccountId;
-	EighteenthFindSessionsHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	NineteenthFindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
 
 	TOptional<uint32_t> NoSessionsFound = TOptional<uint32_t>();
-	constexpr uint32_t ExpectedSessionsFound = 1;
 
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(FirstCreateSessionHelperParams))
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(SecondCreateSessionHelperParams))
 		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(6000))
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(SixteenthFindSessionsHelperParams), ExpectedSessionsFound)
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(SeventeenthFindSessionsHelperParams), ExpectedSessionsFound)
-		.EmplaceStep<FFindSessionsHelper>(MoveTemp(EighteenthFindSessionsHelperParams), ExpectedSessionsFound)
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(EqualsFindParams))
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(NotEqualsFindParams))
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(NotInFindParams))
 		.EmplaceStep<FFindSessionsHelper>(MoveTemp(NineteenthFindSessionsHelperParams), NoSessionsFound, []()
 			{
 				UE_LOG_ONLINETESTS(Verbose, TEXT("Functionality being tested is still unsupported as of EOSSDK Version: 1.15.3-21924193"));
 			})
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(FirstLeaveSessionHelperParams))
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(SecondLeaveSessionHelperParams));
+
+	RunToCompletion();
+}
+
+// FSessionEpicGame (built from a FindSessions result) never sets OwnerAccountId, so ISession::GetOwnerAccountId is invalid for found sessions (UE-421901).
+SESSIONS_TEST_CASE("If I call FindSessions with valid information, each found session reports the account that created it as owner", EG_SESSIONS_FINDSESSIONSEOS_TAG "[.][SessionsBug_FindSessionsReal]")
+{
+	using namespace FindSessionsTestsReal;
+
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
+
+	FAccountId FirstAccountId, SecondAccountId;
+
+	const FString CaseId = FGuid::NewGuid().ToString();
+	const FName SessionName = FName("FindSessionsOwnerBugName");
+
+	FCreateSession::Params OpCreateParams;
+	FCreateSessionHelper::FHelperParams CreateSessionHelperParams;
+	CreateSessionHelperParams.OpParams = &OpCreateParams;
+	CreateSessionHelperParams.OpParams->SessionName = SessionName;
+	CreateSessionHelperParams.OpParams->bPresenceEnabled = true;
+	CreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("FindSessionsOwnerBugSchema");
+	CreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 2;
+	CreateSessionHelperParams.OpParams->SessionSettings.CustomSettings.Emplace(CaseIdSettingName, MakeCaseIdSetting(CaseId));
+
+	FFindAndVerifyParams FindParams;
+	FindParams.SearchingAccountId = &SecondAccountId;
+	FindParams.CaseId = CaseId;
+	FindParams.CheckedSettingName = CaseIdSettingName;
+	FindParams.ExpectedFoundSessions.Emplace(SessionName, FSchemaVariant(CaseId));
+	FindParams.ExpectedOwnerAccountId = &FirstAccountId;
+
+	FLeaveSession::Params OpLeaveParams;
+	FLeaveSessionHelper::FHelperParams LeaveSessionHelperParams;
+	LeaveSessionHelperParams.OpParams = &OpLeaveParams;
+	LeaveSessionHelperParams.OpParams->SessionName = SessionName;
+	LeaveSessionHelperParams.OpParams->bDestroySession = true;
+
+	FTestPipeline& LoginPipeline = GetLoginPipeline({ FirstAccountId, SecondAccountId });
+
+	CreateSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
+	LeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
+
+	LoginPipeline
+		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
+		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(6000))
+		.EmplaceStep<FFindAndVerifyStep>(MoveTemp(FindParams))
+		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveSessionHelperParams));
 
 	RunToCompletion();
 }
