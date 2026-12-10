@@ -5,6 +5,7 @@
 
 #include "Control/Messages/Constants.h"
 
+#include "Async/Async.h"
 #include "Misc/ScopeExit.h"
 
 #include "CaptureUtilsModule.h"
@@ -55,7 +56,21 @@ FCPSStateEvent::~FCPSStateEvent() = default;
 
 TSharedPtr<FCPSDevice> FCPSDevice::MakeCPSDevice(FString InDeviceIpAddress, uint16 InDevicePort, TOptional<FIPv4Address> InLocalAddress)
 {
-	TSharedPtr<FCPSDevice> CPSDevice = MakeShared<FCPSDevice>(FPrivateToken(), MoveTemp(InDeviceIpAddress), InDevicePort, InLocalAddress);
+	// Callbacks on the device's own threads (connect, control communication) pin the device while they run. If one of
+	// them ends up holding the last reference, destroying the device there would make ~FCPSDevice join the thread it
+	// is running on. Always destroy it on the game thread instead.
+	TSharedPtr<FCPSDevice> CPSDevice = MakeShareable(new FCPSDevice(FPrivateToken(), MoveTemp(InDeviceIpAddress), InDevicePort, InLocalAddress),
+		[](FCPSDevice* InDevice)
+		{
+			if (IsInGameThread())
+			{
+				delete InDevice;
+			}
+			else
+			{
+				AsyncTask(ENamedThreads::GameThread, [InDevice]() { delete InDevice; });
+			}
+		});
 	CPSDevice->InitializeDelegates();
 
 	return CPSDevice;
@@ -441,7 +456,15 @@ void FCPSDevice::StartConnectTimer(float InDelay)
 {
 	if (!ConnectTimerHandle.IsValid())
 	{
-		ConnectTimerHandle = TimerManager->AddTimer(FTimerDelegate::CreateSP(this, &FCPSDevice::OnConnectTick), ConnectInterval, true, InDelay);
+		// The timer manager calls Execute(), not ExecuteIfBound(). Once the last reference is gone the device can outlive it
+		// until the game thread deletes it, so the tick must not run on an expired device.
+		ConnectTimerHandle = TimerManager->AddTimer(FTimerDelegate::CreateLambda([WeakThis = AsWeak()]()
+			{
+				if (TSharedPtr<FCPSDevice> This = WeakThis.Pin())
+				{
+					This->OnConnectTick();
+				}
+			}), ConnectInterval, true, InDelay);
 	}
 }
 
