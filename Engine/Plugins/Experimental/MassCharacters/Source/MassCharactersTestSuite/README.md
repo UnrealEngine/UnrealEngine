@@ -20,7 +20,7 @@ status_remark: 'test-only module of the experimental MassCharacters plugin'
   - Its helpers are generic: `CreateEntity(Types, InitialFragments, SharedFragments)`, client and server proxies, `GetProcessor<T>` / `RunProcessor`, `AdvanceWorldTime`, command flushing, and tag and fragment access.
   - Misuse adds a test error and returns null or false. Helpers do not crash the run.
 - One `.cpp` per area, named `MassCharacter<Area>Test.cpp`, with tests named `System.Mass.Characters.<Area>.<Behavior>`.
-  - Areas: `Harness`, `VisInit`, `NetId`, `ISKMDataAsset` (the `UMassCharacterISKMDataAsset::IsDataValid` MinimumAllowedLOD checks).
+  - Areas: `Harness`, `VisInit`, `NetId`, `ISKMDataAsset` (the `UMassCharacterISKMDataAsset::IsDataValid` MinimumAllowedLOD checks), `VisLOD` (the visualization LOD frustum margin).
 - `Private/MassRepresentationAttachmentTest.cpp` hosts `System.Mass.Representation.Attachment.*`, which drive `UMassVisualizationComponent`
   directly. They live here because this suite already depends on MassRepresentation.
 - `Private/MassRepresentationMinimumAllowedLODTest.cpp` hosts `System.Mass.Representation.MinimumAllowedLOD.*`, the ISKM floor applied at component construction and
