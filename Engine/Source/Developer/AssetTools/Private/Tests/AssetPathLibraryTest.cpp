@@ -1,0 +1,281 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "AssetPathLibrary.h"
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetScriptingUtils.h"
+#include "Blueprint/ScriptExceptionCapture.h"
+#include "Components/SceneComponent.h"
+#include "Containers/UnrealString.h"
+#include "Containers/VersePath.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "HAL/FileManager.h"
+#include "IAssetTools.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
+
+BEGIN_DEFINE_SPEC(FAssetPathLibrarySpec, "System.AssetTools.AssetPathLibrary",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	const FString PackagePath = TEXT("/Engine/BasicShapes/Cube");
+	const FString ObjectPath = TEXT("/Engine/BasicShapes/Cube.Cube");
+END_DEFINE_SPEC(FAssetPathLibrarySpec)
+
+void FAssetPathLibrarySpec::Define()
+{
+	Describe("ResolveAssetPath", [this]()
+	{
+		It("Keeps an internal asset path", [this]()
+		{
+			TestEqual(TEXT("Asset path"), UAssetPathLibrary::ResolveAssetPath(ObjectPath), FTopLevelAssetPath(ObjectPath));
+			const FString ClassPath = UObject::StaticClass()->GetPathName();
+			TestEqual(TEXT("Class path"), UAssetPathLibrary::ResolveAssetPath(ClassPath), FTopLevelAssetPath(ClassPath));
+		});
+
+		It("Takes a package path for its main asset", [this]()
+		{
+			TestEqual(TEXT("Package path"), UAssetPathLibrary::ResolveAssetPath(PackagePath), FTopLevelAssetPath(ObjectPath));
+		});
+
+		It("Resolves virtual paths", [this]()
+		{
+			const FString VirtualObjectPath = AssetScriptingUtils::ConvertToVirtualPath(ObjectPath);
+			if (VirtualObjectPath == ObjectPath)
+			{
+				AddWarning(TEXT("This editor shows engine content at its internal path, so no virtual path is resolved"));
+			}
+			TestEqual(TEXT("Virtual asset path"), UAssetPathLibrary::ResolveAssetPath(VirtualObjectPath), FTopLevelAssetPath(ObjectPath));
+			TestEqual(TEXT("Virtual package path"), UAssetPathLibrary::ResolveAssetPath(AssetScriptingUtils::ConvertToVirtualPath(PackagePath)),
+				FTopLevelAssetPath(ObjectPath));
+		});
+
+		It("Resolves a package path whose asset path is longer than a name can be", [this]()
+		{
+			// The package and the asset are names of their own, so only each of them is limited
+			const FString AssetName = FString::ChrN(600, TEXT('a'));
+			const FString LongPackagePath = TEXT("/Engine/") + AssetName;
+			TestEqual(TEXT("Long package path"), UAssetPathLibrary::ResolveAssetPath(LongPackagePath),
+				FTopLevelAssetPath(FName(LongPackagePath), FName(AssetName)));
+		});
+
+		It("Returns a null path for an empty or invalid path, or an object inside an asset", [this]()
+		{
+			TestTrue(TEXT("Empty path"), UAssetPathLibrary::ResolveAssetPath(FString()).IsNull());
+			TestTrue(TEXT("Not a path"), UAssetPathLibrary::ResolveAssetPath(TEXT("Cube")).IsNull());
+			TestTrue(TEXT("Above the root"), UAssetPathLibrary::ResolveAssetPath(TEXT("/Engine/../../Cube.Cube")).IsNull());
+			TestTrue(TEXT("Object inside an asset"), UAssetPathLibrary::ResolveAssetPath(ObjectPath + TEXT(":BodySetup")).IsNull());
+			TestTrue(TEXT("Doubled delimiters"), UAssetPathLibrary::ResolveAssetPath(TEXT("/Engine/BasicShapes/Cube.Cube..Bar")).IsNull());
+			TestTrue(TEXT("Too long to parse"), UAssetPathLibrary::ResolveAssetPath(TEXT("/Engine/") + FString::ChrN(NAME_SIZE, TEXT('a'))).IsNull());
+			TestTrue(TEXT("No asset name"), UAssetPathLibrary::ResolveAssetPath(PackagePath + TEXT(".None")).IsNull());
+		});
+
+		It("Raises a script error for a path it does not resolve", [this]()
+		{
+			{
+				FScopedScriptExceptionCapture Capture;
+				FScopedScriptExceptionCapture::CallWithinScriptContext([]()
+					{
+						UAssetPathLibrary::ResolveAssetPath(TEXT("Cube"));
+					});
+				TestTrue(TEXT("Not a path"), Capture.GetCapturedMessage().Contains(TEXT("is not the path of an asset or of a package")));
+			}
+			{
+				FScopedScriptExceptionCapture Capture;
+				FScopedScriptExceptionCapture::CallWithinScriptContext([this]()
+					{
+						UAssetPathLibrary::ResolveAssetPath(ObjectPath + TEXT(":BodySetup"));
+					});
+				TestTrue(TEXT("Object inside an asset"), Capture.GetCapturedMessage().Contains(TEXT("is the path of an object inside the asset")));
+			}
+			{
+				FScopedScriptExceptionCapture Capture;
+				FScopedScriptExceptionCapture::CallWithinScriptContext([this]()
+					{
+						UAssetPathLibrary::ResolveAssetPath(ObjectPath);
+					});
+				TestTrue(TEXT("None for a path it resolves"), Capture.GetCapturedMessage().IsEmpty());
+			}
+		});
+
+		It("Takes a package path under a read-only root for its main asset", [this]()
+		{
+			TestEqual(TEXT("Package path"), UAssetPathLibrary::ResolveAssetPath(TEXT("/Temp/AssetPathLibraryTest/Lamp")),
+				FTopLevelAssetPath(TEXT("/Temp/AssetPathLibraryTest/Lamp.Lamp")));
+		});
+	});
+
+	Describe("GetAssetPath", [this]()
+	{
+		It("Is the asset an object path names", [this]()
+		{
+			TestEqual(TEXT("Asset"), UAssetPathLibrary::GetAssetPath(FSoftObjectPath(ObjectPath)), FTopLevelAssetPath(ObjectPath));
+			TestEqual(TEXT("Object inside an asset"), UAssetPathLibrary::GetAssetPath(FSoftObjectPath(ObjectPath + TEXT(":BodySetup"))),
+				FTopLevelAssetPath(ObjectPath));
+			TestTrue(TEXT("Null path"), UAssetPathLibrary::GetAssetPath(FSoftObjectPath()).IsNull());
+		});
+	});
+
+	Describe("GetUserFacingPath of an asset path", [this]()
+	{
+		It("Is the path the editor shows for the asset or package", [this]()
+		{
+			TestEqual(TEXT("Asset"), UAssetPathLibrary::GetUserFacingPath(FTopLevelAssetPath(ObjectPath)),
+				IAssetTools::Get().GetUserFacingObjectPath(FSoftObjectPath(ObjectPath)));
+			TestEqual(TEXT("Package"), UAssetPathLibrary::GetUserFacingPath(FTopLevelAssetPath(PackagePath)),
+				IAssetTools::Get().GetUserFacingObjectPath(FSoftObjectPath(PackagePath)));
+		});
+
+		It("Is the internal path when the editor shows no Verse path for the asset", [this]()
+		{
+			if (IAssetTools::Get().ShowingContentVersePath()
+				&& IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ObjectPath)).GetVersePath().IsValid())
+			{
+				AddWarning(TEXT("This editor shows engine content by its Verse path, so no internal path is compared"));
+				return;
+			}
+			TestEqual(TEXT("Asset"), UAssetPathLibrary::GetUserFacingPath(FTopLevelAssetPath(ObjectPath)), ObjectPath);
+			TestEqual(TEXT("Package"), UAssetPathLibrary::GetUserFacingPath(FTopLevelAssetPath(PackagePath)), PackagePath);
+		});
+
+		It("Resolves back to the asset", [this]()
+		{
+			const FString UserFacingPath = UAssetPathLibrary::GetUserFacingPath(FTopLevelAssetPath(ObjectPath));
+			TestEqual(TEXT("Resolved"), UAssetPathLibrary::ResolveAssetPath(UserFacingPath), FTopLevelAssetPath(ObjectPath));
+		});
+
+		It("Leaves a class path as it is and is empty for a null path", [this]()
+		{
+			TestEqual(TEXT("Class path"), UAssetPathLibrary::GetUserFacingPath(AActor::StaticClass()->GetClassPathName()), AActor::StaticClass()->GetPathName());
+			TestEqual(TEXT("Null path"), UAssetPathLibrary::GetUserFacingPath(FTopLevelAssetPath()), FString());
+		});
+	});
+
+	Describe("GetUserFacingPath of an object path", [this]()
+	{
+		It("Is the user facing path of the asset for an asset, and empty for a null path", [this]()
+		{
+			TestEqual(TEXT("Asset"), UAssetPathLibrary::GetObjectUserFacingPath(FSoftObjectPath(ObjectPath)),
+				UAssetPathLibrary::GetUserFacingPath(FTopLevelAssetPath(ObjectPath)));
+			TestEqual(TEXT("Null path"), UAssetPathLibrary::GetObjectUserFacingPath(FSoftObjectPath()), FString());
+		});
+
+		It("Is the path the editor shows for an object inside an asset", [this]()
+		{
+			const FSoftObjectPath InnerPath(ObjectPath + TEXT(":BodySetup"));
+			TestEqual(TEXT("Object inside an asset"), UAssetPathLibrary::GetObjectUserFacingPath(InnerPath), IAssetTools::Get().GetUserFacingObjectPath(InnerPath));
+		});
+	});
+
+	Describe("GetFilePath of an object path", [this]()
+	{
+		It("Is the file of the asset for an object saved in the package of its asset", [this]()
+		{
+			const FString AssetFilePath = UAssetPathLibrary::GetFilePath(FTopLevelAssetPath(ObjectPath));
+			TestEqual(TEXT("Asset"), UAssetPathLibrary::GetObjectFilePath(FSoftObjectPath(ObjectPath)), AssetFilePath);
+			TestEqual(TEXT("Object inside the asset"), UAssetPathLibrary::GetObjectFilePath(FSoftObjectPath(ObjectPath + TEXT(":BodySetup"))), AssetFilePath);
+		});
+
+		It("Is the file of the package a loaded object is saved in, not of its asset", [this]()
+		{
+			// The asset is on disk and the object's own package is not, so the two answers differ
+			if (!FPackageName::DoesPackageExist(PackagePath))
+			{
+				AddWarning(TEXT("Engine content is not saved as package files in this editor, so the external package cannot be told apart"));
+				return;
+			}
+			UObject* Cube = FSoftObjectPath(ObjectPath).TryLoad();
+			if (!TestNotNull(TEXT("The cube loads"), Cube))
+			{
+				return;
+			}
+			UObject* External = NewObject<USceneComponent>(Cube, TEXT("AssetPathLibraryTestExternal"), RF_Transient);
+			External->SetExternalPackage(CreatePackage(TEXT("/Temp/AssetPathLibraryTest/External")));
+			ON_SCOPE_EXIT
+			{
+				External->SetExternalPackage(nullptr);
+				External->MarkAsGarbage();
+			};
+			TestEqual(TEXT("External package"), UAssetPathLibrary::GetObjectFilePath(FSoftObjectPath(External)), FString());
+		});
+
+		It("Is the file of the package an object is saved in apart from its asset, without loading it", [this]()
+		{
+			// Any object of engine content the asset registry lists as saved in a package of its own, such as an actor of a
+			// level that saves one file per actor
+			FARFilter Filter;
+			Filter.PackagePaths.Add(TEXT("/Engine"));
+			Filter.bRecursivePaths = true;
+			FAssetData ExternalAssetData;
+			IAssetRegistry::GetChecked().EnumerateAssets(Filter, [&ExternalAssetData](const FAssetData& AssetData)
+				{
+					// One that is not in memory, so that its file has to come from the asset registry
+				if (AssetData.GetOptionalOuterPathName().IsNone() || AssetData.IsAssetLoaded() || !FPackageName::DoesPackageExist(AssetData.PackageName.ToString()))
+					{
+						return true;
+					}
+					ExternalAssetData = AssetData;
+					return false;
+				});
+			if (!ExternalAssetData.IsValid())
+			{
+				AddWarning(TEXT("Engine content has no object saved in a package of its own in this editor, so none is looked up"));
+				return;
+			}
+
+			const FSoftObjectPath ExternalPath = ExternalAssetData.GetSoftObjectPath();
+			const FString ExternalFilePath = UAssetPathLibrary::GetFilePath(FTopLevelAssetPath(ExternalAssetData.PackageName, NAME_None));
+			TestFalse(TEXT("The external package has a file"), ExternalFilePath.IsEmpty());
+			TestNotEqual(TEXT("Not the file of its asset"), ExternalFilePath, UAssetPathLibrary::GetFilePath(ExternalPath.GetAssetPath()));
+			TestEqual(TEXT("The object"), UAssetPathLibrary::GetObjectFilePath(ExternalPath), ExternalFilePath);
+			TestEqual(TEXT("An object inside it"),
+				UAssetPathLibrary::GetObjectFilePath(FSoftObjectPath(ExternalPath.ToString() + TEXT(".AssetPathLibraryTestNoSuchObject"))), ExternalFilePath);
+		});
+
+		It("Is the file of the asset for an object whose name is too long to exist", [this]()
+		{
+			const FSoftObjectPath OverlongPath(FTopLevelAssetPath(ObjectPath), FString::ChrN(NAME_SIZE, TEXT('a')));
+			TestEqual(TEXT("Overlong name"), UAssetPathLibrary::GetObjectFilePath(OverlongPath), UAssetPathLibrary::GetFilePath(FTopLevelAssetPath(ObjectPath)));
+		});
+
+		It("Is empty for a null or script path", [this]()
+		{
+			TestEqual(TEXT("Null path"), UAssetPathLibrary::GetObjectFilePath(FSoftObjectPath()), FString());
+			TestEqual(TEXT("Script path"), UAssetPathLibrary::GetObjectFilePath(FSoftObjectPath(AActor::StaticClass())), FString());
+		});
+	});
+
+	Describe("GetFilePath", [this]()
+	{
+		It("Is the absolute path of the package file of an asset or a package", [this]()
+		{
+			if (!FPackageName::DoesPackageExist(PackagePath))
+			{
+				AddWarning(TEXT("Engine content is not saved as package files in this editor, so no file path is compared"));
+				return;
+			}
+			const FString FilePath = UAssetPathLibrary::GetFilePath(FTopLevelAssetPath(ObjectPath));
+			TestFalse(TEXT("Empty"), FilePath.IsEmpty());
+			TestFalse(TEXT("Absolute"), FPaths::IsRelative(FilePath));
+			TestTrue(TEXT("The package file"), FilePath.EndsWith(TEXT("/BasicShapes/Cube.uasset")));
+			TestTrue(TEXT("Exists"), IFileManager::Get().FileExists(*FilePath));
+			TestEqual(TEXT("Package alone"), UAssetPathLibrary::GetFilePath(FTopLevelAssetPath(PackagePath)), FilePath);
+		});
+
+		It("Is empty for a package not on disk, a script package or a null path", [this]()
+		{
+			TestEqual(TEXT("Missing package"), UAssetPathLibrary::GetFilePath(FTopLevelAssetPath(TEXT("/Engine/NoSuchFolder/NoSuchAsset.NoSuchAsset"))), FString());
+			TestEqual(TEXT("Script package"), UAssetPathLibrary::GetFilePath(UObject::StaticClass()->GetClassPathName()), FString());
+			TestEqual(TEXT("Null path"), UAssetPathLibrary::GetFilePath(FTopLevelAssetPath()), FString());
+		});
+	});
+}
+
+#endif

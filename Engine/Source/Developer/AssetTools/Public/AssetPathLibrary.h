@@ -1,0 +1,83 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
+#pragma once
+
+#include "Containers/UnrealString.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
+
+#include "AssetPathLibrary.generated.h"
+
+#define UE_API ASSETTOOLS_API
+
+/**
+ * Script functions of the paths of assets (FTopLevelAssetPath) and objects (FSoftObjectPath). In Python, the functions
+ * that take a path first are methods of unreal.TopLevelAssetPath and unreal.SoftObjectPath.
+ *
+ * Internal paths, such as /Game/Maps/Arena.Arena, are the ones to keep, compare and pass to other functions. A user
+ * facing path is the one the editor shows to people in its messages: the Verse path of an asset that has one, in an
+ * editor that shows Verse paths, otherwise the internal path. ResolveAssetPath turns a path a person gave, internal,
+ * virtual or a Verse path, back into an internal one; no other function takes them.
+ */
+UCLASS(MinimalAPI, Abstract, meta = (PythonType))
+class UAssetPathLibrary : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * Makes the path of an asset from a path a person gave: internal or virtual, of an asset (/Game/X/Name.Name) or of a
+	 * package, which names its main asset (/Game/X/Name for /Game/X/Name.Name), or the Verse path of an asset. Only an
+	 * asset named by its Verse path has to exist.
+	 * @return The internal asset path, empty when Path is empty.
+	 *         Raises an error when Path does not resolve to the path of an asset, such as for an object inside one.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API FTopLevelAssetPath ResolveAssetPath(const FString& Path);
+
+	/** Returns the path of the asset an object path names: the object itself for an asset, else the asset the object is inside. */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod = "GetAssetPath"))
+	static UE_API FTopLevelAssetPath GetAssetPath(const FSoftObjectPath& Path);
+
+	/**
+	 * Returns the path the editor shows to people for an asset or package (IAssetTools::GetUserFacingObjectPath): its
+	 * Verse path when it has one and the editor shows Verse paths, otherwise the path as it is. ResolveAssetPath takes it
+	 * back. A null path gives an empty string.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod = "GetUserFacingPath"))
+	static UE_API FString GetUserFacingPath(const FTopLevelAssetPath& Path);
+
+	/**
+	 * Returns the path the editor shows to people for an object (IAssetTools::GetUserFacingObjectPath): for an asset, as
+	 * for its asset path; for an object inside an asset whose package has a Verse path the editor shows, its path within
+	 * the package followed by that Verse path in parentheses, which is not a path to parse; otherwise the path as it is.
+	 * A null path gives an empty string.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod = "GetUserFacingPath"))
+	static UE_API FString GetObjectUserFacingPath(const FSoftObjectPath& Path);
+
+	/**
+	 * Returns the absolute path of the file an asset or package is saved in, such as D:/MyProject/Content/Maps/Arena.umap,
+	 * the form revision control works on. An object saved in a package of its own, such as an actor of a level that saves
+	 * one file per actor, is not in that file: take the file of its object path (unreal.SoftObjectPath.get_file_path()).
+	 * @return Empty when the package is not saved on disk, such as a new or script package. Takes an internal path; resolve
+	 *         a virtual one with ResolveAssetPath first.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod = "GetFilePath"))
+	static UE_API FString GetFilePath(const FTopLevelAssetPath& Path);
+
+	/**
+	 * Returns the absolute path of the file an object is saved in: the file of its own package for an object saved apart
+	 * from its asset, such as an actor of a level that saves one file per actor, loaded or not, otherwise the file of its
+	 * asset. An object that is not loaded is found through the asset registry: one it has not discovered yet gives the file
+	 * of its asset.
+	 * @return Empty when that package is not saved on disk, or for a class or a null path.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod = "GetFilePath"))
+	static UE_API FString GetObjectFilePath(const FSoftObjectPath& Path);
+};
+
+#undef UE_API

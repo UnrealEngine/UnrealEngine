@@ -26,6 +26,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "ToolsetCore/ToolsetProvider.h"
+#include "ToolsetRegistry/AssetPathConverter.h"
 #include "ToolsetRegistry/ColorConverter.h"
 #include "ToolsetRegistry/EnumConverter.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
@@ -137,6 +138,9 @@ namespace UE::ToolsetRegistry
 
 		TSharedPtr<FToolsetGuidConverter> GuidConverter = MakeShared<FToolsetGuidConverter>();
 		RegisterConverter(GuidConverter);
+
+		TSharedPtr<FToolsetAssetPathConverter> AssetPathConverter = MakeShared<FToolsetAssetPathConverter>();
+		RegisterConverter(AssetPathConverter);
 
 		TSharedPtr<FToolsetEnumConverter> EnumConverter = MakeShared<FToolsetEnumConverter>();
 		RegisterConverter(EnumConverter);

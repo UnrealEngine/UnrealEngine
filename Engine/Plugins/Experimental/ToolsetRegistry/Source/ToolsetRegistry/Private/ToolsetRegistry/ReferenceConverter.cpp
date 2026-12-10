@@ -411,6 +411,11 @@ namespace UE::ToolsetRegistry
 			RefPath = "None";
 			IsNull = true;
 		}
+		else if (TOptional<FString> OverlongNameError = Internal::FindOverlongObjectPathNameError(RefPath, GetPropertyDisplayName(Property)))
+		{
+			// Parsing it would make a name longer than an FName can hold, which is fatal
+			return FToolsetJsonImportResult::Rejected(MoveTemp(*OverlongNameError));
+		}
 
 		check(!RefPath.IsEmpty());
 

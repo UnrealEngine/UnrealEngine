@@ -5,6 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ToolsetRegistry/ToolsetErrorReporting.h"
+#include "Tests/AssetPathConverterTest.h"
 #include "Tests/ReferenceConverterTest.h"
 #include "Tests/ToolsetJsonTest.h"
 #include "UObject/UnrealType.h"
@@ -154,6 +155,16 @@ void FToolsetErrorReportingSpec::Define()
 				const FString Placeholder = (*Object)->TryGetObjectField(Pair.Key, Reference) ? (*Reference)->GetStringField(TEXT("refPath")) : FString();
 				TestEqual(Pair.Key, Placeholder, Pair.Value);
 			}
+		});
+
+		It(TEXT("shows a path placeholder for an empty asset path"), [this]()
+		{
+			const TSharedPtr<FJsonValue> Exemplar = BuildStructExemplarJson(FAssetPathConverterTest::StaticStruct());
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			const TSharedPtr<FJsonObject>* AssetPath = nullptr;
+			TestTrue(TEXT("testAssetPath is a placeholder"),
+				Exemplar.IsValid() && Exemplar->TryGetObject(Object) && (*Object)->TryGetObjectField(TEXT("testAssetPath"), AssetPath) &&
+				(*AssetPath)->GetStringField(TEXT("assetPath")) == TEXT("<asset or package path>") && !(*AssetPath)->HasField(TEXT("kind")));
 		});
 	});
 

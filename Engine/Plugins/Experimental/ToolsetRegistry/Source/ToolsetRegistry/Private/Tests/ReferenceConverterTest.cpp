@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 
+#include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonSchema.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -71,6 +72,36 @@ namespace
 		{
 			return true;
 		}
+	};
+
+	// Allows the classes this test module declares and leaves every other class to the filter that
+	// was registered before it, so the tests can reference their own classes in an editor whose
+	// class filter only knows the classes it ships with.
+	class FAllowTestClassesFilter : public IClassViewerFilter
+	{
+	public:
+		explicit FAllowTestClassesFilter(const TSharedPtr<IClassViewerFilter>& InPrevious) : Previous(InPrevious) {}
+
+		virtual bool IsClassAllowed(
+			const FClassViewerInitializationOptions& Options, const UClass* InClass,
+			TSharedRef<FClassViewerFilterFuncs> FilterFuncs) override
+		{
+			if (InClass && InClass->GetOutermost() == UReferenceConverterTestObject::StaticClass()->GetOutermost())
+			{
+				return true;
+			}
+			return !Previous.IsValid() || Previous->IsClassAllowed(Options, InClass, FilterFuncs);
+		}
+
+		virtual bool IsUnloadedClassAllowed(
+			const FClassViewerInitializationOptions& Options, const TSharedRef<const IUnloadedBlueprintData> UnloadedClassData,
+			TSharedRef<FClassViewerFilterFuncs> FilterFuncs) override
+		{
+			return !Previous.IsValid() || Previous->IsUnloadedClassAllowed(Options, UnloadedClassData, FilterFuncs);
+		}
+
+	private:
+		TSharedPtr<IClassViewerFilter> Previous;
 	};
 
 	// Installs Filter as the global Class Viewer filter for the guard's lifetime, restoring
@@ -208,6 +239,9 @@ BEGIN_DEFINE_SPEC(FToolsetReferenceConverterSpec, "AIAssistant.ToolsetRegistry.R
 	void TestObjectRefSchema(
 		const TSharedPtr<FJsonObject>& Schema, UClass* Class, bool IsClass, bool bRefPathRequired = false);
 	void TestObjectRefData(const TSharedPtr<FJsonObject>& Schema, const FString& Expected);
+
+	// Lets every test reference the test classes, whatever class filter the editor running them has
+	TUniquePtr<FScopedGlobalClassViewerFilter> TestClassesFilter;
 END_DEFINE_SPEC(FToolsetReferenceConverterSpec)
 
 void FToolsetReferenceConverterSpec::TestObjectRefSchema(
@@ -268,6 +302,18 @@ void FToolsetReferenceConverterSpec::Define()
 {
 	using namespace UE::ToolsetRegistry::Internal;
 	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
+
+	BeforeEach([this]()
+	{
+		const TSharedPtr<IClassViewerFilter> Previous =
+			FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer").GetGlobalClassViewerFilter();
+		TestClassesFilter = MakeUnique<FScopedGlobalClassViewerFilter>(MakeShared<FAllowTestClassesFilter>(Previous));
+	});
+
+	AfterEach([this]()
+	{
+		TestClassesFilter.Reset();
+	});
 
 	It("Converts UObject* property to reference schema", [this]()
 	{
@@ -830,6 +876,151 @@ void FToolsetReferenceConverterSpec::Define()
 		FReferenceConverterTest TestOut;
 		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestObjectPath));
 		TestEqual("RefCheck", TestIn.TestObjectPath, TestOut.TestObjectPath);
+	});
+
+	It("Keys a map by the path string of an FSoftObjectPath", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> First = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Second = NewObject<UReferenceConverterTestObject>();
+		FReferenceConverterTest TestIn;
+		TestIn.TestObjectPathKeys.Add(FSoftObjectPath(First), 1);
+		TestIn.TestObjectPathKeys.Add(FSoftObjectPath(Second), 2);
+
+		FProperty* Property = FReferenceConverterTest::StaticStruct()->FindPropertyByName("TestObjectPathKeys");
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObjectPathKeys);
+		const TSharedPtr<FJsonObject>* Object = nullptr;
+		if (!TestTrue("An object", OutJson.IsValid() && OutJson->TryGetObject(Object) && Object) || !Object) return;
+		const FString Written = JsonToString(OutJson.ToSharedRef());
+		TestEqual(FString::Printf(TEXT("Two keys (got %s)"), *Written), (*Object)->Values.Num(), 2);
+		TestTrue(FString::Printf(TEXT("Keyed by the first path (got %s)"), *Written), (*Object)->HasField(First->GetPathName()));
+		TestTrue(FString::Printf(TEXT("Keyed by the second path (got %s)"), *Written), (*Object)->HasField(Second->GetPathName()));
+
+		FReferenceConverterTest TestOut;
+		TestTrue("Read back", JsonDataToProperty(OutJson, Property, &TestOut.TestObjectPathKeys));
+		TestEqual("Two entries", TestOut.TestObjectPathKeys.Num(), 2);
+		TestEqual("First entry", TestOut.TestObjectPathKeys.FindRef(FSoftObjectPath(First)), 1);
+		TestEqual("Second entry", TestOut.TestObjectPathKeys.FindRef(FSoftObjectPath(Second)), 2);
+	});
+
+	It("Converts FSoftObjectPath map values to and from references, an empty path included", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> TestOther = NewObject<UReferenceConverterTestObject>();
+		FReferenceConverterTest TestIn;
+		TestIn.TestObjectPathValues.Add(TEXT("Object"), FSoftObjectPath(TestOther));
+		TestIn.TestObjectPathValues.Add(TEXT("Empty"), FSoftObjectPath());
+
+		FProperty* Property = FReferenceConverterTest::StaticStruct()->FindPropertyByName("TestObjectPathValues");
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObjectPathValues);
+		const TSharedPtr<FJsonObject>* Object = nullptr;
+		if (!TestTrue("An object", OutJson.IsValid() && OutJson->TryGetObject(Object) && Object) || !Object) return;
+		const FString Written = JsonToString(OutJson.ToSharedRef());
+		TestEqual(FString::Printf(TEXT("Two values (got %s)"), *Written), (*Object)->Values.Num(), 2);
+		const TSharedPtr<FJsonObject>* Reference = nullptr;
+		if (TestTrue("The object's value is a reference", (*Object)->TryGetObjectField(TEXT("Object"), Reference) && Reference) && Reference)
+		{
+			TestObjectRefData(*Reference, TestOther->GetPathName());
+		}
+
+		FReferenceConverterTest TestOut;
+		TestTrue("Read back", JsonDataToProperty(OutJson, Property, &TestOut.TestObjectPathValues));
+		TestEqual(FString::Printf(TEXT("Two entries (from %s)"), *Written), TestOut.TestObjectPathValues.Num(), 2);
+		TestEqual("The object", TestOut.TestObjectPathValues.FindRef(TEXT("Object")), FSoftObjectPath(TestOther));
+		TestTrue("The empty path is kept", TestOut.TestObjectPathValues.Contains(TEXT("Empty"))
+			&& TestOut.TestObjectPathValues.FindRef(TEXT("Empty")).IsNull());
+	});
+
+	It("Converts a set of FSoftObjectPath to and from an array of references", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> First = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Second = NewObject<UReferenceConverterTestObject>();
+		FReferenceConverterTest TestIn;
+		TestIn.TestObjectPathSet.Add(FSoftObjectPath(First));
+		TestIn.TestObjectPathSet.Add(FSoftObjectPath(Second));
+
+		FProperty* Property = FReferenceConverterTest::StaticStruct()->FindPropertyByName("TestObjectPathSet");
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObjectPathSet);
+		const TArray<TSharedPtr<FJsonValue>>* Elements = nullptr;
+		if (!TestTrue("An array of two", OutJson.IsValid() && OutJson->TryGetArray(Elements) && Elements && Elements->Num() == 2) || !Elements) return;
+		// A set has no order to rely on
+		TSet<FString> WrittenPaths;
+		for (const TSharedPtr<FJsonValue>& Element : *Elements)
+		{
+			const TSharedPtr<FJsonObject>* Reference = nullptr;
+			FString RefPath;
+			if (TestTrue("An element is a reference",
+				Element.IsValid() && Element->TryGetObject(Reference) && Reference && (*Reference)->TryGetStringField(TEXT("refPath"), RefPath)))
+			{
+				WrittenPaths.Add(RefPath);
+			}
+		}
+		TestTrue("Holds the first path", WrittenPaths.Contains(First->GetPathName()));
+		TestTrue("Holds the second path", WrittenPaths.Contains(Second->GetPathName()));
+
+		FReferenceConverterTest TestOut;
+		TestTrue("Read back", JsonDataToProperty(OutJson, Property, &TestOut.TestObjectPathSet));
+		TestEqual("Two paths", TestOut.TestObjectPathSet.Num(), 2);
+		TestTrue("The first", TestOut.TestObjectPathSet.Contains(FSoftObjectPath(First)));
+		TestTrue("The second", TestOut.TestObjectPathSet.Contains(FSoftObjectPath(Second)));
+	});
+
+	It("Publishes the reference schema for the elements of an FSoftObjectPath set and the values of a map", [this]()
+	{
+		UStruct* Struct = FReferenceConverterTest::StaticStruct();
+
+		const TSharedPtr<FJsonObject> SetSchema = PropertyToJsonSchema(Struct->FindPropertyByName("TestObjectPathSet"));
+		const TSharedPtr<FJsonObject>* Items = nullptr;
+		if (TestTrue("A set has items", SetSchema.IsValid() && SetSchema->TryGetObjectField(TEXT("items"), Items) && Items) && Items)
+		{
+			TestObjectRefSchema(*Items, UObject::StaticClass(), false);
+		}
+
+		const TSharedPtr<FJsonObject> MapSchema = PropertyToJsonSchema(Struct->FindPropertyByName("TestObjectPathValues"));
+		const TSharedPtr<FJsonObject>* Values = nullptr;
+		if (TestTrue("A map has additionalProperties", MapSchema.IsValid() && MapSchema->TryGetObjectField(TEXT("additionalProperties"), Values) && Values) && Values)
+		{
+			TestObjectRefSchema(*Values, UObject::StaticClass(), false);
+		}
+	});
+
+	It("Rejects a path too long to parse, without a fatal error", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> TestObject = NewObject<UReferenceConverterTestObject>();
+		const FString LongPath = TEXT("/Game/Start") + FString::ChrN(NAME_SIZE, TEXT('a')) + TEXT("End.a");
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSoftObjectPathParam"), FString::Printf(TEXT(R"({"testObjectPath": {"refPath": "%s"}})"), *LongPath));
+		if (TestTrue("Refused", Result.HasError()))
+		{
+			TestTrue("Error", Result.GetError().Contains(TEXT("is too long for property")));
+			// Shortened in the middle, so that both ends of the name show
+			TestTrue(FString::Printf(TEXT("Error shows both ends of the name (got '%s')"), *Result.GetError()),
+				Result.GetError().Contains(TEXT("('/Game/Startaaaaaaaaa...aaaaaaaaaaaaaaaaaEnd')")));
+			TestTrue("Error gives the limit", Result.GetError().Contains(FString::Printf(TEXT("at most %d"), NAME_SIZE - 1)));
+			TestFalse("Error does not repeat the whole name", Result.GetError().Contains(FString::ChrN(100, TEXT('a'))));
+		}
+	});
+
+	It("Takes a path longer than a name can be when each of its names fits", [this]()
+	{
+		// The package name and the asset name are separate names, so only each of them is limited
+		const FString LongPath = TEXT("/Game/") + FString::ChrN(600, TEXT('a')) + TEXT(".") + FString::ChrN(600, TEXT('b'));
+		AddExpectedMessagePlain(TEXT("not found in Asset Registry"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+		FReferenceConverterTest TestOut;
+		TestTrue("Imported", JsonDataToProperty(MakeShared<FJsonValueString>(LongPath),
+			FReferenceConverterTest::StaticStruct()->FindPropertyByName("TestObjectPath"), &TestOut.TestObjectPath));
+		TestEqual("Kept", TestOut.TestObjectPath.ToString(), LongPath);
+	});
+
+	It("Takes a path with a class prefix when its names fit without the prefix", [this]()
+	{
+		// The prefix and its quotes are dropped when the path is parsed, so they do not count toward the package name
+		const FString ObjectPath = TEXT("/Game/") + FString::ChrN(NAME_SIZE - 16, TEXT('a')) + TEXT(".a");
+		const FString PrefixedPath = TEXT("Texture2D'") + ObjectPath + TEXT("'");
+		AddExpectedMessagePlain(TEXT("not found in Asset Registry"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+		FReferenceConverterTest TestOut;
+		TestTrue("Imported", JsonDataToProperty(MakeShared<FJsonValueString>(PrefixedPath),
+			FReferenceConverterTest::StaticStruct()->FindPropertyByName("TestObjectPath"), &TestOut.TestObjectPath));
+		TestEqual("Kept without its prefix", TestOut.TestObjectPath.ToString(), ObjectPath);
 	});
 
 	It("Converts SoftPtr property to reference schema", [this]()

@@ -12,6 +12,7 @@
 #include "UObject/StructOnScope.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UnrealType.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetJson.h"
@@ -74,7 +75,21 @@ namespace UE::ToolsetRegistry::Internal
 			return MakeShared<FJsonValueObject>(Placeholder);
 		}
 
-		// A soft path serializes its empty state as {"refPath": ""}, which says as little as null does.
+		// The path placeholder of an asset path, or null for any other property.
+		TSharedPtr<FJsonValue> AssetPathPlaceholder(const FProperty* Property)
+		{
+			const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+			if (!StructProperty || StructProperty->Struct != FTopLevelAssetPath::StaticStruct())
+			{
+				return nullptr;
+			}
+			const TSharedRef<FJsonObject> Placeholder = MakeShared<FJsonObject>();
+			Placeholder->SetStringField(TEXT("assetPath"), TEXT("<asset or package path>"));
+			return MakeShared<FJsonValueObject>(Placeholder);
+		}
+
+		// A soft path serializes its empty state as {"refPath": ""}, and an asset path as {"assetPath": ""}, which say as
+		// little as null does.
 		bool IsEmptyReference(const FJsonValue& Value)
 		{
 			const TSharedPtr<FJsonObject>* Object = nullptr;
@@ -82,8 +97,12 @@ namespace UE::ToolsetRegistry::Internal
 			{
 				return false;
 			}
-			const TSharedPtr<FJsonValue> RefPath = (*Object)->TryGetField(TEXT("refPath"));
-			return RefPath.IsValid() && (RefPath->Type == EJson::Null || (RefPath->Type == EJson::String && RefPath->AsString().IsEmpty()));
+			TSharedPtr<FJsonValue> Path = (*Object)->TryGetField(TEXT("refPath"));
+			if (!Path.IsValid())
+			{
+				Path = (*Object)->TryGetField(TEXT("assetPath"));
+			}
+			return Path.IsValid() && (Path->Type == EJson::Null || (Path->Type == EJson::String && Path->AsString().IsEmpty()));
 		}
 
 		TSharedPtr<FJsonValue> FillNullsFromSchema(const TSharedPtr<FJsonValue>& Value, const FProperty* Property);
@@ -112,7 +131,11 @@ namespace UE::ToolsetRegistry::Internal
 			const bool bConverterOwned = ToolsetJson::HasCustomImporter(Property);
 			if (bConverterOwned && (!Value.IsValid() || Value->Type == EJson::Null || IsEmptyReference(*Value)))
 			{
-				const TSharedPtr<FJsonValue> Placeholder = ReferencePlaceholderFromSchema(ToolsetJson::PropertyToJsonSchema(Property), Property);
+				TSharedPtr<FJsonValue> Placeholder = ReferencePlaceholderFromSchema(ToolsetJson::PropertyToJsonSchema(Property), Property);
+				if (!Placeholder.IsValid())
+				{
+					Placeholder = AssetPathPlaceholder(Property);
+				}
 				return Placeholder.IsValid() ? Placeholder : Value;
 			}
 			if (!Value.IsValid())

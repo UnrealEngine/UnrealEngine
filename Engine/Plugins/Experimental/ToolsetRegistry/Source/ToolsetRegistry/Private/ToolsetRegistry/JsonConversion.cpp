@@ -5,11 +5,13 @@
 
 #include "Dom/JsonValue.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/PackageName.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Templates/Function.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/NameTypes.h"
 
 namespace UE::ToolsetRegistry::Internal
 {
@@ -149,5 +151,38 @@ namespace UE::ToolsetRegistry::Internal
 			Restored->SetField(RestoredName, RestoreSchemaKeyCase(Field.Value, FieldSchema));
 		}
 		return MakeShared<FJsonValueObject>(Restored);
+	}
+
+	TOptional<FString> FindOverlongObjectPathNameError(FStringView Path, FStringView PropertyName)
+	{
+		// Parsing drops a class prefix and its quotes, as in Class'/Path/To/Package.Asset', so they are no part of a name
+		Path = FPackageName::ExportTextPathToObjectPath(Path);
+
+		FStringView LongestName;
+		int32 NameStart = 0;
+		for (int32 Index = 0; Index <= Path.Len(); ++Index)
+		{
+			if (Index == Path.Len() || Path[Index] == TEXT('.') || Path[Index] == SUBOBJECT_DELIMITER_CHAR)
+			{
+				if (Index - NameStart > LongestName.Len())
+				{
+					LongestName = Path.Mid(NameStart, Index - NameStart);
+				}
+				NameStart = Index + 1;
+			}
+		}
+		if (LongestName.Len() < NAME_SIZE)
+		{
+			return {};
+		}
+
+		// Both ends of the name, since what tells a long name apart is as often its end as its start
+		constexpr int32 NumShownAtEachEnd = 20;
+		const FStringView NameStartView = LongestName.Left(NumShownAtEachEnd);
+		const FStringView NameEndView = LongestName.Right(NumShownAtEachEnd);
+		return FString::Printf(
+			TEXT("A path with a name of %d characters ('%.*s...%.*s') is too long for property '%.*s': a name can have at most %d"),
+			LongestName.Len(), NameStartView.Len(), NameStartView.GetData(), NameEndView.Len(), NameEndView.GetData(),
+			PropertyName.Len(), PropertyName.GetData(), NAME_SIZE - 1);
 	}
 }

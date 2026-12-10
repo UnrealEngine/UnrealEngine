@@ -120,4 +120,13 @@ public:
 
 	UPROPERTY()
 	FSoftClassPath TestClassPath;
+
+	UPROPERTY()
+	TMap<FSoftObjectPath, int32> TestObjectPathKeys;
+
+	UPROPERTY()
+	TMap<FString, FSoftObjectPath> TestObjectPathValues;
+
+	UPROPERTY()
+	TSet<FSoftObjectPath> TestObjectPathSet;
 };

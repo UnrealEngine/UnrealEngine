@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::ToolsetRegistry::Internal
@@ -28,4 +30,11 @@ namespace UE::ToolsetRegistry::Internal
 
 	// Converts keys found in schema to their original case. Keys not found in schema are kept as they are
 	TSharedPtr<FJsonValue> RestoreSchemaKeyCase(const TSharedPtr<FJsonValue>& Value, const TSharedPtr<FJsonObject>& Schema);
+
+	// Why an object path cannot be parsed for being too long, or unset when it can. Its package name, and each object
+	// name after a '.' or ':', becomes an FName of its own when the path is parsed, so the path as a whole has no limit,
+	// while a name of NAME_SIZE characters or more is fatal to parse. A class prefix and its quotes, as in
+	// Class'/Path/To/Package.Asset', are no part of a name. PropertyName is the property the path is for, as the error
+	// names it.
+	TOptional<FString> FindOverlongObjectPathNameError(FStringView Path, FStringView PropertyName);
 }
