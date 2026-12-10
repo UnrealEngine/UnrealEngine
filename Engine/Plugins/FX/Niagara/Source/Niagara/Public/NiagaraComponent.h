@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/SharedMutex.h"
 #include "UObject/ObjectMacros.h"
 #include "NiagaraDefines.h"
 #include "NiagaraScalabilityStateProvider.h"
@@ -131,6 +132,9 @@ private:
 
 	FOnSynchronizedWithAssetParameters OnSynchronizedWithAssetParametersDelegate;
 #endif
+
+	/** Held shared by components the loader builds from this one off the game thread, and exclusively by PostLoad while it rewrites what they copy. */
+	mutable UE::FSharedMutex TemplateCopyMutex;
 
 #if WITH_EDITOR
 	TOptional<double> PSOFakeDelayStart;
@@ -739,6 +743,7 @@ public:
 
 	//~ Begin UObject Interface.
 	NIAGARA_API virtual void Serialize(FStructuredArchive::FRecord Record) override;
+	NIAGARA_API virtual void PostInitProperties() override;
 	NIAGARA_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
 	static NIAGARA_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);

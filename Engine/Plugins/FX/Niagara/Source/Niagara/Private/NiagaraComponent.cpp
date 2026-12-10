@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraComponent.h"
+#include "Async/UniqueLock.h"
 #include "RHIDefinitions.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/Level.h"
@@ -62,6 +63,14 @@ DEFINE_RENDER_COMMAND_PIPE(NiagaraDynamicData, ERenderCommandPipeFlags::None);
 
 namespace NiagaraComponentPrivate
 {
+	// Components this thread is building from a template whose TemplateCopyMutex it holds shared until their PostInitProperties.
+	struct FTemplateCopy
+	{
+		const UNiagaraComponent* Component = nullptr;
+		const UNiagaraComponent* Template = nullptr;
+	};
+	thread_local TArray<FTemplateCopy, TInlineAllocator<4>> TemplateCopies;
+
 #if WITH_EDITOR
 	float bFakePSODelay = 0.0f;
 	static FAutoConsoleVariableRef CFakePSODelay(
@@ -445,6 +454,30 @@ UNiagaraComponent::UNiagaraComponent(const FObjectInitializer& ObjectInitializer
 	// Disable receiving decals by default.
 	bReceivesDecals = false;
 	// NIAGARA_WIP - END
+
+	// The loader builds components off the game thread without waiting for their template's PostLoad, which rewrites the properties
+	// and subobjects copied out of it after this constructor returns. The game thread's own PostLoads cannot run during its copies.
+	if (!IsInGameThread())
+	{
+		const UNiagaraComponent* Template = Cast<UNiagaraComponent>(ObjectInitializer.GetArchetype());
+		if (Template != nullptr && !Template->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			Template->TemplateCopyMutex.LockShared();
+			NiagaraComponentPrivate::TemplateCopies.Add({ this, Template });
+		}
+	}
+}
+
+void UNiagaraComponent::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	const int32 CopyIndex = NiagaraComponentPrivate::TemplateCopies.IndexOfByPredicate([this](const NiagaraComponentPrivate::FTemplateCopy& Copy) { return Copy.Component == this; });
+	if (CopyIndex != INDEX_NONE)
+	{
+		NiagaraComponentPrivate::TemplateCopies[CopyIndex].Template->TemplateCopyMutex.UnlockShared();
+		NiagaraComponentPrivate::TemplateCopies.RemoveAtSwap(CopyIndex, EAllowShrinking::No);
+	}
 }
 
 void UNiagaraComponent::SetBoolParameter(FName Parametername, bool Param)
@@ -3376,14 +3409,50 @@ void UNiagaraComponent::PostLoad()
 	PostLoadVariantDIs(InstanceParameterOverrides);
 #endif
 
+#if WITH_EDITOR
+	if (Asset != nullptr)
+	{
+		Asset->ConditionalPostLoad();
+
+#if WITH_EDITORONLY_DATA
+		// Serializes the data interfaces from other packages that FixDataInterfaceOuters copies, before the lock below is taken.
+		auto PreloadForeignDataInterface = [this](UNiagaraDataInterface* DataInterface)
+		{
+			if (DataInterface != nullptr && DataInterface->GetOuter() != this && DataInterface->HasAnyFlags(RF_NeedLoad))
+			{
+				if (FLinkerLoad* Linker = DataInterface->GetLinker())
+				{
+					Linker->Preload(DataInterface);
+				}
+			}
+		};
+		for (const TMap<FNiagaraVariableBase, FNiagaraVariant>* Overrides : { &TemplateParameterOverrides, &InstanceParameterOverrides })
+		{
+			for (const TPair<FNiagaraVariableBase, FNiagaraVariant>& VariableValuePair : *Overrides)
+			{
+				if (VariableValuePair.Key.IsDataInterface())
+				{
+					PreloadForeignDataInterface(VariableValuePair.Value.GetDataInterface());
+				}
+			}
+		}
+		for (UNiagaraDataInterface* DataInterface : OverrideParameters.GetDataInterfaces())
+		{
+			PreloadForeignDataInterface(DataInterface);
+		}
+#endif
+	}
+#endif
+
+	// Taken after loading anything else, since loader threads waiting on it may hold what that load needs.
+	UE::TUniqueLock TemplateCopyLock(TemplateCopyMutex);
+
 	OverrideParameters.PostLoad(this);
 	OverrideParameters.SanityCheckData();
 
 #if WITH_EDITOR
 	if (Asset != nullptr)
 	{
-		Asset->ConditionalPostLoad();
-
 		FixInvalidUserParameters(OverrideParameters);		
 		UpgradeDeprecatedParameterOverrides();
 
