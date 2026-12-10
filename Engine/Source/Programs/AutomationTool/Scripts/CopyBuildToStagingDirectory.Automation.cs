@@ -2194,14 +2194,29 @@ namespace AutomationScripts
 						}
 					}
 
-					// Stage the project's own Verse source files? The .verse files under its Content folder are compiled as the Game package, the way a plugin's are.
 					if (bStageVerseSourceFiles)
 					{
+						// Stage the project's own Verse source files? The .verse files under its Content folder are compiled as the Game package, the way a plugin's are.
 						DirectoryReference ProjectContentDirectory = DirectoryReference.Combine(SC.ProjectRoot, "Content");
 						if (DirectoryReference.Exists(ProjectContentDirectory))
 						{
 							SC.StageFiles(StagedFileType.NonUFS, SC.FindFilesToStage(ProjectContentDirectory, "*.verse", StageFilesSearch.AllDirectories));
 							SC.StageFiles(StagedFileType.NonUFS, SC.FindFilesToStage(ProjectContentDirectory, "*.vmodule", StageFilesSearch.AllDirectories));
+						}
+
+						// Stage Verse source files of engine runtime C++ modules.
+						DirectoryReference EngineRuntimeSourceDirectory = DirectoryReference.Combine(SC.EngineRoot, "Source", "Runtime");
+						if (DirectoryReference.Exists(EngineRuntimeSourceDirectory))
+						{
+							foreach (FileReference BuildCsFile in DirectoryReference.EnumerateFiles(EngineRuntimeSourceDirectory, "*.Build.cs", SearchOption.AllDirectories))
+							{
+								DirectoryReference MaybeVerseDirectory = DirectoryReference.Combine(DirectoryReference.FromFile(BuildCsFile), "Verse");
+								if (DirectoryReference.Exists(MaybeVerseDirectory))
+								{
+									StagedDirectoryReference StagedVerseDirectory = StagedDirectoryReference.Combine(new StagedDirectoryReference("Engine"), MaybeVerseDirectory.MakeRelativeTo(SC.EngineRoot));
+									SC.StageFiles(StagedFileType.NonUFS, MaybeVerseDirectory, "*.*", StageFilesSearch.AllDirectories, StagedVerseDirectory);
+								}
+							}
 						}
 					}
 
