@@ -92,7 +92,7 @@ public:
 	//~End UPCGTexture2DBaseData interface
 
 	/** Sample using a local space 'UV' position. */
-	PCG_API bool SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const;
+	PCG_API virtual bool SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const;
 
 	PCG_API virtual bool IsValid() const;
 
