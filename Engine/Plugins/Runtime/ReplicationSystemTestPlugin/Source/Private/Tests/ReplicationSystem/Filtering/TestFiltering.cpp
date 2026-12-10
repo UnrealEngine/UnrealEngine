@@ -5,7 +5,10 @@
 #include "NetworkAutomationTestMacros.h"
 #include "Tests/ScopedCDOProperty.h"
 
+#include "HAL/UnrealMemory.h"
+#include "UObject/Class.h"
 #include "UObject/CoreNetTypes.h"
+#include "UObject/Package.h"
 
 #include "Iris/IrisConstants.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -484,6 +487,29 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanGetDynamicFilter)
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanGetDynamicFilterHandle)
 {
 	UE_NET_ASSERT_NE(MockFilterHandle, InvalidNetObjectFilterHandle);
+}
+
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, ClassReusingAddressOfOtherClassDoesNotGetItsFilterConfig)
+{
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+	constexpr bool bRequireForceEnabled = false;
+	FName FilterProfile;
+
+	const UClass* FirstClass = UTestReplicatedIrisObject::StaticClass();
+	const UClass* SecondClass = UPackage::StaticClass();
+	UE_NET_ASSERT_EQ(Bridge->GetDynamicFilter(SecondClass, bRequireForceEnabled, FilterProfile), InvalidNetObjectFilterHandle);
+
+	Bridge->SetClassDynamicFilterConfig(FName(FirstClass->GetPathName()), NotRoutedFilterHandle);
+
+	// Bitwise copies stand in for two classes that get the same address one after the other.
+	alignas(UClass) uint8 ClassStorage[sizeof(UClass)];
+	const UClass* ClassAtReusedAddress = reinterpret_cast<const UClass*>(ClassStorage);
+
+	FMemory::Memcpy(ClassStorage, FirstClass, sizeof(UClass));
+	UE_NET_ASSERT_EQ(Bridge->GetDynamicFilter(ClassAtReusedAddress, bRequireForceEnabled, FilterProfile), NotRoutedFilterHandle);
+
+	FMemory::Memcpy(ClassStorage, SecondClass, sizeof(UClass));
+	UE_NET_ASSERT_EQ(Bridge->GetDynamicFilter(ClassAtReusedAddress, bRequireForceEnabled, FilterProfile), InvalidNetObjectFilterHandle);
 }
 
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, DynamicFilterInitIsCalled)

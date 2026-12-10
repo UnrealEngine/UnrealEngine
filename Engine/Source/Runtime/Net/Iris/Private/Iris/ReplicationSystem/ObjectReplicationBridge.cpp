@@ -3042,14 +3042,15 @@ FClassAsyncLoadingPriorities UObjectReplicationBridge::GetClassIrisAsyncLoadingP
 
 FName UObjectReplicationBridge::GetConfigClassPathName(const UClass* Class)
 {
-	if (FName* CachedPathName = ConfigClassPathNameCache.Find(Class))
+	const FObjectKey ClassKey(Class);
+	if (FName* CachedPathName = ConfigClassPathNameCache.Find(ClassKey))
 	{
 		return *CachedPathName;
 	}
 
 	const FName ClassPathName(Class->GetPathName());
 
-	ConfigClassPathNameCache.Add(Class, ClassPathName);
+	ConfigClassPathNameCache.Add(ClassKey, ClassPathName);
 
 	return ClassPathName;
 }

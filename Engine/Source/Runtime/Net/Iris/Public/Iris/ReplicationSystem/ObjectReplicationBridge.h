@@ -697,7 +697,7 @@ private:
 
 	friend UReplicationSystem;
 
-	TMap<const UClass*, FName> ConfigClassPathNameCache;
+	TMap<FObjectKey, FName> ConfigClassPathNameCache;
 
 	// Prioritization
 	struct FClassPrioritizerInfo
