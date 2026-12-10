@@ -47,6 +47,20 @@ static uint32 GetToonProfileResolution()
 	return FMath::Max(64, CVarToonProfileResolution.GetValueOnRenderThread());
 }
 
+static bool IsExperimentalToonUnifiedDiffuseEnabled()
+{
+	// Read-only cvar, so it can be cached.
+	static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
+	static const bool bEnabled = CVar && CVar->GetInt() > 0;
+	return bEnabled;
+}
+
+static bool IsToonShadowColorSupported(const FToonProfileStruct& Settings)
+{
+	// The shadow color is not supported when the diffuse ramp includes the shadow, or with the unified diffuse ramp evaluation (shadowed lights carry no weight there).
+	return !Settings.bDiffuseRampIncludeShadow && !IsExperimentalToonUnifiedDiffuseEnabled();
+}
+
 static bool ForceUpdateToonProfile()
 {
 	static int32 LastToonProfileResolution = 0;
@@ -83,6 +97,7 @@ public:
 		SHADER_PARAMETER(float, SpecularRampOffsetSize)
 		SHADER_PARAMETER(float, ShadowHatchingPatternSize)
 		SHADER_PARAMETER(float, ShadowHatchingPatternStrength)
+		SHADER_PARAMETER(FLinearColor, ShadowColor)
 		SHADER_PARAMETER(float, DiffuseIndirectScale)
 		SHADER_PARAMETER(float, SpecularIndirectScale)
 		SHADER_PARAMETER(float, bDiffuseRampIncludeShadow)
@@ -517,6 +532,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			PassParameters->ToonProfileShadowExtinctionCoefficientInInvCentimeter = Data.GetShadowExtinctionCoefficientInInvCentimeter();
 			PassParameters->ShadowHatchingPatternSize = Data.ShadowHatchingPatternSize;
 			PassParameters->ShadowHatchingPatternStrength = bHasShadowHatchingPatternTexture ? Data.ShadowHatchingPatternStrength : 0.0f;
+			PassParameters->ShadowColor = IsToonShadowColorSupported(Data) ? Data.ShadowColor : FLinearColor::Black;
 
 			PassParameters->DiffuseIndirectScale = Data.DiffuseIndirectScale;
 			PassParameters->SpecularIndirectScale = Data.SpecularIndirectScale;
@@ -719,6 +735,7 @@ FToonProfileStruct::FToonProfileStruct()
 	ShadowHatchingPatternTexture = nullptr;
 	ShadowHatchingPatternSize = 1.0f;
 	ShadowHatchingPatternStrength = 1.0f;
+	ShadowColor = FLinearColor::Black;
 
 	DiffuseIndirectScale = 1.0f;
 	SpecularIndirectScale = 1.0f;
@@ -860,7 +877,12 @@ bool UToonProfile::CanEditChange(const FProperty* InProperty) const
 	{
 		return Settings.ShadowHatchingPatternTexture != nullptr;
 	}
-	
+
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, ShadowColor))
+	{
+		return IsToonShadowColorSupported(Settings);
+	}
+
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTextureMode)
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflectionCubemapTexture)
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectReflection2DTexture)

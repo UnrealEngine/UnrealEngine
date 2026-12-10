@@ -118,6 +118,16 @@ struct FToonProfileStruct
 	float ShadowHatchingPatternStrength;
 
 	/**
+	 * The color lighting fades to as it gets shadowed. Direct diffuse and specular lighting are multiplied by lerp(ShadowColor, 1, Transmittance).
+	 * Black means a regular shadow.
+	 * Ignored (treated as black) when "Diffuse Ramp Includes Shadow" is enabled or when r.Substrate.Experimental.ToonUnifiedDiffuse=1.
+	 * Performance: a non-black color disables the fully-shadowed lighting early out, so every light affecting a pixel using this profile is evaluated even where it is fully shadowed.
+	 * Default: black. Range for each RGB component is [0, 1].
+	 */
+	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (HideAlphaChannel))
+	FLinearColor ShadowColor;
+
+	/**
 	 * The scale the diffuse global illumination contribution.
 	 */
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Diffuse Indirect Scale", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
@@ -163,6 +173,7 @@ struct FToonProfileStruct
 
 	/**
 	 * Experimental. Include shadows as part of the unified diffuse ramp evaluation.
+	 * When enabled, "Shadow Color" is ignored (treated as black).
 	 */
 	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Diffuse Ramp Includes Shadow"))
 	uint8 bDiffuseRampIncludeShadow : 1;

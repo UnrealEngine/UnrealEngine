@@ -58,6 +58,8 @@ struct FToonProfileEvaluateSettings
 	float SpecularRampOffsetStrength;
 	float SpecularRampOffsetSize;
 	float bDiffuseRampIncludeShadow;
+	float3 ShadowColor;
+	bool  bUseColoredShadow;	// True when ShadowColor is not black: lighting must then be evaluated even when fully shadowed.
 };
 
 FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfileId)
@@ -73,6 +75,8 @@ FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfile
 	float4 Data2 = View.ToonProfileTexture.Load(int4(TOON_PROFILE_EVAL_PARAMS2_X, TOON_PROFILE_PARAMETERS_Y, ToonProfileId, 0)).xyzw;
 
 	Ret.bDiffuseRampIncludeShadow = Data2.x;
+	Ret.ShadowColor = Data2.yzw;
+	Ret.bUseColoredShadow = any(Ret.ShadowColor > 0.0f);
 
 	return Ret;
 }

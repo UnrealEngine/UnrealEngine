@@ -96,6 +96,9 @@ FSubstrateEvaluateToonResult SubstrateToonEvaluateCommon(
 	TransmittanceShadow = EvaluateToonProfileShadowHatching(ToonProfileId, ToonPatternUVs, ToonProfileShadowSettings, TransmittanceShadow);
 #endif
 
+	// Lighting fades toward the profile shadow color as it gets shadowed. A black shadow color gives the regular scalar shadow.
+	const float3 ShadowColorFactor = lerp(ToonEvalSettings.ShadowColor, 1.0f, TransmittanceShadow);
+
 	float3 Specular = 0.0f;
 	{
 		const float SafeRoughness = MakeRoughnessSafe(Roughness, SUBSTRATE_MIN_GGX_ROUGHNESS);
@@ -145,7 +148,7 @@ FSubstrateEvaluateToonResult SubstrateToonEvaluateCommon(
 	const float3 DiffuseRamp = bThisPassAppliesDiffuseRamp ? EvaluateToonProfileDiffuseRamp(ToonProfileId, RampDiffuseNoL + ToonProfileDiffuseDither) : 1.0f;
 	Sample.DiffuseColor = DiffuseColor * DiffuseRamp;
 	Sample.DiffusePathValue = Diffuse_Lambert(Sample.DiffuseColor);
-	Sample.IntegratedDiffuseValue = (ToonEvalSettings.bDiffuseRampIncludeShadow ? 1.0f : TransmittanceShadow) * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue; //  * AreaLight.NoL for smoother edges? But then transmittance is blocked. So this is left in the hand of the artist.
+	Sample.IntegratedDiffuseValue = (ToonEvalSettings.bDiffuseRampIncludeShadow ? float3(1.0f, 1.0f, 1.0f) : ShadowColorFactor) * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue; //  * AreaLight.NoL for smoother edges? But then transmittance is blocked. So this is left in the hand of the artist.
 
 	// Toon unified diffse data.
 	Sample.ToonDataWeight = TransmittanceShadow * AreaLight.Falloff;	// Accumulate light weight. Albedo should not drive light importance so we do not need to include Lambert diffuse here.
@@ -154,7 +157,7 @@ FSubstrateEvaluateToonResult SubstrateToonEvaluateCommon(
 	// Specular
 	const float3 SpecularRamp = SpecularColor * EvaluateToonProfileSpecularRamp(ToonProfileId, saturate(dot(Specular, 1.0f / 3.0f) + ToonProfileSpecularDither));
 	Sample.SpecularPathValue = SpecularRamp;
-	Sample.IntegratedSpecularValue += ShadowTermsSurfaceShadow * AreaLight.NoL * AreaLight.Falloff * AreaLight.FalloffColor * Sample.SpecularPathValue;
+	Sample.IntegratedSpecularValue += ShadowColorFactor * AreaLight.NoL * AreaLight.Falloff * AreaLight.FalloffColor * Sample.SpecularPathValue;
 
 	// Others
 	Sample.DiffusePDF = saturate(Context.NoL) / PI;

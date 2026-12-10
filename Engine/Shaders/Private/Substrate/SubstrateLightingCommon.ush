@@ -79,7 +79,7 @@ float3 SubstrateForwardLightingCommon(
 		if (!bNeedLighting && BSDF_GETTYPE(SubstrateBSDFContext.BSDF) == SUBSTRATE_BSDF_TYPE_TOON)
 		{
 			FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(TOON_PROFILEID(SubstrateBSDFContext.BSDF));
-			bNeedLighting = ToonEvalSettings.bDiffuseRampIncludeShadow > 0.0f;
+			bNeedLighting = ToonEvalSettings.bDiffuseRampIncludeShadow > 0.0f || ToonEvalSettings.bUseColoredShadow;
 		}
 		#endif
 

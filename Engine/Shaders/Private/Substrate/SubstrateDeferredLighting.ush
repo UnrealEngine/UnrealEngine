@@ -144,12 +144,13 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 		bool bNeedLighting = (BSDFShadowTerms.SurfaceShadow + BSDFShadowTerms.TransmissionShadow) > 0;
 
 		#if SUBSTRATE_FASTPATH==0
-		// But not for all Toon BSDFs: even if the shadow term is 0, we may still need to evaluate the diffuse ramp in the shadowed area.
+		// But not for all Toon BSDFs: even if the shadow term is 0, we may still need to evaluate the diffuse ramp or the colored shadow in the shadowed area.
 		BRANCH
 		if (!bNeedLighting && BSDF_GETTYPE(BSDFContext.BSDF) == SUBSTRATE_BSDF_TYPE_TOON)
 		{
-			FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(TOON_PROFILEID(BSDFContext.BSDF));
-			bNeedLighting = ToonEvalSettings.bDiffuseRampIncludeShadow > 0.0f;
+			const float ToonProfileId = TOON_PROFILEID(BSDFContext.BSDF);
+			FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(ToonProfileId);
+			bNeedLighting = ToonEvalSettings.bDiffuseRampIncludeShadow > 0.0f || ToonEvalSettings.bUseColoredShadow;
 		}
 		#endif
 
