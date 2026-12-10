@@ -40,6 +40,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "OverriddenObjectsExternalPackageHelpers.h"
 #include "PrefabTestComponents.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
@@ -706,17 +707,121 @@ namespace FLevelEntityEditorWorkflowTests
 				TestFalse(TEXT("Nothing is left to undo"), GEditor->Trans->CanUndo());
 			});
 
-			It("The level entity cannot be replaced while its entities are saved as external files", [this]()
+			It("Replacing the level entity while its entities are saved as external files preserves external packages", [this]()
 			{
-				Root->SetSaveOwnedEntitiesAsExternalFiles(true);
-				ON_SCOPE_EXIT { Root->SetSaveOwnedEntitiesAsExternalFiles(false); };
+				UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(Root, true);
+				ON_SCOPE_EXIT
+				{
+					if (LevelEntityActor)
+					{
+						UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(LevelEntityActor->GetLevelEntity(), false);
+					}
+				};
 
-				FText Reason;
-				TestFalse(TEXT("CanReplaceLevelEntity(external files)"), UE::SceneGraphEditorUtil::CanReplaceLevelEntity(Level, &Reason));
-				TestFalse(TEXT("The refusal gives a reason"), Reason.IsEmpty());
+				TestTrue(TEXT("CanReplaceLevelEntity(external files)"), UE::SceneGraphEditorUtil::CanReplaceLevelEntity(Level));
+				if (!TestTrue(TEXT("Child starts out in an external package"), Child->IsPackageExternal()))
+				{
+					return;
+				}
 
-				Root->SetSaveOwnedEntitiesAsExternalFiles(false);
-				TestTrue(TEXT("CanReplaceLevelEntity(internal files)"), UE::SceneGraphEditorUtil::CanReplaceLevelEntity(Level));
+				UPackage* OriginalChildPackage = Child->GetExternalPackage();
+				const FString OriginalPackageName = OriginalChildPackage->GetName();
+
+				auto CountDeletePlaceholders = [](const UPackage* Package)
+				{
+					int32 Count = 0;
+					ForEachObjectWithPackage(Package, [Package, &Count](UObject* Object)
+					{
+						if (FExternalObjectsOverrideHelper::IsDeletePlaceholder(Object, Package))
+						{
+							++Count;
+						}
+						return true;
+					});
+					return Count;
+				};
+
+				verse::level_entity* PrefabLevelEntity = ReplaceLevelEntityWithPrefab();
+				if (!PrefabLevelEntity)
+				{
+					return;
+				}
+
+				TestTrue(TEXT("New prefab level entity keeps external files enabled"), PrefabLevelEntity->GetSaveOwnedEntitiesAsExternalFiles());
+				TestTrue(TEXT("Child remains externally packaged after swap"), Child->IsPackageExternal());
+				TestEqual(TEXT("Child keeps its package name"), Child->GetPackage()->GetName(), OriginalPackageName);
+				TestEqual(TEXT("Child is back in the same package"), Child->GetExternalPackage(), OriginalChildPackage);
+				TestFalse(TEXT("Reused package is not garbage"), OriginalChildPackage->HasAnyFlags(RF_MirroredGarbage));
+				TestTrue(TEXT("Never-saved package still counts as newly created"), OriginalChildPackage->HasAnyPackageFlags(PKG_NewlyCreated));
+				TestEqual(TEXT("No delete placeholder remains after swap"), CountDeletePlaceholders(OriginalChildPackage), 0);
+
+				// Reset back to plain level_entity and verify external files are still preserved.
+				verse::level_entity* PlainLevelEntity = UE::SceneGraphEditorUtil::ReplaceLevelEntity(Level, verse::level_entity::StaticClass());
+				TestTrue(TEXT("Reset level entity keeps external files enabled"), PlainLevelEntity->GetSaveOwnedEntitiesAsExternalFiles());
+				TestEqual(TEXT("Child is still in the same package after reset"), Child->GetExternalPackage(), OriginalChildPackage);
+				TestEqual(TEXT("No delete placeholder remains after reset"), CountDeletePlaceholders(OriginalChildPackage), 0);
+			});
+
+			It("Replacing the level entity with an on-disk external child revives its package without flagging it newly created", [this]()
+			{
+				UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(Root, true);
+				FString PretendSavedFilename;
+				ON_SCOPE_EXIT
+				{
+					if (LevelEntityActor)
+					{
+						UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(LevelEntityActor->GetLevelEntity(), false);
+					}
+					if (!PretendSavedFilename.IsEmpty())
+					{
+						IFileManager::Get().Delete(*PretendSavedFilename);
+					}
+				};
+
+				if (!TestTrue(TEXT("Child starts out in an external package"), Child->IsPackageExternal()))
+				{
+					return;
+				}
+
+				UPackage* OriginalChildPackage = Child->GetExternalPackage();
+				OriginalChildPackage->ClearPackageFlags(PKG_NewlyCreated);
+				PretendSavedFilename = FPackageName::LongPackageNameToFilename(OriginalChildPackage->GetName(), FPackageName::GetAssetPackageExtension());
+				if (!TestTrue(TEXT("Stand-in saved file created on disk"), FFileHelper::SaveStringToFile(FString(), *PretendSavedFilename)))
+				{
+					return;
+				}
+
+				auto CountDeletePlaceholders = [](const UPackage* Package)
+				{
+					int32 Count = 0;
+					ForEachObjectWithPackage(Package, [Package, &Count](UObject* Object)
+					{
+						if (FExternalObjectsOverrideHelper::IsDeletePlaceholder(Object, Package))
+						{
+							++Count;
+						}
+						return true;
+					});
+					return Count;
+				};
+
+				verse::level_entity* PrefabLevelEntity = ReplaceLevelEntityWithPrefab();
+				if (!PrefabLevelEntity)
+				{
+					return;
+				}
+
+				TestTrue(TEXT("New prefab level entity keeps external files enabled"), PrefabLevelEntity->GetSaveOwnedEntitiesAsExternalFiles());
+				TestEqual(TEXT("Child took over its on-disk package"), Child->GetExternalPackage(), OriginalChildPackage);
+				TestEqual(TEXT("Delete placeholder was discarded"), CountDeletePlaceholders(OriginalChildPackage), 0);
+				TestFalse(TEXT("On-disk package is not flagged newly created"), OriginalChildPackage->HasAnyPackageFlags(PKG_NewlyCreated));
+				TestTrue(TEXT("Package is dirty so the child gets written back"), OriginalChildPackage->IsDirty());
+
+				verse::level_entity* PlainLevelEntity = UE::SceneGraphEditorUtil::ReplaceLevelEntity(Level, verse::level_entity::StaticClass());
+				TestTrue(TEXT("Reset level entity keeps external files enabled"), PlainLevelEntity->GetSaveOwnedEntitiesAsExternalFiles());
+				TestEqual(TEXT("Child kept its on-disk package after reset"), Child->GetExternalPackage(), OriginalChildPackage);
+				TestEqual(TEXT("No delete placeholder remains after reset"), CountDeletePlaceholders(OriginalChildPackage), 0);
+				TestFalse(TEXT("On-disk package is still not flagged newly created after reset"), OriginalChildPackage->HasAnyPackageFlags(PKG_NewlyCreated));
 			});
 
 			It("Simulated reinstancing of a component class on the level entity puts the new component back in the scene", [this]()

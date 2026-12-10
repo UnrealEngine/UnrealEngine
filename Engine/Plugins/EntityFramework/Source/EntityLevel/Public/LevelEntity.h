@@ -220,10 +220,6 @@ public:
 
 	UE_API void SyncEntityProxies();
 
-	/**
-	 * Whether ReplaceLevelEntity may run. Refused while the level entity saves its entities as external files: re-parenting
-	 * the children under the new level entity would take them out of their packages.
-	 */
 	UE_API bool CanReplaceLevelEntity(FText* OutReason = nullptr) const;
 
 	/**

@@ -2460,14 +2460,6 @@ verse::entity* ALevelEntity::CreatePrefabFromEntity(TNotNull<verse::entity*> Sou
 #if WITH_EDITOR
 bool ALevelEntity::CanReplaceLevelEntity(FText* OutReason) const
 {
-	if (GetLevelEntity()->GetSaveOwnedEntitiesAsExternalFiles())
-	{
-		if (OutReason)
-		{
-			*OutReason = LOCTEXT("CanReplaceLevelEntity_ExternalFiles", "The level entity cannot be replaced while its entities are saved as external files.");
-		}
-		return false;
-	}
 	return true;
 }
 
@@ -2492,6 +2484,14 @@ TNotNull<verse::level_entity*> ALevelEntity::ReplaceLevelEntity(TNotNull<TSubcla
 	if (bWasInScene)
 	{
 		RemoveEntitiesFromScene();
+	}
+
+	// Turn external files off across the swap so the old level entity has no external packages left when renamed aside,
+	// and turn it back on after re-parenting so moved children take over their original packages.
+	const bool bSaveOwnedEntitiesAsExternalFiles = OldLevelEntity->GetSaveOwnedEntitiesAsExternalFiles();
+	if (bSaveOwnedEntitiesAsExternalFiles)
+	{
+		UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(OldLevelEntity, false);
 	}
 
 	// Only the children added to the level move over. The old level entity's components and the
@@ -2522,6 +2522,11 @@ TNotNull<verse::level_entity*> ALevelEntity::ReplaceLevelEntity(TNotNull<TSubcla
 		UE::SceneGraphAPI::AddEntity(NewLevelEntity, ChildEntity);
 	}
 	DestroyEntity(OldLevelEntity);
+
+	if (bSaveOwnedEntitiesAsExternalFiles)
+	{
+		UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(NewLevelEntity, true);
+	}
 
 	SyncLevelTransform();
 	if (bWasInScene)

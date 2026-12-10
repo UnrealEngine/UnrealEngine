@@ -87,7 +87,7 @@ void FExternalObjectsOverrideHelper::GetOverridesFromExternalObjects(TArray<FExt
 	}
 		
 	FLinkerLoad* OuterLinker = Outer->GetLinker();
-	const FLinkerInstancingContext* OuterInstancingContext = &OuterLinker->GetInstancingContext();
+	const FLinkerInstancingContext* OuterInstancingContext = OuterLinker ? &OuterLinker->GetInstancingContext() : nullptr;
 
 	const int32 FirstFoundIndex = InOutExternalAssets.Num();
 	GetExternalObjectOverrides(Path, OuterPath, ExternalsPropertyName, bConsiderExternalsWithoutPropertyTagsAsAdded, bOnlyDiskAssets, InOutExternalAssets);
@@ -99,7 +99,7 @@ void FExternalObjectsOverrideHelper::GetOverridesFromExternalObjects(TArray<FExt
 			ExternalAsset.AssetObject = FSoftObjectPtr(FSoftObjectPath(ExternalAsset.RemovedObjectDefaultValue.ToString())).Get();
 		}
 
-		if (bIsInstanced)
+		if (bIsInstanced && bOnlyDiskAssets && OuterInstancingContext)
 		{
 			// remap asset path to instanced path
 			OuterInstancingContext->FixupSoftObjectPath(ExternalAsset.AssetPath);
