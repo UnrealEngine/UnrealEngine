@@ -5276,14 +5276,14 @@ void FBlueprintToolsetSpec::Define()
 			const TArray<FBlueprintNodeDetails> Details = UBlueprintToolset::GetNodeDetails({ Entry, Event });
 			for (const FBlueprintNodeDetails& Node : Details)
 			{
-				const TSharedPtr<FJsonObject> Settings = ParseSettings(Node.Settings);
-				if (!TestTrue(*FString::Printf(TEXT("Settings are JSON (got %s)"), *Node.Settings), Settings.IsValid()))
+				const TSharedPtr<FJsonObject> Parsed = ParseSettings(Node.Settings);
+				if (!TestTrue(*FString::Printf(TEXT("Settings are JSON (got %s)"), *Node.Settings), Parsed.IsValid()))
 				{
 					continue;
 				}
 				for (const TCHAR* Omitted : { TEXT("extraFlags"), TEXT("functionFlags"), TEXT("localVariables"), TEXT("bUserSetEnabledState"), TEXT("advancedPinDisplay") })
 				{
-					TestFalse(*FString::Printf(TEXT("No %s in %s"), Omitted, *Node.Settings), Settings->HasField(Omitted));
+					TestFalse(*FString::Printf(TEXT("No %s in %s"), Omitted, *Node.Settings), Parsed->HasField(Omitted));
 				}
 			}
 		});

@@ -1350,6 +1350,7 @@ namespace UE::GraphDsl::BlueprintDsl
 					RecordStaleName(FOutKey(Entry, Index), Pin.Name);
 				}
 			}
+			UEdGraph* const EntryGraph = Info.Node ? Info.Node->GetGraph() : nullptr;
 			// The section names a split parameter itself, not its members, since a write edits the signature it lists.
 			TArray<FDslForm> Decls;
 			for (const FBlueprintDslPinInfo& Pin : Setup.Ops->GetSectionItems(Info.Node, EBpSignatureSection::Params))
@@ -1369,14 +1370,14 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 
 			const bool bIsFn = IsFunctionEntryInfo(Info);
-			const bool bIsTunnel = IsTunnelEntryInfo(Info) && Info.Node && Info.Node->GetGraph();
+			const bool bIsTunnel = IsTunnelEntryInfo(Info) && EntryGraph;
 			// An entry shaped node the library cannot name stays an event head, but no write can create it.
 			if (!bIsFn && !bIsTunnel && !IsEntryTypeId(Info.TypeId))
 			{
 				Unresolved.AddUnique(Info.TypeId);
 			}
 
-			const TCHAR* Head = bIsTunnel ? TunnelEntryHead(*Info.Node->GetGraph()) : bIsFn ? TEXT("fn") : TEXT("event");
+			const TCHAR* Head = bIsTunnel ? TunnelEntryHead(*EntryGraph) : bIsFn ? TEXT("fn") : TEXT("event");
 			FDslForm EntryForm = FDslForm::MakeList({ FDslForm::MakeSymbol(Head), GraphName(Name) });
 			/** A handler's label is its own function name, so the function whose parameters it
 			 *  borrows travels beside the label. Override events, whose name IS the function's,
