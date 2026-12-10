@@ -2020,15 +2020,16 @@ void FSceneViewport::ResizeViewport(uint32 NewSizeX, uint32 NewSizeY, EWindowMod
 		if (NewSizeX > MaxSize || NewSizeY > MaxSize)
 		{
 			float Ratio = (float)NewSizeX / (float)NewSizeY;
+			// An aspect ratio above MaxSize truncates the short side to 0, which the RHI rejects
 			if (NewSizeX > NewSizeY)
 			{
 				NewSizeX = MaxSize;
-				NewSizeY = NewSizeX / Ratio;
+				NewSizeY = FMath::Max(1.0f, NewSizeX / Ratio);
 			}
 			else
 			{
 				NewSizeY = MaxSize;
-				NewSizeX = NewSizeY * Ratio;
+				NewSizeX = FMath::Max(1.0f, NewSizeY * Ratio);
 			}
 		}
 
