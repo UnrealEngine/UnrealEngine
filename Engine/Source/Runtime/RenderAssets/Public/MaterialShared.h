@@ -3521,6 +3521,9 @@ protected:
 	
 	UE_API void ReleaseRenderThreadCompilingShaderMap();
 
+	/** Blend mode the rendering thread shader map was assigned with, unset when it was assigned without one, for example inline at load. */
+	UE_API TOptional<EBlendMode> GetRenderingThreadBlendMode() const;
+
 private:
 
 #if WITH_EDITOR
@@ -3575,6 +3578,9 @@ private:
 	 * This must be updated along with GameThreadShaderMap, but on the rendering thread.
 	 */
 	TRefCountPtr<FMaterialShaderMap> RenderingThreadShaderMap;
+
+	/** Updated along with RenderingThreadShaderMap, on the rendering thread. */
+	TOptional<EBlendMode> RenderingThreadBlendMode;
 
 #if WITH_EDITOR
 	/** 

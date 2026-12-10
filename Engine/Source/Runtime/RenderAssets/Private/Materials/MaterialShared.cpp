@@ -795,9 +795,11 @@ void FMaterial::SetGameThreadShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 
 	TRefCountPtr<FMaterial> Material = this;
 	TRefCountPtr<FMaterialShaderMap> ShaderMap = InMaterialShaderMap;
-	ENQUEUE_RENDER_COMMAND(SetGameThreadShaderMap)([Material = MoveTemp(Material), ShaderMap = MoveTemp(ShaderMap), bIsComplete](FRHICommandListImmediate& RHICmdList) mutable
+	const EBlendMode BlendMode = GetBlendMode();
+	ENQUEUE_RENDER_COMMAND(SetGameThreadShaderMap)([Material = MoveTemp(Material), ShaderMap = MoveTemp(ShaderMap), BlendMode, bIsComplete](FRHICommandListImmediate& RHICmdList) mutable
 	{
 		Material->RenderingThreadShaderMap = MoveTemp(ShaderMap);
+		Material->RenderingThreadBlendMode = BlendMode;
 		Material->bRenderingThreadShaderMapIsComplete = bIsComplete;
 		Material->bRenderingThreadShaderMapAssigned = true;
 	});
@@ -861,6 +863,7 @@ void FMaterial::SetInlineShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 	ENQUEUE_RENDER_COMMAND(SetInlineShaderMap)([Material = MoveTemp(Material), ShaderMap = MoveTemp(ShaderMap)](FRHICommandListImmediate& RHICmdList) mutable
 	{
 		Material->RenderingThreadShaderMap = MoveTemp(ShaderMap);
+		Material->RenderingThreadBlendMode.Reset();
 		Material->bRenderingThreadShaderMapIsComplete = false;
 		Material->bRenderingThreadShaderMapAssigned = true;
 		Material->RenderingThreadShaderMapSubmittedPriority = -1;
@@ -886,6 +889,12 @@ FMaterialShaderMap* FMaterial::GetRenderingThreadShaderMap() const
 	checkf(!IsUsedForMaterialStats(), TEXT("FMaterial::GetRenderingThreadShaderMap() called on an FMaterialResourceStats.  Shader stats are never intended to be rendered with."));
 #endif
 	return RenderingThreadShaderMap;
+}
+
+TOptional<EBlendMode> FMaterial::GetRenderingThreadBlendMode() const
+{
+	check(IsInParallelRenderingThread());
+	return RenderingThreadBlendMode;
 }
 
 void FMaterial::SetRenderingThreadShaderMap(TRefCountPtr<FMaterialShaderMap>& InMaterialShaderMap)
@@ -1081,6 +1090,7 @@ void FMaterial::RegisterInlineShaderMap(bool bLoadingCooked)
 		if (FApp::CanEverRender())
 		{
 			RenderingThreadShaderMap = GameThreadShaderMap;
+			RenderingThreadBlendMode.Reset();
 			bRenderingThreadShaderMapIsComplete = GameThreadShaderMap->IsValidForRendering();
 			bRenderingThreadShaderMapAssigned = true;
 		}
@@ -1634,6 +1644,15 @@ bool FMaterialResource::GetCastDynamicShadowAsMasked() const
 
 EBlendMode FMaterialResource::GetBlendMode() const 
 {
+	// The owner's blend mode changes on the game thread before the shader map compiled for it reaches the rendering thread.
+	if (IsInAnyRenderingThread())
+	{
+		const TOptional<EBlendMode> ShaderMapBlendMode = GetRenderingThreadBlendMode();
+		if (ShaderMapBlendMode.IsSet())
+		{
+			return ShaderMapBlendMode.GetValue();
+		}
+	}
 	return MaterialInstance ? MaterialInstance->GetBlendMode() : Material->GetBlendMode();
 }
 
