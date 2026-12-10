@@ -299,7 +299,10 @@ FAnalysisService::~FAnalysisService()
 TSharedPtr<const IAnalysisSession> FAnalysisService::Analyze(const TCHAR* SessionUri)
 {
 	TSharedPtr<const IAnalysisSession> AnalysisSession = StartAnalysis(SessionUri);
-	AnalysisSession->Wait();
+	if (AnalysisSession.IsValid()) // null if the trace file could not be opened
+	{
+		AnalysisSession->Wait();
+	}
 	return AnalysisSession;
 }
 

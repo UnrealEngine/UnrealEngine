@@ -28,14 +28,14 @@ public:
 	/**
 	 * Start analysis from a file and wait for it to finish.
 	 * @param SessionUri Path to trace file.
-	 * @return New completed analysis session 
+	 * @return New completed analysis session, or null if the trace file could not be opened
 	 */
 	virtual TSharedPtr<const IAnalysisSession> Analyze(const TCHAR* SessionUri) = 0;
 
 	/**
 	 * Start analysis reading from a file.
 	 * @param SessionUri Path to trace file
-	 * @return New analysis session
+	 * @return New analysis session, or null if the trace file could not be opened
 	 */
 	virtual TSharedPtr<const IAnalysisSession> StartAnalysis(const TCHAR* SessionUri) = 0;
 	
