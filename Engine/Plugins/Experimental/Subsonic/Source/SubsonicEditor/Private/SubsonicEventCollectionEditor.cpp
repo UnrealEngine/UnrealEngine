@@ -22,6 +22,7 @@
 #include "Misc/ITransaction.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "PropertyEditorModule.h"
 #include "SSubsonicActionAssetPicker.h"
 #include "SSubsonicAuditionControls.h"
@@ -2107,6 +2108,8 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::RefreshValidationDiagnostics()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FEventCollectionEditor::RefreshValidationDiagnostics);
+
 		using namespace UE::Subsonic::Core;
 
 		ActionDiagnostics.Reset();
@@ -2186,6 +2189,8 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::RebuildEventTree(bool bRebuildListView)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FEventCollectionEditor::RebuildEventTree);
+
 		// Renamed, added and removed events and actions change what the Variables tab's audio object rows show.
 		ScheduleAudioObjectsRefresh();
 
@@ -5004,6 +5009,8 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::RefreshAllViews()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FEventCollectionEditor::RefreshAllViews);
+
 		// The subsystem carried the selection through an edit made outside this editor, to this collection or a parent.
 		// Applied before the Inspector refreshes below, so it never shows the old target.
 		// An audio object in the Details panel keeps it.
@@ -5159,6 +5166,8 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::RestartAudition(bool bAutoEventsEnabled)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FEventCollectionEditor::RestartAudition);
+
 		// Every path that spins up the preview executor funnels through here, so this is where an
 		// audition attempt re-runs validation: the rows and the transport icon report the collection's
 		// current state before it is heard, not the state it was in at the last edit.

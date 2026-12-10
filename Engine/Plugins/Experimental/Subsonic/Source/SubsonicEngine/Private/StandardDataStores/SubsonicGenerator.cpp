@@ -7,10 +7,12 @@
 #include "DSP/FloatArrayMath.h"
 #include "IAudioMixerGeneratorSource.h"
 #include "Math/NumericLimits.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StandardDataStores/SubsonicWaveGenerator.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBuiltInParameters.h"
 #include "SubsonicCoreLog.h"
+#include "SubsonicMemory.h"
 #include "SubsonicParameterStore.h"
 
 namespace UE::Subsonic
@@ -514,6 +516,9 @@ namespace UE::Subsonic
 
 	int32 FSubsonicGenerator::OnGenerateAudio(float* OutAudio, int32 InNumSamples)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicGenerator::OnGenerateAudio);
+		LLM_SCOPE_BYTAG(Audio_Subsonic);
+
 		// Apply deferred params once graph becomes ready.
 		if (bGraphReady.load(std::memory_order_acquire))
 		{

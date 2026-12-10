@@ -4,6 +4,7 @@
 #include "StandardActions/SubsonicAction_EventDispatch.h"
 
 #include "Containers/UnrealString.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StandardDataStores/SubsonicEventDispatchDataStore.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicCoreLog.h"
@@ -120,6 +121,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_DelayEvent::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_DelayEvent::Execute);
+
 		using namespace UE::Subsonic::Core;
 
 		static const FName EventNamePropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_DelayEvent, EventName);
@@ -251,6 +254,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_DelayEvent_Cancel::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_DelayEvent_Cancel::Execute);
+
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicEventDispatchDataStore* DispatchDataStore = FindDeviceSubsystem<USubsonicEventDispatchDataStore>(ScopeKey))
 		{

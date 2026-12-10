@@ -16,6 +16,7 @@
 #include "IAudioParameterTransmitter.h"
 #include "MetasoundSource.h"
 #include "Misc/App.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Sound/SoundBase.h"
 #include "StandardDataStores/SubsonicRelay.h"
 #include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
@@ -24,6 +25,7 @@
 #include "SubsonicCoreLog.h"
 #include "SubsonicGenerator.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicMemory.h"
 #include "SubsonicSubsystem.h"
 #include "SubsonicWaveGenerator.h"
 #include "UObject/UObjectGlobals.h"
@@ -621,6 +623,9 @@ namespace UE::Subsonic
 
 	void USubsonicGeneratorSourceDataStore::Tick(float DeltaTime)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(USubsonicGeneratorSourceDataStore::Tick);
+		LLM_SCOPE_BYTAG(Audio_Subsonic);
+
 		// In editor, the device handle can briefly go invalid during
 		// live coding session, so wait to report until a valid mixer
 		// device is rebound or the data store is reinitialized.

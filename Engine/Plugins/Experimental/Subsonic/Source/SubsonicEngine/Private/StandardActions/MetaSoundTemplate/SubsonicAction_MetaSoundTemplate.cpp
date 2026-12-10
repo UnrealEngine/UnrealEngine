@@ -13,6 +13,7 @@
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundSource.h"
 #include "MetasoundTrigger.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StandardActions/ActiveSound/SubsonicActiveSoundModifierBase.h"
 #include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "StandardDataStores/SubsonicMetaSoundTemplateDataStore.h"
@@ -136,6 +137,8 @@ namespace UE::Subsonic
 {
 	void FSubsonicEventAction_MetaSoundTemplatePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_MetaSoundTemplatePlay::Execute);
+
 		if (USubsonicMetaSoundTemplateDataStore* DataStore = FindDeviceSubsystem<USubsonicMetaSoundTemplateDataStore>(Core::FExecutorScopeKey(InExecutor)))
 		{
 			const FGeneratorSourceParameterStore Parameters = ResolveParameter<FGeneratorSourceParameterStore>(InContext, GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_MetaSoundTemplatePlay, SourceParameters));
@@ -293,6 +296,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_MetaSoundTemplateStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_MetaSoundTemplateStop::Execute);
+
 		// With no handle the action addresses nothing: NAME_None would key one sound that every such action shares.
 		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_MetaSoundTemplateStop, Handle);
 		const FName HandleName = GetAudioHandleName(HandlePath);
@@ -324,6 +329,8 @@ namespace UE::Subsonic
 	{
 		UMetaSoundSourceBuilder* CreateTemplateBuilder(FName InSoundName, const TInstancedStruct<FMetaSoundFrontendDocumentTemplate>& InTemplate)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MetaSoundTemplatePrivate::CreateTemplateBuilder);
+
 			FMetaSoundBuilderNodeOutputHandle OnPlayOutput;
 			FMetaSoundBuilderNodeInputHandle OnFinishedInput;
 			TArray<FMetaSoundBuilderNodeInputHandle> AudioOutInputs;

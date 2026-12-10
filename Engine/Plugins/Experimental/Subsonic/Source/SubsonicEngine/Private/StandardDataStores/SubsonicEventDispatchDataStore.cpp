@@ -3,8 +3,10 @@
 
 #include "StandardDataStores/SubsonicEventDispatchDataStore.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicExecutor.h"
+#include "SubsonicMemory.h"
 #include "UObject/UObjectGlobals.h"
 
 
@@ -224,6 +226,9 @@ namespace UE::Subsonic
 
 	void USubsonicEventDispatchDataStore::Tick(float DeltaTime)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(USubsonicEventDispatchDataStore::Tick);
+		LLM_SCOPE_BYTAG(Audio_Subsonic);
+
 		if (Impl.IsValid())
 		{
 			Impl->Tick(DeltaTime);

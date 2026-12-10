@@ -9,11 +9,13 @@
 #include "Containers/Map.h"
 #include "Engine/World.h"
 #include "Misc/DataValidation.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SubsonicCollectionTags.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicDataStoreHandle.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
+#include "SubsonicMemory.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicValidation.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -380,6 +382,8 @@ namespace UE::Subsonic
 
 	void USubsonicEventCollection::PropagateChangeToLoadedDescendants()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(USubsonicEventCollection::PropagateChangeToLoadedDescendants);
+
 		const Core::FSubsonicEventCollectionDefinition& EditedDefinition = GetDefinition();
 		TArray<USubsonicEventCollection*> Descendants;
 		for (TObjectIterator<USubsonicEventCollection> CollectionIt; CollectionIt; ++CollectionIt)
@@ -474,6 +478,9 @@ namespace UE::Subsonic
 
 	void USubsonicEventCollection::PostLoad()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(USubsonicEventCollection::PostLoad);
+		LLM_SCOPE_BYTAG(Audio_Subsonic);
+
 		checkf(CollectionDefinition.IsValid(), TEXT("Definition should have an assigned Id by this point (via PostInitProperties)"));
 
 		Super::PostLoad();

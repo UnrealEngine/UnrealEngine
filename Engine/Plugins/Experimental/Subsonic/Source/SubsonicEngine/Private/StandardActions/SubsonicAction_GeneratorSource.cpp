@@ -10,6 +10,7 @@
 #include "MetasoundSource.h"
 #include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StandardDataStores/SubsonicGeneratorSourceDataStore.h"
 #include "StandardDataStores/SubsonicSoundContainerDataStore.h"
 #include "SubsonicBuiltInParameters.h"
@@ -198,6 +199,8 @@ namespace UE::Subsonic
 
 	USoundWave* FGeneratorSourcePlayContext::GetSound() const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FGeneratorSourcePlayContext::GetSound);
+
 		if (!IsSoundMode<FSoundContainerMode_Sound>() || Sounds.SoundData.IsEmpty() || Sounds.SoundData[0].SoundWave.IsNull())
 		{
 			return nullptr;
@@ -240,6 +243,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_GeneratorSourcePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_GeneratorSourcePlay::Execute);
+
 		using namespace UE::Subsonic::Core;
 		using namespace GeneratorSourceActionPrivate;
 
@@ -632,6 +637,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_GeneratorSourceSetParameters::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_GeneratorSourceSetParameters::Execute);
+
 		using namespace UE::Subsonic::Core;
 
 		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourceSetParameters, Handle);
@@ -688,6 +695,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_GeneratorSourceStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_GeneratorSourceStop::Execute);
+
 		using namespace UE::Subsonic::Core;
 
 		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourceStop, Handle);

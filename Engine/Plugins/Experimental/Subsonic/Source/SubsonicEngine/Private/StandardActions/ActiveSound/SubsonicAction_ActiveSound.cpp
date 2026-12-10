@@ -11,6 +11,7 @@
 #include "MetasoundGlobals.h"
 #include "MetasoundSource.h"
 #include "Misc/Optional.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundConcurrency.h"
@@ -277,6 +278,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_ActiveSoundModify::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_ActiveSoundModify::Execute);
+
 		// With no handle the action addresses nothing: NAME_None would key one sound that every such action shares.
 		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModify, Handle);
 		const FName HandleName = GetAudioHandleName(HandlePath);
@@ -456,6 +459,8 @@ namespace UE::Subsonic
 
 	USoundWave* FActiveSoundPlayContext::GetSound() const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FActiveSoundPlayContext::GetSound);
+
 		if (!Sounds.IsMode<FSoundContainerMode_Sound>() || Sounds.SoundData.IsEmpty() || Sounds.SoundData[0].SoundWave.IsNull())
 		{
 			return nullptr;
@@ -505,6 +510,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_ActiveSoundPlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_ActiveSoundPlay::Execute);
+
 		using namespace UE::Subsonic::Core;
 		using namespace ActiveSoundActionPrivate;
 
@@ -809,6 +816,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_ActiveSoundStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_ActiveSoundStop::Execute);
+
 		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundStop, Handle);
 		const FName HandleName = GetAudioHandleName(HandlePath);
 		if (HandleName.IsNone())

@@ -4,6 +4,7 @@
 #include "StandardDataStores/SubsonicSoundContainerDataStore.h"
 
 #include "Engine/StreamableManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Sound/SoundWave.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicEventCollection.h"
@@ -110,6 +111,8 @@ namespace UE::Subsonic
 
 	USoundWave* USubsonicSoundContainerDataStore::LoadWave(const Core::FExecutorScopeKey& InKey, const FSoundContainer& Container, int32 Index)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(USubsonicSoundContainerDataStore::LoadWave);
+
 		if (!Container.SoundData.IsValidIndex(Index))
 		{
 			return nullptr;

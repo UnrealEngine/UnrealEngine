@@ -6,6 +6,7 @@
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StandardDataStores/SubsonicActiveSoundDataStore.h"
 #include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "SubsonicDeviceUtils.h"
@@ -93,6 +94,8 @@ namespace UE::Subsonic
 {
 	void FSubsonicEventAction_ActiveSoundModifierActionBase::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_ActiveSoundModifierActionBase::Execute);
+
 		const FSubsonicEventAction_ActiveSoundModifierBase* Modifier = GetModifier();
 		if (!Modifier)
 		{

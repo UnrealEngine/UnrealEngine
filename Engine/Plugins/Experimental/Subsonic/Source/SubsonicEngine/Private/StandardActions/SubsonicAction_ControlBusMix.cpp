@@ -10,6 +10,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Internationalization/Internationalization.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SoundControlBusMix.h"
 #include "StandardDataStores/SubsonicControlBusMixDataStore.h"
 #include "StructUtils/PropertyBag.h"
@@ -293,6 +294,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_ControlBusMixActivate::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_ControlBusMixActivate::Execute);
+
 		using namespace ControlBusMixActionPrivate;
 
 		USoundControlBusMix* Mix = GetMix();
@@ -336,6 +339,8 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_ControlBusMixDeactivate::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventAction_ControlBusMixDeactivate::Execute);
+
 		using namespace ControlBusMixActionPrivate;
 
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);

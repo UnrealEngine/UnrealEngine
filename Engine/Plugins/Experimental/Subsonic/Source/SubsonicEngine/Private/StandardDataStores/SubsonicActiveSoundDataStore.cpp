@@ -3,12 +3,14 @@
 
 #include "StandardDataStores/SubsonicActiveSoundDataStore.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Sound/SoundBase.h"
 #include "StandardDataStores/SubsonicActiveSoundCompletionQueue.h"
 #include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
 #include "SubsonicDataStoreMap.h"
 #include "SubsonicExecutor.h"
+#include "SubsonicMemory.h"
 #include "UObject/GCObject.h"
 
 
@@ -476,6 +478,9 @@ namespace UE::Subsonic
 
 	void USubsonicActiveSoundDataStore::Tick(const float DeltaTime)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(USubsonicActiveSoundDataStore::Tick);
+		LLM_SCOPE_BYTAG(Audio_Subsonic);
+
 		// Completions recorded since the last tick are settled before anything else, so a sound an OnFinished listener
 		// starts is ticked with the rest below.
 		Impl->SettleCompletions();

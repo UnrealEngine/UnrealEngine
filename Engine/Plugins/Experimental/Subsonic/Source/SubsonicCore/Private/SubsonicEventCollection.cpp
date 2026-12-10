@@ -5,6 +5,7 @@
 
 #include "ISubsonicEventRegistry.h"
 #include "Math/UnrealMathUtility.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "SubsonicBindingUtils.h"
@@ -13,6 +14,7 @@
 #include "SubsonicDataStoreHandle.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
+#include "SubsonicMemory.h"
 #include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
@@ -355,6 +357,7 @@ namespace UE::Subsonic::Core
 			if (const FSubsonicEventActionBase* ActionPtr = Action.GetPtr())
 			{
 				ExecContext.ActionScriptStruct = Action.GetScriptStruct();
+				TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventActionBase::Execute);
 				ActionPtr->Execute(InExecutor, ActionHandle, ExecContext);
 			}
 			else
@@ -1017,6 +1020,8 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventCollectionDefinition::BuildEffectiveAncestors(TArray<const FSubsonicEventCollectionDefinition*>& OutAncestors) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventCollectionDefinition::BuildEffectiveAncestors);
+
 		// Cycles are forbidden at authoring time by USubsonicEventCollection::WouldCreateCycle; the walk
 		// asserts (fail fast) if one is reached anyway. VisitedIds dedups diamond inheritance; PathIds
 		// (seeded with this collection so a self-reference is caught) drives the cycle assert.
@@ -1092,6 +1097,9 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventCollectionDefinition::FlattenInheritedContentForRuntime()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicEventCollectionDefinition::FlattenInheritedContentForRuntime);
+		LLM_SCOPE_BYTAG(Audio_Subsonic);
+
 		TArray<const FSubsonicEventCollectionDefinition*> Ancestors;
 		BuildEffectiveAncestors(Ancestors);
 

@@ -5,13 +5,17 @@
 
 #include "Algo/AllOf.h"
 #include "Containers/Set.h"
+#include "HAL/IConsoleManager.h"
 #include "ISubsonicEventRegistry.h"
 #include "Misc/Optional.h"
+#include "Misc/StringBuilder.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SubsonicCollectionUtilities.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicHandles.h"
+#include "SubsonicMemory.h"
 #include "SubsonicParameterStore.h"
 #include "StructUtils/StructView.h"
 #include "UObject/UnrealType.h"
@@ -23,6 +27,13 @@ namespace UE::Subsonic::Core
 	{
 		constexpr uint32 InvalidId = static_cast<uint32>(INDEX_NONE);
 		Audio::FDeviceId InvalidDeviceId = static_cast<Audio::FDeviceId>(INDEX_NONE);
+
+		bool bTraceEventNames = false;
+		FAutoConsoleVariableRef CVarTraceEventNames(
+			TEXT("au.Subsonic.TraceEventNames"),
+			bTraceEventNames,
+			TEXT("Adds a CPU trace scope named \"Subsonic Event: <name>\" to each ExecuteEvent call. Dynamic names cost more per call."),
+			ECVF_Default);
 
 		// Whether both bags hold Name as properties of one exact type, compatible both ways, with identical values. A type that
 		// is only compatible one way, as an object property of a narrower class, can let a binding read the value it could not.
@@ -97,6 +108,9 @@ namespace UE::Subsonic::Core
 
 	TSharedRef<FSubsonicExecutor> FSubsonicExecutor::Create(Audio::FDeviceId InDeviceId, FSubsonicExecutor::FCollectionAccessorPtr&& CollectionPtr, UObject* Parent)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicExecutor::Create);
+		LLM_SCOPE_BYTAG(Audio_Subsonic);
+
 		static uint32 MaxExecutorId = ExecutorPrivate::InvalidId;
 		TSharedRef<FSubsonicExecutor> NewExecutor = MakeShared<FSubsonicExecutor>();
 		NewExecutor->CollectionAccessor = MoveTemp(CollectionPtr);
@@ -144,6 +158,19 @@ namespace UE::Subsonic::Core
 
 	bool FSubsonicExecutor::ExecuteEvent(FName EventName, const FSubsonicParameterStore& InParameters) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicExecutor::ExecuteEvent);
+#if CPUPROFILERTRACE_ENABLED
+		// Prefixed so Insights doesn't merge it with other timers of the same name.
+		const bool bTraceEventName = ExecutorPrivate::bTraceEventNames && UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel);
+		TStringBuilder<128> EventScopeName;
+		if (bTraceEventName)
+		{
+			EventScopeName << TEXT("Subsonic Event: ") << EventName;
+		}
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(*EventScopeName, bTraceEventName);
+#endif // CPUPROFILERTRACE_ENABLED
+		LLM_SCOPE_BYTAG(Audio_Subsonic);
+
 		if (CollectionAccessor.IsValid())
 		{
 			if (const FSubsonicEventCollectionDefinition* Definition = CollectionAccessor->GetDefinition())
@@ -221,11 +248,15 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicExecutor::Register()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicExecutor::Register);
+
 		ISubsonicEventRegistry::GetChecked().OnExecutorRegistered(*this);
 	}
 
 	void FSubsonicExecutor::Unregister()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicExecutor::Unregister);
+
 		// An executor that is still referenced at engine exit outlives the registry, and then there is nothing to unregister from.
 		ISubsonicEventRegistry* Registry = ISubsonicEventRegistry::Get();
 		if (IsValid() && Registry)
@@ -279,6 +310,9 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicExecutor::SetParameters(FSubsonicParameterStore NewParameters, ESubsonicParameterSetMode Mode)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicExecutor::SetParameters);
+		LLM_SCOPE_BYTAG(Audio_Subsonic);
+
 		using namespace ExecutorPrivate;
 
 		// Script writes only the collection's Public parameters, the ones Set Collection Parameters offers, so no write reaches
@@ -517,6 +551,8 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicExecutor::NotifyBoundValuesChanged(const FObservedBindingMap& Bindings, TConstArrayView<FName> ChangedNames, const bool bReadsPrivateParameters) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubsonicExecutor::NotifyBoundValuesChanged);
+
 		const FSubsonicEventCollectionDefinition* Definition = GetCollection();
 		if (ChangedNames.IsEmpty() || Bindings.IsEmpty() || !Definition)
 		{
