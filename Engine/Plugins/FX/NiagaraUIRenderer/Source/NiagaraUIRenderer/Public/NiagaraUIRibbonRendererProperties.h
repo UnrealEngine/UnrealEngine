@@ -100,7 +100,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Bindings")
 	FNiagaraVariableAttributeBinding RibbonWidthBinding;
 
-	/** Particles with the same RibbonID form one strip. Bind to an int32 attribute; leave unset to treat all particles as one ribbon. */
+	/** Particles with the same RibbonID form one strip. Defaults to Particles.RibbonID. When the attribute isn't present all particles form one ribbon. */
 	UPROPERTY(EditAnywhere, Category="Bindings")
 	FNiagaraVariableAttributeBinding RibbonIdBinding;
 
@@ -115,6 +115,7 @@ private:
 	FNiagaraDataSetAccessor<FNiagaraPosition>	PositionDataSetAccessor;
 	FNiagaraDataSetAccessor<FLinearColor>		ColorDataSetAccessor;
 	FNiagaraDataSetAccessor<float>				RibbonWidthDataSetAccessor;
+	FNiagaraDataSetAccessor<FNiagaraID>			RibbonFullIdDataSetAccessor;
 	FNiagaraDataSetAccessor<int32>				RibbonIdDataSetAccessor;
 	FNiagaraDataSetAccessor<float>				RibbonLinkOrderFloatDataSetAccessor;
 	FNiagaraDataSetAccessor<int32>				RibbonLinkOrderInt32DataSetAccessor;

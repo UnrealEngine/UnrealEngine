@@ -40,6 +40,40 @@ namespace NiagaraUIRibbonRendererPropertiesPrivate
 		const float dh11 =  3.0f * t2 - 2.0f * t;
 		OutTangent = dh00 * P0 + dh10 * M0 + dh01 * P1 + dh11 * M1;
 	}
+
+	struct FRibbonRun { int32 Start; int32 Count; };
+
+	// TInlineAllocator<8>: typical UI ribbon use case is a handful of ribbons per emitter.
+	using FRibbonRunArray = TArray<FRibbonRun, TInlineAllocator<8>>;
+
+	template<typename TIdType, typename TReaderType>
+	static void BuildRibbonRuns(const TReaderType& RibbonIdReader, TArrayView<int32> Indices, int32 MinParticlesPerRibbon, FRibbonRunArray& OutRuns)
+	{
+		// Stable so SortMode None keeps emission order within each ribbon.
+		Algo::StableSort(Indices, [&RibbonIdReader](int32 IndexA, int32 IndexB) { return RibbonIdReader.Get(IndexA) < RibbonIdReader.Get(IndexB); });
+
+		int32 RunStart = 0;
+		TIdType CurrentId = RibbonIdReader.Get(Indices[0]);
+		for (int32 i = 1; i < Indices.Num(); ++i)
+		{
+			const TIdType NextId = RibbonIdReader.Get(Indices[i]);
+			if (NextId != CurrentId)
+			{
+				const int32 Count = i - RunStart;
+				if (Count >= MinParticlesPerRibbon)
+				{
+					OutRuns.Add({ RunStart, Count });
+				}
+				RunStart = i;
+				CurrentId = NextId;
+			}
+		}
+		const int32 TailCount = Indices.Num() - RunStart;
+		if (TailCount >= MinParticlesPerRibbon)
+		{
+			OutRuns.Add({ RunStart, TailCount });
+		}
+	}
 }
 
 UNiagaraUIRibbonRendererProperties::UNiagaraUIRibbonRendererProperties()
@@ -63,6 +97,12 @@ void UNiagaraUIRibbonRendererProperties::PostLoad()
 	{
 		InitBindings();
 	}
+
+	// Older renderers saved RibbonIdBinding uninitialized, which leaves it untyped and unbindable.
+	if (RibbonIdBinding.GetParamMapBindableVariable().GetName() == NAME_None)
+	{
+		RibbonIdBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_RIBBONID);
+	}
 }
 
 void UNiagaraUIRibbonRendererProperties::InitBindings()
@@ -75,6 +115,7 @@ void UNiagaraUIRibbonRendererProperties::InitBindings()
 	PositionBinding					= FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_POSITION);
 	ColorBinding					= FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_COLOR);
 	RibbonWidthBinding				= FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_RIBBONWIDTH);
+	RibbonIdBinding					= FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_RIBBONID);
 	RibbonLinkOrderBinding			= FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_RIBBONLINKORDER);
 	RendererVisibilityTagBinding	= FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
 }
@@ -149,7 +190,16 @@ void UNiagaraUIRibbonRendererProperties::CacheFromCompiledData(const FNiagaraDat
 	InitParticleDataSetAccessor(PositionDataSetAccessor, CompiledData, PositionBinding);
 	InitParticleDataSetAccessor(ColorDataSetAccessor, CompiledData, ColorBinding);
 	InitParticleDataSetAccessor(RibbonWidthDataSetAccessor, CompiledData, RibbonWidthBinding);
-	InitParticleDataSetAccessor(RibbonIdDataSetAccessor, CompiledData, RibbonIdBinding);
+	RibbonFullIdDataSetAccessor.Init(nullptr, NAME_None);
+	RibbonIdDataSetAccessor.Init(nullptr, NAME_None);
+	if (RibbonIdBinding.GetDataSetBindableVariable().GetType() == FNiagaraTypeDefinition::GetIDDef())
+	{
+		InitParticleDataSetAccessor(RibbonFullIdDataSetAccessor, CompiledData, RibbonIdBinding);
+	}
+	else
+	{
+		InitParticleDataSetAccessor(RibbonIdDataSetAccessor, CompiledData, RibbonIdBinding);
+	}
 	InitParticleDataSetAccessor(RendererVisibilityTagDataSetAccessor, CompiledData, RendererVisibilityTagBinding);
 
 	static const FName NAME_UniqueID(TEXT("UniqueID"));
@@ -198,6 +248,7 @@ void UNiagaraUIRibbonRendererProperties::ExecuteRender(const FNiagaraUIRenderCon
 	auto PositionReader			= PositionDataSetAccessor.GetReader(ParticleData);
 	auto ColorReader			= ColorDataSetAccessor.GetReader(ParticleData);
 	auto WidthReader			= RibbonWidthDataSetAccessor.GetReader(ParticleData);
+	auto RibbonFullIdReader		= RibbonFullIdDataSetAccessor.GetReader(ParticleData);
 	auto RibbonIdReader			= RibbonIdDataSetAccessor.GetReader(ParticleData);
 	auto LinkOrderFloatReader	= RibbonLinkOrderFloatDataSetAccessor.GetReader(ParticleData);
 	auto LinkOrderInt32Reader	= RibbonLinkOrderInt32DataSetAccessor.GetReader(ParticleData);
@@ -216,38 +267,14 @@ void UNiagaraUIRibbonRendererProperties::ExecuteRender(const FNiagaraUIRenderCon
 		return;
 	}
 
-	// Sort into segments by ID and build the runs.
-	// TInlineAllocator<8>: typical UI ribbon use case is a handful of ribbons per emitter.
-	struct FRibbonRun { int32 Start; int32 Count; };
-	TArray<FRibbonRun, TInlineAllocator<8>> Runs;
-
-	if (RibbonIdReader.IsValid())
+	FRibbonRunArray Runs;
+	if (RibbonFullIdReader.IsValid())
 	{
-		// Sort
-		Algo::Sort(Indices, [&RibbonIdReader](int32 IndexA, int32 IndexB) { return RibbonIdReader.Get(IndexA) < RibbonIdReader.Get(IndexB); });
-
-		// Build runs
-		int32 RunStart = 0;
-		int32 CurrentId = RibbonIdReader.Get(Indices[0]);
-		for (int32 i = 1; i < Indices.Num(); ++i)
-		{
-			const int32 NextId = RibbonIdReader.Get(Indices[i]);
-			if (NextId != CurrentId)
-			{
-				const int32 Count = i - RunStart;
-				if (Count >= MinParticlesPerRibbon)
-				{
-					Runs.Add({ RunStart, Count });
-				}
-				RunStart = i;
-				CurrentId = NextId;
-			}
-		}
-		const int32 TailCount = Indices.Num() - RunStart;
-		if (TailCount >= MinParticlesPerRibbon)
-		{
-			Runs.Add({ RunStart, TailCount });
-		}
+		BuildRibbonRuns<FNiagaraID>(RibbonFullIdReader, Indices, MinParticlesPerRibbon, Runs);
+	}
+	else if (RibbonIdReader.IsValid())
+	{
+		BuildRibbonRuns<int32>(RibbonIdReader, Indices, MinParticlesPerRibbon, Runs);
 	}
 	else
 	{
