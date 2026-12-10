@@ -19,6 +19,13 @@ using FLogCategoryName = FName;
 #define UE_FNAME_TO_LOG_CATEGORY_NAME(Name) Name
 #endif
 
+namespace UE::Logging::Private
+{
+
+class FLogSuppressionImplementation;
+
+} // UE::Logging::Private
+
 /** Base class for all log categories. */
 struct FLogCategoryBase
 {
@@ -61,7 +68,7 @@ struct FLogCategoryBase
 
 	/** Gets the working verbosity. */
 	inline ELogVerbosity::Type GetVerbosity() const { return (ELogVerbosity::Type)Verbosity; }
-	
+
 	/** Sets up the working verbosity and clamps to the compile time verbosity. */
 	UE_API void SetVerbosity(ELogVerbosity::Type Verbosity);
 
@@ -69,7 +76,7 @@ struct FLogCategoryBase
 	inline ELogVerbosity::Type GetCompileTimeVerbosity() const { return CompileTimeVerbosity; }
 
 private:
-	friend class FLogSuppressionImplementation;
+	friend class UE::Logging::Private::FLogSuppressionImplementation;
 	friend class FLogScopedVerbosityOverride;
 
 	/** Internal call to set up the working verbosity from the boot time default. */
