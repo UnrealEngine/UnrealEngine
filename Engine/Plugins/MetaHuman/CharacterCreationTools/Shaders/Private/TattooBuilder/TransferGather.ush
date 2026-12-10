@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "TattooCommon.ush"
+
+uint Resolution;
+Texture2D<uint> Ids;
+Texture2D<float4> GatherAccum;
+Texture2D<float> GatherMax;
+/** Pixel rect processed (the whole map, or a dirty rect); pixels outside are untouched. */
+uint2 RectMin;
+uint2 RectSize;
+
+/** P/W and M at the pixel Ids maps Pixel to, 0 where Ids is 0 (SampleGeometryPixel). */
+void TattooGather(uint2 Pixel, out float4 PW, out float M)
+{
+	PW = float4(0.0f, 0.0f, 0.0f, 0.0f);
+	M = 0.0f;
+	const uint Id = Ids[Pixel];
+	if (Id != 0)
+	{
+		const uint2 Source = TattooPixelFromId(Id, Resolution);
+		PW = GatherAccum[Source];
+		M = GatherMax[Source];
+	}
+}

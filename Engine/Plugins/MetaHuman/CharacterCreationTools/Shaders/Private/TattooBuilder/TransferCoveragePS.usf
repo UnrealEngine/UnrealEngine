@@ -1,0 +1,12 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder transfer: writes the pixel id of each covered pixel (see TransferCoverageVS).
+
+#include "TattooCommon.ush"
+
+uint Resolution;
+
+void MainCoveragePS(float4 SvPosition : SV_POSITION, out uint OutId : SV_Target0)
+{
+	OutId = TattooPixelId(uint2(SvPosition.xy), Resolution);
+}

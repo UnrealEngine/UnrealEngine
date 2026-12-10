@@ -1,0 +1,102 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder Assembly output passes: colour dilation into uncovered texels (before mips / bilinear) and 8-bit encode
+// (sRGB rgb, linear a; optional BGRA order).
+
+#include "TattooCommon.ush"
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 8
+#endif
+
+/** 1 = write (b, g, r, a) so an R8G8B8A8 texture's bytes are BGRA8 (TSF_BGRA8 source layout). */
+#ifndef OUTPUT_BGRA
+#define OUTPUT_BGRA 0
+#endif
+
+#ifdef TATTOO_DILATE_COLOUR_CS
+uint2 TargetExtent;
+Texture2D<float4> Source;
+Texture2D<float> SourceFill;
+RWTexture2D<float4> RWDest;
+RWTexture2D<float> RWDestFill;
+
+/**
+ * One ring of colour dilation: an unfilled texel takes the mean colour of its filled 3x3 neighbours. Alpha (M) is never
+ * changed (an unfilled texel has M = 0), so coverage stays exact; only the colour under zero alpha changes (mips and bilinear
+ * no longer pull in black). Colours are only fetched from filled texels: most of a map is empty, and its texels read just the
+ * 3x3 fill bytes and write black.
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainDilateColourCS(uint2 Pixel : SV_DispatchThreadID)
+{
+	if (any(Pixel >= TargetExtent))
+	{
+		return;
+	}
+	if (SourceFill[Pixel] > 0.0f)
+	{
+		RWDest[Pixel] = Source[Pixel];
+		RWDestFill[Pixel] = 1.0f;
+		return;
+	}
+	float3 Sum = 0.0f;
+	float Count = 0.0f;
+	UNROLL
+	for (int Y = -1; Y <= 1; ++Y)
+	{
+		UNROLL
+		for (int X = -1; X <= 1; ++X)
+		{
+			// Neighbours outside the map are skipped, not clamped: clamping would count an edge texel several times.
+			const int2 P = int2(Pixel) + int2(X, Y);
+			if (all(P >= 0) && all(P < int2(TargetExtent)) && SourceFill[P] > 0.0f)
+			{
+				Sum += Source[P].rgb;
+				Count += 1.0f;
+			}
+		}
+	}
+	RWDest[Pixel] = Count > 0.0f ? float4(Sum / Count, 0.0f) : float4(0.0f, 0.0f, 0.0f, 0.0f);
+	RWDestFill[Pixel] = Count > 0.0f ? 1.0f : 0.0f;
+}
+#endif
+
+#ifdef TATTOO_FILL_SEED_CS
+uint2 TargetExtent;
+Texture2D<float4> Source;
+RWTexture2D<float> RWFill;
+
+/** Seeds the dilation: filled where the coverage (a = M) is non-zero. */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainFillSeedCS(uint2 Pixel : SV_DispatchThreadID)
+{
+	if (any(Pixel >= TargetExtent))
+	{
+		return;
+	}
+	RWFill[Pixel] = Source[Pixel].a > 0.0f ? 1.0f : 0.0f;
+}
+#endif
+
+#ifdef TATTOO_ENCODE_CS
+uint2 TargetExtent;
+Texture2D<float4> Source;
+RWTexture2D<float4> RWOutput;
+
+/** (linear rgb, M) float map -> 8-bit storage (sRGB rgb, linear a), optionally BGRA. */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainEncodeCS(uint2 Pixel : SV_DispatchThreadID)
+{
+	if (any(Pixel >= TargetExtent))
+	{
+		return;
+	}
+	const float4 Value = Source[Pixel];
+	float4 Encoded = float4(TattooLinearToSrgb(Value.rgb), saturate(Value.a));
+#if OUTPUT_BGRA
+	Encoded = Encoded.bgra;
+#endif
+	RWOutput[Pixel] = Encoded;
+}
+#endif

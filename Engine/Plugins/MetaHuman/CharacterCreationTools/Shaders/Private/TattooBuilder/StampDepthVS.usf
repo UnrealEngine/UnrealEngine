@@ -1,0 +1,16 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder stamp, "GPU" mode 1/2: orthographic projector depth of the occluders (nearest kept).
+
+#include "StampCommon.ush"
+#include "StampProjection.ush"
+
+/** (reference xyz, 1), 3 per triangle. */
+StructuredBuffer<float4> OccluderPositions;
+
+void MainStampDepthVS(uint VertexId : SV_VertexID, out float OutZ : TEXCOORD0, out float4 OutPosition : SV_POSITION)
+{
+	const float3 Projector = TattooToProjector(OccluderPositions[VertexId].xyz);
+	OutZ = Projector.z * 0.5f + 0.5f;
+	OutPosition = TattooStampAtlasToClip(Projector.xy, OutZ);
+}

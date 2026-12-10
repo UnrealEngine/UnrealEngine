@@ -1,0 +1,19 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder transfer: samples P/W/M at the interpolated source UV (CopyClamped).
+
+#include "TattooCommon.ush"
+
+Texture2D<float4> SourceAccum;
+Texture2D<float> SourceMax;
+SamplerState SourceSampler;
+float2 SourceInvResolution;
+
+void MainTransferPS(float2 SourceUV : TEXCOORD0, float4 SvPosition : SV_POSITION, out float4 OutAccum : SV_Target0, out float OutMax : SV_Target1)
+{
+	// CopyClamped: clamp to half a texel so bilinear sampling never reads across the atlas border.
+	const float2 HalfTexel = 0.5f * SourceInvResolution;
+	const float2 UV = clamp(SourceUV, HalfTexel, 1.0f - HalfTexel);
+	OutAccum = SourceAccum.SampleLevel(SourceSampler, UV, 0);
+	OutMax = SourceMax.SampleLevel(SourceSampler, UV, 0);
+}

@@ -1,0 +1,111 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder layer composite: clear, batched accumulate over the batch's pixel rect, resolve.
+// Accum = (P.rgb, W) in RGBA16F, Max = M in R16F. Each pixel is read-modified-written only by its own thread.
+
+#include "TattooCommon.ush"
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 8
+#endif
+
+#ifndef MAX_LAYERS_PER_PASS
+#define MAX_LAYERS_PER_PASS 8
+#endif
+
+uint2 RectMin;
+uint2 RectSize;
+
+#if defined(TATTOO_CLEAR_CS) || defined(TATTOO_ACCUMULATE_CS)
+RWTexture2D<float4> RWAccum;
+RWTexture2D<float> RWMax;
+#endif
+
+#ifdef TATTOO_CLEAR_CS
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainClearCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= RectSize))
+	{
+		return;
+	}
+	const uint2 Pixel = RectMin + DispatchThreadId;
+	RWAccum[Pixel] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+	RWMax[Pixel] = 0.0f;
+}
+#endif
+
+#ifdef TATTOO_ACCUMULATE_CS
+float2 InvResolution;
+uint NumLayers;
+float4 LayerCenterSize[MAX_LAYERS_PER_PASS];
+float4 LayerAngleOpacity[MAX_LAYERS_PER_PASS];
+Texture2D Artwork0;
+Texture2D Artwork1;
+Texture2D Artwork2;
+Texture2D Artwork3;
+Texture2D Artwork4;
+Texture2D Artwork5;
+Texture2D Artwork6;
+Texture2D Artwork7;
+SamplerState ArtworkSampler;
+
+#define TATTOO_ACCUMULATE_LAYER(Index) \
+	if (Index < NumLayers) \
+	{ \
+		float4 Sample; \
+		const float A = TattooLayerSample(Artwork##Index, ArtworkSampler, UV, LayerCenterSize[Index], LayerAngleOpacity[Index], Sample); \
+		TattooAccumulate(Sample, A, Accum, MaxAlpha); \
+	}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainAccumulateCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= RectSize))
+	{
+		return;
+	}
+	const uint2 Pixel = RectMin + DispatchThreadId;
+	const float2 UV = (float2(Pixel) + 0.5f) * InvResolution;
+
+	float4 Accum = RWAccum[Pixel];
+	float MaxAlpha = RWMax[Pixel];
+
+	TATTOO_ACCUMULATE_LAYER(0)
+	TATTOO_ACCUMULATE_LAYER(1)
+	TATTOO_ACCUMULATE_LAYER(2)
+	TATTOO_ACCUMULATE_LAYER(3)
+	TATTOO_ACCUMULATE_LAYER(4)
+	TATTOO_ACCUMULATE_LAYER(5)
+	TATTOO_ACCUMULATE_LAYER(6)
+	TATTOO_ACCUMULATE_LAYER(7)
+
+	RWAccum[Pixel] = Accum;
+	RWMax[Pixel] = MaxAlpha;
+}
+#endif
+
+#ifdef TATTOO_RESOLVE_CS
+Texture2D<float4> Accum;
+Texture2D<float> MaxTexture;
+RWTexture2D<float4> RWColor;
+RWTexture2D<float4> RWAlpha;
+/** 1: RWColor is an 8-bit UNORM view of an sRGB colour map (TattooResolveOutputs). */
+uint ColorSRGB;
+
+/** Color/Alpha from P/W/M (TattooResolveOutputs). */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainResolveCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= RectSize))
+	{
+		return;
+	}
+	const uint2 Pixel = RectMin + DispatchThreadId;
+	float4 Color;
+	float4 Alpha;
+	TattooResolveOutputs(Accum[Pixel], MaxTexture[Pixel], ColorSRGB, Color, Alpha);
+	RWColor[Pixel] = Color;
+	RWAlpha[Pixel] = Alpha;
+}
+#endif

@@ -1,0 +1,26 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder stamp, "GPU" mode 2/2: per-pixel projector clip and depth test, then the artwork blend.
+
+#include "StampBlend.ush"
+
+Texture2D<float> DepthMap;
+uint DepthResolution;
+float DepthBias;
+
+void MainStampProjectorPS(float4 Projector : TEXCOORD0, out float4 OutAccum : SV_Target0, out float OutMax : SV_Target1)
+{
+	// Projector clip: u, v in [0, 1], depth in [-1, 1], facing in [MinFacing, 1.000001] (inclusive).
+	if (Projector.x < 0.0f || Projector.x > 1.0f || Projector.y < 0.0f || Projector.y > 1.0f || Projector.z < -1.0f || Projector.z > 1.0f
+		|| Projector.w < MinFacing || Projector.w > 1.000001f)
+	{
+		discard;
+	}
+	const uint2 Texel = min(uint2(Projector.xy * DepthResolution), uint2(DepthResolution - 1, DepthResolution - 1));
+	const float Nearest = DepthMap.Load(int3(Texel, 0)) * 2.0f - 1.0f;
+	if (Projector.z < Nearest - DepthBias)
+	{
+		discard;
+	}
+	TattooStampBlend(Projector.xy, Projector.w, OutAccum, OutMax);
+}

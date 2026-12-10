@@ -26,6 +26,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "CharacterEditToolsShaders",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit"
+		},
+		{
 			"Name": "CharacterEditInteractiveTools",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

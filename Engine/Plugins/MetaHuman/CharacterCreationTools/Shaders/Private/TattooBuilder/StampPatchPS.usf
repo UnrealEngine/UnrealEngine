@@ -1,0 +1,10 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder stamp, "CPU" mode: artwork sampled at the projector UV. Writes (src.rgb * a, a) to Accum and a to Max; the fixed-function blend does the "over" and the max.
+
+#include "StampBlend.ush"
+
+void MainStampPatchPS(float4 Projector : TEXCOORD0, out float4 OutAccum : SV_Target0, out float OutMax : SV_Target1)
+{
+	TattooStampBlend(Projector.xy, Projector.w, OutAccum, OutMax);
+}

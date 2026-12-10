@@ -1,0 +1,79 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder gallery thumbnails: area-weighted box downsample of an artwork into a square target, letterboxed by
+// aspect (transparent outside the content rect). Filtering is in linear light; the source is sRGB-decoded by its SRV, or here
+// when DecodeSRGB is set (sRGB content in a linear texture). The result is sRGB-encoded when EncodeSRGB is set (sRGB target
+// written through a linear UAV). Same rect and filter as the CPU path (FImageCore::ResizeImage Box, CharacterTattooBuilderThumbnailCache).
+
+#include "TattooCommon.ush"
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 8
+#endif
+
+Texture2D<float4> Source;
+RWTexture2D<float4> RWTarget;
+uint2 SourceSize;
+uint2 TargetSize;
+/** Content rect of the target (letterbox): min corner and size in target pixels. */
+uint2 ContentMin;
+uint2 ContentSize;
+uint DecodeSRGB;
+uint EncodeSRGB;
+/** 1: Source has one channel, read as grey (r, r, r, 1). */
+uint SingleChannel;
+
+float3 ThumbnailSRGBToLinear(float3 C)
+{
+	return select(C <= 0.04045f, C / 12.92f, pow((C + 0.055f) / 1.055f, 2.4f));
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= TargetSize))
+	{
+		return;
+	}
+
+	float4 Result = float4(0.0f, 0.0f, 0.0f, 0.0f);
+	if (all(DispatchThreadId >= ContentMin) && all(DispatchThreadId < ContentMin + ContentSize))
+	{
+		// Source footprint of this target pixel: [X0, X1) x [Y0, Y1) in source pixels.
+		const float2 Scale = float2(SourceSize) / float2(ContentSize);
+		const float2 P0 = float2(DispatchThreadId - ContentMin) * Scale;
+		const float2 P1 = P0 + Scale;
+		const int2 First = int2(floor(P0));
+		const int2 Last = min(int2(ceil(P1)) - 1, int2(SourceSize) - 1);
+
+		float4 Sum = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		float WeightSum = 0.0f;
+		for (int Y = First.y; Y <= Last.y; ++Y)
+		{
+			const float WY = min(P1.y, Y + 1.0f) - max(P0.y, float(Y));
+			for (int X = First.x; X <= Last.x; ++X)
+			{
+				const float WX = min(P1.x, X + 1.0f) - max(P0.x, float(X));
+				const float W = max(WX, 0.0f) * max(WY, 0.0f);
+				float4 Texel = Source.Load(int3(X, Y, 0));
+				if (SingleChannel != 0)
+				{
+					Texel = float4(Texel.rrr, 1.0f);
+				}
+				if (DecodeSRGB != 0)
+				{
+					Texel.rgb = ThumbnailSRGBToLinear(Texel.rgb);
+				}
+				Sum += Texel * W;
+				WeightSum += W;
+			}
+		}
+		Result = WeightSum > 0.0f ? Sum / WeightSum : float4(0.0f, 0.0f, 0.0f, 0.0f);
+		if (EncodeSRGB != 0)
+		{
+			Result.rgb = TattooLinearToSrgb(Result.rgb);
+		}
+		Result.a = saturate(Result.a);
+	}
+	RWTarget[DispatchThreadId] = Result;
+}

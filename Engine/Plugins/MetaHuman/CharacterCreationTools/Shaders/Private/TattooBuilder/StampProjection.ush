@@ -1,0 +1,14 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+float4 ProjectorU;
+float4 ProjectorV;
+float4 ProjectorDepth;
+float3 ProjectorNormal;
+
+float3 TattooToProjector(float3 Position)
+{
+	const float4 P = float4(Position, 1.0f);
+	return float3(dot(P, ProjectorU), dot(P, ProjectorV), dot(P, ProjectorDepth));
+}

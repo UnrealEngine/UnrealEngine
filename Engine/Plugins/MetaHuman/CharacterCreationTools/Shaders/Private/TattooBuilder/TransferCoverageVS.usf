@@ -1,0 +1,14 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder transfer: rasterises transfer triangles (source or target UVs) into a pixel-id map (GeometryPixel).
+
+#include "TransferCommon.ush"
+
+/** 1: rasterise at the source (authoring) UV; 0: at the target (mesh) UV. */
+uint bUseSourceUV;
+
+void MainCoverageVS(uint VertexId : SV_VertexID, out float4 OutPosition : SV_POSITION)
+{
+	const float4 Corner = Corners[VertexId];
+	OutPosition = TattooAtlasToClip(bUseSourceUV != 0 ? Corner.zw : Corner.xy);
+}

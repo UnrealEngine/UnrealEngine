@@ -1,0 +1,11 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "TattooCommon.ush"
+
+float4 TattooStampAtlasToClip(float2 UV, float Z)
+{
+	// V down in the atlas, +Y up in clip space.
+	return float4(UV.x * 2.0f - 1.0f, 1.0f - UV.y * 2.0f, Z, 1.0f);
+}

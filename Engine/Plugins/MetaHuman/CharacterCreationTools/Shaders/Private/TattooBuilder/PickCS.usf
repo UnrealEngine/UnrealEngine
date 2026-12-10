@@ -1,0 +1,157 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder GPU skin picker (the CPU backend, FCharacterTattooBuilderCPUPicker, gives the same hits):
+//   MainRaycastCS  nearest hit of one ray over NumTriangles triangles, in three dispatches of the same program so that every stage
+//                  computes bit-identical distances:
+//                    Stage 0: one thread per triangle, InterlockedMin of the distance bits (positive floats order like uints);
+//                    Stage 1: one thread per triangle, the triangles at that distance InterlockedMin their index (lowest index wins
+//                             a tie, as the CPU backend's index-order candidates);
+//                    Stage 2: one thread, writes barycentric (u, v) and the winner's face normal.
+//                  Result (7 uint): [0] distance bits, [1] triangle (0xFFFFFFFF = miss), [2] asuint(u), [3] asuint(v),
+//                                   [4..6] asuint(face normal) in the position buffer's space.
+//   MainSkinCS     linear blend skinning of bind-pose vertices with 3x4 bone matrices (3 float4 rows per bone).
+// Positions are typed float buffers, 3 floats per vertex (the GPU skin cache layout).
+
+#include "/Engine/Public/Platform.ush"
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 64
+#endif
+
+#ifdef TATTOO_PICK_RAYCAST
+Buffer<float> Positions;
+Buffer<uint> Indices;
+uint NumTriangles;
+uint Stage;
+float3 RayOrigin;
+float3 RayDirection;
+float MaxDistance;
+RWBuffer<uint> Result;
+
+float3 LoadPosition(uint Vertex)
+{
+	return float3(Positions[Vertex * 3 + 0], Positions[Vertex * 3 + 1], Positions[Vertex * 3 + 2]);
+}
+
+/** Möller–Trumbore without back-face culling, |det| < 1e-10 and t <= 1e-6 rejected (the CPU backend's test), barycentric tolerance 1e-5. */
+bool IntersectTriangle(uint Triangle, out float OutDistance, out float OutU, out float OutV)
+{
+	OutDistance = 0.0f;
+	OutU = 0.0f;
+	OutV = 0.0f;
+	const float3 A = LoadPosition(Indices[Triangle * 3 + 0]);
+	const float3 B = LoadPosition(Indices[Triangle * 3 + 1]);
+	const float3 C = LoadPosition(Indices[Triangle * 3 + 2]);
+	const float3 E1 = B - A;
+	const float3 E2 = C - A;
+	const float3 P = cross(RayDirection, E2);
+	const float Det = dot(E1, P);
+	if (abs(Det) < 1e-10f)
+	{
+		return false;
+	}
+	const float3 T = RayOrigin - A;
+	const float U = dot(T, P) / Det;
+	const float3 Q = cross(T, E1);
+	const float V = dot(RayDirection, Q) / Det;
+	// The CPU backend tests in double precision; in float a ray through a shared vertex or edge can fall just outside every
+	// triangle around it (a hole in the surface). A small barycentric tolerance keeps the surface watertight; the barycentric is
+	// clamped back onto the triangle.
+	const float BarycentricTolerance = 1e-5f;
+	if (!(U >= -BarycentricTolerance) || !(V >= -BarycentricTolerance) || !(U + V <= 1.0f + BarycentricTolerance))
+	{
+		return false;
+	}
+	const float Distance = dot(E2, Q) / Det;
+	if (!(Distance > 1e-6f) || !(Distance <= MaxDistance))
+	{
+		return false;
+	}
+	OutDistance = Distance;
+	OutU = saturate(U);
+	OutV = saturate(V);
+	if (OutU + OutV > 1.0f)
+	{
+		const float Scale = 1.0f / (OutU + OutV);
+		OutU *= Scale;
+		OutV *= Scale;
+	}
+	return true;
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void MainRaycastCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint Triangle = Stage == 2 ? Result[1] : DispatchThreadId.x;
+	if (Triangle >= NumTriangles || (Stage == 2 && DispatchThreadId.x != 0))
+	{
+		return;
+	}
+	float Distance;
+	float U;
+	float V;
+	if (!IntersectTriangle(Triangle, Distance, U, V))
+	{
+		return;
+	}
+	if (Stage == 0)
+	{
+		uint Previous;
+		InterlockedMin(Result[0], asuint(Distance), Previous);
+	}
+	else if (Stage == 1)
+	{
+		if (asuint(Distance) == Result[0])
+		{
+			uint Previous;
+			InterlockedMin(Result[1], Triangle, Previous);
+		}
+	}
+	else
+	{
+		Result[2] = asuint(U);
+		Result[3] = asuint(V);
+		const float3 A = LoadPosition(Indices[Triangle * 3 + 0]);
+		const float3 B = LoadPosition(Indices[Triangle * 3 + 1]);
+		const float3 C = LoadPosition(Indices[Triangle * 3 + 2]);
+		const float3 FaceNormal = cross(B - A, C - A);
+		Result[4] = asuint(FaceNormal.x);
+		Result[5] = asuint(FaceNormal.y);
+		Result[6] = asuint(FaceNormal.z);
+	}
+}
+#endif // TATTOO_PICK_RAYCAST
+
+#ifdef TATTOO_PICK_SKIN
+Buffer<float> BindPositions;
+Buffer<uint> BoneIndices;
+Buffer<float> BoneWeights;
+Buffer<float4> BoneMatrices;
+uint NumInfluences;
+uint NumVertices;
+RWBuffer<float> OutPositions;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void MainSkinCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint Vertex = DispatchThreadId.x;
+	if (Vertex >= NumVertices)
+	{
+		return;
+	}
+	const float4 Bind = float4(BindPositions[Vertex * 3 + 0], BindPositions[Vertex * 3 + 1], BindPositions[Vertex * 3 + 2], 1.0f);
+	float3 Skinned = float3(0.0f, 0.0f, 0.0f);
+	for (uint Influence = 0; Influence < NumInfluences; ++Influence)
+	{
+		const float Weight = BoneWeights[Vertex * NumInfluences + Influence];
+		if (Weight != 0.0f)
+		{
+			const uint Bone = BoneIndices[Vertex * NumInfluences + Influence];
+			Skinned += Weight * float3(dot(BoneMatrices[Bone * 3 + 0], Bind), dot(BoneMatrices[Bone * 3 + 1], Bind), dot(BoneMatrices[Bone * 3 + 2], Bind));
+		}
+	}
+	OutPositions[Vertex * 3 + 0] = Skinned.x;
+	OutPositions[Vertex * 3 + 1] = Skinned.y;
+	OutPositions[Vertex * 3 + 2] = Skinned.z;
+}
+#endif // TATTOO_PICK_SKIN

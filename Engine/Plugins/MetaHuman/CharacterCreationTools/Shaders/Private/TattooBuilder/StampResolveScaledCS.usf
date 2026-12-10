@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder stamp resolve into targets of another size (bilinear P/W/M).
+
+#include "TattooCommon.ush"
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 8
+#endif
+
+uint2 TargetExtent;
+Texture2D<float4> Accum;
+Texture2D<float> MaxTexture;
+SamplerState AccumSampler;
+RWTexture2D<float4> RWColor;
+RWTexture2D<float4> RWAlpha;
+/** 1: RWColor is an 8-bit UNORM view of an sRGB colour map (TattooResolveOutputs). */
+uint ColorSRGB;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainResolveScaledCS(uint2 Pixel : SV_DispatchThreadID)
+{
+	if (any(Pixel >= TargetExtent))
+	{
+		return;
+	}
+	const float2 UV = (float2(Pixel) + 0.5f) / float2(TargetExtent);
+	float4 Color;
+	float4 Alpha;
+	TattooResolveOutputs(Accum.SampleLevel(AccumSampler, UV, 0), MaxTexture.SampleLevel(AccumSampler, UV, 0), ColorSRGB, Color, Alpha);
+	RWColor[Pixel] = Color;
+	RWAlpha[Pixel] = Alpha;
+}

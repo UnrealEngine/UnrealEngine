@@ -1,0 +1,23 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder stamp, "GPU" mode 2/2: connected surface triangles at UV0.
+
+#include "StampCommon.ush"
+#include "StampProjection.ush"
+
+/** 2 per vertex: (position.xyz, uv0.x), (unit normal.xyz, uv0.y). */
+StructuredBuffer<float4> SurfaceVertices;
+/** 3 per surface triangle. */
+StructuredBuffer<uint> SurfaceIndices;
+/** Surface triangle per drawn triangle. */
+StructuredBuffer<uint> TriangleList;
+
+void MainStampProjectorVS(uint VertexId : SV_VertexID, out float4 OutProjector : TEXCOORD0, out float4 OutPosition : SV_POSITION)
+{
+	const uint Triangle = TriangleList[VertexId / 3];
+	const uint Vertex = SurfaceIndices[Triangle * 3 + VertexId % 3];
+	const float4 A = SurfaceVertices[Vertex * 2];
+	const float4 B = SurfaceVertices[Vertex * 2 + 1];
+	OutProjector = float4(TattooToProjector(A.xyz), dot(B.xyz, ProjectorNormal));
+	OutPosition = TattooStampAtlasToClip(float2(A.w, B.w), 0.0f);
+}

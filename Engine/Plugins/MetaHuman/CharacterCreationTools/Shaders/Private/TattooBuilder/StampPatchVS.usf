@@ -1,0 +1,14 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder stamp, "CPU" mode: CPU-clipped patch rasterised at its target UV0.
+
+#include "StampCommon.ush"
+
+/** 2 per corner: (u, v, depth, facing), (target uv, 0, 0). */
+StructuredBuffer<float4> PatchVertices;
+
+void MainStampPatchVS(uint VertexId : SV_VertexID, out float4 OutProjector : TEXCOORD0, out float4 OutPosition : SV_POSITION)
+{
+	OutProjector = PatchVertices[VertexId * 2];
+	OutPosition = TattooStampAtlasToClip(PatchVertices[VertexId * 2 + 1].xy, 0.0f);
+}

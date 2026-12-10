@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "TattooCommon.ush"
+
+#ifndef TATTOO_STAMP_FACING_FEATHER
+#define TATTOO_STAMP_FACING_FEATHER 0.2f
+#endif
+
+Texture2D Artwork;
+SamplerState ArtworkSampler;
+float Opacity;
+float MinFacing;
+
+void TattooStampBlend(float2 ProjectorUV, float Facing, out float4 OutAccum, out float OutMax)
+{
+	const float4 Src = Artwork.SampleLevel(ArtworkSampler, saturate(ProjectorUV), 0);
+	const float A = saturate(Src.a * Opacity) * smoothstep(MinFacing, MinFacing + TATTOO_STAMP_FACING_FEATHER, Facing);
+	OutAccum = float4(Src.rgb * A, A);
+	OutMax = A;
+}

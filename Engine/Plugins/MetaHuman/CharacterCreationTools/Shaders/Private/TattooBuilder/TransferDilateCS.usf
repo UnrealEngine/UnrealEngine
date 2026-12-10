@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder transfer: one gutter step on a pixel-id map (PadGeometryPixel: first covered 4-neighbour, order -x,+x,-y,+y).
+
+#include "TattooCommon.ush"
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 8
+#endif
+
+uint Resolution;
+Texture2D<uint> InIds;
+RWTexture2D<uint> RWIds;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainDilateCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= Resolution))
+	{
+		return;
+	}
+	const int2 Pixel = int2(DispatchThreadId);
+	uint Id = InIds[Pixel];
+	if (Id == 0)
+	{
+		const int2 Offsets[4] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+		UNROLL
+		for (int Index = 0; Index < 4; ++Index)
+		{
+			const int2 Neighbour = Pixel + Offsets[Index];
+			if (all(Neighbour >= 0) && all(Neighbour < int(Resolution)))
+			{
+				const uint NeighbourId = InIds[Neighbour];
+				if (NeighbourId != 0 && Id == 0)
+				{
+					Id = NeighbourId;
+				}
+			}
+		}
+	}
+	RWIds[Pixel] = Id;
+}

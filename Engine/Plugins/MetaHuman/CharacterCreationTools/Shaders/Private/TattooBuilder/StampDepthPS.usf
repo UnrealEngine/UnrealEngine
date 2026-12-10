@@ -1,0 +1,15 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder stamp, "GPU" mode 1/2: half-slope pushback of the projector depth.
+
+#include "StampCommon.ush"
+
+/** Maximum pushback in depth-buffer units (grazing triangles). */
+float MaxSlopeBias;
+
+void MainStampDepthPS(float Z : TEXCOORD0, out float OutDepth : SV_Depth)
+{
+	// The receiver test reads the texel whose centre is within half a texel of it: push the texel back by half its slope.
+	const float Slope = min(0.5f * (abs(ddx(Z)) + abs(ddy(Z))), MaxSlopeBias);
+	OutDepth = saturate(Z - Slope);
+}

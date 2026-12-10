@@ -1,0 +1,23 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Smoke shader of the CharacterEditToolsShaders module: fills the output with a horizontal blend
+// from LeftColor to RightColor, sampled at pixel centres.
+
+#include "/Engine/Public/Platform.ush"
+
+float4 LeftColor;
+float4 RightColor;
+int2 OutputSize;
+RWTexture2D<float4> OutputTexture;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= uint2(OutputSize)))
+	{
+		return;
+	}
+
+	const float Alpha = (DispatchThreadId.x + 0.5f) / OutputSize.x;
+	OutputTexture[DispatchThreadId] = lerp(LeftColor, RightColor, Alpha);
+}

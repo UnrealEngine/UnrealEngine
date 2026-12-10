@@ -1,0 +1,29 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder stamp merge: weighted colour and coverage of a contribution over the previous accumulators, in place.
+
+#include "TattooCommon.ush"
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 8
+#endif
+
+uint2 RectSize;
+Texture2D<float4> ContributionAccum;
+Texture2D<float> ContributionMax;
+RWTexture2D<float4> RWAccum;
+RWTexture2D<float> RWMax;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainMergeCS(uint2 Pixel : SV_DispatchThreadID)
+{
+	if (any(Pixel >= RectSize))
+	{
+		return;
+	}
+	const float4 C = ContributionAccum[Pixel];
+	const float4 Previous = RWAccum[Pixel];
+	const float Keep = 1.0f - saturate(C.a);
+	RWAccum[Pixel] = float4(C.rgb + Previous.rgb * Keep, C.a + Previous.a * Keep);
+	RWMax[Pixel] = max(ContributionMax[Pixel], RWMax[Pixel]);
+}

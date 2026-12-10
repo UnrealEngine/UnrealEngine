@@ -1,0 +1,14 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "TattooCommon.ush"
+
+// Corners[i] = (TargetUV.xy, SourceUV.xy), 3 per triangle.
+StructuredBuffer<float4> Corners;
+
+float4 TattooAtlasToClip(float2 UV)
+{
+	// V down in the atlas, +Y up in clip space.
+	return float4(UV.x * 2.0f - 1.0f, 1.0f - UV.y * 2.0f, 0.0f, 1.0f);
+}

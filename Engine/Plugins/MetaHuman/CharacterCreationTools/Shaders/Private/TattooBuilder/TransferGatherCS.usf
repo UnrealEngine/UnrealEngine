@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder transfer: copies P/W/M from the mapped pixel, 0 where uncovered (SampleGeometryPixel).
+
+#include "TransferGather.ush"
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 8
+#endif
+
+RWTexture2D<float4> RWAccum;
+RWTexture2D<float> RWMax;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainGatherCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= RectSize))
+	{
+		return;
+	}
+	const uint2 Pixel = RectMin + DispatchThreadId;
+	float4 PW;
+	float M;
+	TattooGather(Pixel, PW, M);
+	RWAccum[Pixel] = PW;
+	RWMax[Pixel] = M;
+}

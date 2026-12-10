@@ -1,0 +1,12 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Tattoo builder transfer: rasterises at the target UV.
+
+#include "TransferCommon.ush"
+
+void MainTransferVS(uint VertexId : SV_VertexID, out float2 OutSourceUV : TEXCOORD0, out float4 OutPosition : SV_POSITION)
+{
+	const float4 Corner = Corners[VertexId];
+	OutSourceUV = Corner.zw;
+	OutPosition = TattooAtlasToClip(Corner.xy);
+}
