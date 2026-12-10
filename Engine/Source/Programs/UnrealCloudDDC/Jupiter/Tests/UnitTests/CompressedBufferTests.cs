@@ -9,6 +9,7 @@ using EpicGames.Core;
 using EpicGames.Serialization;
 using Jupiter.Common.Implementation;
 using Jupiter.Implementation;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -29,7 +30,7 @@ namespace Jupiter.Tests.Unit
 			{
 			};
 			IOptionsMonitor<BufferedPayloadOptions> payloadOptionsMock = Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(_ => _.CurrentValue == bufferedPayloadOptions);
-			BufferedPayloadFactory bufferedPayloadFactory = new BufferedPayloadFactory(payloadOptionsMock, tracer);
+			BufferedPayloadFactory bufferedPayloadFactory = new BufferedPayloadFactory(payloadOptionsMock, tracer, NullLogger<BufferedPayloadFactory>.Instance);
 			CompressedBufferUtils bufferUtils = new(tracer, bufferedPayloadFactory);
 
 			using MemoryStream ms = new MemoryStream();

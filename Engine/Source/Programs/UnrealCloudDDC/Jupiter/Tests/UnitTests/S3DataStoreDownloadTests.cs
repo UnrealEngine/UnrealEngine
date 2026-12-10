@@ -69,7 +69,7 @@ public class S3DataStoreDownloadTests
 			JupiterSettings jupiter = new() { CurrentSite = "site" };
 			Tracer tracer = TracerProvider.Default.GetTracer(nameof(S3DataStoreDownloadTests));
 			BufferedPayloadOptions payloadOptions = new() { FilesystemTempPayloadRoot = _root };
-			BufferedPayloadFactory payloadFactory = new(Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(monitor => monitor.CurrentValue == payloadOptions), tracer);
+			BufferedPayloadFactory payloadFactory = new(Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(monitor => monitor.CurrentValue == payloadOptions), tracer, NullLogger<BufferedPayloadFactory>.Instance);
 			S3StorageBackendFactory backendFactory = new(_client.Object, options, tracer, NullLogger<AmazonStorageBackend>.Instance, payloadFactory);
 			Store = new AmazonS3Store(_client.Object, options, Mock.Of<IOptionsMonitor<JupiterSettings>>(monitor => monitor.CurrentValue == jupiter),
 				Mock.Of<INamespacePolicyResolver>(), NullLogger<AmazonS3Store>.Instance, backendFactory, Mock.Of<IServiceProvider>());

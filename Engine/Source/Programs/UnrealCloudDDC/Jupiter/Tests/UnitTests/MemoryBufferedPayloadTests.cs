@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Jupiter.Common.Implementation;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -95,7 +96,7 @@ namespace Jupiter.Tests.Unit
 
 			IOptionsMonitor<BufferedPayloadOptions> options = Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(o => o.CurrentValue == new BufferedPayloadOptions());
 			// constructing the factory with the meter registers the jupiter.payload.memory_buffer.bytes UpDownCounter
-			BufferedPayloadFactory factory = new BufferedPayloadFactory(options, s_tracer, meter);
+			BufferedPayloadFactory factory = new BufferedPayloadFactory(options, s_tracer, NullLogger<BufferedPayloadFactory>.Instance, meter);
 
 			byte[] bytes = MakeBytes(64 * 1024);
 

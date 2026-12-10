@@ -32,6 +32,12 @@ Replication:
       ConnectionString: "https://us-east-internal-endpoint"
 ```
 
+### Idle blob downloads
+
+`Replication.Replicators[].BlobReadIdleTimeout` limits each pending response body read for `Version: Blobs`; the default is `00:02:00`. Downloads can take longer overall as long as reads keep completing. Every multipart response has its own deadline. Set it to `null` to disable it; otherwise use a duration from 1 through 4,294,967,294 milliseconds. Changes require restarting or replacing the replicator. In Helm, set this field on the entry under `config.Replication.Replicators` or `worker.config.Replication.Replicators`; omit it for the default, or specify `null` to disable it.
+
+An idle read cancels the current bucket, waits for its operations to finish, and leaves its checkpoint unchanged. The existing scheduler retries on a later poll. The warning includes the blob, source, time bucket, range and received bytes; `blob-replication.download-idle-timeouts` counts these failures by replicator and namespace. This deadline covers response body reads, not destination uploads, local writes or replication-log writes.
+
 ### On-Demand Replication
 
 In on-demand replication, blobs are only fetched from a remote region when a local user actually requests them. If the blob is not found locally, the service looks it up in the **blob index** to discover which peer regions hold a copy, then fetches it from the peer with the lowest measured latency. There is no single "configured remote region" for on-demand replication — any peer region that holds the blob can serve it, and attempts a fetch from the closest candidate. A remote `404` allows another candidate to be tried, but an HTTP/network failure can terminate the fetch; unreachable regions are not guaranteed to be skipped.

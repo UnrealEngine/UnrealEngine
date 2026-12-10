@@ -9,10 +9,10 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
-using Amazon.S3;
-using Amazon.S3.Model;
 using Amazon.Runtime;
 using Amazon.Runtime.Internal.Util;
+using Amazon.S3;
+using Amazon.S3.Model;
 using Jupiter.Common.Implementation;
 using Jupiter.Implementation;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -280,7 +280,7 @@ public class S3MultipartDownloadTests
 			_client.Setup(client => client.GetObjectAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
 				.Returns((string _, string _, CancellationToken token) => ResponseFactory(1, token));
 			Tracer tracer = TracerProvider.Default.GetTracer("MultipartTests");
-			PayloadFactory = new BufferedPayloadFactory(Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(options => options.CurrentValue == new BufferedPayloadOptions { FilesystemTempPayloadRoot = TempDirectory }), tracer);
+			PayloadFactory = new BufferedPayloadFactory(Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(options => options.CurrentValue == new BufferedPayloadOptions { FilesystemTempPayloadRoot = TempDirectory }), tracer, NullLogger<BufferedPayloadFactory>.Instance);
 			Backend = new AmazonStorageBackend(_client.Object, "bucket", Mock.Of<IOptionsMonitor<S3Settings>>(options => options.CurrentValue == Settings), tracer, NullLogger<AmazonStorageBackend>.Instance, PayloadFactory, Pool);
 		}
 

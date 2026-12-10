@@ -175,7 +175,7 @@ public class RequestTimingTests
 		Mock<IServiceProvider> provider = new();
 		provider.Setup(x => x.GetService(typeof(MemoryBlobStore))).Returns(new MemoryBlobStore());
 		Tracer tracer = TracerProvider.Default.GetTracer("request-timing-tests");
-		BufferedPayloadFactory payloadFactory = new(Options(new BufferedPayloadOptions()), tracer);
+		BufferedPayloadFactory payloadFactory = new(Options(new BufferedPayloadOptions()), tracer, NullLogger<BufferedPayloadFactory>.Instance);
 		BlobService blobs = new(provider.Object, Options(new UnrealCloudDDCSettings()), Options(new JupiterSettings { CurrentSite = "local" }),
 			index.Object, Mock.Of<IReplicationLog>(), Mock.Of<IPeerStatusService>(), Mock.Of<IHttpClientFactory>(), Mock.Of<IServiceCredentials>(),
 			Mock.Of<INamespacePolicyResolver>(), accessor, timing, null, tracer, payloadFactory, NullLogger<BlobService>.Instance, null);

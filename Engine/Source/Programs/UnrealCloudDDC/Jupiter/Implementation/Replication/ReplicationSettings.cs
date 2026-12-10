@@ -170,6 +170,10 @@ namespace Jupiter
 			try
 			{
 				DataStoreNamespaceSelection selection = ParseNamespaceSelection();
+				if (Version == ReplicatorVersion.Blobs)
+				{
+					ResolveBlobReadIdleTimeout();
+				}
 				if (Version == ReplicatorVersion.DataStore)
 				{
 					TableType[] types = ResolveDataStoreTables();
@@ -209,6 +213,20 @@ namespace Jupiter
 		public string ConnectionString { get; set; } = "";
 		
 		public ReplicatorVersion Version { get; set; } = ReplicatorVersion.Refs;
+
+		/// <summary>
+		/// Maximum pending blob response body read time; null disables the deadline. Changes require a restart.
+		/// </summary>
+		public TimeSpan? BlobReadIdleTimeout { get; set; } = TimeSpan.FromMinutes(2);
+
+		internal TimeSpan? ResolveBlobReadIdleTimeout()
+		{
+			if (BlobReadIdleTimeout is TimeSpan timeout && (timeout < TimeSpan.FromMilliseconds(1) || timeout.TotalMilliseconds > uint.MaxValue - 1))
+			{
+				throw new ArgumentException($"Replicator {ReplicatorName}: BlobReadIdleTimeout must be between 1 and {uint.MaxValue - 1} milliseconds, or null to disable it.");
+			}
+			return BlobReadIdleTimeout;
+		}
 
 		/// <summary>
 		/// Max number of replications that can run in parallel, set to -1 to for it to be one per CPU (can easily be oversubscribed)

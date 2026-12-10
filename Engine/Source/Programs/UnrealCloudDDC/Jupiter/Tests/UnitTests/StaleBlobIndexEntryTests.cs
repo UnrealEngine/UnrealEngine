@@ -58,7 +58,7 @@ namespace Jupiter.UnitTests
 			httpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(new NotFoundHandler()));
 
 			Tracer tracer = TracerProvider.Default.GetTracer("TestTracer");
-			BufferedPayloadFactory bufferedPayloadFactory = new BufferedPayloadFactory(Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(_ => _.CurrentValue == new BufferedPayloadOptions()), tracer);
+			BufferedPayloadFactory bufferedPayloadFactory = new BufferedPayloadFactory(Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(_ => _.CurrentValue == new BufferedPayloadOptions()), tracer, NullLogger<BufferedPayloadFactory>.Instance);
 
 			// the default store configuration is resolved on construction, the stores used by the tests are set below
 			Mock<IServiceProvider> serviceProvider = new Mock<IServiceProvider>();

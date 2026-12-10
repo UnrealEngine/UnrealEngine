@@ -62,7 +62,7 @@ namespace Jupiter.UnitTests
 
 			Tracer tracer = TracerProvider.Default.GetTracer("TestTracer");
 			IOptionsMonitor<BufferedPayloadOptions> bufferedPayloadOptions = Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(_ => _.CurrentValue == new BufferedPayloadOptions());
-			BufferedPayloadFactory bufferedPayloadFactory = new BufferedPayloadFactory(bufferedPayloadOptions, tracer);
+			BufferedPayloadFactory bufferedPayloadFactory = new BufferedPayloadFactory(bufferedPayloadOptions, tracer, NullLogger<BufferedPayloadFactory>.Instance);
 
 			_chained = new BlobService(serviceProviderMock.Object, settingsMonitor, jupiterSettingsMonitor, Mock.Of<IBlobIndex>(), Mock.Of<IReplicationLog>(), Mock.Of<IPeerStatusService>(), Mock.Of<IHttpClientFactory>(), Mock.Of<IServiceCredentials>(), mockPolicyResolver.Object, Mock.Of<IHttpContextAccessor>(), new RequestTiming(), null, tracer, bufferedPayloadFactory, NullLogger<BlobService>.Instance, null);
 			_chained.BlobStore = new List<IBlobStore> { _first, _second, _third };

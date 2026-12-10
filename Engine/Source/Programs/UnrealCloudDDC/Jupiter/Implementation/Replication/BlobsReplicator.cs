@@ -26,6 +26,8 @@ namespace Jupiter.Implementation
 	public class BlobsReplicator : IReplicator
 	{
 		private readonly string _name;
+		private readonly TimeSpan? _blobReadIdleTimeout;
+		private readonly Counter<long> _downloadIdleTimeouts;
 		private readonly ILogger _logger;
 		private readonly ManualResetEvent _replicationFinishedEvent = new ManualResetEvent(true);
 		private readonly ReplicatorSettings _replicatorSettings;
@@ -50,6 +52,8 @@ namespace Jupiter.Implementation
 		private static readonly JsonSerializerOptions DefaultSerializerSettings = ConfigureJsonOptions();
 		public BlobsReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IBlobService blobService, IHttpClientFactory httpClientFactory, IReplicationLog replicationLog, IServiceCredentials serviceCredentials, Tracer tracer, BufferedPayloadFactory bufferedPayloadFactory,ILogger<BlobsReplicator> logger, Meter meter, ReplicatorStateStore stateStore)
 		{
+			_blobReadIdleTimeout = replicatorSettings.ResolveBlobReadIdleTimeout();
+			_downloadIdleTimeouts = meter.CreateCounter<long>("blob-replication.download-idle-timeouts");
 			_name = replicatorSettings.ReplicatorName;
 			_namespace = new NamespaceId(replicatorSettings.NamespaceToReplicate);
 			_replicatorSettings = replicatorSettings;
@@ -293,7 +297,7 @@ namespace Jupiter.Implementation
 						// we do not need to replicate delete events
 						if (@event.Op != BlobReplicationLogEvent.OpType.Deleted)
 						{
-							blobWasReplicated = await ReplicateBlobAsync(@event.Namespace, @event.Blob, @event.BucketHint, ctx);
+							blobWasReplicated = await ReplicateBlobAsync(@event.Namespace, @event.Blob, @event.BucketHint, refBucket, ctx);
 						}
 
 						if (blobWasReplicated)
@@ -476,11 +480,12 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		private async Task<bool> ReplicateBlobAsync(NamespaceId ns, BlobId blob, BucketId? bucketHint, CancellationToken cancellationToken)
+		private async Task<bool> ReplicateBlobAsync(NamespaceId ns, BlobId blob, BucketId? bucketHint, string timeBucket, CancellationToken cancellationToken)
 		{
 			// the point of the replicator is to transfer the blobs locally, thus we ignore if they exist in remote locations
 			bool exists = await _blobService.ExistsAsync(ns, blob, storageLayers: null, ignoreRemoteBlobs: true, cancellationToken: cancellationToken);
-			if (exists)
+			// A canceled upload can leave only a cache copy; retain the index check and require the root store too.
+			if (exists && await _blobService.ExistsInRootStoreAsync(ns, blob, cancellationToken))
 			{
 				_logger.LogDebug("Not replicating blob {Blob} in {Namespace} as it already existed.", blob, ns);
 				return false;
@@ -490,13 +495,13 @@ namespace Jupiter.Implementation
 
 			if (_replicatorSettings.EnableMultipartReplications)
 			{
-				return await ReplicateMultipartBlobAsync(ns, blob, bucketHint, cancellationToken);
+				return await ReplicateMultipartBlobAsync(ns, blob, bucketHint, timeBucket, cancellationToken);
 			}
 			
-			return await ReplicateBlobHttpAsync(ns, blob, bucketHint, cancellationToken);
+			return await ReplicateBlobHttpAsync(ns, blob, bucketHint, timeBucket, cancellationToken);
 		}
 
-		private async Task<bool> ReplicateMultipartBlobAsync(NamespaceId ns, BlobId blob, BucketId? bucketHint, CancellationToken cancellationToken)
+		private async Task<bool> ReplicateMultipartBlobAsync(NamespaceId ns, BlobId blob, BucketId? bucketHint, string timeBucket, CancellationToken cancellationToken)
 		{
 			const int RetryAttempts = 5;
 			Exception? lastException = null;
@@ -525,21 +530,13 @@ namespace Jupiter.Implementation
 					// Requested blob is smaller than the initial range. Fallback to request the entire blob
 					if (blobResponse.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
 					{
-						return await ReplicateBlobHttpAsync(ns, blob, bucketHint, cancellationToken);
+						return await ReplicateBlobHttpAsync(ns, blob, bucketHint, timeBucket, cancellationToken);
 					}
 
 					// Server didn't respect the range request for some reason, but successfully retrieved the content
 					if (blobResponse.StatusCode == HttpStatusCode.OK)
 					{
-						await using Stream s = await blobResponse.Content.ReadAsStreamAsync(cancellationToken);
-						long? contentLength = blobResponse.Content.Headers.ContentLength;
-
-						if (contentLength == null)
-						{
-							throw new Exception("Expected content-length on blob response");
-						}
-
-						using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromStreamAsync(s, contentLength.Value, "blob-replicator", cancellationToken);
+						using IBufferedPayload payload = await BufferBlobResponseAsync(blobResponse, ns, blob, timeBucket, "blob-replicator", cancellationToken);
 						await _blobService.PutObjectAsync(ns, payload, blob, bucketHint: bucketHint, cancellationToken: cancellationToken);
 
 						return true;
@@ -572,18 +569,8 @@ namespace Jupiter.Implementation
 
 					try
 					{
-						await using Stream blobStream = await blobResponse.Content.ReadAsStreamAsync(cancellationToken);
-						long? contentLength = blobResponse.Content.Headers.ContentLength;
-
-						if (contentLength == null)
-						{
-							throw new Exception("Expected content-length on blob response");
-						}
-
-						{
-							parts[0] = await _bufferedPayloadFactory.CreateFromStreamAsync(blobStream, contentLength.Value, "blob-replicator", cancellationToken);
-							lengths[0] = contentLength.Value;
-						}
+						parts[0] = await BufferBlobResponseAsync(blobResponse, ns, blob, timeBucket, "blob-replicator", cancellationToken);
+						lengths[0] = blobResponse.Content.Headers.ContentLength!.Value;
 
 						// multipart object, download it in parts, we already have the first part
 						await Parallel.ForEachAsync(Enumerable.Range(2, partsCount-1), cancellationToken, async (part, token) =>
@@ -596,7 +583,7 @@ namespace Jupiter.Implementation
 							{
 								FirstByte = firstByte, LastByte = lastByte, PartId = part.ToString()
 							};
-							IBufferedPayload? partPayload = await ReplicateMultipartBlobRangeHttpAsync(ns, blob, range, token);
+							IBufferedPayload? partPayload = await ReplicateMultipartBlobRangeHttpAsync(ns, blob, range, timeBucket, token);
 
 							parts[part-1] = partPayload ?? throw new NotImplementedException($"Got null part for blob {blob} and part {part}");
 							lengths[part-1] = partPayload.Length;
@@ -681,7 +668,7 @@ namespace Jupiter.Implementation
 			return true;
 		}
 
-		private async Task<IBufferedPayload?> ReplicateMultipartBlobRangeHttpAsync(NamespaceId ns, BlobId blob, MultipartByteRange range, CancellationToken cancellationToken)
+		private async Task<IBufferedPayload?> ReplicateMultipartBlobRangeHttpAsync(NamespaceId ns, BlobId blob, MultipartByteRange range, string timeBucket, CancellationToken cancellationToken)
 		{
 			_logger.LogDebug("Retrieving blob {Blob} chunk range {Start}-{End} in {Namespace}.", blob, range.FirstByte, range.LastByte, ns);
 
@@ -710,16 +697,7 @@ namespace Jupiter.Implementation
 						throw new Exception("Response range does not match requested range");
 					}
 
-					await using Stream s = await blobResponse.Content.ReadAsStreamAsync(cancellationToken);
-					long? contentLength = blobResponse.Content.Headers.ContentLength;
-
-					if (contentLength == null)
-					{
-						throw new Exception("Expected content-length on blob response");
-					}
-
-					IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromStreamAsync(s, contentLength.Value, "blob-replicator-part", cancellationToken);
-					return payload;
+					return await BufferBlobResponseAsync(blobResponse, ns, blob, timeBucket, "blob-replicator-part", cancellationToken);
 				}
 				catch (AggregateException ae)
 				{
@@ -766,7 +744,7 @@ namespace Jupiter.Implementation
 			return null;
 		}
 
-		private async Task<bool> ReplicateBlobHttpAsync(NamespaceId ns, BlobId blob, BucketId? bucketHint, CancellationToken cancellationToken)
+		private async Task<bool> ReplicateBlobHttpAsync(NamespaceId ns, BlobId blob, BucketId? bucketHint, string timeBucket, CancellationToken cancellationToken)
 		{
 			const int RetryAttempts = 5;
 			Exception? lastException = null;
@@ -797,16 +775,8 @@ namespace Jupiter.Implementation
 						return false;
 					}
 
-					await using Stream s = await blobResponse.Content.ReadAsStreamAsync(cancellationToken);
-					long? contentLength = blobResponse.Content.Headers.ContentLength;
+					using IBufferedPayload payload = await BufferBlobResponseAsync(blobResponse, ns, blob, timeBucket, "blob-replicator", cancellationToken);
 
-					if (contentLength == null)
-					{
-						throw new Exception("Expected content-length on blob response");
-					}
-
-					using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromStreamAsync(s, contentLength.Value, "blob-replicator", cancellationToken);
-					
 					await _blobService.PutObjectAsync(ns, payload, blob, bucketHint: bucketHint, cancellationToken: cancellationToken);
 					break;
 				}
@@ -853,6 +823,34 @@ namespace Jupiter.Implementation
 			}
 
 			return true;
+		}
+
+		private async Task<IBufferedPayload> BufferBlobResponseAsync(HttpResponseMessage response, NamespaceId ns, BlobId blob, string timeBucket, string debugPrefix, CancellationToken cancellationToken)
+		{
+			long contentLength = response.Content.Headers.ContentLength ?? throw new Exception("Expected content-length on blob response");
+			Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+			if (_blobReadIdleTimeout is not TimeSpan timeout)
+			{
+				await using (stream)
+				{
+					return await _bufferedPayloadFactory.CreateFromStreamAsync(stream, contentLength, debugPrefix, cancellationToken);
+				}
+			}
+
+			await using BlobReadIdleTimeoutStream monitored = new(stream, timeout, cancellationToken);
+			try
+			{
+				return await _bufferedPayloadFactory.CreateFromStreamAsync(monitored, contentLength, debugPrefix, cancellationToken);
+			}
+			catch (BlobReadIdleTimeoutException exception)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				_downloadIdleTimeouts.Add(1, new KeyValuePair<string, object?>("replicator", _name), new KeyValuePair<string, object?>("namespace", ns.ToString()));
+				_logger.LogWarning(exception, "{Replicator} timed out during {Stage} in {Namespace} for blob {Blob} from {SourceSite}, bucket {Bucket}, range {Range}, after {BytesReceived} bytes with idle timeout {IdleTimeout}",
+					_name, "download-body", ns, blob, _replicatorSettings.SourceSite ?? _httpClient.BaseAddress!.AbsoluteUri, timeBucket, response.Content.Headers.ContentRange?.ToString(), monitored.BytesRead, timeout);
+				Tracer.CurrentSpan.SetAttribute("blob.download.idle_timeout", true).SetAttribute("blob.download.bytes_received", monitored.BytesRead).RecordException(exception);
+				throw;
+			}
 		}
 
 		private async Task AddToBlobReplicationLogAsync(NamespaceId ns, BlobId blob, BucketId? bucketHint)

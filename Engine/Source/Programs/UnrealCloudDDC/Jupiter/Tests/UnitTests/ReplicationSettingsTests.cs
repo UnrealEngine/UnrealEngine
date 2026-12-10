@@ -4,7 +4,9 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.IO;
 using System.Linq;
+using System.Text;
 using Jupiter.Common;
 using Jupiter.DataStore;
 using Microsoft.Extensions.Configuration;
@@ -18,6 +20,57 @@ namespace Jupiter.Tests.Unit;
 [TestClass]
 public class ReplicationSettingsTests
 {
+	[TestMethod]
+	[DataRow(0L)]
+	[DataRow(-1L)]
+	[DataRow(1L)]
+	[DataRow(5000L)]
+	[DataRow(9999L)]
+	[DataRow(42949672950000L)]
+	public void BlobReadIdleTimeoutRejectsInvalidTimerDurations(long ticks)
+	{
+		ReplicatorSettings settings = new() { Version = ReplicatorVersion.Blobs, NamespaceToReplicate = "test", BlobReadIdleTimeout = TimeSpan.FromTicks(ticks) };
+		Assert.ThrowsExactly<ArgumentException>(() => settings.ResolveBlobReadIdleTimeout());
+		Assert.IsTrue(settings.Validate(new ValidationContext(settings)).Any());
+	}
+
+	[TestMethod]
+	public void BlobReadIdleTimeoutAcceptsDefaultDisabledAndBounds()
+	{
+		ReplicatorSettings settings = new() { Version = ReplicatorVersion.Blobs, NamespaceToReplicate = "test" };
+		Assert.AreEqual(TimeSpan.FromMinutes(2), settings.ResolveBlobReadIdleTimeout());
+		settings.BlobReadIdleTimeout = null;
+		Assert.IsNull(settings.ResolveBlobReadIdleTimeout());
+		Assert.IsFalse(settings.Validate(new ValidationContext(settings)).Any());
+		settings.BlobReadIdleTimeout = TimeSpan.FromMilliseconds(1);
+		Assert.AreEqual(settings.BlobReadIdleTimeout, settings.ResolveBlobReadIdleTimeout());
+		settings.BlobReadIdleTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+		Assert.AreEqual(settings.BlobReadIdleTimeout, settings.ResolveBlobReadIdleTimeout());
+	}
+
+	[TestMethod]
+	public void ConfigurationCanDisableBlobReadIdleTimeout()
+	{
+		IConfigurationRoot configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+		{
+			["Version"] = "Blobs", ["NamespaceToReplicate"] = "test", ["BlobReadIdleTimeout"] = null,
+		}).Build();
+		ReplicatorSettings settings = configuration.Get<ReplicatorSettings>()!;
+		Assert.IsNull(settings.ResolveBlobReadIdleTimeout());
+	}
+
+	[TestMethod]
+	[DataRow("", 120)]
+	[DataRow("BlobReadIdleTimeout: \"00:05:00\"", 300)]
+	[DataRow("BlobReadIdleTimeout: null", null)]
+	public void YamlConfigurationPreservesBlobReadIdleTimeout(string setting, int? seconds)
+	{
+		using MemoryStream yaml = new(Encoding.UTF8.GetBytes("Version: Blobs\nNamespaceToReplicate: test\n" + setting));
+		IConfigurationRoot configuration = new ConfigurationBuilder().AddYamlStream(yaml).Build();
+		ReplicatorSettings settings = configuration.Get<ReplicatorSettings>()!;
+		Assert.AreEqual(seconds.HasValue ? TimeSpan.FromSeconds(seconds.Value) : (TimeSpan?)null, settings.ResolveBlobReadIdleTimeout());
+	}
+
 	[TestMethod]
 	public void NamespaceIdentityIgnoresListOrderAndNormalizesDuplicates()
 	{

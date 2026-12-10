@@ -378,7 +378,7 @@ public class BlobStorageValidationTests
 				services.AddSingleton(Mock.Of<Serilog.IDiagnosticContext>());
 				services.AddSingleton(new NginxRedirectHelper(Monitor(new NginxSettings())));
 				services.AddSingleton(new RequestTiming());
-				services.AddSingleton(new BufferedPayloadFactory(Monitor(new BufferedPayloadOptions()), tracer));
+				services.AddSingleton(new BufferedPayloadFactory(Monitor(new BufferedPayloadOptions()), tracer, NullLogger<BufferedPayloadFactory>.Instance));
 				services.AddSingleton<FilesystemUsageTracker>();
 				services.AddSingleton<FileSystemStore>();
 				services.AddSingleton<S3StorageBackendFactory>();

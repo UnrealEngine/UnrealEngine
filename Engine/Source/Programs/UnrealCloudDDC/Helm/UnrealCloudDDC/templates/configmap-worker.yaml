@@ -84,6 +84,9 @@ Replication:
     DataStoreMaxParallelReplicationsPerJob: {{ .DataStoreMaxParallelReplicationsPerJob | toJson }}
     {{- end }}
     EnableMultipartReplications: {{ default false  .EnableMultipartReplications }}
+    {{- if hasKey . "BlobReadIdleTimeout" }}
+    BlobReadIdleTimeout: {{ .BlobReadIdleTimeout | toJson }}
+    {{- end }}
     SkipSnapshot: {{ default true  .SkipSnapshot }}
     PageSize: {{ default 1000  .PageSize }}
     Version: {{ default "Refs"  .Version }}

@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using EpicGames.AspNet;
 using EpicGames.Core;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
@@ -159,14 +160,9 @@ namespace Jupiter.Common.Implementation
 	public sealed class FilesystemBufferedPayload : IBufferedPayload
 	{
 		private readonly FileInfo _tempFile;
-		private long _length;
+		private readonly long _length;
 
 		public FileInfo TempFile => _tempFile;
-
-		private FilesystemBufferedPayload(string filesystemRoot, string debugPrefix)
-		{
-			_tempFile = new FileInfo(Path.Combine(filesystemRoot, $"{debugPrefix}-{Path.GetRandomFileName()}"));
-		}
 
 		internal FilesystemBufferedPayload(FileInfo bufferFile)
 		{
@@ -175,22 +171,51 @@ namespace Jupiter.Common.Implementation
 			_length = _tempFile.Length;
 		}
 
-		public static async Task<FilesystemBufferedPayload> CreateAsync(Tracer tracer, Stream s, string filesystemRoot, string debugPrefix, CancellationToken cancellationToken)
+		public static async Task<FilesystemBufferedPayload> CreateAsync(Tracer tracer, Stream s, string filesystemRoot, string debugPrefix, ILogger logger, CancellationToken cancellationToken)
 		{
-			FilesystemBufferedPayload payload = new FilesystemBufferedPayload(filesystemRoot, debugPrefix);
-
+			FileInfo tempFile = new FileInfo(Path.Combine(filesystemRoot, $"{debugPrefix}-{Path.GetRandomFileName()}"));
+			try
 			{
 				using TelemetrySpan? scope = tracer.StartActiveSpan("payload.buffer")
 					.SetAttribute("operation.name", "payload.buffer")
 					.SetAttribute("bufferType", "Filesystem");
-				await using FileStream fs = payload._tempFile.OpenWrite();
-				await s.CopyToAsync(fs, cancellationToken);
+				FileStream fs = tempFile.OpenWrite();
+				Exception? copyFailure = null;
+				try
+				{
+					await s.CopyToAsync(fs, cancellationToken);
+				}
+				catch (Exception exception)
+				{
+					copyFailure = exception;
+					throw;
+				}
+				finally
+				{
+					try
+					{
+						await fs.DisposeAsync();
+					}
+					catch (Exception exception) when (copyFailure != null)
+					{
+						logger.LogWarning(exception, "Failed to close partial payload {Path}", tempFile.FullName);
+					}
+				}
+
+				return new FilesystemBufferedPayload(tempFile);
 			}
-
-			payload._tempFile.Refresh();
-			payload._length = payload._tempFile.Length;
-
-			return payload;
+			catch
+			{
+				try
+				{
+					tempFile.Delete();
+				}
+				catch (Exception exception)
+				{
+					logger.LogWarning(exception, "Failed to delete partial payload {Path}", tempFile.FullName);
+				}
+				throw;
+			}
 		}
 
 		public void Dispose()
@@ -226,12 +251,14 @@ namespace Jupiter.Common.Implementation
 	{
 		private readonly IOptionsMonitor<BufferedPayloadOptions> _options;
 		private readonly Tracer _tracer;
+		private readonly ILogger<BufferedPayloadFactory> _logger;
 		private readonly UpDownCounter<long>? _memoryBufferedBytes;
 
-		public BufferedPayloadFactory(IOptionsMonitor<BufferedPayloadOptions> options, Tracer tracer, Meter? meter = null)
+		public BufferedPayloadFactory(IOptionsMonitor<BufferedPayloadOptions> options, Tracer tracer, ILogger<BufferedPayloadFactory> logger, Meter? meter = null)
 		{
 			_options = options;
 			_tracer = tracer;
+			_logger = logger;
 
 			// tracks the number of bytes currently buffered in memory across all live MemoryBufferedPayload instances
 			_memoryBufferedBytes = meter?.CreateUpDownCounter<long>(
@@ -270,12 +297,12 @@ namespace Jupiter.Common.Implementation
 				// if we fail to allocate the memory buffered payload we fallback to backing it on the filesystem
 			}
 
-			return await FilesystemBufferedPayload.CreateAsync(_tracer, s, _options.CurrentValue.FilesystemTempPayloadRoot, debugPrefix, cancellationToken);
+			return await FilesystemBufferedPayload.CreateAsync(_tracer, s, _options.CurrentValue.FilesystemTempPayloadRoot, debugPrefix, _logger, cancellationToken);
 		}
 
 		public async Task<IBufferedPayload> CreateFilesystemBufferedPayloadAsync(Stream s, string debugPrefix, CancellationToken cancellationToken)
 		{
-			return await FilesystemBufferedPayload.CreateAsync(_tracer, s, _options.CurrentValue.FilesystemTempPayloadRoot, debugPrefix, cancellationToken);
+			return await FilesystemBufferedPayload.CreateAsync(_tracer, s, _options.CurrentValue.FilesystemTempPayloadRoot, debugPrefix, _logger, cancellationToken);
 		}
 
 		public FilesystemBufferedPayloadWriter CreateFilesystemBufferedPayloadWriter(string debugPrefix)

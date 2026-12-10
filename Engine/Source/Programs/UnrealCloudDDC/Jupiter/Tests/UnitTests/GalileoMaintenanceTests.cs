@@ -136,7 +136,7 @@ public class GalileoMaintenanceTests
 		services.AddSingleton(Monitor(new S3Settings { BucketName = "bucket", UseBlobIndexForExistsCheck = true }));
 		services.AddSingleton<S3StorageBackendFactory>();
 		services.AddSingleton<AmazonS3Store>();
-		services.AddSingleton(new BufferedPayloadFactory(Monitor(new BufferedPayloadOptions()), tracer));
+		services.AddSingleton(new BufferedPayloadFactory(Monitor(new BufferedPayloadOptions()), tracer, NullLogger<BufferedPayloadFactory>.Instance));
 		await using ServiceProvider provider = services.BuildServiceProvider();
 		OrphanBlobCleanupRefs cleanup = JupiterStartup.CreateOrphanBlobCleanup(provider);
 
@@ -204,7 +204,7 @@ public class GalileoMaintenanceTests
 		services.AddSingleton(Mock.Of<IHttpContextAccessor>());
 		services.AddSingleton(Mock.Of<IRequestHelper>());
 		services.AddSingleton(new RequestTiming());
-		services.AddSingleton(new BufferedPayloadFactory(Monitor(new BufferedPayloadOptions()), tracer));
+		services.AddSingleton(new BufferedPayloadFactory(Monitor(new BufferedPayloadOptions()), tracer, NullLogger<BufferedPayloadFactory>.Instance));
 		services.AddSingleton<S3StorageBackendFactory>();
 		services.AddSingleton<AmazonS3Store>();
 		await using ServiceProvider provider = services.BuildServiceProvider();
