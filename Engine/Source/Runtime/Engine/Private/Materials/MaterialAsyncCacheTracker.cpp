@@ -6,27 +6,25 @@
 #if WITH_EDITOR
 
 #include "Algo/StableSort.h"
-#include "EditorSupportDelegates.h"
 #include "HAL/PlatformTime.h"
 #include "MaterialCachedData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialEditorOnlyData.h"
-#include "Materials/MaterialExpression.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInterfaceEditorOnlyData.h"
 #include "Materials/MaterialParameterCollection.h"
-#include "Materials/MaterialRenderProxy.h"
 #include "Materials/Translation/MaterialTranslatorDDC.h"
 #include "Misc/App.h"
 #include "Misc/ScopeRWLock.h"
-#include "ObjectCacheContext.h"
 #include "RenderingThread.h"
-#include "ShaderCompiler.h"
 #include "UObject/UObjectGlobals.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialAsyncCache, Log, All);
+
+// Constant-initialized, so hooks installed during another file's static initialization are kept.
+static const FMaterialAsyncCacheTracker::FEngineHooks* GEngineHooks = nullptr;
 
 void CancelPendingMaterialCachesForEditImpl(const UObject& Object)
 {
@@ -37,6 +35,11 @@ FMaterialAsyncCacheTracker& FMaterialAsyncCacheTracker::Get()
 {
 	static FMaterialAsyncCacheTracker Tracker;
 	return Tracker;
+}
+
+void FMaterialAsyncCacheTracker::SetEngineHooks(const FEngineHooks* Hooks)
+{
+	GEngineHooks = Hooks;
 }
 
 FMaterialAsyncCacheTracker::FAllowPendingScope::FAllowPendingScope()
@@ -707,35 +710,21 @@ void FMaterialAsyncCacheTracker::Publish()
 		}
 	}
 
-	if (!UpdatedMaterials.IsEmpty() && FApp::CanEverRender())
+	// The owners' uniform expressions, and the state of primitives created while their resources were pending, were captured
+	// without the shader maps.
+	const bool bPublishToRenderState = !UpdatedMaterials.IsEmpty() && FApp::CanEverRender() && GEngineHooks;
+	if (bPublishToRenderState)
 	{
-		FObjectCacheContextScope ObjectCacheScope;
-
-		// The uniform expressions of the owners and of every instance rendering with their resources were cached while the
-		// resources had no shader map. Recache each one directly: UMaterial::RecacheUniformExpressions walks all instances.
-		for (UMaterialInterface* Affected : ObjectCacheScope.GetContext().GetMaterialsAffectedByMaterials(UpdatedMaterials))
-		{
-			if (const UMaterialInstance* Instance = Cast<UMaterialInstance>(Affected))
-			{
-				Instance->RecacheUniformExpressions(true);
-			}
-			else if (FMaterialRenderProxy* RenderProxy = Affected->GetRenderProxy())
-			{
-				RenderProxy->CacheUniformExpressions_GameThread(true);
-			}
-		}
-
-		// Primitives created while the resources were pending captured state without their shader maps.
-		GShaderCompilingManager->PropagateMaterialInterfaceChangesToPrimitives(UpdatedMaterials, 0);
+		GEngineHooks->PublishToRenderState(UpdatedMaterials);
 	}
 
 	// Only now that their primitives are updated, so GetNumPending does not report zero before. Before the redraw, whose
 	// listeners can check GetNumPending (e.g. through IsCompiling).
 	NumOutstanding.fetch_sub(Owners.Num(), std::memory_order_release);
 
-	if (!UpdatedMaterials.IsEmpty() && FApp::CanEverRender())
+	if (bPublishToRenderState)
 	{
-		FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+		GEngineHooks->RedrawViewports();
 	}
 }
 
@@ -814,16 +803,9 @@ void FMaterialAsyncCacheTracker::CancelForEdit(const UObject& Object)
 			CancelForEdit(*Outer);
 		}
 	}
-	else if (const UMaterialExpression* Expression = Cast<UMaterialExpression>(&Object))
+	else if (const UObject* GraphOwner = GEngineHooks ? GEngineHooks->FindGraphOwner(Object) : nullptr)
 	{
-		if (const UMaterialFunctionInterface* Function = Expression->GetTypedOuter<UMaterialFunctionInterface>())
-		{
-			CancelForEdit(*Function);
-		}
-		else if (const UMaterial* Material = Expression->Material ? Expression->Material.Get() : Expression->GetTypedOuter<UMaterial>())
-		{
-			CancelForEdit(*Material);
-		}
+		CancelForEdit(*GraphOwner);
 	}
 	else if (const UMaterialFunctionInterface* Function = Cast<UMaterialFunctionInterface>(&Object))
 	{
