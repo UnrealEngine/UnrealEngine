@@ -27,16 +27,15 @@ namespace verse
 	// of collidable components.
 	// TODO: Should be in RigidPhysicsCore, but see FVerseCollisionEventDispatcher::DispatchCollisions and
 	// ComponentHasSleepingRigidBody which currently require knowledge of component types.
-	class FVerseCollisionEventDispatcher : public FGCObject
+	//
+	// Not an FGCObject: the owning component must call AddReferencedObjects from its own AddReferencedObjects,
+	// or the objects named by the tracked collisions are not kept alive. Registering one FGCObject per
+	// component made every component destruction pay a linear search in UGCObjectReferencer::RemoveObject.
+	class FVerseCollisionEventDispatcher
 	{
 	public:
-		// FGCObject interface
-		COMPONENT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-		virtual FString GetReferencerName() const override
-		{
-			return TEXT("FVerseCollisionEventDispatcher");
-		}
-		// End of FGCObject interface
+		// Reports the objects named by the tracked collisions. ReferencingObject is the owning component.
+		COMPONENT_API void AddReferencedObjects(FReferenceCollector& Collector, const UObject* ReferencingObject);
 
 		COMPONENT_API FVerseCollisionEventDispatcher();
 

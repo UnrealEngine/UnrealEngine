@@ -15,8 +15,13 @@
 
 namespace verse
 {
-	void FVerseCollisionEventDispatcher::AddReferencedObjects(FReferenceCollector& Collector)
+	void FVerseCollisionEventDispatcher::AddReferencedObjects(FReferenceCollector& Collector, const UObject* ReferencingObject)
 	{
+		if (PreviousCollisions.IsEmpty())
+		{
+			return;
+		}
+
 		// Keeps everything named by a tracked collision alive so that the exit hit built from it next
 		// frame stays constructible. Copies are collected rather than the stored keys themselves, as the
 		// previous per-component tracking also did: references are kept but not nulled in place, and it
@@ -28,8 +33,8 @@ namespace verse
 		ReferencedObjects.Reserve(PreviousCollisions.Num() * 3);
 		for (TPair<FCollisionTargetKey, FTrackedCollision>& PreviousCollision : PreviousCollisions)
 		{
-			Collector.AddReferencedObject(PreviousCollision.Value.TargetObject);
-			Collector.AddReferencedObject(PreviousCollision.Value.BodyOwner);
+			Collector.AddReferencedObject(PreviousCollision.Value.TargetObject, ReferencingObject);
+			Collector.AddReferencedObject(PreviousCollision.Value.BodyOwner, ReferencingObject);
 
 			const mesh_part_handle_data& TargetMeshPartHandleData = PreviousCollision.Key.TargetMeshPartHandleData;
 			if (TargetMeshPartHandleData.Entity.IsSet())
@@ -45,7 +50,7 @@ namespace verse
 				ReferencedObjects.Add(TargetMeshPartHandleData.MeshPart.GetValue().Get());
 			}
 		}
-		Collector.AddReferencedObjects(ReferencedObjects);
+		Collector.AddReferencedObjects(ReferencedObjects, ReferencingObject);
 	}
 
 	FVerseCollisionEventDispatcher::FVerseCollisionEventDispatcher()

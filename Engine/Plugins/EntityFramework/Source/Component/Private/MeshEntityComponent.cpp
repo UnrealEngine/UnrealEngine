@@ -855,16 +855,17 @@ namespace verse {
 	{
 		Super::AddReferencedObjects(InThis, Collector);
 
-		mesh_component* StaticMeshComponent = (mesh_component*)InThis;
-		check(StaticMeshComponent);
-		if (StaticMeshComponent->Impl)
+		mesh_component* MeshComponent = (mesh_component*)InThis;
+		check(MeshComponent);
+		if (MeshComponent->Impl)
 		{
-			StaticMeshComponent->Impl->AddReferencedObjects(Collector);
+			MeshComponent->Impl->AddReferencedObjects(Collector);
 		}
-		Collector.AddReferencedObject(StaticMeshComponent->RigidBodyImpl, StaticMeshComponent);
+		Collector.AddReferencedObject(MeshComponent->RigidBodyImpl, MeshComponent);
+		MeshComponent->CollisionEventDispatcher.AddReferencedObjects(Collector, MeshComponent);
 
 		// A material set on a slot with no generated Verse field is reachable only through this cache.
-		Collector.AddReferencedObjects(StaticMeshComponent->Materials, StaticMeshComponent);
+		Collector.AddReferencedObjects(MeshComponent->Materials, MeshComponent);
 	}
 
 #if WITH_EDITOR
