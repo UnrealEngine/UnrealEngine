@@ -63,6 +63,16 @@ public:
 	virtual void RegisterVniPackagePurgeDelegate(FVniPackagePurgeDelegate Delegate) = 0;
 	virtual void UnregisterVniPackagePurgeDelegate() = 0;
 
+	/**
+	 * Holds back the build of the native Verse packages under a mount point until ReleaseVniPackageBuilds is called for it.
+	 * For a plugin whose modules can load before the plugin is ready for its Verse to be built, such as a game feature
+	 * plugin that has not registered yet.
+	 */
+	virtual void DeferVniPackageBuilds(FName MountPointName) = 0;
+
+	/** Queues the builds that DeferVniPackageBuilds held back for a mount point, and stops holding its packages back. */
+	virtual void ReleaseVniPackageBuilds(FName MountPointName) = 0;
+
 #if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
 	struct FExtraIntrinsic
 	{

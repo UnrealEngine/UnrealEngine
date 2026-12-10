@@ -10,6 +10,7 @@
 #include "SolarisStringKey.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ICookInfo.h"
+#include "UObject/StrongObjectPtr.h"
 #include "VerseVM/VVMPackageTypes.h"
 #include "VerseVM/VVMPersistence.h"
 #include "uLang/Common/Containers/Array.h"
@@ -38,6 +39,7 @@
 class FSolarisRuntime;
 class SDockTab;
 class USolarisGameFeatureObserver;
+class USolarisVniGameFeatureObserver;
 enum class EVersePackageType : uint8;
 struct ISolarisIdeDiagnostics;
 
@@ -350,6 +352,8 @@ private:
 	void OnNewPluginMounted(IPlugin& Plugin);
 	void OnPluginUnmounted(IPlugin& Plugin);
 	void OnPostEngineInit();
+	void OnGameFeaturePolicyPreInit();
+	void OnEnginePreExit();
 	AUTORTFM_DISABLE void OnAllModuleLoadingPhasesComplete();
 	AUTORTFM_DISABLE void OnGameSessionIDChanged(const FString& SessionId);
 
@@ -426,6 +430,10 @@ private:
 	TSet<FString> MountingGameFeaturePlugins;
 
 	USolarisGameFeatureObserver* GFPObserver = nullptr;
+
+#if WITH_ENGINE
+	TStrongObjectPtr<USolarisVniGameFeatureObserver> VniGFPObserver;
+#endif // WITH_ENGINE
 
 	FString CurrentGameSessionId;
 

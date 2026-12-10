@@ -28,3 +28,19 @@ public:
 	virtual void OnGameFeatureUnregistering(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FString& PluginURL) override;
 #endif // WITH_ENGINE
 };
+
+/**
+ * Holds back the build of a game feature plugin's native Verse packages from when the plugin starts mounting until it
+ * registers. Added before the game feature policy initializes, which is earlier than USolarisGameFeatureObserver, so that
+ * it sees the plugins that mount during engine startup.
+ */
+UCLASS()
+class USolarisVniGameFeatureObserver : public UObject, public IGameFeatureStateChangeObserver
+{
+	GENERATED_BODY()
+public:
+#if WITH_ENGINE
+	virtual void OnGameFeaturePreMounting(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier, FGameFeaturePreMountingContext& Context) override;
+	virtual void OnGameFeatureRegistering(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FString& PluginURL) override;
+#endif // WITH_ENGINE
+};

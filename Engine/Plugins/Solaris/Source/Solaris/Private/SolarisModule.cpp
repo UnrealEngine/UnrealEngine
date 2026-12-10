@@ -176,6 +176,16 @@ void USolarisGameFeatureObserver::OnGameFeatureUnregistering(const UGameFeatureD
 
 	SolarisRuntime->ReleasePackage(VersePackageNames);
 }
+
+void USolarisVniGameFeatureObserver::OnGameFeaturePreMounting(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier, FGameFeaturePreMountingContext& Context)
+{
+	IVerseNativeModule::Get().DeferVniPackageBuilds(FName(*PluginName));
+}
+
+void USolarisVniGameFeatureObserver::OnGameFeatureRegistering(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FString& PluginURL)
+{
+	IVerseNativeModule::Get().ReleaseVniPackageBuilds(FName(*PluginName));
+}
 #endif
 
 #if WITH_VERSE_COMPILER
@@ -571,6 +581,10 @@ void FSolarisModule::StartupModule()
 	PluginManager.OnPluginUnmounted().AddRaw(this, &FSolarisModule::OnPluginUnmounted);
 
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSolarisModule::OnPostEngineInit);
+#if WITH_ENGINE
+	UGameFeaturesSubsystem::OnGameFeaturePolicyPreInit.AddRaw(this, &FSolarisModule::OnGameFeaturePolicyPreInit);
+	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FSolarisModule::OnEnginePreExit);
+#endif
 
 #if WITH_EDITOR
 	UE::Cook::FDelegates::ModifyCook.AddRaw(this, &FSolarisModule::ModifyCook);
@@ -624,6 +638,10 @@ void FSolarisModule::ShutdownModule()
 	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectDelegateHandle);
 #endif
 	FCoreDelegates::GameSessionIDChanged.RemoveAll(this);
+#if WITH_ENGINE
+	UGameFeaturesSubsystem::OnGameFeaturePolicyPreInit.RemoveAll(this);
+	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+#endif
 
 #if WITH_VERSE_BPVM
 	Verse::FDiagnosticDelegates::CallstackProvider.Unbind();
@@ -1783,6 +1801,25 @@ TSharedRef<FSolarisModule::FVersePackages> FSolarisModule::GetAllVersePackages(c
 		}
 		return CachedAllVersePackages.ToSharedRef();
 	});
+}
+
+void FSolarisModule::OnGameFeaturePolicyPreInit()
+{
+#if WITH_ENGINE
+	VniGFPObserver = TStrongObjectPtr<USolarisVniGameFeatureObserver>(NewObject<USolarisVniGameFeatureObserver>());
+	UGameFeaturesSubsystem::Get().AddObserver(VniGFPObserver.Get(), UGameFeaturesSubsystem::EObserverPluginStateUpdateMode::CurrentAndFuture);
+#endif
+}
+
+void FSolarisModule::OnEnginePreExit()
+{
+#if WITH_ENGINE
+	if (VniGFPObserver.IsValid())
+	{
+		UGameFeaturesSubsystem::Get().RemoveObserver(VniGFPObserver.Get());
+	}
+	VniGFPObserver.Reset();
+#endif
 }
 
 void FSolarisModule::OnPostEngineInit()

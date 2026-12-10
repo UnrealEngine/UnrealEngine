@@ -22,7 +22,7 @@ public class VerseNative : ModuleRules
 				"Projects",
 				"uLangUE",
 				"uLangCore",
-				"VerseVMCodeGen",
+				"VerseCompiler",
 			}
 		);
 
@@ -33,12 +33,6 @@ public class VerseNative : ModuleRules
 				"JsonUtilities",
 			}
 		);
-
-		if (Target.bCompileAgainstEngine)
-		{
-			PublicDependencyModuleNames.Add("GameFeatures");
-			PrivateDependencyModuleNames.Add("Engine");
-		}
 
 		if (Target.bBuildWithEditorOnlyData || Target.Type == TargetType.Server)
 		{

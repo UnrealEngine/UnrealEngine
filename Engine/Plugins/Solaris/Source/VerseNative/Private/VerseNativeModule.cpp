@@ -2,7 +2,6 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IVerseNativeModule.h"
-#include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/UObjectGlobals.h"
@@ -19,7 +18,6 @@
 #include "VerseInteropUtils.h"
 #include "VerseJson.h"
 #include "VerseRuntimeTypeProperty.h"
-#include "VerseNativeGameFeatureObserver.h"
 #include "VersePredictsContext.h"
 #include "VerseStm.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
@@ -37,12 +35,6 @@
 #include "VerseVM/VVMTask.h"
 #endif
 
-#if WITH_ENGINE
-#include "GameFeaturesSubsystem.h"
-#endif
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(VerseNativeGameFeatureObserver)
-
 DEFINE_LOG_CATEGORY(LogVerseInterop);
 
 class IModuleInterface;
@@ -56,12 +48,9 @@ struct FVniPackageBinding
 	bool bCompiled = false;
 };
 
-class UVerseNativeGameFeatureObserver;
-
 class FVerseNativeModule : public IVerseNativeModule
 {
 	friend IVerseNativeModule;
-	friend UVerseNativeGameFeatureObserver;
 
 	inline static const FName NAME_VerseNative = FName("VerseNative");
 
@@ -87,6 +76,8 @@ class FVerseNativeModule : public IVerseNativeModule
 	virtual void UnregisterVniPackageJitDelegate() override;
 	virtual void RegisterVniPackagePurgeDelegate(FVniPackagePurgeDelegate Delegate) override;
 	virtual void UnregisterVniPackagePurgeDelegate() override;
+	virtual void DeferVniPackageBuilds(FName MountPointName) override;
+	virtual void ReleaseVniPackageBuilds(FName MountPointName) override;
 
 #if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
 	AUTORTFM_DISABLE virtual void AddExtraIntrinsics(const uLang::CSemanticProgram& Program, FExtraIntrinsicMap& OutBindings) const override;
@@ -107,8 +98,6 @@ class FVerseNativeModule : public IVerseNativeModule
 	void UnregisterVniPackage(_Verse_Private___::FVniPackageAutoRegistrar*);
 	void RegisterPendingVniTypes();
 	void UnregisterVniType(_Verse_Private___::FVniTypeAutoRegistrar*);
-	void OnGameFeaturesSubsystemReadyForObservers();
-	void OnEnginePreExit();
 	void OnCompiledInUObjectsRegistered(FName ModuleName, ECompiledInUObjectsRegisteredStatus Status);
 	void OnModuleChanged(FName ModuleName, EModuleChangeReason ChangeReason);
 	void BuildPendingPackages();
@@ -119,9 +108,7 @@ class FVerseNativeModule : public IVerseNativeModule
 	// Names of plugins containing VNI packages.
 	TSet<FName> AllVniPlugins;
 
-#if WITH_ENGINE
-	TStrongObjectPtr<UVerseNativeGameFeatureObserver> GFPObserver;
-#endif // WITH_ENGINE
+	// Modules whose package builds are held back, by the mount point DeferVniPackageBuilds was called for
 	TMap<FName, TArray<FName>> PendingGameFeaturePlugins;
 
 	// Collection of all packages waiting to be built
@@ -160,10 +147,6 @@ void FVerseNativeModule::StartupModule()
 	FVerseRuntimeTypeProperty::StaticClass();
 #endif
 
-#if WITH_ENGINE
-	UGameFeaturesSubsystem::OnGameFeaturePolicyPreInit.AddRaw(this, &FVerseNativeModule::OnGameFeaturesSubsystemReadyForObservers);
-#endif
-	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FVerseNativeModule::OnEnginePreExit);
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddRaw(this, &FVerseNativeModule::OnCompiledInUObjectsRegistered);
 	FModuleManager::Get().OnModulesChanged().AddRaw(this, &FVerseNativeModule::OnModuleChanged);
 
@@ -208,10 +191,6 @@ void FVerseNativeModule::ShutdownModule()
 
 	FBlueprintCoreDelegates::OnScriptException.Remove(BlueprintExceptionDelegateHandle);
 
-#if WITH_ENGINE
-	UGameFeaturesSubsystem::OnGameFeaturePolicyPreInit.RemoveAll(this);
-#endif
-	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.RemoveAll(this);
 	FModuleManager::Get().OnModulesChanged().RemoveAll(this);
 
@@ -560,14 +539,12 @@ void FVerseNativeModule::UnregisterVniType(_Verse_Private___::FVniTypeAutoRegist
 	AllVniTypeBindings.Remove(FTopLevelAssetPath(FName(TypeDesc.UEPackageName), FName(TypeDesc.UEName)));
 }
 
-#if WITH_ENGINE
-void UVerseNativeGameFeatureObserver::OnGameFeaturePreMounting(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier, FGameFeaturePreMountingContext& Context)
+void FVerseNativeModule::DeferVniPackageBuilds(FName MountPointName)
 {
-	FVerseNativeModule& NativeModule = FVerseNativeModule::Get();
-	if (TArray<FName>* PendingBuilds = NativeModule.PendingGameFeaturePlugins.Find(*PluginName))
+	if (TArray<FName>* PendingBuilds = PendingGameFeaturePlugins.Find(MountPointName))
 	{
 		TStringBuilder<128> MessageBuilder;
-		MessageBuilder.Appendf(TEXT("OnGameFeaturePreMounting: Game feature plugin %s was already in PendingGameFeaturePlugins with %i pending builds: "), *PluginName, PendingBuilds->Num());
+		MessageBuilder.Appendf(TEXT("OnGameFeaturePreMounting: Game feature plugin %s was already in PendingGameFeaturePlugins with %i pending builds: "), *MountPointName.ToString(), PendingBuilds->Num());
 		FStringView Separator = TEXT("");
 		for (FName PendingBuild : *PendingBuilds)
 		{
@@ -579,41 +556,20 @@ void UVerseNativeGameFeatureObserver::OnGameFeaturePreMounting(const FString& Pl
 	}
 	else
 	{
-		UE_LOGF(LogVerseInterop, Verbose, "OnGameFeaturePreMounting: Adding game feature plugin %ls to PendingGameFeaturePlugins.", *PluginName);
-		NativeModule.PendingGameFeaturePlugins.Add(*PluginName);
+		UE_LOGF(LogVerseInterop, Verbose, "OnGameFeaturePreMounting: Adding game feature plugin %ls to PendingGameFeaturePlugins.", *MountPointName.ToString());
+		PendingGameFeaturePlugins.Add(MountPointName);
 	}
 }
 
-void UVerseNativeGameFeatureObserver::OnGameFeatureRegistering(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FString& PluginURL)
+void FVerseNativeModule::ReleaseVniPackageBuilds(FName MountPointName)
 {
-	FVerseNativeModule& NativeModule = FVerseNativeModule::Get();
-	UE_LOGF(LogVerseInterop, Verbose, "OnGameFeatureRegistering: Flushing pending VNI builds for modules of game feature plugin %ls.", *PluginName);
+	UE_LOGF(LogVerseInterop, Verbose, "OnGameFeatureRegistering: Flushing pending VNI builds for modules of game feature plugin %ls.", *MountPointName.ToString());
 	TArray<FName> PendingBuilds;
-	NativeModule.PendingGameFeaturePlugins.RemoveAndCopyValue(*PluginName, PendingBuilds);
+	PendingGameFeaturePlugins.RemoveAndCopyValue(MountPointName, PendingBuilds);
 	for (FName ModuleName : PendingBuilds)
 	{
-		NativeModule.OnCompiledInUObjectsRegistered(ModuleName, ECompiledInUObjectsRegisteredStatus::PostCDO);
+		OnCompiledInUObjectsRegistered(ModuleName, ECompiledInUObjectsRegisteredStatus::PostCDO);
 	}
-}
-#endif
-
-void FVerseNativeModule::OnGameFeaturesSubsystemReadyForObservers()
-{
-#if WITH_ENGINE
-	GFPObserver = TStrongObjectPtr<UVerseNativeGameFeatureObserver>(NewObject<UVerseNativeGameFeatureObserver>());
-	UGameFeaturesSubsystem::Get().AddObserver(GFPObserver.Get(), UGameFeaturesSubsystem::EObserverPluginStateUpdateMode::CurrentAndFuture);
-#endif
-}
-
-void FVerseNativeModule::OnEnginePreExit()
-{
-#if WITH_ENGINE
-	if (GFPObserver.IsValid())
-	{
-		UGameFeaturesSubsystem::Get().RemoveObserver(GFPObserver.Get());
-	}
-	GFPObserver.Reset();
-#endif
 }
 
 void FVerseNativeModule::OnCompiledInUObjectsRegistered(FName ModuleName, ECompiledInUObjectsRegisteredStatus Status)
