@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
 #include "SlateGlobals.h"
@@ -226,3 +227,67 @@ private:
 	int32 MaxNumElements;
 };
 
+/**
+ * Removes a cache entry that the running transaction added if it aborts, for caches whose key can hold a font object that the
+ * transaction made and the abort frees. Outside a transaction this does nothing.
+ * The handler finds the entry by Value, which only this entry holds, and never looks its key up: it tries the entry's element
+ * id first and scans the map when that element holds another value (a flush reused the id, a compact-map removal moved the
+ * entry, or a NaN scale gives no id). Handlers run in reverse order, so an entry added later at a reused id or address is
+ * removed first, and before the abort frees the font objects that the removed key still references.
+ * A map that the removal empties gives back the storage that it allocated in the open, because the abort frees an owner that
+ * the transaction made without running its destructor.
+ * The owner is held weakly, as it may be released before the abort. An owner that no shared pointer holds (a font cache made
+ * without one) is held directly, and has to outlive the transaction like any other object that the transaction refers to.
+ */
+template<typename OwnerType, typename GetMapType, typename KeyType, typename ValueType>
+void RemoveCacheEntryOnAbort(OwnerType& Owner, GetMapType GetMap, const KeyType& Key, const ValueType* Value)
+{
+	if (!AutoRTFM::IsTransactional())
+	{
+		return;
+	}
+
+	const FSetElementId Id = GetMap(Owner).FindId(Key);
+	auto RemoveEntry = [GetMap, Id, Value](OwnerType& InOwner)
+	{
+		auto& Map = GetMap(InOwner);
+		if (Map.IsValidId(Id) && Map.Get(Id).Value.Get() == Value)
+		{
+			Map.Remove(Id);
+		}
+		else
+		{
+			for (auto It = Map.CreateIterator(); It; ++It)
+			{
+				if (It.Value().Get() == Value)
+				{
+					It.RemoveCurrent();
+					break;
+				}
+			}
+		}
+		// Remove keeps the storage, which was allocated in the open: an owner that the abort frees never runs its destructor.
+		if (Map.IsEmpty())
+		{
+			Map.Empty();
+		}
+	};
+
+	if (Owner.DoesSharedInstanceExist())
+	{
+		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([WeakOwner = Owner.AsWeak(), RemoveEntry]()
+		{
+			if (const auto PinnedOwner = WeakOwner.Pin())
+			{
+				RemoveEntry(*PinnedOwner);
+			}
+		});
+	}
+	else
+	{
+		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([OwnerPtr = &Owner, RemoveEntry]()
+		{
+			RemoveEntry(*OwnerPtr);
+		});
+	}
+}

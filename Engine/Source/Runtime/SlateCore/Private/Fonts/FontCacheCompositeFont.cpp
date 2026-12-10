@@ -2,6 +2,8 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Fonts/FontCacheCompositeFont.h"
+#include "AutoRTFM.h"
+#include "Fonts/FontCacheUtils.h"
 #include "SlateGlobals.h"
 #include "Algo/BinarySearch.h"
 #include "Algo/HeapPop.h"
@@ -775,6 +777,11 @@ TSharedPtr<FFreeTypeFace> FCompositeFontCache::GetFontFace(const FFontData& InFo
 			FaceAndMemory->OverrideAscent(InFontData.IsAscendOverridden(), InFontData.GetAscendOverriddenValue());
 			FaceAndMemory->OverrideDescent(InFontData.IsDescendOverridden(), InFontData.GetDescendOverriddenValue());
 
+			// A face stays cached when the transaction that loads it aborts: removing it would destroy an FT_Face that the
+			// kerning caches of character lists, pending async loads and atlas entries still use. This keeps a stale entry
+			// only for a font face asset that the aborted transaction made, and those assets are content that runtime code
+			// (Verse) can't make. A face loaded from bytes that the transaction set (FFontFaceData::SetData) would read them
+			// after the abort freed them, but only package loads, which never run in a transaction, and the editor set them.
 			FontFaceMap.Add(InFontData, FaceAndMemory);
 			LogMessages.Add(FString::Printf(TEXT("Font face '%s' subface index %d successfully added to font face map in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentSlateTextureAtlasThreadIdAsString()));
 			for (const FString& LogMessage : LogMessages)
@@ -914,7 +921,11 @@ const FCachedCompositeFontData* FCompositeFontCache::GetCachedCompositeFont(cons
 		return FoundCompositeFontData->Get();
 	}
 
-	return CompositeFontToCachedDataMap.Add(InCompositeFont, MakeShared<FCachedCompositeFontData>(*InCompositeFont)).Get();
+	const FCachedCompositeFontData* const NewCompositeFontData = CompositeFontToCachedDataMap.Add(InCompositeFont, MakeShared<FCachedCompositeFontData>(*InCompositeFont)).Get();
+	// The transaction may have made the composite font.
+	RemoveCacheEntryOnAbort(*this, [](FCompositeFontCache& Cache) -> auto& { return Cache.CompositeFontToCachedDataMap; },
+		InCompositeFont, NewCompositeFontData);
+	return NewCompositeFontData;
 }
 
 const FFontData* FCompositeFontCache::GetBestMatchFontForAttributes(const FCachedTypefaceData* const InCachedTypefaceData, const TSet<FName>& InFontAttributes)

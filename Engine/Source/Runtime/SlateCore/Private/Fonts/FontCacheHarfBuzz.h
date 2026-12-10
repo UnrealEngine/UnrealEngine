@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "Containers/StringView.h"
 
@@ -48,7 +49,8 @@ void AppendStringToBuffer(const FStringView InString, const int32 InStartIndex, 
 
 } // namespace HarfBuzzUtils
 
-class FHarfBuzzFontCache
+/** Runs in the open: HarfBuzz is not instrumented by AutoRTFM, and its fonts are shared (see the AutoRTFM note on FSlateFontCache). */
+class AUTORTFM_OPEN FHarfBuzzFontCache
 {
 public:
 	FHarfBuzzFontCache(FFreeTypeCacheDirectory* InFTCacheDirectory);

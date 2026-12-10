@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "Concepts/FloatingPoint.h"
 #include "Concepts/Integral.h"
@@ -188,8 +189,9 @@ FORCEINLINE TRetType ConvertPixelTo16Dot16(TParamType InValue)
 /** 
  * Wrapper around a FreeType library instance.
  * This instance will be created using our memory allocator. 
+ * FreeType is not instrumented by AutoRTFM, so this runs in the open (see the AutoRTFM note on FSlateFontCache).
  */
-class FFreeTypeLibrary
+class AUTORTFM_OPEN FFreeTypeLibrary
 {
 public:
 	FFreeTypeLibrary();
@@ -217,8 +219,10 @@ private:
 /**
  * Wrapper around a FreeType face instance.
  * It will either steal the given buffer, or stream the given file from disk.
+ * Runs in the open: faces call into FreeType and are shared by every user of the font cache
+ * (see the AutoRTFM note on FSlateFontCache).
  */
-class FFreeTypeFace
+class AUTORTFM_OPEN FFreeTypeFace
 {
 public:
 	FFreeTypeFace(const FFreeTypeLibrary* InFTLibrary, FFontFaceDataConstRef InMemory, const int32 InFaceIndex, const EFontLayoutMethod InLayoutMethod);
@@ -421,8 +425,9 @@ private:
  * Most of the data cached here is required for HarfBuzz, however a couple of things (such as the baseline and max character height) 
  * are used directly by the Slate font cache. Feel free to add more cached data if required, but please keep it in native FreeType 
  * format where possible - the goal here is to avoid calls to FT_Load_Glyph, *not* to perform data transformation to what Slate needs.
+ * Runs in the open, like every font cache (see the AutoRTFM note on FSlateFontCache).
  */
-class FFreeTypeGlyphCache
+class AUTORTFM_OPEN FFreeTypeGlyphCache
 {
 public:
 #if WITH_FREETYPE
@@ -451,8 +456,9 @@ private:
 
 /**
  * Provides low-level advance caching to avoid repeated calls to FT_Get_Advance.
+ * Runs in the open, like every font cache (see the AutoRTFM note on FSlateFontCache).
  */
-class FFreeTypeAdvanceCache
+class AUTORTFM_OPEN FFreeTypeAdvanceCache
 {
 public:
 #if WITH_FREETYPE
@@ -476,8 +482,9 @@ private:
 
 /**
  * Provides low-level kerning-pair caching for a set of font parameters to avoid repeated calls to FT_Get_Kerning.
+ * Runs in the open, like every font cache (see the AutoRTFM note on FSlateFontCache).
  */
-class FFreeTypeKerningCache
+class AUTORTFM_OPEN FFreeTypeKerningCache
 {
 public:
 #if WITH_FREETYPE
@@ -536,8 +543,9 @@ private:
 
 /**
  * Class that manages directory of caches for advances, kerning, and other parameters for fonts.
+ * Runs in the open, like every font cache (see the AutoRTFM note on FSlateFontCache).
  */
-class FFreeTypeCacheDirectory
+class AUTORTFM_OPEN FFreeTypeCacheDirectory
 {
 public:
 	FFreeTypeCacheDirectory();

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Fonts/FontCacheFreeType.h"
@@ -54,8 +55,9 @@ void AppendGlyphFlags(const FFreeTypeFace& InFace, const FFontData& InFontData, 
 /**
  * Bridging point between FreeType and the Slate font system.
  * This class, via the instances you pass to its constructor, knows how to correctly render a Slate font.
+ * Runs in the open: it calls into FreeType and fills the shared FreeType caches (see the AutoRTFM note on FSlateFontCache).
  */
-class FSlateFontRenderer
+class AUTORTFM_OPEN FSlateFontRenderer
 {
 public:
 	FSlateFontRenderer(const FFreeTypeLibrary* InFTLibrary, FFreeTypeCacheDirectory* InFTCacheDirectory, FCompositeFontCache* InCompositeFontCache);

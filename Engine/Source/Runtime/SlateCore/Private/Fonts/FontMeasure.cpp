@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Fonts/FontMeasure.h"
+#include "AutoRTFM.h"
 #include "Fonts/FontCache.h"
 #include "Fonts/FontCacheUtils.h"
 
@@ -65,9 +66,7 @@ FVector2f FSlateFontMeasure::Measure( FStringView Text, const FSlateFontInfo& In
 
 FVector2f FSlateFontMeasure::Measure( const FText& Text, const FSlateFontInfo& InFontInfo, float FontScale ) const
 {
-	int32 DummyLastCharacterIndex;
-	FStringView String = Text.ToString();
-	return MeasureStringInternal( String, 0, String.Len(), InFontInfo, false, FontScale, INDEX_NONE, ELastCharacterIndexFormat::Unused, DummyLastCharacterIndex);
+	return Measure( FStringView(Text.ToString()), InFontInfo, FontScale );
 }
 
 FVector2f FSlateFontMeasure::Measure( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo& InFontInfo, bool IncludeKerningWithPrecedingChar, float FontScale ) const
@@ -307,6 +306,9 @@ FMeasureCache* FSlateFontMeasure::FindOrAddMeasureCache( const FSlateFontInfo& I
 	
 	FoundMeasureCache = MakeShareable( new FSlateFontMeasureCache( CompositeFont ) );
 	FontToMeasureCache.Add( FontKey, FoundMeasureCache );
+	// The key holds the font info, whose composite font and font objects the transaction may have made.
+	RemoveCacheEntryOnAbort(*this, [](const FSlateFontMeasure& Measure) -> auto& { return Measure.FontToMeasureCache; },
+		FontKey, FoundMeasureCache.Get());
 	return &FoundMeasureCache->MeasureCache;
 #else
 	return nullptr;

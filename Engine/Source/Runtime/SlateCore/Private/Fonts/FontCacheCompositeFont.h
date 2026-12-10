@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Async/AsyncWork.h"
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "Fonts/CompositeFont.h"
 
@@ -200,8 +201,9 @@ private:
 
 /**
  * High-level caching of composite fonts and FreeType font faces
+ * Runs in the open: it loads font files and FreeType faces into caches shared by every caller (see the AutoRTFM note on FSlateFontCache).
  */
-class FCompositeFontCache
+class AUTORTFM_OPEN FCompositeFontCache : public TSharedFromThis<FCompositeFontCache>
 {
 public:
 	/** Constructor */

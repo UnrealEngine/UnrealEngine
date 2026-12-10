@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "Fonts/FontTypes.h"
 #include "Types/SlateVector2.h"
@@ -13,7 +14,14 @@ struct FSlateFontMeasureCache;
 typedef class FLRUStringCache FMeasureCache;
 struct FSlateFontMeasureCache;
 
-class FSlateFontMeasure final
+/**
+ * Measures text with the font cache, through its character lists.
+ * The measuring methods are AUTORTFM_OPEN: they fill this measure cache and the font caches, which a transaction must not
+ * write (see the AutoRTFM note on FSlateFontCache), and they only return sizes and indices.
+ * The FText overloads stay closed: getting the string of an FText can rebuild it and run its callbacks, which have to be
+ * rolled back by an abort, so they get the string in the closed and then call the open FStringView overloads.
+ */
+class FSlateFontMeasure final : public TSharedFromThis<FSlateFontMeasure>
 {
 public:
 
@@ -29,7 +37,7 @@ public:
 	 * @param FontScale	The scale to apply to the font
 	 * @return The width and height of the string.
 	 */
-	UE_API FVector2f Measure( FStringView Text, const FSlateFontInfo &InFontInfo, float FontScale = 1.0f ) const;
+	AUTORTFM_OPEN UE_API FVector2f Measure( FStringView Text, const FSlateFontInfo &InFontInfo, float FontScale = 1.0f ) const;
 
 	/** 
 	 * Measures the width and height of a passed in text.  The height is the maximum height of the largest character in the font/size pair
@@ -51,7 +59,7 @@ public:
 	 * @param FontScale	The scale to apply to the font
 	 * @return The width and height of the string.
 	 */
-	UE_API FVector2f Measure( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo &InFontInfo, bool IncludeKerningWithPrecedingChar = true, float FontScale = 1.0f ) const;
+	AUTORTFM_OPEN UE_API FVector2f Measure( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo &InFontInfo, bool IncludeKerningWithPrecedingChar = true, float FontScale = 1.0f ) const;
 
 	/** 
 	 * Finds the last whole character index before the specified position in pixels along the string horizontally
@@ -62,7 +70,7 @@ public:
 	 *
 	 * @return The index of the last whole character before the specified horizontal offset
 	 */
-	UE_API int32 FindLastWholeCharacterIndexBeforeOffset( FStringView Text, const FSlateFontInfo& InFontInfo, const int32 HorizontalOffset, float FontScale = 1.0f ) const;
+	AUTORTFM_OPEN UE_API int32 FindLastWholeCharacterIndexBeforeOffset( FStringView Text, const FSlateFontInfo& InFontInfo, const int32 HorizontalOffset, float FontScale = 1.0f ) const;
 
 	/** 
 	 * Finds the last whole character index before the specified position in pixels along the string horizontally
@@ -86,7 +94,7 @@ public:
 	 *
 	 * @return The index of the last whole character before the specified horizontal offset
 	 */
-	UE_API int32 FindLastWholeCharacterIndexBeforeOffset( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo& InFontInfo, const int32 HorizontalOffset, bool IncludeKerningWithPrecedingChar = true, float FontScale = 1.0f ) const;
+	AUTORTFM_OPEN UE_API int32 FindLastWholeCharacterIndexBeforeOffset( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo& InFontInfo, const int32 HorizontalOffset, bool IncludeKerningWithPrecedingChar = true, float FontScale = 1.0f ) const;
 
 	/** 
 	 * Finds the first whole character index after the specified position in pixels along the string horizontally
@@ -97,7 +105,7 @@ public:
 	 *
 	 * @return The index of the first whole character after the specified horizontal offset
 	 */
-	UE_API int32 FindFirstWholeCharacterIndexAfterOffset( FStringView Text, const FSlateFontInfo& InFontInfo, const int32 HorizontalOffset, float FontScale = 1.0f ) const;
+	AUTORTFM_OPEN UE_API int32 FindFirstWholeCharacterIndexAfterOffset( FStringView Text, const FSlateFontInfo& InFontInfo, const int32 HorizontalOffset, float FontScale = 1.0f ) const;
 
 	/** 
 	 * Finds the first whole character index after the specified position in pixels along the string horizontally
@@ -121,7 +129,7 @@ public:
 	 *
 	 * @return The index of the first whole character after the specified horizontal offset
 	 */
-	UE_API int32 FindFirstWholeCharacterIndexAfterOffset( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo& InFontInfo, const int32 HorizontalOffset, bool IncludeKerningWithPrecedingChar = true, float FontScale = 1.0f ) const;
+	AUTORTFM_OPEN UE_API int32 FindFirstWholeCharacterIndexAfterOffset( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo& InFontInfo, const int32 HorizontalOffset, bool IncludeKerningWithPrecedingChar = true, float FontScale = 1.0f ) const;
 
 	/** 
 	 * Finds the character index at the specified position in pixels along the string horizontally
@@ -133,7 +141,7 @@ public:
 	 *
 	 * @return The index of the character closest to the specified horizontal offset
 	 */
-	UE_API int32 FindCharacterIndexAtOffset( FStringView Text, const FSlateFontInfo &InFontInfo, const int32 HorizontalOffset, float FontScale = 1.0f ) const;
+	AUTORTFM_OPEN UE_API int32 FindCharacterIndexAtOffset( FStringView Text, const FSlateFontInfo &InFontInfo, const int32 HorizontalOffset, float FontScale = 1.0f ) const;
 
 	/** 
 	 * Finds the character index at the specified position in pixels along the text horizontally
@@ -159,7 +167,7 @@ public:
 	 *
 	 * @return The index of the character closest to the specified horizontal offset
 	 */
-	UE_API int32 FindCharacterIndexAtOffset( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo &InFontInfo, const int32 HorizontalOffset, bool IncludeKerningWithPrecedingChar = true, float FontScale = 1.0f ) const;
+	AUTORTFM_OPEN UE_API int32 FindCharacterIndexAtOffset( FStringView Text, int32 StartIndex, int32 EndIndex, const FSlateFontInfo &InFontInfo, const int32 HorizontalOffset, bool IncludeKerningWithPrecedingChar = true, float FontScale = 1.0f ) const;
 
 	/**
 	 * Returns the height of the largest character in the font. 
@@ -169,7 +177,7 @@ public:
 	 * 
 	 * @return The largest character height
 	 */
-	UE_API uint16 GetMaxCharacterHeight( const FSlateFontInfo& InFontInfo, float FontScale = 1.0f ) const;
+	AUTORTFM_OPEN UE_API uint16 GetMaxCharacterHeight( const FSlateFontInfo& InFontInfo, float FontScale = 1.0f ) const;
 
 	/**
 	 * Returns the kerning value for the specified pair of characters.
@@ -181,7 +189,7 @@ public:
 	 *
 	 * @return the kerning value used between the two specified characters
 	 */
-	UE_API int8 GetKerning(const FSlateFontInfo& InFontInfo, float FontScale, TCHAR PreviousCharacter, TCHAR CurrentCharacter) const;
+	AUTORTFM_OPEN UE_API int8 GetKerning(const FSlateFontInfo& InFontInfo, float FontScale, TCHAR PreviousCharacter, TCHAR CurrentCharacter) const;
 
 	/**
 	 * Returns the baseline for the specified font.
@@ -191,14 +199,18 @@ public:
 	 * 
 	 * @return The offset from the bottom of the max character height to the baseline.
 	 */
-	UE_API int16 GetBaseline( const FSlateFontInfo& InFontInfo, float FontScale = 1.0f ) const;
+	AUTORTFM_OPEN UE_API int16 GetBaseline( const FSlateFontInfo& InFontInfo, float FontScale = 1.0f ) const;
 
-	UE_API void FlushCache();
+	AUTORTFM_OPEN UE_API void FlushCache();
 
 
 private:
 
 	FSlateFontMeasure( const TSharedRef<class FSlateFontCache>& InFontCache );
+
+	// Non-copyable: it is only used through the shared reference that Create returns
+	FSlateFontMeasure( const FSlateFontMeasure& ) = delete;
+	FSlateFontMeasure& operator=( const FSlateFontMeasure& ) = delete;
 
 	enum ELastCharacterIndexFormat
 	{

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "AutoRTFM/Defines.h"
 #pragma once
 
 #include "CoreMinimal.h"
@@ -321,8 +322,9 @@ public:
 	 * Get the composite font pointer associated with this font info (either directly or via a UFont)
 	 * @note This function will return the fallback font if this font info itself does not contain a valid font. If you want to test whether this font info is empty, use HasValidFont
 	 * @note The fallback font is the last resort font, which is not available in all builds (eg, cooked builds), so this function may return null.
+	 * @note Runs in the open: the last resort font is loaded into a cache behind a lock, which a transaction must not take or write.
 	 */
-	UE_API const FCompositeFont* GetCompositeFont() const;
+	AUTORTFM_OPEN UE_API const FCompositeFont* GetCompositeFont() const;
 
 	/** Get the font size clamp for the font renderer (on 16bits) */
 	UE_API float GetClampSize() const;

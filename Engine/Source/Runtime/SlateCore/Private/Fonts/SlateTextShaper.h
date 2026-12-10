@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "Fonts/FontCache.h"
 #include "Fonts/FontCacheFreeType.h"
@@ -60,8 +61,9 @@ public:
 /**
  * Bridging point between HarfBuzz and the Slate font system.
  * This class, via the instances you pass to its constructor, knows how to correctly shape a Slate font.
+ * Runs in the open: shaping calls into HarfBuzz, FreeType and ICU and fills the shared font caches (see the AutoRTFM note on FSlateFontCache).
  */
-class FSlateTextShaper
+class AUTORTFM_OPEN FSlateTextShaper
 {
 public:
 	FSlateTextShaper(FFreeTypeCacheDirectory* InFTCacheDirectory, FCompositeFontCache* InCompositeFontCache, FSlateFontRenderer* InFontRenderer, FSlateFontCache* InFontCache);

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Styling/SlateBrush.h"
 #include "Textures/TextureAtlas.h"
 #include "Types/SlateVector2.h"
@@ -27,7 +28,11 @@ public:
 	UE_API void ReleaseResources(bool bWaitForRelease = false);
 	UE_API void DeleteResources();
 
-	virtual void RequestFlushCache(const FString& Reason) override;
+	/**
+	 * Open, like the font cache's: a request only sets a flag that the next flush reads, and an abort that keeps the
+	 * request costs one flush at most.
+	 */
+	AUTORTFM_OPEN virtual void RequestFlushCache(const FString& Reason) override;
 
 
 	int32 GetNumAtlasPages() const { return Atlases.Num(); }

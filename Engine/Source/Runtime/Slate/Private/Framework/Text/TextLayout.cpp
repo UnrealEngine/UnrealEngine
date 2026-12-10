@@ -446,8 +446,9 @@ namespace UE::Slate::Private::TextJustify
 	 * Neither are the wide symbols that belong to no script, which are mostly emoji.
 	 * Only properties built into the ICU library are used: modules that link ICU statically may have their own copy,
 	 * which never loads the ICU data files.
+	 * Runs in the open: ICU isn't instrumented by AutoRTFM, and this is a pure lookup, so text laid out in a transaction can use it.
 	 */
-	static bool IsIdeographic(const uint32 Codepoint)
+	AUTORTFM_OPEN static bool IsIdeographic(const uint32 Codepoint)
 	{
 		// Nothing before the Hangul Jamo is wide or fullwidth, so Latin and the other alphabets before it cost no lookup
 		if (Codepoint < 0x1100)
@@ -506,9 +507,9 @@ namespace UE::Slate::Private::TextJustify
 	 * Unicode gives no joining type, as they are inside the words too: hamza, which joins neither side,
 	 * and the Arabic presentation forms, which are joined already.
 	 * The mathematical Arabic letters are symbols, and digits, punctuation and symbols are spaced like other characters.
-	 * Only data built into the ICU library is used (see IsIdeographic).
+	 * Only data built into the ICU library is used (see IsIdeographic). Runs in the open for the same reason as IsIdeographic.
 	 */
-	static bool IsCursive(const uint32 Codepoint)
+	AUTORTFM_OPEN static bool IsCursive(const uint32 Codepoint)
 	{
 		// The joining scripts begin with Arabic at U+0600: nothing before it joins or causes joining
 		if (Codepoint < 0x0600)

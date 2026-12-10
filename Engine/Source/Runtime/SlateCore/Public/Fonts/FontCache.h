@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "AutoRTFM/Defines.h"
 #pragma once
 
 #include "CoreMinimal.h"
@@ -186,8 +187,11 @@ struct FShapedGlyphEntry
 	 */
 	bool bIsVisible = false;
 	
-	/** Check whether this entry contains a valid glyph (non-zero, and not the SlateFontRendererUtils::InvalidSubChar glyph) */
-	UE_API bool HasValidGlyph() const;
+	/**
+	 * Check whether this entry contains a valid glyph (non-zero, and not the SlateFontRendererUtils::InvalidSubChar glyph).
+	 * Runs in the open, as it asks FreeType.
+	 */
+	AUTORTFM_OPEN UE_API bool HasValidGlyph() const;
 
 	/** Get any additional scale that should be applied when rendering this glyph */
 	UE_API float GetBitmapRenderScale() const;
@@ -663,8 +667,9 @@ struct FCharacterEntry
 /**
  * Manages a potentially large list of non-shaped characters
  * Characters are cached on demand in a map keyed by TCHAR, so only the characters actually used cost memory
+ * Runs in the open: it is a font cache, owned by FSlateFontCache (see the AutoRTFM note there).
  */
-class FCharacterList
+class AUTORTFM_OPEN FCharacterList
 {
 public:
 	UE_API FCharacterList( const FSlateFontKey& InFontKey, FSlateFontCache& InFontCache );
@@ -753,8 +758,20 @@ private:
 /**
  * Font caching implementation
  * Caches characters into textures as needed
+ *
+ * AutoRTFM: the font layer runs in the open. It calls into FreeType, HarfBuzz and ICU, which AutoRTFM doesn't instrument,
+ * and its caches are shared by every caller, so a transaction that measures text must not write them: a closed write would
+ * be rolled back by an abort while open writes to the same container stay, and the caches would keep faces and glyphs
+ * whose owner the abort freed. The methods that read or fill the caches are AUTORTFM_OPEN, and so are the font classes
+ * behind them. Loading a face or a glyph in a transaction is a cache fill that an abort doesn't undo.
+ * The shaping methods return shaped text through AutoRTFM::Open instead, so that an abort releases the reference it
+ * handed to the closed caller.
+ * The public methods with output parameters stay closed and call the font layer through AutoRTFM::Open, so that an abort
+ * rolls back what they write to the caller's variables.
+ * A cache entry that is keyed by a font object is removed again when the transaction that added it aborts, because the
+ * abort may free that font object. Font faces stay cached, as removing one would destroy an FT_Face that other caches use.
  */
-class FSlateFontCache : public ISlateAtlasProvider, public FSlateFlushableAtlasCache
+class FSlateFontCache : public ISlateAtlasProvider, public FSlateFlushableAtlasCache, public TSharedFromThis<FSlateFontCache>
 {
 	friend FCharacterList;
 
@@ -840,17 +857,17 @@ public:
 	 * @param InOutlineSettings	The outline settings to cache the characters for
 	 * @return The character list for the given font, scale and outline settings (owned by this cache, invalidated when the cache is flushed)
 	 */
-	UE_API class FCharacterList& GetCharacterList( const FSlateFontInfo &InFontInfo, float FontScale, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings::NoOutline);
+	AUTORTFM_OPEN UE_API class FCharacterList& GetCharacterList( const FSlateFontInfo &InFontInfo, float FontScale, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings::NoOutline);
 
 	/**
 	 * Get the atlas information for the given shaped glyph. This information will be cached if required 
 	 */
-	UE_API FShapedGlyphFontAtlasData GetShapedGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings);
+	AUTORTFM_OPEN UE_API FShapedGlyphFontAtlasData GetShapedGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings);
 	
 	/**
 	 * Get the atlas information and the scaled metrics of a given shaped sdf glyph. This information will be cached if required.
 	 */
-	UE_API FSdfGlyphFontAtlasData GetSdfGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings);
+	AUTORTFM_OPEN UE_API FSdfGlyphFontAtlasData GetSdfGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings);
 
 	/**
 	 * Gets the overflow glyph sequence for a given font. The overflow sequence is used to replace characters that are clipped
@@ -862,27 +879,27 @@ public:
 	/**
 	 * Flush the given object out of the cache
 	 */
-	UE_API void FlushObject( const UObject* const InObject );
+	AUTORTFM_OPEN UE_API void FlushObject( const UObject* const InObject );
 
 	/**
 	 * Flush the given composite font out of the cache
 	 */
-	UE_API void FlushCompositeFont(const FCompositeFont& InCompositeFont);
+	AUTORTFM_OPEN UE_API void FlushCompositeFont(const FCompositeFont& InCompositeFont);
 
 	/** 
 	 * Flush the cache if needed
 	 */
-	UE_API bool ConditionalFlushCache();
+	AUTORTFM_OPEN UE_API bool ConditionalFlushCache();
 
 	/**
 	 * Updates the texture used for rendering
 	 */
-	UE_API void UpdateCache();
+	AUTORTFM_OPEN UE_API void UpdateCache();
 
 	/**
 	 * Releases rendering resources
 	 */
-	UE_API void ReleaseResources();
+	AUTORTFM_OPEN UE_API void ReleaseResources();
 
 	/**
 	 * Event called after releasing the rendering resources in ReleaseResources
@@ -904,7 +921,7 @@ public:
 	 * 
 	 * @return The raw font data
 	 */
-	UE_API const FFontData& GetDefaultFontData( const FSlateFontInfo& InFontInfo ) const;
+	AUTORTFM_OPEN UE_API const FFontData& GetDefaultFontData( const FSlateFontInfo& InFontInfo ) const;
 
 	/**
 	 * Returns the font to use from the typeface associated with the given codepoint
@@ -925,7 +942,7 @@ public:
 	 *
 	 * @return FontData is already loaded
 	 */
-	UE_API bool HasLoadedFontForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint) const;
+	AUTORTFM_OPEN UE_API bool HasLoadedFontForCodepoint(const FSlateFontInfo& InFontInfo, const UTF32CHAR InCodepoint) const;
 
 	/**
 	 * Returns the height of the largest character in the font. 
@@ -935,7 +952,7 @@ public:
 	 * 
 	 * @return The largest character height
 	 */
-	UE_API uint16 GetMaxCharacterHeight( const FSlateFontInfo& InFontInfo, float FontScale ) const;
+	AUTORTFM_OPEN UE_API uint16 GetMaxCharacterHeight( const FSlateFontInfo& InFontInfo, float FontScale ) const;
 
 	/**
 	 * Returns the baseline for the specified font.
@@ -945,7 +962,7 @@ public:
 	 * 
 	 * @return The offset from the bottom of the max character height to the baseline.
 	 */
-	UE_API int16 GetBaseline( const FSlateFontInfo& InFontInfo, float FontScale ) const;
+	AUTORTFM_OPEN UE_API int16 GetBaseline( const FSlateFontInfo& InFontInfo, float FontScale ) const;
 
 	/**
 	 * Get the underline metrics for the specified font.
@@ -976,12 +993,12 @@ public:
 	 * @param Second		The second character in the pair
 	 * @return The kerning amount, 0 if no kerning
 	 */
-	UE_API int8 GetKerning( const FFontData& InFontData, const float InSize, TCHAR First, TCHAR Second, float Scale ) const;
+	AUTORTFM_OPEN UE_API int8 GetKerning( const FFontData& InFontData, const float InSize, TCHAR First, TCHAR Second, float Scale ) const;
 
 	/**
 	 * @return Whether or not the font used has kerning information
 	 */
-	UE_API bool HasKerning( const FFontData& InFontData ) const;
+	AUTORTFM_OPEN UE_API bool HasKerning( const FFontData& InFontData ) const;
 
 	/**
 	 * Whether or not the specified character, within the specified font, can be loaded with the specified maximum font fallback level
@@ -991,7 +1008,7 @@ public:
 	 * @param MaxFallbackLevel	The maximum fallback level to try for the font
 	 * @return					Whether or not the character can be loaded
 	 */
-	UE_API bool CanLoadCodepoint(const FFontData& InFontData, const UTF32CHAR InCodepoint, EFontFallback MaxFallbackLevel = EFontFallback::FF_NoFallback) const;
+	AUTORTFM_OPEN UE_API bool CanLoadCodepoint(const FFontData& InFontData, const UTF32CHAR InCodepoint, EFontFallback MaxFallbackLevel = EFontFallback::FF_NoFallback) const;
 
 	/**
 	 * Returns the font attributes for the specified font.
@@ -1000,7 +1017,7 @@ public:
 	 * 
 	 * @return The font attributes for the specified font.
 	 */
-	UE_API const TSet<FName>& GetFontAttributes( const FFontData& InFontData ) const;
+	AUTORTFM_OPEN UE_API const TSet<FName>& GetFontAttributes( const FFontData& InFontData ) const;
 
 	/**
 	 * Get the available sub-face data from the given font.
@@ -1011,21 +1028,27 @@ public:
 	UE_API TArray<FString> GetAvailableFontSubFaces(const FString& InFilename) const;
 
 	/**
-	 * Issues a request to clear all cached data from the cache
+	 * Issues a request to clear all cached data from the cache.
+	 * Open: the request only sets a flag that the next flush reads, and an abort that keeps it costs one flush at most.
 	 */
-	UE_API void RequestFlushCache(const FString& FlushReason) override;
+	AUTORTFM_OPEN UE_API void RequestFlushCache(const FString& FlushReason) override;
 
 	/**
 	 * Clears just the cached font data, but leaves the atlases alone
 	 */
-	UE_API void FlushData();
+	AUTORTFM_OPEN UE_API void FlushData();
 
 	/**
 	 * Gets the allocated font face data for a font data asset
 	 */
-	UE_API SIZE_T GetFontDataAssetResidentMemory(const UObject* FontDataAsset) const;
+	AUTORTFM_OPEN UE_API SIZE_T GetFontDataAssetResidentMemory(const UObject* FontDataAsset) const;
 
 #if WITH_EDITOR && WITH_FREETYPE
+	/**
+	 * Builds the preprocessed geometries of the font face data if it has none yet.
+	 * Closed, unlike the cache methods: FFontFaceData::SetData resets the geometries in the closed, so they are only written
+	 * in the closed too, and only FreeType runs in the open.
+	 */
 	UE_API bool EnsurePreprocessedFontGeometry(FFontFaceDataRef FontFaceData);
 #endif
 
@@ -1043,15 +1066,15 @@ private:
 	/**
 	 * Clears all cached data from the cache
 	 */
-	UE_API bool FlushCache();
+	AUTORTFM_OPEN UE_API bool FlushCache();
 
 	/**
 	 * Clears out any pending UFont objects that were requested to be flushed
 	 */
-	UE_API void FlushFontObjects();
+	AUTORTFM_OPEN UE_API void FlushFontObjects();
 
 	/** Called after the active culture has changed */
-	UE_API void HandleCultureChanged();
+	AUTORTFM_OPEN UE_API void HandleCultureChanged();
 
 	/**
 	 * Add a new entries into a cache atlas
@@ -1061,9 +1084,9 @@ private:
 	 * @param OutAtlasData		Filled with the atlas data of the cached glyph
 	 * @return true if the glyph could be cached. false if it could not be rendered or the cache is full
 	 */
-	UE_API bool AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings, FShapedGlyphFontAtlasData& OutAtlasData);
+	AUTORTFM_OPEN UE_API bool AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings, FShapedGlyphFontAtlasData& OutAtlasData);
 
-	UE_API bool AddNewEntry(const FCharacterRenderData InRenderData, uint8& OutTextureIndex, uint16& OutGlyphX, uint16& OutGlyphY, uint16& OutGlyphWidth, uint16& OutGlyphHeight, uint8& OutPaddingOffset);
+	AUTORTFM_OPEN UE_API bool AddNewEntry(const FCharacterRenderData InRenderData, uint8& OutTextureIndex, uint16& OutGlyphX, uint16& OutGlyphY, uint16& OutGlyphWidth, uint16& OutGlyphHeight, uint8& OutPaddingOffset);
 
 #if !UE_BUILD_SHIPPING
 	/** Dump statistics about Font cache usage if needed */
@@ -1112,8 +1135,8 @@ private:
 	/** FreeType low-level cache directory (owned by this font cache) */
 	TUniquePtr<FFreeTypeCacheDirectory> FTCacheDirectory;
 
-	/** High-level composite font cache (owned by this font cache) */
-	TUniquePtr<FCompositeFontCache> CompositeFontCache;
+	/** High-level composite font cache (owned by this font cache; shared so that its abort handlers can hold it weakly) */
+	TSharedPtr<FCompositeFontCache> CompositeFontCache;
 
 	/** FreeType font renderer (owned by this font cache) */
 	TUniquePtr<FSlateFontRenderer> FontRenderer;
