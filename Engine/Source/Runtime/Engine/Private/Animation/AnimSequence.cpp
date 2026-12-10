@@ -1146,6 +1146,10 @@ void UAnimSequence::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 
 	/** Compressed bone data is stored as memory mapped bulk data or in the export depending on cook.DisableMemoryMappedBulkData. */
 	UE::BulkData::AppendConfigToClassSchema(Context);
+
+	// Change when the cooked sequence bytes change without a serialization change.
+	static const FGuid CookedDataVersion(0x5A1C7E29, 0x3B8D4F61, 0x9C2E6D04, 0x7F15A3B8);
+	Context.Update(&CookedDataVersion, sizeof(CookedDataVersion));
 }
 #endif // WITH_EDITORONLY_DATA
 

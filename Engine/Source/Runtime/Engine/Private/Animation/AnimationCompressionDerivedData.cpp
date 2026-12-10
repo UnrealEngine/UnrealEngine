@@ -10,6 +10,7 @@
 #include "Experimental/Misc/ExecutionResource.h"
 #include "Animation/AnimationSequenceCompiler.h"
 #include "Animation/AnimCompress.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
 #include "DerivedDataCache.h"
 #include "Animation/Skeleton.h"
 #include "HAL/IConsoleManager.h"
@@ -120,6 +121,27 @@ void FAnimationSequenceAsyncCacheTask::BeginCache(const FIoHash& KeyHash)
 	}
 }
 	
+// The cache stores curve names case-folded (see FCompressedAnimSequence::SerializeCompressedData), so a fetched
+// sequence would spell them differently from one compressed in this process; the data model's curves carry the
+// asset's spelling.
+static void ApplyModelCurveNames(const UAnimSequence& AnimSequence, FCompressedAnimSequence& CompressedData)
+{
+	const TArray<FFloatCurve>& ModelCurves = AnimSequence.GetDataModelInterface()->GetFloatCurves();
+	// FName equality ignores case, so the curve index table keeps its order.
+	for (FAnimCompressedCurveIndexedName& IndexedCurveName : CompressedData.IndexedCurveNames)
+	{
+		const FFloatCurve* ModelCurve = ModelCurves.FindByPredicate(
+			[&IndexedCurveName](const FFloatCurve& Curve)
+			{
+				return Curve.GetName() == IndexedCurveName.CurveName;
+			});
+		if (ModelCurve)
+		{
+			IndexedCurveName.CurveName = ModelCurve->GetName();
+		}
+	}
+}
+
 void FAnimationSequenceAsyncCacheTask::EndCache(UE::DerivedData::FCacheGetValueResponse&& Response)
 {
 	using namespace UE::DerivedData;
@@ -142,6 +164,7 @@ void FAnimationSequenceAsyncCacheTask::EndCache(UE::DerivedData::FCacheGetValueR
 					const FSharedBuffer RecordData = Value.GetData().Decompress();
 					FMemoryReaderView Ar(RecordData, /*bIsPersistent*/ true);
 					CompressedData->SerializeCompressedData(Ar, true, AnimSequence, AnimSequence->GetSkeleton(), CompressibleAnimPtr->BoneCompressionSettings, CompressibleAnimPtr->CurveCompressionSettings);
+					ApplyModelCurveNames(*AnimSequence, *CompressedData);
 
 					if (!CompressedData->IsValid(AnimSequence, true))
 					{
