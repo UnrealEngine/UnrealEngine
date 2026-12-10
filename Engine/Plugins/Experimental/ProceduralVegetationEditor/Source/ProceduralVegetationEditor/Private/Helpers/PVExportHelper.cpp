@@ -57,6 +57,7 @@
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Facades/PVTreeFacade.h"
  
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
@@ -2050,11 +2051,14 @@ namespace PV::Export::Internal
 		}
  
 		TArray<TObjectPtr<USkeletalBodySetup>> SkeletalBodySetups;
+		int32 NumBonesWithoutSkeletonMatch = 0;
+		int32 NumZeroLengthCapsules = 0;
 		
 		TArray<Facades::FBoneNode> ReducedBones;
 		Facades::FBoneFacade BoneFacade = Facades::FBoneFacade(Collection);
 		Facades::FPointFacade PointFacade = Facades::FPointFacade(Collection);
 		Facades::FPlantFacade PlantFacade = Facades::FPlantFacade(Collection);
+		const Facades::FBranchFacade BranchFacade(Collection);
 		
 		BoneFacade.CreateBoneData(ReducedBones, 1.0, false);
  
@@ -2066,19 +2070,32 @@ namespace PV::Export::Internal
  
 			if (!MappedBone)
 			{
-				UE_LOGF(LogProceduralVegetationEditor, Log, "MappedBone not found for BodySetup");
+				if (Node.BranchIndex != INDEX_NONE)
+				{
+					++NumBonesWithoutSkeletonMatch;
+					UE_LOGF(LogProceduralVegetationEditor, Verbose, "PVE physics asset: no skeleton bone matches reduced bone %ls (branch %i, point %i), no body created", *Node.BoneName.ToString(), Node.BranchIndex, Node.PointIndex);
+				}
 				continue;
 			}
  
 			if (!InBones.IsValidIndex(MappedBone->ParentBoneIndex))
 			{
-				UE_LOGF(LogProceduralVegetationEditor, Log, "MapedBone not found for BodySetup");
+				// The plant's root bone has no parent by design, so only count bones that should have had one.
+				if (Node.BranchIndex != INDEX_NONE && MappedBone->ParentBoneIndex != INDEX_NONE)
+				{
+					++NumBonesWithoutSkeletonMatch;
+					UE_LOGF(LogProceduralVegetationEditor, Verbose, "PVE physics asset: no body created for bone %ls (branch %i): its parent bone is invalid", *MappedBone->BoneName.ToString(), Node.BranchIndex);
+				}
 				continue;
 			}
  
 			bool bTrunk = PlantFacade.IsTrunkIndex(Node.BranchIndex);
+			const bool bAllGenerations = CollisionGeneration == EPVCollisionGeneration::AllGenerations;
+			// Botanical generation 1 (BudDevelopment.Generation == 1) includes bifurcated trunk-level branches, which IsTrunkIndex() excludes.
+			const bool bGenerationOne = !bTrunk && !bAllGenerations && Node.BranchIndex != INDEX_NONE
+				&& Facades::FTreeFacade::GetBranchGenerationNumber(Collection, Node.BranchIndex) == 1;
  
-			if (bTrunk || CollisionGeneration == EPVCollisionGeneration::AllGenerations)
+			if (bTrunk || bGenerationOne || bAllGenerations)
 			{
 				BodySetup->BoneName = MappedBone->BoneName;
 				
@@ -2086,6 +2103,8 @@ namespace PV::Export::Internal
 				
 				FVector BasePosition = Node.AbsolutePosition;
 				float Radius = PointFacade.GetPointScale(Node.PointIndex);
+				const TArray<int32>* BranchPoints = Node.BranchIndex != INDEX_NONE ? &BranchFacade.GetPoints(Node.BranchIndex) : nullptr;
+				const bool bAtBranchRoot = BranchPoints && !BranchPoints->IsEmpty() && (*BranchPoints)[0] == Node.PointIndex;
 				if (ReducedBones.IsValidIndex(Node.ParentBoneIndex) && ReducedBones[Node.ParentBoneIndex].BranchIndex != INDEX_NONE)
 				{
 					BasePosition = ReducedBones[Node.ParentBoneIndex].AbsolutePosition;
@@ -2095,6 +2114,13 @@ namespace PV::Export::Internal
 					{
 						Radius = PointFacade.GetPointScale(ParentPointIndex);
 					}
+				}
+				else if (BranchPoints && !BranchPoints->IsEmpty() && !bAtBranchRoot)
+				{
+					// First segment of a branch whose parent bone is Root: start at the branch's first point.
+					// Otherwise the capsule has zero length and the body is dropped.
+					BasePosition = FVector(PointFacade.GetPosition((*BranchPoints)[0]));
+					Radius = PointFacade.GetPointScale((*BranchPoints)[0]);
 				}
 				
 				float Length = FVector::Dist(Node.AbsolutePosition ,  BasePosition);
@@ -2117,7 +2143,17 @@ namespace PV::Export::Internal
 					BodySetup->CreatePhysicsMeshes();
 					SkeletalBodySetups.Add(BodySetup);
 				}
+				else if (!bAtBranchRoot)
+				{
+					++NumZeroLengthCapsules;
+					UE_LOGF(LogProceduralVegetationEditor, Verbose, "PVE physics asset: no body created for bone %ls (branch %i): zero-length capsule", *MappedBone->BoneName.ToString(), Node.BranchIndex);
+				}
 			}
+		}
+ 
+		if (NumBonesWithoutSkeletonMatch > 0 || NumZeroLengthCapsules > 0)
+		{
+			UE_LOGF(LogProceduralVegetationEditor, Warning, "PVE physics asset: no body was created for %i bone(s) without a matching skeleton bone or valid parent, and %i bone(s) with a zero-length capsule. Set LogProceduralVegetationEditor to Verbose to list them.", NumBonesWithoutSkeletonMatch, NumZeroLengthCapsules);
 		}
  
 		PhysicsAsset->SkeletalBodySetups = SkeletalBodySetups;
