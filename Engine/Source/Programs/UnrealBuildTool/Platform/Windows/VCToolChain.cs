@@ -113,31 +113,24 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// The environment variable that maps the paths of the objects in a PGO link to the names in the PGD file
+		/// </summary>
+		internal const string PgoPathTranslationVariable = "PGO_PATH_TRANSLATION";
+
+		// Targets build and restore their makefiles in parallel, so changes to PGO_PATH_TRANSLATION must be serialized
+		private static readonly Lock s_pgoPathTranslationLock = new();
+
 		/// <inheritdoc/>
 		public override void SetEnvironmentVariables()
 		{
 			EnvVars.SetEnvironmentVariables();
 
 			// This allows PGD files generated from this build to be portable to other machines. It needs to be set in all configurations so we don't split the environment
-			HashSet<string> pgoPathTranslations = [];
-			string? pgoPathTranslationEnv = Environment.GetEnvironmentVariable("PGO_PATH_TRANSLATION");
-			if (!String.IsNullOrWhiteSpace(pgoPathTranslationEnv))
+			lock (s_pgoPathTranslationLock)
 			{
-				pgoPathTranslations= [.. pgoPathTranslationEnv.Split(';', StringSplitOptions.RemoveEmptyEntries)];
+				Environment.SetEnvironmentVariable(PgoPathTranslationVariable, GetPgoPathTranslation(Target, Environment.GetEnvironmentVariable(PgoPathTranslationVariable)));
 			}
-
-			CppRootPaths rootPaths = new() { UseVfs = true };
-			rootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
-			if (Target.ProjectFile != null)
-			{
-				rootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
-			}
-			foreach ((_, DirectoryReference vfs, DirectoryReference local) in rootPaths)
-			{
-				pgoPathTranslations.Add($"{local}={vfs.GetDirectoryName().ToUpperInvariant()}");
-				pgoPathTranslations.Add($"{vfs}={vfs.GetDirectoryName().ToUpperInvariant()}");
-			}
-			Environment.SetEnvironmentVariable("PGO_PATH_TRANSLATION", String.Join(';', pgoPathTranslations.Order()));
 
 			// Suppress pgomgr warning nothing to merge when /USEPROFILE uses a pre-merged .pgd.
 			Environment.SetEnvironmentVariable("PGOMGR", "/nowarn:188", EnvironmentVariableTarget.Process);
@@ -153,6 +146,64 @@ namespace UnrealBuildTool
 
 			// Don't allow the LIBPATH environment variable to propagate.
 			Environment.SetEnvironmentVariable("LIBPATH", null);
+		}
+
+		/// <summary>
+		/// Gets the PGO_PATH_TRANSLATION value that maps the local and the VFS path of the root and the project folder of a target, and of every other root folder of a PGO target, to the name of the folder
+		/// </summary>
+		/// <param name="target">The target</param>
+		/// <param name="inheritedTranslation">The PGO_PATH_TRANSLATION value to add to, or null for none</param>
+		/// <returns>The translations, each in the form path=name, separated by semicolons</returns>
+		internal static string GetPgoPathTranslation(ReadOnlyTargetRules target, string? inheritedTranslation)
+		{
+			List<string> translations = [];
+			CppRootPaths rootPaths = new() { UseVfs = true };
+			// The other root folders differ for each target, and the value accumulates every target that the process builds, so only PGO links get them
+			if (target.bPGOProfile || target.bPGOOptimize)
+			{
+				SetRootFolders(target, target.Platform, target.Architectures, target.IntermediateEnvironment, target.ProjectFile?.Directory, [rootPaths], rootPaths);
+			}
+			else
+			{
+				rootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
+				if (target.ProjectFile != null)
+				{
+					rootPaths[CppRootPathFolder.Project] = target.ProjectFile.Directory;
+				}
+			}
+			foreach ((_, DirectoryReference vfs, DirectoryReference local) in rootPaths)
+			{
+				string name = vfs.GetDirectoryName().ToUpperInvariant();
+				translations.Add($"{local}={name}");
+				translations.Add($"{vfs}={name}");
+			}
+			return MergePgoPathTranslation(inheritedTranslation, String.Join(';', translations));
+		}
+
+		/// <summary>
+		/// Restores the PGO_PATH_TRANSLATION value that a makefile saved, and keeps the translations that the process already holds
+		/// </summary>
+		/// <param name="savedTranslation">The PGO_PATH_TRANSLATION value that the makefile saved</param>
+		internal static void RestorePgoPathTranslation(string savedTranslation)
+		{
+			lock (s_pgoPathTranslationLock)
+			{
+				Environment.SetEnvironmentVariable(PgoPathTranslationVariable, MergePgoPathTranslation(Environment.GetEnvironmentVariable(PgoPathTranslationVariable), savedTranslation));
+			}
+		}
+
+		/// <summary>
+		/// Merges two PGO_PATH_TRANSLATION values
+		/// </summary>
+		/// <param name="firstTranslation">The first value, or null for none</param>
+		/// <param name="secondTranslation">The second value, or null for none</param>
+		/// <returns>The translations of both values, each in the form path=name, separated by semicolons</returns>
+		private static string MergePgoPathTranslation(string? firstTranslation, string? secondTranslation)
+		{
+			HashSet<string> translations = [.. (firstTranslation ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries), .. (secondTranslation ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries)];
+
+			// The linker applies the first translation whose path starts the object path, ignoring case, so a path must come before any path that starts it
+			return String.Join(';', translations.OrderByDescending(x => x.Split('=')[0], StringComparer.OrdinalIgnoreCase).ThenBy(x => x, StringComparer.Ordinal));
 		}
 
 		/// <inheritdoc/>

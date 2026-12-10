@@ -367,45 +367,59 @@ namespace UnrealBuildTool
 			globalCompileEnvironment.RootPaths.TargetUsesVfs = target.bUseVFS;
 			globalLinkEnvironment.RootPaths.TargetUsesVfs = target.bUseVFS;
 
-			globalCompileEnvironment.RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
-			globalLinkEnvironment.RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
-
-			// The same folders as UEBuildTarget, which forces the default intermediate environment for an installed engine
-			UnrealIntermediateEnvironment intermediateEnvironment = Unreal.IsEngineInstalled() ? UnrealIntermediateEnvironment.Default : target.IntermediateEnvironment;
-			string appName = UEBuildTarget.GetAppName(target);
-			string platformFolder = UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, target.Architectures, false);
-			string platformFolderNoArch = UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, null, false);
-
-			// Engine modules and the files they share with every module are in these folders, so every compile and link environment has them
-			string appFolderName = UEBuildTarget.GetTargetIntermediateFolderName(appName, intermediateEnvironment);
-			DirectoryReference engineGenerated = DirectoryReference.Combine(Unreal.EngineDirectory, platformFolderNoArch, appName, "Inc");
-			DirectoryReference engineIntermediateNoArch = DirectoryReference.Combine(Unreal.EngineDirectory, platformFolderNoArch, appFolderName);
-			DirectoryReference engineIntermediate = DirectoryReference.Combine(Unreal.EngineDirectory, platformFolder, appFolderName);
-			globalCompileEnvironment.RootPaths[CppRootPathFolder.EngineGenerated] = engineGenerated;
-			globalCompileEnvironment.RootPaths[CppRootPathFolder.EngineIntermediateNoArch] = engineIntermediateNoArch;
-			globalCompileEnvironment.RootPaths[CppRootPathFolder.EngineIntermediate] = engineIntermediate;
-			globalLinkEnvironment.RootPaths[CppRootPathFolder.EngineGenerated] = engineGenerated;
-			globalLinkEnvironment.RootPaths[CppRootPathFolder.EngineIntermediateNoArch] = engineIntermediateNoArch;
-			globalLinkEnvironment.RootPaths[CppRootPathFolder.EngineIntermediate] = engineIntermediate;
-
-			// Modules and binaries merge these into their root paths when needed
-			if (target.ProjectFile != null)
-			{
-				CppRootPaths projectRootPaths = globalCompileEnvironment.ProjectRootPaths;
-				DirectoryReference projectDirectory = target.ProjectFile.Directory;
-				string targetFolderName = UEBuildTarget.GetTargetIntermediateFolderName(target.Name, intermediateEnvironment);
-				projectRootPaths[CppRootPathFolder.Project] = projectDirectory;
-				projectRootPaths[CppRootPathFolder.ProjectGenerated] = DirectoryReference.Combine(projectDirectory, platformFolderNoArch, appName, "Inc");
-				projectRootPaths[CppRootPathFolder.ProjectExternalGenerated] = DirectoryReference.Combine(projectDirectory, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, null, true), appName, "Inc");
-				projectRootPaths[CppRootPathFolder.ProjectIntermediate] = DirectoryReference.Combine(projectDirectory, platformFolder, targetFolderName);
-				projectRootPaths[CppRootPathFolder.ProjectExternalIntermediate] = DirectoryReference.Combine(projectDirectory, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, target.Architectures, true), targetFolderName);
-			}
+			SetRootFolders(target, target.Platform, target.Architectures, target.IntermediateEnvironment, target.ProjectFile?.Directory, [globalCompileEnvironment.RootPaths, globalLinkEnvironment.RootPaths], globalCompileEnvironment.ProjectRootPaths);
 
 			DirectoryReference? thinLtoCache = DirectoryReference.FromString(target.ThinLTOCacheDirectory);
 			if (thinLtoCache != null)
 			{
 				globalLinkEnvironment.RootPaths.AddExtraPath(("ThinLTOCache", thinLtoCache.FullName));
 				EpicGames.UBA.Utils.RegisterPathHash(thinLtoCache, $"{target.Platform}-ThinLTOCache");
+			}
+		}
+
+		/// <summary>
+		/// Sets the root folders of a target: the engine root, generated and intermediate folders, and the project folders when there is a project
+		/// </summary>
+		/// <param name="target">The target</param>
+		/// <param name="platform">Platform of the folders</param>
+		/// <param name="architectures">Architectures of the folders</param>
+		/// <param name="intermediateEnvironment">Intermediate environment of the folders</param>
+		/// <param name="projectDirectory">Project directory, or null for none</param>
+		/// <param name="engineRootPaths">Root paths that receive the engine folders</param>
+		/// <param name="projectRootPaths">Root paths that receive the project folders</param>
+		internal static void SetRootFolders(ReadOnlyTargetRules target, UnrealTargetPlatform platform, UnrealArchitectures architectures, UnrealIntermediateEnvironment intermediateEnvironment, DirectoryReference? projectDirectory, IEnumerable<CppRootPaths> engineRootPaths, CppRootPaths projectRootPaths)
+		{
+			// The same folders as UEBuildTarget, which forces the default intermediate environment for an installed engine
+			if (Unreal.IsEngineInstalled())
+			{
+				intermediateEnvironment = UnrealIntermediateEnvironment.Default;
+			}
+			string appName = UEBuildTarget.GetAppName(target);
+			string platformFolder = UEBuildTarget.GetPlatformIntermediateFolder(platform, architectures, false);
+			string platformFolderNoArch = UEBuildTarget.GetPlatformIntermediateFolder(platform, null, false);
+
+			// Engine modules and the files they share with every module are in these folders, so every compile and link environment has them
+			string appFolderName = UEBuildTarget.GetTargetIntermediateFolderName(appName, intermediateEnvironment);
+			DirectoryReference engineGenerated = DirectoryReference.Combine(Unreal.EngineDirectory, platformFolderNoArch, appName, "Inc");
+			DirectoryReference engineIntermediateNoArch = DirectoryReference.Combine(Unreal.EngineDirectory, platformFolderNoArch, appFolderName);
+			DirectoryReference engineIntermediate = DirectoryReference.Combine(Unreal.EngineDirectory, platformFolder, appFolderName);
+			foreach (CppRootPaths rootPaths in engineRootPaths)
+			{
+				rootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
+				rootPaths[CppRootPathFolder.EngineGenerated] = engineGenerated;
+				rootPaths[CppRootPathFolder.EngineIntermediateNoArch] = engineIntermediateNoArch;
+				rootPaths[CppRootPathFolder.EngineIntermediate] = engineIntermediate;
+			}
+
+			// Modules and binaries merge these into their root paths when needed
+			if (projectDirectory != null)
+			{
+				string targetFolderName = UEBuildTarget.GetTargetIntermediateFolderName(target.Name, intermediateEnvironment);
+				projectRootPaths[CppRootPathFolder.Project] = projectDirectory;
+				projectRootPaths[CppRootPathFolder.ProjectGenerated] = DirectoryReference.Combine(projectDirectory, platformFolderNoArch, appName, "Inc");
+				projectRootPaths[CppRootPathFolder.ProjectExternalGenerated] = DirectoryReference.Combine(projectDirectory, UEBuildTarget.GetPlatformIntermediateFolder(platform, null, true), appName, "Inc");
+				projectRootPaths[CppRootPathFolder.ProjectIntermediate] = DirectoryReference.Combine(projectDirectory, platformFolder, targetFolderName);
+				projectRootPaths[CppRootPathFolder.ProjectExternalIntermediate] = DirectoryReference.Combine(projectDirectory, UEBuildTarget.GetPlatformIntermediateFolder(platform, architectures, true), targetFolderName);
 			}
 		}
 

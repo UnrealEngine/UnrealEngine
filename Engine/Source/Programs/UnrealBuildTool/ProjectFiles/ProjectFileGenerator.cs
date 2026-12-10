@@ -1091,6 +1091,19 @@ namespace UnrealBuildTool
 		/// <returns>A mapping where keys are VFS paths and values are disk paths</returns>
 		public static Dictionary<DirectoryReference, DirectoryReference> GenerateSourceMap(TargetRules inTargetRules, FileReference? uprojectFile)
 		{
+			return GenerateSourceMap(inTargetRules, uprojectFile, inTargetRules.Platform, null);
+		}
+
+		/// <summary>
+		/// Generate a mapping for source file directories when using VFS for debugger configuration
+		/// </summary>
+		/// <param name="inTargetRules">Target the debugging settings are being generated for</param>
+		/// <param name="uprojectFile">Path to uproject file for the target we're generating debugger config for</param>
+		/// <param name="platform">Platform of the debugged binaries</param>
+		/// <param name="architectures">Architectures of the debugged binaries, or null for the active architectures of the platform</param>
+		/// <returns>A mapping where keys are VFS paths and values are disk paths</returns>
+		public static Dictionary<DirectoryReference, DirectoryReference> GenerateSourceMap(TargetRules inTargetRules, FileReference? uprojectFile, UnrealTargetPlatform platform, UnrealArchitectures? architectures)
+		{
 			Dictionary<DirectoryReference, DirectoryReference> sourceFileMap = [];
 			if (Unreal.OriginalCompilationRootDirectory != Unreal.RootDirectory)
 			{
@@ -1098,19 +1111,29 @@ namespace UnrealBuildTool
 			}
 			if (inTargetRules.bUseVFS)
 			{
-				CppRootPaths rootPaths = new() { UseVfs = inTargetRules.bUseVFS };
-				rootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
-				if (uprojectFile != null)
-				{
-					rootPaths[CppRootPathFolder.Project] = uprojectFile.Directory;
-				}
-
-				foreach ((uint id, DirectoryReference vfs, DirectoryReference local) entry in rootPaths)
+				foreach ((uint id, DirectoryReference vfs, DirectoryReference local) entry in CreateDebuggerRootPaths(inTargetRules, uprojectFile, platform, architectures))
 				{
 					sourceFileMap.Add(entry.vfs, entry.local);
 				}
 			}
 			return sourceFileMap;
+		}
+
+		/// <summary>
+		/// Creates the root paths that the VFS compiles of a target use, for the debugger source maps
+		/// </summary>
+		/// <param name="targetRules">Target the debugging settings are being generated for</param>
+		/// <param name="uprojectFile">Path to uproject file of the target, or null for none</param>
+		/// <param name="platform">Platform of the debugged binaries</param>
+		/// <param name="architectures">Architectures of the debugged binaries, or null for the active architectures of the platform</param>
+		/// <returns>The root paths, in the order that they match paths</returns>
+		internal static CppRootPaths CreateDebuggerRootPaths(TargetRules targetRules, FileReference? uprojectFile, UnrealTargetPlatform platform, UnrealArchitectures? architectures)
+		{
+			CppRootPaths rootPaths = new() { UseVfs = true };
+			architectures ??= UnrealArchitectureConfig.ForPlatform(platform).ActiveArchitectures(targetRules.ProjectFile, targetRules.Name);
+			// Debuggers load the binaries of a normal build, not those of the intermediate environment that project generation uses
+			UEToolChain.SetRootFolders(new ReadOnlyTargetRules(targetRules), platform, architectures, UnrealIntermediateEnvironment.Default, uprojectFile?.Directory, [rootPaths], rootPaths);
+			return rootPaths;
 		}
 
 		/// <summary>

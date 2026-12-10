@@ -1150,6 +1150,26 @@ namespace UnrealBuildTool
 			return (makefile, true);
 		}
 
+		/// <summary>
+		/// Restores the environment variables that a makefile saved
+		/// </summary>
+		/// <param name="environmentVariables">The names and values of the environment variables</param>
+		internal static void RestoreEnvironmentVariables(IEnumerable<Tuple<string, string>> environmentVariables)
+		{
+			foreach (Tuple<string, string> environmentVariable in environmentVariables)
+			{
+				// Each PGO target adds its own translations, so the restore must keep the ones that the other targets of this run added
+				if (String.Equals(environmentVariable.Item1, VCToolChain.PgoPathTranslationVariable, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+				{
+					VCToolChain.RestorePgoPathTranslation(environmentVariable.Item2);
+				}
+				else
+				{
+					Environment.SetEnvironmentVariable(environmentVariable.Item1, environmentVariable.Item2);
+				}
+			}
+		}
+
 		private static List<List<(TargetDescriptor, TargetMakefile)>> CreateMakefiles(BuildConfiguration buildConfiguration, List<TargetDescriptor> descriptors, ISourceFileWorkingSet workingSet, ILogger logger, bool runInitScripts, bool skipPreBuildTargets, List<Task> outTasks, CppDependencyCache? cppDependencyCache, FileHashCache fileHashCache)
 		{
 			List<List<(TargetDescriptor descriptor, TargetMakefile makefile)>> outTargetsPasses = [];
@@ -1521,11 +1541,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									// Restore the environment variables
-									foreach (Tuple<string, string> environmentVariable in makefile.EnvironmentVariables)
-									{
-										Environment.SetEnvironmentVariable(environmentVariable.Item1, environmentVariable.Item2);
-									}
+									RestoreEnvironmentVariables(makefile.EnvironmentVariables);
 								}
 
 								lock (outTargets)

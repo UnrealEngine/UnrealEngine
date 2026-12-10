@@ -24,6 +24,28 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			return FileReference.Combine(GetProjectSchemeDirectory(projectFile, platform), targetName + ".xcscheme");
 		}
 
+		/// <summary>
+		/// Gets the LLDB commands that map the VFS root paths of a target's compiles to its local folders
+		/// </summary>
+		/// <param name="targetRules">The target rules</param>
+		/// <param name="uprojectFile">The project file, or null for none</param>
+		/// <param name="platform">The platform of the scheme</param>
+		/// <returns>One command per root path, or none if the target does not use the VFS</returns>
+		internal static List<string> GetSourceMappings(TargetRules targetRules, FileReference? uprojectFile, UnrealTargetPlatform platform)
+		{
+			if (!targetRules.bUseVFS)
+			{
+				return [];
+			}
+			UnrealArchitectures architectures = UnrealArchitectureConfig.ForPlatform(platform).ActiveArchitectures(targetRules.ProjectFile, targetRules.Name);
+			// Xcode builds only the architecture of the run destination (ONLY_ACTIVE_ARCH), which is the host's when the project builds several
+			if (platform == UnrealTargetPlatform.Mac && architectures.bIsMultiArch && architectures.Contains(UnrealArch.Host.Value))
+			{
+				architectures = new UnrealArchitectures(UnrealArch.Host.Value);
+			}
+			return [.. ProjectFileGenerator.CreateDebuggerRootPaths(targetRules, uprojectFile, platform, architectures).Select(x => $"settings append target.source-map \"{x.vfs}\" \"{x.local}\"")];
+		}
+
 		public static void WriteSchemeFile(UnrealData unrealData, UnrealTargetPlatform? platform, string projectName, List<XcodeRunTarget> runTargets, string? buildTargetGuid, string? indexTargetGuid)
 		{
 			StringBuilder content = new();
@@ -56,16 +78,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					}
 				}
 
-				FileReference lldbInitFile = FileReference.Combine(schemeFilePath.Directory, "LLDBInit");
+				FileReference lldbInitFile = schemeFilePath.ChangeExtension(".lldbinit");
 
-				List<string> sourceMappings = [];
-				if (unrealData.RootPaths != null)
+				List<string> sourceMappings = GetSourceMappings(unrealData.TargetRules, unrealData.UProjectFileLocation, runTarget.Platform);
+				if (sourceMappings.Count > 0)
 				{
-					foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in unrealData.RootPaths)
-					{
-						sourceMappings.Add($"settings append target.source-map \"{vfs}\" \"{local}\"");
-					}
-
 					FileReference.WriteAllLines(lldbInitFile, sourceMappings);
 				}
 

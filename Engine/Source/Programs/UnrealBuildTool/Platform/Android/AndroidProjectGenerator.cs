@@ -194,7 +194,8 @@ namespace UnrealBuildTool
 				StringBuilder output = new();
 				output.AppendLine("  <PropertyGroup " + inConditionString + ">");
 
-				Dictionary<DirectoryReference, DirectoryReference> sourceFileMap = ProjectFileGenerator.GenerateSourceMap(inTargetRules, inTargetRules.ProjectFile);
+				UnrealArchitectures? architectures = inVSSettings.Architecture != null ? new UnrealArchitectures(inVSSettings.Architecture.Value) : null;
+				Dictionary<DirectoryReference, DirectoryReference> sourceFileMap = ProjectFileGenerator.GenerateSourceMap(inTargetRules, inTargetRules.ProjectFile, inVSSettings.Platform, architectures);
 				output.Append("    <AndroidLldbStartupCommands>");
 				output.Append($"command script import \"{MSBuildEscaping.EscapeLiteralText(Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py"))}\";");
 				output.AppendJoin(';', sourceFileMap.Select(from_to => $"setting append target.source-map {MSBuildEscaping.EscapeLiteralText(from_to.Key.FullName)} {MSBuildEscaping.EscapeLiteralText(from_to.Value.FullName)}"));
