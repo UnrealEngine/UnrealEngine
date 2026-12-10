@@ -44,6 +44,25 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 			DataStorage->AddColumn(ContextRow, MoveTemp(Config));
 		}
 
+		/** Scope rows made by a test to parent ContextRow under, removed after the test. */
+		TArray<RowHandle> ScopeRows;
+
+		/**
+		 * Puts a new scope row above ContextRow (or above the scope row added before it) holding a config column the test
+		 * fills in, so each call adds a scope one step further from the context.
+		 */
+		void SetParentScopeConfig(TFunctionRef<void(FNavigationContextConfigColumn&)> Configure)
+		{
+			const RowHandle Child = ScopeRows.IsEmpty() ? ContextRow : ScopeRows.Last();
+			const RowHandle ScopeRow = DataStorage->AddScopeRow(TEXT("NavigationControllerSpec"));
+			ScopeRows.Add(ScopeRow);
+			DataStorage->SetParentScope(Child, ScopeRow);
+
+			FNavigationContextConfigColumn Config;
+			Configure(Config);
+			DataStorage->SetScopeData(ScopeRow, MoveTemp(Config));
+		}
+
 		/** Adds another navigation context, removed after the test. */
 		RowHandle AddContext()
 		{
@@ -282,10 +301,20 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				{
 					DataStorage->RemoveRow(Row);
 				}
+
+				// Closest to the context first, so each is gone before the scope above it.
+				for (RowHandle Row : ScopeRows)
+				{
+					if (DataStorage->IsRowAvailable(Row))
+					{
+						DataStorage->RemoveScopeRow(Row);
+					}
+				}
 			}
 
 			TargetRows.Reset();
 			ExtraContextRows.Reset();
+			ScopeRows.Reset();
 			ContextRow = InvalidRowHandle;
 			TargetTable = InvalidTableHandle;
 			DataStorage = nullptr;
@@ -823,6 +852,96 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				});
 				const TOptional<EScopeBehavior> FromContext = Controller->ResolveBreadcrumbScopeBehavior();
 				TestTrue(TEXT("From the context"), FromContext.IsSet() && FromContext.GetValue() == EScopeBehavior::Replace);
+			});
+		});
+
+		Describe("Context configuration through scopes", [this]
+		{
+			It("Uses a parent scope's config when the context has none", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				SetCVar(ExternalScopeBehaviorCVarName, CVarAppend);
+				SetParentScopeConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.ExternalScopeBehavior = EScopeBehavior::Replace;
+				});
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("View scope"), Controller->NavigateTo({ .TargetRow = B }), { B });
+			});
+
+			It("Prefers the context's own config over a parent scope's", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				SetParentScopeConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.ExternalScopeBehavior = EScopeBehavior::Replace;
+				});
+				SetConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.ExternalScopeBehavior = EScopeBehavior::Append;
+				});
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("View scope"), Controller->NavigateTo({ .TargetRow = B }), { A, B });
+			});
+
+			It("Looks past a closer config that leaves the setting unset", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				SetCVar(ExternalScopeBehaviorCVarName, CVarAppend);
+				SetParentScopeConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.ExternalScopeBehavior = EScopeBehavior::Replace;
+				});
+				SetConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.InternalScopeBehavior = EScopeBehavior::Append;
+				});
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("View scope"), Controller->NavigateTo({ .TargetRow = B }), { B });
+			});
+
+			It("Lets a closer default win over a further specific behavior", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				SetParentScopeConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.ExternalScopeBehavior = EScopeBehavior::Replace;
+				});
+				SetConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.DefaultScopeBehavior = EScopeBehavior::Append;
+				});
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("View scope"), Controller->NavigateTo({ .TargetRow = B }), { A, B });
+			});
+
+			It("Resolves the breadcrumb behavior from the closest scope that sets it", [this]
+			{
+				SetParentScopeConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.BreadcrumbScopeBehavior = EScopeBehavior::Replace;
+				});
+				SetParentScopeConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.BreadcrumbScopeBehavior = EScopeBehavior::Append;
+				});
+				const TOptional<EScopeBehavior> FromParent = Controller->ResolveBreadcrumbScopeBehavior();
+				TestTrue(TEXT("From the nearer parent"), FromParent.IsSet() && FromParent.GetValue() == EScopeBehavior::Replace);
+
+				SetConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.DefaultScopeBehavior = EScopeBehavior::Append;
+				});
+				const TOptional<EScopeBehavior> PastContext = Controller->ResolveBreadcrumbScopeBehavior();
+				TestTrue(TEXT("Past a context config that doesn't set it"), PastContext.IsSet() && PastContext.GetValue() == EScopeBehavior::Replace);
 			});
 		});
 
