@@ -8,7 +8,7 @@ status: production
 
 - This is a `TestModuleRules`/`TestTargetRules` Program target (`TestName = "MassEntity"`), built and run via the LowLevelTests/Catch2 harness, not the in-editor Automation window. It produces a standalone test executable, not a `.dll` linked into the engine.
 - The runner forces `-nullrhi -unattended` and mocks the environment (`bMockEngineDefaults`, `bUsePlatformFileStub` in `MassTests.Target.cs`); there is no rendering, cooked content, or real platform file. The global group bootstrap runs `InitAll` and explicitly loads only the `MassEntity` module - a test needing another Mass module must load it and add the `.Build.cs` dependency.
-- The cases in `Private/` are auto-converted from the UE Automation tests in `Engine/Source/Developer/MassEntityTestSuite` (the authoring surface). Hand-edit a `*Test.cpp` here only to fix conversion-specific breakage; behavioral test changes belong in `MassEntityTestSuite` and flow back through conversion.
+- The cases in `Private/` are hand-written ports of the UE Automation tests in `Engine/Source/Developer/MassEntityTestSuite`, which stay the source of truth. Nothing converts them mechanically: a behavioral test change is made in `MassEntityTestSuite` and its port here is updated by hand in the same change.
 - Cases live in the `UE::Mass::LLT` namespace and use `TEST_CASE_METHOD` against the fixtures in `MassEntityLLTFixture.h` (`FMassLLTFixture` -> `FMassLLTEntityFixture` -> `FMassLLTProcessingPhasesFixture`). Prefer extending these over constructing an `FMassEntityManager` by hand, so concurrent-reserve vs single-threaded storage selection stays consistent. Shared test types live in `MassEntityLLTTypes.h` / `MassEntityLLTProcessors.h` - LLT-prefixed mirrors of the `UMassTestProcessorBase` family on the Automation side.
 
 ## Testing
@@ -21,7 +21,7 @@ status: production
 
 ## Adding new code
 
-- Authoring a new behavioral test? Add it in `MassEntityTestSuite`, not here - this tree is generated. Only hand-edit here to repair a conversion artifact.
+- Authoring a new behavioral test? Add it in `MassEntityTestSuite` first, then write its Catch2 port here alongside it. An expected ensure is declared with `FEnsureScope` here, not with `MASS_SCOPED_ENSURE_TEST`.
 - Need a new shared fragment/tag/processor? Add it to `MassEntityLLTTypes.h` / `MassEntityLLTProcessors.h` (keep the `LLT` prefix and mirror the Automation-side type), not inline in a single `*Test.cpp`.
 - Test needs a UWorld, rendering, or cooked assets? It does not belong here - the target runs `-nullrhi` with a stubbed platform file and mocked engine defaults.
 - Reaching into `MassEntity` internals? Confirm the header is under `MassEntity/Internal` (already on the include path) rather than re-exposing a private type.
@@ -33,5 +33,5 @@ status: production
 
 ## See also
 
-- `Engine/Source/Developer/MassEntityTestSuite` - the UE Automation suite these Catch2 cases are converted from; author behavioral tests there.
+- `Engine/Source/Developer/MassEntityTestSuite` - the UE Automation suite these Catch2 cases are ported from by hand; author behavioral tests there.
 - `Engine/Source/Runtime/MassEntity` - the module under test; its public/internal split governs what these tests may touch.
