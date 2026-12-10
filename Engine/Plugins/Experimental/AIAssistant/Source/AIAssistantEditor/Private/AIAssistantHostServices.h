@@ -3,7 +3,11 @@
 
 #pragma once
 
+#include "Internationalization/Text.h"
+
 #include "AIAssistantWebApplication.h"
+
+struct FSoftObjectPath;
 
 namespace UE::AIAssistant
 {
@@ -23,6 +27,11 @@ namespace UE::AIAssistant
 		// Preferences sections it has not allow-listed. The viewer selects nothing for one.
 		bool bVisible = false;
 	};
+
+	// The notice to show when ObjectPath's asset is loaded but the graph or node the path names is not in it, which leaves
+	// the user on the asset's default graph. Empty when the path names no subobject, its asset is not loaded, or the
+	// subobject exists.
+	FText GetMissingSubobjectNotice(const FSoftObjectPath& ObjectPath);
 
 	// Resolve the section a page names to the names the settings module registered it under. The
 	// category and section match by registered name first, then by the name the settings window

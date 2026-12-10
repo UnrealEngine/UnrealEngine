@@ -104,9 +104,17 @@ namespace UE::AIAssistant
 		void ShowObjectPath(const FSoftObjectPath& ObjectPath)
 		{
 			FString FailureReason;
-			if (!UE::Editor::ShowObject(ObjectPath, &FailureReason))
+			if (UE::Editor::ShowObject(ObjectPath, &FailureReason))
 			{
-				UE_LOGF(LogAIAssistant, Warning, "%ls", *FailureReason);
+				return;
+			}
+			UE_LOGF(LogAIAssistant, Warning, "%ls", *FailureReason);
+			const FText Notice = GetMissingSubobjectNotice(ObjectPath);
+			if (!Notice.IsEmpty())
+			{
+				FNotificationInfo Notification(Notice);
+				Notification.ExpireDuration = 4.0f;
+				FSlateNotificationManager::Get().AddNotification(Notification);
 			}
 		}
 
@@ -633,6 +641,20 @@ namespace UE::AIAssistant
 			return FString();
 		}
 		return Path;
+	}
+
+	FText GetMissingSubobjectNotice(const FSoftObjectPath& ObjectPath)
+	{
+		// The name comes from a link the agent wrote, so it is cut short before it sets the notice's size.
+		constexpr int32 MaxNoticeNameLength = 100;
+		const FSoftObjectPath Path = IAssetRegistry::GetChecked().GetRedirectedObjectPath(ObjectPath);
+		if (Path.GetSubPathString().IsEmpty() || !Path.GetWithoutSubPath().ResolveObject() || Path.ResolveObject())
+		{
+			return FText::GetEmpty();
+		}
+		return FText::Format(
+			NSLOCTEXT("AIAssistantHostServices", "SubobjectNotFound", "Couldn't find '{0}' in {1}."),
+			FText::FromString(Path.GetSubPathString().Left(MaxNoticeNameLength)), FText::FromString(Path.GetAssetName()));
 	}
 
 	TOptional<FSettingsSectionPath> FindSettingsSection(const FOpenSettingsRequest& Request)

@@ -336,6 +336,56 @@ void FAIAssistantHostServicesTest::Define()
 		});
 	});
 
+	Describe(TEXT("GetMissingSubobjectNotice"), [this]
+	{
+		const TCHAR* const BlueprintPath = TEXT("/Engine/EditorBlueprintResources/StandardMacros.StandardMacros");
+
+		It(TEXT("names the graph that the loaded Blueprint does not have"), [this, BlueprintPath]
+		{
+			if (!TestNotNull(TEXT("Blueprint"), LoadObject<UObject>(nullptr, BlueprintPath)))
+			{
+				return;
+			}
+			const FString Notice = GetMissingSubobjectNotice(FSoftObjectPath(FString(BlueprintPath) + TEXT(":NoSuchGraph"))).ToString();
+			TestTrue(TEXT("NamesGraph"), Notice.Contains(TEXT("NoSuchGraph")));
+			TestTrue(TEXT("NamesBlueprint"), Notice.Contains(TEXT("StandardMacros")));
+		});
+
+		It(TEXT("cuts a long graph name short"), [this, BlueprintPath]
+		{
+			if (!TestNotNull(TEXT("Blueprint"), LoadObject<UObject>(nullptr, BlueprintPath)))
+			{
+				return;
+			}
+			const FString Notice = GetMissingSubobjectNotice(FSoftObjectPath(FString(BlueprintPath) + TEXT(":") + FString::ChrN(200, TEXT('A')))).ToString();
+			TestTrue(TEXT("KeepsStart"), Notice.Contains(FString::ChrN(100, TEXT('A'))));
+			TestFalse(TEXT("DropsRest"), Notice.Contains(FString::ChrN(101, TEXT('A'))));
+		});
+
+		It(TEXT("is empty for a graph the Blueprint has"), [this, BlueprintPath]
+		{
+			if (!TestNotNull(TEXT("Blueprint"), LoadObject<UObject>(nullptr, BlueprintPath)))
+			{
+				return;
+			}
+			TestTrue(
+				TEXT("NoNotice"),
+				GetMissingSubobjectNotice(FSoftObjectPath(FString(BlueprintPath) + TEXT(":ForEachLoop"))).IsEmpty());
+		});
+
+		It(TEXT("is empty for a path without a subobject"), [this, BlueprintPath]
+		{
+			TestTrue(TEXT("NoNotice"), GetMissingSubobjectNotice(FSoftObjectPath(BlueprintPath)).IsEmpty());
+		});
+
+		It(TEXT("is empty when the asset does not exist"), [this]
+		{
+			TestTrue(
+				TEXT("NoNotice"),
+				GetMissingSubobjectNotice(FSoftObjectPath(TEXT("/Game/AIAssistantTests/Missing.Missing:NoSuchGraph"))).IsEmpty());
+		});
+	});
+
 	It(TEXT("follows the editor's account sign-in"), [this]
 	{
 		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
