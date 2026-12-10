@@ -95,17 +95,9 @@
 		{
 			"Name": "UnifiedFavorites",
 			"Type": "Editor"
-		},
-		{
-			"Name": "TedsFeatureOrchestrator",
-			"Type": "Editor"
 		}
 	],
 	"Plugins": [
-		{
-			"Name": "Signals",
-			"Enabled": true
-		}
 	],
 	"SupportedPrograms": ["ChaosVisualDebugger"]
 }
