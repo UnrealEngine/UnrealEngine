@@ -970,6 +970,20 @@ namespace GameFeatureVersePathMapper
 			FGFPBundleInfo& NewChunkOrBundle = GFPToChunkOrBundle.Add(Pair.Key);
 			NewChunkOrBundle.ChunkOrBundle.Set<int32>(Pair.Value);
 		}
+
+		if (EnumHasAnyFlags(Options, EBuildLookupOptions::WithAllDiscoveredPlugins))
+		{
+			// The asset registry drops a GFP's GameFeatureData when its content is unmounted, for example when the GFP is deactivated
+			// down to Installed, so take the GFPs from the plugin manager as well; a GFP found only there goes to chunk 0.
+			const UGameFeaturesSubsystemSettings* GameFeaturesSettings = GetDefault<UGameFeaturesSubsystemSettings>();
+			for (const TSharedRef<IPlugin>& Plugin : PluginMan.GetDiscoveredPlugins())
+			{
+				if (!GFPToChunkOrBundle.Contains(Plugin->GetName()) && GameFeaturesSettings->IsValidGameFeaturePlugin(Plugin->GetDescriptorFileName()))
+				{
+					GFPToChunkOrBundle.Add(Plugin->GetName()).ChunkOrBundle.Set<int32>(0);
+				}
+			}
+		}
 		
 		for (const FDLCInfo& DLC : DLCInfos)
 		{

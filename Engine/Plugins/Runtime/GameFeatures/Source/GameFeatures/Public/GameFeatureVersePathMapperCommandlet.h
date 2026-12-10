@@ -130,6 +130,7 @@ namespace GameFeatureVersePathMapper
 		None = 0,
 		OnlyBaseBuildPlugins = 1 << 0, // Only include GFPs that are intrinsic to the current target
 		WithDynamicCookPlugins = 1 << 1, // Include GFPs with CookBehavior.Type=ContentWorker
+		WithAllDiscoveredPlugins = 1 << 2, // Include every discovered GFP, also those whose GameFeatureData the asset registry does not list, such as a GFP whose content is unmounted
 	};
 	ENUM_CLASS_FLAGS(EBuildLookupOptions)
 
