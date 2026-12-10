@@ -70,6 +70,35 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
+ * Makes a state from the bodies, constraints and disabled collision pairs of an existing physics asset.
+ * They are copied, so the state can be edited and written back to the asset it was read from.
+ */
+USTRUCT()
+struct FDataflowPhysicsAssetToState : public FRigidDataflowNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowPhysicsAssetToState, "PhysicsAssetToState", "PhysicsAsset", "")
+
+public:
+
+	FDataflowPhysicsAssetToState(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	// Asset to read, defaults to the asset that owns the Dataflow
+	UPROPERTY(EditAnywhere, Category = Config, meta = (DataflowInput))
+	TObjectPtr<const UPhysicsAsset> PhysicsAsset;
+
+	// State holding copies of the asset setups
+	UPROPERTY(meta = (DataflowOutput))
+	FPhysicsAssetDataflowState State;
+
+	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
  * Add a shape to an aggregate geometry
  */
 USTRUCT()
@@ -144,6 +173,7 @@ private:
 	TObjectPtr<UPhysicsAsset> PhysicsAsset = nullptr;
 
 	// FDataflowTerminalNode
+	UClass* GetAssetClass() const override;
 	void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 	void Evaluate(UE::Dataflow::FContext& Context) const override;
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -281,6 +311,40 @@ private:
 
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	void Register(const UE::Dataflow::FNodeParameters& InParam);
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+* Select the bones of a mesh from a list of bone names
+* Names that are not in the mesh are skipped with a warning
+*/
+USTRUCT()
+struct FDataflowSelectBonesFromNames : public FRigidDataflowNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowSelectBonesFromNames, "Select Bones from Names", "PhysicsAsset", "Bone Selection List Names")
+	DATAFLOW_NODE_RENDER_TYPE("GeomRender", FName("FBoneSelection"), "Selection")
+
+public:
+
+	FDataflowSelectBonesFromNames(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	// State providing the skeleton and mesh the names are looked up in
+	UPROPERTY(meta = (DataflowInput))
+	FPhysicsAssetDataflowState State;
+
+	// Names of the bones to select
+	UPROPERTY(EditAnywhere, Category = Parameters, meta = (DataflowInput))
+	TArray<FName> BoneNames;
+
+	// Resulting selection, parents first
+	UPROPERTY(meta = (DataflowOutput))
+	FRigidAssetBoneSelection Selection;
+
+	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////

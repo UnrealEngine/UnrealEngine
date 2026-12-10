@@ -24,6 +24,7 @@
 #include "AnimationRuntime.h"
 #include "AnimationUtils.h"
 #include "ChaosVDRuntimeModule.h"
+#include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "PhysicsAssetDataflowNodes"
 
@@ -34,9 +35,19 @@ FDataflowPhysicsAssetTerminalNode::FDataflowPhysicsAssetTerminalNode(const UE::D
 	RegisterInputConnection(&PhysicsAsset);
 }
 
+UClass* FDataflowPhysicsAssetTerminalNode::GetAssetClass() const
+{
+	return UPhysicsAsset::StaticClass();
+}
+
 void FDataflowPhysicsAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
-	UPhysicsAsset* Target = Asset ? Cast<UPhysicsAsset>(Asset->GetOuter()) : nullptr;
+	// The asset is either the physics asset itself, or the Dataflow attachment it owns
+	UPhysicsAsset* Target = Cast<UPhysicsAsset>(Asset);
+	if(!Target && Asset)
+	{
+		Target = Cast<UPhysicsAsset>(Asset->GetOuter());
+	}
 
 	if(!Target)
 	{
@@ -46,7 +57,14 @@ void FDataflowPhysicsAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset,
 	if(Target)
 	{
 		const FPhysicsAssetDataflowState InState = GetValue(Context, &State);
-		InState.DebugLog();
+
+		// nodes failing upstream output an empty state, and callers do not check the context for errors before SetAssetValue
+		// so make sure we do not wipe the bodies and constraints of the asset with it
+		if(!InState.GetSkeleton())
+		{
+			Context.Error(FString::Printf(TEXT("Invalid state without a skeleton, %s will remain unchanged"), *Target->GetName()), this);
+			return;
+		}
 
 		UE::Chaos::RigidAsset::FPhysicsAssetBuilder Builder = UE::Chaos::RigidAsset::FPhysicsAssetBuilder::Make(InState.GetSkeleton(), InState.GetBodies().ToArray(), InState.Constraints.ToArray());
 
@@ -61,6 +79,8 @@ void FDataflowPhysicsAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset,
 
 void FDataflowPhysicsAssetTerminalNode::Evaluate(UE::Dataflow::FContext& Context) const
 {
+	// Evaluates the graph without writing the asset, so errors are reported even when SetAssetValue is not called
+	GetValue(Context, &State);
 }
 
 void UE::Dataflow::RegisterPhysicsAssetTerminalNode()
@@ -72,6 +92,7 @@ void UE::Dataflow::RegisterPhysicsAssetNodes()
 {
 	// Asset state
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowPhysicsAssetMakeState);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowPhysicsAssetToState);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowPhysicsAssetAddBody);
 
 	// Body Setup
@@ -91,6 +112,7 @@ void UE::Dataflow::RegisterPhysicsAssetNodes()
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowNewBoneSelection);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowAppendBoneSelection);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSelectBonesByName);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSelectBonesFromNames);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSelectConnectedBones);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMergeBoneSelection);
 
@@ -413,6 +435,61 @@ void FDataflowSelectBonesByName::Register(const UE::Dataflow::FNodeParameters& I
 {
 	AddInputs(State);
 	AddOutputs(Selection);
+}
+
+FDataflowSelectBonesFromNames::FDataflowSelectBonesFromNames(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid /*= FGuid::NewGuid()*/)
+	: FRigidDataflowNode(InParam, InGuid)
+{
+	AddInputs(State, BoneNames);
+	AddOutputs(Selection);
+}
+
+void FDataflowSelectBonesFromNames::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if(Out->IsA(&Selection))
+	{
+		const FPhysicsAssetDataflowState InState = GetValue(Context, &State);
+
+		TObjectPtr<USkeleton> Skeleton = InState.GetSkeleton();
+		TObjectPtr<USkeletalMesh> Mesh = InState.GetMesh();
+		if(!Skeleton || !Mesh)
+		{
+			Context.Error(TEXT("Attempted to make a selection from a state without a Skeleton and a SkeletalMesh"), this);
+			SetValue(Context, FRigidAssetBoneSelection{}, &Selection);
+			return;
+		}
+
+		const TArray<FName>& InBoneNames = GetValue(Context, &BoneNames);
+		const FReferenceSkeleton& RefSkel = Mesh->GetRefSkeleton();
+
+		FRigidAssetBoneSelection NewSelection;
+		NewSelection.Skeleton = Skeleton;
+		NewSelection.Mesh = Mesh;
+
+		TArray<FName> MissingBoneNames;
+		for(const FName BoneName : InBoneNames)
+		{
+			const int32 BoneIndex = RefSkel.FindBoneIndex(BoneName);
+			if(BoneIndex == INDEX_NONE)
+			{
+				MissingBoneNames.AddUnique(BoneName);
+			}
+			else if(!NewSelection.SelectedBones.ContainsByPredicate([BoneIndex](const FRigidAssetBoneInfo& Info) { return Info.Index == BoneIndex; }))
+			{
+				NewSelection.SelectedBones.Emplace(BoneName, BoneIndex, RefSkel.GetDepthBetweenBones(BoneIndex, 0));
+			}
+		}
+
+		// we only warn so that a renamed or removed bone does not prevent the other bones from being processed
+		if(!MissingBoneNames.IsEmpty())
+		{
+			const FString MissingList = FString::JoinBy(MissingBoneNames, TEXT(", "), [](const FName MissingName) { return MissingName.ToString(); });
+			Context.Warning(FString::Printf(TEXT("Bones not found in %s: %s"), *Mesh->GetName(), *MissingList), this);
+		}
+
+		NewSelection.SortBones();
+		SetValue(Context, MoveTemp(NewSelection), &Selection);
+	}
 }
 
 void FDataflowAppendBoneSelection::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -848,6 +925,88 @@ void FDataflowPhysicsAssetMakeState::Register()
 {
 	AddInputs(TargetMesh);
 	AddOutputs(State);
+}
+
+FDataflowPhysicsAssetToState::FDataflowPhysicsAssetToState(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid /*= FGuid::NewGuid()*/)
+	: FRigidDataflowNode(InParam, InGuid)
+{
+	AddInputs(PhysicsAsset);
+	AddOutputs(State);
+}
+
+void FDataflowPhysicsAssetToState::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if(Out->IsA(&State))
+	{
+		// the owner is either the physics asset itself, or the Dataflow attachment it owns (same as the terminal)
+		const UPhysicsAsset* InAsset = GetValue(Context, &PhysicsAsset);
+		if(!InAsset)
+		{
+			InAsset = GetContextOwnerAs<UPhysicsAsset>(Context);
+		}
+		if(!InAsset)
+		{
+			InAsset = GetAttachmentOwnerAs<UPhysicsAsset>(Context);
+		}
+
+		USkeletalMesh* Mesh = InAsset ? InAsset->GetPreviewMesh() : nullptr;
+		if(!Mesh || !Mesh->GetSkeleton())
+		{
+			Context.Error(TEXT("Attempted to make a state from a physics asset without a valid preview mesh"), this);
+			SetValue(Context, FPhysicsAssetDataflowState{}, &State);
+			return;
+		}
+
+		// Make sure we have initialised the mesh in order to get vertex data
+		Mesh->CalculateInvRefMatrices();
+
+		FPhysicsAssetDataflowState NewState{ Mesh->GetSkeleton(), Mesh };
+		const FReferenceSkeleton& RefSkel = Mesh->GetSkeleton()->GetReferenceSkeleton();
+
+		// we need copies as the terminal moves the setups it is given into the target asset, which may be this one
+		TArray<FName> MissingBoneNames;
+		for(const TObjectPtr<USkeletalBodySetup>& Body : InAsset->SkeletalBodySetups)
+		{
+			if(Body)
+			{
+				if(RefSkel.FindBoneIndex(Body->BoneName) == INDEX_NONE)
+				{
+					MissingBoneNames.AddUnique(Body->BoneName);
+					continue;
+				}
+				NewState.SetBody(Body->BoneName, DuplicateObject<USkeletalBodySetup>(Body, GetTransientPackage()));
+			}
+		}
+
+		// SetBody skips bones that are not in the skeleton, make sure we report the bodies that will be lost on write back
+		if(!MissingBoneNames.IsEmpty())
+		{
+			const FString MissingList = FString::JoinBy(MissingBoneNames, TEXT(", "), [](const FName MissingName) { return MissingName.ToString(); });
+			Context.Warning(FString::Printf(TEXT("Bodies skipped as their bones are not in %s: %s"), *Mesh->GetSkeleton()->GetName(), *MissingList), this);
+		}
+
+		for(const TObjectPtr<UPhysicsConstraintTemplate>& Constraint : InAsset->ConstraintSetup)
+		{
+			if(Constraint)
+			{
+				NewState.Constraints.Add(DuplicateObject<UPhysicsConstraintTemplate>(Constraint, GetTransientPackage()));
+			}
+		}
+
+		// The table is keyed by body index, the state by bone name
+		for(const TPair<FRigidBodyIndexPair, bool>& Pair : InAsset->CollisionDisableTable)
+		{
+			const int32 IndexA = Pair.Key.Indices[0];
+			const int32 IndexB = Pair.Key.Indices[1];
+			if(InAsset->SkeletalBodySetups.IsValidIndex(IndexA) && InAsset->SkeletalBodySetups.IsValidIndex(IndexB)
+				&& InAsset->SkeletalBodySetups[IndexA] && InAsset->SkeletalBodySetups[IndexB])
+			{
+				NewState.DisableCollision(InAsset->SkeletalBodySetups[IndexA]->BoneName, InAsset->SkeletalBodySetups[IndexB]->BoneName);
+			}
+		}
+
+		SetValue(Context, NewState, &State);
+	}
 }
 
 #if WITH_EDITOR
