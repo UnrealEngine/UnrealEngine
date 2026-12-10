@@ -66,7 +66,17 @@ public class FuelRuntime : ModuleRules
 			"SlateCore",
 		});
 
-		// IPythonScriptPlugin only: the plugin is reached through its module interface at runtime, never linked
-		PrivateIncludePathModuleNames.Add("PythonScriptPlugin");
+		// Header-only module interfaces reached through FModuleManager at runtime, never linked
+		PrivateIncludePathModuleNames.AddRange(new string[]
+		{
+			"AutomationWorker",
+			"PythonScriptPlugin",
+		});
+
+		// Include AutomationWorker in monolithic Fuel targets without linking it at startup in modular builds
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			DynamicallyLoadedModuleNames.Add("AutomationWorker");
+		}
 	}
 }

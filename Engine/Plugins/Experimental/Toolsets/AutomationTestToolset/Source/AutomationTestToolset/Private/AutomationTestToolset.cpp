@@ -15,6 +15,7 @@
 #include "IAutomationReport.h"
 #include "ISessionInfo.h"
 #include "ISessionManager.h"
+#include "ISessionService.h"
 #include "ISessionServicesModule.h"
 #include "Misc/App.h"
 #include "Misc/FilterCollection.h"
@@ -500,9 +501,16 @@ bool UAutomationTestToolset::StopTests()
 
 void UAutomationTestToolset::RequestWorkerDiscovery()
 {
+	ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+	// In lightweight boot modes (such as Fuel) LaunchInitSteps does not start SessionService at startup;
+	// start it before creating SessionManager so its initial discovery ping finds this local instance immediately.
+	if (TSharedPtr<ISessionService> SessionService = SessionServicesModule.GetSessionService();
+		SessionService.IsValid() && !SessionService->IsRunning())
+	{
+		SessionService->Start();
+	}
 	if (!SessionManager.IsValid())
 	{
-		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
 		SessionManager = SessionServicesModule.GetSessionManager();
 	}
 	DiscoveryElapsedSeconds = 0.0f;
