@@ -860,10 +860,14 @@ void UActorToolset::RemoveComponent(UActorComponent* Component)
 		return;
 	}
 
+	// Named before the delete: removing a Blueprint component renames its template to a trash name
+	// (Light_REMOVED_<guid>), which is not the name the caller knows it by.
+	const FName ComponentName = ComponentHandle.GetData()->GetVariableName();
+
 	if (!ComponentHandle.GetData()->CanDelete())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Cannot remove %s: %s"), *Component->GetName(),
+			TEXT("Cannot remove %s: %s"), *ComponentName.ToString(),
 			*DescribeWhyNotDeletable(*ComponentHandle.GetData(), Blueprint)));
 		return;
 	}
@@ -879,14 +883,14 @@ void UActorToolset::RemoveComponent(UActorComponent* Component)
 	if (Deleted <= 0)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("Failed to remove component %s."), *Component->GetName()));
+			FString::Printf(TEXT("Failed to remove component %s."), *ComponentName.ToString()));
 		return;
 	}
 
 	if (Blueprint)
 	{
 		UE::EditorToolset::RequireBlueprintCompiles(Blueprint, NodesUsingComponent.IsEmpty() ? FString()
-			: FString::Printf(TEXT("%s was removed, but these nodes used it: %s."), *Component->GetName(),
+			: FString::Printf(TEXT("%s was removed, but these nodes used it: %s."), *ComponentName.ToString(),
 				*FString::Join(NodesUsingComponent, TEXT(", "))));
 	}
 }

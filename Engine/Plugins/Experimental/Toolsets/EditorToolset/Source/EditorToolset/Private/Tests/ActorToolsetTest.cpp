@@ -1503,6 +1503,10 @@ void FActorToolsetSpec::Define()
 			TestTrue(TEXT("Names the consuming node and its graph"),
 				Error.Contains(FString::Printf(TEXT("'SetStaticMesh' in %s"), *Graph->GetName())));
 			TestTrue(TEXT("Carries the compiler's message"), Error.Contains(TEXT("must have a connection")));
+			// The delete renames the template to a trash name, which is not what the caller called it.
+			TestTrue(FString::Printf(TEXT("Names the component by its variable name (got: %s)"), *Error),
+				Error.Contains(TEXT("UsedMesh was removed")));
+			TestFalse(TEXT("Does not name the component by its trash name"), Error.Contains(TEXT("_REMOVED_")));
 		});
 
 		It(TEXT("surfaces a real SubobjectDataSubsystem failure as a raised error"), [this]()
