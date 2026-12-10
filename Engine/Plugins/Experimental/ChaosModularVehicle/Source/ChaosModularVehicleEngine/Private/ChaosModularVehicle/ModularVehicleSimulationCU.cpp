@@ -23,6 +23,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Physics/GenericPhysicsInterface.h"
+#include "Physics/PhysicsInterfaceUtils.h"
 #include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 
 #include "AutoRTFM.h"
@@ -51,6 +52,24 @@ FAutoConsoleVariableRef CVarModularVehicleOutputDataReuse(TEXT("p.ModularVehicle
 
 bool bModularVehicle_SuspensionPhysicsObjectOverlap = false;
 FAutoConsoleVariableRef CVarModularVehicleSuspensionPhysicsObjectOverlap(TEXT("p.ModularVehicle.SuspensionPhysicsObjectOverlap"), bModularVehicle_SuspensionPhysicsObjectOverlap, TEXT("Find suspension ground candidates with the physics thread overlap that returns physics objects, skipping the FOverlapResult conversion and its game thread reads."));
+
+bool bModularVehicle_SuspensionPrebuiltQueryFilter = false;
+FAutoConsoleVariableRef CVarModularVehicleSuspensionPrebuiltQueryFilter(TEXT("p.ModularVehicle.SuspensionPrebuiltQueryFilter"), bModularVehicle_SuspensionPrebuiltQueryFilter, TEXT("Reuse the suspension overlap query filter between steps instead of building it for every overlap. Applies with p.ModularVehicle.SuspensionPhysicsObjectOverlap."));
+
+const Chaos::Filter::FQueryFilterData& FModularVehicleSimulation::FSuspensionQueryFilterCache::Get(ECollisionChannel InChannel, const FCollisionQueryParams& InParams, const FCollisionResponseParams& InResponseParams)
+{
+	if (!bValid || InChannel != Channel || InParams.bTraceComplex != bTraceComplex || InParams.IgnoreMask != IgnoreMask || !(InResponseParams.CollisionResponse == Responses))
+	{
+		// Same arguments GeomOverlapMulti uses for a gather all query with default object params.
+		FilterData = CreateChaosQueryFilterData(InChannel, InParams.bTraceComplex, InResponseParams.CollisionResponse, InParams, FCollisionObjectQueryParams::DefaultObjectQueryParam, /*bMultitrace=*/true);
+		Responses = InResponseParams.CollisionResponse;
+		Channel = InChannel;
+		IgnoreMask = InParams.IgnoreMask;
+		bTraceComplex = InParams.bTraceComplex;
+		bValid = true;
+	}
+	return FilterData;
+}
 
 namespace ModularVehicleOutputReuse
 {
@@ -588,6 +607,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 			// Note: Make sure to query PT explicitly.
 			if (bModularVehicle_SuspensionPhysicsObjectOverlap)
 			{
+				const Chaos::Filter::FQueryFilterData* PrebuiltFilterData = bModularVehicle_SuspensionPrebuiltQueryFilter ? &SuspensionQueryFilterCache.Get(SpringCollisionChannel, TraceParams, ResponseParams) : nullptr;
 				TArray<Chaos::Private::FPhysicsObjectOverlap> Overlaps;
 				bHasOverlap = Chaos::Private::FGenericPhysicsInterface_Internal::GeomOverlapMultiPhysicsObjects(
 					InWorld,
@@ -598,7 +618,8 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 					SpringCollisionChannel,
 					TraceParams,
 					ResponseParams,
-					FCollisionObjectQueryParams::DefaultObjectQueryParam);
+					FCollisionObjectQueryParams::DefaultObjectQueryParam,
+					PrebuiltFilterData);
 
 				for (const Chaos::Private::FPhysicsObjectOverlap& Overlap : Overlaps)
 				{

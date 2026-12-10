@@ -13,6 +13,11 @@
 
 class UWorld;
 
+namespace Chaos::Filter
+{
+	struct FQueryFilterData;
+}
+
 namespace Chaos
 {
 	enum class EQueryInfo : uint8;
@@ -142,8 +147,9 @@ namespace Chaos::Private
 		*  Physics thread overlap query:
 		*  Same filtering as GeomOverlapMulti, but returns one entry per overlapping physics object and skips the
 		*  conversion to FOverlapResult, which reads game thread data. Returns true if any object blocks.
+		*  PrebuiltQueryFilterData, when set, must equal CreateChaosQueryFilterData for these arguments with bMultitrace true; it skips building it.
 		*/
-		UE_INTERNAL	static ENGINE_API bool GeomOverlapMultiPhysicsObjects(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FPhysicsObjectOverlap>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams = FCollisionObjectQueryParams::DefaultObjectQueryParam);
+		UE_INTERNAL	static ENGINE_API bool GeomOverlapMultiPhysicsObjects(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FPhysicsObjectOverlap>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams = FCollisionObjectQueryParams::DefaultObjectQueryParam, const Chaos::Filter::FQueryFilterData* PrebuiltQueryFilterData = nullptr);
 
 		/**
 		*  INTERNAL USE ONLY

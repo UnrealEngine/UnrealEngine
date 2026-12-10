@@ -1098,7 +1098,7 @@ bool FGenericPhysicsInterface::GeomSweepMulti(const UWorld* World, const FPhysic
 using EQueryInfo = Chaos::EQueryInfo;
 
 template <typename OverlapHitType, EQueryInfo InfoType, typename CollisionAnalyzerType, typename AccelContainerType, typename OverlapResultType>
-bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, const CollisionAnalyzerType& CollisionAnalyzerShape, const FTransform& GeomPose, TArray<OverlapResultType>& OutOverlaps, ECollisionChannel TraceChannel, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParams, const struct FCollisionObjectQueryParams& ObjectParams, const AccelContainerType& AccelContainer)
+bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, const CollisionAnalyzerType& CollisionAnalyzerShape, const FTransform& GeomPose, TArray<OverlapResultType>& OutOverlaps, ECollisionChannel TraceChannel, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParams, const struct FCollisionObjectQueryParams& ObjectParams, const AccelContainerType& AccelContainer, const Chaos::Filter::FQueryFilterData* PrebuiltQueryFilterData = nullptr)
 {
 	using namespace ChaosInterface;
 
@@ -1121,7 +1121,7 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 		CVD_TRACE_SCOPED_SCENE_QUERY_HELPER(World, &Geom, GeomPose, FVector::ZeroVector, TraceChannel, Params, ResponseParams, ObjectParams, EChaosVDSceneQueryType::Overlap, (InfoType == EQueryInfo::GatherAll) ? EChaosVDSceneQueryMode::Multi : EChaosVDSceneQueryMode::Test, bIsRetryQuery);
 
 		// Create filter data used to filter collisions
-		const Chaos::Filter::FQueryFilterData QueryFilterData = CreateChaosQueryFilterData(TraceChannel, Params.bTraceComplex, ResponseParams.CollisionResponse, Params, ObjectParams, InfoType != EQueryInfo::IsAnything);
+		const Chaos::Filter::FQueryFilterData QueryFilterData = PrebuiltQueryFilterData ? *PrebuiltQueryFilterData : CreateChaosQueryFilterData(TraceChannel, Params.bTraceComplex, ResponseParams.CollisionResponse, Params, ObjectParams, InfoType != EQueryInfo::IsAnything);
 		FCollisionQueryFilterCallback QueryCallback(Params, false);
 		QueryCallback.bIgnoreTouches |= (InfoType == EQueryInfo::IsBlocking); // pre-filter to ignore touches and only get blocking hits, if that's what we're after.
 		QueryCallback.bIsOverlapQuery = true;
@@ -1419,7 +1419,7 @@ bool FGenericPhysicsInterface::GeomOverlapMulti(const UWorld* World, const FPhys
 namespace Chaos::Private
 {
 	template <typename OverlapResultType>
-	bool GeomOverlapMultiPT(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<OverlapResultType>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
+	bool GeomOverlapMultiPT(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<OverlapResultType>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams, const Chaos::Filter::FQueryFilterData* PrebuiltQueryFilterData = nullptr)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Collision_SceneQueryTotal);
 		SCOPE_CYCLE_COUNTER(STAT_Collision_GeomOverlapMultiple_Internal);
@@ -1439,7 +1439,7 @@ namespace Chaos::Private
 		const FCollisionShape& CollisionAnalyzerShape = *SQInputs.GetCollisionShape();
 
 		// Do an explicit PT query. The FPTOverlapHit type selects the internal solver structure inside LowLevelOverlap.
-		return GeomOverlapMultiImp<ChaosInterface::FPTOverlapHit, EQueryInfo::GatherAll>(World, Geom, CollisionAnalyzerShape, GeomTransform, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams, FDefaultAccelContainer{});
+		return GeomOverlapMultiImp<ChaosInterface::FPTOverlapHit, EQueryInfo::GatherAll>(World, Geom, CollisionAnalyzerShape, GeomTransform, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams, FDefaultAccelContainer{}, PrebuiltQueryFilterData);
 	}
 
 	bool FGenericPhysicsInterface_Internal::GeomOverlapMulti(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FOverlapResult>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
@@ -1447,9 +1447,9 @@ namespace Chaos::Private
 		return GeomOverlapMultiPT(World, InGeom, InPosition, InRotation, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams);
 	}
 
-	bool FGenericPhysicsInterface_Internal::GeomOverlapMultiPhysicsObjects(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FPhysicsObjectOverlap>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
+	bool FGenericPhysicsInterface_Internal::GeomOverlapMultiPhysicsObjects(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FPhysicsObjectOverlap>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams, const Chaos::Filter::FQueryFilterData* PrebuiltQueryFilterData)
 	{
-		return GeomOverlapMultiPT(World, InGeom, InPosition, InRotation, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams);
+		return GeomOverlapMultiPT(World, InGeom, InPosition, InRotation, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams, PrebuiltQueryFilterData);
 	}
 }
 

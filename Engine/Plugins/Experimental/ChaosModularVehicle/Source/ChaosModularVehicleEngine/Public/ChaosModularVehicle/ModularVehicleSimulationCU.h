@@ -8,8 +8,11 @@
 #include "SimModule/SimModuleTree.h"
 #include "SimModule/SimModulesInclude.h"
 #include "ModularVehicleBuilder.h"
+#include "Chaos/CollisionFilterData.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/ParticleHandleFwd.h"
+#include "CollisionQueryParams.h"
+#include "Engine/EngineTypes.h"
 #include "Chaos/PhysicsObject.h"
 #include "Chaos/PhysicsObjectInterface.h"
 #include "Containers/ArrayView.h"
@@ -237,6 +240,22 @@ public:
 		uint32 SceneBodyGeneration = 0;
 		TArray<FCachedSuspensionRaycast> Raycasts;
 	};
+
+	/** Suspension overlap query filter, rebuilt only when its inputs change. Physics thread only. */
+	struct FSuspensionQueryFilterCache
+	{
+		const Chaos::Filter::FQueryFilterData& Get(ECollisionChannel InChannel, const FCollisionQueryParams& InParams, const FCollisionResponseParams& InResponseParams);
+
+	private:
+		Chaos::Filter::FQueryFilterData FilterData;
+		FCollisionResponseContainer Responses;
+		ECollisionChannel Channel = ECC_MAX;
+		FMaskFilter IgnoreMask = 0;
+		bool bTraceComplex = false;
+		bool bValid = false;
+	};
+
+	FSuspensionQueryFilterCache SuspensionQueryFilterCache;
 
 	// Must cover the deepest resim; past that we fall back to a live trace.
 	static constexpr int32 SuspensionRaycastCacheSize = 64;
