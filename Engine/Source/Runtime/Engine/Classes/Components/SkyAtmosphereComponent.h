@@ -10,6 +10,7 @@
 #include "Misc/Guid.h"
 #include "RenderResource.h"
 #include "StateStream/SkyAtmosphereStateStream.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 #include "SkyAtmosphereComponent.generated.h"
 

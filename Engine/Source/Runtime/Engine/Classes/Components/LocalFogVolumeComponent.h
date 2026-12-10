@@ -7,6 +7,7 @@
 #include "Components/SceneComponent.h"
 #include "Math/Color.h"
 #include "StateStream/LocalFogVolumeStateStream.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "LocalFogVolumeComponent.generated.h"
 
 UCLASS(ClassGroup = Rendering, collapsecategories, hidecategories = (Object, Mobility, Activation, "Components|Activation"), editinlinenew, meta = (BlueprintSpawnableComponent), MinimalAPI)

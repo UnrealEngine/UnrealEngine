@@ -4,8 +4,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "EntityStateStream.h"
 #include "Math/Color.h"
-#include "StateStreamGameInterface.h"
 
 class FMaterialRenderProxy;
 

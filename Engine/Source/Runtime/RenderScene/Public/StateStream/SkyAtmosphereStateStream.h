@@ -4,10 +4,10 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "EngineDefines.h"
+#include "EntityStateStream.h"
 #include "Math/Color.h"
 #include "Math/Transform.h"
-#include "StateStreamGameInterface.h"
+#include "ViewUniformShaderConstants.h"
 
 /** The sky atmosphere state stream: its entity and the components USkyAtmosphereComponent publishes on it. */
 namespace UE::StateStream::SkyAtmosphere

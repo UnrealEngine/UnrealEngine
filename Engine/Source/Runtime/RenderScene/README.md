@@ -13,6 +13,10 @@ them, and shaders are written against them. It is types and the code that implem
 Today it holds the `View` and `InstancedView` uniform buffers, so shaders can be compiled without Engine,
 `FEngineShowFlags`, the view matrices, and the functions that fill the `View` uniform buffer from them. The view modes that set show flags stay in Engine's `ShowFlags.h`.
 
+`Public/StateStream` declares the entities and components of the scene's state streams (lights, sky atmosphere,
+volumetric cloud, local fog volume). The game side writes them and Renderer's scene extensions read them.
+Engine registers the streams and keeps the helpers that fill them from components and worlds.
+
 ## Where we are going
 
 - From RenderCore: scene data, primitive and light ids, GBuffer info, distance field support.
@@ -22,7 +26,7 @@ Today it holds the `View` and `InstancedView` uniform buffers, so shaders can be
 
 ## Dependencies
 
-- Core, RHI, RenderCore and RenderAssets. Scene types can name the render assets they draw (materials, textures),
+- Core, RHI, RenderCore, RenderAssets and StateStream. Scene types can name the render assets they draw (materials, textures),
   so RenderScene sits above RenderAssets; RenderAssets must not depend on RenderScene.
 - It must not depend on Renderer, EngineCore or Engine.
 - EngineCore (game side) and Renderer (render side) both depend on it and not on each other.

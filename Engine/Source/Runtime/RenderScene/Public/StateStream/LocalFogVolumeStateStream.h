@@ -4,9 +4,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "EntityStateStream.h"
 #include "Math/Color.h"
 #include "Math/Transform.h"
-#include "StateStreamGameInterface.h"
 
 /** The local fog volume state stream: its entity and the components ULocalFogVolumeComponent publishes on it. */
 namespace UE::StateStream::LocalFogVolume

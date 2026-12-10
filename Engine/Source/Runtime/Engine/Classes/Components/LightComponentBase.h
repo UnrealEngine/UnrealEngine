@@ -10,6 +10,7 @@
 #include "LightComponentId.h"
 #include "Components/SceneComponent.h"
 #include "StateStream/LightStateStream.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "LightComponentBase.generated.h"
 
 class UTexture2D;

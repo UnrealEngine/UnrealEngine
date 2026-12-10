@@ -13,6 +13,7 @@ public class RenderScene : ModuleRules
 			"RHI",
 			"RenderCore",
 			"RenderAssets",
+			"StateStream",
 		]);
 
 		// Material names in the missing parameter collection error.

@@ -9,6 +9,7 @@
 #include "GameFramework/Info.h"
 #include "Misc/Guid.h"
 #include "RenderResource.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "StateStream/VolumetricCloudStateStream.h"
 
 #include "VolumetricCloudComponent.generated.h"

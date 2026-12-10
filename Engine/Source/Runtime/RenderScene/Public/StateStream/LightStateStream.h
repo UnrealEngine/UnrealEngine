@@ -3,8 +3,8 @@
 
 #pragma once
 
+#include "EntityStateStream.h"
 #include "LightComponentId.h"
-#include "StateStreamGameInterface.h"
 
 class FStaticShadowDepthMap;
 class FStaticShadowDepthMapData;
