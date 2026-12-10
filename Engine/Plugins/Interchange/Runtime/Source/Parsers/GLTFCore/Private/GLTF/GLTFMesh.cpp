@@ -343,7 +343,7 @@ namespace GLTF
 	bool FPrimitive::IsValidPrivate() const
 	{
 		//Position is always required:
-		if (!HasPositions())
+		if (bDracoDecodeFailed || !HasPositions())
 		{
 			return false;
 		}

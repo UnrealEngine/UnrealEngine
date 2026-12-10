@@ -144,6 +144,9 @@ namespace GLTF
 
 		TMap<FString, FString> Extras;
 
+		// Set when KHR_draco_mesh_compression data is unusable and there is no uncompressed fallback; the primitive is then invalid.
+		bool bDracoDecodeFailed = false;
+
 		GLTFCORE_API FPrimitive(EMode InMode, int32 InMaterial, const FAccessor& InIndices, const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors);
 
 		GLTFCORE_API void GenerateIsValidCache();

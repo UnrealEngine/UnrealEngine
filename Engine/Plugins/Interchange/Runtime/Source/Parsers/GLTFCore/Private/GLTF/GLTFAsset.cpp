@@ -742,7 +742,7 @@ namespace GLTF
 		uint32 NumberOfComponents = Accessor.NumberOfComponents;
 		uint32 Stride = Accessor.ByteStride;
 		uint32 Count = Accessor.Count;
-		uint64 BufferSize = Stride * Count;
+		uint64 BufferSize = static_cast<uint64>(Stride) * Count;
 
 		//Create Storage for Binary Data
 		TArray64<uint8>& BinaryData = UncompressedDracoBinData.AddDefaulted_GetRef();

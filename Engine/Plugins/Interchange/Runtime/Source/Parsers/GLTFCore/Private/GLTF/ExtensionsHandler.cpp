@@ -81,7 +81,7 @@ namespace GLTF
 					return false;
 				}
 
-				std::memcpy(BinaryDataPtr + ByteOffset, Values.GetData(), Stride);
+				std::memcpy(BinaryDataPtr + ByteOffset, Values.GetData(), Values.Num() * sizeof(T));
 				ByteOffset += Stride;
 			}
 
@@ -113,6 +113,23 @@ namespace GLTF
 			default:
 				return false;
 			}
+		}
+
+		// Null for an undecodable buffer, or a point cloud, which glTF doesn't support.
+		std::unique_ptr<draco::Mesh> DecodeMesh(const FBufferView& BufferView)
+		{
+			draco::DecoderBuffer DecoderBuffer;
+			DecoderBuffer.Init((char*)BufferView.Buffer.Data + BufferView.ByteOffset, BufferView.ByteLength);
+
+			draco::StatusOr<draco::EncodedGeometryType> GeometryTypeOr = draco::Decoder::GetEncodedGeometryType(&DecoderBuffer);
+			if (!GeometryTypeOr.ok() || GeometryTypeOr.value() != draco::TRIANGULAR_MESH)
+			{
+				return nullptr;
+			}
+
+			draco::Decoder Decoder;
+			draco::StatusOr<std::unique_ptr<draco::Mesh>> MeshOr = Decoder.DecodeMeshFromBuffer(&DecoderBuffer);
+			return MeshOr.ok() ? std::move(MeshOr).value() : nullptr;
 		}
 	}
 #endif
@@ -575,83 +592,110 @@ namespace GLTF
 #if USE_DRACO_LIBRARY
 				case EExtension::KHR_DracoMeshCompression:
 				{
+					// Taken before any Draco data replaces the accessors: unusable Draco data then leaves the uncompressed fallback in place.
+					const bool bHasFallback = Primitive.IsValid();
 					const int32 BufferViewIndex = GetIndex(ExtObj, TEXT("bufferView"));
-					if (Asset->BufferViews.IsValidIndex(BufferViewIndex))
+					const bool bHasBufferView = Asset->BufferViews.IsValidIndex(BufferViewIndex) && Asset->BufferViews[BufferViewIndex].IsValid();
+					const std::unique_ptr<draco::Mesh> Mesh = bHasBufferView ? DracoHelpers::DecodeMesh(Asset->BufferViews[BufferViewIndex]) : nullptr;
+					if (!Mesh)
 					{
-						const FBufferView& BufferView = Asset->BufferViews[BufferViewIndex];
+						Primitive.bDracoDecodeFailed = !bHasFallback;
+						Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("DracoMeshDecodeFailed", "Failed to decode Draco Mesh, for PrimitiveIdx: {0}, in Mesh: {1}"), PrimitiveIndex, FText::FromString(MeshUniqueId)));
+						break;
+					}
 
-						const FJsonObject& AttributesObj = *ExtObj.GetObjectField(TEXT("attributes"));
+					const FJsonObject& AttributesObj = *ExtObj.GetObjectField(TEXT("attributes"));
 
-						draco::Decoder* Decoder = new draco::Decoder();
-
-						draco::DecoderBuffer DecoderBuffer;
-						DecoderBuffer.Init((char*)BufferView.Buffer.Data + BufferView.ByteOffset, BufferView.ByteLength);
-
-						const draco::EncodedGeometryType geom_type = draco::Decoder::GetEncodedGeometryType(&DecoderBuffer).value();
-
-						//Point Cloud is not supported by glTF
-						if (geom_type == draco::TRIANGULAR_MESH)
+					struct FDracoAttribute
+					{
+						FString Name;
+						const draco::PointAttribute* Attribute;
+						uint32 AccessorIndex;
+					};
+					TArray<FDracoAttribute> DracoAttributes;
+					auto AddDracoAttribute = [this, &Mesh, &AttributesObj, &DracoAttributes](const FString& AttributeName, uint32 AccessorIndex)
+					{
+						//In a draco compression description the Attributes hold the unique attribute Identifier for within the compressed data.
+						//(Compared to the 'basic' Attributes which hold the indices of the actual Accessor from within the Accessors list.)
+						if (uint32 DracoAttributeId; GetIndex(AttributesObj, *AttributeName, DracoAttributeId) && Asset->Accessors.IsValidIndex(AccessorIndex))
 						{
-							std::unique_ptr<draco::Mesh> Mesh = Decoder->DecodeMeshFromBuffer(&DecoderBuffer).value();
-
-							//Acquire Indices:
+							if (const draco::PointAttribute* Attribute = Mesh->GetAttributeByUniqueId(DracoAttributeId))
 							{
-								uint32 AccessorIndex = Primitive.GetIndicesAccessorIndex();
-								if (Asset->Accessors.IsValidIndex(AccessorIndex))
-								{
-									FAccessor& Accessor = Asset->CreateBuffersForAccessorIndex(AccessorIndex);
-
-									//Acquire uncompressed Binary Data:
-									if (!DracoHelpers::AcquireIndicesFromDracoMesh(Mesh.get(), Accessor.ComponentType, Accessor.BufferView.Buffer.Data))
-									{
-										Accessor.BufferView = FBufferView();
-										Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("DracoMeshIndexAcquisitionFailed", "Failed to acquire Indices from Draco Mesh, for PrimitiveIdx: {0}, in Mesh: {1}"), PrimitiveIndex, FText::FromString(MeshUniqueId)));
-									}
-								}
+								DracoAttributes.Add({AttributeName, Attribute, AccessorIndex});
 							}
+						}
+					};
 
-							//Acquire Attributes:
-							{
-								auto ProcessDracoAttribute = [this, &Mesh, &AttributesObj, &PrimitiveIndex, &MeshUniqueId](const FString& AttributeName, uint32 AccessorIndex)
-								{
-									if (uint32 DracoAttributeId; GetIndex(AttributesObj, *AttributeName, DracoAttributeId))
-									{
-										//In a draco compression description the Attributes hold the unique attribute Identifier for within the compressed data.
-										//(Compared to the 'basic' Attributes which hold the indices of the actual Accessor from within the Accessors list.)
+					for (size_t AttirbuteType = 0; AttirbuteType < EMeshAttributeType::COUNT; AttirbuteType++)
+					{
+						const EMeshAttributeType MeshAttributeType = EMeshAttributeType(AttirbuteType);
+						AddDracoAttribute(ToString(MeshAttributeType), Primitive.GetAttributeAccessorIndex(MeshAttributeType));
+					}
 
-										const draco::PointAttribute* Attribute = Mesh->GetAttributeByUniqueId(DracoAttributeId);
-										if (Attribute != nullptr)
-										{
-											if (Asset->Accessors.IsValidIndex(AccessorIndex))
-											{
-												FAccessor& Accessor = Asset->CreateBuffersForAccessorIndex(AccessorIndex);
+					//Joint/Weight Sets:
+					for (int32 SetIndex = 0; SetIndex < Primitive.JointWeightSets.Num(); ++SetIndex)
+					{
+						const FJointWeightSet& JointWeightSet = Primitive.JointWeightSets[SetIndex];
+						AddDracoAttribute(FString::Printf(TEXT("JOINTS_%d"), SetIndex), JointWeightSet.Joints.AccessorIndex);
+						AddDracoAttribute(FString::Printf(TEXT("WEIGHTS_%d"), SetIndex), JointWeightSet.Weights.AccessorIndex);
+					}
 
-												//Acquire uncompressed Binary Data:
-												if (!DracoHelpers::AcquireDataFromDracoAttribute(Accessor.ComponentType, Attribute, Accessor.Count, Accessor.ByteStride, Accessor.NumberOfComponents, Accessor.BufferView.Buffer.Data))
-												{
-													//Clear out the BufferView so it is not used:
-													Accessor.BufferView = FBufferView();
-													Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("DracoMeshAttributeAcquisitionFailed", "Failed to acquire {0} Attributes from Draco Mesh, for PrimitiveIdx: {1}, in Mesh: {2}"), FText::FromString(AttributeName), PrimitiveIndex, FText::FromString(MeshUniqueId)));
-												}
-											}
-										}
-									}
-								};
+					// CreateBuffersForAccessorIndex sizes the buffer as ByteStride * Count; indices are then written packed, attributes one value per stride.
+					auto FitsDracoMesh = [this, PrimitiveIndex, &MeshUniqueId](const FString& Name, const FAccessor& Accessor, uint64 DracoCount, bool bIsIndices)
+					{
+						if (Accessor.Count != DracoCount)
+						{
+							Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("DracoMeshCountMismatch", "{0} accessor count {1} doesn't match the Draco Mesh count {2}, for PrimitiveIdx: {3}, in Mesh: {4}"), FText::FromString(Name), Accessor.Count, DracoCount, PrimitiveIndex, FText::FromString(MeshUniqueId)));
+							return false;
+						}
 
-								for (size_t AttirbuteType = 0; AttirbuteType < EMeshAttributeType::COUNT; AttirbuteType++)
-								{
-									const EMeshAttributeType MeshAttributeType = EMeshAttributeType(AttirbuteType);
-									ProcessDracoAttribute(ToString(MeshAttributeType), Primitive.GetAttributeAccessorIndex(MeshAttributeType));
-								}
+						const bool bLayoutFits = Accessor.ElementSize > 0
+							&& (bIsIndices ? Accessor.Type == FAccessor::EType::Scalar && Accessor.ByteStride == Accessor.ElementSize : Accessor.ByteStride >= Accessor.ElementSize);
+						if (!bLayoutFits)
+						{
+							Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("DracoMeshAccessorLayout", "{0} accessor type or stride can't hold the Draco Mesh data, for PrimitiveIdx: {1}, in Mesh: {2}"), FText::FromString(Name), PrimitiveIndex, FText::FromString(MeshUniqueId)));
+							return false;
+						}
+						return true;
+					};
 
-								//Joint/Weight Sets:
-								for (int32 SetIndex = 0; SetIndex < Primitive.JointWeightSets.Num(); ++SetIndex)
-								{
-									const FJointWeightSet& JointWeightSet = Primitive.JointWeightSets[SetIndex];
-									ProcessDracoAttribute(FString::Printf(TEXT("JOINTS_%d"), SetIndex), JointWeightSet.Joints.AccessorIndex);
-									ProcessDracoAttribute(FString::Printf(TEXT("WEIGHTS_%d"), SetIndex), JointWeightSet.Weights.AccessorIndex);
-								}
-							}
+					const uint32 IndicesAccessorIndex = Primitive.GetIndicesAccessorIndex();
+					const bool bHasIndices = Asset->Accessors.IsValidIndex(IndicesAccessorIndex);
+					bool bFitsDracoMesh = !bHasIndices || FitsDracoMesh(TEXT("Indices"), Asset->Accessors[IndicesAccessorIndex], static_cast<uint64>(Mesh->num_faces()) * 3, true);
+					for (const FDracoAttribute& DracoAttribute : DracoAttributes)
+					{
+						bFitsDracoMesh &= FitsDracoMesh(DracoAttribute.Name, Asset->Accessors[DracoAttribute.AccessorIndex], Mesh->num_points(), false);
+					}
+					if (!bFitsDracoMesh)
+					{
+						Primitive.bDracoDecodeFailed = !bHasFallback;
+						break;
+					}
+
+					//Acquire Indices:
+					if (bHasIndices)
+					{
+						FAccessor& Accessor = Asset->CreateBuffersForAccessorIndex(IndicesAccessorIndex);
+						if (!DracoHelpers::AcquireIndicesFromDracoMesh(Mesh.get(), Accessor.ComponentType, Accessor.BufferView.Buffer.Data))
+						{
+							Accessor.BufferView = FBufferView();
+							// Without its indices the primitive would fall back to sequential ones, so it is invalidated instead.
+							Primitive.bDracoDecodeFailed = true;
+							Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("DracoMeshIndexAcquisitionFailed", "Failed to acquire Indices from Draco Mesh, for PrimitiveIdx: {0}, in Mesh: {1}"), PrimitiveIndex, FText::FromString(MeshUniqueId)));
+						}
+					}
+
+					//Acquire Attributes:
+					for (const FDracoAttribute& DracoAttribute : DracoAttributes)
+					{
+						FAccessor& Accessor = Asset->CreateBuffersForAccessorIndex(DracoAttribute.AccessorIndex);
+
+						//Acquire uncompressed Binary Data:
+						if (!DracoHelpers::AcquireDataFromDracoAttribute(Accessor.ComponentType, DracoAttribute.Attribute, Accessor.Count, Accessor.ByteStride, Accessor.NumberOfComponents, Accessor.BufferView.Buffer.Data))
+						{
+							//Clear out the BufferView so it is not used:
+							Accessor.BufferView = FBufferView();
+							Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("DracoMeshAttributeAcquisitionFailed", "Failed to acquire {0} Attributes from Draco Mesh, for PrimitiveIdx: {1}, in Mesh: {2}"), FText::FromString(DracoAttribute.Name), PrimitiveIndex, FText::FromString(MeshUniqueId)));
 						}
 					}
 				}
