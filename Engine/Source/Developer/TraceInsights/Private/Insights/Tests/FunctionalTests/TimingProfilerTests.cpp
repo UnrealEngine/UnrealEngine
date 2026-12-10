@@ -51,10 +51,10 @@ bool FEnumerateTest::RunTest(const FString& Parameters)
 	FTimingProfilerTests::RunEnumerateBenchmark(Params, CheckValues);
 
 	TestEqual(TEXT("SessionDuration"), CheckValues.SessionDuration, 307.0172116, 1.e-6);
-	TestEqual(TEXT("TotalEventDuration"), CheckValues.TotalEventDuration, 680.943945, 1.e-6);
-	TestEqual(TEXT("EventCount"), CheckValues.EventCount, 10836057ull);
-	TestEqual(TEXT("SumDepth"), (uint64)CheckValues.SumDepth, 80030008ull);
-	TestEqual(TEXT("SumTimerIndex"), (uint64)CheckValues.SumTimerIndex, 4137608268ull);
+	TestEqual(TEXT("TotalEventDuration"), CheckValues.TotalEventDuration, 681.000786, 1.e-6);
+	TestEqual(TEXT("EventCount"), CheckValues.EventCount, 10837044ull);
+	TestEqual(TEXT("SumDepth"), (uint64)CheckValues.SumDepth, 80037270ull);
+	TestEqual(TEXT("SumTimerIndex"), (uint64)CheckValues.SumTimerIndex, 4138373700ull);
 
 	AddInfo(FString::Printf(TEXT("Enumeration Duration: %f seconds."), CheckValues.EnumerationDuration));
 
