@@ -17,6 +17,7 @@
 #include "SceneUtils.h"
 #include "RHIStaticStates.h"
 #include "PostProcess/SceneRenderTargets.h"
+#include "SceneViewState.h"
 #include "LightSceneInfo.h"
 #include "GlobalShader.h"
 #include "ScenePrivate.h"
@@ -144,6 +145,14 @@ static FAutoConsoleVariableRef CVarCullingSubsampleDepth(
 	GDFShadowCullingSubsampleDepth,
 	TEXT("When deciding whether to cull DF shadows for a pixel, subsample the depthbuffer instead of checking all relevant depth texels. ")
 	TEXT("Decreases bandwidth, but produces artifacts on edges and pixel-sized holes"),
+	ECVF_RenderThreadSafe);
+
+int32 GDFShadowTemporalCheckerboard = 0;
+FAutoConsoleVariableRef CVarDFShadowTemporalCheckerboard(
+	TEXT("r.DFShadowTemporalCheckerboard"),
+	GDFShadowTemporalCheckerboard,
+	TEXT("Directional light distance field shadows: trace half of the texels each frame in a checkerboard alternating every frame, ")
+	TEXT("and reconstruct the other half from last frame's result (reprojected with the depth) or from the texels traced around them."),
 	ECVF_RenderThreadSafe);
 
 int32 GetDFShadowDownsampleFactor()
@@ -324,6 +333,12 @@ class FDistanceFieldShadowingCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowFactorsTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ShadowFactorsSampler)
 		SHADER_PARAMETER(FMatrix44f, ScreenToView)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, CheckerboardHistory)
+		SHADER_PARAMETER(FVector4f, PrevScreenToHistoryTexel)
+		SHADER_PARAMETER(FIntPoint, CheckerboardHistoryMaxTexel)
+		SHADER_PARAMETER(uint32, bCheckerboardHistoryValid)
+		SHADER_PARAMETER(uint32, CheckerboardHistoryFrameIndexMod8)
+		SHADER_PARAMETER(FIntPoint, CheckerboardOutputSize)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FCullingType : SHADER_PERMUTATION_INT("CULLING_TYPE", 3);
@@ -334,7 +349,8 @@ class FDistanceFieldShadowingCS : public FGlobalShader
 	class FCompactCulledObjects : SHADER_PERMUTATION_BOOL("COMPACT_CULLED_SHADOW_OBJECTS");
 	class FCullingSubSampleDepth : SHADER_PERMUTATION_BOOL("CULLING_SUBSAMPLE_DEPTH");
 	class FStereoRendering : SHADER_PERMUTATION_BOOL("STEREO_RENDERING");
-	using FPermutationDomain = TShaderPermutationDomain<FCullingType, FShadowQuality, FPrimitiveType, FHasPreviousOutput, FOffsetDataStructure, FCompactCulledObjects, FCullingSubSampleDepth, FStereoRendering>;
+	class FCheckerboard : SHADER_PERMUTATION_BOOL("DF_SHADOW_CHECKERBOARD");
+	using FPermutationDomain = TShaderPermutationDomain<FCullingType, FShadowQuality, FPrimitiveType, FHasPreviousOutput, FOffsetDataStructure, FCompactCulledObjects, FCullingSubSampleDepth, FStereoRendering, FCheckerboard>;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
@@ -342,6 +358,15 @@ class FDistanceFieldShadowingCS : public FGlobalShader
 		{
 			// Compacting culled objects is only relevant when we do scattered tile culling
 			PermutationVector.Set<FCompactCulledObjects>(false);
+		}
+
+		// The checkerboard only supports the directional light scattered tile culling of the signed distance fields, without previous output or stereo
+		if (PermutationVector.Get<FCullingType>() != DFS_DirectionalLightScatterTileCulling
+			|| PermutationVector.Get<FPrimitiveType>() != DFPT_SignedDistanceField
+			|| PermutationVector.Get<FHasPreviousOutput>()
+			|| PermutationVector.Get<FStereoRendering>())
+		{
+			PermutationVector.Set<FCheckerboard>(false);
 		}
 
 		return PermutationVector;
@@ -376,6 +401,11 @@ class FDistanceFieldShadowingCS : public FGlobalShader
 		}
 
 		if (PermutationVector.Get<FCompactCulledObjects>() != (GDFShadowCompactCulledObjects != 0 && (PermutationVector.Get<FCullingType>() == DFS_DirectionalLightScatterTileCulling)))
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
+		if (PermutationVector.Get<FCheckerboard>() && GDFShadowTemporalCheckerboard == 0)
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
@@ -825,7 +855,8 @@ void RayTraceShadows(
 	FRDGTextureRef PrevOutputTexture,
 	const FDistanceFieldObjectBufferParameters& ObjectBufferParameters,
 	const FDistanceFieldCulledObjectBufferParameters& CulledObjectBufferParameters,
-	const FLightTileIntersectionParameters& LightTileIntersectionParameters)
+	const FLightTileIntersectionParameters& LightTileIntersectionParameters,
+	bool bAllowCheckerboard)
 {
 	const int32 DFShadowQuality = (PrimitiveType == DFPT_HeightField ? GetHFShadowQuality() : GetDFShadowQuality()) - 1;
 	check(DFShadowQuality >= 0);
@@ -891,6 +922,47 @@ void RayTraceShadows(
 		PassParameters->ShadowFactorsTexture = PrevOutputTexture;
 		PassParameters->ShadowFactorsSampler = TStaticSamplerState<>::GetRHI();
 		PassParameters->ScreenToView = FMatrix44f(View.ViewMatrices.GetScreenToClipMatrix() * View.ViewMatrices.GetClipToTranslatedWorld() * View.ViewMatrices.GetOverriddenTranslatedViewMatrix());
+
+		// One history per view: a second DF shadow pass in the same frame (another light), read only frames and captures run without it.
+		// The caller only allows it when no height field pass adds its shadows to the output kept as history. RemapPermutation has the final say (see below).
+		FSceneViewState* ViewState = View.ViewState;
+		bool bCheckerboard = GDFShadowTemporalCheckerboard != 0
+			&& bAllowCheckerboard
+			&& ViewState
+			&& ViewState->DFShadowCheckerboardHistoryFrameNumber != View.Family->FrameNumber
+			&& !View.bStatePrevViewInfoIsReadOnly
+			&& !View.bIsSceneCapture && !View.bIsReflectionCapture && !View.bIsPlanarReflection;
+		PassParameters->CheckerboardHistory = GSystemTextures.GetBlackDummy(GraphBuilder);
+		PassParameters->PrevScreenToHistoryTexel = FVector4f::Zero();
+		PassParameters->CheckerboardHistoryMaxTexel = FIntPoint::ZeroValue;
+		PassParameters->bCheckerboardHistoryValid = 0;
+		PassParameters->CheckerboardHistoryFrameIndexMod8 = 0;
+		PassParameters->CheckerboardOutputSize = DownsampledScissorRect.Size();
+		// The history must be the previous frame of the same light
+		if (bCheckerboard
+			&& ViewState->DFShadowCheckerboardHistoryRT.IsValid()
+			&& ViewState->DFShadowCheckerboardHistoryRT->GetDesc().Extent == OutputTexture->Desc.Extent
+			&& ViewState->DFShadowCheckerboardHistoryLightId == ProjectedShadowInfo->GetLightSceneInfo().Id
+			&& ViewState->DFShadowCheckerboardHistoryFrameNumber + 1 == View.Family->FrameNumber
+			&& !View.bCameraCut
+			&& !View.bPrevTransformsReset)
+		{
+			const FIntRect& PrevViewRect = ViewState->DFShadowCheckerboardHistoryViewRect;
+			const FIntRect& PrevScissorRect = ViewState->DFShadowCheckerboardHistoryScissorRect;
+			const FVector2f PrevViewSize(PrevViewRect.Size());
+			const float DownsampleFactor = float(GetDFShadowDownsampleFactor());
+			// Last frame's screen position -> full resolution pixel -> texel of last frame's output (texel X is centered on full resolution pixel X * DownsampleFactor + ScissorMin)
+			PassParameters->PrevScreenToHistoryTexel = FVector4f(
+				0.5f * PrevViewSize.X / DownsampleFactor,
+				-0.5f * PrevViewSize.Y / DownsampleFactor,
+				(PrevViewRect.Min.X + 0.5f * PrevViewSize.X - 0.5f - PrevScissorRect.Min.X) / DownsampleFactor,
+				(PrevViewRect.Min.Y + 0.5f * PrevViewSize.Y - 0.5f - PrevScissorRect.Min.Y) / DownsampleFactor);
+			const FIntPoint PrevTexelSize = GetScissorRectForDFShadows(PrevScissorRect).Size();
+			PassParameters->CheckerboardHistoryMaxTexel = FIntPoint(FMath::Max(PrevTexelSize.X - 1, 0), FMath::Max(PrevTexelSize.Y - 1, 0));
+			PassParameters->CheckerboardHistory = GraphBuilder.RegisterExternalTexture(ViewState->DFShadowCheckerboardHistoryRT);
+			PassParameters->bCheckerboardHistoryValid = 1;
+			PassParameters->CheckerboardHistoryFrameIndexMod8 = ViewState->DFShadowCheckerboardHistoryFrameIndexMod8;
+		}
 		
 
 
@@ -904,12 +976,17 @@ void RayTraceShadows(
 		PermutationVector.Set<FDistanceFieldShadowingCS::FCompactCulledObjects>(GDFShadowCompactCulledObjects != 0);
 		PermutationVector.Set<FDistanceFieldShadowingCS::FCullingSubSampleDepth>(GDFShadowCullingSubsampleDepth);
 		PermutationVector.Set<FDistanceFieldShadowingCS::FStereoRendering>(GEngine && GEngine->IsStereoscopic3D());
+		PermutationVector.Set<FDistanceFieldShadowingCS::FCheckerboard>(bCheckerboard);
 
 		PermutationVector = FDistanceFieldShadowingCS::RemapPermutation(PermutationVector);
+		// The dispatch size and the history follow the shader actually used
+		bCheckerboard = PermutationVector.Get<FDistanceFieldShadowingCS::FCheckerboard>();
 
 		auto ComputeShader = View.ShaderMap->GetShader< FDistanceFieldShadowingCS >(PermutationVector);
 
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DownsampledScissorRect.Size(), FDistanceFieldShadowingCS::GetGroupSize());
+		// With the checkerboard each thread owns a horizontal pair of texels
+		const FIntPoint DispatchSize(bCheckerboard ? FMath::DivideAndRoundUp(DownsampledScissorRect.Size().X, 2) : DownsampledScissorRect.Size().X, DownsampledScissorRect.Size().Y);
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DispatchSize, FDistanceFieldShadowingCS::GetGroupSize());
 		PassParameters->NumGroups = FVector2f(GroupCount.X, GroupCount.Y);
 
 		FComputeShaderUtils::AddPass(
@@ -919,6 +996,22 @@ void RayTraceShadows(
 			ComputeShader,
 			PassParameters,
 			GroupCount);
+
+		// This frame's result is next frame's history
+		if (bCheckerboard && ViewState)
+		{
+			GraphBuilder.QueueTextureExtraction(OutputTexture, &ViewState->DFShadowCheckerboardHistoryRT);
+			ViewState->DFShadowCheckerboardHistoryViewRect = View.ViewRect;
+			ViewState->DFShadowCheckerboardHistoryScissorRect = ScissorRect;
+			ViewState->DFShadowCheckerboardHistoryLightId = ProjectedShadowInfo->GetLightSceneInfo().Id;
+			ViewState->DFShadowCheckerboardHistoryFrameNumber = View.Family->FrameNumber;
+			// The traced half of the history depends on the frame index the parity was taken from
+			ViewState->DFShadowCheckerboardHistoryFrameIndexMod8 = View.CachedViewUniformShaderParameters->StateFrameIndexMod8;
+		}
+		else if (ViewState && GDFShadowTemporalCheckerboard == 0)
+		{
+			ViewState->DFShadowCheckerboardHistoryRT.SafeRelease();
+		}
 	}
 }
 
@@ -952,6 +1045,12 @@ FScreenPassTexture FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 	const bool bHFShadowSupported = SupportsHeightFieldShadows(View.GetFeatureLevel(), View.GetShaderPlatform());
 	const FScene* Scene = (const FScene*)(View.Family->Scene);
 	const FDistanceFieldSceneExtension& DistanceFieldSceneExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
+	const bool bRenderHeightFieldShadows = bDirectionalLight
+		&& View.Family->EngineShowFlags.As<FDistanceFieldShadowsShowFlags>().Enabled
+		&& GHeightFieldTextureAtlas.HasAtlasTexture()
+		&& DistanceFieldSceneExtension.HeightFieldObjectBuffers
+		&& DistanceFieldSceneExtension.NumHeightfieldObjectsInBuffer > 0
+		&& bHFShadowSupported;
 
 	if (bDFShadowSupported && View.Family->EngineShowFlags.As<FDistanceFieldShadowsShowFlags>().Enabled)
 	{
@@ -1034,16 +1133,13 @@ FScreenPassTexture FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 				nullptr,
 				ObjectBufferParameters,
 				*SDFShadowViewGPUData.SDFCulledObjectBufferParameters,
-				*SDFShadowViewGPUData.SDFLightTileIntersectionParameters);
+				*SDFShadowViewGPUData.SDFLightTileIntersectionParameters,
+				// The height field pass would add its shadows to the output kept as history
+				/* bAllowCheckerboard */ !bRenderHeightFieldShadows);
 		}
 	}
 
-	if (bDirectionalLight
-		&& View.Family->EngineShowFlags.As<FDistanceFieldShadowsShowFlags>().Enabled
-		&& GHeightFieldTextureAtlas.HasAtlasTexture()
-		&& DistanceFieldSceneExtension.HeightFieldObjectBuffers
-		&& DistanceFieldSceneExtension.NumHeightfieldObjectsInBuffer > 0
-		&& bHFShadowSupported)
+	if (bRenderHeightFieldShadows)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_BeginRenderRayTracedHeightFieldShadows);
 		RDG_EVENT_SCOPE(GraphBuilder, "BeginRenderRayTracedHeightFieldShadows");
@@ -1117,7 +1213,8 @@ FScreenPassTexture FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 			PrevOutputTexture,
 			ObjectBufferParameters,
 			*SDFShadowViewGPUData.HeightFieldCulledObjectBufferParameters,
-			*SDFShadowViewGPUData.HeightFieldLightTileIntersectionParameters);
+			*SDFShadowViewGPUData.HeightFieldLightTileIntersectionParameters,
+			/* bAllowCheckerboard */ false);
 	}
 
 	return FScreenPassTexture(SDFShadowViewGPUData.RayTracedShadowsTexture, DownsampledScissorRect);

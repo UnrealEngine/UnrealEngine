@@ -321,6 +321,14 @@ public:
 	TRefCountPtr<IPooledRenderTarget> DistanceFieldAOHistoryRT;
 	TRefCountPtr<IPooledRenderTarget> DistanceFieldIrradianceHistoryRT;
 
+	// Distance field shadows temporal checkerboard (r.DFShadowTemporalCheckerboard): last frame's ray traced shadows, with the light, frame, view and scissor rects they were traced for.
+	TRefCountPtr<IPooledRenderTarget> DFShadowCheckerboardHistoryRT;
+	FIntRect DFShadowCheckerboardHistoryViewRect;
+	FIntRect DFShadowCheckerboardHistoryScissorRect;
+	FLightSceneId DFShadowCheckerboardHistoryLightId;
+	uint32 DFShadowCheckerboardHistoryFrameNumber = 0;
+	uint32 DFShadowCheckerboardHistoryFrameIndexMod8 = 0;
+
 	// Burley Subsurface scattering variance texture from the last frame.
 	TRefCountPtr<IPooledRenderTarget> SubsurfaceScatteringQualityHistoryRT;
 

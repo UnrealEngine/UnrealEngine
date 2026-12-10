@@ -602,21 +602,16 @@ float2 InvOutputBufferSize;
 Texture2D ShadowFactorsTexture;
 SamplerState ShadowFactorsSampler;
 
-[numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
-void DistanceFieldShadowingCS(
-	uint3 GroupId : SV_GroupID,
-	uint3 DispatchThreadId : SV_DispatchThreadID,
-    uint3 GroupThreadId : SV_GroupThreadID) 
+float2 GetTexelScreenUV(uint2 OutputCoord)
 {
-	uint ThreadIndex = GroupThreadId.y * THREADGROUP_SIZEX + GroupThreadId.x;
+	return float2((OutputCoord * DownsampleFactor + ScissorRectMinAndSize.xy + .5f) * View.BufferSizeAndInvSize.zw);
+}
 
-	float2 ScreenUV = float2((DispatchThreadId.xy * DownsampleFactor + ScissorRectMinAndSize.xy + .5f) * View.BufferSizeAndInvSize.zw);
-	float2 ScreenPosition = (ScreenUV.xy - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-	
-	float SceneDepth;
-	float FullResFurthestSceneDepth;
+// Scene depth of one output texel, and the furthest depth of the full resolution pixels it covers.
+void GetTexelSceneDepths(uint2 OutputCoord, float2 ScreenUV, out float SceneDepth, out float FullResFurthestSceneDepth)
+{
 	{
-		int2 TopLeftPixelPosition = DispatchThreadId.xy * DownsampleFactor + ScissorRectMinAndSize.xy;
+		int2 TopLeftPixelPosition = OutputCoord * DownsampleFactor + ScissorRectMinAndSize.xy;
 
 		if (DownsampleFactor == 2)
 		{
@@ -636,6 +631,17 @@ void DistanceFieldShadowingCS(
 			FullResFurthestSceneDepth = SceneDepth;
 		}
 	}
+}
+
+// Shadow factor and scene depth of one output texel.
+float2 DistanceFieldShadowingForTexel(uint2 OutputCoord, uint ThreadIndex, uint2 GroupId)
+{
+	float2 ScreenUV = GetTexelScreenUV(OutputCoord);
+	float2 ScreenPosition = (ScreenUV.xy - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
+	
+	float SceneDepth;
+	float FullResFurthestSceneDepth;
+	GetTexelSceneDepths(OutputCoord, ScreenUV, SceneDepth, FullResFurthestSceneDepth);
 
 	float3 OpaqueTranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPosition, SceneDepth), SceneDepth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
 
@@ -658,7 +664,7 @@ void DistanceFieldShadowingCS(
 
 #else
 
-	CullObjectsToTileWithGather(SceneDepth, ThreadIndex, GroupId.xy, TraceDistance, MinDepth, MaxDepth, NumIntersectingObjects, CulledDataParameter);
+	CullObjectsToTileWithGather(SceneDepth, ThreadIndex, GroupId, TraceDistance, MinDepth, MaxDepth, NumIntersectingObjects, CulledDataParameter);
 
 #endif
 #endif // USE_CULLING
@@ -782,9 +788,9 @@ void DistanceFieldShadowingCS(
 	if (bShouldComputeShadowing)
 	{
 #		if PLATFORM_SUPPORTS_TYPED_UAV_LOAD
-			float PrevResult = RWShadowFactors[DispatchThreadId.xy].x;
+			float PrevResult = RWShadowFactors[OutputCoord].x;
 #		else
-			float2 PrevResultUV = (DispatchThreadId.xy + 0.5) * InvOutputBufferSize;
+			float2 PrevResultUV = (OutputCoord + 0.5) * InvOutputBufferSize;
 			float PrevResult = Texture2DSampleLevel(ShadowFactorsTexture, ShadowFactorsSampler, PrevResultUV, 0).x;
 #		endif
 
@@ -801,7 +807,170 @@ void DistanceFieldShadowingCS(
 		// clamp max depth to avoid #inf
 		SceneDepth = min(SceneDepth, 65500.0f);
 	#endif
-	RWShadowFactors[DispatchThreadId.xy] = float2(Result, SceneDepth);
+	return float2(Result, SceneDepth);
+}
+
+#if DF_SHADOW_CHECKERBOARD
+// Temporal checkerboard: each thread traces one texel of a horizontal pair (the parity alternates per row and per frame) and
+// reconstructs the other one from last frame's result, reprojected with its depth, or from the texels traced around it this frame.
+// The traced texel is averaged with its own history to smooth the alternation. The history is clamped to the shadow traced around it this frame.
+Texture2D<float2> CheckerboardHistory;
+float4 PrevScreenToHistoryTexel;
+int2 CheckerboardHistoryMaxTexel;
+uint bCheckerboardHistoryValid;
+uint CheckerboardHistoryFrameIndexMod8;
+int2 CheckerboardOutputSize;
+
+groupshared float2 SharedTracedTexels[THREADGROUP_SIZEY][THREADGROUP_SIZEX];
+
+// Last frame's shadow factor of the surface seen by this texel, if the reprojected texel saw the same surface
+// (and, with bRequireTraced, was traced last frame rather than reconstructed).
+bool SampleCheckerboardHistory(uint2 OutputCoord, float SceneDepth, bool bRequireTraced, out float HistoryShadow)
+{
+	HistoryShadow = 1.0f;
+	if (bCheckerboardHistoryValid == 0)
+	{
+		return false;
+	}
+	const float2 ScreenUV = GetTexelScreenUV(OutputCoord);
+	const float2 ScreenPosition = (ScreenUV.xy - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
+	const float4 PrevClip = mul(float4(ScreenPosition, ConvertToDeviceZ(SceneDepth), 1), View.ClipToPrevClipWithAA);
+	const float2 PrevScreen = PrevClip.xy / PrevClip.w;
+	// The input is (ScreenPosition, DeviceZ, 1), i.e. clip / w: PrevClip.w is the ratio of last frame's to this frame's view depth.
+	const float PrevSceneDepth = PrevClip.w * SceneDepth;
+	const int2 HistoryTexel = int2(floor(PrevScreen * PrevScreenToHistoryTexel.xy + PrevScreenToHistoryTexel.zw + 0.5f));
+	const float2 History = CheckerboardHistory.Load(int3(clamp(HistoryTexel, int2(0, 0), CheckerboardHistoryMaxTexel), 0));
+	HistoryShadow = History.x;
+	// Traced texels have an even X + Y + frame index
+	const bool bHistoryTraced = ((HistoryTexel.x + HistoryTexel.y + CheckerboardHistoryFrameIndexMod8) & 1) == 0;
+	return all(HistoryTexel >= 0) && all(HistoryTexel <= CheckerboardHistoryMaxTexel)
+		&& (bHistoryTraced || !bRequireTraced)
+		&& abs(History.y - PrevSceneDepth) < 0.05f * PrevSceneDepth;
+}
+
+// Neighbours on the same surface (relative depth difference) weigh the most.
+void AccumulateCheckerboardNeighbor(float2 Neighbor, float SceneDepth, inout float ShadowSum, inout float WeightSum)
+{
+	const float Weight = 1.0f / (0.05f + abs(Neighbor.y - SceneDepth) / max(SceneDepth, 1.0f));
+	ShadowSum += Neighbor.x * Weight;
+	WeightSum += Weight;
+}
+
+// Range of the shadow traced this frame around a texel pair: its own trace and the traces of the 4 neighbouring threads of the group.
+// The history is clamped to it, so a shadow that moved or changed since last frame (moving casters or receivers, destruction) is not kept.
+float2 GetTracedNeighborhoodRange(uint2 LocalId, float OwnShadow)
+{
+	float2 Range = float2(OwnShadow, OwnShadow);
+	if (LocalId.x > 0)
+	{
+		const float Shadow = SharedTracedTexels[LocalId.y][LocalId.x - 1].x;
+		Range = float2(min(Range.x, Shadow), max(Range.y, Shadow));
+	}
+	if (LocalId.x + 1 < THREADGROUP_SIZEX)
+	{
+		const float Shadow = SharedTracedTexels[LocalId.y][LocalId.x + 1].x;
+		Range = float2(min(Range.x, Shadow), max(Range.y, Shadow));
+	}
+	if (LocalId.y > 0)
+	{
+		const float Shadow = SharedTracedTexels[LocalId.y - 1][LocalId.x].x;
+		Range = float2(min(Range.x, Shadow), max(Range.y, Shadow));
+	}
+	if (LocalId.y + 1 < THREADGROUP_SIZEY)
+	{
+		const float Shadow = SharedTracedTexels[LocalId.y + 1][LocalId.x].x;
+		Range = float2(min(Range.x, Shadow), max(Range.y, Shadow));
+	}
+	return Range;
+}
+
+float2 ReconstructCheckerboardTexel(uint2 OutputCoord, uint Parity, uint2 LocalId, float2 OwnTraced, float2 HistoryRange)
+{
+	const float2 ScreenUV = GetTexelScreenUV(OutputCoord);
+	float SceneDepth;
+	float FullResFurthestSceneDepth;
+	GetTexelSceneDepths(OutputCoord, ScreenUV, SceneDepth, FullResFurthestSceneDepth);
+	#if METAL_ES3_1_PROFILE
+		SceneDepth = min(SceneDepth, 65500.0f);
+	#endif
+
+	if (!(FullResFurthestSceneDepth > MinDepth && SceneDepth < MaxDepth))
+	{
+		return float2(1.0f, SceneDepth);
+	}
+
+	// Traced this frame around this texel: the other texel of the pair, the facing texel of the neighbour pair, and the texels above and below.
+	float ShadowSum = 0;
+	float WeightSum = 0;
+	AccumulateCheckerboardNeighbor(OwnTraced, SceneDepth, ShadowSum, WeightSum);
+	const int NeighborX = int(LocalId.x) + (Parity == 0 ? 1 : -1);
+	if (NeighborX >= 0 && NeighborX < THREADGROUP_SIZEX)
+	{
+		AccumulateCheckerboardNeighbor(SharedTracedTexels[LocalId.y][NeighborX], SceneDepth, ShadowSum, WeightSum);
+	}
+	if (LocalId.y > 0)
+	{
+		AccumulateCheckerboardNeighbor(SharedTracedTexels[LocalId.y - 1][LocalId.x], SceneDepth, ShadowSum, WeightSum);
+	}
+	if (LocalId.y + 1 < THREADGROUP_SIZEY)
+	{
+		AccumulateCheckerboardNeighbor(SharedTracedTexels[LocalId.y + 1][LocalId.x], SceneDepth, ShadowSum, WeightSum);
+	}
+	float Result = ShadowSum / WeightSum;
+
+	// Same surface traced last frame: keep its result, within what was traced around it this frame
+	float HistoryShadow;
+	if (SampleCheckerboardHistory(OutputCoord, SceneDepth, true, HistoryShadow))
+	{
+		Result = clamp(HistoryShadow, HistoryRange.x, HistoryRange.y);
+	}
+
+	return float2(Result, SceneDepth);
+}
+#endif // DF_SHADOW_CHECKERBOARD
+
+[numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
+void DistanceFieldShadowingCS(
+	uint3 GroupId : SV_GroupID,
+	uint3 DispatchThreadId : SV_DispatchThreadID,
+	uint3 GroupThreadId : SV_GroupThreadID)
+{
+	uint ThreadIndex = GroupThreadId.y * THREADGROUP_SIZEX + GroupThreadId.x;
+
+#if DF_SHADOW_CHECKERBOARD
+	const uint Parity = (DispatchThreadId.y + View.StateFrameIndexMod8) & 1;
+	const uint2 TracedCoord = uint2(DispatchThreadId.x * 2 + Parity, DispatchThreadId.y);
+	const uint2 ReconstructedCoord = uint2(DispatchThreadId.x * 2 + 1 - Parity, DispatchThreadId.y);
+
+	// The groups cover 16 texels per row: the texels past the output trace the last texel instead
+	const uint2 TraceCoord = min(TracedCoord, uint2(CheckerboardOutputSize - 1));
+	const float2 Traced = DistanceFieldShadowingForTexel(TraceCoord, ThreadIndex, GroupId.xy);
+	SharedTracedTexels[GroupThreadId.y][GroupThreadId.x] = Traced;
+	GroupMemoryBarrierWithGroupSync();
+	const float2 HistoryRange = GetTracedNeighborhoodRange(GroupThreadId.xy, Traced.x);
+
+	float2 TracedResult = Traced;
+	float TracedHistory;
+	if (SampleCheckerboardHistory(TraceCoord, Traced.y, false, TracedHistory))
+	{
+		TracedResult.x = lerp(clamp(TracedHistory, HistoryRange.x, HistoryRange.y), Traced.x, 0.5f);
+	}
+	if (all(int2(TracedCoord) < CheckerboardOutputSize))
+	{
+		RWShadowFactors[TracedCoord] = TracedResult;
+	}
+	// The last texel of an odd row traced itself
+	if (all(TraceCoord == ReconstructedCoord))
+	{
+		RWShadowFactors[ReconstructedCoord] = TracedResult;
+	}
+	else if (all(int2(ReconstructedCoord) < CheckerboardOutputSize))
+	{
+		RWShadowFactors[ReconstructedCoord] = ReconstructCheckerboardTexel(ReconstructedCoord, Parity, GroupThreadId.xy, Traced, HistoryRange);
+	}
+#else
+	RWShadowFactors[DispatchThreadId.xy] = DistanceFieldShadowingForTexel(DispatchThreadId.xy, ThreadIndex, GroupId.xy);
+#endif
 }
 
 #ifdef UPSAMPLE_PASS

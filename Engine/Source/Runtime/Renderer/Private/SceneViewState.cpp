@@ -566,6 +566,7 @@ uint64 FSceneViewState::GetGPUSizeBytes(bool bLogSizes) const
 	}
 	TotalSize += GetRenderTargetGPUSizeBytes(DistanceFieldAOHistoryRT, bLogSizes);
 	TotalSize += GetRenderTargetGPUSizeBytes(DistanceFieldIrradianceHistoryRT, bLogSizes);
+	TotalSize += GetRenderTargetGPUSizeBytes(DFShadowCheckerboardHistoryRT, bLogSizes);
 	TotalSize += GetRenderTargetGPUSizeBytes(SubsurfaceScatteringQualityHistoryRT, bLogSizes);
 	TotalSize += Lumen.GetGPUSizeBytes(bLogSizes);
 	TotalSize += MegaLights.GetGPUSizeBytes(bLogSizes);
