@@ -7750,7 +7750,13 @@ private:
                 // permissible but it will need to qualify use of any overlapping conflict.
                 // `CScope::AddUsingInstance()` uses a similar test mechanism.
                 // [Note that `IsSubtype()` also matches for same type.]
-                if (_Context._Self && UsingType && IsSubtype(_Context._Self, UsingType))
+                if (!static_cast<const CExprIdentifierData&>(*UsingExpr->_Context)._DataDefinition.GetType())
+                {
+                    // The variable's type is analyzed later, e.g. when the `using` is in a block in a parameter type.
+                    // Identifier resolution reads the type of every `using` instance, so don't add it. Reading the
+                    // variable before its type is known is already reported by AnalyzeIdentifier.
+                }
+                else if (_Context._Self && IsSubtype(_Context._Self, UsingType))
                 {
                     // The domain of the using type is entirely overlapped by the Self type and so cannot be differentiated
                     AppendGlitch(
