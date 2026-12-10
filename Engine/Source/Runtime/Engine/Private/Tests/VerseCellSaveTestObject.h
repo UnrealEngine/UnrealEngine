@@ -10,6 +10,7 @@
 #include <atomic>
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "UObject/VerseValueProperty.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
