@@ -227,6 +227,7 @@ UMaterialExpression::UMaterialExpression(const FObjectInitializer& ObjectInitial
 	#endif
 }
 
+#if WITH_EDITORONLY_DATA
 UObject* UMaterialExpression::GetAssetOwner() const
 {
 	return Function ? (UObject*)Function : (UObject*)Material;
@@ -237,6 +238,7 @@ FString UMaterialExpression::GetAssetPathName() const
 	UObject* Asset = GetAssetOwner();
 	return Asset ? Asset->GetPathName() : FString();
 }
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 
@@ -299,12 +301,14 @@ void UMaterialExpression::PostInitProperties()
 {
 	Super::PostInitProperties();
 
+#if WITH_EDITORONLY_DATA
 	if (!IsTemplate())
 	{
 		UpdateParameterGuid(false, false);
 	
 		UpdateMaterialExpressionGuid(false, false);
 	}
+#endif // WITH_EDITORONLY_DATA
 }
 
 void UMaterialExpression::PostLoad()
@@ -312,6 +316,7 @@ void UMaterialExpression::PostLoad()
 	SCOPED_LOADTIMER(UMaterialExpression_PostLoad);
 	Super::PostLoad();
 
+#if WITH_EDITORONLY_DATA
 	if (!Material && GetOuter()->IsA(UMaterial::StaticClass()))
 	{
 		Material = CastChecked<UMaterial>(GetOuter());
@@ -325,6 +330,7 @@ void UMaterialExpression::PostLoad()
 	UpdateParameterGuid(false, false);
 	
 	UpdateMaterialExpressionGuid(false, false);
+#endif // WITH_EDITORONLY_DATA
 }
 
 void UMaterialExpression::PostDuplicate(bool bDuplicateForPIE)
@@ -333,8 +339,10 @@ void UMaterialExpression::PostDuplicate(bool bDuplicateForPIE)
 
 	// We do not force a guid regen here because this function is used when the Material Editor makes a copy of a material to edit.
 	// If we forced a GUID regen, it would cause all of the guids for a material to change everytime a material was edited.
+#if WITH_EDITORONLY_DATA
 	UpdateParameterGuid(false, true);
 	UpdateMaterialExpressionGuid(false, true);
+#endif // WITH_EDITORONLY_DATA
 }
 
 #if WITH_EDITOR
@@ -1254,6 +1262,7 @@ void UMaterialExpression::ConnectExpression( FExpressionInput* Input, int32 Outp
 }
 #endif // WITH_EDITOR
 
+#if WITH_EDITORONLY_DATA
 void UMaterialExpression::UpdateMaterialExpressionGuid(bool bForceGeneration, bool bAllowMarkingPackageDirty)
 {
 	// If we are in the editor, and we don't have a valid GUID yet, generate one.
@@ -1304,6 +1313,7 @@ void UMaterialExpression::UpdateParameterGuid(bool bForceGeneration, bool bAllow
 void UMaterialExpression::ValidateState()
 {
 }
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 

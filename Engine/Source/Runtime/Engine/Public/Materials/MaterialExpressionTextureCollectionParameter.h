@@ -46,7 +46,9 @@ class UMaterialExpressionTextureCollectionParameter : public UMaterialExpression
 	virtual bool SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags) override;
 #endif
 
+#if WITH_EDITORONLY_DATA
 	virtual FGuid& GetParameterExpressionId() override;
+#endif // WITH_EDITORONLY_DATA
 	//~ End UMaterialExpression Interface
 
 #if WITH_EDITOR

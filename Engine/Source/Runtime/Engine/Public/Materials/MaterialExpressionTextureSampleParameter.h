@@ -94,8 +94,10 @@ class UMaterialExpressionTextureSampleParameter : public UMaterialExpressionText
 	ENGINE_API virtual void SetDefaultTexture();
 #endif // WITH_EDITOR
 
+#if WITH_EDITORONLY_DATA
 	virtual FGuid& GetParameterExpressionId() override
 	{
 		return ExpressionGUID;
 	}
+#endif // WITH_EDITORONLY_DATA
 };

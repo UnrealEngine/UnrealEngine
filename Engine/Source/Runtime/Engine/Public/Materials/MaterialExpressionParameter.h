@@ -67,8 +67,10 @@ class UMaterialExpressionParameter : public UMaterialExpression
 #endif
 	//~ End UMaterialExpression Interface
 
+#if WITH_EDITORONLY_DATA
 	virtual FGuid& GetParameterExpressionId() override
 	{
 		return ExpressionGUID;
 	}
+#endif // WITH_EDITORONLY_DATA
 };

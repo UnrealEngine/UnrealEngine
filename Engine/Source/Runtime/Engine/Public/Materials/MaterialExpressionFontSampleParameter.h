@@ -86,10 +86,12 @@ class UMaterialExpressionFontSampleParameter : public UMaterialExpressionFontSam
 	*/
 	virtual void SetDefaultFont();
 	
+#if WITH_EDITORONLY_DATA
 	virtual FGuid& GetParameterExpressionId() override
 	{
 		return ExpressionGUID;
 	}
+#endif // WITH_EDITORONLY_DATA
 };
 
 

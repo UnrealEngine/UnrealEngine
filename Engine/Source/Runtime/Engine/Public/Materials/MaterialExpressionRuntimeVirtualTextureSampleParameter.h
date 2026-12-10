@@ -71,6 +71,8 @@ class UMaterialExpressionRuntimeVirtualTextureSampleParameter : public UMaterial
 		return false;
 	}
 #endif
+#if WITH_EDITORONLY_DATA
 	virtual FGuid& GetParameterExpressionId() override { return ExpressionGUID; }
+#endif // WITH_EDITORONLY_DATA
 	//~ End UMaterialExpression Interface
 };

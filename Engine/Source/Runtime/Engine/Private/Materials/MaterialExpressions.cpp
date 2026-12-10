@@ -8472,10 +8472,12 @@ bool UMaterialExpressionTextureCollectionParameter::SetParameterValue(const FNam
 }
 #endif
 
+#if WITH_EDITORONLY_DATA
 FGuid& UMaterialExpressionTextureCollectionParameter::GetParameterExpressionId()
 {
 	return ExpressionGUID;
 }
+#endif // WITH_EDITORONLY_DATA
 
 //
 // UMaterialExpressionTextureObjectFromCollection

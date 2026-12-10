@@ -119,6 +119,8 @@ class UMaterialExpressionSparseVolumeTextureSampleParameter : public UMaterialEx
 	virtual bool SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags) override;
 	virtual void Build(FMaterialEmitter& Em) override;
 #endif
+#if WITH_EDITORONLY_DATA
 	virtual FGuid& GetParameterExpressionId() override { return ExpressionGUID; }
+#endif // WITH_EDITORONLY_DATA
 	//~ End UMaterialExpression Interface
 };

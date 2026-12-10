@@ -243,8 +243,10 @@ class UMaterialExpression : public UObject
 	UE_API virtual void Serialize( FStructuredArchive::FRecord Record ) override;
 	//~ End UObject Interface.
 
+#if WITH_EDITORONLY_DATA
 	UE_API UObject* GetAssetOwner() const;
 	UE_API FString GetAssetPathName() const;
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	/**
@@ -509,6 +511,7 @@ class UMaterialExpression : public UObject
 	UE_API virtual void ConnectExpression(FExpressionInput* Input, int32 OutputIndex);
 #endif // WITH_EDITOR
 
+#if WITH_EDITORONLY_DATA
 	/** 
 	* Generates a GUID for the parameter expression if one doesn't already exist and we are one.
 	*
@@ -533,17 +536,13 @@ class UMaterialExpression : public UObject
 	
 	/** Return the material expression guid. */
 	virtual FGuid& GetMaterialExpressionId()
-	{		
-#if WITH_EDITORONLY_DATA
+	{
 		return MaterialExpressionGuid;
-#else
-		static FGuid Dummy;
-		return Dummy;
-#endif
 	}
 
 	/** Asserts if the expression is not contained by its Material or Function's expressions array. */
 	UE_API void ValidateState();
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 
