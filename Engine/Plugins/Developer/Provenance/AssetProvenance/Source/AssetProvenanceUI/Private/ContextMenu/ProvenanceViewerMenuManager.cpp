@@ -67,7 +67,8 @@ static void PopulateProvenanceSection(UToolMenu* InMenu)
 {
 	const UContentBrowserAssetContextMenuContext* const Context = InMenu->FindContext<UContentBrowserAssetContextMenuContext>();
 	// The viewer shows one asset's history, so a multi-selection has nothing to open.
-	if (!Context || Context->SelectedAssets.Num() != 1)
+	// Read-only assets (cooked, outside the writable folders, or classes) do not offer it either.
+	if (!Context || Context->SelectedAssets.Num() != 1 || !Context->bCanBeModified)
 	{
 		return;
 	}
@@ -76,7 +77,7 @@ static void PopulateProvenanceSection(UToolMenu* InMenu)
 	FToolMenuEntry& ViewEntry = Section.AddMenuEntry(
 		TEXT("ViewProvenance"),
 		LOCTEXT("ViewProvenance", "View Provenance..."),
-		LOCTEXT("ViewProvenance.Tooltip", "Shows the provenance data recorded for this asset: each version of it and what was done in each. Read-only."),
+		LOCTEXT("ViewProvenance.Tooltip", "Opens a read-only history of where this asset came from and how it was made: each recorded version, and whether its content was created or edited by a person or with generative AI tools. Assets without a recorded history show a message instead."),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateLambda([Asset = Context->SelectedAssets[0]]()
 		{
