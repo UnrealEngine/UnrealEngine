@@ -360,7 +360,6 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 		ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass,
 		[consts, vert_params, ictcp_params, ycbcr_params, DrawVS, DrawICtCpPS, DrawYCbCrPS, VertexDeclaration, LoadAction = RenderTargetLoadAction, hasAPlane, hasHPlane, DrawAlpha = alpha, DrawType = draw_type](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			RHICmdList.Transition(FRHITransitionInfo(consts->RenderTargets[0].GetTexture()->GetRHI()->GetTexture2D(), ERHIAccess::Unknown, ERHIAccess::RTV));
 			FRHIRenderPassInfo RPInfo(consts->RenderTargets[0].GetTexture()->GetRHI()->GetTexture2D(), MakeRenderTargetActions(LoadAction, ERenderTargetStoreAction::EStore));
 			RHICmdList.BeginRenderPass(RPInfo, TEXT("BinkPass"));
 
