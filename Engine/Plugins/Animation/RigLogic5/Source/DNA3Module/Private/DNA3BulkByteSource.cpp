@@ -16,6 +16,16 @@ namespace UE::DNA3Module::Private
 			Callback(UserData, n2io::ReadResult(Status, NumBytes));
 		}
 	}
+
+	static bool HoldsWhole(const TOptional<FDNA3FoundRange>& Found, uint64 NumBytes)
+	{
+		return Found.IsSet() && NumBytes <= Found->Size && Found->Range->Payload != FDNA3StoredRange::NoBytes;
+	}
+}
+
+bool FDNA3BulkByteSource::HoldsBytes(std::uint64_t Offset, std::uint64_t NumBytes) const
+{
+	return NumBytes == 0u || UE::DNA3Module::Private::HoldsWhole(BulkData->FindRange(static_cast<uint64>(Offset)), static_cast<uint64>(NumBytes));
 }
 
 FDNA3BulkByteSource::FDNA3BulkByteSource(const TSharedRef<const FDNA3ImageBulkData>& InBulkData)
@@ -48,7 +58,7 @@ void FDNA3BulkByteSource::IssueRead(std::uint64_t Offset, char* Destination, std
 		return;
 	}
 	const TOptional<FDNA3FoundRange> Found = BulkData->FindRange(Offset);
-	if (!Found.IsSet() || Destination == nullptr || static_cast<uint64>(NumBytes) > Found->Size || Found->Range->Payload == FDNA3StoredRange::NoBytes)
+	if (Destination == nullptr || !HoldsWhole(Found, static_cast<uint64>(NumBytes)))
 	{
 		Answer(Callback, UserData, EStatus::Failed, 0);
 		return;

@@ -64,6 +64,10 @@ public:
 	// Filter narrows the payload gates to the units a load through it keeps (null: every one); a unit they validate that
 	// is not resident answers UnitNotResident.
 	DNA3MODULE_API dna3::Result Validate(dna3::ValidationTier Tiers, const n2io::ImageFilter* Filter = nullptr) const;
+	// Whether every unit Filter keeps (null: every one) that is not Ready lies in bytes the image's source holds: a Fetch
+	// through Filter asks for none its source answers Failed for want of bytes. True for a whole image; false where a
+	// fragment refuses the walk. Reads the manifest alone.
+	DNA3MODULE_API bool HoldsBytesOf(const n2io::ImageFilter* Filter) const;
 #if WITH_EDITOR
 	// DNA::validate(Tiers), then where bSemantic dna3algo::validate with no Error finding, keeping at most MaxNumIssues
 	// findings in the report; the default is what an import asks. The structural mask is added under bSemantic: no
@@ -148,6 +152,9 @@ public:
 	// Empty for a streamed image.
 	DNA3MODULE_API TConstArrayView<uint8> GetBytes() const;
 	DNA3MODULE_API bool IsStreamed() const;
+	// False for a streamed image whose stored layout holds no bytes of a unit a rig reads, which no fetch brings: its rig
+	// restores every compiled unit or stands refused, never compiled from source. Any thread.
+	DNA3MODULE_API bool HoldsEveryRigUnit() const;
 	// Whether the reads of its last Fetch have not all landed: a task event's state, no source is advanced. Game thread.
 	DNA3MODULE_API bool HasFetchInFlight() const;
 	// Blocks until the reads of its last Fetch have landed. Game thread.
@@ -206,6 +213,9 @@ private:
 	// completed, to the locked image's end, which completes it on its holder's thread. Mutable: the lock's own flag.
 	mutable TOptional<UE::Tasks::FTaskEvent> Held;
 	uint64 ResidentSize = 0;
+	// The stored layout's FDNA3ImageBulkData::HoldsEveryRigUnit, written by the asset's load behind the manifest's gate and
+	// ahead of the image's hand-out, never after: read on any thread with no synchronization.
+	bool bHoldsEveryRigUnit = true;
 #if WITH_DEV_AUTOMATION_TESTS
 	FDNA3ImageTestRecord TestRecord;
 #endif

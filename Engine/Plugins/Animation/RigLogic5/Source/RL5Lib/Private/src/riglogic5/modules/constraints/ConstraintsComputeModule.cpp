@@ -1044,7 +1044,7 @@ struct SlotPorts {
 ConstraintsComputeModule::ConstraintsComputeModule(const Configuration& config_) :
     config{config_},
     transformLayout{config_},
-    features{getActiveFeatures(config_.cpu)} {
+    features{featuresOf(config_.cpu)} {
 }
 
 ComputeUnit* ConstraintsComputeModule::createUnit(MemoryResource* memRes) const {
@@ -1284,7 +1284,9 @@ Result ConstraintsComputeModule::restore(CompileContext* context, ComputeUnit* c
     unit.unit = unitId;
     unit.layout = transformLayout;
     // A finer compile reads a kept joint by its slot in the jointIdTable at the unit's id: no more joints than the
-    // reservation holds slots of that table for, a compile keeping as many as the table holds.
+    // reservation holds slots of that table for, a compile keeping as many as the table holds. The path joints, which
+    // size the pool buffer, no more than the reservation's Transform ceiling holds spans for: a compile lists each
+    // joint once, its span of its own below that ceiling.
     const Fragment& fragment = context->fragment();
     const CompileFrame* reserved = PortsAccess::frame(*context->ports());
     const SlotBase* based = (reserved == nullptr) ? nullptr
@@ -1294,7 +1296,9 @@ Result ConstraintsComputeModule::restore(CompileContext* context, ComputeUnit* c
                                                                   dna3::objects::Joint,
                                                                   AddressSpace::Transform);
     const std::uint64_t basedLength = (based == nullptr) ? 0u : based->length;
+    const std::uint64_t transformCeiling = (reserved == nullptr) ? 0u : reserved->ceilings[spaceIndex(AddressSpace::Transform)];
     if ((std::uint64_t{unit.hierarchy.size()} * transformLayout.stride > basedLength) ||
+        (std::uint64_t{unit.joints.size()} * transformLayout.stride > transformCeiling) ||
         ((unit.entries.size() == 0u) != (unit.groups.size() == 0u)) || !unit.bounded()) {
         return refused;
     }

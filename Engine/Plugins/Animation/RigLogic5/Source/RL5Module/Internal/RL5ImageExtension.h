@@ -10,6 +10,8 @@
 #include "Cooker/CookDependency.h"
 #endif
 
+#include <dna3/Filters.h>
+#include <n2io/Filter.h>
 #include <riglogic5/riglogic/CompiledUnits.h>
 
 namespace UE::RL5Module::Private
@@ -24,23 +26,32 @@ namespace UE::RL5Module::Private
 class FRL5ImageExtension final : public IDNA3ImageExtension
 {
 public:
+	// Reads every built-in module's metadata once: the extension's unit types are a table from then on. Game thread.
+	RL5MODULE_API FRL5ImageExtension();
 	RL5MODULE_API virtual const n2io::ImageFilter* GetInlineUnits() const override;
+	// The compiled unit type of every built-in module that dumps one, and the compiled-metadata unit's: the one type the
+	// inline units filter admits that DNA3 does not declare. Any thread.
+	RL5MODULE_API virtual bool HoldsUnitType(n2io::UnitType Type) const override;
 	// URL5Settings' LOD limit and residency pair for PlatformName.
 	RL5MODULE_API virtual FDNA3AssetSettings GetProjectSettings(FName PlatformName) const override;
 #if WITH_EDITOR
 	// The dump of the compiled units under Target's Configuration; NothingToAdd under Source.
 	RL5MODULE_API virtual FDNA3CookedImage CookImage(const FDNA3Image& SourceImage, n2io::PersistentId Composition, const ITargetPlatform* Target) const override;
-	// rl5::CompiledUnits::validate (StorageType) of Cooked under GetDumpConfiguration(Composition, Target) at the storage
-	// type this machine resolves it to, the one its dump states; a refused rig is a refusal. Game thread.
-	RL5MODULE_API virtual FString ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const override;
+	// rl5::CompiledUnits::validate (Restore) of Cooked under GetDumpConfiguration(Composition, Target), read as stated;
+	// under Compiled also under the set Target's games are stated to run. No rig is made. Game thread.
+	RL5MODULE_API virtual FString ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target, EDNA3CookedContent Kept) const override;
+	// URL5Settings::GetCompiledOnlyRefusal for Target under Compiled; empty under any other level. Game thread.
+	RL5MODULE_API virtual FString GetCookedContentRefusal(EDNA3CookedContent Kept, const ITargetPlatform* Target) const override;
+	// FRL5ResidencyTask::MakeRigUnits of Cooked under the dump configuration, in Compiled. Game thread.
+	RL5MODULE_API virtual TUniquePtr<const n2io::ImageFilter> MakeCompiledRigUnits(const FDNA3LockedImage& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const override;
 	// The RigLogic 5 revision, the form of the configuration a cooked package carries, the representation policy and the
 	// Configuration a cook for Target dumps by. Game thread.
 	RL5MODULE_API virtual FString GetCookKey(const ITargetPlatform* Target) const override;
 	// FRL5Configuration::OfPlatform for Target, under either representation policy: what a cooked game's rig runs.
 	RL5MODULE_API virtual TArray<uint8> GetCookedConfiguration(const ITargetPlatform* Target) const override;
-	// What CookImage dumps by for Target, the editor's running platform where Target is null: OfPlatform with the
-	// instruction set whose joints block layout URL5Settings names for Target, and the floating point model, which no
-	// compiled unit's bytes depend on, at its default: neither the model nor the instruction set a game runs is in GetCookKey.
+	// What CookImage states for Target, the editor's running platform where Target is null: OfPlatform with the set
+	// URL5Settings::GetCookedInstructionSet names, never Any, and the floating point model, which no compiled unit's bytes
+	// depend on, at its default: neither the model nor the instruction set a game runs is in GetCookKey.
 	RL5MODULE_API FRL5Configuration GetDumpConfiguration(n2io::PersistentId Composition, const ITargetPlatform* Target) const;
 	// What a cook for Target depends on: the RigLogic 5 revision the compiled units are dumped by, a function of code;
 	// a.RigLogic5.RepresentationPolicy for Target and URL5Settings, which hold the policy and the per-platform values a
@@ -54,4 +65,6 @@ public:
 
 private:
 	const rl5::InlineUnitsFilter InlineUnits;
+	const n2io::UnitTypeFilter DNA3Types;
+	const TArray<rl5::UnitType> CompiledUnitTypes;
 };

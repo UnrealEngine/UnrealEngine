@@ -91,7 +91,7 @@ struct FRL5RigStats
 	int64 NumRefusedUnits = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
-	int64 NumNarrowerUnits = 0;
+	int64 NumWalkedLayoutUnits = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic 5")
 	int64 NumBlockLayoutUnits = 0;

@@ -302,8 +302,7 @@ Result JointsSource::read(const Fragment& fragment,
             }
         }
     }
-    fuseLinearGroups(&groups, config.rotationType == RotationType::Quaternions, memRes);
-    return Status::Ok;
+    return fuseLinearGroups(&groups, config.rotationType == RotationType::Quaternions, memRes);
 }
 
 N2IO_IGNORE_USELESS_CAST_POP

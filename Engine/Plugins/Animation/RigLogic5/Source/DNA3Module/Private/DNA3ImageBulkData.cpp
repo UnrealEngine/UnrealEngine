@@ -5,6 +5,7 @@
 
 #include "DNA3AssetCustomVersion.h"
 #include "DNA3Image.h"
+#include "DNA3ImageExtension.h"
 #include "DNA3Module.h"
 
 #include "Algo/BinarySearch.h"
@@ -28,6 +29,7 @@
 #include <n2io/Manifest.h>
 #include <n2io/TypeDefs.h>
 #include <n2io/Types.h>
+#include <n2io/Unit.h>
 
 namespace UE::DNA3Module::Private
 {
@@ -93,18 +95,46 @@ namespace UE::DNA3Module::Private
 		uint32 Active = 0u;
 	};
 
-	// Whether a layout keeping Kept leaves the units of Type out: at Runtime every type no game's rig reads, at Everything
-	// none. What a rig reads: DNA3's runtime preset, MeshChannelsUnitType, and every type DNA3 does not declare (an
-	// extension's compiled units). Asked of a unit that is not inline.
-	bool IsLeftOutOf(EDNA3CookedContent Kept, n2io::UnitType Type)
+	// Whether a layout keeping Kept leaves the units of Type out by type: below Everything every type no game's rig reads.
+	// Asked of a unit that is not inline.
+	static bool IsLeftOutOf(const UE::DNA3Module::FRigUnitTypes& RigTypes, EDNA3CookedContent Kept, n2io::UnitType Type)
 	{
-		if (Kept == EDNA3CookedContent::Everything)
+		return Kept != EDNA3CookedContent::Everything && !RigTypes.Holds(Type);
+	}
+
+	// A fragment's units a filter keeps, in UnitKey order.
+	struct FKeptUnits
+	{
+		n2io::AssetId AssetId;
+		n2io::FragmentId FragmentId;
+		TArray<n2io::UnitKey> Keys;
+	};
+
+	class FUnitKeys final : public n2io::Enumerator
+	{
+	public:
+		explicit FUnitKeys(TArray<n2io::UnitKey>& InKeys)
+			: Keys(InKeys)
 		{
-			return false;
 		}
-		const n2io::UnitTypeFilter DNA3Types(dna3::filters::presets::dna());
-		const n2io::UnitTypeFilter Runtime(dna3::filters::presets::runtime());
-		return DNA3Types.holdsType(Type) && !Runtime.holdsType(Type) && Type != UE::DNA3Module::MeshChannelsUnitType;
+
+		virtual bool visit(n2io::Unit Unit) override
+		{
+			Keys.Add(n2io::UnitKey{Unit.type(), Unit.version(), Unit.id()});
+			return true;
+		}
+
+	private:
+		TArray<n2io::UnitKey>& Keys;
+	};
+
+	static bool IsKept(const TArray<FKeptUnits>& KeptUnits, const n2io::Index& Entry)
+	{
+		const FKeptUnits* Fragment = KeptUnits.FindByPredicate([&Entry](const FKeptUnits& Each)
+		{
+			return Each.AssetId == Entry.assetId && Each.FragmentId == Entry.fragmentId;
+		});
+		return Fragment != nullptr && Algo::BinarySearch(Fragment->Keys, n2io::UnitKey{Entry.type, Entry.version, Entry.id}) != INDEX_NONE;
 	}
 
 	// A range as a save writes it: its two offsets and its payload.
@@ -192,6 +222,18 @@ namespace UE::DNA3Module::Private
 	}
 }
 
+UE::DNA3Module::FRigUnitTypes::FRigUnitTypes(const IDNA3ImageExtension* InExtension)
+	: DNA3Types(dna3::filters::presets::dna())
+	, RuntimeTypes(dna3::filters::presets::runtime())
+	, Extension(InExtension)
+{
+}
+
+bool UE::DNA3Module::FRigUnitTypes::Holds(n2io::UnitType Type) const
+{
+	return RuntimeTypes.holdsType(Type) || Type == MeshChannelsUnitType || (!DNA3Types.holdsType(Type) && Extension != nullptr && Extension->HoldsUnitType(Type));
+}
+
 const TCHAR* FDNA3ImageBulkData::WhatFixesIt()
 {
 	return FPlatformProperties::RequiresCookedData() ? TEXT("; cook it again") : TEXT("; import or convert the asset again");
@@ -206,12 +248,12 @@ FDNA3ImageBulkData::FDNA3ImageBulkData()
 {
 }
 
-TSharedPtr<FDNA3ImageBulkData> FDNA3ImageBulkData::Create(const FDNA3Image& Image, EDNA3CookedContent Kept)
+TSharedPtr<FDNA3ImageBulkData> FDNA3ImageBulkData::Create(const FDNA3Image& Image, EDNA3CookedContent Kept, const n2io::ImageFilter* CompiledRigUnits)
 {
 	using namespace UE::DNA3Module::Private;
 
 	const TConstArrayView<uint8> Bytes = Image.GetBytes();
-	if (Image.IsStreamed() || Bytes.Num() == 0)
+	if (Image.IsStreamed() || Bytes.Num() == 0 || (Kept == EDNA3CookedContent::Compiled && CompiledRigUnits == nullptr))
 	{
 		return nullptr;
 	}
@@ -226,6 +268,25 @@ TSharedPtr<FDNA3ImageBulkData> FDNA3ImageBulkData::Create(const FDNA3Image& Imag
 	NumLODs = FMath::Min(NumLODs, dna3::kMaxNumLODs);
 
 	const n2io::ImageFilter& Inline = FDNA3Module::Get().GetInlineUnits();
+	const UE::DNA3Module::FRigUnitTypes RigTypes(FDNA3Module::Get().GetImageExtension());
+
+	// Under Compiled, each fragment walked once; a refused walk makes no layout.
+	TArray<FKeptUnits> KeptUnits;
+	if (Kept == EDNA3CookedContent::Compiled)
+	{
+		for (const dna3::Fragment* Each : Locked.GetDNA().fragments())
+		{
+			FKeptUnits& Units = KeptUnits.AddDefaulted_GetRef();
+			Units.AssetId = Each->assetId();
+			Units.FragmentId = Each->fragmentId();
+			FUnitKeys Sink(Units.Keys);
+			if (!Each->enumerate(&Sink, CompiledRigUnits))
+			{
+				return nullptr;
+			}
+			Units.Keys.Sort();
+		}
+	}
 
 	const TSharedRef<FDNA3ImageBulkData> BulkData = MakeShared<FDNA3ImageBulkData>();
 	BulkData->Ranges.Add(FDNA3StoredRange{0, 0, INDEX_NONE});
@@ -249,7 +310,7 @@ TSharedPtr<FDNA3ImageBulkData> FDNA3ImageBulkData::Create(const FDNA3Image& Imag
 		// The inline units are asked bare: by unit type alone.
 		if (!Inline.isUnitRangeNeeded(n2io::UnitRangeQuery(Entry.type, n2io::VersionType(), n2io::UnitId(), n2io::UnitId(), n2io::AssetId(), n2io::FragmentId()), nullptr))
 		{
-			if (IsLeftOutOf(Kept, Entry.type))
+			if (IsLeftOutOf(RigTypes, Kept, Entry.type) || (Kept == EDNA3CookedContent::Compiled && !IsKept(KeptUnits, Entry)))
 			{
 				Payload = FDNA3StoredRange::NoBytes;
 			}
@@ -545,6 +606,40 @@ FString FDNA3ImageBulkData::Validate()
 	return FString();
 }
 
+template <typename FVisit>
+void FDNA3ImageBulkData::ForEachEntryOutOfLine(FVisit&& Visit) const
+{
+	// The entries read through the library's accessors over range 0, which the streaming load was handed and gated: the
+	// manifest whole in it, every unit inside the image, and FindRange answers any offset, none past the image. Range 0
+	// starts the inline data at the image's first byte.
+	const n2io::ImageFilter& Inline = FDNA3Module::Get().GetInlineUnits();
+	const char* Base = reinterpret_cast<const char*>(InlineData.GetData());
+	for (const n2io::Index& Entry : *n2io::indexTableOf(Base))
+	{
+		if (!Inline.isUnitRangeNeeded(n2io::UnitRangeQuery(Entry.type, n2io::VersionType(), n2io::UnitId(), n2io::UnitId(), n2io::AssetId(), n2io::FragmentId()), nullptr))
+		{
+			const TOptional<FDNA3FoundRange> Found = FindRange(static_cast<uint64>(Entry.offset(Base)));
+			Visit(Entry, Found.IsSet() ? Found->Range : nullptr);
+		}
+	}
+}
+
+bool FDNA3ImageBulkData::HoldsEveryRigUnit(const IDNA3ImageExtension* Extension) const
+{
+	check(IsInGameThread());
+	if (FirstInlineRangeSize == 0)
+	{
+		return true;
+	}
+	bool bHoldsEvery = true;
+	const UE::DNA3Module::FRigUnitTypes RigTypes(Extension);
+	ForEachEntryOutOfLine([&RigTypes, &bHoldsEvery](const n2io::Index& Entry, const FDNA3StoredRange* Range)
+	{
+		bHoldsEvery = bHoldsEvery && !(Range != nullptr && Range->Payload == FDNA3StoredRange::NoBytes && RigTypes.Holds(Entry.type));
+	});
+	return bHoldsEvery;
+}
+
 void FDNA3ImageBulkData::ReleaseInlineData()
 {
 	using namespace UE::DNA3Module::Private;
@@ -555,23 +650,16 @@ void FDNA3ImageBulkData::ReleaseInlineData()
 	{
 		return;
 	}
-	// The inline ranges holding a unit of a type that is not inline, the entries read through the library's accessors over
-	// range 0, which the streaming load was handed and gated: the manifest whole in it, every unit inside the image, and
-	// FindRange answers any offset, none past the image. Range 0 starts the inline data at the image's first byte.
+	// The inline ranges holding a unit of a type that is not inline.
 	TArray<bool, TInlineAllocator<8>> Stands;
 	Stands.Init(false, Ranges.Num());
-	const n2io::ImageFilter& Inline = FDNA3Module::Get().GetInlineUnits();
-	const char* Base = reinterpret_cast<const char*>(InlineData.GetData());
-	for (const n2io::Index& Entry : *n2io::indexTableOf(Base))
+	ForEachEntryOutOfLine([this, &Stands](const n2io::Index&, const FDNA3StoredRange* Range)
 	{
-		const bool bInline = Inline.isUnitRangeNeeded(n2io::UnitRangeQuery(Entry.type, n2io::VersionType(), n2io::UnitId(), n2io::UnitId(), n2io::AssetId(), n2io::FragmentId()), nullptr);
-		const TOptional<FDNA3FoundRange> Found = bInline ? TOptional<FDNA3FoundRange>() : FindRange(static_cast<uint64>(Entry.offset(Base)));
-		const FDNA3StoredRange* Range = Found.IsSet() ? Found->Range : nullptr;
 		if (Range != nullptr && Range->Payload == INDEX_NONE)
 		{
 			Stands[static_cast<int32>(Range - Ranges.GetData())] = true;
 		}
-	}
+	});
 	// The inline ranges take the inline data in their order, so the last that stands ends what is kept.
 	uint64 KeptEnd = 0;
 	for (int32 Index = 0; Index < Ranges.Num(); ++Index)

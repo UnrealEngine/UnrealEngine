@@ -8,7 +8,6 @@
 #include "riglogic5/riglogic/RigLogic.h"
 #include "riglogic5/sources/IdTables.h"
 #include "riglogic5/sources/ResidentUnits.h"
-#include "riglogic5/system/simd/Utils.h"
 
 #include <dna3/DNA.h>
 #include <dna3/ExtensionImpl.h>
@@ -42,15 +41,14 @@ bool sourceUnitsReady(const Fragment& fragment, ConstArrayView<UnitType> sourceT
     return true;
 }
 
-// Whether `view` records the module `instance` dumped under the instruction set `features` names, at its own block
-// layout and, where its compiled unit holds typed values, in the storage type `features` names: a compile reads the set
-// (its lane widths and kernel tables lay the units out) and never the floating point model, which picks between kernels
-// of one layout, so a unit recorded under another model is compared all the same.
-bool cookedAsRun(const CompiledMetadataView& view, const ModuleInstance& instance, const ActiveFeatures& features) {
-    const ModuleMetadata stated = instance.computeModule->metadata();
-    const format::CompiledModule* listed = listedCompiledModule(view, stated);
-    return (listed != nullptr) && (listed->instructionSet == features.instructionSet) &&
-           (listedModuleStatus(view, stated, compiledBuildNeeds(features.floatingPointType)) == CompilationStatus::Ok);
+// Whether `view` records the module `instance` dumped under the instruction set `config` states, a resolved
+// Configuration, and its `validate` states Ok of the record under `config`: a compile reads the set (its lane widths and
+// kernel tables lay the units out) and never the floating point model, which picks between kernels of one layout, so a
+// unit recorded under another model is compared all the same.
+bool cookedAsRun(const CompiledMetadataView& view, const ModuleInstance& instance, const Configuration& config) {
+    const format::CompiledModule* listed = listedCompiledModule(view, instance.computeModule->metadata());
+    return (listed != nullptr) && (listed->instructionSet == config.cpu.instructionSet) &&
+           (listedModuleStatus(view, *instance.computeModule, config) == CompilationStatus::Ok);
 }
 
 // The bytes the manifest entry `entry` of `image`, a Ready unit, names.
@@ -148,7 +146,6 @@ Result checkCompiledContent(const DNA& dna,
     if (rig.get() == nullptr) {
         return Status::NotResident;
     }
-    const ActiveFeatures features = getActiveFeatures(config.cpu);
     std::size_t uncompared = 0u;
     for (const Fragment* fragment : dna.fragments()) {
         ConstArrayView<char> metadata{};
@@ -177,7 +174,7 @@ Result checkCompiledContent(const DNA& dna,
                 (entry.fragmentId != fragment->fragmentId())) {
                 continue;
             }
-            if (!read || (image->status(i) != n2io::UnitStatus::Ready) || !cookedAsRun(view, *registered, features)) {
+            if (!read || (image->status(i) != n2io::UnitStatus::Ready) || !cookedAsRun(view, *registered, config)) {
                 ++uncompared;
                 continue;
             }

@@ -30,8 +30,8 @@ struct Modules::Impl {
     Vector<ModuleRegistration> registrations;
     Backend backend;
     Vector<BackendSelection> selections;
-    // Whether `RigLogic::create` of the table asks `ComputeModule::restore` where it may: false in the Content check's
-    // copy alone (`ModuleInstances::copyFromSource`), whose rig compiles every unit from source at its create and
+    // Whether `RigLogic::create` of the table asks `ComputeModule::restore` where it may: false in a copy
+    // `ModuleInstances::copyFromSource` makes alone, whose rig compiles every unit from source at its create and
     // compiles none after. The rig keeps no copy of it: `RigLogic::compile` asks a restore wherever it may.
     bool restores;
 

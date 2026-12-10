@@ -333,7 +333,7 @@ template<class TUnit>
 TwistSwingComputeModule<TUnit>::TwistSwingComputeModule(const Configuration& config_) :
     config{config_},
     transformLayout{config_},
-    features{getActiveFeatures(config_.cpu)} {
+    features{featuresOf(config_.cpu)} {
 }
 
 template<class TUnit>
@@ -401,7 +401,8 @@ Result TwistSwingComputeModule<TUnit>::compileTables(CompileContext* context, TU
     const Result convention = conventionOf(fragment, config.rotationType, &target->convention);
     // Made while no block is held, so Ok and viewing nothing: it forms the kernel table the refusal below reads.
     static_cast<void>(makeView(target));
-    const Result verdict = (!convention || (target->kernels.twist == nullptr)) ? Result{Status::ModuleRefused} : Result{};
+    const Result notSupported{Status::RotationSequenceNotSupported, static_cast<std::size_t>(target->convention.sequence)};
+    const Result verdict = !convention ? convention : ((target->kernels.twist == nullptr) ? notSupported : Result{});
     Vector<std::uint32_t> sourceOf{memRes};
     typename TwistSwingCompiledTables<TWeight>::Lengths lengths{};
     const Result listed = twistswing::listEntries(source, verdict, target->rotationSpan, &sourceOf, &lengths);

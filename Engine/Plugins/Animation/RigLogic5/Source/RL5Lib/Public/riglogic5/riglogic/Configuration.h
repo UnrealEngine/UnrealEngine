@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "riglogic5/Defs.h"
 #include "riglogic5/types/Aliases.h"
 
 #include <cstdint>
@@ -84,9 +85,20 @@ struct CPUOptions {
     bool prefetch = true;
 };
 
+// The set, storage type and model the kernels of a rig run.
+struct ActiveFeatures {
+    InstructionSet instructionSet;
+    FloatingPointType floatingPointType;
+    FloatingPointModel floatingPointModel;
+};
+
 // Plain data, read once by RigLogic::create and RigLogic::validate. Which modules a rig holds, built-in or not, and
 // where each runs is the Modules table, not configuration.
-struct Configuration {
+struct RL5API_TYPE Configuration {
+    // What every module of a rig made under this Configuration on this machine runs, and its `Stats` reports: no rig
+    // is made. It reads `cpu` alone.
+    RL5API_MEMBER ActiveFeatures active() const;
+
     RotationType rotationType = RotationType::Quaternions;  // the representation the engine consumes
     // The runtime contract: an unpruned file is valid input, and dna3algo::PruneDeltas erases the
     // same rows and columns from a file at conversion time for a converter pipeline that runs it.

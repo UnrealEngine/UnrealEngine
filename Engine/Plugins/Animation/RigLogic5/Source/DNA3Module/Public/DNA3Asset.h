@@ -83,15 +83,22 @@ namespace UE::DNA3Module
 	}
 }
 
-// What a cook for a game keeps of the image: each level keeps all the one before it keeps.
+// What a cook for a game keeps of the image. The values are stored: an enumerator is added at the end, never between.
 UENUM(BlueprintType)
 enum class EDNA3CookedContent : uint8
 {
 	// The units a rig is made from and names its morph targets by: DNA3's runtime preset, the mesh-to-channel pairs, and
-	// every unit of a type DNA3 does not declare (the compiled units).
-	Runtime UMETA(DisplayName = "RigLogic only"),
+	// every unit of a type the image extension states as its own (the compiled units).
+	Runtime = 0 UMETA(DisplayName = "RigLogic only"),
 	// Every unit the editor's image holds: the geometry and the names, symmetries, parts and shaders no rig reads besides.
-	Everything UMETA(DisplayName = "Everything"),
+	Everything = 1 UMETA(DisplayName = "Everything"),
+	// The units a rig that restores its compiled units reads, and the names its morph targets go by: no source unit a
+	// compile reads. Such a rig cannot be compiled from source on the target: a refused compiled unit is a refused rig. A
+	// cook fails where the units do not restore under the instruction sets it states for the target; a machine that
+	// resolves a set not walking the cooked layout refuses the rig, where RigLogic only compiles its Joints from
+	// source: on Windows, Linux, Mac and Android an x86 machine without F16C runs Scalar, which walks no layout but its
+	// own.
+	Compiled = 2 UMETA(DisplayName = "Compiled units only"),
 };
 
 // An EDNA3CookedContent by platform.
@@ -219,9 +226,9 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	// What a platform's cook for a game keeps, by platform: RigLogic only, the default; Everything (the geometry, names,
-	// symmetries, parts and shaders besides). Every level keeps what the rig reads. Nothing of the
-	// plugin's reads more: a game's own code does, through GetImage's TryLockToFetch. A cook for an editor platform keeps
-	// everything.
+	// symmetries, parts and shaders besides); Compiled units only (no source unit a compile reads). Every level keeps what
+	// the rig reads. Nothing of the plugin's reads more: a game's own code does, through GetImage's TryLockToFetch. A cook
+	// for an editor platform keeps everything; the image extension may refuse Compiled units only for a platform at cook.
 	UPROPERTY(EditAnywhere, Category = "Cooked Content")
 	FPerPlatformDNA3CookedContent CookedContent;
 #endif
@@ -318,7 +325,7 @@ private:
 	TArray<FString> CookKeyInputs(const ITargetPlatform* Target) const;
 	static FString CookKeyOf(const TArray<FString>& Inputs);
 	// What Target's cooked layout keeps: for a cook for a game its platform's CookedContent, Runtime where the value names
-	// no level; Everything for an editor platform's cook. The one place that asks.
+	// no level; Everything for an editor platform's cook, whatever its CookedContent names. The one place that asks.
 	EDNA3CookedContent CookedContentOf(const ITargetPlatform* Target) const;
 	// Null where none is made; the refusal Target's save fails with where the image extension refuses the image itself. A
 	// cached value under CacheKey is taken only where it passes the gates a built one passes.

@@ -77,60 +77,6 @@ namespace UE::DNA3Editor::CoordinateSystemTests
 {
 	using namespace UE::DNA3Editor::TestSupport;
 
-	// The declaration of a rig authored in memory, as a rig's file states its own: left, up, front; positive
-	// rotations in the sequence XYZ; counter-clockwise faces; centimetres and degrees; one LOD.
-	static void DeclareLegacyRig(dna::BinaryStreamWriter& Writer)
-	{
-		Writer.setName("authored");
-		Writer.setDBName("authored");
-		Writer.setTranslationUnit(dna::TranslationUnit::cm);
-		Writer.setRotationUnit(dna::RotationUnit::degrees);
-		Writer.setCoordinateSystem({tdm::axis_dir::left, tdm::axis_dir::up, tdm::axis_dir::front});
-		Writer.setRotationSequence(tdm::rot_seq::xyz);
-		Writer.setRotationSign({tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
-		Writer.setFaceWindingOrder(dna::FaceWindingOrder::ccw);
-		Writer.setLODCount(1u);
-		Writer.setDBMaxLOD(0u);
-	}
-
-	// The rig Writer holds, written into Stream, as bytes. Empty, with an error, when the writer gives none.
-	static TArray<uint8> WriteLegacyDNA(FAutomationTestBase& Test, dna::BinaryStreamWriter& Writer, trio::MemoryStream& Stream)
-	{
-		Writer.write();
-
-		TArray<uint8> Bytes;
-		Bytes.Append(reinterpret_cast<const uint8*>(Stream.mappedData()), static_cast<int32>(Stream.mappedSize()));
-		if (Bytes.IsEmpty())
-		{
-			Test.AddError(TEXT("the legacy DNA writer gives no bytes"));
-		}
-		return Bytes;
-	}
-
-	// A legacy DNA authored in memory, so that no data fixture is needed: three joints in a chain, the second
-	// at (1, 2, 3) from the first.
-	static TArray<uint8> AuthorLegacyDNA(FAutomationTestBase& Test)
-	{
-		pma::MemoryResource* MemRes = FDNA3ImageTestSeam::GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch);
-		auto Stream = pma::makeScoped<trio::MemoryStream>(MemRes);
-		auto Writer = pma::makeScoped<dna::BinaryStreamWriter>(Stream.get(), MemRes);
-		DeclareLegacyRig(*Writer);
-
-		Writer->setJointName(0u, "j0");
-		Writer->setJointName(1u, "j1");
-		Writer->setJointName(2u, "j2");
-		const std::uint16_t Hierarchy[] = {0u, 0u, 1u};
-		Writer->setJointHierarchy(Hierarchy, 3u);
-		const std::uint16_t Indices[] = {0u, 1u, 2u};
-		Writer->setJointIndices(0u, Indices, 3u);
-		Writer->setLODJointMapping(0u, 0u);
-		const dna::Vector3 Translations[] = {{0.0f, 0.0f, 0.0f}, {1.0f, 2.0f, 3.0f}, {0.0f, 1.0f, 0.0f}};
-		Writer->setNeutralJointTranslations(Translations, 3u);
-		const dna::Vector3 Rotations[] = {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
-		Writer->setNeutralJointRotations(Rotations, 3u);
-		return WriteLegacyDNA(Test, *Writer, *Stream);
-	}
-
 	// A legacy DNA authored in memory that states one half rotation as a body rig does: "index_01_half", a
 	// child of "index_01" at its place, turned about Z by an interpolative TwistAngle solver that reads
 	// index_01's quaternion through the poses default, curl (+120 degrees), push (-120) and caps (-20), whose

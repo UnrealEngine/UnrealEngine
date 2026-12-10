@@ -1160,7 +1160,7 @@ void bakeChunk(ConstArrayView<std::uint32_t> operations,
 }  // namespace
 
 MLComputeModule::MLComputeModule(const Configuration& config) :
-    features{getActiveFeatures(config.cpu)},
+    features{featuresOf(config.cpu)},
     laneWidths{laneWidthsOf(features)},
     prefetch{config.cpu.prefetch},
     transformLayout{config} {
@@ -1485,7 +1485,7 @@ Result MLComputeModule::restore(CompileContext* context, ComputeUnit* computeUni
     // A dump lays the kept inputs exactly as long as the kept Gathers' widths (layTables): the equality is a structural
     // invariant. A list of another length begins listsOf's regions away from the stored ones, one space's slot read as
     // the other's.
-    const ml::Bounds bounds = ml::bounded(*unit, valueType, transformLayout.rotationSpan);
+    const ml::Bounds bounds = ml::bounded(*unit, valueType, transformLayout.rotationSpan, unit->memRes);
     const CompileFrame* reserved = PortsAccess::frame(*context->ports());
     const SlotBase* own = (reserved == nullptr)
                               ? nullptr
@@ -1657,7 +1657,7 @@ Result MLComputeModule::compileTables(CompileContext* context, MLComputeUnit* un
         }
     }
     if (!tables.rotationGroups.empty() && (kernels.scatterRotations == nullptr)) {
-        return Status::ModuleRefused;
+        return Result{Status::RotationSequenceNotSupported, static_cast<std::size_t>(source.rotationSequence)};
     }
     const Result laid = layTables(tables, produced->get(), unit);
     if (!laid) {

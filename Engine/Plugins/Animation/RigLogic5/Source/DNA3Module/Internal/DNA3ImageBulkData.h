@@ -12,10 +12,12 @@
 #include "Templates/SharedPointer.h"
 
 #include <dna3/DNA.h>
+#include <n2io/Filter.h>
 #include <n2io/Image.h>
 
 class FArchive;
 class FDNA3Image;
+class IDNA3ImageExtension;
 class UObject;
 
 // The image's bytes from ImageOffset to the next range's, held from PayloadOffset on by the bulk payload of the LOD
@@ -38,6 +40,21 @@ namespace UE::DNA3Module
 	// The (mesh, channel) pairs a rig names its morph targets by: of the schema's geometry, the one type outside the
 	// runtime preset a game reads.
 	inline constexpr n2io::UnitType MeshChannelsUnitType = dna3::units::meshBlendShapeChannelMapping;
+
+	// The unit types a game's rig reads: DNA3's runtime preset, MeshChannelsUnitType, and a type the extension states as
+	// its own (null: none). A type DNA3 does not declare is a rig's only there. By type alone. The presets are read once,
+	// at the making: a filter asked per unit holds one. The maker hands the extension, so any thread asks.
+	class FRigUnitTypes
+	{
+	public:
+		DNA3MODULE_API explicit FRigUnitTypes(const IDNA3ImageExtension* InExtension);
+		DNA3MODULE_API bool Holds(n2io::UnitType Type) const;
+
+	private:
+		const n2io::UnitTypeFilter DNA3Types;
+		const n2io::UnitTypeFilter RuntimeTypes;
+		const IDNA3ImageExtension* const Extension;
+	};
 }
 
 // The range holding an image byte, and the bytes it holds from that byte on.
@@ -57,8 +74,10 @@ public:
 	DNA3MODULE_API FDNA3ImageBulkData();
 
 	// Null for a streamed image, an image of no bytes, and one whose layout a load would refuse. Every unit Kept does not
-	// keep, an inline one apart, lies in a range with no bytes; no residency fetches one. Game thread.
-	static DNA3MODULE_API TSharedPtr<FDNA3ImageBulkData> Create(const FDNA3Image& Image, EDNA3CookedContent Kept = EDNA3CookedContent::Everything);
+	// keep, an inline one apart, lies in a range with no bytes; no residency fetches one. CompiledRigUnits: under Compiled,
+	// the units kept beside the rig unit types, asked of each fragment as fetch asks it; null under Compiled: no layout is
+	// made. Every entry stays in the manifest. Game thread.
+	static DNA3MODULE_API TSharedPtr<FDNA3ImageBulkData> Create(const FDNA3Image& Image, EDNA3CookedContent Kept = EDNA3CookedContent::Everything, const n2io::ImageFilter* CompiledRigUnits = nullptr);
 
 	// A load validates here and nowhere else: every reader presumes the layout the class states. Each read is held to
 	// what the archive says it holds, ahead of any allocation; where it says nothing, buffers grow with what it gives.
@@ -77,6 +96,9 @@ public:
 	// (a cooked game), ahead of its image's hand-out, and only behind a streaming load handed GetFirstInlineRange, whose
 	// gate the walk of the manifest's entries stands behind. Game thread.
 	DNA3MODULE_API void ReleaseInlineData();
+	// False where a listed unit of a rig unit type (FRigUnitTypes of Extension) that is not inline lies in a range with no
+	// bytes: a cook kept Compiled units only. Asked where ReleaseInlineData may be, ahead of it; true behind it. Game thread.
+	DNA3MODULE_API bool HoldsEveryRigUnit(const IDNA3ImageExtension* Extension) const;
 
 	DNA3MODULE_API int64 GetImageSize() const;
 	// False where a range holds no bytes: the image does not read whole from the layout.
@@ -107,6 +129,11 @@ private:
 	TOptional<TArray<uint8>> ReadWhole() const;
 
 	static FString LoadErrorOf(const TCHAR* Fault);
+
+	// Visit(Entry, Range) for each entry of the manifest in range 0 whose type is not inline, Range the stored range
+	// holding its first byte (null where none does). Over range 0 alone, which the streaming load was handed and gated.
+	template <typename FVisit>
+	void ForEachEntryOutOfLine(FVisit&& Visit) const;
 
 	// Validates the layout as an untrusted package holds it, ImageSize as it was read, and derives ImageSize and
 	// FirstInlineRangeSize: the first fault's sentence, empty where the layout stands. What the inline data's bytes say is

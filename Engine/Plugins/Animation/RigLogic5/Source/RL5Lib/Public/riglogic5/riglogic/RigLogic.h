@@ -226,7 +226,8 @@ public:
     // a Release build reads and writes freed memory.
     RL5API_MEMBER static void destroy(const RigLogic* instance);
 
-    RL5API_MEMBER const Configuration& configuration() const;
+    // The Configuration the rig was made with, as the caller handed it.
+    RL5API_MEMBER Configuration configuration() const;
     // The rig's LOD count (`Configuration::composition`): the largest one the fragments on its axis declared with their
     // descriptor loaded at `create`, the rig's for its life and never zero.
     RL5API_MEMBER std::uint32_t lods() const;
@@ -324,28 +325,27 @@ public:
     // a port names an unknown object of a fragment the reservation found pending, one the rig was shown that could still bring it
     // objects; UnknownObject for an unknown object of any other fragment, one the rig was never shown included, a refusal naming
     // no object - a module's own lookup, a null id - being judged as `fragment`'s; ModuleRefused where the module refuses its
-    // data. An id's Ok carries in `data` whether the fragment holds the configured `guiMapping`, which GUIToRaw's unit alone
-    // checks, and the call's Ok the first such `data` that is not zero: a mapping no fragment holds is `create`'s and
-    // `validate`'s refusal, which no verb checks. `amend` hands the unit of every entry of the compilation answered Ok to
-    // `plan`, in the entries' order, and leaves the compilation empty and the plan with no link: a unit the plan held under
-    // the same id is destroyed here, an entry with no unit hands over its id with none, and a refused entry hands over
-    // nothing. It writes nothing of the rig. StaleReservation for a compilation holding no entry of a compile by this rig
-    // answered Ok, StalePlan for a plan holding
-    // another rig's units, NullArgument for either null, each leaving the compilation, the plan and the rig as they were.
-    // `link` builds in `plan` the plans over the rig's units, less the retired and those an id of the plan replaces,
-    // and the plan's own behind them, destroying first what a schedule left in it, and writes nothing of the rig: the
-    // plans of the LODs that gain or lose steps by what the plan holds and `retire` dropped since the rig's were last
-    // scheduled, the rig's LODs evaluating a fragment at a LOD such a unit's chunk's set holds, are built, the others taken
-    // as they stand. A unit whose read's place is undecided (`Ports::read`) for a unit type of which the rig lists a
-    // unit that is not published and the plan holds none - none published yet, or every one retired since - is no
-    // refusal: it is published and held back, the finer units of its module of the fragment with it, and the plans
-    // are built around it as `create` builds them over the same units - every link asks about it again, so the one
-    // over the amend of a unit of that type places it; the host neither retires it nor compiles it again. The units
-    // serving a LOD are checked where its plan is built: a fault among them while one of them waits is the refusal of
-    // the link that would give the LOD its plan. A refusal of the plan (PortCycle - a cycle among the units, or a read whose
-    // place no unit type the rig lists a unit of decides, that of a unit held back whose stage type's listing a `retire` took
-    // included -, SlotWrittenByModule, ModuleRefused, the unit type it is over in `data`) leaves the plan its units and no link,
-    // the rig untouched, so the same link refuses again: the holder removes the plan's units of that type
+    // data, RotationSequenceNotSupported where it needs kernels of a rotation sequence this build does not support. An id's Ok
+    // carries in `data` whether the fragment holds the configured `guiMapping`, which GUIToRaw's unit alone checks, and the
+    // call's Ok the first such `data` that is not zero: a mapping no fragment holds is `create`'s and `validate`'s refusal, which
+    // no verb checks. `amend` hands the unit of every entry of the compilation answered Ok to `plan`, in the entries' order, and
+    // leaves the compilation empty and the plan with no link: a unit the plan held under the same id is destroyed here, an entry
+    // with no unit hands over its id with none, and a refused entry hands over nothing. It writes nothing of the rig.
+    // StaleReservation for a compilation holding no entry of a compile by this rig answered Ok, StalePlan for a plan holding
+    // another rig's units, NullArgument for either null, each leaving the compilation, the plan and the rig as they were. `link`
+    // builds in `plan` the plans over the rig's units, less the retired and those an id of the plan replaces, and the plan's own
+    // behind them, destroying first what a schedule left in it, and writes nothing of the rig: the plans of the LODs that gain or
+    // lose steps by what the plan holds and `retire` dropped since the rig's were last scheduled, the rig's LODs evaluating a
+    // fragment at a LOD such a unit's chunk's set holds, are built, the others taken as they stand. A unit whose read's place is
+    // undecided (`Ports::read`) for a unit type of which the rig lists a unit that is not published and the plan holds none -
+    // none published yet, or every one retired since - is no refusal: it is published and held back, the finer units of its
+    // module of the fragment with it, and the plans are built around it as `create` builds them over the same units - every link
+    // asks about it again, so the one over the amend of a unit of that type places it; the host neither retires it nor compiles
+    // it again. The units serving a LOD are checked where its plan is built: a fault among them while one of them waits is the
+    // refusal of the link that would give the LOD its plan. A refusal of the plan (PortCycle - a cycle among the units, or a read
+    // whose place no unit type the rig lists a unit of decides, that of a unit held back whose stage type's listing a `retire`
+    // took included -, SlotWrittenByModule, ModuleRefused, the unit type it is over in `data`) leaves the plan its units and no
+    // link, the rig untouched, so the same link refuses again: the holder removes the plan's units of that type
     // (`EvaluationPlan::remove`), or every unit it holds where it holds none of that type, and links again, the sync point
     // retiring the removed ids behind the schedule; a plan holding none, refused over what a `retire` dropped, links once the
     // sync point retires the rig's units of that type as well. StalePlan for a plan holding another rig's units, NullArgument for
@@ -396,12 +396,28 @@ public:
     // the rig holds no entry of; ModuleRefused, `data` zero, nothing written, for a backing not Mutable, a source unit
     // Dirty, no attached schema declaring a unit it writes at the fragment's file version, or one held that is not Ready
     // at its declaration's unit version, shorter than its head or with an
-    // array outside its bytes, or a module whose units of it the rig restored at a narrower block layout
-    // (`Compilation::status` NarrowerBlockLayout) beside one it did not, or whose form no longer lists it at that layout: a
-    // module is listed at the layout its units hold, a narrower one with the instruction set its form records. A module's refusal
+    // array outside its bytes, or a module whose units of it the rig restored at a block layout other than its own
+    // (`Compilation::status` WalkedBlockLayout) beside one it did not, or whose form no longer lists it at that layout: a
+    // module is listed at the layout its units hold, another one with the instruction set its form records. A module's refusal
     // is returned as it gave it, and the metadata unit's write refused is ModuleRefused, `data` zero: the image is restored byte
     // for byte as it was before the call. On the thread of `reserve`.
     RL5API_MEMBER Result dump(Fragment* fragment) const;
+    // The cook's call for a stated target: the fragments of the composition (those of `dna`, null: NullArgument, the rig is
+    // made of) each dumped as `dump(Fragment*)` dumps it, every other fragment left as it is, by a rig `create` makes of
+    // `dna` and `modules` (its precondition is `create`'s), made for `target` read as stated,
+    // never resolved on this machine: `cpu.instructionSet` a set, never Any (InvalidConfiguration as for a Configuration
+    // `create` refuses), the one whose block layout (`blockLayoutOf`) the units are laid in, a set this build lacks
+    // included; `cpu.floatingPointType` the storage type of their typed values. The rig runs the set this build and machine
+    // run whose block layout is that one (SSE for a NEON target on x86), and its form records that set as the one the cook
+    // ran. The rig compiles every unit from source: a cook the fragments hold is replaced, never restored, and a compiled unit
+    // whose source units the DNA no longer holds goes with the cook it belonged to (no restore takes it). Nothing is substituted:
+    // CompiledUnitRefused, `data` BlockLayout, where they run no such set, Build where they write no such storage type. A rig
+    // `create` refuses is `validate`'s Result. All or nothing: on any refusal every fragment holds, byte for byte, what it held
+    // before the call. `memRes` holds the rig and a capture of each fragment's image (null: the library's own aligned resource).
+    RL5API_MEMBER static Result dump(DNA* dna,
+                                     const Modules& modules,
+                                     const Configuration& target,
+                                     MemoryResource* memRes = nullptr);
 
     // Empty for a type past `ControlType::Extension`. A call walks every Control slot page.
     RL5API_MEMBER ControlList controls(ControlType controlType) const;

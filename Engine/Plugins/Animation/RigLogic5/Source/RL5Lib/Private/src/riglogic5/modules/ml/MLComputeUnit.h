@@ -437,14 +437,16 @@ namespace ml {
 // bakeWrite lays, `write` kInvalidSlot exactly where it lays none; per import `width` rows of its Intermediate slots; a Gather's
 // later records bakeGather's; every producer a record of its own chunk or an import, none a clearing record; every Network fed
 // fewer rows than its first layer reads behind the clearing record bakeChunk lays; the kept block's records those readOperations
-// lays. Spans past the rows a compile packs under MLValidator's ceiling are refused.
+// lays. Spans past the rows a compile packs under MLValidator's ceiling are refused. `memRes`, never null, holds a byte a
+// record, marking those no producer may be, in one allocation a call: the records do not say in place whether an earlier
+// one owns rows of its own, and a walk back to its first record per dependency is quadratic again.
 struct Bounds {
     bool bounded;
     std::uint32_t bufferSize;  // the rows of the work buffer the spans reach, the compile's where it laid the tables;
                                // 0 where refused, and for a unit of no span
 };
 
-Bounds bounded(const MLCompiledTables& tables, FloatingPointType valueType, Slot rotationSpan);
+Bounds bounded(const MLCompiledTables& tables, FloatingPointType valueType, Slot rotationSpan, MemoryResource* memRes);
 
 // Whether `scatter` is laid joint-major, what MLKernels::scatterJoints writes: the rig's rotation spans a quaternion's
 // four slots, every group a quaternion record of four consecutive sources s .. s + 3 with s at least 3, its three

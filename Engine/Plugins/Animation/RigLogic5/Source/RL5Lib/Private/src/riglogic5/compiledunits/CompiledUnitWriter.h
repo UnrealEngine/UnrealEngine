@@ -98,7 +98,7 @@ inline bool writeCompiledMetadata(n2io::ResidentImage* image,
     if (unit == nullptr) {
         return false;
     }
-    unit->flags = compiledBuildNeeds(getActiveFeatures(config.cpu).floatingPointType);
+    unit->flags = compiledBuildNeeds(config.cpu.floatingPointType);
     unit->translationPruningThreshold = config.translationPruningThreshold;
     unit->rotationPruningThreshold = config.rotationPruningThreshold;
     unit->scalePruningThreshold = config.scalePruningThreshold;

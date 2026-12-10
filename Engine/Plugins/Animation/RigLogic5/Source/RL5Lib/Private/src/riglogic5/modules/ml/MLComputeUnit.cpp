@@ -469,20 +469,6 @@ bool clearingRecordLaid(const MLOperation& clear,
            (clear.numWrites == 0u);
 }
 
-// Whether a record behind `last` in its chunk, which ends at `end`, names one of the records `first` to `last` as its
-// producer.
-bool producerNamed(const MLCompiledTables& tables, std::uint32_t first, std::uint32_t last, std::uint32_t end) {
-    for (std::uint32_t index = last + 1u; index < end; ++index) {
-        const MLOperation& op = tables.operations[index];
-        for (std::uint32_t d = op.dependencies; d < op.dependencies + op.numDependencies; ++d) {
-            if ((tables.dependencySpans[d] >= first) && (tables.dependencySpans[d] <= last)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 // The rows of the widest of the producers of `op`, whose dependencies lie in `dependencySpans`; 0 where it has none.
 std::uint32_t widestProducer(const MLOperation& op, const MLCompiledTables& tables) {
     std::uint32_t widest = 0u;
@@ -540,18 +526,34 @@ Reach chunkBounded(const MLCompiledTables& tables, const MLChunk& chunk, std::ui
             rows = std::max(rows, later.rows);
         }
     }
-    // A producer of the chunk is a head: never a Gather's later record, which fills rows of its head's span and holds
-    // no row of the Jacobian's, nor a clearing record, which the Jacobian passes over.
+    return Reach{rows <= laid, rows};
+}
+
+// A producer of the chunk is a record that owns rows of its own: never a Gather's later record, which fills rows of its
+// first record's span and holds no row of the Jacobian's, nor a clearing record, which the Jacobian passes over.
+// `passedOver`, zero over the chunk's records, takes a mark at each; neither names a producer and every other record
+// names records ahead of it, so one walk over the chunk's dependencies reads each producer named once. Precondition:
+// chunkBounded holds for `chunk`.
+bool producersOwnRows(const MLCompiledTables& tables, const MLChunk& chunk, ArrayView<std::uint8_t> passedOver) {
+    const std::uint32_t end = chunk.first + chunk.numOperations;
     for (std::uint32_t index = chunk.first; index < end; ++index) {
         const std::uint32_t later = laterRecords(&tables.operations[index]);
         const bool clearing = (tables.operations[index].kind == dna3::MLOperationType::WeightedSum) && (index + 1u < end) &&
                               clearsUnfedRows(tables, index);
-        if (((later != 0u) || clearing) && producerNamed(tables, clearing ? index : index + 1u, index + later, end)) {
-            return Reach{false, 0u};
+        for (std::uint32_t passed = clearing ? index : index + 1u; passed <= index + later; ++passed) {
+            passedOver[passed] = 1u;
         }
         index += later;
     }
-    return Reach{rows <= laid, rows};
+    for (std::uint32_t index = chunk.first; index < end; ++index) {
+        const MLOperation& op = tables.operations[index];
+        for (std::uint32_t d = op.dependencies; d < op.dependencies + op.numDependencies; ++d) {
+            if (passedOver[tables.dependencySpans[d]] != 0u) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 // The imports' records, read by their consumers alone, in their Intermediate slots: `width` rows of the producer's
@@ -578,7 +580,7 @@ bool writesNumbered(const MLCompiledTables& tables, std::uint32_t imports) {
     return slotsNamed(0u, read) && slotsNamed(0u, written);
 }
 
-Reach chunksBounded(const MLCompiledTables& tables) {
+Reach chunksBounded(const MLCompiledTables& tables, MemoryResource* memRes) {
     if (tables.chunks.size() == 0ul) {
         return Reach{tables.operations.size() == 0ul, 0u};
     }
@@ -586,6 +588,8 @@ Reach chunksBounded(const MLCompiledTables& tables) {
     if ((tables.chunks[0].numOperations != 0u) || (imports > tables.operations.size()) || !importsBounded(tables, imports)) {
         return Reach{false, 0u};
     }
+    // Each chunk marks its own records alone, so one zeroed list serves them all.
+    Vector<std::uint8_t> passedOver{tables.operations.size(), std::uint8_t{0u}, memRes};
     std::uint64_t end = imports;
     std::uint64_t rows = 0u;
     for (const MLChunk& chunk : tables.chunks) {
@@ -593,7 +597,7 @@ Reach chunksBounded(const MLCompiledTables& tables) {
             return Reach{false, 0u};
         }
         const Reach reach = chunkBounded(tables, chunk, imports);
-        if (!reach.bounded) {
+        if (!reach.bounded || !producersOwnRows(tables, chunk, ArrayView<std::uint8_t>{passedOver.data(), passedOver.size()})) {
             return Reach{false, 0u};
         }
         rows = std::max(rows, reach.rows);
@@ -635,7 +639,7 @@ bool listsEndWithTheirRecords(const MLCompiledTables& tables) {
 
 namespace ml {
 
-Bounds bounded(const MLCompiledTables& tables, FloatingPointType valueType, Slot rotationSpan) {
+Bounds bounded(const MLCompiledTables& tables, FloatingPointType valueType, Slot rotationSpan, MemoryResource* memRes) {
     // MLValidator's ceiling on a Source's unrounded spans, and the rows the bake's rounding of each span with a float
     // to a cache line adds: at most one span per float.
     const std::uint64_t ceiling =
@@ -646,7 +650,7 @@ Bounds bounded(const MLCompiledTables& tables, FloatingPointType valueType, Slot
         !slotsBounded(tables, rotationSpan)) {
         return Bounds{false, 0u};
     }
-    const Reach reach = chunksBounded(tables);
+    const Reach reach = chunksBounded(tables, memRes);
     if (!reach.bounded || !listsEndWithTheirRecords(tables) || (reach.rows > ceiling)) {
         return Bounds{false, 0u};
     }

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "riglogic5/TypeDefs.h"
+#include "riglogic5/system/simd/InstructionSets.h"
 #include "riglogic5/types/AddressSpace.h"
 #include "riglogic5/types/Aliases.h"
 #include "riglogic5/types/FloatArray.h"
@@ -41,6 +42,43 @@ constexpr std::size_t kTableCeiling = 0xFFFFul;
 // candidate's bit, 65,536 for a Quaternion log2's nibble.
 constexpr bool encodableHeight(std::size_t height, std::size_t ceiling) {
     return (height != 0ul) && ((height & (height - 1ul)) == 0ul) && (height < ceiling);
+}
+
+namespace impl {
+
+// The exponent of a power of two.
+constexpr std::uint32_t log2Of(std::uint32_t value) {
+    return (value <= 1u) ? 0u : 1u + log2Of(value >> 1u);
+}
+
+}  // namespace impl
+
+// The block layout of `instructionSet`'s Joints tables, of a set the build lacks too (the one a build that has it lays):
+// what places a unit's groups in its values and lays each, the word format::CompiledModule::blockLayout stores. The
+// Linear walk's candidate heights, twice the lanes of each of the set's vectors that is no synthesized width (bit log2 h
+// of bits 0-7 each); the Quaternion walk's height, four times the lanes of its 256-bit vector (the log2 in bits 8-11),
+// and its pad, four times those of its 128-bit vector (the log2 in bits 12-15). Every rotation sequence's table of the
+// set that lays a group type lays it at these heights. Every set's writer lays a group at a height as every other set's
+// does, so two sets of one block layout lay one rig's values, in one storage type, and its group offsets byte for byte.
+inline std::uint16_t blockLayoutOf(InstructionSet instructionSet) {
+    const VectorWidths& widths = kVectorWidths[instructionSet];
+    const std::uint32_t heights = (widths.synthesized512 ? 0u : (1u << impl::log2Of(2u * widths.lanes512))) |
+                                  (widths.synthesized256 ? 0u : (1u << impl::log2Of(2u * widths.lanes256))) |
+                                  (1u << impl::log2Of(2u * widths.lanes128));
+    return static_cast<std::uint16_t>(heights | (impl::log2Of(4u * widths.lanes256) << 8u) |
+                                      (impl::log2Of(4u * widths.lanes128) << 12u));
+}
+
+// Of each instruction set, the Linear heights its Joints walks take and it does not lay, one bit a height (bit log2 h),
+// what its kernels walk (linear::WalkedBlockPairs reads it): SSE walks AVX's 16-row block as two passes of its 128-bit
+// vectors.
+constexpr InstructionSets<std::uint8_t> kWalkedBeyondLaidHeights{0x00u, 0x10u, 0x00u, 0x00u, 0x00u};
+
+// The block layouts `instructionSet`'s Joints walks read, in blockLayoutOf's form: its own word, its Linear fields also
+// holding the heights of kWalkedBeyondLaidHeights. A unit dumped under another word restores where that word's height
+// bits are among these and its other bits are these.
+inline std::uint16_t walkedBlockLayoutOf(InstructionSet instructionSet) {
+    return static_cast<std::uint16_t>(blockLayoutOf(instructionSet) | kWalkedBeyondLaidHeights[instructionSet]);
 }
 
 // The column loops' boundaries: four columns per iteration to `sizeAlignedTo4`, eight to `sizeAlignedTo8`.

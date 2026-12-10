@@ -88,28 +88,45 @@ ERL5FloatingPointModel URL5Settings::GetFloatingPointModel(const ITargetPlatform
 ERL5InstructionSet URL5Settings::GetInstructionSet(const ITargetPlatform& Target) const
 {
 	const int32 Value = InstructionSet.GetValueForPlatform(*Target.IniPlatformName());
-	return Value > static_cast<int32>(ERL5InstructionSet::Any) && Value <= static_cast<int32>(ERL5InstructionSet::NEON) ? static_cast<ERL5InstructionSet>(Value) : ERL5InstructionSet::Any;
+	return Value > static_cast<int32>(ERL5InstructionSet::Any) && Value <= static_cast<int32>(ERL5InstructionSet::NEON) ? static_cast<ERL5InstructionSet>(Value) : OfProcessorFamily(Target);
 }
 
-ERL5InstructionSet URL5Settings::GetJointsLayoutInstructionSet(const ITargetPlatform& Target) const
+ERL5InstructionSet URL5Settings::GetCookedInstructionSet(const ITargetPlatform& Target) const
 {
 	switch (static_cast<ERL5CookedJointsLayout>(JointsLayout.GetValueForPlatform(*Target.IniPlatformName())))
 	{
 	case ERL5CookedJointsLayout::SixteenRows:
 		return ERL5InstructionSet::AVX;
 	case ERL5CookedJointsLayout::EightRows:
-		return ERL5InstructionSet::SSE;
+		return IsArm(Target) ? ERL5InstructionSet::NEON : ERL5InstructionSet::SSE;
 	case ERL5CookedJointsLayout::FollowTheCookingMachine:
-		return ERL5InstructionSet::Any;
+		return FRL5Configuration::OfPlatform(n2io::PersistentId(), nullptr).Resolved().InstructionSet;
 	default:
+		// An Arm platform IsArm does not name takes 8 Rows by its own value.
+		return OfProcessorFamily(Target);
+	}
+}
+
+FString URL5Settings::GetCompiledOnlyRefusal(const ITargetPlatform& Target) const
+{
+	const FString Platform = Target.IniPlatformName();
+	if (static_cast<ERL5CookedJointsLayout>(JointsLayout.GetValueForPlatform(*Platform)) == ERL5CookedJointsLayout::FollowTheCookingMachine)
 	{
-		// No target platform states its processor family: the platforms named run Arm (a Mac, Apple silicon), every other
-		// x86 or x64. An Arm platform not named takes 8 Rows by its own value.
-		const FString Name = Target.IniPlatformName();
-		const bool bArm = Name == TEXT("Android") || Name == TEXT("IOS") || Name == TEXT("TVOS") || Name == TEXT("VisionOS") || Name == TEXT("LinuxArm64") || Name == TEXT("Mac");
-		return bArm ? ERL5InstructionSet::SSE : ERL5InstructionSet::AVX;
+		return FString::Printf(TEXT("its Cooked Content for %s is Compiled units only, and its Joints Layout follows the cooking machine, which need not be the target's: the compiled units would not all restore there"), *Platform);
 	}
-	}
+	return FString();
+}
+
+bool URL5Settings::IsArm(const ITargetPlatform& Target)
+{
+	const FString Name = Target.IniPlatformName();
+	return Name == TEXT("Android") || Name == TEXT("IOS") || Name == TEXT("TVOS") || Name == TEXT("VisionOS") || Name == TEXT("LinuxArm64") || Name == TEXT("Mac")
+		|| Name == TEXT("Switch") || Name == TEXT("Switch2");
+}
+
+ERL5InstructionSet URL5Settings::OfProcessorFamily(const ITargetPlatform& Target)
+{
+	return IsArm(Target) ? ERL5InstructionSet::NEON : ERL5InstructionSet::AVX;
 }
 #endif
 

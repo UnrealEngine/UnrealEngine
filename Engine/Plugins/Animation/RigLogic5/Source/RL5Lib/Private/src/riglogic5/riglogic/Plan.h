@@ -108,7 +108,9 @@ struct FragmentCompilations {
         standings[(std::size_t{chunk} * numModules) + moduleIndex] = to;
     }
 
-    // Whether a unit standing `at` holds back the LODs of its chunk's set: Unlisted, Listed or Staged.
+    // Whether a unit standing `at` holds back the LODs of its chunk's set: Unlisted, Listed or Staged. The walks below
+    // ask it ahead of the chunk's set: a byte read, where a set's test walks its gaps, and `waits` walks every chunk
+    // once a LOD and module.
     static bool stalls(UnitStanding at) {
         return (at == UnitStanding::Unlisted) || (at == UnitStanding::Listed) || (at == UnitStanding::Staged);
     }
@@ -123,7 +125,7 @@ struct FragmentCompilations {
         }
         const std::uint32_t numHolders = std::min(numChunksHeld(numModules), held.numChunks());
         for (std::uint32_t holder = 0u; holder < numHolders; ++holder) {
-            if (holdsEvery(held.setAt(holder), own) && stalls(standing(holder, moduleIndex, numModules))) {
+            if (stalls(standing(holder, moduleIndex, numModules)) && holdsEvery(held.setAt(holder), own)) {
                 return false;
             }
         }
@@ -136,7 +138,7 @@ struct FragmentCompilations {
     bool waits(std::uint32_t lod, std::uint32_t moduleIndex, const ChunkSets& held, std::uint32_t numModules) const {
         const std::uint32_t numChunks = std::min(numChunksHeld(numModules), held.numChunks());
         for (std::uint32_t chunk = 0u; chunk < numChunks; ++chunk) {
-            if (held.setAt(chunk).activeAt(lod) && stalls(standing(chunk, moduleIndex, numModules))) {
+            if (stalls(standing(chunk, moduleIndex, numModules)) && held.setAt(chunk).activeAt(lod)) {
                 return true;
             }
         }

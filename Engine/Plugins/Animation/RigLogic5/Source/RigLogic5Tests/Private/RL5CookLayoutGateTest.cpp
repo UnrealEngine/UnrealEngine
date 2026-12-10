@@ -97,17 +97,15 @@ namespace UE::RL5Module::CookLayoutGateTests
 		bool bRecording = false;
 	};
 
-	// The dump's configuration on this machine with no instruction set asked: the dump warns of no other one run.
-	static FRL5Configuration OnAnyMachine()
+	// The dump's configuration as this machine runs it.
+	static FRL5Configuration OnThisMachine()
 	{
-		FRL5Configuration Configuration = FRL5Configuration::OfPlatform(n2io::PersistentId(), nullptr);
-		Configuration.InstructionSet = ERL5InstructionSet::Any;
-		return Configuration;
+		return FRL5Configuration::OfPlatform(n2io::PersistentId(), nullptr).Resolved();
 	}
 
 	static FDNA3CookedImage Dump(TConstArrayView<uint8> Bytes)
 	{
-		return FRL5RigLogic::DumpCompiledUnits(Bytes, OnAnyMachine(), FDNA3ImageTestSeam::GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch));
+		return FRL5RigLogic::DumpCompiledUnits(Bytes, OnThisMachine(), FDNA3ImageTestSeam::GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch));
 	}
 
 	// Dumped, an image a dump wrote, with one unit of a type only RigLogic 5's extension declares forged: its first
@@ -175,6 +173,12 @@ namespace UE::RL5Module::CookLayoutGateTests
 			return &InlineUnits;
 		}
 
+		// Carried's compiled units are a rig's: every type DNA3 does not declare.
+		virtual bool HoldsUnitType(n2io::UnitType Type) const override
+		{
+			return !DNA3Types.holdsType(Type);
+		}
+
 		virtual FDNA3CookedImage CookImage(const FDNA3Image&, n2io::PersistentId, const ITargetPlatform*) const override
 		{
 			return Dump(Carried);
@@ -187,6 +191,7 @@ namespace UE::RL5Module::CookLayoutGateTests
 
 		const TArray<uint8> Carried;
 		const n2io::UnitTypeFilter InlineUnits = dna3::filters::presets::required();
+		const n2io::UnitTypeFilter DNA3Types = dna3::filters::presets::dna();
 		const FString Key = FGuid::NewGuid().ToString();
 	};
 

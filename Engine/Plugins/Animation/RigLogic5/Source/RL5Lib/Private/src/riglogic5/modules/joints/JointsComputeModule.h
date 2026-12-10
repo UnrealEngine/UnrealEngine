@@ -25,23 +25,13 @@ struct JointKernels {
 
 JointKernels kernelsOf(const ActiveFeatures& features, RotationType rotationType, tdm::rot_seq sequence, bool prefetch);
 
-// The block layout of the tables the build lays under `features`, `rotationType` and `prefetch`: what places a unit's
-// groups in its values and lays each, the Linear walk's candidate heights (bit log2 h of bits 0-7 each), the Quaternion
-// walk's height (its log2 in bits 8-11) and its pad (its log2 in bits 12-15), each group type's fields read off the
-// first rotation sequence whose table lays groups of that type, zero where none does; the word
-// format::CompiledModule::blockLayout stores. Every sequence's table that lays a group type lays it at these heights,
-// so the table of the rig's own sequence lays a group of each type it has a kernel for as the word states, and a
-// sequence the build left out changes no field. Every set's writer lays a group at a height as every other set's does, so two
-// tables of one block layout lay one rig's values, in one storage type, and its group offsets byte for byte.
-std::uint16_t blockLayoutOf(const ActiveFeatures& features, RotationType rotationType, bool prefetch);
-
 // Whether every index the kernels and formGroups form over a unit's laid groups lies in its tables as a compile under
-// `kernels` lays them or a narrower layout's compile does: each record's lengths, type and block height such a compile's, its
-// merged pairs at most half its columns and kMaxMergedPairs, none in a Quaternion group; the groups' values, their walked
-// columns', contiguous at their walks' half blocks, the last ending at `valuesLength`; a Linear group's listed elements each one
-// to seven, one short of seven, its converted rows no more than its rows, at most three per rotation of the unit 65,535, its
-// write list its rows then a w and the absent elements a quad (DeclaredWrites); `rotationElements`, `columnSlots` (the groups'
-// read lists back to back) and `writeSlots` (their write lists) exactly as long as the groups read; a quad's four slots
+// `kernels` lays them or the compile of another layout they walk does: each record's lengths, type and block height such a
+// compile's, its merged pairs at most half its columns and kMaxMergedPairs, none in a Quaternion group; the groups' values, their
+// walked columns', contiguous at their walks' half blocks, the last ending at `valuesLength`; a Linear group's listed elements
+// each one to seven, one short of seven, its converted rows no more than its rows, at most three per rotation of the unit 65,535,
+// its write list its rows then a w and the absent elements a quad (DeclaredWrites); `rotationElements`, `columnSlots` (the
+// groups' read lists back to back) and `writeSlots` (their write lists) exactly as long as the groups read; a quad's four slots
 // consecutive, x first. What a slot indexes is the ports' to bound.
 bool bounded(ConstArrayView<format::CompiledJointGroup> laid,
              ConstArrayView<std::uint8_t> rotationElements,
@@ -71,6 +61,9 @@ public:
                               MemoryResource* memRes) const override;
     void destroyState(ComputeState* state, MemoryResource* memRes) const override;
     ModuleMetadata metadata() const override;
+    // Holds `listed` to the block layout `stated`'s instruction set lays (blockLayoutOf) and the layouts it walks
+    // (walkedBlockLayoutOf), whatever set the module runs.
+    CompilationStatus validate(const Configuration& stated, const CompiledModuleMetadata& listed) const override;
     Result compile(CompileContext* context, ComputeUnit* unit) const override;
     Result dump(const ComputeUnit* unit, const Ports& ports, Fragment* fragment, n2io::UnitId unitId) const override;
     // Refused where a group is of a type the build lays no kernel table of for the rig's rotation sequence, as its

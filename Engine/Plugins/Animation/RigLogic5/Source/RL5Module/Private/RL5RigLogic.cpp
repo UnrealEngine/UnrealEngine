@@ -182,6 +182,16 @@ TArray<uint8> FRL5Configuration::ToCookedConfiguration() const
 	return TArray<uint8>{static_cast<uint8>(CookedConfigurationForm), static_cast<uint8>(FloatingPointType), static_cast<uint8>(FloatingPointModel), static_cast<uint8>(InstructionSet)};
 }
 
+FRL5Configuration FRL5Configuration::Resolved() const
+{
+	const rl5::ActiveFeatures Active = UE::RL5Module::Private::ToLibrary(*this).active();
+	FRL5Configuration Result = *this;
+	Result.InstructionSet = static_cast<ERL5InstructionSet>(Active.instructionSet);
+	Result.FloatingPointType = static_cast<ERL5FloatingPointType>(Active.floatingPointType);
+	Result.FloatingPointModel = static_cast<ERL5FloatingPointModel>(Active.floatingPointModel);
+	return Result;
+}
+
 rl5::Result FRL5RigLogic::Validate(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration)
 {
 	const rl5::Configuration LibraryConfiguration = UE::RL5Module::Private::ToLibrary(Configuration);
@@ -195,6 +205,35 @@ rl5::Result UE::RL5Module::Private::ValidateCompiledUnits(const FDNA3LockedImage
 	const rl5::Configuration LibraryConfiguration = ToLibrary(Configuration);
 	const pma::ScopedPtr<rl5::Modules> Modules = MakeModules(LibraryConfiguration, Scratch);
 	return rl5::CompiledUnits::validate(Locked.GetDNA(), *Modules, &LibraryConfiguration, Check, Scratch);
+}
+
+rl5::Result UE::RL5Module::Private::CompiledOnlyRefusal(const FDNA3LockedImage* Locked, const FRL5Configuration& Configuration)
+{
+	const rl5::Result Whole = Locked != nullptr ? ValidateCompiledUnits(*Locked, Configuration.Resolved(), rl5::CompiledUnitCheck::Restore) : rl5::Result();
+	return Whole.status != rl5::Status::Ok ? Whole : rl5::Result(rl5::Status::CompiledUnitRefused, static_cast<std::size_t>(rl5::CompilationStatus::Source));
+}
+
+TArray<rl5::UnitType> UE::RL5Module::Private::CompiledUnitTypesOfBuiltIns(pma::MemoryResource* Scratch)
+{
+	// GUIToRaw makes no module without a GUI mapping; its metadata reads none, so any mapping stands for one. A creator
+	// reads its Configuration as handed: the one this machine runs.
+	rl5::Configuration Configuration = ToLibrary(FRL5Configuration().Resolved());
+	Configuration.guiMapping = n2io::PersistentId(1u, 1u);
+	TArray<rl5::UnitType> Types;
+	for (const FModuleFactory& Factory : ModuleFactories)
+	{
+		rl5::ComputeModule* const Module = Factory.Create(Configuration, nullptr, Scratch);
+		if (Module != nullptr)
+		{
+			const rl5::UnitType Compiled = Module->metadata().compiledUnitType;
+			if (Compiled != 0u)
+			{
+				Types.AddUnique(Compiled);
+			}
+			Factory.Destroy(Module, Scratch);
+		}
+	}
+	return Types;
 }
 
 TValueOrError<TSharedRef<FRL5RigLogic>, rl5::Result> FRL5RigLogic::Create(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration)
@@ -236,56 +275,21 @@ FDNA3CookedImage FRL5RigLogic::DumpCompiledUnits(TConstArrayView<uint8> Image, c
 		Extensions.Add(rl5::CompiledUnits::create(Fragment, MemRes));
 	}
 	// The gates ahead of the cook ran with no extension attached: a compiled unit the image brought is bounded here
-	// alone, ahead of the create, the dump and the save's padding scan, which follow its offsets. The bytes are the load's
+	// alone, ahead of the dump and the save's padding scan, which follow its offsets. The bytes are the load's
 	// above, so its Header and IndexTable gates stand for them.
 	const dna3::Result Gated = DNA->validate(dna3::ValidationTier::UnitLayout);
-	rl5::Result Result;
-	const TCHAR* Step = TEXT("the create");
-	const dna3::DNA* RefusedRig = nullptr;
-	if (Gated)
-	{
-		const pma::ScopedPtr<rl5::RigLogic> Rig{rl5::RigLogic::create(*DNA, *Modules, &LibraryConfiguration, MemRes)};
-		if (!Rig)
-		{
-			Result = rl5::RigLogic::validate(*DNA, *Modules, &LibraryConfiguration, MemRes);
-			RefusedRig = DNA.get();
-		}
-		else
-		{
-			// A machine that lacks the instruction set asked runs another, whose joints block layout the dump lays; NEON
-			// lays SSE's.
-			rl5::Stats Kernels = {};
-			Rig->stats(nullptr, &Kernels);
-			const ERL5InstructionSet Active = static_cast<ERL5InstructionSet>(Kernels.instructionSet);
-			if (Configuration.InstructionSet != ERL5InstructionSet::Any && Active != Configuration.InstructionSet
-				&& !(Configuration.InstructionSet == ERL5InstructionSet::SSE && Active == ERL5InstructionSet::NEON))
-			{
-				const UEnum& Sets = *StaticEnum<ERL5InstructionSet>();
-				Cooked.Message = FString::Printf(TEXT("the joints block layout of %s is asked and the cooking machine runs %s: the compiled units are cooked in its layout"),
-					*Sets.GetNameStringByValue(static_cast<int64>(Configuration.InstructionSet)), *Sets.GetNameStringByValue(static_cast<int64>(Active)));
-			}
-			Step = TEXT("the dump");
-			for (dna3::Fragment* Fragment : DNA->fragments())
-			{
-				// A fragment the rig is not made of holds no compiled unit.
-				const rl5::Result Dumped = Rig->dump(Fragment);
-				if (Dumped.status != rl5::Status::Ok && Dumped.status != rl5::Status::UnknownFragment)
-				{
-					Result = Dumped;
-					break;
-				}
-			}
-		}
-	}
+	// Configuration is read as stated: the units are laid for its instruction set and written in its floating point
+	// type, or the library refuses with the reason and no fragment changes.
+	const rl5::Result Dumped = Gated ? rl5::RigLogic::dump(DNA.get(), *Modules, LibraryConfiguration, MemRes) : rl5::Result();
 	if (!Gated)
 	{
 		Cooked.Status = EDNA3CookStatus::ImageRefused;
 		Cooked.Message = FString::Printf(TEXT("it fails the unit layout gate under the compiled units' declarations: %hs"), dna3::statusName(Gated.status));
 	}
-	else if (Result.status != rl5::Status::Ok)
+	else if (Dumped.status != rl5::Status::Ok)
 	{
 		Cooked.Status = EDNA3CookStatus::Refused;
-		Cooked.Message = FString::Printf(TEXT("%s refused: %s"), Step, *UE::RL5Module::Private::DescribeResult(Result, RefusedRig));
+		Cooked.Message = FString::Printf(TEXT("the dump refused: %s"), *UE::RL5Module::Private::DescribeResult(Dumped));
 	}
 	else
 	{

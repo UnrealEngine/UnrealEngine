@@ -7,6 +7,7 @@
 #include "riglogic5/compiledunits/CompiledUnitsSchema.h"
 #include "riglogic5/sources/IdTables.h"
 #include "riglogic5/sources/ResidentUnits.h"
+#include "riglogic5/system/simd/Utils.h"
 
 #include <dna3/DNA.h>
 #include <dna3/ExtensionImpl.h>
@@ -106,7 +107,7 @@ struct RigUnitsFilter::Impl {
         const bool read = (metadata == impl::CompiledUnitResidence::Ready);
         const impl::CheckedCompiledMetadata checked =
             read ? impl::checkCompiledMetadata(fragment, bytes, instances, sources, config)
-                 : impl::CheckedCompiledMetadata{Result{}, impl::CompiledMetadataView{}, format::CompiledMetadataFlags::None};
+                 : impl::CheckedCompiledMetadata{Result{}, impl::CompiledMetadataView{}};
         const impl::CompiledMetadataView& view = checked.view;
         const bool accepted = !read || (checked.result.status == Status::Ok);
         standing.compiled = standing.listsMetadata && accepted;
@@ -114,7 +115,7 @@ struct RigUnitsFilter::Impl {
         for (std::size_t m = 0u; standing.compiled && (m < sources.modules.size()); ++m) {
             const UnitType compiledUnitType = sources.modules[m].compiledUnitType;
             const ModuleInstance* stating = impl::compiledModuleOf(instances, compiledUnitType);
-            if (read && (impl::listedModule(fragment, read, checked, stating->computeModule->metadata()).representation !=
+            if (read && (impl::listedModule(fragment, read, checked, *stating->computeModule, config).representation !=
                          UnitRepresentation::Compiled)) {
                 continue;
             }
@@ -209,11 +210,11 @@ RigUnitsFilter::RigUnitsFilter(const DNA& dna,
                      inner,
                      memRes)} {
     const Configuration defaults{};
-    const Configuration& configuration = (config == nullptr) ? defaults : *config;
-    const impl::CompiledModuleSet set{modules, configuration, memRes};
+    const Configuration running = resolved((config == nullptr) ? defaults : *config);
+    const impl::CompiledModuleSet set{modules, running, memRes};
     pImpl->readModules(set.instances());
     for (const Fragment* fragment : dna.fragments()) {
-        pImpl->readFragment(*fragment, set.instances(), configuration);
+        pImpl->readFragment(*fragment, set.instances(), running);
     }
 }
 

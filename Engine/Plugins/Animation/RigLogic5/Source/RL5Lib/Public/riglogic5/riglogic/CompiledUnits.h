@@ -22,7 +22,7 @@ namespace rl5 {
 enum class CompiledUnitCheck : std::uint8_t {
     Metadata,
     Content,
-    StorageType
+    Restore
 };
 
 // The RigLogic 5 extension over a fragment: alive, it is attached, and the fragment's own verbs (save, load, remap,
@@ -49,9 +49,16 @@ public:
     // modules' compiled unit types' schema DependsOn closures hold listed, a recorded one of a type no such closure holds
     // passed over). Reads that
     // unit by offset under its own bounds; fetches nothing; a unit at another unit version, or a padding member not zero, is
-    // Damaged. Ok: `data` = units accepted. StorageType: Metadata, each unit it accepts, in fragment order, then holding the
-    // storage type its `flags` state to the one `config` asks for (`CPUOptions::floatingPointType`, not the one this build
-    // and machine run: what a dump states is held to what its cook asked; another is Configuration); Ok as Metadata.
+    // Damaged. Ok: `data` = units accepted. Restore: Metadata under `config`'s storage type and set read as stated, never
+    // resolved on this machine (the target of a cook, or `resolved` of the machine that runs; an invalid `config`, or
+    // `cpu.instructionSet` Any, is InvalidConfiguration), then of each unit it accepts, in fragment order, what the form
+    // offers each module `modules` registers that names a compiled unit type, as a restore under `config` takes it: listed
+    // at its compiled format, or unlisted with no unit of its type in the manifest, which has nothing to restore (else
+    // Damaged); its units holding typed values in the storage type `config` states (else Configuration, Build where this
+    // build lacks the one the unit's flags state); a module laying blocks listed at a block layout `config`'s set's
+    // (`blockLayoutOf`) walks (else BlockLayout); and each id a restore reads holding a unit of its type or listed
+    // unitless (else Source: that id compiles from source). Reads the form and the manifest; fetches nothing; makes no rig.
+    // Ok as Metadata.
     // Content: Metadata, then each compiled unit Ready in `dna` of a registered module, of
     // a fragment whose compiled-metadata unit is Ready (a fragment with none is not compared, nor a module whose instruction set
     // the unit records otherwise than this rig runs it, whose block layout it records otherwise than the module's own, or

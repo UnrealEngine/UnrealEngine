@@ -114,9 +114,25 @@ constexpr std::uint64_t kFusedZeroSharePercent = 10u;
 // All ones stand for none: no position, no row, no next member.
 constexpr std::size_t kNoSourceIndex = ~std::size_t{};
 
+// Whether a x b <= limit, decided without forming a product that can wrap.
+constexpr bool productFits(std::size_t a, std::size_t b, std::size_t limit) {
+    return (b == 0ul) || (a <= limit / b);
+}
+
+// The most Linear groups fuseLinearGroups takes, capping its time (between the square and the cube of their number)
+// and its id bits at a compile from source; the largest rig measured hands it 82.
+constexpr std::size_t kMaxNumLinearGroups = 4096u;
+
 // The Linear groups fused under kFusedZeroSharePercent, in the order of their first members; every other group as
-// it was.
-void fuseLinearGroups(Vector<JointGroupSource>* groups, bool quaternionRig, MemoryResource* memRes);
+// it was. The fused groups are allocated on `memRes`, which must outlive them. The scratch on `memRes` holds per group
+// its counts, per Linear group the bits of its ids over the unit's distinct ones (at most kMaxNumLinearGroups x d / 8
+// bytes over d distinct controls, and as many over d distinct joints), and nothing per pair of groups: the pairs number
+// the groups squared. A Linear group is what JointsSource::read makes of one delta block of the unit: the block's rows
+// that are not quaternion rows, where any is kept.
+// Refused, `groups` untouched (ModuleRefused): more Linear groups than kMaxNumLinearGroups, ahead of any allocation;
+// Linear groups whose bits, Linear groups x 64-bit words of their distinct controls or joints, are more than a Vector
+// holds.
+Result fuseLinearGroups(Vector<JointGroupSource>* groups, bool quaternionRig, MemoryResource* memRes);
 
 // One deltaBlocks unit's delta blocks, each split by kind and pruned by the Configuration's thresholds:
 // a row whose deltas all stay within its attribute's threshold goes (a quaternion joint's four rows

@@ -71,6 +71,8 @@ StringView statusName(Status status) {
         return literal("NotImplemented");
     case Status::CompiledUnitRefused:
         return literal("CompiledUnitRefused");
+    case Status::RotationSequenceNotSupported:
+        return literal("RotationSequenceNotSupported");
     }
     return literal("Unknown");
 }
@@ -91,8 +93,8 @@ StringView compilationStatusName(CompilationStatus status) {
         return literal("Damaged");
     case CompilationStatus::Content:
         return literal("Content");
-    case CompilationStatus::NarrowerBlockLayout:
-        return literal("NarrowerBlockLayout");
+    case CompilationStatus::WalkedBlockLayout:
+        return literal("WalkedBlockLayout");
     }
     return literal("Unknown");
 }

@@ -15,7 +15,7 @@ namespace rl5 {
 namespace linear {
 
 // Whether a group's last block is a half block with a full block ahead of it, the two laid as one interleaved block
-// (interleaveHalfBlock). The full blocks end short of the rows only there: a last block over half the block
+// (layOutBlocks). The full blocks end short of the rows only there: a last block over half the block
 // height is masked off, its full blocks ending past the rows (regionOf).
 static FORCE_INLINE bool laysInterleavedBlock(const Region& region) {
     return (region.rows.sizePaddedToLastFullBlock != 0u) && (region.rows.sizePaddedToLastFullBlock < region.rows.size);

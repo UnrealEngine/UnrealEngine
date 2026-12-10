@@ -8,6 +8,8 @@
 #include "riglogic5/compiledunits/CompiledUnitWriter.h"
 #include "riglogic5/compiledunits/CompiledUnitsInstantiations.h"
 #include "riglogic5/compiledunits/CompiledUnitsSchema.h"
+#include "riglogic5/riglogic/ConfigurationValidator.h"
+#include "riglogic5/system/simd/Utils.h"
 
 #include <dna3/DNA.h>
 #include <dna3/ExtensionImpl.h>
@@ -55,7 +57,15 @@ Result CompiledUnits::validate(const DNA& dna,
                                MemoryResource* memRes) {
     const Configuration defaults{};
     const Configuration& configuration = (config == nullptr) ? defaults : *config;
-    const impl::CompiledModuleSet set{modules, configuration, memRes};
+    const bool restore = (check == CompiledUnitCheck::Restore);
+    if (restore &&
+        (!ConfigurationValidator::validate(configuration) || (configuration.cpu.instructionSet == InstructionSet::Any))) {
+        return Status::InvalidConfiguration;
+    }
+    // The modules are made under the resolved Configuration, never under a set this machine lacks; Restore hands each
+    // module's `validate` the Configuration as stated.
+    const Configuration running = resolved(configuration);
+    const impl::CompiledModuleSet set{modules, running, memRes};
     const impl::CompiledSources sources = impl::compiledSources(set.instances());
     std::size_t accepted = 0u;
     for (const Fragment* fragment : dna.fragments()) {
@@ -66,14 +76,14 @@ Result CompiledUnits::validate(const DNA& dna,
         }
         if (residence == impl::CompiledUnitResidence::Ready) {
             const impl::CheckedCompiledMetadata checked =
-                impl::checkCompiledMetadata(*fragment, bytes, set.instances(), sources, configuration);
+                impl::checkCompiledMetadata(*fragment, bytes, set.instances(), sources, restore ? configuration : running);
             if (checked.result.status != Status::Ok) {
                 return checked.result;
             }
-            // The check refused every flag but the storage type's.
-            if ((check == CompiledUnitCheck::StorageType) &&
-                (checked.view.unit->flags != impl::compiledBuildNeeds(configuration.cpu.floatingPointType))) {
-                return impl::compiledUnitRefused(CompilationStatus::Configuration);
+            const Result whole =
+                restore ? impl::checkRestoredWhole(*fragment, checked, set.instances(), configuration) : Result{};
+            if (whole.status != Status::Ok) {
+                return whole;
             }
             ++accepted;
         }
@@ -81,7 +91,7 @@ Result CompiledUnits::validate(const DNA& dna,
     if (check != CompiledUnitCheck::Content) {
         return Result{Status::Ok, accepted};
     }
-    return impl::checkCompiledContent(dna, modules, configuration, set.instances(), sources, memRes);
+    return impl::checkCompiledContent(dna, modules, running, set.instances(), sources, memRes);
 }
 
 }  // namespace rl5

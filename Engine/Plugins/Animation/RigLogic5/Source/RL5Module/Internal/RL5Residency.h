@@ -57,9 +57,9 @@ public:
 	// The last Advance's finest mesh LOD in use; unset where none is.
 	RL5MODULE_API TOptional<FRL5MeshLOD> GetFinestMeshLODInUse() const;
 	RL5MODULE_API FRL5ResidencyStats GetStats() const;
-	// The rig, null until a task made it; Fetch is Resident once a task validated the units fetched, Failed behind a fetch
-	// whose reads failed or were cancelled until a later one brings them, else Pending. No rig, Resident and Ok: the unit
-	// layout gate refused the units, for the residency's life.
+	// The rig, null until a task made it; Fetch is Resident once a task validated the units fetched or RefuseRig refused
+	// the rig, Failed behind a fetch whose reads failed or were cancelled until a later one brings them, else Pending. No
+	// rig, Resident and Ok: the unit layout gate refused the units, for the residency's life.
 	RL5MODULE_API FRL5RigResult GetRig() const;
 	// GetRig, the rig taken by its caller: no longer evicted for its askers' deaths alone.
 	RL5MODULE_API FRL5RigResult TakeRig();
@@ -105,6 +105,9 @@ public:
 	// Moves at each change of what a node's Bind finds of the residency.
 	RL5MODULE_API uint32 GetBindGeneration() const;
 	RL5MODULE_API void AdvanceBindGeneration();
+	// Refuses the rig of an image of compiled units only (FDNA3Image::HoldsEveryRigUnit false) as Refused, in one Error:
+	// no rig, Refused and Resident stand for the residency's life, nothing is fetched, the generation moves.
+	void RefuseRig(const rl5::Result& Refused);
 
 	// Ends Released on the release's worker: freeing a rig, a plan, a mapping or names is a hitch on the game thread and on
 	// an evaluating thread. Ended in launch order. Any thread.
@@ -171,10 +174,10 @@ public:
 		uint32 NumComponentsJoined = 0;
 		// Of the units the rig holds behind the last task taken, as the library's stats count them: those restored from
 		// their compiled unit, those compiled from source behind a refused restore, and of the restored those laid at a
-		// narrower joints block layout than the run-time instruction set's own.
+		// joints block layout the run-time instruction set walks and does not lay.
 		uint32 NumRestoredUnits = 0;
 		uint32 NumRefusedUnits = 0;
-		uint32 NumNarrowerUnits = 0;
+		uint32 NumWalkedLayoutUnits = 0;
 	};
 
 private:
@@ -258,6 +261,8 @@ private:
 	{
 	}
 	void OnUnitNotResident(double NowSeconds, ERL5ImageFetch InFetchState, const FDNA3LockedImage& Locked, const TCHAR* Why);
+	// Whether the refusal turned the residency to Source: false where it was not asked under Compiled, for a whole image,
+	// and for an image of compiled units only (FDNA3Image::HoldsEveryRigUnit false), whose callers refuse the work.
 	bool OnCompiledUnitRefused(rl5::UnitRepresentation AskedIn, const TCHAR* Why);
 	// An empty Locked leaves the last count standing.
 	void CountResidentSize(const FDNA3LockedImage& Locked);

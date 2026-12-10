@@ -23,8 +23,16 @@ struct FDNA3CookedImage;
 
 namespace UE::RL5Module::Private
 {
-	// rl5::CompiledUnits::validate (Check) of Locked's compiled units against a rig under Configuration on this machine.
+	// rl5::CompiledUnits::validate (Check) of Locked's compiled units under Configuration: resolved on this machine by the
+	// library under Metadata and Content, read as stated under Restore.
 	RL5MODULE_API rl5::Result ValidateCompiledUnits(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration, rl5::CompiledUnitCheck Check);
+	// The verdict of a rig refused over an image of compiled units only: the library's Restore check of Locked (null: none
+	// asked) under Configuration as this machine runs it, where it refuses. Where it passes, what the rig lacks is a unit
+	// that compiles from source, which nothing short of the restore itself judges: CompiledUnitRefused, Source.
+	rl5::Result CompiledOnlyRefusal(const FDNA3LockedImage* Locked, const FRL5Configuration& Configuration);
+	// The compiled unit type of each built-in module that dumps one, by each module's own metadata, its instance made on
+	// Scratch and given back here.
+	RL5MODULE_API TArray<rl5::UnitType> CompiledUnitTypesOfBuiltIns(pma::MemoryResource* Scratch);
 }
 
 // The compiled rig of one DNA3 image, every resident (fragment, LOD) of it, on the library's built-in modules: shared
@@ -41,11 +49,10 @@ public:
 	static RL5MODULE_API TValueOrError<TSharedRef<FRL5RigLogic>, rl5::Result> Create(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration);
 
 #if WITH_EDITOR
-	// The cook's dump: the whole Image loaded Mutable, its rig's compiled units under Configuration written into each
-	// fragment, then saved Canonical into Bytes; Message names the instruction set run where the machine lacks
-	// Configuration's. ImageRefused where a unit's interior, the compiled units' by their declarations, fails the unit
-	// layout gate, ahead of the create; Refused: Message names the step and its status. Game thread; MemRes holds every
-	// step's memory.
+	// The cook's dump: the whole Image loaded Mutable, rl5::RigLogic::dump of the whole DNA for Configuration, read as
+	// stated (its instruction set a set, never Any), into every fragment, then saved Canonical into Bytes. ImageRefused
+	// where a unit's interior, the compiled units' by their declarations, fails the unit layout gate, ahead of the dump;
+	// Refused: Message names the library's status. Game thread; MemRes holds every step's memory.
 	static RL5MODULE_API FDNA3CookedImage DumpCompiledUnits(TConstArrayView<uint8> Image, const FRL5Configuration& Configuration, pma::MemoryResource* MemRes);
 #endif
 

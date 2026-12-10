@@ -78,6 +78,9 @@ struct FRL5Configuration
 	// CookedConfigurationForm, then the floating point type, model and instruction set, one byte each in that order: what
 	// a cooked asset carries.
 	RL5MODULE_API TArray<uint8> ToCookedConfiguration() const;
+	// This configuration with the instruction set, floating point type and model a rig under it runs on this machine and
+	// build (rl5::Configuration::active): no rig is made.
+	RL5MODULE_API FRL5Configuration Resolved() const;
 
 	ERL5RotationType RotationType = ERL5RotationType::Quaternions;
 	float TranslationPruningThreshold = 0.0f;

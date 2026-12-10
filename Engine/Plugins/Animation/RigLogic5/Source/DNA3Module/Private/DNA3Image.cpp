@@ -15,8 +15,10 @@
 #include <dna3/Filters.h>
 #include <dna3/Fragment.h>
 #include <n2io/Manifest.h>
+#include <n2io/Unit.h>
 
 #include <cstddef>
+#include <cstdint>
 
 void FDNA3FetchRequest::OnFragmentFetched(void* UserData, n2io::ReadResult Result)
 {
@@ -290,6 +292,11 @@ bool FDNA3Image::IsStreamed() const
 	return Source.IsValid();
 }
 
+bool FDNA3Image::HoldsEveryRigUnit() const
+{
+	return bHoldsEveryRigUnit;
+}
+
 void FDNA3Image::SetResidentSize(uint64 NumBytes)
 {
 	check(IsInGameThread());
@@ -399,6 +406,52 @@ dna3::Result FDNA3LockedImage::Validate(dna3::ValidationTier Tiers, const n2io::
 {
 	check(Image.IsValid());
 	return Image->DNA->validate(Tiers, Filter);
+}
+
+namespace UE::DNA3Module::Private
+{
+	// Whether every unit visited that is not Ready lies in bytes Source holds.
+	class FUnitsHeldBy final : public n2io::Enumerator
+	{
+	public:
+		explicit FUnitsHeldBy(const FDNA3ByteSource& InSource)
+			: Source(InSource)
+		{
+		}
+
+		virtual bool visit(n2io::Unit Unit) override
+		{
+			bHeld = bHeld && (Unit.status() == n2io::UnitStatus::Ready || Source.HoldsBytes(static_cast<std::uint64_t>(Unit.streamOffset()), static_cast<std::uint64_t>(Unit.size())));
+			return true;
+		}
+
+		bool IsHeld() const
+		{
+			return bHeld;
+		}
+
+	private:
+		const FDNA3ByteSource& Source;
+		bool bHeld = true;
+	};
+}
+
+bool FDNA3LockedImage::HoldsBytesOf(const n2io::ImageFilter* Filter) const
+{
+	check(Image.IsValid());
+	if (!Image->Source.IsValid())
+	{
+		return true;
+	}
+	UE::DNA3Module::Private::FUnitsHeldBy Held(*Image->Source);
+	for (const dna3::Fragment* Fragment : Image->DNA->fragments())
+	{
+		if (!Fragment->enumerate(&Held, Filter))
+		{
+			return false;
+		}
+	}
+	return Held.IsHeld();
 }
 
 const TSharedRef<FDNA3MemoryResources>& FDNA3LockedImage::GetMemoryResources() const

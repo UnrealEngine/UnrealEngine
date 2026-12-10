@@ -4,6 +4,7 @@
 #pragma once
 
 #include "riglogic5/Defs.h"
+#include "riglogic5/riglogic/Compilation.h"
 #include "riglogic5/riglogic/Configuration.h"
 #include "riglogic5/types/AddressSpace.h"
 #include "riglogic5/types/Aliases.h"
@@ -543,11 +544,20 @@ struct ModuleMetadata {
     // Stepped on any change of the module's compile output or of a record it dumps: a unit dumped at another number is
     // refused and compiles from source, and a number once recorded is never declared again with another record.
     std::uint32_t compiledFormat;
-    // The block layout the module lays its units' blocks for under its Configuration on this machine; zero: none. Its
-    // low byte one bit a block height its walks take, the rest a layout no other word's walks take. A unit dumped under
-    // another word restores where that word's height bits are among these and its other bits are these, a layout laid
-    // narrower than this one's walked at the heights it holds; under any other its unit compiles from source.
+    // The block layout the module lays its units' blocks for under the Configuration the module was created with; zero:
+    // none. Its low byte one bit a block height it lays, the rest a layout no other word's walks take. Under the default
+    // `validate` a unit dumped under another word restores where that word's height bits are among these and its other
+    // bits are these, walked at the heights it holds; a module whose walks also take heights it does not lay holds a
+    // listing to them in its own `validate`. Under any other word its unit compiles from source.
     std::uint16_t blockLayout;
+};
+
+// What a fragment's compiled-metadata unit records of one module's dump: the compiledFormat and block layout its
+// units were dumped at, and the storage type their typed values, where they hold any, were written in.
+struct CompiledModuleMetadata {
+    std::uint32_t compiledFormat;
+    std::uint16_t blockLayout;
+    FloatingPointType floatingPointType;
 };
 
 // The one contract every built-in and every extension implements, one instance per registered unit
@@ -581,6 +591,14 @@ public:
     virtual void destroyState(ComputeState* state, MemoryResource* memRes) const = 0;
 
     virtual ModuleMetadata metadata() const = 0;
+    // Whether units this module dumped as `listed` records restore under `stated`, read as stated: Ok, or
+    // WalkedBlockLayout where they restore walked at the heights they hold; else Damaged (another compiledFormat),
+    // Configuration or Build (typed values in another storage type than `stated` states; Build where this build lacks
+    // the one `listed` states) or BlockLayout. A function of its two arguments alone, whatever Configuration the module
+    // was created with: it reads no unit and makes nothing. The default holds `listed` to `metadata()`, its block
+    // layout by the rule `ModuleMetadata::blockLayout` states, and its storage type where the compiled unit type the
+    // module dumps holds typed values: a module whose block layout follows the Configuration overrides it.
+    RL5API_MEMBER virtual CompilationStatus validate(const Configuration& stated, const CompiledModuleMetadata& listed) const;
     // Fills `unit` from the fragment's views, valid only inside the call, and declares its chunks: what
     // the plan is built from. A compile that reads a unit that is not Ready, at the context's `unitId` or at any
     // other id, answers NotResident: its unit stays uncompiled and is asked again once that unit arrives.
@@ -593,11 +611,11 @@ public:
     RL5API_MEMBER virtual Result dump(const ComputeUnit* unit, const Ports& ports, Fragment* fragment, n2io::UnitId unitId) const;
     // Fills `unit` from the compiled unit Ready at `context->unitId()`, copied out of it, and declares its chunks as its
     // `compile` does, by slot; it reads no other unit, and the unit equals, byte for byte, the one `compile` fills. The
-    // rig asks it in place of `compile` where the fragment's compiled-metadata unit accepts the module
-    // (`CompiledUnits::validate`); any refusal of it is followed by `compile`. A restored unit's slots are bounded to
-    // the id tables and objects its compiled unit's slot lists name, where the rig reserves them, not to their writers: a slot
-    // another unit also writes is refused when the plan is built, and the rig with it. The default fills nothing and returns
-    // ModuleRefused.
+    // rig asks it in place of `compile` where the fragment's compiled-metadata unit passes the Metadata check
+    // (`CompiledUnits::validate`) and `validate` states Ok or WalkedBlockLayout of the module's listing under the rig's
+    // Configuration; any refusal of it is followed by `compile`. A restored unit's slots are bounded to the id tables and objects
+    // its compiled unit's slot lists name, where the rig reserves them, not to their writers: a slot another unit also writes is
+    // refused when the plan is built, and the rig with it. The default fills nothing and returns ModuleRefused.
     RL5API_MEMBER virtual Result restore(CompileContext* context, ComputeUnit* unit) const;
     // Runs the unit's chunks [chunk.begin, chunk.end), one or more consecutive chunks of one plan, over the lanes at
     // the rig's LOD `chunk.lod` with `state`, resolved by the rig per dispatch, never looked up by the module.
@@ -630,7 +648,9 @@ public:
 // The rig instantiates an author's module at `RigLogic::create`, a type it cannot name, so the
 // author supplies the two operations it cannot write. `context` is what was registered beside
 // them (an extension backend's options, device and queue; the built-ins carry none and read
-// `Configuration::cpu`); a creator returning null registers nothing.
+// `Configuration::cpu`); a creator returning null registers nothing. `config` is the caller's Configuration resolved: its
+// `cpu` states the set, storage type and model `Configuration::active()` answers for the caller's, every other field
+// as the caller handed it.
 using ComputeModuleCreator = ComputeModule* (*)(const Configuration& config, const void* context, MemoryResource* memRes);
 using ComputeModuleDestroyer = void (*)(ComputeModule* computeModule, MemoryResource* memRes);
 
@@ -655,6 +675,8 @@ public:
     RL5API_MEMBER static Modules* builtins(MemoryResource* memRes = nullptr);
     RL5API_MEMBER static void destroy(const Modules* instance);
 
+    // Refuses with NullArgument a null creator or destroyer and the null unit type `UnitType{}`, which keys no module: no
+    // unit's CompilationId is then the null id. A refusal leaves the table as it was.
     RL5API_MEMBER Result add(UnitType unitType,
                              Backend backend,
                              ComputeModuleCreator creator,

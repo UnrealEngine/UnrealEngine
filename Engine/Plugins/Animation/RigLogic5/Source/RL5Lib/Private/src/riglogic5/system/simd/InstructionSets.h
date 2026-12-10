@@ -8,6 +8,7 @@
 #include "riglogic5/system/simd/SIMD.h"
 #include "riglogic5/system/simd/Utils.h"
 
+#include <cstdint>
 #include <type_traits>
 
 namespace rl5 {
@@ -17,6 +18,33 @@ namespace rl5 {
 // where one TRiMD type would be one COMDAT the linker fills with whichever set's copy it meets first.
 template<InstructionSet S>
 struct Meta {};
+
+// The instruction set a vector of ISAVectors carries as its Meta.
+template<typename TFVec>
+struct SetOfVec;
+
+template<typename T, trimd::FPModel M, InstructionSet S>
+struct SetOfVec<trimd::scalar::T128<T, M, Meta<S>>> : std::integral_constant<InstructionSet, S> {};
+
+#if defined(RL5_BUILD_WITH_SSE) || defined(RL5_BUILD_WITH_AVX) || defined(RL5_BUILD_WITH_AVX512)
+template<trimd::FPModel M, std::size_t Lanes, InstructionSet S>
+struct SetOfVec<trimd::sse::TF128<M, Lanes, Meta<S>>> : std::integral_constant<InstructionSet, S> {};
+#endif  // RL5_BUILD_WITH_SSE || RL5_BUILD_WITH_AVX || RL5_BUILD_WITH_AVX512
+
+#if defined(RL5_BUILD_WITH_AVX) || defined(RL5_BUILD_WITH_AVX512)
+template<trimd::FPModel M, InstructionSet S>
+struct SetOfVec<trimd::avx::TF256<M, Meta<S>>> : std::integral_constant<InstructionSet, S> {};
+#endif  // RL5_BUILD_WITH_AVX || RL5_BUILD_WITH_AVX512
+
+#ifdef RL5_BUILD_WITH_AVX512
+template<trimd::FPModel M, InstructionSet S>
+struct SetOfVec<trimd::avx512::TF512<M, Meta<S>>> : std::integral_constant<InstructionSet, S> {};
+#endif  // RL5_BUILD_WITH_AVX512
+
+#ifdef RL5_BUILD_WITH_NEON
+template<trimd::FPModel M, std::size_t Lanes, InstructionSet S>
+struct SetOfVec<trimd::neon::TF128<M, Lanes, Meta<S>>> : std::integral_constant<InstructionSet, S> {};
+#endif  // RL5_BUILD_WITH_NEON
 
 // The widest of an instruction set's three vectors that is the set's own register, not a fallback composite.
 template<typename TF512, typename TF256, typename TF128>
@@ -155,21 +183,12 @@ struct InstructionSets {
     T neon;    // InstructionSet::NEON
 
     // `Any` answers the scalar entry as a defensive default: getActiveFeatures never leaves it in ActiveFeatures.
-    const T& operator[](InstructionSet instructionSet) const {
-        switch (instructionSet) {
-        case InstructionSet::SSE:
-            return sse;
-        case InstructionSet::AVX:
-            return avx;
-        case InstructionSet::AVX512:
-            return avx512;
-        case InstructionSet::NEON:
-            return neon;
-        case InstructionSet::Any:
-        case InstructionSet::Scalar:
-        default:
-            return scalar;
-        }
+    constexpr const T& operator[](InstructionSet instructionSet) const {
+        return (instructionSet == InstructionSet::SSE)      ? sse
+               : (instructionSet == InstructionSet::AVX)    ? avx
+               : (instructionSet == InstructionSet::AVX512) ? avx512
+               : (instructionSet == InstructionSet::NEON)   ? neon
+                                                            : scalar;
     }
 };
 
@@ -206,5 +225,48 @@ constexpr InstructionSets<LaneWidths> kLaneWidths{kScalarLaneWidths,
 inline LaneWidths laneWidthsOf(const ActiveFeatures& features) {
     return kLaneWidths[features.instructionSet];
 }
+
+// The lanes of each instruction set's three vectors (ISAVectors' TF512, TF256 and TF128) and whether trimd synthesizes
+// the wider two from two of the next width down (IsSynthesizedWidth), in every build, a set the build lacks included.
+struct VectorWidths {
+    std::uint32_t lanes512;
+    std::uint32_t lanes256;
+    std::uint32_t lanes128;
+    bool synthesized512;
+    bool synthesized256;
+};
+
+constexpr InstructionSets<VectorWidths> kVectorWidths{VectorWidths{4u, 4u, 4u, false, false},
+                                                      VectorWidths{16u, 8u, 4u, true, true},
+                                                      VectorWidths{16u, 8u, 4u, true, false},
+                                                      VectorWidths{16u, 8u, 4u, false, false},
+                                                      VectorWidths{16u, 8u, 4u, true, true}};
+
+template<typename TVectors>
+constexpr bool vectorsAre(const VectorWidths& widths) {
+    return (TVectors::TF512::size() == widths.lanes512) && (TVectors::TF256::size() == widths.lanes256) &&
+           (TVectors::TF128::size() == widths.lanes128) &&
+           (IsSynthesizedWidth<typename TVectors::TF512>::value == widths.synthesized512) &&
+           (IsSynthesizedWidth<typename TVectors::TF256>::value == widths.synthesized256);
+}
+
+static_assert(vectorsAre<ISAVectors<InstructionSet::Scalar, trimd::FPModel::Precise>>(kVectorWidths.scalar),
+              "the scalar set's vectors are its kVectorWidths entry");
+#ifdef RL5_BUILD_WITH_SSE
+static_assert(vectorsAre<ISAVectors<InstructionSet::SSE, trimd::FPModel::Precise>>(kVectorWidths.sse),
+              "SSE's vectors are its kVectorWidths entry");
+#endif  // RL5_BUILD_WITH_SSE
+#ifdef RL5_BUILD_WITH_AVX
+static_assert(vectorsAre<ISAVectors<InstructionSet::AVX, trimd::FPModel::Precise>>(kVectorWidths.avx),
+              "AVX's vectors are its kVectorWidths entry");
+#endif  // RL5_BUILD_WITH_AVX
+#ifdef RL5_BUILD_WITH_AVX512
+static_assert(vectorsAre<ISAVectors<InstructionSet::AVX512, trimd::FPModel::Precise>>(kVectorWidths.avx512),
+              "AVX-512's vectors are its kVectorWidths entry");
+#endif  // RL5_BUILD_WITH_AVX512
+#ifdef RL5_BUILD_WITH_NEON
+static_assert(vectorsAre<ISAVectors<InstructionSet::NEON, trimd::FPModel::Precise>>(kVectorWidths.neon),
+              "NEON's vectors are its kVectorWidths entry");
+#endif  // RL5_BUILD_WITH_NEON
 
 }  // namespace rl5

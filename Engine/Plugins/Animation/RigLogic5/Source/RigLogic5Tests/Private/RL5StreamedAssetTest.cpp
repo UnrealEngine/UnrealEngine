@@ -3946,6 +3946,11 @@ namespace UE::RL5Module::StreamedAssetTests
 			return &InlineUnits;
 		}
 
+		virtual bool HoldsUnitType(n2io::UnitType) const override
+		{
+			return false;
+		}
+
 		virtual FDNA3CookedImage CookImage(const FDNA3Image&, n2io::PersistentId, const ITargetPlatform*) const override
 		{
 			return FDNA3CookedImage();
@@ -3967,6 +3972,11 @@ namespace UE::RL5Module::StreamedAssetTests
 		virtual const n2io::ImageFilter* GetInlineUnits() const override
 		{
 			return &InlineUnits;
+		}
+
+		virtual bool HoldsUnitType(n2io::UnitType) const override
+		{
+			return false;
 		}
 
 		virtual FDNA3CookedImage CookImage(const FDNA3Image& SourceImage, n2io::PersistentId, const ITargetPlatform*) const override
@@ -4046,6 +4056,11 @@ namespace UE::RL5Module::StreamedAssetTests
 			return Standing.GetInlineUnits();
 		}
 
+		virtual bool HoldsUnitType(n2io::UnitType Type) const override
+		{
+			return Standing.HoldsUnitType(Type);
+		}
+
 		virtual FDNA3CookedImage CookImage(const FDNA3Image& SourceImage, n2io::PersistentId Composition, const ITargetPlatform* Target) const override
 		{
 			++NumCookBuilds;
@@ -4053,9 +4068,19 @@ namespace UE::RL5Module::StreamedAssetTests
 				: Standing.CookImage(SourceImage, Composition, Target);
 		}
 
-		virtual FString ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const override
+		virtual FString ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target, EDNA3CookedContent Kept) const override
 		{
-			return Standing.ValidateCookedImage(Cooked, Composition, Target);
+			return Standing.ValidateCookedImage(Cooked, Composition, Target, Kept);
+		}
+
+		virtual FString GetCookedContentRefusal(EDNA3CookedContent Kept, const ITargetPlatform* Target) const override
+		{
+			return Standing.GetCookedContentRefusal(Kept, Target);
+		}
+
+		virtual TUniquePtr<const n2io::ImageFilter> MakeCompiledRigUnits(const FDNA3LockedImage& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const override
+		{
+			return Standing.MakeCompiledRigUnits(Cooked, Composition, Target);
 		}
 
 		virtual FString GetCookKey(const ITargetPlatform*) const override
@@ -4070,12 +4095,12 @@ namespace UE::RL5Module::StreamedAssetTests
 	};
 
 	// An asset of Rig cooked for the running platform under an FCountedRL5ImageExtension, the joints layout following the
-	// cooking machine so no dump warns of another set run; the LogDNA3 lines holding Told are counted across Cook. Other
-	// is the configuration the extension asks with the other storage type.
-	class FStorageTypeCook final : public FOutputDevice
+	// cooking machine so the stated set is one this machine runs; the LogDNA3 lines holding Told are counted across Cook.
+	// Other is the configuration the extension states with the other floating point type.
+	class FFloatingPointTypeCook final : public FOutputDevice
 	{
 	public:
-		FStorageTypeCook(const FAuthoredRig& InRig, const TCHAR* InTold)
+		FFloatingPointTypeCook(const FAuthoredRig& InRig, const TCHAR* InTold)
 			: Rig(InRig)
 			, Told(InTold)
 			, Running(GetRunningTargetPlatform())
@@ -4092,7 +4117,7 @@ namespace UE::RL5Module::StreamedAssetTests
 			Other.FloatingPointType = Asked.FloatingPointType == ERL5FloatingPointType::Float ? ERL5FloatingPointType::HalfFloat : ERL5FloatingPointType::Float;
 		}
 
-		virtual ~FStorageTypeCook() override
+		virtual ~FFloatingPointTypeCook() override
 		{
 			GetMutableDefault<URL5Settings>()->JointsLayout = LayoutWas;
 			Asset->MarkAsGarbage();
@@ -4420,7 +4445,7 @@ bool FDNA3CookACachedImageWhoseCompiledUnitsAreRefusedIsBuiltAgain::RunTest(cons
 	{
 		virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type Verbosity, const FName& Category) override
 		{
-			if (Category == FName(TEXT("LogDNA3")) && FCString::Strstr(Text, TEXT("the derived data cache holds is refused: the StorageType check refused")) != nullptr)
+			if (Category == FName(TEXT("LogDNA3")) && FCString::Strstr(Text, TEXT("the derived data cache holds is refused: the Restore check refused")) != nullptr)
 			{
 				++NumLines;
 			}
@@ -4454,7 +4479,7 @@ bool FDNA3CookACachedImageWhoseCompiledUnitsAreRefusedIsBuiltAgain::RunTest(cons
 	const TArray<uint8> Cooked = CookedBytesOf(*Asset, Running);
 	Settings->JointsLayout = LayoutWas;
 	TestTrue(TEXT("the two dumps differ: the cached one is of another rotation type"), !Stale.IsEmpty() && !Fresh.IsEmpty() && Stale != Fresh);
-	TestTrue(TEXT("the cached image is refused in one line naming the StorageType check, which runs the Metadata check first"), Refusals.NumLines == 1);
+	TestTrue(TEXT("the cached image is refused in one line naming the Restore check, which runs the Metadata check first"), Refusals.NumLines == 1);
 	TestTrue(TEXT("the cook stores the dump under the asked configuration, not the cached one"), HoldSameBytes(Cooked, Fresh));
 	TestTrue(TEXT("the asset's own image is unchanged"), Asset->GetImage().IsValid() && HoldSameBytes(Asset->GetImage()->GetBytes(), Rig.Image->GetBytes()));
 	Asset->MarkAsGarbage();
@@ -4462,17 +4487,17 @@ bool FDNA3CookACachedImageWhoseCompiledUnitsAreRefusedIsBuiltAgain::RunTest(cons
 }
 
 // A cooked image the derived data cache holds under the cook's key, dumped under the other storage type, which the Metadata
-// check accepts: the StorageType check refuses it, and the cook builds it again from the source image once, in one line
+// check accepts: the Restore check refuses it, and the cook builds it again from the source image once, in one line
 // at Log, storing the dump this machine makes under the asked configuration.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookACachedImageOfTheOtherStorageTypeIsBuiltAgainOnce,
-	"RigLogic5.DNA3.Cook.ACachedImageOfTheOtherStorageTypeIsBuiltAgainFromSourceOnce",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookACachedImageOfTheOtherFloatingPointTypeIsBuiltAgainOnce,
+	"RigLogic5.DNA3.Cook.ACachedImageOfTheOtherFloatingPointTypeIsBuiltAgainFromSourceOnce",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FDNA3CookACachedImageOfTheOtherStorageTypeIsBuiltAgainOnce::RunTest(const FString& Parameters)
+bool FDNA3CookACachedImageOfTheOtherFloatingPointTypeIsBuiltAgainOnce::RunTest(const FString& Parameters)
 {
 	using namespace UE::RL5Module::StreamedAssetTests;
 
 	const FAuthoredRig Rig = AuthorRig(*this, 2u);
-	FStorageTypeCook Cook(Rig, TEXT("the derived data cache holds is refused: the StorageType check refused"));
+	FFloatingPointTypeCook Cook(Rig, TEXT("the derived data cache holds is refused: the Restore check refused"));
 	const TArray<uint8> Stale = Cook.DumpUnder(Cook.Other);
 	const TArray<uint8> Fresh = Cook.DumpUnder(Cook.Asked);
 	const TSharedPtr<FDNA3Image> Loaded = Stale.IsEmpty() ? nullptr : FDNA3ImageTestSeam::Load(TArray<uint8>(Stale)).Image;
@@ -4484,22 +4509,22 @@ bool FDNA3CookACachedImageOfTheOtherStorageTypeIsBuiltAgainOnce::RunTest(const F
 		UE::RL5Module::Private::ValidateCompiledUnits(Loaded->TryLock(), Cook.Asked, rl5::CompiledUnitCheck::Metadata).status == rl5::Status::Ok);
 	Cook.Store(Stale);
 	const TArray<uint8> Cooked = Cook.Cook();
-	TestTrue(TEXT("the cached image is refused in one line naming the StorageType check"), Cook.NumTold == 1);
+	TestTrue(TEXT("the cached image is refused in one line naming the Restore check"), Cook.NumTold == 1);
 	TestTrue(TEXT("one build, its bytes the dump under the asked configuration"), Cook.NumCookBuilds == 1 && HoldSameBytes(Cooked, Fresh));
 	return true;
 }
 
 // A cooked image the derived data cache holds under the cook's key, dumped under the asked configuration, is taken as
 // before: no build, no refusal.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookACachedImageOfTheAskedStorageTypeIsTaken,
-	"RigLogic5.DNA3.Cook.ACachedImageOfTheStorageTypeTheCookResolvesIsTaken",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookACachedImageOfTheStatedFloatingPointTypeIsTaken,
+	"RigLogic5.DNA3.Cook.ACachedImageOfTheFloatingPointTypeTheCookStatesIsTaken",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FDNA3CookACachedImageOfTheAskedStorageTypeIsTaken::RunTest(const FString& Parameters)
+bool FDNA3CookACachedImageOfTheStatedFloatingPointTypeIsTaken::RunTest(const FString& Parameters)
 {
 	using namespace UE::RL5Module::StreamedAssetTests;
 
 	const FAuthoredRig Rig = AuthorRig(*this, 2u);
-	FStorageTypeCook Cook(Rig, TEXT("the derived data cache holds is refused"));
+	FFloatingPointTypeCook Cook(Rig, TEXT("the derived data cache holds is refused"));
 	const TArray<uint8> Fresh = Cook.DumpUnder(Cook.Asked);
 	if (!TestTrue(TEXT("the asset takes the authored image, and it is dumped"), Cook.bTaken && !Fresh.IsEmpty()))
 	{
@@ -4511,23 +4536,23 @@ bool FDNA3CookACachedImageOfTheAskedStorageTypeIsTaken::RunTest(const FString& P
 	return true;
 }
 
-// A cook whose own dump the StorageType check refuses is never built again: one build, the refusal in the cook's one
+// A cook whose own dump the Restore check refuses is never built again: one build, the refusal in the cook's one
 // Warning, and the asset's own image stored in place of a cooked one.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookABuiltImageTheStorageTypeCheckRefusesIsNotBuiltAgain,
-	"RigLogic5.DNA3.Cook.ABuiltImageTheStorageTypeCheckRefusesIsToldOnceAndNotBuiltAgain",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookABuiltImageTheRestoreCheckRefusesIsNotBuiltAgain,
+	"RigLogic5.DNA3.Cook.ABuiltImageTheRestoreCheckRefusesIsToldOnceAndNotBuiltAgain",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FDNA3CookABuiltImageTheStorageTypeCheckRefusesIsNotBuiltAgain::RunTest(const FString& Parameters)
+bool FDNA3CookABuiltImageTheRestoreCheckRefusesIsNotBuiltAgain::RunTest(const FString& Parameters)
 {
 	using namespace UE::RL5Module::StreamedAssetTests;
 
 	const FAuthoredRig Rig = AuthorRig(*this, 2u);
-	FStorageTypeCook Cook(Rig, TEXT("the StorageType check refused"));
+	FFloatingPointTypeCook Cook(Rig, TEXT("the Restore check refused"));
 	if (!TestTrue(TEXT("the asset takes the authored image, and the dumps under the two storage types differ"), Cook.bTaken && Cook.DumpUnder(Cook.Other) != Cook.DumpUnder(Cook.Asked)))
 	{
 		return false;
 	}
 	Cook.Extension.Dumped = Cook.Other;
-	AddExpectedMessagePlain(TEXT("no compiled unit is cooked: the cooked image is refused: the StorageType check refused: "), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("no compiled unit is cooked: the cooked image is refused: the Restore check refused: "), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	const TArray<uint8> Cooked = Cook.Cook();
 	TestTrue(TEXT("one build, told in one line, and the asset's own image stored"), Cook.NumCookBuilds == 1 && Cook.NumTold == 1 && HoldSameBytes(Cooked, Rig.Image->GetBytes()));
 	return true;

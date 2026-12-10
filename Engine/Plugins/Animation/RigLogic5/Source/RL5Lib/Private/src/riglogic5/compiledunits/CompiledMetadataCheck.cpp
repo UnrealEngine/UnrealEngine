@@ -31,9 +31,6 @@ namespace impl {
 
 namespace {
 
-// The bits of ModuleMetadata::blockLayout that each name a block height.
-constexpr std::uint32_t kBlockHeightBits = 0xFFu;
-
 struct TypedCompiledUnit {
     UnitType type;
     bool typed;
@@ -231,7 +228,7 @@ bool listsCompiledUnit(const Fragment& fragment, UnitType compiledUnitType, std:
 // bounding the walks over them. A listed module `modules` does not register is passed over; one it registers whose
 // compiled unit `fragment`'s manifest lists at an id a restore reads (listsCompiledUnit) is held to its compiled format
 // (Build): a module listed with no unit has none read, so it stops no restore of another's. A block layout not the rig's
-// is no finding here: listedModuleStatus decides whether that module's units alone restore.
+// is no finding here: the module's `validate` decides whether its units alone restore.
 Result checkModules(const Fragment& fragment,
                     ConstArrayView<format::CompiledModule> listed,
                     ConstArrayView<ModuleInstance> modules) {
@@ -261,7 +258,7 @@ Result checkModules(const Fragment& fragment,
     return Status::Ok;
 }
 
-// The storage type is no finding here: listedModuleStatus refuses the modules whose units hold typed values alone.
+// The storage type is no finding here: a module's `validate` refuses it where its units hold typed values.
 Result checkConfiguration(const format::CompiledMetadataUnit& unit, const Configuration& config) {
     const bool same = (unit.rotationType == config.rotationType) &&
                       sameFloat(unit.translationPruningThreshold, config.translationPruningThreshold) &&
@@ -387,9 +384,7 @@ CheckedCompiledMetadata checkCompiledMetadata(const Fragment& fragment,
                                               ConstArrayView<ModuleInstance> modules,
                                               const CompiledSources& sources,
                                               const Configuration& config) {
-    CheckedCompiledMetadata checked{Result{},
-                                    CompiledMetadataView{},
-                                    compiledBuildNeeds(getActiveFeatures(config.cpu).floatingPointType)};
+    CheckedCompiledMetadata checked{Result{}, CompiledMetadataView{}};
     const CompiledMetadataView& view = checked.view;
     if (!readCompiledMetadata(bytes, &checked.view)) {
         checked.result = compiledUnitRefused(CompilationStatus::Damaged);
@@ -426,46 +421,90 @@ const format::CompiledModule* listedCompiledModule(const CompiledMetadataView& v
 }
 
 CompilationStatus listedModuleStatus(const CompiledMetadataView& view,
-                                     const ModuleMetadata& stated,
-                                     format::CompiledMetadataFlags needs) {
-    const format::CompiledModule* listed = listedCompiledModule(view, stated);
+                                     const ComputeModule& computeModule,
+                                     const Configuration& config) {
+    const format::CompiledModule* listed = listedCompiledModule(view, computeModule.metadata());
     if (listed == nullptr) {
         return CompilationStatus::Damaged;
     }
-    const bool halves = anyOf(view.unit->flags, format::CompiledMetadataFlags::HalfFloats);
-    if (compiledTypedValues(stated.compiledUnitType) && (halves != anyOf(needs, format::CompiledMetadataFlags::HalfFloats))) {
-        const bool built = !halves || anyOf(compiledMetadataFlags(), format::CompiledMetadataFlags::HalfFloats);
+    const FloatingPointType written = anyOf(view.unit->flags, format::CompiledMetadataFlags::HalfFloats)
+                                          ? FloatingPointType::HalfFloat
+                                          : FloatingPointType::Float;
+    return computeModule.validate(config, CompiledModuleMetadata{listed->compiledFormat, listed->blockLayout, written});
+}
+
+CompilationStatus compiledModuleStatus(const ModuleMetadata& stated,
+                                       const ModuleReading& reading,
+                                       const CompiledModuleMetadata& listed) {
+    const FloatingPointType floatingPointType = reading.floatingPointType;
+    if (listed.compiledFormat != stated.compiledFormat) {
+        return CompilationStatus::Damaged;
+    }
+    if (compiledTypedValues(stated.compiledUnitType) && (listed.floatingPointType != floatingPointType)) {
+        const bool built = (listed.floatingPointType != FloatingPointType::HalfFloat) ||
+                           anyOf(compiledMetadataFlags(), format::CompiledMetadataFlags::HalfFloats);
         return built ? CompilationStatus::Configuration : CompilationStatus::Build;
     }
-    if (listed->blockLayout == stated.blockLayout) {
+    return blockLayoutStatus(listed.blockLayout, reading.layouts);
+}
+
+constexpr std::uint32_t kBlockHeightBits = 0xFFu;
+
+CompilationStatus blockLayoutStatus(std::uint16_t dumped, const BlockLayouts& read) {
+    if (dumped == read.laid) {
         return CompilationStatus::Ok;
     }
-    const std::uint32_t dumped = listed->blockLayout;
-    const std::uint32_t walked = stated.blockLayout;
-    const bool walks =
-        ((dumped & ~walked & kBlockHeightBits) == 0u) && ((dumped & ~kBlockHeightBits) == (walked & ~kBlockHeightBits));
-    return walks ? CompilationStatus::NarrowerBlockLayout : CompilationStatus::BlockLayout;
+    const std::uint32_t dumpedFields = dumped;
+    const std::uint32_t walkedFields = read.walked;
+    const bool walks = ((dumpedFields & ~walkedFields & kBlockHeightBits) == 0u) &&
+                       ((dumpedFields & ~kBlockHeightBits) == (walkedFields & ~kBlockHeightBits));
+    return walks ? CompilationStatus::WalkedBlockLayout : CompilationStatus::BlockLayout;
 }
 
 ListedForm listedModule(const Fragment& fragment,
                         bool read,
                         const CheckedCompiledMetadata& checked,
-                        const ModuleMetadata& stated) {
+                        const ComputeModule& computeModule,
+                        const Configuration& config) {
     const ListedForm nothing{UnitRepresentation::Source, CompilationStatus::Ok};
-    if ((stated.compiledUnitType == UnitType{}) || !read) {
+    const UnitType compiledUnitType = computeModule.metadata().compiledUnitType;
+    if ((compiledUnitType == UnitType{}) || !read) {
         return nothing;
     }
     const CompilationStatus listed =
-        checked.result ? listedModuleStatus(checked.view, stated, checked.needs) : CompilationStatus::Damaged;
+        checked.result ? listedModuleStatus(checked.view, computeModule, config) : CompilationStatus::Damaged;
     if (listed != CompilationStatus::Damaged) {
-        const bool restores = (listed == CompilationStatus::Ok) || (listed == CompilationStatus::NarrowerBlockLayout);
+        const bool restores = (listed == CompilationStatus::Ok) || (listed == CompilationStatus::WalkedBlockLayout);
         return ListedForm{restores ? UnitRepresentation::Compiled : UnitRepresentation::Source, listed};
     }
     const std::uint32_t numIds = numCompiledIdsOf(lodSetsOf(fragment).numChunks(), fragment);
-    if (!listsCompiledUnit(fragment, stated.compiledUnitType, numIds)) {
+    if (!listsCompiledUnit(fragment, compiledUnitType, numIds)) {
         return nothing;
     }
     return ListedForm{UnitRepresentation::Source, checked.result ? listed : static_cast<CompilationStatus>(checked.result.data)};
+}
+
+Result checkRestoredWhole(const Fragment& fragment,
+                          const CheckedCompiledMetadata& checked,
+                          ConstArrayView<ModuleInstance> modules,
+                          const Configuration& stated) {
+    const std::uint32_t numIds = numCompiledIdsOf(lodSetsOf(fragment).numChunks(), fragment);
+    for (const ModuleInstance& instance : modules) {
+        const UnitType compiledUnitType = instance.computeModule->metadata().compiledUnitType;
+        if ((compiledUnitType == UnitType{}) || (compiledModuleOf(modules, compiledUnitType) != &instance)) {
+            continue;
+        }
+        const ListedForm form = listedModule(fragment, true, checked, *instance.computeModule, stated);
+        if ((form.status != CompilationStatus::Ok) && (form.status != CompilationStatus::WalkedBlockLayout)) {
+            return compiledUnitRefused(form.status);
+        }
+        const bool whole = (form.representation != UnitRepresentation::Compiled) ||
+                           compiledIdCoverage(fragment, &checked.view, compiledUnitType, numIds).whole;
+        if (!whole) {
+            return compiledUnitRefused(CompilationStatus::Source);
+        }
+    }
+    return Status::Ok;
 }
 
 bool listsUnitless(const CompiledMetadataView& view, UnitType compiledUnitType, n2io::UnitId id) {
@@ -496,14 +535,15 @@ CompiledIdCoverage compiledIdCoverage(const Fragment& fragment,
     const n2io::LengthType length = table->indices.length();
     n2io::Index first{};
     first.type = compiledUnitType;
+    const bool oneVersion = (listedVersionsOf(*table, compiledUnitType).numVersions == 1u);
     std::uint32_t numHeld = 0u;
-    for (n2io::LengthType i = table->lowerBound(first, length); (i < length) && (table->indices[i].type == compiledUnitType);
+    for (n2io::LengthType i = table->lowerBound(first, length);
+         oneVersion && (i < length) && (table->indices[i].type == compiledUnitType);
          ++i) {
         const n2io::Index& entry = table->indices[i];
-        // An id the version-agnostic lookup refuses (version twins) holds no unit, as the restore reads it.
         const bool own =
             (entry.assetId == fragment.assetId()) && (entry.fragmentId == fragment.fragmentId()) && (entry.id < numIds);
-        numHeld += (own && (table->get(compiledUnitType, entry.id, entry.assetId, entry.fragmentId) == &entry)) ? 1u : 0u;
+        numHeld += own ? 1u : 0u;
     }
     std::uint32_t numUnitless = 0u;
     if (view != nullptr) {

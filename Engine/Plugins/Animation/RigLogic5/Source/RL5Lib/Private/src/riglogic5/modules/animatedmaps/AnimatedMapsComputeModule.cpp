@@ -27,7 +27,7 @@
 namespace rl5 {
 
 AnimatedMapsModule::AnimatedMapsModule(const Configuration& config, MemoryResource* /*unused*/) :
-    kernels{conditionalTableKernelsOf(getActiveFeatures(config.cpu))} {
+    kernels{conditionalTableKernelsOf(featuresOf(config.cpu))} {
 }
 
 ComputeUnit* AnimatedMapsModule::createUnit(MemoryResource* memRes) const {

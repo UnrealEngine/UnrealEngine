@@ -375,7 +375,7 @@ FRL5RigStats URL5SharedRigs::GetRigStats(UDNA3Asset* Asset)
 	Stats.NumLanes = Of.numLanes;
 	Stats.NumRestoredUnits = Of.numRestoredUnits;
 	Stats.NumRefusedUnits = Of.numRefusedUnits;
-	Stats.NumNarrowerUnits = Of.numNarrowerUnits;
+	Stats.NumWalkedLayoutUnits = Of.numWalkedLayoutUnits;
 	Stats.NumBlockLayoutUnits = Of.numBlockLayoutUnits;
 	return Stats;
 }

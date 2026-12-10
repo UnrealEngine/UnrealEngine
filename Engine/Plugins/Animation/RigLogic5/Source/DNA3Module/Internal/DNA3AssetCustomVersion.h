@@ -20,7 +20,7 @@ struct FDNA3AssetCustomVersion
 		// cook resolved for its target (FDNA3AssetSettings: MinLOD and MaxLOD as int32, ResidencyPolicy and EvictionPolicy
 		// as uint8); then the bulk data: the inline data, the bulk payloads, the ranges and the image's length behind them.
 		// A range may hold no bytes: a cook for a game leaves out the units no game's rig reads that the asset's
-		// CookedContent does not keep. An editor package's override switches and its per-platform ResidencyPolicy and
+		// CookedContent does not keep, and under Compiled units only the source units a restoring rig does not read. An editor package's override switches and its per-platform ResidencyPolicy and
 		// EvictionPolicy are tagged properties of UObject's own.
 		InitialVersion = 0,
 

@@ -4,6 +4,7 @@
 #include "riglogic5/riglogic/Modules.h"
 
 #include "riglogic5/TypeDefs.h"
+#include "riglogic5/compiledunits/CompiledMetadataCheck.h"
 #include "riglogic5/riglogic/ModuleTable.h"
 #include "riglogic5/riglogic/Slots.h"
 #include "riglogic5/sources/ResidentUnits.h"
@@ -340,6 +341,13 @@ Result ComputeModule::restore(CompileContext* /*unused*/, ComputeUnit* /*unused*
     return Status::ModuleRefused;
 }
 
+CompilationStatus ComputeModule::validate(const Configuration& stated, const CompiledModuleMetadata& listed) const {
+    const ModuleMetadata own = metadata();
+    return impl::compiledModuleStatus(own,
+                                      impl::ModuleReading{impl::laidAlone(own.blockLayout), stated.cpu.floatingPointType},
+                                      listed);
+}
+
 LocalJacobian* ComputeModule::createLocalJacobian(const ComputeUnit* /*unused*/, MemoryResource* memRes) const {
     PolyAllocator<LocalJacobian> alloc{memRes};
     LocalJacobian* jacobian = alloc.allocateObject(1);
@@ -387,7 +395,7 @@ Result Modules::add(UnitType unitType,
                     ComputeModuleCreator creator,
                     ComputeModuleDestroyer destroyer,
                     const void* context) {
-    if ((creator == nullptr) || (destroyer == nullptr)) {
+    if ((unitType == UnitType{}) || (creator == nullptr) || (destroyer == nullptr)) {
         return Status::NullArgument;
     }
     const ModuleRegistration registration{unitType, backend, creator, destroyer, context};

@@ -120,7 +120,7 @@ Result declareChunks(CompileContext* context, const GUIToRawSource& source, GUIT
 
 GUIToRawComputeModule::GUIToRawComputeModule(const Configuration& config, MemoryResource* /*unused*/) :
     guiMapping{config.guiMapping},
-    kernels{conditionalTableKernelsOf(getActiveFeatures(config.cpu))} {
+    kernels{conditionalTableKernelsOf(featuresOf(config.cpu))} {
 }
 
 ComputeUnit* GUIToRawComputeModule::createUnit(MemoryResource* memRes) const {

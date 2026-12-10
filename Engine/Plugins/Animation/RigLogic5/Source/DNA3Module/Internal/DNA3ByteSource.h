@@ -37,6 +37,12 @@ public:
 	virtual void Cancel() = 0;
 	// Answers the reads of every Flush whose OnFetched has completed. The thread owning the image.
 	virtual void Advance() = 0;
+	// Whether a read of the bytes from the offset on, as many as the second argument, is one the source holds bytes for:
+	// false only where it would answer Failed whatever the storage does. A source that leaves no byte out holds them all.
+	virtual bool HoldsBytes(std::uint64_t, std::uint64_t) const
+	{
+		return true;
+	}
 
 	// Counts the read in the record's Issued and hands it to IssueRead: no source leaves one out of the record.
 	virtual void readAsync(std::uint64_t offset, char* destination, std::size_t numBytes, n2io::ReadCallback cb, void* userData, n2io::CancelToken token) override final

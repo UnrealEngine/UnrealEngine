@@ -20,6 +20,7 @@
 #include <riglogic5/riglogic/CompiledUnits.h>
 #include <riglogic5/types/Status.h>
 
+class IDNA3ImageExtension;
 class USkeletalMesh;
 
 // What the residency's fetches left: the verdict GetRig hands out, and the misses.
@@ -100,6 +101,9 @@ public:
 		// Moved into the task at its launch and back here. Declared first: what the rest holds into the image's fragments
 		// ends ahead of it.
 		FDNA3FetchLock Locked;
+		// The registered image extension at the launch, read on the game thread and never written behind it: what the
+		// task's units filter asks the rig unit types of.
+		const IDNA3ImageExtension* Extension = nullptr;
 		// The task's Commit of the fetch it was launched behind, its first act; Done behind none. Not Done: nothing else ran.
 		n2io::ReadResult::Status Fetched = n2io::ReadResult::Status::Done;
 		dna3::Result ImageResult;
@@ -182,6 +186,9 @@ public:
 	uint64 GetLaunchCycles() const;
 	bool IsBehindAFetch() const;
 	static uint64 ResidentSizeOf(const FDNA3LockedImage& Locked);
+	// The units every window of a fetch of Locked's rig under Configuration in Representation can ask, every fragment
+	// asked whole, at every LOD: what the game fetches and the cook keeps, one filter. It ends before Locked.
+	RL5MODULE_API static TUniquePtr<const n2io::ImageFilter> MakeRigUnits(const IDNA3ImageExtension* Extension, const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration, rl5::UnitRepresentation Representation);
 
 private:
 	friend struct FRL5SharedRigsTestSeam;

@@ -213,7 +213,7 @@ Kernels kernelsOf(const ActiveFeatures& features) {
 }  // namespace psd
 
 PSDComputeModule::PSDComputeModule(const Configuration& config) :
-    kernels{psd::kernelsOf(getActiveFeatures(config.cpu))},
+    kernels{psd::kernelsOf(featuresOf(config.cpu))},
     tiling{tilingOf(kernels)} {
 }
 

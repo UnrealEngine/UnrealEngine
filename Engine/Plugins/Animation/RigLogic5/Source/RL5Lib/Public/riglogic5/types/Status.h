@@ -68,8 +68,12 @@ enum class Status : std::uint16_t {
     NotDifferentiable,
     // The operation exists in the API and is not implemented yet.
     NotImplemented,
-    // CompiledUnits::validate returns it, a reserve and a compile never; `data` = the CompilationStatus reason.
-    CompiledUnitRefused
+    // CompiledUnits::validate and the static RigLogic::dump return it, a reserve and a compile never; `data` = the
+    // CompilationStatus reason.
+    CompiledUnitRefused,
+    // A module's build refused a unit whose groups need kernels of the rig's rotation sequence, one this build does not
+    // support (it compiled no kernels for it); `data` = the tdm::rot_seq.
+    RotationSequenceNotSupported
 };
 
 // The enumerator's spelling, "Unknown" for a value outside the enumeration: a view of a literal, valid for the

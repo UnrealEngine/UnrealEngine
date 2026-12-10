@@ -615,6 +615,8 @@ static FORCE_INLINE InterleavedBlock<T, std::size_t> interleavedBlockOf(const Gr
 // eight rows and the block holds them, quads otherwise, a last quad reading on past its block's column, its rows past
 // the group's never stored. `EightRows` is a bool because MSVC's C4127 exempts a bare template parameter in an `if`,
 // not `Rows == 8u`.
+// Out of line, one body per column walk: inlined at the three block walks of processRows it took cl 19.44 (/O2) 2,744
+// CPU seconds over the 24 Linear tile units, the slowest unit's code generation 284 seconds, against 768 and 37.
 template<class TWeights,
          typename TFVec,
          bool EightRows,
@@ -626,7 +628,7 @@ template<class TWeights,
          bool Masked,
          bool Participating,
          typename TColumns>
-static FORCE_INLINE void processBlock(const TColumns& columns,
+static RL5_NOINLINE void processBlock(const TColumns& columns,
                                       std::uint32_t blockStart,
                                       const ColumnReads& reads,
                                       const LaneRows& rows,

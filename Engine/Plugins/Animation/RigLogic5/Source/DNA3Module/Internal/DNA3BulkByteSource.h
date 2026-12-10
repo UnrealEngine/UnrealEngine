@@ -31,6 +31,8 @@ public:
 	virtual DNA3MODULE_API void Flush(UE::Tasks::FTaskEvent OnFetched) override;
 	virtual DNA3MODULE_API void Cancel() override;
 	virtual DNA3MODULE_API void Advance() override;
+	// False where no one range holds the bytes whole or the range holding them holds no bytes: IssueRead's Failed.
+	virtual DNA3MODULE_API bool HoldsBytes(std::uint64_t Offset, std::uint64_t NumBytes) const override;
 
 #if WITH_DEV_AUTOMATION_TESTS
 	// The batches issued and not yet ended. The thread owning the image.

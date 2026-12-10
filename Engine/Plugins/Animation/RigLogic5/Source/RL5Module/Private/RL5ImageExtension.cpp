@@ -8,6 +8,7 @@
 #include "DNA3VendoredRevisions.h"
 #include "HAL/IConsoleManager.h"
 #include "RL5Configuration.h"
+#include "RL5ResidencyTask.h"
 #include "RL5Result.h"
 #include "RL5RigLogic.h"
 #include "UObject/UObjectGlobals.h"
@@ -59,9 +60,22 @@ namespace UE::RL5Module::Private
 UE_COOK_DEPENDENCY_FUNCTION(HashRigLogic5Revision, UE::RL5Module::Private::HashRigLogic5Revision);
 #endif
 
+FRL5ImageExtension::FRL5ImageExtension()
+	: DNA3Types(dna3::filters::presets::dna())
+	, CompiledUnitTypes(UE::RL5Module::Private::CompiledUnitTypesOfBuiltIns(FDNA3Module::Get().GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch)))
+{
+}
+
 const n2io::ImageFilter* FRL5ImageExtension::GetInlineUnits() const
 {
 	return &InlineUnits;
+}
+
+bool FRL5ImageExtension::HoldsUnitType(n2io::UnitType Type) const
+{
+	// Asked bare, by unit type alone, as the filter states.
+	const bool bInline = InlineUnits.isUnitRangeNeeded(n2io::UnitRangeQuery(Type, n2io::VersionType(), n2io::UnitId(), n2io::UnitId(), n2io::AssetId(), n2io::FragmentId()), nullptr);
+	return CompiledUnitTypes.Contains(Type) || (bInline && !DNA3Types.holdsType(Type));
 }
 
 FDNA3AssetSettings FRL5ImageExtension::GetProjectSettings(FName PlatformName) const
@@ -82,35 +96,57 @@ FDNA3CookedImage FRL5ImageExtension::CookImage(const FDNA3Image& SourceImage, n2
 	const FRL5Configuration Configuration = GetDumpConfiguration(Composition, Target);
 	if (Target != nullptr)
 	{
-		UE_LOGF(LogRL5, Log, "compiled units are cooked for %ls in %ls, in the joints block layout of %ls", *Target->IniPlatformName(),
+		UE_LOGF(LogRL5, Log, "compiled units are cooked for %ls in %ls, for the instruction set %ls", *Target->IniPlatformName(),
 			Configuration.FloatingPointType == ERL5FloatingPointType::Float ? TEXT("Float") : TEXT("HalfFloat"),
 			*StaticEnum<ERL5InstructionSet>()->GetNameStringByValue(static_cast<int64>(Configuration.InstructionSet)));
 	}
 	return FRL5RigLogic::DumpCompiledUnits(SourceImage.GetBytes(), Configuration, Scratch);
 }
 
-FString FRL5ImageExtension::ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const
+FString FRL5ImageExtension::ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target, EDNA3CookedContent Kept) const
 {
 	check(IsInGameThread());
 	const FDNA3LockedImage Locked = Cooked.TryLock();
-	FRL5Configuration Configuration = GetDumpConfiguration(Composition, Target);
-	// The storage type this machine's rig runs Configuration under is the one its dump states; a rig's Stats is the library's
-	// one reading of it, so each check makes one rig of Cooked. The asked type, not the resolved one, would refuse every dump
-	// of a machine that resolves it to the other.
-	const TValueOrError<TSharedRef<FRL5RigLogic>, rl5::Result> Rig = FRL5RigLogic::Create(Locked, Configuration);
-	if (Rig.HasError())
+	// The target as stated, never as this machine resolves it: the library judges the image against the statement.
+	const FRL5Configuration Stated = GetDumpConfiguration(Composition, Target);
+	const rl5::Result Whole = UE::RL5Module::Private::ValidateCompiledUnits(Locked, Stated, rl5::CompiledUnitCheck::Restore);
+	if (Whole.status != rl5::Status::Ok)
 	{
-		return FString::Printf(TEXT("the create refused: %s"), *UE::RL5Module::Private::DescribeResult(Rig.GetError(), &Locked.GetDNA()));
+		return FString::Printf(TEXT("the Restore check refused: %s"), *UE::RL5Module::Private::DescribeResult(Whole));
 	}
-	Configuration.FloatingPointType = static_cast<ERL5FloatingPointType>(Rig.GetValue()->GetStats(nullptr).floatingPointType);
-	const rl5::Result Result = UE::RL5Module::Private::ValidateCompiledUnits(Locked, Configuration, rl5::CompiledUnitCheck::StorageType);
-	return Result.status == rl5::Status::Ok ? FString() : FString::Printf(TEXT("the StorageType check refused: %s"), *UE::RL5Module::Private::DescribeResult(Result));
+	if (Kept != EDNA3CookedContent::Compiled)
+	{
+		return FString();
+	}
+	// A game restores under the set the cooked configuration carries, which its Instruction Set may hold apart from the cooked one.
+	FRL5Configuration Game = Stated;
+	Game.InstructionSet = FRL5Configuration::OfPlatform(Composition, Target).InstructionSet;
+	const rl5::Result InTheGame = Game.InstructionSet == Stated.InstructionSet ? rl5::Result() : UE::RL5Module::Private::ValidateCompiledUnits(Locked, Game, rl5::CompiledUnitCheck::Restore);
+	return InTheGame.status == rl5::Status::Ok ? FString() : FString::Printf(TEXT("the Restore check under %s, the instruction set of its games, refused: %s"),
+		*StaticEnum<ERL5InstructionSet>()->GetNameStringByValue(static_cast<int64>(Game.InstructionSet)), *UE::RL5Module::Private::DescribeResult(InTheGame));
+}
+
+FString FRL5ImageExtension::GetCookedContentRefusal(EDNA3CookedContent Kept, const ITargetPlatform* Target) const
+{
+	check(IsInGameThread());
+	if (Kept != EDNA3CookedContent::Compiled)
+	{
+		return FString();
+	}
+	return GetDefault<URL5Settings>()->GetCompiledOnlyRefusal(Target != nullptr ? *Target : *GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+}
+
+TUniquePtr<const n2io::ImageFilter> FRL5ImageExtension::MakeCompiledRigUnits(const FDNA3LockedImage& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const
+{
+	check(IsInGameThread());
+	// The stated storage type is the dump's: a dump in another was refused by the dump or by the Restore check.
+	return FRL5ResidencyTask::MakeRigUnits(this, Cooked, GetDumpConfiguration(Composition, Target), rl5::UnitRepresentation::Compiled);
 }
 
 FRL5Configuration FRL5ImageExtension::GetDumpConfiguration(n2io::PersistentId Composition, const ITargetPlatform* Target) const
 {
 	FRL5Configuration Result = FRL5Configuration::OfPlatform(Composition, Target);
-	Result.InstructionSet = GetDefault<URL5Settings>()->GetJointsLayoutInstructionSet(Target != nullptr ? *Target : *GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+	Result.InstructionSet = GetDefault<URL5Settings>()->GetCookedInstructionSet(Target != nullptr ? *Target : *GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 	Result.FloatingPointModel = FRL5Configuration().FloatingPointModel;
 	return Result;
 }

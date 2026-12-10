@@ -3,10 +3,9 @@
 
 #include "riglogic5/modules/joints/linear/Layout.h"
 
+#include "riglogic5/modules/joints/JointStorage.h"
 #include "riglogic5/modules/joints/linear/InterleavedBlock.h"
 
-#include <algorithm>
-#include <cstddef>
 #include <cstdint>
 
 namespace rl5 {
@@ -46,27 +45,10 @@ std::uint32_t slackOf(ConstArrayView<std::uint32_t> heights) {
     return (narrowest == 0u) ? 0u : (narrowest / 2u) - 1u;
 }
 
-template<typename T>
-void interleaveHalfBlock(T* values, Extent dimensions, std::uint32_t blockHeight) {
+std::uint32_t aheadRowsOf(Extent dimensions, std::uint32_t blockHeight) {
     const Region region = regionOf(dimensions.rows, dimensions.cols, blockHeight, blockHeight / 2u);
-    if (!laysInterleavedBlock(region)) {
-        return;
-    }
-    const std::size_t columns = dimensions.cols;
-    const std::size_t halfRows = dimensions.rows % blockHeight;
-    T* chunk = values + (region.rows.sizePaddedToLastFullBlock - blockHeight) * columns;
-    T* half = chunk + blockHeight * columns;
-    for (std::size_t first = 0ul; first < columns; first += 4ul) {
-        const std::size_t inChunk = std::min(columns - first, std::size_t{4ul});
-        T* const fullEnd = chunk + inChunk * blockHeight;
-        std::rotate(fullEnd, half, half + inChunk * halfRows);
-        chunk = fullEnd + inChunk * halfRows;
-        half += inChunk * halfRows;
-    }
+    return laysInterleavedBlock(region) ? (region.rows.sizePaddedToLastFullBlock - blockHeight) : dimensions.rows;
 }
-
-template void interleaveHalfBlock<float>(float* values, Extent dimensions, std::uint32_t blockHeight);
-template void interleaveHalfBlock<std::uint16_t>(std::uint16_t* values, Extent dimensions, std::uint32_t blockHeight);
 
 }  // namespace linear
 

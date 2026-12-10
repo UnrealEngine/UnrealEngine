@@ -651,7 +651,7 @@ Result fillBlock(const RBFSource& source,
 RBFComputeModule::RBFComputeModule(const Configuration& config_) :
     config{config_},
     transformLayout{config_},
-    features{getActiveFeatures(config_.cpu)} {
+    features{featuresOf(config_.cpu)} {
 }
 
 ComputeUnit* RBFComputeModule::createUnit(MemoryResource* memRes) const {
@@ -754,7 +754,7 @@ Result compileTables(CompileContext* context,
                 return rotation.quaternion == kNoRow;
             }));
         if (convertsRotations(solver) && (kernels.conversions.rotations == nullptr)) {
-            return Status::ModuleRefused;
+            return Result{Status::RotationSequenceNotSupported, static_cast<std::size_t>(unit.convention.sequence)};
         }
         lists.solvers.push_back(solver);
     }

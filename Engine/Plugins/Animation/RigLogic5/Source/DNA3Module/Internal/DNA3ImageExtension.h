@@ -14,6 +14,7 @@
 #include <n2io/PersistentId.h>
 
 class FDNA3Image;
+class FDNA3LockedImage;
 class ITargetPlatform;
 
 #if WITH_EDITOR
@@ -36,8 +37,7 @@ struct FDNA3CookedImage
 	EDNA3CookStatus Status = EDNA3CookStatus::NothingToAdd;
 	// Empty but where Status is Cooked.
 	TArray<uint8> Bytes;
-	// Refused, ImageRefused: why. Cooked: what the cook warns of, empty where nothing; the asset logs it as one warning and puts no such
-	// image into the derived data cache, whose key names what was asked and not what a warned cook made.
+	// Refused, ImageRefused: why; empty under the other statuses.
 	FString Message;
 };
 #endif
@@ -50,6 +50,9 @@ public:
 	// The whole inline set, by unit type alone: the one filter asked, so it admits DNA3's Required units as well as the extension's own;
 	// never null, held by the extension. Game thread.
 	virtual const n2io::ImageFilter* GetInlineUnits() const = 0;
+	// Whether Type is one of the extension's own unit types, by type alone: a rig's unit where DNA3 does not declare it.
+	// Any thread.
+	virtual bool HoldsUnitType(n2io::UnitType Type) const = 0;
 	// The project's values for PlatformName (its defaults' for NAME_None) of the pairs a DNA3 asset whose override switch
 	// is off takes; the class defaults where the extension holds none. Game thread.
 	virtual FDNA3AssetSettings GetProjectSettings(FName PlatformName) const
@@ -61,10 +64,22 @@ public:
 	virtual FDNA3CookedImage CookImage(const FDNA3Image& SourceImage, n2io::PersistentId Composition, const ITargetPlatform* Target) const = 0;
 	// Empty where Cooked, a whole cooked image for Target that the derived data cache held or CookImage built, holds the
 	// extension's units as a game of this build restores them; else why not. The one check of the extension's units that
-	// both pass ahead of their store: a cached image it refuses is cooked again, a built one is not stored. Game thread.
-	virtual FString ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const
+	// both pass ahead of their store: a cached image it refuses is cooked again, a built one is not stored. Under Kept
+	// Compiled, every unit a rig is made of must restore with no source unit. Game thread.
+	virtual FString ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target, EDNA3CookedContent Kept) const
 	{
 		return FString();
+	}
+	// Why Target may not take Kept, asked ahead of any cache or cook; empty where it may. Game thread.
+	virtual FString GetCookedContentRefusal(EDNA3CookedContent Kept, const ITargetPlatform* Target) const
+	{
+		return FString();
+	}
+	// The units a rig over Cooked restoring its compiled units reads for Target, at every LOD, every fragment asked
+	// whole; null where the extension states none. It does not outlive Cooked. Game thread.
+	virtual TUniquePtr<const n2io::ImageFilter> MakeCompiledRigUnits(const FDNA3LockedImage& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const
+	{
+		return nullptr;
 	}
 	// Everything CookImage's bytes for Target depend on beside the image and the composition, as text: a part of the
 	// derived data cache's key of the cooked image. Game thread.

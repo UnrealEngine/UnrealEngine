@@ -22,12 +22,6 @@ namespace rl5 {
 // The model a Default request selects where the regions are on.
 constexpr FloatingPointModel kDefaultFloatingPointModel = FloatingPointModel::Precise;
 
-struct ActiveFeatures {
-    InstructionSet instructionSet;
-    FloatingPointType floatingPointType;
-    FloatingPointModel floatingPointModel;
-};
-
 // The arm of a family `features` runs: `fast` under a request resolved to Fast, `precise` under every other.
 template<typename TArm>
 const TArm& armOf(const ActiveFeatures& features, const TArm& precise, const TArm& fast) {
@@ -152,6 +146,24 @@ inline ActiveFeatures getActiveFeatures(const CPUOptions& cpu, trimd::CPUFeature
 
     result.instructionSet = InstructionSet::Scalar;
     result.floatingPointType = FloatingPointType::Float;
+    return result;
+}
+
+// The set, storage type and model `cpu` states, read as stated: of a resolved Configuration's, what its modules run.
+inline ActiveFeatures featuresOf(const CPUOptions& cpu) {
+    return ActiveFeatures{cpu.instructionSet, cpu.floatingPointType, cpu.floatingPointModel};
+}
+
+// `config` with its CPU part what `active()` answers: the one resolve, made by the entries (`RigLogic::create` and
+// `validate`, `CompiledUnits::validate`, `RigUnitsFilter`, and the static `RigLogic::dump` for the set its cook runs),
+// which hand the result to every module, check and writer below them, each reading it as handed (the Restore check reads
+// the storage type and the set as stated). Resolving the result again answers it unchanged.
+inline Configuration resolved(const Configuration& config) {
+    const ActiveFeatures active = config.active();
+    Configuration result = config;
+    result.cpu.instructionSet = active.instructionSet;
+    result.cpu.floatingPointType = active.floatingPointType;
+    result.cpu.floatingPointModel = active.floatingPointModel;
     return result;
 }
 

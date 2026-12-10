@@ -232,6 +232,16 @@ void FRL5Residency::AdvanceBindGeneration()
 	++BindGeneration;
 }
 
+void FRL5Residency::RefuseRig(const rl5::Result& Refused)
+{
+	check(IsInGameThread());
+	RigResult = Refused;
+	Fetch.Status = ERL5ImageFetch::Resident;
+	// A node bound while the first use was pending keeps its key until the generation moves.
+	++BindGeneration;
+	UE_LOGF(LogRL5, Error, "%ls: the rig was refused: %ls", *Name, *UE::RL5Module::Private::DescribeCompiledOnlyRefusal(RigResult));
+}
+
 bool FRL5Residency::Advance(double NowSeconds, const FRL5FrameEnd* FrameEnd)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRL5Residency::Advance);
@@ -347,6 +357,21 @@ bool FRL5Residency::LaunchFirstUse()
 	if (!Locked.IsValid())
 	{
 		return false;
+	}
+	// Over an image of compiled units only, a module the units filter leaves to source - a refused compiled-metadata unit
+	// (a pruning threshold, rotation type or GUI mapping moved since the cook), another storage type, a block layout the
+	// rig does not walk - makes it keep source units the layout holds no bytes of: a read that fails, a miss, retried for
+	// ever. Every such reason is one fact, the filter keeping a unit with no bytes, read from the inline units and the
+	// manifest alone over every LOD any window asks: asked ahead of the fetch, its refusal stands as a refused rig's, and
+	// nothing is fetched.
+	if (!Image->HoldsEveryRigUnit())
+	{
+		const TUniquePtr<const n2io::ImageFilter> RigUnits = FRL5ResidencyTask::MakeRigUnits(FDNA3Module::Get().GetImageExtension(), Locked, Configuration, Representation);
+		if (!Locked.HoldsBytesOf(RigUnits.Get()))
+		{
+			RefuseRig(UE::RL5Module::Private::CompiledOnlyRefusal(&Locked, Configuration));
+			return false;
+		}
 	}
 	// Units an earlier fetch brought and no unload dropped are validated with the window's: the rig reads every unit
 	// resident. Eager asks the finest LOD the limit evaluates.
@@ -685,7 +710,7 @@ void FRL5Residency::RecordTake(double NowSeconds, FTaskResult& Result)
 		{
 			Record.NumRestoredUnits = Units.numRestoredUnits;
 			Record.NumRefusedUnits = Units.numRefusedUnits;
-			Record.NumNarrowerUnits = Units.numNarrowerUnits;
+			Record.NumWalkedLayoutUnits = Units.numWalkedLayoutUnits;
 			Record.FetchSeconds += bBehindAFetch ? StartSeconds : 0.0;
 			Record.TaskStartSeconds += bBehindAFetch ? 0.0 : StartSeconds;
 			Record.LongestTaskStartSeconds = bBehindAFetch ? Record.LongestTaskStartSeconds : FMath::Max(Record.LongestTaskStartSeconds, StartSeconds);
@@ -770,7 +795,8 @@ void FRL5Residency::OnTaskCompleted(FTaskResult& Result)
 	}
 	else if (!Rig.IsValid())
 	{
-		UE_LOGF(LogRL5, Error, "%ls: the rig was refused: %ls", *Name, *UE::RL5Module::Private::DescribeResult(RigResult, Result.Locked.IsValid() ? &Result.Locked.GetDNA() : nullptr));
+		const FString Why = Image->HoldsEveryRigUnit() ? UE::RL5Module::Private::DescribeResult(RigResult) : UE::RL5Module::Private::DescribeCompiledOnlyRefusal(RigResult);
+		UE_LOGF(LogRL5, Error, "%ls: the rig was refused: %ls", *Name, *Why);
 	}
 	const FFirstUse& FirstUse = Result.FirstUse.GetValue();
 	// A rig asked under Compiled that stands short of its window found a unit of the window not resident: the LODs it
@@ -780,9 +806,22 @@ void FRL5Residency::OnTaskCompleted(FTaskResult& Result)
 	// first among numRefusedUnits and the second as numBlockLayoutUnits, each by what its compile states. The one
 	// Warning counts every unit not restored of an asset that carries compiled units, at the first rig made under
 	// Compiled that turns nothing to Source (the turn tells its own); the library names why where the Metadata check
-	// refuses alone. A narrower restore passes silent: one Log line tells it.
+	// refuses alone. A restore at a walked layout passes silent: one Log line tells it.
 	const bool bTurned = Rig.IsValid() && Rig->GetFirstLOD().Value > FMath::Min(FirstUse.FirstLOD.Value, Rig->GetRigLogic().GetLibraryRig().lods() - 1u)
 		&& OnCompiledUnitRefused(FirstUse.Representation, TEXT("a unit a first use's window reads was not resident"));
+	// An image of compiled units only holds no source for what a rig does not restore, and the library's create does not
+	// refuse it: behind every first use, a rig short of a restored unit is refused, and stands so.
+	if (Rig.IsValid() && !Image->HoldsEveryRigUnit())
+	{
+		const rl5::Stats Units = Rig->GetRigLogic().GetStats(nullptr);
+		if (Units.numRestoredUnits != Units.numUnits)
+		{
+			RigResult = UE::RL5Module::Private::CompiledOnlyRefusal(Result.Locked.IsValid() ? &Result.Locked : nullptr, Configuration);
+			ReleaseOnAWorker(MoveTemp(Rig));
+			UE_LOGF(LogRL5, Error, "%ls: the rig was refused: %u of its %u units do not restore: %ls", *Name, Units.numUnits - Units.numRestoredUnits, Units.numUnits,
+				*UE::RL5Module::Private::DescribeCompiledOnlyRefusal(RigResult));
+		}
+	}
 	if (!bTurned && Rig.IsValid() && Result.Locked.IsValid() && FirstUse.Representation == rl5::UnitRepresentation::Compiled && !bCompiledUnitsChecked)
 	{
 		bCompiledUnitsChecked = true;
@@ -797,9 +836,9 @@ void FRL5Residency::OnTaskCompleted(FTaskResult& Result)
 					Units.numRefusedUnits, Units.numBlockLayoutUnits, *RunsUnder, NumFromSource - Units.numRefusedUnits - Units.numBlockLayoutUnits);
 			UE_LOGF(LogRL5, Warning, "%ls: %u of its %u units compile from source: %ls", *Name, NumFromSource, Units.numUnits, *Why);
 		}
-		if (Units.numNarrowerUnits > 0u)
+		if (Units.numWalkedLayoutUnits > 0u)
 		{
-			UE_LOGF(LogRL5, Log, "%ls: %u of its restored units run a narrower joints block layout than %ls's own", *Name, Units.numNarrowerUnits, *RunsUnder);
+			UE_LOGF(LogRL5, Log, "%ls: %u of its restored units are walked at a joints block layout %ls does not lay", *Name, Units.numWalkedLayoutUnits, *RunsUnder);
 		}
 	}
 	if (Rig.IsValid() && FirstUse.Mappings.Num() == FirstUse.Meshes.Num())
@@ -931,7 +970,12 @@ void FRL5Residency::OnLinkedPassCompleted(double NowSeconds, const FRL5FrameEnd&
 	if (FirstLOD != Arrival.FirstLOD.Value)
 	{
 		const TCHAR* Why = TEXT("units of a finer LOD did not all come to stand");
-		if (!OnCompiledUnitRefused(Arrival.Representation, Why))
+		// A miss over an image of compiled units only would be retried for ever: what did not stand is never fetched.
+		if (!Image->HoldsEveryRigUnit())
+		{
+			RefuseArrival(Result.Locked, FString::Printf(TEXT("%s: %s"), Why, *UE::RL5Module::Private::DescribeCompiledOnlyRefusal(rl5::Result(rl5::Status::NotResident))));
+		}
+		else if (!OnCompiledUnitRefused(Arrival.Representation, Why))
 		{
 			OnUnitNotResident(NowSeconds, ERL5ImageFetch::Resident, Result.Locked, Why);
 		}
@@ -962,8 +1006,16 @@ void FRL5Residency::GiveUpArrival(double NowSeconds, const FRL5FrameEnd& FrameEn
 	const FString Why = bWaitsForSource ? FString::Printf(TEXT("%s, its compiled form refused: %s"), NotResidentWhy, *UE::RL5Module::Private::DescribeCompilationStatus(Arrival.CompiledStatus))
 		: bNotResident ? FString(NotResidentWhy) : FString::Printf(TEXT("%s was refused: %s"), Arrival.RefusedBy, *UE::RL5Module::Private::DescribeResult(Arrival.Result));
 	// Under Compiled, a refusal of any other status, or a unit that waits for its module's source: the window is fetched
-	// again, under Source. A unit merely not resident yet is a miss in either representation.
-	if ((!bNotResident || bWaitsForSource) && OnCompiledUnitRefused(Arrival.Representation, *Why))
+	// again, under Source. A unit merely not resident yet is a miss in either representation, but over an image of
+	// compiled units only: every unit its window's filter keeps holds bytes (the gate ahead of the first use) and landed
+	// under the lock the passes hold, so what was not resident is a unit no retry of that filter fetches.
+	const bool bCompiledRefused = !bNotResident || bWaitsForSource;
+	if (!Image->HoldsEveryRigUnit())
+	{
+		RefuseArrival(Result.Locked, FString::Printf(TEXT("%s: %s"), *Why, *UE::RL5Module::Private::DescribeCompiledOnlyRefusal(Arrival.Result)));
+		return;
+	}
+	if (bCompiledRefused && OnCompiledUnitRefused(Arrival.Representation, *Why))
 	{
 		return;
 	}
@@ -1151,8 +1203,9 @@ bool FRL5Residency::OnCompiledUnitRefused(rl5::UnitRepresentation AskedIn, const
 {
 	// Asked under Compiled, a rig or an arrival refused for any status: the residency turns to Source for its life, with
 	// one warning, and no miss is recorded; the work is asked again under Source, and a refusal there stands. A whole
-	// image holds every unit, so the representation chooses none and a second ask would repeat the refusal.
-	if (AskedIn != rl5::UnitRepresentation::Compiled || !Image->IsStreamed())
+	// image holds every unit, so the representation chooses none and a second ask would repeat the refusal; an image of
+	// compiled units only holds no source to ask, so nothing turns and the caller's refusal stands.
+	if (AskedIn != rl5::UnitRepresentation::Compiled || !Image->IsStreamed() || !Image->HoldsEveryRigUnit())
 	{
 		return false;
 	}

@@ -130,12 +130,10 @@ inline Result compiledUnitRefused(CompilationStatus reason) {
 }
 
 // The verdict of checkCompiledMetadata: Ok, `view` the unit as the check read it, or CompiledUnitRefused at the first
-// finding, `view` unspecified; `needs` the flags the reading rig's units need (compiledBuildNeeds), which the
-// per-module path holds the unit's flags against.
+// finding, `view` unspecified.
 struct CheckedCompiledMetadata {
     Result result;
     CompiledMetadataView view;
-    format::CompiledMetadataFlags needs;
 };
 
 // The Metadata check of `bytes`, the fragment's compiled-metadata unit, as CompiledUnits::validate states it, for a rig
@@ -150,20 +148,16 @@ CheckedCompiledMetadata checkCompiledMetadata(const Fragment& fragment,
 // module's record takes: a form no Metadata check accepted may list a type twice. Null where it lists none.
 const format::CompiledModule* listedCompiledModule(const CompiledMetadataView& view, const ModuleMetadata& stated);
 
-// Of the module that states `stated`, listed in `view`, a unit the Metadata check accepted, at its compiled unit type and
-// compiledFormat, read by a rig whose units need the flags `needs` (compiledBuildNeeds): where its compiled unit holds
-// typed values (compiledTypedValues) in another storage type than those state, Build where this build lacks the one the
-// unit's flags state, else Configuration, ahead of the block layout (a re-cook at the reader's layout would still not
-// restore); else Ok, at its own block layout (`ModuleMetadata::blockLayout`); NarrowerBlockLayout, at one its own walks;
-// BlockLayout, at one it does not walk. Damaged where it is not listed so.
+// Of `computeModule`, listed in `view`, a unit the Metadata check accepted, at its compiled unit type and
+// compiledFormat: what its `validate` states of that record under `config`. Damaged where it is not listed so.
 CompilationStatus listedModuleStatus(const CompiledMetadataView& view,
-                                     const ModuleMetadata& stated,
-                                     format::CompiledMetadataFlags needs);
+                                     const ComputeModule& computeModule,
+                                     const Configuration& config);
 
 // What a fragment's compiled form offers one module of a rig, in the words a unit that module compiles of it states
 // (`Compilation::representation`, `Compilation::status`). Compiled: its units the manifest lists restore, the status
-// Ok or NarrowerBlockLayout. Source: each compiles from source, the status BlockLayout, Build or Configuration (its
-// typed values in another storage type: listedModuleStatus), the Metadata check's finding
+// Ok or WalkedBlockLayout. Source: each compiles from source, the status BlockLayout, Build or Configuration (its
+// typed values in another storage type: ComputeModule::validate), the Metadata check's finding
 // (the whole form refused), Damaged (a unit of its compiled type in a manifest whose form does not list it) or Ok
 // (nothing of it to restore).
 struct ListedForm {
@@ -171,14 +165,22 @@ struct ListedForm {
     CompilationStatus status;
 };
 
-// What the form of `fragment` offers the module that states `stated`, its compiled-metadata unit Ready where `read` and
+// What the form of `fragment` offers `computeModule` under `config`, its compiled-metadata unit Ready where `read` and
 // then checked as `checked`: what a compile asks a restore by and what RigUnitsFilter keeps the module's compiled units by.
 // A refused form states its finding only where the manifest lists a unit of the module's compiled type at an id a
 // restore reads (numCompiledIdsOf).
 ListedForm listedModule(const Fragment& fragment,
                         bool read,
                         const CheckedCompiledMetadata& checked,
-                        const ModuleMetadata& stated);
+                        const ComputeModule& computeModule,
+                        const Configuration& config);
+
+// The Restore check of `fragment`, whose form the Metadata check accepted as `checked`, for a rig made of `modules` and
+// the Configuration `stated` read as stated, as CompiledUnits::validate states it.
+Result checkRestoredWhole(const Fragment& fragment,
+                          const CheckedCompiledMetadata& checked,
+                          ConstArrayView<ModuleInstance> modules,
+                          const Configuration& stated);
 
 // Whether `view`, a unit the Metadata check accepted, lists `id` among the unitless ids of `compiledUnitType`.
 bool listsUnitless(const CompiledMetadataView& view, UnitType compiledUnitType, n2io::UnitId id);
@@ -191,7 +193,7 @@ const format::CompiledSlotTable* listedSlotTable(const CompiledMetadataView& vie
                                                  AddressSpace space);
 
 // The ids a fragment's compiled form is dumped at and read at: below both the `numChunks` its stated sets name and its
-// unit id span.
+// unit id span. A dump asks it of the image the Restore check reads: its compiled units inserted and the stale ones evicted.
 std::uint32_t numCompiledIdsOf(std::size_t numChunks, const Fragment& fragment);
 
 // Of `compiledUnitType` at the fragment's ids below `numIds`: `lists`, the index lists a unit at one (the Metadata check's
@@ -201,8 +203,9 @@ struct CompiledIdCoverage {
     bool whole;
 };
 
-// Read from the index entries of the type and the unitless ids, never by a walk of the ids: a unit at a forged high id
-// costs its entry alone. `view`, where given, passed the Metadata check: its unitless ids are ordered and at no id the
+// Read from the index entries of the type and the unitless ids, never by a walk of the ids and with no lookup an entry:
+// a unit at a forged high id costs its entry alone, and a type the index lists at two unit versions, a version twin no
+// dump writes, holds no id. `view`, where given, passed the Metadata check: its unitless ids are ordered and at no id the
 // index lists a unit at, so the two numbers add.
 CompiledIdCoverage compiledIdCoverage(const Fragment& fragment,
                                       const CompiledMetadataView* view,

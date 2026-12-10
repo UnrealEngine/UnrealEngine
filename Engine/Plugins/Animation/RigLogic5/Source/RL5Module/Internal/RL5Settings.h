@@ -79,13 +79,13 @@ struct FPerPlatformRL5InstructionSet : public FPerPlatformInt
 UENUM()
 enum class ERL5CookedJointsLayout : uint8
 {
-	// 16 rows on an x86 or x64 platform, 8 rows on an Arm one.
+	// AVX stated on an x86 or x64 platform, NEON on an Arm one.
 	Auto UMETA(DisplayName = "Automatic"),
-	// The layout AVX walks.
+	// AVX stated.
 	SixteenRows UMETA(DisplayName = "16 Rows"),
-	// The layout SSE and NEON walk.
+	// SSE stated, NEON on an Arm platform.
 	EightRows UMETA(DisplayName = "8 Rows"),
-	// The layout of the processor that cooks.
+	// The set a rig made on the cooking machine runs stated: its platform's Instruction Set, else its family's.
 	FollowTheCookingMachine UMETA(DisplayName = "Follow the Cooking Machine"),
 };
 
@@ -125,13 +125,12 @@ public:
 	FPerPlatformRL5FloatingPointType FloatingPointType;
 
 	/**
-	 * The joints block layout compiled units are cooked in, by platform, whatever processor cooks: Automatic, 16 rows on x86
-	 * and x64 platforms and 8 rows on Arm ones; 16 Rows, what AVX runs; 8 Rows, what SSE and NEON run; Follow the Cooking
-	 * Machine, the layout of the processor that cooks, for a cook on the machine that runs the game. A game whose
-	 * instruction set is wider than the layout's (AVX or AVX-512 over 8 rows, AVX-512 over 16) restores the compiled units
-	 * and runs the narrower layout; one that does not walk it (SSE or NEON over 16 rows) compiles the joints from source
-	 * when the rig is first made, and restores the other modules. A cooking processor that lacks the layout's instruction
-	 * set cooks its own layout and logs a warning.
+	 * The instruction set a cook states for the compiled units, by platform: Automatic, AVX on x86 and x64 platforms and
+	 * NEON on Arm ones; 16 Rows, AVX; 8 Rows, SSE, NEON on Arm platforms; Follow the Cooking Machine, the set a rig made
+	 * on the cooking machine runs, for a cook on the machine that runs the game. A cooking machine that cannot lay the
+	 * units for that set, or write them in the floating point type, cooks no compiled unit and says why. A machine whose
+	 * resolved set does not walk the layout compiles its Joints from source, or refuses the rig under Compiled units
+	 * only: on Windows, Linux, Mac and Android an x86 machine without F16C runs Scalar, which walks no layout but its own.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Cook")
 	FPerPlatformRL5JointsLayout JointsLayout;
@@ -174,9 +173,10 @@ public:
 	bool bStreamInEditor = false;
 
 	/**
-	 * The widest CPU instruction set a rig's kernels run, by platform: Any, the widest the build and the processor
-	 * support; Scalar; SSE; AVX; AVX512; NEON. A game reads its own platform's; a change cooks no compiled unit
-	 * again.
+	 * The widest CPU instruction set a rig's kernels run, by platform: Any, the set of the platform's processor family,
+	 * AVX on x86 and x64 platforms and NEON on Arm ones, a wider set run only where it is named; Scalar; SSE; AVX;
+	 * AVX512; NEON. A game reads its own platform's; a change cooks no compiled unit again, but the running platform's
+	 * cooks again every platform whose Joints Layout follows the cooking machine.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Rig")
 	FPerPlatformRL5InstructionSet InstructionSet;
@@ -221,14 +221,30 @@ public:
 	ERL5FloatingPointType GetFloatingPointType(const ITargetPlatform& Target) const;
 	// Target's floating point model; Precise for a value that names no model.
 	ERL5FloatingPointModel GetFloatingPointModel(const ITargetPlatform& Target) const;
-	// Target's instruction set; Any for a value that names no set.
+	// The instruction set Target's rigs are stated to run, never Any: Target's Instruction Set where that names a set, else
+	// the set of its processor family.
 	ERL5InstructionSet GetInstructionSet(const ITargetPlatform& Target) const;
-	// The instruction set whose joints block layout a cook for Target dumps by: AVX for 16 rows, SSE for 8, Any to follow
-	// the cooking machine; Auto resolved by Target's processor family.
-	ERL5InstructionSet GetJointsLayoutInstructionSet(const ITargetPlatform& Target) const;
+	// The instruction set a cook for Target states to the library, never Any: Target's Joints Layout, Automatic the set of
+	// its processor family, Follow the Cooking Machine the set a rig made on this machine runs. The library lays the units
+	// for it or refuses.
+	ERL5InstructionSet GetCookedInstructionSet(const ITargetPlatform& Target) const;
+	// Why a cook for Target may not keep Compiled units only, empty where it may: policy alone. Refused: a Joints Layout
+	// that follows the cooking machine. Whether the units restore under the stated sets is the library's Restore verdict
+	// (FRL5ImageExtension::ValidateCookedImage), for the stated sets alone: a machine that resolves another set is not
+	// judged.
+	FString GetCompiledOnlyRefusal(const ITargetPlatform& Target) const;
 #endif
 
 	// Each setting a console variable overrides becomes that variable's value at the project setting's priority, an
 	// enumerator by its name: a setter of higher priority keeps its own. Game thread.
 	RL5MODULE_API void SetConsoleVariableDefaults() const;
+
+private:
+#if WITH_EDITOR
+	// No target platform states its processor family: the platforms named run Arm (a Mac, Apple silicon), every other x86
+	// or x64.
+	static bool IsArm(const ITargetPlatform& Target);
+	// The set of Target's processor family: NEON on Arm, AVX on x86 and x64.
+	static ERL5InstructionSet OfProcessorFamily(const ITargetPlatform& Target);
+#endif
 };

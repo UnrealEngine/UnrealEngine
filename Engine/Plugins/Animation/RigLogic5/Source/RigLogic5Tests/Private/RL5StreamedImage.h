@@ -6,6 +6,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "DNA3Asset.h"
+#include "DNA3AssetCustomVersion.h"
 #include "DNA3AssetImportData.h"
 #include "DNA3AssetTestSeam.h"
 #include "DNA3ByteSource.h"
@@ -64,6 +65,7 @@
 #include <n2io/PersistentId.h>
 #include <n2io/Streaming.h>
 #include <n2io/Unit.h>
+#include <n2io/Utils.h>
 
 namespace UE::RL5Module::Tests
 {
@@ -312,6 +314,30 @@ namespace UE::RL5Module::Tests
 	inline bool HoldSameBytes(TConstArrayView<uint8> A, TConstArrayView<uint8> B)
 	{
 		return A.Num() == B.Num() && FMemory::Memcmp(A.GetData(), B.GetData(), A.Num()) == 0;
+	}
+
+	// The offset of the DNA3 schema fingerprint a cooked package names behind its layout: where the latest layout and
+	// this build's fingerprint stand once in Cooked, as the cook writes them; INDEX_NONE where they stand otherwise.
+	inline int32 SchemaFingerprintOffset(const TArray<uint8>& Cooked)
+	{
+		uint8 Named[sizeof(int32) + sizeof(uint64)];
+		const int32 Layout = FDNA3AssetCustomVersion::LatestVersion;
+		const uint64 Declarations = UE::DNA3Module::SchemaFingerprint();
+		FMemory::Memcpy(Named, &Layout, sizeof(Layout));
+		FMemory::Memcpy(Named + sizeof(Layout), &Declarations, sizeof(Declarations));
+		int32 Found = INDEX_NONE;
+		for (int32 Index = 0; Index + static_cast<int32>(sizeof(Named)) <= Cooked.Num(); ++Index)
+		{
+			if (FMemory::Memcmp(Cooked.GetData() + Index, Named, sizeof(Named)) == 0)
+			{
+				if (Found != INDEX_NONE)
+				{
+					return INDEX_NONE;
+				}
+				Found = Index + static_cast<int32>(sizeof(Layout));
+			}
+		}
+		return Found;
 	}
 
 	// The LOD a unit is stored at under a rig of NumLODs LODs: the coarsest LOD whose filter admits it, the last where none does.
@@ -599,14 +625,27 @@ namespace UE::RL5Module::Tests
 		return bListed && !FDNA3ImageTestSeam::IsInlineUnit(Unit.Type);
 	}
 
-	// Whether a cook for a game at Level keeps the unit of Entry, stated by the levels: at Runtime an inline unit, one of
-	// DNA3's runtime preset, the mesh-to-channel pairs, or a type DNA3 does not declare; at Everything every unit.
+	// RigLogic 5's compiled unit types, by the names a dump of every built-in writes (measured): the tests' own statement,
+	// independent of the extension's table.
+	inline TArray<n2io::UnitType, TInlineAllocator<11>> CompiledUnitTypes()
+	{
+		return {n2io::sid4("rlcm"), n2io::sid4("rljt"), n2io::sid4("rlps"), n2io::sid4("rlam"), n2io::sid4("rlbs"),
+			n2io::sid4("rlrb"), n2io::sid4("rlml"), n2io::sid4("rltw"), n2io::sid4("rlsw"), n2io::sid4("rlcn"), n2io::sid4("rlgr")};
+	}
+
+	inline bool IsCompiledUnitType(n2io::UnitType Type)
+	{
+		return CompiledUnitTypes().Contains(Type);
+	}
+
+	// Whether a cook for a game at Level keeps the unit of Entry by its type, stated by the levels: below Everything an
+	// inline unit, one of DNA3's runtime preset, the mesh-to-channel pairs, or a compiled unit; at Everything every unit.
+	// Compiled keeps fewer besides, by the compiled rig's filter, which no type states.
 	inline bool IsKeptAt(EDNA3CookedContent Level, const n2io::Index& Entry)
 	{
-		const n2io::UnitTypeFilter DNA3Types(dna3::filters::presets::dna());
 		const n2io::UnitTypeFilter Runtime(dna3::filters::presets::runtime());
 		const n2io::UnitRangeQuery Bare(Entry.type, n2io::VersionType(), n2io::UnitId(), n2io::UnitId(), n2io::AssetId(), n2io::FragmentId());
-		const bool bTheRigReadsIt = FDNA3Module::Get().GetInlineUnits().isUnitRangeNeeded(Bare, nullptr) || !DNA3Types.holdsType(Entry.type)
+		const bool bTheRigReadsIt = FDNA3Module::Get().GetInlineUnits().isUnitRangeNeeded(Bare, nullptr) || IsCompiledUnitType(Entry.type)
 			|| Runtime.holdsType(Entry.type) || Entry.type == UE::DNA3Module::MeshChannelsUnitType;
 		return Level == EDNA3CookedContent::Everything || bTheRigReadsIt;
 	}

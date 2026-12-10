@@ -17,6 +17,10 @@ struct Optimizer {
     static_assert(BlockHeight % Stride == 0, "BlockHeight must be a multiple of Stride");
     static_assert((PadTo != 0u) && (PadTo <= BlockHeight), "PadTo must be between 1 and BlockHeight");
 
+    static constexpr std::uint32_t blockHeight() {
+        return BlockHeight;
+    }
+
     static std::uint32_t optimize(float* dest, const float* source, Extent dimensions) {
         return optimize(dest, source, dimensions, dimensions.cols);
     }

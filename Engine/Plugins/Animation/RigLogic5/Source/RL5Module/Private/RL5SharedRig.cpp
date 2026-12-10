@@ -16,6 +16,7 @@
 #include "RL5Configuration.h"
 #include "RL5Module.h"
 #include "RL5Residency.h"
+#include "RL5Result.h"
 #include "RL5RigLogic.h"
 #include "RL5Settings.h"
 #include "RL5StepSeconds.h"
@@ -294,15 +295,25 @@ TSharedPtr<FRL5Residency> URL5SharedRigs::GetResidency(UDNA3Asset& Asset, const 
 	rl5::UnitRepresentation Representation = UE::RL5Module::Private::RepresentationPolicy();
 	const TOptional<uint64> CookedDeclarations = Asset.GetSchemaFingerprint();
 	const uint64 Declarations = UE::DNA3Module::SchemaFingerprint();
-	if (Representation == rl5::UnitRepresentation::Compiled && CookedDeclarations.IsSet() && CookedDeclarations.GetValue() != Declarations)
+	const bool bOtherDeclarations = CookedDeclarations.IsSet() && CookedDeclarations.GetValue() != Declarations;
+	// An asset of compiled units only has no source to fall to: a policy or declarations that restore none refuse its rig,
+	// and the residency stands refused, so a later bind finds the refusal and logs nothing.
+	const bool bRefused = !Image->HoldsEveryRigUnit() && (Representation == rl5::UnitRepresentation::Source || bOtherDeclarations);
+	if (!bRefused && Representation == rl5::UnitRepresentation::Compiled && bOtherDeclarations)
 	{
 		UE_LOGF(LogRL5, Log, "%ls: cooked under other DNA3 unit declarations (schema fingerprint %llu) than this build reads (%llu): no compiled unit is restored, the rig compiles from source",
 			*Asset.GetPathName(), static_cast<unsigned long long>(CookedDeclarations.GetValue()), static_cast<unsigned long long>(Declarations));
 		Representation = rl5::UnitRepresentation::Source;
 	}
 	const FDNA3LODLimit LODLimit = Asset.GetLODLimit();
-	return Residencies.Add(Key, FRL5Residency::Create(Image.ToSharedRef(), Configuration.GetValue(), UE::RL5Module::Private::ResidencyPolicyOf(Asset),
-		UE::RL5Module::Private::EvictionPolicyOf(Asset), Representation, Asset.GetPathName(), &LODLimit));
+	const TSharedRef<FRL5Residency> Made = FRL5Residency::Create(Image.ToSharedRef(), Configuration.GetValue(), UE::RL5Module::Private::ResidencyPolicyOf(Asset),
+		UE::RL5Module::Private::EvictionPolicyOf(Asset), Representation, Asset.GetPathName(), &LODLimit);
+	if (bRefused)
+	{
+		const rl5::CompilationStatus Refused = Representation == rl5::UnitRepresentation::Source ? rl5::CompilationStatus::Configuration : rl5::CompilationStatus::Build;
+		Made->RefuseRig(rl5::Result(rl5::Status::CompiledUnitRefused, static_cast<std::size_t>(Refused)));
+	}
+	return Residencies.Add(Key, Made);
 }
 
 const FRL5Residency* URL5SharedRigs::FindResidency(const UDNA3Asset& Asset) const

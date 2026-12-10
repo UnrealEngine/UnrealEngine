@@ -25,7 +25,7 @@ enum class CompilationStatus : std::uint8_t {
     Source,
     Damaged,
     Content,
-    NarrowerBlockLayout
+    WalkedBlockLayout
 };
 
 // The enumerator's spelling, "Unknown" for a value outside the enumeration: a view of a literal, valid for the
@@ -107,8 +107,8 @@ public:
     // compiled from source. Source at and past `length()`, and for an id whose compile asked a module and did not
     // answer Ok.
     RL5API_MEMBER UnitRepresentation representation(std::size_t entry) const;
-    // Of the id at `entry`, its compile answering Ok: NarrowerBlockLayout where it restored a unit laid at a narrower block
-    // layout than its module's own (`ModuleMetadata::blockLayout`), its values walked at the heights it holds; Ok where it
+    // Of the id at `entry`, its compile answering Ok: WalkedBlockLayout where it restored a unit laid at a block layout
+    // other than its module's own (`ModuleMetadata::blockLayout`), its values walked at the heights it holds; Ok where it
     // restored one laid at that layout, and where it compiled from source with no compiled unit refused (the manifest lists none
     // at its id, or lists one not Ready under a form that stands and a module whose restores the rig refuses not: the
     // host did not fetch it); else why it compiled from source a unit whose compiled unit the manifest lists, Ready or

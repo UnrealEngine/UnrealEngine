@@ -5659,9 +5659,10 @@ bool FRL5ResidencyTheConsoleVariablesOverrideThePolicies::RunTest(const FString&
 
 namespace UE::RL5Module::ResidencyTests
 {
+	// The running platform's configuration as this machine runs it: a dump states a set, never Any.
 	inline FRL5Configuration RunningConfiguration()
 	{
-		return FRL5Configuration::OfPlatform(n2io::PersistentId(), nullptr);
+		return FRL5Configuration::OfPlatform(n2io::PersistentId(), nullptr).Resolved();
 	}
 
 	// The image a cook writes of Source under Configuration, its compiled units dumped; null, with the refusal added, where
@@ -6216,8 +6217,9 @@ bool FRL5CompiledUnitsTheCookAndTheRuntimeChooseAlike::RunTest(const FString& Pa
 }
 
 // A cook for the running platform in the 16-row and in the 8-row joints block layout: each image is, byte for byte, the
-// dump under the layout's instruction set named, AVX and SSE, whatever processor cooks; the two differ in the
-// compiled-metadata unit, which records the layout, and in compiled joints units alone.
+// dump under the layout's instruction set stated, AVX and SSE; the dump stated NEON is the dump stated SSE; the two layouts
+// differ in the compiled-metadata unit, which records the layout, and in compiled joints units alone. Not run where this
+// machine runs no AVX.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5CompiledUnitsEachCookedJointsLayoutIsTheDumpUnderItsSet,
 	"RigLogic5.RL5.CompiledUnits.EachCookedJointsLayoutIsTheDumpUnderItsInstructionSetAndTheTwoDifferInTheJointsUnitsAlone",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -6230,6 +6232,13 @@ bool FRL5CompiledUnitsEachCookedJointsLayoutIsTheDumpUnderItsSet::RunTest(const 
 	if (!Authored.Image.IsValid() || !TestNotNull(TEXT("the running platform's target"), Running))
 	{
 		return false;
+	}
+	FRL5Configuration UnderAVX;
+	UnderAVX.InstructionSet = ERL5InstructionSet::AVX;
+	if (UnderAVX.Resolved().InstructionSet != ERL5InstructionSet::AVX)
+	{
+		AddInfo(TEXT("this machine does not run AVX, which lays 16 rows: the case is not run"));
+		return true;
 	}
 	URL5Settings* Settings = GetMutableDefault<URL5Settings>();
 	const FPerPlatformRL5JointsLayout LayoutWas = Settings->JointsLayout;
@@ -6252,6 +6261,8 @@ bool FRL5CompiledUnitsEachCookedJointsLayoutIsTheDumpUnderItsSet::RunTest(const 
 	};
 	TestTrue(TEXT("16 rows: the dump under AVX, byte for byte"), Sixteen.Num() > 0 && HoldSameBytes(Sixteen, DumpedUnder(ERL5InstructionSet::AVX)));
 	TestTrue(TEXT("8 rows: the dump under SSE, byte for byte"), Eight.Num() > 0 && HoldSameBytes(Eight, DumpedUnder(ERL5InstructionSet::SSE)));
+	const TArray<uint8> StatedNEON = DumpedUnder(ERL5InstructionSet::NEON);
+	TestTrue(TEXT("the dump stated NEON is the dump stated SSE, byte for byte"), StatedNEON.Num() > 0 && HoldSameBytes(StatedNEON, DumpedUnder(ERL5InstructionSet::SSE)));
 	const TSharedPtr<FDNA3Image> SixteenImage = FDNA3ImageTestSeam::Load(TArray<uint8>(Sixteen)).Image;
 	if (!TestTrue(TEXT("the 16-row image passes the load gates"), SixteenImage.IsValid()))
 	{
@@ -6520,7 +6531,7 @@ bool FRL5ResidencyAMissTakenByATellingIsTheFrameEndsTwin::RunTest(const FString&
 			&& A.NumBytesFetched == B.NumBytesFetched && A.NumFetches == B.NumFetches && A.NumFirstUses == B.NumFirstUses && A.NumPublishes == B.NumPublishes
 			&& A.NumUnloads == B.NumUnloads && A.NumListings == B.NumListings && A.NumReservations == B.NumReservations && A.NumReservationsEnded == B.NumReservationsEnded
 			&& A.NumSourceFallbacks == B.NumSourceFallbacks && A.NumComponentsJoined == B.NumComponentsJoined && A.NumRestoredUnits == B.NumRestoredUnits
-			&& A.NumRefusedUnits == B.NumRefusedUnits && A.NumNarrowerUnits == B.NumNarrowerUnits && (A.FirstUseTakenSeconds > 0.0) == (B.FirstUseTakenSeconds > 0.0);
+			&& A.NumRefusedUnits == B.NumRefusedUnits && A.NumWalkedLayoutUnits == B.NumWalkedLayoutUnits && (A.FirstUseTakenSeconds > 0.0) == (B.FirstUseTakenSeconds > 0.0);
 	};
 	for (const EStatus Status : {EStatus::Failed, EStatus::Cancelled})
 	{

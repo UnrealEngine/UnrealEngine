@@ -5,6 +5,7 @@
 
 #include "riglogic5/TypeDefs.h"
 #include "riglogic5/compiledunits/CompiledJointsUnit.h"
+#include "riglogic5/compiledunits/CompiledMetadataReader.h"
 #include "riglogic5/compiledunits/CompiledTables.h"
 #include "riglogic5/modules/joints/JointsComputeState.h"
 #include "riglogic5/modules/joints/JointsComputeUnit.h"
@@ -100,38 +101,6 @@ JointKernels kernelsOf(const ActiveFeatures& features, RotationType rotationType
     fast.quaternion.compose = fastQuaternion.compose;
     fast.quaternion.lanes = fastQuaternion.lanes;
     return armOf(features, precise, fast);
-}
-
-namespace {
-
-// The exponent of a power of two.
-std::uint32_t log2Of(std::uint32_t value) {
-    std::uint32_t exponent = 0u;
-    while ((value >>= 1u) != 0u) {
-        ++exponent;
-    }
-    return exponent;
-}
-
-}  // namespace
-
-std::uint16_t blockLayoutOf(const ActiveFeatures& features, RotationType rotationType, bool prefetch) {
-    std::uint32_t linearFields = 0u;
-    std::uint32_t quaternionFields = 0u;
-    for (int sequence = 0;
-         (sequence <= static_cast<int>(tdm::rot_seq::zyx)) && ((linearFields == 0u) || (quaternionFields == 0u));
-         ++sequence) {
-        const JointKernels kernels = kernelsOf(features, rotationType, static_cast<tdm::rot_seq>(sequence), prefetch);
-        if (linearFields == 0u) {
-            for (const std::uint32_t height : kernels.linear.blockHeights) {
-                linearFields |= std::uint32_t{1u} << log2Of(height);
-            }
-        }
-        if ((quaternionFields == 0u) && (kernels.quaternion.blockHeight != 0u)) {
-            quaternionFields = (log2Of(kernels.quaternion.blockHeight) << 8u) | (log2Of(kernels.quaternion.padTo) << 12u);
-        }
-    }
-    return static_cast<std::uint16_t>(linearFields | quaternionFields);
 }
 
 namespace {
@@ -917,7 +886,7 @@ LaidStorage layOutStorage(const Fragment& fragment,
         const std::uint32_t rows = group.rows();
         const bool linearGroup = (group.kind == JointGroupKind::Linear);
         const std::uint32_t blockHeight =
-            linearGroup ? linear::blockHeightOf(rows, kernels.linear.blockHeights) : kernels.quaternion.blockHeight;
+            linearGroup ? linear::blockHeightOf(rows, kernels.linear.blockHeights()) : kernels.quaternion.blockHeight;
         const std::uint32_t halfHeight = halfHeightOf(group.kind, blockHeight, kernels.quaternion);
         // The record's widths (JointTypes): its lengths and the end of the walk's last full block.
         constexpr std::size_t kSizeCeiling = std::numeric_limits<JointTypes::SizeType>::max();
@@ -1027,7 +996,7 @@ LaidStorage layOutStorage(const Fragment& fragment,
             static_cast<std::size_t>(storedRowsOf(stored.rows, stored.blockHeight, padToOf(group.kind, kernels.quaternion))) *
             (std::uint32_t{stored.columns} - stored.mergedPairs);
     }
-    valuesLength += linear::slackOf(kernels.linear.blockHeights);
+    valuesLength += kernels.linear.slack();
     if (valuesLength > std::numeric_limits<std::uint32_t>::max()) {
         return LaidStorage{Status::ModuleRefused, memRes};
     }
@@ -1542,10 +1511,10 @@ Result commitGroups(ConstArrayView<format::CompiledJointGroup> laid,
 }
 
 // A laid record's own fields against the kernels: its type, its elements flag (a group converting rotations alone lists
-// them), its lengths and its block height a Quaternion group's the kernels', a Linear group's one of the kernels' heights,
-// the one the compile of a set walking the kernels' heights up to it selects (a narrower layout's: listedModuleStatus), so
-// the walk reads the group's last block no further than linear::slackOf of those heights bounds, which the kernels' own
-// slack holds.
+// them), its lengths and its block height a Quaternion group's the kernels', a Linear group's one of the heights the
+// kernels walk, the one the compile of a set laying the walked heights up to it selects (another layout's:
+// `validate`), so the walk reads the group's last block no further than the slack the restored storage ends with
+// (linear::Kernels::slack) bounds.
 bool recordBounded(const format::CompiledJointGroup& stored, const JointKernels& kernels, bool quaternionRig) {
     const bool linearGroup = (stored.type == JointGroupKind::Linear);
     if ((!linearGroup && (stored.type != JointGroupKind::Quaternion)) || (stored.listsElements > 1u) ||
@@ -1555,7 +1524,7 @@ bool recordBounded(const format::CompiledJointGroup& stored, const JointKernels&
         ((stored.rotations != 0u) && !(linearGroup && quaternionRig)) || (!linearGroup && ((stored.rows % 4u) != 0u))) {
         return false;
     }
-    const ConstArrayView<std::uint32_t> heights = kernels.linear.blockHeights;
+    const ConstArrayView<std::uint32_t> heights = kernels.linear.walkedHeights();
     const std::size_t walked =
         static_cast<std::size_t>(std::find(heights.begin(), heights.end(), std::uint32_t{stored.blockHeight}) - heights.begin());
     const std::uint32_t blockHeight =
@@ -1700,8 +1669,8 @@ bool bounded(ConstArrayView<format::CompiledJointGroup> laid,
 
 JointsComputeModule::JointsComputeModule(const Configuration& config_) :
     config{config_},
-    features{getActiveFeatures(config_.cpu)},
-    blockLayout{blockLayoutOf(features, config_.rotationType, config_.cpu.prefetch)} {
+    features{featuresOf(config_.cpu)},
+    blockLayout{blockLayoutOf(features.instructionSet)} {
 }
 
 ComputeUnit* JointsComputeModule::createUnit(MemoryResource* memRes) const {
@@ -1734,6 +1703,11 @@ constexpr UnitType kJointsUnitTypes[] = {dna3::units::deltaBlock};
 
 ModuleMetadata JointsComputeModule::metadata() const {
     return ModuleMetadata{ConstArrayView<UnitType>{kJointsUnitTypes, 1ul}, units::compiledJoints, 2u, blockLayout};
+}
+
+CompilationStatus JointsComputeModule::validate(const Configuration& stated, const CompiledModuleMetadata& listed) const {
+    const impl::BlockLayouts layouts{blockLayoutOf(stated.cpu.instructionSet), walkedBlockLayoutOf(stated.cpu.instructionSet)};
+    return impl::compiledModuleStatus(metadata(), impl::ModuleReading{layouts, stated.cpu.floatingPointType}, listed);
 }
 
 Result JointsComputeModule::compile(CompileContext* context, ComputeUnit* unit) const {
@@ -1787,7 +1761,7 @@ Result JointsComputeModule::compile(CompileContext* context, ComputeUnit* unit) 
         }
         // A rotation order the build left out has no kernel to convert into.
         if ((linear && (kernels.linear.oneLane == nullptr)) || (quaternion && (kernels.quaternion.oneLane == nullptr))) {
-            return Status::ModuleRefused;
+            return Result{Status::RotationSequenceNotSupported, static_cast<std::size_t>(source.rotationSequence)};
         }
         target.linear = kernels.linear;
         target.quaternion = kernels.quaternion;
@@ -2036,7 +2010,7 @@ void RestoredJoints::sizeStorage(const impl::CompiledArrays& arrays, FloatingPoi
     JointStorage& unitStorage = target->storage;
     const bool halves = (valueType == FloatingPointType::HalfFloat);
     const std::size_t length = arrays.arrays[halves ? kHalfValuesArray : kValuesArray].length;
-    const std::size_t slack = linear::slackOf(target->linear.blockHeights);
+    const std::size_t slack = target->linear.slack();
     if ((length != 0u) && halves) {
         unitStorage.values.resize<std::uint16_t>(length + slack, length);
     } else if (length != 0u) {
@@ -2138,7 +2112,7 @@ Result JointsComputeModule::restore(CompileContext* context, ComputeUnit* unit) 
     if (!groupsLaid && (!keeps || !onlyGroupsKept(arrays))) {
         return refused;
     }
-    // listedModuleStatus holds the dump's block layout one the module walks, whose fields the rig's sequence's table lays.
+    // `validate` holds the dump's block layout one the module walks, whose fields the rig's sequence's table lays.
     const JointKernels kernels =
         groupsLaid ? kernelsOf(features, config.rotationType, fragment.descriptor().rotationSequence(), config.cpu.prefetch)
                    : JointKernels{};
