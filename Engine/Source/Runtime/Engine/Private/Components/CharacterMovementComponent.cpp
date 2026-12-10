@@ -11357,8 +11357,14 @@ void UCharacterMovementComponent::ClientAdjustPosition_Implementation
 	{
 		if (bBaseRelativePosition)
 		{
-			UE_LOGF(LogNetPlayerMovement, Warning, "ClientAdjustPosition_Implementation could not resolve the new relative movement base actor, ignoring server correction! Client currently at world location %ls on base %ls",
-				*UpdatedComponent->GetComponentLocation().ToString(), *GetNameSafe(NewMovementBaseInterfaceData ? NewMovementBaseInterfaceData->GetMovementBaseObject() : nullptr));
+			// A base that has not replicated to this client yet can stay unresolved across many corrections.
+			if (ClientData->NumCorrectionsIgnoredForUnresolvedBase == 0)
+			{
+				UE_LOGF(LogNetPlayerMovement, Warning, "ClientAdjustPosition_Implementation could not resolve the new relative movement base actor, ignoring server correction! Client currently at world location %ls on base %ls",
+					*UpdatedComponent->GetComponentLocation().ToString(), *GetNameSafe(NewMovementBaseInterfaceData ? NewMovementBaseInterfaceData->GetMovementBaseObject() : nullptr));
+			}
+
+			++ClientData->NumCorrectionsIgnoredForUnresolvedBase;
 			return;
 		}
 		else
@@ -11367,6 +11373,13 @@ void UCharacterMovementComponent::ClientAdjustPosition_Implementation
 		}
 	}
 	
+	if (ClientData->NumCorrectionsIgnoredForUnresolvedBase > 0)
+	{
+		UE_LOGF(LogNetPlayerMovement, Warning, "ClientAdjustPosition_Implementation ignored %d server corrections while the new relative movement base actor was unresolved",
+			ClientData->NumCorrectionsIgnoredForUnresolvedBase);
+		ClientData->NumCorrectionsIgnoredForUnresolvedBase = 0;
+	}
+
 	// Ack move if it has not expired.
 	int32 MoveIndex = ClientData->GetSavedMoveIndex(TimeStamp);
 	if( MoveIndex == INDEX_NONE )
@@ -12498,6 +12511,7 @@ FNetworkPredictionData_Client_Character::FNetworkPredictionData_Client_Character
 	, LastServerLocation(FVector::ZeroVector)
 	, SimulatedDebugDrawTime(0.0f)
 	, DebugForcedPacketLossTimerStart(0.0f)
+	, NumCorrectionsIgnoredForUnresolvedBase(0)
 {
 	MaxSmoothNetUpdateDist = ClientMovement.NetworkMaxSmoothUpdateDistance;
 	NoSmoothNetUpdateDist = ClientMovement.NetworkNoSmoothUpdateDistance;

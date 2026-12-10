@@ -3288,6 +3288,9 @@ public:
 
 	/** Used for simulated packet loss in development builds. */
 	float DebugForcedPacketLossTimerStart;
+
+	/** Number of consecutive server corrections ignored because their relative movement base did not resolve on this client. */
+	int32 NumCorrectionsIgnoredForUnresolvedBase;
 };
 
 
