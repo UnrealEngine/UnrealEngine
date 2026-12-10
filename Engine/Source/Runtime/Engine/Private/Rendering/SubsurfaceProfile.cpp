@@ -814,7 +814,7 @@ void FSubsurfaceProfileTexture::Dump()
 
 FName GetSubsurfaceProfileParameterName()
 {
-	return SubsurfaceProfile::GetSubsurfaceProfileParameterName();
+	return UE::Materials::GetSubsurfaceProfileParameterName();
 }
 
 FName CreateSubsurfaceProfileParameterName(const USubsurfaceProfile* InProfile)

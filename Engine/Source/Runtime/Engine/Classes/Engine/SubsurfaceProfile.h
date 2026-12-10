@@ -8,6 +8,8 @@
 #include "RenderResource.h"
 #include "SubsurfaceProfile.generated.h"
 
+#define UE_API ENGINE_API
+
 #define MAX_SUBSURFACE_PROFILE_COUNT 256
 
 namespace UE::Materials { class FMaterialProfileType; }
@@ -260,7 +262,7 @@ public:
 	void Dump();
 
 	// for debugging / VisualizeSSS
-	ENGINE_API bool GetEntryString(uint32 Index, FString& Out) const;
+	UE_API bool GetEntryString(uint32 Index, FString& Out) const;
 
 	// @param InProfile must not be 0, game thread pointer, do not dereference, only for comparison
 	// @return -1 if not found
@@ -294,58 +296,61 @@ static const int32 SUBSURFACE_RADIUS_SCALE = 1024;
 static const int32 SUBSURFACE_KERNEL_SIZE = 3;
 
 // lives on the render thread
-extern ENGINE_API TGlobalResource<FSubsurfaceProfileTexture> GSubsurfaceProfileTextureObject;
+extern UE_API TGlobalResource<FSubsurfaceProfileTexture> GSubsurfaceProfileTextureObject;
 
 // Initializes or updates the contents of the subsurface profile texture.
 UE_DEPRECATED(5.5, "Please, use the name space SubsurfaceProfile::")
-ENGINE_API void UpdateSubsurfaceProfileTexture(class FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
+UE_API void UpdateSubsurfaceProfileTexture(class FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
 
 // Returns the subsurface profile texture if it exists, or null.
 UE_DEPRECATED(5.5, "Please, use the name space SubsurfaceProfile::")
-ENGINE_API FRHITexture* GetSubsurfaceProfileTexture();
+UE_API FRHITexture* GetSubsurfaceProfileTexture();
 
 // Returns the subsurface profile texture if it exists, or black.
 UE_DEPRECATED(5.5, "Please, use the name space SubsurfaceProfile::")
-ENGINE_API FRHITexture* GetSubsurfaceProfileTextureWithFallback();
+UE_API FRHITexture* GetSubsurfaceProfileTextureWithFallback();
 
 // Returns the Preintegrated texture if it exists, or black.
 UE_DEPRECATED(5.5, "Please, use the name space SubsurfaceProfile::")
-ENGINE_API FRHITexture* GetSSProfilesPreIntegratedTextureWithFallback();
+UE_API FRHITexture* GetSSProfilesPreIntegratedTextureWithFallback();
 
 // Returns the subsurface profile ID shader parameter name
-UE_DEPRECATED(5.5, "Please, use the name space SubsurfaceProfile::")
-ENGINE_API FName GetSubsurfaceProfileParameterName();
+UE_DEPRECATED(5.5, "Use UE::Materials::GetSubsurfaceProfileParameterName in MaterialShared.h.")
+UE_API FName GetSubsurfaceProfileParameterName();
 
 // Returns the subsurface profile ID for a given Sub-surface Profile object
 UE_DEPRECATED(5.5, "Please, use the name space SubsurfaceProfile::")
-ENGINE_API float GetSubsurfaceProfileId(const USubsurfaceProfile* In);
+UE_API float GetSubsurfaceProfileId(const USubsurfaceProfile* In);
 
 // Returns the shader parameter name for a Subsurface profile.
 UE_DEPRECATED(5.5, "Please, use the name space SubsurfaceProfile::")
-ENGINE_API FName CreateSubsurfaceProfileParameterName(const USubsurfaceProfile* InProfile);
+UE_API FName CreateSubsurfaceProfileParameterName(const USubsurfaceProfile* InProfile);
 
 namespace SubsurfaceProfile
 {
 // Initializes or updates the contents of the subsurface profile texture.
-ENGINE_API void UpdateSubsurfaceProfileTexture(class FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
+UE_API void UpdateSubsurfaceProfileTexture(class FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
 
 // Returns the subsurface profile texture if it exists, or null.
-ENGINE_API FRHITexture* GetSubsurfaceProfileTexture();
+UE_API FRHITexture* GetSubsurfaceProfileTexture();
 
 // Returns the subsurface profile texture if it exists, or black.
-ENGINE_API FRHITexture* GetSubsurfaceProfileTextureWithFallback();
+UE_API FRHITexture* GetSubsurfaceProfileTextureWithFallback();
 
 // Returns the Preintegrated texture if it exists, or black.
-ENGINE_API FRHITexture* GetSSProfilesPreIntegratedTextureWithFallback();
+UE_API FRHITexture* GetSSProfilesPreIntegratedTextureWithFallback();
 
 // Returns the subsurface profile ID shader parameter name
-ENGINE_API FName GetSubsurfaceProfileParameterName();
+UE_DEPRECATED(6.0, "Use UE::Materials::GetSubsurfaceProfileParameterName in MaterialShared.h.")
+UE_API FName GetSubsurfaceProfileParameterName();
 
 // Returns the subsurface profile ID for a given Sub-surface Profile object
-ENGINE_API float GetSubsurfaceProfileId(const USubsurfaceProfile* In);
+UE_API float GetSubsurfaceProfileId(const USubsurfaceProfile* In);
 
 // Returns the shader parameter name for a Subsurface profile.
-ENGINE_API FName CreateSubsurfaceProfileParameterName(const USubsurfaceProfile* InProfile);
+UE_API FName CreateSubsurfaceProfileParameterName(const USubsurfaceProfile* InProfile);
 
 const UE::Materials::FMaterialProfileType* GetMaterialProfileType();
 };
+
+#undef UE_API
