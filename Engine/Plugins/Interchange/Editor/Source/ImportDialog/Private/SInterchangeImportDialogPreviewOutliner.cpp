@@ -68,7 +68,7 @@ namespace UE::Interchange::ImportDialog
 				if (FactoryNode->HasAttribute(UE::Interchange::FAttributeKey(AssetNodeTypeKey)))
 				{
 					AssetTypeClass = ObjectClass;
-					Flags.bIsExpanded = AssetTypeExpansion::IsExpanded(*AssetTypeClass, Flags.bIsExpanded);
+					Flags.bIsExpanded = AssetTypeExpansion::IsExpanded(*AssetTypeClass, /*bDefaultExpanded = */false);
 				}
 			}
 			else
