@@ -10,6 +10,7 @@
 #include "NessBuild.h"
 #include "NessSpecify.h"
 #include "NessBuildSchema.h"
+#include "NessIdSet.inl"
 #include "NessInternalBuild.h"
 #include "NessInternalParse.h"
 #include "NessInternalPrint.h"
@@ -20,6 +21,8 @@
 
 namespace Ness
 {
+
+template class TIdSet<FSensitiveUtf8View>;
 
 // specialization used by FTextIndexer/TIdIndexer<FSensitiveUtf8View>
 template<>

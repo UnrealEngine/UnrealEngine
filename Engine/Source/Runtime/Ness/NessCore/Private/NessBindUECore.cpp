@@ -4,6 +4,7 @@
 #include "NessBindUECore.h"
 #include "NessBindMember.h"
 #include "NessBuild.h"
+#include "NessIdSet.inl"
 #include "NessDiff.h"
 #include "NessSave.h"
 #include "Containers/AnsiString.h"
@@ -17,6 +18,13 @@ UE_DEFINE_PRIVATE_MEMBER_PTR(FNameEntryId, GDisplayIndexInternal, FName, Display
 #endif
 UE_DEFINE_PRIVATE_MEMBER_PTR(FNameEntryId, GComparisonIndexInternal, FName, ComparisonIndex);
 #endif
+
+namespace Ness
+{
+
+template class NESSCORE_API TIdSet<UE::FSensitiveName>;
+
+}
 
 namespace Ness::UE
 {

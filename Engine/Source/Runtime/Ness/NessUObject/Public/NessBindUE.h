@@ -13,6 +13,18 @@
 #include "HAL/PreprocessorHelpers.h"
 
 #define UE_API NESSUOBJECT_API
+namespace Ness
+{
+
+#if PLATFORM_COMPILER_CLANG
+#	define UE_EXTERN_TEMPLATE_API NESSCORE_API
+#else
+#	define UE_EXTERN_TEMPLATE_API
+#endif
+extern template class UE_EXTERN_TEMPLATE_API TIdSet<UE::FSensitiveName>;
+#undef UE_EXTERN_TEMPLATE_API
+
+}
 namespace Ness::UE
 {
 // Spec of a custom or synthetic range member with the default allocator's max size, e.g. a TArray

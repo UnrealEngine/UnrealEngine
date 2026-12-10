@@ -6,6 +6,9 @@
 #include "NessTypes.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
+#include "HAL/UnrealMemory.h"
+#include "NessIdSet.h"
+#include "Templates/TypeHash.h"
 
 #define UE_API NESSCORE_API
 
@@ -18,34 +21,36 @@ public:
 	UE_API FNestedScopeId				Index(FNestedScope Scope);
 	FNestedScopeId						Index(FScopeId Outer, FFlatScopeId Inner)			{ return Index({Outer, Inner}); }
 	UE_API FNestedScope					Resolve(FNestedScopeId Id) const;
-	int32								Num() const											{ return Scopes.Num(); }
+	uint32								Num() const											{ return Scopes.Num(); }
 
-	auto								begin() const										{ return Scopes.begin(); }
-	auto								end() const											{ return Scopes.end(); }
 private:
-	TSet<FNestedScope> Scopes;
+	TIdSet<FNestedScope>				Scopes;
 };
 
 //////////////////////////////////////////////////////////////////////////
 
+struct FParametricEntry
+{
+	uint32								Hash;
+	FOptionalConcreteTypenameId			Name;
+	uint32								Num;
+	const FType*						Ptr;
+
+	bool								operator == (const FParametricEntry& Rhs) const;
+	friend uint32						GetTypeHash(const FParametricEntry& Rhs);
+};
+
 class FParametricTypeIndexer
 {
 public:
-	UE_API ~FParametricTypeIndexer();
-
+	UE_API								FParametricTypeIndexer();
+	UE_API								~FParametricTypeIndexer();
 	UE_API FParametricTypeId			Index(FParametricTypeView View);
-	/// @return View invalidated by calling Index() (switch Parameters to TPagedArray to avoid)
 	UE_API FParametricTypeView			Resolve(FParametricTypeId Id) const;
-	FParametricType						At(int32 Idx) const									{ return Types[Idx]; }
-	int32								Num() const											{ return Types.Num(); }
-	TConstArrayView<FParametricType>	GetAllTypes() const									{ return Types; }
-	TConstArrayView<FType>				GetAllParameters() const							{ return Parameters; }
+	uint32								Num() const					{ return Types.Num(); }
 
 private:
-	uint32								NumSlots = 0;
-	uint32*								Slots = nullptr;
-	TArray<FParametricType>				Types;
-	TArray<FType>						Parameters;
+	TIdSet<FParametricEntry>			Types;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -55,6 +60,8 @@ private:
 class FIdIndexerBase : public FRuntimeIds
 {
 public:
+	UE_API								FIdIndexerBase();
+	UE_API								~FIdIndexerBase();
 	UE_API FScopeId						NestFlatScope(FScopeId Outer, FFlatScopeId Inner);
 	UE_API FScopeId						NestReversedScopes(TConstArrayView<FFlatScopeId> Inners);
 	UE_API FParametricTypeId			MakeParametricTypeId(FOptionalConcreteTypenameId Name, TConstArrayView<FType> Params);
@@ -68,8 +75,8 @@ public:
 	FDeclId								IndexDeclId(FType Type)								{ return static_cast<FDeclId>(IndexStruct(Type)); }
 	FBindId								IndexBindId(FType Type)								{ return static_cast<FBindId>(IndexStruct(Type)); }
 	
-	virtual uint32						NumNestedScopes() const override final				{ return IntCastChecked<uint32>(NestedScopes.Num()); }
-	virtual uint32						NumParametricTypes() const override final			{ return IntCastChecked<uint32>(ParametricTypes.Num()); }
+	virtual uint32						NumNestedScopes() const override final				{ return NestedScopes.Num(); }
+	virtual uint32						NumParametricTypes() const override final			{ return ParametricTypes.Num(); }
 	virtual uint32						NumEnums() const override final						{ return Enums.Num(); }
 	virtual uint32						NumStructs() const override final					{ return Structs.Num(); }
 	
@@ -83,8 +90,8 @@ public:
 protected:
 	FNestedScopeIndexer					NestedScopes;
 	FParametricTypeIndexer				ParametricTypes;
-	TSet<FType>							Enums;
-	TSet<FType>							Structs;
+	TIdSet<FType>						Enums;
+	TIdSet<FType>						Structs;
 	FConcreteTypenameId					Leaves[8][4];
 	FConcreteTypenameId					Ranges[9];
 	
@@ -109,17 +116,25 @@ public:
 	FConcreteTypenameId					IndexTypenameDecimal(uint64 Constant)				{ return {FIdIndexerBase::IndexDecimal(Constant)}; }
 	FNameId								IndexEnumeratorLiteral(FAnsiStringView Flag)		{ return IndexLiteral(Flag); }
 	FMemberId							IndexMemberLiteral(FAnsiStringView Member)			{ return {IndexLiteral(Member)}; }
-	FMemberId							IndexMemberNumeral(uint16 Numeral)					{ return int32(Numeral) < Numerals.Num() ? Numerals[Numeral] : IndexMemberNumerals(Numeral + 1).Last(); }
+	UE_API FMemberId					IndexMemberNumeral(uint16 Numeral);
 	
 	// Index numerals 0 to N-1
-	// @pre N <= 65536
-	// @return *ONLY* valid til next IndexMemberNumeral[s] call
+	// @pre N <= MaxNumerals
+	// @return valid for the lifetime of the indexer
 	UE_API FNumeralSequence				IndexMemberNumerals(uint32 N);
+
+protected:
+	UE_API								FLiteralIndexerBase();
+	UE_API								~FLiteralIndexerBase();
 
 private:
 	// Temporary implementation for numeral structs with members named 0, 1, 2, ..
 	// FMemberId or FNameId might become either a name string or int32/uint16 number
-	TArray<FMemberId>					Numerals; // 0, 1, 2, ..
+	struct FNumerals;
+	static constexpr uint32				MaxNumerals = 65536;
+	FNumerals*							GrowNumerals(uint32 N);
+	std::atomic<FNumerals*>				Numerals = nullptr;
+	FRWLock								NumeralsLock;
 };
 
 template<class NameType>
@@ -136,7 +151,7 @@ public:
 
 	FNameId										MakeName(FNameId Name)					{ return Name; }
 	template<int N>	FNameId						MakeName(const char (&Name)[N])			{ return MakeName(FAnsiStringView(Name, N - 1)); }
-	template<typename T> FNameId				MakeName(T&& Name)						{ return { static_cast<uint32>(Names.Add(NameT(Forward<T>(Name))).AsInteger()) }; }
+	template<typename T> FNameId				MakeName(T&& Name)						{ return { Names.FindOrAdd(NameT(Forward<T>(Name))) }; }
 	template<typename T> FMemberId				NameMember(T&& Name)					{ return { MakeName(Forward<T>(Name)) }; }
 	template<typename T> FConcreteTypenameId	NameType(T&& Name)						{ return { MakeName(Forward<T>(Name)) }; }
 	template<typename T> FFlatScopeId			NameScope(T&& Name)						{ return { MakeName(Forward<T>(Name)) }; }
@@ -145,13 +160,13 @@ public:
 	template<typename T> FTypenameId			MakeTypename(T&& Name)					{ return FTypenameId(NameType(Forward<T>(Name))); }
 	template<typename T> FType					MakeType(T&& Scope, T&& Name)			{ return { MakeScope(Forward<T>(Scope)), MakeTypename(Forward<T>(Name)) }; }
 
-	NameT										ResolveName(FNameId Id)	const			{ return Names.Get(FSetElementId::FromInteger(Id.Idx)); }
-	virtual uint32								NumNames() const override final			{ return static_cast<uint32>(Names.Num()); }
+	NameT										ResolveName(FNameId Id)	const			{ return Names.Resolve(Id.Idx); }
+	virtual uint32								NumNames() const override final			{ return Names.Num(); }
 
 	FConcreteTypenameId							IndexRangeBindName(FAnsiStringView Str) { return InitParameterName(Str); }
 
 protected:
-	TSet<NameT>									Names;
+	TIdSet<NameT>								Names;
 
 	virtual void	AppendString(FUtf8Builder& Out, FNameId Id) const override final	{ Ness::AppendString(Out, ResolveName(Id));}
 	virtual FNameId	IndexLiteral(FAnsiStringView Name) override final					{ return MakeName(NameT(Name)); }

@@ -194,9 +194,8 @@ static uint32 MakeIdRemapping(
 	Out.SetNum(Declared.Num());
 	for (FParametricTypeId Id : Kept)
 	{
-		uint8 NumParameters = static_cast<uint8>(Declared.At(Id.Idx).Parameters.NumParameters);
-		Out[Id.Idx] = FParametricTypeId(NumParameters, Idx++);
-		SumParameters += NumParameters;
+		Out[Id.Idx] = FParametricTypeId(Id.NumParameters, Idx++);
+		SumParameters += Id.NumParameters;
 	}
 	return SumParameters;
 }
@@ -205,11 +204,6 @@ static uint32 MakeIdRemapping(
 inline static FNestedScope Resolve(FNestedScopeId Id, const FNestedScopeIndexer& Indexer)
 {
 	return Indexer.Resolve(Id);
-}
-
-inline static FParametricType Resolve(FParametricTypeId Id, const FParametricTypeIndexer& Indexer)
-{
-	return Indexer.At(Id.Idx);
 }
 
 template<typename ItemType, typename IdType, typename IndexerType>
@@ -268,17 +262,16 @@ FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IDeclarations& Decls, cons
 
 		// Remap ids and copy used parametric types
 		uint32 SumParams = MakeIdRemapping(/*out*/ ParametricTypes, Used.KeptParametricTypes, Ids.GetParametricTypes());
-		CopyUsed(/* out */ KeptParametrics, Used.KeptParametricTypes, Ids.GetParametricTypes());
 
-		// Remap copied parametric types and copy parameters
-		TConstArrayView<FType> AllParameters = Ids.GetParametricTypes().GetAllParameters();
+		// Copy used parametric types and their parameters
+		KeptParametrics.Reserve(Used.KeptParametricTypes.Num());
 		KeptParameters.Reserve(SumParams);
-		for (FParametricType& KeptType : KeptParametrics)
+		for (FParametricTypeId Id : Used.KeptParametricTypes)
 		{
-			FParameterIndexRange OldParameters = KeptType.Parameters;
-			KeptType.Name = Remap(KeptType.Name);
-			KeptType.Parameters.Idx = KeptParameters.Num();
-			KeptParameters.Append(AllParameters.Slice(OldParameters.Idx, OldParameters.NumParameters));
+			FParametricTypeView View = Ids.GetParametricTypes().Resolve(Id);
+			FParameterIndexRange NewParameters(View.NumParameters, KeptParameters.Num());
+			KeptParametrics.Add({ Remap(View.Name), NewParameters });
+			KeptParameters.Append(View.GetParameters());
 		}
 
 		// Remap copied parameters

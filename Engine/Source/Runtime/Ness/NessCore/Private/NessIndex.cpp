@@ -2,25 +2,85 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NessIndex.h"
+#include "NessIdSet.inl"
 #include "Hash/xxhash.h"
 
 namespace Ness
 {
 
+template class TIdSet<FNestedScope>;
+template class TIdSet<FParametricEntry>;
+template class TIdSet<FType>;
+
+//////////////////////////////////////////////////////////////////////////
+
+FIndexDataBase::~FIndexDataBase()
+{
+	for (std::atomic<void*>& Page : Pages)
+	{
+		FMemory::Free(Page.load(std::memory_order_relaxed));
+	}
+}
+
+void* FIndexDataBase::Reserve(uint32 Index, SIZE_T ItemSize, uint32 ItemAlignment)
+{
+	uint32 Biased = Index + (1u << FirstShift);
+	uint32 Log = FMath::FloorLog2(Biased);
+	checkf(Log - FirstShift < MaxPages, TEXT("Out of index data pages"));
+
+	std::atomic<void*>& Page = Pages[Log - FirstShift];
+	if (Page.load(std::memory_order_relaxed) == nullptr)
+	{
+		Page.store(FMemory::Malloc(ItemSize << Log, ItemAlignment), std::memory_order_release);
+	}
+
+	return Address(Index, ItemSize);
+}
+
+void* FIndexDataBase::Address(uint32 Index, SIZE_T ItemSize) const
+{
+	uint32 Biased = Index + (1u << FirstShift);
+	uint32 Log = FMath::FloorLog2(Biased);
+	void* Page = Pages[Log - FirstShift].load(std::memory_order_acquire);
+	return static_cast<uint8*>(Page) + (Biased - (1u << Log)) * ItemSize;
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+FIndexTable* FIndexTable::Allocate(FIndexTable* Retiree, uint32 Num)
+{
+	static constexpr uint32 MinSlots = 256;
+	uint32 NumSlots = Retiree ? Retiree->NumSlots * 2 : MinSlots;
+	checkf(NumSlots >= (Num + 1) * 2, TEXT("Table growth overflow"));
+
+	SIZE_T AllocSize = offsetof(FIndexTable, Slots) + NumSlots * sizeof(std::atomic<uint32>);
+	FIndexTable* New = static_cast<FIndexTable*>(FMemory::Malloc(AllocSize, alignof(FIndexTable)));
+	FMemory::Memset(New, 0xFF, AllocSize); // Every slot is EmptySlot
+	New->Retired = Retiree;
+	New->NumSlots = NumSlots;
+	return New;
+}
+
+void FIndexTable::FreeChain(FIndexTable* Table)
+{
+	while (Table)
+	{
+		FIndexTable* Next = Table->Retired;
+		FMemory::Free(Table);
+		Table = Next;
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
 FNestedScopeId FNestedScopeIndexer::Index(FNestedScope Scope)
 {
-	uint32 Hash = GetTypeHash(Scope);
-	FSetElementId Idx = Scopes.FindIdByHash(Hash, Scope);
-	if (Idx == FSetElementId())
-	{
-		Idx = Scopes.AddByHash(Hash, Scope);
-	}
-	return { static_cast<uint32>(Idx.AsInteger()) };
+	return { Scopes.FindOrAdd(Scope) };
 }
 
 FNestedScope FNestedScopeIndexer::Resolve(FNestedScopeId Id) const
 {
-	return Scopes[FSetElementId::FromInteger(Id.Idx)];
+	return Scopes.Resolve(Id.Idx);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -38,92 +98,75 @@ static uint32 Calculate(FOptionalConcreteTypenameId Name, TConstArrayView<FType>
 	return HashCombineFast(GetTypeHash(Name), static_cast<uint32>(ParametersHash));
 }
 
-static constexpr uint8 FreeSlotByte = 0xFF;
-static constexpr uint32 FreeSlot = 0xFFFFFFFF;
+}
 
-static uint32* Rehash(uint32 NumSlots, TConstArrayView<FParametricType> Types, TConstArrayView<FType> Parameters)
+uint32 GetTypeHash(const FParametricEntry& Rhs)
 {
-	uint32* Slots = (uint32*)FMemory::Malloc(NumSlots * sizeof(uint32));
-	FMemory::Memset(Slots, FreeSlotByte, NumSlots * sizeof(uint32));
+	return Rhs.Hash;
+}
 
-	const uint32 SlotMask = NumSlots - 1;
-	uint32 TypeIdx = 0;
-	for (FParametricType Type : Types)
+bool FParametricEntry::operator == (const FParametricEntry& Rhs) const
+{
+	if ((Name != Rhs.Name) || (Num != Rhs.Num))
 	{
-		uint32 Hash = Calculate(Type.Name, Parameters.Slice(Type.Parameters.Idx, Type.Parameters.NumParameters));
-		uint32 SlotIdx = Hash & SlotMask;
-		while (Slots[SlotIdx] != FreeSlot)
-		{
-			SlotIdx = (SlotIdx + 1) & SlotMask;
-		}
-		Slots[SlotIdx] = TypeIdx;
-		++TypeIdx;
+		return false;
 	}
 
-	return Slots;
+	return FMemory::Memcmp(Ptr, Rhs.Ptr, Num * sizeof(FType)) == 0;
 }
 
-}
+FParametricTypeIndexer::FParametricTypeIndexer() = default;
 
 FParametricTypeIndexer::~FParametricTypeIndexer()
 {
-	FMemory::Free(Slots);
+	for (uint32 Idx = 0, Num = Types.Num(); Idx < Num; ++Idx)
+	{
+		FMemory::Free(const_cast<FType*>(Types.Resolve(Idx).Ptr));
+	}
 }
 
 FParametricTypeId FParametricTypeIndexer::Index(FParametricTypeView View)
 {
 	using namespace ParametricTypeHash;
 
-	checkSlow(View.NumParameters);
+	FParametricEntry Entry = {
+		.Hash = Calculate(View.Name, MakeArrayView(View.Parameters, View.NumParameters)),
+		.Name = View.Name,
+		.Num = View.NumParameters,
+		.Ptr = View.Parameters,
+	};
 
-	static constexpr uint32 MinSlack = 4;
-	uint32 WantedSlots = FMath::RoundUpToPowerOfTwo((Types.Num() + MinSlack) * /* 90% load factor */ 10 / 9);
-	if (WantedSlots > NumSlots)
+	uint32 Index = Types.Find(Entry);
+	if (Index == Types.None)
 	{
-		FMemory::Free(Slots);
-		Slots = Rehash(WantedSlots, Types, Parameters);
-		NumSlots = WantedSlots;
-	}
+		// Add an owned copy of the parameters that lives as long as the indexer
+		SIZE_T Size = View.NumParameters * sizeof(FType);
+		FType* Owned = static_cast<FType*>(FMemory::Malloc(Size, alignof(FType)));
+		FMemory::Memcpy(Owned, View.Parameters, Size);
+		Entry.Ptr = Owned;
 
-	const uint32 Hash = Calculate(View.Name, MakeArrayView(View.Parameters, View.NumParameters));
-	uint32 SlotIdx = Hash & (NumSlots - 1);
-
-	for (TArrayView<uint32> SlotsPart : { MakeArrayView(Slots + SlotIdx, NumSlots - SlotIdx), MakeArrayView(Slots, SlotIdx) } )
-	{
-		for (uint32& Slot : SlotsPart)
+		Index = Types.FindOrAdd(Entry);
+		if (Types.Resolve(Index).Ptr != Owned)
 		{
-			if (Slot == FreeSlot)
-			{
-				Slot = Types.Num();
-				FParameterIndexRange ParameterIndices(View.NumParameters, Parameters.Num());
-				Types.Add({View.Name, ParameterIndices});
-				Parameters.Append(View.Parameters, View.NumParameters);
-				
-				return FParametricTypeId(View.NumParameters, Slot);
-			}
-			
-			FParametricType Existing = Types[Slot];
-			if (View.Name == Existing.Name &&
-				View.NumParameters == Existing.Parameters.NumParameters &&
-				!FMemory::Memcmp(View.Parameters, &Parameters[Existing.Parameters.Idx], View.NumParameters * sizeof(FType)))
-			{
-				return FParametricTypeId(View.NumParameters, Slot);
-			}
+			// Another thread added the same type first
+			FMemory::Free(Owned);
 		}
 	}
 
-	checkf(false, TEXT("No free slots despite MinSlack and load factor"));
-	return FParametricTypeId(0,0);
+	return { View.NumParameters, Index };
 }
 
 FParametricTypeView FParametricTypeIndexer::Resolve(FParametricTypeId Id) const
 {
-	FParametricType Type = Types[Id.Idx];
-	check(Id.NumParameters == Type.Parameters.NumParameters);
-	return { Type.Name, static_cast<uint8>(Id.NumParameters), &Parameters[Type.Parameters.Idx] };
+	const FParametricEntry& Entry = Types.Resolve(Id.Idx);
+	check(Id.NumParameters == Entry.Num);
+	return { Entry.Name, uint8(Entry.Num), Entry.Ptr };
 }
 
 //////////////////////////////////////////////////////////////////////////
+
+FIdIndexerBase::FIdIndexerBase() = default;
+FIdIndexerBase::~FIdIndexerBase() = default;
 
 FScopeId FIdIndexerBase::NestFlatScope(FScopeId Outer, FFlatScopeId Inner)
 {
@@ -160,25 +203,25 @@ FType FIdIndexerBase::MakeAnonymousParametricType(TConstArrayView<FType> Params)
 FEnumId FIdIndexerBase::IndexEnum(FType Type)
 {
 	checkfSlow(!Structs.Contains(Type), TEXT("Type collision: '%s' is already indexed as a struct and can't be indexed as an enum too"), *FDebugIds(*this).Print(Type));
-	return { IntCastChecked<uint32>(Enums.Add(Type).AsInteger()) };
+	return { Enums.FindOrAdd(Type) };
 }
 
 FStructId FIdIndexerBase::IndexStruct(FType Type)
 {
 	checkfSlow(!Enums.Contains(Type), TEXT("Type collision: '%s' is already indexed as an enum and can't be indexed as a struct too"), *FDebugIds(*this).Print(Type));
-	return { IntCastChecked<uint32>(Structs.Add(Type).AsInteger()) };
+	return { Structs.FindOrAdd(Type) };
 }
 
 FType FIdIndexerBase::Resolve(FEnumId Id) const
 {
-	check(Id.Idx < uint32(Enums.Num()));
-	return Enums.Get(FSetElementId::FromInteger(Id.Idx));
+	check(Id.Idx < Enums.Num());
+	return Enums.Resolve(Id.Idx);
 }
 
 FType FIdIndexerBase::Resolve(FStructId Id) const
 {
-	check(Id.Idx < uint32(Structs.Num()));
-	return Structs.Get(FSetElementId::FromInteger(Id.Idx));
+	check(Id.Idx < Structs.Num());
+	return Structs.Resolve(Id.Idx);
 }
 
 FNameId FIdIndexerBase::IndexDecimal(uint64 N)
@@ -194,19 +237,81 @@ FNameId FIdIndexerBase::IndexDecimal(uint64 N)
 	return IndexLiteral(FAnsiStringView(DigIt, static_cast<int32>(Digits + MaxDigits - DigIt)));
 }
 
-FNumeralSequence FLiteralIndexerBase::IndexMemberNumerals(uint32 N)
+struct FLiteralIndexerBase::FNumerals
 {
-	check(N <= 65536);
-	if (uint32 OldNum(Numerals.Num()); N > OldNum)
-	{
-		Numerals.SetNumUninitialized(N);
-		for (uint32 Idx = OldNum; Idx < N; ++Idx)
-		{
-			Numerals[Idx] = {IndexDecimal(Idx)};
-		}
-	}
+	FNumerals*	Retired;
+	uint32		Num;
+	FMemberId	Ids[0]; // FMemberId of "0", "1", "2", ..
+};
 
-	return MakeArrayView(Numerals.GetData(), int32(N));
+FLiteralIndexerBase::FLiteralIndexerBase() = default;
+
+FLiteralIndexerBase::~FLiteralIndexerBase()
+{
+	for (FNumerals* It = Numerals.load(std::memory_order_relaxed); It;)
+	{
+		FNumerals* Next = It->Retired;
+		FMemory::Free(It);
+		It = Next;
+	}
 }
 
+FMemberId FLiteralIndexerBase::IndexMemberNumeral(uint16 Numeral)
+{
+	return IndexMemberNumerals(uint32(Numeral) + 1)[Numeral];
+}
+
+FNumeralSequence FLiteralIndexerBase::IndexMemberNumerals(uint32 N)
+{
+	check(N <= MaxNumerals);
+
+	const FNumerals* Current = Numerals.load(std::memory_order_acquire);
+	if (!Current || Current->Num < N)
+	{
+		Current = GrowNumerals(N);
+	}
+
+	return MakeArrayView(Current->Ids, N);
+}
+
+FLiteralIndexerBase::FNumerals* FLiteralIndexerBase::GrowNumerals(uint32 N)
+{
+	static constexpr uint32 MinNumerals = 256;
+	static constexpr uint32 GrowthFactor = 4;
+
+	FRWScopeLock Lock(NumeralsLock, SLT_Write);
+
+	// Someone else might have grown the numerals
+	FNumerals* Current = Numerals.load(std::memory_order_relaxed);
+	uint32 OldNum = Current ? Current->Num : 0;
+	if (Current && OldNum >= N)
+	{
+		return Current;
+	}
+
+	uint32 NewNum = Current ? OldNum * GrowthFactor : MinNumerals;
+	while (NewNum < N)
+	{
+		NewNum *= GrowthFactor;
+	}
+	check(NewNum <= MaxNumerals);
+
+	SIZE_T AllocSize = offsetof(FNumerals, Ids) + NewNum * sizeof(FMemberId);
+	FNumerals* New = static_cast<FNumerals*>(FMemory::Malloc(AllocSize, alignof(FNumerals)));
+	New->Retired = Current;
+	New->Num = NewNum;
+	if (Current)
+	{
+		FMemory::Memcpy(New->Ids, Current->Ids, OldNum * sizeof(FMemberId));
+	}
+
+	for (uint32 Numeral = OldNum; Numeral < NewNum; ++Numeral)
+	{
+		New->Ids[Numeral] = { IndexDecimal(Numeral) };
+	}
+
+	// Publish once every numeral is indexed
+	Numerals.store(New, std::memory_order_release);
+	return New;
+}
 } // namespace Ness

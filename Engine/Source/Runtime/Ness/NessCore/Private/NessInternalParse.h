@@ -125,30 +125,30 @@ class FTextIndexer : public TIdIndexer<FSensitiveUtf8View>
 public:
 	FOptionalMemberId GetMemberId(FUtf8StringView Name)
 	{
-		FSetElementId Id = Names.FindId(Name);
-		if (Id.IsValidId())
+		uint32 Id = Names.Find(Name);
+		if (Id != Names.None)
 		{
-			return FMemberId{ IntCastChecked<uint32>(Id.AsInteger()) };
+			return FMemberId{ Id };
 		}
 		return NoId;
 	}
 
 	FOptionalDeclId GetStructId(FType Type) const
 	{
-		FSetElementId Id = Structs.FindId(Type);
-		if (Id.IsValidId())
+		uint32 Id = Structs.Find(Type);
+		if (Id != Structs.None)
 		{
-			return FDeclId{ IntCastChecked<uint32>(Id.AsInteger()) };
+			return FDeclId{ Id };
 		}
 		return NoId;
 	}
 
 	FOptionalEnumId GetEnumId(FType Type) const
 	{
-		FSetElementId Id = Enums.FindId(Type);
-		if (Id.IsValidId())
+		uint32 Id = Enums.Find(Type);
+		if (Id != Enums.None)
 		{
-			return FEnumId{ IntCastChecked<uint32>(Id.AsInteger()) };
+			return FEnumId{ Id };
 		}
 		return NoId;
 	}

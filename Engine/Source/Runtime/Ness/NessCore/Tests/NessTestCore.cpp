@@ -12,6 +12,7 @@
 #include "Logging/LogMacros.h"
 #include "NessBuildSchema.h"
 #include "NessDiff.h"
+#include "NessIdSet.inl"
 #include "NessIndex.h"
 #include "NessMount.h"
 #include "NessInternalBuild.h"
@@ -31,6 +32,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogNessTests, Log, All);
 
 namespace Ness
 {
+
+template class TIdSet<FAnsiString>;
 	
 static bool operator==(FScopeId A, FNestedScopeId B) { return A == FScopeId(B); }
 static bool operator==(FScopeId A, FFlatScopeId B) { return A == FScopeId(B); }
