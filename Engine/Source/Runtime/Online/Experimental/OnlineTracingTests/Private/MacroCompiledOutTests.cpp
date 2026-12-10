@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // This translation unit builds with tracing compiled out, set before any include reads UE_ONLINE_TRACING_ENABLED. It
 // must compile alone: test modules build without unity and without precompiled headers (TestModuleRules), so no other

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Implementation of nls/geometry/PnP.h. See the note at the top of that header for why the bodies
 // live here rather than inline, and why the instantiation set is closed at float and double.

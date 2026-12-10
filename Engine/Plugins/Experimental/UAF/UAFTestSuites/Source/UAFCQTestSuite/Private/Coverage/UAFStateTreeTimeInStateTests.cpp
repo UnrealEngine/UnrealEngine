@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Coverage tests for the UAF Time In State condition and the time that the UAF Animation task keeps for it.
 // State trees are authored in C++, compiled, and run through a transient System, as in UAFStateTreeCoverageTests.cpp.
