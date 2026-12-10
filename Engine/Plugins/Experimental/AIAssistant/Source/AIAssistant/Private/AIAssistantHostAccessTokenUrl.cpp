@@ -12,8 +12,12 @@ namespace UE::AIAssistant
 	{
 		constexpr FStringView SecureScheme = TEXTVIEW("https://");
 
-		// The assistant service's host. Compiled in and not configurable: see IsHostAccessTokenUrl.
+		// The assistant service's host, which receives the token whatever main_url names.
 		constexpr FStringView ServiceHost = TEXTVIEW("dev.epicgames.com");
+
+		// The service's stage, review and local development hosts sit under this domain. Cloudflare
+		// Access guards the deployed ones, so a user outside Epic's network cannot reach them.
+		constexpr FStringView TestServiceDomainSuffix = TEXTVIEW(".edc-dev.net");
 
 		// The service shares its host with other sites, which must not receive the token.
 		constexpr FStringView EditorApiPath = TEXTVIEW("/editor/api/v1/assistant/");
@@ -42,9 +46,83 @@ namespace UE::AIAssistant
 			int32 UserInformationEnd = INDEX_NONE;
 			return !OutAuthority.IsEmpty() && !OutAuthority.FindChar(TEXT('@'), UserInformationEnd);
 		}
+
+		bool IsAsciiDigit(TCHAR Character)
+		{
+			return Character >= TEXT('0') && Character <= TEXT('9');
+		}
+
+		// Only ASCII letters, digits, hyphens and dots. Any other character could make the browser
+		// read a different host than the one checked here: an embedded NUL ends the URL early when
+		// it is handed to the browser as a C string.
+		bool IsPlainHostName(FStringView Host)
+		{
+			if (Host.IsEmpty())
+			{
+				return false;
+			}
+			for (const TCHAR Character : Host)
+			{
+				const bool bIsLetter = (Character >= TEXT('a') && Character <= TEXT('z'))
+					|| (Character >= TEXT('A') && Character <= TEXT('Z'));
+				if (!bIsLetter && !IsAsciiDigit(Character) && Character != TEXT('-') && Character != TEXT('.'))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// The browser writes a port in its shortest form and leaves the default port out of the URLs
+		// it requests, so a main_url with leading zeros or 443 would not match the page or its requests.
+		bool IsUsablePort(FStringView Port)
+		{
+			if (Port.IsEmpty() || Port.Len() > 5 || Port[0] == TEXT('0'))
+			{
+				return false;
+			}
+			int32 Value = 0;
+			for (const TCHAR Character : Port)
+			{
+				if (!IsAsciiDigit(Character))
+				{
+					return false;
+				}
+				Value = Value * 10 + (Character - TEXT('0'));
+			}
+			return Value != 443 && Value <= 65535;
+		}
 	}
 
-	bool IsHostAccessTokenUrl(const FString& Url, const FString& MainUrl, bool bAllowMainUrlHost)
+	bool IsTrustedMainUrl(const FString& MainUrl)
+	{
+		using namespace HostAccessTokenUrlPrivate;
+
+		FStringView Authority;
+		FStringView Path;
+		if (!SplitSecureUrl(MainUrl, Authority, Path))
+		{
+			return false;
+		}
+
+		int32 PortStart = INDEX_NONE;
+		const bool bHasPort = Authority.FindChar(TEXT(':'), PortStart);
+		const FStringView Host = bHasPort ? Authority.Left(PortStart) : Authority;
+		if (!IsPlainHostName(Host) || (bHasPort && !IsUsablePort(Authority.RightChop(PortStart + 1))))
+		{
+			return false;
+		}
+		if (Host.Equals(ServiceHost, ESearchCase::IgnoreCase))
+		{
+			return !bHasPort;
+		}
+
+		// A local development server listens on a port of its own, such as localhost.edc-dev.net:4202.
+		return Host.Len() > TestServiceDomainSuffix.Len()
+			&& Host.EndsWith(TestServiceDomainSuffix, ESearchCase::IgnoreCase);
+	}
+
+	bool IsHostAccessTokenUrl(const FString& Url, const FString& MainUrl)
 	{
 		using namespace HostAccessTokenUrlPrivate;
 
@@ -64,7 +142,7 @@ namespace UE::AIAssistant
 
 		FStringView MainAuthority;
 		FStringView MainPath;
-		return bAllowMainUrlHost && SplitSecureUrl(MainUrl, MainAuthority, MainPath)
+		return SplitSecureUrl(MainUrl, MainAuthority, MainPath)
 			&& Authority.Equals(MainAuthority, ESearchCase::IgnoreCase);
 	}
 }

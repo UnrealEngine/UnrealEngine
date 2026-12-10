@@ -12,6 +12,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Templates/UnrealTemplate.h"
 
+#include "AIAssistantHostAccessTokenUrl.h"
 #include "AIAssistantLog.h"
 
 namespace UE::AIAssistant
@@ -154,6 +155,16 @@ namespace UE::AIAssistant
 				Config.Agent.Reset();
 			}
 		}
+#if UE_BUILD_SHIPPING
+		if (!IsTrustedMainUrl(Config.MainUrl))
+		{
+			UE_LOGF(
+				LogAIAssistant, Warning,
+				"Ignored \"main_url\" in \"%ls\": a released build loads the assistant only from dev.epicgames.com or "
+				"edc-dev.net.", *Filename);
+			Config.MainUrl = DefaultMainUrl;
+		}
+#endif
 		// TODO: Remove these temporary defaults when EDA conversations support model and subagent settings.
 #if defined(UE_AIASSISTANT_DEFAULT_MODEL) || defined(UE_AIASSISTANT_DEFAULT_ENABLE_DYNAMIC_SUBAGENTS)
 		TSharedPtr<FJsonObject> DevOptions;

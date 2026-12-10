@@ -456,11 +456,10 @@ void SAIAssistantWebBrowser::HandleBeforeResourceLoad(
 		return;
 	}
 
-	// A released build sends the token only to the service's own host. Its main_url comes from a file the user can
-	// change, so it is trusted only in other builds, which load the assistant from test environments.
+	// A released build has already replaced a main_url it does not trust (FConfig::Load).
 	const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
 	const FString MainUrl = BridgeConfig.IsValid() ? BridgeConfig->MainUrl : CurrentConfig->GetOrLoad()->MainUrl;
-	if (!IsHostAccessTokenUrl(Url, MainUrl, !UE_BUILD_SHIPPING))
+	if (!IsHostAccessTokenUrl(Url, MainUrl))
 	{
 		return;
 	}
