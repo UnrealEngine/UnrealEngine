@@ -2,7 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rendering/SlateRenderer.h"
-#include "Textures/TextureAtlas.h"
+#include "Textures/SlateAtlasProvider.h"
 #include "Fonts/FontCache.h"
 #include "Fonts/FontMeasure.h"
 #include "Widgets/SWindow.h"
@@ -134,9 +134,72 @@ void FSlateFontServices::HandleFontCacheReleaseResources(const FSlateFontCache& 
 /* FSlateRenderer interface
  *****************************************************************************/
 
+namespace UE::Slate::Private
+{
+	/**
+	 * Exposes the game thread font cache as an atlas provider.
+	 * The font cache does not implement ISlateAtlasProvider itself, so that the font code does not depend on Slate's renderer interfaces.
+	 */
+	class FFontAtlasProvider final : public ISlateAtlasProvider
+	{
+	public:
+		/** @param InFontServices The font services member of the owning renderer, read on every call */
+		explicit FFontAtlasProvider(const TSharedPtr<FSlateFontServices>& InFontServices)
+			: FontServices(InFontServices)
+		{
+		}
+
+		virtual int32 GetNumAtlasPages() const override
+		{
+			return GetFontCache().GetNumAtlasPages();
+		}
+
+		virtual FSlateShaderResource* GetAtlasPageResource(const int32 InIndex) const override
+		{
+			return GetFontCache().GetAtlasPageResource(InIndex);
+		}
+
+		virtual bool IsAtlasPageResourceAlphaOnly(const int32 InIndex) const override
+		{
+			return GetFontCache().IsAtlasPageResourceAlphaOnly(InIndex);
+		}
+
+#if WITH_ATLAS_DEBUGGING
+		virtual FAtlasSlotInfo GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const override
+		{
+			const TOptional<FFontAtlasSlotInfo> FontSlotInfo = GetFontCache().GetAtlasSlotInfoAtPosition(InPosition, AtlasIndex);
+			if (!FontSlotInfo.IsSet())
+			{
+				// The same "no slot" answer the other atlas providers give: no texture name and the default rect.
+				return FAtlasSlotInfo();
+			}
+
+			FAtlasSlotInfo SlotInfo;
+			SlotInfo.AtlasSlotRect = FSlateRect(
+				static_cast<float>(FontSlotInfo->AtlasSlotRect.Min.X),
+				static_cast<float>(FontSlotInfo->AtlasSlotRect.Min.Y),
+				static_cast<float>(FontSlotInfo->AtlasSlotRect.Max.X),
+				static_cast<float>(FontSlotInfo->AtlasSlotRect.Max.Y));
+			SlotInfo.TextureName = FontSlotInfo->TextureName;
+			return SlotInfo;
+		}
+#endif
+
+	private:
+		const FSlateFontCache& GetFontCache() const
+		{
+			return FontServices->GetGameThreadFontCache().Get();
+		}
+
+		const TSharedPtr<FSlateFontServices>& FontServices;
+	};
+}
+
 FSlateRenderer::FSlateRenderer(const TSharedRef<FSlateFontServices>& InSlateFontServices)
 	: SlateFontServices(InSlateFontServices)
 {
+	FontAtlasProvider = MakeUnique<UE::Slate::Private::FFontAtlasProvider>(SlateFontServices);
+
 	SlateFontServices->OnReleaseResources().AddRaw(this, &FSlateRenderer::HandleFontCacheReleaseResources);
 }
 
@@ -197,7 +260,7 @@ ISlateAtlasProvider* FSlateRenderer::GetTextureAtlasProvider()
 
 ISlateAtlasProvider* FSlateRenderer::GetFontAtlasProvider()
 {
-	return &SlateFontServices->GetGameThreadFontCache().Get();
+	return FontAtlasProvider.Get();
 }
 
 void FSlateRenderer::DestroyCachedFastPathRenderingData(struct FSlateCachedFastPathRenderingData* FastPathRenderingData)

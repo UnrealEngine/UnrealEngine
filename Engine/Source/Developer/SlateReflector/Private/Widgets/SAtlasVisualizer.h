@@ -8,12 +8,12 @@
 #include "Layout/Visibility.h"
 #include "Input/Reply.h"
 #include "Rendering/RenderingCommon.h"
+#include "Textures/SlateAtlasProvider.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SComboBox.h"
 
-class ISlateAtlasProvider;
 class SAtlasVisualizerPanel;
 
 class SAtlasVisualizer : public ISlateViewport, public SCompoundWidget

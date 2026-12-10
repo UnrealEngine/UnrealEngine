@@ -755,6 +755,16 @@ private:
 	mutable int16 Baseline;
 };
 
+/** Describes an occupied slot in a font atlas page, for atlas debugging tools */
+struct FFontAtlasSlotInfo
+{
+	/** The slot in atlas pixel coordinates */
+	FIntRect AtlasSlotRect;
+
+	/** Description of the glyph in the slot */
+	FName TextureName;
+};
+
 /**
  * Font caching implementation
  * Caches characters into textures as needed
@@ -771,7 +781,7 @@ private:
  * A cache entry that is keyed by a font object is removed again when the transaction that added it aborts, because the
  * abort may free that font object. Font faces stay cached, as removing one would destroy an FT_Face that other caches use.
  */
-class FSlateFontCache : public ISlateAtlasProvider, public FSlateFlushableAtlasCache, public TSharedFromThis<FSlateFontCache>
+class FSlateFontCache : public FSlateFlushableAtlasCache, public TSharedFromThis<FSlateFontCache>
 {
 	friend FCharacterList;
 
@@ -785,10 +795,14 @@ public:
 	UE_API FSlateFontCache( TSharedRef<ISlateFontAtlasFactory> InFontAtlasFactory, ESlateTextureAtlasThreadId InOwningThread);
 	UE_API virtual ~FSlateFontCache();
 
-	/** ISlateAtlasProvider */
-	UE_API virtual int32 GetNumAtlasPages() const override;
-	UE_API virtual FSlateShaderResource* GetAtlasPageResource(const int32 InIndex) const override;
-	UE_API virtual bool IsAtlasPageResourceAlphaOnly(const int32 InIndex) const override;
+	/** Get the number of atlas pages available when calling GetAtlasPageResource */
+	UE_API int32 GetNumAtlasPages() const;
+
+	/** Get the page resource for the given index (verify with GetNumAtlasPages) */
+	UE_API FSlateShaderResource* GetAtlasPageResource(const int32 InIndex) const;
+
+	/** Does the page resource for the given index only contain alpha information? (verify with GetNumAtlasPages) */
+	UE_API bool IsAtlasPageResourceAlphaOnly(const int32 InIndex) const;
 
 	/**
 	 * Maps a combined virtual atlas-page index (the same kind GetAtlasPageResource accepts; spans
@@ -808,7 +822,8 @@ public:
 	 */
 	UE_API int32 ConvertCombinedAtlasIndexToAllFontTexturesIndex(int32 InCombinedIndex) const;
 #if WITH_ATLAS_DEBUGGING
-	virtual FAtlasSlotInfo GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const override;
+	/** Finds the occupied slot at a position in atlas coordinates, where 0,0 is the top left of the page. Unset if no slot is there. */
+	TOptional<FFontAtlasSlotInfo> GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const;
 #endif
 	/** 
 	 * Performs text shaping on the given string using the given font info. Returns you the shaped text sequence to use for text rendering via FSlateDrawElement::MakeShapedText.
@@ -868,12 +883,6 @@ public:
 	 * Get the atlas information and the scaled metrics of a given shaped sdf glyph. This information will be cached if required.
 	 */
 	AUTORTFM_OPEN UE_API FSdfGlyphFontAtlasData GetSdfGlyphFontAtlasData(const FShapedGlyphEntry& InShapedGlyph, const FFontOutlineSettings& InOutlineSettings);
-
-	/**
-	 * Gets the overflow glyph sequence for a given font. The overflow sequence is used to replace characters that are clipped
-	 */
-	UE_DEPRECATED(5.1, "GetOverflowEllipsisText is known to create dangling pointer. Use FShapedTextCache::FindOrAddOverflowEllipsisText.")
-	UE_API FShapedGlyphSequenceRef GetOverflowEllipsisText(const FSlateFontInfo& InFontInfo, const float InFontScale);
 
 public:
 	/**

@@ -76,6 +76,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Textures/SlateTextureData.h"
 #include "Textures/SlateUpdatableTexture.h"
 #include "Textures/TextureAtlas.h"
+#include "Textures/SlateAtlasProvider.h"
 #include "Rendering/ShaderResourceManager.h"
 
 // Fonts

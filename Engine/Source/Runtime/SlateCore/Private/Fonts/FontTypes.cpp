@@ -2,12 +2,10 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Fonts/FontTypes.h"
+#include "Fonts/FontCoreCsv.h"
 
 #include "HAL/PlatformMisc.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "ProfilingDebugging/CsvProfiler.h"
-
-CSV_DECLARE_CATEGORY_MODULE_EXTERN(SLATECORE_API, Slate);
 
 UE_TRACE_CHANNEL_DEFINE(SlateFontAtlasChannel,
 	"Per-slot font atlas packing detail (slot search and pixel copy); "
@@ -41,7 +39,7 @@ const FAtlasedTextureSlot* FSlateFontAtlas::AddCharacter( const FCharacterRender
 	const FAtlasedTextureSlot* NewSlot = nullptr;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FSlateFontAtlas::FindSlotForTexture", SlateFontAtlasChannel);
-		CSV_SCOPED_TIMING_STAT(Slate, FontAtlasFindSlot);
+		FONTCORE_CSV_SCOPED_TIMING_STAT(FontAtlasFindSlot);
 
 		NewSlot = FindSlotForTexture(RenderData.SizeX, RenderData.SizeY);
 	}
@@ -52,7 +50,7 @@ const FAtlasedTextureSlot* FSlateFontAtlas::AddCharacter( const FCharacterRender
 	{
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FSlateFontAtlas::CopyDataIntoSlot", SlateFontAtlasChannel);
-			CSV_SCOPED_TIMING_STAT(Slate, FontAtlasCopyPixels);
+			FONTCORE_CSV_SCOPED_TIMING_STAT(FontAtlasCopyPixels);
 
 			CopyDataIntoSlot(NewSlot, RenderData.RawPixels);
 		}
@@ -68,7 +66,7 @@ bool FSlateFontAtlas::BeginDeferredAddCharacter(const int16 InWidth, const int16
 	if (InWidth > 0 && InHeight > 0)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FSlateFontAtlas::FindSlotForTextureDeferred", SlateFontAtlasChannel);
-		CSV_SCOPED_TIMING_STAT(Slate, FontAtlasFindSlotDeferred);
+		FONTCORE_CSV_SCOPED_TIMING_STAT(FontAtlasFindSlotDeferred);
 
 		if (const FAtlasedTextureSlot* NewSlot = FindSlotForTexture(InWidth, InHeight))
 		{
@@ -85,7 +83,7 @@ bool FSlateFontAtlas::BeginDeferredAddCharacter(const int16 InWidth, const int16
 void FSlateFontAtlas::EndDeferredAddCharacter(const FDeferredCharacterRenderData& CharInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FSlateFontAtlas::CopyDataIntoSlotDeferred", SlateFontAtlasChannel);
-	CSV_SCOPED_TIMING_STAT(Slate, FontAtlasCopyPixelsDeferred);
+	FONTCORE_CSV_SCOPED_TIMING_STAT(FontAtlasCopyPixelsDeferred);
 
 	const uint32 Padding = (PaddingStyle == ESlateTextureAtlasPaddingStyle::NoPadding) ? 0 : 1;
 	if (CharInfo.USize > 0 && CharInfo.VSize > 0 && CharInfo.StartU >= (int16)Padding && CharInfo.StartV >= (int16)Padding && CharInfo.RawPixels.Num() == GetSlateFontAtlasContentBytesPerPixel(ContentType) * CharInfo.USize * CharInfo.VSize)

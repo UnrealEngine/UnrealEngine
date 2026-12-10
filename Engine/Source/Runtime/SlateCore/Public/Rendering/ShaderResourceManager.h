@@ -7,7 +7,7 @@
 #include "Styling/SlateBrush.h"
 #include "Textures/SlateShaderResource.h"
 #include "Textures/SlateTextureData.h"
-#include "Textures/TextureAtlas.h"
+#include "Textures/SlateAtlasProvider.h"
 #include "Types/SlateVector2.h"
 
 #define UE_API SLATECORE_API

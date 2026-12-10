@@ -672,6 +672,9 @@ private:
 
 	UE_API void HandleFontCacheReleaseResources(const class FSlateFontCache& InFontCache);
 
+	/** Exposes the game thread font cache to the atlas visualizer, see GetFontAtlasProvider */
+	TUniquePtr<ISlateAtlasProvider> FontAtlasProvider;
+
 protected:
 
 	/** The font services used by this renderer when drawing text */

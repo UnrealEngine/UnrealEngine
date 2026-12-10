@@ -3,6 +3,7 @@
 
 #include "Fonts/SlateTextShaper.h"
 #include "Fonts/FontCacheCompositeFont.h"
+#include "Fonts/IFontCoreHost.h"
 #include "Fonts/SlateFontRenderer.h"
 #include "Fonts/FontProviderInterface.h"
 #include "Internationalization/BreakIterator.h"
@@ -101,7 +102,7 @@ FSlateTextShaper::FSlateTextShaper(FFreeTypeCacheDirectory* InFTCacheDirectory, 
 	, FontRenderer(InFontRenderer)
 	, FontCache(InFontCache)
 	, TextBiDiDetection(TextBiDi::CreateTextBiDi())
-	, GraphemeBreakIterator(GSlateUseSharedBreakIterator ? FBreakIterator::GetCharacterBoundaryIterator() : FBreakIterator::CreateCharacterBoundaryIterator())
+	, GraphemeBreakIterator(UE::FontCore::GetFontCoreHost().UseSharedBreakIterator() ? FBreakIterator::GetCharacterBoundaryIterator() : FBreakIterator::CreateCharacterBoundaryIterator())
 #if WITH_HARFBUZZ
 	, HarfBuzzFontCache(FTCacheDirectory)
 #endif // WITH_HARFBUZZ

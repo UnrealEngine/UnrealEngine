@@ -13,7 +13,6 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Algo/Find.h"
-#include "Application/SlateApplicationBase.h"
 #include "Internationalization/TextChar.h"
 #include "Fonts/FontCacheFreeType.h"
 #include "Fonts/FontCacheHarfBuzz.h"
@@ -23,8 +22,11 @@
 #include "Fonts/LegacySlateFontInfoCache.h"
 #include "Fonts/FontProviderInterface.h"
 #include "Fonts/FontCacheUtils.h"
+#include "Fonts/FontCoreCsv.h"
+#include "Fonts/IFontCoreHost.h"
 #include "Fonts/SlateSdfGenerator.h"
 #include "Fonts/FontGeometryPreprocessing.h"
+#include "Textures/SlateShaderResource.h"
 #include "Trace/SlateMemoryTags.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FontCache)
@@ -63,8 +65,6 @@ DEFINE_STAT(STAT_SlateFontMeasureCacheMemory);
 DECLARE_CYCLE_STAT(TEXT("Font Cache Update"), STAT_SlateFontCacheUpdate, STATGROUP_Slate);
 DECLARE_CYCLE_STAT(TEXT("Font Cache Conditional Flush"), STAT_SlateFontCacheConditionalFlush, STATGROUP_Slate);
 DECLARE_CYCLE_STAT(TEXT("Font Cache Add New Shaped Entry"), STAT_SlateFontCacheAddNewShapedEntry, STATGROUP_Slate);
-
-CSV_DECLARE_CATEGORY_MODULE_EXTERN(SLATECORE_API, Slate);
 
 TRACE_DECLARE_INT_COUNTER(SlateFontAtlasPages, TEXT("Slate/Font/AtlasPages"));
 TRACE_DECLARE_INT_COUNTER(SlateFontAtlasPagesGrayscale, TEXT("Slate/Font/AtlasPagesGrayscale"));
@@ -148,13 +148,7 @@ bool IsSlateSdfTextFeatureEnabled()
 
 void OnSlateSdfTextEnablementChanged(IConsoleVariable*)
 {
-	if (FSlateApplicationBase::IsInitialized())
-	{
-		if (const FSlateRenderer* Renderer = FSlateApplicationBase::Get().GetRenderer())
-		{
-			Renderer->GetFontCache()->RequestFlushCache(TEXT("Value of UI.SlateSDFText.Enable changed."));
-		}
-	}
+	UE::FontCore::GetFontCoreHost().OnSdfTextEnablementChanged();
 }
 
 ETextShapingMethod GetDefaultTextShapingMethod()
@@ -1018,11 +1012,11 @@ bool FSlateFontCache::IsAtlasPageResourceAlphaOnly(const int32 InIndex) const
 }
 
 #if WITH_ATLAS_DEBUGGING
-FAtlasSlotInfo FSlateFontCache::GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const
+TOptional<FFontAtlasSlotInfo> FSlateFontCache::GetAtlasSlotInfoAtPosition(FIntPoint InPosition, int32 AtlasIndex) const
 {
 	if (!AllFontTextures.IsValidIndex(AtlasIndex)) //The currently selected texture page can become empty for a short amount of time when flushing cache, so prevent crash when flushing with Font Atlas Visualizer open!
 	{
-		return FAtlasSlotInfo();
+		return {};
 	}
 
 	const int32 TextureIndex = GetAllFontTexturesIndex(AtlasIndex);
@@ -1071,8 +1065,8 @@ FAtlasSlotInfo FSlateFontCache::GetAtlasSlotInfoAtPosition(FIntPoint InPosition,
 			Builder += TEXT("\nFontSkew: ");
 			Builder += LexToString(EntryKey.FontSkew);
 
-			FAtlasSlotInfo NewInfo;
-			NewInfo.AtlasSlotRect = FSlateRect(FVector2f(static_cast<float>(Slot->X), static_cast<float>(Slot->Y)), FVector2f(static_cast<float>(Slot->X + Slot->Width), static_cast<float>(Slot->Y + Slot->Height)));
+			FFontAtlasSlotInfo NewInfo;
+			NewInfo.AtlasSlotRect = FIntRect(static_cast<int32>(Slot->X), static_cast<int32>(Slot->Y), static_cast<int32>(Slot->X + Slot->Width), static_cast<int32>(Slot->Y + Slot->Height));
 			NewInfo.TextureName = Builder.ToString();
 			return NewInfo;
 		}
@@ -1121,14 +1115,14 @@ FAtlasSlotInfo FSlateFontCache::GetAtlasSlotInfoAtPosition(FIntPoint InPosition,
 			Builder += TEXT("\nSpreadCategory: ");
 			Builder += LexToString(EntryKey->SpreadCategory);
 
-			FAtlasSlotInfo NewInfo;
-			NewInfo.AtlasSlotRect = FSlateRect(FVector2f(static_cast<float>(Slot->X), static_cast<float>(Slot->Y)), FVector2f(static_cast<float>(Slot->X + Slot->Width), static_cast<float>(Slot->Y + Slot->Height)));
+			FFontAtlasSlotInfo NewInfo;
+			NewInfo.AtlasSlotRect = FIntRect(static_cast<int32>(Slot->X), static_cast<int32>(Slot->Y), static_cast<int32>(Slot->X + Slot->Width), static_cast<int32>(Slot->Y + Slot->Height));
 			NewInfo.TextureName = Builder.ToString();
 			return NewInfo;
 		}
 	}
 
-	return FAtlasSlotInfo();
+	return {};
 }
 #endif
 
@@ -1141,7 +1135,7 @@ bool FSlateFontCache::AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const 
 		// Kept a sibling of FontAtlasGlyphInsertion so rasterization and insertion can be compared directly
 		// rather than by subtracting nested scopes. Bitmap path only - SDF generation is off-thread.
 		SCOPED_NAMED_EVENT(Slate_FontRasterizeGlyph, FColor::Orange);
-		CSV_SCOPED_TIMING_STAT(Slate, FontRasterizeGlyph);
+		FONTCORE_CSV_SCOPED_TIMING_STAT(FontRasterizeGlyph);
 		bDidRender = FontRenderer->GetRenderData(InShapedGlyph, InOutlineSettings, RenderData);
 	}
 
@@ -1164,7 +1158,7 @@ bool FSlateFontCache::AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const 
 bool FSlateFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint8& OutTextureIndex, uint16& OutGlyphX, uint16& OutGlyphY, uint16& OutGlyphWidth, uint16& OutGlyphHeight, uint8& OutPaddingOffset )
 {
 	SCOPED_NAMED_EVENT(Slate_FontAtlas_GlyphInsertion, FColor::Orange);
-	CSV_SCOPED_TIMING_STAT(Slate, FontAtlasGlyphInsertion);
+	FONTCORE_CSV_SCOPED_TIMING_STAT(FontAtlasGlyphInsertion);
 
 	// Will this entry fit within any atlas texture?
 	const FIntPoint FontAtlasSize = FontAtlasFactory->GetAtlasSize(InRenderData.ContentType);
@@ -1277,7 +1271,7 @@ bool FSlateFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint
 	// Custom CSV stats do not have thread-specific columns, so only the game thread reports them.
 	if (IsInGameThread())
 	{
-		FCsvProfiler::RecordCustomStat("FontAtlas/PagesCreated", CSV_CATEGORY_INDEX(Slate), 1, ECsvCustomStatOp::Accumulate);
+		FCsvProfiler::RecordCustomStat("FontAtlas/PagesCreated", UE::FontCore::Private::GetFontCsvCategoryIndex(), 1, ECsvCustomStatOp::Accumulate);
 	}
 #endif
 
@@ -1450,7 +1444,7 @@ FShapedGlyphFontAtlasData FSlateFontCache::GetShapedGlyphFontAtlasData( const FS
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_SlateFontCacheAddNewShapedEntry);
-		CSV_SCOPED_TIMING_STAT(Slate, FontCacheAddNewShapedEntry);
+		FONTCORE_CSV_SCOPED_TIMING_STAT(FontCacheAddNewShapedEntry);
 
 #if !UE_BUILD_SHIPPING
 		++BitmapGlyphRetrievalStats.Misses;
@@ -1632,7 +1626,7 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 	}
 
 	SCOPED_NAMED_EVENT_TEXT("FSlateFontCache::GetSdfGlyphFontAtlasData_GlyphInsertion", FColor::Orange);
-	CSV_SCOPED_TIMING_STAT(Slate, FontCacheSdfGlyphInsertion);
+	FONTCORE_CSV_SCOPED_TIMING_STAT(FontCacheSdfGlyphInsertion);
 
 #if !UE_BUILD_SHIPPING
 	++SdfGlyphRetrievalStats.Misses;
@@ -1779,11 +1773,6 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 	return FinalizeEntry(NewAtlasData);
 }
 
-
-FShapedGlyphSequenceRef FSlateFontCache::GetOverflowEllipsisText(const FSlateFontInfo& InFontInfo, const float InFontScale)
-{
-	return ShapeOverflowEllipsisText(InFontInfo, InFontScale);
-}
 
 FShapedGlyphSequenceRef FSlateFontCache::ShapeOverflowEllipsisText(const FSlateFontInfo& InFontInfo, const float InFontScale)
 {
@@ -2082,7 +2071,7 @@ void FSlateFontCache::ConditionalDumpFontCacheStats() const
 bool FSlateFontCache::ConditionalFlushCache()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SlateFontCacheConditionalFlush);
-	CSV_SCOPED_TIMING_STAT(Slate, FontCacheConditionalFlush);
+	FONTCORE_CSV_SCOPED_TIMING_STAT(FontCacheConditionalFlush);
 
 	bool bFlushed = false;
 	if (bFlushRequested
@@ -2113,7 +2102,7 @@ bool FSlateFontCache::ConditionalFlushCache()
 void FSlateFontCache::UpdateCache()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SlateFontCacheUpdate);
-	CSV_SCOPED_TIMING_STAT(Slate, FontCacheUpdate);
+	FONTCORE_CSV_SCOPED_TIMING_STAT(FontCacheUpdate);
 
 	const bool bSdfEnabled = IsSlateSdfTextFeatureEnabled();
 
@@ -2243,19 +2232,20 @@ void FSlateFontCache::UpdateAtlasDiagnostics()
 	TRACE_COUNTER_SET(SlateFontSdfMisses, SdfGlyphRetrievalStats.Misses);
 
 #if SLATE_CSV_TRACKER
-	FCsvProfiler::RecordCustomStat("FontAtlas/Pages", CSV_CATEGORY_INDEX(Slate), NumPages, ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontAtlas/PagesGrayscale", CSV_CATEGORY_INDEX(Slate), GrayscaleFontAtlasIndices.Num(), ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontAtlas/PagesColor", CSV_CATEGORY_INDEX(Slate), ColorFontAtlasIndices.Num(), ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontAtlas/PagesMsdf", CSV_CATEGORY_INDEX(Slate), MsdfFontAtlasIndices.Num(), ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontAtlas/NonAtlasedTextures", CSV_CATEGORY_INDEX(Slate), NonAtlasedTextureIndices.Num(), ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontAtlas/AllocatedSlots", CSV_CATEGORY_INDEX(Slate), NumAllocatedSlots, ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontCache/ResidentGlyphs", CSV_CATEGORY_INDEX(Slate), NumResidentGlyphs, ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontCache/BitmapGlyphHits", CSV_CATEGORY_INDEX(Slate), BitmapGlyphRetrievalStats.GlyphHits, ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontCache/BitmapMapHits", CSV_CATEGORY_INDEX(Slate), BitmapGlyphRetrievalStats.MapHits, ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontCache/BitmapMisses", CSV_CATEGORY_INDEX(Slate), BitmapGlyphRetrievalStats.Misses, ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontCache/SdfGlyphHits", CSV_CATEGORY_INDEX(Slate), SdfGlyphRetrievalStats.GlyphHits, ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontCache/SdfMapHits", CSV_CATEGORY_INDEX(Slate), SdfGlyphRetrievalStats.MapHits, ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat("FontCache/SdfMisses", CSV_CATEGORY_INDEX(Slate), SdfGlyphRetrievalStats.Misses, ECsvCustomStatOp::Set);
+	const uint32 CsvCategoryIndex = UE::FontCore::Private::GetFontCsvCategoryIndex();
+	FCsvProfiler::RecordCustomStat("FontAtlas/Pages", CsvCategoryIndex, NumPages, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontAtlas/PagesGrayscale", CsvCategoryIndex, GrayscaleFontAtlasIndices.Num(), ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontAtlas/PagesColor", CsvCategoryIndex, ColorFontAtlasIndices.Num(), ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontAtlas/PagesMsdf", CsvCategoryIndex, MsdfFontAtlasIndices.Num(), ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontAtlas/NonAtlasedTextures", CsvCategoryIndex, NonAtlasedTextureIndices.Num(), ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontAtlas/AllocatedSlots", CsvCategoryIndex, NumAllocatedSlots, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/ResidentGlyphs", CsvCategoryIndex, NumResidentGlyphs, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/BitmapGlyphHits", CsvCategoryIndex, BitmapGlyphRetrievalStats.GlyphHits, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/BitmapMapHits", CsvCategoryIndex, BitmapGlyphRetrievalStats.MapHits, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/BitmapMisses", CsvCategoryIndex, BitmapGlyphRetrievalStats.Misses, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/SdfGlyphHits", CsvCategoryIndex, SdfGlyphRetrievalStats.GlyphHits, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/SdfMapHits", CsvCategoryIndex, SdfGlyphRetrievalStats.MapHits, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/SdfMisses", CsvCategoryIndex, SdfGlyphRetrievalStats.Misses, ECsvCustomStatOp::Set);
 #endif // SLATE_CSV_TRACKER
 #endif // COUNTERSTRACE_ENABLED || SLATE_CSV_TRACKER
 }
@@ -2278,7 +2268,7 @@ bool FSlateFontCache::FlushCache()
 	if ( IsInGameThread() )
 	{
 		SCOPED_NAMED_EVENT(Slate_FlushFontCache, FColor::Red);
-		CSV_SCOPED_TIMING_STAT(Slate, FontCacheFlush);
+		FONTCORE_CSV_SCOPED_TIMING_STAT(FontCacheFlush);
 		TRACE_BOOKMARK(TEXT("Slate::FontCacheFlushed"));
 
 		FlushData();
@@ -2312,21 +2302,19 @@ void FSlateFontCache::FlushData()
 {
 	UE::Slate::Private::IncrementFontCacheGeneration();
 
-	// Ensure all invalidation panels are cleared of cached widgets. In a transaction this runs in the open, and the invalidation
-	// roots hold state that the transaction writes in the closed, so they are invalidated when it ends; the flush stays either way.
+	// Ensure everything that holds on to cached glyph data is invalidated (in Slate: all invalidation panels are cleared of cached widgets).
+	// In a transaction this runs in the open, and the invalidation roots hold state that the transaction writes in the closed,
+	// so they are invalidated when it ends; the flush stays either way.
 	if (AutoRTFM::IsTransactional())
 	{
 		AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([]()
 		{
-			if (FSlateApplicationBase::IsInitialized())
-			{
-				FSlateApplicationBase::Get().InvalidateAllWidgets(false);
-			}
+			UE::FontCore::GetFontCoreHost().OnFontCacheFlushed();
 		});
 	}
 	else
 	{
-		FSlateApplicationBase::Get().InvalidateAllWidgets(false);
+		UE::FontCore::GetFontCoreHost().OnFontCacheFlushed();
 	}
 
 	if (IsSlateSdfTextFeatureEnabled())

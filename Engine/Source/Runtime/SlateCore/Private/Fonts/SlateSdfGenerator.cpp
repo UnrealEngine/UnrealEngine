@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SlateSdfGenerator.h"
+#include "Fonts/FontCoreCsv.h"
 #include "Async/AsyncWork.h"
 #include "Math/Vector2D.h"
 #include "Math/IntPoint.h"
@@ -40,8 +41,6 @@ UE_TRACE_CHANNEL_EXTERN(SlateFontAtlasChannel);
 #define MSDFGEN_NO_FREETYPE
 #endif
 #include "ThirdParty/msdfgen/msdfgen.cpp"
-
-CSV_DECLARE_CATEGORY_MODULE_EXTERN(SLATECORE_API, Slate);
 
 #define MAX_GLYPH_SDF_SIDE 4096
 
@@ -364,7 +363,7 @@ FSlateSdfGenerator::ERequestResponse FSdfGeneratorTask::Prepare(const FSlateSdfG
 	// Runs on the requesting thread, not the worker - this is the part of SDF generation that is
 	// on the critical path, so it is timed separately from the off-thread decomposition.
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FontSdfGlyphPrepare", SlateFontAtlasChannel);
-	CSV_SCOPED_TIMING_STAT(Slate, FontSdfGlyphPrepare);
+	FONTCORE_CSV_SCOPED_TIMING_STAT(FontSdfGlyphPrepare);
 
 	#if WITH_FREETYPE
 	TSharedPtr<FFreeTypeFace> FontFace = InDescriptor.FontFace.Pin();
@@ -416,7 +415,7 @@ void FSdfGeneratorTask::DoWork()
 	SCOPE_LOG_TIME("FSdfGeneratorTask", NULL);
 	#endif
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FontSdfGlyphGeneration", SlateFontAtlasChannel);
-	CSV_SCOPED_TIMING_STAT(Slate, FontSdfGlyphGeneration);
+	FONTCORE_CSV_SCOPED_TIMING_STAT(FontSdfGlyphGeneration);
 	DoOutlineDecomposition();
 }
 

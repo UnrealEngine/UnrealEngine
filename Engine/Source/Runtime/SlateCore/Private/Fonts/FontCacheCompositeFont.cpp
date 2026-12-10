@@ -8,10 +8,10 @@
 #include "Algo/BinarySearch.h"
 #include "Algo/HeapPop.h"
 #include "Algo/HeapPush.h"
-#include "Application/SlateApplicationBase.h"
 #include "Async/Async.h"
 #include "Fonts/FontBulkData.h"
 #include "Fonts/FontCacheFreeType.h"
+#include "Fonts/IFontCoreHost.h"
 #include "HAL/PlatformProcess.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
@@ -790,9 +790,7 @@ TSharedPtr<FFreeTypeFace> FCompositeFontCache::GetFontFace(const FFontData& InFo
 			}
 			// A streamed face has no FFontFaceData, so the cooked SDF geometry cannot be used
 			UE_CLOGF(FaceAndMemory->IgnoredPreprocessedGeometry(), LogSlate, Warning, "Streaming font file '%ls' ignores its preprocessed font geometry; use the LazyLoad or Inline loading policy for SDF fonts", *FontFilename);
-#if WITH_EDITOR //Triggers texts layout regeneration only in editor, don't want to slow down things in engine.
-			GSlateLayoutGeneration++;
-#endif
+			UE::FontCore::GetFontCoreHost().OnFontFaceAdded();
 		}
 		else
 		{
@@ -881,12 +879,10 @@ void FCompositeFontCache::Update()
 		if (bRefreshNeeded)
 		{
 			AsyncTask(ENamedThreads::GameThread, [NumLoadFontFaceTasks, NumCompletedFontFaceTasks, CurrentThreadString]() {
-				if (FSlateApplicationBase::IsInitialized())
+				TRACE_CPUPROFILER_EVENT_SCOPE(FCompositFontCache_InvalidateAfterAsyncLoad);
+				if (UE::FontCore::GetFontCoreHost().InvalidateTextLayouts())
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(FCompositFontCache_InvalidateAfterAsyncLoad);
-					UE_LOGF(LogSlate, Display, "Invalidating all widgets from %d/%d async loading font faces completing loading on %ls thread.", NumCompletedFontFaceTasks, NumLoadFontFaceTasks, CurrentThreadString);
-					FSlateApplicationBase::Get().InvalidateAllWidgets(false);
-					GSlateLayoutGeneration++;
+					UE_LOGF(LogSlate, Display, "Invalidated all widgets from %d/%d async loading font faces completing loading on %ls thread.", NumCompletedFontFaceTasks, NumLoadFontFaceTasks, CurrentThreadString);
 				}
 			});
 		}

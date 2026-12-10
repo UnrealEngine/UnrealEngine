@@ -39,6 +39,7 @@
 #include "Rendering/SlateVectorGraphicsCache.h"
 #include "SlotBase.h"
 #include "Styling/CoreStyle.h"
+#include "Textures/SlateAtlasProvider.h"
 #include "Textures/SlateShaderResource.h"
 #include "Textures/SlateTextureData.h"
 #include "Textures/TextureAtlas.h"

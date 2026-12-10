@@ -8,7 +8,6 @@
 #include "HAL/PlatformFileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
-#include "Application/SlateApplicationBase.h"
 #include "Async/Async.h"
 #include "HAL/PlatformProcess.h"
 #include "Trace/SlateMemoryTags.h"
