@@ -35,14 +35,14 @@ float3 LoadPosition(uint Vertex)
 }
 
 /** Möller–Trumbore without back-face culling, |det| < 1e-10 and t <= 1e-6 rejected (the CPU backend's test), barycentric tolerance 1e-5. */
-bool IntersectTriangle(uint Triangle, out float OutDistance, out float OutU, out float OutV)
+bool IntersectTriangle(uint TriangleIndex, out float OutDistance, out float OutU, out float OutV)
 {
 	OutDistance = 0.0f;
 	OutU = 0.0f;
 	OutV = 0.0f;
-	const float3 A = LoadPosition(Indices[Triangle * 3 + 0]);
-	const float3 B = LoadPosition(Indices[Triangle * 3 + 1]);
-	const float3 C = LoadPosition(Indices[Triangle * 3 + 2]);
+	const float3 A = LoadPosition(Indices[TriangleIndex * 3 + 0]);
+	const float3 B = LoadPosition(Indices[TriangleIndex * 3 + 1]);
+	const float3 C = LoadPosition(Indices[TriangleIndex * 3 + 2]);
 	const float3 E1 = B - A;
 	const float3 E2 = C - A;
 	const float3 P = cross(RayDirection, E2);
@@ -83,15 +83,15 @@ bool IntersectTriangle(uint Triangle, out float OutDistance, out float OutU, out
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void MainRaycastCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	const uint Triangle = Stage == 2 ? Result[1] : DispatchThreadId.x;
-	if (Triangle >= NumTriangles || (Stage == 2 && DispatchThreadId.x != 0))
+	const uint TriangleIndex = Stage == 2 ? Result[1] : DispatchThreadId.x;
+	if (TriangleIndex >= NumTriangles || (Stage == 2 && DispatchThreadId.x != 0))
 	{
 		return;
 	}
 	float Distance;
 	float U;
 	float V;
-	if (!IntersectTriangle(Triangle, Distance, U, V))
+	if (!IntersectTriangle(TriangleIndex, Distance, U, V))
 	{
 		return;
 	}
@@ -105,16 +105,16 @@ void MainRaycastCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		if (asuint(Distance) == Result[0])
 		{
 			uint Previous;
-			InterlockedMin(Result[1], Triangle, Previous);
+			InterlockedMin(Result[1], TriangleIndex, Previous);
 		}
 	}
 	else
 	{
 		Result[2] = asuint(U);
 		Result[3] = asuint(V);
-		const float3 A = LoadPosition(Indices[Triangle * 3 + 0]);
-		const float3 B = LoadPosition(Indices[Triangle * 3 + 1]);
-		const float3 C = LoadPosition(Indices[Triangle * 3 + 2]);
+		const float3 A = LoadPosition(Indices[TriangleIndex * 3 + 0]);
+		const float3 B = LoadPosition(Indices[TriangleIndex * 3 + 1]);
+		const float3 C = LoadPosition(Indices[TriangleIndex * 3 + 2]);
 		const float3 FaceNormal = cross(B - A, C - A);
 		Result[4] = asuint(FaceNormal.x);
 		Result[5] = asuint(FaceNormal.y);

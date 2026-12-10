@@ -15,8 +15,8 @@ StructuredBuffer<uint> TriangleList;
 
 void MainStampProjectorVS(uint VertexId : SV_VertexID, out float4 OutProjector : TEXCOORD0, out float4 OutPosition : SV_POSITION)
 {
-	const uint Triangle = TriangleList[VertexId / 3];
-	const uint Vertex = SurfaceIndices[Triangle * 3 + VertexId % 3];
+	const uint TriangleIndex = TriangleList[VertexId / 3];
+	const uint Vertex = SurfaceIndices[TriangleIndex * 3 + VertexId % 3];
 	const float4 A = SurfaceVertices[Vertex * 2];
 	const float4 B = SurfaceVertices[Vertex * 2 + 1];
 	OutProjector = float4(TattooToProjector(A.xyz), dot(B.xyz, ProjectorNormal));
