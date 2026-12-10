@@ -109670,6 +109670,7 @@
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk-patches/0008-16KB-page-support.patch" Hash="621e3e6294bed7cbc624516b71c0da1c51115901" />
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk-patches/0009-Use-one-present-wait-semaphore-per-swapchain-image.patch" Hash="e4edb9c24f48e086e91623b72f00636a906eea46" />
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk-patches/0010-Fix-DisplayManager-callback-racing-SwappyCommon-teardown.patch" Hash="8a6503969665a977f2195bddc172bddb23bf68ee" />
+    <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk-patches/0011-Build-Swappy-with-NDK-27.2.12479018.patch" Hash="05b800317c264dfba609a889bc761e2857f305c4" />
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/.clang-format" Hash="0eb58b8ea500c6d3fa970ce14eb7f40cae2cf87d" />
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/OWNERS" Hash="e9744451ff3d8d9929069365f7389b94b805ef63" />
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/PREUPLOAD.cfg" Hash="8126b171800d13332ccca88eb172bad0b6b02c06" />
@@ -109698,7 +109699,7 @@
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/buildSrc/src/test/kotlin/com/google/androidgamesdk/SpecificToolchainTest.kt" Hash="4ee5b7ded100c854d45043da89fefd964947896f" />
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/buildSrc/src/test/kotlin/com/google/androidgamesdk/ToolchainEnumeratorTest.kt" Hash="e87f3c13b7645772a4f65a9776cd2c43db2840d8" />
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/games-frame-pacing/OWNERS" Hash="5db4849d98ce46feeac9892d9472a2dda258545f" />
-    <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/games-frame-pacing/build.gradle" Hash="fbb3457f81cd7fb2040fad3574e6e085a2ac1ab7" />
+    <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/games-frame-pacing/build.gradle" Hash="3a1f263e82b9baf1c19b3678f3f19b6227430029" />
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/games-frame-pacing/exports.lds" Hash="a77638ef4217b9b57c0dd71eee2e806c21260af5" />
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/games-frame-pacing/extras/build.gradle" Hash="a1554d6b04e020e6fb70357285a9ad1954c442e4" />
     <File Name="Engine/Source/ThirdParty/GoogleGameSDK/gamesdk/gradle.properties" Hash="dab90f42279abcf069292917e695c95ff40bf850" />
@@ -133477,6 +133478,7 @@
     <Blob Hash="05b5949c50b16256c86d65efa1a6b7495e656563" Size="11399" PackHash="d08b9c7904271023ea002fd110837f868468bf63" PackOffset="14586" />
     <Blob Hash="05b6ad0ad520b6ee2eb7a761670e5e3e5e8f4830" Size="16696" PackHash="ec47a61c9e578fd55eb52d1035235a98b560b026" PackOffset="1938996" />
     <Blob Hash="05b73a6bd0427674d5a1b595cd3b2ab2fc58dcc6" Size="2962" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="117523" />
+    <Blob Hash="05b800317c264dfba609a889bc761e2857f305c4" Size="1971" PackHash="d1602de90accf10054500b250d616462c423baf5" PackOffset="8" />
     <Blob Hash="05b85cdb369f7f63c79f447b9cc638974cbd014a" Size="4077" PackHash="b8b543dfe6bbc314ec72cfe78c8c5fbd5e1e2305" PackOffset="1290069" />
     <Blob Hash="05b88d3f505816652d793fa449d4f9fb0112f422" Size="423" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="1956628" />
     <Blob Hash="05b930e14e1933eec28c924339392618f4252b68" Size="13920" PackHash="428cebf958441d5d3e246f71e09aefe4cc729e86" PackOffset="1702912" />
@@ -151059,6 +151061,7 @@
     <Blob Hash="3a1e2b5f63111ebdacf7ba6354ab161bf6dcf165" Size="67200" PackHash="15cafe414fa6e3c120b28381b50d0b69ee85387d" PackOffset="8" />
     <Blob Hash="3a1e4e67422d9dd54f7e8bba2bb014474d2f6ea0" Size="91648" PackHash="1e88c8cc42dd6b32818ec813fe86f1d63529dc03" PackOffset="1336312" />
     <Blob Hash="3a1e927f18dd78506a333baa0d4f8a2b107714c3" Size="142858" PackHash="79253d66858ddfa39688ac881e2b11c2b13d5011" PackOffset="122430" />
+    <Blob Hash="3a1f263e82b9baf1c19b3678f3f19b6227430029" Size="3841" PackHash="d1602de90accf10054500b250d616462c423baf5" PackOffset="1979" />
     <Blob Hash="3a1f5e40e1cec7fb32e7edbfd422bb4af3744b4a" Size="78385" PackHash="5fb47369d542f0314c2585c584bc4091516b4a94" PackOffset="186956" />
     <Blob Hash="3a2018a02e894876643514489d0479c93ae19f70" Size="252496" PackHash="84086fba9b20f073ec83d44e8325cdf29821b0eb" PackOffset="1366069" />
     <Blob Hash="3a205d487945b988a96399f0c02ecde87f8913f9" Size="2861" PackHash="e4071d89fd74e4bd0e60bd983735b116c272f203" PackOffset="8" />
@@ -217098,7 +217101,6 @@
     <Blob Hash="fbb013d1453feeb65d9b5ce7c56ef00af76450e0" Size="51472" PackHash="a886465e76c166767a69e9a5930c49f1d8714212" PackOffset="667120" />
     <Blob Hash="fbb0379c8489bd20aab71a530ab8e8f33a5a8c46" Size="9729" PackHash="09fb3bbeadd7650838e8af9d24247fc9012d2976" PackOffset="291455" />
     <Blob Hash="fbb11bd406369b609835b1c33d56938ba1c6a140" Size="138123" PackHash="0a24eec18f0b798f0702c25f1293cff0734c4ca1" PackOffset="1388807" />
-    <Blob Hash="fbb3457f81cd7fb2040fad3574e6e085a2ac1ab7" Size="3840" PackHash="e5366d0c5acc525d8b2d2196a8ee5f869fa623f0" PackOffset="15517" />
     <Blob Hash="fbb3a7b4256d9f8613e4bbd4a48c356f77bffa83" Size="1596" PackHash="c8af9fec46e6a7ca54af3c703c58007f843e4444" PackOffset="904494" />
     <Blob Hash="fbb448b54e94ff01498614f9573d7857a4538867" Size="1197592" PackHash="59aac1e3ec10c2a26431dd02b73bb6787ea020d8" PackOffset="8" />
     <Blob Hash="fbb47ad3809e0bee48a60f23a8591b202331bf54" Size="616760" PackHash="baa60513419b3c371922f78a561a8b02f92e9e25" PackOffset="805176" />
@@ -228620,6 +228622,7 @@
     <Pack Hash="d14e10d3c9b4e83e0aea8c5c9be8fa90f92d74da" Size="4519246" CompressedSize="4501198" RemotePath="UnrealEngine-41788634" />
     <Pack Hash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" Size="2097147" CompressedSize="347389" RemotePath="UnrealEngine-31090618" />
     <Pack Hash="d15d7985669c4fd2119c27d67d626b85ba597345" Size="739831" CompressedSize="581174" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="d1602de90accf10054500b250d616462c423baf5" Size="5820" CompressedSize="2422" RemotePath="UnrealEngine-61547650" />
     <Pack Hash="d160ae262bef472450e93432c94845a74169a682" Size="665021" CompressedSize="121826" RemotePath="UnrealEngine-61446151" />
     <Pack Hash="d16504c4b2a6c354cc44f327df7c4bc5079212ad" Size="24299" CompressedSize="3115" RemotePath="UnrealEngine-55375270" />
     <Pack Hash="d1689e042d4c6cfdb1cbff6462d34c9dd9a5d6fd" Size="12816564" CompressedSize="2202012" RemotePath="UnrealEngine-61543886" />

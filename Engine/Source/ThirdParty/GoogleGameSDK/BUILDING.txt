@@ -1,4 +1,12 @@
+Requirements:
+- JDK 17 (Gradle 7.3.3 does not run on newer JDKs)
+- Android SDK with platforms;android-31, platforms;android-33, build-tools;30.0.3 and cmake;3.22.1
+- NDK 27.2.12479018 (must match ndkVersion in games-frame-pacing/build.gradle)
+- ANDROID_HOME set to the SDK, NDKROOT set to the NDK, JAVA_HOME set to the JDK
+
+Build from the gamesdk folder:
 gradlew buildCMakeDebug
 gradlew buildCMakeRelWithDebInfo
 
 build artifacts are in 'out_swappy'
+Copy out_swappy/intermediates/cxx/<Debug|RelWithDebInfo>/*/obj/<arm64-v8a|x86_64>/libswappy.so and libswappy_static.a to gamesdk/libs/<debug|release>/<abi>/
