@@ -9153,6 +9153,16 @@ private:
     {
         if (ParamAst.GetNodeType() == EAstNodeType::Invoke_MakeTuple)
         {
+            if (ParamsInfo._FirstNamedIndex != -1)
+            {
+                // A tuple parameter is positional, and its elements are flattened into this parameter list, so
+                // the check in CreateExplicitParamDataDefinition does not see it.
+                AppendGlitch(
+                    ParamAst,
+                    EDiagnostic::ErrSemantic_NamedMustFollowNamed,
+                    "A tuple parameter can't follow a named parameter. Once an earlier parameter is named (prefixed with `?`) any parameters that follow must also be named.");
+                ParamsInfo._FirstNamedIndex = -1;
+            }
             AddParamDefinitions(ParamsInfo, static_cast<const CExprMakeTuple&>(ParamAst), ExprCtx);
         }
         else if (ParamAst.GetNodeType() == EAstNodeType::Definition_Where)
@@ -9287,6 +9297,13 @@ private:
                 {
                     FirstNamedIndex = SubExprIndex;
                 }
+            }
+            else
+            {
+                // CTupleType requires every element from FirstNamedIndex on to be named. An unnamed or malformed
+                // parameter after a named one has already been reported, so treat the parameters before it as
+                // positional, as GetFirstNamedIndex does for tuple values.
+                FirstNamedIndex = NumSubExprs;
             }
         }
         CTupleType& NegativeParamType = _Program->GetOrCreateTupleType(Move(NegativeElementTypes), FirstNamedIndex);
