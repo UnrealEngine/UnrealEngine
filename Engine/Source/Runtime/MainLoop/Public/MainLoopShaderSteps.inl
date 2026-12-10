@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-// Shaders: the shader types of the linked modules, the cooked shader code library and the cooked global shader
+// Shaders: the shader types of the linked modules, the cooked shader code libraries and the cooked global shader
 // map. After these a render command finds its shaders with TShaderMapRef. Nothing is compiled.
 //
 // Included after MainLoopRenderSteps.inl by the main cpp of a host whose module also depends on EngineCore. The
@@ -13,6 +13,8 @@
 #include "GlobalShaderCache.h"
 #include "MainLoop.h"
 #include "MainLoopStepIds.h"
+#include "Misc/App.h"
+#include "Misc/Paths.h"
 #include "RenderUtils.h"
 #include "RenderingThread.h"
 #include "RHI.h"
@@ -45,9 +47,12 @@ static void InitRenderUtilsStep(FContext&)
 	RenderUtilsInit();
 }
 
+// The global library, then the project's, which holds the shaders of its cooked materials. A project that cooks no
+// materials has no library of its own, and opening it then does nothing. Neither opens when the code library is off.
 static void InitShaderCodeLibraryStep(FContext&)
 {
 	FShaderCodeLibrary::InitForRuntime(GMaxRHIShaderPlatform);
+	FShaderCodeLibrary::OpenLibrary(FApp::GetProjectName(), FPaths::ProjectContentDir());
 }
 
 static void ExitShaderCodeLibraryStep(FContext&)
