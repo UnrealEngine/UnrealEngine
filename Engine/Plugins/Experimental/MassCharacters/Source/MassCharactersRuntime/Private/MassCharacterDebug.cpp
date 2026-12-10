@@ -69,6 +69,7 @@ namespace UE::Mass::Characters::Debug
 	{
 		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 		Query.AddRequirement<FMassCharacterReplicatedTransformFragment>(EMassFragmentAccess::ReadOnly);
+		Query.AddRequirement<FMassCharacterSmoothInterpTransformFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 		Query.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadOnly);
 		Query.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly);
 		Query.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadOnly);
@@ -146,6 +147,7 @@ namespace UE::Mass::Characters::Debug
 		FMassEntityHandle EntityHandle,
 		const FTransformFragment& TransformFragment,
 		const FMassCharacterReplicatedTransformFragment& ReplicatedTransform,
+		const FMassCharacterSmoothInterpTransformFragment* SmoothInterp,
 		const FMassRepresentationFragment& RepresentationFragment,
 		const FMassNetworkIDFragment& NetIDFragment,
 		const FMassVelocityFragment& VelocityFragment,
@@ -226,14 +228,18 @@ namespace UE::Mass::Characters::Debug
 		// Interpolation category
 		if (IsEnabled(EMassCharacterDebugCategory::Interpolation))
 		{
-			const float ChaseSpeed = ReplicatedTransform.LocalVelocity.Size2D();
-			const float ExtrapolDelta = FVector::Dist(ReplicatedTransform.ExtrapolatedLocation, EntityLocation);
-
-			OutDebugData.DebugLines.Add(FString::Printf(TEXT("Interp: chase=%.0f cm/s"), ChaseSpeed));
+			if (SmoothInterp != nullptr)
+			{
+				OutDebugData.DebugLines.Add(FString::Printf(TEXT("Interp: chase=%.0f cm/s"), SmoothInterp->LocalVelocity.Size2D()));
+			}
 			OutDebugData.DebugLines.Add(FString::Printf(TEXT("Vel: (%.0f, %.0f, %.0f)  Spd: %.0f"),
 				VelocityFragment.Value.X, VelocityFragment.Value.Y, VelocityFragment.Value.Z,
 				VelocityFragment.Value.Size()));
-			OutDebugData.DebugLines.Add(FString::Printf(TEXT("ExtrapolDelta: %.1f cm"), ExtrapolDelta));
+			if (SmoothInterp != nullptr)
+			{
+				const float ExtrapolDelta = FVector::Dist(SmoothInterp->ExtrapolatedLocation, EntityLocation);
+				OutDebugData.DebugLines.Add(FString::Printf(TEXT("ExtrapolDelta: %.1f cm"), ExtrapolDelta));
+			}
 		}
 
 		// Significance category. Mirrors the server: pull the camera viewpoint per PC and use
@@ -438,6 +444,7 @@ static void DumpDebugState(UWorld* World)
 
 		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FMassCharacterReplicatedTransformFragment> ReplicatedTransformList = Context.GetFragmentView<FMassCharacterReplicatedTransformFragment>();
+		const TConstArrayView<FMassCharacterSmoothInterpTransformFragment> SmoothInterpList = Context.GetFragmentView<FMassCharacterSmoothInterpTransformFragment>();
 		const TConstArrayView<FMassRepresentationFragment> RepresentationList = Context.GetFragmentView<FMassRepresentationFragment>();
 		const TConstArrayView<FMassNetworkIDFragment> NetIDList = Context.GetFragmentView<FMassNetworkIDFragment>();
 		const TConstArrayView<FMassVelocityFragment> VelocityList = Context.GetFragmentView<FMassVelocityFragment>();
@@ -464,6 +471,7 @@ static void DumpDebugState(UWorld* World)
 
 			const FMassCharacterInstancedAnimationFragment* AnimPtr = AnimList.Num() > 0 ? &AnimList[EntityIt] : nullptr;
 			BuildEntityDebugText(DebugData, EntityHandle, TransformList[EntityIt], ReplicatedTransformList[EntityIt],
+				(SmoothInterpList.Num() > 0 ? &SmoothInterpList[EntityIt] : nullptr),
 				RepresentationList[EntityIt], NetIDList[EntityIt], VelocityList[EntityIt], AnimPtr,
 				ISKMAnimPtr, ResolvedState,
 				ResolveCache.CachedASTPDI, EntityTrackId,
@@ -619,6 +627,7 @@ void UMassCharacterDebugVisualizationProcessor::Execute(FMassEntityManager& Enti
 
 		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FMassCharacterReplicatedTransformFragment> ReplicatedTransformList = Context.GetFragmentView<FMassCharacterReplicatedTransformFragment>();
+		const TConstArrayView<FMassCharacterSmoothInterpTransformFragment> SmoothInterpList = Context.GetFragmentView<FMassCharacterSmoothInterpTransformFragment>();
 		const TConstArrayView<FMassRepresentationFragment> RepresentationList = Context.GetFragmentView<FMassRepresentationFragment>();
 		const TConstArrayView<FMassNetworkIDFragment> NetIDList = Context.GetFragmentView<FMassNetworkIDFragment>();
 		const TConstArrayView<FMassVelocityFragment> VelocityList = Context.GetFragmentView<FMassVelocityFragment>();
@@ -671,6 +680,7 @@ void UMassCharacterDebugVisualizationProcessor::Execute(FMassEntityManager& Enti
 			}
 
 			BuildEntityDebugText(DebugData, EntityHandle, TransformList[EntityIt], ReplicatedTransformList[EntityIt],
+				(SmoothInterpList.Num() > 0 ? &SmoothInterpList[EntityIt] : nullptr),
 				RepresentationList[EntityIt], NetIDList[EntityIt], VelocityList[EntityIt],
 				(AnimList.Num() > 0 ? &AnimList[EntityIt] : nullptr),
 				ISKMAnimPtr, ResolvedState,
