@@ -1648,20 +1648,29 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			return;
 		}
 
-		FWidgetExecutorTouchGestureRequest Request;
-		Request.Fingers.AddDefaulted_GetRef().Start.Ref = RefOf(TestPanel->InputRecorder);
-		Request.Fingers.AddDefaulted_GetRef().Start.Ref = FName("t_no_such_widget");
-		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
-		ASSERT_THAT(AreEqual(INDEX_NONE, StartTouch(Request, Result)));
-		ASSERT_THAT(IsTrue(Result->IsSet() && Result->GetValue().WasRefused()));
-		ASSERT_THAT(IsTrue(Result->GetValue().ErrorMessage.ToString().Contains(TEXT("finger 1 of the request"))));
-		ASSERT_THAT(AreEqual(0, Recorded().TouchStartCount));
-		ASSERT_THAT(AreEqual(0, Executor().GetInputState().Touches.Num()));
+		// The window opens in the setup, and not every platform has painted it by the end of that frame.
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				FWidgetExecutorTouchGestureRequest Request;
+				Request.Fingers.AddDefaulted_GetRef().Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Fingers.AddDefaulted_GetRef().Start.Ref = FName("t_no_such_widget");
+				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+				ASSERT_THAT(AreEqual(INDEX_NONE, StartTouch(Request, Result)));
+				ASSERT_THAT(IsTrue(Result->IsSet() && Result->GetValue().WasRefused()));
 
-		// No finger at all is refused too.
-		Result->Reset();
-		ASSERT_THAT(AreEqual(INDEX_NONE, StartTouch(FWidgetExecutorTouchGestureRequest(), Result)));
-		ASSERT_THAT(IsTrue(Result->IsSet() && Result->GetValue().ErrorMessage.ToString().Contains(TEXT("Fingers is required"))));
+				// The refusal is the message on a failure, so a run that refuses another finger says why.
+				const FString Refusal = Result->GetValue().ErrorMessage.ToString();
+				ASSERT_THAT(IsTrue(Refusal.Contains(TEXT("finger 1 of the request")), Refusal));
+				ASSERT_THAT(AreEqual(0, Recorded().TouchStartCount));
+				ASSERT_THAT(AreEqual(0, Executor().GetInputState().Touches.Num()));
+
+				// No finger at all is refused too.
+				Result->Reset();
+				ASSERT_THAT(AreEqual(INDEX_NONE, StartTouch(FWidgetExecutorTouchGestureRequest(), Result)));
+				ASSERT_THAT(IsTrue(Result->IsSet() && Result->GetValue().ErrorMessage.ToString().Contains(TEXT("Fingers is required"))));
+			});
 	}
 
 	TEST_METHOD(Touch_HeldIsEndedByReleaseHeldInput)
